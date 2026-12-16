@@ -1,9 +1,12 @@
 package app
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -191,4 +194,185 @@ func TestConfirmGolden(t *testing.T) {
 	h := askFor(t, confirmCases[3])
 	h.m.easeStart = h.m.easeStart.Add(-easeInFor)
 	golden(t, h, "confirm-reload-120x30")
+}
+
+// answerAt is where the question's box shows text, from its left end to its
+// right.
+func answerAt(t *testing.T, h *harness, text string) (from, to, y int) {
+	t.Helper()
+	box := h.m.confirmBox()
+	bx, by := h.m.centred(box)
+	for i, l := range strings.Split(ansi.Strip(box), "\n") {
+		if before, _, ok := strings.Cut(l, text); ok {
+			from = bx + ansi.StringWidth(before)
+			return from, from + ansi.StringWidth(text) - 1, by + i
+		}
+	}
+	t.Fatalf("the box has no %q:\n%s", text, ansi.Strip(box))
+	return 0, 0, 0
+}
+
+// A click on an answer is its key: nothing at first, then yes or no. The rest
+// of the box is neither, at a width with both on a row and one without.
+func TestConfirmAnswersByClick(t *testing.T) {
+	questions := []struct {
+		name string
+		ask  func(t *testing.T) *harness
+		sent string
+	}{
+		{"the side view's", func(t *testing.T) *harness {
+			h := sideHarness(t)
+			h.sideOpens("Plan", "the plan's text", 1)
+			h.press("ctrl+b", "v", "x")
+			return h
+		}, protocol.TypeSideClose},
+		{"closing a session", func(t *testing.T) *harness {
+			h := sideHarness(t)
+			h.press("ctrl+b", "2", "ctrl+b", "x")
+			return h
+		}, protocol.TypeClose},
+	}
+	for _, q := range questions {
+		for _, w := range []int{200, 70, 28, 24} {
+			t.Run(q.name+" at "+strconv.Itoa(w), func(t *testing.T) {
+				ask := func() *harness {
+					h := q.ask(t)
+					h.resize(w, 30)
+					h.srv.take()
+					if h.m.mode != modeConfirm {
+						t.Fatal("no question")
+					}
+					return h
+				}
+				h := ask()
+				yes, yesEnd, yesY := answerAt(t, h, "y close")
+				no, noEnd, noY := answerAt(t, h, "n / esc keep it")
+				if both := yesY == noY; both != (w > 28) {
+					t.Errorf("both answers on a row is %v", both)
+				}
+				// Too soon.
+				h.clicked(yes, yesY)
+				h.clicked(no, noY)
+				if h.m.mode != modeConfirm {
+					t.Fatal("a click answered before the wait was over")
+				}
+				h.arm()
+				// The box beside the answers, its edges and its body.
+				box := h.m.confirmBox()
+				bx, by := h.m.centred(box)
+				for _, p := range [][2]int{{yes - 1, yesY}, {yesEnd + 1, yesY}, {no - 1, noY}, {noEnd + 1, noY},
+					{yes, yesY - 1}, {no, noY + 1}, {bx, yesY}, {yes, by}} {
+					h.clicked(p[0], p[1])
+					if h.m.mode != modeConfirm {
+						t.Fatalf("a click at %v answered, with yes at %d to %d on %d and no at %d to %d on %d", p, yes, yesEnd, yesY, no, noEnd, noY)
+					}
+				}
+				h.update(tea.MouseClickMsg{X: yes, Y: yesY, Button: tea.MouseRight})
+				h.srv.none(t, q.sent)
+
+				for _, x := range []int{yes, yesEnd} {
+					h := ask()
+					h.arm()
+					h.clicked(x, yesY)
+					if h.m.mode == modeConfirm {
+						t.Fatal("a click on y didn't answer")
+					}
+					h.srv.last(t, q.sent)
+				}
+				for _, x := range []int{no, noEnd} {
+					h := ask()
+					h.arm()
+					h.clicked(x, noY)
+					if h.m.mode == modeConfirm {
+						t.Fatal("a click on n didn't answer")
+					}
+					h.srv.none(t, q.sent)
+				}
+			})
+		}
+	}
+	// So narrow that an answer is cut, the row it's on is still its.
+	h := questions[0].ask(t)
+	h.resize(12, 30)
+	h.arm()
+	box := h.m.confirmBox()
+	bx, by := h.m.centred(box)
+	h.clicked(bx+3, by+strings.Count(box, "\n")-1)
+	if h.m.mode == modeConfirm {
+		t.Errorf("a click on a cut answer did nothing:\n%s", ansi.Strip(box))
+	}
+	h.srv.none(t, protocol.TypeSideClose)
+}
+
+// The second press of a double click on an answer, or outside the box, isn't a
+// press on what was under it, and nor is its release.
+func TestConfirmDoubleClick(t *testing.T) {
+	for _, where := range []string{"y close", "n / esc keep it", ""} {
+		h := sideHarness(t)
+		now := time.Date(2026, 12, 15, 14, 5, 0, 0, time.UTC)
+		h.m.now = func() time.Time { return now }
+		h.sideOpens("Plan", "the plan's text", 1)
+		h.tracking("a", true)
+		h.press("ctrl+b", "v", "x")
+		now = now.Add(offerArm)
+		x, y := 80, 4
+		if where != "" {
+			x, _, y = answerAt(t, h, where)
+		}
+		h.update(click(x, y))
+		if h.m.mode == modeConfirm {
+			t.Fatalf("a click on %q didn't answer", where)
+		}
+		h.update(release(x, y))
+		now = now.Add(doubleClick - time.Millisecond)
+		h.update(click(x, y))
+		h.update(drag(x-3, y))
+		now = now.Add(offerArm) // a slow second press's release is its own
+		h.update(release(x-3, y))
+		if got := h.mouseSent(); len(got) != 0 || h.m.copy != nil {
+			t.Errorf("after %q the session got %+v", where, got)
+		}
+		wantFocus(t, h, BlockSide, "the second press on "+where)
+		h.clicked(80, 10)
+		wantFocus(t, h, BlockTerminal, "a click later")
+		if got := h.mouseSent(); len(got) != 2 {
+			t.Errorf("a click later sent %+v, want a press and a release", got)
+		}
+	}
+}
+
+// The bottom bar has the question's answers as buttons too, with the same wait
+// as the box's and the same rest after one.
+func TestConfirmAnswersOnTheBar(t *testing.T) {
+	for _, c := range []struct {
+		text string
+		yes  bool
+	}{{"y close", true}, {"n/esc keep it", false}} {
+		h := sideHarness(t)
+		h.sideOpens("Plan", "the plan's text", 1)
+		h.press("ctrl+b", "v", "x")
+		h.srv.take()
+		h.clickHint(c.text)
+		if h.m.mode != modeConfirm {
+			t.Fatalf("%q answered before the wait was over", c.text)
+		}
+		h.arm()
+		h.clicked(h.m.shellLayout().Bar.W-5, h.m.h-1) // beside them
+		if h.m.mode != modeConfirm {
+			t.Fatal("a click beside the bar's answers answered")
+		}
+		h.clickHint(c.text)
+		if h.m.mode == modeConfirm {
+			t.Fatalf("a click on %q didn't answer", c.text)
+		}
+		if c.yes {
+			h.srv.last(t, protocol.TypeSideClose)
+		} else {
+			h.srv.none(t, protocol.TypeSideClose)
+		}
+		h.clickHint("x close") // where the answers were, too soon after
+		if h.m.mode == modeConfirm {
+			t.Errorf("the second press on %q went to what came after it", c.text)
+		}
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -15,20 +16,20 @@ import (
 // program.
 const termFocusNote = "keys go to the program"
 
-// frame draws the terminal block's border, the shell's Term rectangle, with
+// frame draws the terminal block's border, mainSplit's Term rectangle, with
 // the open session's title on its top edge: blue while the terminal has
 // focus, the session's repo colour while it hasn't. The terminal is drawn
 // over its middle.
 func (m *Model) frame() string {
-	t := m.shellLayout().Term
+	t := m.mainSplit().Term
 	w, h := t.W-2, t.H-2
 	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
-	right := ""
-	if m.shell.focus == BlockTerminal && m.shell.float == nil {
-		right = termFocusNote
+	title, mark, right := m.frameEdge(w)
+	if mark != "" {
+		title += " " + mark
 	}
-	top := line.Render(e.TopLeft) + m.edgeTitle(m.frameTitle(), right, w, line) + line.Render(e.TopRight)
+	top := line.Render(e.TopLeft) + m.edgeTitle(title, right, w, line) + line.Render(e.TopRight)
 	side := line.Render(e.Left) + strings.Repeat(" ", w) + line.Render(e.Right)
 	rows := []string{top}
 	for range h {
@@ -36,6 +37,33 @@ func (m *Model) frame() string {
 	}
 	rows = append(rows, line.Render(e.BottomLeft+strings.Repeat(e.Bottom, w)+e.BottomRight))
 	return strings.Join(rows, "\n")
+}
+
+// frameEdge is what the terminal block's top edge says, w cells between its
+// corners: the session's title, its hidden side view's after a space, and at
+// the right where the keys go or, when that isn't here, how far back the
+// session is scrolled. Nothing else on screen says that then, and it looks
+// live but isn't, so the titles are cut to leave room for it.
+func (m *Model) frameEdge(w int) (title, mark, right string) {
+	const least = 4 // of the title
+	whole := m.frameTitle()
+	if m.shell.focus == BlockTerminal && m.shell.float == nil {
+		title, mark = m.sideTitle(whole, w-2)
+		return title, mark, termFocusNote
+	}
+	if m.scrolledBack() && m.scroll.tab == m.focused && m.termID() == m.focused {
+		right = m.linesBack()
+		room := w - 5 - ansi.StringWidth(right) // edgeTitle's spaces and one cell of edge
+		title, mark = m.sideTitle(whole, room)
+		if mark == "" {
+			title = ansi.Truncate(title, max(room, least), "…")
+		}
+		if ansi.StringWidth(title+mark) < room || mark == "" && ansi.StringWidth(title) <= room {
+			return title, mark, right
+		}
+	}
+	title, mark = m.sideTitle(whole, w-2)
+	return title, mark, ""
 }
 
 // openTab is the tab open in the terminal, wherever it is in the tree,

@@ -1,11 +1,11 @@
 ╭────────────────────────────────────────────────────────────────────────╮gram ╮
-│ GLOBAL                   SESSION                 VIEW                  │     │
-│ space  main harness      n p  next, previous     b       column 2      │     │
-│ |      global float      1-9  go to session      arrows  focus a block │     │
-│ N      notifications     t    new shell          [       copy mode     │     │
-│ g      what needs me     c    new Claude         z       zoom          │     │
-│ : /    palette           x    close                                    │     │
-│ J K    step projects     r    rename                                   │     │
+│ GLOBAL                   SESSION                 A       asks          │     │
+│ space  main harness      n p  next, previous                           │     │
+│ |      global float      1-9  go to session      VIEW                  │     │
+│ N      notifications     t    new shell          b       column 2      │     │
+│ g      what needs me     c    new Claude         arrows  focus a block │     │
+│ : /    palette           x    close              [       copy mode     │     │
+│ J K    step projects     r    rename             z       zoom          │     │
 │ o      switch project    X    clear notes                              │     │
 │ ?      help              m    move to project                          │     │
 │ ,      settings          < >  move up, down                            │     │
@@ -14,11 +14,11 @@
 │                          u    reopen closed                            │     │
 │ PROJECT                  R    record                                   │     │
 │ S      project harness   P    pins                                     │     │
-│ f      forum             l    links                                    │     │
-│ B      board             C    Claude's summary                         │     │
-│ e      notes             E    add a note                               │     │
-│ \      project float     a    ask a question                           │     │
-│ O      all notes         A    asks                                     │     │
+│ f      forum             v    side view                                │     │
+│ B      board             l    links                                    │     │
+│ e      notes             C    Claude's summary                         │     │
+│ \      project float     E    add a note                               │     │
+│ O      all notes         a    ask a question                           │     │
 │ ctrl+b again, or a direct key, goes to the program                     │     │
 ╰────────────────────────────────────────────────────────────────────────╯─────╯
 prefix › waiting for a key · esc cancel                               InOut Term

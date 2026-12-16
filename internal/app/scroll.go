@@ -348,13 +348,16 @@ func (m *Model) tabRows(tabH int) []string {
 }
 
 // scrolledText is how far the view is scrolled back, as the bottom bar says it.
-func (m *Model) scrolledText() string {
+func (m *Model) scrolledText() string { return "↑ " + m.linesBack() }
+
+// linesBack is how far back the view is: "12 lines back".
+func (m *Model) linesBack() string {
 	back := m.screenTop() - m.viewTop()
 	unit := "lines"
 	if back == 1 {
 		unit = "line"
 	}
-	return "↑ " + strconv.Itoa(back) + " " + unit + " back"
+	return strconv.Itoa(back) + " " + unit + " back"
 }
 
 // promptsOf is the lines where A's prompts start in tab or float id, as the

@@ -15,6 +15,16 @@ import (
 // terminal it is the program's when that tracks the mouse (progmouse.go),
 // else copy mode's drag-select.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
+	if m.afterAnswer(msg) {
+		return nil
+	}
+	if asked := m.confirm; asked != nil {
+		defer func() {
+			if m.confirm != asked {
+				m.clickedAt, m.deadPress = m.now(), true
+			}
+		}()
+	}
 	c, press := msg.(tea.MouseClickMsg)
 	if press {
 		// The last press's release never came: this is a new press.
@@ -65,6 +75,23 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	return closed
 }
 
+// afterAnswer reports whether the mouse does nothing as a click has just
+// answered a y/n question: the rest of that click, and any press within
+// doubleClick with what follows it, as it may be the second of one. The first
+// took the box away, so they'd be on whatever was under it.
+func (m *Model) afterAnswer(msg tea.MouseMsg) bool {
+	switch msg.(type) {
+	case tea.MouseClickMsg:
+		m.deadPress = !m.clickedAt.IsZero() && m.now().Sub(m.clickedAt) < doubleClick
+		return m.deadPress
+	case tea.MouseReleaseMsg:
+		dead := m.deadPress
+		m.deadPress = false
+		return dead
+	}
+	return m.deadPress
+}
+
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
@@ -112,12 +139,16 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		}
 		return nil, true
 	case modeConfirm:
-		// A click outside the box says no; one on it does nothing.
+		// A click on an answer is its key, and one outside the box says no.
+		// Anywhere else on it does nothing.
 		box := m.confirmBox()
 		bx, by := m.centred(box)
 		w, h := lipgloss.Width(box), lipgloss.Height(box)
 		if x < bx || x >= bx+w || y < by || y >= by+h {
 			return m.confirmKey("n"), true
+		}
+		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
+			return m.confirmKey(k), true
 		}
 		return nil, true
 	}

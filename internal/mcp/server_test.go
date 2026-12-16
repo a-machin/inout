@@ -151,6 +151,8 @@ func TestToolsAndInstructions(t *testing.T) {
 			if d != boardListSays {
 				t.Errorf("board_list's description is %q", d)
 			}
+		} else if tool.Name == "open_side_view" {
+			// Several sentences, and worded in TestSideToolDescriptions.
 		} else if tool.Name == "session_notes" {
 			if d != sessionNotesSays {
 				t.Errorf("session_notes' description is %q", d)
@@ -171,14 +173,17 @@ func TestToolsAndInstructions(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	want := []string{"board_add", "board_list", "board_update", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
-		"notes_path", "offer_file", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
+	want := []string{"board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
+		"notes_path", "offer_file", "open_side_view", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
 		"role_write", "roles_list", "send_to_tab", "session_notes", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
 	if got := cs.InitializeResult().Instructions; got != Instructions {
 		t.Fatalf("instructions %q", got)
+	}
+	if !strings.Contains(Instructions, "\nTo put something beside this session for the user to look at (a flowchart, an overview, a plan to read), use open_side_view. To give them a file to open or edit, such as a plan to approve, use offer_file rather than opening it yourself.\n") {
+		t.Error("the instructions don't say when to use open_side_view and when offer_file")
 	}
 	if !strings.Contains(Instructions, "or work still running in the background.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
 		t.Errorf("instructions lack the session_notes line after flag's")

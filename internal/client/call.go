@@ -138,3 +138,16 @@ func Watch(ctx context.Context, caller, op string, args any, each func(protocol.
 		}
 	}
 }
+
+// Reachable is whether something answers on the socket Call would use. It
+// sends nothing, so it is for a tool that has work to do before its call
+// and shouldn't start it with no server to take the result.
+func Reachable(ctx context.Context) bool {
+	d := net.Dialer{Timeout: callDialWait}
+	nc, err := d.DialContext(ctx, "unix", socket())
+	if err != nil {
+		return false
+	}
+	nc.Close()
+	return true
+}

@@ -815,3 +815,53 @@ func TestAProjectAskedForAgainNamesItsTab(t *testing.T) {
 	want := standing{tab: tab.Record.ID, project: "pc"}
 	eventually(t, 5*time.Second, "both to be on the tab", func() bool { return j.window() == want && j.server() == want })
 }
+
+// A side view opening beside the session sizes its program to what's left.
+// While the view covers it the program keeps that size, and what it prints
+// meanwhile is on screen when A goes back.
+func TestJoinedSideView(t *testing.T) {
+	j := join(t, false)
+	defer j.notePrograms()
+	id := j.ids["b1"]
+	tab := j.ts.Get(id)
+	onScreen := func(text string) (is bool) {
+		j.do(func() tea.Cmd { is = strings.Contains(j.m.View().Content, text); return nil })
+		return is
+	}
+	size := func(cols, rows int) func() bool {
+		return func() bool {
+			lines, _, _ := tab.Term.Screen()
+			c := j.srv.clientsNow()[0]
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			v := c.views[id]
+			return v != nil && v.cols == cols && v.rows == rows && len(lines) == rows
+		}
+	}
+	covered := func() bool {
+		c := j.srv.clientsNow()[0]
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.covered
+	}
+	eventually(t, 5*time.Second, "the session at its full size", size(129, 48))
+	openSide(t, j.srv, id, "Plan", "the plan's text")
+	eventually(t, 5*time.Second, "the view on screen", func() bool { return onScreen("the plan's text") })
+	eventually(t, 5*time.Second, "the session at 80", size(80, 48))
+
+	j.size(130, 50)
+	eventually(t, 5*time.Second, "the session with no room beside it", size(81, 48))
+	j.do(func() tea.Cmd { j.m.Focus(app.BlockSide); _, cmd := j.m.Update(nil); return cmd })
+	eventually(t, 5*time.Second, "the server to hear the session is covered", covered)
+	tab.Term.Paste("printed meanwhile") // the terminal echoes it
+	j.settle(250 * time.Millisecond)
+	if onScreen("printed meanwhile") || !size(81, 48)() {
+		t.Fatal("the session shows, or was resized, while it's covered")
+	}
+	j.do(func() tea.Cmd { j.m.Focus(app.BlockTerminal); _, cmd := j.m.Update(nil); return cmd })
+	eventually(t, 5*time.Second, "the session as it is now", func() bool { return onScreen("printed meanwhile") && !covered() })
+
+	j.size(200, 50)
+	closeSide(t, j.srv, id)
+	eventually(t, 5*time.Second, "the session at its full size again", size(129, 48))
+}

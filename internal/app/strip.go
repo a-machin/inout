@@ -53,9 +53,10 @@ func (m *Model) terminalKeys() bool {
 
 // barScrolled is how far the tab on screen is scrolled back, for the bottom
 // bar to say before the hints: while a block or a popover has the keys, "" for
-// no other time.
+// no other time. The side view has the room for its hints, as the title of the
+// session beside it says so.
 func (m *Model) barScrolled() string {
-	if m.mode != modeTab || !m.scrolledBack() || m.popover() == nil && (m.shell.float != nil || m.terminalKeys()) {
+	if m.mode != modeTab || !m.scrolledBack() || m.inSide() || m.sideCovers() || m.popover() == nil && (m.shell.float != nil || m.terminalKeys()) {
 		return ""
 	}
 	return lipgloss.NewStyle().Foreground(m.theme.Muted).Render(m.scrolledText())

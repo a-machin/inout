@@ -264,6 +264,19 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed"},
 		helpRow{Keys: arrowsOf(moves), What: "move a session"})
 
+	// The view's own keys are sideBlock's: the moves, and z, x and esc.
+	scroll, across := "up down", "left right"
+	if vim {
+		scroll, across = "j k / arrows", "h l / arrows"
+	}
+	group("SIDE VIEW",
+		helpRow{Keys: direct(keys.SideView), What: "go to it, and back to the session"},
+		helpRow{Keys: scroll, What: "scroll"},
+		helpRow{Keys: across, What: "sideways, when it's cut off"},
+		helpRow{Keys: "z", What: "bigger, and back"},
+		helpRow{Keys: list(keys.CloseTab), What: "close (asks first)"},
+		helpRow{Keys: joinKeys(" / ", km.ListKeys(keys.ListBack)...), What: "back to the session"})
+
 	// The decisions plugin's two keys: its overlay on a direct key, its big
 	// picture after the prefix. The plugin is matched by name because S10
 	// lists its two floats with InOut's own; any other plugin's keys go

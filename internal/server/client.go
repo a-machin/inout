@@ -90,6 +90,8 @@ type client struct {
 	// notMoved is when each tab the window asked to move was refused. Only
 	// what afterMoves runs uses it, one at a time.
 	notMoved map[string]time.Time
+	// sentSide is the revision of the last side view it was sent for each tab.
+	sentSide map[string]int64
 	// closing is set by closeWith: the client is dropped once its queue
 	// is written.
 	closing bool
@@ -121,7 +123,7 @@ func newClient(s *Server, nc net.Conn, name string) *client {
 	return &client{
 		srv: s, name: name, conn: nc, enc: protocol.NewEncoder(nc),
 		done: make(chan struct{}), wake: make(chan struct{}, 1),
-		views: map[string]*view{},
+		views: map[string]*view{}, sentSide: map[string]int64{},
 	}
 }
 
@@ -319,6 +321,9 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.Move(m.Tab, m.To)
 	case protocol.TypePick:
 		c.pick(m)
+	case protocol.TypeSideClose:
+		c.srv.used(c)
+		c.closeSide(m)
 	case protocol.TypePopupAnswer:
 		c.popupAnswer(m)
 	case protocol.TypeListChosen:
@@ -829,6 +834,7 @@ func (c *client) cameBack(focused string) {
 // left without a focused tab.
 func (c *client) vanished(gone, next string, left []string) {
 	c.mu.Lock()
+	delete(c.sentSide, gone)
 	v := c.views[gone]
 	if v != nil {
 		close(v.stop)

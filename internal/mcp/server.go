@@ -195,6 +195,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "session-notes", a
 		})
+	s.addSideTools(m)
 	add(m, s, "new_tab", "Opens a Claude, shell or command tab in a folder (with a first prompt for Claude), optionally in a group you name, without moving the user's focus.",
 		func(a newTabArgs) (string, any) {
 			if a.Kind == "" {

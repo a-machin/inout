@@ -7,7 +7,6 @@
 │  ⎿ Read 171 lines                                                                                                    │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
 ╭───────────────────────────────────────────────────────────────────────────────────────────╮                          │
 │ GLOBAL                  PROJECT              SESSION                VIEW                  │                          │
 │ space  main harness     S  project harness   n p  next, previous    b       column 2      │                          │
@@ -24,6 +23,7 @@
 │                                              u    reopen closed                           │                          │
 │                                              R    record                                  │                          │
 │                                              P    pins                                    │                          │
+│                                              v    side view                               │                          │
 │                                                                                           │                          │
 │ ctrl+b again, or a direct key, goes to the program                                        │                          │
 ╰───────────────────────────────────────────────────────────────────────────────────────────╯──────────────────────────╯
