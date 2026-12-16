@@ -509,8 +509,8 @@ func TestNarrowVimOff(t *testing.T) {
 	h.m.set.Vim = false
 	h.m.nav = keys.NewNav(false)
 	h.m.Focus(BlockList)
-	if bar := shellBarText(h); !strings.Contains(bar, "← strip") {
-		t.Errorf("the bar is %q", bar)
+	if got := hintLine(h.m.barHints()); !strings.Contains(got, "← strip · ↑/↓ switch") {
+		t.Errorf("the hints are %q", got)
 	}
 	h.press("left")
 	wantFocusAt(t, h, "left", BlockProjects)

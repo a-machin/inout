@@ -141,18 +141,19 @@ func (m *Model) copyHints() []Hint {
 		return fieldHints("find")
 	}
 	hints := []Hint{
-		{Key: "hjkl w b e f {}", Label: "move"}, {Key: "v V ctrl+v", Label: "select", Press: "v"},
-		{Key: "y", Label: "copy", Press: "y"}, {Key: "p", Label: "pin", Press: "p"},
-		{Key: "/ n N", Label: "search", Press: "/"}, {Key: "q", Label: "leave", Press: "q"},
+		{Key: "y", Label: "copy", Press: "y"}, {Key: "v V ctrl+v", Label: "select", Press: "v"},
+		{Key: "p", Label: "pin", Press: "p"}, {Key: "/ n N", Label: "search", Press: "/"},
+		{Key: "hjkl w b e f {}", Label: "move"}, {Key: "q", Label: "leave", Press: "q"},
 	}
 	if !m.set.Vim {
 		hints = []Hint{
-			{Key: "arrows", Label: "move"}, {Key: "shift+arrows", Label: "select"},
-			{Key: "⏎", Label: "copy", Press: "enter"}, {Key: "p", Label: "pin", Press: "p"},
-			{Key: "/", Label: "search", Press: "/"}, {Key: "esc", Label: "leave", Press: "esc"},
+			{Key: "⏎", Label: "copy", Press: "enter"}, {Key: "shift+arrows", Label: "select"},
+			{Key: "p", Label: "pin", Press: "p"}, {Key: "/", Label: "search", Press: "/"},
+			{Key: "arrows", Label: "move"}, {Key: "esc", Label: "leave", Press: "esc"},
 		}
 	}
-	return slices.Insert(hints, 4, m.selectionHints()...)
+	pin := slices.IndexFunc(hints, func(h Hint) bool { return h.Press == "p" })
+	return slices.Insert(hints, pin+1, m.selectionHints()...)
 }
 
 // copyKey handles a key in copy mode.

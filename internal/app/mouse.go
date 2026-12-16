@@ -31,10 +31,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		if m.popupMode() && within(m.shellLayout().Bar, c.X, c.Y) {
 			// The bottom bar shows the pop-up's hints: a click on one is its
 			// key, and one beside them isn't a click outside the pop-up.
-			if h, ok := m.hintAt(c.X); ok {
-				return m.runHint(h)
-			}
-			return nil
+			return m.barPress(c.X)
 		}
 		if cmd, handled := m.popupClick(c.X, c.Y); handled {
 			return cmd

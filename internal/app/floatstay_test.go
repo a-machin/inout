@@ -149,7 +149,7 @@ func TestHelpHintsOverAScrolledBackTab(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+shift+?")
 	h.m.scroll.on = true
-	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "j/k scroll") {
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "/ search · j/k scroll") {
 		t.Fatalf("bar %q", bar)
 	}
 }

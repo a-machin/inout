@@ -28,17 +28,27 @@ func (m *Model) strip() string {
 }
 
 // barText is what the bottom bar says in place of its hints, if anything:
-// that the server is unreachable, or how far the tab is scrolled back.
+// that the server is unreachable, or how far the tab that has the keys is
+// scrolled back.
 func (m *Model) barText() (string, bool) {
 	switch {
 	case m.link == linkReconnecting:
 		return "Reconnecting…", true
 	case m.link == linkUnreachable:
 		return "Couldn't reach the InOut server. q to quit.", true
-	case m.mode == modeTab && m.scrolledBack() && !m.paletteUp() && !m.helpUp():
+	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys():
 		return m.scrollHint(), true
 	}
 	return "", false
+}
+
+// terminalKeys reports whether A's keys go to a terminal: the open session's,
+// or the one in a float.
+func (m *Model) terminalKeys() bool {
+	if m.shell.float != nil {
+		return m.openTabFloat() != nil
+	}
+	return m.blockAt(m.shell.focus) == nil
 }
 
 // barToItself reports whether the bottom bar has no badges or counts now: it
@@ -62,16 +72,12 @@ func (m *Model) barLead() (text, gap string) {
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
 	mode := lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
 	if m.mode == modeRename {
-		shown, _ := m.barField(m.input, renamePrefixWidth)
-		s := mode.Render("Rename") + " " + plain.Render(shown)
-		if m.set.Vim && m.input.Normal() {
-			s += muted.Render(normalTag)
-		}
-		return s, "  "
+		shown, tag, _ := m.barField(m.input, renamePrefixWidth)
+		return mode.Render("Rename") + " " + plain.Render(shown) + muted.Render(tag), "  "
 	}
 	if m.mode == modeCopy && m.copy.search != nil {
-		shown, _ := m.barField(m.copy.search, 1)
-		return plain.Render("/" + shown), "  "
+		shown, tag, _ := m.barField(m.copy.search, 1)
+		return plain.Render("/"+shown) + muted.Render(tag), "  "
 	}
 	var parts []string
 	if notice := m.barNotice(); notice != "" {
@@ -97,20 +103,23 @@ func (m *Model) barLead() (text, gap string) {
 	return strings.Join(parts, "  "), gap
 }
 
-// normalTag follows the name being typed while the field is in vim's normal
-// mode.
-const normalTag = "  normal"
+// barFieldMin is the fewest columns a field in the bottom bar has before its
+// "normal" goes to make room.
+const barFieldMin = 12
 
 // barField is the part of field in's text the bottom bar has room for, after
-// its first before columns and with the field's way out after it, and where
-// the cursor is in it.
-func (m *Model) barField(in *Input, before int) (shown string, cursor int) {
-	hints := fieldHints("")
-	room := m.shellLayout().Bar.W - before - 2 - hints[len(hints)-1].width()
-	if m.set.Vim {
-		room -= len(normalTag)
+// its first before columns and with the hints after it, the tag that says
+// it's in vim's normal mode ("" for not, or no room) and where the cursor is
+// in the text.
+func (m *Model) barField(in *Input, before int) (shown, tag string, cursor int) {
+	hints, _ := m.modeHints()
+	room := m.shellLayout().Bar.W - before - 2 - hintsWidth(hints)
+	if t := "  normal"; m.set.Vim && in.Normal() && room-len(t) >= barFieldMin {
+		tag = t
+		room -= len(t)
 	}
-	return settingsInputView(in, max(room, 1))
+	shown, cursor = settingsInputView(in, max(room, 1))
+	return shown, tag, cursor
 }
 
 // barCounts is how many tabs and decisions are waiting, while the columns

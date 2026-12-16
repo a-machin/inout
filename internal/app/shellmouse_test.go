@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -180,6 +181,7 @@ func TestHintClickActsWithoutFocus(t *testing.T) {
 	// esc back's action is to go back to the terminal.
 	h.clicked(barX(t, h, "back"), 49)
 	wantFocus(t, h, BlockTerminal, "a click on esc back")
+	h.m.barChanged = time.Time{} // some time later
 	h.clicked(barX(t, h, "palette"), 49)
 	if !h.m.paletteUp() {
 		t.Fatalf("a click on the palette hint opened %v", h.m.OpenFloatNow())

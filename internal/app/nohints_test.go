@@ -89,7 +89,8 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "Projects", open: focused(BlockProjects)},
 		{name: "a project being named", open: focused(BlockProjects, "n")},
 		{name: "a project being renamed", open: focused(BlockProjects, "r")},
-		{name: "a project to archive", open: focused(BlockProjects, "a")},
+		// Its y and n are the question's answers, as in a yes/no box.
+		{name: "a project to archive", open: focused(BlockProjects, "a"), but: []string{"? y / n"}},
 		{name: "no projects", open: func(t *testing.T) *harness {
 			h := colWindow(t, []protocol.TabInfo{{ID: "a", Name: "a"}}, nil, "")
 			h.m.Focus(BlockProjects)

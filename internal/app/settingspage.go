@@ -380,9 +380,9 @@ func (m *Model) settingsHints() []Hint {
 	switch m.settingsRows()[p.sel].kind {
 	case rowChoice, rowBool:
 		enter.Label = "next"
-		out = []Hint{side, enter}
+		out = []Hint{enter, side}
 	case rowNumber:
-		out = []Hint{side, enter}
+		out = []Hint{enter, side}
 	case rowText, rowWords, rowKey:
 		out = []Hint{enter}
 	}

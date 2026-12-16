@@ -272,13 +272,31 @@ var renameHints = []Hint{
 	{Key: "⏎", Label: "save", Action: keys.ListOpen}, {Key: "esc", Label: "cancel", Action: keys.ListBack},
 }
 
-// Hints are the bottom bar's buttons while column 2 has focus. j/k (↑/↓
-// with vim off) is two keys, so a click on it does nothing.
+// Hints are the bottom bar's buttons while column 2 has focus: what the keys
+// do on the cursor's row. A heading folds, and only a session can be closed,
+// renamed or moved. j/k (↑/↓ with vim off) is two keys, so a click on it does
+// nothing.
 func (b *listBlock) Hints(m *Model) []Hint {
 	if b.renaming(m) {
 		return renameHints
 	}
-	hints := []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "open", Action: keys.ListOpen}}
+	rows := b.rows(m)
+	b.sync(m, rows)
+	var hints []Hint
+	if r, ok := b.row(rows); ok {
+		act := Hint{Key: "⏎", Label: "open", Action: keys.ListOpen}
+		if r.Kind == lrHeading {
+			act.Label = "fold"
+			if b.folded[foldKey(m, r.Group)] {
+				act.Label = "unfold"
+			}
+		}
+		hints = append(hints, act)
+		if r.Kind == lrSession {
+			hints = append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
+				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
+		}
+	}
 	if m.narrow() {
 		left := "h"
 		if !m.set.Vim {
@@ -286,9 +304,7 @@ func (b *listBlock) Hints(m *Model) []Hint {
 		}
 		hints = append(hints, Hint{Key: left, Label: "strip", Action: keys.FocusLeft})
 	}
-	return append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
-		Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab},
-		Hint{Key: "esc", Label: "back", Action: keys.ListBack})
+	return append(hints, Hint{Key: m.dropMoves(), Label: "switch"}, Hint{Key: "esc", Label: "back", Action: keys.ListBack})
 }
 
 // startRename turns session tab's row into a field holding its title. The

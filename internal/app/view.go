@@ -144,7 +144,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 		return nil
 	}
 	if m.mode == modeRename {
-		_, at := m.barField(m.input, renamePrefixWidth)
+		_, _, at := m.barField(m.input, renamePrefixWidth)
 		return tea.NewCursor(min(renamePrefixWidth+at, m.w-1), m.h-1)
 	}
 	if m.mode == modeSettings {
@@ -157,7 +157,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {
-		_, at := m.barField(c.search, 1)
+		_, _, at := m.barField(c.search, 1)
 		return tea.NewCursor(min(1+at, m.w-1), m.h-1)
 	}
 	if f := m.shell.float; f != nil {

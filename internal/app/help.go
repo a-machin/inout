@@ -92,12 +92,15 @@ func (helpFloat) Hints(m *Model) []Hint {
 	if m.set.Vim {
 		move = "j/k"
 	}
-	hints := []Hint{{Key: move, Label: "scroll"}}
+	hints := []Hint{{Key: "/", Label: "search", Press: "/"}}
+	if m.help.query != "" {
+		hints = append(hints, Hint{Key: "n/N", Label: "next", Press: "n"})
+	}
+	hints = append(hints, Hint{Key: move, Label: "scroll"})
 	if m.set.Vim {
 		hints = append(hints, Hint{Key: "^d/u", Label: "half"})
 	}
-	return append(hints, Hint{Key: "/", Label: "search", Press: "/"}, Hint{Key: "n/N", Label: "next", Press: "n"},
-		Hint{Key: "esc", Label: "close", Press: "esc"})
+	return append(hints, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 func (helpFloat) Closed(m *Model) { m.help = nil }

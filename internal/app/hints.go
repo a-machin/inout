@@ -1,13 +1,15 @@
 package app
 
-// This file is the bottom bar's hints: the buttons it shows, how they're
-// drawn and where, so a click lands on the hint drawn there, which of them
-// fit, and what a click on one does. strip.go draws them from here, so the two can't
-// drift apart.
+// This file is the bottom bar's hints: the buttons it shows, which of them
+// fit, how they're drawn and where, so a click lands on the hint drawn there,
+// and what a click on one does. strip.go draws them from here, so the two
+// can't drift apart.
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -27,8 +29,9 @@ func (m *Model) barHints() []Hint {
 	}
 	if f := m.shell.float; f != nil {
 		hs := f.Hints(m)
-		if s := m.openSpaceFloat(); s != nil && s.kind == spacePopover {
-			// Its box has no border text to say esc closes it too.
+		if s := m.openSpaceFloat(); s != nil && s.kind == spacePopover && s.closeKey == "" {
+			// With no key of its own, esc is how it closes, and its box has
+			// no border text to say so.
 			hs = append(hs, Hint{Key: "esc", Label: "close", Press: "esc"})
 		}
 		return hs
@@ -48,7 +51,7 @@ func (m *Model) modeHints() ([]Hint, bool) {
 	case modeConfirm:
 		return m.confirm.hints(), true
 	case modeRename:
-		return fieldHints("rename"), true
+		return fieldHints("save"), true
 	case modeCopy:
 		return m.copyHints(), true
 	case modeOffer:
@@ -183,6 +186,32 @@ func (m *Model) hintAt(x int) (Hint, bool) {
 		at += h.width() + ansi.StringWidth(hintSep)
 	}
 	return Hint{}, false
+}
+
+// doubleClick is the longest between a double-click's two presses.
+const doubleClick = 500 * time.Millisecond
+
+// barPress is a left press at window column x of the bottom bar: a hint runs,
+// and a plugin badge runs its command unless a pop-up has the clicks. When a
+// hint's click changes what the bar shows, another hint may now be where it
+// was, so presses are ignored for a moment: the second of a double-click
+// isn't for that one.
+func (m *Model) barPress(x int) tea.Cmd {
+	if m.now().Sub(m.barChanged) < doubleClick {
+		return nil
+	}
+	if h, ok := m.hintAt(x); ok {
+		was := m.barHints()
+		cmd := m.runHint(h)
+		if !slices.Equal(m.barHints(), was) {
+			m.barChanged = m.now()
+		}
+		return cmd
+	}
+	if cmd, ok := m.badgeCommandAt(x); ok && !m.popupMode() {
+		m.runPlugin(cmd)
+	}
+	return nil
 }
 
 // badgeCommandAt is the plugin command of the badge drawn at window

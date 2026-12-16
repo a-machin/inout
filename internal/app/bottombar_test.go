@@ -35,16 +35,16 @@ func shellWindow(t *testing.T) *harness {
 
 func TestBarHintsFollowFocus(t *testing.T) {
 	h := shellWindow(t)
-	const back = " · ⏎ open · esc back to terminal"
+	const back = " · esc back to terminal"
 	const list = "j/k move · h/l block · ⏎ open · esc back"
 	for _, c := range []struct {
 		focus BlockID
 		want  string
 	}{
 		{BlockTerminal, "^b prefix · ^⌥p palette · ^⇧? help"},
-		{BlockEverything, "j/k move" + back},
-		{BlockProjects, "j/k switch · ⏎ open · n new · esc back to terminal"},
-		{BlockList, "j/k switch · ⏎ open · x close · r rename · m move · esc back"},
+		{BlockEverything, "⏎ open · j/k move" + back},
+		{BlockProjects, "⏎ open · n new · j/k switch" + back},
+		{BlockList, "⏎ open · x close · r rename · m move · j/k switch · esc back"},
 		{BlockSession, "⏎ open · o notes · k back to list · esc terminal"},
 	} {
 		h.m.Focus(c.focus)
@@ -402,7 +402,7 @@ func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
 		if tc.want && !strings.HasSuffix(last, "InOut Term") {
 			t.Errorf("width %d: the app name isn't at the right end: %q", tc.w, last)
 		}
-		if !strings.HasPrefix(last, "^j/k move · tab next group") || strings.Contains(last, "…") && !tc.want && tc.w >= 50 {
+		if !strings.HasPrefix(last, "⏎ go · tab next group") || strings.Contains(last, "…") && !tc.want && tc.w >= 50 {
 			t.Errorf("width %d: the strip's own keys were cut: %q", tc.w, last)
 		}
 	}

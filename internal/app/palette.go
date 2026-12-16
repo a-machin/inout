@@ -145,8 +145,8 @@ func (paletteFloat) Hints(m *Model) []Hint {
 	if m.palette.input.Normal() {
 		move = "j/k"
 	}
-	return []Hint{{Key: move, Label: "move"}, {Key: "tab", Label: "next group", Press: "tab"},
-		{Key: "⏎", Label: "go", Press: "enter"}, {Key: "esc", Label: "close", Press: "esc"}}
+	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
+		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 func (paletteFloat) Closed(m *Model) { m.palette = nil }

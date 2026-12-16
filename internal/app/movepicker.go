@@ -526,7 +526,7 @@ func (p *movePicker) Hints(m *Model) []Hint {
 		enter.Label = "create"
 		return []Hint{enter, cancel}
 	}
-	return []Hint{{Key: "↑/↓", Label: "choose"}, enter, cancel}
+	return []Hint{enter, {Key: "↑/↓", Label: "choose"}, cancel}
 }
 
 func (*movePicker) Dims() bool { return false }

@@ -115,8 +115,9 @@ type Paster interface {
 // Press instead, as if A typed it ("enter", "d", "shift+tab"). One with
 // neither is two keys that go opposite ways (j/k), and a click does nothing.
 //
-// A list of them has the most useful first and the way out last: short of
-// room, they go from the right but for the last (fitHints).
+// A list of them has what does something first, then the moves, and the way
+// out last: short of room, they go from the right but for the last (fitHints),
+// and beside narrow columns only two or three are left.
 type Hint struct {
 	Key, Label string
 	Action     keys.Action
@@ -409,8 +410,8 @@ func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string
 // listHints are the bottom bar's buttons in a list block. j/k and h/l
 // are two keys each, so clicking them does nothing.
 var listHints = []Hint{
-	{Key: "j/k", Label: "move"}, {Key: "h/l", Label: "block"},
-	{Key: "⏎", Label: "open", Action: keys.ListOpen}, {Key: "esc", Label: "back", Action: keys.ListBack},
+	{Key: "⏎", Label: "open", Action: keys.ListOpen},
+	{Key: "j/k", Label: "move"}, {Key: "h/l", Label: "block"}, {Key: "esc", Label: "back", Action: keys.ListBack},
 }
 
 // emptyBlock is a block with nothing inside that takes no keys, mouse or

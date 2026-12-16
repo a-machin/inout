@@ -521,5 +521,5 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	case col1ArchivedProject:
 		act = Hint{Key: "u", Label: "restore", Action: keys.Restore}
 	}
-	return []Hint{{Key: m.dropMoves(), Label: "switch"}, act, {Key: "n", Label: "new", Action: keys.NewProject}, m.backHint()}
+	return []Hint{act, {Key: "n", Label: "new", Action: keys.NewProject}, {Key: m.dropMoves(), Label: "switch"}, m.backHint()}
 }
