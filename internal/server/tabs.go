@@ -105,6 +105,7 @@ type entry struct {
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	hungUp         bool            // the server asked its program to stop
 	leaving        bool            // a notes tab, told to close: windows aren't sent it (see leaveLocked)
+	closes         int             // how often a notes tab was told to close
 	reloading      bool            // a reload of the tab is going
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
@@ -130,10 +131,10 @@ type Tabs struct {
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to
 	returning map[string]bool            // the tabs in pending that Start hasn't reached yet, but for panels
-	// extraNotes is the old spaces with notes open that restore ends, as their
+	// extraNotes is the tabs with notes open that restore ends, as their
 	// project has another editor, by id, with whose notes they are (see
 	// oldNotes).
-	extraNotes map[string]string
+	extraNotes map[string]extraNotes
 	closed     bool // after DetachAll or CloseAll began: nothing new, no timed saves
 	detaching  bool // DetachAll began: a tab still starting is kept for the next server
 	saveTimer  *time.Timer
@@ -792,7 +793,7 @@ func (ts *Tabs) Close(id string) {
 	}
 	ts.mu.Unlock()
 	for e, tm := range notes {
-		go hangUpNotes(e, tm)
+		go ts.hangUpNotes(e, tm)
 	}
 	for _, tm := range terms {
 		tm.Close()

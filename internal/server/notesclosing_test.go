@@ -1,6 +1,7 @@
 package server
 
 import (
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // These tests are about what a window can do while a project's notes close,
@@ -137,4 +139,43 @@ func TestNotesThatNeverClose(t *testing.T) {
 	}
 	goOn()
 	eventually(t, 10*time.Second, "the editor to end once it can", func() bool { return ts.Get(f.Record.ID) == nil })
+}
+
+// TestNotesKilledAreNeverListedAgain: an editor that had only just started and
+// doesn't end is killed, 2 seconds and then 3 after it's closed. It isn't
+// listed again before that, as keys typed then would be lost.
+func TestNotesKilledAreNeverListedAgain(t *testing.T) {
+	_, ts, _ := notesProjects(t)
+	rec := asNotes(store.TabRecord{ID: newID(), ProjectID: "beta", Cwd: os.TempDir()})
+	rec.Argv = []string{"/bin/sh", "-c", "trap '' HUP; while :; do sleep 1; done"} // it never draws, nor ends
+	tab, err := ts.add(rec, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.Close(tab.Record.ID)
+	eventually(t, 15*time.Second, "it to be killed", func() bool {
+		if slices.ContainsFunc(ts.forWindows(), func(l *Tab) bool { return l.Record.ID == tab.Record.ID }) {
+			t.Fatal("it was listed again before it was killed")
+		}
+		return ts.Get(tab.Record.ID) == nil
+	})
+}
+
+// TestNotesToldTwiceToClose: notes told to close again, before they're taken
+// to have stayed, have the whole time again before they're listed.
+func TestNotesToldTwiceToClose(t *testing.T) {
+	srv, ts, _ := notesProjects(t)
+	f := openedNotes(t, srv, "beta")
+	stopProcess(t, holderOf(t, f)) // so it never ends
+	listed := func() bool {
+		return slices.ContainsFunc(ts.forWindows(), func(tab *Tab) bool { return tab.Record.ID == f.Record.ID })
+	}
+	ts.Close(f.Record.ID)
+	time.Sleep(notesEndWait / 2)
+	again := time.Now()
+	ts.Close(f.Record.ID)
+	eventually(t, 15*time.Second, "the notes to be listed again", listed)
+	if took := time.Since(again); took < notesEndWait {
+		t.Fatalf("listed %v after the second time", took)
+	}
 }

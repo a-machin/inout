@@ -323,7 +323,27 @@ func TestOldNotes(t *testing.T) {
 	if !reflect.DeepEqual(again, all) || !slices.Equal(extra, []string{"second", "ofGone"}) {
 		t.Fatalf("done again: %+v, extra %v", again, extra)
 	}
-	if got, want := extraProjects(all, extra), map[string]string{"second": "beta", "ofGone": anyProject}; !reflect.DeepEqual(got, want) {
+	if got, want := extraProjects(all, extra), map[string]extraNotes{"second": {project: "beta"}, "ofGone": {project: anyProject, any: true}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("whose notes the extra ones have: %v, want %v", got, want)
+	}
+}
+
+// Of two notes tabs of one project the first is kept. The other may have the
+// notes of the project it was in before, so it's waited for by them all.
+func TestOldNotesTabsOfOneProject(t *testing.T) {
+	records := []store.TabRecord{
+		{ID: "b1", Kind: "shell", ProjectID: "beta"},
+		{ID: "space", Kind: "command", FloatOf: "b1", Space: projectNotesSpace},
+		asNotes(store.TabRecord{ID: "kept", ProjectID: "beta"}),
+		asNotes(store.TabRecord{ID: "ofAlpha", ProjectID: "alpha"}),
+		asNotes(store.TabRecord{ID: "moved", ProjectID: "beta"}),
+	}
+	all, extra := oldNotes(records)
+	if !reflect.DeepEqual(all, records) || !slices.Equal(extra, []string{"space", "moved"}) {
+		t.Fatalf("became %+v, extra %v", all, extra)
+	}
+	want := map[string]extraNotes{"space": {project: "beta"}, "moved": {project: "beta", any: true}}
+	if got := extraProjects(all, extra); !reflect.DeepEqual(got, want) {
 		t.Fatalf("whose notes the extra ones have: %v, want %v", got, want)
 	}
 }
@@ -585,4 +605,181 @@ func TestNotesGoOnInTheNextEditor(t *testing.T) {
 		return string(b) == "ca!ll mum\nend"
 	})
 	notesSaved(t, "beta", "buy oat milk\nend")
+}
+
+// asksNotes asks for project's notes as a window does, staying where it is or
+// not, and gives the answer: the tab it says, or the tab it went to, or why not.
+func asksNotes(w *testClient, project string, stay bool) (tab, refused string) {
+	w.t.Helper()
+	w.send(protocol.Message{Type: protocol.TypeNotes, ID: "ask", Project: project, Stay: stay})
+	m := w.next("the notes, or why not", func(m protocol.Message) bool {
+		return m.ID == "ask" || !stay && m.Type == protocol.TypeScreen && m.Focused != ""
+	})
+	if m.Type == protocol.TypeError {
+		return "", m.Text
+	}
+	if stay {
+		return m.Tab, ""
+	}
+	return m.Focused, ""
+}
+
+// Notes still to be brought back are gone to at once, as the forum is, and
+// not refused: the Claudes before them can take a while.
+func TestNotesStillComingBackAreGoneTo(t *testing.T) {
+	for name, stay := range map[string]bool{"going": false, "staying": true} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, shell := notesProjects(t)
+			w := windowOn(t, srv, shell("b1", "beta"))
+			rec := asNotes(store.TabRecord{ID: "coming", ProjectID: "beta", Cwd: os.TempDir(), Order: 9})
+			records := prepareStart(ts, []store.TabRecord{rec})
+			if stay {
+				if id, refused := asksNotes(w, "beta", stay); id != rec.ID {
+					t.Fatalf("the notes are %q, %q; want %s", id, refused, rec.ID)
+				}
+			} else {
+				// There's no screen to send yet, so it's the server's word for it.
+				w.send(protocol.Message{Type: protocol.TypeNotes, Project: "beta"})
+				eventually(t, 3*time.Second, "the window to be on the notes", func() bool { return len(srv.windowsOn(rec.ID)) == 1 })
+			}
+			ts.restore(records)
+			if got := notesOfProject(ts, "beta"); !slices.Equal(got, []string{rec.ID}) {
+				t.Fatalf("notes tabs %v, want %s", got, rec.ID)
+			}
+			if !stay {
+				w.next("the notes' screen", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == rec.ID })
+			}
+		})
+	}
+}
+
+// Notes open in an editor that can't be reached aren't opened in a second
+// one, and A is told what helps.
+func TestNotesThatCantBeReached(t *testing.T) {
+	for name, stay := range map[string]bool{"going": false, "staying": true} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, shell := notesProjects(t)
+			w := windowOn(t, srv, shell("b1", "beta"))
+			id := openedNotes(t, srv, "beta").Record.ID
+			ts.holdAside(id, errNotesHeld)
+			tab, refused := asksNotes(w, "beta", stay)
+			if want := "The notes couldn't be opened: their editor is running but can't be reached. Restart InOut to try it again"; refused != want {
+				t.Fatalf("went to %q, told %q, want %q", tab, refused, want)
+			}
+			if got := notesTabs(ts); len(got) != 0 {
+				t.Fatalf("a second editor %v was started", got)
+			}
+			if tab, refused := asksNotes(w, "alpha", stay); tab == "" {
+				t.Fatalf("Alpha's were refused too: %q", refused)
+			}
+		})
+	}
+}
+
+// secondEditor is an old space of owner's tab with notes open that restore
+// found to be one too many: those of project, or of any.
+func secondEditor(t *testing.T, ts *Tabs, owner string, of extraNotes) *Tab {
+	t.Helper()
+	tab := oldSpace(t, ts, owner)
+	ts.mu.Lock()
+	ts.extraNotes = map[string]extraNotes{tab.Record.ID: of}
+	ts.mu.Unlock()
+	return tab
+}
+
+// A second editor that was told to end and hasn't, as when the connection to
+// its holder was lost just then, is told again by the next ask: the notes
+// don't wait for InOut to restart.
+func TestSecondEditorIsToldToEndAgain(t *testing.T) {
+	for name, stay := range map[string]bool{"going": false, "staying": true} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, shell := notesProjects(t)
+			b1 := shell("b1", "beta")
+			first := openedNotes(t, srv, "beta").Record.ID
+			second := secondEditor(t, ts, b1, extraNotes{project: "beta"})
+			w := windowOn(t, srv, b1)
+			if id, refused := asksNotes(w, "beta", stay); id != first {
+				t.Fatalf("the notes are %q, %q; want %s", id, refused, first)
+			}
+			if isRunning(second.Term.ProgramPID()) {
+				t.Fatal("the second editor still runs")
+			}
+		})
+	}
+}
+
+// One whose owner has gone may have any project's notes open, so they all wait
+// for it, but not for ever.
+func TestStuckEditorOfNoProjectIsGivenUpOn(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	stuck := secondEditor(t, ts, shell("b1", "beta"), extraNotes{project: anyProject, any: true})
+	goOn := stopProcess(t, holderOf(t, stuck))
+	start := time.Now()
+	for _, project := range []string{"beta", "alpha", ""} {
+		if _, err := srv.ensureNotesTab(project); err != nil {
+			t.Fatalf("the notes of %q: %v", project, err)
+		}
+		if took := time.Since(start); project == "beta" && took < notesEndWait {
+			t.Fatalf("it was given only %v to end", took)
+		}
+	}
+	goOn()
+	eventually(t, 10*time.Second, "it to end once it can", func() bool { return ts.Get(stuck.Record.ID) == nil })
+}
+
+// Two notes tabs of one project, which an older build can make by moving one
+// there: the first is kept, and the other saves and ends.
+func TestTwoNotesTabsOfAProject(t *testing.T) {
+	srv, ts, _ := notesProjects(t)
+	alpha, beta := openedNotes(t, srv, "alpha"), openedNotes(t, srv, "beta")
+	w := windowOn(t, srv, beta.Record.ID)
+	typeKeys(w, beta.Record.ID, "milk")
+	showsNotes(t, beta, "milk")
+	ts.MoveToProject(beta.Record.ID, "alpha")
+	ts.DetachAll()
+	next, tabs := startAgain(t)
+	if id, err := next.ensureNotesTab("alpha"); err != nil || id != alpha.Record.ID {
+		t.Fatalf("Alpha's notes are in %q, %v; want %s", id, err, alpha.Record.ID)
+	}
+	if isRunning(beta.Term.ProgramPID()) {
+		t.Fatal("the other editor still runs")
+	}
+	// It found its files as it started, so it went on writing Beta's.
+	notesSaved(t, "beta", "milk")
+	notesSaved(t, "alpha", "")
+	if id, err := next.ensureNotesTab("beta"); err != nil || id == beta.Record.ID {
+		t.Fatalf("Beta's notes are in %q, %v", id, err)
+	}
+	if got := notesTabs(tabs); len(got) != 2 {
+		t.Fatalf("notes tabs %v, want two", got)
+	}
+}
+
+// A window that leaves the calling tab while space-open waits for an editor
+// to close isn't taken to the notes.
+func TestSpaceOpenLeavesAWindowThatMovedOn(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1, b2 := shell("b1", "beta"), shell("b2", "beta")
+	stays, leaves := windowOn(t, srv, b1), windowOn(t, srv, b1)
+	f := openedNotes(t, srv, "beta")
+	stopProcess(t, f.Term.ProgramPID()) // killed 3 seconds after it's closed
+	ts.Close(f.Record.ID)
+	answered := make(chan string, 1)
+	go func() {
+		_, errText := opCall(t, srv, "space-open", b1, map[string]any{"plugin": "notes", "space": "notes.project"})
+		answered <- errText
+	}()
+	time.Sleep(300 * time.Millisecond)
+	leaves.show(b2, 80, 24, b2)
+	if errText := <-answered; errText != "" {
+		t.Fatal(errText)
+	}
+	on := notesOfProject(ts, "beta")
+	if len(on) != 1 || on[0] == f.Record.ID {
+		t.Fatalf("Beta's notes tabs %v after %s", on, f.Record.ID)
+	}
+	stays.focusedOn(on[0])
+	leaves.none("being taken to the notes", 300*time.Millisecond, func(m protocol.Message) bool {
+		return m.Type == protocol.TypeScreen && m.Focused == on[0]
+	})
 }

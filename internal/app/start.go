@@ -6,11 +6,7 @@ package app
 // is. It happens once, with the first tabs the window gets: a reconnect or
 // a later list changes nothing.
 
-import (
-	"slices"
-
-	"github.com/AaronMachin/inout/internal/protocol"
-)
+import "cmp"
 
 // startTab is the tab a new window opens on as its first tabs come, the one
 // under the main harness or the floating space when it opens on that. It's
@@ -57,12 +53,21 @@ func (m *Model) waitingIn(id string) string {
 
 // underHarness is the tab a window that opens on the main harness has under
 // it: the first at the top level that isn't the harness, so closing it shows
-// something else, or the harness's own when there's no other.
+// something else, or the harness's own when there's no other. The notes are
+// only under it when they're all there is, as what A typed on closing the
+// harness would be written in them.
 func (m *Model) underHarness() string {
-	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ProjectID == "" && t.Role != "harness" }); i >= 0 {
-		return m.allTabs[i].ID
+	notes := ""
+	for _, t := range m.allTabs {
+		switch {
+		case t.ProjectID != "" || t.Role == "harness":
+		case t.Kind == "notes":
+			notes = t.ID
+		default:
+			return t.ID
+		}
 	}
-	return m.topHarnessID()
+	return cmp.Or(notes, m.topHarnessID())
 }
 
 // startOnHarness opens the main harness, or the floating space on a shell

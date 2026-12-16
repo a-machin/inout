@@ -172,6 +172,25 @@ func TestStartsOnTheOnlyTopLevelTab(t *testing.T) {
 	}
 }
 
+// withNotes is tabs with the top level's notes after its harness.
+func withNotes(tabs []protocol.TabInfo) []protocol.TabInfo {
+	at := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == "h" }) + 1
+	return slices.Insert(tabs, at, protocol.TabInfo{ID: "n", Kind: "notes", Name: "Notes", Order: tabs[at-1].Order})
+}
+
+// The top level's notes aren't what's under the harness while there's another
+// tab: A would close the harness and type in them.
+func TestStartsWithNotesOpen(t *testing.T) {
+	for want, gone := range map[string][]string{"l1": nil, "n": {"l1", "l2"}} {
+		h := newWindow(t, "")
+		h.first(slices.DeleteFunc(withNotes(quietTabs()), func(t protocol.TabInfo) bool { return slices.Contains(gone, t.ID) }))
+		wantHarness(t, h, "with the notes open", "harness:main")
+		if h.m.focused != want {
+			t.Errorf("without %v, %q is under it, want %s", gone, h.m.focused, want)
+		}
+	}
+}
+
 // waiting is quietTabs with ids waiting on A, the first the longest.
 func waiting(ids ...string) []protocol.TabInfo {
 	tabs := quietTabs()

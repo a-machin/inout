@@ -297,7 +297,11 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	case errors.Is(err, errUnreachable):
 		ts.reachedLocked(rec.ID)
 		ts.heldAside[rec.ID] = saved
+		unknown := ts.extraNotes[rec.ID].any
 		ts.mu.Unlock()
+		if unknown {
+			log.Printf("server: tab %s has notes open and can't be told to close, and whose they are isn't known, so other notes open without waiting for it", rec.ID)
+		}
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
 		gone()
 		return true

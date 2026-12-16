@@ -135,9 +135,9 @@ type Model struct {
 	pickedID   string             // the id of the message asking for it
 	rejoinID   string             // the pickedID sent on connecting again
 	askSeq     int                // numbers the messages asking for a project or a forum
-	forumAsked string             // the id of the message asking for a forum or board, while the window waits to be there
+	forumAsked string             // the id of the message asking for a forum, board or notes, while the window waits to be there
 	forumAt    time.Time          // when it was sent
-	forumKind  string             // which of the two it is
+	forumKind  string             // which of the three it is
 	forumOf    string             // whose
 	forumTaken bool               // the server has named another tab since: what A types is still for the forum
 	rejoining  bool               // a new connection hasn't said which project the window is in

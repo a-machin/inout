@@ -34,8 +34,8 @@ const (
 	projectNotesSpace = "notes/" + notesSpaceID
 )
 
-// notesEndWait is how long a notes editor that was asked to end has. It's
-// more than its holder gives it before killing it.
+// notesEndWait is how long a notes editor has to end once it has been hung up.
+// It's more than its holder gives it before killing it, 3 seconds.
 const notesEndWait = 5 * time.Second
 
 // notesDrawWait is how long one that has just started has to take the
@@ -43,11 +43,17 @@ const notesEndWait = 5 * time.Second
 // and would go with what was typed at it.
 const notesDrawWait = 2 * time.Second
 
-// Why a project's notes can't be opened now. The first two pass.
+// notesAskWait is how long an ask for the notes waits for an editor that's
+// closing: both of those, and some over. A window gives up on its ask after
+// 10 seconds.
+const notesAskWait = notesDrawWait + notesEndWait + time.Second
+
+// Why a project's notes can't be opened now. The first two pass, and an editor
+// that's held aside is tried again only when InOut starts.
 var (
 	errNotesClosing  = errors.New("the notes are still closing")
 	errNotesPending  = errors.New("the notes are still being brought back")
-	errNotesHeld     = errors.New("the notes are open but can't be reached")
+	errNotesHeld     = errors.New("their editor is running but can't be reached. Restart InOut to try it again")
 	errNotesArchived = errors.New("the project was archived")
 )
 
@@ -75,10 +81,11 @@ const anyProject = "*"
 // oldNotes is records, which are in Order, with the spaces that have a
 // project's notes open, as builds before this had them, made its notes tab.
 // Their editors run on as they were. Of two for one project the first is
-// kept, and a notes tab that's there already before either. The ids of the
-// others, and of any whose tab has gone, are in extra: they're left as they
-// were, for restore to end. Done again it changes nothing more, so a start
-// that stops part-way is safe.
+// kept, and a notes tab that's there already before either. Two notes tabs of
+// one project are there when an older build moved one in, and the first of
+// those is kept. The ids of the others, and of any space whose tab has gone,
+// are in extra: they're left as they were, for restore to end. Done again it
+// changes nothing more, so a start that stops part-way is safe.
 func oldNotes(records []store.TabRecord) (all []store.TabRecord, extra []string) {
 	owners := map[string]store.TabRecord{}
 	has := map[string]bool{} // the projects with a notes tab
@@ -89,8 +96,16 @@ func oldNotes(records []store.TabRecord) (all []store.TabRecord, extra []string)
 		}
 	}
 	all = slices.Clone(records)
+	kept := map[string]bool{} // the projects whose notes tab has been reached
 	for i, r := range all {
-		if r.Kind == "notes" || r.Space != projectNotesSpace {
+		if r.Kind == "notes" {
+			if kept[r.ProjectID] {
+				extra = append(extra, r.ID)
+			}
+			kept[r.ProjectID] = true
+			continue
+		}
+		if r.Space != projectNotesSpace {
 			continue
 		}
 		owner, there := owners[r.FloatOf]
@@ -105,20 +120,33 @@ func oldNotes(records []store.TabRecord) (all []store.TabRecord, extra []string)
 	return all, extra
 }
 
-// extraProjects is the project whose notes each of extra (see oldNotes) has
-// open, by id.
-func extraProjects(records []store.TabRecord, extra []string) map[string]string {
-	projectOf, floatOf := map[string]string{}, map[string]string{}
+// extraNotes is whose notes an editor restore is to end has open: project's,
+// or with any set maybe some other's, so that every project's wait for it.
+type extraNotes struct {
+	project string
+	any     bool
+}
+
+// extraProjects is whose notes each of extra (see oldNotes) has open, by id.
+// An editor finds its files as it starts, so a notes tab moved to another
+// project since may still have the notes of the one it was in.
+func extraProjects(records []store.TabRecord, extra []string) map[string]extraNotes {
+	byID := map[string]store.TabRecord{}
 	for _, r := range records {
-		projectOf[r.ID], floatOf[r.ID] = r.ProjectID, r.FloatOf
+		byID[r.ID] = r
 	}
-	out := map[string]string{}
+	out := map[string]extraNotes{}
 	for _, id := range extra {
-		project, there := projectOf[floatOf[id]]
-		if !there {
-			project = anyProject
+		r := byID[id]
+		owner, there := byID[r.FloatOf]
+		switch {
+		case r.Kind == "notes":
+			out[id] = extraNotes{project: r.ProjectID, any: true}
+		case there:
+			out[id] = extraNotes{project: owner.ProjectID}
+		default:
+			out[id] = extraNotes{project: anyProject, any: true}
 		}
-		out[id] = project
 	}
 	return out
 }
@@ -135,23 +163,58 @@ func (ts *Tabs) OpenNotes(project string) (*Tab, error) {
 	return ts.add(asNotes(store.TabRecord{ID: newID(), ProjectID: project, Cwd: usableDir(dir)}), "", false)
 }
 
-// notesOf is the id of project's notes tab, or "" when it has none. One
-// that's on its way out is waited for, so that the next editor reads what it
-// saved, and so is one still to be brought back. ts.notesMu must be held.
+// notesOf is the id of project's notes tab, open or waiting to be brought
+// back, or "" when it has none. One that's on its way out is waited for, so
+// that the next editor reads what it saved. ts.notesMu must be held.
 func (ts *Tabs) notesOf(project string) (string, error) {
-	for until := time.Now().Add(notesEndWait); ; {
+	ts.endExtraNotes(project)
+	for until := time.Now().Add(notesAskWait); ; {
 		id, ending, err := ts.lookForNotes(project)
 		if id != "" || err == nil || err == errNotesHeld {
 			return id, err
 		}
 		select {
 		case <-ending:
-		case <-time.After(100 * time.Millisecond): // it may be given up on (see leaveLocked)
-			if time.Now().After(until) {
+		case <-time.After(100 * time.Millisecond): // it may be given up on (see stillHere)
+			if time.Now().After(until) && !ts.giveUpOnExtraNotes() {
 				return "", err
 			}
 		}
 	}
+}
+
+// endExtraNotes tells the editors project's notes wait for to end, again if
+// they have been told: restore tells each once, and that can be lost with the
+// connection to its holder.
+func (ts *Tabs) endExtraNotes(project string) {
+	ts.mu.Lock()
+	var extra []string
+	for id, of := range ts.extraNotes {
+		if ts.tabs[id] != nil && (of.any || of.project == project || of.project == anyProject) {
+			extra = append(extra, id)
+		}
+	}
+	ts.mu.Unlock()
+	for _, id := range extra {
+		ts.Close(id)
+	}
+}
+
+// giveUpOnExtraNotes has the notes no longer wait for an editor that may have
+// any project's open and hasn't ended when told to, or no project's would open
+// until InOut restarts. One that's known to have a project's is still waited
+// for by that project. It reports whether there was one.
+func (ts *Tabs) giveUpOnExtraNotes() (gaveUp bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for id, of := range ts.extraNotes {
+		if of.any && ts.tabs[id] != nil {
+			of.any, gaveUp = false, true
+			ts.extraNotes[id] = of
+			log.Printf("server: the notes open in tab %s were told to close and haven't, and whose they are isn't known, so other notes open without waiting for it", id)
+		}
+	}
+	return gaveUp
 }
 
 // lookForNotes is the id of project's notes tab, "" for none. With an error
@@ -161,16 +224,21 @@ func (ts *Tabs) lookForNotes(project string) (id string, ending chan struct{}, e
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	for id, of := range ts.extraNotes {
-		if of != project && of != anyProject {
+		if of.project != project && !of.any {
 			continue
 		}
 		if e := ts.tabs[id]; e != nil {
-			return "", e.done, errNotesClosing // restore asks it to end
+			return "", e.done, errNotesClosing // it's told to end by restore, and by each ask
 		}
 		if _, ok := ts.pending[id]; ok {
 			return "", nil, errNotesPending
 		}
-		if _, ok := ts.heldAside[id]; ok && of == project {
+		// One that can't be reached and may have any project's open isn't
+		// waited for, on purpose. It can't be ended before InOut starts again,
+		// so every project's notes would be refused until then, for an editor
+		// that most likely has none of theirs. A can't type in it either.
+		// Restore logs it.
+		if _, ok := ts.heldAside[id]; ok && of.project == project {
 			return "", nil, errNotesHeld
 		}
 	}
@@ -184,9 +252,9 @@ func (ts *Tabs) lookForNotes(project string) (id string, ending chan struct{}, e
 			return id, nil, nil
 		}
 	}
-	for _, r := range ts.pending {
+	for id, r := range ts.pending {
 		if is(r) {
-			return "", nil, errNotesPending
+			return id, nil, nil
 		}
 	}
 	for _, r := range ts.heldAside {
@@ -249,16 +317,18 @@ func (c *client) goToNotes(m protocol.Message) {
 }
 
 // openNotesFrom is space-open for the notes: every window showing tab caller
-// goes to the notes of the project it's in.
+// goes to the notes of the project it's in. Opening them can take seconds, so
+// a window that has left the tab by then stays where it is.
 func (s *Server) openNotesFrom(caller string) error {
 	from, err := s.callerRecord("space-open", s.lookTab(caller))
 	if err != nil {
 		return err
 	}
-	windows := s.windowsOn(from.ID)
+	showing := s.windowsOn
 	if from.FloatShell {
-		windows = s.windowsIn(from.ID) // it's over a tab, and isn't that tab's
+		showing = s.windowsIn // it's over a tab, and isn't that tab's
 	}
+	windows := showing(from.ID)
 	if len(windows) == 0 {
 		return errors.New("no window is showing that tab")
 	}
@@ -266,6 +336,8 @@ func (s *Server) openNotesFrom(caller string) error {
 	if err != nil {
 		return err
 	}
+	still := showing(from.ID)
+	windows = slices.DeleteFunc(windows, func(c *client) bool { return !slices.Contains(still, c) })
 	s.sendTabsTo(windows)
 	for _, w := range windows {
 		w.goTo(tab)
@@ -275,18 +347,32 @@ func (s *Server) openNotesFrom(caller string) error {
 
 // leaveLocked takes e, told to close, out of the list windows are sent if
 // it's a notes tab: keys sent to its editor as it ends would be lost. One that
-// hasn't ended after notesEndWait is listed and used as before. ts.mu must be
-// held.
+// doesn't end is listed again by stillHere. ts.mu must be held.
 func (ts *Tabs) leaveLocked(e *entry) {
-	if e.tab.Record.Kind != "notes" || e.leaving {
+	if e.tab.Record.Kind != "notes" {
+		return
+	}
+	e.closes++
+	if e.leaving {
 		return
 	}
 	e.leaving = true
-	id := e.tab.Record.ID
-	ts.events.push(Event{EventClosing, id})
+	ts.events.push(Event{EventClosing, e.tab.Record.ID})
+}
+
+// stillHere lists e, a notes tab that has just been hung up, again if it
+// hasn't ended after notesEndWait, and it's used as before. That's counted
+// from the hangup and not from A closing it, as its holder counts the time to
+// killing it from there: keys typed in one about to be killed would be lost.
+// One told to close again since is left to that one's count.
+func (ts *Tabs) stillHere(e *entry) {
+	ts.mu.Lock()
+	closes := e.closes
+	ts.mu.Unlock()
 	time.AfterFunc(notesEndWait, func() {
 		ts.mu.Lock()
-		still := ts.tabs[id] == e && !ts.closed
+		id := e.tab.Record.ID
+		still := ts.tabs[id] == e && e.leaving && e.closes == closes && !ts.closed
 		if still {
 			e.leaving, e.hungUp = false, false
 		}
@@ -311,7 +397,7 @@ func (ts *Tabs) forWindows() []*Tab {
 
 // hangUpNotes hangs up tm, the notes editor of e, once it has taken the
 // screen over, or has had notesDrawWait to.
-func hangUpNotes(e *entry, tm *term.Term) {
+func (ts *Tabs) hangUpNotes(e *entry, tm *term.Term) {
 	for until := time.Now().Add(notesDrawWait); !tm.Modes().AltScreen && time.Now().Before(until); {
 		select {
 		case <-e.done:
@@ -320,4 +406,5 @@ func hangUpNotes(e *entry, tm *term.Term) {
 		}
 	}
 	tm.Close()
+	ts.stillHere(e)
 }
