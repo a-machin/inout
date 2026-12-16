@@ -13,7 +13,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 | Session | Claude or shell session, its summary, its side view | its row in column 2 | not in a float |
 
 2. **There are two floats, and they're the same thing with different contents.** Same frame, same size, tabs down the left side, permanent tabs first and then shells. Only one is open at a time: opening the other swaps it. Each one opens on the tab it was last on.
-3. **A permanent tab is always there.** It can't be closed, it keeps its place, and it has a key that opens the float on it.
+3. **A permanent tab is always there.** It can't be closed, it keeps its place, and it has its own key.
 4. **A thing is one thing, however you look at it.** The forum in the project float and the forum in the main area are the same tab, at the same point, with the same half-typed text. Never build a second version for the other place.
 5. **A project's things never show in the global float.** Going to another project's harness takes A to that project and shows it there.
 6. **Small pop-ups are for picking or answering one thing**, such as the palette, help, a rename, a move or a yes/no. If A would stay and read, it's a tab.
@@ -25,10 +25,10 @@ The rules InOut's window follows, so that something new behaves like what's alre
 
 ## Keys
 
-9. **Going somewhere and bringing something over are different.** A project's harness key goes there, in the main area. The main harness's key brings it over what A is doing.
-10. **The key that opens a float closes it.** esc closes it too, unless the tab is running a program that uses esc itself, such as Claude or a shell. Then esc goes to the program.
+9. **Going somewhere and bringing something over are different.** A project's keys (harness, notes, forum, board) go there, in the main area, and the same key again goes back to where A was. The global keys (main harness, decisions, notifications) bring the global float over what A is doing, on that tab. If the float is already open on another tab, the key changes tab.
+10. **The key that opens a float, or the tab it's showing, closes it.** esc closes it too, unless the tab is running a program that uses esc itself, such as Claude or a shell. Then esc goes to the program.
 11. **Everything that opens can be closed from the keyboard**, whether it was opened by a key or a click. Closing puts the keys back where they were.
-12. **Next and previous move through what you can see, in the order it's drawn**, skipping nothing. `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1.
+12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings and folded groups. `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: Everything, the main harness, Top level and each project.
 13. **The same letter means the same thing at every level.** `x` closes, `n`/`p` is next and previous, `\` and `|` are the two floats, and space is the main harness.
 14. **`x` asks first** when closing would end something running or lose something. The question names it.
 15. **Every direct key has a prefix key too.** A terminal or macOS can take a direct key before InOut sees it, and the prefix always arrives.
