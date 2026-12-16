@@ -227,7 +227,7 @@ type Model struct {
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
 	topbar     []protocol.Decoration // plugins' topbar items, as the last tabs message gave them
 
-	notes          *notesOverlay                 // the notification list, while it shows
+	notes          notesState                    // the notifications in the global float
 	pins           *pinList                      // the pins list, while it shows
 	tabHist        *dropList                     // the tab history, while it shows
 	plist          *pluginList                   // a plugin's list, while it shows
@@ -349,7 +349,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer func() {
 		m.selectionMoved()
 		m.notesOnFloat()
-		m.notesBack()
 	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
@@ -424,9 +423,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.MouseWheelMsg:
 		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
 			return nil
-		}
-		if m.notesWheel(msg) {
-			return nil // the notification list scrolls, and nothing under it does
 		}
 		if m.overToast(msg.X, msg.Y) {
 			return nil // the toast takes no wheel, and nothing under it does

@@ -595,11 +595,12 @@ func (s *Server) lookTab(id string) string {
 
 // standIn is the tab plugins are told of in place of float r, as they only
 // know tabs in the bar: the tab r belongs to, and for a float's own shell its
-// project's main agent, or for a global one the main harness. It's "" with no
+// project's main agent, or for a global one the main harness. A plugin's tab
+// of a float has the same. It's "" with no
 // such tab, and for a tab that isn't a float.
 func (s *Server) standIn(r store.TabRecord) string {
 	switch {
-	case !r.FloatShell:
+	case !r.FloatShell && !r.SpaceTab():
 		return r.FloatOf
 	case r.ProjectID == "":
 		return s.tabs.harnessID()

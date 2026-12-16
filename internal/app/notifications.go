@@ -1,13 +1,13 @@
 package app
 
-// This file is the notification list: today's notifications from every
-// tab as an overlay in the terminal's top right. It never takes keys or
-// dims anything: a row is a click away from its session, prefix N shows and
-// hides it, and it hides itself when the open session changes.
-// notelist.go builds its rows and noteread.go says which are read.
+// This file is the notifications: today's from every session, as a permanent
+// tab of the global float (floatscope.go). One entry is selected, and enter or
+// a click on one goes to its session. notelist.go builds the rows and
+// noteread.go says which are read.
 
 import (
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,69 +36,78 @@ const minProject = 6
 // its question is cut, as its key alone can be the same in two projects.
 const pinnedProject = 10
 
-// notesBoxWidth is the widest the list gets, edge included.
-const notesBoxWidth = 56
+// notesLineMax is the widest an entry gets, so that its time isn't far from
+// what it says in a wide window.
+const notesLineMax = 110
 
-// notesOverlay is the notification list while it shows. scroll is the first
-// line drawn, and shown is when entries with no session were last shown at
-// the moment the list came up: they stay bold for this showing.
-// under is set while the palette or help keeps it off screen.
-type notesOverlay struct {
+// notesTab is the tab's name in the global float.
+const notesTab = "notifications"
+
+// notesPage is the notifications as a tab the window draws. What it shows is
+// the Model's (notesState), as a window has one.
+type notesPage struct{}
+
+// notesState is the notifications tab in this window. sel is the selected
+// entry, which stays selected as others arrive, and at its line, where the
+// next one is selected should it go. moved is set once A has moved it, and
+// scroll is the first line drawn. shown is when entries with no session were
+// last shown at the moment the tab came up: they stay bold for this showing.
+type notesState struct {
+	sel    noteKey
+	at     int
+	moved  bool
 	scroll int
 	shown  int64
-	under  bool
 }
 
-func (*notesOverlay) Name() string { return "notifications" }
+// noteKey tells one entry of the list from the others, however far down it is:
+// a session's NEEDS YOU row by its session, and a project's forum posts by
+// being read or not.
+type noteKey struct {
+	pinned, unread  bool
+	kind, tab, what string
+	forum           string
+	at              int64
+}
 
-// notesShowing reports whether the notification list is on screen, which has
-// the toast's corner. The palette and help are typed into, so the list isn't
-// drawn while either is open: it comes back when they close, and nothing that
-// arrives meanwhile counts as shown.
+func keyOfNote(r noteRow) noteKey {
+	switch {
+	case r.Relative:
+		return noteKey{pinned: true, tab: r.Tab}
+	case r.ForumProject != "":
+		return noteKey{forum: r.ForumProject, unread: r.Unread}
+	}
+	return noteKey{kind: r.Kind, tab: r.Tab, what: r.What, at: r.At}
+}
+
+// notesShowing reports whether the notifications are in view.
 func (m *Model) notesShowing() bool {
-	return m.notes != nil && !m.paletteUp() && !m.helpUp()
+	f := m.openScope()
+	return f != nil && f.scope == GlobalFloat && f.on == notesTab
 }
 
-// notesBack counts what came while the palette or help was open as shown,
-// once the list is back on screen. It runs at the end of every Update, so a
-// list that goes as they close counts nothing.
-func (m *Model) notesBack() {
-	if m.notes == nil {
-		return
-	}
-	was := m.notes.under
-	m.notes.under = !m.notesShowing()
-	if was && !m.notes.under {
-		m.notesMarkShown()
-	}
-}
-
-// toggleNotifications shows the list, asking the server for the history, or
-// hides it. It starts from the top, with what another window has read.
-func (m *Model) toggleNotifications() {
-	if m.notes != nil {
-		m.hideNotifications()
-		return
-	}
+// Shown asks the server for the history. The list starts from the top, with
+// what another window has read.
+func (notesPage) Shown(m *Model) {
 	m.loadReads()
-	m.notes = &notesOverlay{shown: m.reads.Shown}
-	m.ShowOverlay(m.notes)
+	m.notes = notesState{shown: m.reads.Shown}
+	m.notesFirst()
 	m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 	m.notesMarkShown()
 }
 
-// hideNotifications takes the list down.
-func (m *Model) hideNotifications() {
-	m.notes = nil
-	m.HideOverlay("notifications")
+// notesFirst selects the first entry.
+func (m *Model) notesFirst() {
+	m.notes.sel, m.notes.at, m.notes.scroll = noteKey{}, 0, 0
+	m.notesMove(m.notesLines(), 0)
 }
 
 // notesRowsNow are the list's rows: with entries that have no session read
 // only as of when the list came up.
 func (m *Model) notesRowsNow() []noteRow {
 	in := m.noteInput()
-	if o := m.notes; o != nil {
-		in.Reads.Shown = o.shown
+	if m.notesShowing() {
+		in.Reads.Shown = m.notes.shown
 	}
 	return noteRows(in)
 }
@@ -143,8 +152,8 @@ func (m *Model) notesMarkShown() {
 // notesShownNow is notesMarkShown without the save: it reports whether there
 // is something to save.
 func (m *Model) notesShownNow() bool {
-	if m.notes == nil || m.overlayRect(m.notes).W == 0 {
-		return false // nothing is drawn, so nothing was seen
+	if !m.notesShowing() {
+		return false // it isn't in view, so nothing was seen
 	}
 	var newest int64
 	for _, r := range m.notesRowsNow() {
@@ -183,6 +192,9 @@ func (m *Model) notesHistory(msg protocol.Message) {
 		}
 	}
 	m.notesAll = append(newer, list...)
+	if m.notesShowing() && !m.notes.moved {
+		m.notesFirst()
+	}
 	m.notesCame(list)
 }
 
@@ -202,10 +214,11 @@ func (m *Model) notified(msg protocol.Message) {
 		}
 		m.notesAll = append([]protocol.Notification{n}, m.notesAll[:min(len(m.notesAll), notesKept-1)]...)
 	}
+	m.notesInView()
 	m.notesCame(msg.Notifications)
 }
 
-// goToNote goes to what row r is about and hides the list: its session
+// goToNote goes to what row r is about, which closes the list: its session
 // (the terminal switches, focus goes to it), the main harness or a scratch
 // shell as its float, or for a forum row its project's forum. A session that has closed says so and the list stays; a
 // row with no session does nothing.
@@ -220,7 +233,6 @@ func (m *Model) goToNote(r noteRow) tea.Cmd {
 		m.leaveCopy()
 		m.mode, m.popupShown = modeTab, false
 		m.GoToFixed(r.ForumProject, "forum")
-		m.hideNotifications()
 		return nil
 	case r.Tab == "":
 		return nil
@@ -238,56 +250,150 @@ func notesTop(scroll, lines, visible int) int {
 	return max(min(scroll, lines-visible), 0)
 }
 
-// Rect is the terminal's top right, as the toast's: no wider than
-// notesBoxWidth, as tall as its lines and no taller than the terminal less
-// 2 rows. Empty when the terminal has no room.
-func (*notesOverlay) Rect(m *Model, _, term Rect) Rect {
-	if !m.notesShowing() {
-		return Rect{}
+// notesSelected is which of lines is selected, -1 with no entry to select: the
+// one A was on, else the one now where that was.
+func (m *Model) notesSelected(lines []noteRow) int {
+	if i := slices.IndexFunc(lines, func(r noteRow) bool { return r.Heading == "" && keyOfNote(r) == m.notes.sel }); i >= 0 {
+		return i
 	}
-	w := min(notesBoxWidth, term.W-4)
-	h := min(max(len(m.notesLines()), 1)+2, term.H-2)
-	if w < toastMinWidth || h < 3 {
-		return Rect{}
+	for i := min(m.notes.at, len(lines)-1); i >= 0 && i < len(lines); i++ {
+		if lines[i].Heading == "" {
+			return i
+		}
 	}
-	return Rect{X: term.X + term.W - w - 1, Y: term.Y, W: w, H: h}
+	return -1
 }
 
-// Mouse: a press on a row goes to what it's about. The border and the
-// headings do nothing.
-func (o *notesOverlay) Mouse(m *Model, e BlockMouse) tea.Cmd {
-	if e.Button != tea.MouseLeft {
-		return nil
+// notesMove selects the entry by entries further down lines, or up, stopping
+// at the last one there is.
+func (m *Model) notesMove(lines []noteRow, by int) {
+	at := m.notesSelected(lines)
+	if at < 0 {
+		return
 	}
+	step := 1
+	if by < 0 {
+		step, by = -1, -by
+	}
+	for i := at + step; by > 0 && i >= 0 && i < len(lines); i += step {
+		if lines[i].Heading == "" {
+			at, by = i, by-1
+		}
+	}
+	m.notesSelect(lines, at)
+}
+
+// notesSelect selects line i of lines and has it in view, with the heading
+// when it's the first entry.
+func (m *Model) notesSelect(lines []noteRow, i int) {
+	n := &m.notes
+	n.sel, n.at = keyOfNote(lines[i]), i
+	top := i
+	if i == 1 {
+		top = 0
+	}
+	if h := m.notesHeight(); top < n.scroll {
+		n.scroll = top
+	} else if i >= n.scroll+h {
+		n.scroll = i - h + 1
+	}
+}
+
+// notesHeight is how many lines of the list show.
+func (m *Model) notesHeight() int {
+	f := m.openScope()
+	if f == nil {
+		return 1
+	}
+	return max(f.Inner(m).H, 1)
+}
+
+// Key moves the selection and goes to it. Esc closes the float, and any other
+// key does nothing.
+func (notesPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	lines := m.notesLines()
-	r := m.overlayRect(o)
-	visible := r.H - 2
-	i := e.Y - 1 + notesTop(o.scroll, len(lines), visible)
-	if e.Y < 1 || e.Y > visible || i < 0 || i >= len(lines) || lines[i].Heading != "" {
+	by := 0
+	switch k.String() {
+	case "esc":
+		return false, nil
+	case "enter":
+		if i := m.notesSelected(lines); i >= 0 {
+			return true, m.goToNote(lines[i])
+		}
+		return true, nil
+	case "j", "down":
+		by = 1
+	case "k", "up":
+		by = -1
+	case "pgdown", "ctrl+d":
+		by = max(m.notesHeight()/2, 1)
+	case "pgup", "ctrl+u":
+		by = -max(m.notesHeight()/2, 1)
+	case "end", "G":
+		by = len(lines)
+	case "home", "g":
+		by = -len(lines)
+	default:
+		return true, nil
+	}
+	m.notes.moved = true
+	m.notesMove(lines, by)
+	return true, nil
+}
+
+// Mouse: a press on an entry goes to what it's about.
+func (notesPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	lines := m.notesLines()
+	h := m.notesHeight()
+	i := e.Y + notesTop(m.notes.scroll, len(lines), h)
+	if e.Kind != MousePress || e.Button != tea.MouseLeft || e.Y < 0 || e.Y >= h || i >= len(lines) || lines[i].Heading != "" {
 		return nil
 	}
+	m.notes.moved = true
+	m.notesSelect(lines, i)
 	return m.goToNote(lines[i])
 }
 
-// notesWheel scrolls the list when the wheel is over it. It reports whether
-// it was: the wheel then goes nowhere else, with a float open or not.
-func (m *Model) notesWheel(msg tea.MouseWheelMsg) bool {
-	o := m.notes
-	if o == nil {
-		return false
+// Wheel scrolls the list, and the selection comes along once it would go out
+// of view.
+func (notesPage) Wheel(m *Model, delta int) {
+	m.notes.moved = true
+	lines, h := m.notesLines(), m.notesHeight()
+	top := notesTop(m.notes.scroll+delta, len(lines), h)
+	m.notes.scroll = top
+	at := m.notesSelected(lines)
+	if at < 0 || at >= top && at < top+h {
+		return
 	}
-	r := m.overlayRect(o)
-	if !within(r, msg.X, msg.Y) {
-		return false
+	i, step := top, 1
+	if at >= top+h {
+		i, step = min(top+h, len(lines))-1, -1
 	}
-	switch msg.Button {
-	case tea.MouseWheelUp:
-		o.scroll--
-	case tea.MouseWheelDown:
-		o.scroll++
+	for ; i >= top && i < min(top+h, len(lines)); i += step {
+		if lines[i].Heading == "" {
+			m.notes.sel, m.notes.at = keyOfNote(lines[i]), i
+			return
+		}
 	}
-	o.scroll = notesTop(o.scroll, len(m.notesLines()), r.H-2)
-	return true
+}
+
+// notesInView has the selected entry in view after others came above it.
+func (m *Model) notesInView() {
+	if !m.notesShowing() {
+		return
+	}
+	lines := m.notesLines()
+	if i := m.notesSelected(lines); i >= 0 {
+		m.notesSelect(lines, i)
+	}
+}
+
+func (notesPage) Hints(m *Model) []Hint {
+	esc := Hint{Key: "esc", Label: "close", Press: "esc"}
+	if noteEntries(m.notesLines()) == 0 {
+		return []Hint{esc}
+	}
+	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: m.dropMoves(), Label: "move"}, esc}
 }
 
 // noteParts are the words of row r: its glyph, who and what it says (the
@@ -387,10 +493,14 @@ func (m *Model) noteGlyphColour(r noteRow) color.Color {
 // noteLine draws row r inner columns wide: the glyph, then who and what,
 // then the project dim after " · ", the time at the right. Text is cut with
 // "…" first, so the time stays; a project with too little room goes before
-// the text is cut, except on a NEEDS YOU row, which keeps some of it.
-func (m *Model) noteLine(r noteRow, inner int) string {
+// the text is cut, except on a NEEDS YOU row, which keeps some of it. The
+// selected one has the selected background.
+func (m *Model) noteLine(r noteRow, inner int, selected bool) string {
 	th := m.theme
-	bg := lipgloss.NewStyle().Background(th.Raised)
+	bg := lipgloss.NewStyle()
+	if selected {
+		bg = bg.Background(th.Selected)
+	}
 	seg := func(s string, fg color.Color, bold bool) string { return bg.Foreground(fg).Bold(bold).Render(s) }
 	if r.Heading != "" {
 		return fitStyled(seg(r.Heading, th.Muted, true), inner, bg)
@@ -433,60 +543,26 @@ func (m *Model) noteLine(r noteRow, inner int) string {
 	return fitStyled(left+bg.Render(strings.Repeat(" ", gap))+seg(when, th.Muted, false), inner, bg)
 }
 
-// notesEdge draws a top or bottom edge w columns wide: the corner, label
-// (the bold title, or the muted footer), the fill, then right when it fits,
-// and the corner.
-func (m *Model) notesEdge(w int, corners [2]string, fill, label string, title bool, right string) string {
-	th := m.theme
-	edge := lipgloss.NewStyle().Background(th.Raised).Foreground(th.Border)
-	text := lipgloss.NewStyle().Background(th.Raised).Foreground(th.Muted)
-	if title {
-		text = text.Foreground(th.Text).Bold(true)
-	}
-	room := w - 2
-	if right != "" && ansi.StringWidth(label)+ansi.StringWidth(right) > room {
-		right = ""
-	}
-	label = ansi.Truncate(label, room-ansi.StringWidth(right), "")
-	gap := room - ansi.StringWidth(label) - ansi.StringWidth(right)
-	out := edge.Render(corners[0]) + text.Render(label) + edge.Render(strings.Repeat(fill, gap))
-	if right != "" {
-		out += lipgloss.NewStyle().Background(th.Raised).Foreground(th.Muted).Render(right)
-	}
-	return out + edge.Render(corners[1])
-}
-
-// View draws the list w by h: the title with how many are unread and where
-// a click goes, its rows from the scroll, and the keys at the bottom.
-func (o *notesOverlay) View(m *Model, w, h int) string {
-	th := m.theme
-	e := th.Edge
-	bg := lipgloss.NewStyle().Background(th.Raised)
-	edge := bg.Foreground(th.Border)
-	rows := m.notesRowsNow()
+// View draws the list w by h, a cell in from each side.
+func (notesPage) View(m *Model, w, h int) string {
 	lines := m.notesLines()
-	inner := w - 4
-	visible := h - 2
-	if inner < 1 || visible < 1 {
+	inner := w - 2
+	if inner < 1 || h < 1 {
 		return ""
 	}
-	title := " NOTIFICATIONS "
-	if n := noteUnread(rows); n > 0 {
-		title = " NOTIFICATIONS · " + strconv.Itoa(n) + " new "
+	if len(lines) == 0 {
+		return " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render("Nothing today")
 	}
-	out := []string{m.notesEdge(w, [2]string{e.TopLeft, e.TopRight}, e.Top, title, true, " click to go ")}
-	body := []string{fitStyled(bg.Foreground(th.Muted).Render("Nothing today"), inner, bg)}
-	if len(lines) > 0 {
-		body = nil
-		top := notesTop(o.scroll, len(lines), visible)
-		for _, r := range lines[top:min(top+visible, len(lines))] {
-			body = append(body, m.noteLine(r, inner))
+	on := m.notesSelected(lines)
+	top := notesTop(m.notes.scroll, len(lines), h)
+	var out []string
+	for i, r := range lines[top:min(top+h, len(lines))] {
+		line, rest := m.noteLine(r, min(inner, notesLineMax), top+i == on), lipgloss.NewStyle()
+		if top+i == on {
+			rest = rest.Background(m.theme.Selected)
 		}
+		out = append(out, " "+fitStyled(line, inner, rest))
 	}
-	for _, row := range body {
-		out = append(out, edge.Render(e.Left)+bg.Render(" ")+row+bg.Render(" ")+edge.Render(e.Right))
-	}
-	out = append(out, m.notesEdge(w, [2]string{e.BottomLeft, e.BottomRight}, e.Bottom, " ^⇧g go to top · ^b N hide ", false, ""))
 	return strings.Join(out, "\n")
 }
 

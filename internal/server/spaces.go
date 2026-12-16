@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
@@ -98,6 +99,9 @@ func (s *Server) openSpace(owner, id string) (*Tab, error) {
 	if !ok {
 		return nil, fmt.Errorf("no plugin has the space %q", id)
 	}
+	if sp.Tab() {
+		return nil, fmt.Errorf("%s is a tab of a float, not a tab's own space", pluginText(sp.Title))
+	}
 	env, err := pluginEnv(p.Manifest)
 	if err != nil {
 		return nil, err
@@ -106,9 +110,99 @@ func (s *Server) openSpace(owner, id string) (*Tab, error) {
 	return s.tabs.OpenSpace(owner, p.Manifest.ID, p.Manifest.Dir, sp, env)
 }
 
+// OpenSpaceTab returns the tab of plugin pluginID's space sp, which is a
+// permanent tab of project's float, or of the global one with project "",
+// starting it when there is none. It's like OpenSpace's, but belongs to no
+// tab: it has INOUT_SPACE_SCOPE and, in a project, INOUT_SPACE_PROJECT in
+// place of INOUT_SPACE_OWNER, and INOUT_SPACE_DIR is the project's folder, or
+// the plugin's for a global one.
+func (ts *Tabs) OpenSpaceTab(project, pluginID, dir string, sp plugin.Space, env []string) (*Tab, error) {
+	if len(sp.Command) == 0 {
+		return nil, errors.New("a space tab needs a program to run")
+	}
+	space := spaceOf(pluginID, sp.ID)
+	unlock := ts.lockFloat(space + "@" + project)
+	defer unlock()
+	is := func(r store.TabRecord) bool { return r.SpaceTab() && r.Space == space && r.ProjectID == project }
+	ts.mu.Lock()
+	for _, e := range ts.tabs {
+		if is(e.tab.Record) && !e.closing() {
+			tab := e.tab
+			ts.mu.Unlock()
+			return &tab, nil
+		}
+	}
+	for _, r := range ts.pending {
+		if is(r) {
+			ts.mu.Unlock()
+			return nil, fmt.Errorf("%s is still being brought back", sp.Title)
+		}
+	}
+	for _, r := range ts.heldAside {
+		if is(r) {
+			ts.mu.Unlock()
+			return nil, fmt.Errorf("%s is running but can't be reached", sp.Title)
+		}
+	}
+	ts.mu.Unlock()
+	where := dir
+	env = append(slices.Clone(env), "INOUT_SPACE_ID="+sp.ID, "INOUT_SPACE_SCOPE="+sp.Scope)
+	if project != "" {
+		where = paths.ProjectDir(project)
+		env = append(env, "INOUT_SPACE_PROJECT="+project)
+	}
+	env = append(env, "INOUT_SPACE_DIR="+where)
+	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "command", Cwd: usableDir(dir), Name: sp.Title, Renamed: true,
+		Argv: slices.Clone(sp.Command), Env: env, ProjectID: project, Space: space}, "", false)
+	if err == nil && project != "" && ts.inArchived(project) {
+		ts.Close(tab.Record.ID) // archived while it started, so nothing else closes it
+		return nil, errors.New("that project is archived")
+	}
+	return tab, err
+}
+
+// openSpaceTab opens the tab of space id, whichever plugin has it, in
+// project's float, or the global one for a space that's there.
+func (s *Server) openSpaceTab(project, id string) (*Tab, error) {
+	p, sp, ok := s.host.Catalogue().Space(id)
+	if !ok || !sp.Tab() {
+		return nil, fmt.Errorf("no plugin has the tab %q", id)
+	}
+	if sp.Scope == plugin.ScopeGlobal {
+		project = ""
+	} else {
+		pr, err := s.project(project)
+		if err != nil {
+			return nil, err
+		}
+		if pr.Archived {
+			return nil, fmt.Errorf("%s is archived", pr.Name)
+		}
+	}
+	env, err := pluginEnv(p.Manifest)
+	if err != nil {
+		return nil, err
+	}
+	sp.Title, sp.Command = pluginText(sp.Title), p.Manifest.Argv(sp.Command)
+	return s.tabs.OpenSpaceTab(project, p.Manifest.ID, p.Manifest.Dir, sp, env)
+}
+
+// closeOldSpaceTabs closes the permanent tabs of the plugins ids, which have
+// just been installed or updated: one runs on for as long as InOut does, and
+// would go on being the old program. A window showing one asks for it again.
+func (s *Server) closeOldSpaceTabs(ids []string) {
+	for _, tab := range s.tabs.List() {
+		of, _, _ := strings.Cut(tab.Record.Space, "/")
+		if tab.Record.SpaceTab() && slices.Contains(ids, of) {
+			go s.tabs.Close(tab.Record.ID)
+		}
+	}
+}
+
 // closeStraySpaces closes every space tab whose plugin isn't in the
 // catalogue (removed, turned off or refused), or no longer declares that
-// space, once the host has built its catalogue.
+// space, or declares it as a tab of a float and this one is a tab's own, or
+// the other way round, once the host has built its catalogue.
 func (s *Server) closeStraySpaces() {
 	if !s.catalogueLoaded.Load() {
 		return
@@ -120,7 +214,9 @@ func (s *Server) closeStraySpaces() {
 			continue // the notes are no plugin's: restore ends any there shouldn't be
 		}
 		id, sp, _ := strings.Cut(space, "/")
-		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Spaces, func(x plugin.Space) bool { return x.ID == sp }) {
+		if p := cat.Find(id); p != nil && slices.ContainsFunc(p.Spaces, func(x plugin.Space) bool {
+			return x.ID == sp && x.Tab() == tab.Record.SpaceTab() && (!x.Tab() || (x.Scope == plugin.ScopeProject) == (tab.Record.ProjectID != ""))
+		}) {
 			continue
 		}
 		go s.tabs.Close(tab.Record.ID) // Close writes to the holder, which a stuck program may not read
@@ -131,6 +227,15 @@ func (s *Server) closeStraySpaces() {
 type spaceParams struct {
 	Tab   string `json:"tab"`
 	Space string `json:"space"`
+}
+
+// ownSpace refuses space when it's a permanent tab of a float: A opens and
+// leaves those, and no tab of the bar has one.
+func (s *Server) ownSpace(space string) error {
+	if _, sp, ok := s.host.Catalogue().Space(space); ok && sp.Tab() {
+		return &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("%q is a tab of a float, not a tab's own space: use its command", space)}
+	}
+	return nil
 }
 
 // registerSpaceMethods adds space/open, space/close and space/hide. The host has
@@ -144,6 +249,9 @@ func (s *Server) registerSpaceMethods() {
 		}
 		owner, _, err := s.barTab(p.Tab)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.ownSpace(p.Space); err != nil {
 			return nil, err
 		}
 		if pl, _, ok := s.host.Catalogue().Space(p.Space); !ok || pl.Manifest.ID != c.Plugin {
@@ -169,6 +277,9 @@ func (s *Server) registerSpaceMethods() {
 		if err != nil {
 			return nil, err
 		}
+		if err := s.ownSpace(p.Space); err != nil {
+			return nil, err
+		}
 		if tab := s.tabs.spaceTab(owner.Record.ID, spaceOf(c.Plugin, p.Space)); tab != nil {
 			s.tabs.Close(tab.Record.ID)
 		}
@@ -181,6 +292,9 @@ func (s *Server) registerSpaceMethods() {
 		}
 		owner, _, err := s.barTab(p.Tab)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.ownSpace(p.Space); err != nil {
 			return nil, err
 		}
 		noSpace := &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no popover %q open", p.Space)}

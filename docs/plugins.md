@@ -127,6 +127,8 @@ inputSchema = "schemas/tally_send.json"
 | `[[spaces]]` | array | no | Kinds of space tab it adds: its program runs as a float of a tab |
 | `spaces.id` | string | yes | The plugin's `id`, or `<id>.<name>`. No panel, space or list of the plugin's has the same id |
 | `spaces.title` | string | yes | Its name in the space's row, at most 20 characters |
+| `spaces.kind` | string | no | `space` (the default), `popover` for a small float of `width` by `height` cells, or `tab` for a permanent tab of one of the two floats |
+| `spaces.scope` | string | for a tab | `global` or `project`: the float it's a tab of |
 | `spaces.icon` | string | yes | One character, one or two columns wide (`✎`, `📌`), shown before the title |
 | `spaces.command` | list of strings | yes | The program, looked up like `run.command` |
 | `[[lists]]` | array | no | Lists its commands drop, drawn by InOut like its own lists |
@@ -283,6 +285,30 @@ Its environment is a panel's (a tab's, the four plugin variables and the theme c
 
 `space/open` acts on the window the person last typed in: if that window is on the tab, it opens the space tab as a float, in place of any other that's open. While the person types in InOut itself (the palette, help, search, or a name in a row) it waits, and opens once they've finished and the window is on the tab. It waits in the same way while they type in an open float or in a session, until they've stopped for 5 seconds (Enter in the session as their last key doesn't make it wait), and while a tab they've asked for is still to come. The exception is a search that is previewing another tab: the window counts as on the previewed tab, so the space tab is started but not shown, and doesn't open when they go back. The call still succeeds. If several spaces and panels wait, only the last to ask opens. `space/close` closes the tab's space tab of that space, if it has one.
 
+### Permanent tabs of a float
+
+A space with `kind = "tab"` is a tab of one of InOut's two floats rather than of one of the person's tabs. `scope` says which: `"global"` for the global float, which has one of it, or `"project"` for each project's float, which has one for each project. It comes after InOut's own tabs and before the shells, with its `icon` and `title`, and InOut draws the frame around it. It takes no `width` or `height`.
+
+```toml
+[[spaces]]
+id = "decisions.overlay"
+title = "Decisions"
+icon = "◆"
+kind = "tab"
+scope = "global"
+command = ["bin/decisions", "tab"]
+```
+
+An InOut from before this kind refuses the whole manifest, saying the kind must be `"space"` or `"popover"`. It's an addition at API level 1, so `api` can't say that a plugin needs it: tell people to update InOut before the plugin.
+
+A command with this `space` opens the float on the tab, or closes the float when it's already on it. The plugin itself can't open it: `space/open`, `space/close` and `space/hide` refuse it with `-32003`. A program in one of the person's tabs still can, with the `space-open` call.
+
+Its environment is a space tab's without `INOUT_SPACE_OWNER`, plus `INOUT_SPACE_SCOPE` (`global` or `project`) and, in a project's float, `INOUT_SPACE_PROJECT` (the project's id). `INOUT_SPACE_DIR` is the project's InOut folder, or the plugin's folder for a global one. It starts when it's first shown and keeps running while it's out of sight and across a server restart. It closes when the plugin is removed, turned off or updated, or stops declaring it, and a project's closes when the project is archived. If its program stops while it shows, InOut starts it again once. If that one stops within 10 seconds the float closes.
+
+As it belongs to no tab, it's told which one it's over: `space/shown` goes to its plugin each time a window comes to show it, and again when the plugin starts, for any window showing it then.
+
+Every key but InOut's own goes to the program, Esc included. When Esc has nothing to close in it, the program says so with the `esc-unused` call on `INOUT_SOCKET`, and the float closes. It closes too when the program takes you to a session with the `goto` call. Its keys go in InOut's bottom bar with the `tab-hints` call rather than in the tab.
+
 ### Lists
 
 A list is dropped from the top centre of the tab area by a command with `list`, and drawn by InOut exactly like its own lists (the tab history, the notification list): the same box, colours and footer, moved through with the same keys (`j`/`k` or the arrows, counts, `gg`/`G`, `ctrl+u`/`ctrl+d`), and closed with Esc, a click outside it, or the prefix then the command's key again. The window drops it straight away from rows it already has, without asking the plugin.
@@ -401,6 +427,7 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
 | `window/focus` | `window`, `tab` (the tab the window moved to, under any float) | `tabs.read` |
+| `space/shown` | `space`, `window`, `tab` (the tab under the float, `""` with nothing open), `projectId` (`""` for a global one) | `tabs.read` |
 | `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since`, `float` | `tabs.read` |
 | `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, `float`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
@@ -493,6 +520,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/changed` | event | `tabs.read` |
 | `tab/closed` | event | `tabs.read` |
 | `window/focus` | event | `tabs.read` |
+| `space/shown` | event about its own | `tabs.read` |
 | `claude/state` | event | `tabs.read` |
 | `claude/sessionStart` | event | `claude.events` |
 | `claude/userPromptSubmit` | event | `claude.events` |

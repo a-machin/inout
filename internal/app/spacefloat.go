@@ -251,6 +251,10 @@ func (m *Model) spaceOwner() string {
 // toggleSpace runs a plugin's command that opens space: it closes when
 // it's the open float, and otherwise opens for spaceOwner's tab.
 func (m *Model) toggleSpace(space string) {
+	if scope, is := m.spaceScope(space); is {
+		m.ToggleScope(scope, space)
+		return
+	}
 	if f := m.openSpaceFloat(); f != nil && f.space == space {
 		m.CloseFloat()
 		return
@@ -388,11 +392,21 @@ func (m *Model) spaceFromServer(id string) {
 }
 
 // spaceHideFromServer closes the float on space tab id, which its plugin
-// asked for, when it's the open one. One that waits to open never does.
-func (m *Model) spaceHideFromServer(id string) {
+// asked for, when it's the open one. One that waits to open never does. A
+// plugin's tab in a float closes that float, as A went from it to tab to: now
+// when the window is there, else as it moves (movedUnder), so that nothing
+// typed lands in the tab it's leaving.
+func (m *Model) spaceHideFromServer(id, to string) {
 	m.dropWaiting(protocol.TypeSpace, id, "")
 	if f := m.openSpaceFloat(); f != nil && f.kind != spacePanel && f.tab == id {
 		m.CloseFloat()
+	} else if f := m.openScope(); f != nil && id != "" && f.Tab() == id {
+		if to != "" && to != m.focused {
+			f.leaving = to
+			return
+		}
+		m.typedAway() // the key that took A there isn't part of a sentence
+		m.dropFloats()
 	}
 }
 

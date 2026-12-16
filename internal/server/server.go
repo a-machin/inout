@@ -325,6 +325,7 @@ type Server struct {
 	deliveries   deliveries
 	watchers     watchers           // the Claude sessions waiting to be sent visible deliveries (watch.go)
 	focusSent    map[*client]string // the bar tab each window was last said to be on; under mu
+	ranPlugins   map[string]bool    // the plugins last seen running (startedShown); under mu
 	floatClaudes map[string]string  // each float's Claude as its owner's record shows it (claudeKey); under mu
 
 	// plugMu guards what plugins have pushed: decorations by tab, plugin
@@ -567,7 +568,7 @@ func (s *Server) registerTabCalls() {
 		}
 		return tab.Record.ID, nil
 	}
-	s.calls["goto"] = func(_ string, raw json.RawMessage) (any, error) {
+	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID string `json:"id"`
 		}
@@ -577,8 +578,13 @@ func (s *Server) registerTabCalls() {
 		if s.tabs.Get(a.ID) == nil {
 			return nil, fmt.Errorf("no tab has the id %s", a.ID)
 		}
+		w := s.lastUsed()
 		if err := s.goTo(a.ID); err != nil {
 			return nil, err
+		}
+		// A asked for it in a tab of a float, which would stay over where it went.
+		if r, ok := s.tabs.listedRecord(caller); ok && r.SpaceTab() && w != nil {
+			w.send(protocol.Message{Type: protocol.TypeSpaceHide, Tab: caller, Focused: s.lookTab(a.ID)})
 		}
 		return "ok", nil
 	}
@@ -594,6 +600,8 @@ func (s *Server) goTo(id string) error {
 	if r, ok := s.tabs.listedRecord(id); ok && r.FloatShell {
 		w.showShell(r)
 		return nil
+	} else if ok && r.SpaceTab() {
+		return fmt.Errorf("%s is a tab of a float: A opens it with its own key", r.Name)
 	}
 	// A window shows a float over its tab, so it goes to the tab.
 	id = s.lookTab(id)

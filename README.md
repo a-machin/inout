@@ -131,13 +131,13 @@ A session you've scrolled back stays where it is while you use the view beside i
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, notes, forum and board, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
-| `ctrl+shift+d` | Decisions overlay |
+| `ctrl+shift+d` | Decisions, in the global float |
 | `ctrl+t` | New shell in this project |
 | `ctrl+shift+t` | Reopen the session that closed last |
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
-The prefix then `c` opens a new Claude session, and the prefix then `D` shows the decisions as a big picture, in a float.
+The prefix then `c` opens a new Claude session, and the prefix then `D` opens Decisions in the global float, as `ctrl+shift+d` does.
 
 ### Everything else
 
@@ -178,7 +178,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | --- | --- |
 | `space` | The top-level harness as a float, inside a project too (again to put it away) |
 | `\|` | Global float |
-| `N` | Notifications: the list of past toasts and notes |
+| `N` | Notifications: today's, in the global float |
 | `g` | Go to what needs me |
 | `:` or `/` | Command palette |
 | `J` / `K` | Step projects: next / previous in column 1 |
@@ -234,11 +234,11 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 
 #### Plugins
 
-The keys of plugins you've installed, unless they name one of the groups above. The decisions plugin has one:
+The keys of plugins you've installed. The decisions plugin has one, which the menu shows under Global:
 
 | Key | Action |
 | --- | --- |
-| `D` | Decisions, big picture, as a float |
+| `D` | Decisions, in the global float |
 
 Any other direct key after the prefix is sent to the tab. While the project float or the global float is open, the prefix then `x` closes the shell or pin showing in it, not the tab under it.
 
@@ -368,7 +368,9 @@ When Claude wants to show you a file (a plan to approve, say) it runs `inout off
 
 When another session needs you, flags itself or finishes, a toast shows at the top right of the terminal for 4 s: a purple edge, the session's name with what happened, and the message under it. It doesn't dim anything or take keys. A click on it goes there. Plugins' toasts look the same, titled with the plugin's name. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's session while one shows, otherwise round the sessions waiting on you, longest first, other than the one you're on. A Claude waiting in a float's shell is one of them, and opens in that float. The Everything block lists them all, longest waiting first. Opening InOut goes straight to the session that's been waiting longest, or to the main harness when none is.
 
-To go back to one you missed, the prefix then `N` (or "Notifications" in the palette, or the 🔔 row in the Everything block) shows today's notifications at the top right of the terminal, in two groups: NEEDS YOU, and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum. The list never takes keys: click a row to go to its session, and `ctrl+shift+g` while it shows goes to the top unread one that needs you. An entry counts as read once you've been to its session, and the 🔔 row counts the unread ones. The prefix then `N` again hides it, and so does going to another session. A session that has closed says so.
+To go back to one you missed, the prefix then `N` (or "Notifications" in the palette, or the 🔔 row in the Everything block) opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum. `j`/`k` or the arrows move, `enter` or a click goes to the row's session, and `esc` closes the float. `ctrl+shift+g` while it shows goes to the top unread one that needs you. An entry counts as read once you've been to its session, and the 🔔 row counts the unread ones. The prefix then `N` again closes it too. A session that has closed says so.
+
+With the decisions plugin installed, the float has a Decisions tab after it: the ◆ row in the Everything block, `ctrl+shift+d` and the prefix then `D` all open it. It's where you read and answer what your sessions have asked, and its row says how many are waiting. An answer you've half typed is still there when you come back. A decisions plugin from before this keeps its overlay and its big picture on the same keys.
 
 The prefix then `H` (or "Tab history" in the palette) drops the recently closed tabs from the top centre the same way, newest first: when it closed (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name, and its folder. The same keys move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs".
 

@@ -115,7 +115,7 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if from.FloatShell {
+		if from.FloatShell || from.SpaceTab() {
 			tab := s.tabs.Get(caller)
 			if tab == nil {
 				return nil, fmt.Errorf("no tab has the id %s", caller)

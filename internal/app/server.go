@@ -140,7 +140,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeSpace:
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:
-		m.spaceHideFromServer(msg.Tab)
+		m.spaceHideFromServer(msg.Tab, msg.Focused)
 	case protocol.TypeShell:
 		m.shellFromServer(msg.Tab)
 	case protocol.TypeEscUnused:
@@ -180,6 +180,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
 		m.harnessArrived(msg)
+	case protocol.TypeSpaceTab:
+		m.scopeArrived(msg.ID, msg.Tab)
 	case protocol.TypeForum, protocol.TypeBoard, protocol.TypeNotes:
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeInfo:
@@ -227,7 +229,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	for _, t := range list {
 		if t.PanelOf != "" {
 			m.panelTabs = append(m.panelTabs, t) // never an ordinary tab
-		} else if t.FloatOf != "" || t.FloatShell {
+		} else if t.FloatOf != "" || t.FloatShell || isSpaceTab(t) {
 			m.floats = append(m.floats, t)
 		} else {
 			m.allTabs = append(m.allTabs, t)

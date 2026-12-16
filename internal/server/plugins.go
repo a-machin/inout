@@ -281,6 +281,45 @@ func (s *Server) focusMoved(c *client, focused string) {
 	s.host.Event("window/focus", map[string]any{"window": c.name, "tab": id})
 }
 
+// spaceShown tells a plugin, as space/shown, that window c has come to show
+// tab id when that's the plugin's permanent tab of a float: the window, and
+// the tab of the bar under the float ("" for none). It's said every time, where
+// window/focus is only when that tab changes.
+func (s *Server) spaceShown(c *client, id string) {
+	r, ok := s.tabs.listedRecord(id)
+	if !ok || !r.SpaceTab() {
+		return
+	}
+	under := c.on(id)
+	if u, ok := s.tabs.listedRecord(under); !ok || !u.InBar() {
+		under = ""
+	}
+	of, sp, _ := strings.Cut(r.Space, "/")
+	s.host.EventTo(of, "space/shown", map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID})
+}
+
+// startedShown is spaceShown again, to each plugin that has started since it
+// was last called, for what every window shows now: it heard none of it.
+func (s *Server) startedShown() {
+	running := map[string]bool{}
+	for _, p := range s.host.Catalogue().Plugins {
+		if st, _ := s.host.State(p.Manifest.ID); st == plugin.StateRunning {
+			running[p.Manifest.ID] = true
+		}
+	}
+	s.mu.Lock()
+	was := s.ranPlugins
+	s.ranPlugins = running
+	s.mu.Unlock()
+	for _, c := range s.windows() {
+		id := c.focusedNow()
+		r, ok := s.tabs.listedRecord(id)
+		if of, _, _ := strings.Cut(r.Space, "/"); ok && running[of] && !was[of] {
+			s.spaceShown(c, id)
+		}
+	}
+}
+
 // registerPluginCalls adds the ops inout plugin uses.
 func (s *Server) registerPluginCalls() {
 	s.calls["plugins-changed"] = func(_ string, raw json.RawMessage) (any, error) {
@@ -308,6 +347,7 @@ func (s *Server) registerPluginCalls() {
 			s.host.SetReserved(plugin.ReservedFor(set))
 		}
 		s.host.Reload(reg, a.Restart...)
+		s.closeOldSpaceTabs(a.Restart)
 		return "ok", nil
 	}
 	s.calls["plugin-status"] = func(string, json.RawMessage) (any, error) {
@@ -778,7 +818,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 		}
 		for _, sp := range p.Spaces {
 			info.Spaces = append(info.Spaces, protocol.PluginSpace{ID: sp.ID, Title: pluginText(sp.Title), Icon: sp.Icon,
-				Kind: sp.Kind, Width: sp.Width, Height: sp.Height})
+				Kind: sp.Kind, Width: sp.Width, Height: sp.Height, Scope: sp.Scope, Plugin: id})
 		}
 		for _, l := range p.Lists {
 			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty), MarkKey: l.MarkKey}
@@ -816,6 +856,7 @@ func (s *Server) pluginsChanged() {
 	s.closeStrayPanels()
 	s.closeStraySpaces()
 	s.sendPluginsTo(s.clientsNow())
+	s.startedShown()
 }
 
 // closeStrayPanels closes every panel tab whose plugin isn't in the

@@ -3,10 +3,10 @@
 │ ⌂││                                                                                              │
 │ ━││╭ Global › Main harness  ^space ─────────────────────────────────────────────────────────╮    │
 │ ◌│││ 1 ✳ │> what's everyone waiting on?                                                     │    │
-│▎●│││     │                                                                                  │    │
+│▎●│││ 2 🔔│                                                                                  │    │
 │ ◌│││     │⏺ Two sessions need you:                                                          │    │
-│ ◌│││ +   │                                                                                  │    │
-│ ━│││     │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.            │    │
+│ ◌│││     │                                                                                  │    │
+│ ━│││ +   │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.            │    │
 │ ◌│││     │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.             │    │
 │ ◌│││     │                                                                                  │    │
 │ ◌│││     │  Eleven others are working and don't need anything.                              │    │
@@ -37,4 +37,4 @@
 │  ││╰────────────────────────────────────────────────────────────────────────────────────────╯    │
 │  ││                                                                                              │
 ╰──╯╰──────────────────────────────────────────────────────────────────────────────────────────────╯
-^t new shell · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^| close  ● 2 waiting ^⇧g next
+^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^| close  ● 2 waiting ^⇧g next

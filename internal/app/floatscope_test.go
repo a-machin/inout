@@ -261,7 +261,7 @@ func TestSwapDropsHeldKeys(t *testing.T) {
 		on         string
 	}{
 		"the other float": {away: func(h *harness) { h.press(`ctrl+\`) }, on: "am"},
-		"another tab":     {away: func(h *harness) { h.press("ctrl+shift+n") }},
+		"another tab":     {away: func(h *harness) { h.press("ctrl+shift+p") }},
 	} {
 		h := listWindow(t, "a1")
 		ask := askedHarness(t, h, "ctrl+|")
@@ -628,6 +628,9 @@ func TestNextPreviousAndNumbers(t *testing.T) {
 		t.Errorf("told they show %d and %d times, want 2 and 3", pages["one"].shown, pages["two"].shown)
 	}
 	// With only the one tab there's nowhere to go, and the bottom bar says so.
+	was := permanentTabs[GlobalFloat]
+	t.Cleanup(func() { permanentTabs[GlobalFloat] = was })
+	permanentTabs[GlobalFloat] = was[:1]
 	h.press("ctrl+|", "ctrl+shift+n")
 	wantScope(t, h, "next with one tab", GlobalFloat, "harness")
 	if h.m.notice != "The global float has only this tab" {
@@ -875,13 +878,13 @@ func TestScopeHints(t *testing.T) {
 	window := h.m.terminalHints()
 	h.press("ctrl+|")
 	newShell := Hint{Key: "^t", Label: "new shell", Action: keys.NewTab}
-	if got, want := h.m.barHints(), append(append([]Hint{newShell}, window...), Hint{Key: "^|", Label: "close", Action: keys.GlobalFloat}); !slices.Equal(got, want) {
+	next, previous := Hint{Key: "^⇧n", Label: "next tab", Action: keys.NextTab}, Hint{Key: "^⇧p", Label: "previous", Action: keys.PrevTab}
+	if got, want := h.m.barHints(), append(append([]Hint{newShell, next, previous}, window...), Hint{Key: "^|", Label: "close", Action: keys.GlobalFloat}); !slices.Equal(got, want) {
 		t.Errorf("hints %+v, want %+v", got, want)
 	}
 	addPages(t, ProjectFloat, "one")
 	h.m.OpenScope(ProjectFloat, "one")
-	want := append(append([]Hint{{Key: "p", Label: "page's"}, newShell, {Key: "^⇧n", Label: "next tab", Action: keys.NextTab},
-		{Key: "^⇧p", Label: "previous", Action: keys.PrevTab}}, window...), Hint{Key: `^\`, Label: "close", Action: keys.Float})
+	want := append(append([]Hint{{Key: "p", Label: "page's"}, newShell, next, previous}, window...), Hint{Key: `^\`, Label: "close", Action: keys.Float})
 	if got := h.m.barHints(); !slices.Equal(got, want) {
 		t.Errorf("hints %+v, want %+v", got, want)
 	}

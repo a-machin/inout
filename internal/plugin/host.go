@@ -583,7 +583,13 @@ type PerPlugin func(plugin string) any
 // Event sends event name to every running plugin that subscribed to it and
 // holds its permission, and starts each idle one activated by it. Never
 // blocks.
-func (h *Host) Event(name string, params any) {
+func (h *Host) Event(name string, params any) { h.event("", name, params) }
+
+// EventTo is Event for plugin id alone.
+func (h *Host) EventTo(id, name string, params any) { h.event(id, name, params) }
+
+// event is Event for plugin only, or for every plugin when that's "".
+func (h *Host) event(only, name string, params any) {
 	perm, known := EventPermission[name]
 	if !known {
 		return
@@ -592,7 +598,7 @@ func (h *Host) Event(name string, params any) {
 	launched := false
 	for _, p := range h.cat.Plugins {
 		hs := h.plugins[p.Manifest.ID]
-		if hs == nil {
+		if hs == nil || only != "" && p.Manifest.ID != only {
 			continue
 		}
 		allowed := permitted(hs.p.Installed.Granted, perm)

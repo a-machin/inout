@@ -116,13 +116,20 @@ type AgentNotes struct {
 	Cleared []string `json:"cleared,omitempty"`
 }
 
+// SpaceTab reports whether the tab is a plugin's permanent tab of a float:
+// its space, belonging to no tab. With a ProjectID it's in that project's
+// float, and without in the global one.
+func (r TabRecord) SpaceTab() bool { return r.Space != "" && r.FloatOf == "" && r.Kind != "notes" }
+
 // InBar reports whether the tab shows in the bar: it is neither a floating
-// terminal, whether a tab's or a float's own shell, nor a plugin's panel.
-func (r TabRecord) InBar() bool { return r.FloatOf == "" && r.PanelOf == "" && !r.FloatShell }
+// terminal, whether a tab's or a float's own, nor a plugin's panel.
+func (r TabRecord) InBar() bool {
+	return r.FloatOf == "" && r.PanelOf == "" && !r.FloatShell && !r.SpaceTab()
+}
 
 // InFloat reports whether the tab is a floating terminal: a tab's (FloatOf),
-// or a float's own shell.
-func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell }
+// or a float's own shell or plugin's tab.
+func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell || r.SpaceTab() }
 
 // Opener is the tab, and the Claude session in it, that opened another tab,
 // or the plugin that did (tab/open), whose id is Plugin.

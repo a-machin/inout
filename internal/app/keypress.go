@@ -389,7 +389,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
 	case keys.Notifications:
-		m.toggleNotifications()
+		return m.ToggleScope(GlobalFloat, notesTab)
 	case keys.TabHistory:
 		m.openTabHistory()
 	case keys.Settings:

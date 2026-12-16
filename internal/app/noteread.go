@@ -129,8 +129,8 @@ func (m *Model) notesWatched(list []protocol.Notification) bool {
 
 // notesOnSelect is told whenever the selection changes. When the open
 // session changes it counts both the one left and the one reached as
-// visited now (what came in while you were on the first was seen), saves
-// that, and hides the list. A change of scope or project alone does
+// visited now (what came in while you were on the first was seen) and saves
+// that. A change of scope or project alone does
 // nothing, and neither does an empty id.
 func (m *Model) notesOnSelect(prev, now Selection) {
 	if now.Tab == prev.Tab {
@@ -143,7 +143,6 @@ func (m *Model) notesOnSelect(prev, now Selection) {
 		}
 	}
 	m.saveReads()
-	m.hideNotifications()
 }
 
 // looking is what A is looking at: the open session, and the harness or

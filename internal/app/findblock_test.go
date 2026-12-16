@@ -1638,7 +1638,7 @@ func TestSearchClosesForANotification(t *testing.T) {
 				{At: col1Now.UnixMilli(), Tab: "5j1", Name: "5J1 Esc back", Kind: protocol.NotifyNeedsYou, Text: "which one?"},
 			}})
 			r := noteListAt(h)
-			h.clicked(r.X+3, r.Y+2)
+			h.clicked(r.X+3, r.Y+1)
 		} else {
 			h.m.startToast(&toast{tab: "5j1", kind: toastDone, until: h.m.now().Add(time.Hour)})
 			r := toastAt(h)

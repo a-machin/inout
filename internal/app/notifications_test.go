@@ -69,14 +69,13 @@ func noteListHarness(t *testing.T) *harness {
 
 // noteListAt is where the list is drawn, empty when it isn't.
 func noteListAt(h *harness) Rect {
-	if h.m.notes == nil {
+	if !h.m.notesShowing() {
 		return Rect{}
 	}
-	return h.m.overlayRect(h.m.notes)
+	return h.m.openScope().Inner(h.m)
 }
 
-// noteListLines are the list's lines as drawn: its top edge, the rows inside
-// (the border cut) and its bottom edge.
+// noteListLines are the list's lines as drawn, down to the last with anything.
 func noteListLines(t *testing.T, h *harness) []string {
 	t.Helper()
 	r := noteListAt(h)
@@ -84,12 +83,11 @@ func noteListLines(t *testing.T, h *harness) []string {
 		t.Fatalf("no list in\n%s", h.plain())
 	}
 	var out []string
-	for i, l := range strings.Split(h.plain(), "\n")[r.Y : r.Y+r.H] {
-		row := ansi.Cut(l, r.X, r.X+r.W)
-		if i > 0 && i < r.H-1 {
-			row = strings.TrimSuffix(strings.TrimPrefix(row, "│"), "│")
-		}
-		out = append(out, strings.TrimRight(strings.TrimSpace(row), " "))
+	for _, l := range strings.Split(h.plain(), "\n")[r.Y : r.Y+r.H] {
+		out = append(out, strings.TrimSpace(ansi.Cut(l, r.X, r.X+r.W)))
+	}
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
 	}
 	return out
 }
@@ -120,47 +118,123 @@ func TestPrefixNTogglesTheList(t *testing.T) {
 	if h.m.mode != modeTab {
 		t.Fatalf("the list is a mode: %v", h.m.mode)
 	}
-	r := noteListAt(h)
-	_, term := h.m.floatAreas()
-	if r.X+r.W != term.X+term.W-1 || r.Y != term.Y {
-		t.Errorf("the list is at %+v in the terminal %+v: want its top right, one column in from the border", r, term)
+	if got := scopeTitle(h); !strings.Contains(got, "Global › Notifications") {
+		t.Errorf("the title: %s", got)
 	}
 	h.press("ctrl+b", "N")
-	if h.m.notesShowing() || noteListAt(h).W != 0 || strings.Contains(h.plain(), "NOTIFICATIONS") {
+	if h.m.notesShowing() || noteListAt(h).W != 0 || strings.Contains(h.plain(), "NEEDS YOU") {
 		t.Fatalf("prefix N again left it up:\n%s", h.plain())
 	}
 }
 
-func TestListNeverTakesKeys(t *testing.T) {
+// notesOn is what the selected row says, "" for none.
+func notesOn(h *harness) string {
+	lines := h.m.notesLines()
+	if i := h.m.notesSelected(lines); i >= 0 {
+		return noteRowText(lines[i])
+	}
+	return ""
+}
+
+// wantNotesOn checks which row is selected, and that it's drawn so.
+func wantNotesOn(t *testing.T, h *harness, when, text string) {
+	t.Helper()
+	if got := notesOn(h); !strings.Contains(got, text) {
+		t.Fatalf("%s: on %q, want %q", when, got, text)
+	}
+	r, y := noteListAt(h), noteListRowAt(t, h, text)
+	if c := screenOfView(h).CellAt(r.X+3, y); c == nil || !sameColour(c.Style.Bg, h.m.theme.Selected) {
+		t.Errorf("%s: the row isn't drawn as selected", when)
+	}
+}
+
+// The list takes every key but InOut's own: j/k and the arrows go from entry
+// to entry, past the headings, enter goes to the one selected and esc closes
+// the float.
+func TestListKeys(t *testing.T) {
 	h := noteListHarness(t)
 	h.m.Focus(BlockTerminal)
 	h.press("ctrl+b", "N")
-	block, sel := h.m.FocusedBlock(), h.m.Selection()
 	h.srv.take()
-	h.press("a", "b", "c", "esc")
-	var got []rune
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeKey && m.Tab == "d" && m.Key != nil {
-			got = append(got, m.Key.Code)
+	wantNotesOn(t, h, "opened", "README flagged you")
+	for _, step := range []struct{ key, want string }{
+		{"k", "README flagged you"}, {"j", "access logs PR"}, {"down", "ring buffer finished"}, {"j", "Tally build passed"},
+		{"up", "ring buffer finished"}, {"k", "access logs PR"}, {"G", "zsh started"}, {"j", "zsh started"}, {"g", "README flagged you"},
+		{"end", "zsh started"}, {"home", "README flagged you"}, {"pgdown", "zsh started"}, {"pgup", "README flagged you"}, {"x", "README flagged you"},
+	} {
+		h.press(step.key)
+		wantNotesOn(t, h, step.key, step.want)
+	}
+	if to := keysTo(h.srv.take()); len(to) > 0 {
+		t.Errorf("keys went to %q", to)
+	}
+	h.press("esc")
+	wantNone(t, h, "esc")
+	if h.m.Selection().Tab != "d" || h.m.FocusedBlock() != BlockTerminal {
+		t.Errorf("esc left A on %+v, %v", h.m.Selection(), h.m.FocusedBlock())
+	}
+	h.press("ctrl+b", "N", "j", "j", "enter")
+	wantNone(t, h, "enter")
+	if h.m.Selection().Tab != "b" {
+		t.Errorf("enter went to %q, want b", h.m.Selection().Tab)
+	}
+}
+
+// The entry selected stays selected as others arrive above it, and when it
+// goes the one in its place is.
+func TestListSelectionFollowsItsEntry(t *testing.T) {
+	h := noteListHarness(t)
+	h.press("ctrl+b", "N", "j", "j")
+	wantNotesOn(t, h, "two down", "ring buffer finished")
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+		{At: noteAt(3, 13, 59), Kind: protocol.NotifyInOut, Plugin: "InOut", Text: "plugins reloaded"}}})
+	wantNotesOn(t, h, "another arrived", "ring buffer finished")
+	h.press("k", "k")
+	wantNotesOn(t, h, "up past the new one", "access logs PR")
+	// Its session no longer waits, so its row goes.
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: []protocol.TabInfo{{ID: "d", Name: "zsh", Kind: "shell"}}})
+	if got := notesOn(h); got == "" {
+		t.Error("nothing is selected with entries left")
+	}
+	h.press("ctrl+b", "N", "ctrl+b", "N")
+	if h.m.notes.at != 1 {
+		t.Errorf("opened again it's on line %d, want the first entry", h.m.notes.at)
+	}
+}
+
+// The selected entry is in view however far A goes.
+func TestListKeepsTheSelectionInView(t *testing.T) {
+	h := noteListHarness(t)
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: manyNotes(60)})
+	h.press("ctrl+b", "N")
+	for range 40 {
+		h.press("j")
+		wantNotesOn(t, h, "going down", notesOn(h))
+	}
+	for range 40 {
+		h.press("k")
+		wantNotesOn(t, h, "going up", notesOn(h))
+	}
+	if h.m.notes.scroll != 0 {
+		t.Errorf("at the top it's scrolled %d, so the heading is out of view", h.m.notes.scroll)
+	}
+}
+
+// notesRowTitle is what the tab's row in the float says.
+func notesRowTitle(h *harness) string {
+	for _, r := range h.m.openScope().rows(h.m) {
+		if r.Key == notesTab {
+			return r.Title
 		}
 	}
-	if string(got) != "abc"+string(rune(27)) {
-		t.Fatalf("the terminal got %q, want abc and esc", string(got))
-	}
-	if h.m.FocusedBlock() != block || h.m.Selection() != sel || h.m.mode != modeTab || !h.m.notesShowing() {
-		t.Fatalf("typing moved focus to %v, selection to %+v, mode to %v or hid the list", h.m.FocusedBlock(), h.m.Selection(), h.m.mode)
-	}
+	return ""
 }
 
 func TestListTitleCountsUnread(t *testing.T) {
 	h := noteListHarness(t)
 	h.press("ctrl+b", "N")
-	lines := noteListLines(t, h)
-	if !strings.Contains(lines[0], "NOTIFICATIONS · 4 new") || !strings.Contains(lines[0], "click to go") {
-		t.Fatalf("title %q", lines[0])
-	}
-	if !strings.Contains(lines[len(lines)-1], "^⇧g go to top · ^b N hide") {
-		t.Fatalf("footer %q", lines[len(lines)-1])
+	if got := notesRowTitle(h); got != "Notifications 4" {
+		t.Fatalf("its row says %q", got)
 	}
 	if n := h.m.notesUnread(); n != 4 {
 		t.Fatalf("the bell counts %d while the list is up, want 4 as the title does", n)
@@ -266,7 +340,7 @@ func TestListClickGoesAndHides(t *testing.T) {
 	if h.m.FocusedBlock() != BlockTerminal {
 		t.Fatalf("focus is on %v, want the terminal", h.m.FocusedBlock())
 	}
-	if h.m.notesShowing() || strings.Contains(h.plain(), "NOTIFICATIONS") {
+	if h.m.notesShowing() || strings.Contains(h.plain(), "NEEDS YOU") {
 		t.Fatal("the list stayed after going")
 	}
 	for _, row := range noteRows(h.m.noteInput()) {
@@ -332,9 +406,6 @@ func TestListWheelScrolls(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: manyNotes(60)})
 	h.press("ctrl+b", "N")
 	r := noteListAt(h)
-	if r.H > h.m.shellLayout().Term.H-2 {
-		t.Fatalf("the list is %d rows in a terminal %d tall", r.H, h.m.shellLayout().Term.H)
-	}
 	if strings.Contains(h.plain(), "line 59") {
 		t.Fatal("the last row shows before scrolling")
 	}
@@ -342,8 +413,8 @@ func TestListWheelScrolls(t *testing.T) {
 	for range 3 {
 		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelDown})
 	}
-	if h.m.notes.scroll != 3 {
-		t.Fatalf("scrolled %d, want 3", h.m.notes.scroll)
+	if h.m.notes.scroll != 3*wheelLines {
+		t.Fatalf("scrolled %d, want %d", h.m.notes.scroll, 3*wheelLines)
 	}
 	if h.m.scroll.on {
 		t.Fatal("the wheel over the list scrolled the terminal under it")
@@ -369,29 +440,6 @@ func TestListWheelScrolls(t *testing.T) {
 	}
 	if h.m.notes.scroll != 0 {
 		t.Fatalf("scrolled %d past the top", h.m.notes.scroll)
-	}
-	// Away from the list the same wheel scrolls the terminal.
-	h.update(tea.MouseWheelMsg{X: r.X - 10, Y: r.Y + 3, Button: tea.MouseWheelUp})
-	if !h.m.scroll.on {
-		t.Fatal("the wheel beside the list didn't scroll the terminal")
-	}
-}
-
-func TestListWheelWithAFloatOpenStaysOnTheList(t *testing.T) {
-	h := noteListHarness(t)
-	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: manyNotes(60)})
-	h.m.OpenFloat(&testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return inset(term) }})
-	h.press("ctrl+b", "N")
-	r := noteListAt(h)
-	h.srv.take()
-	h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelDown})
-	if h.m.notes.scroll != 1 {
-		t.Fatalf("scrolled %d, want 1", h.m.notes.scroll)
-	}
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeWheel {
-			t.Fatalf("the wheel reached a tab under the list: %+v", m)
-		}
 	}
 }
 
@@ -433,19 +481,19 @@ func TestListShowingMarksTablessShown(t *testing.T) {
 	if c := buf.CellAt(r.X+5, y); c == nil || c.Style.Attrs&uv.AttrBold == 0 {
 		t.Fatalf("the plugin row isn't bold while the list is up: %+v", c)
 	}
-	if !strings.Contains(noteListLines(t, h)[0], "4 new") {
-		t.Fatalf("title %q", noteListLines(t, h)[0])
+	if !strings.Contains(notesRowTitle(h), " 4") {
+		t.Fatalf("title %q", notesRowTitle(h))
 	}
 	// One that arrives while it's up is bold too, and counts as shown.
 	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
 		{At: noteAt(3, 13, 59), Kind: protocol.NotifyInOut, Plugin: "InOut", Text: "plugins reloaded"}}})
-	if h.m.reads.Shown != noteAt(3, 13, 59) || !strings.Contains(noteListLines(t, h)[0], "5 new") {
-		t.Fatalf("shown %d, title %q", h.m.reads.Shown, noteListLines(t, h)[0])
+	if h.m.reads.Shown != noteAt(3, 13, 59) || !strings.Contains(notesRowTitle(h), " 5") {
+		t.Fatalf("shown %d, title %q", h.m.reads.Shown, notesRowTitle(h))
 	}
 	// Showing it again, the first batch is read.
 	h.press("ctrl+b", "N", "ctrl+b", "N")
-	if !strings.Contains(noteListLines(t, h)[0], "3 new") {
-		t.Fatalf("title %q after showing again", noteListLines(t, h)[0])
+	if !strings.Contains(notesRowTitle(h), " 3") {
+		t.Fatalf("title %q after showing again", notesRowTitle(h))
 	}
 }
 
@@ -461,32 +509,26 @@ func TestListShowingMergesWhatAnotherWindowSaved(t *testing.T) {
 	if h.m.reads.Visited["b"] != noteAt(3, 13, 55) {
 		t.Fatalf("visited %v", h.m.reads.Visited)
 	}
-	if !strings.Contains(noteListLines(t, h)[0], "3 new") {
-		t.Fatalf("title %q: b's entry should be read", noteListLines(t, h)[0])
+	if !strings.Contains(notesRowTitle(h), " 3") {
+		t.Fatalf("title %q: b's entry should be read", notesRowTitle(h))
 	}
 }
 
-func TestListDoesntCloseAFloat(t *testing.T) {
+// Another float gives way to it, and the global float's other tabs are a key
+// away.
+func TestListTakesAFloatsPlace(t *testing.T) {
 	h := noteListHarness(t)
 	f := &testFloat{name: "f", pass: map[string]bool{"ctrl+b": true}, at: func(window, term Rect) Rect { return inset(term) }}
 	h.m.OpenFloat(f)
-	// With a float up the prefix still runs, and the list shows over it.
 	h.press("ctrl+b", "N")
-	if h.m.OpenFloatNow() != f || f.closed != 0 || !h.m.notesShowing() {
-		t.Fatalf("float %v closed %d, list showing %v", h.m.OpenFloatNow(), f.closed, h.m.notesShowing())
+	wantScope(t, h, "prefix N", GlobalFloat, notesTab)
+	if f.closed != 1 {
+		t.Errorf("the other float closed %d times, want 1", f.closed)
 	}
-	if !strings.Contains(h.plain(), "NOTIFICATIONS") {
-		t.Fatalf("the list isn't drawn over the float:\n%s", h.plain())
-	}
-	// Keys still go to the float.
-	h.press("x")
-	if len(f.keys) == 0 || f.keys[len(f.keys)-1] != "x" {
-		t.Fatalf("the float got %q", f.keys)
-	}
-	h.press("ctrl+b", "N")
-	if h.m.OpenFloatNow() != f || f.closed != 0 {
-		t.Fatal("hiding the list closed the float")
-	}
+	h.press("ctrl+b", "1")
+	wantScope(t, h, "prefix 1", GlobalFloat, "harness")
+	h.press("ctrl+b", "2")
+	wantScope(t, h, "prefix 2", GlobalFloat, notesTab)
 }
 
 func TestCtrlShiftGFromListGoesToTopUnreadNeedsYou(t *testing.T) {
@@ -710,12 +752,12 @@ func TestNotificationsFloorIsSharedBetweenWindows(t *testing.T) {
 func TestForumRowKeepsItsProject(t *testing.T) {
 	h := noteListHarness(t)
 	row := noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 3, Project: "Cloud Console access control", At: noteAt(3, 13, 50), ForumProject: "p"}
-	line := ansi.Strip(h.m.noteLine(row, 52))
+	line := ansi.Strip(h.m.noteLine(row, 52, false))
 	if !strings.Contains(line, "# 3 forum posts · Cloud Console access control") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
 		t.Fatalf("full width: %q", line)
 	}
 	row.Project = strings.Repeat("long project ", 8)
-	line = ansi.Strip(h.m.noteLine(row, 52))
+	line = ansi.Strip(h.m.noteLine(row, 52, false))
 	if !strings.Contains(line, "# 3 forum posts · long project") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") || ansi.StringWidth(line) != 52 {
 		t.Fatalf("cut: %q", line)
 	}
@@ -724,19 +766,19 @@ func TestForumRowKeepsItsProject(t *testing.T) {
 func TestRowKeepsItsProjectWhenTheWholeRowFits(t *testing.T) {
 	h := noteListHarness(t)
 	row := noteRow{Glyph: "✓", Kind: protocol.NotifyDone, Who: "5J1", What: "Claude has finished", Project: "Cloud Console access control", At: noteAt(3, 13, 50)}
-	line := ansi.Strip(h.m.noteLine(row, 60))
+	line := ansi.Strip(h.m.noteLine(row, 60, false))
 	if !strings.Contains(line, "✓ 5J1 finished · Cloud Console access control") || strings.Contains(line, "…") {
 		t.Fatalf("fits: %q", line)
 	}
 	// Not quite: the project is cut first, the text and time stay.
 	row.What = "wants to run make test"
 	row.Kind = protocol.NotifyNeedsYou
-	line = ansi.Strip(h.m.noteLine(row, 52))
+	line = ansi.Strip(h.m.noteLine(row, 52, false))
 	if !strings.Contains(line, "5J1 wants to run make test · Cloud") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
 		t.Fatalf("project cut first: %q", line)
 	}
 	// With under 6 columns of it left it goes, and the text is cut instead.
-	line = ansi.Strip(h.m.noteLine(row, 32))
+	line = ansi.Strip(h.m.noteLine(row, 32, false))
 	if strings.Contains(line, " · ") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
 		t.Fatalf("project dropped: %q", line)
 	}
@@ -839,61 +881,6 @@ func TestForumRowLeavesThePrefix(t *testing.T) {
 	}
 }
 
-// The palette is drawn over the list, so its cursor shows there.
-// The list isn't drawn while the palette or help is open, as both are typed
-// into: it comes back after, and what came meanwhile wasn't shown.
-func TestListGivesWayToThePaletteAndHelp(t *testing.T) {
-	for _, key := range []string{"ctrl+alt+p", "ctrl+shift+?"} {
-		h := noteStart(t, Options{Settings: testSettings(t)}, 80, 24, noteTabs())
-		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
-		h.m.set.Motion = "off"
-		h.press("ctrl+b", "N")
-		h.press(key)
-		if h.m.OpenFloatNow() == nil {
-			t.Fatalf("%s opened no float", key)
-		}
-		if r := noteListAt(h); r.W != 0 {
-			t.Fatalf("%s: the list is drawn at %+v", key, r)
-		}
-		shown := h.m.reads.Shown
-		h.m.notesMarkShown()
-		if h.m.reads.Shown != shown {
-			t.Fatalf("%s: entries counted as shown under the float", key)
-		}
-		h.m.CloseFloat()
-		if r := noteListAt(h); r.W == 0 {
-			t.Fatalf("%s: the list didn't come back", key)
-		}
-	}
-}
-
-// An entry with no session that came while the palette was over the list
-// counts as shown once the list is back, not when a pick in the palette
-// takes the list down with it.
-func TestEntryUnderThePaletteCountsWhenTheListIsBack(t *testing.T) {
-	for _, back := range []bool{true, false} {
-		h := noteStart(t, Options{Settings: testSettings(t)}, 80, 24, noteTabs())
-		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: noteListHistory()})
-		h.m.set.Motion = "off"
-		h.press("ctrl+b", "N", "ctrl+alt+p")
-		e := protocol.Notification{At: max(h.m.reads.Shown, h.m.reads.Seen) + 1000, Kind: protocol.NotifyPlugin, Name: "tally", Text: "over budget"}
-		h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{e}})
-		if back {
-			h.m.CloseFloat()
-			h.update(nil)
-		} else {
-			h.typed(h.m.allTabs[1].Name)
-			h.press("enter")
-		}
-		if h.m.paletteUp() || h.m.notesShowing() != back {
-			t.Fatalf("back %v: palette %v, list %v", back, h.m.paletteUp(), h.m.notesShowing())
-		}
-		if got := h.m.reads.read(e, ""); got != back {
-			t.Fatalf("back %v: read %v", back, got)
-		}
-	}
-}
-
 func TestNoTabListYetDoesntMakeEverySessionLookClosed(t *testing.T) {
 	rows := noteRows(noteInput{
 		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "t1"}},
@@ -953,11 +940,6 @@ func TestListCoversTheTerminalCursor(t *testing.T) {
 	if c := h.m.View().Cursor; c != nil {
 		t.Fatalf("a cursor shows under the list at %d,%d", c.X, c.Y)
 	}
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "d", Rows: 26, Full: true,
-		Lines: map[int]string{0: "x"}, Cursor: &protocol.Cursor{X: 3, Y: 2}})
-	if c := h.m.View().Cursor; c == nil {
-		t.Fatal("the cursor beside the list went too")
-	}
 }
 
 func TestListClickAfterScrollingGoesToTheRowClicked(t *testing.T) {
@@ -974,7 +956,7 @@ func TestListClickAfterScrollingGoesToTheRowClicked(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: many})
 	h.press("ctrl+b", "N")
 	r := noteListAt(h)
-	for range 12 {
+	for range 4 {
 		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelDown})
 	}
 	y := noteListRowAt(t, h, "line 21") // odd: c's
@@ -1030,28 +1012,28 @@ func TestPinnedRowKeepsItsProject(t *testing.T) {
 	h := noteListHarness(t)
 	row := noteRow{Glyph: "●", Kind: protocol.NotifyNeedsYou, Who: "R1", Project: "Cloud Console access control",
 		What: "Can I push the release branch to origin and open the pull request now?", At: noteAt(3, 13, 58), Relative: true}
-	line := ansi.Strip(h.m.noteLine(row, 52))
+	line := ansi.Strip(h.m.noteLine(row, 52, false))
 	if !strings.Contains(line, "● R1 Can I push") || !strings.Contains(line, "… · Cloud Con…") ||
 		!strings.HasSuffix(line, " 2m") || ansi.StringWidth(line) != 52 {
 		t.Fatalf("a long project: %q", line)
 	}
 	// A project shorter than that is whole.
 	row.Project = "Beta"
-	if line = ansi.Strip(h.m.noteLine(row, 52)); !strings.Contains(line, "… · Beta ") || !strings.HasSuffix(line, " 2m") {
+	if line = ansi.Strip(h.m.noteLine(row, 52, false)); !strings.Contains(line, "… · Beta ") || !strings.HasSuffix(line, " 2m") {
 		t.Fatalf("a short project: %q", line)
 	}
 	// With room for more of the project than that, it has it.
 	row.What, row.Project = "push it?", "Cloud Console access control"
-	if line = ansi.Strip(h.m.noteLine(row, 52)); !strings.Contains(line, "R1 push it? · Cloud Console access control") {
+	if line = ansi.Strip(h.m.noteLine(row, 52, false)); !strings.Contains(line, "R1 push it? · Cloud Console access control") {
 		t.Fatalf("a short question: %q", line)
 	}
 	// In the narrowest list the session and the time are what's left.
-	if line = ansi.Strip(h.m.noteLine(row, toastMinWidth-4)); !strings.Contains(line, "R1") || !strings.HasSuffix(line, "2m") {
+	if line = ansi.Strip(h.m.noteLine(row, toastMinWidth-4, false)); !strings.Contains(line, "R1") || !strings.HasSuffix(line, "2m") {
 		t.Fatalf("the narrowest list: %q", line)
 	}
 	// Other rows are as they were: the project goes first.
 	row.Relative, row.What = false, "Can I push the release branch to origin and open the pull request now?"
-	if line = ansi.Strip(h.m.noteLine(row, 52)); strings.Contains(line, " · ") {
+	if line = ansi.Strip(h.m.noteLine(row, 52, false)); strings.Contains(line, " · ") {
 		t.Fatalf("a row that isn't pinned: %q", line)
 	}
 }
@@ -1063,27 +1045,28 @@ func TestListColoursAndWeight(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
 		{At: noteAt(3, 13, 59), Tab: "b", Name: "ring buffer", Kind: protocol.NotifyPlugin, Plugin: "Decisions", Text: "added a decision"}}})
 	h.press("ctrl+b", "N")
-	th, buf, x := theme.Default(), screenOfView(h), noteListAt(h).X+2
+	th, buf, x := theme.Default(), screenOfView(h), noteListAt(h).X+1
 	for _, c := range []struct {
 		row, glyph string
 		fg         color.Color // of the glyph
 		unread     bool
+		bg         color.Color
 	}{
-		{"push the fix?", "●", th.NeedsYou, true},
-		{"read the install steps", "✦", th.NeedsYou, false},
-		{"added a decision", "◆", th.NeedsYou, true},
-		{"zsh started", "◌", th.Muted, false},
+		{"push the fix?", "●", th.NeedsYou, true, nil},
+		{"read the install steps", "✦", th.NeedsYou, false, th.Selected},
+		{"added a decision", "◆", th.NeedsYou, true, nil},
+		{"zsh started", "◌", th.Muted, false, nil},
 	} {
 		y := noteListRowAt(t, h, c.row)
 		if g := buf.CellAt(x, y); g == nil || g.Content != c.glyph {
 			t.Fatalf("%q starts with %+v, want %s", c.row, g, c.glyph)
 		}
-		wantCell(t, buf, c.glyph, x, y, c.fg, th.Raised)
+		wantCell(t, buf, c.glyph, x, y, c.fg, c.bg)
 		text := th.Muted
 		if c.unread {
 			text = th.Text
 		}
-		wantCell(t, buf, c.row, x+2, y, text, th.Raised)
+		wantCell(t, buf, c.row, x+2, y, text, c.bg)
 		if bold := buf.CellAt(x+2, y).Style.Attrs&uv.AttrBold != 0; bold != c.unread {
 			t.Errorf("%q bold: %v, want %v", c.row, bold, c.unread)
 		}
@@ -1112,5 +1095,42 @@ func TestListTabIcons(t *testing.T) {
 		if got := h.m.noteWho(protocol.Notification{Tab: "closed", Name: "gone", Emoji: "🔧"}); got != want {
 			t.Errorf("tabIcons %s: %q, want %q", icons, got, want)
 		}
+	}
+}
+
+// The selected entry is always in view, as enter acts on it: with more
+// arriving above it, and after the wheel.
+func TestListSelectionStaysInView(t *testing.T) {
+	h := noteListHarness(t)
+	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: manyNotes(60)})
+	h.press("ctrl+b", "N")
+	r := noteListAt(h)
+	seen := func(when string) int {
+		t.Helper()
+		on := h.m.notesSelected(h.m.notesLines())
+		if top := h.m.notes.scroll; on < top || on >= top+r.H || h.m.notes.at != on {
+			t.Fatalf("%s: line %d (held as %d) is selected, and %d to %d show", when, on, h.m.notes.at, top, top+r.H-1)
+		}
+		return on
+	}
+	for h.m.notes.at < r.H-1 {
+		h.press("j")
+	}
+	was := h.m.notes.sel
+	for i := range 3 {
+		h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+			{At: noteAt(3, 13, 50+i), Kind: protocol.NotifyInOut, Plugin: "InOut", Text: "more"}}})
+		seen("another came")
+	}
+	if h.m.notes.sel != was {
+		t.Fatal("another entry is selected")
+	}
+	for range 20 {
+		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelDown})
+		seen("the wheel down")
+	}
+	for range 60 {
+		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelUp})
+		seen("the wheel up")
 	}
 }

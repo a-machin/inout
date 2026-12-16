@@ -2,11 +2,11 @@
 │> write the stage 1 plan, keep it to signatures and tests                                                             │
 │        ╭ Global › sh ───────────────────────────────────────────────────────────────────────────────────────╮        │
 │⏺ I'm us│ 1 ✳ Main harness    ^space │$ git status --short                                                   │        │
-│        │                            │ M internal/app/view.go                                                │        │
-│⏺ Read(d│ SHELLS                     │                                                                       │        │
-│  ⎿ Read│ 2 ⌗ sh                     │                                                                       │        │
+│        │ 2 🔔 Notifications    ^b N │ M internal/app/view.go                                                │        │
+│⏺ Read(d│                            │                                                                       │        │
+│  ⎿ Read│ SHELLS                     │                                                                       │        │
+│        │ 3 ⌗ sh                     │                                                                       │        │
 │        │ + New shell                │                                                                       │        │
-│        │                            │                                                                       │        │
 │        │                            │                                                                       │        │
 │        │                            │                                                                       │        │
 │        │                            │                                                                       │        │
