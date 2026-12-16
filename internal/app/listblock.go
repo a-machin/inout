@@ -158,7 +158,7 @@ func openRow(m *Model, rows []listRow) int {
 }
 
 // home puts the cursor on the open session's row, else the first session,
-// else ✳ Harness, else the first row it can be on.
+// else ✳ Project harness, else the first row it can be on.
 func (b *listBlock) home(m *Model, rows []listRow) {
 	i := openRow(m, rows)
 	for _, kind := range []listRowKind{lrSession, lrHarness} {
@@ -223,7 +223,7 @@ func (b *listBlock) move(rows []listRow, n int) bool {
 
 // Focused puts the cursor on the open session's row (see home), except
 // that back from the Session block it stays on a row that isn't a session's
-// (✳ Harness, say), which that block was about. A list that hasn't been
+// (✳ Project harness, say), which that block was about. A list that hasn't been
 // drawn yet starts at its top.
 func (b *listBlock) Focused(m *Model, from BlockID) {
 	if now := listing(m); now != b.listed {
@@ -410,7 +410,7 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	b.sync(m, rows)
 	r, ok := b.row(rows)
 	switch a {
-	case keys.CloseTab, keys.RenameTab, keys.MoveTab:
+	case keys.CloseTab, keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
 		if b.behind(m) {
 			return true, nil
 		}

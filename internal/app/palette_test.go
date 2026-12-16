@@ -1280,3 +1280,24 @@ func TestPaletteKeysShowCmdKSecond(t *testing.T) {
 		}
 	}
 }
+
+// The keys of a project's places work in the window's project only, so only
+// its rows have them.
+func TestPalettePlaceKeysAreTheWindowsProject(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.press("ctrl+alt+p")
+	for _, place := range []string{"harness", "forum", "board", "notes"} {
+		got := map[string]string{}
+		for _, it := range h.m.paletteProjectActions(place, nil) {
+			if strings.HasSuffix(it.label, " "+place) {
+				got[it.project] = it.right
+			}
+		}
+		if got["pa"] == "" {
+			t.Errorf("Alpha's %s row has no key: %v", place, got)
+		}
+		if right, ok := got["pb"]; !ok || right != "" {
+			t.Errorf("Beta's %s row has %q, listed %v", place, right, ok)
+		}
+	}
+}

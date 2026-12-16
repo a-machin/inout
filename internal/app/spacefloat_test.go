@@ -586,7 +586,7 @@ func TestNewTabFromASpaceFloat(t *testing.T) {
 func TestSpaceFloatHints(t *testing.T) {
 	h := spaceWindow(t, "a1")
 	openOverlay(t, h)
-	if row := h.m.hintsText(); !strings.HasPrefix(ansi.Strip(row), "^⇧d close · ") {
+	if row := drawnHints(h); !strings.HasPrefix(ansi.Strip(row), "^⇧d close · ") {
 		t.Fatalf("hints %q", ansi.Strip(row))
 	}
 	h.clicked(0, h.m.shellLayout().Bar.Y)

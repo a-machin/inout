@@ -155,7 +155,7 @@ func (m *Model) railBox(r Rect) string {
 			r := rows[i]
 			text, fg := m.railCell(r)
 			mark := " "
-			if r.Kind == col1Project && r.ID == m.project || r.Kind == col1Top && m.project == "" {
+			if r.Open {
 				colour := r.Colour
 				if colour == nil {
 					colour = m.theme.Text

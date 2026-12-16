@@ -149,7 +149,8 @@ func (m *Model) headedFor() string {
 // walkPlaces goes delta (1 or -1) places through column 1, wrapping at the
 // ends: Everything, the main harness, the top level, then each project that
 // isn't folded away. From one that is, it goes on from its repo's heading. An
-// open float closes, and so does search.
+// open float closes, and so does search. With the columns hidden the bottom bar
+// says when it's Everything.
 func (m *Model) walkPlaces(delta int) tea.Cmd {
 	m.closeFloats()
 	m.leaveSearch()
@@ -161,7 +162,11 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 	for {
 		at = (at + delta + len(rows) + 1) % (len(rows) + 1)
 		if at == 0 {
-			return m.SelectEverything()
+			cmd := m.SelectEverything()
+			if sh := m.shellLayout(); !sh.Columns() && sh.Over == 0 {
+				m.notice = "Everything" // the rail has no mark for it
+			}
+			return cmd
 		}
 		switch r := rows[at-1]; r.Kind {
 		case col1Harness, col1Top, col1Project:

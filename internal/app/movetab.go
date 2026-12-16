@@ -11,10 +11,10 @@ import (
 
 // moveAmongSiblings moves tab at (of m.tabs) before the tab before it with the
 // same parent, or after the one after it, with every tab under it; a tab
-// with no such neighbour stays. The server orders tabs by one list across
+// with no such neighbour stays, and so does a fixed tab, saying so. The server orders tabs by one list across
 // every project, so the place sent is the neighbour's in that.
 func (m *Model) moveAmongSiblings(at int, later bool) {
-	if at < 0 || at >= len(m.tabs) {
+	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
 		return
 	}
 	depth := m.tabs[at].Depth

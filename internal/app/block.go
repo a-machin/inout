@@ -116,7 +116,7 @@ type Paster interface {
 // neither is two keys that go opposite ways (j/k), and a click does nothing.
 // One the program in a tab sent has the tab's id in Tab, and Press goes to that
 // program. Anywhere marks one that works wherever A is, which gives way to a
-// program's.
+// program's, and Spare one that goes before any of the others.
 //
 // A list of them has what does something first, then the moves, and the way
 // out last: short of room, they go from the right but for the last (fitHints),
@@ -127,6 +127,7 @@ type Hint struct {
 	Press      string
 	Tab        string
 	Anywhere   bool
+	Spare      bool
 }
 
 // Scope is what column 2 shows: a project's (or the top level's) list, or

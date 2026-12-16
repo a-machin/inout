@@ -427,7 +427,7 @@ func (m *Model) paletteSessions(q string) []palItem {
 // row has the query whole in it: "forum" lists every project's, "pin" none
 // for the letters scattered in them. A project's name then the word finds
 // its row too ("sd616 forum"), as the label's 's is in the way of that. The
-// harness, board and notes rows have their keys only for the window's project.
+// rows have their keys only for the window's project, where they go.
 func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 	found := map[string]bool{}
 	for _, it := range projects {
@@ -462,7 +462,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		if p.Main != "" {
 			add(palItem{kind: palHarness, project: id, label: "Open " + possessive(short) + " harness", right: keyHere(keys.Harness)}, "harness")
 		}
-		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: shortKey(m.keymap.KeyFor(keys.Forum))}, "forum")
+		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: keyHere(keys.Forum)}, "forum")
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
 		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
 	}

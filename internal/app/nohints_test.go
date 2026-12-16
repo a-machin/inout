@@ -234,7 +234,8 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 	}
 	const (
 		everything = "⏎ open · j/k move · esc back to terminal"
-		projects   = "⏎ into list · n new · j/k switch · esc back to terminal"
+		projects   = "⏎ into list · n new · r rename · a archive · j/k switch · esc back"
+		noProjects = "⏎ into list · n new · j/k switch · esc back to terminal"
 		session    = "⏎ open · x close · r rename · m move · j/k switch · esc back"
 		terminal   = "^b prefix · ^⌥p palette · ^⇧? help"
 		back       = "↑ 3 lines back  "
@@ -250,7 +251,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "a project being renamed", open: focused(BlockProjects, "r"), bar: "⏎ rename · esc cancel"},
 		// Its y and n are the question's answers, as in a yes/no box.
 		{name: "a project to archive", open: focused(BlockProjects, "a"), bar: "y archive · n keep", but: []string{"? y / n"}},
-		{name: "no projects", open: topLevel(BlockProjects), bar: projects},
+		{name: "no projects", open: topLevel(BlockProjects), bar: noProjects},
 		{name: "a project's list", open: focused(BlockList), bar: session},
 		{name: "a session being renamed", open: focused(BlockList, "r"), bar: "⏎ save · esc cancel"},
 		{name: "the top level's list", open: topLevel(BlockList), bar: session},
@@ -284,7 +285,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		}, bar: "⏎ ", but: session5J1},
 
 		{name: "Everything, vim off", open: vimOff(focused(BlockEverything)), bar: "⏎ open · ↑/↓ move · esc back to terminal"},
-		{name: "Projects, vim off", open: vimOff(focused(BlockProjects)), bar: "⏎ into list · n new · ↑/↓ switch · esc back to terminal"},
+		{name: "Projects, vim off", open: vimOff(focused(BlockProjects)), bar: "⏎ into list · n new · r rename · a archive · ↑/↓ switch · esc back"},
 		{name: "a project's list, vim off", open: vimOff(focused(BlockList)), bar: "⏎ open · x close · r rename · m move · ↑/↓ switch · esc back"},
 		{name: "the Session block, vim off", open: vimOff(focused(BlockSession)), bar: "⏎ open · o record · x close · ↑ back to list · esc terminal"},
 		{name: "pins, vim off", open: vimOff(pinsOpen), bar: "⏎ open · d delete · ↑/↓ move · esc close"},
@@ -293,7 +294,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 
 		{name: "scrolled back, the terminal", open: scrolled(BlockTerminal), bar: "↑ 3 lines back · any key returns"},
 		{name: "scrolled back, Everything", open: scrolled(BlockEverything), bar: back + everything},
-		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · esc back to terminal"},
+		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · j/k switch · esc back"},
 		{name: "scrolled back, column 2", open: scrolled(BlockList), bar: back + "⏎ open · x close · r rename · m move · esc back"},
 
 		{name: "keyHints off, the terminal", open: unhinted(focused(BlockTerminal))},

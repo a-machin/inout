@@ -903,3 +903,38 @@ func TestFixedKeyWhileAnotherProjectsForumComes(t *testing.T) {
 		wantPlace(t, h, "B", ScopeProject, "pa", "new-board", BlockTerminal)
 	}
 }
+
+// Moving a fixed tab or its row says why nothing happens, as x, r and m do.
+func TestMovingAFixedTabSaysItStays(t *testing.T) {
+	says := map[string]string{"am": "The harness is always there", "fa": "The forum is always there",
+		"ba": "The board is always there", "na": "The notes are always there"}
+	for tab, want := range says {
+		for _, c := range []struct {
+			focus BlockID
+			keys  []string
+		}{
+			{BlockTerminal, []string{"ctrl+b", "<"}}, {BlockTerminal, []string{"ctrl+b", ">"}}, {BlockTerminal, []string{"ctrl+alt+down"}},
+			{BlockList, []string{"J"}}, {BlockList, []string{"K"}},
+		} {
+			h := placesWindow(t, tab)
+			h.m.Focus(c.focus)
+			h.press(c.keys...)
+			if h.m.notice != want {
+				t.Errorf("%v with %s open: notice %q, want %q", c.keys, tab, h.m.notice, want)
+			}
+			h.srv.none(t, protocol.TypeMove)
+		}
+	}
+	// A row whose tab isn't open, with a session open.
+	for row, want := range map[string]string{"# Forum": says["fa"], "Board": says["ba"], "Notes": says["na"]} {
+		h := keysWindow(t, "b")
+		h.m.allTabs = slices.DeleteFunc(slices.Clone(h.m.allTabs), func(t protocol.TabInfo) bool { return t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" })
+		cursorTo(t, h, row)
+		h.srv.take()
+		h.press("J")
+		if h.m.notice != want {
+			t.Errorf("J on %s: notice %q, want %q", row, h.m.notice, want)
+		}
+		h.srv.none(t, protocol.TypeMove)
+	}
+}

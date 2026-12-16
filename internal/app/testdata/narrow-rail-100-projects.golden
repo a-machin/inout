@@ -47,4 +47,4 @@
 │                              │                                                                   │
 │                              │                                                                   │
 ╰──────────────────────────────╯───────────────────────────────────────────────────────────────────╯
-⏎ into list · n new · j/k switch · esc back to terminal  ● 2 waiting ^⇧g next             InOut Term
+⏎ into list · n new · r rename · a archive · j/k switch · esc back  ● 2 waiting ^⇧g next  InOut Term

@@ -176,19 +176,28 @@ func (m *Model) ownHints() bool {
 
 // fitHints is hs as they fit in room columns: they go from the right, but
 // for the last, the way out, which always stays. With a program's among them
-// the ones that work anywhere go before any of the rest.
+// the ones that work anywhere go before any of the rest, and then those
+// marked Spare.
 func fitHints(hs []Hint, room int) []Hint {
 	if fromProgram(hs) {
-		hs = slices.Clone(hs)
-		for i := len(hs) - 1; i >= 0 && hintsWidth(hs) > room; i-- {
-			if hs[i].Anywhere {
-				hs = slices.Delete(hs, i, i+1)
-			}
-		}
+		hs = dropHints(hs, room, func(h Hint) bool { return h.Anywhere })
 	}
+	hs = dropHints(hs, room, func(h Hint) bool { return h.Spare })
 	for len(hs) > 1 && hintsWidth(hs) > room {
 		n := len(hs)
 		hs = append(hs[:n-2:n-2], hs[n-1])
+	}
+	return hs
+}
+
+// dropHints is hs less those goes says may go, from the right, until the rest
+// fit in room columns.
+func dropHints(hs []Hint, room int, goes func(Hint) bool) []Hint {
+	hs = slices.Clone(hs)
+	for i := len(hs) - 1; i >= 0 && hintsWidth(hs) > room; i-- {
+		if goes(hs[i]) {
+			hs = slices.Delete(hs, i, i+1)
+		}
 	}
 	return hs
 }
@@ -267,13 +276,8 @@ func (m *Model) hintsCut() bool {
 	return len(shown) < len(m.barHints())
 }
 
-// hintsText is the hints as the bottom bar draws them: each key in the
-// accent colour then its label, muted, with hintSep between.
-func (m *Model) hintsText() string {
-	_, hints, _ := m.barParts()
-	return m.drawHints(hints)
-}
-
+// drawHints is hints as the bottom bar draws them: each key in the accent
+// colour then its label, muted, with hintSep between.
 func (m *Model) drawHints(hints []Hint) string {
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
