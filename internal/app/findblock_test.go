@@ -1030,8 +1030,8 @@ func TestSearchHoldsBackPopups(t *testing.T) {
 // Keys that go somewhere else leave search alone when there's nowhere to go.
 func TestSearchStaysWithNowhereToGo(t *testing.T) {
 	for _, c := range []struct{ on, key string }{
-		{"5j1", "ctrl+shift+g"},                          // the only one waiting
-		{"sd1", "ctrl+shift+n"}, {"sd1", "ctrl+shift+p"}, // the only session
+		{"5j1", "ctrl+shift+g"},                              // the only one waiting
+		{"loose", "ctrl+shift+n"}, {"loose", "ctrl+shift+p"}, // the only row at the top level
 	} {
 		h := searchFrom(t, c.on, BlockProjects)
 		typeText(h, "da")
@@ -1488,15 +1488,6 @@ func TestSearchEscKeepsAMoveAskedFor(t *testing.T) {
 		h.tabs(projects, tabs, id)
 		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: id, Focused: id, Rows: 48})
 	}
-	pick := func(h *harness, project string) {
-		h.press("ctrl+b", "o")
-		i := slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == project })
-		h.m.picker.list.sel = i
-		h.press("enter")
-		if msg := h.srv.last(t, protocol.TypeProject); msg.Project != project {
-			t.Fatalf("the picker asked for %q", msg.Project)
-		}
-	}
 	for _, c := range []struct {
 		name string
 		move func(h *harness)
@@ -1577,12 +1568,8 @@ func TestSearchEscAfterPickingTheProjectOnScreen(t *testing.T) {
 			if answered {
 				h.answer()
 			}
-			h.press("ctrl+b", "o")
-			h.m.picker.list.sel = slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == "sd" })
-			h.press("enter")
-			if msg := h.srv.last(t, protocol.TypeProject); msg.Project != "sd" {
-				t.Fatalf("the picker asked for %q", msg.Project)
-			}
+			pick(h, "sd")
+			h.srv.take()
 			h.tabs(h.m.projects, h.m.allTabs, "sd1")
 			h.press("super+backspace")
 			searchFor(h, "dash")

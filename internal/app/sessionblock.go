@@ -251,6 +251,7 @@ func (b *sessionBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		if !f.Main {
 			return true, b.AskClose(m, f.Tab.ID)
 		}
+		m.staysPut(f.Tab.ID)
 	default:
 		return false, nil
 	}

@@ -191,6 +191,7 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 		m.send(protocol.Message{Type: protocol.TypeRenameProject, Project: e.project, Name: name})
 		return
 	}
+	m.letHarnessGo()
 	known := map[string]bool{}
 	for _, p := range m.projects {
 		known[p.ID] = true
@@ -202,7 +203,8 @@ func (b *projectsBlock) submit(m *Model, e *rowEdit) {
 }
 
 // projectMade opens the project A asked for once the server has made it and
-// moved the window to its harness: column 1 is on it and its harness is up.
+// moved the window to its harness: column 1 is on it and its harness has the
+// keys.
 func (m *Model) projectMade() tea.Cmd {
 	b := m.shell.projects
 	if b.made == nil {
@@ -232,13 +234,12 @@ func (m *Model) projectMade() tea.Cmd {
 		if b.edit != nil || m.searching() != nil || m.shell.float != nil && m.midTyping() {
 			return nil // A is typing in another row, in search or in another float: leave the keys there
 		}
-		m.cameTab = "" // what was typed for it waits for the harness to be up
 		if m.col1Folded[repoRow(p.Repo)] {
 			m.col1Fold(repoRow(p.Repo))
 		}
 		m.shell.scope = ScopeProject
 		b.list.find(cursorRows(m.col1Shown()), projectRow(p.ID))
-		return m.OpenHarness(p.ID)
+		return m.GoToFixed(p.ID, "harness")
 	}
 	return nil
 }

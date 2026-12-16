@@ -295,29 +295,32 @@ var onTheWay = map[string]struct {
 			bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "n1", Name: "zsh", Kind: "shell", ProjectID: "pa"})
 		},
 	},
-	"a forum from the palette": {
+	"a board from the palette": {
 		func(h *harness) {
 			h.press("ctrl+alt+p")
-			typeText(h, "open alpha forum")
+			typeText(h, "open alpha board")
 			h.waitOpen()
 			h.press("enter")
 		},
 		func(m *Model) bool { return m.forumAsked != "" },
-		func(h *harness) { h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fa", Focused: "fa"}) },
+		boardComes,
 	},
 	"the board from search": {
 		func(h *harness) {
 			h.m.Focus(BlockProjects)
 			h.press("/")
 			h.waitOpen()
-			h.m.goToBoard()
+			h.m.GoToFixed(h.m.project, "board")
 		},
 		func(m *Model) bool { return m.forumAsked != "" },
-		func(h *harness) {
-			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(h.m.allTabs), append(slices.Clone(h.m.floats), append(slices.Clone(h.m.panelTabs), protocol.TabInfo{ID: "ba", Name: "Board", Kind: "board", ProjectID: "pa"})...)...), Projects: listProjects, Project: "pa"})
-			h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "ba", Focused: "ba"})
-		},
+		boardComes,
 	},
+}
+
+// boardComes is the server opening Alpha's board and going to it.
+func boardComes(h *harness) {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(h.m.allTabs), append(slices.Clone(h.m.floats), append(slices.Clone(h.m.panelTabs), protocol.TabInfo{ID: "ba", Name: "Board", Kind: "board", ProjectID: "pa"})...)...), Projects: listProjects, Project: "pa"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "ba", Focused: "ba"})
 }
 
 // waitOpen has the plugin open its space or panel while A still types.
@@ -379,9 +382,9 @@ func TestPluginFloatWaitsWhileAIsOnTheWay(t *testing.T) {
 
 // Being on the way ends when the server refuses, when the connection goes,
 // when A goes elsewhere, when the server names the tab the window is on, and
-// for a forum whose tab never answers, in time.
+// for a board whose tab never answers, in time.
 func TestOnTheWayEnds(t *testing.T) {
-	forum, project := func(h *harness) { h.m.goToForumOf("pa") }, func(h *harness) { h.m.landProject("pc") }
+	board, project := func(h *harness) { h.m.GoToFixed("pa", "board") }, func(h *harness) { h.m.landProject("pc") }
 	refused := func(typ string) func(h *harness) {
 		return func(h *harness) {
 			id := h.srv.last(h.t, typ).ID
@@ -394,10 +397,10 @@ func TestOnTheWayEnds(t *testing.T) {
 	named := func(h *harness) { h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a1", Focused: "a1"}) }
 	elsewhere := func(h *harness) { h.m.focusAsInput("a2"); h.m.focusAsInput("a1") }
 	for name, c := range map[string]struct{ leave, end func(h *harness) }{
-		"forum refused":           {forum, refused(protocol.TypeForum)},
-		"forum, then elsewhere":   {forum, elsewhere},
-		"forum, then named here":  {forum, named},
-		"forum never answers":     {forum, func(h *harness) { h.m.now = func() time.Time { return time.Now().Add(time.Minute) } }},
+		"board refused":           {board, refused(protocol.TypeBoard)},
+		"board, then elsewhere":   {board, elsewhere},
+		"board, then named here":  {board, named},
+		"board never answers":     {board, func(h *harness) { h.m.now = func() time.Time { return time.Now().Add(time.Minute) } }},
 		"project refused":         {project, refused(protocol.TypeProject)},
 		"project, then elsewhere": {project, elsewhere},
 		"project, named here":     {project, named},
@@ -418,11 +421,9 @@ func TestOnTheWayEnds(t *testing.T) {
 			wantFloat(t, h, "after it", pluginOpens["panel"].float)
 		})
 	}
-	// The forum's tab already open and A on it: the server still names it.
+	// The forum's tab is open already, so there's no way to be on.
 	h := waitWindow(t)
-	h.m.focusAsInput("fa")
-	h.m.goToForumOf("pa")
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "fa", Focused: "fa"})
+	h.m.GoToFixed("pa", "forum")
 	if h.m.forumAsked != "" {
 		t.Error("on the forum, and still on the way to it")
 	}
@@ -433,7 +434,7 @@ func TestOnTheWayEnds(t *testing.T) {
 func TestNothingWaitsAfterConnectingAgain(t *testing.T) {
 	for kind, p := range pluginOpens {
 		h := waitWindow(t)
-		h.m.goToForumOf("pa")
+		h.m.GoToFixed("pa", "board")
 		h.press("ctrl+alt+p")
 		h.server(p.open)
 		h.update(reconnectedMsg{h.srv})
@@ -445,7 +446,7 @@ func TestNothingWaitsAfterConnectingAgain(t *testing.T) {
 			t.Errorf("%s: %s opened", kind, f.Name())
 		}
 		if h.m.forumAsked != "" {
-			t.Errorf("%s: still on the way to the forum", kind)
+			t.Errorf("%s: still on the way to the board", kind)
 		}
 	}
 }

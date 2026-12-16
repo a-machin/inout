@@ -266,7 +266,8 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		prefix(keys.GoToTab(n)) // byNumber has them
 	}
 	group("SESSIONS",
-		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in this project"),
+		pair(keys.NextTab, keys.PrevTab, "next", "previous", " in column 2"),
+		pair(keys.NextPlace, keys.PrevPlace, "next", "previous", " in column 1"),
 		helpRow{Keys: byNumber, What: "that session in this project"},
 		helpRow{Keys: direct(keys.GoToNeedsYou), What: "go to what needs you"},
 		helpRow{Keys: direct(keys.NewTab), What: "new session (shell) in this project"},

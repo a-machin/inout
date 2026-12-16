@@ -311,7 +311,8 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "tab / shift+tab", What: "links in Claude's record"},
 		},
 		"SESSIONS": {
-			{Keys: "ctrl+shift+n / p", What: "next / previous in this project"},
+			{Keys: "ctrl+shift+n / p", What: "next / previous in column 2"},
+			{Keys: "ctrl+shift+super+n / p", What: "next / previous in column 1"},
 			{Keys: "ctrl+b 1-9", What: "that session in this project"},
 			{Keys: "ctrl+shift+g", What: "go to what needs you"},
 			{Keys: "ctrl+t", What: "new session (shell) in this project"},

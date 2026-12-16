@@ -33,8 +33,12 @@ func (m *Model) Selection() Selection {
 func (m *Model) SelectProject(id string) tea.Cmd {
 	m.dropFloats()
 	m.shell.scope = ScopeProject
-	if t := m.shell.lastTab[id]; t != "" && m.isTab(t) && m.projectOf(t) == id {
-		m.goToTab(t)
+	last := m.shell.lastTab[id]
+	if last != "" && last == m.topHarnessID() {
+		last = m.lastSession(id) // the main harness has a row of its own in column 1
+	}
+	if last != "" && m.isTab(last) && m.projectOf(last) == id {
+		m.goToTab(last)
 	} else if t := m.serverLastTab(id); t != "" {
 		m.goToTab(t)
 	} else if rows := barorder.Rows(m.allTabs, m.projects, id); len(rows) > 0 {
@@ -61,6 +65,7 @@ func (m *Model) serverLastTab(id string) string {
 // SelectEverything picks the Everything block's view for column 2. The
 // window stays where it is; there's no Session block while it's picked.
 func (m *Model) SelectEverything() tea.Cmd {
+	m.letHarnessGo()
 	m.shell.scope = ScopeEverything
 	m.refocus() // the Session block goes
 	if !m.awaiting {
@@ -110,6 +115,8 @@ func (m *Model) selectionMoved() {
 		return
 	}
 	m.shell.told = now
+	m.placesMoved(prev, now)
+	m.shell.list.stepMoved(prev, now)
 	for _, f := range m.shell.onSelect {
 		f(prev, now)
 	}
@@ -129,6 +136,7 @@ func (m *Model) serverMoved() {
 	}
 	if m.focused != "" && m.isTab(m.focused) && m.projectOf(m.focused) == m.project {
 		m.shell.lastTab[m.project] = m.focused
+		m.keepSession()
 	}
 	m.refocus()
 	m.selectionMoved()
@@ -160,6 +168,13 @@ func (m *Model) nothingOpen() bool {
 // nothingOpen: not a float shown over it.
 func (m *Model) nothingOpenTerm() bool {
 	return m.openTabFloat() == nil && m.nothingOpen() && m.termID() == m.focused
+}
+
+// keysNowhere reports whether what's typed in the terminal has nothing to go
+// to: nothing is open, or A is on the way to a project with no tabs, and the
+// session they left is still the one on screen.
+func (m *Model) keysNowhere() bool {
+	return m.nothingOpenTerm() || m.openTabFloat() == nil && m.goingEmpty()
 }
 
 // refocus moves focus off a block that can't have it any more: from
