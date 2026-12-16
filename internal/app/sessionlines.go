@@ -260,6 +260,7 @@ func openDecisions(badge string) int {
 // its branch, which opens the folder at Path.
 type sessionLink struct {
 	Label, URL, Path, State string
+	Ask                     string // a question to ask the Ask next, which the record walks as a link
 }
 
 // sessionLinks is what tab walks on a session: its branch, then its

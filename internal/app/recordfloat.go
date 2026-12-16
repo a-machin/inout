@@ -24,6 +24,13 @@ import (
 // decisionsCommand opens the decisions overlay.
 const decisionsCommand = "decisions.overlay"
 
+// askCommand is the notes plugin's command that asks a question. With
+// recordSource as its source it's asked in the Ask that's open, not a new one.
+const (
+	askCommand   = "notes.ask"
+	recordSource = "record"
+)
+
 // recordFloat is Claude's record of tab.
 type recordFloat struct {
 	tab    string
@@ -156,8 +163,9 @@ func (f *recordFloat) detailOf(t protocol.TabInfo) *protocol.RecordDetail {
 	return f.detail
 }
 
-// links are what tab walks: the session's branch, its agent's links, then
-// the summary's that the agent's don't have (a link is its URL).
+// links are what tab walks, in the order they're drawn: what A may ask an Ask
+// next, the session's branch, its agent's links, then the summary's that the
+// agent's don't have (a link is its URL).
 func (f *recordFloat) links(m *Model) []sessionLink {
 	t, _ := m.tabInfo(f.tab)
 	var out []sessionLink
@@ -171,10 +179,16 @@ func (f *recordFloat) links(m *Model) []sessionLink {
 		}
 		out = append(out, l)
 	}
+	d := f.detailOf(t)
+	if d != nil {
+		for _, q := range d.FollowUps {
+			add(sessionLink{Label: q, Ask: q})
+		}
+	}
 	for _, l := range sessionLinks(t) {
 		add(l)
 	}
-	if d := f.detailOf(t); d != nil {
+	if d != nil {
 		for _, l := range d.Links {
 			if l.URL != "" {
 				add(linkOf(l))
@@ -188,6 +202,8 @@ func (f *recordFloat) links(m *Model) []sessionLink {
 // URL, or the folder a branch opens.
 func linkKey(l sessionLink) string {
 	switch {
+	case l.Ask != "":
+		return "a:" + l.Ask
 	case l.URL != "":
 		return "u:" + l.URL
 	case l.Path != "":
@@ -323,12 +339,44 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 		heading("This session has closed.")
 		return out
 	}
+	// walked is the links tab walks that are questions to ask next, or those
+	// that aren't, under a heading.
+	links, picked := f.links(m), f.picked(m)
+	walked := func(title string, asks bool) {
+		headed := false
+		for i, l := range links {
+			if (l.Ask != "") != asks {
+				continue
+			}
+			if !headed {
+				heading(title)
+				headed = true
+			}
+			if l.Ask != "" || l.URL != "" {
+				wrote = true
+			}
+			// The one picked has "› " before it, and its rows after the first
+			// are under its text.
+			style, first, rest := text, "", ""
+			if i+1 == picked {
+				style, first, rest = lipgloss.NewStyle().Foreground(focusBorder), "› ", "  "
+			}
+			for j, row := range wrapSegs([]lineSeg{{text: linkLabel(l), style: style}}, max(w-2, 1)) {
+				lead := rest
+				if j == 0 {
+					lead = first
+				}
+				out = append(out, recordRow{line: append(styledLine{{text: lead, style: style}}, row...).fit(w), link: i + 1})
+			}
+		}
+	}
 	facts, d := m.factsOf(t), f.detailOf(t)
 	a := accountOf(t)
 	if d != nil && d.Question != "" {
 		section("QUESTION", d.Question)
 		// An Ask's answer is InOut's, whatever its agent's record says it is for.
 		section("ANSWER", t.Auto.Summary)
+		walked("ASK NEXT", true)
 	} else {
 		section("PURPOSE", a.Summary)
 	}
@@ -381,28 +429,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 		add(styledLine{{text: "None waiting", style: muted}})
 	}
 
-	if links := f.links(m); len(links) > 0 {
-		picked := f.picked(m)
-		heading("LINKS")
-		for i, l := range links {
-			if l.URL != "" {
-				wrote = true
-			}
-			// The one picked has "› " before it, and its rows after the first
-			// are under its text.
-			style, first, rest := text, "", ""
-			if i+1 == picked {
-				style, first, rest = lipgloss.NewStyle().Foreground(focusBorder), "› ", "  "
-			}
-			for j, row := range wrapSegs([]lineSeg{{text: linkLabel(l), style: style}}, max(w-2, 1)) {
-				lead := rest
-				if j == 0 {
-					lead = first
-				}
-				out = append(out, recordRow{line: append(styledLine{{text: lead, style: style}}, row...).fit(w), link: i + 1})
-			}
-		}
-	}
+	walked("LINKS", false)
 	if d != nil {
 		bullets("DECIDED", d.Decided)
 		bullets("DETAILS", d.Details)
@@ -577,13 +604,20 @@ func (f *recordFloat) walk(m *Model, d int) {
 	})
 }
 
-// openPicked opens link n of the record, from 1; 0 opens nothing.
+// openPicked opens link n of the record, from 1; 0 opens nothing. A question
+// to ask next goes to the Ask, where the notes plugin asks A before typing it.
 func (f *recordFloat) openPicked(m *Model, n int) tea.Cmd {
 	links := f.links(m)
 	if n < 1 || n > len(links) {
 		return nil
 	}
-	return m.openLink(links[n-1])
+	l := links[n-1]
+	if l.Ask == "" {
+		return m.openLink(l)
+	}
+	cmd := m.goTo(f.tab)
+	m.send(protocol.Message{Type: protocol.TypeCommand, Name: askCommand, Tab: f.tab, Text: l.Ask, Source: recordSource})
+	return cmd
 }
 
 // decisions opens the overlay, which is about the open session, so only
@@ -649,7 +683,8 @@ func (f *recordFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-// Mouse opens the link clicked, or the decisions.
+// Mouse opens the link clicked, asks the question clicked, or opens the
+// decisions.
 func (f *recordFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil

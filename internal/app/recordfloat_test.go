@@ -20,7 +20,7 @@ import (
 var recordPlugins = &protocol.PluginsInfo{
 	Commands: []protocol.PluginCommand{
 		{ID: "decisions.overlay", Title: "Decisions", Plugin: "decisions"},
-		{ID: "notes.record", Title: "Claude's record for this tab", Plugin: "notes"},
+		{ID: "notes.ask", Title: "Ask a question", Plugin: "notes"},
 	},
 }
 
@@ -696,8 +696,7 @@ func TestRecordGolden(t *testing.T) {
 	tabs[3].Auto.Now, tabs[3].Auto.PlanDone, tabs[3].Auto.PlanTotal = "", 0, 0
 	h = recordWindow(t, "k", tabs)
 	h.m.OpenRecord("k")
-	answerRecord(h, "k", &protocol.RecordDetail{Question: "Why does the summary use the small model?",
-		Links: []protocol.SessionLink{{Label: "Cost note", URL: "https://example.test/cost"}}})
+	answerRecord(h, "k", askDetail)
 	golden(t, h, "record-ask")
 }
 
@@ -726,6 +725,55 @@ func TestRecordAskAnswerIsInOuts(t *testing.T) {
 	inOrder(t, body, "QUESTION\nWhy?", "ANSWER\nInOut's answer.")
 	if strings.Contains(body, "own purpose") {
 		t.Errorf("the agent's purpose is shown as the answer:\n%s", body)
+	}
+}
+
+// askDetail is an Ask's long parts, with two questions to ask next.
+var askDetail = &protocol.RecordDetail{Question: "Why does the summary use the small model?",
+	FollowUps: []string{"What does it cost?", "Can I turn it off?"},
+	Links:     []protocol.SessionLink{{Label: "Cost note", URL: "https://example.test/cost"}}}
+
+// An Ask's record has what A may ask next: tab walks them before the links,
+// and Enter or a click goes to the Ask and sends the question to the notes
+// plugin, which asks A before typing it.
+func TestRecordAsksNext(t *testing.T) {
+	sent := func(h *harness) []protocol.Message {
+		var out []protocol.Message
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeCommand {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	open := func() *harness {
+		h := recordWindow(t, "a", autoTab())
+		h.m.OpenRecord("k")
+		answerRecord(h, "k", askDetail)
+		h.srv.take()
+		return h
+	}
+	for name, c := range map[string]struct {
+		do   func(h *harness)
+		want string
+	}{
+		"enter": {func(h *harness) { h.press("tab", "tab", "enter") }, "Can I turn it off?"},
+		"click": {func(h *harness) { clickRecord(h, "What does it cost?") }, "What does it cost?"},
+	} {
+		h := open()
+		inOrder(t, strings.Join(recordBody(h), "\n"), "QUESTION", "ANSWER", "ASK NEXT", "What does it cost?", "Can I turn it off?", "LINKS", "Cost note")
+		c.do(h)
+		got := sent(h)
+		if len(got) != 1 || got[0].Name != "notes.ask" || got[0].Tab != "k" || got[0].Text != c.want || got[0].Source != "record" {
+			t.Errorf("%s sent %+v, want %q to the Ask", name, got, c.want)
+		}
+		if recordUp(h) || h.m.focused != "k" {
+			t.Errorf("%s left the record up (%v) or A on %q", name, recordUp(h), h.m.focused)
+		}
+	}
+	h := open()
+	if text := h.m.shell.float.(*recordFloat).text(h.m); !strings.Contains(text, "What does it cost?\n") {
+		t.Errorf("the copied record has no follow-ups:\n%s", text)
 	}
 }
 
