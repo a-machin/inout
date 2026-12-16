@@ -154,6 +154,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
   - `TestBlockLines`, at w 33: the spec's drawing line for line; NeedsYou set shows the question in purple and no Now; Look does the same when NeedsYou is empty; Old with no Now gives `As of 14:02`; neither source gives LastPrompt as `"fix the login redirect"`, muted, at most 2 rows, and `No summary yet` with no LastPrompt; either source alone means no quoted prompt; a running shell gives `$ make test`, an idle one no such row.
   - `TestBlockNeverSaysWhatWent`: with a summary, a branch, a last prompt and links set, no row contains `Asked`, `Branch`, `link` or the prompt.
   - `TestBlockLinesFit`: five 160-character notes and a long summary at h 22, 17, 9 and 5. Never more than h rows or w cells. At 9 and up the name, state and context rows are there. With notes left out the last note row is `+N more notes` with the right N.
+  - `TestStateLineStale` (main, p347): a tab with `Stale` set adds a muted ` · older build` to the end of its state line when the whole line still fits w, and nothing when it doesn't. A shell, which has no state line, doesn't say it.
 - [ ] **Step 2:** `go test ./internal/app -run 'TestAccountOf|TestBlock'` fails.
 - [ ] **Step 3:** Implement. To fit h: drop notes from the end (the "+N more" row counts as one, and the heading goes with the last note), then the summary to 2 and 1 rows, then Now or the question to 1, then cut rows from just above the context row.
 - [ ] **Step 4:** Passes.
