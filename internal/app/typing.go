@@ -459,10 +459,10 @@ func (m *Model) typingTick() tea.Cmd {
 // pluginFloatWaits reports whether the space or panel msg, which a plugin opens
 // by itself, or the shell an agent goes to, is to wait: A is typing in InOut,
 // in the float that's open or in the session with none, or is on the way
-// somewhere. From a plugin's own float its keys are commands, so one it opens
+// somewhere, or to a tab of a float that's still to come. From a plugin's own float its keys are commands, so one it opens
 // for them doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
-	if m.typing() || m.awaiting || m.onTheWay() {
+	if m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() {
 		return true
 	}
 	return m.midSentence() && (m.pluginUp() == "" || m.pluginUp() != m.pluginAsking(msg))

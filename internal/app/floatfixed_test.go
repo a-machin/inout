@@ -533,7 +533,7 @@ func TestProjectKeysChangeTab(t *testing.T) {
 	if got, want := columnKeys(h), []string{"harness", "notes", "forum", "board", "s1"}; !slices.Equal(got, want) {
 		t.Errorf("the column has %q, want %q", got, want)
 	}
-	for _, want := range []string{"1 ✳ Project harness    ^⇧s", "2 ✎ Notes              ^⇧e", "3 # Forum", "4 ▦ Board", "5 ⌗ zsh"} {
+	for _, want := range []string{"1 ✳ Project harness    ^⇧s", "2 ✎ Notes              ^⇧e", "3 # Forum", "4 ☐ Board", "5 ⌗ zsh"} {
 		if !strings.Contains(h.plain(), want) {
 			t.Errorf("the column doesn't say %q:\n%s", want, h.plain())
 		}

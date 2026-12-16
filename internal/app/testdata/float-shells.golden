@@ -5,7 +5,7 @@
 │ ✳ Hns ✓││ 1 ✳ Project harness    ^⇧s │~/code/decisions $ go test ./pane                                              │         │
 │ ⌂ Top ◌││ 2 ✎ Notes              ^⇧e │ok      github.com/AaronMachin/decisions/pane   0.412s                         │         │
 │        ││ 3 # Forum             ^b f │~/code/decisions $ git status --short                                          │         │
-│ InOu  ◌││ 4 ▦ Board             ^b B │ M pane/send.go                                                                │         │
+│ InOu  ◌││ 4 ☐ Board             ^b B │ M pane/send.go                                                                │         │
 │▎DecR  ●││                            │ M pane/send_test.go                                                           │         │
 │ InOP  ◌││ SHELLS                     │~/code/decisions $                                                             │         │
 │ InOR  ◌││ 5 ⌗ zsh                    │                                                                               │         │

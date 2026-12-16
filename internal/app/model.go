@@ -536,6 +536,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.shellAfter = nil
 		for _, f := range m.scopesUp() {
+			f.before = nil
 			if f.coming != "" {
 				f.goBack(m, newTabLate) // what it asked for isn't coming
 			}
