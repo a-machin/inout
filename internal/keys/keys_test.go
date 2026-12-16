@@ -212,20 +212,28 @@ func TestNoKeyIsBoundTwice(t *testing.T) {
 	}
 }
 
-// ctrl+| became InOut's after A could have given it to a plugin's command,
-// which keeps it.
+// A plugin's command A's settings put on one of the global float's keys keeps
+// it: two are new to InOut, and ctrl+shift+\ was next tab's, which A may have
+// moved to free it. The float has the others.
 func TestSettingsKeyBeatsTheGlobalFloats(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	for _, key := range []string{"ctrl+|", "ctrl+shift+|"} {
-		s := defaults(t)
-		s.Keys = map[string]string{"tally.reset": key}
-		km := Resolve(s).WithPlugins([]PluginKey{{Key: "ctrl+shift+y", Command: "tally.reset", Label: "Reset"}})
-		if a, _ := km.Direct(key); a != "tally.reset" {
-			t.Errorf("%s given to a plugin's command is %q", key, a)
-		}
-		if got := km.DirectKey(GlobalFloat); got != `ctrl+shift+\` {
-			t.Errorf("the global float is then on %q", got)
+	all := []string{`ctrl+shift+\`, "ctrl+|", "ctrl+shift+|"}
+	for _, key := range all {
+		for _, nextTab := range []string{"", "ctrl+]"} {
+			s := defaults(t)
+			s.Keys = map[string]string{"tally.reset": key}
+			if nextTab != "" {
+				s.Keys["next-tab"] = nextTab
+			}
+			km := Resolve(s).WithPlugins([]PluginKey{{Key: "ctrl+shift+y", Command: "tally.reset", Label: "Reset"}})
+			if a, _ := km.Direct(key); a != "tally.reset" {
+				t.Errorf("%s given to a plugin's command, next tab on %q, is %q", key, nextTab, a)
+			}
+			want := slices.DeleteFunc(slices.Clone(all), func(k string) bool { return k == key })
+			if got := km.DirectKeysOf(GlobalFloat); !slices.Equal(got, want) {
+				t.Errorf("without %s the global float is on %v, want %v", key, got, want)
+			}
 		}
 	}
 }

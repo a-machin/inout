@@ -215,39 +215,82 @@ func TestFloatRowsScroll(t *testing.T) {
 	}
 }
 
-// A click is on the row drawn there, however far the column is scrolled.
-func TestFloatRowAt(t *testing.T) {
+// The prefix reaches 9 tabs, so a later one has no number, and its mark stays
+// under the others'.
+func TestDrawFloatRowsPastNine(t *testing.T) {
 	m := start(t, testSettings(t), 120, 32, threeTabs).m
-	for _, c := range []struct {
-		rows   []floatRow
-		top, h int
-	}{
-		{projectRows(), 0, 14}, {projectRows(), 3, 14}, {projectRows(), 2, 6}, {manyRows(30), 0, 10}, {manyRows(30), 12, 10}, {manyRows(30), 99, 10},
+	rows := []floatRow{{Key: "i", N: 9, Mark: "⌗", Title: "ninth"}, {Key: "j", N: 10, Mark: "📌", Title: "tenth"}, {Key: "k", N: 123, Mark: "●", Title: "later", Waiting: true}}
+	for w, want := range map[int][]string{
+		floatColW:      {" 9 ⌗ ninth", "   📌 tenth", "   ● later"},
+		floatColNarrow: {" 9 ⌗", "   📌", "   ●"},
 	} {
-		drawn := plainRows(m.drawFloatRows(c.rows, "", c.top, floatColW, c.h))
-		hits := 0
-		for y, line := range drawn {
-			r, ok := floatRowAt(c.rows, c.top, y, c.h)
-			switch text := strings.TrimSpace(line); {
-			case text == "" || text == "SHELLS":
-				if ok {
-					t.Errorf("%q at row %d is a click on %+v", text, y, r)
-				}
-			case text == "+ New shell":
-				if !ok || !r.New {
-					t.Errorf("+ New shell at row %d is %+v, %v", y, r, ok)
-				}
-			default:
-				hits++
-				_, name, _ := strings.Cut(text, r.Mark+" ")
-				short, cut := strings.CutSuffix(name, "…")
-				if !ok || cut && !strings.HasPrefix(r.Title, short) || !cut && !strings.HasPrefix(name+" ", r.Title+" ") {
-					t.Errorf("%q at row %d is %+v, %v", text, y, r, ok)
-				}
+		for i, r := range plainRows(m.drawFloatRows(rows, "j", 0, w, 3)) {
+			if strings.TrimRight(r, " ") != want[i] {
+				t.Errorf("%d wide: %q, want %q", w, r, want[i])
 			}
 		}
-		if hits == 0 {
-			t.Errorf("no tab drawn from %d, %d high", c.top, c.h)
+	}
+}
+
+// A name a program gave its tab can't add a row or colour the column.
+func TestDrawFloatRowsCleansTitles(t *testing.T) {
+	m := start(t, testSettings(t), 120, 32, threeTabs).m
+	row := func(title string) []floatRow {
+		return []floatRow{{Key: "a", N: 1, Mark: "⌗", Title: title, Hint: "^⇧s"}}
+	}
+	want := m.drawFloatRows(row("npm run dev"), "a", 0, floatColW, 1)[0]
+	for _, title := range []string{"npm\nrun dev", "npm\trun\r\ndev", "\x1b[31mnpm run\x1b[0m dev", "npm run dev\x07", "\x1b]0;x\x07npm run dev"} {
+		if got := m.drawFloatRows(row(title), "a", 0, floatColW, 1)[0]; got != want {
+			t.Errorf("%q is drawn %q, want %q", title, got, want)
+		}
+	}
+}
+
+// A click is on the row drawn there, at both widths and however far the
+// column is scrolled. Each tab's mark is its own here, to tell them apart.
+func TestFloatRowAt(t *testing.T) {
+	m := start(t, testSettings(t), 120, 32, threeTabs).m
+	marked := func(rows []floatRow) []floatRow {
+		for i := range rows {
+			if rows[i].Key != "" {
+				rows[i].Mark = string(rune('A' + i))
+			}
+		}
+		return rows
+	}
+	project, many := marked(projectRows()), marked(manyRows(30))
+	for _, c := range []struct {
+		rows         []floatRow
+		top, h, tabs int // tabs is how many of them are drawn
+	}{
+		{project, 0, 14, 7}, {project, 3, 14, 7}, {project, 2, 6, 3},
+		{project, 0, 3, 2}, {project, 6, 3, 2}, {project, 99, 3, 2}, // less than the permanent tabs need
+		{many, 0, 10, 9}, {many, 12, 10, 9}, {many, 99, 10, 9}, {many, 12, 2, 1},
+	} {
+		for _, w := range []int{floatColW, floatColNarrow} {
+			tabs, news := 0, 0
+			for y, line := range plainRows(m.drawFloatRows(c.rows, "", c.top, w, c.h)) {
+				r, ok := floatRowAt(c.rows, c.top, y, c.h)
+				switch text := strings.TrimSpace(line); {
+				case text == "" || text == "SHELLS":
+					if ok {
+						t.Errorf("%d wide, from %d: %q at row %d is a click on %+v", w, c.top, text, y, r)
+					}
+				case text[0] == '+':
+					news++
+					if !ok || !r.New {
+						t.Errorf("%d wide, from %d: + New shell at row %d is %+v, %v", w, c.top, y, r, ok)
+					}
+				default:
+					tabs++
+					if mark := ansi.Cut(line, 3, 4); !ok || r.Mark != mark {
+						t.Errorf("%d wide, from %d: the tab marked %s at row %d is %+v, %v", w, c.top, mark, y, r, ok)
+					}
+				}
+			}
+			if tabs != c.tabs || news != 1 {
+				t.Errorf("%d wide, from %d, %d high: %d tabs and %d + New shell, want %d and 1", w, c.top, c.h, tabs, news, c.tabs)
+			}
 		}
 		for _, y := range []int{-1, c.h} {
 			if r, ok := floatRowAt(c.rows, c.top, y, c.h); ok {
