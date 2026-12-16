@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -212,5 +213,127 @@ func TestSessionNotesKept(t *testing.T) {
 	}
 	if notes, _ := shownNotes(ts, got.Tab.Record.ID); !slices.Equal(notes, []string{"a", "b"}) {
 		t.Fatalf("after reopening: %v", notes)
+	}
+}
+
+// A /clear, an exit and a lost Claude: what shows follows the session the tab
+// is in, with none in between.
+func TestSessionNotesShowOnlyInTheirSession(t *testing.T) {
+	notes := &store.AgentNotes{Session: "s1", Notes: []string{"a"}, At: 5}
+	live := func(id string) *claude.Session { return &claude.Session{ID: id} }
+	for _, c := range []struct {
+		what string
+		r    store.TabRecord
+		show bool
+	}{
+		{"same session running", store.TabRecord{Claude: live("s1")}, true},
+		{"another session running", store.TabRecord{Claude: live("s2")}, false},
+		{"running, id not known yet", store.TabRecord{Claude: live("")}, true},
+		{"notes with no session, running", store.TabRecord{AgentNotes: &store.AgentNotes{Notes: []string{"a"}}, Claude: live("s2")}, true},
+		{"notes with no session, a shell", store.TabRecord{AgentNotes: &store.AgentNotes{Notes: []string{"a"}}}, false},
+		{"Claude to resume", store.TabRecord{ClaudeSession: "s1"}, true},
+		{"lost, Resume set", store.TabRecord{Resume: "s1"}, true},
+		{"lost, another Resume", store.TabRecord{Resume: "s2"}, false},
+		{"a shell", store.TabRecord{}, false},
+	} {
+		c.r.Kind = "claude"
+		if c.r.AgentNotes == nil {
+			c.r.AgentNotes = notes
+		}
+		got, _ := agentNotesOf(c.r)
+		if (len(got) > 0) != c.show {
+			t.Errorf("%s: shows %v, want shown %v", c.what, got, c.show)
+		}
+	}
+}
+
+func TestSessionNotesGoWithTheirClaude(t *testing.T) {
+	srv, ts, id, dir, pid := sessionNotesServer(t)
+	setNotes(t, srv, id, "a")
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "clear"})
+	if notes, _ := shownNotes(ts, id); len(notes) != 0 {
+		t.Fatalf("after /clear and before the next session: %v", notes)
+	}
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: dir, Source: "clear"})
+	setNotes(t, srv, id, "b")
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s2", Reason: "prompt_input_exit"})
+	if notes, _ := shownNotes(ts, id); len(notes) != 0 {
+		t.Fatalf("after exiting Claude: %v", notes)
+	}
+}
+
+func TestSessionNotesStayWithALostClaude(t *testing.T) {
+	srv, ts, id, _, pid := sessionNotesServer(t)
+	setNotes(t, srv, id, "a")
+	hookVia(t, srv, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "other"})
+	if r := ts.Get(id).Record; r.Resume != "s1" {
+		t.Skipf("Resume %q: this SessionEnd isn't a lost Claude", r.Resume)
+	}
+	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"a"}) {
+		t.Fatalf("a lost Claude's notes: %v", notes)
+	}
+}
+
+// The checks and the change are one step under the lock, so they are a
+// function of the record alone.
+func TestApplyAgentNotes(t *testing.T) {
+	rec := store.TabRecord{Claude: &claude.Session{ID: "s1"}, AgentNotes: &store.AgentNotes{
+		Session: "s1", Notes: []string{"old"}, At: 1, Cleared: []string{"gone", "gone2"}}}
+	next, answer, err := applyAgentNotes(rec, []string{"gone", "x", " x ", "gone2", "y", ""}, 9)
+	if err != nil || answer != "The user can see 2 notes. Left out 2 the user cleared." {
+		t.Fatalf("answer %q, error %v", answer, err)
+	}
+	if !slices.Equal(next.Notes, []string{"x", "y"}) || next.At != 9 || next.Session != "s1" || !slices.Equal(next.Cleared, []string{"gone", "gone2"}) {
+		t.Fatalf("next %+v: the same note twice is kept once", next)
+	}
+	if rec.AgentNotes.Notes[0] != "old" {
+		t.Fatal("the record was changed")
+	}
+	_, answer, _ = applyAgentNotes(rec, []string{"gone", "gone2"}, 9)
+	if answer != "No notes to show. Left out 2 the user cleared." {
+		t.Fatalf("answer %q", answer)
+	}
+	if _, _, err := applyAgentNotes(store.TabRecord{}, []string{"a"}, 9); err == nil {
+		t.Fatal("a shell was given notes")
+	}
+	// Notes cleared in another session are not carried to this one.
+	rec.Claude = &claude.Session{ID: "s2"}
+	next, answer, _ = applyAgentNotes(rec, []string{"gone"}, 9)
+	if answer != "The user can see 1 note." || next.Session != "s2" || len(next.Cleared) != 0 {
+		t.Fatalf("new session: %q %+v", answer, next)
+	}
+}
+
+func TestSessionNotesGoneTab(t *testing.T) {
+	srv, ts, id, _, _ := sessionNotesServer(t)
+	closeAndWait(t, ts, id)
+	if got, fail := setNotes(t, srv, id, "a"); fail == "" {
+		t.Fatalf("a tab that has gone answered %q", got)
+	}
+}
+
+func TestSessionNotesClearingStoresTheSession(t *testing.T) {
+	srv, ts, id, _, _ := sessionNotesServer(t)
+	setNotes(t, srv, id, "a")
+	ts.update(id, func(r *store.TabRecord) bool { r.AgentNotes.Session = ""; return true })
+	ts.ClearAgentNotes(id)
+	if s := ts.Get(id).Record.AgentNotes.Session; s != "s1" {
+		t.Fatalf("session %q after clearing", s)
+	}
+}
+
+func TestClearAgentNotesOverTheProtocol(t *testing.T) {
+	srv, ts, id, _, _ := sessionNotesServer(t)
+	go srv.readEvents()
+	setNotes(t, srv, id, "a")
+	c := pipeClient(t, srv)
+	c.hello()
+	c.send(protocol.Message{Type: protocol.TypeClearAgentNotes, Tab: id})
+	eventually(t, 5*time.Second, "the notes cleared", func() bool {
+		notes, _ := shownNotes(ts, id)
+		return len(notes) == 0
+	})
+	if got := ts.Get(id).Record.AgentNotes.Cleared; !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("cleared %v", got)
 	}
 }

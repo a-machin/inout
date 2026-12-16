@@ -33,54 +33,58 @@ func (s *Server) registerSessionNotesCalls() {
 	}
 }
 
-// currentSession is the Claude session r is in: the one running, else the one it
-// will resume. It is "" when that isn't known yet.
+// currentSession is the Claude session r is in: the one running, else the
+// one it will resume (ClaudeSession, or Resume for a Claude that was lost).
+// It is "" when there is none, or a Claude is running whose id isn't known yet.
 func currentSession(r store.TabRecord) string {
-	if r.Claude != nil && r.Claude.ID != "" {
+	switch {
+	case r.Claude != nil && r.Claude.ID != "":
 		return r.Claude.ID
+	case r.ClaudeSession != "":
+		return r.ClaudeSession
 	}
-	return r.ClaudeSession
+	return r.Resume
 }
 
-// sameSession reports whether notes from session a belong to session b. A
-// session not known yet on either side matches.
-func sameSession(a, b string) bool { return a == "" || b == "" || a == b }
-
-// agentNotesOf is the notes r shows and when they were set. There are none
-// when they're from another session than the one r is in now.
+// agentNotesOf is the notes r shows and when they were set. They show only
+// in the session they're from: with a Claude running whose id isn't known
+// yet, or notes with no session, a running Claude has them; with no Claude to
+// run or resume there are none.
 func agentNotesOf(r store.TabRecord) (notes []string, at int64) {
 	n := r.AgentNotes
-	if n == nil || len(n.Notes) == 0 || !sameSession(n.Session, currentSession(r)) {
+	if n == nil || len(n.Notes) == 0 {
+		return nil, 0
+	}
+	cur, live := currentSession(r), r.Claude != nil
+	if !(cur != "" && cur == n.Session || live && (cur == "" || n.Session == "")) {
 		return nil, 0
 	}
 	return slices.Clone(n.Notes), n.At
 }
 
-// setAgentNotes replaces the notes in tab caller's summary with notes, and
-// says what the user can see. Each note is made safe to show, blank ones and
-// ones A cleared are left out, and what's left has to be within the limits.
-// Nothing changes when it isn't.
-func (s *Server) setAgentNotes(caller string, notes []string) (string, error) {
-	r, err := s.callerRecord("session-notes", caller)
-	if err != nil {
-		return "", err
+// applyAgentNotes is what setting notes on r does, and the answer to the
+// agent: each note made safe to show, blank ones, repeats and ones A cleared
+// left out, and what's left within the limits. It changes nothing in r.
+func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentNotes, string, error) {
+	cur := currentSession(r)
+	if !r.InBar() || r.Claude == nil && cur == "" {
+		return nil, "", errors.New("only a session with its own row in InOut has notes")
 	}
-	if !r.InBar() || r.Claude == nil && r.ClaudeSession == "" {
-		return "", errors.New("only a session with its own row in InOut has notes")
-	}
-	session := currentSession(r)
+	session, old := cur, r.AgentNotes
 	var cleared []string
-	if old := r.AgentNotes; old != nil && sameSession(old.Session, session) {
+	if old != nil && (old.Session == "" || cur == "" || old.Session == cur) {
 		cleared = old.Cleared
+		if session == "" {
+			session = old.Session
+		}
 	}
 	var kept []string
-	length := make([]int, 0, len(notes)) // each kept note's characters
-	position := make([]int, 0, len(notes))
+	var length, position []int
 	left := 0
 	for i, n := range notes {
 		n = claude.OneLineWhole(ansi.Strip(n))
 		switch {
-		case n == "":
+		case n == "", slices.Contains(kept, n):
 		case slices.Contains(cleared, n):
 			left++
 		default:
@@ -90,44 +94,60 @@ func (s *Server) setAgentNotes(caller string, notes []string) (string, error) {
 		}
 	}
 	if len(kept) > maxAgentNotes {
-		return "", fmt.Errorf("at most %d notes: keep the ones the user most needs", maxAgentNotes)
+		return nil, "", fmt.Errorf("at most %d notes: keep the ones the user most needs", maxAgentNotes)
 	}
 	for i, n := range length {
 		if n > agentNoteLength {
-			return "", fmt.Errorf("note %d is %d characters, and the most is %d: shorten it", position[i], n, agentNoteLength)
+			return nil, "", fmt.Errorf("note %d is %d characters, and the most is %d: shorten it", position[i], n, agentNoteLength)
 		}
 	}
+	next := &store.AgentNotes{Session: session, Notes: kept, At: at, Cleared: cleared}
+	if len(kept) == 0 {
+		next.At = 0
+		if len(cleared) == 0 {
+			next = nil
+		}
+	}
+	switch {
+	case len(kept) == 0 && left == 0:
+		return next, "Your notes are cleared.", nil
+	case len(kept) == 0:
+		return next, fmt.Sprintf("No notes to show. Left out %d the user cleared.", left), nil
+	case left == 0:
+		return next, "The user can see " + noteCount(len(kept)) + ".", nil
+	}
+	return next, fmt.Sprintf("The user can see %s. Left out %d the user cleared.", noteCount(len(kept)), left), nil
+}
+
+// setAgentNotes replaces the notes in tab caller's summary with notes, and
+// says what the user can see. The checks and the change are made together
+// under the tab's lock, so a clear can't come between them. Nothing changes
+// when it's refused.
+func (s *Server) setAgentNotes(caller string, notes []string) (string, error) {
+	if _, err := s.callerRecord("session-notes", caller); err != nil {
+		return "", err
+	}
 	at := s.clock().Unix()
+	var answer string
+	var failed error
+	found := false
 	s.tabs.update(caller, func(r *store.TabRecord) bool {
-		// The session is read again under the lock: a /clear may have come.
-		session := currentSession(*r)
-		old := r.AgentNotes
-		next := &store.AgentNotes{Session: session, Notes: kept, At: at}
-		if old != nil && sameSession(old.Session, session) {
-			next.Cleared = old.Cleared
-			if old.Session != "" && session == "" {
-				next.Session = old.Session
-			}
-		}
-		if len(kept) == 0 {
-			next.At = 0
-			if len(next.Cleared) == 0 {
-				next = nil
-			}
-		}
-		if next == nil && old == nil {
+		found = true
+		var next *store.AgentNotes
+		next, answer, failed = applyAgentNotes(*r, notes, at)
+		if failed != nil || next == nil && r.AgentNotes == nil {
 			return false
 		}
 		r.AgentNotes = next
 		return true
 	})
 	switch {
-	case len(kept) == 0 && left == 0:
-		return "Your notes are cleared.", nil
-	case left == 0:
-		return "The user can see " + noteCount(len(kept)) + ".", nil
+	case !found:
+		return "", fmt.Errorf("no tab has the id %s", caller)
+	case failed != nil:
+		return "", failed
 	}
-	return "The user can see " + noteCount(len(kept)) + ". Left out " + fmt.Sprint(left) + " the user cleared.", nil
+	return answer, nil
 }
 
 // noteCount is "1 note" or "2 notes".
@@ -151,7 +171,11 @@ func (ts *Tabs) ClearAgentNotes(tab string) {
 		if len(cleared) > maxClearedNotes {
 			cleared = cleared[len(cleared)-maxClearedNotes:]
 		}
-		r.AgentNotes = &store.AgentNotes{Session: r.AgentNotes.Session, Cleared: cleared}
+		session := currentSession(*r)
+		if session == "" {
+			session = r.AgentNotes.Session
+		}
+		r.AgentNotes = &store.AgentNotes{Session: session, Cleared: cleared}
 		return true
 	})
 }
