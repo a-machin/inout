@@ -314,3 +314,16 @@ func TestRowsScratchShellIsItself(t *testing.T) {
 		t.Error("looking at the shell left its rows unread")
 	}
 }
+
+// A pin's tab has no project of its own: its rows show its session's.
+func TestRowsShellShowsItsOwnersProject(t *testing.T) {
+	rows := noteRows(noteInput{
+		History:  []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyDone, Tab: "f1"}},
+		Tabs:     []protocol.TabInfo{{ID: "t1", ProjectID: "P"}, {ID: "f1", FloatOf: "t1", Pin: "p1", State: "needs_you", Since: 500}},
+		Projects: []protocol.ProjectInfo{{ID: "P", Name: "Proj"}},
+		Now:      noteNow,
+	})
+	if rows[1].Project != "Proj" || rows[3].Project != "Proj" {
+		t.Errorf("rows %+v", rows)
+	}
+}

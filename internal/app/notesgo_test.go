@@ -214,3 +214,19 @@ func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
 		t.Errorf("float %+v, list up %v", h.m.OpenFloatNow(), h.m.notes != nil)
 	}
 }
+
+// Going to the shell that's already showing ends copy mode, as going
+// anywhere does.
+func TestGoingToTheShellShowingEndsCopyMode(t *testing.T) {
+	h := askingWindow(t, 160, 30)
+	h.press(`ctrl+\`)
+	h.server(screenOf("fa", 5, map[int]string{0: "some text"}))
+	h.press("ctrl+b", "N", "ctrl+b", "[")
+	if h.m.copy == nil {
+		t.Fatal("not in copy mode")
+	}
+	h.m.goToNote(noteRow{Tab: "fa"})
+	if h.m.copy != nil || h.m.mode != modeTab {
+		t.Errorf("copy %v, mode %v", h.m.copy != nil, h.m.mode)
+	}
+}

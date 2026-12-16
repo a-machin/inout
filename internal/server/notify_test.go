@@ -310,6 +310,7 @@ func TestAShellsNewsIsItsOwn(t *testing.T) {
 				t.Fatal(err)
 			}
 			shell := f.Record.ID
+			ts.update(id, func(r *store.TabRecord) bool { r.ProjectID = "P"; return true })
 			ts.update(shell, func(r *store.TabRecord) bool {
 				r.Name = "try a fix"
 				if kind == "a pin's tab" {
@@ -320,8 +321,8 @@ func TestAShellsNewsIsItsOwn(t *testing.T) {
 			newest := func(want string) {
 				t.Helper()
 				e := srv.history.list()[0]
-				if e.Tab != shell || e.Name != "try a fix" || e.Kind != want {
-					t.Fatalf("recorded %+v, want %s of the shell %s", e, want, shell)
+				if e.Tab != shell || e.Name != "try a fix" || e.Kind != want || e.Project != "P" {
+					t.Fatalf("recorded %+v, want %s of the shell %s in project P", e, want, shell)
 				}
 			}
 			asks(t, ts, shell, "Which region?")

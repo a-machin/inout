@@ -93,10 +93,16 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	if rec.FloatOf != "" {
 		tab = rec.FloatOf
 	}
-	if rec.FloatOf != "" && rec.Space != "" {
-		about = tab
-		if owner := s.tabs.Get(tab); owner != nil {
-			rec.Name, rec.Emoji = owner.Record.Name, owner.Record.Emoji
+	if rec.FloatOf != "" {
+		owner := s.tabs.Get(tab)
+		if owner != nil && rec.ProjectID == "" {
+			rec.ProjectID = owner.Record.ProjectID
+		}
+		if rec.Space != "" {
+			about = tab
+			if owner != nil {
+				rec.Name, rec.Emoji = owner.Record.Name, owner.Record.Emoji
+			}
 		}
 	}
 	s.recordNews(about, news, rec)

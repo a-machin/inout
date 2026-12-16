@@ -4,6 +4,7 @@ package app
 // in what order, with what symbol, and whether each is read. It draws nothing.
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -112,13 +113,19 @@ func noteRows(in noteInput) []noteRow {
 		}
 		return n.Tab
 	}
+	// tabProject is tab id's project: a scratch shell with none of its own,
+	// such as a pin's, has its owner's.
+	tabProject := func(id string) string {
+		t := byID[id]
+		return cmp.Or(t.ProjectID, byID[t.FloatOf].ProjectID)
+	}
 	// projectOf is the project an entry is about: its own Project, or for
 	// entries written before that field existed, its session's project.
 	projectOf := func(n protocol.Notification) string {
 		if n.Project != "" {
 			return n.Project
 		}
-		return byID[session(n)].ProjectID
+		return tabProject(session(n))
 	}
 	// closed says an entry's session has gone. With no tabs at all (the list
 	// hasn't arrived yet) none is taken to have closed.
@@ -157,7 +164,7 @@ func noteRows(in noteInput) []noteRow {
 				t = f
 			}
 		}
-		row := noteRow{Who: tabShort(byID[id]), Project: projectName(byID[id].ProjectID), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		row := noteRow{Who: tabShort(byID[id]), Project: projectName(tabProject(id)), At: waitingSince(t) * 1000, Relative: true, Tab: id}
 		if t.State == "needs_you" {
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
 		} else {

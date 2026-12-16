@@ -364,6 +364,7 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 // the floating space's in the space. The notifications list gives way to
 // it, unless the window is too small for the float.
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
+	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
 	var cmd tea.Cmd
 	switch {
