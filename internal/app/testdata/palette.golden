@@ -22,9 +22,9 @@
 │         │ Tab history                                                                                 ^b H │         │
 │         │ Next tab                                                                                     ^⇧n │         │
 │         │ Previous tab                                                                                 ^⇧p │         │
+│         │ Next in column 1                                                                            ^⇧⌘n │         │
+│         │ Previous in column 1                                                                        ^⇧⌘p │         │
 │         │ Move tab up                                                                                 ^⌥up │         │
-│         │ Move tab down                                                                             ^⌥down │         │
-│         │ Close tab                                                                                   ^b x │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ^j/k move · tab next group · ⏎ go · esc close                                                                 InOut Term

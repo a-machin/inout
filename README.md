@@ -2,7 +2,7 @@
 
 InOut is a terminal app for Warp that keeps a set of tabs (shells, Claude Code, nvim) running in the background, so closing the window, installing a new build or a server crash doesn't stop what's running in them.
 
-The window has two columns beside the terminal. Column 1 has Everything (what needs you, across every project) over Projects, grouped by repo. Column 2 has the project you're in: where it's up to, its harness, forum and board, then its sessions, with the Session block under them about the highlighted one. The terminal is the open session. A bar along the bottom lists the keys for wherever you are. Anything else, such as a harness, notes or the palette, opens as a float over the terminal and closes back to where you were.
+The window has two columns beside the terminal. Column 1 has Everything (what needs you, across every project) over Projects, grouped by repo. Column 2 has the project you're in: where it's up to, its harness, forum and board, then its sessions, with the Session block under them about the highlighted one. The terminal is the open session, harness, forum or board. A bar along the bottom lists the keys for wherever you are. Anything else, such as the main harness from its key, notes or the palette, opens as a float over the terminal and closes back to where you were.
 
 ## Install
 
@@ -60,7 +60,7 @@ The tables are the keys as they come. A direct key you've remapped in `keys` is 
 | Key | Action |
 | --- | --- |
 | `ctrl+space` | The top-level harness as a float; again to put it away |
-| `ctrl+shift+s` | This project's harness (its main agent) as a float; at the top level, the highlighted project's |
+| `ctrl+shift+s` | Go to this project's harness (its main agent) in the main area; again to go back |
 
 The prefix then `space` also brings up the top-level harness, and the prefix then `S` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
 
@@ -110,8 +110,9 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 
 | Key | Action |
 | --- | --- |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous session in this project |
-| `ctrl+shift+\` | Next session, as `ctrl+shift+n` |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, forum and board, then its sessions |
+| `ctrl+shift+\` | Next row in column 2, as `ctrl+shift+n` |
+| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | Decisions overlay |
 | `ctrl+t` | New shell in this project |
@@ -144,7 +145,8 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `g` | Go to what needs me |
 | `D` | Decisions, big picture, as a float |
 | `N` | Notifications: the list of past toasts and notes |
-| `n` / `p` | Next / previous session in this project |
+| `n` / `p` | Next / previous row in column 2 |
+| `J` / `K` | Next / previous in column 1 |
 | `1`-`9` | Go to that numbered session |
 | `<` / `>` | Move the session up / down |
 | `x` | Close the session |
@@ -156,7 +158,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `o` | Switch project |
 | `m` | Move the tab (and the tabs under it) to another project |
 | `space` | The top-level harness as a float, inside a project too (again to put it away) |
-| `S` | This project's harness as a float (again to put it away) |
+| `S` | Go to this project's harness (again to go back) |
 | `f` | The project's forum |
 | `B` | The project's board |
 | `b` | Focus column 2 |
@@ -222,7 +224,7 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum". A project or session shows its state at the right.
+The palette (`ctrl+alt+p`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", and its board as "Open <project>'s board". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |
@@ -351,7 +353,7 @@ A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claud
 
 Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. `j` and `k` switch the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
-In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous session (`ctrl+shift+n` and `ctrl+shift+p`) go round the project's list and wrap at the ends, and never leave the project. `ctrl+shift+g` goes to what needs you in any project.
+In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the project's harness, forum and board, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through the loose tabs. With `cmd` as well they go through column 1. `ctrl+shift+g` goes to what needs you in any project.
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
 
@@ -361,7 +363,7 @@ Each project has a folder, `projects/<id>/` in the state folder, with its forum 
 
 ### The harness
 
-The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` opens that one the same way. Pressing the key for the other swaps to it. After the prefix, `space` and `S` do the same two things. Both are also the ✳ Harness rows in columns 1 and 2, opened with `enter` or a click. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. After the prefix, `space` and `S` do the same two things. Both are also the ✳ Harness rows in columns 1 and 2, which show them in the main area. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
 
 Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
@@ -508,7 +510,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 `keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys). `topBar` and `tabBarWidth`, from before the columns, do nothing now; a file that still has them loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a floating-space tab whose program was lost isn't started again either. A tab whose floating-space tab still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `palette`, `float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `notes`, `record-float`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `palette`, `float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `notes`, `record-float`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 

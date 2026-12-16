@@ -86,8 +86,9 @@ func (m *Model) pickerClick(x, y int) {
 	m.dropClick(&m.picker.list, box, bx, by, x, y, len(m.picker.rows), m.pickProject, m.closeProjectPicker)
 }
 
-// pickProject switches the window to row i's project. A refusal comes back
-// in the notice line.
+// pickProject switches the window to row i's project, as its row in column 1
+// does: the window is on the tab at once, so what A types next is for that
+// one. In the project already, A stays on the tab they're on.
 func (m *Model) pickProject(i int) {
 	pk := m.picker
 	if pk == nil || i < 0 || i >= len(pk.rows) {
@@ -95,16 +96,18 @@ func (m *Model) pickProject(i int) {
 	}
 	row := pk.rows[i]
 	m.closeProjectPicker()
-	// Here, not when the server answers: it names no tab for a project with
-	// nothing open, nor when the window is on one of the project's already,
-	// which is then the tab to go back to.
-	tab := ""
-	if m.isTab(m.focused) && m.projectOf(m.focused) == row.project {
+	on := func() bool { return m.isTab(m.focused) && m.projectOf(m.focused) == row.project }
+	if on() {
+		m.shell.scope = ScopeProject
+		m.SelectTab(m.focused)
+	} else {
+		m.SelectProject(row.project)
+	}
+	tab := "" // for a project with nothing open
+	if on() {
 		tab = m.focused
 	}
 	m.searchBackTo(row.project, tab)
-	m.dropFloats() // the window is leaving the tab under them
-	m.askProject(row.project)
 }
 
 // pickerBox draws the picker, and where its top left goes: as the other

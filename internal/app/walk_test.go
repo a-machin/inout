@@ -3,7 +3,10 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -77,14 +80,15 @@ func walkSeq(h *harness, key string, n int) []string {
 	return got
 }
 
-// Inside a project next goes round its sessions (column 2's list, not the
-// forum or the main agent) and nothing else. InOut has the one session, 1A1, so next and previous stay on it.
+// Inside a project next goes round column 2's rows and nothing else. InOut
+// has its harness, a forum, a board that isn't open and the one session, 1A1.
 func TestWalkInProjectGoesRound(t *testing.T) {
 	h := walkWindow(t, "inm")
-	if got, want := walkSeq(h, "ctrl+shift+n", 4), []string{"1a1", "1a1", "1a1", "1a1"}; !slices.Equal(got, want) {
+	// The board is only asked for, so the forum stays on screen.
+	if got, want := walkSeq(h, "ctrl+shift+n", 4), []string{"inf", "inf", "1a1", "inm"}; !slices.Equal(got, want) {
 		t.Fatalf("next\n got %q\nwant %q", got, want)
 	}
-	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"1a1", "1a1", "1a1", "1a1"}; !slices.Equal(got, want) {
+	if got, want := walkSeq(h, "ctrl+shift+p", 4), []string{"1a1", "1a1", "inf", "inm"}; !slices.Equal(got, want) {
 		t.Fatalf("previous\n got %q\nwant %q", got, want)
 	}
 	if h.m.project != "in" {
@@ -101,8 +105,8 @@ func TestWalkNeverLeavesTheProject(t *testing.T) {
 			t.Fatalf("next from the last tab switched project: %+v", m)
 		}
 	}
-	if h.m.focused != "1a1" {
-		t.Fatalf("on %q, want 1A1 again", h.m.focused)
+	if h.m.focused != "inm" {
+		t.Fatalf("on %q, want InOut's harness", h.m.focused)
 	}
 }
 
@@ -128,22 +132,21 @@ func TestWalkFromAHarness(t *testing.T) {
 	h := walkWindow(t, "inm")
 	openHarness(t, h, "h", "ctrl+space")
 	h.press("ctrl+shift+n")
-	if f := h.m.OpenFloatNow(); f != nil || h.m.focused != "1a1" {
-		t.Fatalf("%v open, on %q; want nothing open and on 1a1", f, h.m.focused)
+	if f := h.m.OpenFloatNow(); f != nil || h.m.focused != "inf" {
+		t.Fatalf("%v open, on %q; want nothing open and on InOut's forum", f, h.m.focused)
 	}
 }
 
-// A project with no tabs has nothing to go round.
+// A project with no tabs still has a forum and a board to go to.
 func TestWalkEmptyProject(t *testing.T) {
-	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
-	h.m.openOn = "h"
-	projects := []protocol.ProjectInfo{{ID: "e", Name: "Empty"}}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs[:3], Projects: projects, Project: "e"})
-	harnessAsTab(h, "h")
-	h.srv.take()
-	h.press("ctrl+shift+n")
-	if sent := h.srv.take(); len(sent) > 0 {
-		t.Fatalf("next in an empty project sent %+v", sent)
+	for key, want := range map[string]string{"ctrl+shift+n": protocol.TypeForum, "ctrl+shift+p": protocol.TypeBoard} {
+		h := stepWindow(t, "a1")
+		h.m.SelectProject("pc")
+		h.answerAll()
+		h.press(key)
+		if ask := h.srv.last(t, want); ask.Project != "pc" {
+			t.Errorf("%s asked for the %s of %q, want Gamma's", key, want, ask.Project)
+		}
 	}
 }
 
@@ -156,7 +159,7 @@ func TestWalkSendsNoServerSteps(t *testing.T) {
 		}
 	}
 	if h.m.focused != "1a1" {
-		t.Fatalf("on %q, want 1a1, InOut's only session", h.m.focused)
+		t.Fatalf("on %q, want 1a1, the row before InOut's harness", h.m.focused)
 	}
 }
 
@@ -284,19 +287,19 @@ func TestNextTabFollowsSections(t *testing.T) {
 	h := plannedWindow(t, "main", 0)
 	h.srv.take()
 	h.press("ctrl+shift+n")
-	wantWindowSide(t, h, "ask") // main isn't in column 2, so next goes to its first session
+	wantWindowSide(t, h, "forum") // the row under the harness
 }
 
-// Previous from a project's first tab goes round to its last, staying in
+// Previous from a project's first row goes round to its last, staying in
 // the project, and next comes back.
 func TestPrevTabWrapsInTheProject(t *testing.T) {
-	h := plannedWindow(t, "forum", 0)
+	h := plannedWindow(t, "main", 0)
 	last := h.m.tabs[len(h.m.tabs)-1].ID
 	h.srv.take()
 	h.press("ctrl+shift+p")
 	wantWindowSide(t, h, last)
 	h.press("ctrl+shift+n")
-	wantWindowSide(t, h, "ask") // the forum isn't in column 2, so next wraps to the first session
+	wantWindowSide(t, h, "main")
 }
 
 func TestNumberKeysFollowSections(t *testing.T) {
@@ -315,4 +318,511 @@ func TestNumberKeyLooseTabAfterProjects(t *testing.T) {
 	h.srv.take()
 	h.press("ctrl+b", "1")
 	wantWindowSide(t, h, "loose")
+}
+
+// stepProjects are two projects in one repo, one in another and an archived
+// one. Alpha and Beta have harnesses.
+var stepProjects = []protocol.ProjectInfo{
+	{ID: "pa", Name: "Alpha", Repo: "/src/a", Main: "am"}, {ID: "pb", Name: "Beta", Repo: "/src/a", Main: "bm"},
+	{ID: "pc", Name: "Gamma", Repo: "/src/c"}, {ID: "old", Name: "Old", Archived: true},
+}
+
+// stepWindow is a 200x50 window on tab on, with stepProjects and placeTabs
+// less the tabs without names. Alpha's sessions are drawn a2 then a1.
+func stepWindow(t *testing.T, on string, without ...string) *harness {
+	t.Helper()
+	tabs := slices.DeleteFunc(placeTabs(), func(tab protocol.TabInfo) bool { return slices.Contains(without, tab.ID) })
+	return col1Window(t, stepProjects, tabs, on)
+}
+
+// answerAll answers everything the window sends, as the server does, until it
+// sends nothing more. The main harness is h.
+func (h *harness) answerAll() {
+	h.t.Helper()
+	for range 10 {
+		sent := h.srv.take()
+		if len(sent) == 0 {
+			return
+		}
+		for _, m := range sent {
+			switch m.Type {
+			case protocol.TypeShow:
+				if m.Focused != "" {
+					h.tabs(h.m.projects, h.m.allTabs, m.Focused)
+				}
+			case protocol.TypeProject:
+				h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Projects: h.m.projects, Project: m.Project})
+			case protocol.TypeHarness:
+				answerHarness(h, m, "h")
+			}
+		}
+	}
+	h.t.Fatal("the window never stops sending")
+}
+
+// steps presses keys (separated by spaces) n times, each press answered, and
+// gives where the window is after each, as at has it.
+func steps(h *harness, keys string, n int, at func(h *harness) string) []string {
+	h.t.Helper()
+	var got []string
+	for range n {
+		h.press(strings.Fields(keys)...)
+		h.answerAll()
+		got = append(got, at(h))
+	}
+	return got
+}
+
+// openTab is the open session.
+func openTab(h *harness) string { return h.m.Selection().Tab }
+
+// col1Place is the row column 1 marks as open.
+func col1Place(h *harness) string {
+	if h.m.shell.scope == ScopeEverything {
+		return "Everything"
+	}
+	for _, r := range h.m.col1AllRows() {
+		if r.Open {
+			return r.Label
+		}
+	}
+	return ""
+}
+
+func wantSteps(t *testing.T, what string, got []string, want ...string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s\n got %q\nwant %q", what, got, want)
+	}
+}
+
+func TestNextStepsThroughTheWholeProject(t *testing.T) {
+	for _, keys := range [][2]string{{"ctrl+shift+n", "ctrl+shift+p"}, {"ctrl+b n", "ctrl+b p"}} {
+		for _, from := range []BlockID{BlockTerminal, BlockList, BlockProjects} {
+			h := stepWindow(t, "a1")
+			h.m.Focus(from)
+			wantSteps(t, keys[0], steps(h, keys[0], 6, openTab), "am", "fa", "ba", "a2", "a1", "am")
+			wantFocus(t, h, from, keys[0])
+			wantSteps(t, keys[1], steps(h, keys[1], 6, openTab), "a1", "a2", "ba", "fa", "am", "a1")
+			wantFocus(t, h, from, keys[1])
+			steps(h, keys[0], 2, openTab)
+			if r := onRow(t, h); r.Tab != "fa" {
+				t.Errorf("column 2 highlights %q, want the forum shown", r.Left)
+			}
+		}
+	}
+}
+
+// The Session block keeps the keys too, until a row it has nothing to say
+// about: then the list over it has them, as when it goes any other way.
+func TestNextFromTheSessionBlock(t *testing.T) {
+	h := stepWindow(t, "a2")
+	h.m.Focus(BlockSession)
+	for _, c := range []struct {
+		tab   string
+		focus BlockID
+	}{{"a1", BlockSession}, {"am", BlockSession}, {"fa", BlockList}} {
+		steps(h, "ctrl+shift+n", 1, openTab)
+		wantPlace(t, h, "next", ScopeProject, "pa", c.tab, c.focus)
+	}
+}
+
+// The forum isn't waited for: next again goes on from its row to the board,
+// and with the forum answered first that's where the window ends and what's
+// typed goes. The server opens the two at once and may answer the board first,
+// which still leaves the window on the forum, as each answer moves it.
+func TestNextTwiceWhileTheForumOpens(t *testing.T) {
+	h := stepWindow(t, "am", "fa", "ba")
+	h.press("ctrl+shift+n")
+	if r := onRow(t, h); r.Kind != lrForum {
+		t.Fatalf("column 2 highlights %q while the forum opens", r.Left)
+	}
+	h.press("ctrl+shift+n")
+	var asked []string
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeForum || m.Type == protocol.TypeBoard {
+			asked = append(asked, m.Type+" "+m.Project)
+		}
+	}
+	wantSteps(t, "asked for", asked, "forum pa", "board pa")
+	h.press("x")
+
+	tabs := h.m.allTabs
+	for _, kind := range []string{"forum", "board"} {
+		if r := onRow(t, h); r.Kind != lrBoard {
+			t.Fatalf("before the %s comes column 2 highlights %q, want the board", kind, r.Left)
+		}
+		tabs = append(slices.Clone(tabs), protocol.TabInfo{ID: "new-" + kind, Name: kind, Kind: kind, ProjectID: "pa"})
+		h.tabs(stepProjects, tabs, "am")
+		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "new-" + kind, Focused: "new-" + kind})
+	}
+	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"new-board"}) {
+		t.Errorf("x went to %q, want the board", got)
+	}
+	wantPlace(t, h, "both answers", ScopeProject, "pa", "new-board", BlockTerminal)
+
+	// A third press goes on to the first session.
+	h = stepWindow(t, "am", "fa", "ba")
+	h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
+	wantPlace(t, h, "n n n", ScopeProject, "pa", "a2", BlockTerminal)
+}
+
+func TestNextSkipsFoldedSessions(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.m.shell.list.fold(h.m, "sessions")
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", 4, openTab), "am", "fa", "ba", "am")
+	h = stepWindow(t, "a1")
+	h.m.shell.list.fold(h.m, "sessions")
+	wantSteps(t, "previous", steps(h, "ctrl+shift+p", 2, openTab), "ba", "fa")
+}
+
+func TestNextSkipsAHarnessWithNoTab(t *testing.T) {
+	h := stepWindow(t, "a1", "am")
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", 4, openTab), "fa", "ba", "a2", "a1")
+	if h.m.notice != "" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+func TestNextAtTopLevel(t *testing.T) {
+	h := stepWindow(t, "l1")
+	h.tabs(stepProjects, append(placeTabs(), protocol.TabInfo{ID: "s1", Name: "zsh", Kind: "shell", FloatOf: "h"}), "l1")
+	h.srv.take()
+	if r := rowWith(t, colRows(h), `\ Floating space`); !r.Selectable {
+		t.Fatalf("no floating space row to step over: %+v", r)
+	}
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", 3, openTab), "l2", "l1", "l2")
+	if f := h.m.OpenFloatNow(); f != nil {
+		t.Errorf("%s opened", f.Name())
+	}
+}
+
+func TestNextInEverything(t *testing.T) {
+	h := stepWindow(t, "a1")
+	tabs := placeTabs()
+	tabs[0].State = "needs_you"
+	h.tabs(stepProjects, tabs, "a1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockList)
+	h.srv.take()
+	var want []string
+	for _, r := range colRows(h) {
+		if r.Tab != "" {
+			want = append(want, r.Tab)
+		}
+	}
+	if len(want) < 4 || !slices.Contains(want, "h") {
+		t.Fatalf("Everything lists only %q", want)
+	}
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", len(want)+1, openTab), append(want, want[0])...)
+	if h.m.shell.scope != ScopeEverything {
+		t.Error("column 2 left Everything's lists")
+	}
+	wantFocus(t, h, BlockList, "next")
+}
+
+func TestNumbersStillMeanSessions(t *testing.T) {
+	h := stepWindow(t, "a1")
+	wantSteps(t, "prefix 1", steps(h, "ctrl+b 1", 1, openTab), "a2")
+}
+
+// Until the list of the project A is going to is here, column 2's rows are
+// the last one's, and next doesn't take them back there.
+func TestNextOnTheWayToAnotherProject(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.m.SelectProject("pb")
+	on := h.m.focused
+	h.press("ctrl+shift+n")
+	if h.m.focused != on {
+		t.Fatalf("next before Beta is listed went to %q", h.m.focused)
+	}
+	h.answerAll()
+	h.press("ctrl+shift+n")
+	if h.m.focused == on || h.m.projectOf(h.m.focused) != "pb" {
+		t.Errorf("next in Beta is on %q", h.m.focused)
+	}
+}
+
+const nextPlaceKey, prevPlaceKey = "ctrl+shift+super+n", "ctrl+shift+super+p"
+
+func TestPlacesStepThroughColumnOne(t *testing.T) {
+	for _, from := range []BlockID{BlockTerminal, BlockList, BlockProjects} {
+		h := stepWindow(t, "l2")
+		h.m.SelectEverything()
+		h.m.Focus(from)
+		wantSteps(t, "next", steps(h, nextPlaceKey, 7, col1Place), "Harness", "Top level", "Alpha", "Beta", "Gamma", "Everything", "Harness")
+		wantFocus(t, h, from, "next")
+		wantSteps(t, "previous", steps(h, prevPlaceKey, 7, col1Place), "Everything", "Gamma", "Beta", "Alpha", "Top level", "Harness", "Everything")
+		wantFocus(t, h, from, "previous")
+	}
+
+	// A project opens on the session it last had open.
+	h := stepWindow(t, "a1")
+	steps(h, nextPlaceKey, 1, col1Place)
+	steps(h, prevPlaceKey, 1, col1Place)
+	wantPlace(t, h, "there and back", ScopeProject, "pa", "a1", BlockTerminal)
+
+	h.m.Focus(BlockProjects)
+	h.m.col1Fold(repoRow("/src/a"))
+	h.m.archivedOpen = true
+	h.m.SelectEverything()
+	wantSteps(t, "next with a repo folded", steps(h, nextPlaceKey, 4, col1Place), "Harness", "Top level", "Gamma", "Everything")
+	steps(h, prevPlaceKey, 1, col1Place)
+	if l := cursorLabel(h); l != "Gamma" {
+		t.Errorf("column 1's cursor is on %q, want Gamma", l)
+	}
+}
+
+func TestPlacesFromAProjectInAFoldedRepo(t *testing.T) {
+	for key, want := range map[string]string{nextPlaceKey: "Gamma", prevPlaceKey: "Top level"} {
+		h := stepWindow(t, "a1")
+		h.m.col1Fold(repoRow("/src/a"))
+		wantSteps(t, key, steps(h, key, 1, col1Place), want)
+	}
+}
+
+// Presses quicker than the server's answers go on from where A is going.
+func TestPlacesAheadOfTheServer(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.press(nextPlaceKey, nextPlaceKey)
+	h.answerAll()
+	wantSteps(t, "next twice", []string{col1Place(h)}, "Gamma")
+	h.press(nextPlaceKey, nextPlaceKey, nextPlaceKey) // the main harness answers too late
+	h.answerAll()
+	wantSteps(t, "three more", []string{col1Place(h)}, "Top level")
+}
+
+// With no loose tabs Top level shows the main harness, so it's the same place
+// and isn't stopped at twice.
+func TestPlacesWithNothingAtTopLevel(t *testing.T) {
+	h := stepWindow(t, "a1", "l1", "l2")
+	h.m.SelectEverything()
+	wantSteps(t, "next", steps(h, nextPlaceKey, 2, col1Place), "Harness", "Alpha")
+	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Harness", "Everything")
+}
+
+func TestPrefixJKStepPlaces(t *testing.T) {
+	h := stepWindow(t, "a1")
+	wantSteps(t, "prefix J", steps(h, "ctrl+b J", 1, col1Place), "Beta")
+	wantSteps(t, "prefix K", steps(h, "ctrl+b K", 1, col1Place), "Alpha")
+
+	for _, up := range []string{"ctrl+space", `ctrl+\`} {
+		for _, key := range []string{"ctrl+b J", nextPlaceKey} {
+			h.m.Focus(BlockList)
+			h.press(up)
+			h.answerAll()
+			if h.m.OpenFloatNow() == nil {
+				t.Fatalf("%s opened nothing", up)
+			}
+			wantSteps(t, key+" over a float", steps(h, key, 1, col1Place), "Beta")
+			if f := h.m.OpenFloatNow(); f != nil {
+				t.Errorf("%s: %s is still up", key, f.Name())
+			}
+			wantFocus(t, h, BlockList, key+" over a float")
+			steps(h, "ctrl+b K", 1, col1Place)
+		}
+	}
+}
+
+// Search ends as the window moves, to Everything too.
+func TestPlacesFromSearch(t *testing.T) {
+	h := stepWindow(t, "l1")
+	h.m.Focus(BlockProjects)
+	h.press("/")
+	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Harness", "Everything")
+	if h.m.searching() != nil {
+		t.Error("search is still up")
+	}
+}
+
+// The strip draws a folded repo's projects too, so there they're stops.
+func TestPlacesInTheStrip(t *testing.T) {
+	h := stepWindow(t, "l1")
+	h.m.col1Fold(repoRow("/src/a"))
+	h.resize(130, 50)
+	h.srv.take()
+	if !h.m.col1Strip() {
+		t.Fatal("column 1 isn't the strip")
+	}
+	wantSteps(t, "next", steps(h, nextPlaceKey, 4, col1Place), "Alpha", "Beta", "Gamma", "Everything")
+}
+
+// Going to a flagged session clears its flag, and its row with it. Next is
+// then the row that took its place, and previous the one above.
+func TestNextWhenTheRowGoesOnArrival(t *testing.T) {
+	flagged := func(ids ...string) []protocol.TabInfo {
+		tabs := placeTabs()
+		for i := range tabs {
+			tabs[i].State, tabs[i].Look = "", ""
+			if slices.Contains(ids, tabs[i].ID) {
+				tabs[i].Look = "look"
+			}
+		}
+		return tabs
+	}
+	for _, focus := range []BlockID{BlockTerminal, BlockList} {
+		for _, c := range []struct {
+			name, key string
+			goes      string // the row gone to, which goes
+			want      string
+		}{
+			{"next", "ctrl+shift+n", "l2", "a1"}, {"previous", "ctrl+shift+p", "l2", "l1"},
+			{"next from the last", "ctrl+shift+n", "b1", "l1"}, {"previous from the last", "ctrl+shift+p", "b1", "a1"},
+			{"next from the first", "ctrl+shift+n", "l1", "l2"}, {"previous from the first", "ctrl+shift+p", "l1", "b1"},
+		} {
+			h := stepWindow(t, "a2")
+			all := []string{"l1", "l2", "a1", "b1"}
+			h.tabs(stepProjects, flagged(all...), "a2")
+			h.m.SelectEverything()
+			h.m.Focus(focus)
+			h.plain()
+			for range len(all) {
+				if steps(h, "ctrl+shift+n", 1, openTab); openTab(h) == c.goes {
+					break
+				}
+			}
+			left := slices.DeleteFunc(slices.Clone(all), func(id string) bool { return id == c.goes })
+			h.tabs(stepProjects, flagged(left...), c.goes)
+			h.plain() // twice, as a window is drawn again and again
+			h.plain()
+			h.srv.take()
+			wantSteps(t, c.name, steps(h, c.key, 1, openTab), c.want)
+		}
+	}
+}
+
+// Next pressed while the main harness starts doesn't go back into the project
+// A left for it, whose rows column 2 still has.
+func TestNextWhileTheMainHarnessStarts(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.m.GoToFixed("", "harness")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.press("ctrl+shift+n", "ctrl+shift+p")
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Fatalf("next and previous sent %+v", sent)
+	}
+	answerHarness(h, ask, "h")
+	h.answerAll()
+	wantPlace(t, h, "the answer", ScopeProject, "", "h", BlockTerminal)
+}
+
+// What's typed on the way to a project with nothing open goes nowhere, not to
+// the session A left. A float over it has its keys.
+func TestTypingOnTheWayToAnEmptyProject(t *testing.T) {
+	for how, from := range map[string]func(h *harness){
+		"stepping": func(h *harness) { h.press(nextPlaceKey) },
+		"the project picker": func(h *harness) {
+			h.m.openProjectPicker()
+			h.m.pickProject(slices.IndexFunc(h.m.picker.rows, func(r pickRow) bool { return r.project == "pc" }))
+		},
+	} {
+		h := stepWindow(t, "b1")
+		from(h)
+		if ask := h.srv.last(t, protocol.TypeProject); ask.Project != "pc" {
+			t.Fatalf("%s asked for %q", how, ask.Project)
+		}
+		h.press("x")
+		h.update(tea.PasteMsg{Content: "pasted"})
+		if sent := h.srv.take(); slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeKey || m.Type == protocol.TypePaste }) {
+			t.Errorf("%s, then typing sent %+v", how, sent)
+		}
+		// b1 ending now isn't what they were typing in going.
+		tabs := slices.DeleteFunc(placeTabs(), func(tab protocol.TabInfo) bool { return tab.ID == "b1" })
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: stepProjects, Project: "pb"})
+		if !h.m.stoppedAt.IsZero() {
+			t.Errorf("%s: b1 ending stopped the typing: %q", how, h.m.notice)
+		}
+
+		h = stepWindow(t, "b1")
+		openHarness(t, h, "h", "ctrl+space")
+		h.m.askProject("pc")
+		h.srv.take()
+		h.press("x")
+		if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"h"}) {
+			t.Errorf("x in a float went to %q, want h", got)
+		}
+	}
+}
+
+// The main harness has no row at the top level, so next from it is the first
+// loose tab, whichever A was on before.
+func TestNextFromTheMainHarness(t *testing.T) {
+	for key, want := range map[string]string{"ctrl+shift+n": "l1", "ctrl+shift+p": "l2"} {
+		h := stepWindow(t, "l2")
+		h.plain()
+		h.m.GoToFixed("", "harness")
+		h.answerAll()
+		h.plain()
+		wantSteps(t, key, steps(h, key, 1, openTab), want)
+	}
+}
+
+// Seeing a flagged session that has finished moves its row down to FINISHED.
+// Next and previous go on from where it was, so nothing waiting is missed.
+func TestNextWhenTheRowMovesOnArrival(t *testing.T) {
+	// seen are the sessions whose flag has cleared.
+	main, a2 := "", "" // the main harness's state, and a2's
+	list := func(h *harness, on string, seen ...string) {
+		tabs := placeTabs()
+		for i := range tabs {
+			tab := &tabs[i]
+			tab.State, tab.Look = "", ""
+			switch tab.ID {
+			case "h":
+				tab.State = main
+			case "a2":
+				tab.State, tab.Since = a2, col1Now.Unix()
+			case "l1":
+				tab.State = "needs_you"
+			case "l2":
+				tab.State, tab.Since = "done", col1Now.Unix()
+			}
+			if (tab.ID == "l2" || tab.ID == "a1") && !slices.Contains(seen, tab.ID) {
+				tab.Look = "look"
+			}
+		}
+		h.tabs(stepProjects, tabs, on)
+		h.plain()
+		h.srv.take()
+	}
+	begin := func() *harness {
+		h := stepWindow(t, "a2")
+		list(h, "a2")
+		h.m.SelectEverything()
+		h.plain()
+		wantSteps(t, "next", steps(h, "ctrl+shift+n", 2, openTab), "l1", "l2")
+		list(h, "l2", "l2")
+		if r := onRow(t, h); r.Tab != "l2" || r.Group != "finished" {
+			t.Fatalf("the highlight is on %+v, want l2 under FINISHED", r)
+		}
+		return h
+	}
+	h := begin()
+	wantSteps(t, "next from l2", steps(h, "ctrl+shift+n", 1, openTab), "a1")
+	list(h, "a1", "l2", "a1")
+	wantSteps(t, "previous from a1", steps(h, "ctrl+shift+p", 1, openTab), "l1")
+
+	h = begin()
+	wantSteps(t, "previous from l2", steps(h, "ctrl+shift+p", 1, openTab), "l1")
+
+	// Come to any other way, l2 is where its row is: the last.
+	h = begin()
+	h.m.SelectTab("l1")
+	h.answerAll()
+	h.m.SelectTab("l2")
+	h.answerAll()
+	wantSteps(t, "next from l2, gone to by itself", steps(h, "ctrl+shift+n", 1, openTab), "l1")
+
+	// On the way to the main harness, it's the harness's row, wherever the last
+	// step's has gone: here a2, which has finished working since.
+	h = begin()
+	main, a2 = "needs_you", "working"
+	list(h, "l2", "l2", "a1")
+	h.m.SelectTab("l1")
+	h.answerAll()
+	wantSteps(t, "next from l1", steps(h, "ctrl+shift+n", 1, openTab), "a2")
+	a2 = "done"
+	list(h, "a2", "l2", "a1")
+	h.m.showFixed("", "harness")
+	wantSteps(t, "next on the way to the harness", steps(h, "ctrl+shift+n", 1, openTab), "l1")
 }

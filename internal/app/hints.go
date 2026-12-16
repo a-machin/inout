@@ -50,10 +50,11 @@ func (m *Model) hintsText() string {
 // hintsFrom is the bar column the hints start at: after the notice and
 // the two spaces strip puts after it, else at the bar's left.
 func (m *Model) hintsFrom() int {
-	if m.notice == "" {
+	notice := m.barNotice()
+	if notice == "" {
 		return 0
 	}
-	return ansi.StringWidth(m.notice) + 2
+	return ansi.StringWidth(notice) + 2
 }
 
 // hintAt is the hint drawn at window column x of the bottom bar, its key

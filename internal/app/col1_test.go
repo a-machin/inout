@@ -674,16 +674,14 @@ func TestCol1NewProject(t *testing.T) {
 	if got := cursorLabel(h); got != "Billing exports" {
 		t.Errorf("the cursor is on %q", got)
 	}
-	// Its harness opens over it, and closing that goes back to column 1.
-	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "bm")
-	wantHarness(t, h, "once it's made", "harness:bx")
+	// Its harness has the keys, in the main area.
+	wantHarness(t, h, "once it's made", "")
+	wantFocus(t, h, BlockTerminal, "once it's made")
+	h.srv.none(t, protocol.TypeHarness)
 	h.typed("hi")
 	if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"bm", "bm"}) {
 		t.Errorf("what's typed went to %q, want its harness", got)
 	}
-	h.press("ctrl+shift+s")
-	wantHarness(t, h, "closing it", "")
-	wantFocus(t, h, BlockProjects, "closing its harness")
 }
 
 func TestCol1Archive(t *testing.T) {

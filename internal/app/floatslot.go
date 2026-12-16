@@ -101,8 +101,14 @@ func (m *Model) OpenFloatOver(f Float) tea.Cmd {
 // keysMoved ends what belonged to whatever had the keys until now, as a
 // float opens or closes: copy mode and scrolling back, and keys held for a
 // tab still being made, and the float a plugin's space would go over. A float
-// that shows a tab also ends a rename in column 2.
+// that shows a tab also ends a rename in column 2. Any but the palette and
+// help is A leaving the main harness they were waiting for.
 func (m *Model) keysMoved() {
+	switch m.shell.float.(type) {
+	case nil, paletteFloat, helpFloat:
+	default:
+		m.letHarnessGo()
+	}
 	if m.openTabFloat() != nil {
 		m.shell.list.stopRename() // as focus leaving column 2 does
 	}
@@ -226,11 +232,11 @@ func (m *Model) leaveFloats() {
 }
 
 // movesWindow reports whether action a moves the window to another tab or
-// project, which drops any float first. keys.GoToNeedsYou closes them
-// itself, as it may have nowhere to go.
+// project, which ends search once it has. A project's keys (fixedKey) and
+// stepping through column 1 (walkPlaces) end it themselves.
 func movesWindow(a keys.Action) bool {
 	switch a {
-	case keys.NextTab, keys.PrevTab, keys.Forum, keys.Board:
+	case keys.NextTab, keys.PrevTab:
 		return true
 	}
 	return a.TabNumber() > 0
