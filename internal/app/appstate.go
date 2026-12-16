@@ -92,7 +92,7 @@ func (m *Model) rememberState() {
 	disk := loadAppState(m.appStatePath)
 	mine := m.reads
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
-	reads.prune(m.now(), m.allTabs)
+	reads.prune(m.now(), m.everyTab())
 	st := appState{NotesSeen: reads.Seen, NotesVisited: reads.Visited, NotesShown: reads.Shown,
 		EverythingSeen: m.everythingSeen, Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
 	if err := saveAppState(m.appStatePath, st); err != nil {
