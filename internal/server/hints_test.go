@@ -235,3 +235,47 @@ func TestTabHintsFromTheForumAndBoard(t *testing.T) {
 	ts.Get(forum).Term.SendKey(uv.Key{Code: 'h', Text: "h"})
 	first(forum, "⏎", "post")
 }
+
+// An esc the board or the forum has no use for reaches the window on it, and
+// one that closes its box doesn't.
+func TestEscUnusedFromTheForumAndBoard(t *testing.T) {
+	srv, ts, _ := forumServer(t)
+	ln, err := listen(paths.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.wg.Add(1)
+	go srv.accept(ln)
+	t.Cleanup(func() { ln.Close() })
+	board, err := srv.ensureBoardTab(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forum, err := srv.ensureForumTab(forumProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := pipeClient(t, srv)
+	w.hello()
+	isEsc := func(m protocol.Message) bool { return m.Type == protocol.TypeEscUnused }
+	for _, v := range []struct{ id, list, box string }{{board, "a", "⏎"}, {forum, "type", "⏎"}} {
+		first := func(key string) {
+			t.Helper()
+			eventually(t, 15*time.Second, key+" first in "+v.id, func() bool {
+				h := hintsOf(srv, v.id)
+				return len(h) > 0 && h[0].Key == key
+			})
+		}
+		w.show(v.id, 80, 24, v.id)
+		first(v.list)
+		ts.Get(v.id).Term.SendKey(uv.Key{Code: 'a', Text: "a"})
+		first(v.box)
+		ts.Get(v.id).Term.SendKey(uv.Key{Code: uv.KeyEscape})
+		first(v.list)
+		w.none("an esc that closed the box", 200*time.Millisecond, isEsc)
+		ts.Get(v.id).Term.SendKey(uv.Key{Code: uv.KeyEscape})
+		if m := w.next("the esc with nothing to leave", isEsc); m.Tab != v.id {
+			t.Errorf("the window was told of %q, want %q", m.Tab, v.id)
+		}
+	}
+}

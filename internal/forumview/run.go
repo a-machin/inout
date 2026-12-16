@@ -63,3 +63,9 @@ func (s socketServer) ProjectPath() (string, error) {
 	err := client.Call(ctx, "project-path", s.tab, nil, &path)
 	return path, err
 }
+
+func (s socketServer) EscUnused() error {
+	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	defer cancel()
+	return client.Call(ctx, "esc-unused", s.tab, nil, nil)
+}

@@ -38,6 +38,9 @@ type Server interface {
 	Update(id string, column, title, notes *string, take *bool) (board.Card, error)
 	Delete(id string) error
 	Send(id string) (board.Sent, error)
+	// EscUnused tells InOut that A pressed esc with nothing in the view to
+	// leave, so a float showing it can close.
+	EscUnused() error
 }
 
 // Colours are the theme's colours by name (text, muted, border, selected,
@@ -230,7 +233,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // a key that opens a box on no card, and all that comes after that: those are
 // kept for runQueue. Once a key has been dropped A may be typing for a box
 // that isn't there, so the keys after it are too, until none has been typed
-// for lateKeys. A box that is up still takes them.
+// for lateKeys. A box that is up still takes them. An esc with nothing to
+// leave is InOut's whatever is out, as it's only of use at once.
 func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	key, isKey := msg.(tea.KeyPressMsg)
 	late := !m.dropped.IsZero() && m.now().Sub(m.dropped) < lateKeys
@@ -242,6 +246,9 @@ func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	case m.busy, late && m.box == nil:
 		if isKey {
 			m.dropped = m.now()
+		}
+		if isKey && key.String() == "esc" {
+			return m.escUnused()
 		}
 	default:
 		return m.act(msg)
@@ -412,7 +419,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.filter != "" {
 			m.filter = ""
 			m.show()
+			return nil
 		}
+		return m.escUnused()
 	case "j", "down":
 		m.row = min(m.row+1, max(len(m.cols[m.col])-1, 0))
 	case "k", "up":
@@ -468,6 +477,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// escUnused tells InOut of an esc with nothing to leave: no box, question or
+// search, and no box coming with the keys kept for it. One that failed is let go, as an older InOut doesn't know the call.
+func (m *Model) escUnused() tea.Cmd {
+	if m.box != nil || m.confirm != "" || m.filter != "" || len(m.queue) > 0 {
+		return nil
+	}
+	return func() tea.Msg {
+		m.srv.EscUnused()
+		return nil
+	}
 }
 
 // open puts up the box for kind, holding text.

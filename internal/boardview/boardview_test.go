@@ -42,6 +42,18 @@ type fakeServer struct {
 	addErr  error
 	working bool // the main agent is, so a card sent waits
 	cleared bool // it has just been cleared, so a card sent waits a moment
+
+	escs   int // the times EscUnused was called
+	escErr error
+}
+
+// EscUnused counts the escs the view had no use for. It's kept out of what
+// else was called.
+func (f *fakeServer) EscUnused() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.escs++
+	return f.escErr
 }
 
 func (f *fakeServer) List() ([]board.Card, error) {

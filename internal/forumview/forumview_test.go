@@ -32,6 +32,18 @@ type fakeServer struct {
 	opened   [][3]string // plugin, space, arg of each OpenSpace
 	openErr  error
 	pathWait chan struct{} // ProjectPath blocks until this is closed
+
+	escs   int // the times EscUnused was called
+	escErr error
+}
+
+// EscUnused counts the escs the view had no use for. It's kept out of what
+// else was called.
+func (f *fakeServer) EscUnused() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.escs++
+	return f.escErr
 }
 
 func (f *fakeServer) OpenSpace(plugin, space, arg string) error {
