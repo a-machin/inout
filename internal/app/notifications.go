@@ -206,8 +206,8 @@ func (m *Model) notified(msg protocol.Message) {
 }
 
 // goToNote goes to what row r is about and hides the list: its session
-// (the terminal switches, focus goes to it), or for a forum row its
-// project's forum. A session that has closed says so and the list stays; a
+// (the terminal switches, focus goes to it), the main harness or a scratch
+// shell as its float, or for a forum row its project's forum. A session that has closed says so and the list stays; a
 // row with no session does nothing.
 func (m *Model) goToNote(r noteRow) tea.Cmd {
 	switch {
@@ -226,15 +226,12 @@ func (m *Model) goToNote(r noteRow) tea.Cmd {
 		return nil
 	case r.Tab == "":
 		return nil
-	case !m.isTab(r.Tab):
+	}
+	if _, open := m.toastTab(r.Tab); !open {
 		m.notice = "That session has closed"
 		return nil
 	}
-	cmd := m.goTo(r.Tab)
-	// Going to the session already open changes nothing, so the list is
-	// hidden here as well as when the selection moves.
-	m.hideNotifications()
-	return cmd
+	return m.goToWaitingTab(r.Tab)
 }
 
 // notesTop is the first line to draw: scroll kept so the last line fills the

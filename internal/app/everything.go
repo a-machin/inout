@@ -369,7 +369,11 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 		return nil
 	}
 	if m.isHarness(t) {
-		return m.openHarness(t.ProjectID)
+		cmd := m.openHarness(t.ProjectID)
+		if m.openHarnessFloat() != nil {
+			m.hideNotifications()
+		}
+		return cmd
 	}
 	m.shell.scope = ScopeProject
 	cmd := m.SelectTab(id)

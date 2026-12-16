@@ -276,7 +276,10 @@ func (m *Model) shownToast() *toast {
 		}
 	case t.kind == toastPlugin:
 		// The plugin chose to tell A, whatever tab the window is on.
-		if t.tab != "" && !m.isTab(t.tab) {
+		if t.tab == "" {
+			break
+		}
+		if _, known := m.toastTab(t.tab); !known {
 			return nil
 		}
 	case t.tab != "":
@@ -358,16 +361,28 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 }
 
 // goToWaitingTab goes to tab id: the main harness as its float, and one of
-// the floating space's in the space.
+// the floating space's in the space. The notifications list gives way to
+// it, unless the window is too small for the float.
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
-	if id == m.topHarnessID() {
-		return m.OpenHarness("")
+	m.leaveCopy()
+	m.mode, m.popupShown = modeTab, false
+	var cmd tea.Cmd
+	switch {
+	case id == m.topHarnessID():
+		if cmd = m.OpenHarness(""); !m.mainHarnessUp() {
+			return cmd
+		}
+	case tabIndex(m.FloatingSpaceTabs(), id) >= 0:
+		if m.goToShell(id); m.openFloatSpace() == nil {
+			return nil
+		}
+	default:
+		cmd = m.goTo(id)
 	}
-	if tabIndex(m.FloatingSpaceTabs(), id) >= 0 {
-		m.goToShell(id)
-		return nil
-	}
-	return m.goTo(id)
+	// Going to the session already open changes no selection, and neither
+	// does a float, so the list is hidden here.
+	m.hideNotifications()
+	return cmd
 }
 
 // goTo opens tab in the terminal and gives it focus, closing any float.
