@@ -151,31 +151,6 @@ func TestWalkEmptyProject(t *testing.T) {
 	}
 }
 
-// On Home next and previous move the highlight, as j/k and ctrl+n/p do.
-func TestHomeWalkKeysMoveHighlight(t *testing.T) {
-	offScreen(t, "Home")
-	h := walkWindow(t, "inm")
-	h.press("ctrl+b", "h")
-	if !h.m.homeShown() {
-		t.Fatal("home didn't open")
-	}
-	h.srv.take()
-	sel := h.m.homePage.sel
-	for _, k := range []struct {
-		key  string
-		step int
-	}{{"ctrl+shift+n", 1}, {"ctrl+shift+p", -1}, {"ctrl+n", 1}, {"ctrl+p", -1}} {
-		h.press(k.key)
-		if !h.m.homeShown() || h.m.homePage.sel != sel+k.step {
-			t.Fatalf("%s: home %v, highlight %d; want home open, highlight %d", k.key, h.m.homeShown(), h.m.homePage.sel, sel+k.step)
-		}
-		h.press(map[int]string{1: "k", -1: "j"}[k.step])
-	}
-	if h.m.focused != "inm" {
-		t.Fatalf("on %q, want inm", h.m.focused)
-	}
-}
-
 func TestWalkSendsNoServerSteps(t *testing.T) {
 	h := walkWindow(t, "inm")
 	h.press("ctrl+shift+n", "ctrl+shift+p", "ctrl+shift+p")
@@ -196,71 +171,6 @@ func TestWalkAheadOfTheServer(t *testing.T) {
 	h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
 	if h.m.focused != "scratch" {
 		t.Fatalf("on %q, want scratch (scratch, notes, scratch round the loose tabs)", h.m.focused)
-	}
-}
-
-// In the tab bar next and previous only move the highlight, stopping on
-// Back and on project rows; the window stays where it is.
-func TestTabBarWalkKeysMoveHighlight(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := walkWindow(t, "inm")
-	h.press("ctrl+shift+b")
-	h.srv.take()
-	h.press("ctrl+shift+p")
-	if !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "inf" {
-		t.Fatalf("highlight %+v on %d; want the forum", h.m.barPick, h.m.barSel)
-	}
-	h.press("ctrl+shift+p")
-	if !h.m.barPick.back {
-		t.Fatalf("highlight %+v; want Back", h.m.barPick)
-	}
-	h.press("ctrl+shift+n")
-	if !h.m.barOnTab() || h.m.tabs[h.m.barSel].ID != "inf" {
-		t.Fatalf("highlight %+v on %d; want the forum again", h.m.barPick, h.m.barSel)
-	}
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeShow || m.Type == protocol.TypeProject {
-			t.Fatalf("the window moved: %+v", m)
-		}
-	}
-	if h.m.focused != "inm" || h.m.mode != modeTabBar {
-		t.Fatalf("on %q in mode %v; want inm with the tab bar open", h.m.focused, h.m.mode)
-	}
-}
-
-// At the top level in the tab bar, project rows are highlight stops too,
-// for ctrl+shift+n and ctrl+n alike.
-func TestTabBarProjectRowsAreStops(t *testing.T) {
-	offScreen(t, "the tab bar")
-	for _, k := range []string{"ctrl+shift+n", "ctrl+n", "down"} {
-		h := walkWindow(t, "h")
-		h.press("ctrl+shift+b", k)
-		if h.m.barPick.project != "in" {
-			t.Fatalf("%s from the harness: highlight %+v, want the InOut row", k, h.m.barPick)
-		}
-		if h.m.project != "" || h.m.focused != "h" {
-			t.Fatalf("%s moved the window to %q in %q", k, h.m.focused, h.m.project)
-		}
-	}
-}
-
-// Enter on Back goes out to the top level as clicking it does: the bar
-// stays open with the project left highlighted.
-func TestTabBarEnterOnBack(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := walkWindow(t, "inf")
-	h.press("ctrl+shift+b", "up")
-	if !h.m.barPick.back {
-		t.Fatalf("highlight %+v; want Back", h.m.barPick)
-	}
-	h.press("enter")
-	sent := h.srv.take()
-	if !slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject && m.Project == "" }) {
-		t.Fatalf("enter on Back sent %+v; want a switch to the top level", sent)
-	}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: walkTabs, Projects: walkProjects, Project: "", Focused: "h"})
-	if h.m.mode != modeTabBar || h.m.homeShown() || h.m.barPick.project != "in" {
-		t.Fatalf("mode %v home %v highlight %+v; want the tab bar on the InOut row", h.m.mode, h.m.homeShown(), h.m.barPick)
 	}
 }
 
@@ -325,5 +235,36 @@ func TestWalkStaysInTheWindowsListWhenTheTabMoves(t *testing.T) {
 	h.press("ctrl+shift+n")
 	if h.m.focused != "notes" {
 		t.Fatalf("on %q, want the first top-level row, notes (the only loose tab left)", h.m.focused)
+	}
+}
+
+// ctrl+alt+up and down move the open tab past its neighbour under the same
+// parent, which the server places by every tab's order, across projects. The
+// forum, the main agent and the harness keep their places.
+func TestMoveTabKeysStayAmongSiblings(t *testing.T) {
+	forum := protocol.TabInfo{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "sd-616", Parent: "main", Order: 8}
+	tabs := slices.Concat(treeTabs[:2], []protocol.TabInfo{forum}, treeTabs[2:])
+	for _, c := range []struct {
+		project, on, key string
+		to               int // where the move goes, -1 for none
+	}{
+		{"sd-616", "1c1", "ctrl+alt+up", 3}, // 1B1's place
+		{"sd-616", "1c1", "ctrl+alt+down", -1},
+		{"sd-616", "1b1", "ctrl+alt+down", 5},
+		{"sd-616", "sh", "ctrl+alt+up", -1}, // under 1B1, with no sibling
+		{"sd-616", "sh", "ctrl+alt+down", -1},
+		{"sd-616", "forum", "ctrl+alt+down", -1},
+		{"", "loose", "ctrl+alt+up", -1}, // the harness is first
+	} {
+		h := treeWindow(t, Options{}, c.project, c.on, tabs)
+		h.srv.take()
+		h.press(c.key)
+		if c.to < 0 {
+			h.srv.none(t, protocol.TypeMove)
+			continue
+		}
+		if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != c.on || mv.To != c.to {
+			t.Errorf("%s on %s sent %+v, want it to %d", c.key, c.on, mv, c.to)
+		}
 	}
 }

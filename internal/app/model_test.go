@@ -471,55 +471,6 @@ func TestRename(t *testing.T) {
 	}
 }
 
-// The tab bar's strip lists q beside esc, and with vim on h/l and H/L
-// beside j/k and K/J, which take the same moves.
-func TestTabBarStripListsItsKeys(t *testing.T) {
-	offScreen(t, "the tab bar")
-	for _, vim := range []bool{true, false} {
-		set := testSettings(t)
-		set.Vim = vim
-		h := start(t, set, 180, 30, threeTabs)
-		h.press("ctrl+shift+b")
-		want := "Tab bar  j/k/h/l move  enter open  x close  r rename  K/J/H/L move tab  f found  c command  1-9 open  q/esc back"
-		if !vim {
-			want = "Tab bar  ↑/↓ move  enter open  x close  r rename  K/J move tab  f found  c command  1-9 open  q/esc back"
-		}
-		if !strings.Contains(h.plain(), want) {
-			t.Fatalf("vim %v: the strip doesn't read %q:\n%s", vim, want, h.plain())
-		}
-	}
-}
-
-func TestTabBarMode(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.srv.take()
-	h.press("ctrl+shift+b")
-	if !strings.Contains(h.plain(), "Tab bar") {
-		t.Fatalf("the strip names the mode:\n%s", h.plain())
-	}
-	h.press("j", "j", "k")
-	h.srv.none(t, protocol.TypeKey)
-	h.press("enter")
-	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b" {
-		t.Fatalf("enter opens the selected tab: %+v", s)
-	}
-	h.press("j")
-	if k := h.srv.last(t, protocol.TypeKey); k.Key.Text != "j" {
-		t.Fatal("after enter, keys go to the tab again")
-	}
-	h.press("ctrl+shift+b", "J")
-	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "b" || mv.To != 2 {
-		t.Fatalf("J moves the selected tab later: %+v", mv)
-	}
-	h.press("down", "J")
-	h.srv.none(t, protocol.TypeMove) // the last tab can't go later
-	h.press("esc", "j")
-	if k := h.srv.last(t, protocol.TypeKey); k.Key.Text != "j" {
-		t.Fatal("esc goes back to the tab")
-	}
-}
-
 func TestPopupAfterDelay(t *testing.T) {
 	s := testSettings(t)
 	s.KeyPopup.DelayMs = 5
@@ -709,33 +660,6 @@ func TestSmallWindows(t *testing.T) {
 	}
 }
 
-func TestTabBarRows(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	p := h.plain()
-	for _, want := range []string{"1  zsh", "~/one", "idle", "2  claude", "~/two", "3  logs", "/srv/three"} {
-		if !strings.Contains(p, want) {
-			t.Errorf("tab bar lacks %q:\n%s", want, p)
-		}
-	}
-}
-
-func TestTabBarScrollsToSelection(t *testing.T) {
-	offScreen(t, "the tab bar")
-	var tabs []protocol.TabInfo
-	for i := range 30 {
-		tabs = append(tabs, protocol.TabInfo{ID: string(rune('a' + i)), Name: "tab" + string(rune('a'+i)), Kind: "shell", Cwd: "/x", Order: i})
-	}
-	h := start(t, testSettings(t), 120, 20, tabs)
-	h.press("ctrl+b", "9")
-	for range 15 {
-		h.press("ctrl+shift+n")
-	}
-	if !strings.Contains(h.plain(), "24  tabx") {
-		t.Fatalf("the focused tab should be in view:\n%s", h.plain())
-	}
-}
-
 func TestFolderShortening(t *testing.T) {
 	cases := []struct{ cwd, want string }{
 		{"/home/me", "~"},
@@ -857,4 +781,15 @@ func TestPasteLeavesModesCleanly(t *testing.T) {
 	}
 	h.press("y")
 	h.srv.none(t, protocol.TypeClose)
+}
+
+// A new window opens on the session waiting longest on A, not the first.
+func TestNewWindowOpensOnTheTabThatNeedsYou(t *testing.T) {
+	h := startWith(t, Options{Settings: testSettings(t), NeedsYou: "c"}, 120, 30, threeTabs)
+	if h.m.focused != "c" || h.m.mode != modeTab {
+		t.Fatalf("on %q in mode %v, want c", h.m.focused, h.m.mode)
+	}
+	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "c" {
+		t.Fatalf("show %+v", s)
+	}
 }

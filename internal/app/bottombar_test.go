@@ -366,3 +366,20 @@ func withStrip() []protocol.TabInfo {
 	}
 	return tabs
 }
+
+// Whatever a plugin sends for the bar is one line, with no escape codes, and
+// no wider than a badge.
+func TestBarPluginTextIsCutAndOneLine(t *testing.T) {
+	h := shellWindow(t)
+	for _, text := range []string{strings.Repeat("🎉", 5000), "ab\ncd\x1b[31mefghijkl", "a\x1b]0;x\x07b", strings.Repeat("x", 10<<10)} {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: "pb",
+			Topbar: []protocol.Decoration{{Plugin: "p", Slot: "topbar", Text: text, Style: "muted"}}})
+		lines := strings.Split(h.plain(), "\n")
+		if len(lines) != 50 || ansi.StringWidth(lines[49]) != 200 {
+			t.Fatalf("%.20q: %d rows, the last %d columns", text, len(lines), ansi.StringWidth(lines[len(lines)-1]))
+		}
+		if b := h.m.barBadges(); len(b) != 1 || ansi.StringWidth(b[0].text) > topBarItemWidth {
+			t.Fatalf("%.20q: badges %q", text, b)
+		}
+	}
+}

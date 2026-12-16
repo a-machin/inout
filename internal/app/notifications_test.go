@@ -1112,3 +1112,18 @@ func TestEmptyHistoryReplyKeepsWhatTheWindowHas(t *testing.T) {
 		t.Fatalf("%d entries after an empty reply, had %d", len(h.m.notesAll), had)
 	}
 }
+
+// A row says who it's from with the tab's emoji, its symbol with tabIcons
+// "symbols", or neither with "off". A session that has closed keeps the
+// symbol its emoji prefers.
+func TestListTabIcons(t *testing.T) {
+	for icons, want := range map[string]string{
+		"emoji": "🔧 gone", "symbols": symbolShapes[symbolSlot("🔧")%8] + " gone", "off": "gone",
+	} {
+		h := noteListHarness(t)
+		h.m.set.TabIcons = icons
+		if got := h.m.noteWho(protocol.Notification{Tab: "closed", Name: "gone", Emoji: "🔧"}); got != want {
+			t.Errorf("tabIcons %s: %q, want %q", icons, got, want)
+		}
+	}
+}

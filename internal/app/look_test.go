@@ -210,15 +210,6 @@ func TestLookPalette(t *testing.T) {
 	t.Error("no chosen row in the highlight colour")
 }
 
-func TestLookRail(t *testing.T) {
-	offScreen(t, "the rail")
-	h := lookHarness(t)
-	h.press("ctrl+b", "R")
-	golden(t, h, "rail")
-	buf := screenOfView(h)
-	wantCell(t, buf, "the frame beside the rail", 4, 0, lipgloss.Color("#ff7eb6"), nil)
-}
-
 func TestLookFloat(t *testing.T) {
 	h := lookHarness(t)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(lookTabs[:4:4],

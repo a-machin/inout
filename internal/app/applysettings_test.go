@@ -66,33 +66,6 @@ func TestReloadSettingsAppliesVimAndPrefix(t *testing.T) {
 	}
 }
 
-// TestReloadSettingsWidthResizes: a wider tab bar takes columns from the
-// tab, which the server hears about at once.
-func TestReloadSettingsWidthResizes(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h, path := settingsHarness(t, `{"topBar": false}`)
-	h.srv.take()
-	before, _ := h.m.tabArea()
-
-	writeSettings(t, path, `{"topBar": false, "tabBarWidth": 40}`)
-	if err := h.m.reloadSettings(true); err != nil {
-		t.Fatal(err)
-	}
-	sent := h.srv.take()
-	var show *protocol.Message
-	for i := range sent {
-		if sent[i].Type == protocol.TypeShow {
-			show = &sent[i]
-		}
-	}
-	if show == nil || len(show.Shown) == 0 {
-		t.Fatalf("no show sent: %+v", sent)
-	}
-	if want := before - 12; show.Shown[0].Cols >= before || show.Shown[0].Cols != want-h.m.shrink() {
-		t.Errorf("the tab is %d columns, was %d, want %d", show.Shown[0].Cols, before, want-h.m.shrink())
-	}
-}
-
 // TestSettingsChangedFromServerReloadsWithoutEcho: another window's save
 // applies here, and this window sends nothing back.
 func TestSettingsChangedFromServerReloadsWithoutEcho(t *testing.T) {
@@ -160,26 +133,16 @@ func TestReloadSettingsFromThePalette(t *testing.T) {
 	}
 }
 
-// TestTopBarOnHidesAFloatThatNoLongerFits: the top bar's row can leave a
-// small window too short for the floating space, which then hides with the
-// notice a resize would give.
-func TestTopBarOnHidesAFloatThatNoLongerFits(t *testing.T) {
-	offScreen(t, "the top bar")
-	path := filepath.Join(t.TempDir(), "settings.json")
-	writeSettings(t, path, `{"topBar": false}`)
-	h := startWith(t, Options{Settings: testSettings(t), SettingsFile: path}, 40, 8, slices.Clone(threeTabs))
-	openFloat(t, h)
-	if !spaceShown(h) {
-		t.Fatal("the float didn't open")
-	}
-	writeSettings(t, path, `{"topBar": true}`)
+// TestReloadSettingsResizesForLineNumbers: line numbers always on take
+// columns from the tab, which the server hears about at once.
+func TestReloadSettingsResizesForLineNumbers(t *testing.T) {
+	h, path := settingsHarness(t, `{"lineNumbers": "off"}`)
+	before := h.m.sentShown[0].Cols
+	writeSettings(t, path, `{"lineNumbers": "always"}`)
 	if err := h.m.reloadSettings(true); err != nil {
 		t.Fatal(err)
 	}
-	if spaceShown(h) {
-		t.Fatalf("still shown with %d rows under the top bar", h.m.h)
-	}
-	if h.m.notice != "The window is too small for the floating space" || !strings.Contains(h.plain(), "too small") {
-		t.Errorf("no notice:\n%s", h.plain())
+	if s := h.srv.last(t, protocol.TypeShow); len(s.Shown) == 0 || s.Shown[0].Cols >= before || s.Shown[0].Cols != before-h.m.shrink() {
+		t.Errorf("sent %+v; the tab was %d columns and the line numbers take %d", s.Shown, before, h.m.shrink())
 	}
 }

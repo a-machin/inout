@@ -2,12 +2,9 @@ package app
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -120,78 +117,6 @@ func TestTabPopupCleansText(t *testing.T) {
 				t.Fatalf("line %q holds control character %q", l, r)
 			}
 		}
-	}
-}
-
-// popupRight is what row y of the plain view shows right of the bar.
-func popupRight(h *harness, y int) string {
-	rows := strings.Split(h.plain(), "\n")
-	if y >= len(rows) {
-		return ""
-	}
-	return ansi.Cut(rows[y], h.m.barWidth(), h.m.w)
-}
-
-// tabPopupRow is the first row whose part right of the bar holds s, or -1.
-func tabPopupRow(h *harness, s string) int {
-	for y := range h.m.h {
-		if strings.Contains(popupRight(h, y), s) {
-			return y
-		}
-	}
-	return -1
-}
-
-func TestTabPopupFollowsHighlight(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := start(t, testSettings(t), 120, 32, threeTabs)
-	if tabPopupRow(h, "1 zsh") >= 0 {
-		t.Fatal("the popup shows outside tab bar mode")
-	}
-	h.press("ctrl+shift+b")
-	h.press("home") // the first tab, whichever had focus
-	if y := tabPopupRow(h, "1 zsh"); y != 1 {
-		t.Fatalf("popup title for tab 1 on row %d, want 1 (level with it):\n%s", y, h.plain())
-	}
-	h.press("down")
-	if tabPopupRow(h, "1 zsh") >= 0 || tabPopupRow(h, "2 claude") != 3 {
-		t.Fatalf("the popup didn't move to tab 2:\n%s", h.plain())
-	}
-	h.press("esc")
-	if tabPopupRow(h, "2 claude") >= 0 {
-		t.Fatalf("the popup stays after esc:\n%s", h.plain())
-	}
-}
-
-func TestTabPopupStaysOnScreen(t *testing.T) {
-	offScreen(t, "the tab bar")
-	var tabs []protocol.TabInfo
-	for i := range 12 {
-		tabs = append(tabs, protocol.TabInfo{ID: strconv.Itoa(i), Name: "tab" + strconv.Itoa(i), Kind: "shell", Cwd: "/x", Order: i,
-			Group: "Group", Running: true, Command: "sleep 30", Repo: "/x", Colour: "#7dcfff"})
-	}
-	h := start(t, testSettings(t), 120, 20, tabs)
-	h.press("ctrl+shift+b", "end")
-	box, _, y := h.m.tabPopup()
-	if box == "" {
-		t.Fatal("no popup")
-	}
-	if bottom := y + strings.Count(box, "\n"); bottom >= h.m.h-1 {
-		t.Fatalf("the box's bottom row %d reaches the strip on row %d", bottom, h.m.h-1)
-	}
-	if tabPopupRow(h, "12 tab11") < 0 {
-		t.Fatalf("the popup isn't drawn:\n%s", h.plain())
-	}
-}
-
-func TestTabPopupBesideTheRail(t *testing.T) {
-	offScreen(t, "the rail")
-	h := start(t, testSettings(t), 80, 24, threeTabs) // a rail below 100 columns
-	h.press("ctrl+shift+b", "home")
-	box, x, y := h.m.tabPopup()
-	// The top edge on row 0, so its first line is level with tab 1 on row 1.
-	if box == "" || x != h.m.barWidth() || y != 0 {
-		t.Fatalf("popup at %d,%d (box %v), want beside the rail at %d,0", x, y, box != "", h.m.barWidth())
 	}
 }
 
