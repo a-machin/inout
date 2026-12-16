@@ -170,11 +170,11 @@ func TestNotesKeyGoesThereAndBack(t *testing.T) {
 	}
 }
 
-// The notes have one row in column 2: under Board in a project, first at the
+// The notes have one row in column 2: under the harness in a project, first at the
 // top level. It's there before they're open, isn't numbered, and isn't among
 // the sessions once they are.
 func TestNotesRow(t *testing.T) {
-	for on, c := range map[string]struct{ over, notes string }{"a1": {"Board", "na"}, "l1": {"", "nl"}} {
+	for on, c := range map[string]struct{ over, notes string }{"a1": {"Project harness", "na"}, "l1": {"", "nl"}} {
 		for _, open := range []bool{false, true} {
 			h := stepWindow(t, on)
 			notes := c.notes

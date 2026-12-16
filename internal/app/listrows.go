@@ -125,7 +125,7 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 }
 
 // projectRows is the project view: its name, where the harness is up to,
-// the counts, the Project harness, Forum, Board and Notes rows, then
+// the counts, the Project harness, Notes, Forum and Board rows, then
 // SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
@@ -163,7 +163,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 			hr.Right = strings.TrimSpace(hr.Right + " " + right)
 		}
 	}
-	rows = append(rows, hr, forumRowOf(m, proj), boardRowOf(m, proj), notesRowOf(m, proj.ID))
+	rows = append(rows, hr, notesRowOf(m, proj.ID), forumRowOf(m, proj), boardRowOf(m, proj))
 
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {
@@ -341,7 +341,7 @@ func boardRowOf(m *Model, p protocol.ProjectInfo) listRow {
 }
 
 // notesRowOf is the ✎ Notes row of project, "" for the top level's: under the
-// board, or first. As with the others enter opens its tab when it isn't yet.
+// harness, or first. As with the others enter opens its tab when it isn't yet.
 func notesRowOf(m *Model, project string) listRow {
 	return listRow{Kind: lrNotes, Tab: m.fixedTab(project, "notes"), Symbol: "✎", Left: "Notes", Right: m.rowKey(keys.Notes), Selectable: true}
 }
@@ -392,11 +392,14 @@ func titleOf(t protocol.TabInfo, line func(string) string) string {
 	return name
 }
 
-// sessionRight is what is at the right of a session row: the plugins'
-// badges as they draw them, then the state with its time, then how full
+// sessionRight is what is at the right of a session row: sideMark while its
+// side view isn't on screen, the plugins' badges as they draw them, then the state with its time, then how full
 // the context is, which a narrow window has no room for.
 func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	var parts []string
+	if m.sideViewHidden(t.ID) {
+		parts = append(parts, strings.TrimSpace(sideMark))
+	}
 	for _, d := range m.TabBadges(t.ID) {
 		if s := cleanLine(d.Text); s != "" {
 			parts = append(parts, s)

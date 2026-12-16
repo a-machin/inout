@@ -405,13 +405,25 @@ func (m *Model) scrollBy(n int) {
 
 func (m *Model) maxScroll() int { return max(len(m.lines())-m.bodyRows(), 0) }
 
-// composerRows is the rows the bottom takes: the box while writing, else
-// none.
+// composerRows is the rows the bottom takes: the box while writing, a row for
+// a draft left there, else none.
 func (m *Model) composerRows() int {
 	if m.writing {
 		return m.box.Lines(m.w)
 	}
+	if m.draft() != "" {
+		return 1
+	}
 	return 0
+}
+
+// draft is what's in the box while A isn't writing, on one line: a post left
+// half written, "" for none.
+func (m *Model) draft() string {
+	if m.writing {
+		return ""
+	}
+	return strings.Join(strings.Fields(clean(m.box.Value())), " ")
 }
 
 // bodyRows is the rows for posts: all but the rule and the composer.
@@ -534,6 +546,8 @@ func (m *Model) View() tea.View {
 	lines := append(body, rule)
 	if m.writing {
 		lines = append(lines, m.box.View(m.w))
+	} else if d := m.draft(); d != "" {
+		lines = append(lines, muted.Render(ansi.Truncate("draft › "+d, m.w, "…")))
 	}
 
 	v := tea.NewView(strings.Join(lines, "\n"))

@@ -25,7 +25,8 @@ import (
 	"github.com/AaronMachin/inout/internal/side/draw"
 )
 
-// sideMark goes before a view's title.
+// sideMark goes before a view's title, and is on the row of a session whose
+// view isn't on screen.
 const sideMark = "◫ "
 
 // sideState is one tab's side view in this window.

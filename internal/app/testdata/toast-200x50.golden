@@ -3,9 +3,9 @@
 │ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││                                                                                ▎ ● 5J1 Esc back to Claude · needs you         │ │
 │ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││                                                                                ▎ Allow Bash(make test)?                ^⇧g go │ │
 ╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││                                                                                ▎──────────────────────────────────────────────╯ │
-╭ PROJECTS ────────────────────╮│ # Forum                       ^b f││                                                                                                                                 │
-│ 1 ✳ Main harness     ^space ✓││ ☐ Board                       ^b B││                                                                                                                                 │
-│ ⌂ Top level                ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ 1 ✳ Main harness     ^space ✓││ # Forum                       ^b f││                                                                                                                                 │
+│ ⌂ Top level                ◌1││ ☐ Board                       ^b B││                                                                                                                                 │
 │ ▾ inout                    ●1││ SESSIONS 2                  ^t new││                                                                                                                                 │
 │   2 InOut                  ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
 │▎  3 Decisions revamp    ◌3 ●1││▎2 1A1 Sending                    ◌││                                                                                                                                 │
