@@ -97,12 +97,16 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		}
 		return nil, true
 	case modeConfirm:
-		// A click outside the box says no; one on it does nothing.
+		// A click on an answer is its key, and one outside the box says no.
+		// Anywhere else on it does nothing.
 		box := m.confirmBox()
 		bx, by := m.centred(box)
 		w, h := lipgloss.Width(box), lipgloss.Height(box)
 		if x < bx || x >= bx+w || y < by || y >= by+h {
 			return m.confirmKey("n"), true
+		}
+		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {
+			return m.confirmKey(k), true
 		}
 		return nil, true
 	}
