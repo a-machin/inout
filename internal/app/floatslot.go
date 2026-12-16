@@ -429,7 +429,7 @@ func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 // openTabFloat is the open float when it shows a tab, else nil: not for a
 // page of the window's own.
 func (m *Model) openTabFloat() TabFloat {
-	if f := m.openScope(); f != nil && f.page() != nil {
+	if f := m.openScope(); f != nil && f.page(m) != nil {
 		return nil
 	}
 	tf, _ := m.shell.float.(TabFloat)
@@ -485,11 +485,15 @@ func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 	if p, ok := m.shell.float.(Paster); ok && p.Paste(m, text) {
 		return true, nil // its own text box's
 	}
-	if f := m.openScope(); f != nil && f.page() != nil {
-		if p, ok := f.page().(FloatPaster); ok {
+	f := m.openScope()
+	if f != nil {
+		f.esc = false
+	}
+	if f != nil && f.page(m) != nil {
+		if p, ok := f.page(m).(FloatPaster); ok {
 			return true, p.Paste(m, text)
 		}
-		t, _ := f.named(f.on)
+		t, _ := f.named(m, f.on)
 		m.notice = t.Title + " doesn't take a paste"
 		return true, nil
 	}

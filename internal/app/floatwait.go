@@ -111,7 +111,7 @@ func (m *Model) syncPluginFloat() {
 		case protocol.TypePanel, protocol.TypeShell:
 			return true
 		case protocol.TypeOpenSpace:
-			return w.Tab == m.Selection().Tab
+			return m.looksAt(w.Tab)
 		}
 		return m.floats[tabIndex(m.floats, w.Tab)].FloatOf == owner
 	}

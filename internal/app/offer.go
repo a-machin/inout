@@ -87,7 +87,7 @@ func (m *Model) syncOffer() {
 		}
 	}
 	m.offers = kept
-	if m.mode != modeTab || m.typing() || m.link != linkUp || len(m.offers) == 0 {
+	if m.mode != modeTab || m.typing() || m.midNote() || m.link != linkUp || len(m.offers) == 0 {
 		return
 	}
 	o := m.offers[0]

@@ -123,7 +123,7 @@ func TestShellsOfAnotherProjectDontShow(t *testing.T) {
 		ownShell("sb", "pb", "make", 22), ownShell("sg", "", "top", 24), pinOf("pl", "l1", "p2", "a line", 19),
 		notesOf("n1", "a1", 18), ownShell("lost", "gone", "zsh", 25))
 	h.press(`ctrl+\`)
-	if got, want := columnKeys(h), []string{"harness", "sa1", "sa2", "pa1"}; !slices.Equal(got, want) {
+	if got, want := columnKeys(h), []string{"harness", "notes", "forum", "board", "sa1", "sa2", "pa1"}; !slices.Equal(got, want) {
 		t.Errorf("Alpha's float has %q, want %q", got, want)
 	}
 	h.press("ctrl+|")
@@ -137,21 +137,21 @@ func TestShellsOfAnotherProjectDontShow(t *testing.T) {
 	h.m.goToTab("b1")
 	h.follow(h.m.allWithFloats())
 	h.press(`ctrl+\`)
-	if got, want := columnKeys(h), []string{"harness", "sb"}; !slices.Equal(got, want) {
+	if got, want := columnKeys(h), []string{"harness", "notes", "forum", "board", "sb"}; !slices.Equal(got, want) {
 		t.Errorf("Beta's float has %q, want %q", got, want)
 	}
 	// Next, previous and the numbers go through them all.
-	for _, c := range [][]string{{"ctrl+shift+n", "sb"}, {"ctrl+shift+n", "harness"}, {"ctrl+shift+p", "sb"}} {
+	for _, c := range [][]string{{"ctrl+shift+p", "sb"}, {"ctrl+shift+p", "board"}, {"ctrl+shift+n", "sb"}, {"ctrl+shift+n", "harness"}} {
 		h.press(c[0])
 		wantScope(t, h, c[0], ProjectFloat, c[1])
 	}
 	h.press("ctrl+b", "1")
 	wantScope(t, h, "prefix 1", ProjectFloat, "harness")
-	h.press("ctrl+b", "2")
-	wantShell(t, h, "prefix 2", ProjectFloat, "sb")
-	h.press("ctrl+b", "2")
+	h.press("ctrl+b", "5")
+	wantShell(t, h, "prefix 5", ProjectFloat, "sb")
+	h.press("ctrl+b", "5")
 	if h.m.notice != "Already on make" {
-		t.Errorf("prefix 2 again: notice %q", h.m.notice)
+		t.Errorf("prefix 5 again: notice %q", h.m.notice)
 	}
 	// Closed and opened again it's on the shell it was last on.
 	h.press(`ctrl+\`, `ctrl+\`)
@@ -199,7 +199,7 @@ func TestKeysHeldForANewShell(t *testing.T) {
 		on   string // where the float is then, "-" for closed
 	}{
 		"another tab":  {func(h *harness) { h.press("ctrl+b", "1") }, "harness"},
-		"back to s1":   {func(h *harness) { clickRow(t, h, "2 ⌗") }, "s1"},
+		"back to s1":   {func(h *harness) { clickRow(t, h, "5 ⌗") }, "s1"},
 		"next":         {func(h *harness) { h.press("ctrl+shift+n") }, "harness"}, // from s1, where it was asked for
 		"closed":       {func(h *harness) { h.press(`ctrl+\`) }, "-"},
 		"prefix x":     {func(h *harness) { h.press("ctrl+b", "x") }, "-"},
@@ -485,7 +485,11 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 		on      string
 		scope   FloatScope
 		project string
-	}{{"a1", ProjectFloat, "pa"}, {"l1", GlobalFloat, ""}} {
+		column  []string
+	}{
+		{"a1", ProjectFloat, "pa", []string{"harness", "notes", "forum", "board", "s1", "p1"}},
+		{"l1", GlobalFloat, "", []string{"harness", "s1", "p1"}},
+	} {
 		for _, over := range []string{"", `ctrl+\`, "ctrl+|"} {
 			h := listWindow(t, c.on)
 			s1, pin := ownShell("s1", c.project, "zsh", 30), pinOf("p1", c.on, "pin1", "panic: oops", 21)
@@ -510,8 +514,8 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 			if got := keysTo(h.srv.take()); !slices.Equal(got, []string{"p1"}) {
 				t.Errorf("on %s: the key went to %q", c.on, got)
 			}
-			if got, want := columnKeys(h), []string{"harness", "s1", "p1"}; !slices.Equal(got, want) {
-				t.Errorf("on %s: the column has %q, want %q", c.on, got, want)
+			if got := columnKeys(h); !slices.Equal(got, c.column) {
+				t.Errorf("on %s: the column has %q, want %q", c.on, got, c.column)
 			}
 			h.press("ctrl+b", "2")
 			h.m.openPin("pin1")
@@ -865,7 +869,7 @@ func TestWaitingShellHasItsMark(t *testing.T) {
 	bringQuiet(h, needsYou(ownShell("s1", "pa", "claude", 20), 1), lit, ownShell("s3", "pa", "zsh", 22))
 	h.press(`ctrl+\`)
 	p := h.plain()
-	for _, want := range []string{" SHELLS", "2 ● claude", "3 ✦ logs", "4 ⌗ zsh", "+ New shell"} {
+	for _, want := range []string{" SHELLS", "5 ● claude", "6 ✦ logs", "7 ⌗ zsh", "+ New shell"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("the column doesn't say %q:\n%s", want, p)
 		}
@@ -891,7 +895,7 @@ func TestShellHints(t *testing.T) {
 	if got, want := labels(), []string{"new shell", "next tab", "previous", "copy mode", "prefix", "palette", "help", "close"}; !slices.Equal(got, want) {
 		t.Errorf("on the harness the hints are %q, want %q", got, want)
 	}
-	h.press("ctrl+b", "2")
+	h.press("ctrl+b", "5")
 	if got, want := labels(), []string{"new shell", "close shell", "next tab", "previous", "copy mode", "prefix", "palette", "help", "close"}; !slices.Equal(got, want) {
 		t.Errorf("on a shell the hints are %q, want %q", got, want)
 	}

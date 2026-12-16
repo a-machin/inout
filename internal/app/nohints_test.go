@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -323,6 +324,9 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			h.m.goToShell("s1")
 			return h
 		}},
+		{name: "the project float, on Notes", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^\\ close", open: onFixed("notes")},
+		{name: "the project float, on Forum", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("forum")},
+		{name: "the project float, on Board", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("board")},
 		{name: "the notifications", owner: "5U, notifications.go", open: func(t *testing.T) *harness {
 			h := noteListHarness(t)
 			h.press("ctrl+b", "N")
@@ -362,5 +366,23 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 				t.Errorf("drawn above the bar: %q\nthe bar: %q\n%s", found, row, h.plain())
 			}
 		})
+	}
+}
+
+// onFixed opens the project's float on its tab called name. The forum's and
+// the board's programs say which of their keys work, and the notes' doesn't.
+func onFixed(name string) func(t *testing.T) *harness {
+	return func(t *testing.T) *harness {
+		h := listWindow(t, "b1")
+		tab := fixedTabOf("x", name, "pb")
+		if name != "notes" {
+			tab.Hints = []protocol.TabHint{{Key: "n", Label: "new post", Press: "n"}, {Key: "esc", Label: "back", Press: "esc"}}
+		}
+		bring(h, tab)
+		h.m.OpenScope(ProjectFloat, name)
+		if hints := h.m.barHints(); hints[len(hints)-1] != (Hint{Key: `^\`, Label: "close", Action: keys.Float}) {
+			t.Errorf("the last hint is %+v, want the key that closes the float", hints[len(hints)-1])
+		}
+		return h
 	}
 }

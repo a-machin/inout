@@ -119,6 +119,7 @@ type Model struct {
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
+	keptNotes  []keptNotes        // what A typed for notes that weren't there yet (keepNote)
 	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
 	overSeq    int                // the last command that set it
@@ -540,6 +541,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.sendShow()
+		m.askKeptNotes()
 		if empty {
 			m.askProject(in)
 			m.picked = true // though the window has it as the project already

@@ -425,7 +425,7 @@ func toggled(t *testing.T, h *harness, shells ...protocol.TabInfo) *scopeFloat {
 // or on one still to come, and shellShows is which, "" for none yet.
 func shellUp(h *harness) bool {
 	f := h.m.openScope()
-	return f != nil && f.onShell()
+	return f != nil && f.onShell(h.m)
 }
 
 func shellShows(h *harness) string {

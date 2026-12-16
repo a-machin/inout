@@ -103,7 +103,7 @@ func (f *scopeFloat) shellTab(m *Model, id string) (t protocol.TabInfo, ok bool)
 // has reports whether f has a tab called name: a permanent one, or a shell or
 // pin by its id.
 func (f *scopeFloat) has(m *Model, name string) bool {
-	if _, ok := f.named(name); ok {
+	if _, ok := f.named(m, name); ok {
 		return true
 	}
 	_, ok := f.shellTab(m, name)
@@ -111,8 +111,8 @@ func (f *scopeFloat) has(m *Model, name string) bool {
 }
 
 // onShell reports whether a shell or pin shows, or one asked for is to.
-func (f *scopeFloat) onShell() bool {
-	_, permanent := f.named(f.on)
+func (f *scopeFloat) onShell(m *Model) bool {
+	_, permanent := f.named(m, f.on)
 	return !permanent
 }
 
@@ -189,7 +189,7 @@ func (f *scopeFloat) goBack(m *Model, why string) {
 // after is what f shows once its shell or pin id has gone: the next one, else
 // the one before, else its first tab. before is its shells and pins with id.
 func (f *scopeFloat) after(m *Model, before []protocol.TabInfo, id string) string {
-	return cmp.Or(nextTo(before, shellTabs(m, f.scope, f.project), id), f.tabs()[0].Name)
+	return cmp.Or(nextTo(before, shellTabs(m, f.scope, f.project), id), f.tabs(m)[0].Name)
 }
 
 // followShells follows a new list of tabs: when the shell or pin showing has

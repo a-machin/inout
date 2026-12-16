@@ -163,8 +163,7 @@ func TestPrefixSpaceChangesTab(t *testing.T) {
 }
 
 // With the project float open its harness's key changes its tab, or closes
-// it. A key of a tab it doesn't have goes there in the main area, as ever,
-// and so does the harness's with the global float open.
+// it. With the global float open it goes there in the main area.
 func TestProjectKeyInTheProjectFloat(t *testing.T) {
 	addPages(t, ProjectFloat, "one")
 	for _, k := range [][]string{{"ctrl+shift+s"}, {"ctrl+b", "S"}} {
@@ -182,10 +181,6 @@ func TestProjectKeyInTheProjectFloat(t *testing.T) {
 		wantNone(t, h, "over the global float")
 		wantOn(t, h, "pa", "am", "over the global float")
 	}
-	h := listWindow(t, "a1")
-	h.press(`ctrl+\`, "ctrl+b", "f")
-	wantNone(t, h, "the forum's key")
-	wantOn(t, h, "pa", "fa", "the forum's key")
 }
 
 func TestProjectHarnessNeverInGlobal(t *testing.T) {
@@ -314,9 +309,17 @@ func TestEscEscGoesToClaude(t *testing.T) {
 // A float shows the tab that's open behind it at its own size, and what's
 // behind stays inside the terminal.
 func TestSameTabBehindTheFloat(t *testing.T) {
-	for _, c := range []struct{ on, key string }{{"h", "ctrl+space"}, {"am", `ctrl+\`}} {
+	for _, c := range []struct {
+		on          string
+		open, close []string
+	}{
+		{"h", []string{"ctrl+space"}, []string{"ctrl+space"}},
+		{"am", []string{`ctrl+\`}, []string{`ctrl+\`}},
+		{"fa", []string{`ctrl+\`, "ctrl+b", "f"}, []string{"ctrl+b", "f"}},
+	} {
 		h := listWindow(t, c.on)
-		h.press(c.key)
+		before, _ := h.m.shown()
+		h.press(c.open...)
 		if c.on == "h" {
 			answerHarness(h, h.srv.last(t, protocol.TypeHarness), "h")
 		}
@@ -331,8 +334,11 @@ func TestSameTabBehindTheFloat(t *testing.T) {
 				t.Fatalf("row %d of the terminal's border is drawn over: %q", i+1, row)
 			}
 		}
-		h.press(c.key)
+		h.press(c.close...)
 		wantNone(t, h, "its key again")
+		if after := h.srv.last(t, protocol.TypeShow).Shown; !slices.Equal(after, before) {
+			t.Errorf("closed on %s it shows %+v, want %+v as before", c.on, after, before)
+		}
 		wantKeyTo(t, h, "its key again", c.on)
 	}
 }
@@ -601,15 +607,16 @@ func TestNextPreviousAndNumbers(t *testing.T) {
 		keys []string
 		want string
 	}{
+		{[]string{"ctrl+shift+n"}, "notes"}, {[]string{"ctrl+b", "n"}, "forum"}, {[]string{"ctrl+shift+n"}, "board"},
 		{[]string{"ctrl+shift+n"}, "one"}, {[]string{"ctrl+b", "n"}, "two"}, {[]string{"ctrl+shift+n"}, "harness"},
 		{[]string{"ctrl+shift+p"}, "two"}, {[]string{"ctrl+b", "p"}, "one"},
-		{[]string{"ctrl+b", "1"}, "harness"}, {[]string{"ctrl+b", "3"}, "two"},
+		{[]string{"ctrl+b", "1"}, "harness"}, {[]string{"ctrl+b", "3"}, "forum"}, {[]string{"ctrl+b", "6"}, "two"},
 	} {
 		h.press(c.keys...)
 		wantScope(t, h, strings.Join(c.keys, " "), ProjectFloat, c.want)
 		wantOn(t, h, "pa", "a1", strings.Join(c.keys, " "))
 	}
-	for n, want := range map[string]string{"3": "Already on Page two", "4": "The project float has no tab 4", "9": "The project float has no tab 9"} {
+	for n, want := range map[string]string{"6": "Already on Page two", "7": "The project float has no tab 7", "9": "The project float has no tab 9"} {
 		h.m.notice = ""
 		h.press("ctrl+b", n)
 		wantScope(t, h, "ctrl+b "+n, ProjectFloat, "two")
@@ -792,8 +799,8 @@ func TestClicksInAFloat(t *testing.T) {
 		h.update(tea.WindowSizeMsg{Width: w, Height: 50})
 		h.press(`ctrl+\`)
 		col := h.m.openScope().column(h.m)
-		h.clicked(col.X+col.W-1, col.Y+2)
-		wantScope(t, h, "a click on the third", ProjectFloat, "two")
+		h.clicked(col.X+col.W-1, col.Y+5)
+		wantScope(t, h, "a click on the sixth", ProjectFloat, "two")
 		h.clicked(col.X+1, col.Y)
 		wantScope(t, h, "a click on the first", ProjectFloat, "harness")
 		h.clicked(col.X+1, col.Y+9)
@@ -881,9 +888,12 @@ func TestScopeHints(t *testing.T) {
 	for _, r := range []Hint{want[2], want[3], want[len(want)-1]} {
 		h.m.OpenScope(ProjectFloat, "one")
 		h.m.runHint(r)
-		if r.Label == "close" {
+		switch r.Label {
+		case "close":
 			wantNone(t, h, "a click on close")
-		} else {
+		case "previous":
+			wantScope(t, h, "a click on previous", ProjectFloat, "board")
+		default:
 			wantScope(t, h, "a click on "+r.Label, ProjectFloat, "harness")
 		}
 	}

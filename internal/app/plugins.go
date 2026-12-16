@@ -150,7 +150,7 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 			// A shell or pin in one of the two floats, or a plugin's own space
 			// tab. A panel has its own context.
 			f, scope := m.openSpaceFloat(), m.openScope()
-			ok = scope != nil && scope.onShell() || f != nil && f.kind != spacePanel
+			ok = scope != nil && scope.onShell(m) || f != nil && f.kind != spacePanel
 		case strings.HasPrefix(c, "panel."):
 			id, state, found := strings.Cut(strings.TrimPrefix(c, "panel."), ".")
 			switch state {
