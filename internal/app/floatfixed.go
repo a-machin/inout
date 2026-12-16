@@ -55,29 +55,37 @@ func (m *Model) midNote() bool {
 	return f != nil && f.noClaude() && m.midTyping()
 }
 
-// keepNote keeps msg, a key or a paste, for the notes f waits for. Once
-// they're listed it's sent, though the server's answer is still to come.
-func (m *Model) keepNote(f *scopeFloat, msg protocol.Message) {
-	if id := f.found(m); id != "" {
+// keepNote keeps msg, a key or a paste, for project's notes, ask being the
+// message that asked for them, "" when they're listed and still to be brought
+// back. Once they're there it's sent, though the server's answer is still to
+// come.
+func (m *Model) keepNote(project, ask string, msg protocol.Message) {
+	if id := m.fixedTab(project, protocol.TypeNotes); id != "" && !m.isReturning(id) {
 		msg.Tab = id
 		m.send(msg)
 		return
 	}
-	i := slices.IndexFunc(m.keptNotes, func(k keptNotes) bool { return k.project == f.project })
+	i := slices.IndexFunc(m.keptNotes, func(k keptNotes) bool { return k.project == project })
 	if i < 0 {
 		i = len(m.keptNotes)
-		m.keptNotes = append(m.keptNotes, keptNotes{project: f.project})
+		m.keptNotes = append(m.keptNotes, keptNotes{project: project})
 	}
 	k := &m.keptNotes[i]
-	k.ask, k.msgs = f.ask, append(k.msgs, msg)
+	k.ask, k.msgs = ask, append(k.msgs, msg)
 }
 
 // sendKeptNotes follows a new list of tabs: notes that are there now get what
-// was kept for them.
+// was kept for them. Any that were being brought back and weren't after all are
+// asked for, so A has them, or hears why not.
 func (m *Model) sendKeptNotes() {
+	for i := range m.keptNotes {
+		if k := &m.keptNotes[i]; m.fixedTab(k.project, protocol.TypeNotes) != "" {
+			k.ask = "" // it's done: should they go now, they're asked for again
+		}
+	}
 	m.keptNotes = slices.DeleteFunc(m.keptNotes, func(k keptNotes) bool {
 		id := m.fixedTab(k.project, protocol.TypeNotes)
-		if id == "" {
+		if id == "" || m.isReturning(id) {
 			return false
 		}
 		for _, msg := range k.msgs {
@@ -86,13 +94,20 @@ func (m *Model) sendKeptNotes() {
 		}
 		return true
 	})
+	m.askKeptNotes(func(k keptNotes) bool {
+		shown := slices.ContainsFunc(m.scopesUp(), func(f *scopeFloat) bool { return f.onNotes() && f.project == k.project })
+		return k.ask == "" && !shown && m.fixedTab(k.project, protocol.TypeNotes) == ""
+	})
 }
 
-// askKeptNotes asks again for the notes something is kept for: the server
-// that was asked has gone.
-func (m *Model) askKeptNotes() {
+// askKeptNotes asks again for the notes something is kept for, those that
+// lost reports as not coming. A float showing them asks itself (askEnded).
+func (m *Model) askKeptNotes(lost func(keptNotes) bool) {
 	for i := range m.keptNotes {
 		k := &m.keptNotes[i]
+		if !lost(*k) {
+			continue
+		}
 		k.ask = m.scopeAsk(protocol.TypeNotes)
 		m.send(protocol.Message{Type: protocol.TypeNotes, ID: k.ask, Project: k.project, Stay: true})
 	}
@@ -127,6 +142,11 @@ func (m *Model) askEnded() {
 		}
 		f.again[f.on] = m.now()
 		f.ask = m.scopeAsk(f.on)
+		for i := range m.keptNotes {
+			if k := &m.keptNotes[i]; f.onNotes() && k.project == f.project {
+				k.ask = f.ask // so a refusal says what was typed is kept
+			}
+		}
 		t.Ask(m, f.project, f.ask)
 	}
 }
