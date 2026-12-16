@@ -1801,3 +1801,129 @@ func TestSideMouseOverTheSession(t *testing.T) {
 		}
 	}
 }
+
+// sessionOnScreen is the rows in the session's box, without colours. The box's
+// title is left out, as it says where the keys go.
+func sessionOnScreen(h *harness) string {
+	r := h.m.mainSplit().Term
+	var rows []string
+	for _, l := range strings.Split(h.plain(), "\n")[r.Y+1 : r.Y+r.H-1] {
+		rows = append(rows, ansi.Cut(l, r.X, r.X+r.W))
+	}
+	return strings.Join(rows, "\n")
+}
+
+// The mouse in the view leaves a scrolled-back session where it is, as the
+// keys do, whichever had the keys before. So do the view's buttons.
+func TestSideMouseKeepsTheSessionsPlace(t *testing.T) {
+	for name, do := range map[string]func(h *harness){
+		"a click":         func(h *harness) { h.clicked(170, 10) },
+		"a right click":   func(h *harness) { h.update(tea.MouseClickMsg{X: 170, Y: 10, Button: tea.MouseRight}) },
+		"a click on top":  func(h *harness) { h.clicked(170, h.m.mainSplit().Side.Y) },
+		"a click, prefix": func(h *harness) { h.press("ctrl+b"); h.clicked(170, 10) },
+		"a drag": func(h *harness) {
+			h.update(click(170, 10))
+			h.update(drag(175, 14))
+			h.update(release(175, 14))
+		},
+		"a drag out over the session": func(h *harness) {
+			h.update(click(170, 10))
+			h.update(drag(80, 14))
+			h.update(release(80, 14))
+		},
+		"the wheel": func(h *harness) {
+			h.update(tea.MouseWheelMsg{X: 170, Y: 10, Button: tea.MouseWheelDown})
+			h.clicked(170, 10)
+		},
+		"its buttons": func(h *harness) {
+			h.clicked(170, 10)
+			h.clickHint("j/k scroll")
+			h.clickHint("l right")
+			h.clickHint("h left")
+			h.clickHint("z bigger")
+			h.clicked(100, 10) // over the session now
+			h.clickHint("z smaller")
+		},
+	} {
+		for _, from := range []BlockID{BlockSide, BlockTerminal, BlockList} {
+			h, top := scrolledSide(t, sideWide+sideLines(200))
+			h.m.Focus(from)
+			h.update(nil)
+			h.srv.take()
+			before, size := sessionOnScreen(h), h.m.sentShown[0]
+			do(h)
+			when := name + " from " + strconv.Itoa(int(from))
+			wantFocus(t, h, BlockSide, when)
+			if h.m.mode != modeTab {
+				t.Errorf("%s: the mode is %v", when, h.m.mode)
+			}
+			if !h.m.scrolledBack() || h.m.scroll.top != top {
+				t.Errorf("%s took the session from %d to %d, scrolled back %v", when, top, h.m.scroll.top, h.m.scrolledBack())
+			}
+			if got := sessionOnScreen(h); got != before {
+				t.Errorf("%s moved the session's rows:\n%s\nwant:\n%s", when, got, before)
+			}
+			if name != "its buttons" {
+				h.wantNoShow(when)
+				continue
+			}
+			// Bigger, then smaller, says the session is covered, then not, at
+			// the size it has.
+			shows := h.showsSent()
+			if len(shows) != 2 || !shows[0].Covered || shows[1].Covered {
+				t.Fatalf("%s sent the shows %+v", when, shows)
+			}
+			for _, s := range shows {
+				if !slices.Equal(s.Shown, h.m.sentShown) || s.Shown[0].Cols != size.Cols || s.Shown[0].Rows != size.Rows {
+					t.Errorf("%s changed the session's size: %+v", when, s.Shown)
+				}
+			}
+		}
+	}
+	// Anywhere else a click goes to the live screen, as it did.
+	for name, x := range map[string]int{"column 2": 35, "the session": 80} {
+		h, _ := scrolledSide(t, "the plan's text")
+		h.clicked(x, 10)
+		if h.m.scrolledBack() {
+			t.Errorf("a click in %s left the session scrolled back", name)
+		}
+	}
+}
+
+// A press in the view ends copy mode. The session stays on the lines A was
+// reading, or is live again when those are its live screen.
+func TestSidePressEndsCopyMode(t *testing.T) {
+	h, top := scrolledSide(t, "the plan's text")
+	h.press("esc")
+	h.m.startCopy()
+	h.update(nil)
+	h.press("v", "k", "k")
+	if h.m.mode != modeCopy || h.m.scroll.top != top {
+		t.Fatalf("copy mode is %v, at %d", h.m.mode, h.m.scroll.top)
+	}
+	h.srv.take()
+	h.clicked(170, 10)
+	wantFocus(t, h, BlockSide, "a click from copy mode")
+	if h.m.copy != nil || h.m.mode != modeTab {
+		t.Error("copy mode is still on")
+	}
+	if !h.m.scrolledBack() || h.m.scroll.top != top {
+		t.Errorf("the session went from %d to %d, scrolled back %v", top, h.m.scroll.top, h.m.scrolledBack())
+	}
+	h.wantNoShow("a click from copy mode")
+
+	h = inSide(t, 200, "the plan's text")
+	h.press("esc")
+	h.m.startCopy()
+	h.update(nil)
+	h.srv.take()
+	h.clicked(170, 10)
+	wantFocus(t, h, BlockSide, "a click from copy mode on the live screen")
+	if h.m.offLive() || h.m.mode != modeTab {
+		t.Error("the session isn't live")
+	}
+	h.wantNoShow("a click from copy mode on the live screen")
+	// So what the agent does shows again.
+	h.sideOpens("Diagram", "the diagram", 2)
+	h.wantSide("a new view", "the diagram", true, true)
+}

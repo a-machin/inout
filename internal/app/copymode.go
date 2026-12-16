@@ -87,6 +87,22 @@ func (m *Model) leaveCopy() {
 	m.toLive()
 }
 
+// leaveCopyHere ends copy mode and leaves the open session on the lines A was
+// reading, scrolled back, when those aren't its live screen's.
+func (m *Model) leaveCopyHere() {
+	sb := m.scroll
+	m.leaveCopy()
+	s := m.screens[m.termID()]
+	if !sb.on || sb.tab != m.termID() || s == nil {
+		return
+	}
+	// Copy mode keeps rows the session has let go of since it started.
+	if sb.top = max(sb.top, m.oldest()); sb.top < s.top() {
+		m.scroll = sb
+		m.fetch()
+	}
+}
+
 // firstRow and lastRow are the lines the cursor can reach: the oldest line
 // the tab still holds (or the frozen screen's first row, see floor), and the
 // frozen screen's last row.

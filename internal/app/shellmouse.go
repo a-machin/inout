@@ -122,8 +122,13 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	}
 	// A press in a block is A's own input there: copy mode and the
-	// prefix end, as a click on a tab always did.
-	m.leaveCopy()
+	// prefix end, as a click on a tab always did. One in the side view leaves
+	// the session beside it scrolled back, as its keys do.
+	if id == BlockSide {
+		m.leaveCopyHere()
+	} else {
+		m.leaveCopy()
+	}
 	m.mode, m.popupShown = modeTab, false
 	m.Focus(id)
 	if !m.insideBlock(id, ix, iy) {
