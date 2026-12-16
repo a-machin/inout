@@ -740,6 +740,7 @@ func TestPaletteQuery(t *testing.T) {
 		"Expired sign-in prompt 1B · SD-616|✓",
 		"Open SD-616's harness|^⇧s",
 		"Open SD-616's forum|^b f",
+		"Open SD-616's board|^b B",
 		"✳ Ask Claude: “sd616”|^s",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -825,8 +826,9 @@ func TestPaletteEnterForum(t *testing.T) {
 		}
 	}
 	h.press("enter")
-	if m := h.srv.last(t, protocol.TypeForum); m.Project != "sd" {
-		t.Fatalf("forum asked for %+v", m)
+	h.srv.none(t, protocol.TypeForum) // it's open already
+	if s := h.m.Selection(); s.Tab != "sdf" {
+		t.Fatalf("on %+v, want SD-616's forum", s)
 	}
 }
 

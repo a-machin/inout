@@ -543,18 +543,18 @@ func TestPluginListIsTheOpenHarnesss(t *testing.T) {
 	h := mainWindow(t, "sd-616")
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: markInfo})
 	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.pins", ListRows: []protocol.ListRow{
-		{ID: "r1", Text: "the shell's link", Tab: "sh"}, {ID: "r2", Text: "the planner's link", Tab: "main"}}})
-	openHarness(t, h, "main", "ctrl+shift+s")
+		{ID: "r1", Text: "the shell's link", Tab: "sh"}, {ID: "r2", Text: "the harness's link", Tab: "h"}}})
+	openHarness(t, h, "h", "ctrl+space")
 	h.srv.take()
 	openPicker(t, h)
-	if got := h.srv.last(t, protocol.TypeListOpened).Tab; got != "main" {
+	if got := h.srv.last(t, protocol.TypeListOpened).Tab; got != "h" {
 		t.Errorf("the list opened for %q, want the harness", got)
 	}
-	if s := h.plain(); !strings.Contains(s, "the planner's link") || strings.Contains(s, "the shell's link") {
+	if s := h.plain(); !strings.Contains(s, "the harness's link") || strings.Contains(s, "the shell's link") {
 		t.Errorf("the list isn't the harness's:\n%s", s)
 	}
 	h.press("enter")
-	if got := h.srv.last(t, protocol.TypeListChosen).Tab; got != "main" {
+	if got := h.srv.last(t, protocol.TypeListChosen).Tab; got != "h" {
 		t.Errorf("the row was chosen for %q, want the harness", got)
 	}
 }

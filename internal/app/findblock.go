@@ -153,6 +153,7 @@ func (m *Model) openSearch() tea.Cmd {
 		everything: m.shell.everything.list, projects: m.shell.projects.list,
 		near: tabsOf(m.allTabs, m.project),
 	}
+	m.letHarnessGo()
 	m.SetColumn1(b)
 	m.Focus(BlockProjects)
 	m.askForum()
@@ -522,7 +523,7 @@ func (b *findBlock) enter(m *Model) tea.Cmd {
 		return cmd
 	}
 	if h.Group == findForum {
-		m.goToForumOf(h.Project)
+		cmd = tea.Batch(cmd, m.GoToFixed(h.Project, "forum"))
 	}
 	m.Focus(BlockTerminal)
 	return cmd

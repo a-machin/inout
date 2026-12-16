@@ -87,7 +87,7 @@ func TestJKSwitchSessions(t *testing.T) {
 		t.Fatalf("k onto # Forum: on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	h.press("k")
-	if r := onRow(t, h); r.Kind != lrHarness || h.m.Selection().Tab != "f" {
+	if r := onRow(t, h); r.Kind != lrHarness || h.m.Selection().Tab != "m" {
 		t.Fatalf("k onto ✳ Harness: on %+v with %q open", r, h.m.Selection().Tab)
 	}
 	h.srv.none(t, protocol.TypeHarness)
@@ -232,12 +232,10 @@ func TestEnter(t *testing.T) {
 
 	cursorTo(t, h, "Harness")
 	h.press("enter")
-	if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "p" {
-		t.Fatalf("enter on ✳ Harness asked for %+v", ask)
+	if s := h.m.Selection(); s.Tab != "m" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("enter on ✳ Harness is on %q with %v up, want m alone", s.Tab, h.m.OpenFloatNow())
 	}
-	if harnessUp(h) == nil {
-		t.Fatal("enter on ✳ Harness didn't open it")
-	}
+	wantFocus(t, h, BlockTerminal, "enter on ✳ Harness")
 
 	h = keysWindow(t, "b")
 	cursorTo(t, h, "1A1")
@@ -270,8 +268,6 @@ func TestKeysGoToTheHarnessOpened(t *testing.T) {
 	h := keysWindow(t, "b")
 	cursorTo(t, h, "Harness")
 	h.press("enter")
-	ask := h.srv.last(t, protocol.TypeHarness)
-	h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "m"})
 	h.srv.take()
 	h.press("x")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "" && k.Tab != "m" {
@@ -280,10 +276,10 @@ func TestKeysGoToTheHarnessOpened(t *testing.T) {
 	h.srv.none(t, protocol.TypeClose)
 }
 
-// With Everything picked a waiting harness's row drops that harness down,
-// whichever project the window is in; landing on it doesn't.
+// With Everything picked a waiting harness's row goes to that harness in the
+// main area and has column 2 list its project, whichever the window is in.
 func TestEnterOnWaitingHarness(t *testing.T) {
-	for _, c := range []struct{ row, project string }{{"main · Three", "p3"}, {"Harness · Top level", ""}} {
+	for _, c := range []struct{ row, project, tab string }{{"main · Three", "p3", "mn"}, {"Harness · Top level", "", "h"}} {
 		for _, how := range []string{"enter", "click"} {
 			tabs, projects := harnessTabs()
 			h := colWindow(t, tabs, projects, "p1")
@@ -291,29 +287,26 @@ func TestEnterOnWaitingHarness(t *testing.T) {
 			h.m.SelectEverything()
 			h.m.Focus(BlockList)
 			h.srv.take()
-			cursorTo(t, h, "WAITING")
-			h.press("j")
-			h.press("j")
-			if r := onRow(t, h); r.Tab != "mn" {
-				t.Fatalf("j j from WAITING is on %+v", r)
-			}
-			h.srv.none(t, protocol.TypeHarness)
-			h.srv.none(t, protocol.TypeShow)
 			if how == "enter" {
 				cursorTo(t, h, c.row)
 				h.press("enter")
 			} else {
 				h.clicked(40, rowY(t, h, c.row))
 			}
-			if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != c.project {
-				t.Errorf("%s on %s asked for %+v", how, c.row, ask)
+			asks := 0
+			for _, m := range h.srv.take() {
+				if m.Type == protocol.TypeHarness {
+					answerHarness(h, m, "h")
+					asks++
+				}
 			}
-			if harnessUp(h) == nil {
-				t.Errorf("%s on %s opened nothing", how, c.row)
+			if main := c.project == ""; main != (asks > 0) {
+				t.Errorf("%s on %s asked for %d harnesses", how, c.row, asks)
 			}
-			if s := h.m.Selection(); s.Scope != ScopeEverything || s.Project != "p1" || s.Tab != "s1" {
-				t.Errorf("%s on %s moved the window: %+v", how, c.row, s)
+			if s := h.m.Selection(); s.Scope != ScopeProject || s.Tab != c.tab || h.m.OpenFloatNow() != nil {
+				t.Errorf("%s on %s: %+v with %v up, want %s alone", how, c.row, s, h.m.OpenFloatNow(), c.tab)
 			}
+			wantKeysTo(t, h, c.tab, how+" on "+c.row)
 		}
 	}
 }
@@ -663,76 +656,20 @@ func wantKeysTo(t *testing.T, h *harness, tab, after string) {
 	wantNotTyped(t, h, after)
 }
 
-// harnessDown answers the harness message the window waits on with tab, as the
-// server does once it's ready, and forgets what was sent.
-func harnessDown(t *testing.T, h *harness, tab string) {
-	t.Helper()
-	f := harnessUp(h)
-	if f == nil {
-		t.Fatal("no harness is open")
-	}
-	h.server(protocol.Message{Type: protocol.TypeHarness, ID: f.ask, Tab: tab})
-	if f := harnessUp(h); f == nil || f.Tab() != tab {
-		t.Fatalf("%+v is open, want %q", h.m.OpenFloatNow(), tab)
-	}
-	h.srv.take()
-}
-
-// Enter on another project's waiting harness with one down swaps to it,
-// whether or not the first one's answer has come.
-func TestEnterOnSecondWaitingHarness(t *testing.T) {
-	for _, answered := range []bool{true, false} {
-		tabs, projects := harnessTabs()
-		tabs[2].State = "needs_you" // p2's main agent waits too
-		h := colWindow(t, tabs, projects, "p1")
-		h.m.SelectTab("s1")
-		h.m.SelectEverything()
-		h.m.Focus(BlockList)
-		h.srv.take()
-		cursorTo(t, h, "main · Three")
-		h.press("enter")
-		if answered {
-			harnessDown(t, h, "mn")
-		} else {
-			h.srv.take()
-		}
-		h.press("ctrl+shift+b")
-		wantFocus(t, h, BlockList, "ctrl+shift+b")
-		cursorTo(t, h, "main · Two")
-		h.press("enter")
-		if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "p2" {
-			t.Fatalf("enter on Two's harness asked for %+v", ask)
-		}
-		harnessDown(t, h, "md")
-		wantKeysTo(t, h, "md", "enter on Two's harness")
-		if s := h.m.Selection(); s.Scope != ScopeEverything || s.Project != "p1" || s.Tab != "s1" {
-			t.Errorf("swapping harnesses moved the window: %+v", s)
-		}
-	}
-}
-
-// ctrl+shift+b from a harness closes it, and enter on its row opens it
-// again with the keys. Opening the one that's open asks for nothing and
-// leaves it be.
-func TestEnterOnHarnessAlreadyDown(t *testing.T) {
+// Enter on the row of the harness that's open gives it the keys, and asks for
+// nothing.
+func TestEnterOnHarnessAlreadyOpen(t *testing.T) {
 	h := keysWindow(t, "b")
 	cursorTo(t, h, "Harness")
-	h.press("enter")
-	harnessDown(t, h, "m")
-	h.press("ctrl+shift+b")
-	if harnessUp(h) != nil {
-		t.Fatal("the harness is still over column 2")
-	}
+	h.press("enter", "ctrl+shift+b")
 	wantFocus(t, h, BlockList, "ctrl+shift+b")
-	cursorTo(t, h, "Harness")
-	h.press("enter")
-	harnessDown(t, h, "m")
-	wantKeysTo(t, h, "m", "enter on ✳ Harness again")
-	h.m.OpenHarness("p")
-	if f := harnessUp(h); f == nil || f.Tab() != "m" {
-		t.Fatalf("opening the open harness left %+v up", h.m.OpenFloatNow())
+	if r := onRow(t, h); r.Kind != lrHarness {
+		t.Fatalf("column 2's cursor is on %+v, want the harness that's open", r)
 	}
+	h.srv.take()
+	h.press("enter")
 	h.srv.none(t, protocol.TypeHarness)
+	wantKeysTo(t, h, "m", "enter on ✳ Harness again")
 }
 
 // Everything picked and focused before anything is drawn starts at its
@@ -1317,7 +1254,7 @@ func TestSessionBlockKeepsToTheHarness(t *testing.T) {
 // block had them: x typed then isn't the list's. The block has them again
 // once it closes.
 func TestBoxesOverTheTabTakeFocus(t *testing.T) {
-	for _, key := range []string{"ctrl+space", "ctrl+shift+s", `ctrl+\`} {
+	for _, key := range []string{"ctrl+space", `ctrl+\`} {
 		for _, from := range []BlockID{BlockProjects, BlockList, BlockSession} {
 			h := keysWindow(t, "a")
 			h.m.Focus(from)

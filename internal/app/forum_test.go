@@ -23,7 +23,7 @@ func TestPrefixFFromAnywhereInProject(t *testing.T) {
 	h.srv.take()
 	h.press("ctrl+b", "f")
 	h.srv.none(t, protocol.TypeForum)
-	if h.m.notice != noForumHere {
+	if h.m.notice != "The top level has no forum" {
 		t.Fatalf("at the top level the notice is %q", h.m.notice)
 	}
 }

@@ -277,11 +277,6 @@ func TestANewProjectsHarnessGetsWhatsTypedForIt(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "bm", Focused: "bm"})
 	h.tabs(projects, tabs, "bm")
 	h.typed("hi")
-	harness := h.srv.last(t, protocol.TypeHarness)
-	if to := typedFor(h.srv.take()); len(to) != 0 {
-		t.Fatalf("before its harness was up, %v was sent", to)
-	}
-	answerHarness(h, harness, "bm")
 	if to := typedFor(h.srv.take()); len(to) != 1 || to["bm"] != "xahi" {
 		t.Errorf("what was typed went to %v, want xahi to its harness", to)
 	}
@@ -480,7 +475,6 @@ func TestANewProjectIsTheOneAsked(t *testing.T) {
 	h.tabs(projects, tabs, "bm")
 	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "bm"})
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "bm", Focused: "bm"})
-	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "bm")
 	if to := typedFor(h.srv.take()); len(to) != 1 || to["bm"] != "xa" {
 		t.Errorf("what was typed went to %v, want xa to bm", to)
 	}

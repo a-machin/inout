@@ -358,8 +358,8 @@ func (b *everythingBlock) open(m *Model, r evRow) tea.Cmd {
 }
 
 // goToWaiting goes to session id in its own project, so column 2 shows what
-// is around it, and gives it the keys. A harness is opened as one, and a
-// shell of the floating space in the space.
+// is around it, and gives it the keys. A harness shows in the main
+// area, as from its own row, and a shell of the floating space in the space.
 func (m *Model) goToWaiting(id string) tea.Cmd {
 	if tabIndex(m.FloatingSpaceTabs(), id) >= 0 {
 		return m.goToWaitingTab(id)
@@ -369,11 +369,8 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 		return nil
 	}
 	if m.isHarness(t) {
-		cmd := m.OpenHarness(t.ProjectID)
-		if m.openHarnessFloat() != nil {
-			m.hideNotifications()
-		}
-		return cmd
+		m.hideNotifications()
+		return m.GoToFixed(t.ProjectID, "harness")
 	}
 	m.shell.scope = ScopeProject
 	cmd := m.SelectTab(id)

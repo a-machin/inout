@@ -74,7 +74,7 @@ func (m *Model) dropWaiting(kind, tab, name string) {
 // board that doesn't come, is given up on.
 func (m *Model) onTheWay() bool {
 	reopening := m.reopenAsked != "" && m.now().Sub(m.reopenAt) < awaitFor
-	return m.madeComing() || m.picked || len(m.newAsks) > 0 || reopening || m.forumAsked != "" && !m.forumTaken && m.now().Sub(m.forumAt) < awaitFor
+	return m.madeComing() || m.picked || len(m.newAsks) > 0 || reopening || m.forumAsked != "" && !m.forumTaken && !m.forumLate()
 }
 
 // syncPluginFloat opens the space or panel that waits, after every update,

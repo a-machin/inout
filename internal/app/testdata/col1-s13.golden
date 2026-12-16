@@ -3,8 +3,8 @@
 │ Nothing waiting on you       │
 ╰──────────────────────────────╯
 ╭ PROJECTS ───────────── n new ╮
-│ 1 ✳ Harness          ^space ✓│
-│▎⌂ Top level                  │
+│▎1 ✳ Harness          ^space ✓│
+│ ⌂ Top level                  │
 │ No projects yet.             │
 │                              │
 │ Tell the harness what you're │
@@ -47,4 +47,4 @@
 │                              │
 ╰──────────────────────────────╯
  ^⇧? help            InOut Term 
-j/k switch · ⏎ into list · esc back to terminal
+j/k switch · ⏎ open · esc back to terminal

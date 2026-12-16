@@ -382,7 +382,7 @@ func TestHarnessOpenedAsTheWindowMovesBack(t *testing.T) {
 	h.m.OpenHarness("pa")
 	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "am")
 	moveTo(h, "pa")
-	h.press("ctrl+shift+s") // closed: the window asks for b1 again
+	h.m.CloseFloat() // the window asks for b1 again
 	ask := askedHarness(t, h, "ctrl+space")
 	moveTo(h, "pb")
 	if h.m.awaiting {
@@ -424,7 +424,6 @@ func TestFloatStaysWhenTheSessionUnderItEnds(t *testing.T) {
 		open      func(h *harness)
 	}{
 		{"main harness", "h", nil, func(h *harness) { openHarness(t, h, "h", "ctrl+space") }},
-		{"project harness", "am", nil, func(h *harness) { openHarness(t, h, "am", "ctrl+shift+s") }},
 		{"panel", "pt", []protocol.TabInfo{tally}, func(h *harness) {
 			h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
 			bring(h, tally)
@@ -507,11 +506,11 @@ func TestFloatOverASpaceThatGoes(t *testing.T) {
 // A harness whose own tab went closes, though it was what the terminal
 // showed too.
 func TestHarnessOverItselfEnds(t *testing.T) {
-	h := spaceWindow(t, "am")
-	openHarness(t, h, "am", "ctrl+shift+s")
-	without(h, "am")
-	wantHarness(t, h, "am ended", "")
-	wantKeyTo(t, h, "am ended", h.m.focused)
+	h := spaceWindow(t, "h")
+	openHarness(t, h, "h", "ctrl+space")
+	without(h, "h")
+	wantHarness(t, h, "h ended", "")
+	wantKeyTo(t, h, "h ended", h.m.focused)
 }
 
 // The session under a harness ends while the window waits for the server's

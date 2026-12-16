@@ -171,7 +171,7 @@ func (m *Model) keepsScroll(k string) bool {
 
 // sendKey sends a key to the focused terminal's program.
 func (m *Model) sendKey(msg tea.KeyPressMsg) {
-	if m.nothingOpenTerm() {
+	if m.keysNowhere() {
 		return // nothing open: never another project's session
 	}
 	m.sendKeyTo("", msg)
@@ -245,7 +245,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
 		return nil
 	}
-	if movesWindow(a) {
+	if a.TabNumber() > 0 {
 		m.dropFloats()
 	}
 	if was := m.focused; m.searching() != nil && (movesWindow(a) || a == keys.GoToNeedsYou) {
@@ -303,6 +303,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.walk(1)
 	case keys.PrevTab:
 		return m.walk(-1)
+	case keys.NextPlace:
+		return m.walkPlaces(1)
+	case keys.PrevPlace:
+		return m.walkPlaces(-1)
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
 	case keys.ProjectPicker:
@@ -358,13 +362,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.Float:
 		return m.toggleFloatSpace()
 	case keys.Harness:
-		return m.projectHarnessKey()
+		return m.fixedKey("harness")
 	case keys.TopHarness:
 		return m.ToggleHarness("")
 	case keys.Forum:
-		m.goToForum()
+		return m.fixedKey("forum")
 	case keys.Board:
-		m.goToBoard()
+		return m.fixedKey("board")
 	case keys.Help:
 		return m.openHelp()
 	case keys.Search:
@@ -395,9 +399,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 // one is running in (State is set while it runs and cleared when it ends).
 func hasClaude(tab protocol.TabInfo) bool { return tab.Kind == "claude" || tab.State != "" }
 
-// closeTab closes tab at, asking first when something runs in it.
+// closeTab closes tab at, asking first when something runs in it. A fixed
+// tab stays (staysPut).
 func (m *Model) closeTab(at int) {
-	if at < 0 || at >= len(m.tabs) {
+	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
 		return
 	}
 	tab := m.tabs[at]
@@ -466,7 +471,7 @@ func (m *Model) reloadAll() {
 }
 
 func (m *Model) renameTab(at int) {
-	if at < 0 || at >= len(m.tabs) {
+	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
 		return
 	}
 	m.mode = modeRename
@@ -514,50 +519,16 @@ func plural(n int, what string) string {
 	return strconv.Itoa(n) + " " + what + "s"
 }
 
-// noForumHere is the notice for the forum key at the top level.
-const noForumHere = "The top level has no forum"
-
-// noBoardHere is the same for the board key.
-const noBoardHere = "The top level has no board"
-
-// goToForum asks the server to move the window to its project's forum
-// tab, opening it when it isn't open.
-func (m *Model) goToForum() { m.goToForumOf(m.project) }
-
-// goToForumOf is goToForum for project, the window's or another.
-func (m *Model) goToForumOf(project string) {
-	if project == "" {
-		m.notice = noForumHere
-		return
-	}
-	m.openForum(project)
-}
-
-// openForum asks the server to move the window to project's forum tab. An
-// open float closes when the server's answer comes.
-func (m *Model) openForum(project string) {
-	m.askTab(protocol.TypeForum, project)
-}
-
 // askTab asks the server to move the window to project's forum or board tab,
-// which kind says, and notes that A is on the way there.
+// or to have the main harness ready to go to, as kind says, and notes that A
+// is on the way there. The id isn't one a harness's float has (harnessSeq).
 func (m *Model) askTab(kind, project string) {
 	m.leaveSearch()
 	m.askSeq++
-	m.forumAsked, m.forumAt = kind+"-"+strconv.Itoa(m.askSeq), m.now()
+	m.forumAsked, m.forumAt = kind+"-tab-"+strconv.Itoa(m.askSeq), m.now()
 	m.forumKind, m.forumOf, m.forumTaken = kind, project, false
 	m.tabAsked(m.forumAsked)
 	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project})
-}
-
-// goToBoard goes to the window's project's board, as goToForum goes to its
-// forum: the server opens the board tab when there isn't one.
-func (m *Model) goToBoard() {
-	if m.project == "" {
-		m.notice = noBoardHere
-		return
-	}
-	m.askTab(protocol.TypeBoard, m.project)
 }
 
 // goToTab goes to tab id as a click on it does, from anywhere (the server
@@ -578,28 +549,4 @@ func (m *Model) landProject(id string) {
 	m.leaveCopy()
 	m.mode, m.popupShown = modeTab, false
 	m.askProject(id)
-}
-
-// walk goes delta (1 or -1) rows round the list the window is in
-// (barorder.Rows, column 2's), wrapping at the ends: a project's sessions
-// (not its forum or main agent), or at the top level the loose tabs (not
-// the harness or the projects, which column 1 numbers). It goes on from
-// the focused tab. From no row of the list next goes to the first and
-// previous to the last. A project with no tabs has nothing to go round.
-func (m *Model) walk(delta int) tea.Cmd {
-	rows := barorder.Rows(m.allTabs, m.projects, m.project)
-	if len(rows) == 0 {
-		return nil
-	}
-	at := slices.Index(rows, barorder.Row{Tab: m.focused})
-	switch {
-	case at >= 0:
-		at = (at + delta + len(rows)) % len(rows)
-	case delta > 0:
-		at = 0
-	default:
-		at = len(rows) - 1
-	}
-	m.goToTab(rows[at].Tab)
-	return nil
 }

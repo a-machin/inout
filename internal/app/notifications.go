@@ -214,14 +214,12 @@ func (m *Model) goToNote(r noteRow) tea.Cmd {
 	case r.ForumProject != "":
 		// Not SelectProject: that opens one of the project's sessions first,
 		// which would count as visited. The window's own project only
-		// changes when the server answers, so ask for the row's forum, not
-		// goToForum's.
+		// changes when the server answers, so go to the row's forum, not
+		// the window's.
 		m.dropFloats()
 		m.leaveCopy()
 		m.mode, m.popupShown = modeTab, false
-		m.shell.scope = ScopeProject
-		m.openForum(r.ForumProject)
-		m.Focus(BlockTerminal)
+		m.GoToFixed(r.ForumProject, "forum")
 		m.hideNotifications()
 		return nil
 	case r.Tab == "":

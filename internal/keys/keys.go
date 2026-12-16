@@ -26,9 +26,13 @@ const (
 	// ReopenTab reopens the tab that closed most recently.
 	ReopenTab Action = "reopen-tab"
 	// TabHistory drops the list of recently closed tabs, to reopen one.
-	TabHistory     Action = "tab-history"
-	NextTab        Action = "next-tab"
-	PrevTab        Action = "prev-tab"
+	TabHistory Action = "tab-history"
+	NextTab    Action = "next-tab"
+	PrevTab    Action = "prev-tab"
+	// NextPlace and PrevPlace step through column 1: Everything, the main
+	// harness, the top level and each project.
+	NextPlace      Action = "next-place"
+	PrevPlace      Action = "prev-place"
 	MoveTabEarlier Action = "move-tab-earlier"
 	MoveTabLater   Action = "move-tab-later"
 	CloseTab       Action = "close-tab"
@@ -59,9 +63,8 @@ const (
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
-	// Harness drops down the harness for where you are, or puts it away:
-	// the project's main agent inside a project, the top-level harness
-	// otherwise.
+	// Harness goes to the project's harness, its main agent, in the main
+	// area, or from there back to where A was.
 	Harness Action = "harness"
 	// TopHarness drops down the top-level harness, inside a project too.
 	TopHarness Action = "top-harness"
@@ -155,6 +158,8 @@ var labels = map[Action]string{
 	TabHistory:     "Tab history",
 	NextTab:        "Next tab",
 	PrevTab:        "Previous tab",
+	NextPlace:      "Next in column 1",
+	PrevPlace:      "Previous in column 1",
 	MoveTabEarlier: "Move tab up",
 	MoveTabLater:   "Move tab down",
 	CloseTab:       "Close tab",
@@ -217,7 +222,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -227,7 +232,7 @@ func All() []Action {
 // addedKeys are the default keys marked added in defaultDirect.
 var addedKeys = map[string]bool{}
 
-// added marks k, in defaultDirect, as a second key InOut took after A could
+// added marks k, in defaultDirect, as a key InOut took after A could
 // have given it to a plugin's command in the settings: that command keeps it.
 func added(k string) string {
 	addedKeys[k] = true
@@ -245,6 +250,8 @@ var defaultDirect = []struct {
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
 	{NextTab, []string{"ctrl+shift+n", `ctrl+shift+\`}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
+	{NextPlace, []string{added("ctrl+shift+super+n")}, "next in column 1"},
+	{PrevPlace, []string{added("ctrl+shift+super+p")}, "previous in column 1"},
 	{MoveTabEarlier, []string{"ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
 	{MoveTabLater, []string{"ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
 	{CopyMode, []string{"ctrl+x"}, "copy"},
@@ -288,6 +295,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("N", "notifications", Notifications),
 		on("g", "what needs me", GoToNeedsYou),
 		on(": /", "palette", Palette),
+		on("J K", "next, prev left", NextPlace, PrevPlace),
 		on("o", "switch project", ProjectPicker),
 		on("?", "help", Help),
 		on(",", "settings", Settings),
