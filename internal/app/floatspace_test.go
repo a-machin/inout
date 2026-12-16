@@ -136,7 +136,7 @@ func TestFloatSpaceHarnessRefused(t *testing.T) {
 	listNoTop(h)
 	ask := askedHarness(t, h, `ctrl+\`)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "the harness couldn't be opened"})
-	if f := h.m.OpenFloatNow(); f != nil || h.m.notice != "the harness couldn't be opened" {
+	if f := h.m.OpenFloatNow(); f != nil || h.m.notice != "the harness couldn't be opened. "+typeAgain {
 		t.Fatalf("%v is open, notice %q", f, h.m.notice)
 	}
 }

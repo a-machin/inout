@@ -258,7 +258,7 @@ func TestSpaceFloatRefusedCloses(t *testing.T) {
 	h.press("ctrl+shift+d")
 	n := h.srv.last(t, protocol.TypeNew)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: n.ID, Text: "no such space"})
-	if h.m.OpenFloatNow() != nil || h.m.notice != "no such space" {
+	if h.m.OpenFloatNow() != nil || h.m.notice != "no such space. "+typeAgain {
 		t.Fatalf("float %v, notice %q; want it gone and the server's words", h.m.OpenFloatNow(), h.m.notice)
 	}
 }

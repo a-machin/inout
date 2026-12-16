@@ -6,6 +6,7 @@ package app
 // were.
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,6 +110,18 @@ func (b *projectsBlock) archiveFrom(m *Model, back BlockID) tea.Cmd {
 		return b.startArchive(m, r, back)
 	}
 	return nil
+}
+
+// naming reports whether a project's name is being typed, putting the row
+// back first when its project has gone.
+func (b *projectsBlock) naming(m *Model) bool {
+	if b.edit == nil || b.edit.box == nil {
+		return false
+	}
+	if !slices.ContainsFunc(cursorRows(m.col1Shown()), func(r row) bool { return r.key == b.edit.row }) {
+		b.edit = nil
+	}
+	return b.edit != nil
 }
 
 // Key has every key while a row is up, and none otherwise.

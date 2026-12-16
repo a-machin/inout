@@ -829,7 +829,7 @@ func TestRenameOfAGoneTabStops(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+b", "r")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs[1:]})
-	h.srv.take()
+	h.stillTyping()
 	h.press("j")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "b" {
 		t.Fatalf("keys should go to the tab again: %+v", k)

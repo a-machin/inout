@@ -7,6 +7,7 @@ package app
 // it's ignored until they've paused, and the bottom bar says what happened.
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -31,11 +32,15 @@ type lastTyped struct {
 	key string // the key's name, "" for a paste
 	at  time.Time
 	tab bool // it was kept for a tab that's still to come (keepForTab)
+	box any  // InOut's own text box it was typed in (textBox), nil for none
 }
 
 // typingPause is how long A has to leave the keys alone, once what they
 // typed in has gone by itself, before they work again.
 const typingPause = time.Second
+
+// typeAgain is what the bottom bar says to do while typing is stopped.
+const typeAgain = "Pause to type again"
 
 // cameFrom is where A asked for a new tab from: the session open then, with
 // empty when its project had none open, the block with the keys, and when
@@ -48,9 +53,12 @@ type cameFrom struct {
 }
 
 // stopTyping has what A types ignored until they've paused for typingPause.
-// why is what happened, for the bottom bar.
+// why is what happened, for the bottom bar, which also says what to do.
 func (m *Model) stopTyping(why string) {
 	m.typedAway()
+	if !strings.HasSuffix(why, typeAgain) {
+		why = strings.TrimSuffix(why, ".") + ". " + typeAgain
+	}
 	m.stoppedAt, m.notice = m.now(), why
 }
 
@@ -88,6 +96,12 @@ func (m *Model) typingStopped() bool {
 // (endsProgram in internal/server).
 func endsProgram(name string) bool { return name == "enter" || name == "ctrl+d" }
 
+// endedIt reports whether the key called name, A's last in a program, means
+// that they ended it, so typing doesn't stop as it goes: what endsProgram
+// says, and the keys Claude and a plugin's float close on. Where A goes back
+// to is still for endsProgram alone.
+func endedIt(name string) bool { return endsProgram(name) || name == "esc" || name == "ctrl+c" }
+
 // sentTo notes what A has sent that bears on how a tab ends: a key that may
 // end its program, or the ask to close it. From then on it isn't a new tab
 // to come back from, but one like any other.
@@ -114,18 +128,102 @@ func (m *Model) openedFrom(id string, from cameFrom) {
 	m.newFrom[id] = from
 }
 
+// textBox is one of InOut's own text boxes, with the keys.
+type textBox struct {
+	box     any    // which one, by its pointer, nil for none
+	name    string // what it's for, to start a notice with
+	tab     string // the tab it's about, which it goes with, "" for none
+	project string // or the project
+}
+
+// textBoxNow is the text box of InOut's that has the keys. Each place A can
+// type in InOut itself is here.
+func (m *Model) textBoxNow() textBox {
+	switch m.mode {
+	case modeRename:
+		return textBox{box: m.input, name: "The tab's new name", tab: m.renaming}
+	case modePluginInput:
+		if p := m.plugInput; p.tab == m.focused { // else it's about to go back to waiting
+			return textBox{box: p.input, name: `"` + p.title + `"`, tab: p.tab}
+		}
+	case modeCopy:
+		if m.copy != nil && m.copy.search != nil {
+			return textBox{box: m.copy.search, name: "Copy mode", tab: m.termID()}
+		}
+	case modeSettings:
+		if p := m.settingsPage; p != nil && p.input != nil {
+			return textBox{box: p.input, name: "The setting"}
+		}
+	case modeHome:
+		if p := m.homePage; p != nil && p.naming != nil {
+			return textBox{box: p.naming, name: "The new project's name"}
+		} else if p != nil && p.search != nil {
+			return textBox{box: p.search, name: "Search"}
+		}
+	}
+	if m.mode != modeTab {
+		return textBox{}
+	}
+	switch f := m.shell.float.(type) {
+	case nil:
+	case paletteFloat:
+		return textBox{box: m.palette.input, name: "The palette"}
+	case helpFloat:
+		if m.help.search != nil {
+			return textBox{box: m.help.search, name: "Help"}
+		}
+		return textBox{}
+	case *movePicker:
+		return textBox{box: f.filter, name: "The move picker", tab: f.tab}
+	default:
+		return textBox{}
+	}
+	switch b := m.searching(); {
+	case b != nil:
+		return textBox{box: b.q, name: "Search"}
+	case m.shell.focus == BlockProjects && m.shell.projects.naming(m):
+		e := m.shell.projects.edit
+		return textBox{box: e.box, name: "The project's name", project: e.project}
+	case m.shell.focus == BlockList && m.shell.list.renaming(m):
+		return textBox{box: m.shell.list.edit, name: "The session's new name", tab: m.shell.list.editing}
+	}
+	return textBox{}
+}
+
+// boxTyped follows key, "" for a paste: when one of InOut's own text boxes
+// has the keys after it, that's what A is typing in.
+func (m *Model) boxTyped(key string) {
+	if m.link != linkUp || !m.stoppedAt.IsZero() {
+		return
+	}
+	if b := m.textBoxNow().box; b != nil {
+		m.nowTyping(key)
+		m.lastTyped.box = b
+	}
+}
+
 // keysAt is what has the keys at some moment, with what A last typed.
 type keysAt struct {
-	in     Float
-	tab    string // "" for none, or one still being made
-	typed  lastTyped
-	notice string
-	name   string // the session's, when it's in the terminal
+	in      Float
+	up      []Float // every float, in included
+	plugin  string  // whose float in is, "" for no plugin's
+	program bool    // a tab has them, in a float or the terminal
+	tab     string  // which, or the one under InOut's own; "" for none, or one still being made
+	box     textBox
+	typed   lastTyped
+	notice  string
+	name    string // the name of the session in tab, or that box is about
+	focused string
+	project string
 }
 
 func (m *Model) keysNow() keysAt {
-	was := keysAt{in: m.shell.float, tab: m.termID(), typed: m.lastTyped, notice: m.notice}
-	if t, ok := m.tabInfo(was.tab); ok && was.in == nil {
+	was := keysAt{in: m.shell.float, up: m.floatsUp(), plugin: m.pluginUp(), tab: m.termID(), box: m.textBoxNow(),
+		typed: m.lastTyped, notice: m.notice, focused: m.focused, project: m.project}
+	was.program = m.openTabFloat() != nil ||
+		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
+	about := cmp.Or(was.box.tab, was.tab)
+	if t, ok := m.tabInfo(about); ok {
 		was.name = sessionName(t)
 	}
 	if m.nothingOpenTerm() {
@@ -134,38 +232,64 @@ func (m *Model) keysNow() keysAt {
 	return was
 }
 
+// floatsUp is the open float and every one under it.
+func (m *Model) floatsUp() []Float {
+	if m.shell.float == nil {
+		return nil
+	}
+	return append([]Float{m.shell.float}, m.shell.under...)
+}
+
 // keysGone follows a message from the server, was being where the keys were
 // before it: A's typing stops when that has gone by itself, or the server has
 // taken the window off it, and the keys would now go somewhere else. It
-// doesn't when A ended it.
+// doesn't when A ended it, nor when what they type in is still there.
 func (m *Model) keysGone(was keysAt) {
 	if !m.stoppedAt.IsZero() {
 		return
 	}
-	up := was.in != nil && slices.Contains(append([]Float{m.shell.float}, m.shell.under...), was.in)
+	gone := was.tab != "" && !m.listed(was.tab)
+	from, isNew := m.newFrom[was.tab]
+	isNew = isNew && gone && m.now().Sub(from.at) < typingFor
+	closed := m.closing[was.tab]
+	if gone {
+		maps.DeleteFunc(m.closing, func(id string, _ bool) bool { return !m.listed(id) })
+	}
+	up := was.in != nil && slices.Contains(m.floatsUp(), was.in)
+	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box && m.now().Sub(was.typed.at) < typingFor
+	ended := typing && was.box.box == nil && endedIt(was.typed.key)
 	say := func(why string) {
 		if m.notice != "" && m.notice != was.notice {
 			why = m.notice // what took it away has said already
 		}
+		if ended {
+			m.notice = why
+			return
+		}
 		m.stopTyping(why)
 	}
-	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && m.now().Sub(was.typed.at) < typingFor
+
+	if b := was.box.box; b != nil && b == m.textBoxNow().box || b == nil && !was.program {
+		if isNew && !closed {
+			m.notice = newTabEnded // the keys weren't going to it
+		}
+		return
+	}
+	if was.box.box != nil && !isNew {
+		if typing {
+			say(m.boxGone(was, up))
+		}
+		return
+	}
 	if was.tab == "" {
 		if f, is := was.in.(TabFloat); is && !up && m.shell.float == nil && f.Tab() == "" {
 			say(m.called(was.in) + " didn't open")
 		}
 		return
 	}
-	if !m.listed(was.tab) {
-		from, isNew := m.newFrom[was.tab]
-		closed := m.closing[was.tab]
-		maps.DeleteFunc(m.closing, func(id string, _ bool) bool { return !m.listed(id) })
-		isNew = isNew && m.now().Sub(from.at) < typingFor
+	if gone {
 		if s, is := was.in.(*spaceFloat); closed || is && s.kind == spaceNotes && up {
 			return // A closed it, or it's the notes, which open again and have what's typed
-		}
-		if !isNew && (!typing || endsProgram(was.typed.key)) {
-			return
 		}
 		switch {
 		case isNew:
@@ -173,17 +297,57 @@ func (m *Model) keysGone(was keysAt) {
 			if was.in == nil && m.shell.float == nil && m.shell.focus == BlockTerminal && !m.typing() {
 				m.Focus(from.block)
 			}
+		case !typing || ended:
 		case was.in != nil:
 			say(m.called(was.in) + " closed: its program ended")
 		default:
-			say(was.name + " has ended")
+			say(was.name + " ended")
 		}
 		return
 	}
-	if was.in == nil && m.shell.float == nil && m.focused != was.tab && typing && !endsProgram(was.typed.key) {
-		t, _ := m.tabInfo(m.focused)
-		say("The window went to " + sessionName(t))
+	if !typing || ended {
+		return
 	}
+	switch {
+	case was.in == nil && m.shell.float == nil && m.focused != was.tab:
+		say(m.wentOn())
+	case was.in != nil && !up:
+		if now := m.shell.float; was.plugin != "" && was.plugin == m.pluginUp() && !slices.Contains(was.up, now) {
+			return // the plugin opened another of its own over it, for a key in it
+		}
+		say(m.called(was.in) + " closed")
+	}
+}
+
+// wentOn is the notice that the server has taken the window to another tab.
+func (m *Model) wentOn() string {
+	t, _ := m.tabInfo(m.focused)
+	return "The window went to " + sessionName(t)
+}
+
+// boxGone is why the text box in was has gone, up being whether the float
+// that was open still is.
+func (m *Model) boxGone(was keysAt, up bool) string {
+	b := was.box
+	_, tabFloat := was.in.(TabFloat)
+	p := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == b.project })
+	switch {
+	case b.tab != "" && !m.listed(b.tab) && tabFloat:
+		return m.called(was.in) + " closed: its program ended"
+	case b.tab != "" && !m.listed(b.tab):
+		return was.name + " ended"
+	case b.project != "" && p >= 0 && m.projects[p].Archived:
+		return cleanLine(m.projects[p].Name) + " was archived"
+	case tabFloat && !up:
+		return m.called(was.in) + " closed"
+	case m.project != was.project && m.project != "":
+		return "The window went to " + m.projectName(m.project)
+	case m.project != was.project:
+		return "The window went to the top level"
+	case m.focused != was.focused:
+		return m.wentOn()
+	}
+	return b.name + " closed"
 }
 
 // listed reports whether tab id is among those the server lists, of any
@@ -254,8 +418,9 @@ func (m *Model) typingTick() tea.Cmd {
 
 // pluginFloatWaits reports whether the space or panel msg, which a plugin
 // opens by itself, is to wait: A is typing in InOut, in the float that's open
-// or in the session with none, or is on the way somewhere. From a plugin's own float its keys are
-// commands, so one it opens for them doesn't wait for the typing.
+// or in the session with none, or is on the way somewhere. From a plugin's
+// own float its keys are commands, so one it opens for them doesn't wait for
+// the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
 	if m.typing() || m.awaiting || m.onTheWay() {
 		return true

@@ -631,6 +631,11 @@ func TestAPluginsFloatOpensAnotherOfItsOwn(t *testing.T) {
 	h.press("p")
 	h.server(protocol.Message{Type: protocol.TypePanel, Name: "other", Open: true, Focus: true, Tab: "po"})
 	wantFloat(t, h, "after p in the plugin's own", "space:tally/other")
+	h.srv.take()
+	typeText(h, "j")
+	if to := typedFor(h.srv.take()); len(to) != 1 || h.m.notice != "" {
+		t.Fatalf("j went to %v, and it says %q: want it in the one that opened", to, h.m.notice)
+	}
 }
 
 // One that comes while a closed tab A asked for is still opening waits for

@@ -1113,7 +1113,8 @@ func TestRenameSurvivesTabs(t *testing.T) {
 }
 
 // The session closing, or focus going elsewhere, ends a rename with
-// nothing sent, and the keys are the list's again.
+// nothing sent, and the keys are the list's again: once A has paused, when
+// the session went by itself.
 func TestRenameEnds(t *testing.T) {
 	h := keysWindow(t, "b")
 	cursorTo(t, h, "1C1")
@@ -1123,9 +1124,10 @@ func TestRenameEnds(t *testing.T) {
 		t.Errorf("with the session closed the hints are %s", got)
 	}
 	wantNotTyped(t, h, "its session closed")
-	if h.m.notice != "" {
-		t.Errorf("notice %q", h.m.notice)
+	if want := "1C1 Needs me ended. " + typeAgain; h.m.notice != want {
+		t.Errorf("notice %q, want %q", h.m.notice, want)
 	}
+	h.stillTyping() // none of the rest is a command for the next row
 	h.srv.none(t, protocol.TypeRename)
 
 	for _, away := range []string{"ctrl+shift+h", "ctrl+shift+l", "ctrl+shift+j"} {

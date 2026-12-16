@@ -500,7 +500,7 @@ func TestNotesKeepWhatWasTypedAsTheLastSessionEnds(t *testing.T) {
 		if f := h.m.OpenFloatNow(); f != nil {
 			t.Fatalf("%s is still up", f.Name())
 		}
-		if want := "The notes closed, as Beta has no sessions now. What you typed is kept for when they next open."; h.m.notice != want {
+		if want := "The notes closed, as Beta has no sessions now. What you typed is kept for when they next open. " + typeAgain; h.m.notice != want {
 			t.Fatalf("notice %q, want %q", h.m.notice, want)
 		}
 		if to := keysTo(h.srv.take()); len(to) != 0 {

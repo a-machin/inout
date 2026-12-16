@@ -428,8 +428,8 @@ func TestANewTabThatEndsAtOnce(t *testing.T) {
 			ask := h.srv.last(t, protocol.TypeNew).ID
 			typeText(h, "lost")
 			c.end(h, ask)
-			if h.m.notice != c.says {
-				t.Errorf("it says %q, want %q", h.m.notice, c.says)
+			if want := c.says + ". " + typeAgain; h.m.notice != want {
+				t.Errorf("it says %q, want %q", h.m.notice, want)
 			}
 			h.stillTyping()
 			h.server(agentsTab(h))
@@ -515,7 +515,7 @@ func TestAFloatingShellIsTheOneAsked(t *testing.T) {
 	h.srv.silent = true
 	h.press("ctrl+\\")
 	h.server(protocol.Message{Type: protocol.TypeNew, ID: h.srv.last(t, protocol.TypeNew).ID, Tab: "gone"})
-	if h.m.shell.float != nil || h.m.notice != newTabEnded {
+	if h.m.shell.float != nil || h.m.notice != newTabEnded+". "+typeAgain {
 		t.Errorf("float %v, saying %q", h.m.shell.float, h.m.notice)
 	}
 }

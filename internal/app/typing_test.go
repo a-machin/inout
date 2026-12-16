@@ -183,7 +183,7 @@ func TestANewShellThatEndsOnceItsHere(t *testing.T) {
 					typeText(h, "st")
 				}
 				listOf(h, "new")
-				if h.m.focused != "b1" || h.m.notice != newTabEnded {
+				if h.m.focused != "b1" || h.m.notice != newTabEnded+". "+typeAgain {
 					t.Fatalf("on %s, it says %q", h.m.focused, h.m.notice)
 				}
 				wantFocus(t, h, b, "once it's gone")
@@ -224,17 +224,17 @@ func TestWhatATypesInGoesAway(t *testing.T) {
 		open, gone func(h *harness)
 		says       string
 	}{
-		"a session": {func(h *harness) {}, func(h *harness) { listOf(h, "b1") }, "beta one has ended"},
+		"a session": {func(h *harness) {}, func(h *harness) { listOf(h, "b1") }, "beta one ended. " + typeAgain},
 		"the main harness": {func(h *harness) { floatsTypedIn["the harness"].open(h) },
-			func(h *harness) { listOf(h, "h") }, "The harness closed: its program ended"},
+			func(h *harness) { listOf(h, "h") }, "The harness closed: its program ended. " + typeAgain},
 		"a floating shell": {func(h *harness) { listOf(h, "", shell); h.press(`ctrl+\`) },
-			func(h *harness) { listOf(h, "") }, "The floating space closed: its program ended"},
+			func(h *harness) { listOf(h, "") }, "The floating space closed: its program ended. " + typeAgain},
 		"a first floating shell": {func(h *harness) { h.press(`ctrl+\`); listOf(h, "", shell) },
-			func(h *harness) { listOf(h, "") }, newTabEnded},
+			func(h *harness) { listOf(h, "") }, newTabEnded + ". " + typeAgain},
 		"a floating shell refused": {func(h *harness) { h.press(`ctrl+\`) }, func(h *harness) {
 			h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(h.t, protocol.TypeNew).ID, Text: "no room"})
-		}, "no room"},
-		"a session left by a goto": {func(h *harness) {}, func(h *harness) { land(h, "b3") }, "The window went to beta three"},
+		}, "no room. " + typeAgain},
+		"a session left by a goto": {func(h *harness) {}, func(h *harness) { land(h, "b3") }, "The window went to beta three. " + typeAgain},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := columnWindow(t, BlockTerminal)
@@ -291,4 +291,190 @@ func TestASessionEndsWithANotTyping(t *testing.T) {
 	step(typingFor)
 	listOf(h, "b1")
 	wantKeyTo(t, h, "at once", h.m.focused)
+}
+
+// endsA1 has session a1 end, with the overlay's tab and the panel's.
+func endsA1(h *harness) {
+	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "a1" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pa", Tabs: append(tabs, tallyPanelTab)})
+}
+
+// The session under what A types in ends, or a new tab does: their box is
+// still there, and has the rest.
+func TestTheBoxATypesInStays(t *testing.T) {
+	n1 := protocol.TabInfo{ID: "n1", Name: "zsh", Kind: "shell", ProjectID: "pa"}
+	for _, in := range []string{"palette", "help", "search", "a project's new name", "a new project's name", "a text box on settings"} {
+		for _, isNew := range []bool{false, true} {
+			h := waitWindow(t)
+			if isNew {
+				h.press("ctrl+t")
+				bring(h, overlayOf("ov", "a1"), tallyPanelTab, n1)
+				if h.m.focused != "n1" {
+					t.Fatalf("on %s", h.m.focused)
+				}
+			}
+			typingPlaces[in](h)
+			typeText(h, "al")
+			if isNew {
+				bring(h, overlayOf("ov", "a1"), tallyPanelTab)
+			} else {
+				endsA1(h)
+			}
+			h.srv.take()
+			typeText(h, "p")
+			h.update(tea.PasteMsg{Content: "ha"})
+			if got := typedIn(h.m); got != "alpha" {
+				t.Errorf("%s, a new tab %v: typed %q, want alpha; it says %q", in, isNew, got, h.m.notice)
+			}
+			if to := typedFor(h.srv.take()); len(to) != 0 {
+				t.Errorf("%s, a new tab %v: keys went to %v", in, isNew, to)
+			}
+		}
+	}
+	// Help with no search in it: its keys still work.
+	h := waitWindow(t)
+	h.press("ctrl+shift+?")
+	h.press("down")
+	endsA1(h)
+	if h.press("/"); h.m.help.search == nil {
+		t.Error("help's keys are ignored")
+	}
+}
+
+// A moves through column 2 as a new tab ends: its keys still work.
+func TestANewTabEndsWithAInColumn2(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.press("ctrl+t")
+	listOf(h, "", protocol.TabInfo{ID: "new", Name: "zsh", Kind: "shell", ProjectID: "pb"})
+	h.m.Focus(BlockList)
+	listOf(h, "new")
+	if !h.m.stoppedAt.IsZero() || h.m.notice != newTabEnded {
+		t.Errorf("stopped %v, it says %q", !h.m.stoppedAt.IsZero(), h.m.notice)
+	}
+	wantFocus(t, h, BlockList, "once it's gone")
+}
+
+// InOut's own box goes by itself, and what A types on goes nowhere: not to
+// the session under it, nor to column 2 as commands.
+func TestTheBoxATypesInGoes(t *testing.T) {
+	goTo := func(h *harness) { land(h, "a2") }
+	otherProject := func(h *harness) { h.inProject("pb") }
+	archived := func(h *harness) {
+		projects := slices.Clone(listProjects)
+		for i := range projects {
+			projects[i].Archived = projects[i].ID == "pa"
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Projects: projects, Project: "pa", Tabs: listTabs})
+	}
+	input := func(h *harness) {
+		h.server(protocol.Message{Type: protocol.TypeInput, Tab: "a1", ID: "i1", Title: "Note"})
+	}
+	ended := "alpha one ended. " + typeAgain
+	went := "The window went to alpha two. " + typeAgain
+	for name, c := range map[string]struct {
+		open, gone func(h *harness)
+		says       string
+	}{
+		"a session's name, it ends":         {typingPlaces["a session's new name"], endsA1, ended},
+		"a session's name, another project": {typingPlaces["a session's new name"], otherProject, "The window went to Beta. " + typeAgain},
+		"a tab's name, it ends":             {typingPlaces["a tab's new name"], endsA1, ended},
+		"copy mode, its session ends":       {typingPlaces["copy mode's search"], endsA1, ended},
+		"copy mode, a goto":                 {typingPlaces["copy mode's search"], goTo, went},
+		"the move picker":                   {typingPlaces["the move picker"], endsA1, ended},
+		"the move picker's name":            {typingPlaces["the move picker's new name"], endsA1, ended},
+		"a project's name, archived":        {typingPlaces["a project's new name"], archived, "Alpha was archived. " + typeAgain},
+		"a plugin's input, closed": {input, func(h *harness) {
+			h.server(protocol.Message{Type: protocol.TypeInputClose, ID: "i1"})
+		}, `"Note" closed. ` + typeAgain},
+		"a plugin's input, a goto": {input, goTo, went},
+	} {
+		for _, typed := range []string{"", "al"} {
+			if typed == "" && name[:8] == "a plugin" {
+				continue // it came by itself, and A hasn't typed in it
+			}
+			t.Run(name+typed, func(t *testing.T) {
+				h := waitWindow(t)
+				c.open(h)
+				typeText(h, typed)
+				c.gone(h)
+				if h.m.notice != c.says {
+					t.Errorf("it says %q, want %q", h.m.notice, c.says)
+				}
+				h.stillTyping()
+				if h.m.Focus(BlockTerminal); h.m.mode == modeTab {
+					wantKeyTo(t, h, "after a pause", h.m.focused)
+				}
+			})
+		}
+	}
+	// Left alone for a while first, the keys work at once.
+	h := waitWindow(t)
+	step := h.clock()
+	typingPlaces["copy mode's search"](h)
+	typeText(h, "al")
+	step(typingFor)
+	land(h, "a2")
+	wantKeyTo(t, h, "with A not typing", "a2")
+}
+
+// A plugin takes down its own space or panel as A types in it: the rest goes
+// nowhere. After a key that ends things, A did it.
+func TestAPluginHidesWhatATypesIn(t *testing.T) {
+	noPanels := *panelsInfo()
+	noPanels.Panels = nil
+	for name, c := range map[string]struct {
+		kind string
+		gone protocol.Message
+	}{
+		"a space hidden":   {"space", pluginOpens["space"].gone},
+		"a panel hidden":   {"panel", pluginOpens["panel"].gone},
+		"a panel let go":   {"panel", protocol.Message{Type: protocol.TypePanel, Name: "tally", Open: true, Tab: "pt"}},
+		"a panel's plugin": {"panel", protocol.Message{Type: protocol.TypePlugins, Plugins: &noPanels}},
+	} {
+		for _, last := range []string{"", "esc", "ctrl+c", "enter", "ctrl+d"} {
+			h := waitWindow(t)
+			h.server(pluginOpens[c.kind].open)
+			up := h.m.OpenFloatNow()
+			says := h.m.called(up) + " closed. " + typeAgain
+			typeText(h, "al")
+			if last != "" {
+				h.press(last)
+			}
+			h.server(c.gone)
+			if f := h.m.OpenFloatNow(); f != nil {
+				t.Fatalf("%s: %s is up", name, f.Name())
+			}
+			if last != "" {
+				wantKeyTo(t, h, name+" after "+last, "a1")
+				continue
+			}
+			if h.m.notice != says {
+				t.Errorf("%s: it says %q, want %q", name, h.m.notice, says)
+			}
+			h.stillTyping()
+			wantKeyTo(t, h, name+" after a pause", "a1")
+		}
+	}
+}
+
+// Ctrl+c and esc are A ending it too, so the next session's keys work at
+// once. A new tab still goes back to where they asked for it.
+func TestAEndsItWithCtrlCOrEsc(t *testing.T) {
+	for _, last := range []string{"ctrl+c", "esc"} {
+		h := columnWindow(t, BlockTerminal)
+		typeText(h, "al")
+		h.press(last)
+		listOf(h, "b1")
+		wantKeyTo(t, h, last, h.m.focused)
+
+		h = columnWindow(t, BlockTerminal)
+		h.press("ctrl+t")
+		listOf(h, "", protocol.TabInfo{ID: "new", Name: "zsh", Kind: "shell", ProjectID: "pb"})
+		h.press(last)
+		listOf(h, "new")
+		if h.m.focused != "b1" || h.m.notice != newTabEnded {
+			t.Errorf("%s in a new tab: on %s, it says %q", last, h.m.focused, h.m.notice)
+		}
+		wantKeyTo(t, h, last+" in a new tab", "b1")
+	}
 }

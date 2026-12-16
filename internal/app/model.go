@@ -387,7 +387,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
 	}
 	m.syncTabTyped()
-	switch msg.(type) {
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		m.boxTyped(msg.String())
+	case tea.PasteMsg:
+		m.boxTyped("")
 	case serverMsg, reconnectedMsg:
 		m.keysGone(was)
 	}
