@@ -134,7 +134,7 @@ func TestContexts(t *testing.T) {
 		{"float shows", func(m *Model) { m.OpenFloat(&floatSpace{}) }, []string{"float"}, true},
 		{"a plugin's space shows", func(m *Model) { m.OpenFloat(&spaceFloat{kind: spacePlain}) }, []string{"float"}, true},
 		{"a panel isn't the floating space", func(m *Model) { m.openPanel("tally", "p") }, []string{"float"}, false},
-		{"a harness isn't either", func(m *Model) { m.OpenFloat(&harnessFloat{}) }, []string{"float"}, false},
+		{"a harness isn't either", func(m *Model) { m.OpenFloat(&scopeFloat{scope: GlobalFloat, on: "harness"}) }, []string{"float"}, false},
 		{"panel closed", func(m *Model) {}, []string{"panel.tally.open"}, false},
 		{"panel open", func(m *Model) { m.openPanel("tally", "p") }, []string{"panel.tally.open"}, true},
 		{"panel has the keys", func(m *Model) { m.openPanel("tally", "p") }, []string{"panel.tally.focused"}, true},

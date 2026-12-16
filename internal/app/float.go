@@ -24,8 +24,9 @@ func tooSmallFor(name string) string { return "The window is too small for " + n
 
 // What the floats of InOut's own are called in a notice.
 const (
-	theFloatSpace = "the floating space"
-	theHarness    = "the harness"
+	theFloatSpace   = "the floating space"
+	theProjectFloat = "the project float"
+	theGlobalFloat  = "the global float"
 )
 
 // termID is the focused terminal: the open float's tab when it shows one,
@@ -67,9 +68,8 @@ func (m *Model) termOrigin() (x, y int) {
 	return m.tabOrigin()
 }
 
-// hideFloatIfTooSmall closes a plugin's space or the floating space, saying
-// why in the bottom bar, when the terminal area has shrunk below what its
-// box needs.
+// hideFloatIfTooSmall closes a float, saying why in the bottom bar, when the
+// window has shrunk below what its box needs.
 func (m *Model) hideFloatIfTooSmall() {
 	if f := m.openSpaceFloat(); f != nil && !f.fits(m) {
 		m.CloseFloat()
@@ -79,6 +79,7 @@ func (m *Model) hideFloatIfTooSmall() {
 		f.takeDown(m)
 		m.notice = tooSmallFor(theFloatSpace)
 	}
+	m.fitScopes()
 }
 
 // isTab reports whether id is a tab (not a float) the window knows.
@@ -95,11 +96,15 @@ func (m *Model) toTerm(msg protocol.Message) {
 		return
 	}
 	starting := "The float"
-	switch m.openTabFloat().(type) {
+	switch f := m.openTabFloat().(type) {
 	case nil:
 		return
-	case *harnessFloat:
-		starting = "The harness"
+	case *scopeFloat:
+		if why := f.missing(m); why != "" {
+			m.notice = why // and never kept for a harness that comes later
+			return
+		}
+		starting = "The tab"
 	case *floatSpace:
 		starting = "The floating space"
 	}

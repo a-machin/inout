@@ -259,7 +259,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.toastChanges(oldAll)
 	m.notesMarkShown() // a session may have closed under the list
 	m.followSpaces()
-	m.followHarness()
+	m.followScopes()
 	m.followFloatSpace(oldFloats)
 	if fell {
 		m.showUnder()

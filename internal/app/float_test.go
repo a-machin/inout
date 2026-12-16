@@ -48,13 +48,13 @@ func spaceShows(h *harness) string {
 	return ""
 }
 
-// openFloat presses ctrl+\ on tab a and has the server make the shell fa.
+// openFloat opens the floating space on tab a and has the server make the shell fa.
 func openFloat(t *testing.T, h *harness) {
 	t.Helper()
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "top" {
-		t.Fatalf(`ctrl+\ sent %+v, want new with floatOf top`, n)
+		t.Fatalf(`it sent %+v, want new with floatOf top`, n)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
 }
@@ -74,13 +74,13 @@ func TestFloatOpensAndHides(t *testing.T) {
 		t.Fatalf("a key went to %q, want the float", k.Tab)
 	}
 
-	h.press(`ctrl+\`)
+	h.space()
 	show = h.srv.last(t, protocol.TypeShow)
 	if show.Focused != "a" || len(show.Shown) != 1 || show.Shown[0] != want[0] {
 		t.Fatalf("after hiding: show %+v", show)
 	}
 	// Showing it again makes no second float.
-	h.press(`ctrl+\`)
+	h.space()
 	sent := h.srv.take()
 	for _, m := range sent {
 		if m.Type == protocol.TypeNew {
@@ -94,8 +94,8 @@ func TestFloatOpensAndHides(t *testing.T) {
 
 // The global float's keys as terminals send them, decoded as Bubble Tea does:
 // kitty's protocol names the key with the modifiers held, or sends the | that
-// shift makes, and xterm's modifyOtherKeys sends the |. Until there's a global
-// float, each opens the floating space and puts it away.
+// shift makes, and xterm's modifyOtherKeys sends the |. Each opens the global
+// float and closes it.
 func TestGlobalFloatKeysReachTheWindow(t *testing.T) {
 	for raw, name := range map[string]string{
 		"\x1b[92;6u":     `ctrl+shift+\`,
@@ -112,19 +112,11 @@ func TestGlobalFloatKeysReachTheWindow(t *testing.T) {
 			t.Errorf("%q is %v, want %s", raw, ev, name)
 			continue
 		}
-		h := scratchWindow(t, testSettings(t), 120, 32)
+		h := listWindow(t, "a1")
 		h.update(tea.KeyPressMsg(press))
-		if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "top" {
-			t.Errorf("%q sent %+v, want new with floatOf top", raw, n)
-		}
-		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
-		if !spaceShown(h) {
-			t.Errorf("%q didn't open the floating space", raw)
-		}
+		wantScope(t, h, raw, GlobalFloat, "harness")
 		h.update(tea.KeyPressMsg(press))
-		if spaceShown(h) {
-			t.Errorf("%q didn't put the floating space away", raw)
-		}
+		wantNone(t, h, raw+" again")
 	}
 }
 
@@ -138,8 +130,8 @@ func TestFloatExitingHidesIt(t *testing.T) {
 		t.Fatalf("show %+v", show)
 	}
 	h.srv.none(t, protocol.TypeNew)
-	// The next ctrl+\ makes a new one.
-	h.press(`ctrl+\`)
+	// Opening it again makes a new one.
+	h.space()
 	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "top" {
 		t.Fatalf("sent %+v", n)
 	}
@@ -175,7 +167,7 @@ func TestFloatViewDrawsItsTerminal(t *testing.T) {
 	}
 	// The main tab keeps updating under it.
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Rows: 29, Lines: map[int]string{0: "main-new"}})
-	h.press(`ctrl+\`)
+	h.space()
 	if !strings.Contains(h.plain(), "main-new") {
 		t.Fatal("the main tab didn't update")
 	}
@@ -250,7 +242,8 @@ func TestLineNumbersAndScrollingBackWorkOnTheFloat(t *testing.T) {
 func TestKeysTypedWhileTheFloatStartsReachIt(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
-	h.press(`ctrl+\`, "l", "s", "enter")
+	h.space()
+	h.press("l", "s", "enter")
 	h.update(tea.PasteMsg{Content: "pasted"})
 	for _, m := range h.srv.take() {
 		if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste {
@@ -284,7 +277,8 @@ func TestKeysTypedWhileTheFloatStartsReachIt(t *testing.T) {
 
 func TestKeysHeldForAFloatAreDroppedWhenItHides(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
-	h.press(`ctrl+\`, "l", `ctrl+\`)
+	h.space()
+	h.press("l", `ctrl+\`)
 	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa", "top", 3))})
 	h.srv.none(t, protocol.TypeKey)
@@ -292,7 +286,8 @@ func TestKeysHeldForAFloatAreDroppedWhenItHides(t *testing.T) {
 
 func TestKeysHeldForAFloatAreCapped(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
-	h.press(`ctrl+\`, "l")
+	h.space()
+	h.press("l")
 	h.update(tea.PasteMsg{Content: strings.Repeat("x", 5000)})
 	if !strings.Contains(h.plain(), "dropped") {
 		t.Fatalf("no strip message:\n%s", h.plain())
@@ -335,7 +330,7 @@ func TestClosingTheOwnerWithItsFloatShowingHidesIt(t *testing.T) {
 func TestNoFloatInATinyWindow(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 40, 5)
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	h.srv.none(t, protocol.TypeNew)
 	if spaceShown(h) || !strings.Contains(h.plain(), "too small") {
 		t.Fatalf("shown %v:\n%s", spaceShown(h), h.plain())
@@ -403,12 +398,12 @@ func lastOf(t *testing.T, sent []protocol.Message, typ string) protocol.Message 
 	return protocol.Message{}
 }
 
-// openSpace presses ctrl+\ on tab a and has the server bring back two
+// openSpace opens the floating space on tab a and has the server bring back two
 // floats of a, fa1 and fa2, as after a restart.
 func openSpace(t *testing.T, h *harness) {
 	t.Helper()
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4))})
 	if f := spaceShows(h); f != "fa1" {
 		t.Fatalf("the space opened on %q, want fa1", f)
@@ -487,7 +482,7 @@ func TestSpaceRemembersLast(t *testing.T) {
 		t.Fatal("ctrl+\\ didn't hide the space")
 	}
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "fa2" {
 		t.Fatalf("reopened on %+v, want fa2", show)
 	}
@@ -518,7 +513,7 @@ func TestSpaceHidesOnTabChange(t *testing.T) {
 
 func TestSpaceRowShowsPins(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
-	h.press(`ctrl+\`)
+	h.space()
 	pin := floatOf("fa2", "top", 4)
 	pin.Name, pin.Pin = "panic: runtime error", "p1"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), pin)})
@@ -547,7 +542,7 @@ func TestSpaceRowClickPicksTab(t *testing.T) {
 
 func TestSpaceCloseLastHides(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
-	h.press(`ctrl+\`)
+	h.space()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3))})
 	h.srv.take()
 	h.press("ctrl+b", "x")
@@ -575,7 +570,7 @@ func TestSpaceCloseShowsNext(t *testing.T) {
 
 func TestSpaceTabExitingShowsNext(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
-	h.press(`ctrl+\`)
+	h.space()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3), floatOf("fa2", "top", 4), floatOf("fa3", "top", 5))})
 	h.press("ctrl+shift+n")
 	// fa2's shell exits: the next one, fa3, shows.
@@ -600,7 +595,7 @@ func TestSpaceTabExitingShowsNext(t *testing.T) {
 func TestARefusalOnlyCancelsItsOwnAsk(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	first := h.srv.last(t, protocol.TypeNew)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(floatOf("fa1", "top", 3))})
 	h.press("ctrl+t")
@@ -619,7 +614,7 @@ func TestARefusalOnlyCancelsItsOwnAsk(t *testing.T) {
 	// The first float refused: the space hides.
 	h = scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	h.server(protocol.Message{Type: protocol.TypeError, ID: h.srv.last(t, protocol.TypeNew).ID, Text: "no"})
 	if spaceShown(h) {
 		t.Fatal("its own refusal didn't hide it")
@@ -632,7 +627,7 @@ func TestSpaceClosePinAsksNothing(t *testing.T) {
 	pin := floatOf("fa1", "a", 3)
 	pin.Name, pin.Pin, pin.Kind, pin.Running = "panic: runtime error", "p1", "command", true
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(pin)})
-	h.press(`ctrl+\`)
+	h.space()
 	h.srv.take()
 	h.press("ctrl+b", "x")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa1" {

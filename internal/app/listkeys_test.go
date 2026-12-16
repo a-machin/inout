@@ -1250,17 +1250,17 @@ func TestSessionBlockKeepsToTheHarness(t *testing.T) {
 	}
 }
 
-// A harness or the floating space coming up takes the keys, whichever
+// A harness coming up in its float takes the keys, whichever
 // block had them: x typed then isn't the list's. The block has them again
 // once it closes.
 func TestBoxesOverTheTabTakeFocus(t *testing.T) {
-	for _, key := range []string{"ctrl+space", `ctrl+\`} {
+	for _, key := range []string{"ctrl+space", "ctrl+|"} {
 		for _, from := range []BlockID{BlockProjects, BlockList, BlockSession} {
 			h := keysWindow(t, "a")
 			h.m.Focus(from)
 			h.plain()
 			h.press(key)
-			if harnessUp(h) == nil && !spaceShown(h) {
+			if harnessUp(h) == nil {
 				t.Fatalf("%s from %v brought nothing up (%q)", key, from, h.m.notice)
 			}
 			h.srv.take()
@@ -1299,7 +1299,7 @@ func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
 		"plugin space": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.m.toggleSpace("decisions.overlay") }},
 		"plugin's own": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.server(protocol.Message{Type: protocol.TypeSpace, Tab: "ov"}) }},
 		"pin":          {"p1", []protocol.TabInfo{pin}, func(h *harness) { h.m.openPin("pin1") }},
-		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.press(`ctrl+\`) }},
+		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.space() }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := keysWindow(t, "c")

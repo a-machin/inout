@@ -73,7 +73,7 @@ func (h *harness) follow(tabs []protocol.TabInfo) []protocol.Message {
 		case protocol.TypeShow:
 			p := ""
 			for _, t := range tabs {
-				if t.ID == msg.Focused {
+				if t.ID == baseOf(msg) {
 					p = t.ProjectID
 				}
 			}

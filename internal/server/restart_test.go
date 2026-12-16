@@ -122,7 +122,7 @@ func TestRestartBringsABackToTheirSession(t *testing.T) {
 					j.ctrl(tea.KeySpace)
 					on.float = j.opened()
 				case "the floating space":
-					j.ctrl('\\')
+					j.shells()
 					on.float = j.opened()
 				}
 				for range 3 {

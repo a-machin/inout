@@ -146,7 +146,9 @@ type Model struct {
 	notesFloat   string               // what notesOnFloat last saw in the open float
 	spaceClosing map[string]time.Time // the floating space's tabs being closed, since when
 
-	harnessSeq int // numbers the harness messages
+	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs
+
+	lastFloatTab map[string]string // the tab each project's float was last on, and the global one's under "|"
 
 	mode       mode
 	prefixSeq  int  // which prefix press a popup timer belongs to
@@ -376,7 +378,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.w, m.h = msg.Width, msg.Height
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
-		m.hideHarnessIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()
@@ -505,6 +506,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			f.set(m, f.back) // what it asked for isn't coming
 		}
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
+			if s, is := f.(*scopeFloat); is {
+				return s.ask != "" // it may have no tab to wait for
+			}
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
@@ -798,7 +802,7 @@ func (m *Model) focusAsInput(id string) {
 }
 
 // focusedIndex is the focused tab's place in m.tabs, or -1 when it isn't
-// in them (none focused, or another project's harness open over it).
+// in them (none focused, or one of another project's).
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 }

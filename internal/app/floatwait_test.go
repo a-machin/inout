@@ -229,9 +229,9 @@ func TestPluginFloatWaitsForTheHarnessAPicked(t *testing.T) {
 	h.press("ctrl+alt+p")
 	h.server(pluginOpens["space"].open)
 	h.m.CloseFloat() // as picking its row does
-	h.m.OpenHarness("")
+	h.m.OpenScope(GlobalFloat, "harness")
 	h.update(nil)
-	wantHarness(t, h, "opened", "harness:main")
+	wantHarness(t, h, "opened", "global-float")
 	h.m.CloseFloat()
 	h.update(nil)
 	wantFloat(t, h, "once the harness closed", pluginOpens["space"].float)
@@ -493,7 +493,7 @@ func TestPopupsWaitForANameBeingTyped(t *testing.T) {
 func TestPluginFloatOverANameUnderAFloat(t *testing.T) {
 	h := waitWindow(t)
 	typingPlaces["a project's new name"](h)
-	h.m.OpenHarness("")
+	h.m.OpenScope(GlobalFloat, "harness")
 	h.server(pluginOpens["panel"].open)
 	wantFloat(t, h, "over the harness", pluginOpens["panel"].float)
 }
@@ -545,7 +545,7 @@ var floatsTypedIn = map[string]struct {
 	}, "h"},
 	"the floating space": {func(h *harness) {
 		bring(h, overlayOf("ov", "a1"), tallyPanelTab, protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "h"})
-		h.press(`ctrl+\`)
+		h.space()
 	}, "fs"},
 }
 

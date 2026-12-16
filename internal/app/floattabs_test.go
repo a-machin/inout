@@ -77,9 +77,10 @@ func TestFloatFrameMargins(t *testing.T) {
 	}
 }
 
-// The column is narrow when the full one would leave the tab under 70.
+// The column is narrow when the full one and its line would leave the tab
+// under 70.
 func TestFloatColumn(t *testing.T) {
-	for inner, want := range map[int]int{166: 28, 98: 28, 97: 5, 74: 5, 22: 5} {
+	for inner, want := range map[int]int{166: 28, 99: 28, 98: 5, 74: 5, 22: 5} {
 		if got := floatColumn(inner); got != want {
 			t.Errorf("floatColumn(%d) = %d, want %d", inner, got, want)
 		}

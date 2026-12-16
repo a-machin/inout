@@ -20,7 +20,7 @@ import (
 func TestAGotoUnderAFloatAIsTypingIn(t *testing.T) {
 	j := join(t, false)
 	j.put(false)
-	j.ctrl('\\')
+	j.shells()
 	float := j.opened()
 	j.typed("zq")
 	j.goTo(j.ids["b1"])
@@ -179,7 +179,7 @@ func TestAFloatingShellThatEndsAsATypes(t *testing.T) {
 	answers := j.answers()
 	for _, wait := range []string{"0", "0.3"} {
 		j.setShell(exiting(t, wait))
-		j.ctrl('\\')
+		j.shells()
 		j.keepTyping(func() { j.shellEnds(answers) })
 		if w, s := j.agree(); w != on || s != on {
 			t.Fatalf("after %s, the window is at %+v, the server at %+v, want %+v", wait, w, s, on)

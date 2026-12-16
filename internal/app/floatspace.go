@@ -1,6 +1,7 @@
 package app
 
-// This file is the floating space as a float (ctrl+\): the scratch shells
+// This file is the floating space as a float, opened from the palette until
+// its tabs are the two floats' (floatscope.go): the scratch shells
 // and pins, over the whole terminal area with what's round it left as it
 // is. There's one for the window, whatever tab or project is under it. Its
 // new shells belong to the main harness, so they outlive any session; a pin

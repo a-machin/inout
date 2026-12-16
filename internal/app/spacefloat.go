@@ -364,9 +364,12 @@ func (m *Model) spaceFromServer(id string) {
 		return
 	}
 	owner := m.spaceOwner()
-	harness := m.openHarnessFloat() // a file link picked from its links, say
+	harness := "" // a file link picked from its links, say
+	if f := m.openScope(); f != nil {
+		harness = f.tab
+	}
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool {
-		return t.ID == id && (t.FloatOf == owner || harness != nil && t.FloatOf == harness.Tab())
+		return t.ID == id && (t.FloatOf == owner || harness != "" && t.FloatOf == harness)
 	})
 	if i < 0 {
 		return

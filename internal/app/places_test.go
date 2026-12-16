@@ -620,7 +620,7 @@ func TestMainHarnessSaysItsStarting(t *testing.T) {
 		h.press("enter")
 		*now = now.Add(harnessSlow)
 		away(h)
-		if says(h) {
+		if h.m.barNotice() == harnessStarting {
 			t.Errorf("gone to %s, it's still said", name)
 		}
 	}

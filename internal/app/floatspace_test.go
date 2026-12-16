@@ -36,11 +36,18 @@ func newsIn(sent []protocol.Message) []protocol.Message {
 	return slices.DeleteFunc(slices.Clone(sent), func(m protocol.Message) bool { return m.Type != protocol.TypeNew })
 }
 
-// toggled opens the floating space with ctrl+\ on the shells the server has.
+// space opens the floating space, or puts it away, as the palette does.
+func (h *harness) space() {
+	h.t.Helper()
+	h.m.toggleFloatSpace()
+	h.update(harnessSlowMsg{}) // what every message is followed by
+}
+
+// toggled opens the floating space on the shells the server has.
 func toggled(t *testing.T, h *harness, shells ...protocol.TabInfo) *floatSpace {
 	t.Helper()
 	bring(h, shells...)
-	h.press(`ctrl+\`)
+	h.space()
 	if spaceOpen(h) == nil {
 		t.Fatalf("%v is open, want the floating space", h.m.OpenFloatNow())
 	}
@@ -49,10 +56,10 @@ func toggled(t *testing.T, h *harness, shells ...protocol.TabInfo) *floatSpace {
 
 func TestFloatSpaceOwnedByTopHarness(t *testing.T) {
 	h := listWindow(t, "a1")
-	h.press(`ctrl+\`)
+	h.space()
 	news := newsIn(h.srv.take())
 	if len(news) != 1 || news[0].Kind != "shell" || news[0].FloatOf != "h" || news[0].Tab != "a1" || news[0].Another {
-		t.Fatalf(`ctrl+\ sent %+v, want one new shell of h, from a1`, news)
+		t.Fatalf(`it sent %+v, want one new shell of h, from a1`, news)
 	}
 	// It's up at once, saying so, and shows the shell once it's there.
 	wantSpace(t, h, "before it comes", "")
@@ -69,7 +76,7 @@ func TestFloatSpaceOwnedByTopHarness(t *testing.T) {
 func TestFloatSpaceAsksForAnotherBesideAPluginSpace(t *testing.T) {
 	h := listWindow(t, "a1")
 	bring(h, notesOf("n1", "h", 20))
-	h.press(`ctrl+\`)
+	h.space()
 	if n := h.srv.last(t, protocol.TypeNew); n.FloatOf != "h" || !n.Another {
 		t.Fatalf("sent %+v, want another of h", n)
 	}
@@ -87,7 +94,9 @@ func listNoTop(h *harness, extra ...protocol.TabInfo) {
 func TestFloatSpaceNoHarnessYet(t *testing.T) {
 	h := listWindow(t, "a1")
 	listNoTop(h)
-	ask := askedHarness(t, h, `ctrl+\`)
+	h.srv.take()
+	h.space()
+	ask := h.srv.last(t, protocol.TypeHarness)
 	if ask.Project != "" || ask.ID == "" {
 		t.Fatalf("asked for %+v, want the main harness", ask)
 	}
@@ -120,8 +129,10 @@ func TestFloatSpaceNoHarnessYet(t *testing.T) {
 func TestFloatSpaceClosedBeforeTheHarness(t *testing.T) {
 	h := listWindow(t, "a1")
 	listNoTop(h)
-	ask := askedHarness(t, h, `ctrl+\`)
-	h.press(`ctrl+\`)
+	h.srv.take()
+	h.space()
+	ask := h.srv.last(t, protocol.TypeHarness)
+	h.space()
 	bring(h)
 	answerHarness(h, ask, "h")
 	h.srv.none(t, protocol.TypeNew)
@@ -134,7 +145,9 @@ func TestFloatSpaceClosedBeforeTheHarness(t *testing.T) {
 func TestFloatSpaceHarnessRefused(t *testing.T) {
 	h := listWindow(t, "a1")
 	listNoTop(h)
-	ask := askedHarness(t, h, `ctrl+\`)
+	h.srv.take()
+	h.space()
+	ask := h.srv.last(t, protocol.TypeHarness)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: ask.ID, Text: "the harness couldn't be opened"})
 	if f := h.m.OpenFloatNow(); f != nil || h.m.notice != "the harness couldn't be opened. "+typeAgain {
 		t.Fatalf("%v is open, notice %q", f, h.m.notice)
@@ -146,11 +159,12 @@ func TestFloatSpaceSameAcrossProjects(t *testing.T) {
 	s1, s2 := shellOf("s1", "h", "zsh", 20), shellOf("s2", "h", "go", 21)
 	toggled(t, h, s1, s2)
 	wantSpace(t, h, "the first time", "s1")
-	h.press("ctrl+shift+n", `ctrl+\`)
+	h.press("ctrl+shift+n")
+	h.space()
 	moveTo(h, "pb", s1, s2)
 	land(h, "b1")
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	wantSpace(t, h, "in pb", "s2")
 	sent := h.srv.take()
 	if got := showsIn(sent); !slices.Equal(got, []string{"b1+s2:s2"}) || len(newsIn(sent)) != 0 {
@@ -161,7 +175,7 @@ func TestFloatSpaceSameAcrossProjects(t *testing.T) {
 	if h.m.OpenFloatNow() != nil || h.m.focused == "b1" {
 		t.Fatalf("on %q with %v open", h.m.focused, h.m.OpenFloatNow())
 	}
-	h.press(`ctrl+\`)
+	h.space()
 	wantSpace(t, h, "from there", "s2")
 }
 
@@ -464,7 +478,7 @@ func TestFloatSpaceWithNothingOpen(t *testing.T) {
 	s1 := shellOf("s1", "h", "zsh", 20)
 	moveTo(h, "pc", s1)
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	wantSpace(t, h, "over nothing", "s1")
 	wantShows(t, h, "over nothing", "-+s1:s1")
 	h.press("ctrl+t")
@@ -492,7 +506,7 @@ func TestFloatSpaceGolden(t *testing.T) {
 	tabs := append(slices.Clone(s01Tabs()), s1, s2)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: s01Projects(), Project: h.m.project})
 	before := screenOfView(h).CellAt(5, 5).Style.Fg
-	h.press(`ctrl+\`)
+	h.space()
 	f := spaceOpen(h)
 	fillScreen(h, "s1", f.Inner(h.m).H, shellScreen)
 	golden(t, h, "float-space")
@@ -540,7 +554,7 @@ func TestFloatSpaceNoToastForTheShellShowing(t *testing.T) {
 		t.Fatalf("toast %+v for the shell showing", h.m.toast)
 	}
 	bring(h, s1)
-	h.press(`ctrl+\`)
+	h.space()
 	bring(h, done)
 	if h.m.toast == nil {
 		t.Fatal("no toast for a hidden shell")
@@ -552,7 +566,7 @@ func TestFloatSpaceShellEndingOverNothing(t *testing.T) {
 	h := listWindow(t, "b1")
 	s1 := shellOf("s1", "h", "zsh", 20)
 	moveTo(h, "pc", s1)
-	h.press(`ctrl+\`)
+	h.space()
 	h.srv.take()
 	endShell(h, "")
 	h.srv.none(t, protocol.TypeProject)
@@ -686,7 +700,7 @@ func TestStartsOnAWaitingShell(t *testing.T) {
 		h.srv.none(t, protocol.TypeHarness)
 		h.srv.none(t, protocol.TypeNew)
 		if c.space != "" {
-			h.press(`ctrl+\`)
+			h.space()
 			h.first(c.tabs)
 			if f := h.m.OpenFloatNow(); f != nil {
 				t.Errorf("%s: %v open at a later list", c.name, f)
@@ -698,7 +712,7 @@ func TestStartsOnAWaitingShell(t *testing.T) {
 	tabs := append(waiting("h"), needsYou(s2, 5))
 	h := newWindow(t, "h")
 	h.first(tabs)
-	wantHarness(t, h, "the harness waits longest", "harness:main")
+	wantHarness(t, h, "the harness waits longest", "global-float")
 
 	// The size can come after the tabs.
 	h = &harness{t: t, srv: newFake()}
@@ -723,7 +737,7 @@ func TestFloatSpaceClosingShellIsLeftOut(t *testing.T) {
 		t.Fatalf("%v is open with its only shell closing", f)
 	}
 	h.srv.take()
-	h.press(`ctrl+\`)
+	h.space()
 	wantSpace(t, h, "straight away", "")
 	if news := newsIn(h.srv.take()); len(news) != 1 || !news[0].Another {
 		t.Fatalf("sent %+v, want another shell", news)
@@ -791,7 +805,9 @@ func TestFloatSpaceHoldsKeysForANewShell(t *testing.T) {
 	wantKeyTo(t, h, "refused", "s2")
 
 	// Hidden while it's made: the one that showed is the last one.
-	h.press("ctrl+t", `ctrl+\`, `ctrl+\`)
+	h.press("ctrl+t")
+	h.space()
+	h.space()
 	wantSpace(t, h, "hidden and back", "s2")
 
 	// The one that showed ends while it's made, and the new one is refused.

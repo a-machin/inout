@@ -33,6 +33,7 @@ const (
 	palAction                 // an action: run it
 	palTyped                  // a plugin command offered with what was typed
 	palHarness                // open a project's harness
+	palSpace                  // open the floating space, which has no key until the floats have the shells
 	palForum                  // open a project's forum
 	palBoard                  // open a project's board
 )
@@ -247,6 +248,9 @@ func (m *Model) paletteResults() []palItem {
 			others = append(others, palItem{kind: palAction, action: a, label: label,
 				right: right, score: s})
 		}
+	}
+	if s := fuzzy(q, "Floating space"); s >= 0 {
+		others = append(others, palItem{kind: palSpace, label: "Floating space", score: s})
 	}
 	others = append(others, m.pluginPaletteItems(q)...)
 	sortByScore(others)
@@ -706,6 +710,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return cmd
 	case palHarness:
 		return m.GoToFixed(it.project, "harness")
+	case palSpace:
+		return m.toggleFloatSpace()
 	case palForum:
 		return m.GoToFixed(it.project, "forum")
 	case palBoard:

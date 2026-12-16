@@ -127,16 +127,6 @@ func TestWalkTopLevel(t *testing.T) {
 	}
 }
 
-// Next from a harness closes it and goes on from the tab under it.
-func TestWalkFromAHarness(t *testing.T) {
-	h := walkWindow(t, "inm")
-	openHarness(t, h, "h", "ctrl+space")
-	h.press("ctrl+shift+n")
-	if f := h.m.OpenFloatNow(); f != nil || h.m.focused != "inf" {
-		t.Fatalf("%v open, on %q; want nothing open and on InOut's forum", f, h.m.focused)
-	}
-}
-
 // A project with no tabs still has a forum and a board to go to.
 func TestWalkEmptyProject(t *testing.T) {
 	for key, want := range map[string]string{"ctrl+shift+n": protocol.TypeForum, "ctrl+shift+p": protocol.TypeBoard} {
@@ -335,6 +325,15 @@ func stepWindow(t *testing.T, on string, without ...string) *harness {
 	return col1Window(t, stepProjects, tabs, on)
 }
 
+// baseOf is the tab show puts the window on: the one under a float, whose own
+// tab moves nothing.
+func baseOf(show protocol.Message) string {
+	if len(show.Shown) == 0 {
+		return ""
+	}
+	return show.Shown[0].Tab
+}
+
 // answerAll answers everything the window sends, as the server does, until it
 // sends nothing more. The main harness is h.
 func (h *harness) answerAll() {
@@ -347,8 +346,8 @@ func (h *harness) answerAll() {
 		for _, m := range sent {
 			switch m.Type {
 			case protocol.TypeShow:
-				if m.Focused != "" {
-					h.tabs(h.m.projects, h.m.allTabs, m.Focused)
+				if base := baseOf(m); base != "" {
+					h.tabs(h.m.projects, h.m.allTabs, base)
 				}
 			case protocol.TypeProject:
 				h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Projects: h.m.projects, Project: m.Project})

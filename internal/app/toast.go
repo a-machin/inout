@@ -310,11 +310,8 @@ func (m *Model) inFloat(id string) bool {
 // waiting it's the one waiting longest. With no other it does nothing.
 func (m *Model) goToNeedsYou() tea.Cmd {
 	here := m.Selection().Tab
-	if f := m.openHarnessFloat(); f != nil {
-		here = f.tab
-		if here == "" { // still starting
-			here = cmp.Or(m.mainAgentOf(f.project), m.topHarnessID())
-		}
+	if f := m.openScope(); f != nil {
+		here = cmp.Or(f.tab, f.found(m), here) // it may be still starting
 	} else if f := m.openFloatSpace(); f != nil {
 		here = f.shown
 	}
@@ -365,7 +362,7 @@ func (m *Model) toastTab(id string) (protocol.TabInfo, bool) {
 	return protocol.TabInfo{}, false
 }
 
-// goToWaitingTab goes to tab id: the main harness as its float, and one of
+// goToWaitingTab goes to tab id: the main harness in the global float, and one of
 // the floating space's in the space. The notifications list gives way to
 // it, unless the window is too small for the float.
 func (m *Model) goToWaitingTab(id string) tea.Cmd {
@@ -374,7 +371,7 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 	var cmd tea.Cmd
 	switch {
 	case id == m.topHarnessID():
-		if cmd = m.OpenHarness(""); !m.mainHarnessUp() {
+		if cmd = m.OpenScope(GlobalFloat, "harness"); !m.mainHarnessUp() {
 			return cmd
 		}
 	case tabIndex(m.FloatingSpaceTabs(), id) >= 0:

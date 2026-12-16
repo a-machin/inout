@@ -1,8 +1,8 @@
 package app
 
 // This file is the float slot: the one float over the screen that takes
-// every key while it's up (a harness, the decisions big picture, notes, a
-// plugin panel, Claude's record), the float it was opened over when it was
+// every key while it's up (the project's or the global one, the decisions big
+// picture, a plugin panel, Claude's record), the float it was opened over when it was
 // opened with OpenFloatOver, and the overlays (the toast, the notifications
 // list) that sit over everything and never take keys.
 
@@ -18,7 +18,8 @@ import (
 )
 
 // Float is something over the screen that takes every key while it's up:
-// harnesses, the decisions big picture, notes, plugin panels, the record.
+// the project's and the global one, the decisions big picture, plugin panels,
+// the record.
 type Float interface {
 	Name() string
 	// Rect is where it goes, given the window and the terminal area.
@@ -291,10 +292,6 @@ func FloatMedium(term Rect) Rect {
 // FloatLarge is term less 2 columns and 1 row each side.
 func FloatLarge(term Rect) Rect { return inset(term) }
 
-// FloatHarness is the window less 2 columns and 1 row each side, over the
-// columns, so their edges show round it.
-func FloatHarness(window Rect) Rect { return inset(window) }
-
 // FloatFrame is the frame of the project's and the global float in window: 8%
 // of it shows on every side. Under 120 columns the sides shrink evenly, to 2
 // columns at 80, as the tab has to fit. The top and bottom are at least a row.
@@ -429,8 +426,12 @@ func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 	return m.CloseFloat(), false
 }
 
-// openTabFloat is the open float when it shows a tab, else nil.
+// openTabFloat is the open float when it shows a tab, else nil: not for a
+// page of the window's own.
 func (m *Model) openTabFloat() TabFloat {
+	if f := m.openScope(); f != nil && f.page() != nil {
+		return nil
+	}
 	tf, _ := m.shell.float.(TabFloat)
 	return tf
 }
@@ -447,6 +448,10 @@ type FloatWheel interface {
 func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 	if m.shell.float == nil {
 		return false
+	}
+	if f := m.openScope(); f != nil {
+		f.wheel(m, msg)
+		return true
 	}
 	if fw, ok := m.shell.float.(FloatWheel); ok {
 		if within(m.slotRect(m.shell.float), msg.X, msg.Y) {

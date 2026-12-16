@@ -42,7 +42,6 @@ func (m *Model) applySettings(s settings.Settings) {
 	}
 	if m.h > 0 {
 		m.hideFloatIfTooSmall()
-		m.hideHarnessIfTooSmall()
 	}
 	m.syncShow()
 }

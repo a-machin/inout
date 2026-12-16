@@ -333,7 +333,7 @@ func (m *Model) harnessComing() bool {
 
 // letHarnessGo ends the main area's wait for the main harness, as A has gone
 // elsewhere: what they type isn't for it, and its answer moves nothing. A show
-// for another tab ends it too (sendShow). It leaves the harness's float, the
+// for another tab ends it too (sendShow). It leaves the global float, the
 // floating space and the notes waiting for theirs.
 func (m *Model) letHarnessGo() {
 	if m.harnessComing() {

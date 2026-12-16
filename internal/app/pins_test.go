@@ -297,7 +297,7 @@ func TestPinsEnterOpens(t *testing.T) {
 		t.Fatalf("the space isn't titled with the pin:\n%s", h.plain())
 	}
 	// Opening it again shows it, asking for nothing.
-	h.press(`ctrl+\`)
+	h.space()
 	h.press("ctrl+b", "P", "j")
 	h.srv.take()
 	h.press("enter")
@@ -338,7 +338,7 @@ func TestPinsClick(t *testing.T) {
 	if n := h.srv.last(t, protocol.TypeNew); n.Pin != "p1" {
 		t.Fatalf("the click sent %+v", n)
 	}
-	h.press(`ctrl+\`)
+	h.space()
 	h.press("ctrl+b", "P")
 	h.clicked(0, 0)
 	if h.m.mode != modeTab {

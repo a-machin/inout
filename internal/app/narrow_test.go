@@ -424,7 +424,7 @@ func TestSlideOutPutsTheBoxesAway(t *testing.T) {
 	for _, w := range []int{100, 130} {
 		for _, up := range []string{"harness", "float"} {
 			h := narrowWindow(t, w)
-			h.m.OpenHarness("")
+			h.m.OpenScope(GlobalFloat, "harness")
 			if up == "float" {
 				h.m.toggleFloatSpace()
 			}

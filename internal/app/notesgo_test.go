@@ -109,7 +109,7 @@ func TestWhatComesFromAnOpenFloatIsRead(t *testing.T) {
 	if got := unreadTabs(h); len(got) != 0 {
 		t.Fatalf("unread %v with the shell open", got)
 	}
-	h.press(`ctrl+\`)
+	h.space()
 	if got := unreadTabs(h); spaceShown(h) || len(got) != 0 {
 		t.Fatalf("unread %v after closing it", got)
 	}
@@ -168,11 +168,11 @@ func TestPluginToastAboutAScratchShellShows(t *testing.T) {
 // Looking at a shell reads its rows for good, not just while it's open.
 func TestRowsStayReadOnceTheFloatCloses(t *testing.T) {
 	h := askingWindow(t, 160, 30)
-	h.press(`ctrl+\`)
+	h.space()
 	if spaceShows(h) != "fa" {
 		t.Fatalf("the space shows %q", spaceShows(h))
 	}
-	h.press(`ctrl+\`)
+	h.space()
 	if got := unreadTabs(h); spaceShown(h) || !slices.Equal(got, []string{"top"}) {
 		t.Fatalf("unread %v after closing the shell", got)
 	}
@@ -220,7 +220,7 @@ func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
 // anywhere does.
 func TestGoingToTheShellShowingEndsCopyMode(t *testing.T) {
 	h := askingWindow(t, 160, 30)
-	h.press(`ctrl+\`)
+	h.space()
 	h.server(screenOf("fa", 5, map[int]string{0: "some text"}))
 	h.press("ctrl+b", "N", "ctrl+b", "[")
 	if h.m.copy == nil {

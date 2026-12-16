@@ -24,12 +24,12 @@ type floatRow struct {
 }
 
 // floatColW is the column's width, and floatColNarrow its width when
-// floatColW would leave the tab beside it under floatTabMin.
+// floatColW and the line after it would leave the tab under floatTabMin.
 const floatColW, floatColNarrow, floatTabMin = 28, 5, 70
 
 // floatColumn is the column's width for a frame inner cells wide.
 func floatColumn(inner int) int {
-	if inner-floatColW < floatTabMin {
+	if inner-floatColW-1 < floatTabMin {
 		return floatColNarrow
 	}
 	return floatColW

@@ -257,10 +257,6 @@ func TestFloatSizes(t *testing.T) {
 	if got, want := FloatLarge(term), (Rect{X: 71, Y: 2, W: 126, H: 45}); got != want {
 		t.Errorf("FloatLarge(%v) = %v, want %v", term, got, want)
 	}
-	window := Rect{W: 200, H: 50}
-	if got, want := FloatHarness(window), (Rect{X: 2, Y: 1, W: 196, H: 48}); got != want {
-		t.Errorf("FloatHarness(%v) = %v, want %v", window, got, want)
-	}
 	small := Rect{X: 0, Y: 1, W: 120, H: 28}
 	if got, want := FloatMedium(small), (Rect{X: 10, Y: 1, W: 100, H: 28}); got != want {
 		t.Errorf("FloatMedium(%v) = %v, want %v", small, got, want)

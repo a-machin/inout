@@ -94,8 +94,8 @@ func (h *harness) answer() {
 	for _, msg := range h.srv.take() {
 		switch msg.Type {
 		case protocol.TypeShow:
-			if msg.Focused != "" {
-				h.tabs(h.m.projects, h.m.allTabs, msg.Focused)
+			if base := baseOf(msg); base != "" {
+				h.tabs(h.m.projects, h.m.allTabs, base)
 			}
 		case protocol.TypeProject:
 			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Projects: h.m.projects, Project: msg.Project})
@@ -997,7 +997,7 @@ func TestEverythingWaitingShell(t *testing.T) {
 	if got := spaceShows(h); got != "s2" || h.m.focused != "a1" {
 		t.Fatalf("enter: the space shows %q over %q, want s2 over a1", got, h.m.focused)
 	}
-	h.press(`ctrl+\`)
+	h.space()
 
 	// The harness waiting too is a row of its own, since when it asked.
 	tabs := append(waiting("h"), s1, s2)

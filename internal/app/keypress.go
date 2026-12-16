@@ -245,6 +245,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	if f := m.openFloatSpace(); f != nil && f.does(m, a) {
 		return nil
 	}
+	if f := m.openScope(); f != nil && f.does(m, a) {
+		return nil
+	}
 	if a.TabNumber() > 0 {
 		m.dropFloats()
 	}
@@ -359,11 +362,17 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.refocus() // zoomed, the columns go
 		m.syncShow()
 	case keys.Float, keys.GlobalFloat:
-		return m.toggleFloatSpace()
+		if m.openFloatSpace() != nil {
+			return m.CloseFloat() // it has no key of its own until the floats have the shells
+		}
+		if a == keys.GlobalFloat {
+			return m.ToggleScope(GlobalFloat, "")
+		}
+		return m.ToggleScope(ProjectFloat, "")
 	case keys.Harness:
 		return m.fixedKey("harness")
 	case keys.TopHarness:
-		return m.ToggleHarness("")
+		return m.ToggleScope(GlobalFloat, "harness")
 	case keys.Forum:
 		return m.fixedKey("forum")
 	case keys.Board:
@@ -531,8 +540,8 @@ func plural(n int, what string) string {
 
 // askTab asks the server to move the window to project's forum, board or
 // notes tab, or to have the main harness ready to go to, as kind says, and
-// remembers that A is on the way there. The id isn't one a harness's float
-// has (harnessSeq).
+// remembers that A is on the way there. The id isn't one a float has
+// (harnessSeq).
 func (m *Model) askTab(kind, project string) {
 	m.leaveSearch()
 	m.askSeq++

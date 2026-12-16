@@ -64,14 +64,14 @@ func TestWaysBackFromAnEmptyProject(t *testing.T) {
 			h.m.SelectEverything()
 		}, want: "b1"},
 		"Everything, with the harness opened and closed": {back: func(h *harness, settled func()) {
-			h.m.OpenHarness("")
+			h.m.OpenScope(GlobalFloat, "harness")
 			settled()
 			h.m.SelectEverything()
 			h.m.CloseFloat()
 		}, want: "b1"},
 		"Everything, then a float opened and closed": {back: func(h *harness, settled func()) {
 			h.m.SelectEverything()
-			h.m.OpenHarness("")
+			h.m.OpenScope(GlobalFloat, "harness")
 			settled()
 			h.m.CloseFloat()
 		}, want: "b1"},
@@ -79,7 +79,7 @@ func TestWaysBackFromAnEmptyProject(t *testing.T) {
 		"Top level":                       {back: func(h *harness, _ func()) { h.m.SelectProject("") }, want: "l1"},
 		"its row":                         {back: func(h *harness, _ func()) { h.m.goToTab("b1") }, want: "b1"},
 		"its project":                     {back: func(h *harness, _ func()) { h.m.SelectProject("pb") }, want: "b1"},
-		"a float closed":                  {back: func(h *harness, settled func()) { h.m.OpenHarness(""); settled(); h.m.CloseFloat() }},
+		"a float closed":                  {back: func(h *harness, settled func()) { h.m.OpenScope(GlobalFloat, "harness"); settled(); h.m.CloseFloat() }},
 		"esc in the project picker":       {back: func(h *harness, _ func()) { h.m.openProjectPicker(); h.press("esc") }},
 		"esc in search": {back: func(h *harness, settled func()) {
 			h.m.Focus(BlockProjects)
