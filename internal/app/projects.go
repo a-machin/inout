@@ -36,7 +36,7 @@ func (*projectsBlock) Title(m *Model) (left, right string) {
 	if m.col1Strip() {
 		return "", ""
 	}
-	return "PROJECTS", "n new"
+	return "PROJECTS", ""
 }
 
 // Rows is 0: Projects takes what Everything and the foot leave.

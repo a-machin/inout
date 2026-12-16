@@ -7,10 +7,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-func TestPeekViewSaysEscCloses(t *testing.T) {
-	v := newPeek(nil).View()
-	if !strings.Contains(v.Content, "esc closes") {
-		t.Errorf("view = %q, want it to say \"esc closes\"", v.Content)
+// InOut's bottom bar says which keys close it, so it doesn't.
+func TestPeekHasNoHints(t *testing.T) {
+	if v := newPeek(nil).View(); v.Content != "Tally\n\nNo turns counted yet" {
+		t.Errorf("view = %q", v.Content)
 	}
 }
 
@@ -37,7 +37,7 @@ func TestPeekCountsSingularAndPlural(t *testing.T) {
 		{map[string]int{"aaaa": 1, "bbbb": 0}, "1 turn on 2 tabs"},
 		{map[string]int{"aaaa": 3, "bbbb": 4}, "7 turns on 2 tabs"},
 	} {
-		if v := newPeek(c.counts).View(); !strings.Contains(v.Content, c.want+"\n") {
+		if v := newPeek(c.counts).View(); !strings.HasSuffix(v.Content, "\n"+c.want) {
 			t.Errorf("view = %q, want %q", v.Content, c.want)
 		}
 	}

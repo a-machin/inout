@@ -884,11 +884,11 @@ func TestCol1QuestionInSight(t *testing.T) {
 	h.m.shell.projects.Wheel(h.m, 50)
 	h.plain()
 	h.press("a")
-	if !strings.Contains(h.plain(), "Archive InOut? y / n") {
+	if !strings.Contains(h.plain(), "Archive InOut?") {
 		t.Fatalf("the question isn't on screen:\n%s", h.plain())
 	}
 	h.m.shell.projects.Wheel(h.m, 50)
-	if !strings.Contains(h.plain(), "Archive InOut? y / n") {
+	if !strings.Contains(h.plain(), "Archive InOut?") {
 		t.Error("the wheel took the question out of sight")
 	}
 }

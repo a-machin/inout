@@ -177,7 +177,7 @@ func TestPalettePromptAndNormalTag(t *testing.T) {
 		t.Fatalf("insert mode's title row: %q", got)
 	}
 	h.press("esc")
-	if got := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(got, "normal · ⏎ go · esc") {
+	if got := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(got, "normal │") {
 		t.Fatalf("normal mode's title row has no tag: %q", got)
 	}
 }

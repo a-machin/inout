@@ -94,14 +94,16 @@ func settingsOn(label string, keys ...string) func(*testing.T) *harness {
 	}
 }
 
-// Each mode shows its own hints, whatever had focus before it, and the last
-// is the way out.
-func TestEveryModeHasItsOwnHints(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		open func(*testing.T) *harness
-		want string
-	}{
+// hintState is a state of the window and the hints the bottom bar has in it.
+type hintState struct {
+	name string
+	open func(*testing.T) *harness
+	want string
+}
+
+// modeStates is every mode with hints of its own.
+func modeStates() []hintState {
+	return []hintState{
 		{"prefix", func(t *testing.T) *harness {
 			h := start(t, testSettings(t), 120, 30, threeTabs)
 			h.press("ctrl+b")
@@ -168,7 +170,13 @@ func TestEveryModeHasItsOwnHints(t *testing.T) {
 		{"settings, the file's own", settingsOn("Keys"), "e settings.json · j/k move · esc close"},
 		{"settings, typing", settingsOn("Shell", "enter"), "⏎ save · esc cancel"},
 		{"settings, a new prefix", settingsOn("Prefix", "enter"), "esc cancel"},
-	} {
+	}
+}
+
+// Each mode shows its own hints, whatever had focus before it, and the last
+// is the way out.
+func TestEveryModeHasItsOwnHints(t *testing.T) {
+	for _, c := range modeStates() {
 		t.Run(c.name, func(t *testing.T) {
 			h := c.open(t)
 			if _, ok := h.m.modeHints(); !ok {
@@ -549,5 +557,20 @@ func TestListHintsAreCutToTheBar(t *testing.T) {
 	h.m.Focus(BlockList)
 	if got := barText(h); got != "j/k switch · ⏎ open · esc back" {
 		t.Errorf("at 120 columns the hints are %q", got)
+	}
+}
+
+// A popover's box has only what its program draws, so the bar says esc closes
+// it, after its own key.
+func TestPopoverHintsEndWithEsc(t *testing.T) {
+	h := spaceWindow(t, "a1")
+	openOverlay(t, h)
+	got := barText(h)
+	if !strings.HasPrefix(got, "^⇧d close · ") || !strings.HasSuffix(got, " · esc close") {
+		t.Fatalf("the hints are %q", got)
+	}
+	clickHint(t, h, "esc close")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "ov" {
+		t.Errorf("esc went to %q, want the popover's program first", k.Tab)
 	}
 }

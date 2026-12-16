@@ -1,8 +1,8 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ inout › Decisions revamp › Text box ────────────────────────────────────────────────────────────────────────────────────────────╮
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › Text box ────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects            ◌4 ●1││ Decisions revamp                  ││                                                                                                                                 │
 │ ● Esc back to Cl… · Decision ││ Harness: 9 of 12 workstreams done.││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and…││                                                                                                                                 │
-╭ PROJECTS ───────────── n new ╮│ ◌3 ●1 ◆2                          ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◌3 ●1 ◆2                          ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
 │ ⌂ Top level                  ││ # Forum                       ^b f││                                                                                                                                 │
 │ ▾ inout                    ●1││ ☐ Board                       ^b B││                                                                                                                                 │
@@ -22,7 +22,7 @@
 │                              ││                                   ││                              │                                                                                                  │
 │                              ││                                   ││                              │                                                                                                  │
 │                              ││                                   ││ + New project…               │                                                                                                  │
-│                              ││                                   │╰ ⏎ move · esc cancel ─────────╯                                                                                                  │
+│                              ││                                   │╰──────────────────────────────╯                                                                                                  │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

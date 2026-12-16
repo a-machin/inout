@@ -325,14 +325,9 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 	if len(rows) == 0 {
 		rows = []string{fitStyled(base.Foreground(t.Muted).Render(cleanLine(def.Empty)), inner, base)}
 	}
-	footer := " enter open   "
-	for _, k := range def.Keys {
-		footer += k.Key + " " + cleanLine(k.Label) + "   "
-	}
-	footer += m.dropMoves() + " move   esc close "
 	title := " " + cleanLine(def.Title)
 	if note := cleanLine(m.listNotes[l.id]); note != "" {
 		title += " · " + note // as the notifications list's "· 3 new"
 	}
-	return m.dropBox(title+" ", footer, " enter open   esc close ", inner, rows)
+	return m.dropBox(title+" ", inner, rows)
 }

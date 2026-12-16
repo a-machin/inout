@@ -655,7 +655,7 @@ func (m *Model) directKeyOf(k string) string {
 	return a.Label()
 }
 
-// settingsSideKeys is how the footer names ←/→.
+// settingsSideKeys is how the bottom bar names ←/→.
 func (m *Model) settingsSideKeys() string {
 	if m.set.Vim {
 		return "h/l"
@@ -703,10 +703,7 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		}
 		rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 	}
-	side, moves := m.settingsSideKeys(), m.dropMoves()
-	box, x, y = m.dropBox(" Settings ",
-		" "+side+" change   enter edit   e settings.json   "+moves+" move   esc close ",
-		" "+side+" change   enter edit   e settings.json   esc close ", inner, rows)
+	box, x, y = m.dropBox(" Settings ", inner, rows)
 	// The rule runs from edge to edge, as the box's own edges do.
 	lines := strings.Split(box, "\n")
 	e := t.Edge

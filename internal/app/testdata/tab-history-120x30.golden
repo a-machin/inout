@@ -3,7 +3,7 @@
 │                             │ 10:04      🔧 deploy       ~/inout                       │                             │
 │                             │ yesterday  🐙 Plan review  ~/cp/docs                     │                             │
 │                             │ 01 Dec     logs            /var/log                      │                             │
-│                             ╰ enter reopen   j/k move   esc close ─────────────────────╯                             │
+│                             ╰──────────────────────────────────────────────────────────╯                             │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

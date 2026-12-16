@@ -40,7 +40,8 @@ const (
 // its title on the top edge and the blue border when it has focus; the
 // block draws what's inside.
 type Block interface {
-	// Title is the left and right text on the top border ("PROJECTS", "n new").
+	// Title is the left and right text on the top border ("EVERYTHING", "^⇧g what needs you").
+	// The right has no hints for what's selected: those are Hints'.
 	Title(m *Model) (left, right string)
 	// Rows is how tall the block wants to be, border included, in a
 	// column w wide with avail rows free; 0 takes what's left, and less
@@ -371,7 +372,7 @@ func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
 // edgeTitle is a top edge w cells wide between its corners, drawn in line,
 // with left at its left and right at its right, each with a space either
 // side and at least one edge cell between them, as the boards draw it
-// ("╭ PROJECTS ──── n new ╮"). When that doesn't fit, the two go tight
+// ("╭ EVERYTHING ── ^⇧g what needs you ╮"). When that doesn't fit, the two go tight
 // (" LEFT RIGHT", no edge cells), so a narrow column keeps its key hint;
 // only when even that doesn't fit is right left out, then left cut short.
 func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string {

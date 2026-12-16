@@ -128,5 +128,5 @@ func (m *Model) tabHistoryBox() (box string, x, y int) {
 	if len(rows) == 0 {
 		rows = []string{fitStyled(base.Foreground(t.Muted).Render("No closed tabs"), inner, base)}
 	}
-	return m.dropBox(" Tab history ", " enter reopen   "+m.dropMoves()+" move   esc close ", " enter reopen   esc close ", inner, rows)
+	return m.dropBox(" Tab history ", inner, rows)
 }

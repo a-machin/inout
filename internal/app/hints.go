@@ -26,7 +26,12 @@ func (m *Model) barHints() []Hint {
 		return hs
 	}
 	if f := m.shell.float; f != nil {
-		return f.Hints(m)
+		hs := f.Hints(m)
+		if s := m.openSpaceFloat(); s != nil && s.kind == spacePopover {
+			// Its box has no border text to say esc closes it too.
+			hs = append(hs, Hint{Key: "esc", Label: "close", Press: "esc"})
+		}
+		return hs
 	}
 	if b := m.blockAt(m.shell.focus); b != nil {
 		return b.Hints(m)

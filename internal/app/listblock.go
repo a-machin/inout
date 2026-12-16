@@ -55,11 +55,11 @@ func newListBlock() *listBlock { return &listBlock{} }
 func (*listBlock) Title(m *Model) (left, right string) {
 	switch {
 	case m.shell.scope == ScopeEverything:
-		return "EVERYTHING", "⏎ open"
+		return "EVERYTHING", ""
 	case m.project == "":
-		return "TOP LEVEL", "⏎ open"
+		return "TOP LEVEL", ""
 	}
-	return "PROJECT", "⏎ open"
+	return "PROJECT", ""
 }
 
 // Rows is 0: the list takes what the Session block leaves.

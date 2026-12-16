@@ -3,12 +3,12 @@
 │ ✦ R1 release.sh · paas-cod 9m│
 │ ● 5J1 Esc back… · Decision 2m│
 ╰──────────────────────────────╯
-╭ PROJECTS ───────────── n new ╮
+╭ PROJECTS ────────────────────╮
 │ 1 ✳ Main harness     ^space ✓│
 │ ⌂ Top level                ◌1│
 │ ▾ inout                    ●1│
 │   2 InOut                  ◌1│
-│ Archive Decisions rev…? y / n│
+│ Archive Decisions revamp?    │
 │   4 InOut plugins          ◌1│
 │   5 InOut redesign         ◌1│
 │ ▾ control-plane              │

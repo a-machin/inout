@@ -305,16 +305,7 @@ func (m *Model) pinsBox() (box string, x, y int) {
 			rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 		}
 	}
-	move := "↑/↓"
-	if m.set.Vim {
-		move = "j/k"
-	}
-	footer := " enter open   d delete   " + move + " move   esc close "
-	if ansi.StringWidth(footer) > inner {
-		footer = " enter open   esc close "
-	}
-	title, footer := ansi.Truncate(pinsTitle, inner, ""), ansi.Truncate(footer, inner, "")
-	box = m.raisedBox(title, footer, rows)
+	box = m.raisedBox(ansi.Truncate(pinsTitle, inner, ""), "", rows)
 	w := lipgloss.Width(box)
 	return box, ox + max((tabW-w)/2, 0), oy
 }

@@ -365,16 +365,15 @@ func TestPinsRefusedOpenHidesEmptySpace(t *testing.T) {
 	}
 }
 
-// The pins list's footer names j/k only when vim keys are on.
-func TestPinsFooterShowsTheKeysThatWork(t *testing.T) {
+// The pins list's hints name j/k only when vim keys are on.
+func TestPinsHintsShowTheKeysThatWork(t *testing.T) {
 	for vim, want := range map[bool]string{true: "j/k move", false: "↑/↓ move"} {
 		s := testSettings(t)
 		s.Vim = vim
 		h := start(t, s, 120, 32, pinTabs(protocol.PinInfo{ID: "p1", First: "a pin", Lines: 1, At: 1}))
 		h.press("ctrl+b", "P")
-		rows := pinRows(t, h)
-		if !strings.Contains(rows[len(rows)-1], want) {
-			t.Errorf("vim %v: footer %q, want %q", vim, rows[len(rows)-1], want)
+		if got := barText(h); !strings.Contains(got, want) {
+			t.Errorf("vim %v: the hints are %q, want %q", vim, got, want)
 		}
 	}
 }

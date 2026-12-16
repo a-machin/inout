@@ -151,8 +151,8 @@ func TestDoneOnAnotherTabShowsAToastForFourSeconds(t *testing.T) {
 	if want := "✓ ring buffer · finished"; rows[0] != want {
 		t.Errorf("first row %q, want %q", rows[0], want)
 	}
-	if want := "Claude has finished"; !strings.HasPrefix(rows[1], want) || !strings.HasSuffix(rows[1], toastHint) {
-		t.Errorf("second row %q, want %q then %q", rows[1], want, toastHint)
+	if want := "Claude has finished"; !strings.HasPrefix(rows[1], want) || !strings.HasSuffix(rows[1], "^⇧g go") {
+		t.Errorf("second row %q, want %q then %q", rows[1], want, "^⇧g go")
 	}
 	r := toastAt(h)
 	ox, oy := h.m.tabOrigin()
@@ -694,7 +694,7 @@ func TestNothingOpenShowsTheSessionLeftsNote(t *testing.T) {
 	h := emptyProjectWindow(t)
 	h.server(protocol.Message{Type: protocol.TypeNote, Tab: "b1", Text: "Which region?"})
 	_, _, rows := toastRows(t, h)
-	if !strings.Contains(rows[0], "beta one · flagged") || !strings.Contains(rows[1], "Which region?") || !strings.HasSuffix(rows[1], toastHint) {
+	if !strings.Contains(rows[0], "beta one · flagged") || !strings.Contains(rows[1], "Which region?") || !strings.HasSuffix(rows[1], "^⇧g go") {
 		t.Fatalf("toast %q", rows)
 	}
 	h.srv.take()
@@ -730,5 +730,26 @@ func TestToastClearsWhenItsSessionIsOnScreen(t *testing.T) {
 	}
 	if !toastShows(h) {
 		t.Fatal("h's toast went though h isn't on screen")
+	}
+}
+
+// A toast's hint is the key that goes to it as it's bound, and there is none
+// with nothing bound.
+func TestToastHintFollowsTheKey(t *testing.T) {
+	for _, c := range []struct {
+		keys map[string]string
+		want string
+	}{
+		{nil, "^⇧g go"},
+		{map[string]string{"go-to-needs-you": "ctrl+y"}, "^y go"},
+		{map[string]string{"go-to-needs-you": ""}, "^b g go"},
+	} {
+		s := testSettings(t)
+		s.Keys = c.keys
+		h := start(t, s, 120, 30, waitTabs())
+		change(h, waitTabs(), "b", func(tab *protocol.TabInfo) { tab.State = "done" })
+		if _, _, rows := toastRows(t, h); !strings.HasSuffix(rows[1], " "+c.want) {
+			t.Errorf("with %v the second row is %q, want it to end %q", c.keys, rows[1], c.want)
+		}
 	}
 }
