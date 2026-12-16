@@ -384,7 +384,8 @@ func (m *Model) findHits(q string, posts []findPost) (out [findGroups][]findHit)
 	return out
 }
 
-// keyAndTitle is a session's key and what it's called ("2F1 Dashboard").
+// keyAndTitle is a session's key and what it's called ("2F1 Dashboard"),
+// as tabLabel, less the key when its name says it anywhere.
 func keyAndTitle(t protocol.TabInfo) string {
 	name := tabTitle(t)
 	if t.Key != "" && !strings.Contains(name, t.Key) {

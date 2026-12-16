@@ -336,15 +336,19 @@ func tabLabel(t protocol.TabInfo) string {
 	return strings.TrimSpace(cleanLine(t.Key) + " " + tabTitle(t))
 }
 
-// tabTitle is tab t's title without its key: the one its session started
+// tabTitle is tab t's title without its key, as one short line.
+func tabTitle(t protocol.TabInfo) string { return titleOf(t, cleanLine) }
+
+// titleOf is tab t's title without its key: the one its session started
 // with, or its name once it has been renamed, which changes only the name.
 // A session starts named "<key> <title>", or after its role when it has no
-// key (openSession in the server), so any other name is a rename.
-func tabTitle(t protocol.TabInfo) string {
-	key, title, name := cleanLine(t.Key), cleanLine(t.Title), cleanLine(t.Name)
+// key (openSession in the server), so any other name is a rename. line is
+// cleanLine or cleanWhole, which makes each part safe to draw.
+func titleOf(t protocol.TabInfo, line func(string) string) string {
+	key, title, name := line(t.Key), line(t.Title), line(t.Name)
 	given := strings.TrimSpace(key + " " + title)
 	if key == "" {
-		given = cleanLine(t.RoleLabel)
+		given = line(t.RoleLabel)
 	}
 	if title != "" && (name == "" || name == given) {
 		return title

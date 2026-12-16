@@ -100,7 +100,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 	add := func(l styledLine) { out = append(out, recordRow{line: l.fit(w)}) }
 	heading := func(s string) { add(styledLine{{text: s, style: muted}}) }
 	section := func(title, s string) {
-		if s = wholeLine(s); s == "" || w <= 0 {
+		if s = cleanWhole(s); s == "" || w <= 0 {
 			return
 		}
 		heading(title)
@@ -172,7 +172,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 func planStep(m *Model, n int, s protocol.PlanStep) styledLine {
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	say := strconv.Itoa(n) + " " + wholeLine(s.Text)
+	say := strconv.Itoa(n) + " " + cleanWhole(s.Text)
 	switch s.Status {
 	case "done":
 		return styledLine{{text: "✓ ", style: lipgloss.NewStyle().Foreground(m.theme.Done)}, {text: say, style: text}}
