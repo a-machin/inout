@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -104,37 +105,15 @@ func TestMotionKeyPopupGrowsFromItsCorner(t *testing.T) {
 	}
 }
 
-// doneTabs is threeTabs with b's Claude working, and look on it when flagged.
-func doneTabs(state, look string) []protocol.TabInfo {
-	tabs := append([]protocol.TabInfo(nil), threeTabs...)
-	tabs[1].State, tabs[1].Look = state, look
-	return tabs
-}
-
-// barRow is the full bar's row r (0 is its top border), as drawn.
-func barRow(h *harness, r int) string {
-	return h.view()[r]
-}
-
-const (
-	doneBg = "48;2;158;206;106"
-	doneFg = "38;2;158;206;106"
-)
-
-func TestMotionOffNoFlash(t *testing.T) {
-	h, now := motionHarness(t, "off")
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("working", "")})
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: doneTabs("done", "")})
-	*now = motionNow.Add(100 * time.Millisecond)
-	if row := barRow(h, 3); strings.Contains(row, doneBg) {
-		t.Errorf("the row flashes with motion off: %q", row)
-	}
-}
-
 func TestMotionNoTickWhenNothingMoves(t *testing.T) {
 	h, _ := motionHarness(t, "on")
 	h.press("j")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs})
+	for _, state := range []string{"working", "done"} {
+		tabs := slices.Clone(threeTabs)
+		tabs[1].State = state
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	}
 	if h.m.moving() || h.m.motionTicking {
 		t.Fatal("a motion tick is scheduled with nothing moving")
 	}

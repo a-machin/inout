@@ -283,13 +283,12 @@ type Model struct {
 	startHarness bool   // the window opens on the main harness, once it has a size
 	startShell   string // or on this tab of the floating space
 
-	readReduce    func() bool          // reads macOS Reduce motion
-	reduceRead    bool                 // Reduce motion has been read
-	reduceMotion  bool                 // and it is on
-	motionTicking bool                 // a motion frame is on its way
-	slide         *barSlide            // the tab bar sliding, while it does
-	easeStart     time.Time            // when the pop-up that opened last started easing in
-	flashes       map[string]time.Time // when each flashing tab became done
+	readReduce    func() bool // reads macOS Reduce motion
+	reduceRead    bool        // Reduce motion has been read
+	reduceMotion  bool        // and it is on
+	motionTicking bool        // a motion frame is on its way
+	slide         *barSlide   // a column sliding out, while it does
+	easeStart     time.Time   // when the pop-up that opened last started easing in
 
 	drag      *barDrag // a tab being dragged in the bar, from its press until it is let go
 	inputShow bool     // the next show follows A's own input here (a click)

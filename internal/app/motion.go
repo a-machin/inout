@@ -1,9 +1,8 @@
 package app
 
 // This file is the window's small motion: a column sliding out over the
-// terminal, pop-ups easing in, and the bar row of a tab that
-// just finished flashing. Frames come from a tick every motionFrame that
-// runs only while something moves. With motion off (the motion setting
+// terminal, and pop-ups easing in. Frames come from a tick every motionFrame
+// that runs only while something moves. With motion off (the motion setting
 // "off", or "auto" with macOS Reduce motion on) every view is its final
 // state at once.
 
@@ -21,7 +20,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/desktop"
-	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 const (
@@ -33,10 +31,6 @@ const (
 	// size to all of it.
 	easeInFor = 120 * time.Millisecond
 	easeFrom  = 0.6
-	// flashFor is how long a tab that just finished has its bar row in the
-	// done colour; it fades back to the usual one over the last flashFade.
-	flashFor  = 600 * time.Millisecond
-	flashFade = 300 * time.Millisecond
 	// reduceMotionWait is the longest the macOS Reduce motion setting is
 	// waited for before it counts as off.
 	reduceMotionWait = 500 * time.Millisecond
@@ -124,19 +118,7 @@ func (m *Model) moving() bool {
 	if m.slide != nil {
 		return true
 	}
-	if !m.motionOn() {
-		return false
-	}
-	now := m.now()
-	if m.easing(now) {
-		return true
-	}
-	for _, at := range m.flashes {
-		if now.Sub(at) < flashFor {
-			return true
-		}
-	}
-	return false
+	return m.motionOn() && m.easing(m.now())
 }
 
 // motionTick schedules the next frame while something moves and none is
@@ -149,18 +131,11 @@ func (m *Model) motionTick() tea.Cmd {
 	return tea.Tick(motionFrame, func(time.Time) tea.Msg { return motionTickMsg{} })
 }
 
-// motionFrameCame ends what has finished moving: a slide that has run its
-// time, and flashes that are over are forgotten.
+// motionFrameCame ends a slide that has run its time.
 func (m *Model) motionFrameCame() {
 	m.motionTicking = false
-	now := m.now()
-	if m.slide != nil && now.Sub(m.slide.start) >= slideFor {
+	if m.slide != nil && m.now().Sub(m.slide.start) >= slideFor {
 		m.slide = nil
-	}
-	for id, at := range m.flashes {
-		if now.Sub(at) >= flashFor {
-			delete(m.flashes, id)
-		}
 	}
 }
 
@@ -276,26 +251,4 @@ func shrinkBox(box string, w, nw, nh int) string {
 		lines[i] = ansi.Truncate(l, nw-1, "") + ansi.Cut(l, w-1, w)
 	}
 	return strings.Join(lines, "\n")
-}
-
-// ---- a finished tab's row flashing ----
-
-// flashDone starts the flash of each tab that has just become done, from
-// the tab list before, old. A tab new to the list doesn't flash.
-func (m *Model) flashDone(old []protocol.TabInfo) {
-	if !m.motionOn() {
-		return
-	}
-	was := map[string]string{}
-	for _, t := range old {
-		was[t.ID] = t.State
-	}
-	for _, t := range m.allTabs {
-		if before, ok := was[t.ID]; ok && t.State == "done" && before != "done" {
-			if m.flashes == nil {
-				m.flashes = map[string]time.Time{}
-			}
-			m.flashes[t.ID] = m.now()
-		}
-	}
 }
