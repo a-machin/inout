@@ -171,7 +171,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine // at mos
 - Produces: `Rows` gives `min(max(len(lines)+2, 7), max(11, avail/2))`, and with the close question up at least its own rows plus 2.
 
 - [ ] **Step 1: Failing tests**
-  - `TestSessionBlockGrows`: a bare session gives 7; the spec's drawing gives 14 at avail 48; five long notes give at most 24 at avail 48 and 11 at avail 20.
+  - `TestSessionBlockGrows`: a bare session gives 7; the spec's drawing (11 rows) gives 13 at avail 48; five long notes give at most 24 at avail 48 and 11 at avail 20.
   - `TestSessionBlockHasNoHints`: no row of the View contains `o record`, `o notes`, `x close` or `⏎ open`, for each kind of session. `Hints` still has open, record or notes, `x close` (not for a harness), and `clear notes` only with notes.
   - `TestCloseQuestionFits`: with the question up on a bare session, its whole text and `y close · n keep` show, still so after a tabs message that adds five notes, and a click on `y close` sends one `TypeClose`.
   - `TestSessionBlockNotASession`: with a tab of kind `notes`, `forum` or `board` open, the block says `Pick a session to see it here` and can't take focus.
