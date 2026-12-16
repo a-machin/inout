@@ -549,6 +549,19 @@ type TabInfo struct {
 	// session, nil until there is one for the session it is in now. Only
 	// Title, Summary, Now, PlanDone, PlanTotal and UpdatedAt are set.
 	Auto *SessionRecord `json:"auto,omitempty"`
+	// Hints are the keys the tab's own program says work in it now (the
+	// tab-hints call), for the bottom bar, most useful first. None for a
+	// program that sends none.
+	Hints []TabHint `json:"hints,omitempty"`
+}
+
+// TabHint is a key that works in a tab's program now, and what it does.
+type TabHint struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	// Press is the key a click sends, as the keymap names keys ("a",
+	// "enter", "shift+tab"), "" for none.
+	Press string `json:"press,omitempty"`
 }
 
 // SessionRecord is what a session has said about its own work: Title and

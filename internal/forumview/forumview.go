@@ -1,8 +1,8 @@
 // Package forumview is `inout forum <project id>`: the program in a
 // project's forum tab, where A reads the project's forum and posts to it.
 // Posts show oldest first, each as "time key kind → affects" then its text
-// indented, with a box at the bottom to write in. While A is at the bottom, new
-// posts are followed as they come.
+// indented, with a box at the bottom while A writes. While A is at the bottom,
+// new posts are followed as they come.
 package forumview
 
 import (
@@ -76,6 +76,12 @@ type (
 	tickMsg struct{}
 	pathMsg struct{ dir string } // the project folder; "" if it can't be found
 )
+
+// Failed is for tabprog.WithHints, which sends the hints again after a call
+// that did.
+func (m readMsg) Failed() bool   { return m.err != nil }
+func (m reloadMsg) Failed() bool { return m.err != nil }
+func (m postedMsg) Failed() bool { return m.err != nil }
 
 // Model is the forum tab's view.
 type Model struct {
@@ -185,18 +191,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// click acts on a left click at column x, row y of the view: on the
-// composer it starts writing, on a post it selects it, and on the
+// click acts on a left click at column x, row y of the view: on the rule or
+// the composer under it it starts writing, on a post it selects it, and on the
 // " → d201" cells ending a linked post's header it opens the decision.
 func (m *Model) click(x, y int) {
 	rows := m.bodyRows()
-	if y > rows {
+	if y >= rows {
 		m.writing = true
 		m.box.Focus()
 		return
 	}
 	lines, starts := m.layout()
-	if y >= rows || len(starts) == 0 {
+	if len(starts) == 0 {
 		return
 	}
 	scroll := max(0, min(m.scroll, max(len(lines)-rows, 0)))
@@ -390,12 +396,12 @@ func (m *Model) scrollBy(n int) {
 func (m *Model) maxScroll() int { return max(len(m.lines())-m.bodyRows(), 0) }
 
 // composerRows is the rows the bottom takes: the box while writing, else
-// the one hint line.
+// none.
 func (m *Model) composerRows() int {
 	if m.writing {
 		return m.box.Lines(m.w)
 	}
-	return 1
+	return 0
 }
 
 // bodyRows is the rows for posts: all but the rule and the composer.
@@ -499,7 +505,7 @@ func (m *Model) View() tea.View {
 	shown := all[max(end-rows, 0):end]
 	body := make([]string, 0, rows)
 	for range rows - len(shown) {
-		body = append(body, "") // the newest post sits just above the composer
+		body = append(body, "") // the newest post sits just above the rule
 	}
 	body = append(body, shown...)
 
@@ -507,7 +513,7 @@ func (m *Model) View() tea.View {
 	// there are newer posts below.
 	note := m.status
 	if note == "" && scroll > 0 {
-		note = "newer posts below, end to follow"
+		note = "newer posts below"
 	}
 	rule := border.Render(strings.Repeat("─", max(m.w, 0)))
 	if note != "" {
@@ -515,12 +521,12 @@ func (m *Model) View() tea.View {
 		rule = border.Render("──") + muted.Render(label) + border.Render(strings.Repeat("─", max(m.w-2-ansi.StringWidth(label), 0)))
 	}
 
-	composer := muted.Render(ansi.Truncate("> type to post · tab kind ("+kinds[m.kind]+") · @1B to say who it affects", m.w, ""))
+	lines := append(body, rule)
 	if m.writing {
-		composer = m.box.View(m.w)
+		lines = append(lines, m.box.View(m.w))
 	}
 
-	v := tea.NewView(strings.Join(append(body, rule, composer), "\n"))
+	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	return v

@@ -206,7 +206,8 @@ func (m *Model) fixedRefused(id string) bool {
 // fixedKey is a project's key: it goes to the harness, forum or board of the
 // project A is in, or from there back to where they were. That's the open
 // tab's project, as the window's own is only as new as the server's last
-// list, or with nothing open the window's. Pressed from another fixed tab
+// list, or with nothing open the window's. On the way to a project with no
+// tabs it's that one, with nothing open in it. Pressed from another fixed tab
 // that A came through it goes back to that one, so two keys never go to and
 // fro for ever. A float over the tab it's for only closes.
 func (m *Model) fixedKey(which string) tea.Cmd {
@@ -215,6 +216,9 @@ func (m *Model) fixedKey(which string) tea.Cmd {
 	s, project := m.Selection(), m.project
 	if m.goingTo(m.focused) {
 		s.Tab = m.focused // from a project with nothing open, as the list still has it
+	}
+	if m.goingEmpty() {
+		s.Tab, project, p.left = "", m.pickedTo, nil // A has left where they'd go back to
 	}
 	if s.Tab != "" {
 		project = m.projectOf(s.Tab)
