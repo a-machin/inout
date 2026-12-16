@@ -275,18 +275,70 @@ func TestNotifyWhenAClaudeTabsProgramDies(t *testing.T) {
 	}
 }
 
-// A Claude in a float is named by the float's tab.
-func TestNotifyNamesAFloatByItsTab(t *testing.T) {
-	_, ts, n, id, _ := notifyServer(t, true)
-	f, err := ts.NewFloat(id, os.TempDir(), false)
+// A Claude in a plugin's space is named by the space's tab.
+func TestNotifyNamesAPluginsSpaceByItsTab(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	f, err := ts.OpenSpace(id, "fake", os.TempDir(), notesSpace, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pf := pidOf(ts, f.Record.ID)
-	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
-	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "Notification", SessionID: "s1", Message: "Which region?"})
+	asks(t, ts, f.Record.ID, "Which region?")
 	if got, want := n.take(), []string{"InOut: " + who(ts, id) + " needs you: Which region?"}; !slices.Equal(got, want) {
-		t.Fatalf("a float's Claude notified %q, want %q", got, want)
+		t.Fatalf("a space's Claude notified %q, want %q", got, want)
+	}
+	if e := srv.history.list()[0]; e.Tab != id || e.Kind != protocol.NotifyNeedsYou {
+		t.Fatalf("recorded %+v, want it under the tab %s", e, id)
+	}
+}
+
+// asks has a Claude start in tab id and ask question.
+func asks(t *testing.T, ts *Tabs, id, question string) {
+	t.Helper()
+	p := pidOf(ts, id)
+	mustTake(t, ts, id, p, claude.Event{Name: "SessionStart", SessionID: "s-" + id, Cwd: os.TempDir()})
+	mustTake(t, ts, id, p, claude.Event{Name: "Notification", SessionID: "s-" + id, Message: question})
+}
+
+// A scratch shell's owner is only who it outlives: what its Claude does, and
+// how it ends, is recorded as the shell's. A pin's tab is one too.
+func TestAShellsNewsIsItsOwn(t *testing.T) {
+	for _, kind := range []string{"a shell", "a pin's tab"} {
+		t.Run(kind, func(t *testing.T) {
+			srv, ts, n, id, _ := notifyServer(t, true)
+			f, err := ts.NewFloat(id, os.TempDir(), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shell := f.Record.ID
+			ts.update(shell, func(r *store.TabRecord) bool {
+				r.Name = "try a fix"
+				if kind == "a pin's tab" {
+					r.Pin = "p1"
+				}
+				return true
+			})
+			newest := func(want string) {
+				t.Helper()
+				e := srv.history.list()[0]
+				if e.Tab != shell || e.Name != "try a fix" || e.Kind != want {
+					t.Fatalf("recorded %+v, want %s of the shell %s", e, want, shell)
+				}
+			}
+			asks(t, ts, shell, "Which region?")
+			newest(protocol.NotifyNeedsYou)
+			if got, want := n.take(), []string{"InOut: " + who(ts, shell) + " needs you: Which region?"}; !slices.Equal(got, want) {
+				t.Fatalf("notified %q, want %q", got, want)
+			}
+			if _, fail := lookCall(t, srv, shell, "See this"); fail != "" {
+				t.Fatal(fail)
+			}
+			newest(protocol.NotifyLook)
+			syscall.Kill(pidOf(ts, shell), syscall.SIGKILL)
+			eventually(t, 10*time.Second, "the stopped entry", func() bool {
+				return srv.history.list()[0].Kind == protocol.NotifyStopped
+			})
+			newest(protocol.NotifyStopped)
+		})
 	}
 }
 

@@ -40,7 +40,8 @@ func (h *history) add(n protocol.Notification) protocol.Notification {
 
 // record adds an entry of kind about tab id (or about none, with id "") to
 // the history, with the tab's name and emoji as they are now, and tells
-// every window. A float is its tab's. The entry's project is the tab's.
+// every window. A plugin's space is its tab's, and a scratch shell its own.
+// The entry's project is the tab's.
 func (s *Server) record(kind, id, text, plugin string) {
 	s.recordIn("", kind, id, text, plugin)
 }
@@ -50,7 +51,7 @@ func (s *Server) record(kind, id, text, plugin string) {
 func (s *Server) recordIn(project, kind, id, text, plugin string) {
 	n := protocol.Notification{Kind: kind, Text: claude.OneLine(text), Plugin: plugin, Project: project}
 	if id != "" {
-		if tab := s.tabs.Get(s.lookTab(id)); tab != nil {
+		if tab := s.tabs.Get(s.newsTab(id)); tab != nil {
 			n.Tab, n.Name, n.Emoji = tab.Record.ID, claude.OneLine(tab.Record.Name), tab.Record.Emoji
 			if n.Project == "" {
 				n.Project = tab.Record.ProjectID
@@ -60,6 +61,15 @@ func (s *Server) recordIn(project, kind, id, text, plugin string) {
 		}
 	}
 	s.recordEntry(n)
+}
+
+// newsTab is the tab an entry about id is under: its tab for a plugin's
+// space, else id itself.
+func (s *Server) newsTab(id string) string {
+	if s.isShell(id) {
+		return id
+	}
+	return s.lookTab(id)
 }
 
 // recordEntry adds n and sends it to every window.
