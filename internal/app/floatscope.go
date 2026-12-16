@@ -98,6 +98,7 @@ type scopeFloat struct {
 	coming string
 	askAt  time.Time
 	back   string
+	before []shellAsk         // the ones asked for before it that are still to come
 	shells []protocol.TabInfo // its shells and pins as last seen, for what's next to one that goes
 }
 
@@ -171,7 +172,7 @@ func (f *scopeFloat) lastTabKey() string {
 // and works out which server tab it is or what to ask for it with. arrive does
 // the rest.
 func (f *scopeFloat) pick(m *Model, name string) {
-	f.on, f.tab, f.ask, f.coming, f.back = name, "", "", "", ""
+	f.on, f.tab, f.ask, f.coming, f.back, f.before = name, "", "", "", "", nil
 	f.shells = shellTabs(m, f.scope, f.project)
 	if m.lastFloatTab == nil {
 		m.lastFloatTab = map[string]string{}
