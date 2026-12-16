@@ -294,6 +294,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			removePinFile(rec)
 		}
 		gone()
+		ts.tellEnded(rec.ID)
 		return true
 	case err != nil:
 		ts.reachedLocked(rec.ID)
@@ -303,6 +304,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			log.Printf("server: tab %s can't be brought back, dropping it: %v", rec.ID, err)
 		}
 		gone()
+		ts.tellEnded(rec.ID)
 		return true
 	case ts.closed:
 		// DetachAll or CloseAll came while this one was starting: leave its

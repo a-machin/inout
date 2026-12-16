@@ -9,6 +9,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -222,6 +223,23 @@ const (
 	TypeInputClose = "input-close"
 )
 
+// An agent's side view, shown beside its session.
+const (
+	// TypeSide is the side view of tab Tab (Side), for a window on it. It
+	// and the tab list that names the view come in either order: the view is
+	// there while the tab's TabInfo.Side is, and the higher Rev is the newer.
+	TypeSide = "side"
+	// TypeSideClose, from a window, closes tab Tab's side view if it is
+	// still the one titled Title.
+	TypeSideClose = "side-close"
+)
+
+// SideInfo names a tab's side view. Rev goes up each time the view is set.
+type SideInfo struct {
+	Title string `json:"title"`
+	Rev   int64  `json:"rev"`
+}
+
 // What a notification says happened.
 const (
 	NotifyNeedsYou = "needs_you"
@@ -405,6 +423,9 @@ type Message struct {
 	Total      int         `json:"total,omitempty"`
 	PlainLines []PlainLine `json:"plainLines,omitempty"`
 
+	// side: a tab's side view.
+	Side *side.View `json:"side,omitempty"`
+
 	// call: what to do (Op), for which tab (Caller, the calling tab's
 	// INOUT_TAB_ID), with what (Args, as the op defines them).
 	Op     string          `json:"op,omitempty"`
@@ -531,6 +552,8 @@ type TabInfo struct {
 	// Record is what the session has said about its own work, nil until
 	// it says anything.
 	Record *SessionRecord `json:"record,omitempty"`
+	// Side is the tab's side view, nil when it has none.
+	Side *SideInfo `json:"side,omitempty"`
 }
 
 // SessionRecord is what a session has said about its own work: Title and

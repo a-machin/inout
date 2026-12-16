@@ -169,7 +169,10 @@ type Tabs struct {
 	// state changed with no hook, as when A answers it), with the record
 	// after it and its Claude's state before it ("" with no Claude); under
 	// mu, and only ever called with mu released.
-	onHook   func(tab string, e claude.Event, rec store.TabRecord, was claude.State)
+	onHook func(tab string, e claude.Event, rec store.TabRecord, was claude.State)
+	// onEnd is told of each tab that has ended (see ended), with mu
+	// released; under mu.
+	onEnd    func(id string)
 	finished chan struct{} // closed once DetachAll or CloseAll begins
 
 	// closedTabs are the tabs that closed recently, for reopening.
@@ -1462,6 +1465,36 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 	ts.events.push(Event{EventRemoved, id})
 	ts.markDirty()
 	ts.closedNews()
+	ts.tellEnded(id)
+}
+
+// onEnded has f told of each tab that ends. An event won't do: a tab that
+// ends before its opening was read has none.
+func (ts *Tabs) onEnded(f func(id string)) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.onEnd = f
+}
+
+// tellEnded tells onEnd that tab id has ended. ts.mu must not be held.
+func (ts *Tabs) tellEnded(id string) {
+	ts.mu.Lock()
+	f := ts.onEnd
+	ts.mu.Unlock()
+	if f != nil {
+		f(id)
+	}
+}
+
+// ended reports whether tab id has gone for good: it isn't listed, starting,
+// waiting to be brought back or held aside. Once DetachAll has begun it is
+// false for every tab, as the next server has them.
+func (ts *Tabs) ended(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	_, pending := ts.pending[id]
+	_, held := ts.heldAside[id]
+	return ts.tabs[id] == nil && !pending && !held && !ts.detaching
 }
 
 // holdAside unlists a tab whose holder runs but can't be spoken to. Its

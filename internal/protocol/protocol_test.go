@@ -7,7 +7,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -66,6 +68,10 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeArchiveProject, Project: "sd-616"},
 		{Type: TypeHarness, ID: "h3"},
 		{Type: TypeHarness, ID: "h3", Tab: "h"},
+		{Type: TypeSide, Tab: "a", Side: &side.View{Title: "Plan", Text: "# Plan\n", Format: side.Markdown,
+			Rev: 1<<62 + 1, At: time.Date(2026, 12, 16, 14, 2, 0, 0, time.UTC)}},
+		{Type: TypeSideClose, Tab: "a", Title: "Plan"},
+		{Type: TypeTabs, Tabs: []TabInfo{{ID: "a", Side: &SideInfo{Title: "Plan", Rev: 1<<62 + 1}}}},
 	}
 	for _, m := range msgs {
 		if got := roundTrip(t, m); !reflect.DeepEqual(got, m) {
