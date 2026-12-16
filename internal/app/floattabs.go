@@ -15,7 +15,7 @@ import (
 // or nothing.
 type floatRow struct {
 	Key string // a permanent tab's name or a server tab's id; "" for a heading or + New shell
-	N   int    // its number, 1 to 9 as the prefix takes them, 0 for none
+	N   int    // its number, 0 for none; one over 9 isn't drawn, as the prefix only reaches 9
 	// Mark is the tab's mark, ● or ✦ on one waiting on A; Title its name, or
 	// the heading's; Hint a permanent tab's key as it's drawn ("^⇧s").
 	Mark, Title, Hint string
@@ -103,7 +103,7 @@ func (m *Model) drawFloatRow(r floatRow, showing bool, w int) string {
 		return fitStyled(muted.Render(" "+r.Title), w, base)
 	}
 	num, mark := " ", text
-	if r.N > 0 {
+	if r.N > 0 && r.N <= 9 {
 		num = strconv.Itoa(r.N)
 	}
 	if r.Waiting {
@@ -117,7 +117,7 @@ func (m *Model) drawFloatRow(r floatRow, showing bool, w int) string {
 	if r.Hint != "" {
 		right = muted.Render(" " + r.Hint + " ")
 	}
-	left = fitStyled(left+text.Render(" "+r.Title), w-ansi.StringWidth(right), base)
+	left = fitStyled(left+text.Render(" "+cleanLine(r.Title)), w-ansi.StringWidth(right), base)
 	return fitStyled(left+right, w, base)
 }
 

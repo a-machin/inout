@@ -250,8 +250,9 @@ var defaultDirect = []struct {
 	short  string // the strip's label
 }{
 	{Float, []string{`ctrl+\`}, "project float"},
-	// Terminals name ctrl+shift+\ differently, as they do help's key.
-	{GlobalFloat, []string{`ctrl+shift+\`, added("ctrl+|"), added("ctrl+shift+|")}, "global float"},
+	// Terminals name ctrl+shift+\ differently, as they do help's key. It was
+	// next tab's, so A may have moved that and given it to a plugin's command.
+	{GlobalFloat, []string{added(`ctrl+shift+\`), added("ctrl+|"), added("ctrl+shift+|")}, "global float"},
 	{NewTab, []string{"ctrl+t"}, "new"},
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
 	{NextTab, []string{"ctrl+shift+n"}, "next"},
