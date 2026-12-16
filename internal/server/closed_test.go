@@ -635,7 +635,7 @@ func TestAFailedSaveIsTriedAgain(t *testing.T) {
 	eventually(t, 5*time.Second, "the save to fail", func() bool {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		return l.dirty && l.writing
+		return l.dirty && l.writing // also before the first try: closing while one fails still gets a last
 	})
 	unblock()
 	l.close()

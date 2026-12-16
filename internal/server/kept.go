@@ -166,6 +166,7 @@ func (l *keptList[T]) write() {
 		}
 		snapshot := l.with(l.lent...)
 		l.dirty = false
+		last := l.closed // as this try starts: one that closing overtakes isn't the last
 		l.mu.Unlock()
 		if snapshot == nil {
 			snapshot = []T{}
@@ -185,7 +186,6 @@ func (l *keptList[T]) write() {
 		}
 		failing = true
 		l.mu.Lock()
-		last := l.closed
 		l.dirty = !last
 		l.mu.Unlock()
 		if last {
