@@ -97,9 +97,9 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		return m.bottomPress(c), true
 	}
 	switch m.mode {
-	case modeTab, modeCopy, modePrefix, modeTabBar:
+	case modeTab, modeCopy, modePrefix:
 	default:
-		return nil, true // a rename in the bar waits for its keys
+		return nil, true // a rename waits for its keys
 	}
 	if id == BlockEverything {
 		m.closeSearch(true) // Everything can't take focus under it
@@ -121,8 +121,7 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 }
 
 // bottomPress is a left press on the bottom bar or column 1's foot: a hint
-// runs, a plugin badge runs its command (as the old top bar's did), and
-// the foot's ^⇧? help opens help. Focus stays where it is.
+// runs, a plugin badge runs its command, and the foot's ^⇧? help opens help. Focus stays where it is.
 func (m *Model) bottomPress(c tea.MouseClickMsg) tea.Cmd {
 	if c.Button != tea.MouseLeft {
 		return nil

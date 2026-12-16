@@ -595,5 +595,5 @@ func (f *floatSpace) closeShown(m *Model) {
 		end()
 		return
 	}
-	m.ask("Close "+spaceLabel(tab, at)+"?", "Its program stops.", "close", "keep it", modeTab, end)
+	m.ask("Close "+spaceLabel(tab, at)+"?", "Its program stops.", "close", "keep it", end)
 }

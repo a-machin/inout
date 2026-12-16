@@ -71,7 +71,7 @@ func (s *Server) ensureHarnessLocked() string {
 	return tab.Record.ID
 }
 
-// openHarness is told window is opening the harness (its drop-down) at now,
+// openHarness is told window is opening the harness (its float) at now,
 // and gives the harness tab's id. A harness that isn't open is opened. One
 // idle for longer than harness.freshAfterMinutes has its Claude ended and a
 // fresh one started in the same tab. A window that shows it now counts as

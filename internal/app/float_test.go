@@ -108,27 +108,6 @@ func TestFloatExitingHidesIt(t *testing.T) {
 	}
 }
 
-func TestTabBarListsOwnersAndMarksTheirFloats(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := scratchWindow(t, testSettings(t), 120, 30)
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(
-		protocol.TabInfo{ID: "fb", Name: "floaty", Kind: "shell", FloatOf: "b", Order: 3})})
-	bar := barColumns(h, 28)
-	all := strings.Join(bar, "\n")
-	if strings.Contains(all, "floaty") {
-		t.Fatalf("the bar lists a float:\n%s", all)
-	}
-	for _, row := range bar {
-		has := strings.Contains(row, "⌗")
-		if strings.Contains(row, "claude") != has {
-			t.Fatalf("only b's row should have ⌗:\n%s", all)
-		}
-	}
-	if !strings.Contains(all, " 3  logs") {
-		t.Fatalf("logs is still tab 3:\n%s", all)
-	}
-}
-
 func TestPrefixThenFloatKeySendsItToTheTerminal(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.srv.take()
@@ -366,17 +345,6 @@ func TestCloseTabWithTheFloatShowingClosesTheFloat(t *testing.T) {
 	h.press("y")
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "fa" {
 		t.Fatalf("closed %q", c.Tab)
-	}
-}
-
-func TestTabBarCloseWithTheFloatShowingClosesTheTab(t *testing.T) {
-	offScreen(t, "the tab bar")
-	h := scratchWindow(t, testSettings(t), 120, 30)
-	openFloat(t, h)
-	h.srv.take()
-	h.press("ctrl+shift+b", "x") // tab a is idle, so it closes without asking
-	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "a" {
-		t.Fatalf("closed %q, want the tab", c.Tab)
 	}
 }
 

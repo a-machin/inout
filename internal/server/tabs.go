@@ -594,8 +594,8 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	ts.pending[rec.ID] = rec
 	ts.mu.Unlock()
 	tm, err := ts.launch(rec, "")
-	if err == nil && addLaunched != nil {
-		addLaunched(rec.ID)
+	if f := addLaunched.Load(); err == nil && f != nil {
+		(*f)(rec.ID)
 	}
 	ts.mu.Lock()
 	switch {
@@ -642,7 +642,7 @@ var errLeftRunning = fmt.Errorf("%w", errStopping)
 
 // addLaunched lets tests hold add once its tab's program has started and
 // before it looks at whether the tabs closed meanwhile. Nil outside tests.
-var addLaunched func(id string)
+var addLaunched atomic.Pointer[func(id string)]
 
 // familyEnd is the position in order just past the tab at i and the run of
 // tabs straight after it that descend from it, leaving out tab skip (the one

@@ -522,7 +522,7 @@ func (b *listBlock) fold(m *Model, group string) {
 }
 
 // Mouse is a press on a row, which does what enter does there, and a
-// session dragged from its row, for column 1 to take (1C). A press in the
+// session dragged from its row, for column 1 to take. A press in the
 // row being renamed leaves it as it is, and one anywhere else ends that.
 func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	switch e.Kind {

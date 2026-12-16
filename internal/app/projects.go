@@ -302,7 +302,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 	switch r.Kind {
 	case col1Harness:
-		return m.openHarness("")
+		return m.OpenHarness("")
 	case col1Repo, col1Archived:
 		m.col1Fold(r.ID)
 	case col1Project, col1Top:
@@ -325,7 +325,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 // the projects, unfolding the repo one is under.
 func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 	if num == 1 {
-		return m.openHarness("")
+		return m.OpenHarness("")
 	}
 	all := m.col1AllRows()
 	i := slices.IndexFunc(all, func(r col1Row) bool { return r.Num == num })
@@ -490,9 +490,4 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 		return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "u", Label: "restore", Action: keys.Restore}, back}
 	}
 	return []Hint{{Key: m.dropMoves(), Label: "switch"}, {Key: "⏎", Label: "into list", Action: keys.ListOpen}, back}
-}
-
-// openHarness opens project's harness, the main one for "".
-func (m *Model) openHarness(project string) tea.Cmd {
-	return m.OpenHarness(project)
 }

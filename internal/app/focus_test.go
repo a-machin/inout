@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -371,5 +372,31 @@ func TestCtrlSpaceAfterPrefixIsSpace(t *testing.T) {
 	h := mainWindow(t, "sd-616")
 	if ask := askedHarness(t, h, "ctrl+b", "ctrl+space"); ask.Project != "sd-616" {
 		t.Fatalf("prefix ctrl+space asked for project %q, want sd-616 as prefix space does", ask.Project)
+	}
+}
+
+// A list key that's another block's (n is column 1's, o and tab the Session
+// block's) does nothing in a block that doesn't take it: focus stays, the
+// bottom bar says nothing, and no key reaches the program.
+func TestAnotherBlocksKeysAreSwallowed(t *testing.T) {
+	h := shellHarness(t)
+	for _, id := range []BlockID{BlockProjects, BlockList, BlockSession} {
+		b := &testBlock{}
+		stand(h, id, b)
+		h.m.Focus(id)
+		h.srv.take()
+		ks := []string{"n", "u", "o", "tab", "shift+tab", "space"}
+		h.press(ks...)
+		want := []keys.Action{keys.NewProject, keys.Restore, keys.Record, keys.NextLink, keys.PrevLink, keys.ListFold}
+		if !slices.Equal(b.did, want) {
+			t.Fatalf("%v was asked for %q, want %q", id, b.did, want)
+		}
+		wantFocus(t, h, id, strings.Join(ks, ", "))
+		if h.m.notice != "" || h.m.mode != modeTab || h.m.shell.float != nil {
+			t.Errorf("%v: notice %q, mode %v, float %v", id, h.m.notice, h.m.mode, h.m.shell.float)
+		}
+		if sent := h.srv.take(); len(sent) != 0 {
+			t.Errorf("%v sent %+v", id, sent)
+		}
 	}
 }

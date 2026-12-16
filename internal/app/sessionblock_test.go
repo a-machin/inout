@@ -366,6 +366,21 @@ func TestSessionClicks(t *testing.T) {
 	}
 }
 
+// A plugin's word for a session (the notes plugin's "review") shows after
+// its state, and not while it works, when the word is from before.
+func TestSessionLabel(t *testing.T) {
+	for state, want := range map[string]string{"done": "✓ finished 10:58 · review", "working": "◌ working 2m"} {
+		tabs := sessionTabs()
+		k := &tabs[slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == "k" })]
+		k.State, k.Tool, k.Since = state, "", ago(2*time.Minute)
+		k.Decorations = []protocol.Decoration{{Plugin: "notes", Slot: "tab.label", Text: "review", Style: "accent"}}
+		h := sessionWindow(t, "k", tabs)
+		if lines := strings.Split(sessionText(h), "\n"); !slices.ContainsFunc(lines, func(l string) bool { return strings.TrimSpace(l) == want }) {
+			t.Errorf("%s: no line reads %q:\n%s", state, want, sessionText(h))
+		}
+	}
+}
+
 func TestAskCloseText(t *testing.T) {
 	for _, c := range []struct {
 		name, on string
@@ -629,7 +644,7 @@ func TestOpenLinkOutsideUpdate(t *testing.T) {
 	}
 }
 
-// highlight stands in for column 2's cursor row (1D's Highlighted).
+// highlight stands in for column 2's cursor row (listBlock.Highlighted).
 func highlight(t *testing.T, tab string, harness bool) {
 	t.Helper()
 	was := highlighted

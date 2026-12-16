@@ -30,7 +30,7 @@ func typeText(h *harness, s string) {
 	}
 }
 
-// rowsOf is the palette box's rows, without the tab bar beside it or the
+// rowsOf is the palette box's rows, without the columns beside it or the
 // frame above it.
 func rowsOf(h *harness) []string {
 	x, y, w, ht := h.m.paletteRect()

@@ -36,7 +36,7 @@ var folds = []struct{ name, title, key string }{
 	{"details", "Details", "t"},
 }
 
-// states are a tab's states as the tab bar shows them: a symbol, a word
+// states are a tab's states as InOut shows them: a symbol, a word
 // and its colour.
 var states = map[string]struct{ symbol, word, colour string }{
 	"needs_you": {"●", "needs you", "needs_you"},
