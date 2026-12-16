@@ -537,3 +537,45 @@ func TestPluginListUnmovedStaysOnTop(t *testing.T) {
 		t.Fatalf("after moving sent %+v, want r1", got)
 	}
 }
+
+// With a harness up the list is the harness's, not the session's under it.
+func TestPluginListIsTheOpenHarnesss(t *testing.T) {
+	h := mainWindow(t, "sd-616")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: markInfo})
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.pins", ListRows: []protocol.ListRow{
+		{ID: "r1", Text: "the shell's link", Tab: "sh"}, {ID: "r2", Text: "the planner's link", Tab: "main"}}})
+	openHarness(t, h, "main", "ctrl+shift+s")
+	h.srv.take()
+	openPicker(t, h)
+	if got := h.srv.last(t, protocol.TypeListOpened).Tab; got != "main" {
+		t.Errorf("the list opened for %q, want the harness", got)
+	}
+	if s := h.plain(); !strings.Contains(s, "the planner's link") || strings.Contains(s, "the shell's link") {
+		t.Errorf("the list isn't the harness's:\n%s", s)
+	}
+	h.press("enter")
+	if got := h.srv.last(t, protocol.TypeListChosen).Tab; got != "main" {
+		t.Errorf("the row was chosen for %q, want the harness", got)
+	}
+}
+
+// A project with nothing open has no links: not those of the session left
+// behind in another one.
+func TestPluginListWithNothingOpen(t *testing.T) {
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "empty", Name: "Empty one"})
+	h := col1Window(t, projects, findTabsNow(), "5k1")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: markInfo})
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.pins", ListRows: []protocol.ListRow{{ID: "r1", Text: "5K1's link", Tab: "5k1"}}})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: findTabsNow(), Projects: projects, Project: "empty"})
+	if !h.m.nothingOpen() {
+		t.Fatal("something is open")
+	}
+	h.srv.take()
+	openPicker(t, h)
+	if got := h.srv.last(t, protocol.TypeListOpened).Tab; got != "" {
+		t.Errorf("the list opened for %q, want none", got)
+	}
+	if strings.Contains(h.plain(), "5K1's link") {
+		t.Error("the list shows a session in another project")
+	}
+}

@@ -51,7 +51,20 @@ func (m *Model) togglePluginList(c protocol.PluginCommand) {
 	m.plist = &pluginList{dropList: newDropList(m.set.Vim), id: c.List, command: c.ID}
 	m.mode, m.popupShown = modePluginList, false
 	m.pluginListClamp()
-	m.send(protocol.Message{Type: protocol.TypeListOpened, List: c.List, Tab: m.focused})
+	m.send(protocol.Message{Type: protocol.TypeListOpened, List: c.List, Tab: m.listTab()})
+}
+
+// listTab is the tab a plugin's list is about: the harness when one is up,
+// as it's what A is looking at, else the open session; "" when nothing is
+// open, so the list isn't about a session left behind in another project.
+func (m *Model) listTab() string {
+	if f := m.openHarnessFloat(); f != nil {
+		return f.Tab()
+	}
+	if m.nothingOpen() {
+		return ""
+	}
+	return m.focused
 }
 
 // closePluginList takes the list down.
@@ -62,17 +75,18 @@ func (m *Model) closePluginList() {
 	}
 }
 
-// visibleRows is list id's rows that show on the focused tab: those with
+// visibleRows is list id's rows that show for listTab: those with
 // no project, and those whose project is its repo (git root), less those
 // for another tab. A floating space isn't m.focused: its tab still is.
 func (m *Model) visibleRows(id string) []protocol.ListRow {
 	project := ""
-	if tab, i := m.focusedTab(); i >= 0 {
+	on := m.listTab()
+	if tab, ok := m.tabInfo(on); ok {
 		project = tab.Repo
 	}
 	var out []protocol.ListRow
 	for _, r := range m.listRows[id] {
-		if (r.Project == "" || r.Project == project) && (r.Tab == "" || r.Tab == m.focused) {
+		if (r.Project == "" || r.Project == project) && (r.Tab == "" || r.Tab == on) {
 			out = append(out, r)
 		}
 	}
@@ -216,7 +230,7 @@ func (m *Model) choosePluginRow(i int, key string, stay bool) {
 	if !stay {
 		m.closePluginList()
 	}
-	m.send(protocol.Message{Type: protocol.TypeListChosen, List: l.id, Row: rows[i].ID, ListKey: key, Tab: m.focused})
+	m.send(protocol.Message{Type: protocol.TypeListChosen, List: l.id, Row: rows[i].ID, ListKey: key, Tab: m.listTab()})
 }
 
 // pluginListBox draws the list as the tab history is drawn, and where its

@@ -103,8 +103,8 @@ type Key struct {
 	Command string `toml:"command"`
 	When    When   `toml:"when"`
 	Group   string `toml:"group"`
-	// Label is the key's short label where InOut shows one (the strip, the
-	// key popup), "" for the command's title.
+	// Label is the key's short label. Nothing shows it since the tab bar went;
+	// it is still accepted. "" for none.
 	Label string `toml:"label"`
 }
 

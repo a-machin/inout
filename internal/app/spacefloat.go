@@ -402,7 +402,10 @@ func (m *Model) spaceFromServer(id string) {
 		return
 	}
 	owner := m.spaceOwner()
-	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool { return t.ID == id && t.FloatOf == owner })
+	harness := m.openHarnessFloat() // a file link picked from its links, say
+	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool {
+		return t.ID == id && (t.FloatOf == owner || harness != nil && t.FloatOf == harness.Tab())
+	})
 	if i < 0 {
 		return
 	}
