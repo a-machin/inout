@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Build only after `git -C /Users/aaronmachin/inout-redesign merge-base --is-ancestor rd-integration redesign` succeeds, then `git merge redesign` here. Line numbers below are from `rd-integration` at 73bdbf9.
+- Built on `rd-integration` at 845f9ed, merged here as main said (p339). Tasks 5 and 6 wait for 4R's key tables, and then 4Q's floats for the parts that need them.
 - The session never goes under 80 columns inside its border (`layout.TermMin`, 82). `SideMin` is 42.
 - At most 256 KB (`side.MaxText = 256 << 10`); a command gets 30 seconds.
 - An agent's call never changes focus, sends a key, or calls `leaveCopy`.
@@ -33,7 +33,7 @@
 | File | What it's for |
 |---|---|
 | `internal/side/side.go` (new) | The view's type, limits and cleaning |
-| `internal/side/draw.go` (new) | Markdown and text to styled lines |
+| `internal/side/draw/draw.go` (new) | Markdown and text to styled lines. Its own package, so `protocol` doesn't import goldmark or lipgloss |
 | `internal/layout/split.go` (new) | Dividing the main area |
 | `internal/server/side.go` (new) | Keeping, sending and dropping views |
 | `internal/mcp/side.go` (new) | The two tools, reading a file, running a command |
@@ -62,26 +62,26 @@ func New(title, text string, f Format, at time.Time) (View, error)
 
 - [ ] **Step 1: Failing tests.** `TestNewCleans`: `"a\x1b[31mb\x1b]0;t\x07\r\n\tc‮\xff"` gives `"ab\n    c�"`. `TestNewKeepsIndentation`: `"  x\n    y"` is unchanged. `TestNewRefuses`: an empty or blank title gives `give it a title`; `MaxText+1` bytes gives an error containing `256 KB`; format `"html"` gives `format is markdown or text`. `TestNewCutsTheTitle`: a 200-character title with a newline is one line of at most 80 characters.
 - [ ] **Step 2:** `go test ./internal/side` fails to build.
-- [ ] **Step 3:** Implement `New`: `strings.ToValidUTF8` with U+FFFD, then `ansi.Strip`, then drop control and bidi characters except `\n`. Reuse the character rules in `internal/claude/oneline.go` by exporting the predicate, not copying it. The size is checked before cleaning.
+- [ ] **Step 3:** Implement `New`: `strings.ToValidUTF8` with U+FFFD, then `ansi.Strip`, then drop control and bidi characters except `\n`. Reuse the character rules in `internal/claude/oneline.go` by exporting the predicate, not copying it. The size is checked before cleaning, and cleaning may make the text longer (tabs), which is fine.
 - [ ] **Step 4:** Tests pass.
 - [ ] **Step 5:** Commit `feat(side): a side view's content, cleaned and limited`.
 
 ### Task 2: Drawing it
 
-**Files:** Create `internal/side/draw.go`, `draw_test.go`, `testdata/*.golden`; modify `go.mod`, `go.sum`
+**Files:** Create `internal/side/draw/draw.go`, `draw_test.go`, `testdata/*.golden`; modify `go.mod`, `go.sum`
 
 **Consumes:** `side.View`. **Produces:**
 ```go
 type Styles struct{ Text, Muted, Heading, Code lipgloss.Style }
-// Draw is v as lines for a view w cells wide. Lines from code, tables and
+// Lines (package draw) is v as lines for a view w cells wide. Lines from code, tables and
 // text can be wider than w; the caller cuts them.
-func Draw(v View, w int, s Styles) []string
+func Lines(v side.View, w int, s Styles) []string
 ```
 
-- [ ] **Step 1: Failing tests.** Goldens at widths 40 and 120 of one fixture with every construct in the spec's Drawing section. `TestProseFits`: every prose line is at most `w` wide by `ansi.StringWidth`. `TestDiagramKeepsItsLines`: a fenced box drawing 60 wide comes back line for line at `w` 40. `TestWideCharacters`: a table with `日本` and `👩‍💻` has every row the same width. `TestRaggedTable`: rows with too few and too many cells don't panic. `TestHuge`: 256 KB on one line, 100,000 lines and 5,000 nested `>` each finish in under 2 seconds. `FuzzDraw`: never panics for `w` from 1 to 200.
+- [ ] **Step 1: Failing tests.** Goldens at widths 40 and 120 of one fixture with every construct in the spec's Drawing section. `TestProseFits`: every prose line is at most `w` wide by `ansi.StringWidth`. `TestDiagramKeepsItsLines`: a fenced box drawing 60 wide comes back line for line at `w` 40. `TestWideCharacters`: a table with `日本` and `👩‍💻` has every row the same width. `TestRaggedTable`: rows with too few and too many cells don't panic. `TestHuge`: 256 KB on one line, 100,000 lines and 5,000 nested `>` each finish in under 2 seconds. `FuzzLines`: never panics for `w` from 1 to 200.
 - [ ] **Step 2:** They fail.
 - [ ] **Step 3:** `go get github.com/yuin/goldmark@v1.8.2`. Parse with `extension.Table`, `TaskList` and `Strikethrough`; walk the tree and wrap prose with `ansi.Wrap`. HTML blocks show as source. Indentation stops growing at 8 levels.
-- [ ] **Step 4:** Tests pass, then `go test ./internal/side -fuzz FuzzDraw -fuzztime 60s`.
+- [ ] **Step 4:** Tests pass, then `go test ./internal/side/draw -fuzz FuzzLines -fuzztime 60s`.
 - [ ] **Step 5:** Commit `feat(side): markdown and text drawn to a width`.
 
 ### Task 3: Keeping and sending it
@@ -116,7 +116,7 @@ If `Message` has no `Title` already, add one.
 
 Description of `open_side_view`, exactly: `Opens a read-only view beside this session for the user to look at, such as a flowchart, a plan or an overview, or replaces the one there. Give one of text, path (a file) or argv (a command, run once in this folder for at most 30 seconds). It's a snapshot: call again to refresh it. It doesn't take the user's keys. It's about 45 columns wide beside the session, and up to the whole main area when the user makes it bigger. Markdown headings, lists, tables and code blocks are drawn. Draw diagrams with box characters inside a code block; Mermaid, HTML, images and colours are not drawn. One view per session, so put two things in one text under headings. At most 256 KB.`
 
-- [ ] **Step 1: Failing tests.** `TestOneSource`: none or two of text, path and argv gives `give one of text, path or argv`. `TestFormatDefaults`: text and `.md` are markdown, `.go` and argv are text. `TestLongFileIsCut`: the last line is `Cut at 256 KB.` and the whole is within `MaxText`. `TestBinaryFile`: refused with `isn't a text file`. `TestCommand`: both outputs are there, and exit 3 ends with `Exit code 3.` `TestCommandHangs`: with the limit set to 200 ms, `sh -c 'sleep 60 & echo hi; wait'` answers within 2 seconds, shows `hi`, ends with `Stopped after 30 seconds.` (the configured limit in words), and leaves no `sleep`. `TestAnswer`: `The user has this session on screen.` or `The user isn't looking at this session; its row shows there's a view.`
+- [ ] **Step 1: Failing tests.** `TestOneSource`: none or two of text, path and argv gives `give one of text, path or argv`. `TestFormatDefaults`: text and `.md` are markdown, `.go` and argv are text. `TestLongFileIsCut`: the last line is `Cut at 256 KB.` and the whole is within `MaxText`. `TestBinaryFile`: refused with `isn't a text file`. `TestCommand`: both outputs are there, and exit 3 ends with `Exit code 3.` `TestCommandHangs`: with the limit set to 200 ms, `sh -c 'sleep 60 & echo hi; wait'` answers within 2 seconds, shows `hi`, ends with `Stopped after 200ms.` (whole seconds read `Stopped after 30 seconds.`), and leaves no `sleep`. `TestAnswer`: `The user has this session on screen.` or `The user isn't looking at this session; its row shows there's a view.`
 - [ ] **Step 2:** They fail.
 - [ ] **Step 3:** Implement. Read at most `MaxText+1` bytes from a file or command. `Setpgid`, kill the group at the limit, and set `cmd.WaitDelay`.
 - [ ] **Step 4:** `go test ./internal/mcp ./internal/plugin ./scripts/...` passes.
@@ -126,7 +126,7 @@ Description of `open_side_view`, exactly: `Opens a read-only view beside this se
 
 **Files:** Create `internal/layout/split.go`, `split_test.go`, `internal/app/sideview.go`, `sideview_test.go`; modify `model.go` (`shown`, `covered`, `Update`), `view.go`, `frame.go`, `shellmouse.go`, `server.go` (app); by agreement `float.go` (`termArea`, `termOrigin`), `block.go`, `focus.go`
 
-**Consumes:** `TypeSide`, `TabInfo.Side`, `side.Draw`. **Produces:**
+**Consumes:** `TypeSide`, `TabInfo.Side`, `draw.Lines`. **Produces:**
 ```go
 // layout
 const SideMin = 42
