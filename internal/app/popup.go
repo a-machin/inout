@@ -1,193 +1,160 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// popupCell is one key and what it does in the prefix popup.
-type popupCell struct{ Key, Label string }
+// menuLine is one line of a column of the prefix menu: a group's title, a
+// key with its label, or nothing, between two groups.
+type menuLine struct{ Title, Key, Label string }
 
-// popupRow is one line of the prefix popup: two cells side by side, or the
-// one dim line of keys under them (Dim).
-type popupRow struct {
-	Left, Right popupCell
-	Dim         string
+// menuColumn is a column of the prefix menu, as wide as its widest line.
+// keyW is the width of its keys.
+type menuColumn struct {
+	lines   []menuLine
+	keyW, w int
 }
 
-// popupDecisionsPlugin is the id of the plugin whose manifest prefix key the
-// popup shows as "decisions float".
-const popupDecisionsPlugin = "decisions"
+// The spaces between a key and its label, and between two columns.
+const (
+	menuKeyGap    = 2
+	menuColumnGap = 3
+)
 
-// popupLinksPlugin is the id of the built-in whose prefix key the popup shows
-// as "links".
-const popupLinksPlugin = "links"
-
-// prefixPopupRows are S14's rows, five lines of two cells, then one for
-// the links list, which is newer than S14, then the dim line. Each key is read from km, so a key that isn't bound drops its cell
-// (and a line with no cell left drops too). The decisions and links cells take
-// the prefix key of their plugin's command, whatever the command is called,
-// and are dropped when the plugin has none.
-func prefixPopupRows(km keys.Keymap, plugins []protocol.PluginCommand) []popupRow {
-	return prefixPopupRowsFrom(km.Prefix(), km.PrefixKeyFor, pluginPrefixKey(km, plugins, popupDecisionsPlugin), pluginPrefixKey(km, plugins, popupLinksPlugin))
+// menuColumns lays groups out in columns that fit in w by h, as short as the
+// width allows. When no height up to h is wide enough for all of them, columns
+// come off the end and all is false. The first column always stays, however
+// narrow w is.
+func menuColumns(groups []keys.MenuGroup, w, h int) (cols []menuColumn, all bool) {
+	if h < 1 {
+		return nil, false
+	}
+	tallest := 1
+	for _, g := range groups {
+		tallest = max(tallest, 1+len(g.Items))
+	}
+	for at := min(tallest, h); at <= h; at++ {
+		if cols = fillColumns(groups, at); columnsWidth(cols) <= w {
+			return cols, true
+		}
+	}
+	for len(cols) > 1 && columnsWidth(cols) > w {
+		cols = cols[:len(cols)-1]
+	}
+	return cols, false
 }
 
-// pluginPrefixKey is the key after the prefix of plugin id's first command
-// that has one, "" when there is none.
-func pluginPrefixKey(km keys.Keymap, plugins []protocol.PluginCommand, id string) string {
-	for _, c := range plugins {
-		if c.Plugin != id {
+// fillColumns fills columns of at most h lines with groups in order. A group
+// is kept whole, unless it is taller than h by itself: then it goes on into
+// the next column.
+func fillColumns(groups []keys.MenuGroup, h int) []menuColumn {
+	var cols []menuColumn
+	for _, g := range groups {
+		lines := []menuLine{{Title: strings.ToUpper(string(g.Title))}}
+		for _, it := range g.Items {
+			lines = append(lines, menuLine{Key: it.Shown, Label: it.Label})
+		}
+		if n := len(cols); n > 0 && len(cols[n-1].lines)+1+len(lines) <= h {
+			cols[n-1].lines = append(append(cols[n-1].lines, menuLine{}), lines...)
 			continue
 		}
-		for _, k := range km.PluginKeys(keys.Action(c.ID)) {
-			if after, ok := strings.CutPrefix(k, km.Prefix()+" "); ok {
-				return after
-			}
+		for part := range slices.Chunk(lines, h) {
+			cols = append(cols, menuColumn{lines: part})
 		}
 	}
-	return ""
+	for i := range cols {
+		c := &cols[i]
+		for _, l := range c.lines {
+			c.keyW = max(c.keyW, ansi.StringWidth(l.Key))
+		}
+		for _, l := range c.lines {
+			c.w = max(c.w, ansi.StringWidth(l.Title), c.keyW+menuKeyGap+ansi.StringWidth(l.Label))
+		}
+	}
+	return cols
 }
 
-// prefixPopupRowsFrom builds the rows from prefixKey, which gives an
-// action's key as "<prefix> <key>" or "" when it has none after the prefix.
-func prefixPopupRowsFrom(prefix string, prefixKey func(keys.Action) string, decisions, links string) []popupRow {
-	cell := func(a keys.Action, label string) popupCell {
-		k, ok := strings.CutPrefix(prefixKey(a), prefix+" ")
-		if !ok || k == "" {
-			return popupCell{}
-		}
-		return popupCell{k, label}
-	}
-	pairs := [][2]popupCell{
-		{cell(keys.NewClaudeTab, "new Claude"), cell(keys.Forum, "forum")},
-		{cell(keys.Harness, "harness float"), cell(keys.TopHarness, "main harness")},
-		{{}, cell(keys.GoToNeedsYou, "what needs me")},
-		{{"1–9", "session"}, cell(keys.ProjectPicker, "switch project")},
-		{cell(keys.Float, "floating space"), cell(keys.Notifications, "notifications")},
-	}
-	if decisions != "" {
-		pairs[2][0] = popupCell{decisions, "decisions float"}
-	}
-	if links != "" {
-		pairs = append(pairs, [2]popupCell{{links, "links"}})
-	}
-	var rows []popupRow
-	for _, p := range pairs {
-		if p[0] != (popupCell{}) || p[1] != (popupCell{}) {
-			rows = append(rows, popupRow{Left: p[0], Right: p[1]})
-		}
-	}
-	var dim []string
-	for _, d := range []struct {
-		a     keys.Action
-		label string
-	}{{keys.CloseTab, "close"}, {keys.RenameTab, "rename"}, {keys.ReloadTab, "reload"}, {keys.Help, "help"}} {
-		if c := cell(d.a, d.label); c.Key != "" {
-			dim = append(dim, c.Key+" "+c.Label)
-		}
-	}
-	if len(dim) > 0 {
-		rows = append(rows, popupRow{Dim: strings.Join(dim, " · ")})
-	}
-	return rows
-}
-
-// popup draws the prefix popup on the raised background (S14): PREFIX and
-// esc cancel, the keys after the prefix in two columns, then one dim line.
-// A window too narrow for two columns gets one, the second column's cells
-// under the first's, and the dim line goes on to another when it doesn't fit.
+// popup draws the prefix menu on the raised background: every key after the
+// prefix by group (keys.Keymap.Menu), in columns, then a dim line on what the
+// prefix passes on to the program. In a window too small for all of it that
+// line says where the rest is.
 func (m *Model) popup() string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
-	title, keyStyle, label := base.Foreground(t.Muted), base.Foreground(t.Accent).Bold(true), base.Foreground(t.Text)
-	rows := prefixPopupRows(m.keymap, m.plugins.Commands)
-	var cells [2][]popupCell
-	var dim string
-	for _, r := range rows {
-		if r.Dim != "" {
-			dim = r.Dim
-			continue
-		}
-		cells[0] = append(cells[0], r.Left)
-		cells[1] = append(cells[1], r.Right)
+	dim, keyStyle, label := base.Foreground(t.Muted), base.Foreground(t.Accent).Bold(true), base.Foreground(t.Text)
+
+	// Less the borders, a space inside each side, and the last line with the
+	// empty one over it.
+	w, h := m.popupRoom()
+	w, h = max(w-4, 1), h-4
+	cols, all := menuColumns(m.keymap.Menu(), w, h)
+	prefix := m.keymap.Prefix()
+	last := prefix + " again, or a direct key, goes to the program"
+	switch {
+	case !all:
+		last = strings.TrimPrefix(m.keymap.PrefixKeyFor(keys.Help), prefix+" ") + " has every key"
+	case ansi.StringWidth(last) > w:
+		last = prefix + " again goes to the program"
 	}
-	// width of each column's keys and of the cells in full
-	var keyW, cellW [2]int
-	for c := range cells {
-		for _, x := range cells[c] {
-			keyW[c] = max(keyW[c], lipgloss.Width(x.Key))
-		}
-		for _, x := range cells[c] {
-			if x.Key != "" {
-				cellW[c] = max(cellW[c], keyW[c]+2+lipgloss.Width(x.Label))
-			}
-		}
-	}
-	draw := func(x popupCell, kw int) string {
-		if x.Key == "" {
-			return ""
-		}
-		pad := strings.Repeat(" ", kw-lipgloss.Width(x.Key)+2)
-		return keyStyle.Render(x.Key) + base.Render(pad) + label.Render(x.Label)
-	}
-	const gap = 3
-	room := m.w // bottom-left sits over the columns too
-	if m.set.KeyPopup.Corner != "bottom-left" {
-		room, _ = m.tabArea()
-		room -= 2
-	}
+
 	var body []string
-	if cellW[0]+gap+cellW[1]+2 <= room {
-		for i := range cells[0] {
-			body = append(body, fitStyled(draw(cells[0][i], keyW[0]), cellW[0], base)+base.Render(strings.Repeat(" ", gap))+draw(cells[1][i], keyW[1]))
-		}
-	} else {
-		for c := range cells {
-			for _, x := range cells[c] {
-				if x.Key != "" {
-					body = append(body, draw(x, keyW[c]))
+	for i, c := range cols {
+		for y := range max(len(body), len(c.lines)) {
+			if y == len(body) { // taller than the columns before it
+				body = append(body, base.Render(strings.Repeat(" ", columnsWidth(cols[:i]))))
+			}
+			if i > 0 {
+				body[y] += base.Render(strings.Repeat(" ", menuColumnGap))
+			}
+			s := ""
+			if y < len(c.lines) {
+				if l := c.lines[y]; l.Title != "" {
+					s = dim.Render(l.Title)
+				} else if l.Key != "" {
+					s = fitStyled(keyStyle.Render(l.Key), c.keyW+menuKeyGap, base) + label.Render(l.Label)
 				}
 			}
+			body[y] += fitStyled(s, c.w, base)
 		}
 	}
-	most := max(room-4, 1) // the widest a line can be
-	if dim != "" {
-		for _, l := range wrapKeys(dim, most) {
-			body = append(body, title.Render(l))
-		}
+	if len(body) > 0 {
+		body = append(body, "")
 	}
-	inner := lipgloss.Width("PREFIX  esc cancel")
-	for _, l := range body {
-		inner = max(inner, ansi.StringWidth(l))
+	body = append(body, dim.Render(last))
+	inner := min(max(columnsWidth(cols), ansi.StringWidth(last)), w)
+	for i, l := range body {
+		body[i] = base.Render(" ") + fitStyled(l, inner, base) + base.Render(" ")
 	}
-	inner = min(inner, most)
-	closes := title.Render("esc cancel")
-	head := fitStyled(label.Bold(true).Render("PREFIX"), inner-ansi.StringWidth(closes), base) + closes
-	out := make([]string, 0, len(body)+2)
-	for _, l := range append([]string{head, ""}, body...) {
-		out = append(out, base.Render(" ")+fitStyled(l, inner, base)+base.Render(" "))
-	}
-	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(focusBorder).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
+	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(focusBorder).BorderBackground(t.Raised).Render(strings.Join(body, "\n"))
 }
 
-// wrapKeys breaks s, keys joined with " · ", into lines at most w wide,
-// each broken between two keys. A key wider than w has a line to itself.
-func wrapKeys(s string, w int) []string {
-	const sep = " · "
-	var out []string
-	for _, k := range strings.Split(s, sep) {
-		if n := len(out); n > 0 && ansi.StringWidth(out[n-1]+sep+k) <= w {
-			out[n-1] += sep + k
-			continue
+// columnsWidth is how wide cols are drawn, side by side.
+func columnsWidth(cols []menuColumn) int {
+	w := 0
+	for i, c := range cols {
+		if i > 0 {
+			w += menuColumnGap
 		}
-		out = append(out, k)
+		w += c.w
 	}
-	return out
+	return w
+}
+
+// popupRoom is the most the popup can take where it goes (popupRect):
+// bottom-left sits over the columns too, above the bottom bar, and the other
+// corners are one cell in from the edges of the tab area.
+func (m *Model) popupRoom() (w, h int) {
+	if m.set.KeyPopup.Corner == "bottom-left" {
+		return m.w, m.shellLayout().Bar.Y
+	}
+	w, h = m.tabArea()
+	return w - 2, h - 2
 }
 
 // popupRect is where the popup goes. Bottom-left (the default) puts it at

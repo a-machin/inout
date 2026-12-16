@@ -370,8 +370,8 @@ func TestCtrlShiftEOpensNotes(t *testing.T) {
 // The prefix is ctrl+b: ctrl is still held for the key after it.
 func TestCtrlSpaceAfterPrefixIsSpace(t *testing.T) {
 	h := mainWindow(t, "sd-616")
-	if ask := askedHarness(t, h, "ctrl+b", "ctrl+space"); ask.Project != "sd-616" {
-		t.Fatalf("prefix ctrl+space asked for project %q, want sd-616 as prefix space does", ask.Project)
+	if ask := askedHarness(t, h, "ctrl+b", "ctrl+space"); ask.Project != "" {
+		t.Fatalf("prefix ctrl+space asked for project %q, want the main harness as prefix space does", ask.Project)
 	}
 }
 

@@ -603,7 +603,7 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 			if a, ok := km.Direct(name); ok {
 				return "used directly for " + holderOf(a)
 			}
-		case name == km.Prefix():
+		case keys.CanonKey(name) == km.Prefix():
 			return "the prefix"
 		default:
 			if a, ok := km.Direct(name); ok {
@@ -704,6 +704,7 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f).", answer)
 				continue
 			}
+			answer = keys.CanonKey(answer)
 			if err := plugin.CheckDirectKey(answer); err != nil {
 				c.say("%v.", err)
 				continue
