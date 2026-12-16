@@ -2,7 +2,7 @@
 
 InOut is a terminal app for Warp that keeps a set of tabs (shells, Claude Code, nvim) running in the background, so closing the window, installing a new build or a server crash doesn't stop what's running in them.
 
-The window has two columns beside the terminal. Column 1 has Everything (what needs you, across every project) over Projects, grouped by repo. Column 2 has the project you're in: where it's up to, its harness, forum, board and notes, then its sessions, with the Session block under them about the highlighted one. The terminal is the open session, harness, forum, board or notes. A bar along the bottom lists the keys for wherever you are. Anything else, such as the main harness from its key or the palette, opens as a float over the terminal and closes back to where you were.
+The window has two columns beside the terminal. Column 1 has Everything (what needs you, across every project) over Projects, grouped by repo. Column 2 has the project you're in: where it's up to, its harness, notes, forum and board, then its sessions, with the Session block under them about the highlighted one. The terminal is the open session, harness, forum, board or notes. A bar along the bottom lists the keys for wherever you are. Anything else, such as the main harness from its key or the palette, opens as a float over the terminal and closes back to where you were.
 
 ## Install
 
@@ -128,7 +128,7 @@ A session you've scrolled back stays where it is while you use the view beside i
 
 | Key | Action |
 | --- | --- |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, forum, board and notes, then its sessions |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, notes, forum and board, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | Decisions overlay |
@@ -193,9 +193,9 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | Key | Action |
 | --- | --- |
 | `S` | Go to this project's harness (again to go back) |
+| `e` | Notes for this project |
 | `f` | The project's forum |
 | `B` | The project's board |
-| `e` | Notes for this project |
 | `\` | Project float |
 | `O` | Notes picker: every note in the project |
 
@@ -383,7 +383,7 @@ InOut runs alongside the floatterm. `inout hook` sits beside the floatterm's hoo
 
 Each project has notes, each tab has a note of its own and a record of what its Claude has been doing, and an Ask is a question you put to a Claude of its own without leaving what you're doing.
 
-`ctrl+shift+e` (or the prefix then `e`) goes to the project's notes, and so does the Notes row under Board in column 2. They're a tab of their own, the same one wherever you are in the project. They're open once for a project, however many windows show them, and no session ending or moving touches them. Like the forum they have no number and can't be moved to another project. There are two, and `tab` switches between them: `project` is `notes.md` in the project's folder, which its Claudes can read, and `mine` is yours alone. The top level has its own pair, with its Notes row first in column 2. It's a small editor of InOut's own that saves as you type, so there's nothing to save by hand. It opens with the cursor where you left it, or at the end the first time. A click puts the cursor there or picks a tab, the wheel scrolls without moving the cursor, and `shift` with a drag selects to copy. Closing the tab, or archiving the project, saves what you've typed first. A save that fails is tried again every 2 seconds, and if it still fails when the editor ends, your text is kept beside the notes as `notes.md.unsaved` (or under `notes/unsaved` in InOut's state folder when the notes' own can't be written) and taken up the next time they open. If a Claude changed the file while you were typing, lines it added at the end are put after yours. Any other change is kept beside the notes as `notes.other-version-<date and time>.md`, and the last line of the editor says so. If something writes over text of yours that was already saved, yours is kept as `notes.your-version-<date and time>.md`.
+`ctrl+shift+e` (or the prefix then `e`) goes to the project's notes, and so does the Notes row under the Project harness in column 2. They're a tab of their own, the same one wherever you are in the project. They're open once for a project, however many windows show them, and no session ending or moving touches them. Like the forum they have no number and can't be moved to another project. There are two, and `tab` switches between them: `project` is `notes.md` in the project's folder, which its Claudes can read, and `mine` is yours alone. The top level has its own pair, with its Notes row first in column 2. It's a small editor of InOut's own that saves as you type, so there's nothing to save by hand. It opens with the cursor where you left it, or at the end the first time. A click puts the cursor there or picks a tab, the wheel scrolls without moving the cursor, and `shift` with a drag selects to copy. Closing the tab, or archiving the project, saves what you've typed first. A save that fails is tried again every 2 seconds, and if it still fails when the editor ends, your text is kept beside the notes as `notes.md.unsaved` (or under `notes/unsaved` in InOut's state folder when the notes' own can't be written) and taken up the next time they open. If a Claude changed the file while you were typing, lines it added at the end are put after yours. Any other change is kept beside the notes as `notes.other-version-<date and time>.md`, and the last line of the editor says so. If something writes over text of yours that was already saved, yours is kept as `notes.your-version-<date and time>.md`.
 
 A tab's note is the floatterm's file (`<repo>/.nvim/fterm/notes/`), read and written the same way, so the floatterm and InOut can both use it while you have both. A new one is headed with the tab's name, as `inout notes-path` makes it, and the tab's row in column 2 shows `✎` once it has more than its heading. These keys work on it, and a line or block is only ever added to the end of the file:
 
@@ -415,7 +415,7 @@ A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claud
 
 Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. `j` and `k` switch the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
-In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the project's harness, forum, board and notes, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
+In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the project's harness, notes, forum and board, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
 

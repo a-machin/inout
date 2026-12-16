@@ -3,9 +3,9 @@
 ╰────────╯│ Idle                              ││                                                                                 │
 ╭────────╮│ ◌3 ●1                             ││⏺ I'll write the failing test first.                                             │
 │ ✳ Hns ✓││ ✳ Project harness              ^⇧s││                                                                                 │
-│ ⌂ Top ◌││ # Forum                       ^b f││╭ Tally ───────────────────────────────────────────────────────────── ^⇧u close ╮│
-│        ││ ☐ Board                       ^b B│││Tally                                                                          ││
-│ InOu  ◌││ ✎ Notes                        ^⇧e│││                                                                               ││
+│ ⌂ Top ◌││ ✎ Notes                        ^⇧e││╭ Tally ───────────────────────────────────────────────────────────── ^⇧u close ╮│
+│        ││ # Forum                       ^b f│││Tally                                                                          ││
+│ InOu  ◌││ ☐ Board                       ^b B│││                                                                               ││
 │▎DecR  ●││ SESSIONS 2                  ^t new│││  shipped   12                                                                 ││
 │ InOP  ◌││ 1 5J1 Esc back to Claude         ●│││  waiting    3                                                                 ││
 │ InOR  ◌││▎2 1A1 Sending                    ◌│││  blocked    1                                                                 ││

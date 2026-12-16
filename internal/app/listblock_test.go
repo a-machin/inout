@@ -90,14 +90,14 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[i+1]; r.Kind != lrHarness || r.Symbol != "✳" || r.Left != "Project harness" || !strings.HasPrefix(r.Right, "^⇧s") || r.Tab != "m" || !r.Selectable {
 		t.Errorf("harness row %+v", r)
 	}
-	if r := rows[i+2]; r.Kind != lrForum || r.Tab != "f" || !strings.HasPrefix(r.Left, "# Forum · 5K1") {
+	if r := rows[i+3]; r.Kind != lrForum || r.Tab != "f" || !strings.HasPrefix(r.Left, "# Forum · 5K1") {
 		t.Errorf("forum row %+v", r)
 	}
 	// With no board or notes open their rows are still there.
-	if r := rows[i+3]; r.Kind != lrBoard || r.Left != "Board" {
+	if r := rows[i+4]; r.Kind != lrBoard || r.Left != "Board" {
 		t.Errorf("board row %+v", r)
 	}
-	if r := rows[i+4]; r.Kind != lrNotes || r.Symbol != "✎" || r.Left != "Notes" || r.Right != "^⇧e" || r.Tab != "" || !r.Selectable {
+	if r := rows[i+2]; r.Kind != lrNotes || r.Symbol != "✎" || r.Left != "Notes" || r.Right != "^⇧e" || r.Tab != "" || !r.Selectable {
 		t.Errorf("notes row %+v", r)
 	}
 	if r := rows[i+5]; r.Kind != lrHeading || r.Left != "SESSIONS 3" || r.Right != "^t new" || r.Group != "sessions" || !r.Selectable {

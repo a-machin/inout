@@ -221,11 +221,14 @@ func (m *Model) listNameColour() color.Color {
 	return m.theme.Text
 }
 
-// listRight is what's at the right of row r: a session's badges in the
+// listRight is what's at the right of row r: sideMark, a session's badges in the
 // colours their plugins gave them, then its state, time and context.
 func (m *Model) listRight(r listRow, base lipgloss.Style) string {
 	rest, out := r.Right, ""
 	if r.Kind == lrSession && r.Group == "sessions" {
+		if after, ok := strings.CutPrefix(rest, sideMark); ok {
+			out, rest = base.Foreground(m.theme.Muted).Render(sideMark), after
+		}
 		for _, d := range m.TabBadges(r.Tab) {
 			s := cleanLine(d.Text)
 			after, ok := strings.CutPrefix(rest, s)

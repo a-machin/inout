@@ -3,9 +3,9 @@
 │ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││  ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  │
 │ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││⏺ │Tally                                                                                                                      │  │
 ╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││  │                                                                                                                           │  │
-╭ PROJECTS ────────────────────╮│ # Forum                       ^b f││⏺ │  shipped   12                                                                                                             │  │
-│ 1 ✳ Main harness     ^space ✓││ ☐ Board                       ^b B││  │  waiting    3                                                                                                             │  │
-│ ⌂ Top level                ◌1││ ✎ Notes                        ^⇧e││  │  blocked    1                                                                                                             │  │
+╭ PROJECTS ────────────────────╮│ ✎ Notes                        ^⇧e││⏺ │  shipped   12                                                                                                             │  │
+│ 1 ✳ Main harness     ^space ✓││ # Forum                       ^b f││  │  waiting    3                                                                                                             │  │
+│ ⌂ Top level                ◌1││ ☐ Board                       ^b B││  │  blocked    1                                                                                                             │  │
 │ ▾ inout                    ●1││ SESSIONS 2                  ^t new││  │                                                                                                                           │  │
 │   2 InOut                  ◌1││ 1 5J1 Esc back to Claude         ●││  │  r refresh   q close                                                                                                      │  │
 │▎  3 Decisions revamp    ◌3 ●1││▎2 1A1 Sending                    ◌││  │  row 8                                                                                                                    │  │
