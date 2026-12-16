@@ -24,11 +24,12 @@ import (
 // sessionFacts is what the block and the record say a session by.
 type sessionFacts struct {
 	Tab   protocol.TabInfo
-	Badge string // the decisions plugin's badge on the tab ("◆ 1"), "" for none
-	Num   int    // its number in column 2, 0 for none
-	Pick  int    // the link picked with tab, from 1; 0 for none
-	Main  bool   // it's its project's main agent, or the top harness
-	Home  string // A's home folder, drawn as ~
+	Badge string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
+	Label lineSeg // a plugin's word for it (tab.label: "review"), empty for none
+	Num   int     // its number in column 2, 0 for none
+	Pick  int     // the link picked with tab, from 1; 0 for none
+	Main  bool    // it's its project's main agent, or the top harness
+	Home  string  // A's home folder, drawn as ~
 	Now   time.Time
 }
 
@@ -192,7 +193,9 @@ func clockTime(at int64, now time.Time) string {
 
 // stateLine is what the session's Claude is doing and since when, with the
 // tool it's running: "◌ working 2m · Edit text.go". It's empty for a Claude
-// whose state isn't known yet.
+// whose state isn't known yet. A plugin's word for a session that isn't
+// working comes last ("✓ finished 14:54 · review"): while it works, the word
+// is from before.
 func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	t := f.Tab
 	style := func(s string, l lipgloss.Style) lineSeg { return lineSeg{text: s, style: l} }
@@ -220,6 +223,9 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	}
 	if t.Look != "" {
 		l = append(styledLine{style("✦ ", purple)}, l...)
+	}
+	if f.Label.text != "" && len(l) > 0 && (t.State != "working" || t.NeedsYou != "") {
+		l = append(l, style(" · ", muted), f.Label)
 	}
 	return l
 }

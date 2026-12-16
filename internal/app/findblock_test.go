@@ -1367,6 +1367,54 @@ func TestSearchEscToEverythingWithoutItsSession(t *testing.T) {
 	}
 }
 
+// The session on screen while a search runs is its project's only one, and
+// ends: esc still goes back to where / was pressed.
+func TestSearchEscAfterTheOnlySessionOnScreenEnds(t *testing.T) {
+	for _, everything := range []bool{false, true} {
+		for _, answered := range []bool{true, false} {
+			h := findWindow(t, "5k1")
+			want := inDec("5k1")
+			if everything {
+				h.m.SelectEverything()
+				want.Scope = ScopeEverything
+			}
+			h.m.Focus(BlockList)
+			h.press("/")
+			searchFor(h, "prompt") // sd1, which is all there is in sd
+			h.answer()
+			wantScreen(t, h, "searching", Selection{Project: "sd", Tab: "sd1"})
+			left := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "sd1" })
+			h.tabs(findProjectsNow(), left, "")
+			if answered {
+				h.answer()
+			}
+			h.press("esc")
+			h.answer()
+			wantFocus(t, h, BlockList, "esc")
+			wantScreen(t, h, "esc", want)
+		}
+	}
+}
+
+// A project with nothing open picked while Everything was on screen: esc
+// goes back to Everything, on the session that was open.
+func TestSearchEscFromAnEmptyProjectToEverything(t *testing.T) {
+	projects := append(findProjectsNow(), protocol.ProjectInfo{ID: "empty", Name: "Empty one"})
+	h := col1Window(t, projects, findTabsNow(), "5k1")
+	h.m.SelectEverything()
+	h.m.Focus(BlockEverything)
+	h.press("/")
+	searchFor(h, "empty one")
+	h.answer()
+	if got := h.m.Selection().Project; got != "empty" {
+		t.Fatalf("searching is on %q", got)
+	}
+	h.press("esc")
+	h.answer()
+	wantFocus(t, h, BlockEverything, "esc")
+	wantScreen(t, h, "esc", Selection{Scope: ScopeEverything, Project: "dec", Tab: "5k1"})
+}
+
 func TestSearchEscWithTheProjectGone(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockList)
 	searchFor(h, "prompt")

@@ -106,6 +106,11 @@ func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
 			f.Badge = d.Text
 		}
 	}
+	for _, d := range t.Decorations {
+		if d.Slot == "tab.label" { // the server keeps one a tab
+			f.Label = lineSeg{text: cleanLine(d.Text), style: lipgloss.NewStyle().Foreground(m.decorationColour(d.Style))}
+		}
+	}
 	return f
 }
 
