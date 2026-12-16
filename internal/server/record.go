@@ -90,18 +90,19 @@ func readRecord(path string) (*protocol.SessionRecord, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, err
 	}
-	rec := &protocol.SessionRecord{Title: claude.OneLine(f.Title), Summary: claude.OneLine(f.Summary),
-		Now: claude.OneLine(f.Now.Text), PlanTotal: len(f.Plan)}
+	strip := func(s string) string { return ansi.Strip(s) }
+	rec := &protocol.SessionRecord{Title: claude.OneLine(strip(f.Title)), Summary: claude.OneLine(strip(f.Summary)),
+		Now: claude.OneLine(strip(f.Now.Text)), PlanTotal: len(f.Plan)}
 	for i, p := range f.Plan {
 		if p.Status == "done" {
 			rec.PlanDone++
 		}
 		if i < planSteps {
-			rec.Plan = append(rec.Plan, protocol.PlanStep{Text: claude.Shorten(claude.OneLineWhole(p.Text), planStepLength), Status: p.Status})
+			rec.Plan = append(rec.Plan, protocol.PlanStep{Text: claude.Shorten(claude.OneLineWhole(strip(p.Text)), planStepLength), Status: p.Status})
 		}
 	}
 	for _, l := range f.Links {
-		rec.Links = append(rec.Links, protocol.SessionLink{URL: l.URL, Label: l.Label, Kind: l.Kind, State: l.State})
+		rec.Links = append(rec.Links, protocol.SessionLink{URL: strip(l.URL), Label: claude.OneLineWhole(strip(l.Label)), Kind: strip(l.Kind), State: claude.OneLineWhole(strip(l.State))})
 	}
 	if t, err := time.Parse(time.RFC3339, f.UpdatedAt); err == nil {
 		rec.UpdatedAt = t.Unix()

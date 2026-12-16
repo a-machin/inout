@@ -98,3 +98,39 @@ func TestClearAgentNotes(t *testing.T) {
 		}
 	})
 }
+
+// A tab that draws as a shell (its Claude was lost) can still hold notes: no
+// hint offers to clear them and the key does nothing.
+func TestClearAgentNotesNeedsAClaude(t *testing.T) {
+	tabs := notesTabs()
+	tabs[5].AgentNotes = []string{"left from a lost Claude"}
+	h := sessionWindow(t, "z", tabs)
+	h.m.Focus(BlockSession)
+	if got := shellBarText(h); strings.Contains(got, "clear notes") {
+		t.Errorf("the bar offers to clear notes on a shell: %q", got)
+	}
+	h.srv.take()
+	h.press("ctrl+b", "X")
+	if got := clearsSent(h.srv.take()); len(got) != 0 {
+		t.Errorf("clears sent for %v, want none", got)
+	}
+	if h.m.notice != noNotesNotice {
+		t.Errorf("notice is %q", h.m.notice)
+	}
+}
+
+// With the record up, prefix X is about the record's session, whatever is
+// highlighted behind it.
+func TestClearAgentNotesFromTheRecord(t *testing.T) {
+	tabs := notesTabs()
+	tabs[0].AgentNotes = []string{"The harness's note"}
+	h := sessionWindow(t, "k", tabs)
+	highlight(t, "main", true)
+	h.m.Focus(BlockList)
+	h.m.OpenRecord("k")
+	h.srv.take()
+	h.press("ctrl+b", "X")
+	if got := clearsSent(h.srv.take()); len(got) != 1 || got[0] != "k" {
+		t.Errorf("clears sent for %v, want one for k", got)
+	}
+}

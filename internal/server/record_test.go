@@ -649,3 +649,20 @@ func TestRecordAsksOneAtATime(t *testing.T) {
 		t.Fatalf("waiting: %+v", c.recNext)
 	}
 }
+
+// Every text of a record is made safe, escape codes included.
+func TestReadRecordStripsCodes(t *testing.T) {
+	const red = `\u001b[31mred\u001b[0m text`
+	body := `{"title":"` + red + `","summary":"` + red + `","now":{"text":"` + red + `"},
+"plan":[{"text":"` + red + `","status":"todo"}],"links":[{"url":"https://example.com/a","label":"` + red + `","state":"` + red + `"}]}`
+	path := filepath.Join(t.TempDir(), "session-s1.json")
+	os.WriteFile(path, []byte(body), 0o600)
+	rec, err := readRecord(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "red text"
+	if rec.Title != want || rec.Summary != want || rec.Now != want || rec.Plan[0].Text != want || rec.Links[0].Label != want || rec.Links[0].State != want {
+		t.Errorf("not stripped: %+v %+v", rec, rec.Links)
+	}
+}

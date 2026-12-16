@@ -190,7 +190,7 @@ func (b *sessionBlock) Hints(m *Model) []Hint {
 	if kind != kindHarness {
 		out = append(out, Hint{Key: "x", Label: "close", Action: keys.CloseTab})
 	}
-	if key := shortPrefixKey(m.keymap.KeyFor(keys.ClearAgentNotes)); key != "" && len(f.Tab.AgentNotes) > 0 {
+	if key := shortPrefixKey(m.keymap.KeyFor(keys.ClearAgentNotes)); key != "" && kind != kindShell && len(f.Tab.AgentNotes) > 0 {
 		out = append(out, Hint{Key: key, Label: "clear notes", Action: keys.ClearAgentNotes})
 	}
 	up := "k"

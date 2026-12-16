@@ -270,6 +270,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		case a == keys.CloseTab:
 			return m.CloseFloat()
 		case a == keys.CopyMode && m.openTabFloat() != nil, a == keys.MoveTab && picker:
+		case a == keys.ClearAgentNotes && m.isRecordUp():
 		default:
 			return nil
 		}

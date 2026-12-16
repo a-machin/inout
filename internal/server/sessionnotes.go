@@ -94,11 +94,11 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 		}
 	}
 	if len(kept) > maxAgentNotes {
-		return nil, "", fmt.Errorf("at most %d notes: keep the ones the user most needs", maxAgentNotes)
+		return nil, "", fmt.Errorf("at most %d notes: keep the ones the user most needs; nothing changed", maxAgentNotes)
 	}
 	for i, n := range length {
 		if n > agentNoteLength {
-			return nil, "", fmt.Errorf("note %d is %d characters, and the most is %d: shorten it", position[i], n, agentNoteLength)
+			return nil, "", fmt.Errorf("note %d is %d characters, and the most is %d: shorten it; nothing changed", position[i], n, agentNoteLength)
 		}
 	}
 	next := &store.AgentNotes{Session: session, Notes: kept, At: at, Cleared: cleared}
@@ -108,15 +108,36 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 			next = nil
 		}
 	}
+	// Notes that were showing and aren't in the new list: an agent that lost
+	// its list (after /compact) hears which went.
+	var dropped string
+	shown, _ := agentNotesOf(r)
+	for _, n := range shown {
+		if !slices.Contains(kept, n) {
+			if dropped != "" {
+				dropped += ", "
+			}
+			dropped += fmt.Sprintf("%q", n)
+		}
+	}
+	if dropped != "" {
+		dropped = " No longer shown: " + dropped + "."
+	}
+	again := ""
+	if left > 0 {
+		pronoun := "it"
+		if left > 1 {
+			pronoun = "them"
+		}
+		again = fmt.Sprintf(" Left out %d the user cleared. Don't send %s again in other words.", left, pronoun)
+	}
 	switch {
 	case len(kept) == 0 && left == 0:
 		return next, "Your notes are cleared.", nil
 	case len(kept) == 0:
-		return next, fmt.Sprintf("No notes to show. Left out %d the user cleared.", left), nil
-	case left == 0:
-		return next, "The user can see " + noteCount(len(kept)) + ".", nil
+		return next, "No notes to show." + again + dropped, nil
 	}
-	return next, fmt.Sprintf("The user can see %s. Left out %d the user cleared.", noteCount(len(kept)), left), nil
+	return next, "The user can see " + noteCount(len(kept)) + "." + again + dropped, nil
 }
 
 // setAgentNotes replaces the notes in tab caller's summary with notes, and

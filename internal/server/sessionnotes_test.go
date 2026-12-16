@@ -52,7 +52,7 @@ func TestSessionNotesReplace(t *testing.T) {
 		answer string
 	}{
 		{[]string{"a", "b"}, "The user can see 2 notes."},
-		{[]string{"c"}, "The user can see 1 note."},
+		{[]string{"c"}, `The user can see 1 note. No longer shown: "a", "b".`},
 		{nil, "Your notes are cleared."},
 	} {
 		got, fail := setNotes(t, srv, id, c.notes...)
@@ -81,18 +81,18 @@ func TestSessionNotesLimits(t *testing.T) {
 		t.Fatal(fail)
 	}
 	_, fail := setNotes(t, srv, id, "1", "2", "3", "4", "5", "6")
-	if fail != "at most 5 notes: keep the ones the user most needs" {
+	if fail != "at most 5 notes: keep the ones the user most needs; nothing changed" {
 		t.Fatalf("six notes: %q", fail)
 	}
 	_, fail = setNotes(t, srv, id, strings.Repeat("x", 161))
-	if fail != "note 1 is 161 characters, and the most is 160: shorten it" {
+	if fail != "note 1 is 161 characters, and the most is 160: shorten it; nothing changed" {
 		t.Fatalf("long note: %q", fail)
 	}
 	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"keep"}) {
 		t.Fatalf("a refused set changed the notes to %v", notes)
 	}
 	cjk := strings.Repeat("字", 160)
-	if got, fail := setNotes(t, srv, id, cjk); fail != "" || got != "The user can see 1 note." {
+	if got, fail := setNotes(t, srv, id, cjk); fail != "" || got != `The user can see 1 note. No longer shown: "keep".` {
 		t.Fatalf("160 CJK characters: %q, %q", got, fail)
 	}
 }
@@ -137,7 +137,7 @@ func TestSessionNotesClearedStayCleared(t *testing.T) {
 		t.Fatalf("still showing %v", notes)
 	}
 	got, fail := setNotes(t, srv, id, "a", "c")
-	if fail != "" || got != "The user can see 1 note. Left out 1 the user cleared." {
+	if fail != "" || got != "The user can see 1 note. Left out 1 the user cleared. Don't send it again in other words." {
 		t.Fatalf("answer %q, error %q", got, fail)
 	}
 	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"c"}) {
@@ -267,7 +267,7 @@ func TestSessionNotesStayWithALostClaude(t *testing.T) {
 	setNotes(t, srv, id, "a")
 	hookVia(t, srv, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "other"})
 	if r := ts.Get(id).Record; r.Resume != "s1" {
-		t.Skipf("Resume %q: this SessionEnd isn't a lost Claude", r.Resume)
+		t.Fatalf("Resume %q: this SessionEnd isn't a lost Claude", r.Resume)
 	}
 	if notes, _ := shownNotes(ts, id); !slices.Equal(notes, []string{"a"}) {
 		t.Fatalf("a lost Claude's notes: %v", notes)
@@ -280,7 +280,7 @@ func TestApplyAgentNotes(t *testing.T) {
 	rec := store.TabRecord{Claude: &claude.Session{ID: "s1"}, AgentNotes: &store.AgentNotes{
 		Session: "s1", Notes: []string{"old"}, At: 1, Cleared: []string{"gone", "gone2"}}}
 	next, answer, err := applyAgentNotes(rec, []string{"gone", "x", " x ", "gone2", "y", ""}, 9)
-	if err != nil || answer != "The user can see 2 notes. Left out 2 the user cleared." {
+	if err != nil || answer != "The user can see 2 notes. Left out 2 the user cleared. Don't send them again in other words. No longer shown: \"old\"." {
 		t.Fatalf("answer %q, error %v", answer, err)
 	}
 	if !slices.Equal(next.Notes, []string{"x", "y"}) || next.At != 9 || next.Session != "s1" || !slices.Equal(next.Cleared, []string{"gone", "gone2"}) {
@@ -290,7 +290,7 @@ func TestApplyAgentNotes(t *testing.T) {
 		t.Fatal("the record was changed")
 	}
 	_, answer, _ = applyAgentNotes(rec, []string{"gone", "gone2"}, 9)
-	if answer != "No notes to show. Left out 2 the user cleared." {
+	if answer != "No notes to show. Left out 2 the user cleared. Don't send them again in other words. No longer shown: \"old\"." {
 		t.Fatalf("answer %q", answer)
 	}
 	if _, _, err := applyAgentNotes(store.TabRecord{}, []string{"a"}, 9); err == nil {
@@ -335,5 +335,22 @@ func TestClearAgentNotesOverTheProtocol(t *testing.T) {
 	})
 	if got := ts.Get(id).Record.AgentNotes.Cleared; !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("cleared %v", got)
+	}
+}
+
+// A set that leaves out notes that were showing says which, as the agent
+// may have lost its list (after /compact). An empty list only says it's cleared.
+func TestSessionNotesSaysWhichWereDropped(t *testing.T) {
+	srv, _, id, _, _ := sessionNotesServer(t)
+	setNotes(t, srv, id, "a", "b", "c")
+	got, fail := setNotes(t, srv, id, "c", "d")
+	if fail != "" || got != `The user can see 2 notes. No longer shown: "a", "b".` {
+		t.Fatalf("answer %q, error %q", got, fail)
+	}
+	if got, _ := setNotes(t, srv, id, "c", "d", "e"); got != "The user can see 3 notes." {
+		t.Fatalf("with nothing dropped: %q", got)
+	}
+	if got, _ := setNotes(t, srv, id); got != "Your notes are cleared." {
+		t.Fatalf("an empty list: %q", got)
 	}
 }
