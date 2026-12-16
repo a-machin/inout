@@ -134,7 +134,8 @@ func (*recordFloat) Closed(m *Model)                       {}
 // Hints are the record's keys, in the bottom bar and nowhere else.
 func (*recordFloat) Hints(m *Model) []Hint {
 	return []Hint{
-		{Key: "tab", Label: "links"}, {Key: "⏎", Label: "open"}, {Key: "d", Label: "decision"}, {Key: "y", Label: "copy"},
+		{Key: "tab", Label: "links", Press: "tab"}, {Key: "⏎", Label: "open", Press: "enter"},
+		{Key: "d", Label: "decision", Press: "d"}, {Key: "y", Label: "copy", Press: "y"},
 		{Key: "esc", Label: "close", Action: keys.RecordFloat},
 	}
 }

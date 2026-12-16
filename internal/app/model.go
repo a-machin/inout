@@ -241,6 +241,7 @@ type Model struct {
 	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
 	typingTicking bool                // typingTick's message is on its way
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
+	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
 	closing       map[string]bool     // the tabs A has asked to have closed

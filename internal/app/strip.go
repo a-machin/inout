@@ -280,8 +280,8 @@ func (m *Model) barRow() (string, []barSpan) {
 // short of room, so the palette has the first of its keys and never cmd+k.
 func (m *Model) terminalHints() []Hint {
 	return []Hint{
-		{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix()},
-		{Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette},
-		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help},
+		{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix(), Anywhere: true},
+		{Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette, Anywhere: true},
+		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help, Anywhere: true},
 	}
 }

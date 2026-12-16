@@ -14,8 +14,6 @@ import (
 	"github.com/AaronMachin/inout/internal/board"
 )
 
-const hints = "a add · e edit · H/L move · s send to main · / search · d delete"
-
 // headings are the column headings and the colour each is drawn in.
 var headings = [3]struct{ name, colour string }{
 	{"TODO", "text"}, {"IN PROGRESS", "working"}, {"DONE", "done"},
@@ -30,8 +28,9 @@ func (m *Model) colWidth() int { return max((m.w-2)/3, 1) }
 func (m *Model) bodyRows() int { return max(m.h-3-len(m.bottom()), 1) }
 
 // bottom is the lines under the rule: the text box if one is up (with the
-// status above it, if any), else the delete question, the status, the
-// search that is on, or the hints.
+// status above it, if any), else the delete question, the status or the
+// search that is on, and none without any of those. The keys are in InOut's
+// bottom bar (Hints).
 func (m *Model) bottom() []string {
 	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
 	text := lipgloss.NewStyle().Foreground(m.colour("text"))
@@ -47,9 +46,7 @@ func (m *Model) bottom() []string {
 	case m.note() != "":
 		lines = append(lines, text.Render(m.note()))
 	case m.filter != "":
-		lines = append(lines, muted.Render("/ "+clean(m.filter)+" · esc clears"))
-	default:
-		lines = append(lines, muted.Render(hints))
+		lines = append(lines, muted.Render("/ "+clean(m.filter)))
 	}
 	for i := range lines {
 		lines[i] = ansi.Truncate(lines[i], max(m.w, 1), "…")
@@ -257,7 +254,7 @@ func (m *Model) View() tea.View {
 		}
 	}
 	if empty {
-		blocks[0] = []string{muted.Render("no cards yet · a to add")}
+		blocks[0] = []string{muted.Render("no cards yet")}
 	}
 
 	var heads, rules []string
@@ -287,7 +284,7 @@ func (m *Model) View() tea.View {
 
 	lines = append(lines, border.Render(strings.Repeat("─", max(m.w, 0))))
 	bottom := m.bottom()
-	m.record(len(lines), bottom, rows)
+	m.record(rows)
 	lines = append(lines, bottom...)
 	// Under 5 rows the headings, rules and a row of cards don't all fit: the
 	// top of the board is kept.
@@ -299,10 +296,9 @@ func (m *Model) View() tea.View {
 	return v
 }
 
-// record notes where View drew the cards and the hints, for the mouse.
-// bottomAt is the line the bottom lines start on.
-func (m *Model) record(bottomAt int, bottom []string, rows int) {
-	l := layout{colW: m.colWidth(), bodyTop: 2, bodyEnd: 2 + rows, hintY: -1}
+// record notes where View drew the cards, for the mouse.
+func (m *Model) record(rows int) {
+	l := layout{colW: m.colWidth(), bodyTop: 2, bodyEnd: 2 + rows}
 	for i := range m.cols {
 		if m.filter != "" && len(m.cols[i]) == 0 {
 			continue
@@ -312,10 +308,6 @@ func (m *Model) record(bottomAt int, bottom []string, rows int) {
 			y0, y1 := max(2+in.starts[r]-m.top[i], 2), min(2+in.starts[r+1]-m.top[i], 2+rows)
 			l.cards[i] = append(l.cards[i], drawn{m.cols[i][r].ID, r, y0, y1})
 		}
-	}
-	if m.box == nil && m.confirm == "" && m.note() == "" && m.filter == "" && len(bottom) == 1 {
-		l.hintY = bottomAt
-		l.hints = hintsAt(m.w)
 	}
 	m.lay = l
 }

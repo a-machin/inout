@@ -173,9 +173,8 @@ func hintsAbove(h *harness, hints []Hint, but ...string) []string {
 // The bottom bar's hints are only there: no block, pop-up or float draws one
 // for what's selected in it, and the bar draws them.
 //
-// The forum and the board (internal/forumview, internal/boardview) are
-// programs in a tab, which draw their own until they send them to the bar, so
-// they aren't here.
+// The forum and the board are programs in a tab, which send theirs to the bar:
+// TestHints in internal/forumview and internal/boardview checks them.
 func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 	type state struct {
 		name  string

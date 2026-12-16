@@ -80,6 +80,12 @@ type (
 	reloadMsg readMsg
 )
 
+// Failed is for tabprog.WithHints, which sends the hints again after a call
+// that did.
+func (m readMsg) Failed() bool   { return m.err != nil }
+func (m reloadMsg) Failed() bool { return m.err != nil }
+func (m doneMsg) Failed() bool   { return m.err != nil }
+
 // Model is the board tab's view.
 type Model struct {
 	srv     Server
@@ -92,7 +98,7 @@ type Model struct {
 	laid   [3]*laid        // cols as laid out, nil once they change (see laidOut)
 	idW    int             // the width of the longest id in all
 	loaded bool            // the first read has answered
-	status string          // what A needs to know, in place of the hints
+	status string          // what A needs to know, until the next key
 	failed string          // why the last read failed, shown until one works
 
 	col, row int    // the selected card; row is 0 in an empty column

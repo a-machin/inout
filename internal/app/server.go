@@ -69,9 +69,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.notesAsked = true
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
-		was, on := m.project, m.focused
+		was, on, hints := m.project, m.focused, m.programHints()
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
+		m.programHintsChanged(hints)
 		m.recordTabs()
 		m.searchTabEnded(on)
 		m.pluginListFollow() // the focused tab's project may have changed
