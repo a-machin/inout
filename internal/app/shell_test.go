@@ -96,20 +96,6 @@ func TestZoomHidesTheColumns(t *testing.T) {
 	}
 }
 
-// Home and the tab bar's keys open nothing: neither is on screen.
-// ctrl+shift+b focuses column 2 now (focus_test.go).
-func TestHomeAndTabBarKeysOpenNothing(t *testing.T) {
-	h := shellHarness(t)
-	h.press("ctrl+b", "h")
-	if h.m.mode != modeTab {
-		t.Errorf("prefix h: mode %v, want the tab", h.m.mode)
-	}
-	h.press("ctrl+b", "b")
-	if h.m.mode != modeTab {
-		t.Errorf("prefix b: mode %v, want the tab", h.m.mode)
-	}
-}
-
 // A block's title has its left and right text with padding and edge cells
 // between when there's room, goes tight (one space between, no edge cells)
 // when there isn't, and drops the right text only when even that won't fit.

@@ -744,19 +744,6 @@ func TestPrefixLeavesAPluginPopup(t *testing.T) {
 	}
 }
 
-// asksInfo is a built-in's tab bar key: p keeps the highlighted tab, when
-// that tab is one the plugin opened.
-var asksInfo = &protocol.PluginsInfo{
-	Commands: []protocol.PluginCommand{
-		{ID: "builtin-asks.keep", Title: "Keep this Ask", When: []string{"tab.mine"}, Plugin: "builtin-asks", PluginName: "Asks", Builtin: true},
-		{ID: "builtin-asks.any", Title: "Anything", Plugin: "builtin-asks", PluginName: "Asks", Builtin: true},
-	},
-	Keys: []protocol.PluginKey{
-		{Key: "bar p", Command: "builtin-asks.keep", When: []string{"tab.mine"}, Group: "Claude"},
-		{Key: "bar u", Command: "builtin-asks.any", Group: "Claude"},
-	},
-}
-
 // asksTabs are threeTabs with tab b opened by the asks plugin.
 func asksTabs() []protocol.TabInfo {
 	tabs := slices.Clone(threeTabs)
@@ -766,7 +753,6 @@ func asksTabs() []protocol.TabInfo {
 
 func TestTabMineContext(t *testing.T) {
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, asksTabs())
-	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: asksInfo})
 	mine := []string{"tab.mine"}
 	h.focusTab("b")
 	if !h.m.holds("builtin-asks", mine) {
@@ -905,28 +891,6 @@ func TestPaletteTypedRow(t *testing.T) {
 	}
 	if h.m.palette != nil {
 		t.Fatal("the palette stayed open")
-	}
-}
-
-// A plugin's direct key, such as the decisions overlay's ctrl+shift+d,
-// works while the tab bar has the keys: it leaves the tab bar and runs for
-// the focused tab, as it would from the tab.
-func TestPluginDirectKeyWorksFromTheTabBar(t *testing.T) {
-	info := &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{
-			{ID: "tally.open", Title: "Tally: open", Plugin: "tally", PluginName: "Tally"},
-		},
-		Keys: []protocol.PluginKey{{Key: "ctrl+shift+u", Command: "tally.open"}},
-	}
-	h := startTally(t, info)
-	h.focusTab("a")
-	h.press("ctrl+shift+b", "down", "ctrl+shift+u")
-	got := commands(h)
-	if len(got) != 1 || got[0].Name != "tally.open" || got[0].Tab != "a" {
-		t.Fatalf("ctrl+shift+u in the tab bar sent %+v, want tally.open for the focused tab a", got)
-	}
-	if h.m.mode != modeTab {
-		t.Errorf("mode %v after a plugin's direct key in the tab bar, want back on the tab", h.m.mode)
 	}
 }
 

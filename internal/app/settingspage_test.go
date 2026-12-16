@@ -358,7 +358,7 @@ func TestSettingsTextRow(t *testing.T) {
 }
 
 func TestSettingsShownRowDoesNothing(t *testing.T) {
-	h, path := settingsPageHarness(t, `{"keys": {"tab-bar": "ctrl+s", "zoom": "ctrl+z"}}`)
+	h, path := settingsPageHarness(t, `{"keys": {"copy-mode": "ctrl+s", "zoom": "ctrl+z"}}`)
 	goToRow(t, h, "Keys")
 	if r := pageRow(t, h, "Keys"); !strings.Contains(r, "2 set") {
 		t.Fatalf("row %q", r)

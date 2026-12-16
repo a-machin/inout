@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/AaronMachin/inout/internal/barorder"
-	"github.com/AaronMachin/inout/internal/protocol"
 	"io/fs"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/protocol"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
