@@ -550,9 +550,9 @@ func TestPlacesStepThroughColumnOne(t *testing.T) {
 		h := stepWindow(t, "l2")
 		h.m.SelectEverything()
 		h.m.Focus(from)
-		wantSteps(t, "next", steps(h, nextPlaceKey, 7, col1Place), "Harness", "Top level", "Alpha", "Beta", "Gamma", "Everything", "Harness")
+		wantSteps(t, "next", steps(h, nextPlaceKey, 7, col1Place), "Main harness", "Top level", "Alpha", "Beta", "Gamma", "Everything", "Main harness")
 		wantFocus(t, h, from, "next")
-		wantSteps(t, "previous", steps(h, prevPlaceKey, 7, col1Place), "Everything", "Gamma", "Beta", "Alpha", "Top level", "Harness", "Everything")
+		wantSteps(t, "previous", steps(h, prevPlaceKey, 7, col1Place), "Everything", "Gamma", "Beta", "Alpha", "Top level", "Main harness", "Everything")
 		wantFocus(t, h, from, "previous")
 	}
 
@@ -566,7 +566,7 @@ func TestPlacesStepThroughColumnOne(t *testing.T) {
 	h.m.col1Fold(repoRow("/src/a"))
 	h.m.archivedOpen = true
 	h.m.SelectEverything()
-	wantSteps(t, "next with a repo folded", steps(h, nextPlaceKey, 4, col1Place), "Harness", "Top level", "Gamma", "Everything")
+	wantSteps(t, "next with a repo folded", steps(h, nextPlaceKey, 4, col1Place), "Main harness", "Top level", "Gamma", "Everything")
 	steps(h, prevPlaceKey, 1, col1Place)
 	if l := cursorLabel(h); l != "Gamma" {
 		t.Errorf("column 1's cursor is on %q, want Gamma", l)
@@ -597,8 +597,8 @@ func TestPlacesAheadOfTheServer(t *testing.T) {
 func TestPlacesWithNothingAtTopLevel(t *testing.T) {
 	h := stepWindow(t, "a1", "l1", "l2")
 	h.m.SelectEverything()
-	wantSteps(t, "next", steps(h, nextPlaceKey, 2, col1Place), "Harness", "Alpha")
-	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Harness", "Everything")
+	wantSteps(t, "next", steps(h, nextPlaceKey, 2, col1Place), "Main harness", "Alpha")
+	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Main harness", "Everything")
 }
 
 func TestPrefixJKStepPlaces(t *testing.T) {
@@ -629,7 +629,7 @@ func TestPlacesFromSearch(t *testing.T) {
 	h := stepWindow(t, "l1")
 	h.m.Focus(BlockProjects)
 	h.press("/")
-	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Harness", "Everything")
+	wantSteps(t, "previous", steps(h, prevPlaceKey, 2, col1Place), "Main harness", "Everything")
 	if h.m.searching() != nil {
 		t.Error("search is still up")
 	}
@@ -761,7 +761,7 @@ func TestNextFromTheMainHarness(t *testing.T) {
 // Next and previous go on from where it was, so nothing waiting is missed.
 func TestNextWhenTheRowMovesOnArrival(t *testing.T) {
 	// seen are the sessions whose flag has cleared.
-	main, a2 := "", "" // the main harness's state, and a2's
+	main, a2, l1 := "", "", "needs_you" // the main harness's state, a2's and l1's
 	list := func(h *harness, on string, seen ...string) {
 		tabs := placeTabs()
 		for i := range tabs {
@@ -773,7 +773,7 @@ func TestNextWhenTheRowMovesOnArrival(t *testing.T) {
 			case "a2":
 				tab.State, tab.Since = a2, col1Now.Unix()
 			case "l1":
-				tab.State = "needs_you"
+				tab.State, tab.Since = l1, col1Now.Unix()
 			case "l2":
 				tab.State, tab.Since = "done", col1Now.Unix()
 			}
@@ -825,4 +825,27 @@ func TestNextWhenTheRowMovesOnArrival(t *testing.T) {
 	list(h, "a2", "l2", "a1")
 	h.m.showFixed("", "harness")
 	wantSteps(t, "next on the way to the harness", steps(h, "ctrl+shift+n", 1, openTab), "l1")
+
+	// The first row has moved to the bottom: nothing was above it, and the
+	// last row is the one A is on, so previous is the one over that.
+	main, a2 = "", ""
+	h = stepWindow(t, "a2")
+	list(h, "a2")
+	h.m.SelectEverything()
+	h.plain()
+	wantSteps(t, "next onto the first row", steps(h, "ctrl+shift+n", 1, openTab), "l1")
+	l1 = "done"
+	list(h, "l1")
+	wantSteps(t, "previous from l1, now the last", steps(h, "ctrl+shift+p", 1, openTab), "a1")
+
+	// And the last to the top, where next is the one under it.
+	a2, l1 = "done", "working"
+	h = stepWindow(t, "l1")
+	list(h, "l1", "l2", "a1")
+	h.m.SelectEverything()
+	h.plain()
+	wantSteps(t, "previous onto the last row", steps(h, "ctrl+shift+p", 1, openTab), "a2")
+	a2 = "needs_you"
+	list(h, "a2", "l2", "a1")
+	wantSteps(t, "next from a2, now the first", steps(h, "ctrl+shift+n", 1, openTab), "l1")
 }

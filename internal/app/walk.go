@@ -75,6 +75,9 @@ func (b *listBlock) fromStep(m *Model, stops []listRow, at, delta int) (to int, 
 			return i, true
 		}
 	}
+	if stops[end].Tab == s.tab {
+		end = (end + delta + len(stops)) % len(stops) // its row moved to that end: on past it
+	}
 	return end, true
 }
 

@@ -149,7 +149,7 @@ func TestMovePicker(t *testing.T) {
 		wantFocus(t, h, BlockList, fmt.Sprint(ks))
 	}
 
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := moveWindow(t, "5K1")
 		cursorTo(t, h, row)
 		h.press("m")
