@@ -458,3 +458,48 @@ func TestSessionName(t *testing.T) {
 		}
 	}
 }
+
+// Notes show whole when everything fits, else each is cut to 2 rows.
+func TestBlockNotesWholeWhenThereIsRoom(t *testing.T) {
+	f := drawing()
+	long := strings.Repeat("a note that runs on ", 8)[:159] + "!"
+	f.Tab.AgentNotes = []string{long, "short"}
+	rows := func(h int) int {
+		n := 0
+		for _, l := range blockLines(theme.Default(), f, 33, h) {
+			if strings.HasPrefix(l.text(), "  ") || strings.HasPrefix(l.text(), "- ") {
+				n++
+			}
+		}
+		return n
+	}
+	whole := rows(unbounded)
+	if whole < 6 {
+		t.Fatalf("a 160 character note and a short one took %d rows, want it whole", whole)
+	}
+	var parts []string
+	for _, l := range lineTexts(f, 33) {
+		if strings.HasPrefix(l, "- ") || strings.HasPrefix(l, "  ") {
+			parts = append(parts, l[2:])
+		}
+	}
+	if got := strings.Join(parts, " "); !strings.HasPrefix(got, long) {
+		t.Errorf("the note isn't whole:\n%q", got)
+	}
+	// With room for the cut notes only, each is 2 rows at most.
+	if cut := rows(len(blockLines(theme.Default(), f, 33, unbounded)) - 1); cut >= whole || cut > 4 {
+		t.Errorf("without room the notes took %d rows, want at most 4 (whole is %d)", cut, whole)
+	}
+}
+
+// The role is left out of the name row when it says the name again.
+func TestBlockNameWithoutRepeatedRole(t *testing.T) {
+	tab := withTab(textBoxTab(), func(t *protocol.TabInfo) { t.Key, t.Title, t.Name, t.RoleLabel = "main", "", "Harness", "harness" })
+	if got := lineTexts(sessionFacts{Tab: tab, Main: true, Now: sessionNow}, 33)[0]; got != "Harness" {
+		t.Errorf("name row %q, want Harness", got)
+	}
+	tab.RoleLabel = "planner"
+	if got := lineTexts(sessionFacts{Tab: tab, Main: true, Now: sessionNow}, 33)[0]; got != "Harness · planner" {
+		t.Errorf("name row %q, want Harness · planner", got)
+	}
+}

@@ -417,7 +417,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			name = append(styledLine{{text: strconv.Itoa(f.Num) + " ", style: muted}}, name...)
 		}
 	}
-	if role != "" {
+	if role != "" && !strings.EqualFold(role, sessionName(t)) {
 		name = append(name, lineSeg{text: " · " + role, style: muted})
 	}
 	head := []styledLine{name}
@@ -503,22 +503,27 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			{text: " " + strconv.Itoa(min(a.PlanDone, a.PlanTotal)) + " of " + strconv.Itoa(a.PlanTotal), style: text},
 		}}
 	}
-	// The agent's notes, each in its own rows.
-	var notes [][]styledLine
-	for _, n := range t.AgentNotes {
-		if n = cleanWhole(n); n == "" {
-			continue
-		}
-		var rows []styledLine
-		for i, r := range wrapTo(n, max(w-2, 1), noteTextRows) {
-			lead := "  "
-			if i == 0 {
-				lead = "- "
+	// The agent's notes, each in its own rows: whole, and cut to noteTextRows.
+	// notes is the one in use.
+	noteRows := func(n int) [][]styledLine {
+		var out [][]styledLine
+		for _, note := range t.AgentNotes {
+			if note = cleanWhole(note); note == "" {
+				continue
 			}
-			rows = append(rows, styledLine{{text: lead + r, style: text}})
+			var rows []styledLine
+			for i, r := range wrapTo(note, max(w-2, 1), n) {
+				lead := "  "
+				if i == 0 {
+					lead = "- "
+				}
+				rows = append(rows, styledLine{{text: lead + r, style: text}})
+			}
+			out = append(out, rows)
 		}
-		notes = append(notes, rows)
+		return out
 	}
+	notes := noteRows(unbounded)
 	notesAt := func(keep int) []styledLine {
 		if keep <= 0 {
 			return nil
@@ -568,6 +573,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
+	// With room for everything the notes show whole. Without, each is cut to
+	// noteTextRows.
+	if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
+		return fit(out)
+	}
+	notes = noteRows(noteTextRows)
 	// The block gives rows up in this order until it fits: notes from the
 	// end down to the row that counts them, the summary, Now or the question,
 	// that row, then rows from just above the context.

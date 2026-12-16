@@ -29,7 +29,7 @@ It's done when a session that was never told to keep a record still shows a usef
 | What it's for | the agent's record, else the built-in summary | up to 3 |
 | Now, or the question it's asking in purple | see below | 2, a question 3 |
 | Plan bar | the agent's plan, else the built-in summary's tasks | 1 |
-| Claude's notes, with when they were written | the new tool | a heading, then up to 2 a note |
+| Claude's notes, with when they were written | the new tool | a heading, then each note whole when there's room, else up to 2 rows a note |
 | Context, and open decisions | as now | 1 |
 
 - A line with nothing to say is left out.
@@ -53,7 +53,7 @@ There are two sources. The agent's own record is what it writes with `decisions_
 
 The block is as tall as what it says, between 7 rows and half of column 2 (never capped below today's 11). Column 2's list gets the rest.
 
-When it doesn't all fit, notes give way first: the last row says "+2 more notes" and the record has them all, and with no room for even one note a row says "5 notes from Claude". Then the summary drops to 2 rows and 1, then Now to 1, then the notes row goes, and then rows go from the bottom. The close question takes over the block as it does now, and the block is never shorter than the question.
+The notes show whole when everything fits; when it doesn't, each is cut to 2 rows first. When it still doesn't fit, notes give way first: the last row says "+2 more notes" and the record has them all, and with no room for even one note a row says "5 notes from Claude". Then the summary drops to 2 rows and 1, then Now to 1, then the notes row goes, and then rows go from the bottom. The close question takes over the block as it does now, and the block is never shorter than the question.
 
 ## The agent's notes
 

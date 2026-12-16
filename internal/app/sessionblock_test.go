@@ -310,10 +310,11 @@ func TestSessionBlockGrows(t *testing.T) {
 	}
 	long[3].Record.Summary = strings.Repeat("a long summary ", 20)
 	long[3].State, long[3].NeedsYou = "needs_you", strings.Repeat("a long question ", 20)
-	// Three rows of summary and question, a plan and five two-row notes: 23.
+	// Three rows of summary and question, a plan and five notes shown whole
+	// would be more than the cap, so it's the cap: 24.
 	tall := sessionWindow(t, "k", long)
-	if got := rows(tall); got != 23 || got > 24 {
-		t.Errorf("a full block is %d rows at 48 of column 2, want 23, under its cap of 24", got)
+	if got := rows(tall); got != 24 {
+		t.Errorf("a full block is %d rows at 48 of column 2, want its cap of 24", got)
 	}
 	if got := rows(sessionWindowSize(t, 200, 46, "k", long)); got != 22 {
 		t.Errorf("at 44 rows of column 2 the block is %d rows, want its cap of 22", got)
