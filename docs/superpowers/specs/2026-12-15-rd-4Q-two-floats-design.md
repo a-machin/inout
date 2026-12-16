@@ -77,7 +77,7 @@ A shell in a float belongs to the float, not to a tab. The saved record gains `f
 - A project's shells survive any session or the main agent ending. Global ones survive the main harness ending.
 - A new project shell starts in the project's folder. A new global shell starts in the open tab's folder, as today.
 - A restart of InOut keeps them running, as today. If a shell's program was lost, it's started again when reopening tabs is on.
-- **Archiving a project closes its shells**, as it closes its sessions, and the question that asks first counts the running ones. Restoring a project doesn't bring them back, as with sessions.
+- **Archiving a project closes its shells**, as it closes its sessions, after the same y/n question. That question doesn't say what's running today and this doesn't change it. Restoring a project doesn't bring them back, as with sessions.
 - **Shells from before this change** are converted as the server starts: one owned by the main harness becomes global, one owned by a session becomes its project's.
 - News from a shell (needs you, finished) is its own, as 1G made it. `inout goto` on one opens its float on it, going to its project first.
 
