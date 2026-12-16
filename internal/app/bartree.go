@@ -5,10 +5,10 @@ package app
 // under whoever started it, and the folds that hide the tabs under one.
 
 import (
-	"github.com/AaronMachin/inout/internal/barorder"
 	"maps"
 	"slices"
-	"strconv"
+
+	"github.com/AaronMachin/inout/internal/barorder"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -21,10 +21,6 @@ const (
 	foldShut = "▸"
 	foldCols = 2
 )
-
-// depthCols is how far the bar indents a tab for each level under its
-// project's root.
-const depthCols = 2
 
 // topLevelHeading is the heading over the bar's tabs at the top level.
 const topLevelHeading = "Top level"
@@ -58,14 +54,6 @@ func (m *Model) treeShown() bool {
 	}
 	return slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.Role != "" })
 }
-
-// backLabel is the bar's first row inside a project, which shows the top
-// level.
-const backLabel = "‹ Back to top level"
-
-// heading is the text of the bar's heading row: the name of the project
-// the bar shows, or "Top level".
-func (m *Model) heading() string { return m.projectName(m.barProject()) }
 
 // projectName is project's name, or "Top level" for "".
 func (m *Model) projectName(project string) string {
@@ -105,10 +93,6 @@ type barPick struct {
 
 // barOnTab reports whether the tab bar's selection is a tab, barSel.
 func (m *Model) barOnTab() bool { return m.barPick == barPick{} }
-
-// backPicked reports whether the bar highlights the Back row: it is the
-// selection in tab bar mode.
-func (m *Model) backPicked() bool { return m.mode == modeTabBar && m.barPick.back }
 
 // barProject is the project whose tabs the bar shows: the one A is
 // browsing while the tab bar is open, otherwise the window's.
@@ -226,17 +210,6 @@ func (m *Model) foldRoom() int {
 		}
 	}
 	return 0
-}
-
-// foldArrow is the arrow before bar tab i, "" for a tab with nothing under it.
-func (m *Model) foldArrow(i int) string {
-	switch {
-	case !m.hasChildren(i):
-		return ""
-	case m.folded[m.tabs[i].ID]:
-		return foldShut
-	}
-	return foldOpen
 }
 
 // barShown is which bar tabs the bar draws: those not under a folded tab.
@@ -383,23 +356,6 @@ func (m *Model) projectOf(id string) string {
 // shows it there (barorder.Number); 0 for a tab in no list.
 func (m *Model) tabNumber(id string) int { return barorder.Number(m.allTabs, m.projects, id) }
 
-// numCols is the width of the bar's highest number: numbers are
-// right-aligned in it, so names line up.
-func (m *Model) numCols() int { return len(strconv.Itoa(len(m.numberedRows()))) }
-
-// barNumber is the number bar tab i, or project's row when project isn't
-// "", has in the list the bar shows; 0 when it isn't there.
-func (m *Model) barNumber(i int, project string) int {
-	want := barorder.Row{Project: project}
-	if project == "" {
-		if i < 0 || i >= len(m.tabs) {
-			return 0
-		}
-		want.Tab = m.tabs[i].ID
-	}
-	return slices.Index(m.numberedRows(), want) + 1
-}
-
 // entryAt is the place in barEntries of the row the tab bar's selection
 // is on (the focused tab's outside it), -1 for the Back row or none.
 func (m *Model) entryAt(entries []barEntry) int {
@@ -411,29 +367,6 @@ func (m *Model) entryAt(entries []barEntry) int {
 		return -1
 	}
 	return slices.IndexFunc(entries, func(e barEntry) bool { return e.project == "" && e.tab == sel })
-}
-
-// projectPicked reports whether the bar highlights project's row: it is
-// the selection in tab bar mode.
-func (m *Model) projectPicked(project string) bool {
-	return m.mode == modeTabBar && project != "" && m.barPick.project == project
-}
-
-// projectWaiting is, of tabs, those in project id ("" the top level):
-// how many wait on A (their Claude needs A, or they flagged A), how many
-// there are, and whether any flagged A.
-func projectWaiting(tabs []protocol.TabInfo, id string) (waiting, count int, look bool) {
-	for _, t := range tabs {
-		if t.ProjectID != id {
-			continue
-		}
-		count++
-		if tabWaiting(t) {
-			waiting++
-		}
-		look = look || t.Look != ""
-	}
-	return waiting, count, look
 }
 
 // tabWaiting reports whether tab t needs A or flagged A.
@@ -569,19 +502,6 @@ func (m *Model) revealTab(id string) {
 		m.rememberState()
 	}
 }
-
-// drawnDepth is how far the full bar indents bar tab i: its depth, less
-// when the bar is too narrow for its name to keep minIndentNameRoom cells.
-func (m *Model) drawnDepth(i int) int {
-	textW := m.barWidth() - 2 - edgeCols
-	numW := m.numCols()
-	room := textW - (numW + 2) - max(m.foldRoom(), 1) - 3 - minIndentNameRoom // 3: an icon and its space
-	return max(min(m.tabs[i].Depth, room/depthCols), 0)
-}
-
-// minIndentNameRoom is the least room a name keeps before the bar indents
-// it less than its depth.
-const minIndentNameRoom = 8
 
 // moveOnto asks the server to move tab id to where tab onto is, as
 // dropping it there does.

@@ -352,8 +352,8 @@ func TestStripTextGolden(t *testing.T) {
 	}
 }
 
-// Review Focus 5: nothing a plugin sends moves the bar's columns or the
-// strip's height.
+// Nothing a plugin sends moves the columns or the bottom bar, which cuts a
+// tab's strip text to stripTextWidth. The server has cut a row's badge.
 func TestBadgeCut(t *testing.T) {
 	cases := map[string]string{
 		"emoji":   "🎉🎉🎉🎉",
@@ -364,38 +364,27 @@ func TestBadgeCut(t *testing.T) {
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) {
 			h := badgeHarness(t)
+			h.m.zoomed = false
+			h.resize(200, 50)
 			tabs := slices.Clone(h.m.tabs)
 			tabs[0].Decorations = []protocol.Decoration{
 				{Plugin: "tally", Slot: "tab.badge", Text: text, Style: "accent"},
 				{Plugin: "tally", Slot: "strip", Text: text + text, Style: "accent"},
 			}
 			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-			if texts, _ := h.m.badges(h.m.tabs[0]); len(texts) != 1 || ansi.StringWidth(texts[0]) > 6 || strings.ContainsAny(texts[0], "\n\x1b") {
-				t.Fatalf("badge %q", texts)
-			}
 			lines := strings.Split(h.plain(), "\n")
-			if len(lines) != 30 {
+			if len(lines) != 50 {
 				t.Fatalf("%d rows", len(lines))
 			}
-			for i, l := range lines[:29] {
-				if w := ansi.StringWidth(l); w != 120 {
+			for i, l := range lines {
+				if w := ansi.StringWidth(l); w != 200 || strings.ContainsAny(l, "\x1b\x07") {
 					t.Fatalf("row %d is %d wide: %q", i, w, l)
 				}
 			}
-			if last := lines[29]; ansi.StringWidth(last) > 120 || strings.ContainsAny(last, "\x1b\x07") {
-				t.Fatalf("strip %q", last)
-			}
-			if st := h.m.stripText(); ansi.StringWidth(ansi.Strip(st)) > 40 {
-				t.Fatalf("strip text %q is %d wide", st, ansi.StringWidth(ansi.Strip(st)))
+			if st := h.m.stripBadges(); len(st) != 1 || ansi.StringWidth(st[0]) > stripTextWidth {
+				t.Fatalf("strip text %q", st)
 			}
 		})
-	}
-	h := badgeHarness(t)
-	tabs := slices.Clone(h.m.tabs)
-	tabs[0].Decorations = []protocol.Decoration{{Slot: "tab.badge", Text: "🎉🎉🎉🎉", Style: "accent"}}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	if texts, _ := h.m.badges(h.m.tabs[0]); texts[0] != "🎉🎉🎉" {
-		t.Fatalf("cut to %q", texts[0])
 	}
 }
 

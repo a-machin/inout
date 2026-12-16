@@ -96,21 +96,6 @@ func barText(h *harness) []string {
 	return out
 }
 
-func TestTabPopupDescribesTheRole(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
-	h.press("ctrl+shift+b")
-	lines := h.m.tabPopupLines(h.m.tabs[1], 1)
-	if !slices.Contains(lines, "Builder: Opus, all tools") {
-		t.Errorf("popup lines %q lack the role", lines)
-	}
-	if last := lines[len(lines)-1]; !strings.Contains(last, "-/+ fold") {
-		t.Errorf("popup keys %q lack folding", last)
-	}
-	if lines := h.m.tabPopupLines(h.m.tabs[3], 3); !slices.Contains(lines, "Started as Builder") {
-		t.Errorf("a role without its line: %q", lines)
-	}
-}
-
 // A save before the server has listed any tab keeps the folds saved.
 func TestFoldsKeptBeforeTabsArrive(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "app.json")

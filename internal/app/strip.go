@@ -152,12 +152,6 @@ func (m *Model) usualStrip() string {
 	return strings.TrimRight(s, " ")
 }
 
-// stripText is the focused tab's plugin strip text (stripBadges),
-// joined with " · ".
-func (m *Model) stripText() string {
-	return strings.Join(m.stripBadges(), lipgloss.NewStyle().Foreground(m.theme.Muted).Render(" · "))
-}
-
 // stripBadges are the focused tab's plugin strip decorations, each cut to
 // stripTextWidth columns with "…" and drawn in its plugin's colour.
 func (m *Model) stripBadges() []string {

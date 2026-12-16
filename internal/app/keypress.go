@@ -2,12 +2,13 @@ package app
 
 import (
 	"cmp"
-	"github.com/AaronMachin/inout/internal/barorder"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/barorder"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -513,17 +514,6 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 		m.mode, m.confirm = m.back, nil
 	}
 	return nil
-}
-
-// enterTabBar gives the tab bar the keys, the selection on the focused tab
-// (or the folded tab it is under).
-func (m *Model) enterTabBar() {
-	if m.zoomed {
-		m.zoomed = false // there's no bar to move through while zoomed
-		m.syncShow()
-	}
-	m.mode, m.barSel, m.barPick, m.foldKey = modeTabBar, m.shownTab(max(m.focusedIndex(), 0)), barPick{}, false
-	m.nav.Reset()
 }
 
 // tabOnlyBarKeys is the tab bar's keys that act on the selected tab, which

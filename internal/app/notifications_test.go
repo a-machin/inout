@@ -23,19 +23,6 @@ func noteAt(day, hour, min int) int64 {
 	return time.Date(2026, 12, day, hour, min, 0, 0, time.UTC).UnixMilli()
 }
 
-// noteList is the mock-up's history, newest first. Tab a, c and d are in the
-// window; "gone" isn't.
-func noteList() []protocol.Notification {
-	return []protocol.Notification{
-		{At: noteAt(3, 10, 4), Tab: "a", Name: "Setup, updates", Emoji: "🔧", Kind: protocol.NotifyNeedsYou, Text: "which distro is home?"},
-		{At: noteAt(3, 9, 58), Tab: "d", Name: "plugins build", Emoji: "🐙", Kind: protocol.NotifyPlugin, Plugin: "Tally", Text: "Test notification from the plugin host with a long line"},
-		{At: noteAt(3, 9, 41), Tab: "c", Name: "cyberpunk game", Emoji: "🧪", Kind: protocol.NotifyDone, Text: "sell screen and playtest fixes"},
-		{At: noteAt(2, 17, 0), Tab: "d", Name: "plugins build", Emoji: "🐙", Kind: protocol.NotifyLook, Text: "Stage 2 merged locally"},
-		{At: noteAt(2, 11, 0), Tab: "gone", Name: "zsh ~/inout", Kind: protocol.NotifyOffer, Text: "docs/roadmap.md"},
-		{At: noteAt(1, 8, 30), Name: "Tally", Kind: protocol.NotifyPlugin, Plugin: "Tally", Text: "no tab at all"},
-	}
-}
-
 // noteTabs are waitTabs with ring buffer's key set, so the list has a key to say.
 func noteTabs() []protocol.TabInfo {
 	tabs := waitTabs()

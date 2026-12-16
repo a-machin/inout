@@ -231,20 +231,6 @@ func (m *Model) barPluginKey(k string) bool {
 	return true
 }
 
-// barPluginKeys is the plugins' tab bar keys that work on tab, as the tab's
-// box lists them ("p keep this ask").
-func (m *Model) barPluginKeys(tab protocol.TabInfo) []string {
-	var out []string
-	for _, c := range m.plugins.Commands {
-		for _, k := range m.keymap.BarKeys(keys.Action(c.ID)) {
-			if m.pluginKeyHolds(tab, c.ID, "bar "+k) {
-				out = append(out, k+" "+m.keymap.BarLabel(keys.Action(c.ID), k))
-			}
-		}
-	}
-	return out
-}
-
 // selectionCommand is the command a plugin's copy mode key k sends the
 // selection to, if k is one.
 func (m *Model) selectionCommand(k string) (protocol.PluginCommand, bool) {

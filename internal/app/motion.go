@@ -9,7 +9,6 @@ package app
 
 import (
 	"context"
-	"image/color"
 	"math"
 	"os"
 	"os/exec"
@@ -299,46 +298,4 @@ func (m *Model) flashDone(old []protocol.TabInfo) {
 			m.flashes[t.ID] = m.now()
 		}
 	}
-}
-
-// flashed is the background for a tab's bar row whose usual one is usual:
-// the done colour at full strength just after it finished, fading back to
-// usual over the end of the flash. A tab Claude flagged keeps its own.
-func (m *Model) flashed(tab protocol.TabInfo, usual color.Color) color.Color {
-	return m.flashMix(tab, m.theme.Done, usual)
-}
-
-// flashedText is the colour for what a tab's bar row draws in the done
-// colour (its "✓ done", the rail's ✓), whose usual one is usual: the bar's
-// background while the row is the done colour at full strength, so it can
-// still be read, fading back to usual with the row.
-func (m *Model) flashedText(tab protocol.TabInfo, usual color.Color) color.Color {
-	return m.flashMix(tab, m.theme.Surface, usual)
-}
-
-// flashMix is during a tab's flash: at the flash's full strength, then
-// fading back to usual; usual when the tab isn't flashing.
-func (m *Model) flashMix(tab protocol.TabInfo, during, usual color.Color) color.Color {
-	at, ok := m.flashes[tab.ID]
-	if !ok || tab.Look != "" || !m.motionOn() {
-		return usual
-	}
-	e := m.now().Sub(at)
-	switch {
-	case e < 0 || e >= flashFor:
-		return usual
-	case e < flashFor-flashFade:
-		return during
-	}
-	return blend(during, usual, float64(e-(flashFor-flashFade))/float64(flashFade))
-}
-
-// blend is a mixed with b: f of b, the rest a.
-func blend(a, b color.Color, f float64) color.Color {
-	ar, ag, ab, _ := a.RGBA()
-	br, bg, bb, _ := b.RGBA()
-	mix := func(x, y uint32) uint8 {
-		return uint8(math.Round((float64(x>>8)*(1-f) + float64(y>>8)*f)))
-	}
-	return color.RGBA{R: mix(ar, br), G: mix(ag, bg), B: mix(ab, bb), A: 0xff}
 }
