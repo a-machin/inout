@@ -86,7 +86,7 @@ func (m *Model) pluginCommand(id string) (protocol.PluginCommand, bool) {
 
 // pluginKeyHolds reports whether command id may run from the key just
 // pressed, on tab: its own contexts and that key's entry's hold. entry is
-// the key as the manifest writes it ("ctrl+shift+y", "prefix T", "bar p").
+// the key as the manifest writes it ("ctrl+shift+y", "prefix T").
 // Other keys of the command don't count. A key the settings moved has no
 // entry, so only the command's contexts apply.
 func (m *Model) pluginKeyHolds(tab protocol.TabInfo, id, entry string) bool {

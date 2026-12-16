@@ -60,16 +60,15 @@ const (
 	// server closes the popup in every other window.
 	TypePopupAnswer = "popup-answer"
 	// TypeCommand runs a plugin's command: Name (the command's id) and Tab
-	// (the tab A was on, or the tab highlighted in the tab bar for a tab
-	// bar key). From a copy mode selection key it also has Text (the
-	// selection) and Source (where it came from: the tab's running command,
+	// (the tab A was on). From a copy mode selection key it also has Text
+	// (the selection) and Source (where it came from: the tab's running command,
 	// else its name). A command that shows a panel is never sent as one:
 	// the app sends a panel message for it.
 	TypeCommand = "command"
 	// TypePanel, app to server, is the window's state for one plugin panel
-	// each time it changes: Name (the panel's id), Open (docked here) and
-	// Focus (it has the keys). Server to app (so it is also a server
-	// message) it docks, undocks or focuses the panel as it says, with Tab
+	// each time it changes: Name (the panel's id), Open (its float is up
+	// here) and Focus (it has the keys). Server to app (so it is also a server
+	// message) it opens, closes or focuses the panel as it says, with Tab
 	// the panel's tab once it has one.
 	TypePanel = "panel"
 	// TypeCall is a one-shot request from a command (inout hook, look, and
@@ -129,13 +128,13 @@ const (
 	// not empty, and refused when another project that isn't archived has
 	// that name.
 	TypeRenameProject = "rename-project"
-	// TypeHarness, from a window, opens the harness for its drop-down,
+	// TypeHarness, from a window, opens the harness for its float,
 	// starting it fresh when it has been idle (ID pairs the reply). With
 	// Project set it opens that project's main agent instead, with none of
 	// the harness's fresh-start rules (a project with no main agent gets
-	// the harness). The
-	// reply has the same type, with Tab the harness's id, and only comes
-	// once the harness is ready to show; an error says why there is none.
+	// the harness). The reply has the same type, with Tab the harness's
+	// id, and only comes once the harness is ready to show; an error says
+	// why there is none.
 	TypeHarness = "harness"
 	// TypeForum moves the window to project Project's forum tab, opening
 	// it when it isn't open; an error (ID pairs it) says why it couldn't.
@@ -267,15 +266,15 @@ type Message struct {
 	// (a click that went to a tab), so the server counts the window as the
 	// one last used, as it does for a key.
 	Input bool `json:"input,omitempty"`
-	// Covered, in show, says a page of the window's own (the home page,
-	// the settings page) covers the focused tab: the server keeps it at
+	// Covered, in show, says a page of the window's own (the settings
+	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen). In new, it is the tab to open the new
 	// one after, when that isn't the window's focused tab (the tab under
-	// the harness's drop-down).
+	// the harness's float).
 	Tab string `json:"tab,omitempty"`
 
 	// key
@@ -366,7 +365,7 @@ type Message struct {
 	Tabs     []TabInfo     `json:"tabs,omitempty"`
 	Projects []ProjectInfo `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
-	// Topbar is the plugins' items in the top bar, with a tabs message, in
+	// Topbar is the plugins' topbar items, with a tabs message, in
 	// the order the plugins were installed.
 	Topbar []Decoration `json:"topbar,omitempty"`
 
@@ -706,9 +705,8 @@ type PluginCommand struct {
 	Stopped    bool     `json:"stopped,omitempty"`
 }
 
-// PluginKey is a key that runs a plugin command: a key name, "prefix " and
-// one, or "bar " and one for the tab bar. When is the key's contexts joined
-// with its command's, Group the group of InOut's it shows in ("" for
+// PluginKey is a key that runs a plugin command: a key name, or "prefix "
+// and one. When is the key's contexts joined with its command's, Group the group of InOut's it shows in ("" for
 // Plugins) and Label its short label ("" for the command's title).
 type PluginKey struct {
 	Key     string   `json:"key"`

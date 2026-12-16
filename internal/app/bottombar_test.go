@@ -315,7 +315,7 @@ func barGolden(t *testing.T, h *harness, name string) {
 }
 
 // A left press on a plugin's topbar badge in the bottom bar runs its
-// command, as the old top bar's items did, and focus stays where it was;
+// command, and focus stays where it was;
 // a strip badge has no command and does nothing.
 func TestClickTopbarBadgeRunsCommand(t *testing.T) {
 	h := shellWindow(t)

@@ -183,7 +183,7 @@ func (h *harness) update(msg tea.Msg) tea.Cmd {
 }
 
 // answerMoves moves the window as the server does for the next, previous
-// and go-to-number messages it sent: through the bar's tabs in order,
+// and go-to-number messages it sent: through the tabs in order,
 // going round at the ends.
 func (h *harness) answerMoves() {
 	h.srv.mu.Lock()
@@ -652,7 +652,7 @@ func TestSmallWindows(t *testing.T) {
 				}
 			}
 			if strings.Contains(h.plain(), "idle") {
-				t.Errorf("%v: drew the tab bar:\n%s", size, h.plain())
+				t.Errorf("%v: drew the columns:\n%s", size, h.plain())
 			}
 			h.press("esc")
 		}

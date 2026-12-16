@@ -57,7 +57,7 @@ func (m *Model) View() tea.View {
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)
 	if m.mode == modeProjectPicker {
-		// As the tab history: over the tab, or the home page.
+		// As the tab history: over the tab.
 		if box, x, y := m.pickerBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}

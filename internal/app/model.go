@@ -30,7 +30,7 @@ type Options struct {
 	Settings settings.Settings
 	// Connect makes a new connection when the server goes away.
 	Connect func(context.Context) (Server, error)
-	// Home is the user's home folder, shown as ~ in the tab bar.
+	// Home is the user's home folder, shown as ~ in a folder.
 	Home string
 	// Notice is shown in the strip until the first key (a broken settings file).
 	Notice string
@@ -210,7 +210,7 @@ type Model struct {
 	offerDone map[string]bool    // offers picked here or in another window
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
-	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
+	topbar     []protocol.Decoration // plugins' topbar items, as the last tabs message gave them
 
 	notes          *notesOverlay                 // the notification list, while it shows
 	pins           *pinList                      // the pins list, while it shows
@@ -637,7 +637,7 @@ func (m *Model) tabOrigin() (x, y int) {
 }
 
 // syncShow tells the server what the window shows when it is not what the
-// last show said: after rail or zoom changed the tab area, or the float
+// last show said: after a resize or zoom changed the tab area, or the float
 // came or went.
 func (m *Model) syncShow() {
 	if m.w == 0 || m.h == 0 {

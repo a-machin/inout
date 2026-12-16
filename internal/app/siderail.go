@@ -192,7 +192,7 @@ func (m *Model) railPress(c tea.MouseClickMsg) (tea.Cmd, bool) {
 	switch m.mode {
 	case modeTab, modeCopy, modePrefix:
 	default:
-		return nil, true // a rename in the bar waits for its keys
+		return nil, true // a rename waits for its keys
 	}
 	if c.Button != tea.MouseLeft {
 		return nil, true

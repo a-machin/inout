@@ -201,8 +201,8 @@ var SettingTypes = []string{"bool", "choice", "number", "text"}
 // Limits on a space.
 const maxSpaceTitle = 20
 
-// Panel is a program docked beside a tab. PerWindow runs it once for each
-// window that docks it, rather than once shared by every window.
+// Panel is a program shown in a float. PerWindow runs it once for each
+// window that opens it, rather than once shared by every window.
 type Panel struct {
 	ID        string   `toml:"id"`
 	Title     string   `toml:"title"`

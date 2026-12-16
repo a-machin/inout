@@ -3,7 +3,7 @@ package app
 // This file is column 1's rows as data: what the Projects block lists, in
 // order, with each row's counts, and the counts the Everything block heads
 // itself with. The blocks draw from it, and so does the strip a narrow
-// window has in their place (2I).
+// window has in their place.
 
 import (
 	"image/color"

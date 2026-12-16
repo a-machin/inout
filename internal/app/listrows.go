@@ -2,7 +2,7 @@ package app
 
 // This file builds column 2's rows: one list of listRow for the project
 // view, the top level and Everything, which the block's keys, mouse and
-// drawing (and the narrow strip, 2I) all read, so order, numbering and
+// drawing (and the narrow strip) all read, so order, numbering and
 // what can be selected are worked out in one place.
 
 import (
@@ -22,8 +22,8 @@ import (
 // listRowKind is what a listRow is.
 type listRowKind int
 
-// The kinds of row. (They carry an lr prefix: rowText and rowHeading are
-// already the settings page's and the old tab bar's.)
+// The kinds of row. (They carry an lr prefix: rowHeading is already the
+// settings page's.)
 const (
 	lrText    listRowKind = iota // plain text; selected only when Selectable (the Floating space row)
 	lrHarness                    // ✳ Harness

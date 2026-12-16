@@ -331,7 +331,7 @@ func (s *Server) registerDecorationMethods() {
 	}
 }
 
-// decorateWindow sets (or clears) plugin c's item in the top bar. The slot
+// decorateWindow sets (or clears) plugin c's topbar item. The slot
 // is the window's, so it takes no tab, and a command it names must be one
 // of the plugin's own.
 func (s *Server) decorateWindow(c plugin.Caller, cp *plugin.Plugin, tab string, d protocol.Decoration) (any, error) {

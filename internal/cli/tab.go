@@ -124,7 +124,7 @@ func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	}
 	tab, ok := callerTab(env)
 	if !ok {
-		return fail("not running in an InOut tab, so there's no tab bar to open it in")
+		return fail("not running in an InOut tab, so there's no window to open it in")
 	}
 	var id string
 	if err := ask("new-tab", tab, a, &id); err != nil {
@@ -232,7 +232,7 @@ func tabReopen(args []string, stdout, stderr io.Writer, env func(string) string)
 	}
 	tab, ok := callerTab(env)
 	if !ok {
-		return fail("not running in an InOut tab, so there's no tab bar to open it in")
+		return fail("not running in an InOut tab, so there's no window to open it in")
 	}
 	var got struct {
 		ID       string `json:"id"`

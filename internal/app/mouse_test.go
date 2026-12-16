@@ -144,7 +144,7 @@ func inPalette(t *testing.T, h *harness, text string) (int, int) {
 	return 0, 0
 }
 
-// Tab bar Enter is A's input, even onto the tab already shown. Going to a
+// Going to a tab is A's input, even onto the tab already shown: going to a
 // tab by its number (the prefix and 2), next and previous go to the tab as
 // input, so the server counts this window as the one A used.
 func TestKeyGoToSendsInput(t *testing.T) {

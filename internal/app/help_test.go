@@ -188,7 +188,7 @@ func TestHelpOpensFromPrefixAndPalette(t *testing.T) {
 			t.Errorf("%v: bottom edge %q", open, bottom)
 		}
 		if !strings.Contains(rows[0], "zsh") {
-			t.Errorf("%v: the tab bar doesn't show under the pop-up: %q", open, rows[0])
+			t.Errorf("%v: the columns don't show under the pop-up: %q", open, rows[0])
 		}
 	}
 }

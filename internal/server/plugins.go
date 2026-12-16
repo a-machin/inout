@@ -925,8 +925,8 @@ func (s *Server) panelGone(id, of string) {
 
 // panel is window c's state for one panel (a panel message). The plugin
 // hears what changed: panel/opened, panel/closed or panel/focused. A panel
-// docked here starts its tab if it isn't running, and the window is sent
-// the tab once there is one. A per-window panel undocked here has its tab
+// opened here starts its tab if it isn't running, and the window is sent
+// the tab once there is one. A per-window panel closed here has its tab
 // closed.
 func (c *client) panel(m protocol.Message) {
 	s := c.srv

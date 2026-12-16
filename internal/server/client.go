@@ -46,7 +46,7 @@ type client struct {
 	focused string
 	newFrom map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
 	shown   bool              // it has said what it shows
-	// base is the tab the window shows full size, under any drop-down or
+	// base is the tab the window shows full size, under any
 	// float: the first its last show named, or the one it was moved to.
 	base string
 	// leftCols and leftRows are the size it showed the tab it last left for
@@ -275,7 +275,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		// From the tab the window named (the one under the harness's
-		// drop-down), else the tab A is on (under any float), in the
+		// float), else the tab A is on (under any float), in the
 		// folder of the one named or focused.
 		from, on := c.focusedNow(), c.onNow()
 		if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
@@ -1249,7 +1249,7 @@ func (c *client) openNotes(m protocol.Message) {
 	}
 }
 
-// harness opens the harness for the window's drop-down (see openHarness)
+// harness opens the harness for the window's float (see openHarness)
 // and only then tells the window which tab it is, so the window never
 // shows it before it is ready. With m.Project set it is that project's
 // main agent instead, already running, so none of the harness's

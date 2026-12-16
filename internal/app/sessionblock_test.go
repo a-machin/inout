@@ -629,7 +629,7 @@ func TestOpenLinkOutsideUpdate(t *testing.T) {
 	}
 }
 
-// highlight stands in for column 2's cursor row (1D's Highlighted).
+// highlight stands in for column 2's cursor row (listBlock.Highlighted).
 func highlight(t *testing.T, tab string, harness bool) {
 	t.Helper()
 	was := highlighted

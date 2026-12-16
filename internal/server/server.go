@@ -346,7 +346,7 @@ type Server struct {
 	tabsMu    sync.Mutex
 	pluginsMu sync.Mutex
 
-	// docked is each window's plugin panels, as it last said (by panel id),
+	// docked is each window's open plugin panels, as it last said (by panel id),
 	// and closingPanels the panel tabs the server is closing itself; both
 	// under mu. panelTabs is each panel tab's PanelOf as the last event
 	// left them, touched only by the event reader. panelMu is held while a

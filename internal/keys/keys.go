@@ -97,7 +97,7 @@ const (
 // keys.Nav reads), given to the focused block's Do. A block that doesn't
 // take one leaves it to the shell: list-down and list-up at the end of a
 // list move focus to the block below or above, list-back goes back to the
-// terminal, and an action phase 1 hasn't built yet shows a notice saying so.
+// terminal, and another block's key does nothing.
 const (
 	ListDown   Action = "list-down"   // j, down (with a count)
 	ListUp     Action = "list-up"     // k, up
@@ -119,7 +119,7 @@ const (
 const MoveItem = MoveTab // m
 
 // listKeys is the keys inside a list block that aren't moves. m, x and r
-// are today's move, close and rename; J and K move the tab, as
+// are the move, close and rename of after the prefix; J and K move the tab, as
 // ctrl+alt+arrows do. 1-9 are added by List.
 var listKeys = map[string]Action{
 	"enter": ListOpen, "space": ListFold, "esc": ListBack, "q": ListBack,

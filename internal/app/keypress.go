@@ -561,8 +561,8 @@ func (m *Model) goToTab(id string) {
 	m.focusAsInput(id)
 }
 
-// landProject goes into project id, onto its first tab in the bar's
-// order; a project with no tabs has the server switch the window to it.
+// landProject goes into project id, onto the first of its tabs in
+// their order; a project with no tabs has the server switch the window to it.
 func (m *Model) landProject(id string) {
 	if tabs, _ := barorder.Tabs(m.allTabs, id); len(tabs) > 0 {
 		m.goToTab(tabs[0].ID)
