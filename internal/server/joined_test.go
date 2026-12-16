@@ -272,6 +272,12 @@ func (j *joined) size(w, h int) { j.give(tea.WindowSizeMsg{Width: w, Height: h})
 
 func (j *joined) ctrl(code rune) { j.give(tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl}) }
 
+// shells opens the floating space from the palette, its only way in.
+func (j *joined) shells() {
+	j.give(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl | tea.ModAlt})
+	j.typed("Floating space\r")
+}
+
 func (j *joined) typed(s string) {
 	for _, r := range s {
 		if r == '\r' {
@@ -401,7 +407,7 @@ type joinedCase struct {
 
 var joinedCases = []joinedCase{
 	{name: "exit in a scratch shell", run: func(j *joined, d time.Duration) []standing {
-		j.ctrl('\\')
+		j.shells()
 		j.opened()
 		time.Sleep(d)
 		j.typed("exit\r")
@@ -461,7 +467,7 @@ var joinedCases = []joinedCase{
 		}
 		eventually(j.t, 5*time.Second, "the harness to go", func() bool { return j.ts.harnessID() == "" && !j.listed.Load() })
 		j.settle(40 * time.Millisecond)
-		j.ctrl('\\')
+		j.shells()
 		time.Sleep(d)
 		return []standing{{project: "pc", float: j.opened()}}
 	}},
@@ -509,7 +515,7 @@ var joinedCases = []joinedCase{
 		return j.newTab()
 	}},
 	{name: "a float come and gone in an empty project, then a new tab", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
-		j.ctrl('\\')
+		j.shells()
 		j.opened()
 		j.do(func() tea.Cmd { return j.m.CloseFloat() })
 		time.Sleep(d)
@@ -552,6 +558,17 @@ var joinedCases = []joinedCase{
 		time.Sleep(d)
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
+	{name: "the main harness's row", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
+		j.do(func() tea.Cmd { return j.m.GoToFixed("", "harness") })
+		eventually(j.t, 5*time.Second, "the harness in the main area", func() bool { w := j.window(); return w.tab != "" && w.tab == j.ts.harnessID() })
+		return []standing{{tab: j.ts.harnessID()}}
+	}},
+	{name: "the main harness's row, then b1", run: func(j *joined, d time.Duration) []standing {
+		j.do(func() tea.Cmd { return j.m.GoToFixed("", "harness") })
+		time.Sleep(d)
+		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
+		return []standing{{tab: j.ids["b1"], project: "pb"}}
+	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
 		j.restart()
 		return []standing{{project: "pc"}}
@@ -565,7 +582,7 @@ var joinedCases = []joinedCase{
 		return []standing{{project: "pc"}}
 	}},
 	{name: "the server restarts under a scratch shell", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {
-		j.ctrl('\\')
+		j.shells()
 		j.opened()
 		j.restart()
 		time.Sleep(d)

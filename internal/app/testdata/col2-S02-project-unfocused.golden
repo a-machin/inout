@@ -3,9 +3,9 @@
 │ Nothing waiting on you       ││ Harness: PR 65 review answered;   ││                                                                                                                                 │
 ╰──────────────────────────────╯│ waiting on the 1C prompt to finis…││                                                                                                                                 │
 ╭ PROJECTS ───────────── n new ╮│ ◌1                                ││                                                                                                                                 │
-│ 1 ✳ Harness            ^space││ ✳ Harness                    ^⇧s ✓││                                                                                                                                 │
-│ ⌂ Top level                  ││ # Forum · decision: idle timeout …││                                                                                                                                 │
-│ ▾ control-plane              ││ ☐ Board                          –││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
+│ ⌂ Top level                  ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
+│ ▾ control-plane              ││ ☐ Board                       ^b B││                                                                                                                                 │
 │▎  2 SD-616 Session policy  ◌1││ SESSIONS 7                  ^t new││                                                                                                                                 │
 │                              ││▎1 Session policy prompt 1C     ◌3h││                                                                                                                                 │
 │                              ││ 2 Expired sign-in prompt 1B      ✓││                                                                                                                                 │
@@ -35,16 +35,16 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ Session policy prompt 1C          ││                                                                                                                                 │
 │                              ││ ◌ working 3h                      ││                                                                                                                                 │
+│                              ││ No summary yet                    ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│ o notes · x close                 ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
 j/k switch · ⏎ into list · esc back to terminal                      ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -125,11 +125,11 @@ func TestANewTabTakesTheKeys(t *testing.T) {
 func TestANewTabTakesTheKeysFromAFloat(t *testing.T) {
 	for name, way := range asksForATab {
 		for over, open := range map[string]func(h *harness){
-			"a harness": func(h *harness) { h.m.OpenHarness("") },
+			"a harness": func(h *harness) { h.m.OpenScope(GlobalFloat, "harness") },
 			"the floating space": func(h *harness) {
 				h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pb",
 					Tabs: append(finished(), protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatOf: "hm"})})
-				h.press("ctrl+\\")
+				h.space()
 			},
 		} {
 			if name == "ctrl+t" && over == "the floating space" {
@@ -277,11 +277,6 @@ func TestANewProjectsHarnessGetsWhatsTypedForIt(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "bm", Focused: "bm"})
 	h.tabs(projects, tabs, "bm")
 	h.typed("hi")
-	harness := h.srv.last(t, protocol.TypeHarness)
-	if to := typedFor(h.srv.take()); len(to) != 0 {
-		t.Fatalf("before its harness was up, %v was sent", to)
-	}
-	answerHarness(h, harness, "bm")
 	if to := typedFor(h.srv.take()); len(to) != 1 || to["bm"] != "xahi" {
 		t.Errorf("what was typed went to %v, want xahi to its harness", to)
 	}
@@ -480,7 +475,6 @@ func TestANewProjectIsTheOneAsked(t *testing.T) {
 	h.tabs(projects, tabs, "bm")
 	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "bm"})
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "bm", Focused: "bm"})
-	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "bm")
 	if to := typedFor(h.srv.take()); len(to) != 1 || to["bm"] != "xa" {
 		t.Errorf("what was typed went to %v, want xa to bm", to)
 	}
@@ -494,7 +488,7 @@ func TestAFloatingShellIsTheOneAsked(t *testing.T) {
 	for _, old := range []bool{false, true} {
 		h := listWindow(t, "b1")
 		h.srv.silent, h.srv.old = true, old
-		h.press("ctrl+\\")
+		h.space()
 		ask := h.srv.last(t, protocol.TypeNew).ID
 		typeText(h, "ls")
 		bring(h, shell("other"))
@@ -513,7 +507,7 @@ func TestAFloatingShellIsTheOneAsked(t *testing.T) {
 	// One that ends at once closes the space, and says so.
 	h := listWindow(t, "b1")
 	h.srv.silent = true
-	h.press("ctrl+\\")
+	h.space()
 	h.server(protocol.Message{Type: protocol.TypeNew, ID: h.srv.last(t, protocol.TypeNew).ID, Tab: "gone"})
 	if h.m.shell.float != nil || h.m.notice != newTabEnded+". "+typeAgain {
 		t.Errorf("float %v, saying %q", h.m.shell.float, h.m.notice)

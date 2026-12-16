@@ -129,7 +129,7 @@ func (b *everythingBlock) rows(m *Model) []evRow {
 		rows = append(rows, evRow{
 			kind: evWaiting, id: s.tab.ID,
 			lead:  []seg{{text: s.glyph + " ", fg: t.NeedsYou}},
-			name:  seg{text: nameAndProject(m.waitingName(s.tab), m.projectName(s.tab.ProjectID), room), fg: t.Text},
+			name:  seg{text: m.waitingText(s.tab, room), fg: t.Text},
 			right: []seg{{text: age, fg: t.Muted}},
 		})
 	}
@@ -221,16 +221,17 @@ func (m *Model) waitingSessions() []waitingSession {
 	return out
 }
 
-// waitingName is tab t's name in the block: Harness for the top level's,
-// main for a project's main agent, as column 2 lists them.
-func (m *Model) waitingName(t protocol.TabInfo) string {
+// waitingText is tab t's name and project in w cells, a harness called
+// what column 2 calls it. A harness's project gives way down to a letter
+// before its name does, so the row still says which harness it is.
+func (m *Model) waitingText(t protocol.TabInfo, w int) string {
 	switch {
 	case !m.isHarness(t):
-		return cleanLine(t.Name)
+		return nameAndProject(cleanLine(t.Name), m.projectName(t.ProjectID), w, 8)
 	case t.ProjectID == "":
-		return "Harness"
+		return mainHarnessName
 	}
-	return "main"
+	return nameAndProject(projectHarnessName, m.projectName(t.ProjectID), w, 1)
 }
 
 // isHarness reports whether tab t is the main harness or a project's.
@@ -242,10 +243,9 @@ func (m *Model) isHarness(t protocol.TabInfo) bool {
 }
 
 // nameAndProject is "name · project" in w cells: the project gives way
-// first, down to its first letters as the boards have it ("paas-cod"),
-// then the name.
-func nameAndProject(name, project string, w int) string {
-	const least = 8
+// first, down to its first least letters as the boards have it
+// ("paas-cod"), then the name.
+func nameAndProject(name, project string, w, least int) string {
 	if over := ansi.StringWidth(name+" · "+project) - w; over > 0 {
 		pw := ansi.StringWidth(project)
 		project = ansi.Truncate(project, max(pw-over, min(pw, least)), "")
@@ -358,8 +358,8 @@ func (b *everythingBlock) open(m *Model, r evRow) tea.Cmd {
 }
 
 // goToWaiting goes to session id in its own project, so column 2 shows what
-// is around it, and gives it the keys. A harness is opened as one, and a
-// shell of the floating space in the space.
+// is around it, and gives it the keys. A harness shows in the main
+// area, as from its own row, and a shell of the floating space in the space.
 func (m *Model) goToWaiting(id string) tea.Cmd {
 	if tabIndex(m.FloatingSpaceTabs(), id) >= 0 {
 		return m.goToWaitingTab(id)
@@ -369,11 +369,8 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 		return nil
 	}
 	if m.isHarness(t) {
-		cmd := m.OpenHarness(t.ProjectID)
-		if m.openHarnessFloat() != nil {
-			m.hideNotifications()
-		}
-		return cmd
+		m.hideNotifications()
+		return m.GoToFixed(t.ProjectID, "harness")
 	}
 	m.shell.scope = ScopeProject
 	cmd := m.SelectTab(id)

@@ -135,9 +135,9 @@ type Model struct {
 	pickedID   string             // the id of the message asking for it
 	rejoinID   string             // the pickedID sent on connecting again
 	askSeq     int                // numbers the messages asking for a project or a forum
-	forumAsked string             // the id of the message asking for a forum, board or notes, while the window waits to be there
+	forumAsked string             // the id of the message asking for a forum, board, notes or the main harness, while the window waits to be there
 	forumAt    time.Time          // when it was sent
-	forumKind  string             // which of the three it is
+	forumKind  string             // which of those it is
 	forumOf    string             // whose
 	forumTaken bool               // the server has named another tab since: what A types is still for the forum
 	rejoining  bool               // a new connection hasn't said which project the window is in
@@ -146,7 +146,9 @@ type Model struct {
 	notesFloat   string               // what notesOnFloat last saw in the open float
 	spaceClosing map[string]time.Time // the floating space's tabs being closed, since when
 
-	harnessSeq int // numbers the harness messages
+	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs
+
+	lastFloatTab map[string]string // the tab each project's float was last on, and the global one's under "|"
 
 	mode       mode
 	prefixSeq  int  // which prefix press a popup timer belongs to
@@ -173,6 +175,7 @@ type Model struct {
 	tabLeft     bool // A has gone elsewhere since asking
 	answered    bool // the server has said which tab an ask got
 	lateTicking bool
+	slowTicking bool // harnessSlowMsg is on its way
 	newSeq      int
 	notice      string
 
@@ -355,7 +358,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case serverMsg, reconnectedMsg:
 		m.keysGone(was)
 	}
-	late := m.lateTick()
+	late, slow := m.lateTick(), m.slowTick()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
@@ -365,7 +368,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncCovered()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, late, typed, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, slow, typed, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -375,7 +378,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.w, m.h = msg.Width, msg.Height
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
-		m.hideHarnessIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
 		m.sendShow()
@@ -444,9 +446,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.mode, m.confirm = modeTab, nil
 		default: // the tab, or the prefix pending, which the paste cancels
 			m.mode, m.popupShown = modeTab, false
-			if m.floatPaste(msg.Content) {
+			if took, cmd := m.floatPaste(msg.Content); took {
 				m.nowTyping("")
-				break // the float's tab's, or nowhere under a float
+				return cmd // the float's tab's or page's, or nowhere under a float
 			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's
@@ -456,7 +458,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 			m.toLive()
 			m.nowTyping("")
-			if !m.nothingOpenTerm() { // nothing open: never another project's session
+			if !m.keysNowhere() { // nothing open: never another project's session
 				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
 			}
 		}
@@ -500,10 +502,14 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.list.reconnected()
+		m.recordReconnected()
 		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
 			f.set(m, f.back) // what it asked for isn't coming
 		}
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
+			if s, is := f.(*scopeFloat); is {
+				return s.ask != "" // it may have no tab to wait for
+			}
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
@@ -566,6 +572,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.awaitOver(msg)
 	case tabLateMsg:
 		m.lateTicking = false // giveUpLate does the rest, after every message
+	case harnessSlowMsg:
+		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
 	case searchFollowMsg:
@@ -795,7 +803,7 @@ func (m *Model) focusAsInput(id string) {
 }
 
 // focusedIndex is the focused tab's place in m.tabs, or -1 when it isn't
-// in them (none focused, or another project's harness open over it).
+// in them (none focused, or one of another project's).
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 }

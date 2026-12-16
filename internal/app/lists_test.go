@@ -73,7 +73,7 @@ func (h *harness) follow(tabs []protocol.TabInfo) []protocol.Message {
 		case protocol.TypeShow:
 			p := ""
 			for _, t := range tabs {
-				if t.ID == msg.Focused {
+				if t.ID == baseOf(msg) {
 					p = t.ProjectID
 				}
 			}
@@ -194,8 +194,8 @@ func TestJKInListSwitchesSession(t *testing.T) {
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "fa", "k onto # Forum")
 	h.press("k")
-	h.srv.none(t, protocol.TypeHarness)
-	wantOn(t, h, "pa", "fa", "k onto ✳ Harness")
+	h.follow(listTabs)
+	wantOn(t, h, "pa", "am", "k onto ✳ Harness")
 	h.press("j", "j", "j", "j", "j")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a1", "j to the last session")
@@ -263,23 +263,25 @@ func TestEverythingPicksEverythingView(t *testing.T) {
 	wantFocus(t, h, BlockList, "j past the last row")
 }
 
-func TestEnterOnHarnessRowDropsMainHarness(t *testing.T) {
+func TestEnterOnHarnessRows(t *testing.T) {
+	// Column 1's ✳ Harness is the main one, which the server gets ready.
 	h := listWindow(t, "a1")
-	h.press("ctrl+shift+h", "ctrl+shift+h", "g", "g")
-	h.srv.none(t, protocol.TypeHarness)
-	h.press("enter")
-	if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "" {
+	h.press("ctrl+shift+h", "ctrl+shift+h", "g", "g", "enter")
+	ask := h.srv.last(t, protocol.TypeHarness)
+	if ask.Project != "" {
 		t.Fatalf("enter on column 1's ✳ Harness asked for %q, want the main harness", ask.Project)
 	}
+	answerHarness(h, ask, "h")
+	h.follow(listTabs)
+	wantOn(t, h, "", "h", "enter on column 1's ✳ Harness")
+	wantFocus(t, h, BlockTerminal, "enter on column 1's ✳ Harness")
 
-	// Column 2's ✳ Harness is the project's.
+	// Column 2's is the project's.
 	h = listWindow(t, "a1")
-	h.press("ctrl+shift+b", "g", "g")
+	h.press("ctrl+shift+b", "g", "g", "enter")
 	h.srv.none(t, protocol.TypeHarness)
-	h.press("enter")
-	if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "pa" {
-		t.Fatalf("enter on column 2's ✳ Harness asked for %q, want Alpha", ask.Project)
-	}
+	wantOn(t, h, "pa", "am", "enter on column 2's ✳ Harness")
+	wantFocus(t, h, BlockTerminal, "enter on column 2's ✳ Harness")
 }
 
 // Review Focus 1: a window resized so the Session block isn't shown moves

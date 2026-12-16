@@ -149,7 +149,7 @@ func TestMovePicker(t *testing.T) {
 		wantFocus(t, h, BlockList, fmt.Sprint(ks))
 	}
 
-	for _, row := range []string{"Harness", "# Forum", "Board", "SESSIONS"} {
+	for _, row := range []string{"Project harness", "# Forum", "Board", "SESSIONS"} {
 		h := moveWindow(t, "5K1")
 		cursorTo(t, h, row)
 		h.press("m")
@@ -325,15 +325,16 @@ func TestMoveTabActionOpensPicker(t *testing.T) {
 
 // The server allows a project one main agent, so moving one (or a session
 // with one under it) offers only where there's none: a new project comes
-// with its own.
+// with its own. The open one's key says it's always there.
 func TestMovePickerMainAgent(t *testing.T) {
 	h := moveWindow(t, "m")
 	msg := moveTabs(h, moveProjects())
 	msg.Tabs = append(msg.Tabs, protocol.TabInfo{ID: "m2", Key: "main", Name: "main", Kind: "claude", ProjectID: "sd616"})
 	h.server(msg)
 	h.m.Focus(BlockTerminal)
-	h.press("ctrl+b", "m", "s", "d")
-	wantPicker(t, h, "m on a main agent", "/ sd▏", "control-plane", "SD-478 PR 65 review", "No repo", "SD-478/SD-887 tickets")
+	h.m.OpenMovePicker("m", 5)
+	h.press("s", "d")
+	wantPicker(t, h, "a main agent", "/ sd▏", "control-plane", "SD-478 PR 65 review", "No repo", "SD-478/SD-887 tickets")
 }
 
 // The window's own keys work over the picker, and a refusal shows as any
@@ -468,7 +469,7 @@ func TestMovePickerScrolls(t *testing.T) {
 		h.plain()
 	}
 	h.press("m")
-	if l := h.m.shell.list; l.cursor < l.top || l.cursor >= l.top+36 {
+	if l := h.m.shell.list; l.cursor < l.top || l.cursor >= l.top+listHeight(h) {
 		t.Errorf("m left its row %d off screen (top %d)", l.cursor, l.top)
 	}
 	if r := h.m.slotRect(h.m.OpenFloatNow()); r.H != 14 || r.Y+r.H > 50 {

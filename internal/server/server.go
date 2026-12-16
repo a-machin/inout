@@ -526,6 +526,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
+	s.registerSessionNotesCalls()
 	s.registerHarnessCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
@@ -1034,7 +1035,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
-			Branch: tab.Branch, Record: tab.Session}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}
@@ -1051,6 +1052,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		if r.Kind != "notes" { // a tab, whatever its record says for older builds
 			info.Space = r.Space
 		}
+		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""

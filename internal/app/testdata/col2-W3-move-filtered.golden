@@ -3,9 +3,9 @@
 │ ● Esc back to Cl… · Decision ││ Harness: 9 of 12 workstreams done.││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and…││                                                                                                                                 │
 ╭ PROJECTS ───────────── n new ╮│ ◌3 ●1 ◆2                          ││                                                                                                                                 │
-│ 1 ✳ Harness            ^space││ ✳ Harness                  ^⇧s ◌4m││                                                                                                                                 │
-│ ⌂ Top level                  ││ # Forum                          –││                                                                                                                                 │
-│ ▾ inout                    ●1││ ☐ Board                          –││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│ ⌂ Top level                  ││ # Forum                       ^b f││                                                                                                                                 │
+│ ▾ inout                    ●1││ ☐ Board                       ^b B││                                                                                                                                 │
 │▎  2 Decisions revamp    ◌3 ●1││ SESSIONS 10                 ^t new││                                                                                                                                 │
 │   3 InOut                    ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
 │ ▾ control-plane              ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
@@ -35,16 +35,16 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 5K1 Text box                      ││                                                                                                                                 │
 │                              ││ ◌ working 2m                      ││                                                                                                                                 │
+│                              ││ No summary yet                    ││                                                                                                                                 │
 │                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│ o notes · x close                 ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
 ↑/↓ choose · ⏎ move · esc cancel                                     ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

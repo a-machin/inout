@@ -61,6 +61,7 @@ func TestPrefixLetters(t *testing.T) {
 	}{
 		"space": {TopHarness, GroupGlobal}, "S": {Harness, GroupProject}, "B": {Board, GroupProject},
 		"f": {Forum, GroupProject}, "e": {Notes, GroupProject}, "u": {ReopenTab, GroupSession}, "R": {RecordFloat, GroupSession},
+		`\`: {Float, GroupProject}, "|": {GlobalFloat, GroupGlobal},
 		"left": {FocusLeft, GroupView}, "down": {FocusDown, GroupView}, "up": {FocusUp, GroupView}, "right": {FocusRight, GroupView},
 	} {
 		if a, _ := km.AfterPrefix(k); a != want.action {
@@ -236,6 +237,37 @@ func TestSettingsKeyBeatsAnAddedDefault(t *testing.T) {
 		}
 		if want := c.want == "tally.reset"; (km.DirectKey("tally.reset") == "super+k") != want {
 			t.Errorf("%s: tally.reset's key is %q", name, km.DirectKey("tally.reset"))
+		}
+	}
+}
+
+// So are the two that step through column 1.
+func TestPlaceKeys(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	for key, c := range map[string]struct {
+		after string
+		want  Action
+		label string
+	}{
+		"ctrl+shift+super+n": {"J", NextPlace, "Next in column 1"},
+		"ctrl+shift+super+p": {"K", PrevPlace, "Previous in column 1"},
+	} {
+		km := Resolve(defaults(t))
+		if a, _ := km.Direct(key); a != c.want {
+			t.Errorf("%s is %q, want %q", key, a, c.want)
+		}
+		if a, _ := km.AfterPrefix(c.after); a != c.want {
+			t.Errorf("prefix %s is %q, want %q", c.after, a, c.want)
+		}
+		if c.want.Label() != c.label || !slices.Contains(All(), c.want) {
+			t.Errorf("%s: label %q, listed %v", c.want, c.want.Label(), slices.Contains(All(), c.want))
+		}
+		s := defaults(t)
+		s.Keys = map[string]string{"tally.reset": key}
+		km = Resolve(s).WithPlugins([]PluginKey{{Key: "ctrl+shift+y", Command: "tally.reset", Label: "Reset"}})
+		if a, _ := km.Direct(key); a != "tally.reset" {
+			t.Errorf("%s given to a plugin's command is %q", key, a)
 		}
 	}
 }

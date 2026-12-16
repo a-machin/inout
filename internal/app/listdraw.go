@@ -97,8 +97,8 @@ func (m *Model) listBar(n, h, top int) []string {
 
 // drawListRow is row r, w cells wide: the open session's mark (a blank
 // cell on the others), its number when any row in the list has one, its
-// text cut to fit, and what's at its right against the edge. cursor gives
-// it the selected background.
+// text cut to fit, after ↻ when its tab is on an older build, and what's at
+// its right against the edge. cursor gives it the selected background.
 func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) string {
 	base := lipgloss.NewStyle()
 	if cursor {
@@ -117,9 +117,26 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	default:
 		left += base.Foreground(m.symbolColour(r.Symbol, m.theme.Text)).Render(r.Symbol) + base.Render(" ")
 	}
+	most := max(w-listRightMin, 0) // what the right may take
+	// Short of room the mark goes before anything at the right is cut, and on
+	// a project's own harness row before its name is, which says which it is.
+	taken := ansi.StringWidth(right) + ansi.StringWidth(staleMark) + 1
+	fits := taken <= most
+	if r.Kind == lrHarness && r.Group == "" {
+		fits = fits && 1+ansi.StringWidth(left)+ansi.StringWidth(r.Left)+1+taken <= w
+	}
+	if t, _ := m.tabInfo(r.Tab); t.Stale && fits {
+		// The forum's # is in its text: the mark goes after it, as it does
+		// after the others' symbols.
+		if name, ok := strings.CutPrefix(r.Left, "# "); ok && r.Kind == lrForum {
+			left += base.Foreground(m.theme.Text).Render("# ")
+			r.Left = name
+		}
+		left += muted.Render(staleMark + " ")
+	}
 	left += m.listText(r, base)
 
-	right = ansi.Truncate(right, max(w-listRightMin, 0), "…")
+	right = ansi.Truncate(right, most, "…")
 	room := w - 1
 	if n := ansi.StringWidth(right); n > 0 {
 		room -= n + 1

@@ -26,9 +26,13 @@ const (
 	// ReopenTab reopens the tab that closed most recently.
 	ReopenTab Action = "reopen-tab"
 	// TabHistory drops the list of recently closed tabs, to reopen one.
-	TabHistory     Action = "tab-history"
-	NextTab        Action = "next-tab"
-	PrevTab        Action = "prev-tab"
+	TabHistory Action = "tab-history"
+	NextTab    Action = "next-tab"
+	PrevTab    Action = "prev-tab"
+	// NextPlace and PrevPlace step through column 1: Everything, the main
+	// harness, the top level and each project.
+	NextPlace      Action = "next-place"
+	PrevPlace      Action = "prev-place"
 	MoveTabEarlier Action = "move-tab-earlier"
 	MoveTabLater   Action = "move-tab-later"
 	CloseTab       Action = "close-tab"
@@ -40,10 +44,13 @@ const (
 	CopyMode      Action = "copy-mode"
 	Palette       Action = "palette"
 	Zoom          Action = "zoom"
-	Float         Action = "float"
-	Detach        Action = "detach"
-	QuitAll       Action = "quit-all"
-	Help          Action = "help"
+	// Float is the project's float, and GlobalFloat the one for what
+	// belongs to no project.
+	Float       Action = "float"
+	GlobalFloat Action = "global-float"
+	Detach      Action = "detach"
+	QuitAll     Action = "quit-all"
+	Help        Action = "help"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -59,9 +66,8 @@ const (
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
-	// Harness drops down the harness for where you are, or puts it away:
-	// the project's main agent inside a project, the top-level harness
-	// otherwise.
+	// Harness goes to the project's harness, its main agent, in the main
+	// area, or from there back to where A was.
 	Harness Action = "harness"
 	// TopHarness drops down the top-level harness, inside a project too.
 	TopHarness Action = "top-harness"
@@ -119,6 +125,9 @@ const (
 	PrevLink   Action = "prev-link"   // shift+tab
 )
 
+// ClearAgentNotes clears the notes Claude has put in a session's summary.
+const ClearAgentNotes Action = "clear-agent-notes"
+
 // MoveItem is m in a list: the same move as MoveTab, from the highlighted row.
 const MoveItem = MoveTab // m
 
@@ -149,12 +158,16 @@ func (a Action) TabNumber() int {
 }
 
 var labels = map[Action]string{
+	ClearAgentNotes: "Clear Claude's notes on this session",
+
 	NewTab:         "New tab",
 	NewClaudeTab:   "New Claude tab",
 	ReopenTab:      "Reopen closed tab",
 	TabHistory:     "Tab history",
 	NextTab:        "Next tab",
 	PrevTab:        "Previous tab",
+	NextPlace:      "Next in column 1",
+	PrevPlace:      "Previous in column 1",
 	MoveTabEarlier: "Move tab up",
 	MoveTabLater:   "Move tab down",
 	CloseTab:       "Close tab",
@@ -164,7 +177,8 @@ var labels = map[Action]string{
 	CopyMode:       "Copy mode",
 	Palette:        "Command palette",
 	Zoom:           "Zoom",
-	Float:          "Floating space",
+	Float:          "Project float",
+	GlobalFloat:    "Global float",
 	Detach:         "Detach",
 	QuitAll:        "Quit InOut",
 	Help:           "Help",
@@ -217,17 +231,17 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
 var addedKeys = map[string]bool{}
 
-// added marks k, in defaultDirect, as a second key InOut took after A could
+// added marks k, in defaultDirect, as a key InOut took after A could
 // have given it to a plugin's command in the settings: that command keeps it.
 func added(k string) string {
 	addedKeys[k] = true
@@ -240,11 +254,16 @@ var defaultDirect = []struct {
 	keys   []string
 	short  string // the strip's label
 }{
-	{Float, []string{`ctrl+\`}, "float"},
+	{Float, []string{`ctrl+\`}, "project float"},
+	// Terminals name ctrl+shift+\ differently, as they do help's key. It was
+	// next tab's, so A may have moved that and given it to a plugin's command.
+	{GlobalFloat, []string{added(`ctrl+shift+\`), added("ctrl+|"), added("ctrl+shift+|")}, "global float"},
 	{NewTab, []string{"ctrl+t"}, "new"},
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
-	{NextTab, []string{"ctrl+shift+n", `ctrl+shift+\`}, "next"},
+	{NextTab, []string{"ctrl+shift+n"}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
+	{NextPlace, []string{added("ctrl+shift+super+n")}, "next in column 1"},
+	{PrevPlace, []string{added("ctrl+shift+super+p")}, "previous in column 1"},
 	{MoveTabEarlier, []string{"ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
 	{MoveTabLater, []string{"ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
 	{CopyMode, []string{"ctrl+x"}, "copy"},
@@ -285,9 +304,11 @@ var groups = []Group{GroupGlobal, GroupProject, GroupSession, GroupView, GroupPl
 var afterPrefix = map[Group][]prefixItem{
 	GroupGlobal: {
 		on("space", "main harness", TopHarness),
+		on("|", "global float", GlobalFloat),
 		on("N", "notifications", Notifications),
 		on("g", "what needs me", GoToNeedsYou),
 		on(": /", "palette", Palette),
+		on("J K", "next, prev left", NextPlace, PrevPlace),
 		on("o", "switch project", ProjectPicker),
 		on("?", "help", Help),
 		on(",", "settings", Settings),
@@ -309,6 +330,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("c", "new Claude", NewClaudeTab),
 		on("x", "close", CloseTab),
 		on("r", "rename", RenameTab),
+		on("X", "clear notes", ClearAgentNotes),
 		on("m", "move to project", MoveTab),
 		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
 		on("L", "reload", ReloadTab),

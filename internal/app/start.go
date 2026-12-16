@@ -2,7 +2,7 @@ package app
 
 // This file is what a new window opens on: the tab it was asked to open on,
 // else the session that has waited on A longest, else the main harness. The
-// main harness opens as its float, over another tab, whichever of those it
+// main harness opens in the global float, over another tab, whichever of those it
 // is. It happens once, with the first tabs the window gets: a reconnect or
 // a later list changes nothing.
 
@@ -83,8 +83,8 @@ func (m *Model) startOnHarness() {
 	if m.shell.float != nil || m.mode != modeTab || m.searching() != nil {
 		return
 	}
-	if harness && m.harnessFits() {
-		m.OpenHarness("")
+	if harness && m.scopeFits() {
+		m.OpenScope(GlobalFloat, "harness")
 	} else if tabIndex(m.openSpaceTabs(), shell) >= 0 && m.floatSpaceFits() {
 		m.showFloatSpace(shell)
 	}

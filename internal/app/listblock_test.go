@@ -87,13 +87,13 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[i]; r.Left != "◌1 ●1" {
 		t.Errorf("counts row %+v, want ◌1 ●1", r)
 	}
-	if r := rows[i+1]; r.Kind != lrHarness || r.Symbol != "✳" || r.Left != "Harness" || !strings.HasPrefix(r.Right, "^⇧s") || r.Tab != "m" || !r.Selectable {
+	if r := rows[i+1]; r.Kind != lrHarness || r.Symbol != "✳" || r.Left != "Project harness" || !strings.HasPrefix(r.Right, "^⇧s") || r.Tab != "m" || !r.Selectable {
 		t.Errorf("harness row %+v", r)
 	}
 	if r := rows[i+2]; r.Kind != lrForum || r.Tab != "f" || !strings.HasPrefix(r.Left, "# Forum · 5K1") {
 		t.Errorf("forum row %+v", r)
 	}
-	// With no board the Board row is there with a dash.
+	// With no board the Board row is still there.
 	if r := rows[i+3]; r.Kind != lrBoard || r.Left != "Board" {
 		t.Errorf("board row %+v", r)
 	}
@@ -221,9 +221,9 @@ func TestForumRow(t *testing.T) {
 		left, right string
 	}{
 		{&protocol.ForumPost{From: "5K1 Text box", Text: "text box contract"}, 3, "# Forum · 5K1: text box contract", "3 new"},
-		{nil, 0, "# Forum", "–"},
-		{&protocol.ForumPost{From: "5K1 Text box", Text: "text box contract"}, 0, "# Forum · 5K1: text box contract", ""},
-		{&protocol.ForumPost{From: "5K1 Text box", Kind: "question"}, 0, "# Forum · 5K1: question", ""},
+		{nil, 0, "# Forum", "^b f"},
+		{&protocol.ForumPost{From: "5K1 Text box", Text: "text box contract"}, 0, "# Forum · 5K1: text box contract", "^b f"},
+		{&protocol.ForumPost{From: "5K1 Text box", Kind: "question"}, 0, "# Forum · 5K1: question", "^b f"},
 	}
 	for _, c := range cases {
 		projects[0].ForumLatest, projects[0].ForumNew = c.latest, c.fresh
@@ -382,14 +382,14 @@ func TestBoardRow(t *testing.T) {
 			t.Errorf("the board tab is a session row")
 		}
 	}
-	if board.Symbol != "☐" || board.Left != "Board" || board.Right != "–" || board.Purple || board.Tab != "bd" || !board.Selectable {
+	if board.Symbol != "☐" || board.Left != "Board" || board.Right != "^b B" || board.Purple || board.Tab != "bd" || !board.Selectable {
 		t.Errorf("board row %+v", board)
 	}
-	// The counts are todo · doing, and a dash when both are 0.
+	// The counts are todo · doing, and the key when both are 0.
 	for _, c := range []struct {
 		todo, doing int
 		want        string
-	}{{3, 1, "3 · 1"}, {0, 2, "0 · 2"}, {4, 0, "4 · 0"}, {0, 0, "–"}} {
+	}{{3, 1, "3 · 1"}, {0, 2, "0 · 2"}, {4, 0, "4 · 0"}, {0, 0, "^b B"}} {
 		projects[0].BoardTodo, projects[0].BoardDoing = c.todo, c.doing
 		for _, r := range colRows(colWindow(t, tabs, projects, "p")) {
 			if r.Kind == lrBoard && (r.Right != c.want || r.Purple) {
@@ -500,7 +500,7 @@ func TestEverythingListRows(t *testing.T) {
 	if fmt.Sprint(heads) != "[WAITING ON YOU WORKING FINISHED SINCE YOU LOOKED]" {
 		t.Errorf("headings %q", heads)
 	}
-	if h1 := rowWith(t, rows, "main · Decisions"); h1.Kind != lrHarness || h1.Tab != "h1" || h1.Group != "working" || h1.Symbol != "◌" || h1.Right != "3m" || !h1.Selectable {
+	if h1 := rowWith(t, rows, "Project harness · Decisions"); h1.Kind != lrHarness || h1.Tab != "h1" || h1.Group != "working" || h1.Symbol != "◌" || h1.Right != "3m" || !h1.Selectable {
 		t.Errorf("main agent row %+v", h1)
 	}
 	w1 := rowWith(t, rows, "5J1 Esc back · Decisions")
@@ -672,7 +672,7 @@ func TestTopLevelRows(t *testing.T) {
 		t.Fatalf("rows %q, last %+v", colLefts(rows), last)
 	}
 	for _, r := range rows {
-		if strings.HasPrefix(r.Left, "Harness") || r.Kind == lrForum || r.Kind == lrHarness {
+		if strings.Contains(r.Left, "arness") || r.Kind == lrForum || r.Kind == lrHarness {
 			t.Errorf("summary row at the top level: %+v", r)
 		}
 	}
@@ -722,17 +722,17 @@ func TestEverythingHarnesses(t *testing.T) {
 	if fmt.Sprint(seq) != "[#waiting th mn #working mw s1 #finished md]" {
 		t.Fatalf("rows %v (%q)", seq, colLefts(rows))
 	}
-	top := rowWith(t, rows, "Harness · Top level")
+	top := rowWith(t, rows, "Main harness")
 	if top.Kind != lrHarness || top.Tab != "th" || top.Group != "waiting" || top.Symbol != "●" || !top.Purple || !top.Selectable || top.Right != "2m" {
 		t.Errorf("top harness row %+v", top)
 	}
-	if mn := rowWith(t, rows, "main · Three"); mn.Kind != lrHarness || mn.Tab != "mn" || mn.Group != "waiting" {
+	if mn := rowWith(t, rows, "Project harness · Three"); mn.Kind != lrHarness || mn.Tab != "mn" || mn.Group != "waiting" {
 		t.Errorf("main agent row %+v", mn)
 	}
-	if mw := rowWith(t, rows, "main · One"); mw.Kind != lrHarness || mw.Tab != "mw" || mw.Group != "working" || mw.Right != "3m" {
+	if mw := rowWith(t, rows, "Project harness · One"); mw.Kind != lrHarness || mw.Tab != "mw" || mw.Group != "working" || mw.Right != "3m" {
 		t.Errorf("working main agent row %+v", mw)
 	}
-	if md := rowWith(t, rows, "main · Two"); md.Kind != lrHarness || md.Tab != "md" || md.Group != "finished" || !md.Dim || md.Right != "11:56" {
+	if md := rowWith(t, rows, "Project harness · Two"); md.Kind != lrHarness || md.Tab != "md" || md.Group != "finished" || !md.Dim || md.Right != "11:56" {
 		t.Errorf("finished main agent row %+v", md)
 	}
 	// Counts cover every tab but the forum, as column 1 does: working mw
@@ -909,7 +909,7 @@ func TestHighlighted(t *testing.T) {
 	}
 	h.plain()
 	at("b", false, "on a session")
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	at("m", true, "on the Harness row")
 	cursorTo(t, h, "# Forum")
 	at("f", false, "on the Forum row")
@@ -930,7 +930,7 @@ func TestHighlighted(t *testing.T) {
 	// With the Session block focused it stays where it was, as the block is
 	// about that row.
 	h.m.Focus(BlockList)
-	cursorTo(t, h, "Harness")
+	cursorTo(t, h, "Project harness")
 	h.m.Focus(BlockSession)
 	h.plain()
 	at("m", true, "the Session block focused from the Harness row")
@@ -943,7 +943,7 @@ func TestHighlighted(t *testing.T) {
 	h = colWindow(t, htabs, hprojects, "p1")
 	h.m.SelectEverything()
 	h.m.Focus(BlockList) // else the cursor follows the harness the window opens on
-	cursorTo(t, h, "main · Three")
+	cursorTo(t, h, "Project harness · Three")
 	if tab, hn := h.m.shell.list.Highlighted(h.m); tab != "mn" || !hn {
 		t.Errorf("a waiting harness row: Highlighted is %q, %v, want mn, true", tab, hn)
 	}

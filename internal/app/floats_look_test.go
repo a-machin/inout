@@ -143,7 +143,7 @@ func TestFloatGoldens(t *testing.T) {
 		if h.m.OpenFloatNow() == nil || len(h.m.shell.under) != 0 {
 			t.Errorf("slot has %v with %d under it, want one float", h.m.OpenFloatNow(), len(h.m.shell.under))
 		}
-		if h.m.openHarnessFloat() != nil {
+		if h.m.openScope() != nil {
 			t.Error("the harness is still up")
 		}
 		if f := h.m.openSpaceFloat(); f == nil || f.kind != spacePopover {

@@ -221,6 +221,29 @@ func TestReopenResumesClaudeWithItsName(t *testing.T) {
 	}
 }
 
+// A Claude tab that resumes its conversation shows the notes its agent left.
+func TestReopenShowsTheAgentsNotes(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "claude", dir, "Plan review")
+	sess := ts.Get(id).Record.ClaudeSession
+	transcripts(t, ts, sess)
+	claudeArgs(t, dir, id)
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.AgentNotes = &store.AgentNotes{Session: sess, Notes: []string{"try the wait"}, At: 7}
+		return true
+	})
+	closeAndWait(t, ts, id)
+	got, err := ts.Reopen("", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes, at := agentNotesOf(got.Tab.Record); !slices.Equal(notes, []string{"try the wait"}) || at != 7 {
+		t.Fatalf("reopened with notes %v at %d", notes, at)
+	}
+}
+
 // A shell comes back as a fresh shell in its folder: what ran in it isn't
 // run again.
 func TestReopenShellIsAFreshShell(t *testing.T) {

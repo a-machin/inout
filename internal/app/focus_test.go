@@ -239,10 +239,11 @@ func TestCtrlSpaceDropsMainHarness(t *testing.T) {
 	}
 }
 
-func TestCtrlShiftSDropsProjectHarness(t *testing.T) {
+func TestCtrlShiftSGoesToProjectHarness(t *testing.T) {
 	h := mainWindow(t, "sd-616")
-	if ask := askedHarness(t, h, "ctrl+shift+s"); ask.Project != "sd-616" {
-		t.Fatalf("ctrl+shift+s asked for project %q, want sd-616", ask.Project)
+	h.press("ctrl+shift+s")
+	if s := h.m.Selection(); s.Tab != "main" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("ctrl+shift+s went to %+v with %v up, want main alone", s, h.m.OpenFloatNow())
 	}
 }
 
@@ -345,15 +346,23 @@ func askedSpace(t *testing.T, h *harness, keys ...string) string {
 	return h.srv.last(t, protocol.TypeNew).Space
 }
 
-// The open tab keeps no record, so the notes plugin's account of it opens.
-func TestCtrlShiftORunsNotesRecord(t *testing.T) {
+// The open tab keeps no record, and Claude's record opens all the same: it
+// no longer hands over to the notes plugin.
+func TestCtrlShiftOOpensRecord(t *testing.T) {
 	h := startTally(t, builtinNotes)
-	h.focusTab("a")
+	h.focusTab("b")
 	if a, _ := h.m.keymap.Direct("ctrl+shift+o"); a != keys.RecordFloat {
 		t.Fatalf("ctrl+shift+o is %q, want record-float", a)
 	}
-	if space := askedSpace(t, h, "ctrl+shift+o"); space != "notes.record" {
-		t.Fatalf("ctrl+shift+o opened %q, want notes.record", space)
+	h.srv.take()
+	h.press("ctrl+shift+o")
+	if !recordUp(h) {
+		t.Fatal("ctrl+shift+o didn't open Claude's record")
+	}
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeNew || m.Type == protocol.TypeCommand {
+			t.Errorf("ctrl+shift+o sent %q", m.Type)
+		}
 	}
 }
 

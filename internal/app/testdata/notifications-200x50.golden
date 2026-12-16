@@ -2,10 +2,10 @@
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││                                                                        ╭ NOTIFICATIONS · 5 new ────────────────── click to go ╮ │
 │ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││                                                                        │ NEEDS YOU                                            │ │
 │ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││                                                                        │ ✦ R1 flagged you: can't find the tag · paas-code… 9m │ │
-│ 🔔 5 new notifications   ^b N││ ✳ Harness                      ^⇧s││                                                                        │ ● 5J1 Allow? · Decisions revamp                   2m │ │
+│ 🔔 5 new notifications   ^b N││ ✳ Project harness              ^⇧s││                                                                        │ ● 5J1 Allow? · Decisions revamp                   2m │ │
 ╰──────────────────────────────╯│ # Forum                      3 new││                                                                        │ SINCE YOU LOOKED                                     │ │
-╭ PROJECTS ───────────── n new ╮│ ☐ Board                          –││                                                                        │ # 3 forum posts · Decisions revamp             07:56 │ │
-│ 1 ✳ Harness          ^space ✓││ SESSIONS 2                  ^t new││                                                                        │ ✓ gen finished · General                       07:48 │ │
+╭ PROJECTS ───────────── n new ╮│ ☐ Board                       ^b B││                                                                        │ # 3 forum posts · Decisions revamp             07:56 │ │
+│ 1 ✳ Main harness     ^space ✓││ SESSIONS 2                  ^t new││                                                                        │ ✓ gen finished · General                       07:48 │ │
 │ ⌂ Top level                ◌1││ 1 5J1 Esc back to Claude         ●││                                                                        │ ◆ adr added a decision · ADR-117 Platform API  07:45 │ │
 │ ▾ inout                    ●1││▎2 1A1 Sending                    ◌││                                                                        │ ✓ sd616 finished · SD-616 Session policy       07:20 │ │
 │   2 InOut                  ◌1││                                   ││                                                                        │ ◌ 1A1 started · Decisions revamp               07:10 │ │
@@ -35,16 +35,16 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 1A1 Sending                       ││                                                                                                                                 │
 │                              ││ ◌ working                         ││                                                                                                                                 │
+│                              ││ No summary yet                    ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╰──────────────────────────────╯│ o notes · x close                 ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
 ^b prefix · ^⌥p palette · ^⇧? help                                   ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

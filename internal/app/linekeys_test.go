@@ -60,7 +60,7 @@ func TestFloatCountsAsAShellForHome(t *testing.T) {
 	h := start(t, testSettings(t), 120, 32, lineKeyTabs)
 	h.m.focused = "idle"
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
-	h.press(`ctrl+\`)
+	h.space()
 	h.srv.take()
 	h.press("home")
 	if code, mod, tab := sentKey(t, h); tab != "f" || code != 'a' || mod != tea.ModCtrl {

@@ -1,8 +1,8 @@
 package app
 
 // This file is the float slot: the one float over the screen that takes
-// every key while it's up (a harness, the decisions big picture, notes, a
-// plugin panel, Claude's record), the float it was opened over when it was
+// every key while it's up (the project's or the global one, the decisions big
+// picture, a plugin panel, Claude's record), the float it was opened over when it was
 // opened with OpenFloatOver, and the overlays (the toast, the notifications
 // list) that sit over everything and never take keys.
 
@@ -18,7 +18,8 @@ import (
 )
 
 // Float is something over the screen that takes every key while it's up:
-// harnesses, the decisions big picture, notes, plugin panels, the record.
+// the project's and the global one, the decisions big picture, plugin panels,
+// the record.
 type Float interface {
 	Name() string
 	// Rect is where it goes, given the window and the terminal area.
@@ -101,8 +102,14 @@ func (m *Model) OpenFloatOver(f Float) tea.Cmd {
 // keysMoved ends what belonged to whatever had the keys until now, as a
 // float opens or closes: copy mode and scrolling back, and keys held for a
 // tab still being made, and the float a plugin's space would go over. A float
-// that shows a tab also ends a rename in column 2.
+// that shows a tab also ends a rename in column 2. Any but the palette and
+// help is A leaving the main harness they were waiting for.
 func (m *Model) keysMoved() {
+	switch m.shell.float.(type) {
+	case nil, paletteFloat, helpFloat:
+	default:
+		m.letHarnessGo()
+	}
 	if m.openTabFloat() != nil {
 		m.shell.list.stopRename() // as focus leaving column 2 does
 	}
@@ -226,11 +233,11 @@ func (m *Model) leaveFloats() {
 }
 
 // movesWindow reports whether action a moves the window to another tab or
-// project, which drops any float first. keys.GoToNeedsYou closes them
-// itself, as it may have nowhere to go.
+// project, which ends search once it has. A project's keys (fixedKey) and
+// stepping through column 1 (walkPlaces) end it themselves.
 func movesWindow(a keys.Action) bool {
 	switch a {
-	case keys.NextTab, keys.PrevTab, keys.Forum, keys.Board:
+	case keys.NextTab, keys.PrevTab:
 		return true
 	}
 	return a.TabNumber() > 0
@@ -285,9 +292,19 @@ func FloatMedium(term Rect) Rect {
 // FloatLarge is term less 2 columns and 1 row each side.
 func FloatLarge(term Rect) Rect { return inset(term) }
 
-// FloatHarness is the window less 2 columns and 1 row each side, over the
-// columns, so their edges show round it.
-func FloatHarness(window Rect) Rect { return inset(window) }
+// FloatFrame is the frame of the project's and the global float in window: 8%
+// of it shows on every side. Under 120 columns the sides shrink evenly, to 2
+// columns at 80, as the tab has to fit. The top and bottom are at least a row.
+func FloatFrame(window Rect) Rect {
+	x, y := 2, max(window.H*8/100, 1)
+	switch {
+	case window.W >= 120:
+		x = window.W * 8 / 100
+	case window.W > 80:
+		x = 2 + (window.W-80)*7/40
+	}
+	return Rect{X: window.X + x, Y: window.Y + y, W: max(window.W-2*x, 0), H: max(window.H-2*y, 0)}
+}
 
 // inset is r less 2 columns and 1 row each side.
 func inset(r Rect) Rect {
@@ -409,8 +426,12 @@ func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 	return m.CloseFloat(), false
 }
 
-// openTabFloat is the open float when it shows a tab, else nil.
+// openTabFloat is the open float when it shows a tab, else nil: not for a
+// page of the window's own.
 func (m *Model) openTabFloat() TabFloat {
+	if f := m.openScope(); f != nil && f.page() != nil {
+		return nil
+	}
 	tf, _ := m.shell.float.(TabFloat)
 	return tf
 }
@@ -427,6 +448,10 @@ type FloatWheel interface {
 func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 	if m.shell.float == nil {
 		return false
+	}
+	if f := m.openScope(); f != nil {
+		f.wheel(m, msg)
+		return true
 	}
 	if fw, ok := m.shell.float.(FloatWheel); ok {
 		if within(m.slotRect(m.shell.float), msg.X, msg.Y) {
@@ -450,20 +475,29 @@ func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 }
 
 // floatPaste sends a paste to the open tab float's tab, or holds it until
-// there is one. It reports whether a float is up: a float that shows no tab
-// has nowhere for it, and it never reaches the terminal under the float.
-func (m *Model) floatPaste(text string) bool {
+// there is one. A page gets it itself, when it can take one. It reports
+// whether a float is up: a float that shows no tab has nowhere for it, and it
+// never reaches the terminal under the float.
+func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 	if m.shell.float == nil {
-		return false
+		return false, nil
 	}
 	if p, ok := m.shell.float.(Paster); ok && p.Paste(m, text) {
-		return true // its own text box's
+		return true, nil // its own text box's
+	}
+	if f := m.openScope(); f != nil && f.page() != nil {
+		if p, ok := f.page().(FloatPaster); ok {
+			return true, p.Paste(m, text)
+		}
+		t, _ := f.named(f.on)
+		m.notice = t.Title + " doesn't take a paste"
+		return true, nil
 	}
 	if m.openTabFloat() != nil {
 		m.toLive()
 		m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
 	}
-	return true
+	return true, nil
 }
 
 // floatKey is key msg with a float up, after the window's modes: the

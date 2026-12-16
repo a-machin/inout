@@ -443,7 +443,7 @@ func TestPopoverCoversSpaceFloat(t *testing.T) {
 		t.Fatal("a float still shows")
 	}
 	// The space is as it was: it opens again on fa2, not the popover.
-	h.press(`ctrl+\`)
+	h.space()
 	if show := lastOf(t, h.srv.take(), protocol.TypeShow); show.Focused != "fa2" {
 		t.Fatalf("the space opened on %+v, want fa2", show)
 	}

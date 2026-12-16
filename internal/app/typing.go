@@ -71,7 +71,7 @@ func (m *Model) opensAnew(name string) bool {
 		return false
 	}
 	switch a {
-	case keys.NewTab, keys.NewClaudeTab, keys.ReopenTab, keys.Float, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
+	case keys.NewTab, keys.NewClaudeTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
 		return true
 	}
 	return m.keymap.IsPlugin(a)
@@ -201,8 +201,9 @@ type keysAt struct {
 	in      Float
 	up      []Float // every float, in included
 	plugin  string  // whose float in is, "" for no plugin's
-	program bool    // a tab has them, in a float or the terminal
+	program bool    // a tab has them, in a float or the terminal, or a page in a float
 	tab     string  // which, or the one under InOut's own; "" for none, or one still being made
+	missing bool    // in is a project's float that says there's no harness
 	box     textBox
 	typed   lastTyped
 	notice  string
@@ -214,13 +215,19 @@ type keysAt struct {
 func (m *Model) keysNow() keysAt {
 	was := keysAt{in: m.shell.float, up: m.floatsUp(), plugin: m.pluginUp(), tab: m.termID(), box: m.textBoxNow(),
 		typed: m.lastTyped, notice: m.notice, focused: m.focused, project: m.project}
-	was.program = m.openTabFloat() != nil ||
+	scope := m.openScope()
+	was.program = m.openTabFloat() != nil || scope != nil ||
 		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
 	about := cmp.Or(was.box.tab, was.tab)
 	if t, ok := m.tabInfo(about); ok {
 		was.name = sessionName(t)
 	}
-	if m.nothingOpenTerm() {
+	if scope != nil && scope.tab != "" {
+		t, _ := scope.named(scope.on)
+		was.name = t.Title
+	}
+	was.missing = scope != nil && scope.missing(m) != ""
+	if m.keysNowhere() || scope != nil && scope.page() != nil {
 		was.tab = ""
 	}
 	return was
@@ -252,6 +259,7 @@ func (m *Model) keysGone(was keysAt) {
 	up := was.in != nil && slices.Contains(m.floatsUp(), was.in)
 	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box && m.now().Sub(was.typed.at) < typingFor
 	space, _ := was.in.(*spaceFloat)
+	scope, _ := was.in.(*scopeFloat)
 	// Q is how A closes a plugin's float, and a letter anywhere else.
 	ended := typing && was.box.box == nil && (endedIt(was.typed.key) || space != nil && was.typed.key == "q")
 	say := func(why string) {
@@ -277,6 +285,23 @@ func (m *Model) keysGone(was keysAt) {
 		}
 		return
 	}
+	if scope != nil && up && typing && scope.tab != was.tab && (was.missing || was.tab != "" && (!gone || scope.tab != "")) {
+		// Its harness is another session now, or none. The old one may well go
+		// on, so whatever A pressed last didn't end it.
+		why := scope.missing(m)
+		if why == "" {
+			t, _ := scope.named(scope.on)
+			why = t.Title + " is another session now"
+		}
+		m.stopTyping(why)
+		return
+	}
+	if was.tab == "" && scope != nil && scope.ask == "" {
+		if typing && !up {
+			say(m.called(was.in) + " closed") // a page, or a project with no harness
+		}
+		return
+	}
 	if was.tab == "" {
 		if f, is := was.in.(TabFloat); is && !up && m.shell.float == nil && f.Tab() == "" {
 			say(m.called(was.in) + " didn't open")
@@ -294,6 +319,8 @@ func (m *Model) keysGone(was keysAt) {
 				m.Focus(from.block)
 			}
 		case !typing || ended:
+		case scope != nil && up:
+			say(was.name + " ended") // its float is about more than that tab
 		case was.in != nil:
 			say(m.called(was.in) + " closed: its program ended")
 		default:
@@ -356,8 +383,8 @@ func (m *Model) listed(id string) bool {
 func (m *Model) called(f Float) string {
 	name := f.Name()
 	switch f := f.(type) {
-	case *harnessFloat:
-		name = theHarness
+	case *scopeFloat:
+		name = f.scope.called()
 	case *floatSpace:
 		name = theFloatSpace
 	case *spaceFloat:

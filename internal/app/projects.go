@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -54,9 +55,13 @@ func cursorRows(rows []col1Row) []row {
 }
 
 // home puts the cursor on the screen's project, or on its repo's heading
-// while that's folded, and reports whether there was one.
+// while that's folded, and reports whether there was one. With the main
+// harness open that's ✳ Harness.
 func (b *projectsBlock) home(m *Model, rows []col1Row) bool {
 	keys := cursorRows(rows)
+	if m.onMainHarness() {
+		return b.list.find(keys, harnessRow)
+	}
 	if b.list.find(keys, projectRow(m.project)) {
 		return true
 	}
@@ -171,13 +176,7 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	}
 	switch r.Kind {
 	case col1Harness:
-		l.name.text = "✳ " + r.Label
-		l.right = []seg{{text: shortKey(m.keymap.KeyFor(keys.TopHarness)), fg: t.Muted}}
-		if state := m.countSegs(r.Counts); len(state) > 0 {
-			s := state[len(state)-1]
-			s.text = strings.TrimRight(s.text, "0123456789") // there's only the one
-			l.right = addSeg(l.right, s)
-		}
+		l = m.mainHarnessLine(l, r, w)
 	case col1Top:
 		l.name.text = "⌂ " + r.Label
 		l.right = m.countSegs(r.Counts)
@@ -205,6 +204,36 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	return l.draw(m, w)
 }
 
+// mainHarnessLine is l as the main harness's row r, w cells wide: its name,
+// key and state, and ↻ before the name when it's on an older build. Short
+// of room ↻ goes, then the key, before the name is cut.
+func (m *Model) mainHarnessLine(l col1Line, r col1Row, w int) col1Line {
+	muted := m.theme.Muted
+	l.lead = append(l.lead, seg{text: "✳ ", fg: m.theme.Text})
+	var state []seg
+	if s := m.countSegs(r.Counts); len(s) > 0 {
+		state = s[len(s)-1:]
+		state[0].text = strings.TrimRight(state[0].text, "0123456789") // there's only the one
+	}
+	l.right = state
+	if k := m.rowKey(keys.TopHarness); k != "" {
+		l.right = []seg{{text: k, fg: muted}}
+		if len(state) > 0 {
+			l.right = addSeg(l.right, state[0])
+		}
+	}
+	// What's left once the name, the open mark and a space have theirs.
+	spare := w - 2 - segsWidth(l.lead) - ansi.StringWidth(r.Label) - segsWidth(l.right)
+	mark := seg{text: staleMark + " ", fg: muted}
+	if t, _ := m.tabInfo(m.topHarnessID()); t.Stale && spare >= ansi.StringWidth(mark.text) {
+		l.lead = append(l.lead, mark)
+	}
+	if spare < 0 {
+		l.right = state
+	}
+	return l
+}
+
 // Focused puts the cursor on the window's project (⌂ Top level at the top
 // level), or on the first row when j carried on from Everything.
 func (b *projectsBlock) Focused(m *Model, from BlockID) {
@@ -229,7 +258,7 @@ func (b *projectsBlock) cursor(rows []col1Row) (col1Row, bool) {
 
 // Do moves the cursor, switching the screen to a project it lands on;
 // enter on a project moves focus into column 2 (the project is already
-// open), on ✳ Harness opens the main harness and on a heading folds
+// open), on ✳ Harness moves it into the main harness and on a heading folds
 // it; a number goes to that row as column 1 numbers it.
 func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	if b.edit != nil {
@@ -302,7 +331,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 	switch r.Kind {
 	case col1Harness:
-		return m.OpenHarness("")
+		return m.GoToFixed("", "harness")
 	case col1Repo, col1Archived:
 		m.col1Fold(r.ID)
 	case col1Project, col1Top:
@@ -325,7 +354,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 // the projects, unfolding the repo one is under.
 func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 	if num == 1 {
-		return m.OpenHarness("")
+		return m.GoToFixed("", "harness")
 	}
 	all := m.col1AllRows()
 	i := slices.IndexFunc(all, func(r col1Row) bool { return r.Num == num })
@@ -340,12 +369,16 @@ func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 	return b.land(m, rows)
 }
 
-// land switches the screen to the project the cursor landed on. ✳ Harness
-// opens nothing (j/k never opens a float), nor does a heading or an
-// archived project. Landing on a project whose repo is a guess says which
-// folders its sessions are in.
+// land switches the screen to the project the cursor landed on, or to the
+// main harness on ✳ Harness. A heading or an archived project opens nothing.
+// Landing on a project whose repo is a guess says which folders its sessions
+// are in.
 func (b *projectsBlock) land(m *Model, rows []col1Row) tea.Cmd {
 	r, ok := b.cursor(rows)
+	if ok && r.Kind == col1Harness {
+		m.shell.scope = ScopeProject
+		return m.showFixed("", "harness")
+	}
 	if !ok || r.Kind != col1Project && r.Kind != col1Top {
 		return nil
 	}

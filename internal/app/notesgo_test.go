@@ -109,7 +109,7 @@ func TestWhatComesFromAnOpenFloatIsRead(t *testing.T) {
 	if got := unreadTabs(h); len(got) != 0 {
 		t.Fatalf("unread %v with the shell open", got)
 	}
-	h.press(`ctrl+\`)
+	h.space()
 	if got := unreadTabs(h); spaceShown(h) || len(got) != 0 {
 		t.Fatalf("unread %v after closing it", got)
 	}
@@ -168,11 +168,11 @@ func TestPluginToastAboutAScratchShellShows(t *testing.T) {
 // Looking at a shell reads its rows for good, not just while it's open.
 func TestRowsStayReadOnceTheFloatCloses(t *testing.T) {
 	h := askingWindow(t, 160, 30)
-	h.press(`ctrl+\`)
+	h.space()
 	if spaceShows(h) != "fa" {
 		t.Fatalf("the space shows %q", spaceShows(h))
 	}
-	h.press(`ctrl+\`)
+	h.space()
 	if got := unreadTabs(h); spaceShown(h) || !slices.Equal(got, []string{"top"}) {
 		t.Fatalf("unread %v after closing the shell", got)
 	}
@@ -205,13 +205,14 @@ func TestGoingToAFloatEndsThePrefix(t *testing.T) {
 	}
 }
 
-// The list gives way to a harness opened from Everything's waiting row.
+// The list gives way to a harness gone to from Everything's waiting row.
 func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
 	h := askingWindow(t, 160, 30)
 	h.press("ctrl+b", "N")
 	h.m.goToWaiting("top")
-	if harnessUp(h) == nil || h.m.notes != nil {
-		t.Errorf("float %+v, list up %v", h.m.OpenFloatNow(), h.m.notes != nil)
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), "top")
+	if h.m.Selection().Tab != "top" || h.m.OpenFloatNow() != nil || h.m.notes != nil {
+		t.Errorf("on %+v, float %+v, list up %v", h.m.Selection(), h.m.OpenFloatNow(), h.m.notes != nil)
 	}
 }
 
@@ -219,7 +220,7 @@ func TestEverythingsWaitingHarnessHidesTheList(t *testing.T) {
 // anywhere does.
 func TestGoingToTheShellShowingEndsCopyMode(t *testing.T) {
 	h := askingWindow(t, 160, 30)
-	h.press(`ctrl+\`)
+	h.space()
 	h.server(screenOf("fa", 5, map[int]string{0: "some text"}))
 	h.press("ctrl+b", "N", "ctrl+b", "[")
 	if h.m.copy == nil {

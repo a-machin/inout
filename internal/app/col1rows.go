@@ -24,7 +24,7 @@ import (
 type col1Kind int
 
 const (
-	col1Harness         col1Kind = iota // ✳ Harness, the main one
+	col1Harness         col1Kind = iota // ✳ Main harness
 	col1Top                             // ⌂ Top level
 	col1Repo                            // a repo's heading, or No repo's
 	col1Project                         // a project that isn't archived
@@ -43,7 +43,7 @@ type col1Row struct {
 	Kind    col1Kind
 	ID      string      // project id, "repo:<path>" ("repo:" = No repo), "archived", "harness", "top"
 	Project string      // project id; "" for Top level and headings
-	Label   string      // project name, repo base name, "Harness", "Top level"
+	Label   string      // project name, repo base name, "Main harness", "Top level"
 	Num     int         // 1 Harness, 2-9 projects, 0 none
 	Repo    string      // repo root path, "" = No repo
 	Colour  color.Color // repo colour, nil when unknown
@@ -51,7 +51,7 @@ type col1Row struct {
 	Folded  bool        // headings
 	Unsure  bool        // trailing ?
 	Counts  col1Counts  // a row's own; a repo heading's NeedsYou and Flagged are its projects' (purple climbs)
-	Open    bool        // the project the window is in (Top level when ""; Harness when it's up)
+	Open    bool        // the project the window is in (Top level when ""; Harness instead while it's the open tab), and Harness when it's up
 }
 
 // Row ids of the rows that aren't projects or repos.
@@ -71,6 +71,13 @@ func projectRow(id string) string {
 		return topLevelRow
 	}
 	return "p:" + id
+}
+
+// onMainHarness reports whether the main area shows the main harness, with
+// column 2 listing the top level.
+func (m *Model) onMainHarness() bool {
+	tab := m.Selection().Tab
+	return m.shell.scope == ScopeProject && m.project == "" && tab != "" && tab == m.topHarnessID()
 }
 
 // key is what the cursor remembers the row by. A project's is marked as
@@ -97,9 +104,10 @@ func (m *Model) col1Rows() []col1Row { return m.col1Build(false) }
 func (m *Model) col1AllRows() []col1Row { return m.col1Build(true) }
 
 func (m *Model) col1Build(all bool) []col1Row {
-	here := func(id string) bool { return m.shell.scope == ScopeProject && m.project == id }
+	onHarness := m.onMainHarness()
+	here := func(id string) bool { return m.shell.scope == ScopeProject && m.project == id && !onHarness }
 	rows := []col1Row{
-		{Kind: col1Harness, ID: harnessRow, Label: "Harness", Num: 1, Counts: m.topHarnessCounts(), Open: m.mainHarnessUp()},
+		{Kind: col1Harness, ID: harnessRow, Label: mainHarnessName, Num: 1, Counts: m.topHarnessCounts(), Open: onHarness || m.mainHarnessUp()},
 		{Kind: col1Top, ID: topLevelRow, Label: "Top level", Counts: m.topLevelCounts(), Open: here("")},
 	}
 	byID := map[string]protocol.ProjectInfo{}

@@ -1,22 +1,22 @@
 package app
 
-// This file is opening and closing the harnesses, the main one and each
-// project's, which show as floats (harnessfloat.go). Opening one asks the
-// server for it: the server may start the main one fresh first, and only
-// says which tab it is once it's ready to show.
+// This file is which tabs are the harnesses, and the server's answers about
+// the main one. It shows in the global float (floatscope.go), and a project's
+// in that project's. Their rows, and a project's key, show them in the main
+// area (places.go). Opening the main one asks the server for it: the server
+// may start it fresh first, and only says which tab it is once it's ready to
+// show.
 
 import (
 	"slices"
-	"strconv"
-
-	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// harnessNoProject is the notice for a project's harness with no project
-// highlighted in column 1.
-const harnessNoProject = "No project highlighted. Pick one in column 1 for its harness."
+// harnessStarting is the line a float shows, and the bottom bar says, until
+// the server says the main harness is ready, which can take a few seconds when
+// it starts fresh.
+const harnessStarting = "Starting the harness…"
 
 // mainAgentID is the window's project's main agent tab, "" outside a project
 // or when the project has none.
@@ -42,66 +42,40 @@ func (m *Model) topHarnessID() string {
 	return ""
 }
 
-// projectHarnessKey is the key for the highlighted project's harness. It
-// closes any project's harness that's open, as that float's line says it
-// does. With no project highlighted it only says so.
-func (m *Model) projectHarnessKey() tea.Cmd {
-	if f := m.openHarnessFloat(); f != nil && f.project != "" {
-		return m.CloseFloat()
-	}
-	s := m.Selection()
-	if s.Scope == ScopeEverything || s.Project == "" {
-		m.notice = harnessNoProject
-		return nil
-	}
-	return m.ToggleHarness(s.Project)
+// mainHarnessUp reports whether the open float shows the main harness.
+func (m *Model) mainHarnessUp() bool {
+	scope, tab, ok := m.ScopeOpen()
+	return ok && scope == GlobalFloat && tab == "harness"
 }
 
-// ToggleHarness closes project's harness ("" for the main one) when it's
-// the open float, and otherwise opens it in place of any other float. For a
-// project with no main agent that is the main harness.
-func (m *Model) ToggleHarness(project string) tea.Cmd {
-	if m.harnessIsUp(project) {
-		return m.CloseFloat()
+// harnessArrived is the server's answer to a harness message: the harness
+// is ready, and is tab msg.Tab. An answer for a harness A has since closed
+// or swapped away from shows nothing.
+func (m *Model) harnessArrived(msg protocol.Message) {
+	if m.fixedCame(msg.ID, msg.Tab) {
+		return // it's in the main area
 	}
-	return m.OpenHarness(project)
+	if msg.Tab == "" {
+		m.harnessRefused(msg.ID) // nothing to show
+		return
+	}
+	if s := m.spaceWaitsOn(msg.ID); s != nil {
+		s.harnessCame(m, msg.Tab)
+		return
+	}
+	if !m.scopeArrived(msg.ID, msg.Tab) {
+		// The server counts it as shown from its answer: say it isn't.
+		m.sendShow()
+	}
 }
 
-// harnessOf is the project whose harness opens for project: its own, or ""
-// (the main one) when it has no main agent.
-func (m *Model) harnessOf(project string) string {
-	if m.mainAgentOf(project) == "" {
-		return ""
+// harnessRefused closes the float that asked for the harness with id, which
+// the server couldn't open (the bottom bar says why), or the floating space
+// waiting on it.
+func (m *Model) harnessRefused(id string) {
+	if m.fixedRefused(id) {
+		return
 	}
-	return project
-}
-
-// harnessIsUp reports whether the open float is what OpenHarness(project)
-// opens.
-func (m *Model) harnessIsUp(project string) bool {
-	f := m.openHarnessFloat()
-	return f != nil && f.project == m.harnessOf(project)
-}
-
-// OpenHarness opens project's harness, the main one for "" or for a project
-// with no main agent, unless it's open already. The project may be one the
-// window isn't in: the server then moves the window there, and closing the
-// float goes back to the tab A came from.
-func (m *Model) OpenHarness(project string) tea.Cmd {
-	if m.harnessIsUp(project) {
-		return nil
-	}
-	if !m.harnessFits() {
-		m.notice = tooSmallFor(theHarness)
-		return nil
-	}
-	of := m.harnessOf(project)
-	m.harnessSeq++
-	f := &harnessFloat{project: of, ask: "harness-" + strconv.Itoa(m.harnessSeq)}
-	cmd := m.OpenFloat(f)
-	m.send(protocol.Message{Type: protocol.TypeHarness, ID: f.ask, Project: of})
-	if of != project {
-		m.notice = m.projectName(project) + " has no harness yet, so this is the main one."
-	}
-	return cmd
+	m.floatSpaceRefused(id)
+	m.scopeRefused(id)
 }

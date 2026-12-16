@@ -325,3 +325,50 @@ func TestWriteFailureLeavesNoTemp(t *testing.T) {
 	}
 	noFiles(t, dir, "20261205-abcd.claude.json")
 }
+
+func TestRunSaysItsSession(t *testing.T) {
+	for _, kind := range []Kind{KindDossier, KindAsk} {
+		j, _ := fake(t, kind, reply(t, map[string]any{"result": "", "structured_output": map[string]any{"title": "T", "summary": "S", "question": "q", "answer": "a"}}))
+		dir := t.TempDir()
+		data, err := os.ReadFile(j.Transcript)
+		if err != nil {
+			t.Fatal(err)
+		}
+		j.Transcript = filepath.Join(dir, "abc-123.jsonl")
+		if err := os.WriteFile(j.Transcript, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		before := time.Now().Unix()
+		v, err := Run(context.Background(), j)
+		after := time.Now().Unix()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var session string
+		var at int64
+		switch r := v.(type) {
+		case *Dossier:
+			session, at = r.Session, r.At
+		case *AskCard:
+			session, at = r.Session, r.At
+		}
+		if session != "abc-123" {
+			t.Errorf("kind %d: Session %q, want abc-123", kind, session)
+		}
+		if at < before || at > after {
+			t.Errorf("kind %d: At %d, want between %d and %d", kind, at, before, after)
+		}
+		if err := Write(j.NotePath, v); err != nil {
+			t.Fatal(err)
+		}
+		js := readLog(t, filepath.Dir(j.NotePath), "20261205-abcd.claude.json")
+		if !strings.Contains(js, `"session":"abc-123"`) {
+			t.Errorf("kind %d: .claude.json %q lacks the session", kind, js)
+		}
+		md := readLog(t, filepath.Dir(j.NotePath), "20261205-abcd.claude.md")
+		if strings.Contains(md, "abc-123") {
+			t.Errorf("kind %d: .claude.md mentions the session: %q", kind, md)
+		}
+	}
+}

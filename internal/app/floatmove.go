@@ -71,9 +71,6 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	if asked {
 		return // A went to a tab there, and may have opened a float since
 	}
-	if m.floatHere() {
-		return // opening it is what moved the window (another project's harness)
-	}
 	if f := m.openTabFloat(); (f == nil || !m.isTab(f.Tab())) && m.leftTab == "" && m.projectOf(m.focused) == m.project {
 		return // the tab itself moved, or the window is back on it
 	}
@@ -87,19 +84,17 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 }
 
 // showMoves notes where the show about to be sent takes the window: the
-// project of the tab it focuses, as the server's follow has it. For a float
-// or a panel that's the tab under it, whoever it belongs to, and with
-// nothing under it the window doesn't move. The main harness only moves the
-// window when it's the session open. One sent before an earlier move's
-// list has come, or that of a project asked for, counts even when it goes
-// back to the window's project: the server takes it last.
+// project of the session open, as the server's follow has it. Whatever is in
+// a float over it moves nothing, whoever it belongs to, and with nothing open
+// the window doesn't move. One sent before an earlier move's list has come, or
+// that of a project asked for, counts even when it goes back to the window's
+// project: the server takes it last.
 func (m *Model) showMoves() {
-	id := m.sentFocused
-	if !m.isTab(id) && len(m.sentShown) > 0 {
-		id = m.sentShown[0].Tab
+	if len(m.sentShown) == 0 {
+		return
 	}
-	t, ok := m.tabInfo(id)
-	if !ok || t.Role == "harness" && m.sentShown[0].Tab != id {
+	t, ok := m.tabInfo(m.sentShown[0].Tab)
+	if !ok {
 		return
 	}
 	if t.ProjectID != m.project || m.showMoved || m.picked {
@@ -159,13 +154,6 @@ func (m *Model) projectRefused() {
 func (m *Model) floatHasFocus() bool {
 	f := m.openTabFloat()
 	return f != nil && f.Tab() != ""
-}
-
-// floatHere reports whether the open float is a harness of the window's
-// project. No other float moves the window.
-func (m *Model) floatHere() bool {
-	f := m.openTabFloat()
-	return f != nil && m.isTab(f.Tab()) && m.projectOf(f.Tab()) == m.project
 }
 
 // leftBehind reports whether the server is shown no tab although focus is

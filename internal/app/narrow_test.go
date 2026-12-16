@@ -321,6 +321,13 @@ func TestRailClicks(t *testing.T) {
 		t.Errorf("a click on a project went to %q", h.m.project)
 	}
 	wantFocusAt(t, h, "a click on a project", BlockList)
+	h = narrowWindow(t, 100)
+	h.clicked(2, 1)
+	answerHarness(h, h.srv.last(t, protocol.TypeHarness), h.m.topHarnessID())
+	if f := h.m.OpenFloatNow(); h.m.focused != h.m.topHarnessID() || f != nil {
+		t.Errorf("a click on the harness is on %q with %v up", h.m.focused, f)
+	}
+	wantFocusAt(t, h, "a click on the harness", BlockTerminal)
 }
 
 // Focus as the window gets narrower: a block that goes gives it to the
@@ -417,7 +424,7 @@ func TestSlideOutPutsTheBoxesAway(t *testing.T) {
 	for _, w := range []int{100, 130} {
 		for _, up := range []string{"harness", "float"} {
 			h := narrowWindow(t, w)
-			h.m.OpenHarness("")
+			h.m.OpenScope(GlobalFloat, "harness")
 			if up == "float" {
 				h.m.toggleFloatSpace()
 			}
