@@ -8,7 +8,6 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
 ╭────────────────────────────────────────────────────────────────────────────────────────────╮                         │
 │ GLOBAL                   PROJECT              SESSION                VIEW                  │                         │
 │ space  main harness      S  project harness   n p  next, previous    b       column 2      │                         │
@@ -17,11 +16,12 @@
 │ g      what needs me     e  notes             c    new Claude        z       zoom          │                         │
 │ : /    palette           \  project float     x    close                                   │                         │
 │ J K    next, prev left                        r    rename                                  │                         │
-│ o      switch project                         m    move to project                         │                         │
-│ ?      help                                   < >  move up, down                           │                         │
-│ ,      settings                               L    reload                                  │                         │
-│ d      detach                                 H    closed tabs                             │                         │
-│ Q      quit                                   u    reopen closed                           │                         │
+│ o      switch project                         X    clear notes                             │                         │
+│ ?      help                                   m    move to project                         │                         │
+│ ,      settings                               < >  move up, down                           │                         │
+│ d      detach                                 L    reload                                  │                         │
+│ Q      quit                                   H    closed tabs                             │                         │
+│                                               u    reopen closed                           │                         │
 │                                               R    record                                  │                         │
 │                                               P    pins                                    │                         │
 │                                                                                            │                         │

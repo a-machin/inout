@@ -128,6 +128,10 @@ func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]
 // sentences: a big board is too long to read whole.
 const boardListSays = "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word."
 
+// sessionNotesSays is session_notes' description, the one that has to say
+// what counts, so the agent needs no more than the tool list.
+const sessionNotesSays = "Puts up to 5 short notes in your session's summary in the user's window: what they need to know about this session and can't see elsewhere, such as a choice you made that they may want to change, something you left out on purpose, a risk, or what to check first. Each call replaces the whole list, so send every note that's still true; an empty list clears them. Not for progress, what you're doing now, your plan, links or questions: those have their own places. Main session only, not a subagent."
+
 // boardParagraph is what the instructions say of the board.
 const boardParagraph = "\nIn a project, the board (board_add, board_list, board_update) holds cards in todo, doing and done. " +
 	"Add a card for an idea or task you found but aren't doing now, or something the user wants later. " +
@@ -147,6 +151,10 @@ func TestToolsAndInstructions(t *testing.T) {
 			if d != boardListSays {
 				t.Errorf("board_list's description is %q", d)
 			}
+		} else if tool.Name == "session_notes" {
+			if d != sessionNotesSays {
+				t.Errorf("session_notes' description is %q", d)
+			}
 		} else if d == "" || strings.Count(d, ". ") > 0 || !strings.HasSuffix(d, ".") {
 			t.Errorf("%s's description %q isn't one sentence", tool.Name, d)
 		}
@@ -165,12 +173,15 @@ func TestToolsAndInstructions(t *testing.T) {
 	slices.Sort(names)
 	want := []string{"board_add", "board_list", "board_update", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
 		"notes_path", "offer_file", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
-		"role_write", "roles_list", "send_to_tab", "start_session", "update_tab", "whoami"}
+		"role_write", "roles_list", "send_to_tab", "session_notes", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
 	}
 	if got := cs.InitializeResult().Instructions; got != Instructions {
 		t.Fatalf("instructions %q", got)
+	}
+	if !strings.Contains(Instructions, "or work still running in the background.\nUse session_notes for what the user needs to know about this session and can't see elsewhere; the tool says what counts.\n") {
+		t.Errorf("instructions lack the session_notes line after flag's")
 	}
 	if !strings.HasPrefix(Instructions, `You're running in a tab of InOut ("inout"), the user's own terminal app: it holds their tabs, keeps them running when its window closes, and can reload a tab onto a newer build of itself. Keep your tabs tidy:`+"\n") ||
 		!strings.HasSuffix(Instructions, `"inout help" lists the other commands.`) ||
@@ -222,6 +233,25 @@ func TestFlagReachesLook(t *testing.T) {
 	calls := f.got()
 	if len(calls) != 1 || calls[0].Op != "look" || calls[0].Caller != "tab1" || string(calls[0].Args) != `{"text":"Which region?"}` {
 		t.Fatalf("the server got %+v", calls)
+	}
+}
+
+func TestSessionNotesReachTheServer(t *testing.T) {
+	f := startFake(t)
+	f.answers["session-notes"] = "The user can see 1 note."
+	cs := connect(t, "tab1")
+	if got, isErr := callTool(t, cs, "session_notes", map[string]any{"notes": []string{"a"}}); got != "The user can see 1 note." || isErr {
+		t.Fatalf("session_notes gave %q (error %v)", got, isErr)
+	}
+	if got, _ := callTool(t, cs, "session_notes", map[string]any{"notes": []string{}}); got != "The user can see 1 note." {
+		t.Fatalf("an empty list gave %q", got)
+	}
+	calls := f.got()
+	if len(calls) != 2 || calls[0].Op != "session-notes" || calls[0].Caller != "tab1" || string(calls[0].Args) != `{"notes":["a"]}` || string(calls[1].Args) != `{"notes":[]}` {
+		t.Fatalf("the server got %+v", calls)
+	}
+	if got, _ := callTool(t, connect(t, ""), "session_notes", map[string]any{"notes": []string{"a"}}); got != notInTab {
+		t.Fatalf("outside a tab gave %q", got)
 	}
 }
 

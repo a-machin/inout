@@ -71,6 +71,7 @@ type TabRecord struct {
 	Env           []string        `json:"env,omitempty"`
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
+	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
 	// Space is a space tab's, "<plugin id>/<space id>". A notes tab has one
 	// too, for an older build to find it by, so check the Kind first.
 	Space      string   `json:"space,omitempty"`
@@ -97,6 +98,17 @@ type Pin struct {
 	At    int64  `json:"at"`
 	First string `json:"first,omitempty"`
 	Lines int    `json:"lines,omitempty"`
+}
+
+// AgentNotes are the short notes a Claude put in its session's summary: the
+// session they're from, the notes, when they were set (unix seconds) and the
+// ones A cleared in that session, which are not shown again. A record's
+// AgentNotes is replaced, never changed, so a copy of the record stays as it was.
+type AgentNotes struct {
+	Session string   `json:"session,omitempty"`
+	Notes   []string `json:"notes,omitempty"`
+	At      int64    `json:"at,omitempty"`
+	Cleared []string `json:"cleared,omitempty"`
 }
 
 // InBar reports whether the tab shows in the bar: it is neither a floating

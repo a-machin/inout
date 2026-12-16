@@ -23,6 +23,11 @@ type Dossier struct {
 	Details   []string `json:"details"`
 	ForYou    string   `json:"for_you"`
 	Mark      string   `json:"mark"`
+	// Session is the Claude Code session the record is from (its transcript's
+	// file name without .jsonl) and At when the update began, in unix seconds.
+	// Run sets both; they aren't in the schema or the text.
+	Session string `json:"session,omitempty"`
+	At      int64  `json:"at,omitempty"`
 }
 
 // Task is one step of the session's plan.
@@ -49,6 +54,9 @@ type AskCard struct {
 	Now       string   `json:"now"`
 	ForYou    string   `json:"for_you"`
 	Mark      string   `json:"mark"`
+	// Session and At are as the Dossier's.
+	Session string `json:"session,omitempty"`
+	At      int64  `json:"at,omitempty"`
 }
 
 // The plan's states, and how each is written in the text.

@@ -1,4 +1,4 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ inout-dr-textbox › Decisions revamp › 5K1 Text box ─────────────────────────────────────────────────────────────────────────────╮
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ────────────────── ⏎ open ╮╭ inout-dr-textbox › Decisions revamp › 5K1 Text box ───────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
 │ Nothing waiting on you       ││ Harness: esc back to Claude       ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◆1                                ││                                                                                                                                 │
@@ -33,8 +33,6 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 5K1 Text box · builder            ││                                                                                                                                 │
@@ -43,8 +41,10 @@
 │                              ││ decisions pane, with vim keys.    ││                                                                                                                                 │
 │                              ││ Now: wiring vim keys into the box ││                                                                                                                                 │
 │                              ││ Plan ▰▰▰▱▱ 3 of 5                 ││                                                                                                                                 │
-│                              ││ › PR 412 open  2 of 3             ││                                                                                                                                 │
-│                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
-╰──────────────────────────────╯│ o record · x close                ││                                                                                                                                 │
+│                              ││ Claude's notes · 14:02            ││                                                                                                                                 │
+│                              ││ - Left paste out, it needs a      ││                                                                                                                                 │
+│                              ││   server change                   ││                                                                                                                                 │
+│                              ││ - Check ctrl+c in the box first   ││                                                                                                                                 │
+╰──────────────────────────────╯│ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
-tab links · ⏎ open · o record · k back to list · esc terminal        ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+^b prefix · ^⌥p palette · ^⇧? help                                   ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
