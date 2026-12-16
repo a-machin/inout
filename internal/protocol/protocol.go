@@ -84,6 +84,11 @@ const (
 	TypeUnpin = "unpin"
 	// TypeClearAgentNotes clears the notes Claude has put in tab Tab's summary.
 	TypeClearAgentNotes = "clear-agent-notes"
+	// TypeRecord asks for the long parts of tab Tab's record, which the
+	// tabs list leaves out: Message{ID, Tab}. The server answers the window
+	// that asked, and no other, with the same ID and Tab and the Detail
+	// (none when the tab has no summary from InOut to read).
+	TypeRecord = "record"
 	// TypeActive says A is using the window: a key, click, wheel notch or
 	// paste the window handled itself (scrolling back, copy mode, a menu),
 	// which the server wouldn't otherwise see. Sent at most every few
@@ -384,6 +389,9 @@ type Message struct {
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
 
+	// record: what InOut's summary of the tab says in full.
+	Detail *RecordDetail `json:"detail,omitempty"`
+
 	// screen
 	Rows       int            `json:"rows,omitempty"`
 	Lines      map[int]string `json:"lines,omitempty"` // row -> styled string (also history reply)
@@ -559,10 +567,24 @@ type SessionRecord struct {
 }
 
 // PlanStep is one top-level item of a session's plan: Status is done,
-// active or todo ("" when the record gives none).
+// active, todo or blocked ("" when the record gives none).
 type PlanStep struct {
 	Text   string `json:"text"`
 	Status string `json:"status,omitempty"`
+	// Note is what the step is doing, or what blocks it, which Status
+	// "blocked" says.
+	Note string `json:"note,omitempty"`
+}
+
+// RecordDetail is what InOut's own summary of a session says that the tabs
+// list doesn't carry: every plan step with its note, the links, what was
+// decided and the details, and an Ask's question.
+type RecordDetail struct {
+	Plan     []PlanStep    `json:"plan,omitempty"`
+	Links    []SessionLink `json:"links,omitempty"`
+	Decided  []string      `json:"decided,omitempty"`
+	Details  []string      `json:"details,omitempty"`
+	Question string        `json:"question,omitempty"`
 }
 
 // SessionLink is one link in a session's record: URL, how to label it, its

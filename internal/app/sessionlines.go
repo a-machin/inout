@@ -61,10 +61,8 @@ type lineAct int
 const (
 	actNone lineAct = iota
 	actDecisions
-	actOpen
 	actClose
 	actKeep
-	actNextLink
 )
 
 // lineSeg is a piece of a line in one style.
@@ -275,13 +273,18 @@ func sessionLinks(t protocol.TabInfo) []sessionLink {
 		return out
 	}
 	for _, l := range t.Record.Links {
-		label := cleanWhole(l.Label)
-		if label == "" {
-			label = linkKind(l)
-		}
-		out = append(out, sessionLink{Label: label, URL: l.URL, State: cleanWhole(l.State)})
+		out = append(out, linkOf(l))
 	}
 	return out
+}
+
+// linkOf is l as a session's link: its label, else what linkKind calls it.
+func linkOf(l protocol.SessionLink) sessionLink {
+	label := cleanWhole(l.Label)
+	if label == "" {
+		label = linkKind(l)
+	}
+	return sessionLink{Label: label, URL: l.URL, State: cleanWhole(l.State)}
 }
 
 // linkKind is what to call a link its record gave no label: what it is

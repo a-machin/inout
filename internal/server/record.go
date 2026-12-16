@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,4 +207,120 @@ func (a autoState) shownFor(session string) *protocol.SessionRecord {
 		return nil
 	}
 	return a.rec
+}
+
+// How much of the summary's long parts a window is sent: at most
+// detailItems of each list and detailLength characters of each text.
+const (
+	detailItems  = 30
+	detailLength = 400
+)
+
+// detailFile is the parts of the summary's file that readAuto leaves out. It
+// reads the same file, as a dossier or an Ask's card.
+type detailFile struct {
+	Tasks []struct {
+		Name   string `json:"name"`
+		State  string `json:"state"`
+		Detail string `json:"detail"`
+	} `json:"tasks"`
+	Links []struct {
+		Title string `json:"title"`
+		URL   string `json:"url"`
+		Note  string `json:"note"`
+	} `json:"links"`
+	Decisions []string `json:"decisions"`
+	Details   []string `json:"details"`
+	Question  string   `json:"question"`
+	Session   string   `json:"session"`
+}
+
+// planStates is how the summary's plan states are named in the protocol.
+var planStates = map[string]string{
+	"done":        "done",
+	"in_progress": "active",
+	"pending":     "todo",
+	"blocked":     "blocked",
+}
+
+// readDetail reads the long parts of the summary at path for Claude session
+// session: nil when the file says it is from another one. Text is made safe
+// on one line and cut to detailLength, each list to detailItems. A link that
+// isn't http or https is left out.
+func readDetail(path, session string) (*protocol.RecordDetail, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var f detailFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+	if f.Session != "" && session != "" && f.Session != session {
+		return nil, nil
+	}
+	clean := func(s string) string {
+		return claude.Shorten(claude.OneLineWhole(ansi.Strip(s)), detailLength)
+	}
+	// strs is list cleaned, without what's empty, and cut to detailItems.
+	strs := func(list []string) []string {
+		var out []string
+		for _, s := range list {
+			if s = clean(s); s != "" && len(out) < detailItems {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	d := &protocol.RecordDetail{Decided: strs(f.Decisions), Details: strs(f.Details), Question: clean(f.Question)}
+	for _, t := range f.Tasks {
+		if len(d.Plan) < detailItems {
+			d.Plan = append(d.Plan, protocol.PlanStep{Text: clean(t.Name), Status: planStates[t.State], Note: clean(t.Detail)})
+		}
+	}
+	for _, l := range f.Links {
+		u, err := url.Parse(strings.TrimSpace(l.URL))
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			continue
+		}
+		if len(d.Links) < detailItems {
+			d.Links = append(d.Links, protocol.SessionLink{Label: clean(l.Title), URL: u.String(), State: clean(l.Note)})
+		}
+	}
+	return d, nil
+}
+
+// autoSource is where tab id's summary file is and the Claude session the
+// tab is in: "" for either when it has none. It holds ts.mu only to read
+// the tab's record.
+func (ts *Tabs) autoSource(id string) (path, session string) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	if e == nil {
+		return "", ""
+	}
+	r := e.tab.Record
+	session = r.ClaudeSession
+	if r.Claude != nil && r.Claude.ID != "" {
+		session = r.Claude.ID
+	}
+	return ts.autoPath(r), session
+}
+
+// record answers a window's ask for what tab m.Tab's summary says in full,
+// to that window only. The file is read off the reader goroutine, with no
+// lock held and git not asked. A tab with no summary, one with no session,
+// and a file that is missing, broken or another session's get an answer with
+// no detail.
+func (c *client) record(m protocol.Message) {
+	go func() {
+		reply := protocol.Message{Type: protocol.TypeRecord, ID: m.ID, Tab: m.Tab}
+		if path, session := c.srv.tabs.autoSource(m.Tab); path != "" && session != "" {
+			if d, err := readDetail(path, session); err == nil {
+				reply.Detail = d
+			}
+		}
+		c.send(reply)
+	}()
 }

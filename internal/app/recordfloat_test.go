@@ -5,11 +5,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // recordPlugins are the decisions and notes plugins' commands the record
@@ -78,11 +81,11 @@ func TestRecordFloat(t *testing.T) {
 		"NOW", "wiring vim keys into the box",
 		"PLAN · 3 of 5", "✓ 1 Box renders in the pane", "✓ 2 Enter sends, esc cancels", "✓ 3 Grows to 5 lines",
 		"◌ 4 Vim keys (now)", "5 Tests and handover",
-		"DECISIONS", "◆ 1 waiting · d to answer",
-		"LINKS", "branch dr-textbox ⏎", "PR 412 open ⏎", "SD-1 ⏎",
+		"DECISIONS", "◆ 1 waiting",
+		"LINKS", "branch dr-textbox", "PR 412 open", "SD-1",
 		"STARTED 09:40 · last prompt 2m ago",
 	}
-	if !strings.HasPrefix(got[0], "5K1 Text box · record") || !strings.HasSuffix(got[0], "o / esc close") {
+	if !strings.HasPrefix(got[0], "5K1 Text box · record") || strings.Contains(got[0], "close") {
 		t.Errorf("titled %q", got[0])
 	}
 	if !slices.Equal(got[1:1+len(want)], want) {
@@ -210,18 +213,6 @@ func TestRecordFloatScrolls(t *testing.T) {
 	}
 }
 
-func TestRecordFallbackDossier(t *testing.T) {
-	h := recordWindow(t, "a", sessionTabs())
-	h.m.Focus(BlockSession)
-	h.press("o")
-	if recordUp(h) {
-		t.Error("a session with no record opened an empty one")
-	}
-	if c := h.srv.last(t, protocol.TypeCommand); c.Name != "notes.record" {
-		t.Errorf("o ran %q, want notes.record", c.Name)
-	}
-}
-
 func TestRecordFloatTabGone(t *testing.T) {
 	h := recordWindow(t, "k", sessionTabs())
 	h.m.OpenRecord("k")
@@ -301,9 +292,8 @@ func TestPluginSpaceOpens(t *testing.T) {
 		record      bool
 		open        func(h *harness)
 	}{
-		"the badge":        {"k", "decisions.overlay", false, func(h *harness) { clickSession(h, "1 decision") }},
-		"d in the record":  {"k", "decisions.overlay", true, func(h *harness) { h.press("o", "d") }},
-		"o with no record": {"a", "notes.record", false, func(h *harness) { h.press("o") }},
+		"the badge":       {"k", "decisions.overlay", false, func(h *harness) { clickSession(h, "1 decision") }},
+		"d in the record": {"k", "decisions.overlay", true, func(h *harness) { h.press("o", "d") }},
 	} {
 		h := recordWindow(t, c.on, sessionTabs())
 		h.m.Focus(BlockSession)
@@ -337,5 +327,387 @@ func TestCtrlShiftONothingOpen(t *testing.T) {
 		if m.Type == protocol.TypeCommand {
 			t.Errorf("with nothing open ctrl+shift+o ran %q", m.Name)
 		}
+	}
+}
+
+// recordBody is the rows of the open float without its border, each on a
+// line, and recordWords the same with every run of spaces made one and the
+// line breaks gone.
+func recordBody(h *harness) []string {
+	h.t.Helper()
+	var out []string
+	for _, l := range strings.Split(recordText(h), "\n") {
+		out = append(out, strings.TrimRight(strings.Trim(l, "│╭╮╰╯─ "), " "))
+	}
+	return out
+}
+
+func recordWords(h *harness) string {
+	h.t.Helper()
+	return strings.Join(strings.Fields(strings.Join(recordBody(h), " ")), " ")
+}
+
+// inOrder fails unless each of want is in got, after the one before.
+func inOrder(t *testing.T, got string, want ...string) {
+	t.Helper()
+	rest := got
+	for _, w := range want {
+		i := strings.Index(rest, w)
+		if i < 0 {
+			t.Errorf("%q isn't in the record, or isn't after the one before it:\n%s", w, got)
+			return
+		}
+		rest = rest[i+len(w):]
+	}
+}
+
+// autoTab is tab k as a session whose agent keeps no record and InOut has
+// summarised: the plan comes with the detail's answer.
+func autoTab() []protocol.TabInfo {
+	tabs := sessionTabs()
+	tabs[3].Record = nil
+	tabs[3].Auto = &protocol.SessionRecord{Summary: "InOut's view of the box work.", Now: "reading the tests",
+		PlanDone: 1, PlanTotal: 3, UpdatedAt: ago(time.Minute)}
+	return tabs
+}
+
+var autoDetail = &protocol.RecordDetail{
+	Plan: []protocol.PlanStep{
+		{Text: "Read the code", Status: "done", Note: "found the box"},
+		{Text: "Change it", Status: "active", Note: "half way"},
+		{Text: "Ship it", Status: "blocked", Note: "waiting on a key"},
+	},
+	Links:   []protocol.SessionLink{{Label: "Ticket 7", URL: "https://example.test/browse/T-7", State: "open"}},
+	Decided: []string{"keep the old keys"},
+	Details: []string{"the box is 5 rows"},
+}
+
+// answerRecord gives the window the answer to its last ask of the record.
+func answerRecord(h *harness, tab string, d *protocol.RecordDetail) {
+	h.t.Helper()
+	ask := h.srv.last(h.t, protocol.TypeRecord)
+	h.server(protocol.Message{Type: protocol.TypeRecord, ID: ask.ID, Tab: tab, Detail: d})
+}
+
+func TestRecordShowsNotes(t *testing.T) {
+	long := strings.Repeat("a long note word ", 9) + "end"
+	tabs := sessionTabs()
+	tabs[3].AgentNotes = []string{long, "second note"}
+	tabs[3].AgentNotesAt = time.Date(2026, 12, 15, 10, 2, 0, 0, time.UTC).Unix()
+	h := recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	inOrder(t, strings.Join(recordBody(h), "\n"), "NOW", "CLAUDE'S NOTES · 10:02", "PLAN")
+	if got := recordWords(h); !strings.Contains(got, "- "+long) || !strings.Contains(got, "- second note") {
+		t.Errorf("the notes aren't in full:\n%s", got)
+	}
+
+	h = recordWindow(t, "k", sessionTabs())
+	h.m.OpenRecord("k")
+	if got := recordWords(h); strings.Contains(got, "NOTES") {
+		t.Errorf("a heading for no notes:\n%s", got)
+	}
+}
+
+func TestOpenRecordAlways(t *testing.T) {
+	notes := sessionTabs()
+	notes[2].AgentNotes = []string{"mind the cache"}
+	auto := sessionTabs()
+	auto[2].Auto = &protocol.SessionRecord{Summary: "built-in", UpdatedAt: ago(time.Minute)}
+	for name, c := range map[string]struct {
+		tabs []protocol.TabInfo
+		on   string
+		want string
+	}{
+		"a record":      {sessionTabs(), "k", "PURPOSE"},
+		"notes only":    {notes, "a", "mind the cache"},
+		"built-in only": {auto, "a", "built-in"},
+		"nothing":       {sessionTabs(), "a", "Nothing written yet. It comes after its next turn."},
+	} {
+		for how, open := range map[string]func(h *harness){
+			"o":                func(h *harness) { h.m.Focus(BlockSession); h.press("o") },
+			"ctrl+shift+o":     func(h *harness) { h.press("ctrl+shift+o") },
+			"from the list":    func(h *harness) { h.m.OpenRecord(c.on) },
+			"over another tab": func(h *harness) { h.m.OpenRecord(c.on) },
+		} {
+			h := recordWindow(t, c.on, c.tabs)
+			open(h)
+			if !recordUp(h) {
+				t.Errorf("%s by %s: no record opened", name, how)
+				continue
+			}
+			if got := recordWords(h); !strings.Contains(got, c.want) {
+				t.Errorf("%s by %s says\n%s\nwant %q", name, how, got, c.want)
+			}
+			for _, m := range h.srv.take() {
+				if m.Type == protocol.TypeCommand {
+					t.Errorf("%s by %s ran %q", name, how, m.Name)
+				}
+			}
+		}
+	}
+	// A shell opens nothing.
+	h := recordWindow(t, "z", sessionTabs())
+	h.m.OpenRecord("z")
+	h.press("ctrl+shift+o")
+	if h.m.OpenFloatNow() != nil {
+		t.Error("a shell opened a record")
+	}
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeCommand || m.Type == protocol.TypeRecord {
+			t.Errorf("a shell sent %q", m.Type)
+		}
+	}
+}
+
+func TestRecordFillsFromAuto(t *testing.T) {
+	opened := takeOpens(t)
+	h := recordWindow(t, "k", autoTab())
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", autoDetail)
+	body := strings.Join(recordBody(h), "\n")
+	inOrder(t, body, "PURPOSE", "InOut's view of the box work.", "NOW", "reading the tests", "PLAN · 1 of 3",
+		"✓ 1 Read the code · found the box", "◌ 2 Change it (now) · half way", "! 3 Ship it · waiting on a key",
+		"DECISIONS", "LINKS", "branch dr-textbox", "Ticket 7 open", "DECIDED", "- keep the old keys", "DETAILS", "- the box is 5 rows", "STARTED")
+
+	// What the agent's record has comes first, and a link is shown once.
+	tabs := autoTab()
+	tabs[3].Record = &protocol.SessionRecord{Summary: "The agent's own words.",
+		Links: []protocol.SessionLink{{Label: "Same ticket", URL: "https://example.test/browse/T-7"}, {Label: "PR 1", URL: "https://example.test/pull/1"}}}
+	h = recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", &protocol.RecordDetail{Links: []protocol.SessionLink{
+		{Label: "Ticket 7", URL: "https://example.test/browse/T-7"}, {Label: "Doc", URL: "https://example.test/doc"}}})
+	got := recordWords(h)
+	if !strings.Contains(got, "The agent's own words.") || strings.Contains(got, "InOut's view") {
+		t.Errorf("the agent's summary doesn't win:\n%s", got)
+	}
+	if strings.Count(got, "T-7") != 0 || strings.Contains(got, "Ticket 7") {
+		t.Errorf("a link by its URL is shown twice:\n%s", got)
+	}
+	inOrder(t, got, "Same ticket", "PR 1", "Doc")
+
+	// tab then Enter opens a link that came from the detail.
+	h.press("tab", "tab", "tab", "tab")
+	openLinks(h, h.press("enter"))
+	if want := []string{"https://example.test/doc"}; !slices.Equal(*opened, want) {
+		t.Errorf("opened %q, want %q", *opened, want)
+	}
+
+	// An Ask has its question, then its answer.
+	tabs = autoTab()
+	tabs[3].Auto.Summary = "Because it is cheaper."
+	h = recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", &protocol.RecordDetail{Question: "Why is it cheaper?"})
+	body = strings.Join(recordBody(h), "\n")
+	inOrder(t, body, "QUESTION", "Why is it cheaper?", "ANSWER", "Because it is cheaper.", "NOW")
+	if strings.Contains(body, "PURPOSE") {
+		t.Errorf("an Ask has a purpose:\n%s", body)
+	}
+}
+
+// A blocked step is purple only where purple already means waiting.
+func TestRecordBlockedColour(t *testing.T) {
+	colour := func(tabs []protocol.TabInfo) string {
+		h := recordWindow(t, "k", tabs)
+		h.m.OpenRecord("k")
+		answerRecord(h, "k", autoDetail)
+		f := h.m.OpenFloatNow().(*recordFloat)
+		for _, r := range f.rows(h.m, 80) {
+			for _, s := range r.line {
+				if s.text == "! " {
+					return fmt.Sprint(s.style.GetForeground())
+				}
+			}
+		}
+		t.Fatal("no blocked step")
+		return ""
+	}
+	th := theme.Default()
+	quiet := autoTab()
+	quiet[3].Decorations = nil
+	if got, want := colour(quiet), fmt.Sprint(lipgloss.NewStyle().Foreground(th.Running).GetForeground()); got != want {
+		t.Errorf("with nothing waiting a blocked step is %s, want %s", got, want)
+	}
+	tabs := autoTab()
+	tabs[3].Decorations = []protocol.Decoration{{Plugin: "decisions", Slot: "tab.badge", Text: "◆ 1"}}
+	if got, want := colour(tabs), fmt.Sprint(lipgloss.NewStyle().Foreground(th.NeedsYou).GetForeground()); got != want {
+		t.Errorf("with a decision waiting a blocked step is %s, want %s", got, want)
+	}
+}
+
+func TestRecordAsks(t *testing.T) {
+	asks := func(h *harness) []protocol.Message {
+		var out []protocol.Message
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeRecord {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	h := recordWindow(t, "k", autoTab())
+	h.m.OpenRecord("k")
+	first := asks(h)
+	if len(first) != 1 || first[0].Tab != "k" || first[0].ID == "" {
+		t.Fatalf("opening sent %+v", first)
+	}
+
+	// With no answer the record still shows what the tab list gave.
+	if got := recordWords(h); !strings.Contains(got, "InOut's view of the box work.") || strings.Contains(got, "DETAILS") {
+		t.Errorf("before the answer:\n%s", got)
+	}
+
+	// An answer for another tab, or another ask, is ignored.
+	h.server(protocol.Message{Type: protocol.TypeRecord, ID: first[0].ID, Tab: "a", Detail: autoDetail})
+	h.server(protocol.Message{Type: protocol.TypeRecord, ID: "record-999", Tab: "k", Detail: autoDetail})
+	if got := recordWords(h); strings.Contains(got, "DETAILS") {
+		t.Errorf("an answer that wasn't asked for was taken:\n%s", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeRecord, ID: first[0].ID, Tab: "k", Detail: autoDetail})
+	if got := recordWords(h); !strings.Contains(got, "DETAILS") {
+		t.Fatalf("the answer wasn't taken:\n%s", got)
+	}
+
+	// The same summary asks nothing more; a new one asks once.
+	h.server(sessionMsg(autoTab()))
+	if n := len(asks(h)); n != 0 {
+		t.Errorf("a tabs message with the same summary asked %d times", n)
+	}
+	newer := autoTab()
+	newer[3].Auto.UpdatedAt = ago(10 * time.Second)
+	h.server(sessionMsg(newer))
+	second := asks(h)
+	if len(second) != 1 || second[0].ID == first[0].ID {
+		t.Fatalf("a new summary asked %+v", second)
+	}
+	// While it's on its way the old detail stays, and its answer is the old ID's.
+	if got := recordWords(h); !strings.Contains(got, "DETAILS") {
+		t.Errorf("the old detail went while waiting:\n%s", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeRecord, ID: first[0].ID, Tab: "k", Detail: &protocol.RecordDetail{Details: []string{"stale"}}})
+	if got := recordWords(h); strings.Contains(got, "stale") {
+		t.Errorf("an old answer was taken:\n%s", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeRecord, ID: second[0].ID, Tab: "k", Detail: &protocol.RecordDetail{Details: []string{"fresh"}}})
+	if got := recordWords(h); !strings.Contains(got, "fresh") || strings.Contains(got, "the box is 5 rows") {
+		t.Errorf("the new answer wasn't taken:\n%s", got)
+	}
+
+	// An answer with no detail clears it.
+	newest := autoTab()
+	newest[3].Auto.UpdatedAt = ago(5 * time.Second)
+	h.server(sessionMsg(newest))
+	h.server(protocol.Message{Type: protocol.TypeRecord, ID: asks(h)[0].ID, Tab: "k"})
+	if got := recordWords(h); strings.Contains(got, "fresh") {
+		t.Errorf("an answer with no detail left the old one:\n%s", got)
+	}
+
+	// A tab with no summary asks nothing, and when it loses its summary the
+	// detail goes.
+	h = recordWindow(t, "k", sessionTabs())
+	h.m.OpenRecord("k")
+	if n := len(asks(h)); n != 0 {
+		t.Errorf("a tab with no summary asked %d times", n)
+	}
+	h = recordWindow(t, "k", autoTab())
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", autoDetail)
+	h.server(sessionMsg(sessionTabs()))
+	if got := recordWords(h); strings.Contains(got, "DETAILS") {
+		t.Errorf("detail of a summary that has gone:\n%s", got)
+	}
+}
+
+func TestRecordCopies(t *testing.T) {
+	h := recordWindow(t, "k", autoTab())
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", autoDetail)
+	h.press("y")
+	if len(h.copied) != 1 {
+		t.Fatalf("y copied %d times", len(h.copied))
+	}
+	got := h.copied[0]
+	if ansi.Strip(got) != got || strings.ContainsAny(got, "│╭╮╰╯") {
+		t.Errorf("the copy has colour or borders:\n%q", got)
+	}
+	inOrder(t, got, "PURPOSE\nInOut's view of the box work.", "NOW\nreading the tests", "PLAN · 1 of 3\n✓ 1 Read the code · found the box",
+		"DECISIONS", "LINKS\nbranch dr-textbox", "DECIDED\n- keep the old keys", "DETAILS\n- the box is 5 rows", "STARTED")
+	if !strings.HasPrefix(h.m.notice, "Copied ") {
+		t.Errorf("the bar says %q", h.m.notice)
+	}
+}
+
+func TestRecordHasNoHints(t *testing.T) {
+	opened := takeOpens(t)
+	h := recordWindow(t, "k", sessionTabs())
+	h.m.OpenRecord("k")
+	got := recordText(h)
+	for _, s := range []string{"tab links", "o / esc close", "d to answer", "⏎"} {
+		if strings.Contains(got, s) {
+			t.Errorf("%q is in the record:\n%s", s, got)
+		}
+	}
+	var keys []string
+	for _, k := range h.m.OpenFloatNow().Hints(h.m) {
+		keys = append(keys, k.Key)
+	}
+	if want := []string{"tab", "⏎", "d", "y", "esc"}; !slices.Equal(keys, want) {
+		t.Errorf("hints %q, want %q", keys, want)
+	}
+	openLinks(h, clickRecord(h, "SD-1"))
+	if want := []string{"https://example.test/browse/SD-1"}; !slices.Equal(*opened, want) {
+		t.Errorf("a click opened %q, want %q", *opened, want)
+	}
+}
+
+// Every text wraps in full, and what the float draws is as wide as it is.
+func TestRecordWrapsEverything(t *testing.T) {
+	long := strings.Repeat("longword ", 40) + "end"
+	h := recordWindow(t, "k", autoTab())
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", &protocol.RecordDetail{
+		Plan:    []protocol.PlanStep{{Text: long, Status: "blocked", Note: long}},
+		Links:   []protocol.SessionLink{{Label: long, URL: "https://example.test/long"}},
+		Decided: []string{long}, Details: []string{long},
+	})
+	got := recordWords(h)
+	if n := strings.Count(got, long); n < 4 {
+		t.Errorf("%d of the long texts are in full, want the step, its note, a decision and a detail:\n%s", n, got)
+	}
+	for _, w := range []int{100, 40, 12} {
+		for i, l := range strings.Split(h.m.OpenFloatNow().View(h.m, w, 30), "\n") {
+			if got := ansi.StringWidth(l); got != w {
+				t.Errorf("row %d is %d wide in a float %d wide", i, got, w)
+			}
+		}
+	}
+}
+
+func TestRecordGolden(t *testing.T) {
+	h := recordWindow(t, "k", autoTab())
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", autoDetail)
+	golden(t, h, "record-auto")
+
+	tabs := autoTab()
+	tabs[3].Auto.Summary = "Because the small model is cheaper per turn."
+	tabs[3].Auto.Now, tabs[3].Auto.PlanDone, tabs[3].Auto.PlanTotal = "", 0, 0
+	h = recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	answerRecord(h, "k", &protocol.RecordDetail{Question: "Why does the summary use the small model?",
+		Links: []protocol.SessionLink{{Label: "Cost note", URL: "https://example.test/cost"}}})
+	golden(t, h, "record-ask")
+}
+
+// A Now from before A's last prompt is headed with when it was written.
+func TestRecordOldNowHeading(t *testing.T) {
+	tabs := sessionTabs()
+	tabs[3].Record.UpdatedAt = ago(30 * time.Minute)
+	h := recordWindow(t, "k", tabs)
+	h.m.OpenRecord("k")
+	got := strings.Join(recordBody(h), "\n")
+	if want := "AT " + clockTime(ago(30*time.Minute), sessionNow); !strings.Contains(got, want+"\nwiring vim keys") || strings.Contains(got, "\nNOW\n") {
+		t.Errorf("want %q over the old Now:\n%s", want, got)
 	}
 }

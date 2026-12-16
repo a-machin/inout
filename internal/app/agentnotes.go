@@ -2,7 +2,8 @@ package app
 
 // This file is A clearing the notes an agent has put in its session's
 // summary: the prefix key X, the palette, or a click on the bottom bar's
-// hint. It never asks first, as the agent can write them again.
+// hint. It never asks first: they're a few short lines, so the question
+// would cost more than it saves.
 
 import (
 	tea "charm.land/bubbletea/v2"

@@ -472,3 +472,142 @@ func TestAutoIsReadOnlyWhenItChanges(t *testing.T) {
 		t.Errorf("with no file: %+v", b.rec)
 	}
 }
+
+func TestReadDetail(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	p := write("a.claude.json", `{"session":"s1",
+	"tasks":[{"name":"one","state":"done","detail":"shipped"},{"name":"two","state":"in_progress","detail":"wiring"},
+	{"name":"three","state":"pending"},{"name":"four","state":"blocked","detail":"waiting on review"}],
+	"links":[{"title":"PR 9","url":"https://example.test/pull/9","note":"open"},
+	{"title":"bad","url":"javascript:alert(1)","note":"x"},{"title":"file","url":"file:///etc/passwd"},
+	{"title":"plain","url":"http://example.test/a"}],
+	"decisions":["use A","use B"],"details":["a detail"]}`)
+	got, err := readDetail(p, "s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &protocol.RecordDetail{
+		Plan: []protocol.PlanStep{
+			{Text: "one", Status: "done", Note: "shipped"}, {Text: "two", Status: "active", Note: "wiring"},
+			{Text: "three", Status: "todo"}, {Text: "four", Status: "blocked", Note: "waiting on review"},
+		},
+		Links: []protocol.SessionLink{
+			{Label: "PR 9", URL: "https://example.test/pull/9", State: "open"},
+			{Label: "plain", URL: "http://example.test/a"},
+		},
+		Decided: []string{"use A", "use B"},
+		Details: []string{"a detail"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+
+	// An Ask's card has a question.
+	got, err = readDetail(write("b.claude.json", `{"question":"why?","answer":"because"}`), "s1")
+	if err != nil || got == nil || got.Question != "why?" {
+		t.Errorf("card: %+v %v", got, err)
+	}
+
+	// Another session's file is nobody's here, and one that doesn't say is.
+	if got, err := readDetail(p, "s2"); got != nil || err != nil {
+		t.Errorf("another session's: %+v %v", got, err)
+	}
+	if got, _ := readDetail(write("c.claude.json", `{"decisions":["x"]}`), "s2"); got == nil || len(got.Decided) != 1 {
+		t.Errorf("a file with no session: %+v", got)
+	}
+
+	// Every string is safe on one line.
+	got, _ = readDetail(write("d.claude.json", `{"tasks":[{"name":"a\nb\u001b[31m!","state":"done","detail":"c\nd"}],
+	"decisions":["\u001b[1mbold\u001b[0m\nx"],"details":["p\nq"],"question":"q\nr"}`), "s1")
+	if got == nil || got.Plan[0].Text != "a b!" || got.Plan[0].Note != "c d" || got.Decided[0] != "bold x" || got.Details[0] != "p q" || got.Question != "q r" {
+		t.Errorf("unsafe text: %+v", got)
+	}
+
+	// At most 30 of each list and 400 characters of each text.
+	var tasks, decisions []string
+	for i := range 40 {
+		tasks = append(tasks, fmt.Sprintf(`{"name":"t%d","state":"pending"}`, i))
+		decisions = append(decisions, fmt.Sprintf("%q", fmt.Sprint("d", i)))
+	}
+	long := strings.Repeat("w", 900)
+	got, _ = readDetail(write("e.claude.json", `{"tasks":[`+strings.Join(tasks, ",")+`],"decisions":[`+strings.Join(decisions, ",")+`],"details":["`+long+`"],"question":"`+long+`"}`), "s1")
+	if len(got.Plan) != 30 || len(got.Decided) != 30 || got.Plan[29].Text != "t29" {
+		t.Errorf("lists of %d and %d", len(got.Plan), len(got.Decided))
+	}
+	if n := len([]rune(got.Details[0])); n != 400 || len([]rune(got.Question)) != 400 {
+		t.Errorf("texts of %d and %d characters", n, len([]rune(got.Question)))
+	}
+
+	if _, err := readDetail(write("f.claude.json", `{`), "s1"); err == nil {
+		t.Error("a broken file gave no error")
+	}
+	if _, err := readDetail(filepath.Join(dir, "missing.claude.json"), "s1"); err == nil {
+		t.Error("a missing file gave no error")
+	}
+}
+
+// A window that asks for a tab's record gets the answer with its ID and
+// tab, no other window gets it, and a tab with no summary, or one that is
+// broken, gets an answer with no detail.
+func TestRecordAnswer(t *testing.T) {
+	setup(t)
+	t.Setenv("INOUT_DECISIONS_DIR", t.TempDir())
+	repo := gitRepo(t, "b2")
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	tab, err := ts.New("command", repo, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: repo})
+	ts.update(id, func(r *store.TabRecord) bool { r.NoteID, r.Repo = "20261215-cd34", repo; return true })
+
+	asker, other := pipeClient(t, srv), pipeClient(t, srv)
+	asker.hello()
+	other.hello()
+	isRecord := func(m protocol.Message) bool { return m.Type == protocol.TypeRecord }
+
+	// No file yet.
+	asker.send(protocol.Message{Type: protocol.TypeRecord, ID: "r1", Tab: id})
+	got := asker.next("an answer", isRecord)
+	if got.ID != "r1" || got.Tab != id || got.Detail != nil {
+		t.Fatalf("with no file %+v", got)
+	}
+
+	file := filepath.Join(repo, ".nvim", "fterm", "notes", "20261215-cd34.claude.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`{"session":"s1","decisions":["use A"],"tasks":[{"name":"x","state":"blocked","detail":"why"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asker.send(protocol.Message{Type: protocol.TypeRecord, ID: "r2", Tab: id})
+	got = asker.next("an answer", isRecord)
+	if got.ID != "r2" || got.Tab != id || got.Detail == nil || len(got.Detail.Decided) != 1 || got.Detail.Plan[0].Note != "why" {
+		t.Fatalf("with a file %+v", got)
+	}
+	other.none("another window's answer", 300*time.Millisecond, isRecord)
+
+	// A file from another session, a broken one and an unknown tab have no detail.
+	for _, body := range []string{`{"session":"s0","decisions":["x"]}`, `{`} {
+		os.WriteFile(file, []byte(body), 0o600)
+		asker.send(protocol.Message{Type: protocol.TypeRecord, ID: "r3", Tab: id})
+		if got := asker.next("an answer", isRecord); got.ID != "r3" || got.Detail != nil {
+			t.Errorf("for %s: %+v", body, got)
+		}
+	}
+	asker.send(protocol.Message{Type: protocol.TypeRecord, ID: "r4", Tab: "nope"})
+	if got := asker.next("an answer", isRecord); got.ID != "r4" || got.Tab != "nope" || got.Detail != nil {
+		t.Errorf("for no tab: %+v", got)
+	}
+}
