@@ -8,7 +8,6 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-│                                                                                                                      │
 ╭───────────────────────────────────────────────────────────────────────────────────────────╮                          │
 │ GLOBAL                  PROJECT              SESSION                VIEW                  │                          │
 │ space  main harness     S  project harness   n p  next, previous    b       column 2      │                          │
@@ -17,9 +16,10 @@
 │ : /    palette          e  notes             c    new Claude        z       zoom          │                          │
 │ o      switch project   \  project float     x    close                                   │                          │
 │ ?      help                                  r    rename                                  │                          │
-│ ,      settings                              m    move to project                         │                          │
-│ d      detach                                < >  move up, down                           │                          │
-│ Q      quit                                  L    reload                                  │                          │
+│ ,      settings                              X    clear notes                             │                          │
+│ d      detach                                m    move to project                         │                          │
+│ Q      quit                                  < >  move up, down                           │                          │
+│                                              L    reload                                  │                          │
 │                                              H    closed tabs                             │                          │
 │                                              u    reopen closed                           │                          │
 │                                              R    record                                  │                          │

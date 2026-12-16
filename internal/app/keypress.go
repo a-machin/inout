@@ -313,6 +313,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.closeTab(at)
 	case keys.RenameTab:
 		m.renameTab(at)
+	case keys.ClearAgentNotes:
+		return m.clearAgentNotes(m.aboutTab())
 	case keys.ReloadTab:
 		m.reloadTab(at)
 	case keys.ReloadAllTabs:

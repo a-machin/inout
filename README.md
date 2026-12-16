@@ -149,6 +149,7 @@ The prefix is `ctrl+b`. Press it, then one of these:
 | `<` / `>` | Move the session up / down |
 | `x` | Close the session |
 | `r` | Rename the session |
+| `X` | Clear the notes Claude has put in this session's summary |
 | `L` | Reload the tab (asks first) |
 | `H` | Tab history: the tabs that closed recently, to reopen one |
 | `u` | Reopen the session that closed last |
