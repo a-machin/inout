@@ -40,7 +40,7 @@ func (m *Model) barHints() []Hint {
 			return program
 		}
 		if f := m.shell.float; f != nil {
-			return append(program, f.Hints(m)...)
+			return escLast(append(program, f.Hints(m)...))
 		}
 		return append(program, m.terminalHints()...)
 	}
@@ -51,6 +51,17 @@ func (m *Model) barHints() []Hint {
 		return b.Hints(m)
 	}
 	return m.terminalHints()
+}
+
+// escLast is hs with a program's esc to close last, which is the one a bar
+// short of room keeps.
+func escLast(hs []Hint) []Hint {
+	i := slices.IndexFunc(hs, func(h Hint) bool { return h.Tab != "" && h.Key == "esc" && h.Label == "close" })
+	if i < 0 {
+		return hs
+	}
+	esc := hs[i]
+	return append(slices.Delete(hs, i, i+1), esc)
 }
 
 // programHints are the hints the program A's keys go to has sent, in a float

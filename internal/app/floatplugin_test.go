@@ -230,3 +230,26 @@ func TestDecisionsTabGoesToASession(t *testing.T) {
 	}
 	wantKeyTo(t, h, "once it's closed", "a2")
 }
+
+// Short of room the bar keeps esc, when that's how A leaves the program, over
+// the float's own key.
+func TestDecisionsTabKeepsEscInTheBar(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	openDecisionsTab(t, h)
+	tab := pluginTabOf("d", "decisions/decisions.overlay", "")
+	tab.Hints = []protocol.TabHint{{Key: "⏎", Label: "open"}, {Key: "s", Label: "send"}, {Key: "esc", Label: "close"}}
+	bring(h, tab)
+	hs := h.m.barHints()
+	if last := hs[len(hs)-1]; last.Key != "esc" || last.Label != "close" {
+		t.Fatalf("the last hint is %+v, want esc close: %+v", last, hs)
+	}
+	if fit := fitHints(hs, 22); len(fit) != 2 || fit[0].Label != "open" || fit[1].Key != "esc" {
+		t.Fatalf("in 22 columns the bar has %+v", fit)
+	}
+	tab.Hints = []protocol.TabHint{{Key: "esc", Label: "stop typing"}}
+	bring(h, tab)
+	hs = h.m.barHints()
+	if last := hs[len(hs)-1]; last.Key != "^|" {
+		t.Fatalf("while typing the last hint is %+v, want the float's key", last)
+	}
+}
