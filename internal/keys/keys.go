@@ -322,9 +322,9 @@ var afterPrefix = map[Group][]prefixItem{
 	},
 	GroupProject: {
 		on("S", "project harness", Harness),
+		on("e", "notes", Notes),
 		on("f", "forum", Forum),
 		on("B", "board", Board),
-		on("e", "notes", Notes),
 		on(`\`, "project float", Float),
 	},
 	GroupSession: {

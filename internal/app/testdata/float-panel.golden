@@ -3,9 +3,9 @@
 │ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││                                                                                                                                 │
 │ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││⏺ I'll write the failing test first.                                                                                             │
 ╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ # Forum                       ^b f││⏺ Update(pane/send_test.go)                                                                                                      │
-│ 1 ✳ Main harness     ^space ✓││ ☐ Board                       ^b B││  ⎿ Added 24 lines                                                                                                               │
-│ ⌂ Top level                ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ✎ Notes                        ^⇧e││⏺ Update(pane/send_test.go)                                                                                                      │
+│ 1 ✳ Main harness     ^space ✓││ # Forum                       ^b f││  ⎿ Added 24 lines                                                                                                               │
+│ ⌂ Top level                ◌1││ ☐ Board                       ^b B││                                                                                                                                 │
 │ ▾ inout                    ●1││ SESSIONS 2                  ^t new││                                                                                                                                 │
 │   2 InOut                  ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
 │▎  3 Decisions revamp    ◌3 ●1││▎2 1A1 Sending                    ◌││              ╭ Tally ──────────────────────────────────────────────────────────────────────────────── ^⇧u close ╮               │

@@ -3,6 +3,7 @@ package forumview
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -64,5 +65,44 @@ func TestEscRefusedShowsNothing(t *testing.T) {
 	}
 	if m.View().Content != was || srv.escs != 1 {
 		t.Errorf("sent %d times, and the forum is now:\n%s", srv.escs, m.View().Content)
+	}
+}
+
+// A post left half written is still there to see after esc, dimmed on the row
+// under the rule, and typing or a click goes on with it.
+func TestDraftShowsAfterEsc(t *testing.T) {
+	last := func(m *Model) string {
+		lines := strings.Split(plain(m), "\n")
+		return strings.TrimSpace(lines[len(lines)-1])
+	}
+	for _, on := range []string{"typing", "a click"} {
+		m := view(t, &fakeServer{}, 60, 12)
+		press(m, "half a post", "esc")
+		if got := last(m); got != "draft › half a post" {
+			t.Fatalf("after esc the last row is %q", got)
+		}
+		if n := len(strings.Split(plain(m), "\n")); n != 12 {
+			t.Errorf("%d rows drawn, want 12", n)
+		}
+		if on == "typing" {
+			press(m, "s")
+		} else {
+			m.Update(tea.MouseClickMsg{X: 3, Y: 11, Button: tea.MouseLeft})
+			press(m, "s")
+		}
+		if got := last(m); !strings.Contains(got, "half a posts") || strings.Contains(got, "draft") {
+			t.Errorf("%s: the last row is %q", on, got)
+		}
+	}
+	m := view(t, &fakeServer{}, 30, 12)
+	m.Update(tea.PasteMsg{Content: "one line that is longer than the view\nand a second"})
+	press(m, "esc")
+	if got := last(m); !strings.HasPrefix(got, "draft › one line") || !strings.HasSuffix(got, "…") {
+		t.Errorf("a long draft's row is %q", got)
+	}
+	m = view(t, &fakeServer{}, 60, 12)
+	press(m, "esc")
+	if strings.Contains(plain(m), "draft") {
+		t.Error("a draft shows with nothing written")
 	}
 }

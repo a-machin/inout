@@ -14,9 +14,9 @@
 │                          u    reopen closed                            │     │
 │ PROJECT                  R    record                                   │     │
 │ S      project harness   P    pins                                     │     │
-│ f      forum             v    side view                                │     │
-│ B      board             l    links                                    │     │
-│ e      notes             C    Claude's summary                         │     │
+│ e      notes             v    side view                                │     │
+│ f      forum             l    links                                    │     │
+│ B      board             C    Claude's summary                         │     │
 │ \      project float     E    add a note                               │     │
 │ O      all notes         a    ask a question                           │     │
 │ ctrl+b again, or a direct key, goes to the program                     │     │

@@ -178,7 +178,7 @@ func TestEnterOnProjectFocusesList(t *testing.T) {
 func TestJKInListSwitchesSession(t *testing.T) {
 	h := listWindow(t, "a1")
 	h.press("ctrl+shift+b")
-	// Alpha: ✳ Harness, # Forum, ☐ Board, ✎ Notes, SESSIONS, 1 a2 (working), 2 a1.
+	// Alpha: ✳ Harness, ✎ Notes, # Forum, ☐ Board, SESSIONS, 1 a2 (working), 2 a1.
 	h.press("k")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a2", "k from a1")
@@ -188,15 +188,15 @@ func TestJKInListSwitchesSession(t *testing.T) {
 	}
 	h.press("k")
 	if s := h.follow(listTabs); shown(s) != "" {
-		t.Fatalf("k onto ✎ Notes showed %q with none open", shown(s))
-	}
-	h.press("k")
-	if s := h.follow(listTabs); shown(s) != "" {
 		t.Fatalf("k onto ☐ Board showed %q with no board open", shown(s))
 	}
 	h.press("k")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "fa", "k onto # Forum")
+	h.press("k")
+	if s := h.follow(listTabs); shown(s) != "" {
+		t.Fatalf("k onto ✎ Notes showed %q with none open", shown(s))
+	}
 	h.press("k")
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "am", "k onto ✳ Harness")

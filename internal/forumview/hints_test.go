@@ -45,7 +45,7 @@ func TestHints(t *testing.T) {
 		{"no posts", nil, nil, "type to post · tab kind (note)", true},
 		{"writing", samplePosts, []string{"Go with 409"}, writing, false},
 		{"writing with a decision's post behind", linked, []string{"Go with 409"}, writing, false},
-		{"back to the posts", samplePosts, []string{"Go", "esc"}, "type to post · tab kind (note) · ↑/↓ move", true},
+		{"back to the posts", samplePosts, []string{"Go", "esc"}, "type to post · tab kind (note) · ↑/↓ move", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			m := view(t, &fakeServer{posts: slices.Clone(tt.posts)}, 60, 8)

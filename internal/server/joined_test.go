@@ -570,17 +570,17 @@ var joinedCases = []joinedCase{
 		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
-	{name: "next past a forum not open to the board", run: func(j *joined, d time.Duration) []standing {
-		return j.nexts(d, 2, "board")
+	{name: "next past notes and a forum not open to the board", run: func(j *joined, d time.Duration) []standing {
+		return j.nexts(d, 3, "board")
 	}},
-	{name: "next past a forum, board and notes not open", run: func(j *joined, d time.Duration) []standing {
-		j.nexts(d, 4, "forum", "board", "notes")
+	{name: "next past notes, a forum and a board not open", run: func(j *joined, d time.Duration) []standing {
+		j.nexts(d, 4, "notes", "forum", "board")
 		return []standing{{tab: j.ids["a2"], project: "pa"}}
 	}},
-	{name: "a forum not open, then b1", run: func(j *joined, d time.Duration) []standing {
+	{name: "notes not open, then b1", run: func(j *joined, d time.Duration) []standing {
 		j.nexts(d, 1)
 		j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["b1"]) })
-		j.paTabs("forum")
+		j.paTabs("notes")
 		return []standing{{tab: j.ids["b1"], project: "pb"}}
 	}},
 	{name: "the server restarts", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {

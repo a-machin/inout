@@ -113,8 +113,8 @@ func TestGoingElsewhereForgetsTheWayBack(t *testing.T) {
 	h = placesWindow(t, "a1")
 	h.goes(harnessKey, forumKey)
 	h.m.Focus(BlockList)
-	h.goes("k")
-	wantPlace(t, h, "S f, k in column 2", ScopeProject, "pa", "am", BlockList)
+	h.goes("k", "k")
+	wantPlace(t, h, "S f, k k in column 2", ScopeProject, "pa", "am", BlockList)
 	h.goes(harnessKey)
 	wantPlace(t, h, "and S", ScopeProject, "pa", "a1", BlockTerminal)
 }

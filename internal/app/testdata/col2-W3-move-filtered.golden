@@ -4,9 +4,9 @@
 ╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and…││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◌3 ●1 ◆2                          ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ⌂ Top level                  ││ # Forum                       ^b f││                                                                                                                                 │
-│ ▾ inout                    ●1││ ☐ Board                       ^b B││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ inout                    ●1││ # Forum                       ^b f││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ ☐ Board                       ^b B││                                                                                                                                 │
 │   3 InOut                    ││ SESSIONS 10                 ^t new││                                                                                                                                 │
 │ ▾ control-plane              ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
 │   4 SD-616 Session policy    ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
