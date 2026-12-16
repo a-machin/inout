@@ -242,7 +242,7 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: list(keys.Restore), What: "restore (Archived)"},
 		helpRow{Keys: joinKeys(" ", list(keys.MoveTabLater), list(keys.MoveTabEarlier)), What: "move a session"},
 		helpRow{Keys: list(keys.Record), What: "Claude's record"},
-		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links in the Session block"})
+		helpRow{Keys: joinKeys(" / ", list(keys.NextLink), list(keys.PrevLink)), What: "links in Claude's record"})
 
 	var moves []string
 	for _, a := range []keys.Action{keys.MoveTabEarlier, keys.MoveTabLater} {

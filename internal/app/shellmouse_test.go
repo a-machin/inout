@@ -71,7 +71,7 @@ func TestBlockAt(t *testing.T) {
 		{10, 20, BlockProjects, 9, 15},
 		{0, 4, BlockProjects, -1, -1}, // its top-left corner
 		{40, 5, BlockList, 7, 4},
-		{40, 40, BlockSession, 7, 1},
+		{40, 45, BlockSession, 7, 2},
 		{70, 1, BlockTerminal, 0, 0},
 		{10, 48, BlockNone, 0, 0}, // the foot
 		{10, 49, BlockNone, 0, 0}, // the bottom bar

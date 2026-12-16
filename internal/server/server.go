@@ -523,6 +523,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()
+	s.registerSessionNotesCalls()
 	s.registerHarnessCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
@@ -1027,7 +1028,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
-			Branch: tab.Branch, Record: tab.Session}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}
@@ -1041,6 +1042,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.RoleLabel, info.RoleLine = labels[r.Role].label, labels[r.Role].line
 		}
 		info.Pin, info.Pins, info.Space = r.Pin, pinInfos(r.Pins), r.Space
+		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""

@@ -541,7 +541,6 @@ func TestProjectsHintsHaveNew(t *testing.T) {
 }
 
 func TestSessionHintsHaveClose(t *testing.T) {
-	t.Skip("the Session block is 4S's, and its Hints has no close yet")
 	h := shellWindow(t)
 	h.m.Focus(BlockSession)
 	if got := barText(h); !strings.Contains(got, "x close") {

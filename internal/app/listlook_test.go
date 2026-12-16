@@ -61,11 +61,12 @@ func decisionsWindow(t *testing.T, sessions []protocol.TabInfo, on string) *harn
 	return h
 }
 
-// busySessions is boardSessions and twenty-two more done ones: with 32
-// sessions the list is longer than column 2.
+// busySessions is boardSessions and twenty-six more done ones: with 36
+// sessions the list is longer than column 2, whatever height the Session
+// block is.
 func busySessions() []protocol.TabInfo {
 	tabs := boardSessions()
-	for i := range 22 {
+	for i := range 26 {
 		id := fmt.Sprintf("6L%d", i+1)
 		tabs = append(tabs, protocol.TabInfo{ID: id, Key: id, Name: id + " Follow-up " + fmt.Sprint(i+1), Title: "Follow-up " + fmt.Sprint(i+1), Kind: "claude",
 			ProjectID: "dr", Repo: "/r/inout", Colour: "#7dcfff", State: "done"})
@@ -221,7 +222,7 @@ func TestScrollKeepsCursorInView(t *testing.T) {
 	if l.top == 0 {
 		t.Fatal("G didn't scroll a list longer than the column")
 	}
-	if !strings.Contains(col2Text(h), "6L22") {
+	if !strings.Contains(col2Text(h), "6L26") {
 		t.Fatalf("the last session isn't drawn:\n%s", col2Text(h))
 	}
 	for range 25 {

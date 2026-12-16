@@ -122,6 +122,9 @@ const (
 	PrevLink   Action = "prev-link"   // shift+tab
 )
 
+// ClearAgentNotes clears the notes Claude has put in a session's summary.
+const ClearAgentNotes Action = "clear-agent-notes"
+
 // MoveItem is m in a list: the same move as MoveTab, from the highlighted row.
 const MoveItem = MoveTab // m
 
@@ -152,6 +155,8 @@ func (a Action) TabNumber() int {
 }
 
 var labels = map[Action]string{
+	ClearAgentNotes: "Clear Claude's notes on this session",
+
 	NewTab:         "New tab",
 	NewClaudeTab:   "New Claude tab",
 	ReopenTab:      "Reopen closed tab",
@@ -226,7 +231,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -317,6 +322,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("c", "new Claude", NewClaudeTab),
 		on("x", "close", CloseTab),
 		on("r", "rename", RenameTab),
+		on("X", "clear notes", ClearAgentNotes),
 		on("m", "move to project", MoveTab),
 		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
 		on("L", "reload", ReloadTab),

@@ -503,6 +503,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.list.reconnected()
+		m.recordReconnected()
 		if f := m.floatSpaceUp(); f != nil && f.shown == "" {
 			f.set(m, f.back) // what it asked for isn't coming
 		}

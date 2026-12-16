@@ -306,7 +306,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "u", What: "restore (Archived)"},
 			{Keys: "J K", What: "move a session"},
 			{Keys: "o", What: "Claude's record"},
-			{Keys: "tab / shift+tab", What: "links in the Session block"},
+			{Keys: "tab / shift+tab", What: "links in Claude's record"},
 		},
 		"SESSIONS": {
 			{Keys: "ctrl+shift+n / p", What: "next / previous in column 2"},
