@@ -180,6 +180,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool
 **Files:** `floatscope.go`, `spacefloat.go`, `panelfloat.go`, `floatslot.go`; tests
 
 - [ ] Failing tests with a test-only page added to the global float: it gets keys, mouse from its own top left, wheel and hints; esc it doesn't take closes the float; paste goes nowhere; `Shown` is called as A comes to it; switching to it stops the tab before it being shown to the server. `TestPanelAndPlainSpaceUseTheFrame`, `TestPopoverKeepsItsSize`.
+- [ ] From 3J, by main (p345): a file opened from a harness's links takes the float's place, and closing it has to go back to the float on the same tab, not to the session under it. `listTab` (`pluginlist.go`) asks the open scope float for its tab, and the space its list opens goes over the float (`OpenFloatOver`), also when the plugin opens it itself (`spaceFromServer`). Failing test first: `TestFileFromAHarnessesLinksGoesBackToIt`, for the main harness and a project's, with the plugin opening it and the window doing so.
 - [ ] Implement; `FloatLarge`, `FloatHarness` and `largePanels` go (`popoverFloatRect` caps to `inset(term)`), and so does the key on a space's border. Draw `◫` on a harness tab when 4T's `sideViewHidden` says so, and let prefix `v` through to the window, if 4T is merged. Commit `feat(app): pages the window draws, and one frame for plugins`.
 
 ### Task 10: Everything that opened the old floats
