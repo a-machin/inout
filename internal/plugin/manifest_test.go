@@ -410,6 +410,30 @@ func TestParseRefuses(t *testing.T) {
 		{"list mark_key not a key", func(s string) string {
 			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\nmark_key = \"p\"\n\n[[lists.keys]]\nkey = \"d\"\nlabel = \"Go\"\n"
 		}, []string{"list \"tally\"", "mark_key \"p\"", "keys"}},
+		{"list group without id", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\ngroups = [{ label = \"URLs\" }]\n"
+		}, []string{"list \"tally\"", "group", "id"}},
+		{"list group without label", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\ngroups = [{ id = \"urls\" }]\n"
+		}, []string{"list \"tally\"", "group \"urls\"", "label"}},
+		{"list group twice", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\ngroups = [{ id = \"urls\", label = \"A\" }, { id = \"urls\", label = \"B\" }]\n"
+		}, []string{"list \"tally\"", "group \"urls\"", "twice"}},
+		{"filter list with a typing key", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\nfilter = true\n\n[[lists.keys]]\nkey = \"p\"\nlabel = \"Go\"\n"
+		}, []string{"list \"tally\"", "key \"p\"", "filter"}},
+		{"filter list with space", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\nfilter = true\n\n[[lists.keys]]\nkey = \"space\"\nlabel = \"Go\"\n"
+		}, []string{"list \"tally\"", "key \"space\"", "filter"}},
+		{"filter list with backspace", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\nfilter = true\n\n[[lists.keys]]\nkey = \"backspace\"\nlabel = \"Go\"\n"
+		}, []string{"list \"tally\"", "key \"backspace\"", "filter"}},
+		{"filter list with ctrl+w", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\nfilter = true\n\n[[lists.keys]]\nkey = \"ctrl+w\"\nlabel = \"Go\"\n"
+		}, []string{"list \"tally\"", "key \"ctrl+w\"", "filter"}},
+		{"filter list with tab", func(s string) string {
+			return s + "\n[[lists]]\nid = \"tally\"\ntitle = \"T\"\nfilter = true\ngroups = [{ id = \"a\", label = \"A\" }]\n\n[[lists.keys]]\nkey = \"tab\"\nlabel = \"Go\"\n"
+		}, []string{"list \"tally\"", "key \"tab\"", "groups"}},
 		{"command with panel and space", func(s string) string {
 			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"`+"\nspace = \"tally.s\"", 1) +
 				"\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n\n[[spaces]]\nid = \"tally.s\"\ntitle = \"T\"\nicon = \"t\"\ncommand = [\"bin/tally\"]\n"
@@ -991,5 +1015,33 @@ func TestSpaceTabKind(t *testing.T) {
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("%q: %v, want %q", body, err, want)
 		}
+	}
+}
+
+func TestParseListFilterAndGroups(t *testing.T) {
+	src := strings.Replace(jotManifest, `mark_key = "d"`, "mark_key = \"ctrl+p\"\nfilter = true\ngroups = [{ id = \"urls\", label = \"URLs\" }, { id = \"files\", label = \"Files\" }]", 1)
+	src = strings.Replace(src, `key = "d"`, `key = "ctrl+p"`, 1)
+	src = strings.Replace(src, `key = "o"`, `key = "ctrl+o"`, 1)
+	m, err := Parse([]byte(src), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := m.Lists[0]
+	if !l.Filter || len(l.Groups) != 2 || l.Groups[0] != (ListGroup{ID: "urls", Label: "URLs"}) || l.Groups[1].ID != "files" || l.MarkKey != "ctrl+p" {
+		t.Fatalf("%+v", l)
+	}
+}
+
+// ctrl+p is a move key, so only a list that filters may take it.
+func TestParseCtrlPOnlyInAFilterList(t *testing.T) {
+	src := strings.Replace(jotManifest, `mark_key = "d"`, `mark_key = "ctrl+p"`, 1)
+	src = strings.Replace(src, `key = "d"`, `key = "ctrl+p"`, 1)
+	if _, err := Parse([]byte(src), t.TempDir()); err == nil || !strings.Contains(err.Error(), `"ctrl+p"`) {
+		t.Fatalf("ctrl+p in a list that doesn't filter: %v", err)
+	}
+	src = strings.Replace(src, `mark_key = "ctrl+p"`, "mark_key = \"ctrl+p\"\nfilter = true", 1)
+	src = strings.Replace(src, `key = "o"`, `key = "ctrl+o"`, 1)
+	if _, err := Parse([]byte(src), t.TempDir()); err != nil {
+		t.Fatalf("ctrl+p in a list that filters: %v", err)
 	}
 }

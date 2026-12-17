@@ -24,6 +24,7 @@ list = "fake.picker"
 id = "fake.picker"
 title = "Notes"
 empty = "No notes yet"
+groups = [{ id = "urls", label = "URLs" }]
 
 [[lists.keys]]
 key = "d"
@@ -64,6 +65,7 @@ func TestListSetSendsRows(t *testing.T) {
 		{"id": "n2", "text": long},
 		{"id": "n3", "text": "pinned", "tab": "t1", "mark": "📌", "markStyle": "accent"},
 		{"id": "n4", "text": "cut", "mark": "📌\x1b[31mx"},
+		{"id": "n5", "text": "grouped", "group": "urls"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +75,7 @@ func TestListSetSendsRows(t *testing.T) {
 		{ID: "n2", Text: pluginText(long)},
 		{ID: "n3", Text: "pinned", Tab: "t1", Mark: "📌", MarkStyle: "accent"},
 		{ID: "n4", Text: "cut", Mark: "📌"}, // 3 cells cut to 2, with no escape codes
+		{ID: "n5", Text: "grouped", Group: "urls"},
 	}
 	if !reflect.DeepEqual(got.ListRows, want) {
 		t.Fatalf("rows %+v\nwant %+v", got.ListRows, want)
@@ -97,6 +100,7 @@ func TestListSetSendsRows(t *testing.T) {
 	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a"}, {"id": "a"}}), plugin.CodeBadParams, "")
 	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a", "style": "loud"}}), plugin.CodeBadParams, "")
 	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a", "mark": "x", "markStyle": "loud"}}), plugin.CodeBadParams, "")
+	wantCode(t, setRows(t, srv, []map[string]any{{"id": "a", "group": "files"}}), plugin.CodeBadParams, "")
 
 	// list/close closes it in every window.
 	if _, err := callAs(t, srv, "fake", "list/close", map[string]any{"list": "fake.picker"}); err != nil {

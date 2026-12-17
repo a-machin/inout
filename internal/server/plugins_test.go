@@ -1522,6 +1522,12 @@ key = "d"
 label = "delete"
 stay = true
 
+[[lists]]
+id = "fake.links"
+title = "Links"
+filter = true
+groups = [{ id = "urls", label = "URL\u001b[31ms" }]
+
 [[selections]]
 key = "Y"
 command = "fake.add"
@@ -1563,7 +1569,8 @@ default = "haiku"
 		},
 		Keys:       []protocol.PluginKey{{Key: "prefix w", Command: "fake.open", Group: "View", Label: "notes"}},
 		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
-		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}}},
+		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}},
+			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
 			{Plugin: "fake", Key: "record", Title: "Claude's record", About: "Keeps a record.", Type: "bool", Default: true},
