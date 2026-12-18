@@ -179,3 +179,32 @@ func TestDockCardOverTheChat(t *testing.T) {
 }
 
 func _chatBudget(h *harness) int { _, ch := h.m.tabArea(); return ch }
+
+// A decision that won't fit in the strip's share gets the whole session box
+// when A steps in, drawn over the chat without resizing the session's
+// program, and esc (the plugin handing back the keys) puts the chat back.
+func TestDockStepInGivesTheWholeBox(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 99})
+	_, chat := h.m.tabArea()
+	h.press("ctrl+shift+j")
+	if !h.m.dock.full {
+		t.Fatal("stepping in to a strip that wants more than it has didn't take the box")
+	}
+	if _, after := h.m.tabArea(); after != chat {
+		t.Errorf("the session's program went from %d to %d rows", chat, after)
+	}
+	_, inner := h.m.inFrame(h.m.shellLayout().Term)
+	if shown, _ := h.m.dockShown(); shown.Rows != inner {
+		t.Errorf("the strip is %d rows, want the whole box of %d", shown.Rows, inner)
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true})
+	if h.m.dock.full || h.m.dock.in {
+		t.Error("the box wasn't given back")
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 3})
+	h.press("ctrl+shift+j")
+	if h.m.dock.full {
+		t.Error("a strip that fits took the whole box")
+	}
+}

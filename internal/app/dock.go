@@ -16,6 +16,7 @@ type dockState struct {
 	tab   string
 	want  int
 	in    bool     // A's keys go to the strip
+	full  bool     // it has the whole session box, drawn over the chat
 	card  []string // the details card's lines, drawn over the bottom of the chat
 }
 
@@ -74,7 +75,7 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 		return
 	}
 	if msg.Leave {
-		m.dock.in = false
+		m.dockOut()
 		return
 	}
 	m.dock.want = msg.Rows
@@ -116,6 +117,7 @@ func (m *Model) dockEnter() bool {
 		return false
 	}
 	m.dock.in = true
+	m.dock.full = m.dock.want > m.dockRows()
 	return true
 }
 
@@ -123,7 +125,7 @@ func (m *Model) dockEnter() bool {
 // plugin is doing, so a hung one can never hold the keys.
 func (m *Model) dockLeave() bool {
 	was := m.dock.in
-	m.dock.in = false
+	m.dockOut()
 	return was
 }
 
@@ -139,7 +141,10 @@ func (m *Model) dockShown() (protocol.ShownTab, bool) {
 	if rows == 0 || m.nothingOpen() {
 		return protocol.ShownTab{}, false
 	}
-	w, _ := m.inFrame(m.shellLayout().Term)
+	w, inner := m.inFrame(m.shellLayout().Term)
+	if m.dock.full {
+		rows = inner
+	}
 	return protocol.ShownTab{Tab: m.dock.tab, Cols: w, Rows: rows}, true
 }
 
@@ -153,6 +158,18 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	}
 	w, h := m.sessionArea()
 	ox, oy := m.sessionOrigin()
+	if m.dock.full {
+		var body []string
+		if s := m.screens[m.dock.tab]; s != nil {
+			_, inner := m.inFrame(m.shellLayout().Term)
+			body = append(body, s.lines[:min(inner, len(s.lines))]...)
+		}
+		_, inner := m.inFrame(m.shellLayout().Term)
+		for len(body) < inner {
+			body = append(body, "")
+		}
+		return append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, inner)).X(ox).Y(oy).Z(1))
+	}
 	line := lipgloss.NewStyle().Foreground(m.frameColour()).Render(strings.Repeat("─", w))
 	layers = append(layers, lipgloss.NewLayer(line).X(ox).Y(oy+h))
 	var body []string
@@ -187,3 +204,6 @@ func (m *Model) dockCardRows() int {
 	}
 	return min(len(m.dock.card), room)
 }
+
+// dockOut takes A's keys, and the whole box if it had it, out of the strip.
+func (m *Model) dockOut() { m.dock.in, m.dock.full = false, false }

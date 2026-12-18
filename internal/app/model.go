@@ -784,7 +784,7 @@ func (m *Model) setFocus(id string) {
 		return
 	}
 	m.focused = id
-	m.dock.in = false // a strip belongs to the session it was entered from
+	m.dockOut() // a strip belongs to the session it was entered from
 	m.settled()
 	m.movedUnder(id)     // without going back to the tab under them
 	m.pluginListFollow() // its project may show other rows
