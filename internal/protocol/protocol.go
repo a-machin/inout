@@ -72,6 +72,10 @@ const (
 	// message) it opens, closes or focuses the panel as it says, with Tab
 	// the panel's tab once it has one.
 	TypePanel = "panel"
+	// TypeDock, server to app, is what a plugin's strip under the terminal
+	// asks of this window: Name (the panel's id) and Rows, the height it asks
+	// for (0 for none), or Leave when the plugin is done with the keys.
+	TypeDock = "dock"
 	// TypeCall is a one-shot request from a command (inout hook, look, and
 	// so on). A connection that opens with one gets exactly one reply and is
 	// closed: it is never a window.
@@ -386,6 +390,8 @@ type Message struct {
 	// popup: its choices; whether it opens or closes (also panel).
 	Choices []Choice `json:"choices,omitempty"`
 	Open    bool     `json:"open,omitempty"`
+	// Leave, with TypeDock, is a strip handing the keys back.
+	Leave bool `json:"leave,omitempty"`
 	// Typing marks a popup asking whether a plugin may type its body into
 	// the tab: the window shows the body whole or not at all, never cut.
 	Typing bool `json:"typing,omitempty"`
@@ -933,6 +939,8 @@ type PluginPanel struct {
 	Plugin     string `json:"plugin"`
 	PluginName string `json:"pluginName"`
 	Tab        string `json:"tab,omitempty"`
+	// Dock is "below" for a strip under the terminal, "" for a float.
+	Dock string `json:"dock,omitempty"`
 }
 
 // Choice is one answer a plugin's popup offers: the key that picks it and

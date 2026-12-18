@@ -2,6 +2,7 @@ package server
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -46,4 +47,30 @@ func TestAttentionSourcesClearOnlyTheirOwn(t *testing.T) {
 	// The plugin clearing its own leaves the agent's.
 	attend("fake", "")
 	want(protocol.Attention{Source: "agent", Text: "stuck", Mark: "✦"})
+}
+
+// A plugin's strip asks one window for rows and hands its keys back with
+// dock/size and dock/leave.
+func TestDockMethodsReachTheWindow(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, strings.Replace(perWindowContributions("fake"), `width = "48"`, `width = "48"`+"\ndock = \"below\"", 1))
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := windowOn(t, srv, tab.Record.ID)
+	if _, err := callAs(t, srv, "fake", "dock/size", map[string]any{"panel": "fake", "window": "client-1", "rows": 7}); err != nil {
+		t.Fatal(err)
+	}
+	a.next("a dock message with 7 rows", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeDock && m.Name == "fake" && m.Rows == 7 && !m.Leave
+	})
+	if _, err := callAs(t, srv, "fake", "dock/leave", map[string]any{"panel": "fake", "window": "client-1"}); err != nil {
+		t.Fatal(err)
+	}
+	a.next("the keys handed back", func(m protocol.Message) bool { return m.Type == protocol.TypeDock && m.Leave })
+	if _, err := callAs(t, srv, "fake", "dock/size", map[string]any{"panel": "fake", "window": "nobody", "rows": 1}); err == nil {
+		t.Error("a window that doesn't exist was told")
+	}
 }

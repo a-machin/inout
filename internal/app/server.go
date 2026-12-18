@@ -137,6 +137,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.pluginsArrived(msg.Plugins)
 	case protocol.TypePanel:
 		m.panelFromServer(msg)
+	case protocol.TypeDock:
+		m.dockFromServer(msg)
 	case protocol.TypeSpace:
 		m.spaceFromServer(msg.Tab)
 	case protocol.TypeSpaceHide:

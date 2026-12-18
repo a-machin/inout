@@ -109,6 +109,9 @@ func (m *Model) openPanel(id, tab string) *spaceFloat {
 // that's shut stays shut, as a float would take A's keys mid-typing, so
 // only the bottom bar says so. Not Open closes it.
 func (m *Model) panelFromServer(msg protocol.Message) {
+	if m.dockPanelFromServer(msg) {
+		return
+	}
 	id := msg.Name
 	up := m.openPanelFloat()
 	if up != nil && up.panel != id {
@@ -156,6 +159,7 @@ func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
 	if info != nil {
 		m.panels = slices.Clone(info.Panels)
 	}
+	m.dockArrived()
 	if f := m.openPanelFloat(); f != nil {
 		if _, ok := m.panelInfo(f.panel); !ok {
 			m.CloseFloat() // Closed sends nothing for a panel no plugin has

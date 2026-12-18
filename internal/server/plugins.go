@@ -813,7 +813,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w, Group: k.Group, Label: pluginText(k.Label)})
 		}
 		for _, pn := range p.Panels {
-			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width,
+			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width, Dock: pn.Dock,
 				Plugin: id, PluginName: name, Tab: panelTab[panelOf(id, pn.ID, "")]})
 		}
 		for _, sp := range p.Spaces {
@@ -1200,6 +1200,30 @@ func (s *Server) showPanel(w *client, id string, open, focus bool) error {
 // host has already checked the panel is the caller's own.
 func (s *Server) registerPanelMethods() {
 	m := s.pluginMethods
+	// dock/size and dock/leave are a strip's own asks of one window: how many
+	// rows it wants under the terminal, and the keys handed back. The window
+	// has the last word on the rows.
+	dock := func(leave bool) func(plugin.Caller, json.RawMessage) (any, error) {
+		return func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+			var p struct {
+				Panel  string `json:"panel"`
+				Window string `json:"window"`
+				Rows   int    `json:"rows"`
+			}
+			if err := pluginParams(raw, &p); err != nil {
+				return nil, err
+			}
+			for _, c := range s.clientsNow() {
+				if c.name == p.Window {
+					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave})
+					return nil, nil
+				}
+			}
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no window is called %s", p.Window)}
+		}
+	}
+	m["dock/size"] = dock(false)
+	m["dock/leave"] = dock(true)
 	m["panel/show"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
 			Panel string `json:"panel"`
