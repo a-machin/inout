@@ -100,6 +100,9 @@ func (m *Model) keysTab() string {
 	if m.mode != modeTab || !m.terminalKeys() || m.keysNowhere() || m.shell.float == nil && m.forTab() {
 		return ""
 	}
+	if m.dockKeys() {
+		return m.dock.tab // the strip's program has them, and says which work
+	}
 	return m.termID()
 }
 

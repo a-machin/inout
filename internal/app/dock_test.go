@@ -144,3 +144,16 @@ func TestDockClicks(t *testing.T) {
 		t.Fatal("a click on the chat didn't step out")
 	}
 }
+
+// With A in the strip the bottom bar says the strip's own keys.
+func TestDockHintsShowInTheBar(t *testing.T) {
+	h := dockWindow(t)
+	h.m.panelTabs = []protocol.TabInfo{{ID: "dt", Kind: "panel", Hints: []protocol.TabHint{{Key: "j/k", Label: "options"}, {Key: "⏎", Label: "send"}}}}
+	if got := h.bar(); strings.Contains(got, "options") {
+		t.Fatalf("the bar says the strip's keys before A is in it: %q", got)
+	}
+	h.press("ctrl+shift+j")
+	if got := h.bar(); !strings.Contains(got, "j/k options") || !strings.Contains(got, "⏎ send") {
+		t.Errorf("the bar is %q, want the strip's keys", got)
+	}
+}
