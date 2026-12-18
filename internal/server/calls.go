@@ -269,6 +269,15 @@ func (s *Server) registerMCPCalls() {
 				return nil, errors.New("the forum tab only posts to its own project's forum")
 			}
 			from.Home = s.homeName(r.ProjectID)
+			// From outside, a post is for the project's main agent and no
+			// one else (it wakes it, and it decides what to do): affects is
+			// main, whether given or not.
+			for _, n := range a.Affects {
+				if n != "main" {
+					return nil, fmt.Errorf("a post to another project's forum is for its main agent only, so affects is main, not %q", n)
+				}
+			}
+			a.Affects = []string{"main"}
 		}
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
@@ -279,7 +288,11 @@ func (s *Server) registerMCPCalls() {
 			return nil, err
 		}
 		// History only, no toast: whether a post shows one is for the window.
-		s.recordIn(target.ID, protocol.NotifyForum, caller, posted.Kind+": "+firstLineOf(posted.Text), "")
+		line := posted.Kind + ": " + firstLineOf(posted.Text)
+		if from.Home != "" {
+			line = "(from " + from.Home + ") " + line
+		}
+		s.recordIn(target.ID, protocol.NotifyForum, caller, line, "")
 		if none := namedNobody(projectRecords(s.tabs.List(), target.ID), a.Affects); len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.
@@ -554,6 +567,10 @@ func (s *Server) forumTarget(op, caller, named string) (store.TabRecord, work.Pr
 			if p, ok = s.work.Get(named); !ok {
 				p, ok = s.work.FindByName(named)
 			}
+		}
+		if !ok && r.ProjectID != "" && named == r.ProjectID {
+			// The caller's own project, even if the store doesn't list it.
+			p, ok = work.Project{ID: r.ProjectID, Name: r.ProjectID}, true
 		}
 		if !ok {
 			return store.TabRecord{}, work.Project{}, fmt.Errorf("no project is called %q (projects_list gives the ids and names)", named)

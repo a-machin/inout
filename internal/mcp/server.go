@@ -110,7 +110,7 @@ type (
 	forumPostArgs struct {
 		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
 		Text    string   `json:"text" jsonschema:"the post"`
-		Affects []string `json:"affects,omitempty" jsonschema:"the workstream keys it affects (1B for a workstream, 1B1 for one session, main for the main agent, all for everyone)"`
+		Affects []string `json:"affects,omitempty" jsonschema:"the workstream keys it affects (1B for a workstream, 1B1 for one session, main for the main agent, all for everyone); only main in another project's forum"`
 		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the id of the post it answers"`
 		Project string   `json:"project,omitempty" jsonschema:"another project's forum to post to, by its id or name (projects_list has them); this tab's own project when left out"`
 	}
@@ -227,7 +227,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "start-session", a
 		})
-	add(m, s, "forum_post", "Posts to this project's forum, or to another project's when you name it in project (any session may, one at the top level included), for a decision, contract, status, question or challenge as it happens, and gives the post's id, saying which names in affects no open session has. The post is yours, and says which project you are from when it is not the one it is posted to.",
+	add(m, s, "forum_post", "Posts to this project's forum, or to another project's when you name it in project (any session may, one at the top level included), for a decision, contract, status, question or challenge as it happens, as yourself and marked with your project when it isn't the one posted to, and gives the post's id, saying which names in affects no open session has (a post to another project is for its main agent only, which it wakes to decide what to do, so affects is main there whatever you give, and a reply goes back the same way).",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key.",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })

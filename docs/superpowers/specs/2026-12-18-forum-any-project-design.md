@@ -9,7 +9,8 @@ A small change. Today `forum_post` and `forum_read` only ever act on the calling
 - The post stays the real author's: `From` keeps the tab, key and title, and gains `Home`, the author's project name ("no project" for a top-level tab). It is only set when the post is made outside the author's own project, so a post from inside looks as it always did. `From.Name()` adds "(from InOut)", which is what the forum, the hook's delivery and the wake prompt show.
 - The answer to a post that names nobody says which project, e.g. "no open session in Redesign is named main, so nobody was woken for it".
 - Unchanged: the forum tab only posts in its own project; nothing posts as A (key `A`); the board and notes tabs don't post.
-- Waking (typing a prompt into an idle session the post names) works as for any post in the target project and under the same safety rules, so outside posts wake only who `affects` names (d374, carried on with this; still open for Ash).
+- **Settled by Ash (d374):** from outside, a post is for the project's main agent and no one else. `affects` is `main` whether or not it was given; any other name ("1B", "all", a session key) is refused and nothing is posted. The post wakes the main agent under the usual safety rules (idle, not on screen, nothing unsent), and the main agent decides what to do. A reply goes back the same way, with `project` set to the author's project.
+- History entries for an outside post start "(from InOut)".
 - Tool descriptions in `internal/mcp/server.go` say it. `internal/mcp/instructions.go` and `internal/cli/hook.go` are left alone: Ash has uncommitted edits to both on main.
 
 ## Approaches
@@ -25,4 +26,4 @@ A small change. Today `forum_post` and `forum_read` only ever act on the calling
 
 ## Tests
 
-`internal/server/forumany_test.go`: a post by id and by name lands only in the target forum with the author's tab, key, title and `Home`; naming one's own project is ordinary; a top-level tab posts and reads with a project and is told to name one without; unknown and archived projects are refused; the forum tab and key `A` can't use it; the nobody-was-woken answer names the project; the wake prompt names the project. `internal/mcp/forumany_test.go`: the argument is sent when given and left out when not.
+`internal/server/forumany_test.go`: a post by id and by name lands only in the target forum, for main whether or not it said so; anything else in affects is refused; with the author's tab, key, title and `Home`; naming one's own project is ordinary; a top-level tab posts and reads with a project and is told to name one without; unknown and archived projects are refused; the forum tab and key `A` can't use it; the nobody-was-woken answer names the project; the wake prompt names the project. `internal/mcp/forumany_test.go`: the argument is sent when given and left out when not.
