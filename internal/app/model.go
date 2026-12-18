@@ -747,6 +747,14 @@ func (m *Model) syncCovered() {
 // tab's project. One the server hasn't been told of yet is where the window
 // is going, such as the first tab of a new window, so that is named.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
+	shown, focused := m.shownBase()
+	if d, ok := m.dockShown(); ok && focused != "" {
+		shown = append(shown, d)
+	}
+	return shown, focused
+}
+
+func (m *Model) shownBase() ([]protocol.ShownTab, string) {
 	over := ""
 	if m.openTabFloat() != nil {
 		over = m.termID()
@@ -776,6 +784,7 @@ func (m *Model) setFocus(id string) {
 		return
 	}
 	m.focused = id
+	m.dock.in = false // a strip belongs to the session it was entered from
 	m.settled()
 	m.movedUnder(id)     // without going back to the tab under them
 	m.pluginListFollow() // its project may show other rows

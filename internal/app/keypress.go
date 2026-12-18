@@ -133,6 +133,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if blk != nil {
 		return m.listKey(blk, msg)
 	}
+	if m.dockKeys() {
+		m.sendKeyTo(m.dock.tab, msg)
+		return nil
+	}
 	m.nowTyping(k)
 	m.sendKey(msg)
 	return nil
@@ -333,9 +337,15 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.dropFloats()
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
+		if m.dockEnter() {
+			return nil
+		}
 		m.dropFloats()
 		return m.moveFocus(dirDown)
 	case keys.FocusUp:
+		if m.dockLeave() {
+			return nil
+		}
 		m.dropFloats()
 		return m.moveFocus(dirUp)
 	case keys.FocusRight:

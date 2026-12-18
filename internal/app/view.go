@@ -64,6 +64,7 @@ func (m *Model) View() tea.View {
 		}
 		layers = append(layers, lipgloss.NewLayer(lines).X(ox+m.gutter).Y(oy))
 	}
+	layers = m.dockLayers(layers)
 	layers = m.sideLayer(layers)
 	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.

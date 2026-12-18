@@ -2,6 +2,9 @@ package app
 
 import (
 	"slices"
+	"strings"
+
+	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -96,4 +99,60 @@ func (m *Model) dockTaken() int {
 		return n + 1
 	}
 	return 0
+}
+
+// dockEnter steps into the strip from the terminal: keys then go to its
+// program. False when there is no strip to step into.
+func (m *Model) dockEnter() bool {
+	if m.dockRows() == 0 || m.shell.focus != BlockTerminal || m.dock.in {
+		return false
+	}
+	m.dock.in = true
+	return true
+}
+
+// dockLeave steps out of the strip. ctrl+shift+k does it whatever the
+// plugin is doing, so a hung one can never hold the keys.
+func (m *Model) dockLeave() bool {
+	was := m.dock.in
+	m.dock.in = false
+	return was
+}
+
+// dockKeys reports whether A's keys go to the strip now.
+func (m *Model) dockKeys() bool {
+	return m.dock.in && m.dockRows() > 0 && m.shell.focus == BlockTerminal
+}
+
+// dockShown is the strip's tab as the window shows it: as wide as the
+// session and as tall as it has rows.
+func (m *Model) dockShown() (protocol.ShownTab, bool) {
+	rows := m.dockRows()
+	if rows == 0 || m.nothingOpen() {
+		return protocol.ShownTab{}, false
+	}
+	w, _ := m.inFrame(m.shellLayout().Term)
+	return protocol.ShownTab{Tab: m.dock.tab, Cols: w, Rows: rows}, true
+}
+
+// dockLayers draws the line between the chat and the strip, and the strip's
+// screen under it, inside the terminal block. The line is the block's
+// colour, so it shows when A is in the strip.
+func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
+	rows := m.dockRows()
+	if rows == 0 || m.sideCovers() {
+		return layers
+	}
+	w, h := m.sessionArea()
+	ox, oy := m.sessionOrigin()
+	line := lipgloss.NewStyle().Foreground(m.frameColour()).Render(strings.Repeat("─", w))
+	layers = append(layers, lipgloss.NewLayer(line).X(ox).Y(oy+h))
+	var body []string
+	if s := m.screens[m.dock.tab]; s != nil {
+		body = append(body, s.lines[:min(rows, len(s.lines))]...)
+	}
+	for len(body) < rows {
+		body = append(body, "")
+	}
+	return append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, rows)).X(ox).Y(oy+h+1))
 }
