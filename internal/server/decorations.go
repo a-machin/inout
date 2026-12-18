@@ -167,6 +167,32 @@ func (s *Server) registerDecorationMethods() {
 		}
 		return nil, nil
 	}
+	// tab/attention sets, or with no text clears, the plugin's own call for A
+	// on a tab. It can't touch the agent's look flag or another plugin's.
+	m["tab/attention"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Tab  string `json:"tab"`
+			Text string `json:"text"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		if _, _, err := s.barTab(p.Tab); err != nil {
+			return nil, err
+		}
+		text := pluginText(p.Text)
+		s.plugMu.Lock()
+		if !s.running(c.Plugin) {
+			s.plugMu.Unlock()
+			return nil, notRunning(c.Plugin)
+		}
+		changed := s.setAttention(p.Tab, c.Plugin, text)
+		s.plugMu.Unlock()
+		if changed {
+			s.resendTabs()
+		}
+		return nil, nil
+	}
 	// strip/say is InOut's own one-off line in the strip ("Pinned 1 line"):
 	// shown in the windows on the tab, in the text colour at the strip's
 	// left end, until their next key.
@@ -403,6 +429,51 @@ func (s *Server) setDecoration(tab string, d protocol.Decoration) bool {
 	return true
 }
 
+// setAttention sets plugin's attention on tab to text, or clears it for "",
+// and reports whether that changed anything. s.plugMu must be held.
+func (s *Server) setAttention(tab, plugin, text string) bool {
+	by := s.attention[tab]
+	old, had := by[plugin]
+	if text == "" {
+		if !had {
+			return false
+		}
+		delete(by, plugin)
+		if len(by) == 0 {
+			delete(s.attention, tab)
+		}
+		return true
+	}
+	if had && old == text {
+		return false
+	}
+	if by == nil {
+		by = map[string]string{}
+		s.attention[tab] = by
+	}
+	by[plugin] = text
+	return true
+}
+
+// pluginAttention is each tab's plugin attention, the plugins in install order.
+func (s *Server) pluginAttention() map[string][]protocol.Attention {
+	var order []string
+	for _, p := range s.host.Catalogue().Plugins {
+		order = append(order, p.Manifest.ID)
+	}
+	s.plugMu.Lock()
+	defer s.plugMu.Unlock()
+	out := map[string][]protocol.Attention{}
+	for tab, by := range s.attention {
+		for _, id := range order {
+			if text, ok := by[id]; ok {
+				out[tab] = append(out[tab], protocol.Attention{Source: id, Text: text})
+			}
+		}
+	}
+	return out
+}
+
 // tabDecorations is each tab's decorations, the plugins in install order
 // and each plugin's slots in the order plugin.Slots lists them.
 func (s *Server) tabDecorations() map[string][]protocol.Decoration {
@@ -432,6 +503,15 @@ func (s *Server) pluginGone(id string) {
 	s.listsGone(id)
 	s.plugMu.Lock()
 	cleared := false
+	for tab, by := range s.attention {
+		if _, ok := by[id]; ok {
+			delete(by, id)
+			cleared = true
+		}
+		if len(by) == 0 {
+			delete(s.attention, tab)
+		}
+	}
 	for tab, byPlugin := range s.decorations {
 		if _, ok := byPlugin[id]; ok {
 			delete(byPlugin, id)
@@ -463,6 +543,7 @@ func (s *Server) pluginGone(id string) {
 func (s *Server) tabGone(id string) {
 	s.plugMu.Lock()
 	delete(s.decorations, id)
+	delete(s.attention, id)
 	pop := s.popups[s.popupOn[id]]
 	if pop != nil {
 		delete(s.popups, pop.id)

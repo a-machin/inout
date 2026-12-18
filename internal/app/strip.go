@@ -182,7 +182,7 @@ func (m *Model) stripBadges() []string {
 func (m *Model) waiting() int {
 	n := 0
 	for _, tab := range m.allTabs {
-		if tab.State == "needs_you" || tab.Look != "" {
+		if tab.NeedsAttention() {
 			n++
 		}
 	}

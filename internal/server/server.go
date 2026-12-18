@@ -334,6 +334,7 @@ type Server struct {
 	// plugin or a Term.
 	plugMu      sync.Mutex
 	decorations map[string]map[string]map[string]protocol.Decoration
+	attention   map[string]map[string]string // tab, then plugin id, to the line it set
 	popups      map[string]*popup
 	popupOn     map[string]string
 	typingSeq   uint64 // the last typing popup's place in the order they were asked
@@ -472,6 +473,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		focusSent:      map[*client]string{},
 		floatClaudes:   map[string]string{},
 		decorations:    map[string]map[string]map[string]protocol.Decoration{},
+		attention:      map[string]map[string]string{},
 		popups:         map[string]*popup{},
 		popupOn:        map[string]string{},
 		lists:          map[string]*listRows{},
@@ -1033,6 +1035,7 @@ func isNewSession(r store.TabRecord) bool {
 func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	build := s.build
 	decorations := s.tabDecorations()
+	attention := s.pluginAttention()
 	sides := s.sides.infos()
 	var projects []work.Project
 	if s.work != nil {
@@ -1094,10 +1097,14 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 				info.PromptAt = c.PromptAt.Unix()
 			}
 			info.Look, info.Prompts = c.Look, slices.Clone(c.Prompts)
+			if c.Look != "" {
+				info.Attention = append(info.Attention, protocol.Attention{Source: "agent", Text: c.Look})
+			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
 			}
 		}
+		info.Attention = append(info.Attention, attention[r.ID]...)
 		infos[i] = info
 	}
 	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.boardFacts),

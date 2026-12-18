@@ -160,7 +160,7 @@ func noteRows(in noteInput) []noteRow {
 		t := byID[id]
 		// A plugin space's own state counts when it is what is waiting.
 		for _, f := range spaces {
-			if f.FloatOf == id && (f.State == "needs_you" || f.Look != "") && t.State != "needs_you" && t.Look == "" {
+			if f.FloatOf == id && f.NeedsAttention() && !t.NeedsAttention() {
 				t = f
 			}
 		}

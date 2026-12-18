@@ -245,6 +245,7 @@ func (h *harness) press(names ...string) tea.Cmd {
 func (h *harness) server(m protocol.Message) {
 	h.t.Helper()
 	before := append(slices.Clone(h.m.allTabs), h.m.floats...)
+	m.Tabs = withAgentAttention(m.Tabs)
 	h.update(serverMsg{gen: h.m.gen, msg: m})
 	if m.Type == protocol.TypeTabs && !h.srv.old && !h.srv.silent {
 		h.answerNew(m, before)
@@ -793,4 +794,20 @@ func TestNewWindowOpensOnTheTabThatNeedsYou(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "c" {
 		t.Fatalf("show %+v", s)
 	}
+}
+
+// withAgentAttention is tabs as the server sends them: a tab with a look
+// flag has the agent as one source of attention, which the window reads.
+func withAgentAttention(tabs []protocol.TabInfo) []protocol.TabInfo {
+	if tabs == nil {
+		return nil
+	}
+	out := slices.Clone(tabs)
+	for i := range out {
+		out[i].Attention = slices.DeleteFunc(slices.Clone(out[i].Attention), func(a protocol.Attention) bool { return a.Source == "agent" })
+		if out[i].Look != "" {
+			out[i].Attention = append([]protocol.Attention{{Source: "agent", Text: out[i].Look}}, out[i].Attention...)
+		}
+	}
+	return out
 }

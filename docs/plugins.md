@@ -338,7 +338,7 @@ A `topbar` item can also name `command`, one of the plugin's own commands, which
 
 ### Toasts, flags, popups and inputs
 
-`toast/show` with a `tab` shows a toast in every window that isn't on that tab, titled with the tab's emoji and name and the plugin's name. Without a `tab` it shows in every window, titled with the plugin's name. A built-in's toast is titled as InOut's own are: with the tab's emoji and name alone, or "InOut" without a `tab`. `tab/flag` lights a tab up purple with the text, exactly as `inout look` does.
+`toast/show` with a `tab` shows a toast in every window that isn't on that tab, titled with the tab's emoji and name and the plugin's name. Without a `tab` it shows in every window, titled with the plugin's name. A built-in's toast is titled as InOut's own are: with the tab's emoji and name alone, or "InOut" without a `tab`. `tab/flag` lights a tab up purple with the text, exactly as `inout look` does. `tab/attention` is the plugin's own call for A on a tab: with `tab` and `text` it sets it, with an empty `text` it clears it. A tab needs attention while any source has one set (the agent's look flag counts as the source `agent`, each plugin by its id), and each source clears only its own, so a plugin can't clear a flag the agent set. ctrl+shift+g, the bottom bar's waiting count and the session rows all read that one answer. A plugin's attention goes when the plugin does.
 
 `popup/show` shows a box in every window on that tab, over the dimmed screen, and returns the popup's id straight away. Their answer arrives later as `popup/answered`, with the key they picked, or `""` for Esc. If no window is on the tab it shows when one goes there. The prefix key always gets past a popup, so the person can leave the tab without answering; the popup waits and shows again when they come back. The first answer from any window wins. At most one plugin popup waits per tab: showing another replaces it, and the replaced one is answered `""`. A popup whose plugin stops is closed without an answer.
 
@@ -450,6 +450,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/decorate` | `tab` (left out for `topbar`), `slot`, `text`, `style`, `command` (`topbar` only, optional) | `null` | `tabs.decorate` |
 | `toast/show` | `tab` (what it's about, optional), `text` | `null` | `ui.notify` |
 | `tab/flag` | `tab`, `text` | `null` | `ui.notify` |
+| `tab/attention` | `tab`, `text` (empty clears) | `null` | `ui.notify` |
 | `strip/say` | `tab`, `text` | `null` | `ui.notify` |
 | `claude/deliver` | `tab`, `id`, `text`, `session` (optional: only that Claude session gets it) | `{"queued": true}` | `claude.deliver` |
 | `popup/show` | `tab`, `title`, `body`, `choices` (each `key` and `label`) | `popup` (its id) | `ui.popup` |
@@ -541,6 +542,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `tab/decorate` | method | `tabs.decorate` |
 | `toast/show` | method | `ui.notify` |
 | `tab/flag` | method | `ui.notify` |
+| `tab/attention` | method | `ui.notify` |
 | `strip/say` | method | `ui.notify` |
 | `claude/deliver` | method | `claude.deliver` |
 | `popup/show` | method | `ui.popup` |

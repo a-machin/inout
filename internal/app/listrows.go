@@ -565,7 +565,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		}
 		all = append(all, t)
 		switch {
-		case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
+		case t.NeedsAttention() || t.NeedsYou != "":
 			waiting = append(waiting, t)
 		case t.Role == "harness" && t.ProjectID == "":
 		case t.State == "working":

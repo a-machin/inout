@@ -417,3 +417,25 @@ func TestAppNameIsLeftOutWhenTheKeysFillTheStrip(t *testing.T) {
 		t.Errorf("the app name was squeezed in beside a full strip: %q", lines[len(lines)-1])
 	}
 }
+
+// A tab a plugin has set attention on waits on A like one that asked: the bar
+// counts it and ctrl+shift+g goes to it.
+func TestPluginAttentionCountsAsWaiting(t *testing.T) {
+	h := shellWindow(t)
+	before := h.m.waiting()
+	tabs := slices.Clone(h.m.allTabs)
+	for i := range tabs {
+		if tabs[i].State != "needs_you" && tabs[i].Look == "" && len(tabs[i].Attention) == 0 {
+			tabs[i].Attention = []protocol.Attention{{Source: "decisions", Text: "blocked on d12"}}
+			h.m.allTabs = tabs
+			if got := h.m.waiting(); got != before+1 {
+				t.Fatalf("waiting is %d, want %d", got, before+1)
+			}
+			if !slices.Contains(h.m.waitingOrder(), tabs[i].ID) {
+				t.Fatalf("ctrl+shift+g's order %v lacks %s", h.m.waitingOrder(), tabs[i].ID)
+			}
+			return
+		}
+	}
+	t.Fatal("no tab to set attention on")
+}

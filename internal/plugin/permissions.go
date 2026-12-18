@@ -19,6 +19,7 @@ var MethodPermission = map[string]string{
 	"tab/decorate":   "tabs.decorate",
 	"toast/show":     "ui.notify",
 	"tab/flag":       "ui.notify",
+	"tab/attention":  "ui.notify",
 	"strip/say":      "ui.notify",
 	"popup/show":     "ui.popup",
 	"input/show":     "ui.popup",

@@ -542,6 +542,10 @@ type TabInfo struct {
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	Look          string `json:"look,omitempty"`
+	// Attention is every source that wants A on the tab: the agent's look
+	// flag as "agent", and each plugin by its id. The tab needs attention
+	// while any is set (NeedsAttention).
+	Attention []Attention `json:"attention,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
 	// Emoji, Group and Parent are how the tab is shown and grouped.
@@ -751,6 +755,16 @@ type Decoration struct {
 	// Command is the plugin command a click on a "topbar" item runs, if any.
 	Command string `json:"command,omitempty"`
 }
+
+// Attention is one source's call for A on a tab, with a line saying why.
+type Attention struct {
+	Source string `json:"source"`
+	Text   string `json:"text"`
+}
+
+// NeedsAttention reports whether the tab waits on A: its Claude needs them,
+// or any source has set attention on it.
+func (t TabInfo) NeedsAttention() bool { return t.State == "needs_you" || len(t.Attention) > 0 }
 
 // Notification is one entry of the history of what would have shown as a
 // toast or note, from any tab. Name and Emoji are the tab's as they were

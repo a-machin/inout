@@ -42,7 +42,7 @@ func TestRowsPinNeedsYouOldestFirst(t *testing.T) {
 	rows := noteRows(noteInput{
 		Tabs: []protocol.TabInfo{
 			{ID: "t1", State: "needs_you", Since: 100},
-			{ID: "t2", Look: "see this", LookAt: 50},
+			{ID: "t2", Look: "see this", LookAt: 50, Attention: []protocol.Attention{{Source: "agent", Text: "see this"}}},
 		},
 		Now: noteNow,
 	})
@@ -204,7 +204,7 @@ func TestUnreadCount(t *testing.T) {
 func TestRowsPinnedFlagRow(t *testing.T) {
 	in := noteInput{
 		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyLook, Tab: "t1"}},
-		Tabs:    []protocol.TabInfo{{ID: "t1", Name: "R1", Look: "check this", LookAt: 1234}},
+		Tabs:    []protocol.TabInfo{{ID: "t1", Name: "R1", Look: "check this", LookAt: 1234, Attention: []protocol.Attention{{Source: "agent", Text: "check this"}}}},
 		Now:     noteNow,
 	}
 	r := noteRows(in)[1]

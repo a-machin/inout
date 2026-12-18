@@ -406,7 +406,7 @@ func waitingIDs(tabs, floats []protocol.TabInfo, stands func(protocol.TabInfo) s
 	}
 	var all []waiting
 	for _, t := range append(slices.Clone(tabs), floats...) {
-		if t.State != "needs_you" && t.Look == "" {
+		if !t.NeedsAttention() {
 			continue
 		}
 		id := stands(t)

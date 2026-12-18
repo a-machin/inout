@@ -145,7 +145,7 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		case c == "tab.shell":
 			ok = tab.Kind == "shell" && tab.State == ""
 		case c == "tab.needs-you":
-			ok = tab.State == "needs_you" || tab.Look != ""
+			ok = tab.NeedsAttention()
 		case c == "tab.mine":
 			ok = plugin != "" && tab.OpenedBy == plugin
 		case c == "float":
