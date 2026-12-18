@@ -66,6 +66,12 @@ func TestDockMethodsReachTheWindow(t *testing.T) {
 	a.next("a dock message with 7 rows", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeDock && m.Name == "fake" && m.Rows == 7 && !m.Leave
 	})
+	if _, err := callAs(t, srv, "fake", "dock/card", map[string]any{"panel": "fake", "window": "client-1", "text": "Kind: choice\nProblem: p"}); err != nil {
+		t.Fatal(err)
+	}
+	a.next("the card", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeDock && m.Card && m.Text == "Kind: choice\nProblem: p"
+	})
 	if _, err := callAs(t, srv, "fake", "dock/leave", map[string]any{"panel": "fake", "window": "client-1"}); err != nil {
 		t.Fatal(err)
 	}

@@ -1222,6 +1222,23 @@ func (s *Server) registerPanelMethods() {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no window is called %s", p.Window)}
 		}
 	}
+	m["dock/card"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Panel  string `json:"panel"`
+			Window string `json:"window"`
+			Text   string `json:"text"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		for _, c := range s.clientsNow() {
+			if c.name == p.Window {
+				c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Card: true, Text: pluginText2(p.Text)})
+				return nil, nil
+			}
+		}
+		return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no window is called %s", p.Window)}
+	}
 	m["dock/size"] = dock(false)
 	m["dock/leave"] = dock(true)
 	m["panel/show"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
@@ -1305,4 +1322,13 @@ func dockOf(pn plugin.Panel) string {
 		return "below"
 	}
 	return ""
+}
+
+// pluginText2 is a card's text: lines kept, each made plain as pluginText does.
+func pluginText2(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = pluginText(l)
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }

@@ -25,6 +25,7 @@ var MethodPermission = map[string]string{
 	"input/show":     "ui.popup",
 	"claude/deliver": "claude.deliver",
 	"dock/size":      "",
+	"dock/card":      "",
 	"dock/leave":     "",
 	"panel/show":     "",
 	"panel/hide":     "",
@@ -54,7 +55,7 @@ var ServerRequests = []string{"initialize", "mcp/call", "shutdown"}
 
 // panelMethods are the methods whose panel param must be one of the
 // caller's own.
-var panelMethods = []string{"panel/show", "panel/hide", "panel/focus", "dock/size", "dock/leave"}
+var panelMethods = []string{"panel/show", "panel/hide", "panel/focus", "dock/size", "dock/leave", "dock/card"}
 
 // spaceMethods are the methods whose space param must be one of the
 // caller's own.

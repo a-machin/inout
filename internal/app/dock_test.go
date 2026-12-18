@@ -157,3 +157,25 @@ func TestDockHintsShowInTheBar(t *testing.T) {
 		t.Errorf("the bar is %q, want the strip's keys", got)
 	}
 }
+
+// The strip's details card is drawn over the bottom of the chat, only as
+// tall as leaves the chat 6 rows, and goes when the strip sends none.
+func TestDockCardOverTheChat(t *testing.T) {
+	h := dockWindow(t)
+	card := "Kind: choice\nProblem: which column to keep\nScenario: billing has two"
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: card, Rows: 6, Card: true})
+	if v := h.plain(); !strings.Contains(v, "which column to keep") || !strings.Contains(v, "billing has two") {
+		t.Fatalf("the card isn't drawn:\n%s", v)
+	}
+	long := strings.Repeat("line\n", 60)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: long, Rows: 6, Card: true})
+	if got := h.m.dockCardRows(); got > _chatBudget(h)-6 || got <= 0 {
+		t.Errorf("the card has %d rows, want at most the chat less 6", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: "", Rows: 6, Card: true})
+	if v := h.plain(); strings.Contains(v, "which column to keep") {
+		t.Error("the card stayed after the strip sent none")
+	}
+}
+
+func _chatBudget(h *harness) int { _, ch := h.m.tabArea(); return ch }

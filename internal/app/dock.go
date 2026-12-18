@@ -15,7 +15,8 @@ type dockState struct {
 	panel string // the panel's id, once the window has asked for it
 	tab   string
 	want  int
-	in    bool // A's keys go to the strip
+	in    bool     // A's keys go to the strip
+	card  []string // the details card's lines, drawn over the bottom of the chat
 }
 
 // dockChatMin is the rows of chat the terminal always keeps beside a strip.
@@ -63,6 +64,13 @@ func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 // handed back.
 func (m *Model) dockFromServer(msg protocol.Message) {
 	if msg.Name != m.dock.panel {
+		return
+	}
+	if msg.Card {
+		m.dock.card = nil
+		if msg.Text != "" {
+			m.dock.card = strings.Split(msg.Text, "\n")
+		}
 		return
 	}
 	if msg.Leave {
@@ -154,5 +162,28 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	for len(body) < rows {
 		body = append(body, "")
 	}
-	return append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, rows)).X(ox).Y(oy+h+1))
+	layers = append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, rows)).X(ox).Y(oy+h+1))
+	if n := m.dockCardRows(); n > 0 {
+		card := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(boxed(strings.Join(m.dock.card[:n], "\n"), w, n))
+		layers = append(layers, lipgloss.NewLayer(card).X(ox).Y(oy+h-n))
+	}
+	return layers
+}
+
+// dockCardMinChat is the rows of chat the details card leaves.
+const dockCardMinChat = 6
+
+// dockCardRows is how many rows the card has over the chat: all its lines,
+// when that leaves the chat 6 rows, else what does, and none when that is
+// under 3.
+func (m *Model) dockCardRows() int {
+	if len(m.dock.card) == 0 || m.dockRows() == 0 {
+		return 0
+	}
+	_, h := m.tabArea()
+	room := h - dockCardMinChat
+	if room < 3 {
+		return 0
+	}
+	return min(len(m.dock.card), room)
 }
