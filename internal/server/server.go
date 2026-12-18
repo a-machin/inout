@@ -1098,7 +1098,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			info.Look, info.Prompts = c.Look, slices.Clone(c.Prompts)
 			if c.Look != "" {
-				info.Attention = append(info.Attention, protocol.Attention{Source: "agent", Text: c.Look})
+				info.Attention = append(info.Attention, protocol.Attention{Source: "agent", Text: c.Look, Mark: "✦"})
 			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()

@@ -20,7 +20,7 @@ func TestAttentionSourcesClearOnlyTheirOwn(t *testing.T) {
 	x, _, _ := threeTabs(t, ts, dir)
 	attend := func(id, text string) {
 		t.Helper()
-		if _, err := callAs(t, srv, id, "tab/attention", map[string]any{"tab": x, "text": text}); err != nil {
+		if _, err := callAs(t, srv, id, "tab/attention", map[string]any{"tab": x, "text": text, "mark": "◆"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -37,13 +37,13 @@ func TestAttentionSourcesClearOnlyTheirOwn(t *testing.T) {
 		t.Fatal("no such tab")
 	}
 	attend("fake", "blocked on d12")
-	want(protocol.Attention{Source: "fake", Text: "blocked on d12"})
+	want(protocol.Attention{Source: "fake", Text: "blocked on d12", Mark: "◆"})
 	ts.flagLook(x, "stuck")
-	want(protocol.Attention{Source: "agent", Text: "stuck"}, protocol.Attention{Source: "fake", Text: "blocked on d12"})
+	want(protocol.Attention{Source: "agent", Text: "stuck", Mark: "✦"}, protocol.Attention{Source: "fake", Text: "blocked on d12", Mark: "◆"})
 	// Another plugin clearing what it never set changes nothing.
 	attend("other", "")
-	want(protocol.Attention{Source: "agent", Text: "stuck"}, protocol.Attention{Source: "fake", Text: "blocked on d12"})
+	want(protocol.Attention{Source: "agent", Text: "stuck", Mark: "✦"}, protocol.Attention{Source: "fake", Text: "blocked on d12", Mark: "◆"})
 	// The plugin clearing its own leaves the agent's.
 	attend("fake", "")
-	want(protocol.Attention{Source: "agent", Text: "stuck"})
+	want(protocol.Attention{Source: "agent", Text: "stuck", Mark: "✦"})
 }

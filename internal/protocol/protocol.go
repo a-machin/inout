@@ -760,6 +760,9 @@ type Decoration struct {
 type Attention struct {
 	Source string `json:"source"`
 	Text   string `json:"text"`
+	// Mark is the source's own glyph on the tab's row: ✦ for the agent, and
+	// whatever the plugin asked for.
+	Mark string `json:"mark,omitempty"`
 }
 
 // NeedsAttention reports whether the tab waits on A: its Claude needs them,

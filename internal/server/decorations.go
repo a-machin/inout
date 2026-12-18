@@ -173,6 +173,9 @@ func (s *Server) registerDecorationMethods() {
 		var p struct {
 			Tab  string `json:"tab"`
 			Text string `json:"text"`
+			// Mark is the glyph the tab's row shows for this plugin, one
+			// character; "◇" when it gives none.
+			Mark string `json:"mark"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
@@ -186,7 +189,7 @@ func (s *Server) registerDecorationMethods() {
 			s.plugMu.Unlock()
 			return nil, notRunning(c.Plugin)
 		}
-		changed := s.setAttention(p.Tab, c.Plugin, text)
+		changed := s.setAttention(p.Tab, c.Plugin, text, markOf(p.Mark))
 		s.plugMu.Unlock()
 		if changed {
 			s.resendTabs()
@@ -431,9 +434,13 @@ func (s *Server) setDecoration(tab string, d protocol.Decoration) bool {
 
 // setAttention sets plugin's attention on tab to text, or clears it for "",
 // and reports whether that changed anything. s.plugMu must be held.
-func (s *Server) setAttention(tab, plugin, text string) bool {
+func (s *Server) setAttention(tab, plugin, text, mark string) bool {
 	by := s.attention[tab]
 	old, had := by[plugin]
+	text = mark + "\x00" + text // kept together, so a new mark counts as a change
+	if text == mark+"\x00" {
+		text = ""
+	}
 	if text == "" {
 		if !had {
 			return false
@@ -455,6 +462,14 @@ func (s *Server) setAttention(tab, plugin, text string) bool {
 	return true
 }
 
+// markOf is the one character a plugin's attention shows on a row.
+func markOf(m string) string {
+	if r := []rune(pluginText(m)); len(r) > 0 {
+		return string(r[0])
+	}
+	return "◇"
+}
+
 // pluginAttention is each tab's plugin attention, the plugins in install order.
 func (s *Server) pluginAttention() map[string][]protocol.Attention {
 	var order []string
@@ -466,8 +481,9 @@ func (s *Server) pluginAttention() map[string][]protocol.Attention {
 	out := map[string][]protocol.Attention{}
 	for tab, by := range s.attention {
 		for _, id := range order {
-			if text, ok := by[id]; ok {
-				out[tab] = append(out[tab], protocol.Attention{Source: id, Text: text})
+			if kept, ok := by[id]; ok {
+				mark, text, _ := strings.Cut(kept, "\x00")
+				out[tab] = append(out[tab], protocol.Attention{Source: id, Text: text, Mark: mark})
 			}
 		}
 	}
