@@ -240,6 +240,23 @@ func TestParseDecisionsDraft(t *testing.T) {
 	}
 }
 
+// A panel docked "below" is drawn under a session's terminal, and takes no
+// width: its height is what it asks for.
+func TestParseDockBelow(t *testing.T) {
+	body := tallyManifest + "\n[[panels]]\nid = \"tally\"\ntitle = \"Tally\"\ncommand = [\"bin/tally\", \"pane\"]\ndock = \"below\"\nperWindow = true\n"
+	m, err := Read(writeFiles(t, map[string]string{ManifestFile: body, "schemas/x.json": schemaObject}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Panels[0].Dock != "below" {
+		t.Errorf("dock = %q, want below", m.Panels[0].Dock)
+	}
+	noWindow := strings.Replace(body, "perWindow = true\n", "", 1)
+	if _, err := Read(writeFiles(t, map[string]string{ManifestFile: noWindow, "schemas/x.json": schemaObject})); err == nil || !strings.Contains(err.Error(), "perWindow") {
+		t.Errorf("a below panel without perWindow gave %v, want an error naming perWindow", err)
+	}
+}
+
 func TestParseDefaults(t *testing.T) {
 	body := tallyManifest + "\n[[panels]]\nid = \"tally\"\ntitle = \"Tally\"\ncommand = [\"bin/tally\", \"pane\"]\n"
 	m, err := Read(writeFiles(t, map[string]string{ManifestFile: body, "schemas/x.json": schemaObject}))
@@ -334,7 +351,7 @@ func TestParseRefuses(t *testing.T) {
 		}, []string{"other.pane", `must be "tally"`}},
 		{"dock", func(s string) string {
 			return s + "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\ndock = \"left\"\n"
-		}, []string{"dock", "left"}},
+		}, []string{"dock", "left", "below"}},
 		{"width", func(s string) string {
 			return s + "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\nwidth = \"wide\"\n"
 		}, []string{"width", "wide"}},
