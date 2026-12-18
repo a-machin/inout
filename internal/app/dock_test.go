@@ -208,3 +208,22 @@ func TestDockStepInGivesTheWholeBox(t *testing.T) {
 		t.Error("a strip that fits took the whole box")
 	}
 }
+
+// A click in the strip goes to its program as a mouse press at the cell
+// under it, so an option can be picked with the mouse.
+func TestDockClickReachesTheProgram(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 6, Full: true, WantsMouse: true,
+		Lines: map[int]string{0: "[1] Keep", 1: "[2] Drop"}})
+	h.srv.take()
+	ox, oy := h.m.sessionOrigin()
+	_, ch := h.m.tabArea()
+	h.clicked(ox+4, oy+ch+1+1) // the strip's second row, past the line
+	press := h.srv.last(t, protocol.TypeMouse)
+	if press.Tab != "dt" || press.Mouse == nil || press.Mouse.X != 4 || press.Mouse.Y != 1 {
+		t.Fatalf("the press went %+v, want dt at 4,1", press)
+	}
+	if !h.m.dock.in {
+		t.Error("the click didn't step into the strip")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -207,3 +208,31 @@ func (m *Model) dockCardRows() int {
 
 // dockOut takes A's keys, and the whole box if it had it, out of the strip.
 func (m *Model) dockOut() { m.dock.in, m.dock.full = false, false }
+
+// dockArea is where the strip's program draws in the window.
+func (m *Model) dockArea() (Rect, bool) {
+	rows := m.dockRows()
+	if rows == 0 || m.sideCovers() {
+		return Rect{}, false
+	}
+	ox, oy := m.sessionOrigin()
+	w, h := m.sessionArea()
+	if m.dock.full {
+		_, inner := m.inFrame(m.shellLayout().Term)
+		return Rect{X: ox, Y: oy, W: w, H: inner}, true
+	}
+	return Rect{X: ox, Y: oy + h + 1, W: w, H: rows}, true
+}
+
+// pressDock gives press c to the strip's program when it tracks the mouse
+// and the press is in it, and reports whether it did.
+func (m *Model) pressDock(c tea.MouseClickMsg) bool {
+	area, ok := m.dockArea()
+	s := m.screens[m.dock.tab]
+	if !ok || s == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
+		return false
+	}
+	m.progPress = &progPress{tab: m.dock.tab, area: area, last: protocol.MouseEvent{Button: int(c.Button)}}
+	m.sendProgMouse(protocol.MousePress, c.Mouse())
+	return true
+}
