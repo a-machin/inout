@@ -845,18 +845,18 @@ func TestJoinedSideView(t *testing.T) {
 		defer c.mu.Unlock()
 		return c.covered
 	}
-	eventually(t, 5*time.Second, "the session at its full size", size(129, 48))
+	eventually(t, 5*time.Second, "the session at its full size", size(129, 47))
 	openSide(t, j.srv, id, "Plan", "the plan's text")
 	eventually(t, 5*time.Second, "the view on screen", func() bool { return onScreen("the plan's text") })
-	eventually(t, 5*time.Second, "the session at 80", size(80, 48))
+	eventually(t, 5*time.Second, "the session at 80", size(80, 47))
 
 	j.size(130, 50)
-	eventually(t, 5*time.Second, "the session with no room beside it", size(81, 48))
+	eventually(t, 5*time.Second, "the session with no room beside it", size(81, 47))
 	j.do(func() tea.Cmd { j.m.Focus(app.BlockSide); _, cmd := j.m.Update(nil); return cmd })
 	eventually(t, 5*time.Second, "the server to hear the session is covered", covered)
 	tab.Term.Paste("printed meanwhile") // the terminal echoes it
 	j.settle(250 * time.Millisecond)
-	if onScreen("printed meanwhile") || !size(81, 48)() {
+	if onScreen("printed meanwhile") || !size(81, 47)() {
 		t.Fatal("the session shows, or was resized, while it's covered")
 	}
 	j.do(func() tea.Cmd { j.m.Focus(app.BlockTerminal); _, cmd := j.m.Update(nil); return cmd })
@@ -864,5 +864,5 @@ func TestJoinedSideView(t *testing.T) {
 
 	j.size(200, 50)
 	closeSide(t, j.srv, id)
-	eventually(t, 5*time.Second, "the session at its full size again", size(129, 48))
+	eventually(t, 5*time.Second, "the session at its full size again", size(129, 47))
 }

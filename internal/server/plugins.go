@@ -813,7 +813,7 @@ func (s *Server) pluginsMessage() protocol.Message {
 			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w, Group: k.Group, Label: pluginText(k.Label)})
 		}
 		for _, pn := range p.Panels {
-			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width, Dock: pn.Dock,
+			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width, Dock: dockOf(pn),
 				Plugin: id, PluginName: name, Tab: panelTab[panelOf(id, pn.ID, "")]})
 		}
 		for _, sp := range p.Spaces {
@@ -1297,4 +1297,12 @@ func (c *client) command(m protocol.Message) {
 	if err := s.host.Send(p.Manifest.ID, "command/run", params); err != nil {
 		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: m.Tab, Text: err.Error()})
 	}
+}
+
+// dockOf is "below" for a strip under the terminal, "" for a float.
+func dockOf(pn plugin.Panel) string {
+	if pn.Dock == "below" {
+		return "below"
+	}
+	return ""
 }
