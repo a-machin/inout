@@ -498,8 +498,8 @@ func TestRailCountsDecisions(t *testing.T) {
 		t.Errorf("the bottom bar is %q, want what waits and ◆ 3", bar)
 	}
 	h.resize(130, 50)
-	if bar := shellBarText(h); strings.Contains(bar, "◆") {
-		t.Errorf("beside the strip the bar counts decisions too: %q", bar)
+	if bar := shellBarText(h); !strings.Contains(bar, "◆ 3") {
+		t.Errorf("beside the strip the bar lost the decision count: %q", bar)
 	}
 }
 

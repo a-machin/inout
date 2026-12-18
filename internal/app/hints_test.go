@@ -583,7 +583,7 @@ func TestListHintsAreCutToTheBar(t *testing.T) {
 	}
 	h = narrowWindow(t, 120)
 	h.m.Focus(BlockList)
-	if got := barText(h); got != "⏎ open · x close · r rename · esc back" {
+	if got := barText(h); got != "⏎ open · x close · r rename · m move · h strip · j/k switch · esc back" {
 		t.Errorf("at 120 columns the hints are %q", got)
 	}
 }
@@ -606,7 +606,7 @@ func TestPopoverHintsHaveOneClose(t *testing.T) {
 	}
 }
 
-// In the narrowest bar beside the columns, 38 of 120, every mode, float and
+// In the narrowest window that shows the columns, 120, every mode, float and
 // block still shows what its main key does, first, and its way out.
 func TestNarrowBarKeepsTheMainKeyAndTheWayOut(t *testing.T) {
 	focused := func(id BlockID, press ...string) func(*testing.T) *harness {
@@ -634,8 +634,8 @@ func TestNarrowBarKeepsTheMainKeyAndTheWayOut(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			h := c.open(t)
 			h.m.zoomed, h.m.w, h.m.h = false, 120, 50
-			if w := h.m.shellLayout().Bar.W; w != 38 && h.m.shellLayout().Columns() {
-				t.Fatalf("the bar is %d wide, want 38", w)
+			if w := h.m.shellLayout().Bar.W; w != 120 && h.m.shellLayout().Columns() {
+				t.Fatalf("the bar is %d wide, want 120", w)
 			}
 			hs, row := h.m.barHints(), shellBarText(h)
 			if first := hintLine(hs[:1]); c.want != "" && !strings.HasPrefix(c.want, first) && !strings.HasPrefix(first, c.want) {

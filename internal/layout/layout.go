@@ -8,7 +8,7 @@ const RailCols = 4
 const FrameCols = 2
 
 // The shell is two columns and a terminal, with a one-row bottom bar under
-// the columns. The columns have a widest and a narrowest, and the program
+// all of them. The columns have a widest and a narrowest, and the program
 // in the terminal never gets less than 80 columns while anything shows
 // beside it: TermMin is that and its frame.
 const (
@@ -84,8 +84,8 @@ func (s Shell) SlideOut(col int) Shell {
 // column 2 takes what the terminal's minimum leaves, up to its widest. From
 // RailFrom the rail stands in for both, and under that, or when zoom is
 // set, the terminal has the window. Whole, column 1 stops a row short of
-// column 2 to leave its foot. The bottom bar sits under both columns, so
-// column 2 reaches down to it, or under everything when they don't show.
+// column 2 to leave its foot. The bottom bar runs the window's full width, under the
+// columns and the terminal, so column 2 reaches down to it.
 func ShellFor(cols, rows int, zoom bool) Shell {
 	switch {
 	case zoom || cols < RailFrom:
@@ -118,7 +118,7 @@ func ShellFor(cols, rows int, zoom bool) Shell {
 		s.Foot = Rect{0, rows - 2, c1, 1}
 	}
 	s.Col2 = Rect{c1, 0, c2, rows - 1}
-	s.Bar = Rect{0, rows - 1, c1 + c2, 1}
-	s.Term = Rect{c1 + c2, 0, cols - c1 - c2, rows}
+	s.Bar = Rect{0, rows - 1, cols, 1}
+	s.Term = Rect{c1 + c2, 0, cols - c1 - c2, rows - 1}
 	return s
 }
