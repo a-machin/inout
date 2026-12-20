@@ -1089,6 +1089,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 				info.Since = c.Since.Unix()
 			}
 			info.ContextUsed, info.ContextWindow = c.Context.Used, c.Context.Window
+			info.ClaudeSession = c.ID
 			info.LastPrompt = c.LastPrompt
 			if !c.PromptAt.IsZero() {
 				info.PromptAt = c.PromptAt.Unix()

@@ -303,6 +303,9 @@ func TestTabsCarryTheLastPrompt(t *testing.T) {
 	before := time.Now().Unix()
 	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "ship it\nplease"})
 	got := info()
+	if got.ClaudeSession != "s1" {
+		t.Errorf("session = %q", got.ClaudeSession)
+	}
 	if got.LastPrompt != "ship it" || got.PromptAt < before || got.PromptAt > time.Now().Unix() {
 		t.Fatalf("after a prompt: %q at %d (from %d)", got.LastPrompt, got.PromptAt, before)
 	}

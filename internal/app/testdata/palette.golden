@@ -16,6 +16,7 @@
 │         │ Move tab to project                                                                         ^b m │         │
 │         │ Forum                                                                                       ^b f │         │
 │         │ Board                                                                                       ^b B │         │
+│         │ Project changes                                                                             ^b V │         │
 │         │ Project harness                                                                              ^⇧s │         │
 │         │ Main harness                                                                              ^space │         │
 │         │ Notifications                                                                               ^b N │         │
@@ -24,7 +25,6 @@
 │         │ Previous tab                                                                                 ^⇧p │         │
 │         │ Next in column 1                                                                            ^⇧⌘n │         │
 │         │ Previous in column 1                                                                        ^⇧⌘p │         │
-│         │ Move tab up                                                                                 ^⌥up │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ⏎ go · tab next group · ^j/k move · esc close                                                                 InOut Term

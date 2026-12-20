@@ -29,6 +29,7 @@ const (
 	lrHarness                    // ✳ Project harness, or a harness in Everything's lists
 	lrForum                      // # Forum
 	lrBoard                      // ☐ Board
+	lrChanges                    // ± Changes
 	lrNotes                      // ✎ Notes
 	lrHeading                    // SESSIONS, WAITING ON YOU: folds
 	lrSession                    // a session (or an Everything row)
@@ -125,7 +126,7 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 }
 
 // projectRows is the project view: its name, where the harness is up to,
-// the counts, the Project harness, Notes, Forum and Board rows, then
+// the counts, the Project harness, Notes, Forum, Board and Changes, then
 // SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
@@ -164,6 +165,11 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		}
 	}
 	rows = append(rows, hr, notesRowOf(m, proj.ID), forumRowOf(m, proj), boardRowOf(m, proj))
+	if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool {
+		return t.ProjectID == m.project && t.ClaudeSession != ""
+	}) {
+		rows = append(rows, listRow{Kind: lrChanges, Symbol: "±", Left: "Changes", Right: m.rowKey(keys.Changes), Selectable: true})
+	}
 
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {

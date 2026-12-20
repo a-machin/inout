@@ -412,6 +412,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case activityLoaded:
+		msg.apply()
+		return nil
 	case sideFormatted:
 		m.sideDone(msg)
 	case sideTimeUp:

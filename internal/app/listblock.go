@@ -514,7 +514,7 @@ func (b *listBlock) harnessProject(m *Model, r listRow) string {
 	return m.project
 }
 
-// open is enter on the cursor's row: a heading folds, Global float opens
+// open is enter on the cursor's row: a heading folds, Global float or Changes opens
 // as a float, and a session, a harness, the forum, the board or the notes open in the
 // terminal, which takes focus. With Everything picked column 2 stays on
 // Everything's lists, but for a harness, whose project it goes to.
@@ -528,6 +528,8 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return nil
 	case r.Kind == lrHarness:
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
+	case r.Kind == lrChanges:
+		return m.openActivity(keys.Changes)
 	case r.Kind == lrText:
 		return m.OpenScope(GlobalFloat, "")
 	}

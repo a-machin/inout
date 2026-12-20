@@ -84,6 +84,10 @@ const (
 	// forum.
 	Board Action = "board"
 
+	// Timeline and Changes read recent events from local Claude transcripts.
+	Timeline Action = "session-timeline"
+	Changes  Action = "project-changes"
+
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
 	SendToTab Action = "send-to-tab"
@@ -199,6 +203,8 @@ var labels = map[Action]string{
 	MoveTab:        "Move tab to project",
 	Forum:          "Forum",
 	Board:          "Board",
+	Changes:        "Project changes",
+	Timeline:       "Session timeline",
 	FocusLeft:      "Focus the block left",
 	FocusDown:      "Focus the block below",
 	FocusUp:        "Focus the block above",
@@ -236,11 +242,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -325,6 +331,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("e", "notes", Notes),
 		on("f", "forum", Forum),
 		on("B", "board", Board),
+		on("V", "changes", Changes),
 		on(`\`, "project float", Float),
 	},
 	GroupSession: {
@@ -342,6 +349,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("H", "closed tabs", TabHistory),
 		on("u", "reopen closed", ReopenTab),
 		on("R", "record", RecordFloat),
+		on("Y", "timeline", Timeline),
 		on("P", "pins", Pins),
 		on("v", "side view", SideView),
 	},

@@ -2,7 +2,6 @@
 │                                                                                                  │
 │                                                                                                  │
 │                                                                                                  │
-│                                                                                                  │
 ╭───────────────────────────────────────────────────────────────────────╮                          │
 │ GLOBAL                   SESSION                VIEW                  │                          │
 │ space  main harness      n p  next, previous    b       column 2      │                          │
@@ -18,10 +17,11 @@
 │ Q      quit              H    closed tabs                             │                          │
 │                          u    reopen closed                           │                          │
 │ PROJECT                  R    record                                  │                          │
-│ S      project harness   P    pins                                    │                          │
-│ e      notes             v    side view                               │                          │
-│ f      forum             l    links                                   │                          │
-│ B      board             E    add a note                              │                          │
+│ S      project harness   Y    timeline                                │                          │
+│ e      notes             P    pins                                    │                          │
+│ f      forum             v    side view                               │                          │
+│ B      board             l    links                                   │                          │
+│ V      changes           E    add a note                              │                          │
 │ \      project float     a    ask a question                          │                          │
 │ O      all notes         A    asks                                    │                          │
 │                                                                       │                          │

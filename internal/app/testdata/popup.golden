@@ -6,15 +6,14 @@
 │⏺ Read(docs/specs/inout-design.md)                                                                                    │
 │  ⎿ Read 171 lines                                                                                                    │
 │                                                                                                                      │
-│                                                                                                                      │
 ╭───────────────────────────────────────────────────────────────────────────────────────────╮                          │
 │ GLOBAL                  PROJECT              SESSION                VIEW                  │                          │
 │ space  main harness     S  project harness   n p  next, previous    b       column 2      │                          │
 │ |      global float     e  notes             1-9  go to session     arrows  focus a block │                          │
 │ N      notifications    f  forum             t    new shell         [       copy mode     │                          │
 │ g      what needs me    B  board             c    new Claude        z       zoom          │                          │
-│ : /    palette          \  project float     x    close                                   │                          │
-│ J K    step projects                         r    rename                                  │                          │
+│ : /    palette          V  changes           x    close                                   │                          │
+│ J K    step projects    \  project float     r    rename                                  │                          │
 │ o      switch project                        X    clear notes                             │                          │
 │ ?      help                                  m    move to project                         │                          │
 │ ,      settings                              < >  move up, down                           │                          │
@@ -22,6 +21,7 @@
 │ Q      quit                                  H    closed tabs                             │                          │
 │                                              u    reopen closed                           │                          │
 │                                              R    record                                  │                          │
+│                                              Y    timeline                                │                          │
 │                                              P    pins                                    │                          │
 │                                              v    side view                               │                          │
 │                                                                                           │                          │

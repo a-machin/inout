@@ -341,6 +341,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "e", What: "notes"},
 			{Keys: "f", What: "forum"},
 			{Keys: "B", What: "board"},
+			{Keys: "V", What: "changes"},
 			{Keys: `\`, What: "project float"},
 		},
 		"AFTER ctrl+b · VIEW": {

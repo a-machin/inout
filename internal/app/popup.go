@@ -40,9 +40,14 @@ func menuColumns(groups []keys.MenuGroup, w, h int) (cols []menuColumn, all bool
 		tallest = max(tallest, 1+len(g.Items))
 	}
 	for at := min(tallest, h); at <= h; at++ {
-		if cols = fillColumns(groups, at); columnsWidth(cols) <= w {
+		if cols = fillColumns(groups, at, false); columnsWidth(cols) <= w {
 			return cols, true
 		}
+	}
+	// On short terminals, trade the blank line between groups for
+	// keeping every command visible. Repeat a split group's heading.
+	if tight := fillColumns(groups, h, true); columnsWidth(tight) <= w {
+		return tight, true
 	}
 	for len(cols) > 1 && columnsWidth(cols) > w {
 		cols = cols[:len(cols)-1]
@@ -53,7 +58,7 @@ func menuColumns(groups []keys.MenuGroup, w, h int) (cols []menuColumn, all bool
 // fillColumns fills columns of at most h lines with groups in order. A group
 // is kept whole, unless it is taller than h by itself: then it goes on into
 // the next column.
-func fillColumns(groups []keys.MenuGroup, h int) []menuColumn {
+func fillColumns(groups []keys.MenuGroup, h int, compact bool) []menuColumn {
 	var cols []menuColumn
 	for _, g := range groups {
 		lines := []menuLine{{Title: strings.ToUpper(string(g.Title))}}
@@ -62,6 +67,16 @@ func fillColumns(groups []keys.MenuGroup, h int) []menuColumn {
 		}
 		if n := len(cols); n > 0 && len(cols[n-1].lines)+1+len(lines) <= h {
 			cols[n-1].lines = append(append(cols[n-1].lines, menuLine{}), lines...)
+			continue
+		}
+		if n := len(cols); compact && n > 0 && len(cols[n-1].lines)+len(lines) == h {
+			cols[n-1].lines = append(cols[n-1].lines, lines...)
+			continue
+		}
+		if compact && h > 1 && len(lines) > h {
+			for part := range slices.Chunk(lines[1:], h-1) {
+				cols = append(cols, menuColumn{lines: append([]menuLine{lines[0]}, part...)})
+			}
 			continue
 		}
 		for part := range slices.Chunk(lines, h) {

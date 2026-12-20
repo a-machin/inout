@@ -382,6 +382,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.fixedKey("forum")
 	case keys.Board:
 		return m.fixedKey("board")
+	case keys.Timeline, keys.Changes:
+		return m.openActivity(a)
 	case keys.Help:
 		return m.openHelp()
 	case keys.Search:

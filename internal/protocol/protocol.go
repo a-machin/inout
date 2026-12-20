@@ -599,6 +599,8 @@ type TabInfo struct {
 	PromptAt   int64  `json:"promptAt,omitempty"`
 	LastPrompt string `json:"lastPrompt,omitempty"`
 	Created    int64  `json:"created,omitempty"`
+	// ClaudeSession locates a local transcript when available.
+	ClaudeSession string `json:"claudeSession,omitempty"`
 	// Record is what the session has said about its own work, nil until
 	// it says anything.
 	Record *SessionRecord `json:"record,omitempty"`
