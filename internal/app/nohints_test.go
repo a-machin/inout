@@ -300,8 +300,8 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 
 		{name: "scrolled back, the terminal", open: scrolled(BlockTerminal), bar: "↑ 3 lines back · any key returns"},
 		{name: "scrolled back, Everything", open: scrolled(BlockEverything), bar: back + everything},
-		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · j/k switch · esc back"},
-		{name: "scrolled back, column 2", open: scrolled(BlockList), bar: back + "⏎ open · x close · r rename · m move · esc back"},
+		{name: "scrolled back, Projects", open: scrolled(BlockProjects), bar: back + "⏎ into list · n new · r rename · a archive · j/k switch · esc back"},
+		{name: "scrolled back, column 2", open: scrolled(BlockList), bar: back + "⏎ open · x close · r rename · m move · j/k switch · esc back"},
 
 		{name: "the side view", open: func(t *testing.T) *harness { return inSide(t, 200, sideWide) },
 			bar: "j/k scroll · x close · z bigger · h left · l right · esc back"},
@@ -342,15 +342,15 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			h.press("ctrl+space")
 			return h
 		}},
-		{name: "the project float, on a shell", bar: "^t new shell · ^b x close shell · ^⇧n next tab · ^\\ close", open: func(t *testing.T) *harness {
+		{name: "the project float, on a shell", bar: "^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: func(t *testing.T) *harness {
 			h := listWindow(t, "a1")
 			bring(h, ownShell("s1", "pa", "zsh", 20), pinOf("p1", "a1", "pin1", "panic: oops", 21))
 			h.m.goToShell("s1")
 			return h
 		}},
-		{name: "the project float, on Notes", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^\\ close", open: onFixed("notes")},
-		{name: "the project float, on Forum", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("forum")},
-		{name: "the project float, on Board", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^\\ close", open: onFixed("board")},
+		{name: "the project float, on Notes", bar: "^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("notes")},
+		{name: "the project float, on Forum", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("forum")},
+		{name: "the project float, on Board", bar: "n new post · esc back · ^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^\\ close", open: onFixed("board")},
 		{name: "the notifications", bar: "⏎ go · j/k move · esc close · ^t new shell", open: func(t *testing.T) *harness {
 			h := noteListHarness(t)
 			h.press("ctrl+b", "N")

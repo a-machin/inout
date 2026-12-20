@@ -531,8 +531,11 @@ func (m *Manifest) checkPanels() error {
 		if p.Dock == "" {
 			p.Dock = "right"
 		}
-		if p.Dock != "right" {
-			return fmt.Errorf("panel %q: dock %q: right is the only place for now", p.ID, p.Dock)
+		if p.Dock != "right" && p.Dock != "below" {
+			return fmt.Errorf("panel %q: dock %q: right or below are the only places for now", p.ID, p.Dock)
+		}
+		if p.Dock == "below" && !p.PerWindow {
+			return fmt.Errorf("panel %q: dock below needs perWindow, as it shows what its window is on", p.ID)
 		}
 		if p.Width == "" {
 			p.Width = "40%"

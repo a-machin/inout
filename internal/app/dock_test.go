@@ -1,0 +1,229 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// A plugin's strip under the terminal asks for rows. It gets them up to 70%
+// of the session's box, always leaving 4 rows of chat, and a row more for the
+// line between them; the program in the terminal is told the rest.
+func TestDockTakesItsRowsFromTheTerminal(t *testing.T) {
+	for _, c := range []struct {
+		w, h, ask, rows, chat int
+	}{
+		{140, 40, 0, 0, 37},   // no strip: the whole box
+		{140, 40, 10, 10, 26}, // 37 inside, less 10 and the line
+		{140, 40, 99, 25, 11}, // 70% of 37 is 25
+		{100, 30, 99, 18, 8},  // 70% of 27 is 18
+		{100, 14, 99, 6, 4},   // 11 inside: 70% is 7, but 4 chat rows come first
+		{100, 8, 99, 0, 5},    // 5 inside: no room for a strip at all
+	} {
+		h := start(t, testSettings(t), c.w, c.h, lookTabs)
+		h.m.setDock("strip1", c.ask)
+		if got := h.m.dockRows(); got != c.rows {
+			t.Errorf("%dx%d asking %d: strip is %d rows, want %d", c.w, c.h, c.ask, got, c.rows)
+		}
+		if _, ch := h.m.tabArea(); ch != c.chat {
+			t.Errorf("%dx%d asking %d: chat is %d rows, want %d", c.w, c.h, c.ask, ch, c.chat)
+		}
+	}
+}
+
+// A panel docked below is opened by the window itself, not as a float: when
+// the plugins arrive it says it is open here, and when the server gives it
+// its tab that becomes the strip. The plugin then asks for its rows.
+func TestDockPanelOpensItselfAndTakesRows(t *testing.T) {
+	h := listWindow(t, "a1")
+	info := &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
+		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"},
+	}}
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	open := h.srv.last(t, protocol.TypePanel)
+	if open.Name != "strip" || !open.Open || open.Focus {
+		t.Fatalf("the window sent %+v, want strip open without the keys", open)
+	}
+	if h.m.OpenFloatNow() != nil {
+		t.Fatal("a below panel opened a float")
+	}
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+	if h.m.dock.tab != "dt" || h.m.OpenFloatNow() != nil {
+		t.Fatalf("dock tab %q, float %v; want the strip on dt and no float", h.m.dock.tab, h.m.OpenFloatNow())
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6})
+	if got := h.m.dockRows(); got != 6 {
+		t.Errorf("the strip has %d rows, want the 6 it asked for", got)
+	}
+}
+
+// ctrl+shift+j steps into the strip, and keys then go to its program, not
+// the session's. ctrl+shift+k always steps out, whatever the strip does.
+func TestDockKeysGoInAndOut(t *testing.T) {
+	h := dockWindow(t)
+	h.press("x")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a1" {
+		t.Fatalf("x went to %q, want the session a1", k.Tab)
+	}
+	h.press("ctrl+shift+j")
+	if !h.m.dock.in {
+		t.Fatal("ctrl+shift+j didn't step into the strip")
+	}
+	h.press("y")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" {
+		t.Errorf("y went to %q, want the strip's dt", k.Tab)
+	}
+	h.press("esc")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" || !h.m.dock.in {
+		t.Errorf("esc went to %q with the strip in=%v: the plugin gets esc first", k.Tab, h.m.dock.in)
+	}
+	h.press("ctrl+shift+k")
+	if h.m.dock.in {
+		t.Fatal("ctrl+shift+k didn't leave the strip")
+	}
+	h.press("z")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a1" {
+		t.Errorf("z went to %q, want the session a1", k.Tab)
+	}
+	// The plugin handing the keys back leaves it too.
+	h.press("ctrl+shift+j")
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true})
+	if h.m.dock.in {
+		t.Error("dock/leave didn't hand the keys back")
+	}
+}
+
+// dockWindow is a window on a1 with a strip of 6 rows on tab dt.
+func dockWindow(t *testing.T) *harness {
+	t.Helper()
+	h := listWindow(t, "a1")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
+		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6})
+	h.srv.take()
+	return h
+}
+
+// The strip's screen is drawn under the session inside the same block, the
+// server is told its size, and the block's border is purple while A is in it.
+func TestDockIsDrawnInTheBlock(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 6, Full: true,
+		Lines: map[int]string{0: "2 decisions · billing waits", 1: "[1] Keep the column"}})
+	view := h.plain()
+	if !strings.Contains(view, "billing waits") || !strings.Contains(view, "[1] Keep the column") {
+		t.Fatalf("the strip isn't drawn:\n%s", view)
+	}
+	shown, _ := h.m.shown()
+	w, ch := h.m.tabArea()
+	if len(shown) != 2 || shown[0].Tab != "a1" || shown[0].Rows != ch || shown[1] != (protocol.ShownTab{Tab: "dt", Cols: w, Rows: 6}) {
+		t.Errorf("shown %+v: want the session at %d rows, then the strip at 6", shown, ch)
+	}
+	if h.m.frameColour() == h.m.theme.Look {
+		t.Error("the border is purple before A is in the strip")
+	}
+	h.press("ctrl+shift+j")
+	if h.m.frameColour() != h.m.theme.Look {
+		t.Error("the border isn't purple with A in the strip")
+	}
+}
+
+// A click in the strip steps into it, a click on the chat steps out.
+func TestDockClicks(t *testing.T) {
+	h := dockWindow(t)
+	ox, oy := h.m.sessionOrigin()
+	_, ch := h.m.tabArea()
+	h.clicked(ox+3, oy+ch+2)
+	if !h.m.dock.in {
+		t.Fatal("a click in the strip didn't step into it")
+	}
+	h.clicked(ox+3, oy+1)
+	if h.m.dock.in {
+		t.Fatal("a click on the chat didn't step out")
+	}
+}
+
+// With A in the strip the bottom bar says the strip's own keys.
+func TestDockHintsShowInTheBar(t *testing.T) {
+	h := dockWindow(t)
+	h.m.panelTabs = []protocol.TabInfo{{ID: "dt", Kind: "panel", Hints: []protocol.TabHint{{Key: "j/k", Label: "options"}, {Key: "⏎", Label: "send"}}}}
+	if got := h.bar(); strings.Contains(got, "options") {
+		t.Fatalf("the bar says the strip's keys before A is in it: %q", got)
+	}
+	h.press("ctrl+shift+j")
+	if got := h.bar(); !strings.Contains(got, "j/k options") || !strings.Contains(got, "⏎ send") {
+		t.Errorf("the bar is %q, want the strip's keys", got)
+	}
+}
+
+// The strip's details card is drawn over the bottom of the chat, only as
+// tall as leaves the chat 6 rows, and goes when the strip sends none.
+func TestDockCardOverTheChat(t *testing.T) {
+	h := dockWindow(t)
+	card := "Kind: choice\nProblem: which column to keep\nScenario: billing has two"
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: card, Rows: 6, Card: true})
+	if v := h.plain(); !strings.Contains(v, "which column to keep") || !strings.Contains(v, "billing has two") {
+		t.Fatalf("the card isn't drawn:\n%s", v)
+	}
+	long := strings.Repeat("line\n", 60)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: long, Rows: 6, Card: true})
+	if got := h.m.dockCardRows(); got > _chatBudget(h)-6 || got <= 0 {
+		t.Errorf("the card has %d rows, want at most the chat less 6", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: "", Rows: 6, Card: true})
+	if v := h.plain(); strings.Contains(v, "which column to keep") {
+		t.Error("the card stayed after the strip sent none")
+	}
+}
+
+func _chatBudget(h *harness) int { _, ch := h.m.tabArea(); return ch }
+
+// A decision that won't fit in the strip's share gets the whole session box
+// when A steps in, drawn over the chat without resizing the session's
+// program, and esc (the plugin handing back the keys) puts the chat back.
+func TestDockStepInGivesTheWholeBox(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 99})
+	_, chat := h.m.tabArea()
+	h.press("ctrl+shift+j")
+	if !h.m.dock.full {
+		t.Fatal("stepping in to a strip that wants more than it has didn't take the box")
+	}
+	if _, after := h.m.tabArea(); after != chat {
+		t.Errorf("the session's program went from %d to %d rows", chat, after)
+	}
+	_, inner := h.m.inFrame(h.m.shellLayout().Term)
+	if shown, _ := h.m.dockShown(); shown.Rows != inner {
+		t.Errorf("the strip is %d rows, want the whole box of %d", shown.Rows, inner)
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true})
+	if h.m.dock.full || h.m.dock.in {
+		t.Error("the box wasn't given back")
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 3})
+	h.press("ctrl+shift+j")
+	if h.m.dock.full {
+		t.Error("a strip that fits took the whole box")
+	}
+}
+
+// A click in the strip goes to its program as a mouse press at the cell
+// under it, so an option can be picked with the mouse.
+func TestDockClickReachesTheProgram(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 6, Full: true, WantsMouse: true,
+		Lines: map[int]string{0: "[1] Keep", 1: "[2] Drop"}})
+	h.srv.take()
+	ox, oy := h.m.sessionOrigin()
+	_, ch := h.m.tabArea()
+	h.clicked(ox+4, oy+ch+1+1) // the strip's second row, past the line
+	press := h.srv.last(t, protocol.TypeMouse)
+	if press.Tab != "dt" || press.Mouse == nil || press.Mouse.X != 4 || press.Mouse.Y != 1 {
+		t.Fatalf("the press went %+v, want dt at 4,1", press)
+	}
+	if !h.m.dock.in {
+		t.Error("the click didn't step into the strip")
+	}
+}

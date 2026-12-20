@@ -206,7 +206,7 @@ func (m *Model) waitingSessions() []waitingSession {
 		}
 		s := waitingSession{tab: tab, glyph: "✦"}
 		for _, t := range append([]protocol.TabInfo{tab}, m.floats...) {
-			if standsFor(t) != id || t.State != "needs_you" && t.Look == "" {
+			if standsFor(t) != id || !t.NeedsAttention() {
 				continue
 			}
 			if t.State == "needs_you" {

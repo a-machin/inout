@@ -211,6 +211,7 @@ type Model struct {
 	appStatePath string
 
 	zoomed      bool                // only the tab and the strip show
+	dock        dockState           // the plugin strip under the open session's terminal
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
 	sentCovered bool // what the last show said of a page covering the tab
@@ -651,11 +652,8 @@ func (m *Model) send(msg protocol.Message) {
 // tabArea is the focused tab's size in the window: the terminal block's
 // inside, within its border when it has one.
 func (m *Model) tabArea() (w, h int) {
-	t := m.shellLayout().Term
-	if m.framed() {
-		return max(t.W-2, 1), max(t.H-2, 1)
-	}
-	return max(t.W, 1), max(t.H, 1)
+	w, h = m.inFrame(m.shellLayout().Term)
+	return w, max(h-m.dockTaken(), 1)
 }
 
 // framed reports whether the terminal block has its border: not when it is
@@ -752,6 +750,14 @@ func (m *Model) syncCovered() {
 // tab's project. One the server hasn't been told of yet is where the window
 // is going, such as the first tab of a new window, so that is named.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
+	shown, focused := m.shownBase()
+	if d, ok := m.dockShown(); ok && focused != "" {
+		shown = append(shown, d)
+	}
+	return shown, focused
+}
+
+func (m *Model) shownBase() ([]protocol.ShownTab, string) {
 	over := ""
 	if m.openTabFloat() != nil {
 		over = m.termID()
@@ -781,6 +787,7 @@ func (m *Model) setFocus(id string) {
 		return
 	}
 	m.focused = id
+	m.dockOut() // a strip belongs to the session it was entered from
 	m.settled()
 	m.movedUnder(id)     // without going back to the tab under them
 	m.pluginListFollow() // its project may show other rows

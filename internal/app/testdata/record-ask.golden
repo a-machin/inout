@@ -7,11 +7,10 @@
 │ ⌂ Top level                  ││ # Forum                       ^b f││                                                                                                                                 │
 │ ▾ No repo                    ││ ☐ Board                       ^b B││                                                                                                                                 │
 │▎  2 Decisions revamp         ││ SESSIONS 4                  ^t new││                                                                                                                                 │
-│                              ││ 1 1A1 Sending                  ◌7m││                                                                                                                                 │
-│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
-│                              ││ 3 2F1 Dashboard                  ✓││              │ QUESTION                                                                                         │               │
-│                              ││ 4 zsh                             ││              │ Why does the summary use the small model?                                                        │               │
-│                              ││                                   ││              │ ANSWER                                                                                           │               │
+│                              ││ 1 1A1 Sending                  ◌7m││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
+│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ QUESTION                                                                                         │               │
+│                              ││ 3 2F1 Dashboard                  ✓││              │ Why does the summary use the small model?                                                        │               │
+│                              ││ 4 zsh                             ││              │ ANSWER                                                                                           │               │
 │                              ││                                   ││              │ Because the small model is cheaper per turn.                                                     │               │
 │                              ││                                   ││              │ ASK NEXT                                                                                         │               │
 │                              ││                                   ││              │ What does it cost?                                                                               │               │
@@ -39,6 +38,7 @@
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 5K1 Text box · builder            ││                                                                                                                                 │
@@ -46,5 +46,5 @@
 │                              ││ Because the small model is        ││                                                                                                                                 │
 │                              ││ cheaper per turn.                 ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
- ^⇧? help            InOut Term ╰───────────────────────────────────╯│                                                                                                                                 │
-tab links · ⏎ open · d decision · y copy · esc close                 ╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+tab links · ⏎ open · d decision · y copy · esc close

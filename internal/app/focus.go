@@ -104,6 +104,7 @@ func (m *Model) Focus(b BlockID) {
 	}
 	from := m.shell.focus
 	m.shell.focus = b
+	m.dockOut() // the strip has the keys only while the terminal block does
 	if from == BlockProjects {
 		m.closeSearch(true) // left for another block: the screen stays where it is
 	}

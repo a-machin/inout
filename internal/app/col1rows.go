@@ -210,7 +210,7 @@ func (c *col1Counts) countTab(t protocol.TabInfo) {
 	case "done":
 		c.Done++
 	}
-	if t.Look != "" {
+	if len(t.Attention) > 0 {
 		c.Flagged++
 	}
 }
@@ -241,7 +241,7 @@ func (m *Model) topLevelCounts() (c col1Counts) {
 		case t.Running:
 			c.Working++
 		}
-		if t.Look != "" {
+		if len(t.Attention) > 0 {
 			c.Flagged++
 		}
 	}
@@ -256,7 +256,7 @@ func (m *Model) countShells(c *col1Counts, project string) {
 		if t.State == "needs_you" {
 			c.NeedsYou++
 		}
-		if t.Look != "" {
+		if len(t.Attention) > 0 {
 			c.Flagged++
 		}
 	}
@@ -275,7 +275,7 @@ func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
 	}
 	for _, t := range m.floats {
 		// A float waiting on A is listed, as its tab, so it counts.
-		if t.State == "needs_you" || t.Look != "" {
+		if t.NeedsAttention() {
 			c.countTab(t)
 		}
 	}

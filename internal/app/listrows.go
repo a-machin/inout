@@ -478,6 +478,33 @@ func under(tabs []protocol.TabInfo, places map[string]int, j int, parent string)
 // at the right of its row: ● for needing you, ◌ with how long for working,
 // ✦ for flagged, ✓ for done, nothing for none.
 func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
+	symbol, right = stateBase(t, now)
+	// Each plugin with attention on the tab adds its own mark, after the
+	// state: a tab with the agent's flag and a blocked decision shows ✦◆.
+	if marks := pluginMarks(t); marks != "" {
+		if symbol != "●" {
+			symbol = "✦"
+		}
+		if right == "✓" { // blocked is not finished
+			right = ""
+		}
+		right += marks
+	}
+	return symbol, right
+}
+
+// pluginMarks is the marks of the plugins that have set attention on t.
+func pluginMarks(t protocol.TabInfo) string {
+	var marks string
+	for _, a := range t.Attention {
+		if a.Source != "agent" {
+			marks += a.Mark
+		}
+	}
+	return marks
+}
+
+func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		return "●", "●"
@@ -571,7 +598,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		}
 		all = append(all, t)
 		switch {
-		case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
+		case t.NeedsAttention() || t.NeedsYou != "":
 			waiting = append(waiting, t)
 		case t.Role == "harness" && t.ProjectID == "":
 		case t.State == "working":

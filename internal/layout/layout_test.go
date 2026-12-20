@@ -9,8 +9,8 @@ func TestShellForWide(t *testing.T) {
 		Col1: Rect{0, 0, 32, 48},
 		Col2: Rect{32, 0, 37, 49},
 		Foot: Rect{0, 48, 32, 1},
-		Bar:  Rect{0, 49, 69, 1},
-		Term: Rect{69, 0, 131, 50},
+		Bar:  Rect{0, 49, 200, 1},
+		Term: Rect{69, 0, 131, 49},
 	}
 	if s != want {
 		t.Errorf("ShellFor(200, 50) = %+v, want %+v", s, want)

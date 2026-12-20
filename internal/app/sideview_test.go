@@ -134,8 +134,8 @@ func TestSideOpensWhileTyping(t *testing.T) {
 			last = m
 		}
 	}
-	if len(last.Shown) != 1 || last.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 80, Rows: 48}) || last.Covered {
-		t.Fatalf("the show is %+v, want a at 80×48 and not covered", last)
+	if len(last.Shown) != 1 || last.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 80, Rows: 47}) || last.Covered {
+		t.Fatalf("the show is %+v, want a at 80×47 and not covered", last)
 	}
 	h.wantSide("open", "The plan", true, true)
 }
@@ -148,7 +148,7 @@ func TestSideEitherOrder(t *testing.T) {
 	h.wantNoShow("the text alone")
 	h.wantSide("the text alone", "first text", false, true)
 	h.sideNames(map[string]protocol.SideInfo{"a": {Title: "Plan", Rev: 1}})
-	h.wantSize("the list after it", "a", 80, 48)
+	h.wantSize("the list after it", "a", 80, 47)
 	h.wantSide("both", "first text", true, true)
 
 	// A replacement: the old one shows until both have come.
@@ -167,7 +167,7 @@ func TestSideEitherOrder(t *testing.T) {
 
 	// Text that came for a view that then closed never shows.
 	h.sideCloses()
-	h.wantSize("the view closing", "a", 129, 48)
+	h.wantSize("the view closing", "a", 129, 47)
 	h.wantSide("closed", "third text", false, true)
 	if len(h.m.sides) != 0 {
 		t.Errorf("a closed view is still kept: %+v", h.m.sides)
@@ -187,7 +187,7 @@ func TestSideForAnotherTab(t *testing.T) {
 		t.Error("b has a view that isn't on screen, and a has none")
 	}
 	h.press("ctrl+b", "2")
-	h.wantSize("going to b", "b", 80, 48)
+	h.wantSize("going to b", "b", 80, 47)
 	h.wantSide("on b", "b's plan", true, true)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: lookTabs[:1]})
 	if len(h.m.sides) != 0 {
@@ -231,7 +231,7 @@ func TestSideWaitsForCopyMode(t *testing.T) {
 				t.Error("held back, the view isn't hidden")
 			}
 			c.end(h)
-			h.wantSize("it ending", "a", 80, 48)
+			h.wantSize("it ending", "a", 80, 47)
 			h.wantSide("after", "the plan's text", true, true)
 			h.wantSide("after", "from the agent, 14:02", true, true)
 			if h.m.sideViewHidden("a") {
@@ -265,7 +265,7 @@ func TestSideReplacedAndClosedWhileHeldBack(t *testing.T) {
 		t.Fatal("the view closing ended copy mode")
 	}
 	h.press("q")
-	h.wantSize("copy mode ending", "a", 129, 48)
+	h.wantSize("copy mode ending", "a", 129, 47)
 	h.wantSide("closed", "the third", false, true)
 
 	// Opened and closed before A is done: nothing ever shows.
@@ -288,7 +288,7 @@ func TestSideResizeEndsTheWait(t *testing.T) {
 	h.sideOpens("Plan", "the plan's text", 1)
 	h.srv.take()
 	h.resize(210, 50)
-	h.wantSize("the resize", "a", 80, 48)
+	h.wantSize("the resize", "a", 80, 47)
 	h.wantSide("resized", "the plan's text", true, true)
 
 	// So is zooming, from a session that's scrolled back.
@@ -317,7 +317,7 @@ func TestSideNoRoom(t *testing.T) {
 	h.wantSize("zooming", "a", 80, 47)
 	h.wantSide("zoomed", "the plan's text", true, true)
 	h.press("ctrl+b", "z")
-	h.wantSize("zooming out", "a", 81, 48)
+	h.wantSize("zooming out", "a", 81, 47)
 	h.wantSide("zoomed out", "the plan's text", false, true)
 }
 
@@ -584,8 +584,8 @@ func TestSideScrollKept(t *testing.T) {
 	}
 	h.sideOpens("Plan", strings.Repeat("a line\n\n", 30), 3)
 	h.plain()
-	if st := h.m.sides["a"]; st.top != 59-48 {
-		t.Errorf("a shorter text is at row %d, want its last screen, %d", st.top, 59-48)
+	if st := h.m.sides["a"]; st.top != 59-47 {
+		t.Errorf("a shorter text is at row %d, want its last screen, %d", st.top, 59-47)
 	}
 	h.sideOpens("Diagram", long, 4)
 	if st := h.m.sides["a"]; st.top != 0 || st.across != 0 {
@@ -609,7 +609,7 @@ func TestSideReconnect(t *testing.T) {
 	h.srv.take()
 	h.sideCloses()
 	wantFocus(t, h, BlockTerminal, "the view having closed meanwhile")
-	h.wantSize("the view having closed meanwhile", "a", 129, 48)
+	h.wantSize("the view having closed meanwhile", "a", 129, 47)
 }
 
 // The covered session under a float: the float's tab is what A looks at.
@@ -1162,10 +1162,10 @@ func TestSideScrolls(t *testing.T) {
 		top  int
 	}{
 		{[]string{"j"}, 1}, {[]string{"j", "down", "k"}, 1}, {[]string{"k"}, 0}, {[]string{"1", "2", "j"}, 12},
-		{[]string{"9", "j", "3", "up"}, 6}, {[]string{"ctrl+d"}, 24}, {[]string{"2", "ctrl+d", "ctrl+u"}, 24},
-		{[]string{"G"}, 152}, {[]string{"G", "g", "g"}, 0}, {[]string{"end"}, 152}, {[]string{"end", "home"}, 0},
-		{[]string{"9", "9", "9", "j"}, 152}, {[]string{"G", "j"}, 152}, {[]string{"ctrl+n", "ctrl+n", "ctrl+p"}, 1},
-		{[]string{"j", "9", "2", "2", "3", "3", "7", "2", "0", "3", "6", "8", "5", "4", "7", "7", "5", "8", "0", "7", "j"}, 152},
+		{[]string{"9", "j", "3", "up"}, 6}, {[]string{"ctrl+d"}, 23}, {[]string{"2", "ctrl+d", "ctrl+u"}, 23},
+		{[]string{"G"}, 153}, {[]string{"G", "g", "g"}, 0}, {[]string{"end"}, 153}, {[]string{"end", "home"}, 0},
+		{[]string{"9", "9", "9", "j"}, 153}, {[]string{"G", "j"}, 153}, {[]string{"ctrl+n", "ctrl+n", "ctrl+p"}, 1},
+		{[]string{"j", "9", "2", "2", "3", "3", "7", "2", "0", "3", "6", "8", "5", "4", "7", "7", "5", "8", "0", "7", "j"}, 153},
 	} {
 		h := inSide(t, 200, text)
 		h.press(c.keys...)
@@ -1177,11 +1177,11 @@ func TestSideScrolls(t *testing.T) {
 	}
 	h := inSide(t, 200, text)
 	h.update(page)
-	if got := h.m.sides["a"].top; got != 24 {
-		t.Errorf("pgdown scrolled to %d, want 24", got)
+	if got := h.m.sides["a"].top; got != 23 {
+		t.Errorf("pgdown scrolled to %d, want 23", got)
 	}
-	h.wantSide("scrolled", "line 24 ", true, true)
-	h.wantSide("scrolled", "line 23 ", false, true)
+	h.wantSide("scrolled", "line 23 ", true, true)
+	h.wantSide("scrolled", "line 22 ", false, true)
 
 	// A text that fits doesn't scroll.
 	h = inSide(t, 200, "short")
@@ -1239,8 +1239,8 @@ func TestSideKeptInsideTheText(t *testing.T) {
 	h.sideOpens("Plan", sideLines(80), 2)
 	h.press("k")
 	h.plain()
-	if st := h.m.sides["a"]; st.top != 80-68-1 || st.across != 0 {
-		t.Errorf("after a shorter refresh and k it's at %d, %d, want %d, 0", st.top, st.across, 80-68-1)
+	if st := h.m.sides["a"]; st.top != 80-67-1 || st.across != 0 {
+		t.Errorf("after a shorter refresh and k it's at %d, %d, want %d, 0", st.top, st.across, 80-67-1)
 	}
 }
 
@@ -1505,7 +1505,7 @@ func TestSideMarkIsAButton(t *testing.T) {
 
 func TestSideHints(t *testing.T) {
 	h := inSide(t, 200, "the plan's text")
-	if b := strings.TrimSpace(h.bar()[:60]); !strings.HasPrefix(b, "j/k scroll · x close · z bigger · esc back") {
+	if b := strings.TrimSpace(h.bar()); !strings.HasPrefix(b, "j/k scroll · x close · z bigger · esc back") {
 		t.Errorf("the bar is %q", b)
 	}
 	r := h.m.mainSplit().Side
@@ -1767,7 +1767,7 @@ func TestSideChangesWhileTheSessionIsBack(t *testing.T) {
 	h.sideCloses()
 	h.wantSide("A closing it", "the plan's text", false, true)
 	wantFocus(t, h, BlockTerminal, "A closing it")
-	h.wantSize("A closing it", "a", 129, 48)
+	h.wantSize("A closing it", "a", 129, 47)
 
 	// A saying yes once the agent has closed it has nothing to wait for either.
 	h, _ = scrolledSide(t, "the plan's text")

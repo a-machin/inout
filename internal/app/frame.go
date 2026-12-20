@@ -130,6 +130,9 @@ func (m *Model) frameTitle() string {
 // tab's repo colour (muted before the server has sent one), or the border
 // colour with nothing open.
 func (m *Model) frameColour() color.Color {
+	if m.dockKeys() {
+		return m.theme.Look // purple: the keys are in the strip
+	}
 	if m.shell.focus == BlockTerminal {
 		return focusBorder
 	}

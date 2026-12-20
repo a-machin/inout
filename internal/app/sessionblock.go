@@ -304,7 +304,7 @@ func closeBody(f sessionFacts) string {
 		span = " (" + s + ")"
 	}
 	switch {
-	case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
+	case t.NeedsAttention() || t.NeedsYou != "":
 		says = append(says, "It's waiting for you"+span+".")
 	case t.State == "working":
 		says = append(says, "It's working"+span+".")

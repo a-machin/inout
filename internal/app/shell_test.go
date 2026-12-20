@@ -46,8 +46,8 @@ func TestShellListTitledByProject(t *testing.T) {
 
 func TestTabAreaIsTerminalInside(t *testing.T) {
 	h := shellHarness(t)
-	if w, ht := h.m.tabArea(); w != 129 || ht != 48 {
-		t.Errorf("tabArea %d×%d, want 129×48", w, ht)
+	if w, ht := h.m.tabArea(); w != 129 || ht != 47 {
+		t.Errorf("tabArea %d×%d, want 129×47", w, ht)
 	}
 	if x, y := h.m.tabOrigin(); x != 70 || y != 1 {
 		t.Errorf("tabOrigin %d,%d, want 70,1", x, y)

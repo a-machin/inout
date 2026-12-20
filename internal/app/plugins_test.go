@@ -128,7 +128,11 @@ func TestContexts(t *testing.T) {
 		{"shell tab", func(m *Model) { m.setFocus("a") }, []string{"tab.shell"}, true},
 		{"shell with Claude state", func(m *Model) { m.setFocus("a"); m.tabs[0].State = "working" }, []string{"tab.shell"}, false},
 		{"needs you by state", func(m *Model) { m.setFocus("a"); m.tabs[0].State = "needs_you" }, []string{"tab.needs-you"}, true},
-		{"needs you by look", func(m *Model) { m.setFocus("a"); m.tabs[0].State, m.tabs[0].Look = "working", "see this" }, []string{"tab.needs-you"}, true},
+		{"needs you by look", func(m *Model) {
+			m.setFocus("a")
+			m.tabs[0].State, m.tabs[0].Look = "working", "see this"
+			m.tabs[0].Attention = []protocol.Attention{{Source: "agent", Text: "see this"}}
+		}, []string{"tab.needs-you"}, true},
 		{"not needing you", func(m *Model) { m.setFocus("a"); m.tabs[0].State = "working" }, []string{"tab.needs-you"}, false},
 		{"no float", func(m *Model) {}, []string{"float"}, false},
 		{"float shows", func(m *Model) { m.OpenFloat(&scopeFloat{scope: GlobalFloat, on: "s1", tab: "s1"}) }, []string{"float"}, true},

@@ -133,11 +133,10 @@ func (m *Model) barField(in *Input, before int) (shown, tag string, cursor int) 
 	return shown, tag, cursor
 }
 
-// barCounts is how many tabs and decisions are waiting, while the columns
-// are hidden (Everything counts them while they show), each with the key that
-// goes to it while that key works.
+// barCounts is how many tabs and decisions are waiting, at any width, each
+// with the key that goes to it while that key works.
 func (m *Model) barCounts() string {
-	if m.shellLayout().Columns() || m.barToItself() {
+	if m.barToItself() {
 		return ""
 	}
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
@@ -183,7 +182,7 @@ func (m *Model) stripBadges() []string {
 func (m *Model) waiting() int {
 	n := 0
 	for _, tab := range m.allTabs {
-		if tab.State == "needs_you" || tab.Look != "" {
+		if tab.NeedsAttention() {
 			n++
 		}
 	}

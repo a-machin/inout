@@ -72,6 +72,10 @@ const (
 	// message) it opens, closes or focuses the panel as it says, with Tab
 	// the panel's tab once it has one.
 	TypePanel = "panel"
+	// TypeDock, server to app, is what a plugin's strip under the terminal
+	// asks of this window: Name (the panel's id) and Rows, the height it asks
+	// for (0 for none), or Leave when the plugin is done with the keys.
+	TypeDock = "dock"
 	// TypeCall is a one-shot request from a command (inout hook, look, and
 	// so on). A connection that opens with one gets exactly one reply and is
 	// closed: it is never a window.
@@ -386,6 +390,11 @@ type Message struct {
 	// popup: its choices; whether it opens or closes (also panel).
 	Choices []Choice `json:"choices,omitempty"`
 	Open    bool     `json:"open,omitempty"`
+	// Leave, with TypeDock, is a strip handing the keys back.
+	Leave bool `json:"leave,omitempty"`
+	// Card, with TypeDock, says Text is the strip's details card, one line
+	// to a row, "" for none.
+	Card bool `json:"card,omitempty"`
 	// Typing marks a popup asking whether a plugin may type its body into
 	// the tab: the window shows the body whole or not at all, never cut.
 	Typing bool `json:"typing,omitempty"`
@@ -542,6 +551,10 @@ type TabInfo struct {
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	Look          string `json:"look,omitempty"`
+	// Attention is every source that wants A on the tab: the agent's look
+	// flag as "agent", and each plugin by its id. The tab needs attention
+	// while any is set (NeedsAttention).
+	Attention []Attention `json:"attention,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
 	// Emoji, Group and Parent are how the tab is shown and grouped.
@@ -754,6 +767,19 @@ type Decoration struct {
 	Command string `json:"command,omitempty"`
 }
 
+// Attention is one source's call for A on a tab, with a line saying why.
+type Attention struct {
+	Source string `json:"source"`
+	Text   string `json:"text"`
+	// Mark is the source's own glyph on the tab's row: ✦ for the agent, and
+	// whatever the plugin asked for.
+	Mark string `json:"mark,omitempty"`
+}
+
+// NeedsAttention reports whether the tab waits on A: its Claude needs them,
+// or any source has set attention on it.
+func (t TabInfo) NeedsAttention() bool { return t.State == "needs_you" || len(t.Attention) > 0 }
+
 // Notification is one entry of the history of what would have shown as a
 // toast or note, from any tab. Name and Emoji are the tab's as they were
 // then, so the entry still reads right after the tab is renamed or closed;
@@ -918,6 +944,8 @@ type PluginPanel struct {
 	Plugin     string `json:"plugin"`
 	PluginName string `json:"pluginName"`
 	Tab        string `json:"tab,omitempty"`
+	// Dock is "below" for a strip under the terminal, "" for a float.
+	Dock string `json:"dock,omitempty"`
 }
 
 // Choice is one answer a plugin's popup offers: the key that picks it and

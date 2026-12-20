@@ -980,3 +980,25 @@ func TestWorkingTimeGoesUpWithTheTick(t *testing.T) {
 		t.Errorf("the working time isn't 12m five minutes later:\n%s", col2Text(h))
 	}
 }
+
+// Each source of attention has its own mark on a row: the agent's flag ✦, the
+// decisions plugin ◆, and both when both are set.
+func TestRowMarksEachAttentionSource(t *testing.T) {
+	agent := protocol.Attention{Source: "agent", Text: "stuck", Mark: "✦"}
+	plug := protocol.Attention{Source: "decisions", Text: "blocked", Mark: "◆"}
+	for _, c := range []struct {
+		name string
+		t    protocol.TabInfo
+		want string
+	}{
+		{"blocked on a decision", protocol.TabInfo{State: "done", Attention: []protocol.Attention{plug}}, "◆"},
+		{"flagged by the agent", protocol.TabInfo{State: "done", Look: "stuck", Attention: []protocol.Attention{agent}}, "✦"},
+		{"both", protocol.TabInfo{State: "done", Look: "stuck", Attention: []protocol.Attention{agent, plug}}, "✦◆"},
+		{"working and blocked", protocol.TabInfo{State: "working", Attention: []protocol.Attention{plug}}, "◌◆"},
+	} {
+		_, right := stateRight(c.t, colNow)
+		if right != c.want {
+			t.Errorf("%s: the row says %q, want %q", c.name, right, c.want)
+		}
+	}
+}

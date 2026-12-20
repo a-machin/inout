@@ -118,7 +118,8 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 	hints := "^b prefix · ^⌥p palette · ^⇧? help"
 	// The notice and its two spaces, the hints, two spaces, then 10 columns
 	// for the badges: rain 3pm fits, 4 turns · rain 3pm doesn't.
-	room := 69 - ansi.StringWidth(hints) - 2 - 2
+	count := "● 1 waiting ^⇧g next  ◆ 3"
+	room := 200 - ansi.StringWidth(hints) - 2 - 2 - 2 - ansi.StringWidth(count)
 	h.m.notice = strings.Repeat("n", room-10)
 	got = shellBarText(h)
 	if !strings.Contains(got, "^b prefix · ^⌥p palette · ^⇧? help") {
@@ -127,8 +128,8 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 	if !strings.HasSuffix(got, "rain 3pm") || strings.Contains(got, "4 turns") {
 		t.Errorf("the badges weren't cut from the left: %q", got)
 	}
-	if w := ansi.StringWidth(got); w != 69 {
-		t.Errorf("the bar is %d wide, want 69", w)
+	if w := ansi.StringWidth(got); w != 200 {
+		t.Errorf("the bar is %d wide, want 200", w)
 	}
 	// Five columns: the last badge loses its left end.
 	h.m.notice = strings.Repeat("n", room-5)
@@ -137,12 +138,12 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 	}
 }
 
-// While the columns show, Everything counts what waits on A, so the bar
-// doesn't; with the columns hidden the bar keeps the count.
-func TestBarWaitingCountOnlyWithoutColumns(t *testing.T) {
+// The bar keeps the count of what waits on A at every width, with the
+// columns showing as well as hidden.
+func TestBarWaitingCountAtEveryWidth(t *testing.T) {
 	h := shellWindow(t)
-	if got := shellBarText(h); strings.Contains(got, "waiting") {
-		t.Errorf("the bar counts waiting with the columns showing: %q", got)
+	if got := shellBarRow(h); !strings.Contains(got, "● 1 waiting") {
+		t.Errorf("the bar has no waiting count with the columns showing: %q", got)
 	}
 	h.press("ctrl+b", "z")
 	if got := shellBarRow(h); !strings.Contains(got, "● 1 waiting") {
@@ -415,4 +416,26 @@ func TestAppNameIsLeftOutWhenTheKeysFillTheStrip(t *testing.T) {
 	if strings.Contains(lines[len(lines)-1], "InOut Term") {
 		t.Errorf("the app name was squeezed in beside a full strip: %q", lines[len(lines)-1])
 	}
+}
+
+// A tab a plugin has set attention on waits on A like one that asked: the bar
+// counts it and ctrl+shift+g goes to it.
+func TestPluginAttentionCountsAsWaiting(t *testing.T) {
+	h := shellWindow(t)
+	before := h.m.waiting()
+	tabs := slices.Clone(h.m.allTabs)
+	for i := range tabs {
+		if tabs[i].State != "needs_you" && tabs[i].Look == "" && len(tabs[i].Attention) == 0 {
+			tabs[i].Attention = []protocol.Attention{{Source: "decisions", Text: "blocked on d12"}}
+			h.m.allTabs = tabs
+			if got := h.m.waiting(); got != before+1 {
+				t.Fatalf("waiting is %d, want %d", got, before+1)
+			}
+			if !slices.Contains(h.m.waitingOrder(), tabs[i].ID) {
+				t.Fatalf("ctrl+shift+g's order %v lacks %s", h.m.waitingOrder(), tabs[i].ID)
+			}
+			return
+		}
+	}
+	t.Fatal("no tab to set attention on")
 }

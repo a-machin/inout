@@ -298,7 +298,10 @@ func (m *Model) mainSplit() layout.Split {
 
 // sessionArea is the session's size in the window, inside its border:
 // tabArea less what its view takes.
-func (m *Model) sessionArea() (w, h int) { return m.inFrame(m.mainSplit().Term) }
+func (m *Model) sessionArea() (w, h int) {
+	w, h = m.inFrame(m.mainSplit().Term)
+	return w, max(h-m.dockTaken(), 1)
+}
 
 // sessionOrigin is where the session's top left cell is. It's at the main
 // area's left whatever is beside it.
@@ -308,10 +311,11 @@ func (m *Model) sessionOrigin() (x, y int) { return m.tabOrigin() }
 // way to, with nothing open until it's there.
 func (m *Model) sessionAreaOf(id string) (w, h int) {
 	main := m.shellLayout().Term
-	if st := m.sides[id]; st == nil || st.shown == nil || !m.framed() {
-		return m.inFrame(main)
+	if st := m.sides[id]; st != nil && st.shown != nil && m.framed() {
+		main = layout.SplitMain(main, false).Term
 	}
-	return m.inFrame(layout.SplitMain(main, false).Term)
+	w, h = m.inFrame(main)
+	return w, max(h-m.dockTaken(), 1)
 }
 
 // inFrame is the size inside r's border, when blocks there have one.
