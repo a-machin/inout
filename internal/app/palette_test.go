@@ -1333,3 +1333,16 @@ func TestPaletteOverFloatPickingASessionDropsTheFloats(t *testing.T) {
 		t.Errorf("float %v, focused %q", h.m.OpenFloatNow(), h.m.focused)
 	}
 }
+
+// The list changing under the highlight leaves it on the same row, so Enter
+// runs what A chose.
+func TestPaletteHighlightStaysOnItsItem(t *testing.T) {
+	h := start(t, testSettings(t), 120, 70, threeTabs)
+	h.press("ctrl+alt+p")
+	h.m.palette.sel = slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.action == keys.RenameTab })
+	d := protocol.TabInfo{ID: "d", Name: "agent-started", Kind: "claude", Order: 3, Running: true}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(threeTabs), d)})
+	if got := h.m.paletteResults()[h.m.palette.sel].action; got != keys.RenameTab {
+		t.Errorf("highlight on %q, want rename-tab", got)
+	}
+}

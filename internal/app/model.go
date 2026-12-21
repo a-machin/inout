@@ -359,6 +359,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clickEndsTyping(click)
 	}
 	was := m.keysNow()
+	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
@@ -383,6 +384,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.sideGone(was)
 	m.columnMoved()
 	m.syncCovered()
+	m.paletteKeep(held)
 	m.scrollPalette()
 	m.syncGutter()
 	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause())
