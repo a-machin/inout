@@ -340,6 +340,9 @@ func forumRowOf(m *Model, p protocol.ProjectInfo) listRow {
 	r := listRow{Kind: lrForum, Tab: m.forumTab(), Left: "# Forum", Selectable: true}
 	if post := p.ForumLatest; post != nil {
 		key, _, _ := strings.Cut(cleanLine(post.From), " ")
+		if key == "A" { // the stored key of the user's own posts
+			key = "you"
+		}
 		text := cleanLine(post.Text)
 		if text == "" {
 			text = cleanLine(post.Kind)

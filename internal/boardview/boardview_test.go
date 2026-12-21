@@ -640,8 +640,8 @@ func TestTake(t *testing.T) {
 	if got := srv.last(); got != "Update(b15 take=true)" {
 		t.Fatalf("got %q", got)
 	}
-	if !strings.Contains(plain(m), "A · 5m") {
-		t.Fatalf("the card doesn't show A on it:\n%s", plain(m))
+	if !strings.Contains(plain(m), "you · 5m") {
+		t.Fatalf("the card doesn't show you on it:\n%s", plain(m))
 	}
 	press(m, "t")
 	if got := srv.last(); got != "Update(b15 take=false)" {
@@ -1556,6 +1556,19 @@ func TestTinyWindowDrawsWithinItsRows(t *testing.T) {
 			}
 			press(m, "j", "l", "s")
 			m.View()
+		}
+	}
+}
+
+// A card the user added, or is on, says "you": "A" is only the stored key.
+func TestOwnCardsSayYou(t *testing.T) {
+	m := view(t, &fakeServer{}, 120, 30)
+	for _, c := range []board.Card{
+		card("b1", "one", board.Todo, "A", time.Hour),
+		{ID: "b2", On: "A", By: board.From{Tab: "t", Key: "1B1"}, Moved: clock.Add(-time.Hour).Unix()},
+	} {
+		if got := m.meta(c); got != "you · 1h" {
+			t.Errorf("%s: %q", c.ID, got)
 		}
 	}
 }

@@ -1028,3 +1028,10 @@ func TestProjectSummaryHasTheSummaryThenNow(t *testing.T) {
 		t.Errorf("strip: %+v", rows)
 	}
 }
+
+// The Forum row calls the user's own post "you", not by its stored key.
+func TestForumRowCallsTheUserYou(t *testing.T) {
+	tabs, projects := planned()
+	projects[0].ForumLatest = &protocol.ForumPost{From: "A", Text: "go with 409"}
+	rowWith(t, colRows(colWindow(t, tabs, projects, "p")), "# Forum · you: go with 409")
+}

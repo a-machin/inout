@@ -219,7 +219,7 @@ func TestForumViewPostsAsA(t *testing.T) {
 	if m.box.Value() != "" || kinds[m.kind] != "note" {
 		t.Fatalf("after posting the line holds %q as a %s", m.box.Value(), kinds[m.kind])
 	}
-	if !strings.Contains(plain(m), "A  status → all\n  Done here") {
+	if !strings.Contains(plain(m), "you  status → all\n  Done here") {
 		t.Fatalf("the post isn't shown:\n%s", plain(m))
 	}
 
@@ -509,5 +509,21 @@ func TestPostingDoesNotStartAnotherPoll(t *testing.T) {
 	_, after := m.Update(cmd())
 	if after != nil {
 		t.Fatalf("the read after a post scheduled another tick: %T", after())
+	}
+}
+
+// The user's own posts are kept under the key "A" and shown as "you".
+func TestOwnPostsShowAsYou(t *testing.T) {
+	for _, c := range []struct {
+		from work.From
+		want string
+	}{
+		{work.From{Key: "A"}, "you"},
+		{work.From{Tab: "t1", Key: "A", Title: "workstream A"}, "A"},
+		{work.From{Tab: "t2", Key: "1B1"}, "1B1"},
+	} {
+		if got := posterKey(c.from); got != c.want {
+			t.Errorf("%+v shows as %q, want %q", c.from, got, c.want)
+		}
 	}
 }
