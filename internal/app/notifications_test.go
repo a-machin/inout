@@ -1151,3 +1151,24 @@ func TestClickOnTheFloatsBorderOpensNothing(t *testing.T) {
 		}
 	}
 }
+
+// With vim keys off the list moves with the arrows and their like alone.
+func TestListLettersDoNothingWithVimOff(t *testing.T) {
+	h := noteListHarness(t)
+	h.m.set.Vim = false
+	h.press("ctrl+b", "N")
+	at := func() int { return h.m.notesSelected(h.m.notesLines()) }
+	h.press("down")
+	start := at()
+	for _, k := range []string{"j", "k", "g", "G", "ctrl+d", "ctrl+u"} {
+		h.press(k)
+		if at() != start {
+			t.Errorf("%s moved the selection", k)
+			h.press("home", "down")
+		}
+	}
+	h.press("end")
+	if at() == start {
+		t.Error("end doesn't move with vim off")
+	}
+}
