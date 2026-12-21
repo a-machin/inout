@@ -142,3 +142,18 @@ func TestNotesOutsideChangesAtRandom(t *testing.T) {
 		}
 	}
 }
+
+// Lines added above the cursor leave it in the line it was in.
+func TestNotesLinesAddedAboveTheCursor(t *testing.T) {
+	f, dir := diskNotes(t, "alpha\nbravo", "")
+	m := startOn(f)
+	press(m, "up", "end")
+	m.FlushNow()
+	put(t, dir, "notes.md", "new\nalpha\nbravo")
+	m.Update(pollMsg{})
+	press(m, "XX")
+	m.FlushNow()
+	if got := folder(t, dir)["notes.md"]; got != "new\nalpha\nbravoXX" {
+		t.Fatalf("notes.md is %q", got)
+	}
+}
