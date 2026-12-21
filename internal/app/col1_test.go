@@ -1056,3 +1056,28 @@ func TestMovedProjectIsHighlightedForAMoment(t *testing.T) {
 		t.Error("highlighted again with nothing changed")
 	}
 }
+
+// j walking from Everything into Projects switches the screen, as k going
+// up does; ctrl+shift+j only moves focus.
+func TestJFromEverythingSwitchesTheScreen(t *testing.T) {
+	for _, c := range []struct {
+		key      string
+		switches bool
+	}{{"j", true}, {"down", true}, {"ctrl+shift+j", false}} {
+		h := s01Window(t, "5j1")
+		h.m.SelectEverything()
+		h.m.Focus(BlockEverything)
+		for range 20 {
+			if h.m.FocusedBlock() != BlockEverything {
+				break
+			}
+			h.press(c.key)
+		}
+		if got := cursorLabel(h); h.m.FocusedBlock() != BlockProjects || got != mainHarnessName {
+			t.Fatalf("%s: focus %v on %q", c.key, h.m.FocusedBlock(), got)
+		}
+		if got := h.m.shell.scope != ScopeEverything; got != c.switches {
+			t.Errorf("%s: switched %v, want %v", c.key, got, c.switches)
+		}
+	}
+}

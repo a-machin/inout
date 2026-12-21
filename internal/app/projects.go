@@ -368,7 +368,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 		m.col1Fold(r.ID)
 	case col1Project, col1Top:
 		// Everything may be picked still, the cursor having come down here
-		// from it without landing anywhere, or the screen have moved to
+		// from it by ctrl+shift+j, without landing anywhere, or the screen have moved to
 		// another project since (ctrl+shift+g).
 		var cmd tea.Cmd
 		if m.shell.scope == ScopeEverything || r.Project != m.project {

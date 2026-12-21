@@ -187,7 +187,13 @@ func (m *Model) listAction(blk Block, a keys.Action, n int) tea.Cmd {
 	at := m.shell.focus
 	switch a {
 	case keys.ListDown:
-		return m.moveFocus(dirDown)
+		cmd := m.moveFocus(dirDown)
+		if at == BlockEverything && m.shell.focus == BlockProjects && m.shell.col1 == nil {
+			// j walked onto the first row, so the screen follows it, as k
+			// does going up.
+			return tea.Batch(cmd, m.shell.projects.land(m, m.col1Shown()))
+		}
+		return cmd
 	case keys.ListUp:
 		cmd := m.moveFocus(dirUp)
 		if at == BlockProjects && m.shell.focus == BlockEverything {
