@@ -29,3 +29,23 @@ func TestDraftIsKeptOverAServerSwap(t *testing.T) {
 		t.Error("a line that was sent came back as a draft")
 	}
 }
+
+// A program started again has nothing typed into it, so a draft left with
+// the old one doesn't hold wakes and cards back for good.
+func TestARestartedProgramHasNoDraft(t *testing.T) {
+	setup(t)
+	oldHolderBin(t)
+	ts := newTabs(t)
+	tab, err := ts.New("shell", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	ts.setDraft(id, true)
+	if got, err := ts.Reload(id); err != nil || got != Restarted {
+		t.Fatalf("Reload = %q, %v", got, err)
+	}
+	if ts.Get(id).Record.Draft {
+		t.Error("the new program still holds the old one's draft")
+	}
+}
