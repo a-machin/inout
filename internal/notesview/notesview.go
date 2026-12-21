@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -484,11 +485,36 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.moveRows(-m.bodyRows())
 	case "pgdown":
 		m.moveRows(m.bodyRows())
-	case "home":
+	// The line and word keys are textbox's, under the names they arrive by.
+	case "home", "ctrl+a", "meta+left", "super+left":
 		n.col = 0
-	case "end":
+	case "end", "ctrl+e", "meta+right", "super+right":
 		n.col = len(line)
-	case "enter", "ctrl+j":
+	case "alt+left", "alt+b":
+		if n.col > 0 {
+			n.col = wordStart(line, n.col)
+		} else if n.row > 0 {
+			n.row--
+			n.col = len(n.lines[n.row])
+		}
+	case "alt+right", "alt+f":
+		if n.col < len(line) {
+			n.col = wordEnd(line, n.col)
+		} else if n.row < len(n.lines)-1 {
+			n.row++
+			n.col = 0
+		}
+	case "alt+backspace", "ctrl+w":
+		if n.col == 0 {
+			return m.key(tea.KeyPressMsg{Code: tea.KeyBackspace})
+		}
+		return m.cutBack(wordStart(line, n.col))
+	case "ctrl+u", "meta+backspace", "super+backspace":
+		if n.col == 0 {
+			return m.key(tea.KeyPressMsg{Code: tea.KeyBackspace})
+		}
+		return m.cutBack(0)
+	case "enter", "ctrl+j", "shift+enter", "alt+enter":
 		// An Enter typed before the program has the terminal comes as ctrl+j,
 		// and so does a line break pasted then.
 		n.useUnder()
@@ -536,6 +562,38 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.changed()
 	}
 	return nil
+}
+
+// cutBack takes out the cursor's line from column from to the cursor.
+func (m *Model) cutBack(from int) tea.Cmd {
+	n := m.tabs[m.cur]
+	n.useUnder()
+	line := n.lines[n.row]
+	n.lines[n.row] = append(line[:from:from], line[n.col:]...)
+	n.col = from
+	return m.changed()
+}
+
+// wordStart is where the word before column col of line starts, and wordEnd
+// where the one after it ends.
+func wordStart(line []rune, col int) int {
+	for col > 0 && unicode.IsSpace(line[col-1]) {
+		col--
+	}
+	for col > 0 && !unicode.IsSpace(line[col-1]) {
+		col--
+	}
+	return col
+}
+
+func wordEnd(line []rune, col int) int {
+	for col < len(line) && unicode.IsSpace(line[col]) {
+		col++
+	}
+	for col < len(line) && !unicode.IsSpace(line[col]) {
+		col++
+	}
+	return col
 }
 
 // moveRows moves the cursor d lines, keeping its column on the screen (and
