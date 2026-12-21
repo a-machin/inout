@@ -83,7 +83,9 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 			continue
 		}
 		name := t.Key
-		if name == "" || name == "main" {
+		if h := harnessWord(t); h != "" {
+			name = h
+		} else if name == "" || name == "main" {
 			name = cleanLine(t.Name)
 		}
 		running = append(running, name)

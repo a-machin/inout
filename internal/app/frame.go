@@ -116,6 +116,9 @@ func (m *Model) frameTitle() string {
 		return "Nothing open"
 	}
 	name := cleanLine(tab.Name)
+	if h := harnessWord(tab); h != "" {
+		name = h
+	}
 	if tab.ProjectID == "" {
 		return topLevelHeading + crumbSep + name
 	}

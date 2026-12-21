@@ -146,9 +146,13 @@ func wrapTo(s string, w, n int) []string {
 	return lines
 }
 
-// sessionName is what the Session block calls a session: tabLabel uncut,
-// and a main agent by its tab's name alone.
+// sessionName is what the Session block calls a session: tabLabel uncut, a
+// harness by what it is, and a main agent outside a project by its tab's
+// name alone.
 func sessionName(t protocol.TabInfo) string {
+	if h := harnessWord(t); h != "" {
+		return h
+	}
 	if cleanWhole(t.Key) == "main" {
 		return cleanWhole(t.Name)
 	}

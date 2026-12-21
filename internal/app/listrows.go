@@ -188,6 +188,18 @@ const (
 	projectHarnessName = "Project harness"
 )
 
+// harnessWord is what a harness is called on its own, where its project is
+// already on show, "" for a tab that isn't one.
+func harnessWord(t protocol.TabInfo) string {
+	switch {
+	case t.ProjectID == "" && t.Role == "harness":
+		return mainHarnessName
+	case t.ProjectID != "" && t.Key == "main":
+		return projectHarnessName
+	}
+	return ""
+}
+
 // harnessName is what harness t is called in a list of every project's
 // tabs: the main one, or a project's with the project after it.
 func (m *Model) harnessName(t protocol.TabInfo) string {
