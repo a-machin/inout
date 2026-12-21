@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -145,7 +147,8 @@ func TestHarnessLine(t *testing.T) {
 		tab  *protocol.TabInfo
 		want string
 	}{
-		{"now", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x", Summary: "s"}}, "Harness: fixing x"},
+		{"now alone", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x"}}, "Harness: fixing x"},
+		{"both", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x", Summary: "s"}}, "Harness: s"},
 		{"summary", &protocol.TabInfo{Record: &protocol.SessionRecord{Summary: "s"}}, "Harness: s"},
 		{"working", &protocol.TabInfo{State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Harness: working 4m"},
 		{"empty record", &protocol.TabInfo{Record: &protocol.SessionRecord{}, State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Harness: working 4m"},
@@ -1000,5 +1003,28 @@ func TestRowMarksEachAttentionSource(t *testing.T) {
 		if right != c.want {
 			t.Errorf("%s: the row says %q, want %q", c.name, right, c.want)
 		}
+	}
+}
+
+// Canvas S11 draws the summary and then what the harness is doing now, and
+// S12's strip has the summary alone, without "Harness:".
+func TestProjectSummaryHasTheSummaryThenNow(t *testing.T) {
+	tabs, projects := planned()
+	tabs[1].Record = &protocol.SessionRecord{Summary: "9 of 12 workstreams done.", Now: "esc back to Claude (5J1) and the text box (5K1)."}
+	h := colWindow(t, tabs, projects, "p")
+	var got []string
+	for _, r := range harnessTexts(colRows(h)) {
+		got = append(got, r.Left)
+	}
+	want := []string{"Harness: 9 of 12 workstreams done.", "Now: esc back to Claude (5J1) and", "the text box (5K1)."}
+	if !slices.Equal(got, want) {
+		t.Errorf("wide: %q, want %q", got, want)
+	}
+	h.update(tea.WindowSizeMsg{Width: 130, Height: 40})
+	if !h.m.narrow() {
+		t.Fatal("130 wide isn't the strip")
+	}
+	if rows := harnessTexts(colRows(h)); len(rows) != 1 || !strings.HasPrefix(rows[0].Left, "9 of 12 workstreams") {
+		t.Errorf("strip: %+v", rows)
 	}
 }

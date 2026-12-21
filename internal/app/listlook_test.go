@@ -51,7 +51,7 @@ func decisionsWindow(t *testing.T, sessions []protocol.TabInfo, on string) *harn
 	tabs := append([]protocol.TabInfo{
 		{ID: "f", Kind: "forum", Name: "forum", ProjectID: "dr"},
 		{ID: "m", Key: "main", Name: "main", Kind: "claude", ProjectID: "dr", State: "working", Since: colAgo(4),
-			Record: &protocol.SessionRecord{Now: "9 of 12 workstreams done. Now: esc back to Claude (5J1) and the text box (5K1)."}},
+			Record: &protocol.SessionRecord{Summary: "9 of 12 workstreams done.", Now: "esc back to Claude (5J1) and the text box (5K1)."}},
 	}, sessions...)
 	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "dr", Name: "Decisions revamp", Repo: "/r/inout", Main: "m",
 		Working: 3, NeedsYou: 1, Done: 6, ForumNew: 3,
@@ -144,12 +144,12 @@ func TestLookColumn2(t *testing.T) {
 		golden(t, decisionsWindow(t, boardSessions(), "5K1"), "col2-S05-project")
 	})
 	t.Run("S11", func(t *testing.T) {
-		// Row 16 of the list is the seventh session.
+		// Row 18 of the list is the seventh session.
 		h := decisionsWindow(t, busySessions(), "2E1")
 		h.m.Focus(BlockSession)
 		h.plain()
-		if l := h.m.shell.list; l.cursor != 15 {
-			t.Fatalf("the cursor is on row %d, want the 16th", l.cursor+1)
+		if l := h.m.shell.list; l.cursor != 17 {
+			t.Fatalf("the cursor is on row %d, want the 18th", l.cursor+1)
 		}
 		h.m.shell.list.Wheel(h.m, wheelLines)
 		golden(t, h, "col2-S11-scrolled")
