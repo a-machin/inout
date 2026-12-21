@@ -7,8 +7,10 @@ import (
 	"errors"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -574,6 +576,15 @@ func (m *Model) submit() tea.Cmd {
 	title, notes := boxParts(m.box.Value())
 	if title == "" {
 		m.status = "A card needs a title."
+		return nil
+	}
+	// The board would cut what's over, so it's refused while A still has it.
+	switch {
+	case utf8.RuneCountInString(strings.Join(strings.Fields(title), " ")) > board.MaxTitle:
+		m.status = "Not saved: a title holds " + strconv.Itoa(board.MaxTitle) + " characters."
+		return nil
+	case utf8.RuneCountInString(notes) > board.MaxNotes:
+		m.status = "Not saved: notes hold " + strconv.Itoa(board.MaxNotes) + " characters."
 		return nil
 	}
 	if m.boxKind == boxAdd {
