@@ -185,11 +185,15 @@ func (m *Model) shortPaletteKeys() string {
 	return strings.Join(ks, "/")
 }
 
-// openPalette opens the palette in place of any other float; viaColon is
-// set when the : key opened it.
+// openPalette opens the palette over any open float, so an action picked
+// from it follows that float's rules; viaColon is set when the : key opened
+// it.
 func (m *Model) openPalette(viaColon bool) tea.Cmd {
 	m.mode, m.popupShown = modeTab, false
-	cmd := m.OpenFloat(paletteFloat{})
+	if m.paletteUp() {
+		m.CloseFloat()
+	}
+	cmd := m.OpenFloatOver(paletteFloat{})
 	m.startEaseIn()
 	m.palette = &palette{
 		input: NewInput("", m.set.Vim), eased: m.easeStart, command: viaColon,
@@ -718,7 +722,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:
-		if it.arg != "" && it.action == keys.RenameTab {
+		if it.arg != "" && it.action == keys.RenameTab && m.shell.float == nil {
 			if m.focused != "" && !m.staysPut(m.focused) {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})
 			}

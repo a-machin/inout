@@ -1072,20 +1072,20 @@ func TestFootHelpClick(t *testing.T) {
 	}
 }
 
-// One float at a time: the palette opens in place of another float, and an
-// action that opens a float from the palette leaves only that one.
+// The palette opens over another float, and an action that opens a float from
+// it leaves only that one.
 func TestPaletteOneFloatAtATime(t *testing.T) {
 	h := shellHarness(t)
 	h.m.Focus(BlockList)
 	f := &testFloat{name: "f"}
 	h.m.OpenFloat(f)
 	h.m.do(keys.Palette)
-	if !h.m.paletteUp() || f.closed != 1 || len(h.m.shell.under) != 0 {
-		t.Fatalf("float %v, the one before closed %d times", h.m.OpenFloatNow(), f.closed)
+	if !h.m.paletteUp() || f.closed != 0 || len(h.m.shell.under) != 1 {
+		t.Fatalf("float %v, the one under closed %d times", h.m.OpenFloatNow(), f.closed)
 	}
 	typeText(h, "help")
 	h.press("enter")
-	if !h.m.helpUp() || h.m.palette != nil || h.m.help == nil {
+	if !h.m.helpUp() || h.m.palette != nil || h.m.help == nil || f.closed != 1 || len(h.m.shell.under) != 0 {
 		t.Fatalf("float %v, want help alone", h.m.OpenFloatNow())
 	}
 	h.press("esc")
@@ -1299,5 +1299,37 @@ func TestPalettePlaceKeysAreTheWindowsProject(t *testing.T) {
 		if right, ok := got["pb"]; !ok || right != "" {
 			t.Errorf("Beta's %s row has %q, listed %v", place, right, ok)
 		}
+	}
+}
+
+// An action picked from a palette opened over a float follows the float's
+// rules, never acting on the session hidden behind it.
+func TestPaletteOverFloatLeavesTheHiddenSessionAlone(t *testing.T) {
+	for _, action := range []keys.Action{keys.CloseTab, keys.RenameTab} {
+		h := start(t, testSettings(t), 200, 50, threeTabs)
+		h.m.OpenScope(GlobalFloat, notesTab)
+		h.m.openPalette(false)
+		h.m.palette.sel = slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.kind == palAction && it.action == action })
+		h.srv.take()
+		h.press("enter")
+		if h.m.mode == modeConfirm || h.m.mode == modeRename {
+			t.Errorf("%s asked about the hidden session, mode %v", action, h.m.mode)
+		}
+		for _, msg := range h.srv.take() {
+			if msg.Type == protocol.TypeClose || msg.Type == protocol.TypeRename {
+				t.Errorf("%s sent %s for %q", action, msg.Type, msg.Tab)
+			}
+		}
+	}
+}
+
+func TestPaletteOverFloatPickingASessionDropsTheFloats(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs)
+	h.m.OpenScope(GlobalFloat, notesTab)
+	h.m.openPalette(false)
+	h.m.palette.sel = slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.tabID == threeTabs[1].ID })
+	h.press("enter")
+	if h.m.OpenFloatNow() != nil || h.m.focused != threeTabs[1].ID {
+		t.Errorf("float %v, focused %q", h.m.OpenFloatNow(), h.m.focused)
 	}
 }
