@@ -385,3 +385,17 @@ func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 		t.Fatalf("reply %+v, want the harness %s for a project with no main agent", m, ids["harness"])
 	}
 }
+
+// A prompt A has half typed isn't dropped, however long the harness has been
+// idle.
+func TestHarnessWithADraftIsNotStartedFresh(t *testing.T) {
+	srv, ts, argvFile := harnessTabServer(t)
+	now := time.Now()
+	id, _ := startedHarness(t, srv, ts, argvFile, now)
+	srv.drafting(id, true)
+	before := ts.Get(id).Record.ClaudeSession
+	srv.openHarness("w", now.Add(31*time.Minute))
+	if after := ts.Get(id).Record.ClaudeSession; after != before {
+		t.Fatalf("started fresh, from %s to %s", before, after)
+	}
+}
