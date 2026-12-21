@@ -1209,13 +1209,14 @@ func (s *Server) registerPanelMethods() {
 				Panel  string `json:"panel"`
 				Window string `json:"window"`
 				Rows   int    `json:"rows"`
+				Focus  bool   `json:"focus"`
 			}
 			if err := pluginParams(raw, &p); err != nil {
 				return nil, err
 			}
 			for _, c := range s.clientsNow() {
 				if c.name == p.Window {
-					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave})
+					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Focus: p.Focus})
 					return nil, nil
 				}
 			}

@@ -476,6 +476,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.nowTyping("")
 				return cmd // the float's tab's or page's, or nowhere under a float
 			}
+			if m.dockKeys() {
+				m.sendTo(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				break
+			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's
 			}
@@ -677,6 +681,7 @@ func (m *Model) tabOrigin() (x, y int) {
 // last show said: after a resize or zoom changed the tab area, or the float
 // came or went.
 func (m *Model) syncShow() {
+	m.dock.full = m.dock.in && m.dock.want > m.dockCapacity()
 	if m.w == 0 || m.h == 0 {
 		return
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"strings"
 	"testing"
 
@@ -23,6 +24,7 @@ func TestDockTakesItsRowsFromTheTerminal(t *testing.T) {
 	} {
 		h := start(t, testSettings(t), c.w, c.h, lookTabs)
 		h.m.setDock("strip1", c.ask)
+		h.m.dock.in = true // Expanded, before switching to the full box.
 		if got := h.m.dockRows(); got != c.rows {
 			t.Errorf("%dx%d asking %d: strip is %d rows, want %d", c.w, c.h, c.ask, got, c.rows)
 		}
@@ -53,6 +55,10 @@ func TestDockPanelOpensItselfAndTakesRows(t *testing.T) {
 		t.Fatalf("dock tab %q, float %v; want the strip on dt and no float", h.m.dock.tab, h.m.OpenFloatNow())
 	}
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6})
+	if got := h.m.dockRows(); got != 1 {
+		t.Fatalf("idle strip has %d rows", got)
+	}
+	h.press("ctrl+shift+j")
 	if got := h.m.dockRows(); got != 6 {
 		t.Errorf("the strip has %d rows, want the 6 it asked for", got)
 	}
@@ -112,6 +118,13 @@ func TestDockIsDrawnInTheBlock(t *testing.T) {
 	h := dockWindow(t)
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 6, Full: true,
 		Lines: map[int]string{0: "2 decisions · billing waits", 1: "[1] Keep the column"}})
+	if v := h.plain(); !strings.Contains(v, "billing waits") || strings.Contains(v, "Keep the column") {
+		t.Fatalf("idle strip should show only the tabs: %s", v)
+	}
+	if h.m.frameColour() == h.m.theme.Look {
+		t.Fatal("purple before entry")
+	}
+	h.press("ctrl+shift+j")
 	view := h.plain()
 	if !strings.Contains(view, "billing waits") || !strings.Contains(view, "[1] Keep the column") {
 		t.Fatalf("the strip isn't drawn:\n%s", view)
@@ -121,10 +134,7 @@ func TestDockIsDrawnInTheBlock(t *testing.T) {
 	if len(shown) != 2 || shown[0].Tab != "a1" || shown[0].Rows != ch || shown[1] != (protocol.ShownTab{Tab: "dt", Cols: w, Rows: 6}) {
 		t.Errorf("shown %+v: want the session at %d rows, then the strip at 6", shown, ch)
 	}
-	if h.m.frameColour() == h.m.theme.Look {
-		t.Error("the border is purple before A is in the strip")
-	}
-	h.press("ctrl+shift+j")
+
 	if h.m.frameColour() != h.m.theme.Look {
 		t.Error("the border isn't purple with A in the strip")
 	}
@@ -135,7 +145,7 @@ func TestDockClicks(t *testing.T) {
 	h := dockWindow(t)
 	ox, oy := h.m.sessionOrigin()
 	_, ch := h.m.tabArea()
-	h.clicked(ox+3, oy+ch+2)
+	h.clicked(ox+3, oy+ch+1)
 	if !h.m.dock.in {
 		t.Fatal("a click in the strip didn't step into it")
 	}
@@ -164,6 +174,10 @@ func TestDockCardOverTheChat(t *testing.T) {
 	h := dockWindow(t)
 	card := "Kind: choice\nProblem: which column to keep\nScenario: billing has two"
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: card, Rows: 6, Card: true})
+	if strings.Contains(h.plain(), "which column") {
+		t.Fatal("idle strip covered the chat")
+	}
+	h.press("ctrl+shift+j")
 	if v := h.plain(); !strings.Contains(v, "which column to keep") || !strings.Contains(v, "billing has two") {
 		t.Fatalf("the card isn't drawn:\n%s", v)
 	}
@@ -213,6 +227,7 @@ func TestDockStepInGivesTheWholeBox(t *testing.T) {
 // under it, so an option can be picked with the mouse.
 func TestDockClickReachesTheProgram(t *testing.T) {
 	h := dockWindow(t)
+	h.press("ctrl+shift+j")
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 6, Full: true, WantsMouse: true,
 		Lines: map[int]string{0: "[1] Keep", 1: "[2] Drop"}})
 	h.srv.take()
@@ -225,5 +240,23 @@ func TestDockClickReachesTheProgram(t *testing.T) {
 	}
 	if !h.m.dock.in {
 		t.Error("the click didn't step into the strip")
+	}
+}
+
+func TestDockOpenAndPaste(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true})
+	h.press("ctrl+b")
+	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" {
+		t.Fatalf("prefix escaped the dock: %+v", k)
+	}
+	h.update(tea.PasteMsg{Content: "question"})
+	if got := h.srv.last(t, protocol.TypePaste); got.Tab != "dt" || got.Text != "question" {
+		t.Fatalf("paste went to %+v", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 0})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6})
+	if h.m.dockKeys() || h.m.dockRows() != 1 {
+		t.Fatal("a new decision took the keys")
 	}
 }

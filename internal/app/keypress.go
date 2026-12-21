@@ -104,6 +104,14 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if f := m.shell.float; f != nil {
 		return m.floatKey(f, msg)
 	}
+	if m.dockKeys() {
+		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
+			m.dockLeave()
+		} else {
+			m.sendKeyTo(m.dock.tab, msg)
+		}
+		return nil
+	}
 	if k == m.keymap.Prefix() {
 		return m.startPrefix()
 	}
@@ -132,10 +140,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if blk != nil {
 		return m.listKey(blk, msg)
-	}
-	if m.dockKeys() {
-		m.sendKeyTo(m.dock.tab, msg)
-		return nil
 	}
 	m.nowTyping(k)
 	m.sendKey(msg)

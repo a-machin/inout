@@ -80,17 +80,34 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 		return
 	}
 	m.dock.want = msg.Rows
+	if msg.Rows <= 0 {
+		m.dockOut()
+	}
+	if msg.Focus && m.shell.float == nil && m.mode == modeTab && m.dockCapacity() > 0 {
+		m.Focus(BlockTerminal)
+		m.dock.in = true
+	}
 	m.syncShow()
 }
 
 // setDock gives the strip its tab and the rows it asks for.
 func (m *Model) setDock(tab string, want int) { m.dock = dockState{tab: tab, want: want} }
 
-// dockRows is how many rows the strip has: what it asked for, up to 70% of
+// dockRows leaves the strip at one line until entered. A full-screen
+// strip covers the chat without resizing the shell underneath.
+func (m *Model) dockRows() int {
+	n := m.dockCapacity()
+	if !m.dock.in || m.dock.full {
+		return min(n, 1)
+	}
+	return n
+}
+
+// dockCapacity is how many rows the strip has: what it asked for, up to 70% of
 // the session's box and never so many that less than dockChatMin rows of
 // chat are left once the line between them is drawn. 0 for no strip, or no
 // room for one.
-func (m *Model) dockRows() int {
+func (m *Model) dockCapacity() int {
 	if m.dock.tab == "" || m.dock.want <= 0 || !m.framed() {
 		return 0
 	}
@@ -118,7 +135,7 @@ func (m *Model) dockEnter() bool {
 		return false
 	}
 	m.dock.in = true
-	m.dock.full = m.dock.want > m.dockRows()
+	m.syncShow()
 	return true
 }
 
@@ -195,7 +212,7 @@ const dockCardMinChat = 6
 // when that leaves the chat 6 rows, else what does, and none when that is
 // under 3.
 func (m *Model) dockCardRows() int {
-	if len(m.dock.card) == 0 || m.dockRows() == 0 {
+	if !m.dock.in || len(m.dock.card) == 0 || m.dockRows() == 0 {
 		return 0
 	}
 	_, h := m.tabArea()
@@ -207,7 +224,12 @@ func (m *Model) dockCardRows() int {
 }
 
 // dockOut takes A's keys, and the whole box if it had it, out of the strip.
-func (m *Model) dockOut() { m.dock.in, m.dock.full = false, false }
+func (m *Model) dockOut() {
+	if m.dock.in {
+		m.dock.in, m.dock.full = false, false
+		m.syncShow()
+	}
+}
 
 // dockArea is where the strip's program draws in the window.
 func (m *Model) dockArea() (Rect, bool) {

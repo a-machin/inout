@@ -119,7 +119,7 @@ inputSchema = "schemas/tally_send.json"
 | `panels.id` | string | yes | The plugin's `id`, or `<id>.<name>` |
 | `panels.title` | string | yes | Shown at the top of the panel's frame |
 | `panels.command` | list of strings | yes | The panel's program, looked up like `run.command` |
-| `panels.dock` | string | no | `right` (the default): a panel opens as a float. `below`: a strip under the session's terminal, opened by the window itself, which needs `perWindow` and gets no command or key. The plugin asks for its height with `dock/size` (the window gives it up to 70% of the session's box, always leaving 4 rows of chat) hands the keys back with `dock/leave`, and may show a details card over the bottom of the chat with `dock/card` (as tall as leaves the chat 6 rows). ctrl+shift+k always leaves the strip, whatever the plugin does |
+| `panels.dock` | string | no | `right` (the default): a panel opens as a float. `below`: a strip under the session's terminal, opened by the window itself, which needs `perWindow` and gets no command or key. The idle strip shows just its first row. The plugin asks for its expanded height with `dock/size` (the window gives it up to 70% of the session's box, always leaving 4 rows of chat), hands the keys back with `dock/leave`, and may show a details card over the bottom of the chat with `dock/card` (as tall as leaves the chat 6 rows). ctrl+shift+k always leaves the strip, whatever the plugin does |
 | `panels.width` | string | no | Not used now: a panel's float is about 100 by 30, or nearly the whole terminal area for the decisions panel |
 | `panels.perWindow` | bool | no | `true` runs the panel once for each window that opens it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
@@ -458,7 +458,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
 | `panel/hide` | `panel` | `null` | none (its own) |
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
-| `dock/size` | `panel`, `window`, `rows` | `null` | none (its own) |
+| `dock/size` | `panel`, `window`, `rows`, optional `focus` (enter after an explicit jump) | `null` | none (its own) |
 | `dock/leave` | `panel`, `window` | `null` | none (its own) |
 | `dock/card` | `panel`, `window`, `text` (one line to a row, empty for none) | `null` | none (its own) |
 | `space/open` | `tab`, `space` | `null` | none (its own) |

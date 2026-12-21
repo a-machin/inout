@@ -104,8 +104,8 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		m.Focus(BlockTerminal)
 		if m.dockRows() > 0 {
 			if _, h := m.sessionArea(); iy >= h || m.dock.full {
-				m.dock.in = true // a press in the strip steps into it
-				m.pressDock(c)
+				m.pressDock(c) // map the click before expanding the strip
+				m.dockEnter()
 				return nil, true
 			}
 			m.dockLeave() // a press on the chat steps back out
