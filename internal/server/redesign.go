@@ -34,6 +34,9 @@ func keepOldState() (first bool, err error) {
 	return true, nil
 }
 
+// hardLink is os.Link, for tests to be a filesystem without it.
+var hardLink = os.Link
+
 // keepCopy copies the file at path to copyPath, whole or not at all. A path
 // with no file, or a copy already there, is left alone.
 func keepCopy(path, copyPath string) error {
@@ -54,10 +57,27 @@ func keepCopy(path, copyPath string) error {
 		return err
 	}
 	// A link, unlike a rename, fails rather than replace.
-	if err := os.Link(tmp.Name(), copyPath); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
+	if err := hardLink(tmp.Name(), copyPath); err != nil && !errors.Is(err, os.ErrExist) {
+		return writeNew(copyPath, b) // a filesystem with no hard links
 	}
 	return nil
+}
+
+// writeNew writes b to a file at path that isn't there yet, leaving one that
+// is. A write that fails takes the file away again.
+func writeNew(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		os.Remove(path)
+	}
+	return err
 }
 
 // readOldPosts marks as read the forum posts that are there on the first

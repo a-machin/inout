@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -58,6 +59,35 @@ func TestFirstStartKeepsOldState(t *testing.T) {
 	}
 	wantFile(t, paths.Tabs()+".pre-redesign", tabs)
 	wantFile(t, paths.ProjectsFile()+".pre-redesign", projects)
+}
+
+// A filesystem with no hard links still gets its copies, and one already there
+// is still never replaced.
+func TestKeepCopyWithoutHardLinks(t *testing.T) {
+	was := hardLink
+	t.Cleanup(func() { hardLink = was })
+	hardLink = func(old, new string) error {
+		return &os.LinkError{Op: "link", Old: old, New: new, Err: syscall.ENOTSUP}
+	}
+	dir := t.TempDir()
+	from, to := filepath.Join(dir, "a"), filepath.Join(dir, "a.copy")
+	if err := os.WriteFile(from, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := keepCopy(from, to); err != nil {
+		t.Fatal(err)
+	}
+	wantFile(t, to, []byte("old"))
+	if err := os.WriteFile(from, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := keepCopy(from, to); err != nil {
+		t.Fatal(err)
+	}
+	wantFile(t, to, []byte("old"))
+	if left, _ := filepath.Glob(filepath.Join(dir, ".copy-*")); len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
 }
 
 // With nothing saved before the first start there is nothing to keep, and a
