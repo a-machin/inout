@@ -146,7 +146,7 @@ func (s *claudeSetup) calls() []string {
 	return strings.Split(strings.TrimRight(string(b), "\n"), "\n")
 }
 
-var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"}
+var hookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "SessionEnd"}
 
 // Both inout hook and inout plugin-hook are written under PreToolUse.
 func TestInstallWritesPreToolUse(t *testing.T) {
@@ -215,8 +215,8 @@ func TestInstallClaudeAddsTheHooksBesideTheFloatterms(t *testing.T) {
 				t.Errorf("%s: last group %+v, want the plugin-hook entry", e, last)
 			}
 		}
-		// PreToolUse isn't one of the floatterm's: ours is the first group.
-		if e != "PreToolUse" {
+		// Some aren't the floatterm's: there ours is the first group.
+		if !slices.Contains([]string{"PreToolUse", "PostToolUseFailure", "PermissionDenied"}, e) {
 			if len(groups) < after+1 {
 				t.Fatalf("%s: %d groups, want the floatterm's and ours", e, len(groups))
 			}
@@ -243,7 +243,7 @@ func TestInstallClaudeAddsTheHooksBesideTheFloatterms(t *testing.T) {
 	}
 
 	want := "Added inout hook for SessionStart.\nAdded inout hook for UserPromptSubmit.\nAdded inout hook for Notification.\nAdded inout hook for PreToolUse.\n" +
-		"Added inout hook for PostToolUse.\nAdded inout hook for Stop.\nAdded inout hook for SessionEnd.\n" +
+		"Added inout hook for PostToolUse.\nAdded inout hook for PostToolUseFailure.\nAdded inout hook for PermissionDenied.\nAdded inout hook for Stop.\nAdded inout hook for SessionEnd.\n" +
 		"Added inout plugin-hook for PreToolUse.\nAdded inout plugin-hook for Stop.\nAdded inout plugin-hook for SessionStart.\nRegistered the inout MCP server.\n"
 	if out != want {
 		t.Errorf("printed\n%s\nwant\n%s", out, want)
@@ -293,7 +293,7 @@ func TestInstallClaudeUninstallLeavesTheOriginal(t *testing.T) {
 		t.Fatalf("uninstall left\n%s\nwant\n%s", got, original)
 	}
 	want := "Removed inout hook for SessionStart.\nRemoved inout hook for UserPromptSubmit.\nRemoved inout hook for Notification.\nRemoved inout hook for PreToolUse.\n" +
-		"Removed inout hook for PostToolUse.\nRemoved inout hook for Stop.\nRemoved inout hook for SessionEnd.\n" +
+		"Removed inout hook for PostToolUse.\nRemoved inout hook for PostToolUseFailure.\nRemoved inout hook for PermissionDenied.\nRemoved inout hook for Stop.\nRemoved inout hook for SessionEnd.\n" +
 		"Removed inout plugin-hook for PreToolUse.\nRemoved inout plugin-hook for Stop.\nRemoved inout plugin-hook for SessionStart.\nRemoved the inout MCP server.\n"
 	if out != want {
 		t.Errorf("printed\n%s\nwant\n%s", out, want)
@@ -359,7 +359,7 @@ func TestInstallClaudeAddsHooksAtTheEnd(t *testing.T) {
 		!strings.HasSuffix(got, "\n  }\n}\n") {
 		t.Fatalf("got\n%s", got)
 	}
-	if n := len(hooksOf(t, got)); n != 7 {
+	if n := len(hooksOf(t, got)); n != 9 {
 		t.Fatalf("%d events", n)
 	}
 	s.run(t, "--uninstall")
@@ -458,7 +458,7 @@ func TestInstallClaudeWritesThroughADanglingLink(t *testing.T) {
 	if info, err := os.Lstat(s.settings); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatal("the link was replaced")
 	}
-	if b, err := os.ReadFile(real); err != nil || len(hooksOf(t, string(b))) != 7 {
+	if b, err := os.ReadFile(real); err != nil || len(hooksOf(t, string(b))) != 9 {
 		t.Fatalf("the linked file wasn't written: %v\n%s", err, b)
 	}
 }
@@ -495,7 +495,7 @@ func TestInstallClaudeUpdatesAMovedInout(t *testing.T) {
 		}
 	}
 	wantOut := "Updated inout hook for SessionStart.\nUpdated inout hook for UserPromptSubmit.\nUpdated inout hook for Notification.\nAdded inout hook for PreToolUse.\n" +
-		"Updated inout hook for PostToolUse.\nUpdated inout hook for Stop.\nUpdated inout hook for SessionEnd.\n" +
+		"Updated inout hook for PostToolUse.\nAdded inout hook for PostToolUseFailure.\nAdded inout hook for PermissionDenied.\nUpdated inout hook for Stop.\nUpdated inout hook for SessionEnd.\n" +
 		"Added inout plugin-hook for PreToolUse.\nAdded inout plugin-hook for Stop.\nAdded inout plugin-hook for SessionStart.\nUpdated the inout MCP server.\n"
 	if out != wantOut {
 		t.Errorf("printed\n%s\nwant\n%s", out, wantOut)
@@ -561,7 +561,7 @@ func TestInstallClaudeTakesNullAsEmpty(t *testing.T) {
 		if _, code := s.run(t); code != 0 {
 			t.Fatalf("exit %d for\n%s", code, original)
 		}
-		if n := len(hooksOf(t, s.read(t))); n != 7 {
+		if n := len(hooksOf(t, s.read(t))); n != 9 {
 			t.Errorf("%d events from\n%s", n, original)
 		}
 	}

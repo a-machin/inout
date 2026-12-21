@@ -136,6 +136,24 @@ func TestApply(t *testing.T) {
 			want: Session{State: Done, Since: then, LastAction: "Edit state.go"},
 		},
 		{
+			name: "a tool that failed isn't running any more",
+			in:   Session{State: Working, Since: then, Tool: "Bash Run the tests", LastAction: "Read a.go"},
+			e:    Event{Name: "PostToolUseFailure", ToolName: "Bash", ToolSummary: "Run the tests"},
+			want: Session{State: Working, Since: then, LastAction: "Read a.go"},
+		},
+		{
+			name: "a tool that failed after an answer",
+			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?", Tool: "Bash"},
+			e:    Event{Name: "PostToolUseFailure", ToolName: "Bash"},
+			want: Session{State: Working, Since: now},
+		},
+		{
+			name: "a tool auto mode denied isn't running",
+			in:   Session{State: Working, Since: then, Tool: "Bash Delete it"},
+			e:    Event{Name: "PermissionDenied", ToolName: "Bash", ToolSummary: "Delete it"},
+			want: Session{State: Working, Since: then},
+		},
+		{
 			name:   "stop",
 			in:     Session{State: Working, Since: then},
 			e:      Event{Name: "Stop"},
