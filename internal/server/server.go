@@ -240,6 +240,7 @@ func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 		return nil, nil, err
 	}
 	if first {
+		readOldPosts(ws)
 		if err := os.MkdirAll(paths.StateDir(), 0o700); err != nil {
 			return nil, nil, err
 		}

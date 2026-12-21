@@ -8,6 +8,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // oldState writes tabs.json and work.json as the build before the redesign
@@ -73,5 +74,43 @@ func TestFreshStartKeepsNoCopy(t *testing.T) {
 		if _, err := os.Stat(p + ".pre-redesign"); !os.IsNotExist(err) {
 			t.Errorf("%s.pre-redesign: %v, want none", p, err)
 		}
+	}
+}
+
+// The old build didn't count what Ash had read, so on the first start the posts
+// already there are read; posts made after it are new as usual.
+func TestFirstStartReadsOldForumPosts(t *testing.T) {
+	setup(t)
+	oldState(t)
+	if err := os.MkdirAll(paths.ProjectDir("sd-1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	forum, err := work.OpenForum(paths.ProjectDir("sd-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func() {
+		t.Helper()
+		if _, err := forum.Post(work.Post{Kind: "status", Text: "hello"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := func() int {
+		t.Helper()
+		ws, _, err := loadState(time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := ws.Get("sd-1")
+		return p.ForumSeen
+	}
+	post()
+	post()
+	if n := seen(); n != 2 {
+		t.Errorf("first start: %d posts seen, want 2", n)
+	}
+	post()
+	if n := seen(); n != 2 {
+		t.Errorf("next start: %d posts seen, want still 2", n)
 	}
 }

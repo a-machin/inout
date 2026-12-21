@@ -6,10 +6,12 @@ package server
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // redesignMarker is the file whose presence says this build has started here
@@ -56,4 +58,27 @@ func keepCopy(path, copyPath string) error {
 		return err
 	}
 	return nil
+}
+
+// readOldPosts marks as read the forum posts that are there on the first
+// start: the old build didn't count what Ash had read, so all of them would
+// show as new. A forum that can't be read, or a count that can't be saved, is
+// logged and left.
+func readOldPosts(ws *work.Store) {
+	for _, p := range ws.List() {
+		if p.ForumSeen != 0 {
+			continue
+		}
+		forum, err := work.OpenForum(paths.ProjectDir(p.ID))
+		var posts []work.Post
+		if err == nil {
+			posts, err = forum.Read("", "")
+		}
+		if err == nil && len(posts) > 0 {
+			err = ws.SetForumSeen(p.ID, len(posts))
+		}
+		if err != nil {
+			log.Printf("server: couldn't mark the old forum posts of %s as read: %v", p.ID, err)
+		}
+	}
 }
