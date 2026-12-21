@@ -119,3 +119,15 @@ func TestCtrlCClearsADraftLeftWithEsc(t *testing.T) {
 		t.Fatal("the next ctrl+c didn't quit")
 	}
 }
+
+// A post that fails after A has begun another is kept along with it.
+func TestFailedPostIsKeptWithWhatCameAfter(t *testing.T) {
+	m := view(t, &fakeServer{}, 60, 12)
+	press(m, "first post")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // the answer comes below
+	press(m, "next")
+	m.Update(postedMsg{kind: "note", text: "first post", err: errors.New("timeout")})
+	if got := m.box.Value(); got != "first post\nnext" {
+		t.Fatalf("the box has %q", got)
+	}
+}

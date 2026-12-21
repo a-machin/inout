@@ -164,8 +164,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case postedMsg:
 		if msg.err != nil {
 			m.status = "Not posted: " + msg.err.Error()
-			if strings.TrimSpace(m.box.Value()) == "" {
-				// Put it back to try again.
+			// Put it back to try again, above anything begun since.
+			if since := m.box.Value(); strings.TrimSpace(since) != "" {
+				m.box.SetValue(msg.text + "\n" + since)
+			} else {
 				m.box.SetValue(msg.text)
 				m.writing = true
 				m.setKind(max(slices.Index(kinds, msg.kind), 0))
