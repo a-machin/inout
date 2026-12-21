@@ -217,13 +217,19 @@ func listen(socket string) (net.Listener, error) {
 // tabs, upgraded the first time from groups to projects and with any shells
 // that belonged to a tab made their float's (asFloatShells). The shells wait
 // for the upgrade, as until then their owners' projects aren't known. Only a
-// store that can't be read or moved aside stops the start: moving the old
+// store that can't be read or moved aside, or a copy of the old build's files
+// that can't be kept, stops the start: moving the old
 // colours file or the upgrade failing is logged, and both are tried again
 // next start.
 func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	// Before anything opens repos.json.
 	if err := paths.MoveOldReposFile(); err != nil {
 		log.Printf("server: couldn't move the old repo colours file to %s, so it's tried again next start: %v", paths.ReposFile(), err)
+	}
+	// Before anything saves over or moves the old build's files.
+	first, err := keepOldState()
+	if err != nil {
+		return nil, nil, err
 	}
 	ws, err := loadProjects()
 	if err != nil {
@@ -232,6 +238,14 @@ func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	records, err := loadRecords()
 	if err != nil {
 		return nil, nil, err
+	}
+	if first {
+		if err := os.MkdirAll(paths.StateDir(), 0o700); err != nil {
+			return nil, nil, err
+		}
+		if err := os.WriteFile(redesignMarker(), nil, 0o600); err != nil {
+			return nil, nil, err
+		}
 	}
 	upgraded, err := upgradeOnce(records, ws, now)
 	if err != nil {
