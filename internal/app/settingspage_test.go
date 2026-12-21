@@ -683,3 +683,29 @@ func TestSettingsMovesPastTheEnds(t *testing.T) {
 		}
 	}
 }
+
+// A click on the box being typed in leaves what's typed.
+func TestSettingsClickOnTheBoxKeepsItsText(t *testing.T) {
+	h := start(t, testSettings(t), 120, 40, threeTabs)
+	h.m.openSettings()
+	rows := h.m.settingsRows()
+	h.m.settingsPage.sel = slices.IndexFunc(rows, func(r settingRow) bool { return r.key == "shell" })
+	h.m.settingsPage.clamp(len(rows), h.m.settingsShown())
+	h.press("enter")
+	typeText(h, "XYZ")
+	want := h.m.settingsPage.input.Value()
+	_, bx, by := h.m.settingsBox()
+	h.clicked(bx+30, by+1+h.m.settingsPage.sel-h.m.settingsPage.top)
+	if h.m.settingsPage == nil || h.m.settingsPage.input == nil || h.m.settingsPage.input.Value() != want {
+		t.Fatal("the box and its text went")
+	}
+}
+
+func TestSettingsKeyClosesSettings(t *testing.T) {
+	h := start(t, testSettings(t), 120, 40, threeTabs)
+	h.press("ctrl+shift+,")
+	h.press("ctrl+shift+,")
+	if h.m.mode != modeTab || h.m.settingsPage != nil {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+}

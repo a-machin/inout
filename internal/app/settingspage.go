@@ -351,6 +351,10 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		}
 		return nil
 	}
+	if a, ok := m.keymap.Direct(k); ok && a == keys.Settings && text == "" {
+		m.closeSettings() // the key that opens it closes it
+		return nil
+	}
 	if k == "e" && !p.prefixed && !p.nav.Pending() {
 		m.settingsEditFile()
 		return nil
@@ -547,6 +551,9 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	j := y - by - 1
 	if j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+lipgloss.Width(box)-1 {
 		return nil
+	}
+	if p.input != nil && p.top+j == p.sel {
+		return nil // the box being typed in
 	}
 	p.sel, p.input, p.capture = p.top+j, nil, false
 	r := m.settingsRows()[p.sel]
