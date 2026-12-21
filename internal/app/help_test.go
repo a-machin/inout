@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -645,5 +646,18 @@ func TestHelpBackground(t *testing.T) {
 			}
 		}
 		h.press("ctrl+d", "ctrl+d")
+	}
+}
+
+// The README under the key list is read with vim off too, so a paragraph
+// that names j or k says they're vim's.
+func TestHelpReadmeNamesVimKeysOnlyAsVims(t *testing.T) {
+	plain := lipgloss.NewStyle()
+	for _, l := range readmeLines(inout.Readme, plain, plain, plain) {
+		l = ansi.Strip(l)
+		typed := strings.Contains(l, "goes into the query") // j and k there are letters typed
+		if regexp.MustCompile(`\bj and k\b|\bj/k\b|\bor j\b|\bj, k\b`).MatchString(l) && !typed && !strings.Contains(strings.ToLower(l), "vim") {
+			t.Errorf("names vim's keys: %s", l)
+		}
 	}
 }
