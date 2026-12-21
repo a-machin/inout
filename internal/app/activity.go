@@ -157,7 +157,8 @@ func (f *activityFloat) refilter() {
 	}
 	f.pick, f.top, f.scroll = 0, 0, 0
 }
-func (f *activityFloat) Name() string                        { return string(f.action) }
+func (f *activityFloat) Name() string { return string(f.action) }
+
 // Changes is a page: the whole window above the bottom bar. The timeline is
 // a float over the session it's about.
 func (f *activityFloat) Rect(_ *Model, window, term Rect) Rect {
