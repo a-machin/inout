@@ -452,6 +452,11 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			b.startRename(m, r.Tab)
 		}
 		return true, nil
+	case keys.MoveTabEarlier, keys.MoveTabLater:
+		// These move the open session, which the cursor is on only here.
+		if !ok || r.Kind != lrSession {
+			return true, nil
+		}
 	case keys.MoveTab:
 		if ok && r.Kind == lrSession {
 			b.reveal(m, rows)
