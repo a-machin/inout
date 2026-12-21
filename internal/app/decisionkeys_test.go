@@ -1,0 +1,88 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// stripKeys is a window on session a1 with the plugin's strip, its global tab
+// and the two keys for them.
+func stripKeys(t *testing.T) *harness {
+	t.Helper()
+	info := decisionsTab()
+	info.Panels = []protocol.PluginPanel{{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}
+	info.Commands = append(info.Commands, protocol.PluginCommand{ID: "decisions.session", Title: "Decisions: this session", Panel: "strip", Plugin: "decisions", PluginName: "Decisions"})
+	info.Keys = []protocol.PluginKey{{Key: "ctrl+shift+d", Command: "decisions.session", Group: "Global"},
+		{Key: "prefix D", Command: "decisions.overlay", Group: "Global"}}
+	h := listWindow(t, "a1")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+	h.srv.take()
+	return h
+}
+
+func wantSession(t *testing.T, h *harness) {
+	t.Helper()
+	if got := h.srv.last(t, protocol.TypeCommand); got.Name != "decisions.session" || got.Tab != "a1" {
+		t.Errorf("sent %+v, want the strip's command for a1", got)
+	}
+}
+
+// ctrl+shift+d is the session's strip while a session has the keys, and the
+// global tab while the lists do.
+func TestDecisionsKeyOpensTheSessionsStrip(t *testing.T) {
+	h := stripKeys(t)
+	h.press("ctrl+shift+d")
+	wantSession(t, h)
+	if h.m.openScope() != nil {
+		t.Fatal("the global tab opened too")
+	}
+	// The strip's answer to it may take the keys.
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 1, Focus: true, Focused: "a1"})
+	if !h.m.dock.in {
+		t.Error("not in the strip")
+	}
+
+	h = stripKeys(t)
+	h.m.Focus(BlockList)
+	h.press("ctrl+shift+d")
+	wantScope(t, h, "from the lists", GlobalFloat, decisionsTabName)
+}
+
+// From the global tab it closes that and goes to the session's strip.
+func TestDecisionsKeyFromTheGlobalTab(t *testing.T) {
+	h := stripKeys(t)
+	h.press("ctrl+b", "D")
+	wantScope(t, h, "prefix D", GlobalFloat, decisionsTabName)
+	h.srv.take()
+	h.press("ctrl+shift+d")
+	if h.m.openScope() != nil {
+		t.Fatal("the global tab stayed")
+	}
+	wantSession(t, h)
+}
+
+// The bar names the key with nothing waiting, and both counts are buttons.
+func TestDecisionsBarCounts(t *testing.T) {
+	h := stripKeys(t)
+	bar := func() string { return ansi.Strip(h.m.stripRow()) }
+	if got := bar(); !strings.Contains(got, "^⇧d decisions") {
+		t.Fatalf("with nothing waiting: %q", got)
+	}
+	h.m.topbar = decisionsTopbar
+	if got := bar(); !strings.Contains(got, "◆ 3 ^⇧d") || strings.Contains(got, "^⇧d decisions") {
+		t.Fatalf("with three waiting: %q", got)
+	}
+	h.clickHint("◆ 3")
+	wantSession(t, h)
+
+	h = stripKeys(t)
+	h.clickHint("waiting")
+	if h.m.focused != "b3" {
+		t.Errorf("the waiting count went to %q, want b3", h.m.focused)
+	}
+}

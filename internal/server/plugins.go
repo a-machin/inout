@@ -1140,6 +1140,9 @@ func pluginEnv(m *plugin.Manifest) ([]string, error) {
 		"INOUT_PLUGIN_DIR=" + m.Dir,
 		"INOUT_PLUGIN_DATA=" + data,
 		"INOUT_PLUGIN_API=" + strconv.Itoa(plugin.APILevel),
+		// Where the person's own settings are (vim, say), to be read as
+		// they change.
+		"INOUT_SETTINGS=" + paths.Settings(),
 	}, theme.Env(theme.Default())...), nil
 }
 
@@ -1298,7 +1301,9 @@ func (c *client) command(m protocol.Message) {
 	case !ok:
 		c.fail(m.ID, fmt.Sprintf("no plugin has the command %q", m.Name))
 		return
-	case cmd.Panel != "":
+	// A strip is the window's to show: its command is the plugin's to
+	// answer, as any other.
+	case cmd.Panel != "" && !slices.ContainsFunc(p.Manifest.Panels, func(pn plugin.Panel) bool { return pn.ID == cmd.Panel && dockOf(pn) == "below" }):
 		c.fail(m.ID, fmt.Sprintf("%s shows a panel: send a panel message for %s", m.Name, cmd.Panel))
 		return
 	case cmd.Space != "":

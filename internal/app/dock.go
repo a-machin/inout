@@ -82,6 +82,39 @@ func (m *Model) dockLines() []string {
 	return lines
 }
 
+// stepToStrip is c, a command of the strip's panel: the plugin is told, and
+// answers by giving the strip of the session on screen the keys. With no
+// session to show it for (the lists have the keys) the plugin's global tab
+// opens instead.
+func (m *Model) stepToStrip(c protocol.PluginCommand) {
+	if m.nothingOpen() || m.focused == "" || m.shell.float == nil && m.shell.focus != BlockTerminal {
+		i := slices.IndexFunc(m.plugins.Spaces, func(s protocol.PluginSpace) bool { return s.Plugin == c.Plugin && s.Scope == "global" })
+		if i >= 0 {
+			m.toggleSpace(m.plugins.Spaces[i].ID)
+		}
+		return
+	}
+	if m.shell.float != nil {
+		m.CloseFloat()
+	}
+	if m.dock.hidden {
+		m.dock.hidden = false
+		m.sendPanel(c.Panel, true, false)
+	}
+	m.Focus(BlockTerminal)
+	m.sendCommand(c.ID, m.focused)
+}
+
+// stripCommand is the decisions plugin's command for its strip.
+func (m *Model) stripCommand() (protocol.PluginCommand, bool) {
+	p, ok := m.dockPanel()
+	i := slices.IndexFunc(m.plugins.Commands, func(c protocol.PluginCommand) bool { return c.Plugin == decisionsPlugin && c.Panel == p.ID })
+	if !ok || i < 0 {
+		return protocol.PluginCommand{}, false
+	}
+	return m.plugins.Commands[i], true
+}
+
 // dockRestarts is how often a minute the strip's program is started again.
 const dockRestarts = 3
 

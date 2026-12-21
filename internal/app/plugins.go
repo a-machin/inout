@@ -179,6 +179,10 @@ func (m *Model) runPlugin(id string) {
 	}
 	m.typedAway() // what it opens is what A asked for
 	if c.Panel != "" {
+		if p, ok := m.dockPanel(); ok && p.ID == c.Panel {
+			m.stepToStrip(c)
+			return
+		}
 		m.togglePanel(c.Panel)
 		return
 	}

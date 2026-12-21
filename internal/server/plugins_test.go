@@ -3333,3 +3333,33 @@ func TestTabLinksFileHyperlinks(t *testing.T) {
 		t.Fatalf("got %+v, want the file path as file and the web link, no mailto", got)
 	}
 }
+
+// A command of a panel docked below reaches its plugin: the window has the
+// strip open already, and the plugin says what to show in it.
+func TestStripCommandRuns(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake")+`
+[[commands]]
+id = "fake.strip"
+title = "Fake: strip"
+panel = "fake.strip"
+
+[[panels]]
+id = "fake.strip"
+title = "Strip"
+command = ["true"]
+dock = "below"
+perWindow = true
+`)
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "fake.strip", Tab: tab.Record.ID})
+	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 1 })
+	if got := heard(msgs, "command/run")[0]; got["command"] != "fake.strip" || got["tab"] != tab.Record.ID {
+		t.Fatalf("command/run %v", got)
+	}
+}

@@ -349,10 +349,6 @@ func TestParseRefuses(t *testing.T) {
 		{"panel id prefix", func(s string) string {
 			return s + "\n[[panels]]\nid = \"other.pane\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\n"
 		}, []string{"other.pane", `must be "tally"`}},
-		{"command for a below panel", func(s string) string {
-			return strings.Replace(s, `when = "tab.claude"`, `panel = "tally"`, 1) +
-				"\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\ndock = \"below\"\nperWindow = true\n"
-		}, []string{"command \"tally.reset\"", "panel tally", "below"}},
 		{"dock", func(s string) string {
 			return s + "\n[[panels]]\nid = \"tally\"\ntitle = \"T\"\ncommand = [\"bin/tally\"]\ndock = \"left\"\n"
 		}, []string{"dock", "left", "below"}},

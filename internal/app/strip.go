@@ -16,24 +16,28 @@ const stripTextWidth = 40
 // strip is the bottom row: what the app is waiting for, or the notice, the
 // hints and what's waiting on A (barParts).
 func (m *Model) strip() string {
-	left, right := m.barContent()
-	return strings.TrimSpace(left + "  " + right)
+	left, counts := m.barContent()
+	if counts.atRight {
+		left += "  " + counts.text
+	}
+	return strings.TrimSpace(left)
 }
 
-// barContent keeps the prompt for a blocked session at the far right.
-func (m *Model) barContent() (left, right string) {
+// barContent is the bar's left side and its counts, which end that side
+// except the prompt for a blocked session, kept at the far right.
+func (m *Model) barContent() (left string, counts barCount) {
 	if text, ok := m.barText(); ok {
-		return lipgloss.NewStyle().Foreground(m.theme.Text).Render(text), ""
+		return lipgloss.NewStyle().Foreground(m.theme.Text).Render(text), barCount{}
 	}
 	lead, hints, counts := m.barParts()
 	left = lead + m.drawHints(hints)
-	if counts.jump {
-		return left, counts.text
+	if counts.atRight {
+		return left, counts
 	}
 	if left != "" && counts.text != "" {
 		left += "  "
 	}
-	return left + counts.text, ""
+	return left + counts.text, counts
 }
 
 // barText is what the bottom bar says in place of its hints, if anything:
@@ -142,42 +146,64 @@ func (m *Model) barField(in *Input, before int) (shown, tag string, cursor int) 
 	return shown, tag, cursor
 }
 
+// barCount is what the bar says is waiting. spans are its buttons, x within
+// text; atRight puts it at the bar's far right.
 type barCount struct {
-	text string
-	jump bool
+	text    string
+	spans   []barSpan
+	atRight bool
+}
+
+// add puts a button reading s after what's there.
+func (c *barCount) add(s string, span barSpan) {
+	if s == "" {
+		return
+	}
+	if c.text != "" {
+		c.text += "  "
+	}
+	span.x, span.w = ansi.StringWidth(c.text), ansi.StringWidth(s)
+	c.text += s
+	c.spans = append(c.spans, span)
 }
 
 // barCounts is how many tabs and decisions are waiting, at any width, each
 // with the key that goes to it while that key works.
 func (m *Model) barCounts(room int) barCount {
+	var out barCount
 	if m.barToItself() {
-		return barCount{}
+		return out
 	}
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	_, own := m.modeHints()
 	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
 	here := m.Selection().Tab
+	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
 	if !own && !m.popupMode() && !m.notesShowing() && m.shownToast() == nil {
-		if prompt := m.decisionPrompt(here, room, keysShown); prompt != "" {
-			return barCount{text: prompt, jump: true}
+		left := room
+		if decisions != "" {
+			left -= ansi.StringWidth(decisions) + 2
+		}
+		if prompt := m.decisionPrompt(here, left, keysShown); prompt != "" {
+			out.atRight = true
+			out.add(prompt, barSpan{jump: true})
+			out.add(decisions, barSpan{cmd: command})
+			return out
 		}
 	}
 	waiting := m.waiting()
 	if tab, ok := m.tabInfo(here); ok && decisionBlocked(tab) && len(tab.Attention) == 1 && tab.State != "needs_you" {
 		waiting-- // the only reason to jump here is already visible
 	}
-	var parts []string
 	if n := waiting; n > 0 {
 		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render("next")
 		}
-		parts = append(parts, count)
+		out.add(count, barSpan{jump: true})
 	}
-	if d := m.decisionsWaiting(keyStyle, keysShown); d != "" {
-		parts = append(parts, d)
-	}
-	return barCount{text: strings.Join(parts, "  ")}
+	out.add(decisions, barSpan{cmd: command})
+	return out
 }
 
 // decisionPrompt names one blocked session, or counts them. The key and the click both follow the usual queue.
@@ -300,19 +326,28 @@ type barSpan struct {
 // the badges, which give way before it does. Both go before any hint does.
 func (m *Model) barRow() (string, []barSpan) {
 	sh := m.shellLayout()
-	s, prompt := m.barContent()
+	s, counts := m.barContent()
 	w := sh.Bar.W
 	used := ansi.StringWidth(s)
 	cut := m.hintsCut()
 	room, label := w-used-2, ""
 	var spans []barSpan
-	if prompt != "" {
-		pw := ansi.StringWidth(prompt)
-		spans = append(spans, barSpan{x: w - pw, w: pw, jump: true})
-		label, room = prompt, room-pw-2
+	at := func(x int) {
+		for _, sp := range counts.spans {
+			sp.x += x
+			spans = append(spans, sp)
+		}
+	}
+	if counts.atRight {
+		pw := ansi.StringWidth(counts.text)
+		at(w - pw)
+		label, room = counts.text, room-pw-2
 	} else if !sh.Columns() && ansi.StringWidth(appLabel) <= room && !cut {
 		label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel)
 		room -= ansi.StringWidth(appLabel) + 2
+	}
+	if !counts.atRight {
+		at(used - ansi.StringWidth(counts.text))
 	}
 	right, badges := "", []barBadge(nil)
 	if room > 0 && !m.barToItself() && !cut {
@@ -323,7 +358,7 @@ func (m *Model) barRow() (string, []barSpan) {
 	}
 	right += label
 	if right == "" {
-		return fit(s, w), nil
+		return fit(s, w), spans
 	}
 	x := w - ansi.StringWidth(right)
 	for _, b := range badges {

@@ -730,9 +730,6 @@ func (m *Manifest) checkCommands() error {
 		if c.Panel != "" && !m.hasPanel(c.Panel) {
 			return fmt.Errorf("command %q: panel %s isn't one of this plugin's", c.ID, c.Panel)
 		}
-		if slices.ContainsFunc(m.Panels, func(p Panel) bool { return p.ID == c.Panel && p.Dock == "below" }) {
-			return fmt.Errorf("command %q: panel %s is docked below, which the window opens itself: a command can't", c.ID, c.Panel)
-		}
 		if c.Space != "" && !m.hasSpace(c.Space) {
 			return fmt.Errorf("command %q: space %s isn't one of this plugin's", c.ID, c.Space)
 		}
