@@ -324,6 +324,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.walkPlaces(-1)
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
+	case keys.NewProject:
+		return m.newProject()
 	case keys.ProjectPicker:
 		m.openProjectPicker()
 	case keys.MoveTab:

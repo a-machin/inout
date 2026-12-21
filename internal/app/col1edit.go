@@ -62,6 +62,22 @@ func (b *projectsBlock) startNew(m *Model) tea.Cmd {
 	return nil
 }
 
+// newProject is New project picked from the palette: the row to name it in,
+// in column 1, and esc goes back to the block A was in.
+func (m *Model) newProject() tea.Cmd {
+	m.leaveSearch()
+	from := m.FocusedBlock()
+	m.Focus(BlockProjects)
+	if m.FocusedBlock() != BlockProjects {
+		m.notice = "Unzoom to name a new project"
+		return nil
+	}
+	b := m.shell.projects
+	cmd := b.startNew(m)
+	b.edit.back = from
+	return cmd
+}
+
 // startRename turns project row r into a field holding its name.
 func (b *projectsBlock) startRename(r col1Row) tea.Cmd {
 	box := textbox.New(textbox.Opts{SingleLine: true})
