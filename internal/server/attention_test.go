@@ -60,11 +60,11 @@ func TestDockMethodsReachTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := windowOn(t, srv, tab.Record.ID)
-	if _, err := callAs(t, srv, "fake", "dock/size", map[string]any{"panel": "fake", "window": "client-1", "rows": 7, "focus": true}); err != nil {
+	if _, err := callAs(t, srv, "fake", "dock/size", map[string]any{"panel": "fake", "window": "client-1", "rows": 7, "focus": true, "tab": tab.Record.ID}); err != nil {
 		t.Fatal(err)
 	}
 	a.next("a dock message with 7 rows", func(m protocol.Message) bool {
-		return m.Type == protocol.TypeDock && m.Name == "fake" && m.Rows == 7 && m.Focus && !m.Leave
+		return m.Type == protocol.TypeDock && m.Name == "fake" && m.Rows == 7 && m.Focus && m.Focused == tab.Record.ID && !m.Leave
 	})
 	if _, err := callAs(t, srv, "fake", "dock/card", map[string]any{"panel": "fake", "window": "client-1", "text": "Kind: choice\nProblem: p"}); err != nil {
 		t.Fatal(err)

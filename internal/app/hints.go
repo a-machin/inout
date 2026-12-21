@@ -240,10 +240,9 @@ func (h Hint) width() int { return ansi.StringWidth(h.Key + " " + h.Label) }
 // beside them all. The terminal's hints are keys that work anywhere, none of
 // them a way out, so a notice is only cut for the last of those, and for none
 // of them beside a program's.
-func (m *Model) barParts() (lead string, hints []Hint, counts string) {
+func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 	lead, gap := m.barLead()
 	back := m.barScrolled()
-	counts = m.barCounts()
 	if m.hintsShown() {
 		hints = m.barHints()
 	}
@@ -262,10 +261,11 @@ func (m *Model) barParts() (lead string, hints []Hint, counts string) {
 		}
 		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
 	}
-	if n := ansi.StringWidth(counts) + 2; counts != "" && ansi.StringWidth(lead) <= room-n {
+	counts = m.barCounts(room - ansi.StringWidth(lead) - 2)
+	if n := ansi.StringWidth(counts.text) + 2; counts.text != "" && ansi.StringWidth(lead) <= room-n {
 		w, room = w-n, room-n
 	} else {
-		counts = ""
+		counts = barCount{}
 	}
 	if back != "" {
 		if with := strings.TrimPrefix(lead+"  "+back, "  "); ansi.StringWidth(with) <= room {
@@ -341,25 +341,24 @@ func (m *Model) barPress(x int) tea.Cmd {
 		}
 		return cmd
 	}
-	if cmd, ok := m.badgeCommandAt(x); ok && !m.popupMode() {
-		m.runPlugin(cmd)
+	if m.popupMode() {
+		return nil
 	}
-	return nil
-}
-
-// badgeCommandAt is the plugin command of the badge drawn at window
-// column x of the bottom bar, from the positions barRow drew them at;
-// false when x is on no badge or the badge has no command (a strip
-// decoration's).
-func (m *Model) badgeCommandAt(x int) (string, bool) {
 	bar := m.shellLayout().Bar
 	_, spans := m.barRow()
 	for _, sp := range spans {
 		if at := bar.X + sp.x; x >= at && x < at+sp.w {
-			return sp.cmd, sp.cmd != ""
+			if sp.jump {
+				m.barChanged = m.now()
+				return m.goToNeedsYou()
+			}
+			if sp.cmd != "" {
+				m.runPlugin(sp.cmd)
+			}
+			break
 		}
 	}
-	return "", false
+	return nil
 }
 
 // runHint does what hint h's key does. One with Press is pressed, so the mode

@@ -574,6 +574,10 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	if rows[i].Kind == lrSession {
+		if b.decisionAt(m, rows[i], len(rows), e.X) {
+			b.put(rows, i)
+			return m.goToDecision(rows[i].Tab)
+		}
 		b.pressed = rows[i].Tab
 	}
 	b.put(rows, i)

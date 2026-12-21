@@ -501,6 +501,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
+		m.finishDockJump()
 		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg)}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
@@ -681,6 +682,11 @@ func (m *Model) tabOrigin() (x, y int) {
 // last show said: after a resize or zoom changed the tab area, or the float
 // came or went.
 func (m *Model) syncShow() {
+	// A strip may ask for its rows before the destination screen arrives.
+	// Showing the old tab here would send the server back to it.
+	if f := m.openScope(); f != nil && f.leaving != "" && f.leaving != m.focused {
+		return
+	}
 	m.dock.full = m.dock.in && m.dock.want > m.dockCapacity()
 	if m.w == 0 || m.h == 0 {
 		return

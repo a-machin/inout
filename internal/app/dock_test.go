@@ -260,3 +260,63 @@ func TestDockOpenAndPaste(t *testing.T) {
 		t.Fatal("a new decision took the keys")
 	}
 }
+
+func TestDockJumpFromGlobalDecisions(t *testing.T) {
+	for _, tc := range []struct {
+		name, target          string
+		lateScreen, latePanel bool
+	}{
+		{"screen first", "a2", false, false},
+		{"strip first", "a2", true, false},
+		{"same session", "a1", false, false},
+		{"late panel", "a2", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := decisionsTab()
+			info.Panels = []protocol.PluginPanel{{ID: "strip", Dock: "below", Plugin: "decisions"}}
+			h := decisionsTabWindow(t, info)
+			panel := protocol.Message{Type: protocol.TypePanel, Name: "strip", Tab: "dt", Open: true}
+			if !tc.latePanel {
+				h.server(panel)
+			}
+			openDecisionsTab(t, h)
+			h.press("o")
+			if !tc.lateScreen {
+				land(h, tc.target)
+			}
+			h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "d", Focused: tc.target})
+			jump := protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 7, Focus: true, Focused: tc.target}
+			h.srv.take()
+			h.server(jump)
+			if tc.lateScreen {
+				for _, sent := range h.srv.take() {
+					if sent.Type == protocol.TypeShow {
+						t.Fatalf("resent the departing tab before the destination screen: %+v", sent)
+					}
+				}
+				if h.m.dock.in {
+					t.Fatal("the old session received strip focus")
+				}
+				land(h, tc.target)
+			}
+			if tc.latePanel {
+				h.server(panel)
+			}
+			wantNone(t, h, "after the jump")
+			wantKeyTo(t, h, "the selected decision", "dt")
+			h.press("esc")
+			if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" {
+				t.Fatalf("esc went to %q", k.Tab)
+			}
+			h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true})
+			wantKeyTo(t, h, "after leaving the strip", tc.target)
+		})
+	}
+}
+
+func TestDockJumpCannotFollowAnUnrelatedMove(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 8, Focus: true, Focused: "a2"})
+	land(h, "a2")
+	wantKeyTo(t, h, "the later visit", "a2")
+}

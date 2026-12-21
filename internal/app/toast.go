@@ -377,7 +377,33 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 			return nil
 		}
 	default:
-		cmd = m.goTo(id)
+		cmd = m.goToAttention(id)
+	}
+	return cmd
+}
+
+const blockedCommand = "decisions.blocked"
+
+// A plugin mark and an agent flag can both be present on one session.
+func decisionBlocked(t protocol.TabInfo) bool {
+	return slices.ContainsFunc(t.Attention, func(a protocol.Attention) bool {
+		return a.Source == decisionsPlugin
+	})
+}
+
+func (m *Model) goToAttention(id string) tea.Cmd {
+	if t, ok := m.tabInfo(id); ok && decisionBlocked(t) {
+		return m.goToDecision(id)
+	}
+	return m.goTo(id)
+}
+
+// goToDecision opens the session first. The plugin knows which decision
+// blocks it and asks the strip to take focus once it can show that question.
+func (m *Model) goToDecision(id string) tea.Cmd {
+	cmd := m.goTo(id)
+	if c, ok := m.pluginCommand(blockedCommand); ok && c.Plugin == decisionsPlugin && !c.Stopped {
+		m.sendCommand(c.ID, id)
 	}
 	return cmd
 }

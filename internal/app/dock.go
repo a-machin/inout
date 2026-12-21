@@ -13,12 +13,13 @@ import (
 // dockState is the plugin strip under the open session's terminal: tab is
 // the panel tab it draws, and want the rows it asked for (dock/size).
 type dockState struct {
-	panel string // the panel's id, once the window has asked for it
-	tab   string
-	want  int
-	in    bool     // A's keys go to the strip
-	full  bool     // it has the whole session box, drawn over the chat
-	card  []string // the details card's lines, drawn over the bottom of the chat
+	panel   string // the panel's id, once the window has asked for it
+	tab     string
+	want    int
+	pending string   // session whose strip should receive the keys after a jump
+	in      bool     // A's keys go to the strip
+	full    bool     // it has the whole session box, drawn over the chat
+	card    []string // the details card's lines, drawn over the bottom of the chat
 }
 
 // dockChatMin is the rows of chat the terminal always keeps beside a strip.
@@ -76,18 +77,54 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 		return
 	}
 	if msg.Leave {
+		m.dock.pending = ""
 		m.dockOut()
 		return
 	}
+	if msg.Focus && msg.Rows > 0 {
+		target := msg.Focused
+		if target == "" { // older plugins ask only for the current session
+			target = m.focused
+		}
+		f := m.openScope()
+		arriving := target != "" && f != nil && f.leaving == target
+		if !arriving && (m.shell.float != nil || target != m.focused) {
+			return // a late request from a session the window has left
+		}
+		m.dock.pending = target
+	}
 	m.dock.want = msg.Rows
 	if msg.Rows <= 0 {
+		m.dock.pending = ""
 		m.dockOut()
 	}
-	if msg.Focus && m.shell.float == nil && m.mode == modeTab && m.dockCapacity() > 0 {
+	m.syncShow()
+}
+
+// finishDockJump runs after a server message. A goto queues space-hide before
+// replying to the plugin, but the screen carrying the destination and the
+// panel's own tab may arrive after its one-shot request for the keys.
+func (m *Model) finishDockJump() {
+	target := m.dock.pending
+	if target == "" {
+		return
+	}
+	if f := m.openScope(); f != nil && f.leaving == target {
+		return
+	}
+	if m.focused != target || m.shell.float != nil || m.mode != modeTab {
+		m.dock.pending = ""
+		return
+	}
+	if m.dock.tab == "" || m.nothingOpen() {
+		return
+	}
+	m.dock.pending = ""
+	if m.dockCapacity() > 0 {
 		m.Focus(BlockTerminal)
 		m.dock.in = true
+		m.syncShow()
 	}
-	m.syncShow()
 }
 
 // setDock gives the strip its tab and the rows it asks for.
