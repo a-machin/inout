@@ -1134,3 +1134,20 @@ func TestListSelectionStaysInView(t *testing.T) {
 		seen("the wheel up")
 	}
 }
+
+// The float's border is not the list: a press on it opens nothing.
+func TestClickOnTheFloatsBorderOpensNothing(t *testing.T) {
+	h := noteListHarness(t)
+	h.press("ctrl+b", "N")
+	in := h.m.openScope().Inner(h.m)
+	row := noteListRowAt(t, h, "ring buffer finished")
+	for name, at := range map[string][2]int{
+		"right":  {in.X + in.W, row},
+		"bottom": {in.X + 8, in.Y + in.H},
+	} {
+		h.clicked(at[0], at[1])
+		if !h.m.notesShowing() || h.m.Selection().Tab != "d" {
+			t.Fatalf("%s border: showing %v, on %q", name, h.m.notesShowing(), h.m.Selection().Tab)
+		}
+	}
+}

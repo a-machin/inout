@@ -147,6 +147,10 @@ func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	if p := f.page(m); p != nil {
+		// A press on the border is nothing of the page's.
+		if e.Kind == MousePress && !within(in, e.WinX, e.WinY) {
+			return nil
+		}
 		e.X, e.Y = e.WinX-in.X, e.WinY-in.Y
 		return p.Mouse(m, e)
 	}
