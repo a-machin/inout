@@ -471,9 +471,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			m.boxID, m.boxCard, m.boxText = c.ID, c, m.box.Value()
 		}
-	case "L":
+	case "L", "shift+right":
 		return m.move(1)
-	case "H":
+	case "H", "shift+left":
 		return m.move(-1)
 	case "t":
 		if c, ok := m.selected(); ok {

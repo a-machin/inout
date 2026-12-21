@@ -204,6 +204,10 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyLeft}
 		case "right":
 			msg = tea.KeyPressMsg{Code: tea.KeyRight}
+		case "shift+left":
+			msg = tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift}
+		case "shift+right":
+			msg = tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift}
 		case "enter":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
 		case "esc":
@@ -1608,5 +1612,23 @@ func TestVimFollowsTheSettingsFile(t *testing.T) {
 	}
 	if vim() {
 		t.Error("still on after the file turned it off")
+	}
+}
+
+// With vim keys off a card moves with shift and an arrow, and the hint says so.
+func TestShiftArrowsMoveACard(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	m.Vim = func() bool { return false }
+	if h := fmt.Sprint(m.Hints()); !strings.Contains(h, "⇧←/→") || strings.Contains(h, "H/L") {
+		t.Fatalf("hints %s", h)
+	}
+	press(m, "shift+right")
+	if got := srv.last(); got != "Update(b14 column=doing)" {
+		t.Fatalf("got %q", got)
+	}
+	press(m, "shift+left")
+	if got := srv.last(); got != "Update(b14 column=todo)" {
+		t.Fatalf("got %q", got)
 	}
 }

@@ -28,7 +28,11 @@ func (m *Model) Hints() []protocol.TabHint {
 	}
 	hints = append(hints, protocol.TabHint{Key: "/", Label: "search", Press: "/"})
 	if card {
-		hints = append(hints, protocol.TabHint{Key: "H/L", Label: "move"})
+		move := "H/L"
+		if m.Vim != nil && !m.Vim() {
+			move = "⇧←/→"
+		}
+		hints = append(hints, protocol.TabHint{Key: move, Label: "move"})
 	}
 	if m.filter != "" {
 		hints = append(hints, protocol.TabHint{Key: "esc", Label: "clear search", Press: "esc"})
