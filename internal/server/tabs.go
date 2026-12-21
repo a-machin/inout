@@ -744,6 +744,16 @@ func (ts *Tabs) started(e *entry) {
 // time to take what was typed at it (see hangUpNotes).
 func (ts *Tabs) Close(id string) {
 	ts.mu.Lock()
+	later := false
+	for rid := range ts.returning { // one still coming back is closed once it is
+		if r := ts.pending[rid]; rid == id || r.FloatOf == id {
+			r.Closing, later = true, true
+			ts.pending[rid] = r
+		}
+	}
+	if later {
+		defer ts.markDirty()
+	}
 	var terms []*term.Term
 	notes := map[*entry]*term.Term{}
 	for _, e := range ts.tabs {
@@ -792,23 +802,50 @@ func (ts *Tabs) closeOrphanFloats() {
 
 // Rename names the tab. An empty name goes back to naming it after its program.
 func (ts *Tabs) Rename(id, name string) {
-	ts.update(id, func(r *store.TabRecord) bool {
+	rename := func(r *store.TabRecord) bool {
 		r.Name, r.Renamed = name, name != ""
 		return true
-	})
+	}
+	if ts.updateReturning(id, rename) {
+		return
+	}
+	ts.update(id, rename)
+}
+
+// updateReturning is update for a tab still to be brought back, whose
+// pending record restore takes the change from. It reports false when id
+// isn't one.
+func (ts *Tabs) updateReturning(id string, change func(*store.TabRecord) bool) bool {
+	ts.mu.Lock()
+	if !ts.returning[id] {
+		ts.mu.Unlock()
+		return false
+	}
+	r := ts.pending[id]
+	change(&r)
+	ts.pending[id] = r
+	ts.mu.Unlock()
+	ts.events.push(Event{EventChanged, id})
+	ts.markDirty()
+	return true
 }
 
 // Move puts the tab at position to in List's order, counting tabs in the bar
 // (floats and panels are never shown in a row of tabs, so never moved). The
 // listed tabs swap Order values among themselves, so records Start hasn't
-// reached, those held aside, floats and panels keep their places.
+// reached, those held aside, floats and panels keep their places. One still
+// to be brought back is placed among those too, as Listed gives them.
 func (ts *Tabs) Move(id string, to int) {
 	ts.mu.Lock()
-	if e := ts.tabs[id]; e == nil || !e.tab.Record.InBar() {
+	switch e := ts.tabs[id]; {
+	case ts.returning[id] && ts.pending[id].InBar():
+		ts.moveReturningLocked(id, to)
+	case e != nil && e.tab.Record.InBar():
+		ts.moveLocked(id, to)
+	default:
 		ts.mu.Unlock()
 		return
 	}
-	ts.moveLocked(id, to)
 	ts.mu.Unlock()
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()
@@ -967,6 +1004,38 @@ func (ts *Tabs) moveLocked(id string, to int) {
 	order = slices.Insert(order, to, moving)
 	for i, e := range order {
 		e.tab.Record.Order = values[i]
+	}
+}
+
+// moveReturningLocked is Move for a tab in the bar still to be brought back.
+// ts.mu must be held.
+func (ts *Tabs) moveReturningLocked(id string, to int) {
+	var order []store.TabRecord
+	for _, e := range ts.barLocked() {
+		order = append(order, e.tab.Record)
+	}
+	for rid := range ts.returning {
+		if r := ts.pending[rid]; r.InBar() {
+			order = append(order, r)
+		}
+	}
+	slices.SortFunc(order, byOrder)
+	values := make([]int, len(order))
+	for i, r := range order {
+		values[i] = r.Order
+	}
+	from := slices.IndexFunc(order, func(r store.TabRecord) bool { return r.ID == id })
+	moving := order[from]
+	order = slices.Delete(order, from, from+1)
+	order = slices.Insert(order, min(max(to, 0), len(order)), moving)
+	for i, r := range order {
+		if e := ts.tabs[r.ID]; e != nil {
+			e.tab.Record.Order = values[i]
+		} else {
+			p := ts.pending[r.ID]
+			p.Order = values[i]
+			ts.pending[r.ID] = p
+		}
 	}
 }
 

@@ -293,6 +293,12 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	}
 	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), starting)
 	ts.mu.Lock()
+	if p, ok := ts.pending[saved.ID]; ok {
+		// What was closed, renamed or moved while it was coming back.
+		for _, r := range []*store.TabRecord{&saved, &rec} {
+			r.Name, r.Renamed, r.Order, r.Closing = p.Name, p.Renamed, p.Order, p.Closing
+		}
+	}
 	listed := ts.returning[saved.ID]
 	gone := func() { // windows had it listed
 		if listed {
@@ -358,13 +364,13 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		go ts.Close(rec.ID)
 	}
 	archived := (rec.InBar() || rec.FloatShell || rec.SpaceTab()) && ts.inArchived(rec.ProjectID)
-	if archived {
-		// Archived before it was back, so archiving didn't close it, and
-		// nothing shows it. A tab in the bar goes to the closed tabs. On its
-		// own, as a stuck tab may not read.
+	if archived || rec.Closing {
+		// Closed before it was back; or archived then, so archiving didn't
+		// close it and nothing shows it. A tab in the bar goes to the closed
+		// tabs. On its own, as a stuck tab may not read.
 		go ts.Close(rec.ID)
 	}
-	if launched && rec.InBar() && !archived {
+	if launched && rec.InBar() && !archived && !rec.Closing {
 		run.reopened++
 		if fresh {
 			run.fresh++

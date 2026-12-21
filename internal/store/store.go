@@ -95,6 +95,9 @@ type TabRecord struct {
 	// It is saved so a server swap doesn't forget it, and a card or a wake
 	// isn't pasted after it.
 	Draft bool `json:"draft,omitempty"`
+	// Closing is a close asked for while the tab was still to be brought
+	// back after a restart: it is closed as soon as it is.
+	Closing bool `json:"closing,omitempty"`
 }
 
 // Pin is text A pinned from a tab: its id, the text as it was selected, and
