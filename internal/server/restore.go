@@ -357,12 +357,14 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		log.Printf("server: tab %s has notes open that are open elsewhere too, so it's closed", rec.ID)
 		go ts.Close(rec.ID)
 	}
-	if (rec.FloatShell || rec.SpaceTab() || rec.Kind == "notes") && ts.inArchived(rec.ProjectID) {
+	archived := (rec.InBar() || rec.FloatShell || rec.SpaceTab()) && ts.inArchived(rec.ProjectID)
+	if archived {
 		// Archived before it was back, so archiving didn't close it, and
-		// nothing shows it. On its own, as a stuck tab may not read.
+		// nothing shows it. A tab in the bar goes to the closed tabs. On its
+		// own, as a stuck tab may not read.
 		go ts.Close(rec.ID)
 	}
-	if launched && rec.InBar() {
+	if launched && rec.InBar() && !archived {
 		run.reopened++
 		if fresh {
 			run.fresh++
