@@ -64,6 +64,9 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		if handled {
 			return cmd
 		}
+		if m.shell.float != nil {
+			return cmd // the float it was over is up: nothing behind that gets it
+		}
 		closed = cmd // a press outside closed it: on as if it weren't up
 	}
 	if press {
