@@ -197,10 +197,21 @@ func (d diskFiles) Read(name string) (string, time.Time, error) {
 	return string(b), st.ModTime(), nil
 }
 
+// syncFile flushes a new notes file to disk; a test watches it.
+var syncFile = (*os.File).Sync
+
 // Write goes through a temporary file in the same folder and a rename, so
-// whoever reads the notes never sees half of them.
+// whoever reads the notes never sees half of them. Notes kept as a link stay a
+// link, and the file keeps its mode.
 func (d diskFiles) Write(name, text string) (time.Time, error) {
 	path := d[name]
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	mode := os.FileMode(0o644)
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return time.Time{}, err
 	}
@@ -213,10 +224,10 @@ func (d diskFiles) Write(name, text string) (time.Time, error) {
 		tmp.Close()
 		return time.Time{}, err
 	}
-	if err := tmp.Close(); err != nil {
+	if err := errors.Join(syncFile(tmp), tmp.Close()); err != nil {
 		return time.Time{}, err
 	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
 		return time.Time{}, err
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
