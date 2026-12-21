@@ -88,10 +88,11 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 		}
 		f := m.openScope()
 		arriving := target != "" && f != nil && f.leaving == target
-		if !arriving && (m.shell.float != nil || target != m.focused) {
-			return // a late request from a session the window has left
+		// Else a float has the keys, or it's a late request from a session
+		// the window has left: the rows below are still the strip's.
+		if arriving || m.shell.float == nil && target == m.focused {
+			m.dock.pending = target
 		}
-		m.dock.pending = target
 	}
 	m.dock.want = msg.Rows
 	if msg.Rows <= 0 {

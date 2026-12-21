@@ -344,3 +344,22 @@ func TestGoToNeedsYouWorksFromTheStrip(t *testing.T) {
 		}
 	}
 }
+
+// A request for the keys that can't be given them still says how tall the
+// strip is: the plugin doesn't send its rows again until they change.
+func TestDockRefusedFocusStillSizesTheStrip(t *testing.T) {
+	for name, refuse := range map[string]func(*harness) string{
+		"a float is open": func(h *harness) string { h.press("ctrl+space"); return "" },
+		"another tab":     func(*harness) string { return "elsewhere" },
+	} {
+		h := dockWindow(t)
+		target := refuse(h)
+		h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 5, Focus: true, Focused: target})
+		if h.m.dock.want != 5 {
+			t.Errorf("%s: the strip wants %d rows, want 5", name, h.m.dock.want)
+		}
+		if h.m.dockKeys() || h.m.dock.pending != "" {
+			t.Errorf("%s: the keys were taken", name)
+		}
+	}
+}
