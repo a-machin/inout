@@ -121,6 +121,9 @@ func (m *Model) frameTitle() string {
 		return "Nothing open"
 	}
 	name := cleanLine(tab.Name)
+	if tab.Key == "" {
+		name = tabTitle(tab) // the server names it after its role (openSession)
+	}
 	if h := harnessWord(tab); h != "" {
 		name = h
 	}

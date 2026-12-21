@@ -143,3 +143,19 @@ func TestEverythingTitleKeyIsPurple(t *testing.T) {
 		t.Errorf("title %q has no purple key", top)
 	}
 }
+
+// The server names a session with no key after its role, so the title goes by
+// what column 2 shows: the title it was started with, or its new name.
+func TestFrameOfSessionWithNoKey(t *testing.T) {
+	for _, c := range []struct{ name, title string }{
+		{"Builder", "Decisions revamp › Home by repo"},
+		{"Home page", "Decisions revamp › Home page"},
+	} {
+		tabs := []protocol.TabInfo{{ID: "a", Name: c.name, Title: "Home by repo", RoleLabel: "Builder", Kind: "claude", ProjectID: "p"}}
+		h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp"}}, "p")
+		h.m.focused = "a"
+		if got := h.m.frameTitle(); got != c.title {
+			t.Errorf("named %q: title %q, want %q", c.name, got, c.title)
+		}
+	}
+}
