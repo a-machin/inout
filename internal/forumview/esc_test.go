@@ -106,3 +106,16 @@ func TestDraftShowsAfterEsc(t *testing.T) {
 		t.Error("a draft shows with nothing written")
 	}
 }
+
+// ctrl+c clears a post left half written, seen or not, and only then quits.
+func TestCtrlCClearsADraftLeftWithEsc(t *testing.T) {
+	m := view(t, &fakeServer{}, 60, 12)
+	press(m, "half a post", "esc")
+	interrupt := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
+	if _, cmd := m.Update(interrupt); cmd != nil || m.box.Value() != "" {
+		t.Fatalf("cmd %v, box %q", cmd != nil, m.box.Value())
+	}
+	if _, cmd := m.Update(interrupt); cmd == nil {
+		t.Fatal("the next ctrl+c didn't quit")
+	}
+}

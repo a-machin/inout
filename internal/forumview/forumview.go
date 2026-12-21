@@ -273,7 +273,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch k {
 	case "ctrl+c":
-		if m.writing && m.box.Value() != "" {
+		if m.box.Value() != "" { // a draft left with esc is lost too
 			m.box.Reset()
 			return nil
 		}
