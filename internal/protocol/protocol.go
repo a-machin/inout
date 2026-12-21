@@ -392,6 +392,9 @@ type Message struct {
 	Open    bool     `json:"open,omitempty"`
 	// Leave, with TypeDock, is a strip handing the keys back.
 	Leave bool `json:"leave,omitempty"`
+	// Exited, with TypePanel not open, is a panel whose program ended by
+	// itself rather than one closed.
+	Exited bool `json:"exited,omitempty"`
 	// Card, with TypeDock, says Text is the strip's details card, one line
 	// to a row, "" for none.
 	Card bool `json:"card,omitempty"`

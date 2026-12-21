@@ -199,6 +199,7 @@ func (m *Model) runPlugin(id string) {
 
 // sendCommand sends command id, which A ran, for tab.
 func (m *Model) sendCommand(id, tab string) {
+	m.asksForJump()
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
 }
 
@@ -293,6 +294,7 @@ func (m *Model) runPluginTyped(id, text string) {
 	if _, ok := m.pluginCommand(id); !ok {
 		return
 	}
+	m.asksForJump()
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused, Text: text})
 }
 

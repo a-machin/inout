@@ -194,6 +194,9 @@ func (m *Model) sendKey(msg tea.KeyPressMsg) {
 
 // sendKeyTo sends a key to tab id, "" for the focused terminal.
 func (m *Model) sendKeyTo(id string, msg tea.KeyPressMsg) {
+	if m.isPluginProgram(cmp.Or(id, m.termID())) {
+		m.asksForJump()
+	}
 	pk := protocol.KeyFrom(uv.Key(msg))
 	pk = m.alongTheLine(cmp.Or(id, m.termID()), msg.String(), pk)
 	m.sendTo(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})

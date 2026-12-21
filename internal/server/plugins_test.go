@@ -1787,7 +1787,9 @@ func TestPanelExit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(paths.PluginData("fake"), "stop"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c.panelMessage("fake", false)
+	if !c.panelMessage("fake", false).Exited {
+		t.Error("the window isn't told the program exited")
+	}
 	c.next("the exit line", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeInfo && m.Text == "Fake's panel exited"
 	})

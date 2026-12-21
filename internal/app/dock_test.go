@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -249,6 +250,7 @@ func TestDockClickReachesTheProgram(t *testing.T) {
 
 func TestDockOpenAndPaste(t *testing.T) {
 	h := dockWindow(t)
+	h.m.jumpAsked = h.m.now() // as after a jump they asked for
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"})
 	h.press("ctrl+b")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" {
@@ -329,6 +331,7 @@ func TestDockJumpCannotFollowAnUnrelatedMove(t *testing.T) {
 // too: the keys leave it and it isn't typed into the program.
 func TestGoToNeedsYouWorksFromTheStrip(t *testing.T) {
 	h := dockWindow(t)
+	h.m.jumpAsked = h.m.now() // as after a jump they asked for
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"})
 	if !h.m.dockKeys() {
 		t.Fatal("the strip hasn't the keys")
@@ -428,5 +431,76 @@ func TestDockAsksAgainAfterReconnecting(t *testing.T) {
 		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
 	if open := srv.last(t, protocol.TypePanel); open.Name != "strip" || !open.Open {
 		t.Errorf("sent %+v, want the strip open", open)
+	}
+}
+
+// A plugin never takes the keys: it gets them only for something the person
+// has just asked for, and not once they've typed or clicked since.
+func TestDockFocusOnlyAnswersThePerson(t *testing.T) {
+	focus := protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"}
+	ask := func(h *harness) { h.m.sendCommand("decisions.blocked", "a1") }
+	for name, tc := range map[string]struct {
+		before func(*harness)
+		want   bool
+	}{
+		"unasked":        {func(*harness) {}, false},
+		"they asked":     {ask, true},
+		"typed since":    {func(h *harness) { ask(h); h.press("x") }, false},
+		"pasted since":   {func(h *harness) { ask(h); h.update(tea.PasteMsg{Content: "mid-sentence"}) }, false},
+		"asked long ago": {func(h *harness) { ask(h); h.m.jumpAsked = h.m.jumpAsked.Add(-time.Minute) }, false},
+		"used up":        {func(h *harness) { ask(h); h.server(focus); h.press("ctrl+shift+k"); h.m.dockLeave() }, false},
+	} {
+		h := dockWindow(t)
+		tc.before(h)
+		h.server(focus)
+		if got := h.m.dockKeys(); got != tc.want {
+			t.Errorf("%s: the strip has the keys: %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// The strip comes back after its program exits, though not for ever.
+func TestDockAsksAgainWhenItsProgramExits(t *testing.T) {
+	h := dockWindow(t)
+	gone := protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true}
+	opens := func() (n int) {
+		for _, s := range h.srv.take() {
+			if s.Type == protocol.TypePanel && s.Name == "strip" && s.Open {
+				n++
+			}
+		}
+		return n
+	}
+	for i := range 3 {
+		h.server(gone)
+		if opens() != 1 {
+			t.Fatalf("exit %d: not asked for again", i+1)
+		}
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+	}
+	h.server(gone)
+	if opens() != 0 {
+		t.Error("a program that keeps exiting was started again")
+	}
+}
+
+// Hidden by its plugin it is closed here too, and panel/show brings it back.
+func TestDockHiddenComesBack(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip"})
+	if got := h.srv.last(t, protocol.TypePanel); got.Name != "strip" || got.Open {
+		t.Fatalf("sent %+v, want the strip closed here", got)
+	}
+	if h.m.dockRows() != 0 {
+		t.Error("the hidden strip is still up")
+	}
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true})
+	if got := h.srv.last(t, protocol.TypePanel); got.Name != "strip" || !got.Open || got.Focus {
+		t.Fatalf("sent %+v, want the strip opened", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt2"})
+	if h.m.dock.tab != "dt2" {
+		t.Errorf("dock tab %q", h.m.dock.tab)
 	}
 }

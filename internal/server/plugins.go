@@ -968,7 +968,7 @@ func (s *Server) panelGone(id, of string) {
 	s.mu.Unlock()
 	line := possessive(s.pluginName(pluginID)) + " panel exited"
 	for _, c := range windows {
-		c.send(protocol.Message{Type: protocol.TypePanel, Name: panelID})
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: panelID, Exited: !onPurpose})
 		if !onPurpose {
 			c.send(protocol.Message{Type: protocol.TypeInfo, Text: line})
 		}

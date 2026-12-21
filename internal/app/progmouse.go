@@ -81,6 +81,9 @@ func (m *Model) sendProgMouse(kind string, e tea.Mouse) {
 	p.last.X, p.last.Y = p.cell(e)
 	p.last.Kind, p.last.Mod = kind, int(e.Mod)
 	ev := p.last
+	if kind == protocol.MousePress && m.isPluginProgram(p.tab) {
+		m.asksForJump()
+	}
 	m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &ev})
 }
 

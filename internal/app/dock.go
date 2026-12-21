@@ -4,12 +4,42 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
+
+// jumpFor is how long a plugin may take to answer what the person asked for
+// by taking the keys to its strip.
+const jumpFor = 15 * time.Second
+
+// asksForJump notes that the person did something a plugin may answer by
+// giving its strip the keys: ran a command, or used a plugin's own program.
+// Anything they type, paste or click afterwards takes that back (Update), so
+// no plugin takes the keys mid-sentence.
+func (m *Model) asksForJump() { m.jumpAsked = m.now() }
+
+// noJump takes back what asksForJump noted.
+func (m *Model) noJump() { m.jumpAsked, m.dock.pending = time.Time{}, "" }
+
+// isPluginProgram is whether tab id runs a plugin's own program.
+func (m *Model) isPluginProgram(id string) bool {
+	if id == "" {
+		return false
+	}
+	if id == m.dock.tab {
+		return true
+	}
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats, m.panelTabs} {
+		if i := tabIndex(list, id); i >= 0 {
+			return list[i].Kind == "panel" || strings.Contains(list[i].Space, "/")
+		}
+	}
+	return false
+}
 
 // dockState is the plugin strip under the open session's terminal: tab is
 // the panel tab it draws, and want the rows it asked for (dock/size). The
@@ -22,6 +52,7 @@ type dockState struct {
 	want    int
 	of      string
 	cardOf  string
+	hidden  bool     // its plugin hid it
 	pending string   // session whose strip should receive the keys after a jump
 	in      bool     // A's keys go to the strip
 	full    bool     // it has the whole session box, drawn over the chat
@@ -51,6 +82,9 @@ func (m *Model) dockLines() []string {
 	return lines
 }
 
+// dockRestarts is how often a minute the strip's program is started again.
+const dockRestarts = 3
+
 // dockChatMin is the rows of chat the terminal always keeps beside a strip.
 const dockChatMin = 4
 
@@ -79,14 +113,32 @@ func (m *Model) dockArrived() {
 
 // dockPanelFromServer takes the server's word on the strip's panel: its tab
 // once it has one, or that it has gone. It reports whether id is the strip.
+// The window opened it, so the window says so again for it to come back:
+// after its program exits (dockRestarts times a minute at most), and when its
+// plugin shows what it hid.
 func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 	if p, ok := m.dockPanel(); !ok || p.ID != msg.Name {
 		return false
 	}
-	if msg.Open && msg.Tab != "" {
+	switch {
+	case !msg.Open:
+		m.dock = dockState{panel: m.dock.panel, hidden: !msg.Exited}
+		m.sendPanel(msg.Name, false, false) // the server still has it open here
+		if !msg.Exited {
+			break
+		}
+		m.dockExits = slices.DeleteFunc(m.dockExits, func(at time.Time) bool { return m.now().Sub(at) > time.Minute })
+		if len(m.dockExits) < dockRestarts {
+			m.dockExits = append(m.dockExits, m.now())
+			m.sendPanel(msg.Name, true, false)
+		}
+	case m.dock.hidden:
+		// A tab named here may be the one being closed: the server names
+		// the new one once told.
+		m.dock.hidden = false
+		m.sendPanel(msg.Name, true, false)
+	case msg.Tab != "":
 		m.dock.tab = msg.Tab
-	} else if !msg.Open {
-		m.dock = dockState{panel: m.dock.panel}
 	}
 	m.syncShow()
 	return true
@@ -119,8 +171,8 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 		return
 	}
 	// A float has the keys, but the rows are still the strip's.
-	if msg.Focus && msg.Rows > 0 && (arriving || m.shell.float == nil) {
-		m.dock.pending = target
+	if msg.Focus && msg.Rows > 0 && (arriving || m.shell.float == nil) && m.now().Sub(m.jumpAsked) < jumpFor {
+		m.dock.pending, m.jumpAsked = target, time.Time{}
 	}
 	m.dock.want, m.dock.of = msg.Rows, target
 	if msg.Rows <= 0 {

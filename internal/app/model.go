@@ -212,6 +212,8 @@ type Model struct {
 
 	zoomed      bool                // only the tab and the strip show
 	dock        dockState           // the plugin strip under the open session's terminal
+	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
+	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
 	sentCovered bool // what the last show said of a page covering the tab
@@ -354,6 +356,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()
+	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
+		m.noJump() // before it is handled, which may ask again
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
