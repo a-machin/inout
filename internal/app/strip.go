@@ -180,10 +180,9 @@ func (m *Model) barCounts(room int) barCount {
 	return barCount{text: strings.Join(parts, "  ")}
 }
 
-// decisionPrompt names one blocked session, or shows the sessions in
-// the queue by source. The key and the click both follow the usual queue.
+// decisionPrompt names one blocked session, or counts them. The key and the click both follow the usual queue.
 func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
-	blocked, other, name := 0, 0, ""
+	blocked, name := 0, ""
 	for _, t := range m.allTabs {
 		if t.ID == here || !t.NeedsAttention() {
 			continue
@@ -191,8 +190,6 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 		if decisionBlocked(t) {
 			blocked++
 			name = tabLabel(t)
-		} else {
-			other++
 		}
 	}
 	if blocked == 0 {
@@ -200,9 +197,7 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	}
 	text := "◆ " + strconv.Itoa(blocked) + " waiting"
 	verb := "next"
-	if other > 0 {
-		text = "● " + strconv.Itoa(other) + " · " + text
-	} else if blocked == 1 {
+	if blocked == 1 {
 		verb = "go there"
 	}
 	key := ""
@@ -210,7 +205,7 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 		key = muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Accent).Render(shortKey(k)) + muted.Render(" "+verb)
 	}
-	if nameRoom := room - ansi.StringWidth("◆  asks you"+key); blocked+other == 1 && nameRoom >= 5 && name != "" {
+	if nameRoom := room - ansi.StringWidth("◆  asks you"+key); blocked == 1 && nameRoom >= 5 && name != "" {
 		text = "◆ " + ansi.Truncate(name, min(nameRoom, 42), "…") + " asks you"
 	}
 	if ansi.StringWidth(text+key) > room {

@@ -416,10 +416,19 @@ func (m *Model) goTo(tab string) tea.Cmd {
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first: the floats' shells and pins too, by their own
+// flagged the tab, blocked decisions then the rest, each oldest first: the floats' shells and pins too, by their own
 // ids. A plugin's space stands for its tab.
 func (m *Model) waitingOrder() []string {
-	return waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+	ids := waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+	// A Claude blocked on a decision is the one to go to first.
+	last := func(id string) int {
+		if i := tabIndex(m.allTabs, id); i >= 0 && decisionBlocked(m.allTabs[i]) {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(ids, func(a, b string) int { return last(a) - last(b) })
+	return ids
 }
 
 // waitingIDs is waitingOrder over tabs, the ones A can be sent to, and

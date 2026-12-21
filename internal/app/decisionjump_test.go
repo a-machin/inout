@@ -130,21 +130,31 @@ func TestDecisionJumpNarrowWindow(t *testing.T) {
 	}
 }
 
-func TestDecisionJumpMixedQueue(t *testing.T) {
-	h := decisionWindow(t, "b3")
-	tabs := slices.Clone(h.m.allTabs)
-	tabs[tabIndex(tabs, "a2")].Attention = []protocol.Attention{{Source: "review", Mark: "✦", Text: "needs help"}}
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
-	if row := shellBarText(h); !strings.HasSuffix(row, "● 1 · ◆ 1 waiting · ^⇧g next") {
-		t.Fatalf("mixed waiting counts: %q", row)
+// A blocked decision is what the prompt names and where the key and the
+// click go, ahead of anything else that has waited longer.
+func TestDecisionJumpGoesToABlockedSessionFirst(t *testing.T) {
+	for _, via := range []string{"mouse", "keyboard"} {
+		t.Run(via, func(t *testing.T) {
+			h := decisionWindow(t, "b3")
+			tabs := slices.Clone(h.m.allTabs)
+			tabs[tabIndex(tabs, "a2")].Attention = []protocol.Attention{{Source: "review", Mark: "✦", Text: "needs help"}}
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
+			const prompt = "◆ beta three asks you · ^⇧g go there"
+			row := shellBarText(h)
+			if !strings.HasSuffix(row, prompt) || strings.Contains(row, "●") {
+				t.Fatalf("mixed waiting: %q", row)
+			}
+			h.srv.take()
+			if via == "mouse" {
+				h.update(click(ansi.StringWidth(strings.TrimSuffix(row, prompt)), h.m.shellLayout().Bar.Y))
+			} else {
+				h.press("ctrl+shift+g")
+			}
+			checkDecisionJump(t, h, "b3")
+			h.press("ctrl+shift+g")
+			if h.m.Selection().Tab != "a2" {
+				t.Fatalf("the other should be next, not %q", h.m.Selection().Tab)
+			}
+		})
 	}
-	h.press("ctrl+shift+g")
-	if h.m.Selection().Tab != "a2" || len(commands(h)) != 0 {
-		t.Fatal("ordinary attention should keep its place ahead of the blocked session")
-	}
-	if row := shellBarText(h); !strings.HasSuffix(row, "◆ beta three asks you · ^⇧g go there") {
-		t.Fatalf("arrived at the first session: %q", row)
-	}
-	h.press("ctrl+shift+g")
-	checkDecisionJump(t, h, "b3")
 }
