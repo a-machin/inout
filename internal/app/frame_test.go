@@ -128,3 +128,18 @@ func TestFrameOfSessionOutsideGit(t *testing.T) {
 		})
 	}
 }
+
+// S01 and S13 draw the key in the Everything block's title purple.
+func TestEverythingTitleKeyIsPurple(t *testing.T) {
+	h := colWindow(t, nil, nil, "")
+	r, ok := h.m.blockRect(BlockEverything)
+	if !ok {
+		t.Fatal("no Everything block")
+	}
+	top := h.m.drawBlock(h.m.shell.everything, r, false)
+	top, _, _ = strings.Cut(top, "\n")
+	purple := lipgloss.NewStyle().Foreground(h.m.theme.NeedsYou).Render("^⇧g")
+	if !strings.Contains(top, purple) {
+		t.Errorf("title %q has no purple key", top)
+	}
+}

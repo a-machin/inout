@@ -395,7 +395,7 @@ func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string
 	if left != "" && right != "" {
 		if lw+rw+5 > w && 1+lw+1+rw <= w {
 			l, r := " "+left+" ", right
-			return text.Render(l) + muted.Render(r) + line.Render(strings.Repeat(e, w-ansi.StringWidth(l)-rw))
+			return text.Render(l) + m.titleRight(r, muted) + line.Render(strings.Repeat(e, w-ansi.StringWidth(l)-rw))
 		}
 	}
 	l, r := "", ""
@@ -415,7 +415,19 @@ func (m *Model) edgeTitle(left, right string, w int, line lipgloss.Style) string
 		}
 	}
 	fill := w - ansi.StringWidth(l) - ansi.StringWidth(r)
-	return text.Render(l) + line.Render(strings.Repeat(e, max(fill, 0))) + muted.Render(r)
+	return text.Render(l) + line.Render(strings.Repeat(e, max(fill, 0))) + m.titleRight(r, muted)
+}
+
+// titleRight is the right of a top edge: muted, except the key in
+// Everything's "^⇧g what needs you", which is purple as S01 draws it.
+func (m *Model) titleRight(s string, muted lipgloss.Style) string {
+	key := shortKey(m.keymap.KeyFor(keys.GoToNeedsYou))
+	before, after, ok := strings.Cut(s, key+" what needs you")
+	if key == "" || !ok {
+		return muted.Render(s)
+	}
+	purple := lipgloss.NewStyle().Foreground(m.theme.NeedsYou)
+	return muted.Render(before) + purple.Render(key) + muted.Render(" what needs you"+after)
 }
 
 // listHints are the bottom bar's buttons in a list block. j/k and h/l
