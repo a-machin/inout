@@ -135,7 +135,7 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 		}
 		if missing == len(sources) {
 			msg.unavailable = true
-			msg.status = "Local transcript unavailable · r to retry"
+			msg.status = "Local transcript unavailable"
 		} else if missing > 0 {
 			msg.status += fmt.Sprintf(" · %d unavailable", missing)
 		}
@@ -173,7 +173,11 @@ func (f *activityFloat) Hints(*Model) []Hint {
 	if f.detail {
 		return []Hint{{Key: "↑", Label: "up", Press: "up"}, {Key: "↓", Label: "down", Press: "down"}, {Key: "esc", Label: "back", Press: "esc"}}
 	}
-	return []Hint{{Key: "⏎", Label: "details", Press: "enter"}, {Key: "/", Label: "filter", Press: "/"}, {Key: "r", Label: "refresh", Press: "r"}, {Key: "esc", Label: "close", Press: "esc"}}
+	again := "refresh"
+	if f.unavailable {
+		again = "retry"
+	}
+	return []Hint{{Key: "⏎", Label: "details", Press: "enter"}, {Key: "/", Label: "filter", Press: "/"}, {Key: "r", Label: again, Press: "r"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
 func (f *activityFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +118,13 @@ func TestSessionTimelineRetry(t *testing.T) {
 	loadActivity(h, h.press("ctrl+b", "Y"))
 	if !strings.Contains(recordText(h), "unavailable") {
 		t.Fatal("missing transcript should be distinguishable from an empty one")
+	}
+	// The key is the bottom bar's alone (guideline 16).
+	if strings.Contains(recordText(h), "retry") {
+		t.Errorf("the box names a key:\n%s", recordText(h))
+	}
+	if !slices.ContainsFunc(h.m.shell.float.(*activityFloat).Hints(h.m), func(x Hint) bool { return x.Key == "r" && x.Label == "retry" }) {
+		t.Error("the bottom bar doesn't say r retries")
 	}
 	if err := os.Rename(path+".pending", path); err != nil {
 		t.Fatal(err)
