@@ -63,7 +63,7 @@ func (b *projectsBlock) startNew(m *Model) tea.Cmd {
 }
 
 // newProject is New project picked from the palette: the row to name it in,
-// in column 1, and esc goes back to the block A was in.
+// in column 1, and esc goes back to the block Ash was in.
 func (m *Model) newProject() tea.Cmd {
 	m.leaveSearch()
 	from := m.FocusedBlock()
