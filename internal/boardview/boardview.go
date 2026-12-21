@@ -92,6 +92,8 @@ func (m doneMsg) Failed() bool   { return m.err != nil }
 
 // Model is the board tab's view.
 type Model struct {
+	// Vim says whether vim keys are on, as the settings have it now; nil is on.
+	Vim     func() bool
 	srv     Server
 	colours Colours
 	now     func() time.Time
@@ -428,6 +430,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	g := m.pendingG
 	m.pendingG = false
+	switch k {
+	case "h", "j", "k", "l", "g", "G":
+		if m.Vim != nil && !m.Vim() {
+			return nil // vim's moves: the arrows are left
+		}
+	}
 	switch k {
 	case "esc":
 		if m.filter != "" {

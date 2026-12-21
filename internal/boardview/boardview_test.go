@@ -1575,3 +1575,38 @@ func TestOwnCardsSayYou(t *testing.T) {
 		}
 	}
 }
+
+// With vim keys off the board moves with the arrows alone.
+func TestLettersDoNothingWithVimOff(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	m.Vim = func() bool { return false }
+	at := func() [2]int { return [2]int{m.col, m.row} }
+	press(m, "down")
+	start := at()
+	for _, k := range []string{"j", "k", "g", "g", "G", "h", "l"} {
+		press(m, k)
+		if at() != start {
+			t.Fatalf("%s moved the cursor from %v to %v", k, start, at())
+		}
+	}
+	press(m, "right")
+	if at() == start {
+		t.Error("right doesn't move with vim off")
+	}
+}
+
+// The board reads the setting as it is now, so a change applies to a board
+// that's already open.
+func TestVimFollowsTheSettingsFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	vim := vimFrom(path)
+	if !vim() {
+		t.Error("vim is on by default")
+	}
+	if err := os.WriteFile(path, []byte(`{"vim": false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if vim() {
+		t.Error("still on after the file turned it off")
+	}
+}
