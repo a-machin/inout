@@ -581,8 +581,12 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		return nil, errors.New("a notes tab stays where it is")
 	}
 	if project != "" {
-		if _, err := s.project(project); err != nil {
+		p, err := s.project(project)
+		if err != nil {
 			return nil, err
+		}
+		if p.Archived {
+			return nil, fmt.Errorf("project %s is archived, so no tab can be moved into it", project)
 		}
 	}
 	// The main agents among the tabs moving, and the projects they leave.
