@@ -77,6 +77,7 @@ type (
 		err    error
 		status string
 		id     string
+		waits  bool // the status says id waits for the main agent
 	}
 	// reloadMsg is a read after a change. It is not the poll's, so it
 	// doesn't start another tick.
@@ -102,7 +103,10 @@ type Model struct {
 	idW    int             // the width of the longest id in all
 	loaded bool            // the first read has answered
 	status string          // what A needs to know, until the next key
-	failed string          // why the last read failed, shown until one works
+	// waiting is the card status last said waits for the main agent, and
+	// waitingSays what it said.
+	waiting, waitingSays string
+	failed               string // why the last read failed, shown until one works
 
 	col, row int    // the selected card; row is 0 in an empty column
 	top      [3]int // the first line of each column drawn, for scrolling
@@ -172,7 +176,7 @@ func (m *Model) call(status string, f func() (string, error)) tea.Cmd {
 	m.busy = true
 	return func() tea.Msg {
 		id, err := f()
-		return doneMsg{err, status, id}
+		return doneMsg{err: err, status: status, id: id}
 	}
 }
 
@@ -209,6 +213,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.closeBox()
 		m.status = msg.status
+		if m.waiting, m.waitingSays = "", ""; msg.waits {
+			m.waiting, m.waitingSays = msg.id, msg.status
+		}
 		m.focus = msg.id
 		m.follow()
 		return m, m.reread()
@@ -351,6 +358,13 @@ func (m *Model) took(msg readMsg) {
 		}
 	}
 	m.idW = m.idWidth()
+	// What was said of a card that waits goes once it no longer does.
+	if m.waiting != "" && !slices.ContainsFunc(msg.cards, func(c board.Card) bool { return c.ID == m.waiting && c.Waiting }) {
+		if m.status == m.waitingSays {
+			m.status = ""
+		}
+		m.waiting, m.waitingSays = "", ""
+	}
 	m.show()
 }
 
@@ -562,7 +576,7 @@ func (m *Model) submit() tea.Cmd {
 			if !board.Matches(c, filter) {
 				status = "Added " + c.ID + ", hidden by the search."
 			}
-			return doneMsg{err, status, c.ID}
+			return doneMsg{err: err, status: status, id: c.ID}
 		}
 	}
 	// Only what A changed is sent, so what others changed meanwhile stays.
@@ -665,7 +679,7 @@ func (m *Model) send(id string) tea.Cmd {
 		case c.Waiting:
 			status = "The main agent is working. It gets " + id + " when it stops."
 		}
-		return doneMsg{err, status, id}
+		return doneMsg{err, status, id, c.Waiting}
 	}
 }
 

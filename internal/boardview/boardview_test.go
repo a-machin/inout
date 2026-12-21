@@ -801,6 +801,9 @@ func TestSendWaits(t *testing.T) {
 	if strings.Contains(plain(m), "to main when it stops") {
 		t.Fatal("the line is still up once the card no longer waits")
 	}
+	if got := bottomLine(m); !isRule(got) {
+		t.Fatalf("the foot still says %q", got)
+	}
 }
 
 // One sent just after A cleared the main agent says it goes in a moment.
