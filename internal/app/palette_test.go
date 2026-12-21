@@ -1346,3 +1346,37 @@ func TestPaletteHighlightStaysOnItsItem(t *testing.T) {
 		t.Errorf("highlight on %q, want rename-tab", got)
 	}
 }
+
+// The float the palette is opened over stays drawn under it, so A can see
+// what Close tab would close.
+func TestPaletteDrawsTheFloatUnderIt(t *testing.T) {
+	h := scratchWindow(t, testSettings(t), 200, 50)
+	toggled(t, h, globalShell("sh", 3))
+	h.server(screenOf("sh", 9, map[int]string{0: "in the float shell"}))
+	drawn := func() bool {
+		return strings.Contains(ansi.Strip(h.m.View().Content), "in the float shell")
+	}
+	if !drawn() {
+		t.Fatalf("the shell isn't drawn to begin with:\n%s", ansi.Strip(h.m.View().Content))
+	}
+	h.m.openPalette(false)
+	if !drawn() {
+		t.Errorf("the float under the palette isn't drawn:\n%s", ansi.Strip(h.m.View().Content))
+	}
+}
+
+// Pins picked from a palette over a float opens no list: it would be the
+// hidden session's.
+func TestPaletteOverFloatDoesNotOpenTheHiddenPins(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs)
+	h.m.OpenScope(GlobalFloat, notesTab)
+	h.m.openPalette(false)
+	h.m.palette.sel = slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.kind == palAction && it.action == keys.Pins })
+	if h.m.palette.sel < 0 {
+		t.Fatal("the palette has no Pins row")
+	}
+	h.press("enter")
+	if h.m.pins != nil || h.m.mode == modePins {
+		t.Errorf("the hidden session's pins opened, mode %v", h.m.mode)
+	}
+}
