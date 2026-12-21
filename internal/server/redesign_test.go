@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -112,5 +113,26 @@ func TestFirstStartReadsOldForumPosts(t *testing.T) {
 	post()
 	if n := seen(); n != 2 {
 		t.Errorf("next start: %d posts seen, want still 2", n)
+	}
+}
+
+// A second file that can't be read doesn't replace the copy of the first.
+func TestUnreadableCopiesAreAllKept(t *testing.T) {
+	setup(t)
+	kept := filepath.Join(paths.StateDir(), "kept.json")
+	for path, load := range map[string]func(){
+		paths.Tabs():         func() { loadRecords() },
+		paths.ProjectsFile(): func() { loadProjects() },
+		kept:                 func() { loadKept[string](kept, "list", 5).close() },
+	} {
+		for _, bad := range []string{"{first", "{second", "{third"} {
+			if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			load()
+		}
+		for name, want := range map[string]string{".unreadable": "{first", ".unreadable.2": "{second", ".unreadable.3": "{third"} {
+			wantFile(t, path+name, []byte(want))
+		}
 	}
 }

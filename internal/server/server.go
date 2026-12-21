@@ -256,6 +256,21 @@ func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	return ws, asFloatShells(upgraded), nil
 }
 
+// moveAside renames the file at path, which can't be read, to
+// "<path>.unreadable", or to ".unreadable.2" and so on so that no earlier one
+// is replaced.
+func moveAside(path string) (string, error) {
+	aside := path + ".unreadable"
+	for n := 2; ; n++ {
+		// Only a file is a copy to keep; renaming onto anything else fails
+		// or replaces nothing of Ash's.
+		if fi, err := os.Lstat(aside); err != nil || !fi.Mode().IsRegular() {
+			return aside, os.Rename(path, aside)
+		}
+		aside = fmt.Sprintf("%s.unreadable.%d", path, n)
+	}
+}
+
 // loadProjects reads the projects store. One that can't be read is moved
 // aside, as tabs.json is, and the server starts with no projects.
 func loadProjects() (*work.Store, error) {
@@ -264,8 +279,8 @@ func loadProjects() (*work.Store, error) {
 	if err == nil {
 		return ws, nil
 	}
-	aside := path + ".unreadable"
-	if rerr := os.Rename(path, aside); rerr != nil {
+	aside, rerr := moveAside(path)
+	if rerr != nil {
 		return nil, fmt.Errorf("%v (and couldn't move it aside: %v)", err, rerr)
 	}
 	log.Printf("server: %s can't be read, so it was moved to %s and there are no projects: %v", path, aside, err)
@@ -279,8 +294,8 @@ func loadRecords() ([]store.TabRecord, error) {
 	if err == nil {
 		return records, nil
 	}
-	aside := paths.Tabs() + ".unreadable"
-	if rerr := os.Rename(paths.Tabs(), aside); rerr != nil {
+	aside, rerr := moveAside(paths.Tabs())
+	if rerr != nil {
 		return nil, fmt.Errorf("reading %s: %v (and couldn't move it aside: %v)", paths.Tabs(), err, rerr)
 	}
 	log.Printf("server: %s can't be read, so it was moved to %s and no tabs were brought back: %v", paths.Tabs(), aside, err)
