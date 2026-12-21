@@ -143,8 +143,8 @@ func TestInputVimNormalLettersAreNotTyped(t *testing.T) {
 func TestInputPaste(t *testing.T) {
 	in := NewInput("ac", false)
 	press(in, "left")
-	in.Insert("b\nb")
-	check(t, in, "abbc", 3) // one line: the newline is dropped
+	in.Insert("b\r\nb")
+	check(t, in, "ab bc", 4) // one line: the newline is a space
 }
 
 // Cmd and Option keys edit as in the shared text box, Cmd however the

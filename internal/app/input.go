@@ -44,9 +44,9 @@ func (in *Input) Normal() bool  { return in.normal }
 // Pending reports whether a d or c in normal mode is waiting for its motion.
 func (in *Input) Pending() bool { return in.op != "" }
 
-// Insert puts s at the cursor (a paste). Newlines are dropped: it is one line.
+// Insert puts s at the cursor (a paste). Newlines become spaces: it is one line.
 func (in *Input) Insert(s string) {
-	s = strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
 	if s == "" {
 		return
 	}
