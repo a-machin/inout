@@ -272,6 +272,9 @@ type Model struct {
 	motionTicking bool        // a motion frame is on its way
 	slide         *barSlide   // a column sliding out, while it does
 	easeStart     time.Time   // when the pop-up that opened last started easing in
+	moved         string      // the project that last moved repo (noteMoved)
+	movedAt       time.Time   // when it did
+	movedDue      bool        // its redraw isn't scheduled yet
 
 	inputShow bool // the next show follows A's own input here (a click)
 
@@ -504,7 +507,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
-		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg)}
+		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg), m.movedTick()}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))

@@ -73,6 +73,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
 		was, on, hints := m.project, m.focused, m.programHints()
+		m.noteMoved(msg.Projects)
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
 		m.programHintsChanged(hints)
