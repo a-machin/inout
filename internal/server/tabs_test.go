@@ -1442,3 +1442,24 @@ func TestOpenForResumesAsTheSessionsRole(t *testing.T) {
 
 // launchedHook sets addLaunched to f.
 func launchedHook(f func(id string)) { addLaunched.Store(&f) }
+
+// Before the folder has been looked up it isn't known to be outside git, so
+// the window keeps naming it: a restart mustn't blank every repo.
+func TestATabNotYetLookedUpIsNotMarkedOutsideGit(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	release := make(chan struct{})
+	ts.rootOf = func(string) (string, bool) { <-release; return "", true }
+	t.Cleanup(func() { close(release) })
+	tab, err := ts.New("shell", resolved(t), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As a restart leaves it: the repo saved, whether it's git's not.
+	ts.mu.Lock()
+	ts.tabs[tab.Record.ID].tab.Record.Repo = "/somewhere/saved"
+	ts.mu.Unlock()
+	if newServer(ts, "").tabsMessage(ts.List()).Tabs[0].NotGit {
+		t.Error("marked outside git before anyone looked")
+	}
+}
