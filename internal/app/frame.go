@@ -81,11 +81,16 @@ func (m *Model) openTab() (protocol.TabInfo, bool) {
 }
 
 // inProjectRepo is tab as if it were in its project's repo when it is the
-// project's forum, board or notes, which run in the project's own folder, so the
-// frame names the repo column 1 has the project under. The colour is "" when
-// no tab is open in that repo. Any other tab is as it is.
+// project's forum, board or notes, which run in the project's own folder, or
+// a harness whose folder isn't a git repo, so the frame names the repo column
+// 1 has the project under. The colour is "" when no tab is open in that repo.
+// Any other tab outside git has no repo, and one in git is as it is.
 func (m *Model) inProjectRepo(tab protocol.TabInfo) protocol.TabInfo {
-	if tab.Kind != "forum" && tab.Kind != "board" && tab.Kind != "notes" {
+	own := tab.Kind == "forum" || tab.Kind == "board" || tab.Kind == "notes"
+	if !own && !(tab.NotGit && harnessWord(tab) == projectHarnessName) {
+		if tab.NotGit {
+			tab.Repo, tab.Colour = "", ""
+		}
 		return tab
 	}
 	project := tab.ProjectID

@@ -514,6 +514,9 @@ type TabInfo struct {
 	// colour as "#rrggbb"; both are empty until the server has worked them out.
 	Repo   string `json:"project"`
 	Colour string `json:"colour"`
+	// NotGit is set when Repo is only the folder, which isn't a git repo's
+	// root.
+	NotGit bool `json:"notGit,omitempty"`
 	// FloatOf is set on a floating terminal: the id of the tab it belongs to.
 	FloatOf string `json:"floatOf,omitempty"`
 	// FloatShell is set on a shell that belongs to a float and to no tab:

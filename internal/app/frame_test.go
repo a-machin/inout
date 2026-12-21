@@ -106,3 +106,25 @@ func TestZoomResizesTheTab(t *testing.T) {
 		t.Fatalf("back at %+v, want %d columns", s.Shown, before)
 	}
 }
+
+// A folder outside git isn't a repo, so the title doesn't name it. A harness
+// runs in such a folder and goes by its project's repo, as column 1 does.
+func TestFrameOfSessionOutsideGit(t *testing.T) {
+	tabs := []protocol.TabInfo{
+		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/work/paas-code-dev-catch-up", NotGit: true},
+		{ID: "m", Key: "main", Name: "Billing exports", ProjectID: "p", Repo: "/state/projects/billing-exports", NotGit: true},
+	}
+	for _, c := range []struct{ name, open, repo, title string }{
+		{"a session", "a", "/src/control-plane", "Billing exports › Build"},
+		{"the harness", "m", "/src/control-plane", "control-plane › Billing exports › Project harness"},
+		{"the harness with no repo", "m", "", "Billing exports › Project harness"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "Billing exports", Repo: c.repo, Main: "m"}}, "p")
+			h.m.focused = c.open
+			if got := h.m.frameTitle(); got != c.title {
+				t.Errorf("title %q, want %q", got, c.title)
+			}
+		})
+	}
+}

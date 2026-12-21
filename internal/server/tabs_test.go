@@ -631,6 +631,11 @@ func TestTabsOutsideGitIsNotARepo(t *testing.T) {
 			t.Errorf("in %s: repo %q colour %q, want the folder itself and no colour", d, got.Record.Repo, got.Colour)
 		}
 	}
+	// The window is told, so it doesn't name the folder as a repo.
+	notGit := func() bool { return newServer(ts, "").tabsMessage(ts.List()).Tabs[0].NotGit }
+	if !notGit() {
+		t.Error("a folder outside git isn't marked for the window")
+	}
 	time.Sleep(2 * saveDelay)
 	if _, err := os.Stat(paths.ReposFile()); !os.IsNotExist(err) {
 		t.Errorf("repos.json written for folders outside git (stat err %v)", err)
@@ -639,6 +644,9 @@ func TestTabsOutsideGitIsNotARepo(t *testing.T) {
 	ts.resolveRepo(id, repo)
 	if got := ts.Get(id).Colour; got != theme.RepoColours[0] {
 		t.Errorf("the first repository got %q, want the first colour, as no plain folder used one", got)
+	}
+	if notGit() {
+		t.Error("a repo is marked as outside git")
 	}
 }
 
