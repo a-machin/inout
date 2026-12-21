@@ -443,10 +443,36 @@ type directKeys struct {
 	short  string
 }
 
+// oldNames are the settings' names that have since changed, with the action
+// that does now what each did. The old rail, focus-panel and home have none.
+var oldNames = map[string]Action{
+	"tab-bar":      FocusList,
+	"notes.open":   Notes,
+	"notes.record": RecordFloat,
+}
+
+// renamed is the settings' keys with each old name's key under its new one,
+// unless the new one has a key of its own there.
+func renamed(keys map[string]string) map[string]string {
+	out := maps.Clone(keys)
+	for old, a := range oldNames {
+		key, ok := out[old]
+		if !ok {
+			continue
+		}
+		delete(out, old)
+		if _, set := out[string(a)]; !set && !BarKey(key) {
+			out[string(a)] = key
+		}
+	}
+	return out
+}
+
 // Resolve builds the keymap from s. An entry in s.Keys replaces that
 // action's direct keys with the one given, or leaves it without one when
 // the key is "". Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
+	s.Keys = renamed(s.Keys)
 	km := Keymap{prefix: CanonKey(s.Prefix), direct: map[string]Action{}, after: map[string]Action{},
 		added: map[string]Action{}, unknown: map[string]string{}, overridden: map[Action]bool{}}
 	known := map[Action]bool{}
