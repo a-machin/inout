@@ -744,15 +744,13 @@ func (ts *Tabs) started(e *entry) {
 // time to take what was typed at it (see hangUpNotes).
 func (ts *Tabs) Close(id string) {
 	ts.mu.Lock()
-	later := false
-	for rid := range ts.returning { // one still coming back is closed once it is
-		if r := ts.pending[rid]; rid == id || r.FloatOf == id {
-			r.Closing, later = true, true
+	var unlisted []string
+	for rid := range ts.returning { // one still coming back is closed by restore
+		if r := ts.pending[rid]; !r.Closing && (rid == id || r.FloatOf == id) {
+			r.Closing = true
 			ts.pending[rid] = r
+			unlisted = append(unlisted, rid)
 		}
-	}
-	if later {
-		defer ts.markDirty()
 	}
 	var terms []*term.Term
 	notes := map[*entry]*term.Term{}
@@ -771,6 +769,12 @@ func (ts *Tabs) Close(id string) {
 		}
 	}
 	ts.mu.Unlock()
+	for _, rid := range unlisted {
+		ts.events.push(Event{EventRemoved, rid})
+	}
+	if len(unlisted) > 0 {
+		ts.markDirty()
+	}
 	for e, tm := range notes {
 		go ts.hangUpNotes(e, tm)
 	}
@@ -838,7 +842,7 @@ func (ts *Tabs) updateReturning(id string, change func(*store.TabRecord) bool) b
 func (ts *Tabs) Move(id string, to int) {
 	ts.mu.Lock()
 	switch e := ts.tabs[id]; {
-	case ts.returning[id] && ts.pending[id].InBar():
+	case ts.comingLocked(id) && ts.pending[id].InBar():
 		ts.moveReturningLocked(id, to)
 	case e != nil && e.tab.Record.InBar():
 		ts.moveLocked(id, to)
@@ -1015,7 +1019,7 @@ func (ts *Tabs) moveReturningLocked(id string, to int) {
 		order = append(order, e.tab.Record)
 	}
 	for rid := range ts.returning {
-		if r := ts.pending[rid]; r.InBar() {
+		if r := ts.pending[rid]; r.InBar() && !r.Closing {
 			order = append(order, r)
 		}
 	}
@@ -1062,7 +1066,8 @@ func (ts *Tabs) Get(id string) *Tab {
 
 // Listed is what a window is sent: every tab, and those still to be brought
 // back after a restart, which have only their Record. Without them a window
-// would take the tab it's on as gone. Panels come back with their plugin.
+// would take the tab it's on as gone. Panels come back with their plugin, and
+// one closed before it was back is left out.
 func (ts *Tabs) Listed() []*Tab {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -1072,7 +1077,9 @@ func (ts *Tabs) Listed() []*Tab {
 		out = append(out, &tab)
 	}
 	for id := range ts.returning {
-		out = append(out, &Tab{Record: ts.pending[id], Returning: true})
+		if ts.comingLocked(id) {
+			out = append(out, &Tab{Record: ts.pending[id], Returning: true})
+		}
 	}
 	slices.SortFunc(out, func(a, b *Tab) int { return byOrder(a.Record, b.Record) })
 	return out
@@ -1085,14 +1092,20 @@ func (ts *Tabs) listedRecord(id string) (store.TabRecord, bool) {
 	if e := ts.tabs[id]; e != nil {
 		return e.tab.Record, true
 	}
-	return ts.pending[id], ts.returning[id]
+	return ts.pending[id], ts.comingLocked(id)
+}
+
+// comingLocked is whether tab id is still to be brought back, and hasn't been
+// closed meanwhile. ts.mu must be held.
+func (ts *Tabs) comingLocked(id string) bool {
+	return ts.returning[id] && !ts.pending[id].Closing
 }
 
 // isReturning reports whether tab id is still to be brought back.
 func (ts *Tabs) isReturning(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	return ts.returning[id]
+	return ts.comingLocked(id)
 }
 
 // List returns copies of every tab, by Order.

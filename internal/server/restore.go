@@ -41,6 +41,10 @@ var errUnreachable = errors.New("the holder is running but can't be spoken to")
 // started again.
 var errLost = errors.New("the program was lost and reopenTabs is off")
 
+// errShut is bringBack's for a tab closed while it waited to be brought back:
+// nothing is started for it.
+var errShut = errors.New("the tab was closed before it was brought back")
+
 // Start brings back the saved tabs when the server starts, in Order. A tab
 // whose holder answers is reattached (its program kept running); one whose
 // holder left an exit file is dropped; one whose holder runs but can't be
@@ -256,6 +260,9 @@ func (ts *Tabs) claudesToStart(run *restoreRun) int {
 		if !rec.InBar() || !ts.reopens(run, rec) {
 			continue
 		}
+		if ts.closing(rec.ID) {
+			continue
+		}
 		rec = asClaude(rec)
 		if rec.Kind != "claude" && !(rec.Kind == "shell" && rec.Resume != "") {
 			continue
@@ -299,8 +306,8 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 			r.Name, r.Renamed, r.Order, r.Closing = p.Name, p.Renamed, p.Order, p.Closing
 		}
 	}
-	listed := ts.returning[saved.ID]
-	gone := func() { // windows had it listed
+	listed := ts.returning[saved.ID] && !saved.Closing // Close said it was removed
+	gone := func() {                                   // windows had it listed
 		if listed {
 			ts.events.push(Event{EventRemoved, saved.ID})
 		}
@@ -317,10 +324,17 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", rec.ID, err)
 		gone()
 		return true
-	case errors.Is(err, errLost) && ts.closed:
+	case (errors.Is(err, errLost) || errors.Is(err, errShut)) && ts.closed:
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
+	case errors.Is(err, errShut) || err == errGone && saved.Closing:
+		ts.reachedLocked(rec.ID)
+		ts.keepClosingLocked(saved, after)
+		ts.mu.Unlock()
+		removePinFile(rec)
+		ended = true
+		return true
 	case errors.Is(err, errLost):
 		ts.reachedLocked(rec.ID)
 		if rec.InBar() {
@@ -388,7 +402,8 @@ func (ts *Tabs) reachedLocked(id string) {
 // bringBack reconnects to rec's holder, or, when it has gone without an exit
 // file, restores the tab in a new one. It returns errGone when the program
 // exited (having deleted the exit file), errUnreachable when the holder
-// runs but can't be spoken to, and errLost instead of restoring when reopen
+// runs but can't be spoken to, errShut instead of restoring a tab closed
+// while it waited, and errLost instead of restoring when reopen
 // is false (Start passes reopenTabs; a tab whose holder went while the
 // server runs is always restored). The record returned is what now runs, launched says
 // whether its program was just started, and fresh whether that was a new
@@ -415,6 +430,9 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		// A panel isn't brought back once its program has gone: it starts
 		// again the next time it is shown.
 		return nil, rec, false, false, errGone
+	}
+	if ts.closing(rec.ID) {
+		return nil, rec, false, false, errShut
 	}
 	if !reopen {
 		return nil, rec, false, false, errLost
@@ -451,8 +469,19 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		}
 		ts.waitClaudeTurn()
 	}
+	// Its turn can be many seconds away, and it may have been closed since.
+	if ts.closing(rec.ID) {
+		return nil, rec, false, false, errShut
+	}
 	tm, err = ts.launch(rec, "reopen")
 	return tm, rec, err == nil, fresh, err
+}
+
+// closing is whether tab id was closed while waiting to be brought back.
+func (ts *Tabs) closing(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.pending[id].Closing
 }
 
 // forgetPrompts drops r's prompt lines, for a tab getting a new terminal:
