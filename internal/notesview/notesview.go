@@ -107,8 +107,11 @@ func (n *note) text() string {
 }
 
 func (n *note) set(text string) {
-	if n.placed && n.place().AtEnd {
-		defer n.toEnd() // A goes on at the end of this too, joining no line of it
+	// Lines can come or go above the cursor, so its place is kept by what's
+	// there. At the end it stays at the end, joining no line of the new text.
+	if n.placed {
+		p := n.place()
+		defer n.goTo(&p)
 	}
 	n.under = false
 	n.lines = nil
