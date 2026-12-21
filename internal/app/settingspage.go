@@ -612,7 +612,8 @@ func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	for _, r := range all {
 		keep = max(keep, min(len(wrap(r.about)), 2))
 	}
-	text := all[p.sel].about
+	// A move is measured, for the page it jumps, before it's clamped.
+	text := all[max(min(p.sel, len(all)-1), 0)].about
 	if p.broken != nil {
 		text = settingsUnreadable(p.broken)
 	}
