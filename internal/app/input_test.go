@@ -143,7 +143,7 @@ func TestInputVimNormalLettersAreNotTyped(t *testing.T) {
 func TestInputPaste(t *testing.T) {
 	in := NewInput("ac", false)
 	press(in, "left")
-	in.Insert("b\r\nb")
+	in.Insert("b\r\nb\n")
 	check(t, in, "ab bc", 4) // one line: the newline is a space
 }
 

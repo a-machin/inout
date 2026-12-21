@@ -46,6 +46,7 @@ func (in *Input) Pending() bool { return in.op != "" }
 
 // Insert puts s at the cursor (a paste). Newlines become spaces: it is one line.
 func (in *Input) Insert(s string) {
+	s = strings.TrimRight(s, "\r\n")
 	s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
 	if s == "" {
 		return
