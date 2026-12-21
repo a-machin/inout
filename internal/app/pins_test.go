@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -390,5 +391,33 @@ func TestPinnedCountIgnoresBlankEnds(t *testing.T) {
 		if h.m.notice != want {
 			t.Errorf("pinning %q says %q, want %q", text, h.m.notice, want)
 		}
+	}
+}
+
+// A pin made while the list shows doesn't move the highlight to another, so d
+// deletes the one A is on.
+func TestPinsDeleteAfterANewPin(t *testing.T) {
+	h := pinsHarness(t)
+	h.press("j") // on p1
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: pinTabs(
+		protocol.PinInfo{ID: "p1", First: "older pin", Lines: 1},
+		protocol.PinInfo{ID: "p2", First: "newer pin", Lines: 3},
+		protocol.PinInfo{ID: "p3", First: "brand new", Lines: 1},
+	)})
+	h.srv.take()
+	h.press("d")
+	if got := h.srv.last(t, protocol.TypeUnpin); got.Tab != "a" || got.Pin != "p1" {
+		t.Errorf("unpinned %q of %q, want p1 of a", got.Pin, got.Tab)
+	}
+}
+
+// The list is one tab's: it closes when the window leaves that tab.
+func TestPinsCloseWhenTheirTabGoes(t *testing.T) {
+	h := pinsHarness(t)
+	tabs := slices.Clone(threeTabs[1:])
+	tabs[0].Pins = []protocol.PinInfo{{ID: "q1", First: "b pin", Lines: 1}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	if h.m.pins != nil || h.m.mode == modePins {
+		t.Errorf("the list still shows, mode %v on %q", h.m.mode, h.m.focused)
 	}
 }

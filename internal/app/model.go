@@ -385,6 +385,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.columnMoved()
 	m.syncCovered()
 	m.paletteKeep(held)
+	m.followPins()
 	m.scrollPalette()
 	m.syncGutter()
 	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause())
