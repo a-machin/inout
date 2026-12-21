@@ -91,10 +91,10 @@ var endedByUser = map[string]bool{
 // Apply works out s after the hook event e arrived at now.
 func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	var effect Effect
-	// Every event but those after a tool says which session it's from, as the
+	// Every event but PostToolUse says which session it's from, as the
 	// floatterm takes it, so a tab whose SessionStart hook was lost (the server
 	// was down) still learns its session and transcript from the next one.
-	if e.Name != "PostToolUse" && e.Name != "PostToolUseFailure" && e.Name != "PermissionDenied" {
+	if e.Name != "PostToolUse" {
 		if e.SessionID != "" {
 			s.ID = e.SessionID
 		}
@@ -143,15 +143,6 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		// Tools run in parallel: only the one that finished stops being the
 		// one running, so a later one that started stays.
 		if s.Tool == s.LastAction {
-			s.Tool = ""
-		}
-	case "PostToolUseFailure", "PermissionDenied":
-		// The tool didn't finish, so there's no PostToolUse. A failed one ran,
-		// so its question was answered; auto mode's denial asked A nothing.
-		if e.Name == "PostToolUseFailure" && s.State == NeedsYou {
-			s = moveTo(s, Working, now)
-		}
-		if s.Tool == toolLine(e) {
 			s.Tool = ""
 		}
 	case "Stop":

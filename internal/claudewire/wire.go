@@ -23,9 +23,8 @@ import (
 )
 
 // HookEvents are the Claude Code events inout hook is installed for: the
-// floatterm's, PreToolUse for the tool running now, and PostToolUseFailure and
-// PermissionDenied for one that stops running without a PostToolUse.
-var HookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "SessionEnd"}
+// floatterm's, and PreToolUse for the tool running now.
+var HookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"}
 
 // PluginHookEvents are the events inout plugin-hook is installed for: the
 // ones a plugin's claudeHooks can name.
