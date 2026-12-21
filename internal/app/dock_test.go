@@ -166,6 +166,10 @@ func TestDockHintsShowInTheBar(t *testing.T) {
 	if got := h.bar(); !strings.Contains(got, "j/k options") || !strings.Contains(got, "⏎ send") {
 		t.Errorf("the bar is %q, want the strip's keys", got)
 	}
+	// Only its keys: InOut's own would go to the strip, not to InOut.
+	if got := h.bar(); strings.Contains(got, "^b prefix") || strings.Contains(got, "palette") {
+		t.Errorf("the bar offers InOut's keys too: %q", got)
+	}
 }
 
 // The strip's details card is drawn over the bottom of the chat, only as
@@ -319,4 +323,24 @@ func TestDockJumpCannotFollowAnUnrelatedMove(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 8, Focus: true, Focused: "a2"})
 	land(h, "a2")
 	wantKeyTo(t, h, "the later visit", "a2")
+}
+
+// The bar says ctrl+shift+g goes to what needs you, so it does from the strip
+// too: the keys leave it and it isn't typed into the program.
+func TestGoToNeedsYouWorksFromTheStrip(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true})
+	if !h.m.dockKeys() {
+		t.Fatal("the strip hasn't the keys")
+	}
+	h.srv.take()
+	h.press("ctrl+shift+g")
+	if h.m.dockKeys() {
+		t.Error("the keys stayed in the strip")
+	}
+	for _, k := range h.srv.take() {
+		if k.Type == protocol.TypeKey && k.Tab == "dt" {
+			t.Errorf("the strip was sent %+v", k)
+		}
+	}
 }

@@ -107,6 +107,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.dockKeys() {
 		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
+		} else if ok && (a == keys.GoToNeedsYou || m.keymap.IsPlugin(a) && m.pluginKeyHolds(m.contextTab(), string(a), k)) {
+			// Keys that go somewhere else work from the strip too.
+			m.dockLeave()
+			return m.do(a)
 		} else {
 			m.sendKeyTo(m.dock.tab, msg)
 		}
