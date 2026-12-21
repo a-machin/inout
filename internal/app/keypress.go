@@ -44,7 +44,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch m.mode {
 	case modeCopy:
-		return m.copyKey(msg)
+		cmd := m.copyKey(msg)
+		if m.mode == modeCopy {
+			m.nowTyping(k) // the session ending under it stops what follows
+		}
+		return cmd
 	case modeOffer:
 		return m.offerKey(k)
 	case modeTabHistory:
