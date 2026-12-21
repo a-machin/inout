@@ -106,6 +106,9 @@ func TestStripLeavesTheWindowItsPrefixAndPalette(t *testing.T) {
 	h := inStrip(t)
 	h.press("ctrl+b", "D")
 	wantScope(t, h, "prefix D", GlobalFloat, decisionsTabName)
+	if got := h.m.keysTab(); got == "dt" {
+		t.Error("the bar still lists the strip's keys")
+	}
 	h.m.CloseFloat()
 	if !h.m.dockKeys() {
 		t.Error("closing it didn't come back to the strip")
@@ -117,7 +120,10 @@ func TestStripLeavesTheWindowItsPrefixAndPalette(t *testing.T) {
 		t.Error("no palette")
 	}
 	h.press("esc")
-	if !h.m.dockKeys() {
+	if h.m.paletteUp() {
+		h.press("esc") // vim's normal mode took the first
+	}
+	if h.m.paletteUp() || !h.m.dockKeys() {
 		t.Error("esc from the palette didn't come back to the strip")
 	}
 }

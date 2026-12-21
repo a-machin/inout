@@ -302,7 +302,8 @@ func (m *Model) dockLeave() bool {
 
 // dockKeys reports whether A's keys go to the strip now.
 func (m *Model) dockKeys() bool {
-	return m.dock.in && m.dockRows() > 0 && m.shell.focus == BlockTerminal
+	// A float over the strip has them, and gives them back as it closes.
+	return m.dock.in && m.shell.float == nil && m.dockRows() > 0 && m.shell.focus == BlockTerminal
 }
 
 // dockShown is the strip's tab as the window shows it: as wide as the
