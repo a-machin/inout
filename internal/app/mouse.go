@@ -37,6 +37,10 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		return m.dragTo(msg)
 	}
 	e := msg.Mouse()
+	if press && m.overPrefixMenu(e.X, e.Y) {
+		m.deadPress = true // and what follows it
+		return nil
+	}
 	if press && e.Button == tea.MouseLeft {
 		if m.popupMode() && within(m.shellLayout().Bar, c.X, c.Y) {
 			// The bottom bar shows the pop-up's hints: a click on one is its
@@ -93,6 +97,16 @@ func (m *Model) afterAnswer(msg tea.MouseMsg) bool {
 		return dead
 	}
 	return m.deadPress
+}
+
+// overPrefixMenu reports whether x, y is on the prefix menu, which takes the
+// mouse there so nothing it covers does.
+func (m *Model) overPrefixMenu(x, y int) bool {
+	if m.mode != modePrefix || !m.popupShown {
+		return false
+	}
+	px, py, w, h := m.popupRect()
+	return within(Rect{X: px, Y: py, W: w, H: h}, x, y)
 }
 
 // popupMode reports whether a pop-up that takes every key and click is up.

@@ -434,6 +434,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.overToast(msg.X, msg.Y) {
 			return nil // the toast takes no wheel, and nothing under it does
 		}
+		if m.overPrefixMenu(msg.X, msg.Y) {
+			return nil
+		}
 		if m.tabFloatWheel(msg) {
 			return nil // a float's, or nowhere under it
 		}

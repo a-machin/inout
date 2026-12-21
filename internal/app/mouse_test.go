@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -158,4 +159,32 @@ func TestKeyGoToSendsInput(t *testing.T) {
 	wantFocusShow(t, h, "c")
 	h.press("ctrl+shift+p")
 	wantFocusShow(t, h, "b")
+}
+
+// The prefix menu takes what's on it: no click reaches what it covers, and no
+// wheel.
+func TestPrefixMenuTakesItsOwnMouse(t *testing.T) {
+	var tabs []protocol.TabInfo
+	for i := range 20 {
+		tabs = append(tabs, protocol.TabInfo{ID: fmt.Sprint("t", i), Name: fmt.Sprint("sess", i), Kind: "shell", Order: i})
+	}
+	h := start(t, testSettings(t), 220, 30, tabs)
+	h.press("ctrl+b")
+	h.update(popupMsg{h.m.prefixSeq})
+	x, y, w, ht := h.m.popupRect()
+	before := h.m.focused
+	h.srv.take()
+	for j := y; j < y+ht; j++ {
+		for i := x; i < x+w; i += 3 {
+			h.update(tea.MouseClickMsg{X: i, Y: j, Button: tea.MouseLeft})
+			h.update(tea.MouseReleaseMsg{X: i, Y: j, Button: tea.MouseLeft})
+			h.update(tea.MouseWheelMsg{X: i, Y: j, Button: tea.MouseWheelDown})
+			if h.m.focused != before || h.m.mode != modePrefix {
+				t.Fatalf("at %d,%d: focused %q, mode %v", i, j, h.m.focused, h.m.mode)
+			}
+		}
+	}
+	if sent := h.srv.take(); len(sent) != 0 {
+		t.Fatalf("sent %v", sent[0].Type)
+	}
 }
