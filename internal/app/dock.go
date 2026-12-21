@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -11,15 +12,43 @@ import (
 )
 
 // dockState is the plugin strip under the open session's terminal: tab is
-// the panel tab it draws, and want the rows it asked for (dock/size).
+// the panel tab it draws, and want the rows it asked for (dock/size). The
+// rows and the card are each for one session, of and cardOf, and show only
+// while it is the one on screen: the strip is one program, told of a switch
+// after it has happened.
 type dockState struct {
 	panel   string // the panel's id, once the window has asked for it
 	tab     string
 	want    int
+	of      string
+	cardOf  string
 	pending string   // session whose strip should receive the keys after a jump
 	in      bool     // A's keys go to the strip
 	full    bool     // it has the whole session box, drawn over the chat
 	card    []string // the details card's lines, drawn over the bottom of the chat
+}
+
+// dockMarker is the link the strip's program puts in each frame to say
+// which session the frame is for.
+var dockMarker = regexp.MustCompile(`\x1b\]8;[^;\x1b\x07]*;inout://strip/([^\x1b\x07]*)(?:\x1b\\|\x07)`)
+
+// dockLines is the strip's screen as it may be drawn: blank while its frame
+// is still another session's.
+func (m *Model) dockLines() []string {
+	s := m.screens[m.dock.tab]
+	if s == nil {
+		return nil
+	}
+	lines := slices.Clone(s.lines)
+	for i, l := range lines {
+		if at := dockMarker.FindStringSubmatch(l); at != nil {
+			if at[1] != m.focused {
+				return nil
+			}
+			lines[i] = dockMarker.ReplaceAllString(l, "")
+		}
+	}
+	return lines
 }
 
 // dockChatMin is the rows of chat the terminal always keeps beside a strip.
@@ -69,32 +98,31 @@ func (m *Model) dockFromServer(msg protocol.Message) {
 	if msg.Name != m.dock.panel {
 		return
 	}
-	if msg.Card {
-		m.dock.card = nil
-		if msg.Text != "" {
-			m.dock.card = strings.Split(msg.Text, "\n")
-		}
-		return
-	}
 	if msg.Leave {
 		m.dock.pending = ""
 		m.dockOut()
 		return
 	}
-	if msg.Focus && msg.Rows > 0 {
-		target := msg.Focused
-		if target == "" { // older plugins ask only for the current session
-			target = m.focused
-		}
-		f := m.openScope()
-		arriving := target != "" && f != nil && f.leaving == target
-		// Else a float has the keys, or it's a late request from a session
-		// the window has left: the rows below are still the strip's.
-		if arriving || m.shell.float == nil && target == m.focused {
-			m.dock.pending = target
-		}
+	// The rest is about one session: the one on screen, or the one a jump is
+	// taking the window to.
+	target := msg.Focused
+	f := m.openScope()
+	arriving := target != "" && f != nil && f.leaving == target
+	if target == "" || !arriving && target != m.focused {
+		return
 	}
-	m.dock.want = msg.Rows
+	if msg.Card {
+		m.dock.card, m.dock.cardOf = nil, target
+		if msg.Text != "" {
+			m.dock.card = strings.Split(msg.Text, "\n")
+		}
+		return
+	}
+	// A float has the keys, but the rows are still the strip's.
+	if msg.Focus && msg.Rows > 0 && (arriving || m.shell.float == nil) {
+		m.dock.pending = target
+	}
+	m.dock.want, m.dock.of = msg.Rows, target
 	if msg.Rows <= 0 {
 		m.dock.pending = ""
 		m.dockOut()
@@ -129,7 +157,9 @@ func (m *Model) finishDockJump() {
 }
 
 // setDock gives the strip its tab and the rows it asks for.
-func (m *Model) setDock(tab string, want int) { m.dock = dockState{tab: tab, want: want} }
+func (m *Model) setDock(tab string, want int) {
+	m.dock = dockState{tab: tab, want: want, of: m.focused}
+}
 
 // dockRows leaves the strip at one line until entered. A full-screen
 // strip covers the chat without resizing the shell underneath.
@@ -146,7 +176,7 @@ func (m *Model) dockRows() int {
 // chat are left once the line between them is drawn. 0 for no strip, or no
 // room for one.
 func (m *Model) dockCapacity() int {
-	if m.dock.tab == "" || m.dock.want <= 0 || !m.framed() {
+	if m.dock.tab == "" || m.dock.want <= 0 || m.dock.of != m.focused || !m.framed() {
 		return 0
 	}
 	_, inner := m.inFrame(m.shellLayout().Term)
@@ -216,9 +246,9 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	ox, oy := m.sessionOrigin()
 	if m.dock.full {
 		var body []string
-		if s := m.screens[m.dock.tab]; s != nil {
+		if lines := m.dockLines(); lines != nil {
 			_, inner := m.inFrame(m.shellLayout().Term)
-			body = append(body, s.lines[:min(inner, len(s.lines))]...)
+			body = append(body, lines[:min(inner, len(lines))]...)
 		}
 		_, inner := m.inFrame(m.shellLayout().Term)
 		for len(body) < inner {
@@ -229,8 +259,8 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	line := lipgloss.NewStyle().Foreground(m.frameColour()).Render(strings.Repeat("─", w))
 	layers = append(layers, lipgloss.NewLayer(line).X(ox).Y(oy+h))
 	var body []string
-	if s := m.screens[m.dock.tab]; s != nil {
-		body = append(body, s.lines[:min(rows, len(s.lines))]...)
+	if lines := m.dockLines(); lines != nil {
+		body = append(body, lines[:min(rows, len(lines))]...)
 	}
 	for len(body) < rows {
 		body = append(body, "")
@@ -250,7 +280,7 @@ const dockCardMinChat = 6
 // when that leaves the chat 6 rows, else what does, and none when that is
 // under 3.
 func (m *Model) dockCardRows() int {
-	if !m.dock.in || len(m.dock.card) == 0 || m.dockRows() == 0 {
+	if !m.dock.in || len(m.dock.card) == 0 || m.dock.cardOf != m.focused || m.dockRows() == 0 {
 		return 0
 	}
 	_, h := m.tabArea()
@@ -289,7 +319,7 @@ func (m *Model) dockArea() (Rect, bool) {
 func (m *Model) pressDock(c tea.MouseClickMsg) bool {
 	area, ok := m.dockArea()
 	s := m.screens[m.dock.tab]
-	if !ok || s == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
+	if !ok || s == nil || m.dockLines() == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
 		return false
 	}
 	m.progPress = &progPress{tab: m.dock.tab, area: area, last: protocol.MouseEvent{Button: int(c.Button)}}

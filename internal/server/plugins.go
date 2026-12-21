@@ -1229,13 +1229,14 @@ func (s *Server) registerPanelMethods() {
 			Panel  string `json:"panel"`
 			Window string `json:"window"`
 			Text   string `json:"text"`
+			Tab    string `json:"tab"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
 		for _, c := range s.clientsNow() {
 			if c.name == p.Window {
-				c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Card: true, Text: pluginText2(p.Text)})
+				c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Card: true, Text: pluginText2(p.Text), Focused: p.Tab})
 				return nil, nil
 			}
 		}
