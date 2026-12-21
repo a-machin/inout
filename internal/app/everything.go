@@ -327,7 +327,7 @@ func (b *everythingBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		return true, b.open(m, b.cursor(rows))
 	case a == keys.ListFold:
 		return true, nil // nothing here folds
-	case a == keys.RenameTab, a == keys.Archive, a == keys.CloseTab, a == keys.MoveTabEarlier, a == keys.MoveTabLater:
+	case a == keys.RenameTab, a == keys.Archive, a == keys.CloseTab, a == keys.MoveTab, a == keys.MoveTabEarlier, a == keys.MoveTabLater:
 		return true, nil // these are a project's or the open session's, and neither is highlighted
 	case a.TabNumber() > 1 && !slices.ContainsFunc(m.col1AllRows(), func(r col1Row) bool { return r.Num == a.TabNumber() }):
 		return true, nil // no such project
