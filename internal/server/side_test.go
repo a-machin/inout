@@ -706,3 +706,16 @@ func TestSideSetAtOnce(t *testing.T) {
 		t.Error("a view was left for a tab that has gone")
 	}
 }
+
+// Floats draw no side view, so a tab shown only in one, as a harness is over
+// another session, is told its view isn't on screen.
+func TestSideIsNotOnScreenInAFloat(t *testing.T) {
+	srv, _, first, second, on, _ := sideWindows(t)
+	on.show(first, 80, 24, second, first) // first in a float over second
+	eventually(t, 10*time.Second, "the float to be noted", func() bool {
+		return slices.ContainsFunc(srv.windowsOn(first), func(c *client) bool { return c.focusedNow() == first })
+	})
+	if onScreen, _ := openSide(t, srv, first, "Plan", "x"); onScreen {
+		t.Error("said to be on screen")
+	}
+}
