@@ -138,6 +138,9 @@ func (m *Model) pluginPopupKey(k string) tea.Cmd {
 		m.answerPopup(p.choices[i].Key)
 		return nil
 	}
+	if !m.set.Vim && (k == "j" || k == "k") {
+		return nil // vim's moves
+	}
 	switch k {
 	case "esc":
 		m.answerPopup("")

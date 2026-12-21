@@ -891,3 +891,18 @@ func TestHintClickAfterAWideNotice(t *testing.T) {
 		t.Error("a click on help after a wide notice didn't open it")
 	}
 }
+
+// With vim off a plugin's pop-up is walked with the arrows alone.
+func TestPluginPopupLettersDoNothingWithVimOff(t *testing.T) {
+	h := popupUp(t)
+	h.m.set.Vim = false
+	for _, c := range []struct {
+		key  string
+		want int
+	}{{"j", 0}, {"down", 1}, {"k", 1}, {"up", 0}} {
+		h.press(c.key)
+		if got := h.m.pluginPop.sel; got != c.want {
+			t.Errorf("after %s the choice is %d, want %d", c.key, got, c.want)
+		}
+	}
+}
