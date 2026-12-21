@@ -436,6 +436,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	}
 	rec, fresh = ts.restored(rec)
 	forgetPrompts(&rec)
+	rec.Draft = false // what was half typed went with the old program
 	if rec.Kind == "claude" {
 		if claudeStarting != nil {
 			claudeStarting()

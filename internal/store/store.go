@@ -91,6 +91,10 @@ type TabRecord struct {
 	// are saved because it only sends them when they change, and it runs on
 	// through a server restart.
 	Hints []protocol.TabHint `json:"hints,omitempty"`
+	// Draft is A having typed into the tab's program something not sent yet.
+	// It is saved so a server swap doesn't forget it, and a card or a wake
+	// isn't pasted after it.
+	Draft bool `json:"draft,omitempty"`
 }
 
 // Pin is text A pinned from a tab: its id, the text as it was selected, and

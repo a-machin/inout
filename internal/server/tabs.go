@@ -1167,6 +1167,21 @@ func (ts *Tabs) update(id string, change func(*store.TabRecord) bool) {
 	}
 }
 
+// setDraft keeps in tab id's record whether it holds something A typed and
+// didn't send. Windows aren't sent it, so no event goes with it.
+func (ts *Tabs) setDraft(id string, on bool) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	changed := e != nil && e.tab.Record.Draft != on
+	if changed {
+		e.tab.Record.Draft = on
+	}
+	ts.mu.Unlock()
+	if changed {
+		ts.markDirty()
+	}
+}
+
 // watch follows one tab's Term until stop is closed or the tab goes.
 func (ts *Tabs) watch(e *entry) {
 	defer close(e.done)
