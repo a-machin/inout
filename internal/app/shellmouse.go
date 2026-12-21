@@ -200,12 +200,12 @@ func (m *Model) dragTo(msg tea.MouseMsg) tea.Cmd {
 
 // blockWheel is a wheel notch msg over a block: the block scrolls
 // wheelLines rows, focus staying where it is. It reports whether the wheel
-// was over one, or the session that would get it is covered.
+// was anywhere but the terminal, or the session that would get it is covered.
 func (m *Model) blockWheel(msg tea.MouseWheelMsg) bool {
 	id, _, _ := m.BlockAt(msg.X, msg.Y)
 	blk := m.blockAt(id)
 	if blk == nil {
-		return m.sideCovers()
+		return id != BlockTerminal || m.sideCovers()
 	}
 	switch msg.Button {
 	case tea.MouseWheelDown:
