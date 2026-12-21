@@ -483,6 +483,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's
 			}
+			if f := m.shell.focus; m.shell.float == nil && f != BlockTerminal && f != BlockNone {
+				break // a list has the keys, so nothing is for the session
+			}
 			if m.sideKeeps() {
 				break // the session is under its side view
 			}
