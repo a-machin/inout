@@ -36,10 +36,16 @@ func (m *Model) barHints() []Hint {
 		return append(program, m.spaceHints(f)...)
 	}
 	if len(program) > 0 {
-		if !m.set.KeyHints {
+		// In the strip nearly every key is the program's, the prefix too.
+		if !m.set.KeyHints || m.shell.float == nil && m.dockKeys() {
 			return program
 		}
 		if f := m.shell.float; f != nil {
+			if s, ok := f.(*scopeFloat); ok && m.keysTab() == s.tab {
+				if _, own := s.programTitle(m); own {
+					return program
+				}
+			}
 			return escLast(append(program, f.Hints(m)...))
 		}
 		return append(program, m.terminalHints()...)

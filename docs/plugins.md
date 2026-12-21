@@ -307,7 +307,7 @@ Its environment is a space tab's without `INOUT_SPACE_OWNER`, plus `INOUT_SPACE_
 
 As it belongs to no tab, it's told which one it's over: `space/shown` goes to its plugin each time a window comes to show it, and again when the plugin starts, for any window showing it then.
 
-Every key but InOut's own goes to the program, Esc included. When Esc has nothing to close in it, the program says so with the `esc-unused` call on `INOUT_SOCKET`, and the float closes. It closes too when the program takes you to a session with the `goto` call. Its keys go in InOut's bottom bar with the `tab-hints` call rather than in the tab.
+Every key but InOut's own goes to the program, Esc included. When Esc has nothing to close in it, the program says so with the `esc-unused` call on `INOUT_SOCKET`, and the float closes. It closes too when the program takes you to a session with the `goto` call. Its keys go in InOut's bottom bar with the `tab-hints` call rather than in the tab. `tab-hints` takes `hints` (at most 8, each a `key` and a `label` of at most 24 characters, and `press`, the key a click sends). A tab in the global float may also send `crumb`, drawn as the float's title, and `aside`, drawn at the title's far end, each one line of at most 80 characters. A tab that sends a `crumb` has the bottom bar to itself, without the float's own hints.
 
 ### Lists
 

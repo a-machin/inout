@@ -396,7 +396,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	if answers(socket) {
 		return nil, rec, false, false, fmt.Errorf("%w: %v", errUnreachable, err)
 	}
-	rec.Hints = nil // its program has gone
+	rec.Hints, rec.Crumb, rec.Aside = nil, "", "" // its program has gone
 	ts.forgetHints(rec.ID)
 	exit := paths.HolderExit(rec.ID)
 	if _, err := os.Stat(exit); err == nil {

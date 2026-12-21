@@ -631,6 +631,11 @@ type TabInfo struct {
 	// tab-hints call), for the bottom bar, most useful first. None for a
 	// program that sends none.
 	Hints []TabHint `json:"hints,omitempty"`
+	// Crumb is where that program says it is, drawn as its float's title,
+	// and Aside what goes at the title's far end. A program that sends a
+	// Crumb has the float's title and bottom bar to itself.
+	Crumb string `json:"crumb,omitempty"`
+	Aside string `json:"aside,omitempty"`
 }
 
 // TabHint is a key that works in a tab's program now, and what it does.
