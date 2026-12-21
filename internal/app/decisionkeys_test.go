@@ -86,3 +86,53 @@ func TestDecisionsBarCounts(t *testing.T) {
 		t.Errorf("the waiting count went to %q, want b3", h.m.focused)
 	}
 }
+
+// inStrip is stripKeys stepped into the strip.
+func inStrip(t *testing.T) *harness {
+	t.Helper()
+	h := stripKeys(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a1"})
+	h.press("ctrl+shift+j")
+	if !h.m.dockKeys() {
+		t.Fatal("not in the strip")
+	}
+	h.srv.take()
+	return h
+}
+
+// The prefix and the palette work from the strip, and what they open closes
+// back to it.
+func TestStripLeavesTheWindowItsPrefixAndPalette(t *testing.T) {
+	h := inStrip(t)
+	h.press("ctrl+b", "D")
+	wantScope(t, h, "prefix D", GlobalFloat, decisionsTabName)
+	h.m.CloseFloat()
+	if !h.m.dockKeys() {
+		t.Error("closing it didn't come back to the strip")
+	}
+
+	h = inStrip(t)
+	h.press("ctrl+alt+p")
+	if !h.m.paletteUp() {
+		t.Error("no palette")
+	}
+	h.press("esc")
+	if !h.m.dockKeys() {
+		t.Error("esc from the palette didn't come back to the strip")
+	}
+}
+
+// A program that used the esc keeps its float up.
+func TestEscUsedKeepsTheFloat(t *testing.T) {
+	h := stripKeys(t)
+	h.press("ctrl+shift+d")
+	f := &spaceFloat{tab: "p1", kind: spacePanel}
+	h.m.shell.float = f
+	f.escAt = h.m.now()
+	at := f.escAt
+	h.server(protocol.Message{Type: protocol.TypeEscUsed, Tab: "p1"})
+	h.m.spaceEsc(spaceEscMsg{f: f, at: at})
+	if h.m.openSpaceFloat() != f {
+		t.Error("the float closed")
+	}
+}

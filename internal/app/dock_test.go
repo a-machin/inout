@@ -252,9 +252,9 @@ func TestDockOpenAndPaste(t *testing.T) {
 	h := dockWindow(t)
 	h.m.jumpAsked = h.m.now() // as after a jump they asked for
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"})
-	h.press("ctrl+b")
+	h.press("x")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" {
-		t.Fatalf("prefix escaped the dock: %+v", k)
+		t.Fatalf("a key escaped the dock: %+v", k)
 	}
 	h.update(tea.PasteMsg{Content: "question"})
 	if got := h.srv.last(t, protocol.TypePaste); got.Tab != "dt" || got.Text != "question" {

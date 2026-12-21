@@ -233,6 +233,9 @@ const (
 	// no use for the esc A pressed there (the esc-unused call), so the window
 	// may use it, as to close the float the tab is in.
 	TypeEscUnused = "esc-unused"
+	// TypeEscUsed tells a window that the program in tab Tab used the esc A
+	// pressed there, as to leave a text box, so the window leaves its float up.
+	TypeEscUsed = "esc-used"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).

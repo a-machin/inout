@@ -145,6 +145,10 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.spaceHideFromServer(msg.Tab, msg.Focused)
 	case protocol.TypeShell:
 		m.shellFromServer(msg.Tab)
+	case protocol.TypeEscUsed:
+		if f := m.openSpaceFloat(); f != nil && f.tab == msg.Tab {
+			f.escAt = time.Time{}
+		}
 	case protocol.TypeEscUnused:
 		m.escUnused(msg.Tab)
 	case protocol.TypeOpenSpace:

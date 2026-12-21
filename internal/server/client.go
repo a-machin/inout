@@ -27,13 +27,18 @@ const screenEvery = 16 * time.Millisecond
 const maxQueued = 1000
 
 // client is one app window connected to the server.
+// spaceAsk is what a program asked a space to be opened at (space-open's
+// arg), held until the window shows it.
+type spaceAsk struct{ space, arg string }
+
 type client struct {
-	srv  *Server
-	name string // what Tabs records as a tab's LastUser
-	conn net.Conn
-	enc  *protocol.Encoder
-	done chan struct{} // closed when the client is dropped
-	wake chan struct{} // something is queued
+	asked spaceAsk // under mu
+	srv   *Server
+	name  string // what Tabs records as a tab's LastUser
+	conn  net.Conn
+	enc   *protocol.Encoder
+	done  chan struct{} // closed when the client is dropped
+	wake  chan struct{} // something is queued
 
 	// showing is held for the whole of a show, so one that counts late (see
 	// showLate) and one just sent don't mix. It's taken before any other lock.

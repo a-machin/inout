@@ -295,7 +295,13 @@ func (s *Server) spaceShown(c *client, id string) {
 		under = ""
 	}
 	of, sp, _ := strings.Cut(r.Space, "/")
-	s.host.EventTo(of, "space/shown", map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID})
+	params := map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID}
+	c.mu.Lock()
+	if c.asked.space == r.Space && c.asked.arg != "" {
+		params["arg"], c.asked = c.asked.arg, spaceAsk{}
+	}
+	c.mu.Unlock()
+	s.host.EventTo(of, "space/shown", params)
 }
 
 // startedShown is spaceShown again, to each plugin that has started since it

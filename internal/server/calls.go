@@ -311,6 +311,7 @@ func (s *Server) registerMCPCalls() {
 	}
 	s.calls["space-open"] = s.spaceOpen
 	s.calls["esc-unused"] = s.escUnused
+	s.calls["esc-used"] = s.escUsed
 	s.calls["send-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID    string `json:"id"`
@@ -769,6 +770,9 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 		return nil, errors.New("no window is showing that tab")
 	}
 	for _, w := range windows {
+		w.mu.Lock()
+		w.asked = spaceAsk{space: a.Plugin + "/" + a.Space, arg: a.Arg}
+		w.mu.Unlock()
 		w.send(protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: a.Space})
 	}
 	return "ok", nil
@@ -779,7 +783,18 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 // what esc does there is the window's to say. None showing it isn't an error,
 // as A may have just left.
 func (s *Server) escUnused(caller string, _ json.RawMessage) (any, error) {
-	if _, err := s.callerRecord("esc-unused", caller); err != nil {
+	return s.tellShowing("esc-unused", protocol.TypeEscUnused, caller)
+}
+
+// escUsed is the esc-used call: A pressed esc in tab caller and its program
+// used it, so a float that esc would close stays up.
+func (s *Server) escUsed(caller string, _ json.RawMessage) (any, error) {
+	return s.tellShowing("esc-used", protocol.TypeEscUsed, caller)
+}
+
+// tellShowing sends every window showing tab caller a message of type kind.
+func (s *Server) tellShowing(op, kind, caller string) (any, error) {
+	if _, err := s.callerRecord(op, caller); err != nil {
 		return nil, err
 	}
 	for _, w := range s.windows() {
@@ -787,7 +802,7 @@ func (s *Server) escUnused(caller string, _ json.RawMessage) (any, error) {
 		showing := slices.Contains(w.inViewLocked(), caller)
 		w.mu.Unlock()
 		if showing {
-			w.send(protocol.Message{Type: protocol.TypeEscUnused, Tab: caller})
+			w.send(protocol.Message{Type: kind, Tab: caller})
 		}
 	}
 	return "ok", nil
