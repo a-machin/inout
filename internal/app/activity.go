@@ -158,8 +158,21 @@ func (f *activityFloat) refilter() {
 	f.pick, f.top, f.scroll = 0, 0, 0
 }
 func (f *activityFloat) Name() string                        { return string(f.action) }
-func (*activityFloat) Rect(_ *Model, window, term Rect) Rect { return FloatMedium(term) }
-func (*activityFloat) Dims() bool                            { return true }
+// Changes is a page: the whole window above the bottom bar. The timeline is
+// a float over the session it's about.
+func (f *activityFloat) Rect(_ *Model, window, term Rect) Rect {
+	if f.action == keys.Changes {
+		return Rect{W: window.W, H: window.H - 1}
+	}
+	return FloatMedium(term)
+}
+func (f *activityFloat) Dims() bool { return f.action != keys.Changes }
+
+// onChanges is whether the Changes page is what's showing.
+func (m *Model) onChanges() bool {
+	f, ok := m.shell.float.(*activityFloat)
+	return ok && f.action == keys.Changes
+}
 func (f *activityFloat) Closed(*Model) {
 	if f.cancel != nil {
 		f.cancel()

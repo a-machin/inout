@@ -499,6 +499,8 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 		return m.showFixed(m.project, "board")
 	case lrNotes:
 		return m.showFixed(m.project, "notes")
+	case lrChanges:
+		return m.openActivity(keys.Changes)
 	case lrSession:
 		return m.SelectTab(r.Tab)
 	}
