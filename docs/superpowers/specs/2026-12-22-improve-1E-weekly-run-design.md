@@ -25,7 +25,7 @@ Not goals: changing real files (the Improvements tab does that), side by side, d
 
 ### Settings
 
-`"improvements": {"excerpts": true, "enabled": true, "day": "monday", "time": "09:00"}`. A day or time that can't be read gets the default. `enabled: false` stops the weekly run, not the 5-minute commits, and `inout improve run` still works. Read afresh each time.
+`"improvements": {"excerpts": false, "enabled": true, "day": "monday", "time": "09:00"}`. A day or time that can't be read gets the default. `enabled: false` stops the weekly run, not the 5-minute commits, and `inout improve run` still works. Read afresh each time.
 
 ### last-run.json
 

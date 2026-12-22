@@ -30,7 +30,7 @@ func TestLoadDefaults(t *testing.T) {
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
 		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", KeyHints: true, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 		Harness: Harness{FreshAfterMinutes: 30}, StandingProjects: []StandingProject{},
-		Improvements: Improvements{Excerpts: true, Enabled: true, Day: "monday", Time: "09:00"},
+		Improvements: Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -44,13 +44,15 @@ func TestLoadNotifyOff(t *testing.T) {
 	}
 }
 
-func TestLoadImprovementsExcerptsOff(t *testing.T) {
-	s, err := Load(write(t, `{"improvements": {"excerpts": false}}`))
-	if err != nil || s.Improvements.Excerpts {
+// Quotes from Ash's transcripts reach a Claude session only once Ash has
+// turned them on.
+func TestLoadImprovementsExcerpts(t *testing.T) {
+	s, err := Load(write(t, `{"improvements": {"excerpts": true}}`))
+	if err != nil || !s.Improvements.Excerpts {
 		t.Fatalf("%+v %v", s.Improvements, err)
 	}
 	// Another of its settings leaves the default.
-	if s, err = Load(write(t, `{"improvements": {"other": 1}}`)); err != nil || !s.Improvements.Excerpts {
+	if s, err = Load(write(t, `{"improvements": {"other": 1}}`)); err != nil || s.Improvements.Excerpts {
 		t.Fatalf("%+v %v", s.Improvements, err)
 	}
 }
@@ -74,7 +76,7 @@ func TestLoadImprovementsSchedule(t *testing.T) {
 			t.Fatal(err)
 		}
 		day, hour, minute := s.Improvements.When()
-		if s.Improvements.Enabled != c.enabled || day != c.day || hour != c.hour || minute != c.minute || !s.Improvements.Excerpts {
+		if s.Improvements.Enabled != c.enabled || day != c.day || hour != c.hour || minute != c.minute || s.Improvements.Excerpts {
 			t.Errorf("%s: %+v, %v %d:%02d", c.json, s.Improvements, day, hour, minute)
 		}
 	}

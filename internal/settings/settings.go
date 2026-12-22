@@ -45,7 +45,8 @@ type StandingProject struct {
 // Improvements is how the weekly improvement suggestions behave.
 type Improvements struct {
 	// Excerpts is whether the weekly digest may quote short redacted lines of
-	// what the user typed. Off, it has only counts and labels.
+	// what the user typed. Off, it has only counts and labels. It's off until
+	// the user switches it on, as a Claude session reads the digest.
 	Excerpts bool `json:"excerpts"`
 	// Enabled is whether InOut starts a run each week by itself.
 	Enabled bool `json:"enabled"`
@@ -160,7 +161,7 @@ func defaults() Settings {
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},
 		StandingProjects: []StandingProject{},
-		Improvements:     Improvements{Excerpts: true, Enabled: true, Day: "monday", Time: "09:00"},
+		Improvements:     Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
 	}
 }
 

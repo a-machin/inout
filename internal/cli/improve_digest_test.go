@@ -47,7 +47,7 @@ const digestQuote = `"no, this doesn't sound like me"`
 func TestImproveDigestPrints(t *testing.T) {
 	digestHome(t)
 	out, _ := runDigest(t, 0)
-	for _, want := range []string{"# Weekly digest: ", "Messages from Ash: 3.", "- 1 x wording, inout (1 session)", digestQuote} {
+	for _, want := range []string{"# Weekly digest: ", "Messages from Ash: 3.", "- 1 x wording, inout (1 session)", "Excerpts are switched off"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("lacks %q:\n%s", want, out)
 		}
@@ -91,14 +91,20 @@ func TestImproveDigestSince(t *testing.T) {
 	}
 }
 
-func TestImproveDigestWithoutExcerpts(t *testing.T) {
+func TestImproveDigestExcerpts(t *testing.T) {
 	config := digestHome(t)
+	settings := filepath.Join(config, "settings.json")
+	if err := os.WriteFile(settings, []byte(`{"improvements": {"excerpts": true}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := runDigest(t, 0); !strings.Contains(out, digestQuote) {
+		t.Errorf("switched on, it doesn't quote:\n%s", out)
+	}
 	if out, _ := runDigest(t, 0, "--no-excerpts"); strings.Contains(out, digestQuote) {
 		t.Error("--no-excerpts quotes")
 	}
-	settings := filepath.Join(config, "settings.json")
 	// A broken file gives counts only: a slip in it never turns quotes on.
-	for _, body := range []string{`{"improvements": {"excerpts": false}}`, `{"improvements": {"excerpts": false},}`} {
+	for _, body := range []string{`{"improvements": {"excerpts": false}}`, `{"improvements": {"excerpts": true},}`, `{"vim": true}`} {
 		if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -106,11 +112,5 @@ func TestImproveDigestWithoutExcerpts(t *testing.T) {
 		if strings.Contains(out, digestQuote) || !strings.Contains(out, "- 1 x wording") {
 			t.Errorf("settings %s:\n%s", body, out)
 		}
-	}
-	if err := os.WriteFile(settings, []byte(`{"vim": true}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out, _ := runDigest(t, 0); !strings.Contains(out, digestQuote) {
-		t.Error("the default doesn't quote")
 	}
 }

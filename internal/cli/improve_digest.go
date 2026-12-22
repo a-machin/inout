@@ -19,7 +19,7 @@ import (
 var improveDigestFlags = []flagDoc{
 	{"--since", "<time>", "How far back to go: days (7d) or hours (36h). 7d if not given"},
 	{"--out", "<file>", "Write it to this file instead of printing it"},
-	{"--no-excerpts", "", "Leave out every quote: counts and labels only (or set improvements.excerpts to false)"},
+	{"--no-excerpts", "", "Leave out every quote: counts and labels only (as when improvements.excerpts is off, the default)"},
 }
 
 var improveDigestUsage = usage{
