@@ -140,6 +140,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
+		srv.takeLastKeys()
 		tabs.DetachAll()
 	}
 	<-restored

@@ -385,11 +385,13 @@ func (m *Model) spaceFromServer(id string) {
 	if i < 0 {
 		return
 	}
-	if msg := (protocol.Message{Type: protocol.TypeSpace, Tab: id}); m.pluginFloatWaits(msg) {
+	msg, had := protocol.Message{Type: protocol.TypeSpace, Tab: id}, m.asking()
+	if m.pluginFloatWaits(msg) {
 		m.floatWaits(msg)
 		return
 	}
 	m.showSpace(m.floats[i])
+	m.floatItself(msg, had)
 }
 
 // spaceHideFromServer closes the float on space tab id, which its plugin

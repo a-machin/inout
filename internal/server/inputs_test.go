@@ -63,7 +63,7 @@ func TestInputShowAnswered(t *testing.T) {
 	typedIn(t, srv, one, x)
 
 	id := showInput(t, srv, "fake", x, "Add a line\x1b[1m to\nthis tab's notes", "half\nwritten")
-	want := protocol.Message{Type: protocol.TypeInput, ID: id, Tab: x, Title: "Add a line to this tab's notes", Text: "half written"}
+	want := protocol.Message{Type: protocol.TypeInput, ID: id, Tab: x, Title: "Add a line to this tab's notes", Text: "half written", Plugin: "fake"}
 	if m := one.next("the input", isType(protocol.TypeInput)); !reflect.DeepEqual(m, want) {
 		t.Fatalf("got %+v, want %+v", m, want)
 	}

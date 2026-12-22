@@ -388,6 +388,9 @@ type Message struct {
 	Argv []string `json:"argv,omitempty"`
 	Cwd  string   `json:"cwd,omitempty"`
 	Name string   `json:"name,omitempty"`
+	// Plugin, in input and popup, is the id of the plugin that asked, so the
+	// window knows whether the keys it's getting asked for it.
+	Plugin string `json:"plugin,omitempty"`
 	// FloatOf, in new, is the tab whose Pin or Space is asked for.
 	FloatOf string `json:"floatOf,omitempty"`
 	// FloatShell, in new, asks for a shell that belongs to a float and to no

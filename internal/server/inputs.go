@@ -36,7 +36,7 @@ type pluginInput struct {
 
 // message is the input message that shows in.
 func (in *pluginInput) message() protocol.Message {
-	return protocol.Message{Type: protocol.TypeInput, ID: in.id, Tab: in.tab, Title: in.title, Text: in.text, Name: in.command}
+	return protocol.Message{Type: protocol.TypeInput, ID: in.id, Tab: in.tab, Title: in.title, Text: in.text, Name: in.command, Plugin: in.plugin}
 }
 
 // registerInputMethods adds input/show.

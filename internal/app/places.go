@@ -9,6 +9,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -399,10 +400,19 @@ func (m *Model) slowTick() tea.Cmd {
 }
 
 // barNotice is what the bottom bar says before its hints: the notice, else
-// that the main harness is starting while what A types is kept for it.
+// that the main harness is starting while what A types is kept for it, or how
+// much is kept for a tab that's still to come back.
 func (m *Model) barNotice() string {
 	if m.notice == "" && m.shell.float == nil && m.harnessComing() && m.forTab() && m.comingAsk() == m.forumAsked && m.now().Sub(m.forumAt) >= harnessSlow {
 		return harnessStarting
+	}
+	if !m.stoppedAt.IsZero() && strings.HasSuffix(m.notice, typeAgain) {
+		return m.stopNotice()
+	}
+	if id := m.termID(); m.notice == "" && id != "" && m.isReturning(id) {
+		if n := m.backCount(id); n != "" {
+			return n + " kept, sent when it's back"
+		}
 	}
 	return m.notice
 }

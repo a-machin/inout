@@ -102,7 +102,9 @@ type scopeFloat struct {
 	tab     string // its server tab, "" for a page, or with none there (yet)
 	ask     string // the id of the message it waits on, "" for none
 	top     int    // the first row of the tab column that's drawn
-	esc     bool   // esc, for the program, is the last thing A pressed in the float
+	// comingBack is that A picked its tab with the server still to bring it back.
+	comingBack bool
+	esc        bool // esc, for the program, is the last thing A pressed in the float
 
 	// again is when each permanent tab was last asked for again, its program
 	// having stopped (askEnded).
@@ -203,12 +205,13 @@ func (f *scopeFloat) pick(m *Model, name string) {
 		m.lastFloatTab = map[string]string{}
 	}
 	m.lastFloatTab[f.lastTabKey()] = name
-	if !f.startsFresh() {
-		f.tab = f.found(m)
+	if id := f.found(m); !f.startsFresh() || m.comesBack(id) {
+		f.tab = id // asked for once it's back, if it has to be (followScopes)
 	}
 	if t, _ := f.named(m, name); f.tab == "" && t.Ask != nil {
 		f.ask = m.scopeAsk(name)
 	}
+	f.comingBack = m.comesBack(f.tab)
 	f.scroll(m)
 }
 
@@ -560,6 +563,11 @@ func (m *Model) followScopes() {
 	m.sendKeptNotes()
 	m.followShells()
 	for _, f := range m.scopesUp() {
+		if f.comingBack && !m.comesBack(f.tab) && m.isTab(f.tab) && f.startsFresh() {
+			f.comingBack, f.tab, f.ask = false, "", m.scopeAsk(f.on) // what's typed is held until the answer
+			t, _ := f.named(m, f.on)
+			t.Ask(m, f.project, f.ask)
+		}
 		if f.ask == "" && f.page(m) == nil && !f.startsFresh() {
 			was := f.tab
 			f.tab = f.found(m)

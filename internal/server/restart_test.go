@@ -30,6 +30,7 @@ func (j *joined) replace(change func([]store.TabRecord) []store.TabRecord) (brin
 	j.swap.Lock()
 	defer j.swap.Unlock()
 	old := j.ts
+	j.srv.takeLastKeys()
 	old.DetachAll()
 	j.srv.close()
 	ws, records, err := loadState(time.Now())

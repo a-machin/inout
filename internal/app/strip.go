@@ -46,7 +46,7 @@ func (m *Model) barContent() (left string, counts barCount) {
 func (m *Model) barText() (string, bool) {
 	switch {
 	case m.link == linkReconnecting:
-		return "Reconnecting…", true
+		return m.reconnectNotice(), true
 	case m.link == linkUnreachable:
 		return "Couldn't reach the InOut server. q to quit.", true
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:

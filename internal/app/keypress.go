@@ -20,18 +20,23 @@ import (
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
 	if m.link != linkUp {
-		if m.link == linkUnreachable && k == "q" {
-			return tea.Quit
+		if m.link == linkUnreachable {
+			mid := m.now().Sub(m.lastTyped.at) < typingPause
+			if m.nowTyping(k); k == "q" && !mid { // else it's a word Ash is in the middle of
+				return tea.Quit
+			}
+			return nil
 		}
+		m.typedOffline(msg)
 		return nil
 	}
-	if !m.opensAnew(k) && m.typingStopped() {
+	if !m.opensAnew(k) && m.typingStopped(msg) {
 		return nil
 	}
-	m.stoppedAt = time.Time{}
-	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	m.notice = ""
-	m.typedAway() // until the key turns out to be typing
+	m.dropStopped()
+	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	m.typedAway()              // until the key turns out to be typing
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
 		// there, except copy mode's keys: copy mode starts where you are. A

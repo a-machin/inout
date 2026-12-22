@@ -24,6 +24,7 @@ const popupBodyWidth = 56
 // pluginPopup is a plugin's popup as it shows.
 type pluginPopup struct {
 	tab, id, title, body string
+	plugin               string // whose it is
 	choices              []protocol.Choice
 	sel                  int       // the highlighted row
 	shown                time.Time // when it showed, for the dead time on its keys
@@ -41,7 +42,7 @@ const typingFooter = " InOut asks first "
 
 // message is the popup message that shows p again.
 func (p *pluginPopup) message() protocol.Message {
-	return protocol.Message{Type: protocol.TypePopup, Tab: p.tab, ID: p.id, Name: p.title, Text: p.body, Choices: p.choices, Open: true, Typing: p.typing}
+	return protocol.Message{Type: protocol.TypePopup, Tab: p.tab, ID: p.id, Name: p.title, Text: p.body, Choices: p.choices, Open: true, Typing: p.typing, Plugin: p.plugin}
 }
 
 // popupArrived takes a plugin's popup message: open adds it to those waiting
@@ -78,10 +79,10 @@ func (m *Model) syncPluginPopup() {
 		m.pluginPops = append([]protocol.Message{m.pluginPop.message()}, m.pluginPops...)
 		m.closePluginPopup()
 	}
-	if m.mode != modeTab || m.typing() || m.midNote() || m.midSentence() && m.spacePlugin(m.focused) == "" && !m.dockKeys() || m.link != linkUp {
+	if m.mode != modeTab || m.link != linkUp {
 		return
 	}
-	i := slices.IndexFunc(m.pluginPops, func(p protocol.Message) bool { return p.Tab == m.focused })
+	i := slices.IndexFunc(m.pluginPops, func(p protocol.Message) bool { return p.Tab == m.focused && !m.boxWaits(p.Plugin) })
 	if i < 0 {
 		return
 	}
@@ -93,7 +94,7 @@ func (m *Model) syncPluginPopup() {
 		// Every character counts: nothing is cut or trimmed.
 		body = ansi.Strip(p.Text)
 	}
-	m.pluginPop = &pluginPopup{tab: p.Tab, id: p.ID, title: cleanLine(p.Name), body: body,
+	m.pluginPop = &pluginPopup{tab: p.Tab, id: p.ID, plugin: p.Plugin, title: cleanLine(p.Name), body: body,
 		choices: p.Choices, shown: m.now(), typing: p.Typing}
 	m.startEaseIn()
 }

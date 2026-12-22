@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -208,6 +209,47 @@ func TestMessagesCloseWhenTheServerGoes(t *testing.T) {
 		case <-timeout:
 			t.Fatal("Messages never closed")
 		}
+	}
+}
+
+// A server that's restarting closes only its own way of the connection, and
+// reads what the window has sent until the window closes the other.
+func TestTheWindowClosesItsEndWhenTheServersEnds(t *testing.T) {
+	ln, err := net.Listen("unix", filepath.Join(setup(t), "end.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	nc, err := net.Dial("unix", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	c := &Conn{nc: nc, enc: protocol.NewEncoder(nc), dec: protocol.NewDecoder(nc), msgs: make(chan protocol.Message, 1)}
+	go c.read()
+	if err := c.Send(protocol.Message{Type: protocol.TypeActive}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.(*net.UnixConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	server.SetReadDeadline(time.Now().Add(5 * time.Second))
+	dec := protocol.NewDecoder(server)
+	if m, err := dec.Next(); err != nil || m.Type != protocol.TypeActive {
+		t.Fatalf("read %+v, %v; want what the window had sent", m, err)
+	}
+	if _, err := dec.Next(); err != io.EOF {
+		t.Fatalf("the window's end gave %v, want EOF", err)
+	}
+	if _, ok := <-c.Messages(); ok {
+		t.Fatal("a message came")
+	}
+	if c.Send(protocol.Message{Type: protocol.TypeActive}) == nil {
+		t.Error("a message sent after the end didn't fail")
 	}
 }
 

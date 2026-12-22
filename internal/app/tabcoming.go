@@ -184,7 +184,10 @@ func (m *Model) keepForTab(msg tea.Msg) bool {
 		held += t.n
 	}
 	if held > heldMax {
-		m.notice = "The tab is still starting, so typing past 4 KB was dropped"
+		ask := m.comingAsk()
+		m.tabTyped = slices.DeleteFunc(m.tabTyped, func(t typedForTab) bool { return t.ask == ask })
+		m.tabTyped = append(m.tabTyped, typedForTab{ask: ask, n: heldMax}) // nor any more: part of it is no use
+		m.notice = "The tab" + stillStarting
 		return true
 	}
 	m.tabTyped = append(m.tabTyped, typedForTab{m.comingAsk(), msg, n})
