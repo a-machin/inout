@@ -30,9 +30,10 @@ const (
 )
 
 // SlowCall is how long a plugin's call may take, its wait behind the plugin's
-// other calls included, before it is logged. A plugin that says InOut didn't
-// answer, with no such line in its log, wasn't reading its answers. A variable
-// so tests can shorten it.
+// other calls included, before it is logged. One still running after five times
+// that is logged too, as it may never return. A plugin that says InOut didn't
+// answer, with neither line in its log, most likely wasn't reading its
+// answers. A variable so tests can shorten it.
 var SlowCall = time.Second
 
 // Error is a JSON-RPC error. A handler returns one to choose the code its
@@ -280,7 +281,11 @@ func (p *Peer) dispatch(m message) {
 		return
 	}
 	began := time.Now()
+	running := time.AfterFunc(5*SlowCall, func() {
+		p.logf("%s is still running after %v", m.Method, time.Since(began).Round(time.Millisecond))
+	})
 	res, err := p.h.Request(m.Method, m.Params)
+	running.Stop()
 	if time.Since(m.at) >= SlowCall {
 		p.logf("%s took %v, after waiting %v behind other calls", m.Method, time.Since(began).Round(time.Millisecond), began.Sub(m.at).Round(time.Millisecond))
 	}

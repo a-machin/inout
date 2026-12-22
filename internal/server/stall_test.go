@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
 	"log"
 	"os"
@@ -16,20 +15,18 @@ import (
 )
 
 // stuckRestore starts bringing records back in ts and leaves the restore
-// waiting a few seconds for a Claude's turn, as a restore of many Claude tabs
-// does most of the time. The first record must be a Claude tab.
+// waiting for a Claude's turn until the test ends, as a restore of many Claude
+// tabs does most of the time.
 func stuckRestore(t *testing.T, ts *Tabs, records ...store.TabRecord) {
 	t.Helper()
 	ts.claudeMu.Lock()
-	ts.lastClaude = time.Now().Add(4 * time.Second)
-	ts.claudeMu.Unlock()
 	left := prepareStart(ts, records)
 	done := make(chan struct{})
 	go func() { ts.restore(left); close(done) }()
-	t.Cleanup(func() { <-done })
-	eventually(t, 5*time.Second, "the restore to wait its turn", func() bool {
-		if ts.claudeMu.TryLock() {
-			ts.claudeMu.Unlock()
+	t.Cleanup(func() { ts.claudeMu.Unlock(); <-done })
+	eventually(t, 10*time.Second, "the restore to reach a tab", func() bool {
+		if ts.startMu.TryLock() {
+			ts.startMu.Unlock()
 			return false
 		}
 		return true
@@ -55,9 +52,8 @@ func TestNothingWaitsForARestore(t *testing.T) {
 		go func() { defer close(done); f() }()
 		select {
 		case <-done:
-		case <-time.After(2 * time.Second):
-			t.Errorf("%s waited for the restore", what)
-			<-done
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s waited for the restore", what)
 		}
 	}
 	type p = map[string]any
@@ -105,17 +101,21 @@ func TestNothingWaitsForARestore(t *testing.T) {
 	}
 }
 
-// A panel's record comes after the tabs. It never starts a program, so it is
-// brought back before them, or the panel couldn't open until they all were.
-func TestPanelsComeBackBeforeTheClaudes(t *testing.T) {
+// A panel and a plugin's own tab (the decisions tab, say) can't open until
+// their records are brought back, so they come before the Claude tabs.
+func TestPanelsAndSpaceTabsComeBackBeforeTheClaudes(t *testing.T) {
 	dir := setup(t)
 	fakeClaude(t, dir)
 	ts := newTabs(t)
 	stuckRestore(t, ts,
 		store.TabRecord{ID: "late", Kind: "claude", Name: "late", Cwd: dir, Order: 1},
-		store.TabRecord{ID: "side", Kind: "panel", PanelOf: "fake/side", Cwd: dir, Argv: []string{"sleep", "60"}, Order: 2})
-	if _, where := ts.findPanel("fake/side"); where == panelPending {
-		t.Error("the panel is still waiting behind the Claude tabs")
+		store.TabRecord{ID: "side", Kind: "panel", PanelOf: "fake/side", Cwd: dir, Argv: []string{"sleep", "60"}, Order: 2},
+		store.TabRecord{ID: "space", Kind: "command", Space: "fake.all", Cwd: dir, Argv: []string{"sleep", "60"}, Order: 3})
+	eventually(t, 10*time.Second, "the panel and the space tab, ahead of the Claude", func() bool {
+		return !ts.isReturning("side") && !ts.isReturning("space")
+	})
+	if !ts.isReturning("late") {
+		t.Error("the Claude was back too, so this tested nothing")
 	}
 }
 
@@ -126,15 +126,20 @@ func TestSlowCallsAreLogged(t *testing.T) {
 	ts := newTabs(t)
 	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
-	setWait(t, &slowCall, 20*time.Millisecond)
+	setWait(t, &slowCall, 200*time.Millisecond)
 	srv.calls["quick"] = func(string, json.RawMessage) (any, error) { return nil, nil }
-	srv.calls["slow"] = func(string, json.RawMessage) (any, error) { time.Sleep(40 * time.Millisecond); return nil, nil }
-	var got bytes.Buffer
-	log.SetOutput(&got)
+	srv.calls["slow"] = func(string, json.RawMessage) (any, error) { time.Sleep(300 * time.Millisecond); return nil, nil }
+	srv.calls["stuck"] = func(string, json.RawMessage) (any, error) { time.Sleep(1200 * time.Millisecond); return nil, nil }
+	srv.calls["plugin-tool"] = srv.calls["slow"]
+	got := &logBuffer{}
+	log.SetOutput(got)
 	defer log.SetOutput(os.Stderr)
 	rawCall(t, srv, "quick", "", nil)
 	rawCall(t, srv, "slow", "", nil)
-	if s := got.String(); !strings.Contains(s, "server: the call slow took ") || strings.Contains(s, "quick") {
+	rawCall(t, srv, "stuck", "", nil)
+	rawCall(t, srv, "plugin-tool", "", nil)
+	if s := got.String(); !strings.Contains(s, "server: the call slow took ") || !strings.Contains(s, "server: the call stuck is still running after 1s") ||
+		strings.Contains(s, "quick") || strings.Contains(s, "plugin-tool") {
 		t.Errorf("logged %q", s)
 	}
 }

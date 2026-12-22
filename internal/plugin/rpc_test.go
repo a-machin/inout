@@ -386,7 +386,7 @@ func TestSlowCallIsLogged(t *testing.T) {
 	p := NewPeer(func([]byte) error { answered <- struct{}{}; return nil }, Handlers{
 		Request: func(method string, _ json.RawMessage) (any, error) {
 			if method == "slow" {
-				time.Sleep(60 * time.Millisecond)
+				time.Sleep(400 * time.Millisecond)
 			}
 			return nil, nil
 		},
@@ -397,7 +397,19 @@ func TestSlowCallIsLogged(t *testing.T) {
 	<-answered
 	<-answered
 	p.Close(nil)
-	first, second := <-lines, <-lines
+	var took []string
+	still := false
+	for range len(lines) {
+		if l := <-lines; strings.HasPrefix(l, "slow is still running after ") {
+			still = true
+		} else {
+			took = append(took, l)
+		}
+	}
+	if !still || len(took) != 2 {
+		t.Fatalf("still running logged: %v, then %q", still, took)
+	}
+	first, second := took[0], took[1]
 	if !strings.HasPrefix(first, "slow took ") || !strings.HasPrefix(second, "behind took ") || !strings.Contains(second, "after waiting ") {
 		t.Errorf("logged %q and %q", first, second)
 	}

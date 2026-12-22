@@ -733,7 +733,8 @@ func (s *Server) lastUsed() *client {
 	return nil
 }
 
-// slowCall is how long a call may take before it is logged. A variable so
+// slowCall is how long a call may take before it is logged. One still running
+// after five times that is logged too, as it may never return. A variable so
 // tests can shorten it.
 var slowCall = 2 * time.Second
 
@@ -746,8 +747,16 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 		return reply
 	}
 	began := time.Now()
+	// A plugin's tool may take its time, and has a limit of its own.
+	timed := m.Op != "plugin-tool"
+	running := time.AfterFunc(5*slowCall, func() {
+		if timed {
+			log.Printf("server: the call %s is still running after %v", m.Op, time.Since(began).Round(time.Millisecond))
+		}
+	})
 	out, err := h(m.Caller, m.Args)
-	if took := time.Since(began); took >= slowCall {
+	running.Stop()
+	if took := time.Since(began); timed && took >= slowCall {
 		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
 	}
 	if err != nil {

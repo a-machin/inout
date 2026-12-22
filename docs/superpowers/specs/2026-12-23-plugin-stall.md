@@ -20,12 +20,12 @@ Not reproduced: the full 82 seconds. A throwaway restore gave single timeouts an
 
 - The restore's own lock (`startMu`), held through each 1.5 second gap: only the restore and a stopping server take it.
 - A slow `claude plugin list`, which starting a tab with a role runs: with it taking 4 seconds, no plugin call took over 10 ms on the build of that day.
-- Every other call tried during a stuck restore: `TestNothingWaitsForARestore` has the list of plugin methods, hooks, MCP tools and window messages.
+- Every other call tried during a stuck restore: `TestNothingWaitsForARestore` has the list. It covers the plugin methods and MCP tools most used, one hook and two window messages, not every one.
 
 ## What changes in InOut
 
-- Panels come back before the tabs. A plugin's panel couldn't open until the restore reached its record, which came after every Claude tab.
-- A plugin's call that takes a second or more, its wait behind the plugin's other calls included, is logged in the plugin's log. A timeout there with no such line means the plugin wasn't reading.
-- Any other call that takes 2 seconds or more is logged by name in `server.log`.
+- Panels and plugins' own tabs, such as the decisions tab, come back before the other tabs. Neither can open until the restore reaches its record, which could be after every Claude tab.
+- A plugin's call that takes a second or more, its wait behind the plugin's other calls included, is logged in the plugin's log. So is one still running after 5 seconds, as it may never return. A timeout there with neither line most likely means the plugin wasn't reading.
+- Any other call that takes 2 seconds or more is logged by name in `server.log`, and again if it is still running after 10. A plugin's own tools are left out, as waiting up to 8 seconds is normal for them.
 
-The plugin's own fix is on its `plugin-stall` branch: events run off its read loop, and a round of calls stops at the first one InOut doesn't answer.
+The plugin's own fix is on its `plugin-stall` branch: events run off its read loop, at most two transcripts are read at once, and a round of calls stops at the first one InOut doesn't answer and is tried again 5 seconds later.
