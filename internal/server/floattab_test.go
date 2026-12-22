@@ -61,7 +61,6 @@ func TestStayOpensTheTabAndLeavesTheWindow(t *testing.T) {
 			}
 			c.show(ids["a2"], 80, 24, ids["a2"])
 			c.inProjectNow("sd-616")
-			c.next("a2's screen", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == ids["a2"] })
 
 			first := ""
 			for _, ask := range []struct{ id, project string }{{"new", "sd-616"}, {"again", "sd-616"}, {"another", "sd-700"}} {

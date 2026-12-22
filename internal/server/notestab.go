@@ -379,7 +379,7 @@ func (ts *Tabs) stillHere(e *entry) {
 		id := e.tab.Record.ID
 		still := ts.tabs[id] == e && e.leaving && e.closes == closes && !ts.closed
 		if still {
-			e.leaving, e.hungUp = false, false
+			e.leaving, e.hungUp, e.why = false, false, ""
 		}
 		ts.mu.Unlock()
 		if still {
