@@ -93,6 +93,13 @@ func Notifications() string { return filepath.Join(StateDir(), "notifications.js
 // Closed is the recently closed tabs, newest first, for reopening.
 func Closed() string { return filepath.Join(StateDir(), "closed.json") }
 
+// TabRecord is the permanent record of tabs: a line for each that opened,
+// changed or closed.
+func TabRecord() string { return filepath.Join(StateDir(), "tab-record.jsonl") }
+
+// TabCopies is the folder with the dated copies of tabs.json.
+func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }
+
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
 

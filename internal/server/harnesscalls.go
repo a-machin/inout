@@ -645,7 +645,7 @@ func (s *Server) archiveProject(id string) error {
 	for _, tab := range s.tabs.List() {
 		if r := tab.Record; r.ProjectID == id && (r.InBar() || r.FloatShell || r.SpaceTab()) {
 			// Close writes to the holder, which a stuck tab may not read.
-			go s.tabs.Close(r.ID)
+			go s.tabs.CloseFor(r.ID, whyArchived)
 		}
 	}
 	return nil

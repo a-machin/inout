@@ -108,14 +108,14 @@ func TestQuitAllKeepsNothing(t *testing.T) {
 	}
 }
 
-// The list keeps the newest 50, and a new server on the same state folder
+// The list keeps the newest closedKept, and a new server on the same state folder
 // has them.
 func TestClosedListCapsAndSurvivesRestart(t *testing.T) {
 	dir := setup(t)
 	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000})
 	real := mustNew(t, ts, "shell", dir, "real one")
 	closeAndWait(t, ts, real)
-	for i := range 55 {
+	for i := range closedKept + 5 {
 		ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "old" + strconv.Itoa(i), Kind: "shell"}, At: int64(i)})
 	}
 	if n := len(ts.ClosedTabs()); n != closedKept {
@@ -126,7 +126,7 @@ func TestClosedListCapsAndSurvivesRestart(t *testing.T) {
 
 	next := newTabs(t)
 	got := closedIDs(next)
-	if len(got) != closedKept || got[0] != "old54" || got[49] != "old5" {
+	if len(got) != closedKept || got[0] != "old"+strconv.Itoa(closedKept+4) || got[closedKept-1] != "old5" {
 		t.Fatalf("after a restart: %d kept, from %v to %v", len(got), got[0], got[len(got)-1])
 	}
 }
@@ -451,8 +451,8 @@ func TestQuickExitAfterReopenIsNotKeptAgain(t *testing.T) {
 	}
 }
 
-// Falling back to after the focused tab, the tab takes the focused tab's
-// parent, as a tab opened beside it does.
+// Falling back to after the focused tab, a tab whose parent has gone takes the
+// focused tab's, as a tab opened beside it does. One that had none has none.
 func TestReopenAfterFocusedTakesItsParent(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
@@ -463,8 +463,16 @@ func TestReopenAfterFocusedTakesItsParent(t *testing.T) {
 	}
 	lone := mustNew(t, ts, "shell", dir, "lone")
 	other := mustNew(t, ts, "shell", dir, "other")
+	root := mustNew(t, ts, "shell", dir, "root")
+	ts.update(other, func(r *store.TabRecord) bool { r.Parent = lone; return true })
+	closeAndWait(t, ts, root)
 	closeAndWait(t, ts, other) // sat after lone
 	closeAndWait(t, ts, lone)
+	if got, err := ts.Reopen(root, 0, child.Record.ID); err != nil || got.Tab.Record.Parent != "" {
+		t.Fatalf("a tab with no parent: %+v, %v", got, err)
+	} else {
+		closeAndWait(t, ts, got.Tab.Record.ID)
+	}
 	got, err := ts.Reopen(other, 0, child.Record.ID)
 	if err != nil {
 		t.Fatal(err)
