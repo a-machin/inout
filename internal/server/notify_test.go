@@ -377,3 +377,57 @@ func TestNoNotifyWhenAFloatsClaudeDiesWhileAWindowIsOnItsTab(t *testing.T) {
 		t.Fatalf("a float's Claude dying with a window on its tab notified %q", got)
 	}
 }
+
+// stoppedNews is what a notification says of a Claude that stopped on its own.
+func stoppedNews(name string) []string {
+	return []string{"InOut: " + name + ": Claude stopped unexpectedly"}
+}
+
+// A Claude stopped from outside whose tab goes while its SessionEnd is still
+// being handled is news all the same, once.
+func TestNotifyWhenTheTabGoesDuringItsSessionEnd(t *testing.T) {
+	for reason, want := range map[string]bool{"other": true, "": true, "prompt_input_exit": false, "clear": false, "logout": false} {
+		t.Run("reason "+reason, func(t *testing.T) {
+			_, ts, n, id, _ := notifyServer(t, true)
+			name, pid := who(ts, id), pidOf(ts, id)
+			mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+			ts.hooked(func(tab string, e claude.Event, _ store.TabRecord, _ claude.State) {
+				if e.Name == "SessionEnd" {
+					syscall.Kill(pid, syscall.SIGKILL)
+					eventually(t, 10*time.Second, "the tab to go", func() bool { return ts.Get(tab) == nil })
+				}
+			})
+			mustTake(t, ts, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: reason})
+			time.Sleep(200 * time.Millisecond) // for one told twice, or that shouldn't be
+			var wanted []string
+			if want {
+				wanted = stoppedNews(name)
+			}
+			if got := n.take(); !slices.Equal(got, wanted) {
+				t.Fatalf("notified %q, want %q", got, wanted)
+			}
+		})
+	}
+}
+
+// A Claude tab that closes as its Claude stops is news even with a window on
+// it: the tab goes from under A, with nothing left to say why.
+func TestNotifyWhenTheTabAWindowIsOnGoes(t *testing.T) {
+	srv, ts, n, _, _ := notifyServer(t, true)
+	dir := t.TempDir()
+	fakeClaude(t, dir)
+	id := mustNew(t, ts, "claude", dir, "planner")
+	name, pid := who(ts, id), pidOf(ts, id)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.next("the screen", isType(protocol.TypeScreen))
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir})
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "other"})
+	syscall.Kill(pid, syscall.SIGKILL)
+	eventually(t, 10*time.Second, "the tab to go", func() bool { return ts.Get(id) == nil })
+	time.Sleep(200 * time.Millisecond)
+	if got := n.take(); !slices.Equal(got, stoppedNews(name)) {
+		t.Fatalf("notified %q", got)
+	}
+}

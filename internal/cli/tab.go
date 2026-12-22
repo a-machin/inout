@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"time"
@@ -54,7 +55,7 @@ var tabNewUsage = usage{
 
 var tabUsage = usage{
 	what:     "Opens a tab, lists the tabs that closed recently, or reopens one. Run inout tab <subcommand> --help for each one's usage.",
-	forms:    []string{"inout tab new " + synopsis(tabNewFlags), "inout tab closed", "inout tab reopen [<n>]"},
+	forms:    []string{"inout tab new " + synopsis(tabNewFlags), "inout tab closed [--all]", "inout tab reopen [<n>|<id>]"},
 	examples: append(slices.Clone(tabNewUsage.examples), tabReopenUsage.examples...),
 }
 
@@ -134,21 +135,24 @@ func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	return 0
 }
 
-// helpFlag is the one flag tab closed and tab reopen take.
+// helpFlag is the one flag tab reopen takes.
 var helpFlag = []flagDoc{{"--help", "", "Show this usage"}}
 
+// tabClosedFlags are tab closed's.
+var tabClosedFlags = append([]flagDoc{{"--all", "", "List every tab closed in the last 90 days, each with its id instead of a number"}}, helpFlag...)
+
 var tabClosedUsage = usage{
-	what:     "Lists the tabs that closed recently, newest first, each with its number for inout tab reopen, when it closed, its name and its folder. It needs an InOut tab to run in, and never starts a server.",
-	forms:    []string{"inout tab closed"},
-	flags:    helpFlag,
-	examples: []string{"inout tab closed"},
+	what:     "Lists the tabs that closed recently, newest first, each with its number for inout tab reopen, when it closed, its name, its folder and why it closed. With --all, those that have dropped off that list too, each with its id. It needs an InOut tab to run in, and never starts a server.",
+	forms:    []string{"inout tab closed [--all]"},
+	flags:    tabClosedFlags,
+	examples: []string{"inout tab closed", "inout tab closed --all | grep deploy"},
 }
 
 var tabReopenUsage = usage{
-	what:     "Reopens a tab that closed recently: the newest, or number n from inout tab closed. A Claude tab resumes its conversation; any other tab comes back as a fresh shell in its folder. It goes back where it was, without moving the user's focus, and prints its new id. It needs an InOut tab to run in, and never starts a server.",
-	forms:    []string{"inout tab reopen [<n>]"},
+	what:     "Reopens a tab that closed recently: the newest, or number n from inout tab closed, or the one with that id from inout tab closed --all. A Claude tab resumes its conversation; any other tab comes back as a fresh shell in its folder. It goes back where it was, without moving the user's focus, and prints its new id. It needs an InOut tab to run in, and never starts a server.",
+	forms:    []string{"inout tab reopen [<n>|<id>]"},
 	flags:    helpFlag,
-	examples: []string{"inout tab reopen", "inout tab reopen 2"},
+	examples: []string{"inout tab reopen", "inout tab reopen 2", "inout tab reopen 53da8ac9b83397df"},
 }
 
 // tabUsages is the usage of tab closed and tab reopen, by subcommand.
@@ -156,28 +160,38 @@ var tabUsages = map[string]usage{"closed": tabClosedUsage, "reopen": tabReopenUs
 
 // closedTab is one entry of the closed-tabs op's answer.
 type closedTab struct {
-	Name  string `json:"name"`
-	Emoji string `json:"emoji"`
-	Cwd   string `json:"cwd"`
-	At    int64  `json:"at"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Emoji  string `json:"emoji"`
+	Cwd    string `json:"cwd"`
+	At     int64  `json:"at"`
+	Reason string `json:"reason"`
 }
 
 // tabClosed is `inout tab closed`: the closed tabs, one per line, as
-// "<n>  <when>  <emoji> <name>  <folder>", or "No closed tabs".
+// "<n>  <when>  <emoji> <name>  <folder>  <why>", or "No closed tabs". With
+// --all it has those only the permanent record still has too, and each
+// starts with its id.
 func tabClosed(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	fail := failer("tab closed", stderr)
 	if hasHelp(args) {
 		return showHelp(stdout, tabClosedUsage)
 	}
-	if len(args) > 0 {
-		return refuse(stderr, "tab closed", "don't know "+args[0], tabClosedUsage)
+	all := false
+	for _, a := range args {
+		if a != "--all" {
+			return refuse(stderr, "tab closed", "don't know "+a, tabClosedUsage)
+		}
+		all = true
 	}
 	tab, ok := callerTab(env)
 	if !ok {
 		return fail("not running in an InOut tab, so there's no InOut to ask")
 	}
 	var list []closedTab
-	if err := ask("closed-tabs", tab, struct{}{}, &list); err != nil {
+	if err := ask("closed-tabs", tab, struct {
+		All bool `json:"all,omitempty"`
+	}{all}, &list); err != nil {
 		return fail(err.Error())
 	}
 	if len(list) == 0 {
@@ -191,13 +205,21 @@ func tabClosed(args []string, stdout, stderr io.Writer, env func(string) string)
 		if c.Emoji != "" {
 			name = c.Emoji + " " + name
 		}
-		fmt.Fprintf(stdout, "%d  %s  %s  %s\n", i, closedWhen(time.UnixMilli(c.At), now), name, tilde(c.Cwd, home))
+		which := strconv.Itoa(i)
+		if all {
+			which = c.ID
+		}
+		line := fmt.Sprintf("%s  %s  %s  %s", which, closedWhen(time.UnixMilli(c.At), now), name, tilde(c.Cwd, home))
+		if c.Reason != "" {
+			line += "  " + c.Reason
+		}
+		fmt.Fprintln(stdout, line)
 	}
 	return 0
 }
 
-// closedWhen is when t was, as the tab history says it: the time today,
-// "yesterday", else the day and month.
+// closedWhen is when t was: the time, after "yesterday" or the day and month
+// when it wasn't today.
 func closedWhen(t, now time.Time) string {
 	t = t.In(now.Location())
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
@@ -205,13 +227,17 @@ func closedWhen(t, now time.Time) string {
 	case !t.Before(today):
 		return t.Format("15:04")
 	case !t.Before(today.AddDate(0, 0, -1)):
-		return "yesterday"
+		return "yesterday " + t.Format("15:04")
 	}
-	return t.Format("02 Jan")
+	return t.Format("02 Jan 15:04")
 }
 
-// tabReopen is `inout tab reopen [<n>]`: it reopens closed tab n (0, the
-// newest, by default) and prints the id of the tab now open. A
+// tabID is a tab's id: 16 hex digits. It may be all numbers, and no list of
+// closed tabs is long enough for a number like it.
+var tabID = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// tabReopen is `inout tab reopen [<n>|<id>]`: it reopens closed tab n (0, the
+// newest, by default), or the one whose old id is id, and prints the id of the tab now open. A
 // conversation already open elsewhere, or a folder that has gone, is said
 // on stderr.
 func tabReopen(args []string, stdout, stderr io.Writer, env func(string) string) int {
@@ -219,14 +245,16 @@ func tabReopen(args []string, stdout, stderr io.Writer, env func(string) string)
 	if hasHelp(args) {
 		return showHelp(stdout, tabReopenUsage)
 	}
-	n := 0
+	n, id := 0, ""
 	switch {
 	case len(args) > 1:
-		return refuse(stderr, "tab reopen", "give one number at most", tabReopenUsage)
+		return refuse(stderr, "tab reopen", "give one number or id at most", tabReopenUsage)
+	case len(args) == 1 && tabID.MatchString(args[0]):
+		id = args[0]
 	case len(args) == 1:
 		v, err := strconv.Atoi(args[0])
 		if err != nil || v < 0 {
-			return refuse(stderr, "tab reopen", args[0]+" isn't a number from inout tab closed", tabReopenUsage)
+			return refuse(stderr, "tab reopen", args[0]+" isn't a number or an id from inout tab closed", tabReopenUsage)
 		}
 		n = v
 	}
@@ -240,14 +268,15 @@ func tabReopen(args []string, stdout, stderr io.Writer, env func(string) string)
 		Moved    string `json:"moved"`
 	}
 	if err := ask("reopen-tab", tab, struct {
-		Index int `json:"index"`
-	}{n}, &got); err != nil {
+		Index int    `json:"index"`
+		ID    string `json:"id,omitempty"`
+	}{n, id}, &got); err != nil {
 		return fail(err.Error())
 	}
 	fmt.Fprintln(stdout, got.ID)
 	switch {
 	case got.Existing:
-		fmt.Fprintln(stderr, "inout tab reopen: that conversation is already open in another tab (its id is above), so nothing was reopened")
+		fmt.Fprintln(stderr, "inout tab reopen: it is already open in another tab (its id is above), so nothing was reopened")
 	case got.Moved != "":
 		fmt.Fprintln(stderr, "inout tab reopen: "+got.Moved+" has gone, so it opened in the home folder")
 	}

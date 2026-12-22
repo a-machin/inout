@@ -105,6 +105,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}()
 	go srv.readEvents()
 	go srv.watchForums()
+	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
@@ -222,6 +223,7 @@ func listen(socket string) (net.Listener, error) {
 // colours file or the upgrade failing is logged, and both are tried again
 // next start.
 func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
+	copyTabsAtStart(now)
 	// Before anything opens repos.json.
 	if err := paths.MoveOldReposFile(); err != nil {
 		log.Printf("server: couldn't move the old repo colours file to %s, so it's tried again next start: %v", paths.ReposFile(), err)

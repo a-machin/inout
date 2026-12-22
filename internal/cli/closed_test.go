@@ -33,10 +33,13 @@ func TestTabReopen(t *testing.T) {
 		wantArgs, stdout string
 		stderr           string
 	}{
-		"newest":   {[]string{"reopen"}, `{"id":"9c1e","existing":false}`, `{"index":0}`, "9c1e\n", ""},
+		"newest": {[]string{"reopen"}, `{"id":"9c1e","existing":false}`, `{"index":0}`, "9c1e\n", ""},
+		"by id":  {[]string{"reopen", "53da8ac9b83397df"}, `{"id":"9c1e","existing":false}`, `{"index":0,"id":"53da8ac9b83397df"}`, "9c1e\n", ""},
+		"by an id with no letters": {[]string{"reopen", "1234567890123456"}, `{"id":"9c1e","existing":false}`,
+			`{"index":0,"id":"1234567890123456"}`, "9c1e\n", ""},
 		"numbered": {[]string{"reopen", "3"}, `{"id":"9c1e","existing":false}`, `{"index":3}`, "9c1e\n", ""},
 		"already open": {[]string{"reopen"}, `{"id":"77aa","existing":true}`, `{"index":0}`, "77aa\n",
-			"inout tab reopen: that conversation is already open in another tab (its id is above), so nothing was reopened\n"},
+			"inout tab reopen: it is already open in another tab (its id is above), so nothing was reopened\n"},
 		"folder gone": {[]string{"reopen"}, `{"id":"9c1e","existing":false,"moved":"/gone/dir"}`, `{"index":0}`, "9c1e\n",
 			"inout tab reopen: /gone/dir has gone, so it opened in the home folder\n"},
 	} {
@@ -65,7 +68,7 @@ func TestTabReopenUsageErrors(t *testing.T) {
 		calls := answeringJSON(t, `{}`)
 		var out, errOut bytes.Buffer
 		if code := Tab(args, &out, &errOut, inTab); code != 2 || len(*calls) != 0 ||
-			!strings.Contains(errOut.String(), "usage: inout tab reopen [<n>]") {
+			!strings.Contains(errOut.String(), "usage: inout tab reopen [<n>|<id>]") {
 			t.Errorf("%s: exit %d, stderr %q", name, code, errOut.String())
 		}
 	}
@@ -84,7 +87,6 @@ func TestTabReopenAndClosedHelp(t *testing.T) {
 		if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), "inout tab closed") {
 			t.Errorf("%v: help:\n%s", args, out.String())
 		}
-		// Neither takes flags beyond --help, so every flag listed is --help.
 		for _, f := range tabUsages[args[0]].flags {
 			if !strings.Contains(out.String(), f.label()) {
 				t.Errorf("%v: help has no %q", args, f.label())
@@ -105,19 +107,30 @@ func TestTabClosedLists(t *testing.T) {
 		today = now
 	}
 	reply := `[{"id":"a","name":"deploy","emoji":"🔧","kind":"shell","cwd":"` + homeDir(t) + `/inout","at":` +
-		itoa(today.UnixMilli()) + `},{"id":"b","name":"logs","kind":"shell","cwd":"/var/log","at":` +
+		itoa(today.UnixMilli()) + `,"reason":"closed from the window"},{"id":"b","name":"logs","kind":"shell","cwd":"/var/log","at":` +
 		itoa(time.Date(2026, 1, 2, 8, 0, 0, 0, time.Local).UnixMilli()) + `}]`
 	calls := answeringJSON(t, reply)
 	var out, errOut bytes.Buffer
 	if code := Tab([]string{"closed"}, &out, &errOut, inTab); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
-	want := "0  " + today.Format("15:04") + "  🔧 deploy  ~/inout\n" +
-		"1  02 Jan  logs  /var/log\n"
+	want := "0  " + today.Format("15:04") + "  🔧 deploy  ~/inout  closed from the window\n" +
+		"1  02 Jan 08:00  logs  /var/log\n"
 	if out.String() != want {
 		t.Fatalf("stdout\n%s\nwant\n%s", out.String(), want)
 	}
-	if len(*calls) != 1 || (*calls)[0].op != "closed-tabs" {
+	if len(*calls) != 1 || (*calls)[0].op != "closed-tabs" || string((*calls)[0].args) != "{}" {
+		t.Fatalf("calls %+v", *calls)
+	}
+
+	// With --all, the ids to reopen by.
+	calls = answeringJSON(t, reply)
+	out.Reset()
+	if code := Tab([]string{"closed", "--all"}, &out, &errOut, inTab); code != 0 ||
+		!strings.HasPrefix(out.String(), "a  ") || !strings.Contains(out.String(), "\nb  02 Jan 08:00  logs") {
+		t.Fatalf("--all: exit %d, %q", code, out.String())
+	}
+	if string((*calls)[0].args) != `{"all":true}` {
 		t.Fatalf("calls %+v", *calls)
 	}
 

@@ -189,6 +189,10 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		now := time.Now()
 		was := claudeState(en.tab.Record)
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
+		en.claudeEnd = nil
+		if effect.Ended {
+			en.claudeEnd = &claudeEnd{how: sessionEnded(e.Reason), byUser: effect.EndedByUser, program: pid == o.program}
+		}
 		if c := en.tab.Record.Claude; c != nil && line >= 0 && !effect.Ended {
 			c.Prompts = keepPrompt(c.Prompts, line, dropped)
 			changed = true
@@ -442,6 +446,7 @@ func (ts *Tabs) checkClaudesOnce() bool {
 				return false // a hook moved it on meanwhile
 			}
 			endClaude(r, r.Claude.ID, false)
+			ts.tabs[c.id].claudeEnd = &claudeEnd{how: claudeGone, program: c.pid == c.o.program}
 			after, ended = cloneRecord(*r), true
 			return true
 		})

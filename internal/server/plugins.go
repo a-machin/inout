@@ -705,7 +705,7 @@ func (s *Server) registerPluginMethods() {
 			}
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: fmt.Sprintf("tab %s wasn't opened by this plugin", where)}
 		}
-		s.tabs.Close(p.Tab)
+		s.tabs.CloseFor(p.Tab, "closed by the "+c.Plugin+" plugin")
 		return nil, nil
 	}
 }

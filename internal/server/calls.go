@@ -226,7 +226,7 @@ func (s *Server) registerMCPCalls() {
 		if _, err := s.touch("close-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
-		s.tabs.Close(a.ID)
+		s.tabs.CloseFor(a.ID, s.closedBy(caller))
 		return "ok", nil
 	}
 	s.calls["read-tab"] = func(caller string, raw json.RawMessage) (any, error) {
