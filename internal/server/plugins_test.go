@@ -1000,7 +1000,15 @@ func TestDecorateFlood(t *testing.T) {
 	}
 	id := tab.Record.ID
 	eventually(t, 5*time.Second, "tab/opened", func() bool { return len(heard(msgs, "tab/opened")) == 1 })
-	time.Sleep(500 * time.Millisecond) // the tab's own changes (its repo, its colour) settle
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "the tab's program and folder to be looked up", func() bool {
+		tab := ts.Get(id)
+		return tab.Command != "" && tab.NotGit && tab.Record.Cwd == real && tab.Record.Repo == real
+	})
+	time.Sleep(500 * time.Millisecond) // the plugin hears of the tab's own changes
 	changedBefore := len(heard(msgs, "tab/changed"))
 
 	// Watch the idle window's queue all through the flood.

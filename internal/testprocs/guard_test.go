@@ -67,6 +67,9 @@ func TestGuard(t *testing.T) {
 				timeout = "1s"
 			}
 			child := exec.Command(os.Args[0], "-test.run=^TestGuardChild$", "-test.timeout="+timeout)
+			if how == "interrupted" { // though started as a shell starts a job in the background
+				child = exec.Command("/bin/sh", append([]string{"-c", `trap '' INT; exec "$0" "$@"`}, child.Args...)...)
+			}
 			child.Env = append(os.Environ(), guardChildEnv+"="+how)
 			out, err := child.StdoutPipe()
 			if err != nil {
