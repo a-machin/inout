@@ -89,8 +89,9 @@ func (msg changesLoaded) apply() {
 	f.moved = true
 }
 
-// gitFile is a file git says has changed.
-type gitFile struct{ code, path, short string }
+// gitFile is a file git says has changed: its code, its path, its path from
+// its checkout, and the checkout's name.
+type gitFile struct{ code, path, short, in string }
 
 // gitAnswer is what git says of the page's checkouts.
 type gitAnswer struct {
@@ -201,6 +202,8 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 	home := m.home
 	f.git = gitAnswer{asking: len(dirs) > 0}
 	git = func() tea.Msg {
+		m.gits.Add(1)
+		defer m.gits.Add(-1)
 		return changesGit{f, ctx, askGit(ctx, checkouts(dirs), home)}
 	}
 	edits = func() tea.Msg {
@@ -258,6 +261,20 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 		return msg
 	}
 	return edits, git
+}
+
+// Left is called once the window's program has ended. The git a Changes page
+// has running would go on after it, so this stops it and waits a moment for it
+// to go.
+func (m *Model) Left() {
+	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
+		if c, ok := f.(*changesFloat); ok {
+			c.Closed(m)
+		}
+	}
+	for end := time.Now().Add(time.Second); m.gits.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // relTo is path from root, when it's inside it.
@@ -323,7 +340,7 @@ func askGit(ctx context.Context, roots []string, home string) (a gitAnswer) {
 			if strings.ContainsAny(code, "RC") {
 				i++ // the name it had follows
 			}
-			a.files = append(a.files, gitFile{strings.TrimSpace(code), filepath.Join(root, path), path})
+			a.files = append(a.files, gitFile{strings.TrimSpace(code), filepath.Join(root, path), path, cleanWhole(filepath.Base(root))})
 		}
 	}
 	return a
@@ -332,10 +349,16 @@ func askGit(ctx context.Context, roots []string, home string) (a gitAnswer) {
 // unrecorded is git's part of the page: the changed files no edit is of, and
 // what git hasn't said.
 func (f *changesFloat) unrecorded() (files, notes []string) {
+	several := slices.ContainsFunc(f.git.files, func(g gitFile) bool { return g.in != f.git.files[0].in })
 	for _, g := range f.git.files {
-		if !f.recorded[g.path] && len(files) < maxUnrecorded {
-			files = append(files, fmt.Sprintf("%2s %s", g.code, cleanWhole(g.short)))
+		if f.recorded[g.path] || len(files) == maxUnrecorded {
+			continue
 		}
+		line := fmt.Sprintf("%2s %s", g.code, cleanWhole(g.short))
+		if several {
+			line += " · " + g.in
+		}
+		files = append(files, line)
 	}
 	if f.git.asking {
 		notes = append(notes, "Asking git…")
@@ -625,7 +648,7 @@ func (f *changesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	if !ok {
 		return m.nav.Pending(), nil
 	}
-	_, page := f.size(m)
+	w, page := f.size(m)
 	switch move {
 	case keys.Down:
 		f.step(m, n)
@@ -642,8 +665,9 @@ func (f *changesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		f.top = 0
 	case keys.Bottom:
 		if len(shown) > 0 {
-			s.pick, f.moved = editKey(shown[len(shown)-1].Event), true
+			s.pick = editKey(shown[len(shown)-1].Event)
 		}
+		f.top = len(f.list(m, w)) // git's part is after the last edit
 	default:
 		return false, nil
 	}
@@ -697,10 +721,14 @@ func (f *changesFloat) View(m *Model, w, h int) string {
 	if f.busy {
 		return m.frameBox(title, "", w, h, " "+muted.Render("Reading local transcripts…"), true)
 	}
-	count := plural(len(f.shown(m)), "edit") + " "
-	head := muted.Render(" / Filter by file, session or branch  ·  " + f.status)
+	count := " " + plural(len(f.shown(m)), "edit") + " "
+	status := f.status
+	if len(f.git.failed) > 0 {
+		status = "git didn't answer · " + status // its own line is below the edits
+	}
+	head := muted.Render(" / Filter by file, session or branch  ·  " + status)
 	if s.query != "" {
-		head = accent.Render(" / "+cleanWhole(s.query)) + muted.Render("  ·  "+f.status)
+		head = accent.Render(" / "+cleanWhole(s.query)) + muted.Render("  ·  "+status)
 	}
 	if f.filter != nil {
 		r, p := []rune(f.filter.Value()), f.filter.Cursor()

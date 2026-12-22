@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -203,7 +204,7 @@ func TestChangesDoesNotWaitForGit(t *testing.T) {
 
 	h.update(git())
 	got := h.plain()
-	inTurn(t, got, "alpha.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "git didn't answer for notes · r to retry")
+	inTurn(t, got, "git didn't answer · Claude sessions in open tabs", "alpha.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "git didn't answer for notes · r to retry")
 	if strings.Contains(got, "Asking git…") {
 		t.Fatalf("still asking:\n%s", got)
 	}
@@ -228,6 +229,56 @@ func TestChangesStopsGitWithThePage(t *testing.T) {
 			t.Fatalf("%s: the stopped git's answer shows:\n%s", key, h.plain())
 		}
 	}
+}
+
+// At 80 columns the line at the top still says git didn't answer, and the end
+// key goes past the last edit to git's part.
+func TestChangesOnASmallWindow(t *testing.T) {
+	h := changesWindow(t)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	f := changesPageOf(h)
+	for i := range 30 {
+		f.git.files = append(f.git.files, gitFile{"??", fmt.Sprint("/r/", i), fmt.Sprintf("new%d.md", i), "r"})
+	}
+	f.git.failed = []string{"notes"}
+	inTurn(t, h.plain(), "git didn't answer", " 3 edits")
+	if strings.Contains(h.plain(), "new29.md") {
+		t.Fatal("the end shows already")
+	}
+	h.press("G")
+	inTurn(t, h.plain(), "new29.md", "git didn't answer for notes")
+}
+
+// With more than one checkout, each of git's files says which it's in.
+func TestChangesNamesTheCheckoutOfAFile(t *testing.T) {
+	f := &changesFloat{git: gitAnswer{files: []gitFile{{"??", "/r/one/new.md", "new.md", "one"}, {"M", "/r/two/new.md", "new.md", "two"}}}}
+	if files, _ := f.unrecorded(); !slices.Equal(files, []string{"?? new.md · one", " M new.md · two"}) {
+		t.Fatalf("%q", files)
+	}
+	f.git.files = f.git.files[:1]
+	if files, _ := f.unrecorded(); !slices.Equal(files, []string{"?? new.md"}) {
+		t.Fatalf("%q", files)
+	}
+}
+
+// Leaving InOut stops it too, before the program ends.
+func TestLeavingStopsChangesGit(t *testing.T) {
+	h := changesWindow(t)
+	slowGit(t, h)
+	git := loadEdits(t, h)
+	done := make(chan tea.Msg, 1)
+	go func() { done <- git() }()
+	for i := 0; h.m.gits.Load() == 0; i++ {
+		if i > 1000 {
+			t.Fatal("git never started")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.m.Left()
+	if n := h.m.gits.Load(); n != 0 {
+		t.Fatalf("%d still running", n)
+	}
+	<-done
 }
 
 // In the home folder, as a checkout, git isn't asked for the files it doesn't

@@ -7,6 +7,7 @@ import (
 	"context"
 	"log"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -303,6 +304,7 @@ type Model struct {
 	overviewFilter int // the overview's filter, kept while the window lives
 
 	changes map[string]*changesState // each project's Changes page as A left it
+	gits    atomic.Int32             // the gits Changes has running
 
 	reviewFrom string // where going to what needs A started, "" for nowhere
 
