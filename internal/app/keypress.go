@@ -58,7 +58,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.pickerKey(k)
 		return nil
 	case modePluginList:
-		m.pluginListKey(k)
+		m.pluginListKey(k, msg.Text)
 		return nil
 	case modeSettings:
 		return m.settingsKey(k, msg.Text)
