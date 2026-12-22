@@ -59,12 +59,29 @@ func TestFindURLs(t *testing.T) {
 	}
 }
 
+func TestClassifyPullRequestsOnAnyHost(t *testing.T) {
+	for url, want := range map[string]Kind{
+		"https://acme.ghe.com/acme/app/pull/114":         PR,
+		"https://git.example.com/acme/app/pull/8/files": PR,
+		"https://git.example.com/acme/app/pull/new":     Web, // not a number
+		"https://git.example.com/acme/pull/8":           Web, // no repository
+		"https://git.example.com/a/b/c/pull/8":          Web,
+	} {
+		if got := Classify(url); got != want {
+			t.Errorf("Classify(%q) = %s, want %s", url, got, want)
+		}
+	}
+}
+
 func TestShort(t *testing.T) {
 	cases := []struct {
 		l    Link
 		want string
 	}{
 		{Link{"https://github.com/example/inout/pull/41", PR, 0}, "example/inout #41"},
+		// GitHub Enterprise, on ghe.com or a company's own server.
+		{Link{"https://acme.ghe.com/acme/app/pull/114", PR, 0}, "acme/app #114"},
+		{Link{"https://git.example.com/acme/app/pull/8", PR, 0}, "acme/app #8"},
 		{Link{"https://gitlab.com/g/r/-/merge_requests/12", PR, 0}, "g/r !12"},
 		{Link{"https://claude.ai/artifact/" + id, Artifact, 0}, "claude.ai artifact 0f3a9c1e"},
 		{Link{"https://claude.ai/public/artifacts/" + id, Artifact, 0}, "claude.ai artifact 0f3a9c1e"},

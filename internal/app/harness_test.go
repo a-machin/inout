@@ -520,3 +520,23 @@ func TestTerminalNoteGoesUnderAFloat(t *testing.T) {
 		t.Fatal("the note didn't come back")
 	}
 }
+
+// A key after the prefix that does nothing says so, rather than the menu
+// just closing. Esc is how you let go of the prefix, so it stays quiet.
+func TestUnboundKeyAfterPrefixSaysSo(t *testing.T) {
+	h := mainWindow(t, "")
+	h.m.focused = "loose"
+	h.srv.take()
+	h.press("ctrl+b", "alt+space")
+	h.srv.none(t, protocol.TypeHarness)
+	if h.m.mode != modeTab {
+		t.Errorf("mode %v, want back to the tab", h.m.mode)
+	}
+	if want := "Prefix then alt+space does nothing"; h.m.notice != want {
+		t.Errorf("notice %q, want %q", h.m.notice, want)
+	}
+	h.press("ctrl+b", "esc")
+	if h.m.mode != modeTab || h.m.notice != "" {
+		t.Errorf("prefix then esc: mode %v, notice %q; want back to the tab, no notice", h.m.mode, h.m.notice)
+	}
+}

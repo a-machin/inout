@@ -158,7 +158,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab, msg.Focused)
 	case protocol.TypeUncover:
-		m.uncovered(msg.Tab)
+		m.uncovered(msg.Tab, msg.Input)
 	case protocol.TypeShell:
 		m.shellFromServer(msg.Tab)
 	case protocol.TypeEscUsed:

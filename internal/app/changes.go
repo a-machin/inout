@@ -26,11 +26,13 @@ import (
 const (
 	// splitFrom is the narrowest page that shows a patch in two columns.
 	splitFrom = 90
-	// gitWait is how long git may take over a checkout's status.
-	gitWait = 2 * time.Second
 	// maxUnrecorded is the most lines of git's status listed.
 	maxUnrecorded = 200
 )
+
+// gitWait is how long git may take over a checkout's status. The page shows
+// nothing until then, so it's short. Tests give it longer.
+var gitWait = 2 * time.Second
 
 // changeEntry is one recorded edit.
 type changeEntry struct {

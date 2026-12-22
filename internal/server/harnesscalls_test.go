@@ -763,7 +763,7 @@ func TestHarnessHistory(t *testing.T) {
 		entry("user", "2026-12-01T09:00:00Z", "What's happening with AB-616?"),
 		entry("assistant", "2026-12-01T09:00:05Z", []any{
 			map[string]any{"type": "thinking", "thinking": "ab-616 is in the thinking"},
-			map[string]any{"type": "text", "text": "Nothing yet.\nSD-616 has two sessions waiting."},
+			map[string]any{"type": "text", "text": "Nothing yet.\nAB-616 has two sessions waiting."},
 		}),
 		entry("user", "2026-12-01T09:01:00Z", []any{map[string]any{"type": "tool_result", "content": "AB-616 tool output"}}))
 	write("new", now.Add(-time.Hour), entry("user", "2026-12-03T10:00:00Z", "Archive ab-616 please"))

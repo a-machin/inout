@@ -101,7 +101,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Errorf("the global tab's environment:\n%s", env)
 	}
 	if env := readSoon(t, filepath.Join(paths.PluginData("fake"), "env-here")); !strings.Contains(env, "INOUT_SPACE_SCOPE=project\n") ||
-		!strings.Contains(env, "INOUT_SPACE_PROJECT=sd-") || !strings.Contains(env, "INOUT_SPACE_DIR="+paths.ProjectDir("sd-")) {
+		!strings.Contains(env, "INOUT_SPACE_PROJECT=ab-") || !strings.Contains(env, "INOUT_SPACE_DIR="+paths.ProjectDir("ab-")) {
 		t.Errorf("the project tab's environment:\n%s", env)
 	}
 

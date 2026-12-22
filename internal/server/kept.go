@@ -93,6 +93,20 @@ func (l *keptList[T]) remove(match func(e T) bool) {
 	}
 }
 
+// change has do change every entry match says yes to.
+func (l *keptList[T]) change(match func(e T) bool, do func(e *T)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	next := slices.Clone(l.entries)
+	for i := range next {
+		if match(next[i]) {
+			do(&next[i])
+		}
+	}
+	l.entries = next
+	l.changedLocked()
+}
+
 // loan is an entry taken off the list while something is done with it.
 type loan[T any] struct {
 	at int

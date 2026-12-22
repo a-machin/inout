@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/clipboard"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 const (
@@ -67,6 +68,8 @@ type (
 	// can end for it yet.
 	hangUpMsg struct{}
 	endMsg    struct{}
+	// typedLineMsg is how typing a line into the session went.
+	typedLineMsg struct{ err error }
 )
 
 // note is one tab's text and cursor.
@@ -176,21 +179,23 @@ func (n *note) set(text string) {
 
 // Model is the notes editor.
 type Model struct {
-	files  Files
-	tabs   [2]*note
-	cur    int // the tab shown
-	w, h   int
-	gen    int  // the last change's number; a save tick for an older one is stale
-	asked  bool // the first read has come back
-	now    func() time.Time
-	hung   time.Time          // when the tab began to close, zero while it's open
-	typed  time.Time          // when a key or a paste last came
-	copy   func(string) error // puts text on the clipboard
-	notice string             // what came of the last copy, for the footer
-	edge   int                // which way a drag scrolls, 0 for not
-	edgeX  int                // the pointer's column then
-	edging bool               // there's an edgeMsg to come
-	chose  bool               // the tab to show is settled: the last editor's, or one A has gone to
+	files Files
+	tabs  [2]*note
+	cur   int // the tab shown
+	w, h  int
+	gen   int  // the last change's number; a save tick for an older one is stale
+	asked bool // the first read has come back
+	now   func() time.Time
+	hung  time.Time          // when the tab began to close, zero while it's open
+	typed time.Time          // when a key or a paste last came
+	copy  func(string) error // puts text on the clipboard
+	// typeLine types a line into the session behind the notes, not sending it.
+	typeLine func(string) error
+	notice   string // what came of the last copy, for the footer
+	edge     int    // which way a drag scrolls, 0 for not
+	edgeX    int    // the pointer's column then
+	edging   bool   // there's an edgeMsg to come
+	chose    bool   // the tab to show is settled: the last editor's, or one A has gone to
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -227,6 +232,11 @@ func (m *Model) read() tea.Cmd {
 		}
 		return r
 	}
+}
+
+// Hints is the one key the notes have that isn't an editor's.
+func (m *Model) Hints() []protocol.TabHint {
+	return []protocol.TabHint{{Key: "^⏎", Label: "type line in session", Press: "ctrl+enter"}}
 }
 
 func (m *Model) pollTick() tea.Cmd {
@@ -299,6 +309,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = m.letGo()
 	case edgeMsg:
 		cmd = m.scrollEdge()
+	case typedLineMsg:
+		m.notice = ""
+		if msg.err != nil {
+			m.notice = msg.err.Error()
+		}
 	case copiedMsg:
 		m.copied(msg)
 	case tea.MouseWheelMsg:
@@ -544,6 +559,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return tea.Quit
 	case "tab":
 		m.cur, m.chose = 1-m.cur, true
+	case "ctrl+enter":
+		if m.typeLine == nil {
+			return nil
+		}
+		typeLine, text := m.typeLine, string(line)
+		return func() tea.Msg { return typedLineMsg{typeLine(text)} }
 	case "left":
 		if n.col > 0 {
 			n.col, _ = glyphAt(line, n.col-1)
