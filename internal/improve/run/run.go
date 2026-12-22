@@ -31,6 +31,9 @@ const (
 	Every = time.Minute
 	// digestsKept is how many runs keep their digest, which quotes the user.
 	digestsKept = 8
+	// shutLimit is how long a session's tab is closed before its run fails:
+	// time to reopen one closed by mistake.
+	shutLimit = 10 * time.Minute
 	// slowStart is how long a session can take to begin before the user is
 	// told to look at it.
 	slowStart = 5 * time.Minute
@@ -67,12 +70,13 @@ type Runner struct {
 
 	mu sync.Mutex // held for a whole Tick or Start, so there is one run at a time
 
-	// How long the session has been quiet, counted while watching it.
+	// What has been counted while watching the session in quietTab. How long
+	// it has been quiet is in last-run.json, as Seen.Quiet.
 	quietTab string
-	quiet    time.Duration
 	changed  time.Time
 	ticked   time.Time
 	stuck    time.Duration // how long it has been open without beginning
+	shut     time.Duration // how long its tab has been closed
 	unread   int           // looks in a row at a run.json that couldn't be read
 }
 
@@ -106,7 +110,7 @@ func (r *Runner) Tick(ctx context.Context) {
 			return
 		}
 		waits = "Weekly improvements: run " + l.Current.ID + " is still going, so no new run. Look at " + sessionKey(l.Current.ID) +
-			" in the " + ProjectName + " project: it may be waiting for you. Closing its tab gives up on it"
+			" in the " + ProjectName + " project: it may be waiting for you. Closing its tab gives up on it, ten minutes later"
 	case improve.Ready:
 		waits = "Weekly improvements: last week's changes are still waiting, so no new run. " + set.Prefix + " i"
 	}
@@ -232,15 +236,18 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		// start holds the lock while it digests, so nobody is.
 		why = "InOut stopped while it was reading the week's transcripts"
 	case improve.Analysing:
-		if tab.Begun && !l.Current.Begun {
+		before := l.Current
+		if tab.Begun {
 			// Remembered, as InOut forgets it when a Mac restart ends the
 			// session, which then comes back with nothing to do.
 			l.Current.Begun = true
+		}
+		r.watch(run.Session.Tab, tab, &l.Current, now)
+		if l.Current != before {
 			if err := l.save(); err != nil {
 				return err
 			}
 		}
-		r.watch(run.Session.Tab, tab, l.Current.Begun, now)
 		stuck := l.Current.Stuck
 		if stuck.IsZero() && r.stuck >= slowStart {
 			// Remembered, so that restarting InOut doesn't start the day
@@ -253,7 +260,9 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 				run.Session.Key + " in the " + ProjectName + " project")
 		}
 		switch {
-		case r.quiet >= quietLimit:
+		case r.shut >= shutLimit:
+			why = "its tab was closed"
+		case l.Current.Quiet >= quietLimit:
 			why = "its session did nothing for two hours"
 		case !l.Current.Begun && !stuck.IsZero() && now.Sub(stuck) >= neverBegan:
 			why = "its session never began"
@@ -327,23 +336,33 @@ func (r *Runner) again(l Last, now time.Time, set settings.Settings) string {
 	return ""
 }
 
-// watch counts how long session tab, which is as t says, has done nothing
-// (quiet), or been open without beginning (stuck), while this server was
-// watching. Time the machine was asleep, or InOut wasn't running, isn't
-// counted, and a session waiting on the user isn't quiet.
-func (r *Runner) watch(tab string, t Tab, begun bool, now time.Time) {
+// watch counts how long the session seen is of, in tab and as t says, has done
+// nothing (seen.Quiet), been open without beginning (stuck) or been closed
+// (shut), while a server was watching. Time the machine was asleep, or InOut
+// wasn't running, isn't counted, and a session waiting on the user isn't quiet.
+func (r *Runner) watch(tab string, t Tab, seen *Seen, now time.Time) {
 	passed := min(max(now.Sub(r.ticked), 0), Every)
 	if tab != r.quietTab {
-		r.quiet, r.stuck = 0, 0
+		if r.quietTab != "" { // else this server has only just started
+			seen.Quiet = 0
+		}
+		r.stuck, r.shut, r.changed = 0, 0, time.Time{}
+	}
+	if t.Open {
+		r.shut = 0
+	} else {
+		r.shut += passed
 	}
 	switch {
-	case t.Open && !begun:
-		r.quiet = 0
+	case t.Open && !seen.Begun:
+		seen.Quiet = 0
 		r.stuck += passed
+	case t.Working && r.changed.IsZero():
+		// Its screen's first look, so there's no telling whether it changes.
 	case t.Waiting || t.Working && !t.Changed.Equal(r.changed):
-		r.quiet = 0
+		seen.Quiet = 0
 	default:
-		r.quiet += passed
+		seen.Quiet += passed
 	}
 	r.quietTab, r.changed, r.ticked = tab, t.Changed, now
 }

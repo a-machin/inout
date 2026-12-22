@@ -214,6 +214,13 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 	id = s.tabs.record.Now(id)
 	tab := s.tabs.Get(id)
 	if tab == nil {
+		// One still to be brought back, or out of reach until the next start,
+		// isn't closed. What its Claude was last doing may no longer be so.
+		for _, r := range s.tabs.allRecords() {
+			if r.ID == id && !r.Closing {
+				return weekly.Tab{Open: true, ID: id, Begun: r.Claude != nil && r.Claude.LastPrompt != ""}
+			}
+		}
 		return weekly.Tab{}
 	}
 	t := weekly.Tab{Open: true, ID: id, Changed: tab.LastOutput}

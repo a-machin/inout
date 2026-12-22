@@ -65,6 +65,9 @@ type Seen struct {
 	Begun bool   `json:"begun,omitempty"` // its session has started work
 	// Stuck is when the user was told its session hasn't begun.
 	Stuck time.Time `json:"stuck,omitzero"`
+	// Quiet is how long its session has done nothing, in nanoseconds, so that
+	// restarting InOut doesn't start the count again.
+	Quiet time.Duration `json:"quiet,omitempty"`
 }
 
 // tryAgain is how long after a run that failed the next try comes.

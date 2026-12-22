@@ -627,7 +627,11 @@ func TestOnlyBlockedChangesAreSaid(t *testing.T) {
 	git(t, tree, "add", "-Af")
 	git(t, tree, "commit", "-qm", "A file InOut won't take")
 	put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"), "## Highlights\n- x\n\n## Changes\n- `.claude/skills/x/my-token.md` hunk 1: x\n")
-	if _, err := Ready(context.Background(), id, w.now); err != nil {
+	if _, err := Ready(context.Background(), id, w.now); err == nil || !strings.Contains(err.Error(), "my-token.md: its name looks like a secret") {
+		t.Fatal(err)
+	}
+	// One can still get there: the list of tracked files can change later.
+	if err := improve.UpdateRun(context.Background(), id, func(r *improve.Run) error { r.State = improve.Applied; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	w.tick()
@@ -666,12 +670,6 @@ func TestReadyAgainAfterEverythingIsAnswered(t *testing.T) {
 	const id = "2026-W52"
 	w := started(t)
 	propose(t, id)
-	tree := filepath.Join(paths.ImprovementRun(id), "tree")
-	put(t, filepath.Join(tree, ".claude/skills/x/my-token.md"), "x\n")
-	git(t, tree, "add", "-Af")
-	git(t, tree, "commit", "-qm", "A file InOut won't take")
-	put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"),
-		strings.Replace(goodSummary, "\n\n## Not", "\n- `.claude/skills/x/my-token.md` hunk 1: x\n\n## Not", 1))
 	if n, err := Ready(context.Background(), id, w.now); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
@@ -852,4 +850,68 @@ func TestAReopenedSessionIsFollowedUnderItsNewID(t *testing.T) {
 	if r := w.run(id); r.State != improve.Ready {
 		t.Fatalf("%+v", r)
 	}
+}
+
+func TestAClosedSessionIsGivenUpInMinutes(t *testing.T) {
+	const id = "2026-W52"
+	w := started(t)
+	w.tick()
+	w.tab = Tab{}
+	w.pass(9 * time.Minute)
+	if s := w.run(id).State; s != improve.Analysing {
+		t.Fatalf("too soon: %s", s)
+	}
+	// Reopened in time, it's as if it never closed.
+	w.tab = Tab{Open: true, ID: "t2", Begun: true, Working: true, Changed: w.now}
+	w.tick()
+	w.tab = Tab{}
+	w.pass(9 * time.Minute)
+	if s := w.run(id).State; s != improve.Analysing {
+		t.Fatalf("the ten minutes didn't start again: %s", s)
+	}
+	w.pass(2 * time.Minute)
+	if r := w.run(id); r.State != improve.Failed || r.Error != "its tab was closed" {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := w.Start(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestartsDontKeepAQuietSessionAlive(t *testing.T) {
+	const id = "2026-W52"
+	for name, tab := range map[string]Tab{
+		"idle": {Open: true, Begun: true},
+		"hung": {Open: true, Begun: true, Working: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := started(t)
+			w.tab = tab
+			w.tab.Changed = w.now
+			w.pass(100 * time.Minute)
+			if s := w.run(id).State; s != improve.Analysing {
+				t.Fatalf("too soon: %s", s)
+			}
+			w.restart()
+			w.tab.Changed = w.now // it's when this server opened the tab
+			w.pass(25 * time.Minute)
+			if r := w.run(id); r.State != improve.Failed || r.Error != "its session did nothing for two hours" {
+				t.Fatalf("%+v", r)
+			}
+		})
+	}
+	t.Run("working again", func(t *testing.T) {
+		w := started(t)
+		w.tab.Working = false
+		w.pass(115 * time.Minute)
+		w.restart()
+		w.tab.Working = true
+		for range 60 {
+			w.tab.Changed = w.now
+			w.pass(time.Minute)
+		}
+		if s := w.run(id).State; s != improve.Analysing {
+			t.Fatal(s)
+		}
+	})
 }

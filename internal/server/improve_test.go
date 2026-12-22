@@ -13,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/improve"
 	weekly "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // improveServer is a server with projects and a made-up home folder.
@@ -172,6 +173,32 @@ func TestAReopenedImproverIsFound(t *testing.T) {
 	ts.mu.Unlock()
 	srv.closeImprover(s.Tab)
 	eventually(t, 5*time.Second, "the reopened session to close", func() bool { return ts.Get(now) == nil })
+}
+
+// A start brings tabs back over minutes, and one may be out of reach until the
+// next: neither is closed.
+func TestAnImproverStillComingBackIsOpen(t *testing.T) {
+	srv, ts, _, _ := improveServer(t)
+	ts.mu.Lock()
+	ts.pending["back"] = store.TabRecord{ID: "back", Kind: "claude", Claude: &claude.Session{State: claude.NeedsYou, LastPrompt: "hello"}}
+	ts.heldAside["aside"] = store.TabRecord{ID: "aside", Kind: "claude"}
+	ts.pending["going"] = store.TabRecord{ID: "going", Kind: "claude", Closing: true}
+	ts.mu.Unlock()
+	t.Cleanup(func() {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		clear(ts.pending)
+		clear(ts.heldAside)
+	})
+	if l := srv.lookImprover("back"); !l.Open || !l.Begun || l.Waiting {
+		t.Errorf("being brought back: %+v", l)
+	}
+	if l := srv.lookImprover("aside"); !l.Open {
+		t.Errorf("out of reach: %+v", l)
+	}
+	if l := srv.lookImprover("going"); l.Open {
+		t.Errorf("closed as it was brought back: %+v", l)
+	}
 }
 
 func TestImproveCommitsHandEdits(t *testing.T) {
