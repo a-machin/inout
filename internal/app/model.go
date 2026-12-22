@@ -591,13 +591,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
 			}
+			if p, is := f.(*spaceFloat); is && p.was {
+				return false // it's asked for again below
+			}
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
 		if f := m.openPanelFloat(); f != nil {
 			// A per-window panel's tab belonged to the old connection. The
 			// float waits for the tab the new server names.
-			f.tab = ""
+			f.tab, f.was = "", true
 		}
 		m.dropHeld()
 		m.leaveCopy()

@@ -51,6 +51,7 @@ type spaceFloat struct {
 	owner    string // the tab it belongs to
 	ask      string // the id of the new message that asked for it, "" when it was there
 	kind     spaceKind
+	was      bool // a panel that had its tab before the window connected again, and waits for the new one
 	title    string
 	closeKey string    // its command's key as the bottom bar writes keys, "" for none
 	size     Rect      // W and H are the terminal a popover asks for
