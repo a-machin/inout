@@ -23,12 +23,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.link == linkUnreachable && k == "q" {
 			return tea.Quit
 		}
+		m.typedOffline(msg)
 		return nil
 	}
-	if !m.opensAnew(k) && m.typingStopped() {
+	if !m.opensAnew(k) && m.typingStopped(msg) {
 		return nil
 	}
-	m.stoppedAt = time.Time{}
+	m.typeAnew()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	m.notice = ""
 	m.typedAway() // until the key turns out to be typing

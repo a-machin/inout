@@ -44,7 +44,7 @@ func (p *popup) message(open bool) protocol.Message {
 	m := protocol.Message{Type: protocol.TypePopup, ID: p.id, Tab: p.tab}
 	if open {
 		m.Name, m.Text, m.Choices, m.Open = p.title, p.body, slices.Clone(p.choices), true
-		m.Typing = p.typing != nil
+		m.Typing, m.Plugin = p.typing != nil, p.plugin
 	}
 	return m
 }

@@ -620,6 +620,14 @@ func TestNotesCountAsTyping(t *testing.T) {
 			step(typingFor)
 			h.m.typingTicking = false
 			h.update(typingOverMsg{})
+			if name == "an agent's goto to a shell" {
+				// What's in the notes is never sent, so it waits for them to close.
+				if c.is(h) {
+					t.Fatal("it took the place of the notes A typed in")
+				}
+				h.m.CloseFloat()
+				h.update(nil)
+			}
 			if !c.is(h) {
 				t.Fatalf("it didn't come once A had stopped: mode %v, %v open", h.m.mode, h.m.OpenFloatNow())
 			}

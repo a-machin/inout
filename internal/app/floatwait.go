@@ -114,8 +114,10 @@ func (m *Model) syncPluginFloat() {
 	owner := m.spaceOwner()
 	opens := func(w protocol.Message) bool {
 		switch w.Type {
-		case protocol.TypePanel, protocol.TypeShell:
+		case protocol.TypePanel:
 			return true
+		case protocol.TypeShell:
+			return !m.midLine()
 		case protocol.TypeOpenSpace:
 			return m.looksAt(w.Tab)
 		}
@@ -126,6 +128,7 @@ func (m *Model) syncPluginFloat() {
 			continue
 		}
 		m.pluginFloats = slices.DeleteFunc(m.pluginFloats, opens)
+		had := m.asking()
 		switch w.Type {
 		case protocol.TypePanel:
 			m.openPanel(w.Name, "") // the server answers with its tab
@@ -136,6 +139,7 @@ func (m *Model) syncPluginFloat() {
 		default:
 			m.showSpace(m.floats[tabIndex(m.floats, w.Tab)])
 		}
+		m.floatItself(w, had)
 		return
 	}
 }

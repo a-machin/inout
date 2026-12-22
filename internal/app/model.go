@@ -256,6 +256,9 @@ type Model struct {
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
+	stopTicking   bool                // stopOverMsg is on its way
+	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
+	halfTyped     halfTyped           // the float an agent's goto leaves up
 	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
 	closing       map[string]bool     // the tabs A has asked to have closed
 
@@ -405,7 +408,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
-	typed := m.typingTick()
+	typed := tea.Batch(m.typingTick(), m.stopTick())
 	m.settleSide() // before what follows focus and the show
 	format := m.formatSide()
 	m.sideGone(was)
@@ -490,7 +493,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:
-		case m.typingStopped():
+			m.typedOffline(msg)
+		case m.typingStopped(msg):
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
@@ -660,6 +664,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
+	case stopOverMsg:
+		m.stopOver()
 	case searchFollowMsg:
 		return m.searchFollow(msg)
 	case popupMsg:
@@ -699,6 +705,9 @@ func (m *Model) send(msg protocol.Message) {
 	if err := m.srv.Send(msg); err != nil {
 		// The connection is going; Messages closing brings the reconnect.
 		log.Printf("app: sending %s: %v", msg.Type, err)
+		if (msg.Type == protocol.TypeKey || msg.Type == protocol.TypePaste) && m.listed(msg.Tab) && tabIndex(m.panelTabs, msg.Tab) < 0 {
+			m.holdBack(msg) // for the next server
+		}
 	}
 }
 
@@ -894,6 +903,7 @@ func (m *Model) showUnder() {
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
 	m.typedAway()
+	m.halfTyped = halfTyped{} // A means to leave it
 	m.settled()
 	m.movedUnder(id) // over this very tab too, which setFocus leaves as it is
 	m.setFocus(id)

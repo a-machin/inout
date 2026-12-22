@@ -23,9 +23,9 @@ func (m *Model) comesBack(id string) bool {
 }
 
 // isReturning reports whether tab id can't be sent a key yet: it's still to be
-// brought back, or may be, with a new server's list still to come.
+// brought back, or may be, with a new server or its list still to come.
 func (m *Model) isReturning(id string) bool {
-	return m.unlisted && (m.isTab(id) || tabIndex(m.floats, id) >= 0) || m.comesBack(id)
+	return (m.unlisted || m.link == linkReconnecting) && (m.isTab(id) || tabIndex(m.floats, id) >= 0) || m.comesBack(id)
 }
 
 // toTab sends msg, a key or a paste, to tab id, or holds it until the tab is
@@ -40,10 +40,15 @@ func (m *Model) toTab(id string, msg protocol.Message) {
 		m.keepNote(t.ProjectID, "", msg)
 		return
 	}
-	if m.openTabFloat() != nil && m.termID() == id {
+	if m.link == linkUp && m.openTabFloat() != nil && m.termID() == id { // a new link drops what a float holds
 		m.hold("The tab", msg)
 		return
 	}
+	m.holdBack(msg)
+}
+
+// holdBack holds msg, a key or a paste, until its tab is back.
+func (m *Model) holdBack(msg protocol.Message) {
 	held := heldSize(msg)
 	for _, h := range m.backHeld {
 		held += heldSize(h)

@@ -22,6 +22,7 @@ import (
 // for it, whose key after the prefix closes it ("" for none).
 type pluginInput struct {
 	id, tab, title, command string
+	plugin                  string // whose it is
 	input                   *Input
 }
 
@@ -35,7 +36,7 @@ func (m *Model) inputArrived(msg protocol.Message) {
 	if slices.ContainsFunc(m.plugInputs, func(p *pluginInput) bool { return p.id == msg.ID }) {
 		return
 	}
-	m.plugInputs = append(m.plugInputs, &pluginInput{id: msg.ID, tab: msg.Tab, title: cleanLine(msg.Title),
+	m.plugInputs = append(m.plugInputs, &pluginInput{id: msg.ID, tab: msg.Tab, plugin: msg.Plugin, title: cleanLine(msg.Title),
 		command: msg.Name, input: NewInput(cleanLine(msg.Text), m.set.Vim)})
 }
 
@@ -55,15 +56,16 @@ func (m *Model) syncPluginInput() {
 	if m.mode == modePluginInput && m.plugInput.tab != m.focused {
 		m.putInputBack()
 	}
-	if m.mode != modeTab || m.typing() || m.midNote() || m.midSentence() && m.spacePlugin(m.focused) == "" && !m.dockKeys() || m.link != linkUp {
+	if m.mode != modeTab || m.link != linkUp {
 		return
 	}
-	i := slices.IndexFunc(m.plugInputs, func(p *pluginInput) bool { return p.tab == m.focused })
+	i := slices.IndexFunc(m.plugInputs, func(p *pluginInput) bool { return p.tab == m.focused && !m.boxWaits(p.plugin) })
 	if i < 0 {
 		return
 	}
 	m.plugInput = m.plugInputs[i]
 	m.plugInputs = slices.Delete(m.plugInputs, i, i+1)
+	m.openedItself(`"`+m.plugInput.title+`"`, m.enterAsks() || m.plugInput.plugin != "" && m.plugInput.plugin == m.keysOf())
 	m.mode, m.popupShown = modePluginInput, false
 }
 

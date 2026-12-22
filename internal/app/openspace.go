@@ -27,13 +27,15 @@ func (m *Model) openSpaceFromServer(tab, id string) {
 	if f := m.openSpaceFloat(); f != nil && f.space == id && f.owner == tab {
 		return
 	}
-	if msg := (protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: id}); m.pluginFloatWaits(msg) {
+	msg, had := protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: id}, m.asking()
+	if m.pluginFloatWaits(msg) {
 		m.floatWaits(msg)
 		return
 	}
 	if inScope {
 		m.OpenScope(scope, id)
-		return
+	} else {
+		m.openSpaceOf(tab, id)
 	}
-	m.openSpaceOf(tab, id)
+	m.floatItself(msg, had)
 }

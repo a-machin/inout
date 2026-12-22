@@ -4,7 +4,8 @@ package app
 // what has the keys, a float or the terminal. What nobody asked for waits
 // for that to be done (floatwait.go). And when what they type in goes away
 // by itself, the rest of what they type would go to whatever is there next:
-// it's ignored until they've paused, and the bottom bar says what happened.
+// it's held until they've paused (typingheld.go), and the bottom bar shows it
+// and says what happened.
 
 import (
 	"cmp"
@@ -52,14 +53,14 @@ type cameFrom struct {
 	at    time.Time
 }
 
-// stopTyping has what A types ignored until they've paused for typingPause.
+// stopTyping has what A types held until they've paused for typingPause.
 // why is what happened, for the bottom bar, which also says what to do.
 func (m *Model) stopTyping(why string) {
 	m.typedAway()
 	if !strings.HasSuffix(why, typeAgain) {
 		why = strings.TrimSuffix(why, ".") + ". " + typeAgain
 	}
-	m.stoppedAt, m.notice = m.now(), why
+	m.stoppedAt, m.notice, m.stopped = m.now(), why, stoppedKeys{}
 }
 
 // opensAnew reports whether the key called name is one of InOut's own that
@@ -80,17 +81,21 @@ func (m *Model) opensAnew(name string) bool {
 	return m.keymap.IsPlugin(a)
 }
 
-// typingStopped reports whether a key or paste that has just come is
-// ignored. Each one is also one more A has typed without a pause.
-func (m *Model) typingStopped() bool {
+// typingStopped reports whether msg, a key or paste that has just come, is
+// held (typingheld.go). Each one is also one more A has typed without a pause.
+func (m *Model) typingStopped(msg tea.Msg) bool {
 	if m.stoppedAt.IsZero() {
 		return false
 	}
 	if now := m.now(); now.Sub(m.stoppedAt) < typingPause {
 		m.stoppedAt = now
+		m.stopped.add(msg)
+		if m.notice != "" && !strings.HasSuffix(m.notice, typeAgain) {
+			m.notice = strings.TrimSuffix(m.notice, ".") + ". " + typeAgain // it had nobody typing to tell
+		}
 		return true
 	}
-	m.stoppedAt = time.Time{}
+	m.typeAnew()
 	return false
 }
 
@@ -220,6 +225,7 @@ type keysAt struct {
 	project string
 	side    *sideState // the side view that had them, nil for none
 	closing bool       // A has asked to have the session that's open closed
+	copying bool       // copy mode has them, whose keys end no program
 }
 
 func (m *Model) keysNow() keysAt {
@@ -228,6 +234,7 @@ func (m *Model) keysNow() keysAt {
 	scope := m.openScope()
 	was.program = m.openTabFloat() != nil || scope != nil ||
 		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
+	was.copying = m.mode == modeCopy
 	about := cmp.Or(was.box.tab, was.tab)
 	if t, ok := m.tabInfo(about); ok {
 		was.name = sessionName(t)
@@ -272,11 +279,23 @@ func (m *Model) keysGone(was keysAt) {
 		maps.DeleteFunc(m.closing, func(id string, _ bool) bool { return !m.listed(id) })
 	}
 	up := was.in != nil && slices.Contains(m.floatsUp(), was.in)
-	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box && m.now().Sub(was.typed.at) < typingFor
+	// However long ago A last typed, nobody can have read what has the keys now
+	// in the first moment, so a key then isn't for it.
+	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box
+	lately := typing && m.now().Sub(was.typed.at) < typingFor
 	space, _ := was.in.(*spaceFloat)
 	scope, _ := was.in.(*scopeFloat)
 	// Q is how A closes a plugin's float, and a letter anywhere else.
-	ended := typing && was.box.box == nil && (endedIt(was.typed.key) || space != nil && was.typed.key == "q")
+	ended := typing && !was.copying && was.box.box == nil && (endedIt(was.typed.key) || space != nil && was.typed.key == "q")
+	stop := func(why string) {
+		m.stopTyping(why)
+		if was.box.box == nil {
+			m.stopped.tab = was.tab
+		}
+		if typing && !lately {
+			m.notice = stoppedWhy(m.notice) // A isn't typing, unless a key comes
+		}
+	}
 	say := func(why string) {
 		if m.notice != "" && m.notice != was.notice {
 			why = m.notice // what took it away has said already
@@ -285,7 +304,7 @@ func (m *Model) keysGone(was keysAt) {
 			m.notice = why
 			return
 		}
-		m.stopTyping(why)
+		stop(why)
 	}
 
 	if b := was.box.box; b != nil && b == m.textBoxNow().box || b == nil && !was.program {
@@ -304,8 +323,11 @@ func (m *Model) keysGone(was keysAt) {
 		return // they open again, and have what's typed meanwhile (keepNote)
 	}
 	if scope != nil && up && typing && scope.on != was.on && was.tab != "" && !gone {
-		m.stopTyping(was.name + " isn't in this float any more") // a pin, with its session
+		stop(was.name + " isn't in this float any more") // a pin, with its session
 		return
+	}
+	if scope != nil && up && scope.on == was.on && scope.startsFresh() && scope.ask != "" {
+		return // the main harness is back and asked for: what's typed is held for it
 	}
 	if scope != nil && up && typing && scope.on == was.on && scope.tab != was.tab && (was.missing || was.tab != "" && (!gone || scope.tab != "")) {
 		// Its harness is another session now, or none. The old one may well go
@@ -315,7 +337,7 @@ func (m *Model) keysGone(was keysAt) {
 			t, _ := scope.named(m, scope.on)
 			why = t.Title + " is another session now"
 		}
-		m.stopTyping(why)
+		stop(why)
 		return
 	}
 	if was.tab == "" && scope != nil && scope.ask == "" {
@@ -431,21 +453,38 @@ func (m *Model) midTyping() bool {
 
 // midSentence reports whether a plugin's float would take the rest of what A
 // is typing, in the open float or in the session with none. Enter as the last
-// key in a session, a forum or a board isn't that: what comes next may be what
-// it started.
+// key in a session is that for typingPause alone: what comes next may be what it
+// started, but A may be typing on. In a forum, a board or a plugin's tab it's a
+// command, so it isn't at all.
 func (m *Model) midSentence() bool {
-	if !m.midTyping() {
+	return m.midTyping() && !m.enterAsks() && m.now().Sub(m.lastTyped.at) < m.sentenceFor()
+}
+
+// enterAsks reports whether A's last key was enter in a forum, a board or a
+// plugin's tab, which asks for what comes next.
+func (m *Model) enterAsks() bool {
+	if m.lastTyped.key != "enter" {
 		return false
 	}
-	f := m.openScope()
-	ends := m.shell.float == nil || f != nil && f.noClaude(m) && !f.onNotes()
-	return !ends || m.lastTyped.key != "enter"
+	if f := m.openScope(); m.shell.float != nil {
+		return f != nil && f.noClaude(m) && !f.onNotes()
+	}
+	t, _ := m.tabInfo(m.focused)
+	return t.Kind == protocol.TypeForum || t.Kind == protocol.TypeBoard
+}
+
+// sentenceFor is how long after A's last key it's still a sentence.
+func (m *Model) sentenceFor() time.Duration {
+	if m.shell.float == nil && m.lastTyped.key == "enter" {
+		return typingPause
+	}
+	return typingFor
 }
 
 // clickEndsTyping is a press at msg: one inside the open float goes with
 // typing in it, and any other is A doing something else.
 func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
-	m.stoppedAt = time.Time{} // A has seen what's there
+	m.typeAnew() // A has seen what's there
 	if f := m.shell.float; f == nil || !within(m.slotRect(f), msg.X, msg.Y) {
 		m.typedAway()
 	}
@@ -465,7 +504,11 @@ func (m *Model) typingTick() tea.Cmd {
 		return nil
 	}
 	m.typingTicking = true
-	return tea.Tick(m.lastTyped.at.Add(typingFor).Sub(m.now())+time.Millisecond, func(time.Time) tea.Msg { return typingOverMsg{} })
+	wait := typingFor
+	if !m.midNote() {
+		wait = m.sentenceFor()
+	}
+	return tea.Tick(m.lastTyped.at.Add(wait).Sub(m.now())+time.Millisecond, func(time.Time) tea.Msg { return typingOverMsg{} })
 }
 
 // pluginFloatWaits reports whether the space or panel msg, which a plugin opens
@@ -474,7 +517,7 @@ func (m *Model) typingTick() tea.Cmd {
 // somewhere, or to a tab of a float that's still to come. From a plugin's own float or strip its keys are commands, so
 // what it opens for them was asked for and doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
-	if m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() {
+	if m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() || msg.Type == protocol.TypeShell && m.midLine() {
 		return true
 	}
 	if p, ok := m.dockPanel(); ok && m.dockKeys() && p.Plugin == m.pluginOpening(msg) {

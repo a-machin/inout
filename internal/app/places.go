@@ -9,6 +9,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -363,6 +364,9 @@ func (m *Model) slowTick() tea.Cmd {
 func (m *Model) barNotice() string {
 	if m.notice == "" && m.shell.float == nil && m.harnessComing() && m.forTab() && m.comingAsk() == m.forumAsked && m.now().Sub(m.forumAt) >= harnessSlow {
 		return harnessStarting
+	}
+	if !m.stoppedAt.IsZero() && strings.HasSuffix(m.notice, typeAgain) {
+		return m.stopNotice()
 	}
 	return m.notice
 }

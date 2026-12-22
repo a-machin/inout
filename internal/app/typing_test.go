@@ -93,7 +93,11 @@ func TestAGotoMidSentenceLeavesTheFloat(t *testing.T) {
 func TestAMoveClosesAFloatAIsntTypingIn(t *testing.T) {
 	for in, f := range midTypingIn {
 		for how, move := range map[string]func(h *harness, step func(time.Duration)){
-			"a goto later":     func(h *harness, step func(time.Duration)) { step(typingFor); land(h, "a2") },
+			"a goto later": func(h *harness, step func(time.Duration)) {
+				h.m.halfTyped = halfTyped{}
+				step(typingFor)
+				land(h, "a2")
+			}, // sent
 			"A's own, at once": func(h *harness, step func(time.Duration)) { h.m.focusAsInput("a2") },
 		} {
 			h := waitWindow(t)
@@ -286,14 +290,16 @@ func TestFloatKeysWorkWhileTypingIsStopped(t *testing.T) {
 	}
 }
 
-// With A not typing, a session that ends leaves the keys as they are.
+// With A not typing, a session that ends leaves the keys as they are, but for
+// the first moment (TestAKeyJustAfterTheWindowMoves).
 func TestASessionEndsWithANotTyping(t *testing.T) {
 	h := columnWindow(t, BlockTerminal)
 	step := h.clock()
 	typeText(h, "a")
 	step(typingFor)
 	listOf(h, "b1")
-	wantKeyTo(t, h, "at once", h.m.focused)
+	step(typingPause)
+	wantKeyTo(t, h, "a second later", h.m.focused)
 }
 
 // endsA1 has session a1 end, with the overlay's tab and the panel's.
@@ -410,13 +416,14 @@ func TestTheBoxATypesInGoes(t *testing.T) {
 			})
 		}
 	}
-	// Left alone for a while first, the keys work at once.
+	// Left alone for a while first, the keys work a moment later.
 	h := waitWindow(t)
 	step := h.clock()
 	typingPlaces["copy mode's search"](h)
 	typeText(h, "al")
 	step(typingFor)
 	land(h, "a2")
+	step(typingPause)
 	wantKeyTo(t, h, "with A not typing", "a2")
 }
 
