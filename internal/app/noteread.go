@@ -145,12 +145,13 @@ func (m *Model) notesOnSelect(prev, now Selection) {
 	m.saveReads()
 }
 
-// looking is what A is looking at: the open session, unless a page hides it,
+// looking is what A is looking at: the open session, unless a page or a side
+// view hides it (Hidden in a show),
 // and the harness or scratch shell in the open float.
 func (m *Model) looking() []string {
 	var out []string
 	open := m.Selection().Tab
-	if isPage(m.bottomFloat()) {
+	if isPage(m.bottomFloat()) || m.sideCovers() {
 		open = ""
 	}
 	for _, id := range []string{open, m.floatSeen(m.shell.float)} {

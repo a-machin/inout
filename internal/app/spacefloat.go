@@ -51,6 +51,7 @@ type spaceFloat struct {
 	owner    string // the tab it belongs to
 	ask      string // the id of the new message that asked for it, "" when it was there
 	kind     spaceKind
+	was      bool // a panel that had its tab before the window connected again, and waits for the new one
 	title    string
 	closeKey string    // its command's key as the bottom bar writes keys, "" for none
 	size     Rect      // W and H are the terminal a popover asks for
@@ -379,7 +380,7 @@ func (m *Model) spaceFromServer(id string) {
 		harness = f.tab
 	}
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool {
-		return t.ID == id && (t.FloatOf == owner || harness != "" && t.FloatOf == harness)
+		return t.ID == id && (t.FloatOf == owner || t.FloatOf == m.searchFrom() || harness != "" && t.FloatOf == harness)
 	})
 	if i < 0 {
 		return

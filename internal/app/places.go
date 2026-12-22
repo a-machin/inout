@@ -37,6 +37,9 @@ type placesState struct {
 	// asked is what column 2 listed as a tab that isn't here yet was asked
 	// for (askFixed).
 	asked Scope
+	// from is the project column 2 stays on when that tab comes, being the
+	// repo's main agent, "" for none.
+	from string
 	// session is each project's last open tab that isn't a fixed one.
 	session map[string]string
 }
@@ -116,13 +119,19 @@ func fixedRow(kind listRowKind) string {
 // to come back from: only a key is (fixedKey).
 func (m *Model) GoToFixed(project, which string) tea.Cmd {
 	m.closeFloats()
-	if why := m.noFixed(project, which); why != "" {
+	starts := m.startsHarness(project, which)
+	if why := m.noFixed(project, which); why != "" && !starts {
 		m.notice = why
 		return nil
 	}
 	m.leaveSearch()
 	m.shell.scope = ScopeProject
-	cmd := m.showFixed(project, which)
+	var cmd tea.Cmd
+	if starts {
+		m.comesFixed(project, which)
+	} else {
+		cmd = m.showFixed(project, which)
+	}
 	m.Focus(BlockTerminal)
 	m.selectionMoved()
 	return cmd
@@ -139,11 +148,23 @@ func (m *Model) noFixed(project, which string) string {
 	return ""
 }
 
+// startsHarness reports whether going to this fixed tab starts it: the harness
+// of a project whose own has exited. Only going there does (GoToFixed). Landing
+// on its row, on the way past, starts nothing (showFixed).
+func (m *Model) startsHarness(project, which string) bool {
+	return project != "" && which == "harness" && m.fixedTab(project, which) == "" &&
+		slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == project && !p.Archived })
+}
+
 // showFixed opens a fixed tab in the terminal, leaving the keys and what
 // column 2 lists as they are: landing on its row. One that isn't open is
 // asked for, once. So is the main harness whenever it isn't the open tab, as
 // the server may start it fresh first.
 func (m *Model) showFixed(project, which string) tea.Cmd {
+	if m.startsHarness(project, which) {
+		m.notice = m.projectName(project) + "'s harness isn't running. Enter starts it."
+		return nil
+	}
 	if why := m.noFixed(project, which); why != "" {
 		m.notice = why
 		return nil
@@ -153,12 +174,17 @@ func (m *Model) showFixed(project, which string) tea.Cmd {
 	if tab != "" && (!startsFresh || tab == m.Selection().Tab) {
 		return m.SelectTab(tab)
 	}
+	m.comesFixed(project, which)
+	return nil
+}
+
+// comesFixed asks for a fixed tab, unless it's on its way already.
+func (m *Model) comesFixed(project, which string) {
 	if p, w, ok := m.fixedComing(); !ok || p != project || w != which {
 		m.askFixed(project, which)
 	} else {
 		m.shell.places.asked = m.shell.scope // asked for by its row, and gone to now: its answer is for here
 	}
-	return nil
 }
 
 // askFixed asks the server for a fixed tab. It answers with the tab, and the
@@ -198,6 +224,9 @@ func (m *Model) fixedCame(id, tab string) bool {
 		return false
 	}
 	m.settled()
+	if from := m.shell.places.from; from != "" {
+		m.view(from, m.forumOf)
+	}
 	m.goToNew(tab)
 	m.askCame(id, tab)
 	return true
@@ -240,7 +269,7 @@ func (m *Model) fixedKey(which string) tea.Cmd {
 	case project == "" && which == "harness":
 		m.notice = "The top level has no project harness"
 		return nil
-	case m.noFixed(project, which) != "":
+	case m.noFixed(project, which) != "" && !m.startsHarness(project, which):
 		return m.GoToFixed(project, which) // which says so
 	}
 	here := place{s.Scope, project, s.Tab, m.shell.focus}

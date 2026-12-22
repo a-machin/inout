@@ -475,8 +475,8 @@ type Server struct {
 	// act on what the first changes. Never held with another server lock,
 	// but for closingMu and heldMu, which project-close takes inside it,
 	// s.mu, which sending the windows the tabs takes, and
-	// forumTabMu, which project-grow and project-create take inside it to
-	// open the forum tab (never the other way round).
+	// forumTabMu, which project-grow, project-create and startMain take
+	// inside it to open the forum tab (never the other way round).
 	mainMu sync.Mutex
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
@@ -684,6 +684,11 @@ func (s *Server) goTo(id string) error {
 	id = s.lookTab(id)
 	// The window learns of a tab opened a moment ago before it goes there.
 	s.sendTabsTo([]*client{w})
+	if w.under(id) {
+		// The window has no move to follow, and which float is up is its to say.
+		w.send(protocol.Message{Type: protocol.TypeUncover, Tab: id})
+		return nil
+	}
 	w.goTo(id)
 	return nil
 }
@@ -1088,7 +1093,10 @@ func (s *Server) sendTabsTo(clients []*client) {
 	msg := s.tabsMessage(s.tabs.forWindows())
 	for _, c := range clients {
 		m := msg
-		m.Project = c.projectNow()
+		c.mu.Lock()
+		m.Project, m.Asked = c.project, c.took+1
+		c.listed = m.Asked
+		c.mu.Unlock()
 		c.dropClosedSides(m.Tabs)
 		c.sendTabs(m)
 	}

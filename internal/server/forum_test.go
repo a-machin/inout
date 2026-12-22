@@ -805,3 +805,33 @@ func TestCoveredTabIsWoken(t *testing.T) {
 	c.show(id, 80, 24, id)
 	eventually(t, 10*time.Second, "1B1 to count as shown again", func() bool { return srv.shownInWindow(id) })
 }
+
+// With a float's tab over a page, the session the page hides is woken and the
+// float's isn't. It's in view again once the page has gone.
+func TestATabHiddenByAPageUnderAFloatIsWoken(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "1B1", claude.Done)
+	over, _ := sessionTab(t, ts, dir, "1C1", claude.Done)
+	c := pipeClient(t, srv)
+	c.hello()
+	show := func(hidden bool) {
+		c.send(protocol.Message{Type: protocol.TypeShow, Focused: over, Shown: []protocol.ShownTab{
+			{Tab: id, Cols: 80, Rows: 24, Hidden: hidden}, {Tab: over, Cols: 60, Rows: 20}}})
+	}
+	show(false)
+	eventually(t, 10*time.Second, "the window to show both", func() bool { return srv.shownInWindow(id) && srv.shownInWindow(over) })
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "A"}, Kind: "question", Text: "Which way?", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := typed(out); got != "" {
+		t.Fatalf("a shown tab was woken: %q", got)
+	}
+	show(true)
+	eventually(t, 10*time.Second, "1B1 to be woken under the page", func() bool { return typed(out) == wakeText(p)+"\n" })
+	if srv.shownInWindow(id) || !srv.shownInWindow(over) {
+		t.Fatalf("shown: under the page %v, in the float %v; want the float's only", srv.shownInWindow(id), srv.shownInWindow(over))
+	}
+	show(false)
+	eventually(t, 10*time.Second, "1B1 to count as shown again", func() bool { return srv.shownInWindow(id) })
+}

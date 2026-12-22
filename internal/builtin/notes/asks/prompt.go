@@ -37,11 +37,18 @@ func Prompt(question string, from *Tab, tabs []Tab, projectsDir, decisionsDir st
 		if !ok {
 			label = "?"
 		}
-		out = append(out, fmt.Sprintf("A asked from tab %s (%s), in %s, which is the folder you're running in.", label, from.Name, tilde(from.Cwd)))
+		if label != "" {
+			label += " "
+		}
+		out = append(out, fmt.Sprintf("A asked from tab %s(%s), in %s, which is the folder you're running in.", label, from.Name, tilde(from.Cwd)))
 	}
 	lines := []string{"The tabs open now, one per line: its number (Asks like you are A1, A2...), id, name, folder, and for a Claude tab the title and summary its notes give and its transcript."}
 	for _, t := range tabs {
-		parts := []string{labels[t.ID], "id: " + t.ID, "name: " + oneLine(t.Name), "folder: " + tilde(t.Cwd)}
+		var parts []string
+		if l := labels[t.ID]; l != "" {
+			parts = append(parts, l)
+		}
+		parts = append(parts, "id: "+t.ID, "name: "+oneLine(t.Name), "folder: "+tilde(t.Cwd))
 		if t.Title != "" {
 			parts = append(parts, "title: "+t.Title)
 		}
@@ -64,7 +71,8 @@ func Prompt(question string, from *Tab, tabs []Tab, projectsDir, decisionsDir st
 	return strings.Join(out, "\n\n")
 }
 
-// labelsOf is each tab's label: its number in the bar, or for an Ask A1,
+// labelsOf is each tab's label: its number in the bar, "" for one the window
+// shows no number for, or for an Ask A1,
 // A2 and on, in the order they're in.
 func labelsOf(tabs []Tab) map[string]string {
 	labels := map[string]string{}
@@ -73,8 +81,10 @@ func labelsOf(tabs []Tab) map[string]string {
 		if t.Ask {
 			asks++
 			labels[t.ID] = "A" + strconv.Itoa(asks)
-		} else {
+		} else if t.Number > 0 {
 			labels[t.ID] = strconv.Itoa(t.Number)
+		} else {
+			labels[t.ID] = "" // a harness, forum, board or notes: the window shows no number
 		}
 	}
 	return labels

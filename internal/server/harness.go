@@ -8,6 +8,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -213,6 +214,68 @@ func (s *Server) harnessFolder() (string, error) {
 		return "", err
 	}
 	return dir, f.Close()
+}
+
+// startMain is the tab id of project's harness, which it starts when there is
+// none: A has gone to its row or pressed its key. The last one is reopened as
+// the tab history does it, in its conversation. One with no conversation to go
+// back to is started afresh in the role and folder it had, and a project that
+// never had one gets a standing project's, or a repo's when it's a repo's home.
+// on is the tab the window is on.
+func (s *Server) startMain(project, on string) (string, error) {
+	s.mainMu.Lock()
+	defer s.mainMu.Unlock()
+	if id := s.tabs.mainID(project); id != "" {
+		return id, nil
+	}
+	if s.work == nil {
+		return "", errors.New("the projects couldn't be read")
+	}
+	p, ok := s.work.Get(project)
+	switch {
+	case !ok:
+		return "", errors.New("that project has gone")
+	case p.Archived:
+		return "", fmt.Errorf("%s is archived: restore it first", p.Name)
+	}
+	e, _ := s.standingEntry(p.Name)
+	if p.Home != "" && (e.Cwd == "" || !isFolder(e.Cwd)) {
+		e.Cwd = p.Home // a repo's main agent is in the repo
+	}
+	for _, c := range s.tabs.ClosedTabs() {
+		if c.Record.ProjectID != project || c.Record.Key != "main" {
+			continue
+		}
+		if p.Home != "" && c.Record.Role != mainRole(e.Role, p.Home) {
+			break // the project's own, from before it was the repo's home say: the repo's starts
+		}
+		// A repo's agent whose folder has gone would resume in A's home folder.
+		if session := resumes(c.Record); session != "" && (p.Home == "" || isFolder(c.Record.Cwd)) {
+			if tab := s.tabs.inSession(session); tab != nil {
+				// Reopen would give that tab, which isn't the harness.
+				return "", fmt.Errorf("its conversation is open in %s: close that first", claude.OneLine(tab.Record.Name))
+			}
+			s.tidyRepoMemory(p)
+			got, err := s.tabs.Reopen(c.Record.ID, 0, on)
+			if err == nil {
+				s.reopened(got)
+				id := got.Tab.Record.ID
+				if got.Existing {
+					return "", fmt.Errorf("its conversation is open in %s: close that first", claude.OneLine(got.Tab.Record.Name))
+				}
+				return id, s.work.SetMain(project, id)
+			}
+			log.Printf("server: couldn't reopen %s's harness, so it starts afresh: %v", p.Name, err)
+		}
+		if c.Record.Role != "" {
+			e.Role = c.Record.Role
+		}
+		if isFolder(c.Record.Cwd) {
+			e.Cwd = c.Record.Cwd
+		}
+		break
+	}
+	return s.ensureMainLocked(p, e)
 }
 
 // mainID is the id of project's main agent (the tab with the key "main"),

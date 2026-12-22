@@ -87,6 +87,7 @@ const (
 type Model struct {
 	srv          Server
 	gen          int // counts connections, so messages from an old one are ignored
+	moves        int // A's moves on this connection (protocol.Message.Asked)
 	connect      func(context.Context) (Server, error)
 	reconnectFor time.Duration
 	link         linkState
@@ -218,8 +219,12 @@ type Model struct {
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
-	sentCovered bool   // what the last show said of a page covering the tab
-	sentViewing string // and of the project A is viewing (see viewing)
+	sentFrom    string // searchFrom as the last show had it
+	// searchStayed is set as search goes with the screen staying where it is
+	// (searchLeft), until a show says so. After esc the show that goes back does.
+	searchStayed bool
+	sentCovered  bool   // what the last show said of a page covering the tab
+	sentViewing  string // and of the project A is viewing (see viewing)
 
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
@@ -380,6 +385,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reviewFrom = "" // back by some other way
 		}
 		m.noteVisit()
+		m.noteProject()
 		m.notesOnFloat()
 	}()
 	switch msg.(type) {
@@ -601,13 +607,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
 			}
+			if p, is := f.(*spaceFloat); is && p.was && p == m.shell.float {
+				return false // it's asked for again below, as only one with nothing over it is
+			}
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
 		})
 		if f := m.openPanelFloat(); f != nil {
 			// A per-window panel's tab belonged to the old connection. The
 			// float waits for the tab the new server names.
-			f.tab = ""
+			f.tab, f.was = "", true
 		}
 		m.dropHeld()
 		m.leaveCopy()
@@ -622,6 +631,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
 		m.showMoved, m.picked = false, false
+		m.moves = 0
 		m.rejoining, m.unlisted = true, true
 		if empty {
 			m.leftTab = m.focused // so the show names no tab: A isn't on it
@@ -795,9 +805,15 @@ func (m *Model) sendShow() {
 	if m.inputShow {
 		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
 	}
-	m.sentCovered, m.sentViewing = m.covered(), m.viewing()
+	m.sentCovered, m.sentFrom, m.searchStayed = m.covered(), m.searchFrom(), false
+	m.sentViewing = m.viewing()
 	m.showMoves()
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, Viewing: m.sentViewing})
+	asked := 0
+	if m.inputShow {
+		m.moves++
+		asked = m.moves
+	}
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
 	m.inputShow = false
 }
 
@@ -812,10 +828,11 @@ func (m *Model) covered() bool {
 }
 
 // syncCovered tells the server when a page has come over the tab or gone, or
-// A has begun or stopped viewing a project from there, with the same show
-// otherwise.
+// A has begun or stopped viewing a project from there, or when where esc in
+// search goes back to has changed, with the same show otherwise.
 func (m *Model) syncCovered() {
-	if m.w > 0 && m.h > 0 && m.focused != "" && (m.covered() != m.sentCovered || m.viewing() != m.sentViewing) {
+	from := (m.searching() != nil || m.searchStayed) && m.searchFrom() != m.sentFrom
+	if m.w > 0 && m.h > 0 && m.focused != "" && (from || m.covered() != m.sentCovered || m.viewing() != m.sentViewing) {
 		m.sendShow()
 	}
 }
@@ -859,6 +876,7 @@ func (m *Model) shownBase() ([]protocol.ShownTab, string) {
 	if base == "" {
 		shown = append(shown, protocol.ShownTab{})
 	}
+	shown[0].Hidden = base != "" && (isPage(m.bottomFloat()) || m.sideCovers())
 	w, h := m.termArea()
 	return append(shown, protocol.ShownTab{Tab: over, Cols: w - m.shrinkFor(w, h), Rows: h}), over
 }

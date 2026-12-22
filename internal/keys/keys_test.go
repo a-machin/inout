@@ -905,7 +905,7 @@ func TestKeysPageMap(t *testing.T) {
 		want Action
 	}{
 		{"space", TopHarness}, {"S", Harness}, {"c", NewClaudeTab}, {"f", Forum}, {"g", GoToNeedsYou},
-		{"o", ProjectPicker}, {":", Palette}, {"/", Palette}, {"?", Help}, {`\`, Float},
+		{"o", ProjectPicker}, {"tab", PrevSession}, {"shift+tab", LastProject}, {":", Palette}, {"/", Palette}, {"?", Help}, {`\`, Float},
 		{"b", FocusList}, {"N", Notifications}, {"x", CloseTab}, {"r", RenameTab}, {"L", ReloadTab}, {"e", Notes},
 		{"t", NewTab}, {"n", NextTab}, {"p", PrevTab}, {"1", GoToTab(1)}, {"9", GoToTab(9)},
 	}

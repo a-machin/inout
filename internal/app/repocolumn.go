@@ -168,11 +168,15 @@ func (m *Model) landOnRepoAgent(home string) tea.Cmd {
 }
 
 // goToRepoAgent goes to the main agent of home with the keys, leaving column 2
-// where it is. One that isn't running is asked for.
+// where it is. One that isn't running is started, and gone to when it's there.
 func (m *Model) goToRepoAgent(home string) tea.Cmd {
 	if m.mainAgentOf(home) == "" {
-		m.makeRepoAgent()
-		return nil
+		from := m.viewed()
+		cmd := m.GoToFixed(home, "harness")
+		if project, which, ok := m.fixedComing(); ok && project == home && which == "harness" {
+			m.shell.places.from = from // askTab forgets the last ask's
+		}
+		return cmd
 	}
 	m.viewFrom(home)
 	return m.GoToFixed(home, "harness")
@@ -216,7 +220,7 @@ func repoRows(m *Model, p protocol.ProjectInfo, now time.Time) []listRow {
 		r := listRow{Kind: lrRepoAgent, Symbol: "✳", Left: repoAgentName(repo), Selectable: true, Tab: m.mainAgentOf(home.ID)}
 		if t, up := m.tabInfo(r.Tab); up {
 			_, r.Right = stateRight(t, now)
-		} else if m.shell.repoAsk.repo == repo {
+		} else if project, which, coming := m.fixedComing(); m.shell.repoAsk.repo == repo || coming && project == home.ID && which == "harness" {
 			r.Right = "starting"
 		} else {
 			r.Right = "stopped"

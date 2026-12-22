@@ -371,6 +371,9 @@ func TestSideBig(t *testing.T) {
 	h.wantSide("from column 2", "the plan's text", true, false)
 	h.press("ctrl+shift+right")
 	wantFocus(t, h, BlockSide, "right of column 2, with the session covered")
+	if !h.m.covered() || slices.Contains(h.m.looking(), "a") {
+		t.Errorf("covered %v, looking at %v", h.m.covered(), h.m.looking())
+	}
 	h.m.Focus(BlockTerminal)
 	h.update(nil)
 	h.wantSide("back in the session", "the plan's text", true, true)

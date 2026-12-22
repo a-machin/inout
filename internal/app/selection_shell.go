@@ -72,10 +72,14 @@ func (m *Model) serverLastTab(id string) string {
 // window stays where it is; there's no Session block while it's picked.
 func (m *Model) SelectEverything() tea.Cmd {
 	m.letFixedGo()
+	nothing := m.nothingOpen()
 	m.shell.scope = ScopeEverything
 	m.refocus() // the Session block goes
 	if !m.awaiting {
 		m.leftTab = "" // a tab an empty project left out shows again
+		if nothing {
+			m.sentShown = nil // the server has it left out too, whatever the last show said
+		}
 		if m.focused != "" && !m.isTab(m.focused) {
 			m.setFocus(m.neighbour(nil, m.project)) // unless it has closed since
 		}
