@@ -26,7 +26,8 @@ type noteRow struct {
 // noteInput is what the rows are built from.
 type noteInput struct {
 	History  []protocol.Notification
-	Tabs     []protocol.TabInfo // every tab, with the shells and plugins' spaces
+	Tabs     []protocol.TabInfo
+	Floats   []protocol.TabInfo // the shells and plugins' spaces, when Tabs hasn't them
 	Projects []protocol.ProjectInfo
 	Reads    noteReads
 	Open     []string // the sessions A is looking at, which count as visited at Now
@@ -100,9 +101,10 @@ func noteRows(in noteInput) []noteRow {
 			reads.visit(id, in.Now.UnixMilli())
 		}
 	}
-	byID := make(map[string]*protocol.TabInfo, len(in.Tabs))
-	for i := range in.Tabs {
-		byID[in.Tabs[i].ID] = &in.Tabs[i]
+	every := tabRefs(in.Tabs, in.Floats)
+	byID := make(map[string]*protocol.TabInfo, len(every))
+	for _, t := range every {
+		byID[t.ID] = t
 	}
 	projectName := func(id string) string {
 		for _, p := range in.Projects {
@@ -144,7 +146,7 @@ func noteRows(in noteInput) []noteRow {
 	// hasn't arrived yet) none is taken to have closed.
 	closed := func(tab string) bool {
 		_, open := byID[tab]
-		return tab != "" && len(in.Tabs) > 0 && !open
+		return tab != "" && len(every) > 0 && !open
 	}
 	forumNew := func(id string) int {
 		for _, p := range in.Projects {
@@ -155,9 +157,10 @@ func noteRows(in noteInput) []noteRow {
 		return 0
 	}
 
-	var tabs, spaces []protocol.TabInfo
-	for _, t := range in.Tabs {
-		if standsFor(t) != t.ID {
+	var spaces []*protocol.TabInfo
+	tabs := make([]*protocol.TabInfo, 0, len(every))
+	for _, t := range every {
+		if standsFor(*t) != t.ID {
 			spaces = append(spaces, t)
 		} else {
 			tabs = append(tabs, t)
@@ -170,14 +173,14 @@ func noteRows(in noteInput) []noteRow {
 		rows = append(rows, noteRow{Heading: "NEEDS YOU"})
 	}
 	for _, id := range pinned {
-		t := *byID[id]
+		t := byID[id]
 		// A plugin space's own state counts when it is what is waiting.
 		for _, f := range spaces {
 			if f.FloatOf == id && f.NeedsAttention() && !t.NeedsAttention() {
 				t = f
 			}
 		}
-		row := noteRow{Who: tabShort(in.Projects, *byID[id]), Project: projectName(tabProject(id)), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		row := noteRow{Who: tabShort(in.Projects, *byID[id]), Project: projectName(tabProject(id)), At: waitingSince(*t) * 1000, Relative: true, Tab: id}
 		if t.State == "needs_you" {
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
 		} else {
@@ -217,6 +220,9 @@ func noteRows(in noteInput) []noteRow {
 		if n.Kind == protocol.NotifyForum {
 			p := projectOf(n)
 			if p == "" {
+				continue
+			}
+			if in.Count && n.At <= reads.Seen {
 				continue
 			}
 			f := forum[p]
@@ -307,7 +313,8 @@ func noteUnread(rows []noteRow) int {
 func (m *Model) noteInput() noteInput {
 	return noteInput{
 		History:  m.notesAll,
-		Tabs:     m.everyTab(),
+		Tabs:     m.allTabs,
+		Floats:   m.openFloats(),
 		Projects: m.projects,
 		Reads:    m.reads,
 		Open:     m.looking(),

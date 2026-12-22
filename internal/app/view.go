@@ -125,9 +125,15 @@ func (m *Model) View() tea.View {
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
 		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
-	canvas := lipgloss.NewCanvas(m.w, m.h)
-	canvas.Compose(lipgloss.NewCompositor(layers...))
-	v.Content = canvas.Render()
+	// One canvas for every drawing: a new one is over 1MB, and it's drawn
+	// after every message.
+	if m.canvas == nil || m.canvas.Width() != m.w || m.canvas.Height() != m.h {
+		m.canvas = lipgloss.NewCanvas(m.w, m.h)
+	} else {
+		m.canvas.Clear()
+	}
+	m.canvas.Compose(lipgloss.NewCompositor(layers...))
+	v.Content = m.canvas.Render()
 	v.Cursor = m.cursor()
 	return v
 }

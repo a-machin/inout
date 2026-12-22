@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,9 @@ func busyWindow(tb testing.TB, notes int) *Model {
 		}
 		tabs = append(tabs, t)
 	}
+	for i := range 6 {
+		tabs = append(tabs, protocol.TabInfo{ID: "s" + strconv.Itoa(i), Name: "Decisions", Kind: "space", FloatOf: "t" + strconv.Itoa(i), Space: "decisions/list", State: ""})
+	}
 	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects}})
 	kinds := []string{protocol.NotifyForum, protocol.NotifyDone, protocol.NotifyForum, protocol.NotifyDone, protocol.NotifyLook}
 	var list []protocol.Notification
@@ -54,7 +58,7 @@ func busyWindow(tb testing.TB, notes int) *Model {
 	}
 	m.reads.Seen = now.Add(-3 * time.Hour).UnixMilli()
 	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeNotifications, Notifications: list}})
-	if len(m.notesAll) != notes || len(m.allTabs) != len(tabs) {
+	if len(m.notesAll) != notes || len(m.allTabs)+len(m.floats) != len(tabs) {
 		tb.Fatalf("%d notifications and %d tabs in the window", len(m.notesAll), len(m.allTabs))
 	}
 	return m
@@ -71,6 +75,32 @@ func BenchmarkDraw(b *testing.B) {
 				m.View()
 			}
 		})
+	}
+}
+
+// BenchmarkOutput is a line of the open tab's screen changing and the drawing
+// after it, up to 60 times a second while a program prints.
+func BenchmarkOutput(b *testing.B) {
+	m := busyWindow(b, 500)
+	tab := m.focused
+	line := func(i int) string {
+		return "\x1b[38;2;120;200;90m⏺\x1b[m Some \x1b[1mbold\x1b[m output with \x1b[48;2;40;40;60m a background \x1b[m and a counter " + strconv.Itoa(i) + strings.Repeat(" text", 10)
+	}
+	lines := map[int]string{}
+	for y := range 55 {
+		lines[y] = line(y)
+	}
+	send := func(full bool, lines map[int]string) {
+		m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeScreen, Tab: tab, Rows: 55, Full: full, Lines: lines, Cursor: &protocol.Cursor{}}})
+	}
+	send(true, lines)
+	if m.screens[tab] == nil {
+		b.Fatal("the open tab has no screen")
+	}
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		send(false, map[int]string{50: line(i)})
+		m.View()
 	}
 }
 
