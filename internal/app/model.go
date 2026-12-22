@@ -249,6 +249,7 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	hover          hoverState                    // where the pointer is (hover.go)
 	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
@@ -462,6 +463,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.refocus() // the Session block may have gone
 		m.startOnHarness()
 	case tea.KeyPressMsg:
+		m.hover.on = false // the keys move the cursor now
 		return m.key(msg)
 	case spinTickMsg:
 		m.spinTicking = false
@@ -481,6 +483,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case sideTimeUp:
 		m.sideLate(msg)
 	case tea.BlurMsg:
+		m.hover.on = false
 		// The release may never come.
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 		m.endProgPress()
@@ -502,6 +505,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		at := msg.(tea.MouseMsg).Mouse()
+		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
 			return nil

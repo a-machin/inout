@@ -585,6 +585,29 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	return nil
 }
 
+// settingsHover is what a click at x, y would act on: a value of a choice, or
+// the row.
+func (m *Model) settingsHover(x, y int) hoverSpot {
+	p := m.settingsPage
+	box, bx, by := m.settingsBox()
+	j, w := y-by-1, lipgloss.Width(box)
+	if box == "" || j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+w-1 {
+		return hoverSpot{}
+	}
+	r := m.settingsRows()[p.top+j]
+	if r.kind == rowChoice || r.kind == rowBool {
+		inner, _ := m.settingsInner()
+		labels, starts := choiceSpans(r, rowValue(p.set, r), inner-settingsLabelW)
+		from := bx + 2 + settingsLabelW
+		for i, s := range starts {
+			if n := ansi.StringWidth(labels[i]); x >= from+s && x < from+s+n {
+				return rowSpot(from+s, y, n)
+			}
+		}
+	}
+	return rowSpot(bx+1, y, w-2)
+}
+
 // choiceSpans is how a choice row's value is drawn in room cells: each
 // choice's text (the current one in ‹ ›) and where it starts. When they
 // don't all fit only the current one is there, and starts is nil.
