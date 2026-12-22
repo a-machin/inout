@@ -539,3 +539,29 @@ func TestTheStripsOwnBoxDoesntWait(t *testing.T) {
 		t.Fatalf("mode %v", h.m.mode)
 	}
 }
+
+// What A asks for with a key in the strip opens at once: D, the list of every
+// decision, is the strip's own plugin opening its float.
+func TestTheStripsOwnFloatDoesntWait(t *testing.T) {
+	h := dockWindow(t)
+	h.clock()
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
+		Panels: []protocol.PluginPanel{{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}},
+		Spaces: []protocol.PluginSpace{
+			{ID: "decisions.overlay", Title: "Decisions", Plugin: "decisions"},
+			{ID: "x.notes", Title: "Notes", Plugin: "other"},
+		}}})
+	h.m.dock.in = true
+	h.m.Focus(BlockTerminal)
+	h.srv.take()
+	typeText(h, "D")
+	for _, c := range []struct {
+		space string
+		waits bool
+	}{{"decisions.overlay", false}, {"x.notes", true}} {
+		msg := protocol.Message{Type: protocol.TypeOpenSpace, Tab: h.m.focused, Space: c.space}
+		if got := h.m.pluginFloatWaits(msg); got != c.waits {
+			t.Errorf("%s waits %v, want %v", c.space, got, c.waits)
+		}
+	}
+}
