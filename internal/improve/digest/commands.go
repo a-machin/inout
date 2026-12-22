@@ -27,10 +27,21 @@ var deeper = map[string]bool{
 	"sail artisan": true, "php artisan": true, "sail npm": true, "sail composer": true, "git worktree": true, "go mod": true, "go tool": true,
 }
 
+const dockerFlags = " -H --host -c -f --file -p --project-name --project-directory --context --profile --env-file -l --log-level "
+
+// claudeCommands are claude's own: any other word after it is a prompt.
+var claudeCommands = wordSet(`mcp plugin config update doctor install agents`)
+
 // valueFlags are the flags whose value is the next word, by program.
 var valueFlags = map[string]string{
-	"git": " -C -c --git-dir --work-tree ", "go": " -C ", "gh": " -R --repo ", "make": " -C -f -j ", "docker": " -f -p --context --profile ",
-	"kubectl": " -n --namespace --context -l ", "npm": " --prefix -w ", "aws": " --profile --region ", "helm": " -n ", "tmux": " -L -S -f ",
+	"git": " -C -c --git-dir --work-tree --namespace ", "go": " -C ", "gh": " -R --repo --hostname ", "glab": " -R --repo ", "make": " -C -f -j --directory --file ",
+	"docker": dockerFlags, "docker-compose": dockerFlags, "podman": dockerFlags,
+	"kubectl": " -n --namespace --context -l --kubeconfig --cluster --user --as --server -s --token ",
+	"helm":    " -n --namespace --kube-context --kubeconfig ",
+	"npm":     " --prefix -w --workspace ", "pnpm": " -C --dir -F --filter ", "yarn": " --cwd ", "npx": " -p --package ", "composer": " -d --working-dir ",
+	"aws": " --profile --region --endpoint-url --output --query ", "gcloud": " --project --account --configuration --region --zone ", "az": " --subscription -g --resource-group ",
+	"uv": " --directory --project ", "mvn": " -f -pl -P ", "gradle": " -p -b ", "cargo": " --manifest-path ", "systemctl": " -H --host -M ",
+	"claude": " --model --resume -r --agent --permission-mode --settings --mcp-config ", "tmux": " -L -S -f ",
 }
 
 // subcommands are ones that aren't ordinary words.
@@ -84,7 +95,7 @@ func commandLabel(words []string) string {
 	if !known {
 		// A script of Ash's own, run by its path.
 		script := strings.TrimSuffix(name, path.Ext(name))
-		if at := words[0]; strings.Contains(at, "/") && !strings.Contains(at, "://") && !underUsers(at) && isScriptName(script) {
+		if at := words[0]; strings.Contains(at, "/") && !strings.HasSuffix(at, "/") && !strings.Contains(at, "://") && !underUsers(at) && isScriptName(script) {
 			return script + " (script)"
 		}
 		return ""
@@ -101,7 +112,7 @@ func commandLabel(words []string) string {
 			}
 			continue
 		}
-		if !subcommand.MatchString(w) || !subcommands[w] && !isSubcommand(w) {
+		if !subcommand.MatchString(w) || !subcommands[w] && !isSubcommand(w) || name == "claude" && !claudeCommands[w] {
 			break
 		}
 		label += " " + w
