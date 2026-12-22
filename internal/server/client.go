@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,11 @@ type client struct {
 	recMu   sync.Mutex
 	recNext *protocol.Message
 	recBusy bool
+
+	// improving stops the prompt this window is having improved, nil for none,
+	// and improveID is its ID. Only the reader uses them.
+	improving context.CancelFunc
+	improveID string
 
 	// findMu guards the same for find: the newest ask not taken yet, whether
 	// a search is running, and the last ask answered, which is answered again
@@ -165,6 +171,9 @@ func newClient(s *Server, nc net.Conn, name string) *client {
 func (c *client) serve() {
 	defer func() {
 		close(c.ended)
+		if c.improving != nil {
+			c.improving()
+		}
 		if !c.isLeaving() { // else its tabs are still to be saved as they are, and close drops it
 			c.drop()
 		}
@@ -371,6 +380,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.RemovePin(m.Tab, m.Pin)
 	case protocol.TypeClearAgentNotes:
 		c.srv.tabs.ClearAgentNotes(m.Tab)
+	case protocol.TypeImprove:
+		c.improve(m)
 	case protocol.TypeRecord:
 		c.record(m)
 	case protocol.TypeFind:

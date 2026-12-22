@@ -21,9 +21,10 @@ import (
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
-// rootTimeout is how long Root waits for git before deciding a folder is
+// RootTimeout is how long Root waits for git before deciding a folder is
 // not in a repository (a stalled mount, a lock git is stuck on).
-const rootTimeout = 2 * time.Second
+// A variable so tests on a busy Mac can wait longer.
+var RootTimeout = 2 * time.Second
 
 // Root is the git root of dir, the main checkout's root for a worktree, or
 // "" when dir is not in a repository. A folder outside git is not a repo.
@@ -33,7 +34,7 @@ func Root(dir string) (root string, answered bool) {
 	if dir == "" {
 		return "", true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), rootTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), RootTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	if err != nil {

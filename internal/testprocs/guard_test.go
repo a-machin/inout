@@ -17,6 +17,9 @@ var run *Run
 
 func TestMain(m *testing.M) {
 	run = Guard()
+	if os.Getenv(splitEnv) != "" {
+		run.Exit(run.Tests(m, 2))
+	}
 	run.Exit(m.Run())
 }
 
@@ -57,14 +60,14 @@ func TestGuardChild(t *testing.T) {
 // and nothing else does: not even a program that has the folder's name in its
 // arguments, as a Claude tab asked about a test would.
 func TestGuard(t *testing.T) {
-	for _, how := range []string{"ends", "killed", "interrupted", "times out"} {
+	for _, how := range []string{"ends", "killed", "interrupted", "interrupted in the background", "times out"} {
 		t.Run(how, func(t *testing.T) {
 			timeout := "1m"
 			if how == "times out" {
 				timeout = "1s"
 			}
 			child := exec.Command(os.Args[0], "-test.run=^TestGuardChild$", "-test.timeout="+timeout)
-			if how == "interrupted" { // though started as a shell starts a job in the background
+			if how == "interrupted in the background" { // started as a shell starts a job in the background
 				child = exec.Command("/bin/sh", append([]string{"-c", `trap '' INT; exec "$0" "$@"`}, child.Args...)...)
 			}
 			child.Env = append(os.Environ(), guardChildEnv+"="+how)
@@ -96,7 +99,7 @@ func TestGuard(t *testing.T) {
 			switch how {
 			case "killed":
 				child.Process.Kill()
-			case "interrupted":
+			case "interrupted", "interrupted in the background":
 				child.Process.Signal(os.Interrupt)
 			}
 			go child.Wait()

@@ -257,6 +257,22 @@ func TestProgramEnvironmentRules(t *testing.T) {
 	}
 }
 
+// A claude says its drafts can be read, and any other program doesn't.
+func TestHelloSaysDrafts(t *testing.T) {
+	dir := shortDir(t)
+	t.Setenv("INOUT_STATE_DIR", dir)
+	path := filepath.Join(dir, "claude")
+	os.WriteFile(path, []byte("#!/bin/sh\necho \"[$VISUAL]\"\nsleep 5\n"), 0o755)
+	c := dial(t, start(t, "", path).opts.Socket)
+	if !c.Hello().Drafts {
+		t.Error("a claude's drafts can't be read")
+	}
+	readUntil(t, c, "["+filepath.Join(dir, "editor")+"/")
+	if c := dial(t, start(t, "", "sleep", "5").opts.Socket); c.Hello().Drafts {
+		t.Error("sleep has drafts")
+	}
+}
+
 func TestProgramEnvKeepsExistingPluginDirs(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "claude-plugin")
 	t.Setenv("INOUT_STATE_DIR", filepath.Dir(dir))
