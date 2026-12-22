@@ -27,7 +27,7 @@ import (
 
 // claudeGap is how far apart restored Claude tabs start, so a restore of
 // many doesn't start them all at once.
-const claudeGap = 1500 * time.Millisecond
+var claudeGap = 1500 * time.Millisecond // shorter in tests
 
 // errGone means the tab's program has exited: there is nothing to bring back.
 // Returned bare, or as an exitedError, it means the holder's exit file was

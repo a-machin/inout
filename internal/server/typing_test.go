@@ -143,7 +143,7 @@ func TestANewShellThatEndsAsATypes(t *testing.T) {
 				}
 			}
 			j.setShell("/bin/sh")
-			time.Sleep(1100 * time.Millisecond)
+			j.skip(1100 * time.Millisecond)
 			j.typed("zz")
 			eventually(t, 5*time.Second, "what A types after a pause to show", func() bool { return slices.Equal(j.typedInto("zz"), []string{on.tab}) })
 			j.tidy()

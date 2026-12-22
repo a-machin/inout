@@ -14,15 +14,25 @@ import (
 	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
-// buildInout builds inout from this tree into path with version as its
-// build, through a temporary file renamed into place, as make install
-// replaces the installed binary.
-func buildInout(t *testing.T, path, version string) {
+// builds is the inouts installInout has built, by version. Tests here never
+// run in parallel.
+var builds = map[string]string{}
+
+// installInout puts an inout with version as its build at path, renamed into
+// place as make install replaces the installed binary. Each version is built
+// once for the package: linking it took most of each test's time.
+func installInout(t *testing.T, path, version string) {
 	t.Helper()
+	if builds[version] == "" {
+		bin := filepath.Join(testRun.Dir, "inout-"+version)
+		if err := testprocs.BuildInout(bin, version); err != nil {
+			t.Fatal(err)
+		}
+		builds[version] = bin
+	}
 	tmp := path + ".new"
-	ld := "-X github.com/AaronMachin/inout/internal/version.Version=" + version
-	if out, err := exec.Command("go", "build", "-ldflags", ld, "-o", tmp, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
+	if err := os.Link(builds[version], tmp); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		t.Fatal(err)
@@ -131,7 +141,7 @@ func reexecError(t *testing.T, c *Conn) string {
 func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 	dir := shortDir(t)
 	bin := filepath.Join(dir, "inout")
-	buildInout(t, bin, "old1")
+	installInout(t, bin, "old1")
 	state := filepath.Join(dir, "s")
 	h := startRealHolder(t, bin, state, "r1", "cat")
 
@@ -145,7 +155,7 @@ func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 	}
 	readUntil(t, c, "before\r\n")
 
-	buildInout(t, bin, "new1") // make install
+	installInout(t, bin, "new1") // make install
 	if err := c.Send(Reexec, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +196,7 @@ func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 func TestReexecTwiceInARow(t *testing.T) {
 	dir := shortDir(t)
 	bin := filepath.Join(dir, "inout")
-	buildInout(t, bin, "one")
+	installInout(t, bin, "old1")
 	state := filepath.Join(dir, "s")
 	h := startRealHolder(t, bin, state, "r2", "cat")
 	c := dialRetry(t, h.socket)
@@ -210,7 +220,7 @@ func TestReexecTwiceInARow(t *testing.T) {
 func TestReexecWithTheBinaryGoneKeepsServing(t *testing.T) {
 	dir := shortDir(t)
 	bin := filepath.Join(dir, "inout")
-	buildInout(t, bin, "old1")
+	installInout(t, bin, "old1")
 	state := filepath.Join(dir, "s")
 	h := startRealHolder(t, bin, state, "r3", "cat")
 	c := dialRetry(t, h.socket)
@@ -235,7 +245,7 @@ func TestReexecWithTheBinaryGoneKeepsServing(t *testing.T) {
 func TestReexecRefusesABinaryThatCantTakeOver(t *testing.T) {
 	dir := shortDir(t)
 	bin := filepath.Join(dir, "inout")
-	buildInout(t, bin, "old1")
+	installInout(t, bin, "old1")
 	state := filepath.Join(dir, "s")
 	h := startRealHolder(t, bin, state, "r4", "cat")
 	c := dialRetry(t, h.socket)
