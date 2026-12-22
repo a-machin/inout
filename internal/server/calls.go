@@ -367,6 +367,7 @@ func (s *Server) registerMCPCalls() {
 		}
 		return paths.ProjectDir(r.ProjectID), nil
 	}
+	s.calls["notes-line"] = s.notesLine
 	s.calls["space-open"] = s.spaceOpen
 	s.calls["esc-unused"] = s.escUnused
 	s.calls["esc-used"] = s.escUsed
@@ -646,6 +647,10 @@ const notTakingInput = "the tab isn't taking input"
 func (s *Server) typeInto(id, text string, enter bool) bool {
 	return s.input(id, "text from Claude", func(in *tabInput) {
 		in.withTerm(s, func(tm *term.Term) {
+			// Left there without enter, it's something not sent, as if A had typed it.
+			if text != "" || enter {
+				s.drafting(id, !enter)
+			}
 			if text != "" {
 				tm.Paste(text)
 			}

@@ -294,3 +294,19 @@ func TestReadKeepsAnUnchangedForum(t *testing.T) {
 		t.Errorf("with the file gone: %v, %v", got, err)
 	}
 }
+
+// What a caller does to the posts it is given doesn't reach the next.
+func TestReadGivesItsOwnPosts(t *testing.T) {
+	f, err := OpenForum(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Post(Post{From: From{Key: "1A1"}, Kind: "note", Text: "hi", Affects: []string{"1B"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := f.Read("", "")
+	first[0].Affects[0] = "changed"
+	if again, _ := f.Read("", ""); again[0].Affects[0] != "1B" {
+		t.Fatalf("the next read gave %v", again[0].Affects)
+	}
+}

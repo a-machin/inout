@@ -10,8 +10,8 @@ import (
 func (m *Model) View() tea.View {
 	v := tea.NewView("")
 	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
-	v.ReportFocus = true // so a drag whose release went to another app ends
+	v.MouseMode = tea.MouseModeAllMotion // hover.go drops the moves that change nothing
+	v.ReportFocus = true                 // so a drag whose release went to another app ends
 	if m.set.Theme == "light" {
 		// The dark theme leaves the terminal's own background.
 		v.BackgroundColor, v.ForegroundColor = m.theme.Background, m.theme.Text
@@ -117,13 +117,18 @@ func (m *Model) View() tea.View {
 			layers = append(layers, over.Z(3))
 		}
 	}
+	if sh.Top.H > 0 {
+		layers = append(layers, lipgloss.NewLayer(m.topRow(sh.Top.W)).Z(1))
+	}
 	layers = append(layers, lipgloss.NewLayer(m.stripRow()).X(sh.Bar.X).Y(sh.Bar.Y).Z(1))
 	if m.mode == modePrefix && m.popupShown {
 		x, y, _, _ := m.popupRect()
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
 		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
-	v.Content = m.compose(layers)
+	m.paint(layers)
+	m.hoverLit()
+	v.Content = m.canvas.Render()
 	v.Cursor = m.cursor()
 	return v
 }
@@ -132,13 +137,18 @@ func (m *Model) View() tea.View {
 // canvas for every drawing: a new one is over 1MB, and the window is drawn
 // after every message.
 func (m *Model) compose(layers []*lipgloss.Layer) string {
+	m.paint(layers)
+	return m.canvas.Render()
+}
+
+// paint draws layers on the canvas.
+func (m *Model) paint(layers []*lipgloss.Layer) {
 	if m.canvas == nil || m.canvas.Width() != m.w || m.canvas.Height() != m.h {
 		m.canvas = lipgloss.NewCanvas(m.w, m.h)
 	} else {
 		m.canvas.Clear()
 	}
 	m.canvas.Compose(lipgloss.NewCompositor(layers...))
-	return m.canvas.Render()
 }
 
 // cursor is where the terminal's cursor goes: in the rename field or the

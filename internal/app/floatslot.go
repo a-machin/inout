@@ -358,11 +358,12 @@ func inset(r Rect) Rect {
 }
 
 // floatAreas are the rectangles floats and overlays are placed by: the
-// whole window, and the terminal's inside.
+// window under the top bar, and the terminal's inside.
 func (m *Model) floatAreas() (window, term Rect) {
 	x, y := m.tabOrigin()
 	w, h := m.tabArea()
-	return Rect{W: m.w, H: m.h}, Rect{X: x, Y: y, W: w, H: h}
+	top := m.shellLayout().Top.H
+	return Rect{Y: top, W: m.w, H: m.h - top}, Rect{X: x, Y: y, W: w, H: h}
 }
 
 // slotRect is where float f goes now, kept inside the window.

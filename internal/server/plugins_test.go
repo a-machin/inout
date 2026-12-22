@@ -1000,7 +1000,15 @@ func TestDecorateFlood(t *testing.T) {
 	}
 	id := tab.Record.ID
 	eventually(t, 5*time.Second, "tab/opened", func() bool { return len(heard(msgs, "tab/opened")) == 1 })
-	time.Sleep(500 * time.Millisecond) // the tab's own changes (its repo, its colour) settle
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "the tab's program and folder to be looked up", func() bool {
+		tab := ts.Get(id)
+		return tab.Command != "" && tab.NotGit && tab.Record.Cwd == real && tab.Record.Repo == real
+	})
+	time.Sleep(500 * time.Millisecond) // the plugin hears of the tab's own changes
 	changedBefore := len(heard(msgs, "tab/changed"))
 
 	// Watch the idle window's queue all through the flood.
@@ -1834,6 +1842,30 @@ func TestRemovingPluginClosesItsPanels(t *testing.T) {
 	c.panelMessage("fake", false)
 }
 
+// A panel that goes before the server has handled the event that added it
+// (a busy Mac) is still undocked in its window.
+func TestPanelThatGoesAtOnceIsUndocked(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	ts := newTabs(t)
+	srv := newServer(ts, "test")
+	t.Cleanup(srv.close)
+	srv.loadPlugins()
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := c.panelMessage("fake", true).Tab
+	srv.closePanelTab(panel)
+	eventually(t, 30*time.Second, "the panel's tab to close", func() bool { return ts.Get(panel) == nil })
+	go srv.readEvents() // only now are the tab's events handled
+	if m := c.panelMessage("fake", false); m.Exited {
+		t.Error("the window was told the panel's program exited, but the server closed it")
+	}
+}
+
 // TestPanelSurvivesServerRestart is Review Focus 4 at the server: a panel
 // docked and a decoration shown, then the server restarts. The panel's
 // program keeps running and the new server lists it as the same panel; the
@@ -1915,7 +1947,7 @@ func TestPanelGoneUndocksOnlyItsTab(t *testing.T) {
 	panel := c.panelMessage("fake", true).Tab
 
 	// An older tab of the same panel going leaves the window docked.
-	srv.panelGone("oldpanel", "fake/fake")
+	srv.panelGone("oldpanel")
 	c.none("the panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
 	w := srv.lastUsed()
 	srv.mu.Lock()

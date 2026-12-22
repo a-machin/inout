@@ -113,10 +113,19 @@ var (
 		`wi-?fi|security (question|answer)|(door|gate|alarm|entry|access|security|unlock|login) code`,
 		`(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)`,
 		`as (the|my|your|our) (secret|token|key|login)`,
-		// Any mention of logging in, as there are too many ways to say the rest.
-		`(log|sign)(ged|ging|ed|ing)?( (me|us|it|him|her|them|yourself|back))?[ -]?(in|on)(to)?|logins?|authenticat(e|ed|es|ing)`,
+		// Any mention of logging in, as there are too many ways to say the rest:
+		// log or sign and, soon after, in or on. That takes "the logs in the
+		// other folder" too, which can't be told from it for sure.
+		`(log|sign)(ged|ging|ed|ing|s)?([\W_](.{0,60}[\W_])?)?(in|on)(to)?s?`,
+		`\w*logg?[io]ns?|\w*auth(ed|ing|enti\w*|ori[sz]\w*)?|sso`,
 	}, "|") + `)\b`)
 )
+
+// tellsSecret says text may give a secret in words. The words can be on
+// separate lines, or have a space between them that doesn't break.
+func tellsSecret(text string) bool {
+	return saidSecret.MatchString(strings.Join(strings.Fields(text), " "))
+}
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
 // words, with [...] for every other word (names, customers, hosts, paths,
@@ -130,7 +139,7 @@ func excerpt(text string) string {
 		}
 		return r
 	}, text)
-	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
+	if address.MatchString(text) || tellsSecret(text) || record.Redact(text) != text {
 		return ""
 	}
 	for _, paste := range []string{"```", "~~~", pastedTag} {

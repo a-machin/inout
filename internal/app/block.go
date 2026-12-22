@@ -202,7 +202,7 @@ func newShellState() shellState {
 // shellLayout is where each part of the window goes now: the columns go
 // while zoomed, and one may have slid out over the rest (slidOut).
 func (m *Model) shellLayout() layout.Shell {
-	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact")
+	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact", m.set.TopBar)
 	if col := m.slidOut(sh); col > 0 {
 		return sh.SlideOut(col)
 	}

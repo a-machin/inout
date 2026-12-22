@@ -94,7 +94,10 @@ func goneHow(err error) string {
 // start 1.5 s apart, so Start can take a while. Until Start reaches a record
 // it is still saved as it was, and Start stops once DetachAll or CloseAll is
 // called.
-func Start(t *Tabs, records []store.TabRecord) { t.restore(prepareStart(t, records)) }
+func Start(t *Tabs, records []store.TabRecord) {
+	t.restore(prepareStart(t, records))
+	t.retryResumes(nil)
+}
 
 // prepareStart is the quick part of Start: it takes every record into
 // pending, so a save (DetachAll's included) keeps them all from here on,
@@ -133,6 +136,7 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	pruneHolderFiles(keep)
 	t.record.Begin(forRecord(records), whyUnseen)
 	t.forgetOpen(records)
+	t.retries = t.takeRetries()
 	t.keepInRecord()
 	return records
 }
@@ -232,6 +236,19 @@ func (t *restoreRun) news() string {
 // and, when it started programs again, of how many. With two or more Claude
 // tabs to start they are told, as the first starts, how long that will take.
 func (ts *Tabs) restore(records []store.TabRecord) {
+	// Panels and plugins' own tabs first: neither can open until its record
+	// is reached, and behind the Claude tabs that could be over a minute.
+	records = slices.Clone(records)
+	slices.SortStableFunc(records, func(a, b store.TabRecord) int {
+		aFirst, bFirst := a.PanelOf != "" || a.SpaceTab(), b.PanelOf != "" || b.SpaceTab()
+		switch {
+		case aFirst && !bFirst:
+			return -1
+		case bFirst && !aFirst:
+			return 1
+		}
+		return 0
+	})
 	run := &restoreRun{}
 	if !ts.cfg().ReopenTabs {
 		run.keep = ownersOfRunningFloats(records)
@@ -352,17 +369,18 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), starting)
 	ts.mu.Lock()
 	if p, ok := ts.pending[saved.ID]; ok {
-		// What was closed, renamed, grouped or moved while it was coming back.
+		// What was closed, renamed, grouped, moved or given an emoji while it was coming back.
 		for _, r := range []*store.TabRecord{&saved, &rec} {
 			r.Name, r.Renamed, r.Order, r.Closing, r.ClosingWhy = p.Name, p.Renamed, p.Order, p.Closing, p.ClosingWhy
 			r.ProjectID, r.Key, r.Group = p.ProjectID, p.Key, p.Group
 			r.Parent, r.OpenedBy = p.Parent, p.OpenedBy
+			r.Emoji = p.Emoji
 		}
 	}
 	listed := ts.returning[saved.ID] && !saved.Closing // Close said it was removed
 	gone := func() {                                   // windows had it listed
 		if listed {
-			ts.events.push(Event{EventRemoved, saved.ID})
+			ts.removed(saved)
 		}
 	}
 	switch {
@@ -392,7 +410,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	case errors.Is(err, errLost):
 		ts.reachedLocked(rec.ID)
 		// The pins of one in the bar go with it into the tab history.
-		closed := ts.keepLostLocked(saved, after, whyLost)
+		closed := ts.keepLostLocked(saved, after, whyLost, false)
 		ts.mu.Unlock()
 		ts.recordClosed(closed)
 		removePinFile(rec)
@@ -402,8 +420,12 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	case err != nil:
 		ts.reachedLocked(rec.ID)
 		why := saved.ClosingWhy
+		// launch says so of a program that exited at once.
+		failed := errors.Is(err, errGone) && !onlyGone(err) && !saved.Closing && ts.triesAgain(rec)
 		switch {
 		case why != "":
+		case failed:
+			why = "Claude stopped straight away when InOut started"
 		case onlyGone(err):
 			why = "found ended when InOut started: " + goneHow(err)
 			if saved.InBar() {
@@ -415,8 +437,15 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 				run.ended++
 			}
 		}
-		closed := ts.keepLostLocked(saved, after, why)
+		kept := saved
+		if failed {
+			kept.Kind, kept.ClaudeSession, kept.Argv = rec.Kind, rec.ClaudeSession, rec.Argv // as it was resumed
+		}
+		closed := ts.keepLostLocked(kept, after, why, failed)
 		ts.mu.Unlock()
+		if failed {
+			ts.sayFailed(rec, false)
+		}
 		ts.recordClosed(closed)
 		removePinFile(rec)
 		if !onlyGone(err) {
@@ -435,6 +464,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	}
 	ts.reachedLocked(rec.ID)
 	e := ts.insertLocked(rec, tm, launched)
+	e.atStart = launched
 	_, extra := ts.extraNotes[rec.ID]
 	ts.mu.Unlock()
 	ts.started(e)
@@ -619,7 +649,8 @@ func forgetPrompts(r *store.TabRecord) {
 // resume their session (as their role again, for one started as a role),
 // as do shell tabs whose Claude stopped without being ended, a forum tab
 // runs this build's forum program, a board tab its board program and a notes
-// tab its notes editor, every other tab is a shell, and a folder that no
+// tab its notes editor, every other tab is a shell (which says what last ran
+// in it, and doesn't run it), and a folder that no
 // longer exists becomes $HOME. What was known of the old program's Claude (its process,
 // what it was doing) goes; what it was about stays. A Claude whose
 // conversation has gone (no transcript is left to resume) starts fresh
@@ -661,6 +692,12 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		}
 		rec.Argv = append(rec.Argv, rec.ClaudeArgs...)
 	default:
+		if rec.Kind == "command" {
+			rec.LastRan = ranCommand(rec.Argv)
+		}
+		if rec.LastRan != "" {
+			rec.LastRan, rec.RanBefore = "", rec.LastRan
+		}
 		rec.Kind = "shell"
 		rec.Argv = ts.shellArgv()
 	}
@@ -691,14 +728,21 @@ func (ts *Tabs) hasConversation(rec store.TabRecord) bool {
 			return true
 		}
 	}
-	home := ts.claudeHome
-	if home == "" {
-		home, _ = os.UserHomeDir()
-	}
+	home := ts.homeOfClaude()
 	if home == "" {
 		return true // nowhere to look, so resume as InOut always did
 	}
 	return claude.TranscriptExists(home, rec.ClaudeSession)
+}
+
+// homeOfClaude is the folder Claude Code's .claude is in, "" when there's no
+// home folder.
+func (ts *Tabs) homeOfClaude() string {
+	if ts.claudeHome != "" {
+		return ts.claudeHome
+	}
+	home, _ := os.UserHomeDir()
+	return home
 }
 
 // forgetConversation drops what named the conversation r's Claude was in,

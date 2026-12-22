@@ -54,6 +54,11 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if m.popupMode() {
 		return nil
 	}
+	if press {
+		if cmd, on := m.topPress(c); on {
+			return cmd // what's open stays, unless the button is its own
+		}
+	}
 	var closed tea.Cmd
 	if cmd, handled := m.overlayMouse(msg); handled {
 		return cmd // an overlay's own, and the float under it stays
@@ -80,6 +85,15 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	}
 	m.termMouse(msg)
 	return closed
+}
+
+// offerTop is the rows of an offer's box over its choices: the border, the
+// path and a blank one, and the line number's when it has one.
+func (m *Model) offerTop() int {
+	if m.offer.line > 0 {
+		return 4
+	}
+	return 3
 }
 
 // afterAnswer reports whether the mouse does nothing as a click has just
@@ -126,10 +140,7 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 	case modeOffer:
 		box := m.offerBox()
 		bx, by := m.centred(box)
-		first := by + 3 // the border, the path and the blank row
-		if m.offer.line > 0 {
-			first++ // the line number's row
-		}
+		first := by + m.offerTop()
 		if j := y - first; j >= 0 && j < len(offerChoices) && x > bx && x < bx+lipgloss.Width(box)-1 {
 			return m.offerKey(offerChoices[j].key), true
 		}

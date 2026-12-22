@@ -80,6 +80,8 @@ var inoutRows = []settingRow{
 		about: "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt." + appliesNow},
 	{key: "reopenTabs", label: "Reopen tabs on start", kind: rowBool, choices: onOff("yes", "no"),
 		about: "Whether tabs whose program was lost (after a restart or a crash) start again. Applies the next time InOut's server starts."},
+	{key: "topBar", label: "Top bar", kind: rowBool, choices: onOff("shown", "hidden"),
+		about: "The row of buttons along the top. A short or zoomed window never has it." + appliesNow},
 	{key: "keyHints", label: "Key hints", kind: rowBool, choices: onOff("shown", "hidden"),
 		about: "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show." + appliesNow},
 	{key: "tabIcons", label: "Tab icons", kind: rowChoice, choices: words("emoji", "symbols", "off"),
@@ -242,6 +244,8 @@ func settingValue(s settings.Settings, key string) any {
 		return s.Prefix
 	case "reopenTabs":
 		return s.ReopenTabs
+	case "topBar":
+		return s.TopBar
 	case "keyHints":
 		return s.KeyHints
 	case "tabIcons":
@@ -579,6 +583,29 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 		}
 	}
 	return nil
+}
+
+// settingsHover is what a click at x, y would act on: a value of a choice, or
+// the row.
+func (m *Model) settingsHover(x, y int) hoverSpot {
+	p := m.settingsPage
+	box, bx, by := m.settingsBox()
+	j, w := y-by-1, lipgloss.Width(box)
+	if box == "" || j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+w-1 {
+		return hoverSpot{}
+	}
+	r := m.settingsRows()[p.top+j]
+	if r.kind == rowChoice || r.kind == rowBool {
+		inner, _ := m.settingsInner()
+		labels, starts := choiceSpans(r, rowValue(p.set, r), inner-settingsLabelW)
+		from := bx + 2 + settingsLabelW
+		for i, s := range starts {
+			if n := ansi.StringWidth(labels[i]); x >= from+s && x < from+s+n {
+				return rowSpot(from+s, y, n)
+			}
+		}
+	}
+	return rowSpot(bx+1, y, w-2)
 }
 
 // choiceSpans is how a choice row's value is drawn in room cells: each

@@ -86,7 +86,11 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.work = ws
 	// Once the projects are there: restore closes the shells of archived ones.
 	restored := make(chan struct{})
-	go func() { tabs.restore(records); close(restored) }()
+	go func() {
+		defer close(restored)
+		tabs.restore(records)
+		tabs.retryResumes(srv.reopened)
+	}()
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -124,6 +128,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
+	srv.startReading()
 	srv.startImprove() // before accept: it adds a call
 	srv.wg.Add(1)
 	go srv.accept(ln)
@@ -408,12 +413,10 @@ type Server struct {
 
 	// docked is each window's open plugin panels, as it last said (by panel id),
 	// and closingPanels the panel tabs the server is closing itself; both
-	// under mu. panelTabs is each panel tab's PanelOf as the last event
-	// left them, touched only by the event reader. panelMu is held while a
-	// panel's tab is found or started, so there is never a second.
+	// under mu. panelMu is held while a panel's tab is found or started, so
+	// there is never a second.
 	docked        map[*client]map[string]panelState
 	closingPanels map[string]bool
-	panelTabs     map[string]string
 	panelMu       sync.Mutex
 	// pluginsLoaded is set once plugins.json has been read: before that
 	// the catalogue is empty, which says nothing about a panel's plugin.
@@ -500,6 +503,8 @@ type Server struct {
 	// under labelMu.
 	labelMu sync.Mutex
 	labels  map[string]roleLabel
+
+	finds finds // what was said in every session (see find.go)
 }
 
 // callHandler does one op for the tab caller (the calling tab's
@@ -555,7 +560,6 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		notices:        map[string]*noticeBucket{},
 		docked:         map[*client]map[string]panelState{},
 		closingPanels:  map[string]bool{},
-		panelTabs:      map[string]string{},
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
 		boards:         map[string]*board.Board{},
@@ -733,6 +737,11 @@ func (s *Server) lastUsed() *client {
 	return nil
 }
 
+// slowCall is how long a call may take before it is logged. One still running
+// after five times that is logged too, as it may never return. A variable so
+// tests can shorten it.
+var slowCall = 2 * time.Second
+
 // call does what a call message asks and makes its reply.
 func (s *Server) call(m protocol.Message) protocol.Message {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
@@ -741,7 +750,19 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 		reply.Error = fmt.Sprintf("the server doesn't know the call %q", m.Op)
 		return reply
 	}
+	began := time.Now()
+	// A plugin's tool may take its time, and has a limit of its own.
+	timed := m.Op != "plugin-tool"
+	running := time.AfterFunc(5*slowCall, func() {
+		if timed {
+			log.Printf("server: the call %s is still running after %v", m.Op, time.Since(began).Round(time.Millisecond))
+		}
+	})
 	out, err := h(m.Caller, m.Args)
+	running.Stop()
+	if took := time.Since(began); timed && took >= slowCall {
+		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
+	}
 	if err != nil {
 		reply.Error = err.Error()
 		return reply
@@ -885,6 +906,11 @@ func (s *Server) handle(e Event) {
 	}
 	if e.Kind == EventClosing {
 		s.resendTabs()
+		return
+	}
+	if e.Kind == EventPanelGone {
+		s.panelGone(e.Tab)
+		s.sendPluginsTo(s.clientsNow())
 		return
 	}
 	// First, so the tab list this event sends shows a project it brought
@@ -1147,7 +1173,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Returning: tab.Returning}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Returning: tab.Returning, RanBefore: r.RanBefore}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}
@@ -1468,6 +1494,7 @@ func (s *Server) settingsChanged(from *client) {
 		return
 	}
 	s.tabs.setSettings(set)
+	s.tabs.giveEmoji()
 	theme.Use(set.Theme)
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {
