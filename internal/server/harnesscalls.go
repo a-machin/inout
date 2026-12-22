@@ -147,6 +147,9 @@ func (s *Server) registerHarnessCalls() {
 			}
 			return nil, fmt.Errorf("tab %s %w", s.numberOf(a.ID), err)
 		}
+		if a.ID != caller && family(tabRecords(s.tabs.Listed()), a.ID)[caller] {
+			return nil, fmt.Errorf("tab %s has this session's own tab under it, which would move too", s.numberOf(a.ID))
+		}
 		said, err := s.moveTab(a.ID, a.Project)
 		if err == nil {
 			s.acted(caller, a.ID, "moved", "")
@@ -797,10 +800,11 @@ func (s *Server) moveTab(id, project string) (any, error) {
 	}
 	// A project the tabs left with no session goes to the archive, and what
 	// is left of it (its forum, board and notes) closes. One with any of
-	// those on screen is left to archive itself once it has been quiet.
+	// those on screen, or with something half typed in one, is left to archive
+	// itself once it has been quiet.
 	archived := false
 	for pid := range left {
-		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid) || s.onScreen(pid) {
+		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid) || s.onScreen(pid) || s.holdsDraft(pid) {
 			continue
 		}
 		if _, err := s.archiveAndClose(pid, repos[pid], "", whyArchived); err != nil {
@@ -828,6 +832,11 @@ func (s *Server) hasSessions(project string) bool {
 		}
 	}
 	return false
+}
+
+// holdsDraft is whether a tab of project has something half typed.
+func (s *Server) holdsDraft(project string) bool {
+	return slices.ContainsFunc(s.tabs.List(), func(t *Tab) bool { return t.Record.ProjectID == project && t.Record.Draft })
 }
 
 // onScreen is whether a window shows a tab of project.
@@ -893,10 +902,16 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 	if blocked := s.closeBlocked(id, r.ID); len(blocked) > 0 {
 		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(blocked, ", "))
 	}
-	repo, _, _ := projectRepo(p, s.tabs.Listed())
+	listed := s.tabs.Listed()
+	repo, _, _ := projectRepo(p, listed)
 	n, err := s.archiveAndClose(id, repo, r.ID, whyFinished)
 	if err != nil {
 		return nil, err
+	}
+	for _, t := range listed {
+		if t.Record.ProjectID == id && t.Record.InBar() {
+			s.acted(r.ID, t.Record.ID, "closed", "")
+		}
 	}
 	s.resendTabs()
 	answer := fmt.Sprintf("closed %s: %d tabs", id, n)
@@ -908,7 +923,7 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 
 // closeBlocked is why project can't be closed yet, in bar order: each tab
 // whose Claude, or one in a float over it, is working, waiting on the user or
-// only just started, and each the server can't close (its program is still
+// only just started, or that has something half typed, and each the server can't close (its program is still
 // starting, or it's out of reach). One still to be brought back can be
 // closed. What caller's own Claude is doing doesn't count.
 func (s *Server) closeBlocked(project, caller string) (why []string) {
@@ -946,6 +961,13 @@ func (s *Server) closeBlocked(project, caller string) (why []string) {
 		}
 		if calledFor[r.ID] && r.ID != caller {
 			why = append(why, name+waitingOnUser) // such as a decision it's blocked on
+		}
+		// A key that moves about InOut's own tabs marks them too.
+		if !ownKind(r) && r.ID != caller && slices.ContainsFunc(running, func(c store.TabRecord) bool {
+			t := s.tabs.Get(c.ID)
+			return t != nil && halfTyped(t)
+		}) {
+			why = append(why, name+" "+errHeldDraft.Error())
 		}
 		for _, c := range running {
 			if doing := claudeBusy(c); doing != "" && !slices.Contains(why, name+doing) {

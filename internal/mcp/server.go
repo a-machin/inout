@@ -105,7 +105,7 @@ type (
 	sendArgs struct {
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Text  string `json:"text" jsonschema:"the text to type"`
-		Enter bool   `json:"enter,omitempty" jsonschema:"press Enter after it"`
+		Enter bool   `json:"enter,omitempty" jsonschema:"press Enter after it, in the same call: in a tab this session didn't open, text left without it counts as half typed and the next call is refused"`
 	}
 	startArgs struct {
 		Role     string `json:"role" jsonschema:"the role to start it as, by name"`

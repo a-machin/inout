@@ -276,18 +276,25 @@ func (c *client) handle(m protocol.Message) bool {
 		if endsProgram(k) {
 			c.settledIn(m.Tab) // before it can end
 		}
-		if id := c.input(m, "a key", func(tm *term.Term) { tm.SendKey(k) }); id != "" {
+		// What it leaves half typed is noted in its turn, so a session's text
+		// that comes next in the queue sees it.
+		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
+			tm.SendKey(k)
+		}); id != "" {
 			if isCtrlZ(k) {
 				c.srv.carryOn(id, func(text string) { c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: text}) })
 			}
 		}
 	case protocol.TypePaste:
-		if id := c.input(m, "a paste", func(tm *term.Term) { tm.Paste(m.Text) }); id != "" && m.Text != "" {
-			c.srv.drafting(id, true)
-		}
+		c.inputIn(m, "a paste", func(id string, tm *term.Term) {
+			if m.Text != "" {
+				c.srv.drafting(id, true)
+			}
+			tm.Paste(m.Text)
+		})
 	case protocol.TypeWheel:
 		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
 	case protocol.TypeMouse:
@@ -787,6 +794,11 @@ func (c *client) startView(id string) *view {
 // shows it and then run f on its Term. It returns the tab's id, or "" when
 // there is no such tab or the tab isn't taking input.
 func (c *client) input(m protocol.Message, what string, f func(*term.Term)) string {
+	return c.inputIn(m, what, func(_ string, tm *term.Term) { f(tm) })
+}
+
+// inputIn is input for an f that also takes the tab's id.
+func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *term.Term)) string {
 	c.mu.Lock()
 	id := m.Tab
 	if id == "" {
@@ -810,7 +822,7 @@ func (c *client) input(m protocol.Message, what string, f func(*term.Term)) stri
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)
 		}
-		in.withTerm(c.srv, f)
+		in.withTerm(c.srv, func(tm *term.Term) { f(id, tm) })
 	})
 	if !queued {
 		return ""

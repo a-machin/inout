@@ -13,7 +13,7 @@ import (
 	"net"
 	"os"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -24,6 +24,8 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Why nothing is typed into a tab, or why it isn't closed.
@@ -76,69 +78,105 @@ func (s *Server) typeFor(caller, id, text string, enter bool) error {
 // typingHeld is why nothing may be typed into tab now, nil when it may. A
 // question up there is the user's to answer, whoever is asking. In a tab the
 // caller didn't open, neither is anything added to what is half typed, nor
-// typed at a program, which may be asking something InOut can't see.
+// typed at a program, which may be asking something InOut can't see. A Claude
+// there has to have its prompt box open and empty.
 func typingHeld(tab *Tab, opened bool) error {
 	switch {
 	case asking(tab):
 		return errHeldAsking
 	case opened:
 		return nil
-	case tab.Record.Draft:
+	case halfTyped(tab):
 		return errHeldDraft
 	case !atPrompt(tab):
+		return errNoPrompt
+	case runsClaude(tab):
+		if _, open := boxOf(tab); !open {
+			return errNoPrompt
+		}
+	case shellWaits(tab.Term):
 		return errNoPrompt
 	}
 	return nil
 }
 
+// runsClaude reports whether a Claude runs in tab, or is starting in it.
+func runsClaude(tab *Tab) bool { return tab.Record.Kind == "claude" || tab.Record.Claude != nil }
+
 // asking reports whether tab's Claude has a permission prompt or a question
-// up. Any key typed there, an arrow included, makes its state say it was
-// answered, and one asking about its folder hasn't started, so the screen
-// is looked at too.
+// up. Its state isn't enough: any key typed there, an arrow included, and any
+// other tool finishing make it say the question was answered, and one asking
+// whether to trust its folder hasn't started. Claude Code puts its prompt box
+// away for a question, so with no box a choice picked on the screen is one.
 func asking(tab *Tab) bool {
-	r := tab.Record
-	if claudeState(r) == claude.NeedsYou {
+	if claudeState(tab.Record) == claude.NeedsYou {
 		return true
 	}
-	if r.Kind != "claude" && r.Claude == nil || tab.Term == nil {
+	if !runsClaude(tab) || tab.Term == nil {
 		return false
 	}
-	lines, _, _ := tab.Term.Screen()
-	return asksOnScreen(lines)
+	_, open := boxOf(tab)
+	return !open && slices.ContainsFunc(tab.Term.SolidLines(), picked.MatchString)
 }
 
-// choice is a numbered choice as Claude Code draws it, in a box or not, with
-// ❯ at the one picked.
-var choice = regexp.MustCompile(`^[\s│]*(❯)?\s*(\d+)\.\s`)
-
-// choiceGap is the most lines between two choices: what one is about can
-// take a few.
-const choiceGap = 5
-
-// asksOnScreen reports whether lines show numbered choices with one picked,
-// and the one before or after it near by.
-func asksOnScreen(lines []string) bool {
-	at := map[int]int{} // a choice's line, by number, last seen
-	picked, pickedAt := 0, 0
-	near := func(n, line int) bool {
-		l, ok := at[n]
-		return ok && max(l-line, line-l) <= choiceGap
+// halfTyped reports whether tab holds something typed and not sent. The mark
+// kept as keys arrive goes out when a prompt sent earlier is taken up, so
+// Claude's box is read too.
+func halfTyped(tab *Tab) bool {
+	if tab.Record.Draft {
+		return true
 	}
-	for i, l := range lines {
-		m := choice.FindStringSubmatch(l)
-		if m == nil {
+	if !runsClaude(tab) || tab.Term == nil {
+		return false
+	}
+	text, _ := boxOf(tab)
+	return text != ""
+}
+
+// picked is a choice with Claude Code's ❯ at it. Choices are indented or in a
+// box; the prompt box and the prompts above it have theirs at the edge.
+var picked = regexp.MustCompile(`^[\s│]+❯\s*\S`)
+
+func boxOf(tab *Tab) (text string, open bool) {
+	if tab.Term == nil {
+		return "", false
+	}
+	return promptBox(tab.Term.SolidLines())
+}
+
+// promptBox is what is typed in the Claude prompt box on rows, a screen with
+// what is drawn faint left out, and whether there is one: the lowest rows
+// between two rules that start with ❯, or with ! for a shell command, which
+// counts as something typed. A choice picked below it means it isn't open.
+func promptBox(rows []string) (text string, open bool) {
+	end := -1 // the rule below the rows being looked at
+	for i := len(rows) - 1; i >= 0; i-- {
+		if end < 0 && picked.MatchString(rows[i]) {
+			return "", false
+		}
+		if !strings.HasPrefix(strings.TrimSpace(rows[i]), "────") {
 			continue
 		}
-		n, _ := strconv.Atoi(m[2])
-		at[n] = i
-		if m[1] != "" {
-			picked, pickedAt = n, i
+		if end > i+1 && (strings.HasPrefix(rows[i+1], "❯") || strings.HasPrefix(rows[i+1], "!")) {
+			return strings.TrimSpace(strings.TrimPrefix(strings.Join(rows[i+1:end], "\n"), "❯")), true
 		}
-		if picked > 0 && (near(picked-1, pickedAt) || near(picked+1, pickedAt)) {
-			return true
-		}
+		end = i
 	}
-	return false
+	return "", false
+}
+
+// shellAsks is a shell's cursor row when it wants more than a command: zsh's and
+// bash's prompts for the rest of a line ("dquote> ", "> "), and a question.
+var shellAsks = regexp.MustCompile(`^([a-z]+ ?)*>\s*$|\?\s*$|\[[ynaeYNAE/]+\]:?\s*$`)
+
+// shellWaits reports whether the shell on tm asks for the rest of a command,
+// or a question of its own.
+func shellWaits(tm *term.Term) bool {
+	lines, cursor, _ := tm.Screen()
+	if cursor.Y < 0 || cursor.Y >= len(lines) {
+		return false
+	}
+	return shellAsks.MatchString(ansi.Strip(lines[cursor.Y]))
 }
 
 // confirmedLength is the most of what the user said that the log keeps.
@@ -187,7 +225,7 @@ func (s *Server) closeHeld(id string) error {
 			continue
 		}
 		switch {
-		case r.Draft:
+		case halfTyped(tab):
 			return errHeldDraft
 		case asking(tab), r.Claude != nil && r.Claude.Look != "":
 			return errHeldAsking

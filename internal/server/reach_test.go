@@ -113,7 +113,7 @@ func wantFail(t *testing.T, what, fail, want string) {
 
 func TestAMainAgentTypesIntoAnotherProjectsTabs(t *testing.T) {
 	srv, ts, dir, main, other := reachServer(t)
-	id, out := sessionTab(t, ts, dir, "1A1", claude.Done)
+	id, out := boxedTab(t, ts, dir, "1A1", emptyBox)
 	inElsewhere(ts, id)
 	send := func(caller, id, text string) string {
 		_, fail := opCall(t, srv, "send-tab", caller, map[string]any{"id": id, "text": text, "enter": true})
@@ -128,7 +128,6 @@ func TestAMainAgentTypesIntoAnotherProjectsTabs(t *testing.T) {
 	ts.setDraft(id, false)
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.NeedsYou })
 	wantFail(t, "asking", send(main, id, "x"), "waiting on an answer")
-	// An arrow key makes the question count as answered: the screen still has it.
 	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Working })
 	wantFail(t, "a working Claude", send(main, id, "and this"), "")
 	if got := typed(out); strings.Contains(got, "x") {
@@ -157,25 +156,149 @@ func TestAMainAgentTypesIntoAnotherProjectsTabs(t *testing.T) {
 	}
 }
 
-// A question still on the screen is seen whatever the hooks last said.
-func TestAQuestionOnTheScreen(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		lines []string
-		want  bool
+// What Claude Code draws, as captured from version 2.1.356: the box between
+// two rules, its hint faint, and the folder question, coloured and with no
+// numbers.
+const (
+	testRule = "\x1b[38;2;136;136;136m────────────────────\x1b[39m"
+	emptyBox = testRule + "\n❯ \x1b[2mTry \"fix typecheck errors\"\x1b[22m\n" + testRule + "\n  auto mode on"
+	typedBox = testRule + "\n❯ half typed\n" + testRule + "\n  auto mode on"
+	trustAsk = "\x1b[38;2;255;193;7m────────────────────\x1b[39m\n Trust this folder?\n\n \x1b[38;2;177;185;249m❯ No, exit\x1b[39m\n   Yes, I trust this folder"
+	permAsk  = testRule + "\n Do you want to proceed?\n \x1b[38;5;153m❯\x1b[39m \x1b[2m1.\x1b[22m \x1b[38;5;153mYes\x1b[39m\n   2. No"
+)
+
+// boxedTab is sessionTab with screen drawn first, as Claude Code would.
+func boxedTab(t *testing.T, ts *Tabs, dir, key, screen string) (string, string) {
+	t.Helper()
+	out, drawn := filepath.Join(dir, "typed-"+key), filepath.Join(dir, "screen-"+key)
+	if err := os.WriteFile(drawn, []byte(screen+"\nDRAWN\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tab, err := ts.New("command", dir, key, []string{"/bin/sh", "-c", "stty -echo; cat " + drawn + "; exec cat > " + out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Kind, r.ProjectID, r.Key = "claude", forumProject, key
+		r.Claude = &claude.Session{ID: "s-" + key, PID: tab.Term.ProgramPID(), State: claude.Working}
+		return true
+	})
+	eventually(t, busy, "the screen", func() bool { return strings.Contains(lastLines(tab.Term, 40), "DRAWN") })
+	return id, out
+}
+
+// The screen says what its state doesn't: a question still up, and text
+// still in the box after the mark for it has gone.
+func TestTheScreenIsLookedAt(t *testing.T) {
+	srv, ts, dir, main, _ := reachServer(t)
+	for i, tc := range []struct {
+		name, screen, want string
+		opened             string // the same, for the session that opened it
 	}{
-		{"a permission prompt", []string{"Do you want to proceed?", " ❯ 1. Yes", "   2. Yes, and don't ask again", "   3. No"}, true},
-		{"moved to the last choice", []string{"   1. Yes", "   2. Yes, always", " ❯ 3. No"}, true},
-		{"in a box", []string{"│ ❯ 1. Yes   │", "│   2. No    │"}, true},
-		{"choices with a line about each", []string{"❯ 1. Blue", "     The calm one", "  2. Red", "     The loud one"}, true},
-		{"an empty prompt box", []string{"────", "❯ ", "────", "? for shortcuts"}, false},
-		{"a numbered list in the answer", []string{"1. First", "2. Second", "❯ "}, false},
-		{"a prompt that starts with a number", []string{"❯ 1. fix the header", "● Done"}, false},
+		{"an empty box", emptyBox, "", ""},
+		{"text in the box", typedBox, "something typed and not sent", ""},
+		{"a shell command in the box", testRule + "\n! ls\n" + testRule, "something typed and not sent", ""},
+		{"the folder question", trustAsk, "waiting on an answer", "waiting on an answer"},
+		{"a permission prompt", permAsk, "waiting on an answer", "waiting on an answer"},
+		{"a permission prompt under an old box", emptyBox + "\n" + permAsk, "waiting on an answer", "waiting on an answer"},
+		{"no box", "Showing detailed transcript", "isn't at a prompt", ""},
+		{"a numbered prompt above an empty box", "❯ 1. fix the header\n  2. fix the footer\n● Done.\n" + emptyBox, "", ""},
 	} {
-		if got := asksOnScreen(tc.lines); got != tc.want {
-			t.Errorf("%s: %v", tc.name, got)
+		id, _ := boxedTab(t, ts, dir, fmt.Sprintf("3A%d", i), tc.screen)
+		if tc.want != "" {
+			_, fail := opCall(t, srv, "send-tab", main, map[string]any{"id": id, "enter": true})
+			wantFail(t, tc.name, fail, tc.want)
+		} else if why := typingHeld(ts.Get(id), false); why != nil {
+			t.Errorf("%s: %v", tc.name, why)
+		}
+		if why := typingHeld(ts.Get(id), true); (why == nil) != (tc.opened == "") {
+			t.Errorf("%s, opened by the caller: %v", tc.name, why)
+		}
+		_, fail := opCall(t, srv, "close-tab", main, map[string]any{"id": id})
+		if tc.want == "isn't at a prompt" {
+			tc.want = ""
+		}
+		wantFail(t, "closing "+tc.name, fail, tc.want)
+	}
+}
+
+// A key is marked in its turn, before text queued after it.
+func TestTextAfterAKeySeesIt(t *testing.T) {
+	srv, ts, dir, main, _ := reachServer(t)
+	id, out := boxedTab(t, ts, dir, "1A1", emptyBox)
+	w := pipeClient(t, srv)
+	w.hello()
+	w.show(id, 80, 24, id)
+	eventually(t, busy, "the window to show it", func() bool { return srv.shownInWindow(id) })
+	hold, held := make(chan bool), make(chan bool)
+	srv.input(id, "a wait", func(*tabInput) { close(held); <-hold })
+	<-held
+	srv.mu.Lock()
+	queued := len(srv.inputs[id].ops)
+	srv.mu.Unlock()
+	w.typeText(id, "h")
+	eventually(t, busy, "the key to queue", func() bool {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return len(srv.inputs[id].ops) > queued
+	})
+	fail := make(chan string, 1)
+	go func() {
+		raw, _ := json.Marshal(map[string]any{"id": id, "text": "MAIN", "enter": true})
+		fail <- srv.call(protocol.Message{Type: protocol.TypeCall, Op: "send-tab", Caller: main, Args: raw}).Error
+	}()
+	time.Sleep(50 * time.Millisecond)
+	close(hold)
+	wantFail(t, "text after a key", <-fail, "something typed and not sent")
+	if got := typed(out); strings.Contains(got, "MAIN") {
+		t.Errorf("typed %q", got)
+	}
+}
+
+func TestShellWaits(t *testing.T) {
+	for line, want := range map[string]bool{
+		"ash@mac app % ": false, "$ ": false, "~/app ❯ ": false, "bash-5.2$ ": false, "ash@mac ~> ": false,
+		"> ": true, "dquote> ": true, "cmdsubst quote> ": true,
+		"zsh: sure you want to delete all 3 files in /tmp/x [yn]? ": true, "Overwrite? ": true, "Carry on [y/N]: ": true,
+	} {
+		if shellAsks.MatchString(line) != want {
+			t.Errorf("%q: want %v", line, want)
 		}
 	}
+}
+
+// What goes with a tab: a main agent under it, and a forum with something
+// half typed in it.
+func TestWhatMovesWithATab(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "over", "m", "s", "forum")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := srv.work.Create("Garden", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["over"], p.ID, "", "", "")
+	inProject(ts, ids["m"], p.ID, "planner", "main", "")
+	ts.update(ids["m"], func(r *store.TabRecord) bool { r.Parent = ids["over"]; return true })
+	_, fail := opCall(t, srv, "move-tab", ids["m"], map[string]any{"id": ids["over"], "project": ""})
+	wantFail(t, "a tab it's under", fail, "own tab under it")
+	if r := ts.Get(ids["m"]).Record; r.Key != "main" || r.ProjectID != p.ID {
+		t.Errorf("the main agent is now %+v", r)
+	}
+
+	inProject(ts, ids["s"], q.ID, "", "", "")
+	ts.update(ids["forum"], func(r *store.TabRecord) bool { r.Kind, r.ProjectID, r.Draft = "forum", q.ID, true; return true })
+	_, fail = opCall(t, srv, "move-tab", ids["m"], map[string]any{"id": ids["s"], "project": p.ID})
+	wantFail(t, "a project's last session", fail, "")
+	if q, _ := srv.work.Get(q.ID); q.Archived {
+		t.Error("the project was archived with something half typed in its forum")
+	}
+	ts.setDraft(ids["s"], true)
+	_, fail = opCall(t, srv, "project-close", ids["m"], nil)
+	wantFail(t, "closing the project", fail, "something typed and not sent")
 }
 
 // Nobody types at another session's question, the session that opened it
@@ -263,7 +386,7 @@ func TestAMainAgentClosesAnyTab(t *testing.T) {
 // the log with who, what and which, but never what was typed.
 func TestWhatAMainAgentDoesIsLogged(t *testing.T) {
 	srv, ts, dir, main, other := reachServer(t)
-	id, out := sessionTab(t, ts, dir, "1A1", claude.Done)
+	id, out := boxedTab(t, ts, dir, "1A1", emptyBox)
 	do := func(op string, args map[string]any) {
 		t.Helper()
 		if _, fail := opCall(t, srv, op, main, args); fail != "" {

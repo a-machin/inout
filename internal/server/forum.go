@@ -284,7 +284,17 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 			return
 		}
 		s.drafting(tab, true)
+	case recalls(k.Code, mod):
+		if t := s.tabs.Get(tab); t != nil && t.Record.Kind == "shell" && t.Record.Claude == nil {
+			s.drafting(tab, true)
+		}
 	}
+}
+
+// recalls reports whether a key brings back an earlier command at a shell's
+// prompt, which is then there unsent though nothing was typed.
+func recalls(code rune, mod uv.KeyMod) bool {
+	return code == uv.KeyUp && mod == 0 || mod == uv.ModCtrl && (code == 'p' || code == 'r' || code == 'y')
 }
 
 // drafting says whether tab holds something A typed and didn't send.
