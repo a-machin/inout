@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/improve"
+	"github.com/AaronMachin/inout/internal/improve/repo"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -59,7 +60,7 @@ func newWorld(t *testing.T) *world {
 				return improve.Session{}, w.openAs
 			}
 			w.opened = append(w.opened, o)
-			w.tab = Tab{Open: true, Working: true, Changed: w.now}
+			w.tab = Tab{Open: true, Begun: true, Working: true, Changed: w.now}
 			return improve.Session{Tab: "t1", Project: "weekly-improvements", Key: o.Key}, nil
 		},
 		Look:   func(string) Tab { return w.tab },
@@ -510,5 +511,131 @@ func TestStatus(t *testing.T) {
 	s, err = ReadStatus(context.Background(), w.now, settings.Improvements{})
 	if err != nil || s.ID != "2026-W52" || s.State != improve.Ready || s.Files != 1 || s.Changes != 1 || s.Accepted != 0 || s.Next != nil {
 		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestARunThatCantBeReadIsSaidAndLetGo(t *testing.T) {
+	w := started(t)
+	put(t, filepath.Join(paths.ImprovementRun("2026-W52"), "run.json"), "{broken")
+	w.pass(3 * time.Minute)
+	if got := w.lastSaid(2); !strings.Contains(got, "2026-W52") || !strings.Contains(got, "can't be read") {
+		t.Fatal(got)
+	}
+	w.now = at(t, "UTC", "2026-12-28 09:00")
+	w.tick()
+	if len(w.opened) != 2 {
+		t.Fatalf("next week's run never started: %q", w.said)
+	}
+}
+
+func TestReadyIsSaidWhenItsChangesCantBeCounted(t *testing.T) {
+	w := started(t)
+	if err := improve.UpdateRun(context.Background(), "2026-W52", func(r *improve.Run) error { r.State = improve.Ready; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(paths.Instructions()); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(3 * time.Minute)
+	if got := w.lastSaid(2); !strings.Contains(got, "to review") {
+		t.Fatal(got)
+	}
+	if _, err := w.Start(context.Background(), true); err != nil {
+		t.Fatalf("--force was refused: %v", err)
+	}
+}
+
+func TestStoppingPartWayIsntAFailedTry(t *testing.T) {
+	w := newWorld(t)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w.Tick(ctx)
+	if len(w.said)+len(w.opened) != 0 {
+		t.Fatalf("%q", w.said)
+	}
+	w.now = w.now.Add(time.Minute)
+	w.tick()
+	if len(w.opened) != 1 {
+		t.Fatal("the next server didn't start it")
+	}
+}
+
+func TestStoppedBeforeRunJSONWasWritten(t *testing.T) {
+	w := started(t)
+	l, err := readLast()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Current = Seen{"2026-W52", improve.Digesting}
+	if err := errors.Join(l.save(), os.Remove(filepath.Join(paths.ImprovementRun("2026-W52"), "run.json"))); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(2 * time.Minute)
+	if got := w.lastSaid(2); !strings.Contains(got, "didn't start") {
+		t.Fatal(got)
+	}
+}
+
+func TestASessionThatNeverBegins(t *testing.T) {
+	w := started(t)
+	w.tab.Begun, w.tab.Working = false, false
+	w.pass(5 * time.Hour)
+	if r := w.run("2026-W52"); r.State != improve.Analysing {
+		t.Fatalf("%+v", r)
+	}
+	if got := w.lastSaid(2); !strings.Contains(got, "W52") || !strings.Contains(got, "trust") {
+		t.Fatal(got)
+	}
+}
+
+func TestAFailedRunIsReplacedByTheNext(t *testing.T) {
+	w := started(t)
+	propose(t, "2026-W52")
+	w.tab.Working = false
+	w.pass(3 * time.Hour)
+	w.now = at(t, "UTC", "2026-12-22 09:00")
+	w.tick()
+	if len(w.opened) != 2 {
+		t.Fatalf("%q", w.said)
+	}
+	if _, err := Ready(context.Background(), "2026-W52", w.now); err == nil || !strings.Contains(err.Error(), "2026-W52-2") {
+		t.Fatal(err)
+	}
+}
+
+func TestReadyAgainAfterEverythingIsAnswered(t *testing.T) {
+	const id = "2026-W52"
+	w := started(t)
+	propose(t, id)
+	tree := filepath.Join(paths.ImprovementRun(id), "tree")
+	put(t, filepath.Join(tree, ".claude/skills/x/my-token.md"), "x\n")
+	git(t, tree, "add", "-Af")
+	git(t, tree, "commit", "-qm", "A file InOut won't take")
+	put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"),
+		strings.Replace(goodSummary, "\n\n## Not", "\n- `.claude/skills/x/my-token.md` hunk 1: x\n\n## Not", 1))
+	if n, err := Ready(context.Background(), id, w.now); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if _, err := repo.Open().Apply(context.Background(), id, repo.Choice{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Ready(context.Background(), id, w.now); err != nil || n != 0 || w.run(id).State != improve.Applied {
+		t.Fatal(n, err, w.run(id).State)
+	}
+}
+
+func TestAClockThatWasAhead(t *testing.T) {
+	w := newWorld(t)
+	right := w.now
+	w.now = at(t, "UTC", "2030-01-01 12:00")
+	w.tick()
+	w.now = right
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 09:00")
+	w.tick()
+	if len(w.opened) != 1 {
+		t.Fatal("no run until 2030")
 	}
 }

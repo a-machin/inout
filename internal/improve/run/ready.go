@@ -51,26 +51,47 @@ func Ready(ctx context.Context, id string, now time.Time) (int, error) {
 	if err := checkSummary(string(summary), d); err != nil {
 		return 0, err
 	}
-	c := count(d)
-	left := c.changes - c.accepted - c.rejected
-	return left, improve.UpdateRun(ctx, id, func(run *improve.Run) error {
+	n := 0
+	err = improve.UpdateRun(ctx, id, func(run *improve.Run) error {
 		// Looked at again under the lock: it may have been discarded since.
 		if err := canFinish(*run); err != nil {
 			return err
 		}
+		// By the verdicts as they are now: the last may just have been given.
+		n = left(d, run.Verdicts)
 		run.State = improve.Ready
-		if left == 0 {
+		if n == 0 {
 			run.State = improve.Applied
 		}
 		run.Finished, run.Head, run.Error = &now, d.Head, ""
 		return nil
 	})
+	return n, err
+}
+
+// left is how many of d's changes are still to be answered, going by
+// verdicts. One that can't be applied has no answer to give, as in repo.
+func left(d repo.Diff, verdicts []improve.Verdict) int {
+	n := 0
+	for _, f := range d.Files {
+		for _, h := range f.Hunks {
+			if f.Blocked == "" && !slices.ContainsFunc(verdicts, func(v improve.Verdict) bool { return v.Path == f.Path && v.ID == h.ID }) {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // canFinish is why run can't be made ready, if it can't. One that failed can:
-// its session finished late.
+// its session finished late. But not once another has taken its place, as
+// that one is what the user is shown.
 func canFinish(run improve.Run) error {
 	switch run.State {
+	case improve.Failed:
+		if last, err := newest(); err == nil && last.ID != run.ID {
+			return fmt.Errorf("run %s failed and run %s has taken its place, so there's nothing left to do", run.ID, last.ID)
+		}
 	case improve.Discarded:
 		return fmt.Errorf("run %s was discarded, so there's nothing left to do", run.ID)
 	case improve.Digesting:

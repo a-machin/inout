@@ -31,7 +31,10 @@ const (
 	Every = time.Minute
 	// digestsKept is how many runs keep their digest, which quotes the user.
 	digestsKept = 8
-	week        = 7 * 24 * time.Hour
+	// slowStart is how long a session can take to begin before the user is
+	// told to look at it.
+	slowStart = 5 * time.Minute
+	week      = 7 * 24 * time.Hour
 )
 
 // Opening is the session a run asks for.
@@ -40,6 +43,7 @@ type Opening struct{ Key, Title, Cwd, Prompt string }
 // Tab is what a run's session is doing.
 type Tab struct {
 	Open    bool
+	Begun   bool // has started work; one that hasn't may be asking to trust its folder
 	Working bool
 	Waiting bool      // on the user: a question or a permission prompt
 	Changed time.Time // when its screen last changed
@@ -62,6 +66,8 @@ type Runner struct {
 	quiet    time.Duration
 	changed  time.Time
 	ticked   time.Time
+	stuck    time.Duration // how long it has been open without beginning
+	told     string        // the run whose stuck session the user was told of
 }
 
 // Tick looks at the newest run, tells the user when it has finished or
@@ -137,6 +143,12 @@ func (r *Runner) Start(ctx context.Context, force bool) (string, error) {
 func (r *Runner) last(now time.Time) (Last, error) {
 	l, err := readLast()
 	if err == nil {
+		// The clock was ahead when these were written. Left as they are, no
+		// run would be due until it caught up.
+		if l.At.After(now) || l.Tried.After(now) {
+			l.At, l.Tried = earlier(l.At, now), earlier(l.Tried, now)
+			return l, l.save()
+		}
 		return l, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -155,13 +167,23 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		return nil
 	}
 	run, err := improve.ReadRun(l.Current.ID)
-	if errors.Is(err, os.ErrNotExist) {
-		// Its folder was deleted, so there's nothing to follow or wait for.
-		l.Current = Seen{}
-		return l.save()
-	}
 	if err != nil {
-		return err
+		// Let go of, whatever is wrong with it, or no run would ever start
+		// again.
+		gone, was := *l, l.Current
+		gone.Current = Seen{}
+		if err := gone.save(); err != nil {
+			return err
+		}
+		*l = gone
+		switch {
+		case !errors.Is(err, os.ErrNotExist):
+			log.Printf("improve: %v", err)
+			r.Notify("Weekly improvements: run " + was.ID + " can't be read, so InOut has stopped following it" + r.again(*l, now, set))
+		case was.State == improve.Digesting:
+			r.Notify("Weekly improvements didn't start: InOut stopped part-way" + r.again(*l, now, set))
+		}
+		return nil // its folder was deleted otherwise, by the user
 	}
 	why := ""
 	switch run.State {
@@ -171,6 +193,11 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 	case improve.Analysing:
 		if r.quietFor(run.Session.Tab, now) >= quietLimit {
 			why = "its session did nothing for two hours"
+		}
+		if r.stuck >= slowStart && r.told != run.ID {
+			r.told = run.ID
+			r.Notify("Weekly improvements: its session hasn't begun. It may be asking you to trust its folder, so look at " +
+				run.Session.Key + " in the " + ProjectName + " project")
 		}
 	}
 	if why != "" {
@@ -188,16 +215,19 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		text = "Weekly improvements didn't finish: " + run.Error + r.again(*l, now, set)
 	case improve.Ready, improve.Applied:
 		d, err := repo.Open().Diff(ctx, run.ID)
-		if err != nil {
-			return err
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		c := count(d)
 		switch {
+		case err != nil:
+			log.Printf("improve: %v", err)
+			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + set.Prefix + " i"
 		case c.changes == 0:
 			text = "Weekly improvements: nothing to change this week"
 		case run.State == improve.Ready:
 			text = fmt.Sprintf("Weekly improvements: %s to review. %s i, or Improvements in the global float (ctrl+|)",
-				plural(c.changes-c.accepted-c.rejected, "change"), set.Prefix)
+				plural(left(d, run.Verdicts), "change"), set.Prefix)
 		}
 		if was == improve.Ready {
 			text = "" // the user has just reviewed it
@@ -236,9 +266,15 @@ func (r *Runner) again(l Last, now time.Time, set settings.Settings) string {
 // counted, and a session waiting on the user isn't quiet.
 func (r *Runner) quietFor(tab string, now time.Time) time.Duration {
 	t := r.Look(tab)
-	passed := min(max(now.Sub(r.ticked), 0), 2*Every)
+	passed := min(max(now.Sub(r.ticked), 0), Every)
+	waiting := t.Open && (t.Waiting || !t.Begun)
+	if tab != r.quietTab || !t.Open || t.Begun {
+		r.stuck = 0
+	} else {
+		r.stuck += passed
+	}
 	switch {
-	case tab != r.quietTab || t.Waiting || t.Working && !t.Changed.Equal(r.changed):
+	case tab != r.quietTab || waiting || t.Working && !t.Changed.Equal(r.changed):
 		r.quiet = 0
 	default:
 		r.quiet += passed
@@ -264,14 +300,24 @@ func fail(ctx context.Context, id, state, why string, now time.Time) (improve.Ru
 // start does a run's steps up to its session starting. Whatever goes wrong
 // is told to the user as well as returned.
 func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings.Settings, setErr error) (string, error) {
-	before := l.Current
+	tried := l.Tried
 	l.Tried = now
 	if err := l.save(); err != nil {
 		return "", err
 	}
 	s, err := repo.Open().StartRun(ctx, now)
 	if err != nil {
+		if ctx.Err() != nil {
+			// The server is stopping, so this wasn't a try: the next one makes it.
+			l.Tried = tried
+			return "", errors.Join(err, l.save())
+		}
 		r.Notify("Weekly improvements didn't start: " + err.Error() + r.again(*l, now, set))
+		return "", err
+	}
+	// From here follow says what becomes of it, in this server or the next.
+	l.Current = Seen{s.ID, improve.Digesting}
+	if err := l.save(); err != nil {
 		return "", err
 	}
 	err = improve.UpdateRun(ctx, s.ID, func(run *improve.Run) error {
@@ -279,11 +325,6 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 		return nil
 	})
 	if err != nil {
-		return "", err
-	}
-	// From here follow says what becomes of it, in this server or the next.
-	l.Current = Seen{s.ID, improve.Digesting}
-	if err := l.save(); err != nil {
 		return "", err
 	}
 	if err := r.begin(ctx, l, s.ID, now, set, setErr); err != nil {
@@ -296,7 +337,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 		return "", errors.Join(err, r.follow(ctx, l, now, set))
 	}
 	r.Notify("Weekly improvements: reading your week. You'll hear when there's something to review")
-	r.tidy(before)
+	r.tidy(s.ID)
 	return s.ID, nil
 }
 
@@ -352,19 +393,21 @@ func digestFrom(now time.Time, l Last) time.Time {
 	return now.Add(-back)
 }
 
-// tidy closes the session of the run before, if that run is over, and deletes
-// the digests of old runs. The rest of a run is kept.
-func (r *Runner) tidy(before Seen) {
-	switch before.State {
-	case improve.Applied, improve.Discarded, improve.Failed:
-		if run, err := improve.ReadRun(before.ID); err == nil && run.Session.Tab != "" {
-			r.Close(run.Session.Tab)
-		}
-	}
+// tidy closes the sessions of the runs that are over, and deletes the digests
+// of old ones. The rest of a run is kept.
+func (r *Runner) tidy(current string) {
 	runs, err := list()
 	if err != nil {
 		log.Printf("improve: %v", err)
 		return
+	}
+	for _, run := range runs {
+		switch run.State {
+		case improve.Applied, improve.Discarded, improve.Failed:
+			if run.ID != current && run.Session.Tab != "" {
+				r.Close(run.Session.Tab)
+			}
+		}
 	}
 	for _, run := range runs[min(digestsKept, len(runs)):] {
 		if err := os.Remove(filepath.Join(paths.ImprovementRun(run.ID), "digest.md")); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -406,6 +449,13 @@ func newest() (improve.Run, error) {
 		return improve.Run{}, os.ErrNotExist
 	}
 	return runs[0], nil
+}
+
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
 }
 
 func plural(n int, what string) string {

@@ -40,10 +40,10 @@ Not goals: changing real files (the Improvements tab does that), side by side, d
 
 1. If `current`'s state in `run.json` differs from the one saved: save it and notify. `ready` or `applied` also sets `id` and `at`.
 2. If it's `digesting` and this server isn't the one doing it: `failed`, "InOut stopped while it was reading the week's transcripts".
-3. If it's `analysing` and its session has been quiet for 2 hours: `failed`. Quiet is counted a minute at a time while the server watches, so a Mac asleep overnight doesn't count. A session waiting on Ash (a permission prompt, say) isn't quiet: its tab is already lit up. One that is working, or whose screen changes, isn't quiet either. A closed tab is quiet.
+3. If it's `analysing` and its session has been quiet for 2 hours: `failed`. Quiet is counted a minute at a time while the server watches, so a Mac asleep overnight doesn't count. A session waiting on Ash (a permission prompt, say) isn't quiet: its tab is already lit up. Nor is one that's working while its screen changes. One that says it's working behind a still screen has hung, so it is quiet, and so is a closed tab. A session that hasn't begun after 5 minutes may be asking Ash to trust its folder, which lights nothing up, so Ash is told to look at it, and it isn't failed.
 4. If a run is due, enabled, and `tried` is over 24 hours ago or before the due time: start one. While `current` is `ready` with changes nobody has answered, tell Ash once per due time that last week's is still waiting instead. While it's `digesting` or `analysing`, do nothing.
 
-A session that finishes late can still turn a `failed` run into `ready`.
+A session that finishes late can still turn a `failed` run into `ready`, until another run has taken its place. A run whose `run.json` can't be read is said and let go of, so it never stops later weeks. A run started less than a day ago counts as this week's even if the time was moved since. A date in the future in `last-run.json` (the clock was ahead) is brought back to now.
 
 ### Starting a run
 
@@ -51,7 +51,7 @@ A session that finishes late can still turn a `failed` run into `ready`.
 
 `digest.md` holds redacted excerpts, so it's deleted from all but the newest 8 runs. Nothing else is deleted.
 
-The session of an earlier run is closed when a new one starts, if that run is over and the session is idle. It can be reopened from the tab history.
+The sessions of earlier runs are closed when a new one starts, if their run is over and they're idle. It can be reopened from the tab history.
 
 ### The session
 
@@ -85,7 +85,7 @@ A toast, an entry in Notifications, and a desktop notification when `notify` is 
 
 ### Throwaways
 
-With `INOUT_STATE_DIR` set, `INOUT_INSTRUCTIONS_HOME` unset and `HOME` the account's real home, the server runs neither timer and refuses `improve run`. That is a throwaway or a test looking at Ash's real files.
+With `INOUT_STATE_DIR` set, and `HOME` or `INOUT_INSTRUCTIONS_HOME` the account's real home (the digest reads `HOME`), the server runs neither timer and refuses `improve run`. That is a throwaway or a test looking at Ash's real files.
 
 ### Commits
 

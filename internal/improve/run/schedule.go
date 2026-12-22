@@ -66,8 +66,11 @@ type Seen struct {
 // tryAgain is how long after a run that failed the next try comes.
 const tryAgain = 24 * time.Hour
 
-// owed is whether this week's run hasn't happened yet.
-func (l Last) owed(now time.Time, set settings.Improvements) bool { return l.At.Before(Slot(now, set)) }
+// owed is whether this week's run hasn't happened yet. One that ran less than
+// a day ago is this week's, even if the time it's due has been moved since.
+func (l Last) owed(now time.Time, set settings.Improvements) bool {
+	return l.At.Before(Slot(now, set)) && (l.ID == "" || now.Sub(l.At) >= tryAgain)
+}
 
 // due is whether a run should start now: this week's hasn't happened, and it
 // hasn't just been tried.

@@ -18,10 +18,12 @@ import (
 // improveServer is a server with projects and a made-up home folder.
 func improveServer(t *testing.T) (*Server, *Tabs, string, *[]string) {
 	t.Helper()
-	srv, ts, argv := standingServer(t)
+	// Before the server, so they are put back after it has stopped: a loop
+	// still running must never see the real home folder.
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("INOUT_INSTRUCTIONS_HOME", home)
+	srv, ts, argv := standingServer(t)
 	for _, dir := range []string{".claude/projects", ".claude/skills"} {
 		if err := os.MkdirAll(filepath.Join(home, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -114,8 +116,11 @@ func TestImproverLookAndClose(t *testing.T) {
 		ts.tabs[s.Tab].tab.Record.Claude = &claude.Session{State: st}
 		ts.mu.Unlock()
 	}
+	if l := srv.lookImprover(s.Tab); !l.Open || l.Begun {
+		t.Fatalf("before its first event: %+v", l)
+	}
 	state(claude.NeedsYou)
-	if l := srv.lookImprover(s.Tab); !l.Open || !l.Waiting || l.Working || l.Changed.IsZero() {
+	if l := srv.lookImprover(s.Tab); !l.Open || !l.Begun || !l.Waiting || l.Working || l.Changed.IsZero() {
 		t.Fatalf("%+v", l)
 	}
 	state(claude.Working)
@@ -165,18 +170,32 @@ func TestImproveCommitsHandEdits(t *testing.T) {
 
 func TestAThrowawayLeavesTheRealHomeAlone(t *testing.T) {
 	srv, _, _, _ := improveServer(t)
-	real, err := realHome()
-	if err != nil {
-		t.Skip(err)
+	other, old := t.TempDir(), realHome
+	real := os.Getenv("HOME") // the test's stand-in for it
+	realHome = func() (string, error) { return real, nil }
+	t.Cleanup(func() { realHome = old })
+	for name, env := range map[string][2]string{
+		"both real":         {real, ""},
+		"transcripts' real": {real, other}, // the digest reads HOME
+		"files' real":       {other, real},
+	} {
+		t.Setenv("HOME", env[0])
+		t.Setenv("INOUT_INSTRUCTIONS_HOME", env[1])
+		if othersFiles() == nil {
+			t.Errorf("%s: it would read the real home", name)
+		}
 	}
-	t.Setenv("HOME", real)
-	t.Setenv("INOUT_INSTRUCTIONS_HOME", "")
 	srv.startImprove()
-	if _, err := improveRun(t, srv, true); err == nil || !strings.Contains(err.Error(), "INOUT_INSTRUCTIONS_HOME") {
+	if _, err := improveRun(t, srv, true); err == nil || !strings.Contains(err.Error(), "INOUT_STATE_DIR") {
 		t.Fatal(err)
 	}
 	time.Sleep(200 * time.Millisecond)
 	if _, err := os.Stat(paths.Instructions()); !os.IsNotExist(err) {
 		t.Fatalf("it made a repo of the real home: %v", err)
+	}
+	t.Setenv("HOME", other)
+	t.Setenv("INOUT_INSTRUCTIONS_HOME", "")
+	if err := othersFiles(); err != nil {
+		t.Errorf("a made-up home: %v", err)
 	}
 }

@@ -51,12 +51,13 @@ func TestDue(t *testing.T) {
 		{"already ran this week", "2026-12-23 10:00", "2026-12-21 09:00", "2026-12-21 09:00", false},
 		{"off on Monday, on again on Wednesday", "2026-12-23 14:00", "2026-12-14 09:00", "2026-12-14 09:00", true},
 		{"the Monday after a Wednesday run", "2026-12-28 09:00", "2026-12-23 14:00", "2026-12-23 14:00", true},
+		{"ran at eight, then the time was moved to nine", "2026-12-21 09:00", "2026-12-21 08:00", "2026-12-21 08:00", false},
 		{"off for a month", "2026-12-23 14:00", "2026-11-16 09:00", "2026-11-16 09:00", true},
 		{"failed an hour ago", "2026-12-21 10:00", "2026-12-14 09:00", "2026-12-21 09:00", false},
 		{"failed yesterday", "2026-12-22 09:00", "2026-12-14 09:00", "2026-12-21 09:00", true},
 		{"failed late on Sunday, and now it's a new week", "2026-12-21 09:00", "2026-12-07 09:00", "2026-12-20 22:00", true},
 	} {
-		l := Last{At: at(t, "UTC", c.last), Tried: at(t, "UTC", c.tried)}
+		l := Last{ID: "2026-W01", At: at(t, "UTC", c.last), Tried: at(t, "UTC", c.tried)}
 		if got := l.due(at(t, "UTC", c.now), weekly); got != c.want {
 			t.Errorf("%s: due %v, want %v", c.what, got, c.want)
 		}

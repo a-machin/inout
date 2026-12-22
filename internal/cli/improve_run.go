@@ -46,8 +46,11 @@ func improveRun(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	err = call(ctx, "improve-run", os.Getenv("INOUT_TAB_ID"), struct {
 		Force bool `json:"force"`
 	}{len(given["--force"]) > 0}, &id)
-	if errors.Is(err, client.ErrNoServer) {
+	switch {
+	case errors.Is(err, client.ErrNoServer):
 		err = errors.New("InOut isn't running, and it's what starts a run")
+	case err != nil && ctx.Err() != nil:
+		err = errors.New("InOut is taking a long time and may still start it: see inout improve status")
 	}
 	if err != nil {
 		return failer(name, stderr)(err.Error())

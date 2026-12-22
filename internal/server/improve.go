@@ -19,6 +19,7 @@ import (
 	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/improve/repo"
 	weekly "github.com/AaronMachin/inout/internal/improve/run"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -39,9 +40,16 @@ func (s *Server) startImprove() {
 		return
 	}
 	ctx := s.untilClosed()
-	s.every(weekly.Every, func() { runner.Tick(ctx) })
+	s.every(weekly.Every, func() {
+		if othersFiles() == nil {
+			runner.Tick(ctx)
+		}
+	})
 	left := ""
 	s.every(commitEvery, func() {
+		if othersFiles() != nil {
+			return
+		}
 		c, err := repo.Open().Commit(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -127,26 +135,42 @@ func (s *Server) savedSettings() (settings.Settings, error) {
 	return settings.Load(s.settingsFile)
 }
 
-// othersFiles is why this server mustn't touch the instruction files, if it
-// mustn't: one with a state folder of its own (a throwaway, a test) but the
-// account's real home folder would be reading files that aren't its to read.
+// othersFiles is why this server mustn't touch the instruction files or read
+// the transcripts, if it mustn't: one with a state folder of its own (a
+// throwaway, a test) but the account's real home folder isn't the user's
+// InOut, so they aren't its to read.
 func othersFiles() error {
-	if os.Getenv("INOUT_STATE_DIR") == "" || os.Getenv("INOUT_INSTRUCTIONS_HOME") != "" {
+	if os.Getenv("INOUT_STATE_DIR") == "" {
 		return nil
 	}
 	real, err := realHome()
 	if err != nil {
 		return err
 	}
-	if home, err := os.UserHomeDir(); err != nil || filepath.Clean(home) == filepath.Clean(real) {
-		return errors.New("this InOut has its own INOUT_STATE_DIR but your real home folder, so it leaves your instruction files alone. " +
-			"Set INOUT_INSTRUCTIONS_HOME to the home folder it should use")
+	home, err := os.UserHomeDir() // where the transcripts are
+	if err != nil {
+		return err
+	}
+	if sameFolder(home, real) || sameFolder(paths.InstructionsHome(), real) {
+		return errors.New("this InOut has its own INOUT_STATE_DIR but your real home folder, so it leaves your instruction files " +
+			"and transcripts alone. Give it a HOME of its own too")
 	}
 	return nil
 }
 
-// realHome is the account's home folder, whatever HOME says.
-func realHome() (string, error) {
+// sameFolder is whether a and b are one folder, links followed.
+func sameFolder(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	x, errX := os.Stat(a)
+	y, errY := os.Stat(b)
+	return errX == nil && errY == nil && os.SameFile(x, y)
+}
+
+// realHome is the account's home folder, whatever HOME says. Tests stand in
+// for it.
+var realHome = func() (string, error) {
 	u, err := user.Current()
 	if err != nil {
 		return "", err
@@ -192,6 +216,8 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 	}
 	t := weekly.Tab{Open: true, Changed: tab.LastOutput}
 	if c := tab.Record.Claude; c != nil {
+		// A state is forgotten when the program goes, but its last prompt isn't.
+		t.Begun = c.State != "" || c.LastPrompt != ""
 		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou
 	}
 	return t
