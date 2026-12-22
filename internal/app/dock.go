@@ -343,9 +343,10 @@ func (m *Model) dockLit() bool {
 // dockKeys reports whether A's keys go to the strip now.
 func (m *Model) dockKeys() bool { return m.shell.float == nil && m.dockLit() }
 
-// stripKeysTab is the strip's tab while A's keys go to it, else "".
-func (m *Model) stripKeysTab() string {
-	if m.dockKeys() {
+// stripIn is the strip's tab while A is in it, else "". A float or a page over
+// it closes back to it, so it hasn't been left.
+func (m *Model) stripIn() string {
+	if m.dock.in && m.dockRows() > 0 {
 		return m.dock.tab
 	}
 	return ""

@@ -249,11 +249,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing
 		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
-		strip := m.Strip
-		if m.Covered {
-			strip = ""
-		}
-		c.srv.moveStrip(c, strip)
+		c.srv.moveStrip(c, m.Strip)
 		if m.Input {
 			c.listTaken()
 			c.srv.used(c) // A clicked a tab here

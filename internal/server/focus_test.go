@@ -178,8 +178,7 @@ func TestClosedFloatGivesFocusBack(t *testing.T) {
 	waitReports(t, ts, id, "^[[I^[[O^[[I")
 }
 
-// The strip under a session is told when the window's keys come to it and
-// when they go, while the session stays the focused tab.
+// The strip under a session is told when A steps into it and out, while the session stays the focused tab.
 func TestStripIsToldOfTheKeys(t *testing.T) {
 	dir := setup(t)
 	srv, ts := pluginServer(t)
@@ -202,10 +201,8 @@ func TestStripIsToldOfTheKeys(t *testing.T) {
 	waitReports(t, ts, s, "^[[I^[[O")
 	show(s, false)
 	waitReports(t, ts, s, "^[[I^[[O^[[I")
-	show(s, true) // a page of the window's own is over both
-	waitReports(t, ts, s, "^[[I^[[O^[[I^[[O")
-	show(s, false)
-	waitReports(t, ts, s, "^[[I^[[O^[[I^[[O^[[I")
+	show(s, true) // a page of the window's own is over both, and goes again
+	waitReports(t, ts, s, "^[[I^[[O^[[I")
 	w.conn.Close()
-	waitReports(t, ts, s, "^[[I^[[O^[[I^[[O^[[I^[[O")
+	waitReports(t, ts, s, "^[[I^[[O^[[I^[[O")
 }

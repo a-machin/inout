@@ -15,7 +15,7 @@ type focusState struct {
 }
 
 // focusSeat is one of the two tabs a window can have focused: the one it is
-// on, and the plugin strip under it while that has the keys.
+// on, and the plugin strip under it while A is in that.
 type focusSeat struct {
 	c     *client
 	strip bool
@@ -29,8 +29,8 @@ type focusSeat struct {
 // turned on focus events (DECSET 1004).
 func (s *Server) moveFocus(c *client, id string) { s.moveSeat(focusSeat{c: c}, id) }
 
-// moveStrip is moveFocus for the strip under the session: id has the
-// window's keys, "" when it doesn't.
+// moveStrip is moveFocus for the strip under the session: A is in id, "" for
+// none.
 func (s *Server) moveStrip(c *client, id string) { s.moveSeat(focusSeat{c: c, strip: true}, id) }
 
 func (s *Server) moveSeat(seat focusSeat, id string) {

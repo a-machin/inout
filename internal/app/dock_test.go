@@ -827,9 +827,9 @@ func TestNoDockWithNothingOpen(t *testing.T) {
 	}
 }
 
-// The strip's program is told when the keys come to it and when they go,
-// which it can't see: the server is told in the show.
-func TestTheServerIsToldWhenTheStripHasTheKeys(t *testing.T) {
+// The strip's program is told when A steps into it and out, which it can't
+// see: the server is told in the show.
+func TestTheServerIsToldWhenAIsInTheStrip(t *testing.T) {
 	h := dockWindow(t)
 	stripKey(h)
 	strip := func() string { return h.srv.last(t, protocol.TypeShow).Strip }
@@ -837,6 +837,13 @@ func TestTheServerIsToldWhenTheStripHasTheKeys(t *testing.T) {
 	if got := strip(); got != "dt" {
 		t.Errorf("in the strip the server is told %q has the keys", got)
 	}
+	// A float over it closes back to the strip, so it hasn't been left.
+	h.m.openPalette(false)
+	h.m.syncShow()
+	if h.m.dockKeys() || h.m.sentStrip != "dt" {
+		t.Errorf("under a float the server is told %q", h.m.sentStrip)
+	}
+	h.press("esc", "esc")
 	h.press("ctrl+shift+d")
 	if got := strip(); got != "" {
 		t.Errorf("out of it, %q", got)

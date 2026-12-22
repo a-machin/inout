@@ -350,8 +350,8 @@ type Message struct {
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`
 	Focused string     `json:"focused,omitempty"`
-	// Strip, in show, is the tab of the plugin strip under the session when
-	// it has the keys. Focused stays the session.
+	// Strip, in show, is the tab of the plugin strip under the session while
+	// A is in it, a float over it included. Focused stays the session.
 	Strip string `json:"strip,omitempty"`
 	// Input, in show, says the show follows A's own input in this window
 	// (a click that went to a tab), so the server counts the window as the
