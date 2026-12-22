@@ -897,6 +897,17 @@ type PluginList struct {
 	Empty   string          `json:"empty,omitempty"`
 	Keys    []PluginListKey `json:"keys,omitempty"`
 	MarkKey string          `json:"markKey,omitempty"`
+	// Filter makes typing filter the rows on their text. Groups are what
+	// Tab cycles through after All, each showing the rows with its ID as
+	// their Group.
+	Filter bool              `json:"filter,omitempty"`
+	Groups []PluginListGroup `json:"groups,omitempty"`
+}
+
+// PluginListGroup is one of a list's groups.
+type PluginListGroup struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
 // ListRow is one row of a plugin's list: Text, then Detail (muted), after
@@ -922,6 +933,9 @@ type ListRow struct {
 	// (a decoration's style, "" for the text colour).
 	Mark      string `json:"mark,omitempty"`
 	MarkStyle string `json:"markStyle,omitempty"`
+	// Group is one of its list's group ids; a row with none shows only
+	// under All.
+	Group string `json:"group,omitempty"`
 }
 
 // PluginListKey is a key in a plugin's list. Stay keeps the list open.
