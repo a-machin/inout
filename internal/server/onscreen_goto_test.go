@@ -58,3 +58,28 @@ func TestGotoTheTabUnderAFloatBeingTypedIn(t *testing.T) {
 		t.Errorf("the window is at %+v, the server at %+v, want both at %+v", w, s, want)
 	}
 }
+
+// A goto to the session a page hides takes the page away, as one to any other
+// session does. No float's tab is in front then, so only the page says A can't
+// see it.
+func TestGotoTheTabUnderAPage(t *testing.T) {
+	for name, key := range map[string]string{"the overview": "w", "catch me up": "y", "changes": "V"} {
+		t.Run(name, func(t *testing.T) {
+			j := joinPrograms(t)
+			defer j.notePrograms()
+			page := func() (up bool) {
+				j.do(func() tea.Cmd { up = j.m.OpenFloatNow() != nil; return nil })
+				return up
+			}
+			j.ctrl('b')
+			j.typed(key)
+			eventually(t, 5*time.Second, "the page", page)
+			on := standing{tab: j.ids["a2"], project: "pa"}
+			j.still(on)
+			time.Sleep(6 * time.Second) // else A may be typing in it
+			j.goTo(j.ids["a2"])
+			eventually(t, 5*time.Second, "the page to go", func() bool { return !page() })
+			j.still(on)
+		})
+	}
+}

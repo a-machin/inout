@@ -238,11 +238,11 @@ func (s *Server) ownSpace(space string) error {
 	return nil
 }
 
-// under reports whether the window is on tab id with a float over it.
+// under reports whether the window is on tab id with a float or a page over it.
 func (c *client) under(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return !c.closed && c.base == id && c.focused != id
+	return !c.closed && c.base == id && (c.focused != id || c.covered)
 }
 
 // searchedFrom reports whether the window's search was opened from tab id and

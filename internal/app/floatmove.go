@@ -200,8 +200,8 @@ func (m *Model) serverNamed() {
 	m.sendShow()
 }
 
-// uncovered is a goto to tab id, which the window is on, with a float over it:
-// the float closes as it does for a goto to any other tab, and stays up if that
+// uncovered is a goto to tab id, which the window is on, with a float or a
+// page over it: that closes as it does for a goto to any other tab, and stays up if that
 // would (movedUnder). With the window gone from id since, A's move stands.
 func (m *Model) uncovered(id string) {
 	if id == "" || id != m.focused {
