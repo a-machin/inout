@@ -786,3 +786,20 @@ func TestSpaceOpenLeavesAWindowThatMovedOn(t *testing.T) {
 		return m.Type == protocol.TypeScreen && m.Focused == on[0]
 	})
 }
+
+// A tab of the old notes, from before they were the project's, whose nvim has
+// gone as after a restart of the Mac: the program it ran isn't in this build,
+// so the tab isn't brought back. Its owner is.
+func TestOldNoteInNvimIsNotBroughtBack(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	Start(ts, []store.TabRecord{
+		{ID: "owner", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh"}},
+		{ID: "oldnote", Kind: "command", Cwd: dir, Argv: []string{inoutBin(), "builtin", "notes", "edit"},
+			Name: "Notes", FloatOf: "owner", Space: "notes/notes.notes", Order: 1},
+	})
+	eventually(t, 10*time.Second, "the old note's tab to go", func() bool { return ts.Get("oldnote") == nil })
+	if ts.Get("owner") == nil {
+		t.Fatal("its owner went too")
+	}
+}
