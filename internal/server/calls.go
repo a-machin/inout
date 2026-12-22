@@ -203,7 +203,7 @@ func (s *Server) registerMCPCalls() {
 		}
 		list := s.listed(from, time.Now())
 		if a.Own && from.ProjectID != "" {
-			list = slices.DeleteFunc(list, func(l listedTab) bool { return l.Project != from.ProjectID })
+			list = slices.DeleteFunc(list, func(l listedTab) bool { return l.Project != from.ProjectID && !l.OpenedByMe })
 		}
 		return list, nil
 	}

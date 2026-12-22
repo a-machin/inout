@@ -72,16 +72,16 @@ func forumPosts(t *testing.T) []work.Post {
 func TestWakeText(t *testing.T) {
 	p := work.Post{ID: "p17", From: work.From{Key: "1C1", Title: "Session policy"}, Kind: "contract",
 		Text: "The session policy endpoint now returns 409 for an expired policy.\n```diff\n+ 409\n```"}
-	want := "New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409 for an expired policy. The whole post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p16."
+	want := "New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409 for an expired policy. The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p16."
 	if got := wakeText(p); got != want {
 		t.Fatalf("wakeText =\n%q\nwant\n%q", got, want)
 	}
-	if got := wakeText(work.Post{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Which way?"}); got != "New forum post for you from the user, question: Which way? The whole post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p3." {
+	if got := wakeText(work.Post{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Which way?"}); got != "New forum post for you from the user, question: Which way? The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p3." {
 		t.Fatalf("a question came out as %q", got)
 	}
 	long := work.Post{ID: "p3", From: work.From{Key: "A"}, Kind: "question", Text: strings.Repeat("word ", 40)}
 	got := wakeText(long)
-	if !strings.HasPrefix(got, "New forum post for you from the user, question: word word") || !strings.Contains(got, "... The whole post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p2.") {
+	if !strings.HasPrefix(got, "New forum post for you from the user, question: word word") || !strings.Contains(got, "... The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p2.") {
 		t.Fatalf("a long first line came out as %q", got)
 	}
 }

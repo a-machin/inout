@@ -678,9 +678,22 @@ func TestListOwnProject(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
+	withSession(ts, ids["one"], "s-one")
+	ts.update(ids["other"], func(r *store.TabRecord) bool {
+		r.OpenedBy = &store.Opener{Tab: ids["two"], Session: "s-two"}
+		return true
+	})
 	own := map[string]bool{"own": true}
 	if got := names("one", own); !slices.Equal(got, []string{"one", "two"}) {
 		t.Errorf("a session in a project is given %v", got)
+	}
+	// One it opened is its own wherever it is: it may type into it and close it.
+	ts.update(ids["other"], func(r *store.TabRecord) bool {
+		r.OpenedBy = &store.Opener{Tab: ids["one"], Session: "s-one"}
+		return true
+	})
+	if got := names("one", own); !slices.Equal(got, []string{"one", "other", "two"}) {
+		t.Errorf("a session that opened a tab in another project is given %v", got)
 	}
 	if got := names("top", own); len(got) != 4 {
 		t.Errorf("a tab at the top level is given %v, want all four", got)

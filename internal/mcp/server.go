@@ -206,7 +206,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
 	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state, and the repo's home project with its main agent when it has one (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
-	add(m, s, "list_tabs", "The tabs of this tab's InOut project, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
+	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
 		func(a listArgs) (string, any) { return "list", map[string]bool{"own": !a.All} })
 	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user.",
 		func(a flagArgs) (string, any) { return "look", a })
