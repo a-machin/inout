@@ -25,7 +25,6 @@ func Builtin() pluginapi.Builtin {
 		Manifest: manifest,
 		Main:     Main,
 		Programs: map[string]func(args []string, stdin io.Reader, stdout, stderr io.Writer) int{
-			"edit": editProgram,
 			"notebook": func(args []string, _ io.Reader, _, stderr io.Writer) int {
 				if err := notesview.Run(args, os.Getenv); err != nil {
 					fmt.Fprintln(stderr, "inout notebook:", err)

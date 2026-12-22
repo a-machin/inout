@@ -68,7 +68,7 @@ func (n *note) onDisk(text string, mtime time.Time) {
 // beside them. Its file goes once the text is saved or kept.
 func (m *Model) takeLeft(n *note, left []Unsaved) {
 	for _, u := range left {
-		have, text := n.text(), plainBreaks(u.Text)
+		have, text := plainBreaks(n.text()), plainBreaks(u.Text)
 		changed := n.dirty || !n.mtime.Equal(u.Read) // dirty: one was taken up already
 		var err error
 		switch {
@@ -79,7 +79,7 @@ func (m *Model) takeLeft(n *note, left []Unsaved) {
 				err = m.files.Drop(u.Path)
 			}
 		default:
-			n.set(text)
+			n.set(u.Text)
 			n.dirty = true
 			n.left = append(n.left, u.Path)
 		}
@@ -130,14 +130,14 @@ func (m *Model) writeNote(n *note) error {
 	}
 	if disk != n.base {
 		added, only := addedLines(n.base, disk)
-		switch text := n.text(); {
+		switch text := plainBreaks(n.text()); {
 		case text == plainBreaks(disk) || strings.TrimSpace(disk) == "":
 			// The same, or nothing to lose.
 		case text == plainBreaks(n.base):
 			return m.takeIn(n, disk, mtime) // what A typed was taken back
 		case only:
-			if text != "" && !strings.HasSuffix(text, "\n") && !strings.HasPrefix(added, "\n") {
-				text += "\n"
+			if text = n.text(); text != "" && !strings.HasSuffix(text, "\n") && !strings.HasPrefix(plainBreaks(added), "\n") {
+				text += newBreak(added + n.base)
 			}
 			n.set(text + added)
 		default:
@@ -148,7 +148,8 @@ func (m *Model) writeNote(n *note) error {
 		n.base, n.mtime = disk, mtime // dealt with, should the write fail
 	}
 	text := n.text()
-	if text == plainBreaks(disk) {
+	if plainBreaks(text) == plainBreaks(disk) {
+		n.breaksOf(disk)
 		return nil
 	}
 	if mtime, err = m.files.Write(n.name, text); err != nil {
@@ -158,12 +159,30 @@ func (m *Model) writeNote(n *note) error {
 	return nil
 }
 
-// addedLines is what disk has after base, when whole lines added at the end
-// are all that changed.
+// newBreak is a line break like the first in text.
+func newBreak(text string) string {
+	if before, _, _ := strings.Cut(text, "\n"); strings.HasSuffix(before, "\r") {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// addedLines is what disk has after base, with its own line breaks, when whole
+// lines added at the end are all that changed but for the breaks.
 func addedLines(base, disk string) (added string, only bool) {
-	base, disk = plainBreaks(base), plainBreaks(disk)
-	added, only = strings.CutPrefix(disk, base)
-	return added, only && (base == "" || strings.HasSuffix(base, "\n") || strings.HasPrefix(added, "\n"))
+	base = plainBreaks(base)
+	plain, only := strings.CutPrefix(plainBreaks(disk), base)
+	if !only || base != "" && !strings.HasSuffix(base, "\n") && !strings.HasPrefix(plain, "\n") {
+		return "", false
+	}
+	i := 0
+	for range len(base) {
+		if strings.HasPrefix(disk[i:], "\r\n") {
+			i++
+		}
+		i++
+	}
+	return disk[i:], true
 }
 
 // hasLines is whether every line of text with anything in it is in disk, in

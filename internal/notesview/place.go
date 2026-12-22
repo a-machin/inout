@@ -40,11 +40,12 @@ func (n *note) place() Place {
 // what A types joins no line already there. Without one there it's under the
 // text, and isn't in the file until A types on it.
 func (n *note) toEnd() {
-	if len(n.lines[len(n.lines)-1]) > 0 {
-		n.lines = append(n.lines, nil)
+	n.row = len(n.lines) - 1
+	n.col = len(n.lines[n.row])
+	if n.col > 0 {
+		n.split()
 		n.under = true
 	}
-	n.row, n.col = len(n.lines)-1, 0
 }
 
 // onUnder is whether the cursor is on the line toEnd put under the text.
