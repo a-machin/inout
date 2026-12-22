@@ -3,6 +3,7 @@ package vt
 import (
 	"image/color"
 	"math/rand"
+	"reflect"
 	"runtime"
 	"testing"
 
@@ -100,5 +101,70 @@ func TestScrollbackIsSmall(t *testing.T) {
 	t.Logf("%d bytes a line", each)
 	if each > 600 {
 		t.Fatalf("a line of 100 cells takes %d bytes, want at most 600", each)
+	}
+}
+
+// A picture in half blocks has its own colours in every cell. Kept as shared
+// styles it would take several times what plain cells do.
+func TestScrollbackPictureIsSmall(t *testing.T) {
+	heap := func() uint64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	r := rand.New(rand.NewSource(1))
+	rgb := func() color.Color {
+		v := r.Uint32()
+		return color.RGBA{uint8(v), uint8(v >> 8), uint8(v >> 16), 0xFF}
+	}
+	const lines, width = 2000, 100
+	sb := NewScrollback(lines)
+	before := heap()
+	line := make(uv.Line, width)
+	for range lines {
+		for i := range line {
+			line[i] = uv.Cell{Content: "\u2580", Width: 1, Style: uv.Style{Fg: rgb(), Bg: rgb()}}
+		}
+		sb.Push(line)
+	}
+	each := (heap() - before) / (lines * width)
+	runtime.KeepAlive(sb)
+	t.Logf("%d bytes a cell", each)
+	if each > 32 {
+		t.Fatalf("a cell of a picture takes %d bytes, want at most 32", each)
+	}
+	if got := sb.Line(lines - 1); !reflect.DeepEqual(got, line) {
+		t.Fatal("the picture came back different")
+	}
+}
+
+// Lines whose style changes often are kept another way (see directRun), and
+// come back the same whatever is in them.
+func TestScrollbackKeepsBusyLines(t *testing.T) {
+	colors := []color.Color{nil, ansi.Red, ansi.BrightBlue, ansi.IndexedColor(1), ansi.IndexedColor(200), color.RGBA{1, 2, 3, 0xFF}, color.RGBA{}, color.Transparent, color.CMYK{1, 2, 3, 4}, color.RGBA{1, 2, 3, 4}}
+	r := rand.New(rand.NewSource(2))
+	pick := func(n int) color.Color { return colors[r.Intn(n)] }
+	sb := NewScrollback(1)
+	for n := range 3000 {
+		kinds := 7 // colours a directRun can hold
+		if n%3 == 0 {
+			kinds = len(colors)
+		}
+		line := make(uv.Line, 1+r.Intn(60))
+		for i := range line {
+			line[i] = uv.Cell{Content: "x", Width: 1, Style: uv.Style{Fg: pick(kinds), Bg: pick(kinds), Attrs: uint8(r.Intn(256)), Underline: uv.Underline(r.Intn(6))}}
+			if n%5 == 0 && r.Intn(9) == 0 {
+				line[i].Link.URL = "https://example.com"
+			}
+			if n%7 == 0 && r.Intn(9) == 0 {
+				line[i].Style.UnderlineColor = pick(kinds)
+			}
+		}
+		sb.Push(line)
+		if got := sb.Line(0); !reflect.DeepEqual(got, line) {
+			t.Fatalf("line %d came back as\n%v\nwant\n%v", n, got, line)
+		}
 	}
 }

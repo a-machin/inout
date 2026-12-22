@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -154,6 +155,7 @@ func (f *Forum) Read(since string, affecting string) ([]Post, error) {
 	var out []Post
 	for _, p := range posts {
 		if affecting == "" || contains(p.Affects, affecting) {
+			p.Affects = slices.Clone(p.Affects) // the kept posts stay as read
 			out = append(out, p)
 		}
 	}
