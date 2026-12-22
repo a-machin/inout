@@ -82,6 +82,9 @@ const (
 	// ProjectPicker drops the list of projects, to switch the window to one
 	// (or the top level).
 	ProjectPicker Action = "project-picker"
+	// LastProject switches the window back to the project it was in before
+	// this one, as cd - does: pressed again, it comes back.
+	LastProject Action = "last-project"
 	// MoveTab drops the list of projects, to move the tab (and every tab
 	// under it) to one, or to the top level.
 	MoveTab Action = "move-tab"
@@ -222,6 +225,7 @@ var labels = map[Action]string{
 	Harness:          "Project harness",
 	TopHarness:       "Main harness",
 	ProjectPicker:    "Switch project",
+	LastProject:      "Last project",
 	MoveTab:          "Move tab to project",
 	Forum:            "Forum",
 	Board:            "Board",
@@ -267,7 +271,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -346,7 +350,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("g G", "needs me, back", GoToNeedsYou, Return),
 		on(": /", "palette", Palette),
 		on("J K", "step projects", NextPlace, PrevPlace),
-		on("o", "switch project", ProjectPicker),
+		on("o shift+tab", "switch, last", ProjectPicker, LastProject).as("o ⇧tab"),
 		on("? ,", "help, settings", Help, Settings),
 		on("d", "detach", Detach),
 		on("Q", "quit", QuitAll),

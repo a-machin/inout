@@ -380,6 +380,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.reviewFrom = "" // back by some other way
 		}
 		m.noteVisit()
+		m.noteProject()
 		m.notesOnFloat()
 	}()
 	switch msg.(type) {

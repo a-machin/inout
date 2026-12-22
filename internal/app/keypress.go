@@ -359,6 +359,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.newProject()
 	case keys.ProjectPicker:
 		m.openProjectPicker()
+	case keys.LastProject:
+		return m.lastProject()
 	case keys.MoveTab:
 		return m.moveSession()
 	case keys.CloseTab:
