@@ -91,7 +91,7 @@ func (s *Server) sleepIdle(now time.Time) []string {
 			continue
 		}
 		err := s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
-			if r.Draft || r.Claude == nil || r.Claude.PID != c.PID || r.Claude.State != claude.Done || !r.Claude.Since.Equal(c.Since) {
+			if r.Draft || r.Claude == nil || r.Claude.PID != c.PID || r.Claude.State != c.State || !r.Claude.Since.Equal(c.Since) {
 				return store.TabRecord{} // it was used meanwhile
 			}
 			return asleepRecord(r)
@@ -112,7 +112,7 @@ func (s *Server) sleepIdle(now time.Time) []string {
 }
 
 // sleepable reports whether t, as far as its record says, is a session that
-// has sat finished for at least after, with nothing waiting on Ash.
+// has sat idle for at least after, with nothing waiting on Ash.
 func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 	r, c := t.Record, t.Record.Claude
 	switch {
@@ -120,8 +120,8 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 		return false
 	case !r.InBar() || r.Role == roles.Harness || r.Key == "main":
 		return false
-	case c.State != claude.Done || c.Look != "" || r.Draft:
-		return false
+	case c.State != claude.Done && c.State != "" || c.Look != "" || r.Draft:
+		return false // no state is one resumed after a restart and not used since
 	case c.ID == "" || c.PID == 0 || c.PID != t.Term.ProgramPID():
 		return false // none, or one started by hand in a shell
 	case now.Sub(c.Since) < after || now.Sub(t.LastOutput) < after:
@@ -132,7 +132,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 }
 
 // asleepRecord is r with the waiting program in place of its Claude. Its
-// Claude still counts as done, in no process.
+// Claude keeps its state (done, or none), in no process.
 func asleepRecord(r store.TabRecord) store.TabRecord {
 	c := *r.Claude
 	c.PID = 0
@@ -141,8 +141,8 @@ func asleepRecord(r store.TabRecord) store.TabRecord {
 	return r
 }
 
-// awakeRecord is r, asleep, resuming its conversation. It is still done, so
-// a post can wake it once its Claude is up.
+// awakeRecord is r, asleep, resuming its conversation. One that was done
+// still is, so a post can be typed into it once its Claude is up.
 func awakeRecord(r store.TabRecord) store.TabRecord {
 	r.Argv, r.Cwd, r.Modes, r.Asleep = awakeArgv(r), usableDir(r.Cwd), store.Modes{}, false
 	return r

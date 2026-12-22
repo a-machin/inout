@@ -78,6 +78,31 @@ func TestAnIdleSessionSleepsAndKeepsItsPlace(t *testing.T) {
 	}
 }
 
+// One resumed after a restart and not used since has no state, and sleeps
+// too. A post doesn't wake it, as it wouldn't were it awake.
+func TestAnUnusedSessionSleeps(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	ts.update(id, func(r *store.TabRecord) bool {
+		c := *r.Claude
+		c.State, c.Since = "", time.Time{}
+		r.Claude = &c
+		return true
+	})
+	if got := srv.sleepIdle(time.Now()); len(got) != 0 {
+		t.Fatalf("put to sleep %v straight after it came back", got)
+	}
+	if got := srv.sleepIdle(later2h()); !slices.Equal(got, []string{id}) {
+		t.Fatalf("put to sleep %v, want %s", got, id)
+	}
+	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "note", Text: "Hello", Affects: []string{"1B"}}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if !asleep(ts, id) {
+		t.Fatal("a post woke it")
+	}
+}
+
 func TestWhatNeverSleeps(t *testing.T) {
 	line := func(tool string) string {
 		return `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"` + tool + `","input":{}}]}}` + "\n"
