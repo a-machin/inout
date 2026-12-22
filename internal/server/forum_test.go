@@ -72,16 +72,16 @@ func forumPosts(t *testing.T) []work.Post {
 func TestWakeText(t *testing.T) {
 	p := work.Post{ID: "p17", From: work.From{Key: "1C1", Title: "Session policy"}, Kind: "contract",
 		Text: "The session policy endpoint now returns 409 for an expired policy.\n```diff\n+ 409\n```"}
-	want := "New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409 for an expired policy. Read it with forum_read since p16 and carry on."
+	want := "New forum post for you from 1C1 Session policy, contract: The session policy endpoint now returns 409 for an expired policy. The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p16."
 	if got := wakeText(p); got != want {
 		t.Fatalf("wakeText =\n%q\nwant\n%q", got, want)
 	}
-	if got := wakeText(work.Post{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Which way?"}); got != "New forum post for you from the user, question: Which way? Read it with forum_read since p3 and carry on." {
+	if got := wakeText(work.Post{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Which way?"}); got != "New forum post for you from the user, question: Which way? The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p3." {
 		t.Fatalf("a question came out as %q", got)
 	}
 	long := work.Post{ID: "p3", From: work.From{Key: "A"}, Kind: "question", Text: strings.Repeat("word ", 40)}
 	got := wakeText(long)
-	if !strings.HasPrefix(got, "New forum post for you from the user, question: word word") || !strings.Contains(got, "... Read it with forum_read since p2 and carry on.") {
+	if !strings.HasPrefix(got, "New forum post for you from the user, question: word word") || !strings.Contains(got, "... The post comes with this message, so carry on from it. If it isn't there, read it with forum_read since p2.") {
 		t.Fatalf("a long first line came out as %q", got)
 	}
 }
@@ -128,8 +128,13 @@ func TestPostWakesDoneSession(t *testing.T) {
 	if typed(old) != "" || typed(other) != "" {
 		t.Fatalf("a session the post doesn't name was typed into: 1B1 %q, 1A1 %q", typed(old), typed(other))
 	}
-	if got := srv.pendingPosts(tabByKey(srv, "1B2")); len(got) != 0 {
-		t.Fatalf("a post 1B2 was woken for is still waiting for it: %+v", got)
+	// The prompt's hook gives 1B2 the whole post, once.
+	id := tabByKey(srv, "1B2")
+	if got := srv.pendingPosts(id); len(got) != 1 || got[0].Text != p.Text {
+		t.Fatalf("the hook gives %+v with the wake, want the post itself", got)
+	}
+	if got := srv.pendingPosts(id); len(got) != 0 {
+		t.Fatalf("the post is given again: %+v", got)
 	}
 }
 
@@ -289,8 +294,8 @@ func TestTwoPostsWakeOnce(t *testing.T) {
 	p1, p2 := post("First"), post("Second")
 	eventually(t, 10*time.Second, "the first wake", func() bool { return typed(out) == wakeText(p1)+"\n" })
 	eventually(t, 10*time.Second, "its note", func() bool { return len(notes(t)) == 1 })
-	if got := srv.pendingPosts(id); len(got) != 1 || got[0].ID != p2.ID {
-		t.Fatalf("pendingPosts = %+v, want only %s", got, p2.ID)
+	if got := srv.pendingPosts(id); len(got) != 2 || got[0].ID != p1.ID || got[1].ID != p2.ID {
+		t.Fatalf("pendingPosts = %+v, want %s, which woke it, and %s", got, p1.ID, p2.ID)
 	}
 
 	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Done, claude.Working) // it started, and has since stopped
@@ -344,8 +349,8 @@ func TestLeavingWakesWaitingPost(t *testing.T) {
 	c.show(other, 80, 24, other)
 	eventually(t, 10*time.Second, "1B1 to be woken once A left it", func() bool { return typed(out) == wakeText(p)+"\n" })
 	eventually(t, 10*time.Second, "the note", func() bool { return slices.Equal(notes(t), []string{"woke 1B1"}) })
-	if got := srv.pendingPosts(id); len(got) != 0 {
-		t.Fatalf("the post is still waiting after the wake: %+v", got)
+	if got := srv.pendingPosts(id); len(got) != 1 || got[0].ID != p.ID {
+		t.Fatalf("the wake's hook gives %+v, want %s", got, p.ID)
 	}
 }
 
@@ -531,6 +536,30 @@ func TestDoneWakesForPostThatCameWhileWorking(t *testing.T) {
 	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-main"})
 	eventually(t, 10*time.Second, "main to be woken once done", func() bool { return typed(out) == wakeText(p)+"\n" })
 	eventually(t, 10*time.Second, "the note", func() bool { return slices.Equal(notes(t), []string{"woke main"}) })
+}
+
+// A post whose wake's hook never gave it (the server was too slow, say)
+// stays on offer, and doesn't keep a later post from waking the session.
+func TestAWakeWithNoHookHoldsNothingUp(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := sessionTab(t, ts, dir, "main", claude.Done)
+	post := func(text string) work.Post {
+		t.Helper()
+		p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "status", Text: text, Affects: []string{"main"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	first := post("First")
+	eventually(t, 10*time.Second, "the first wake", func() bool { return typed(out) == wakeText(first)+"\n" })
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "UserPromptSubmit", SessionID: "s-main", Prompt: wakeText(first)})
+	second := post("Second")
+	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-main"})
+	eventually(t, 10*time.Second, "the second wake", func() bool { return typed(out) == wakeText(first)+"\n"+wakeText(second)+"\n" })
+	if got := srv.unseenPosts(id); len(got) != 2 {
+		t.Fatalf("on offer to the hook: %+v, want both posts", got)
+	}
 }
 
 // A session reopened after it closed isn't given again the posts it had
