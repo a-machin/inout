@@ -249,6 +249,8 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
+	hover          hoverState                    // where the pointer is (hover.go)
 	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
@@ -462,6 +464,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.refocus() // the Session block may have gone
 		m.startOnHarness()
 	case tea.KeyPressMsg:
+		m.hover.on = false // the keys move the cursor now
 		return m.key(msg)
 	case spinTickMsg:
 		m.spinTicking = false
@@ -481,6 +484,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case sideTimeUp:
 		m.sideLate(msg)
 	case tea.BlurMsg:
+		m.hover.on = false
+		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 		m.endProgPress()
@@ -502,6 +507,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		at := msg.(tea.MouseMsg).Mouse()
+		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
 			return nil
@@ -518,7 +525,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.plugInput.input.Insert(msg.Content)
 		case m.paletteUp():
 			m.palette.input.Insert(msg.Content)
-			m.palette.sel = m.paletteBest(m.paletteResults())
+			m.paletteTyped()
 		case m.mode == modeCopy:
 			if m.copy.search != nil {
 				m.copy.search.Insert(msg.Content)
@@ -609,6 +616,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for

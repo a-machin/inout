@@ -5,12 +5,13 @@ import "github.com/AaronMachin/inout/internal/protocol"
 // screen is the app's copy of one tab's screen: styled rows as the server
 // sent them, and the cursor.
 type screen struct {
-	lines      []string
-	cursor     protocol.Cursor
-	wantsWheel bool // the program takes wheel notches (it tracks the mouse or is full screen)
-	wantsMouse bool // the program takes presses (it tracks the mouse)
-	hist       int  // lines of history held above the screen
-	dropped    int  // lines that have left the top of the history
+	lines       []string
+	cursor      protocol.Cursor
+	wantsWheel  bool // the program takes wheel notches (it tracks the mouse or is full screen)
+	wantsMouse  bool // the program takes presses (it tracks the mouse)
+	wantsMotion bool // and the pointer's moves with no button held
+	hist        int  // lines of history held above the screen
+	dropped     int  // lines that have left the top of the history
 }
 
 // top is the line number of the screen's first row (see scroll.go).
@@ -36,4 +37,5 @@ func (s *screen) apply(m protocol.Message) {
 		s.cursor = *m.Cursor
 	}
 	s.wantsWheel, s.wantsMouse, s.hist, s.dropped = m.WantsWheel, m.WantsMouse, m.History, m.Dropped
+	s.wantsMotion = m.WantsMotion
 }

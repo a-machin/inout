@@ -33,6 +33,14 @@ type Theme struct {
 	Red   color.Color
 	Focus color.Color // the border of what has focus; not Accent, which is purple, which means you
 	Plan  color.Color // a plan's bar
+	// The bars along the top and bottom, a button on one, the cap its key is
+	// on, and what the pointer is over.
+	Bar      color.Color
+	Button   color.Color
+	KeyCap   color.Color
+	Hover    color.Color // a button or a chosen row under the pointer
+	HoverRow color.Color // any other row under it
+	Open     color.Color // behind the row or button of what's open, whose text is Focus
 	// Symbols are the 8 colours of the tab symbols under tabIcons "symbols".
 	Symbols [8]color.Color
 	Edge    lipgloss.Border
@@ -60,6 +68,12 @@ func Default() Theme {
 		Red:        lipgloss.Color("#f7768e"),
 		Focus:      lipgloss.Color("#6cb6ff"),
 		Plan:       lipgloss.Color("#4fc1c9"),
+		Bar:        lipgloss.Color("#1a1c28"),
+		Button:     lipgloss.Color("#282b3b"),
+		KeyCap:     lipgloss.Color("#35394f"),
+		Hover:      lipgloss.Color("#4a5070"),
+		HoverRow:   lipgloss.Color("#232636"),
+		Open:       lipgloss.Color("#1c2f45"),
 		Symbols: [8]color.Color{
 			lipgloss.Color("#a98bff"), lipgloss.Color("#e0af68"), lipgloss.Color("#ff9e64"), lipgloss.Color("#7aa2f7"),
 			lipgloss.Color("#9ece6a"), lipgloss.Color("#f7768e"), lipgloss.Color("#7dcfff"), lipgloss.Color("#ff7eb6"),
@@ -90,6 +104,12 @@ func Light() Theme {
 		Red:        lipgloss.Color("#c0264a"),
 		Focus:      lipgloss.Color("#1c6fd6"),
 		Plan:       lipgloss.Color("#0f7c86"),
+		Bar:        lipgloss.Color("#eceef5"),
+		Button:     lipgloss.Color("#dcdfeb"),
+		KeyCap:     lipgloss.Color("#cbd0e1"),
+		Hover:      lipgloss.Color("#b9c0da"),
+		HoverRow:   lipgloss.Color("#e6e9f3"),
+		Open:       lipgloss.Color("#d6e6fa"),
 		Symbols: [8]color.Color{
 			lipgloss.Color("#6b3fd4"), lipgloss.Color("#8a5a00"), lipgloss.Color("#b54e0f"), lipgloss.Color("#2a5fc4"),
 			lipgloss.Color("#3f7a1c"), lipgloss.Color("#c0264a"), lipgloss.Color("#0b6e99"), lipgloss.Color("#b8246f"),

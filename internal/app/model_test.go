@@ -33,7 +33,11 @@ type fakeServer struct {
 	// whose answers a test gives itself.
 	asks        []protocol.Message
 	old, silent bool
+	// finds is a server that finds old sessions, which a test answers for.
+	finds bool
 }
+
+func (f *fakeServer) TakesFind() bool { return f.finds }
 
 func (f *fakeServer) AnswersNew() bool { return !f.old }
 
@@ -94,6 +98,7 @@ func testSettings(t *testing.T) settings.Settings {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.TopBar = false // topbar_test.go has it; the rest were written without
 	return s
 }
 

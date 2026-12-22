@@ -773,11 +773,11 @@ func plainSessionID(id string) bool {
 }
 
 // panelState is one panel as one window last said it was: docked there,
-// and with the keys. tab is the panel tab the window was given for it, ""
-// until it has been.
+// and with the keys. tab is the panel tab the window was given for it, and
+// plugin whose panel it is; both "" until it has been.
 type panelState struct {
 	open, focused bool
-	tab           string
+	tab, plugin   string
 }
 
 // possessive is "Fake's" and "Decisions'".
@@ -944,43 +944,34 @@ func (s *Server) tellPanel(id, method string, params map[string]any) {
 	}
 }
 
-// panelEvent notes the panel tabs in list (each tab's PanelOf), and deals
-// with what e did to one: a panel tab added (or removed) changes what the
-// plugins message says, a new one whose plugin has gone is closed, and one
-// that went undocks it in every window. s.panelTabs is only touched here,
-// on the event reader.
+// panelEvent deals with a panel tab being added, given the tabs listed: it
+// changes what the plugins message says, and one whose plugin has gone is
+// closed.
 func (s *Server) panelEvent(e Event, list []*Tab) {
-	before := s.panelTabs[e.Tab]
-	now := map[string]string{}
-	for _, tab := range list {
-		if of := tab.Record.PanelOf; of != "" {
-			now[tab.Record.ID] = of
-		}
-	}
-	s.panelTabs = now
-	switch {
-	case e.Kind == EventAdded && now[e.Tab] != "":
+	if e.Kind == EventAdded && slices.ContainsFunc(list, func(tab *Tab) bool {
+		return tab.Record.ID == e.Tab && tab.Record.PanelOf != ""
+	}) {
 		s.closeStrayPanels()
-		s.sendPluginsTo(s.clientsNow())
-	case e.Kind == EventRemoved && before != "":
-		s.panelGone(e.Tab, before)
 		s.sendPluginsTo(s.clientsNow())
 	}
 }
 
-// panelGone undocks panel of, whose tab id has gone, in every window that
+// panelGone undocks the panel whose tab id has gone, in every window that
 // was given that tab for it, and tells its plugin. Unless the server closed it, the windows
 // are told its program exited.
-func (s *Server) panelGone(id, of string) {
-	pluginID, panelID, _ := splitPanelOf(of)
+func (s *Server) panelGone(id string) {
+	pluginID, panelID := "", ""
 	s.mu.Lock()
 	onPurpose := s.closingPanels[id]
 	delete(s.closingPanels, id)
 	var windows []*client
 	for c, panels := range s.docked {
-		if st := panels[panelID]; st.open && st.tab == id {
-			delete(panels, panelID)
-			windows = append(windows, c)
+		for name, st := range panels {
+			if st.open && st.tab == id {
+				pluginID, panelID = st.plugin, name
+				delete(panels, name)
+				windows = append(windows, c)
+			}
 		}
 	}
 	s.mu.Unlock()
@@ -1019,7 +1010,7 @@ func (c *client) panel(m protocol.Message) {
 		if s.docked[c] == nil {
 			s.docked[c] = map[string]panelState{}
 		}
-		now.tab = was.tab
+		now.tab, now.plugin = was.tab, was.plugin
 		s.docked[c][m.Name] = now
 	} else {
 		delete(s.docked[c], m.Name)
@@ -1076,7 +1067,7 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 	case err != nil:
 		delete(s.docked[c], pn.ID)
 	default:
-		st.tab = tab.Record.ID
+		st.tab, st.plugin = tab.Record.ID, m.ID
 		s.docked[c][pn.ID] = st
 	}
 	s.mu.Unlock()
@@ -1092,7 +1083,7 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 	case s.tabs.Get(tab.Record.ID) == nil:
 		// It went before the window was given it, so panelGone may not
 		// have seen the window: undock it here, unless that has.
-		s.panelGone(tab.Record.ID, panelOf(m.ID, pn.ID, window))
+		s.panelGone(tab.Record.ID)
 	default:
 		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID})
 	}

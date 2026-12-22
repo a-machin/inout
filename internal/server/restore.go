@@ -236,6 +236,19 @@ func (t *restoreRun) news() string {
 // and, when it started programs again, of how many. With two or more Claude
 // tabs to start they are told, as the first starts, how long that will take.
 func (ts *Tabs) restore(records []store.TabRecord) {
+	// Panels and plugins' own tabs first: neither can open until its record
+	// is reached, and behind the Claude tabs that could be over a minute.
+	records = slices.Clone(records)
+	slices.SortStableFunc(records, func(a, b store.TabRecord) int {
+		aFirst, bFirst := a.PanelOf != "" || a.SpaceTab(), b.PanelOf != "" || b.SpaceTab()
+		switch {
+		case aFirst && !bFirst:
+			return -1
+		case bFirst && !aFirst:
+			return 1
+		}
+		return 0
+	})
 	run := &restoreRun{}
 	if !ts.cfg().ReopenTabs {
 		run.keep = ownersOfRunningFloats(records)
@@ -367,7 +380,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	listed := ts.returning[saved.ID] && !saved.Closing // Close said it was removed
 	gone := func() {                                   // windows had it listed
 		if listed {
-			ts.events.push(Event{EventRemoved, saved.ID})
+			ts.removed(saved)
 		}
 	}
 	switch {
@@ -719,14 +732,21 @@ func (ts *Tabs) hasConversation(rec store.TabRecord) bool {
 			return true
 		}
 	}
-	home := ts.claudeHome
-	if home == "" {
-		home, _ = os.UserHomeDir()
-	}
+	home := ts.homeOfClaude()
 	if home == "" {
 		return true // nowhere to look, so resume as InOut always did
 	}
 	return claude.TranscriptExists(home, rec.ClaudeSession)
+}
+
+// homeOfClaude is the folder Claude Code's .claude is in, "" when there's no
+// home folder.
+func (ts *Tabs) homeOfClaude() string {
+	if ts.claudeHome != "" {
+		return ts.claudeHome
+	}
+	home, _ := os.UserHomeDir()
+	return home
 }
 
 // forgetConversation drops what named the conversation r's Claude was in,

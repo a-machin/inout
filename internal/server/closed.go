@@ -479,10 +479,16 @@ func (s *Server) closedTabsChanged() {
 }
 
 // reopen reopens the closed tab m names (by its old id in Tab, else by
-// Index) for window c, and moves c to it. Nothing to reopen, or a folder
+// Index), or opens the conversation in Session, for window c, and moves c to it. Nothing to reopen, or a folder
 // that had gone, is said in a toast.
 func (c *client) reopen(m protocol.Message) {
-	got, err := c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
+	var got Reopened
+	var err error
+	if m.Session != "" {
+		got, err = c.srv.tabs.ReopenConversation(m.Session, c.onNow())
+	} else {
+		got, err = c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
+	}
 	switch {
 	case errors.Is(err, errNoClosed):
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: err.Error()})
