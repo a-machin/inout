@@ -298,7 +298,14 @@ func (s *Server) spaceShown(c *client, id string) {
 	params := map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID}
 	c.mu.Lock()
 	if c.asked.space == r.Space && c.asked.arg != "" {
-		params["arg"], c.asked = c.asked.arg, spaceAsk{}
+		params["arg"] = c.asked.arg
+		if c.asked.project != "" {
+			params["argProject"] = c.asked.project
+		}
+		if c.asked.repo != "" {
+			params["argRepo"] = c.asked.repo
+		}
+		c.asked = spaceAsk{}
 	}
 	c.mu.Unlock()
 	s.host.EventTo(of, "space/shown", params)
@@ -1149,7 +1156,7 @@ func pluginEnv(m *plugin.Manifest) ([]string, error) {
 		// Where the person's own settings are (vim, say), to be read as
 		// they change.
 		"INOUT_SETTINGS=" + paths.Settings(),
-	}, theme.Env(theme.Default())...), nil
+	}, theme.Env(theme.Current())...), nil
 }
 
 // windowGone tells the plugins of each panel window c docked that it

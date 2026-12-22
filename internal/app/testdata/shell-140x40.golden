@@ -1,16 +1,16 @@
 ╭ EVERYTHING ─────────────╮╭ PROJECT ────────────────────╮╭ Beta › beta two ─────────────────────────────────────── keys go to the program ╮
 │ All projects       ◌1 ●1││ Beta                        ││                                                                                │
 │ ● beta three · Beta     ││ No harness running.         ││                                                                                │
-╰─────────────────────────╯│ ✳ Project harness        ^⇧s││                                                                                │
-╭ PROJECTS ───────────────╮│ ✎ Notes                  ^⇧e││                                                                                │
-│ 1 ✳ Main harness       ✓││ # Forum                 ^b f││                                                                                │
-│ ⌂ Top level             ││ ☐ Board                 ^b B││                                                                                │
-│ ▾ No repo               ││ SESSIONS 3            ^t new││                                                                                │
-│   2 Alpha               ││ 1 beta three               ●││                                                                                │
-│▎  3 Beta                ││ 2 beta one                  ││                                                                                │
-│   4 Gamma               ││▎3 beta two                 ✓││                                                                                │
-│                         ││                             ││                                                                                │
-│                         ││                             ││                                                                                │
+╰─────────────────────────╯│                             ││                                                                                │
+╭ PROJECTS ───────────────╮│ ✳ Project harness        ^⇧s││                                                                                │
+│ 1 ✳ Main harness       ✓││ ✎ Notes                  ^⇧e││                                                                                │
+│ ⌂ Top level             ││ # Forum                 ^b f││                                                                                │
+│ ▾ No repo               ││ ☐ Board                 ^b B││                                                                                │
+│   2 Alpha               ││                             ││                                                                                │
+│▎  3 Beta                ││ SESSIONS 3           ^t +new││                                                                                │
+│   4 Gamma               ││ 1 beta three               ●││                                                                                │
+│                         ││ 2 beta one                  ││                                                                                │
+│                         ││▎3 beta two                 ✓││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
@@ -37,4 +37,4 @@
 │                         ││                             ││                                                                                │
 ╰─────────────────────────╯│                             ││                                                                                │
  ^⇧? help       InOut Term ╰─────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
-^b prefix · ^⌥p palette · ^⇧? help  ● 1 waiting ^⇧g next
+^b prefix · ^⌥p palette · ^⇧? help                                                                                      ● 1 waiting ^⇧g next

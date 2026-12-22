@@ -732,7 +732,7 @@ func (m *Model) helpBox() string {
 	if p.search != nil {
 		_, room := headRoom(inner, "")
 		_, query := queryView(p.search, room)
-		left = base.Foreground(focusBorder).Render("/") + text.Render(" "+query)
+		left = base.Foreground(m.theme.Focus).Render("/") + text.Render(" "+query)
 	}
 	var rows []string
 	for at := p.top; at < min(p.top+shown, len(p.lines)); at++ {

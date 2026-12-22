@@ -2,15 +2,15 @@
 │ All   ●││ Decisions revamp         ││                               ▎──────────────────────────────────────────────╮ │
 ╰────────╯│ Idle                     ││                               ▎ ● 5J1 Esc back to Claude · needs you         │ │
 ╭────────╮│ ◌3 ●1                    ││                               ▎ Allow Bash(make test)?                ^⇧g go │ │
-│ ✳ Hns ✓││ ✳ Project harness     ^⇧s││                               ▎──────────────────────────────────────────────╯ │
-│ ⌂ Top ◌││ ✎ Notes               ^⇧e││                                                                                │
-│        ││ # Forum              ^b f││                                                                                │
-│ InOu  ◌││ ☐ Board              ^b B││                                                                                │
-│▎DecR  ●││ SESSIONS 2         ^t new││                                                                                │
-│ InOP  ◌││ 1 5J1 Esc back to Clau… ●││                                                                                │
-│ InOR  ◌││▎2 1A1 Sending           ◌││                                                                                │
-│        ││                          ││                                                                                │
-│ S616  ◌││                          ││                                                                                │
+│ ✳ Hns ✓││                          ││                               ▎──────────────────────────────────────────────╯ │
+│ ⌂ Top ◌││ ✳ Project harness     ^⇧s││                                                                                │
+│        ││ ✎ Notes               ^⇧e││                                                                                │
+│ InOu  ◌││ # Forum              ^b f││                                                                                │
+│▎DecR  ●││ ☐ Board              ^b B││                                                                                │
+│ InOP  ◌││                          ││                                                                                │
+│ InOR  ◌││ SESSIONS 2        ^t +new││                                                                                │
+│        ││ 1 5J1 Esc back to Clau… ●││                                                                                │
+│ S616  ◌││▎2 1A1 Sending           ◌││                                                                                │
 │ A117  ◌││                          ││                                                                                │
 │ S478  ◌││                          ││                                                                                │
 │ DevE  ✓││                          ││                                                                                │
@@ -27,4 +27,4 @@
 │        ││                          ││                                                                                │
 │        ││                          ││                                                                                │
 ╰────────╯╰──────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
-^b prefix · ^⌥p palette · ^⇧? help  ● 2 waiting ^⇧g next
+^b prefix · ^⌥p palette · ^⇧? help                                                                  ● 2 waiting ^⇧g next

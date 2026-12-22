@@ -2,9 +2,10 @@
 │> write t╭──────────────────────────────────────────────────────────────────────────────────────────────────╮         │
 │         │ :                                                                                                │         │
 │⏺ I'm usi│──────────────────────────────────────────────────────────────────────────────────────────────────│         │
-│         │ SESSIONS                                                                                         │         │
+│         │ RECENT                                                                                           │         │
 │⏺ Read(do│ zsh · Top level                                                                                  │         │
-│  ⎿ Read │ stage 1 plan · Top level                                                                         │         │
+│  ⎿ Read │ SESSIONS                                                                                         │         │
+│         │ stage 1 plan · Top level                                                                         │         │
 │         │ 日本語のメモ · Top level                                                                         │         │
 │         │ make test · Top level                                                                            │         │
 │         │ ACTIONS                                                                                          │         │
@@ -12,19 +13,18 @@
 │         │ New Claude tab                                                                              ^b c │         │
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs me                                                                          ^⇧g │         │
+│         │ Back to where I was                                                                         ^b G │         │
+│         │ Session decisions                                                                           ^b i │         │
+│         │ Toggle motion                                                                                    │         │
+│         │ Toggle light and dark                                                                            │         │
+│         │ Change layout                                                                                    │         │
 │         │ Switch project                                                                              ^b o │         │
 │         │ Move tab to project                                                                         ^b m │         │
 │         │ Forum                                                                                       ^b f │         │
 │         │ Board                                                                                       ^b B │         │
 │         │ Project changes                                                                             ^b V │         │
-│         │ Project harness                                                                              ^⇧s │         │
-│         │ Main harness                                                                              ^space │         │
-│         │ Notifications                                                                               ^b N │         │
-│         │ Tab history                                                                                 ^b H │         │
-│         │ Next tab                                                                                     ^⇧n │         │
-│         │ Previous tab                                                                                 ^⇧p │         │
-│         │ Next in column 1                                                                            ^⇧⌘n │         │
-│         │ Previous in column 1                                                                        ^⇧⌘p │         │
+│         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
+│         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ⏎ go · tab next group · ^j/k move · esc close                                                                 InOut Term

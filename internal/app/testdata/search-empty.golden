@@ -2,16 +2,16 @@
 │ All projects            ◌2 ●1││ Decisions revamp                  ││                                                                                                                                 │
 │ ● 5J1 Esc back · Decisions 2m││ Harness: idle                     ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌1 ●1                             ││                                                                                                                                 │
-╭ SEARCH ──────────────────────╮│ ✳ Project harness              ^⇧s││                                                                                                                                 │
-│ / ▏                          ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+╭ SEARCH ──────────────────────╮│                                   ││                                                                                                                                 │
+│ / ▏                          ││ ✳ Project harness              ^⇧s││                                                                                                                                 │
+│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
 │                              ││ # Forum                       ^b f││                                                                                                                                 │
 │                              ││ ☐ Board                       ^b B││                                                                                                                                 │
-│                              ││ SESSIONS 3                  ^t new││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││ SESSIONS 3                 ^t +new││                                                                                                                                 │
 │                              ││ 1 5J1 Esc back                   ●││                                                                                                                                 │
 │                              ││▎2 5K1 Text box                   ◌││                                                                                                                                 │
 │                              ││ 3 2F1 Dashboard                  ✓││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ go · tab next group · esc clear  ● 1 waiting ^⇧g next
+⏎ go · tab next group · esc clear                                                                                                                                                   ● 1 waiting ^⇧g next

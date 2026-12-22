@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 type activityRow struct {
@@ -32,20 +34,29 @@ type activityFloat struct {
 	filter            *Input
 }
 
+// openActivity is the timeline's and the changes' keys: of the open session
+// and of its project.
 func (m *Model) openActivity(a keys.Action) tea.Cmd {
+	if a == keys.Changes {
+		if m.onChanges() {
+			return m.CloseFloat()
+		}
+		return m.openChanges(m.project)
+	}
 	if prev, ok := m.shell.float.(*activityFloat); ok && prev.action == a {
 		return m.CloseFloat()
 	}
-	f := &activityFloat{action: a, target: m.project, title: "Changes · " + cleanWhole(m.projectName(m.project))}
-	if a == keys.Timeline {
-		id := m.aboutTab()
-		if m.openTabFloat() != nil {
-			id = m.termID()
-		}
-		t, _ := m.tabInfo(id)
-		f.target = t.ClaudeSession
-		f.title = "Timeline · " + cleanWhole(sessionName(t))
+	id := m.aboutTab()
+	if m.openTabFloat() != nil {
+		id = m.termID()
 	}
+	return m.openTimeline(id)
+}
+
+// openTimeline shows what has happened in session tab id.
+func (m *Model) openTimeline(id string) tea.Cmd {
+	t, _ := m.tabInfo(id)
+	f := &activityFloat{action: keys.Timeline, target: t.ClaudeSession, title: "Timeline · " + cleanWhole(sessionName(t))}
 	return tea.Batch(m.OpenFloatOver(f), f.load(m))
 }
 
@@ -80,16 +91,7 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 	f.detail = false
 	type source struct{ id, name string }
 	var sources []source
-	changes := f.action == keys.Changes
-	if changes {
-		seen := map[string]bool{}
-		for _, t := range m.allTabs {
-			if t.ProjectID == f.target && t.ClaudeSession != "" && !seen[t.ClaudeSession] {
-				seen[t.ClaudeSession] = true
-				sources = append(sources, source{t.ClaudeSession, cleanWhole(sessionName(t))})
-			}
-		}
-	} else if f.target != "" {
+	if f.target != "" {
 		sources = append(sources, source{id: f.target})
 	}
 	home := m.home
@@ -117,9 +119,6 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 			}
 			partial = partial || result.Partial
 			for _, e := range result.Events {
-				if changes && !e.Edited {
-					continue
-				}
 				e.Label = cleanWhole(e.Label)
 				e.Path = cleanWhole(e.Path)
 				search := strings.ToLower(strings.Join([]string{s.name, e.Label, e.Path, cleanWhole(e.Detail)}, " "))
@@ -127,9 +126,6 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 			}
 		}
 		msg.status = "Recent activity"
-		if changes {
-			msg.status = "Recorded edits by session"
-		}
 		if partial {
 			msg.status += " · partial history"
 		}
@@ -159,20 +155,14 @@ func (f *activityFloat) refilter() {
 }
 func (f *activityFloat) Name() string { return string(f.action) }
 
-// Changes is a page: the whole window above the bottom bar. The timeline is
-// a float over the session it's about.
-func (f *activityFloat) Rect(_ *Model, window, term Rect) Rect {
-	if f.action == keys.Changes {
-		return Rect{W: window.W, H: window.H - 1}
-	}
-	return FloatMedium(term)
-}
-func (f *activityFloat) Dims() bool { return f.action != keys.Changes }
+// The timeline is a float over the session it's about.
+func (f *activityFloat) Rect(_ *Model, _, term Rect) Rect { return FloatMedium(term) }
+func (f *activityFloat) Dims() bool                       { return true }
 
 // onChanges is whether the Changes page is what's showing.
 func (m *Model) onChanges() bool {
-	f, ok := m.shell.float.(*activityFloat)
-	return ok && f.action == keys.Changes
+	_, ok := m.shell.float.(*changesFloat)
+	return ok
 }
 func (f *activityFloat) Closed(*Model) {
 	if f.cancel != nil {
@@ -185,7 +175,11 @@ func (f *activityFloat) Hints(*Model) []Hint {
 		return []Hint{{Key: "⏎", Label: "apply", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
 	if f.detail {
-		return []Hint{{Key: "↑", Label: "up", Press: "up"}, {Key: "↓", Label: "down", Press: "down"}, {Key: "esc", Label: "back", Press: "esc"}}
+		hints := []Hint{{Key: "↑", Label: "up", Press: "up"}, {Key: "↓", Label: "down", Press: "down"}, {Key: "←", Label: "previous", Press: "left"}, {Key: "→", Label: "next", Press: "right"}}
+		if len(f.matches) > 0 && f.matches[f.pick].Edited {
+			hints = append(hints, Hint{Key: "c", Label: "in Changes", Press: "c"})
+		}
+		return append(hints, Hint{Key: "esc", Label: "back", Press: "esc"})
 	}
 	again := "refresh"
 	if f.unavailable {
@@ -206,6 +200,17 @@ func (f *activityFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		f.refilter()
 		return true, nil
+	}
+	if f.detail {
+		if step, ok := map[string]int{"left": -1, "right": 1, "h": -1, "l": 1}[key]; ok {
+			if m.set.Vim || key == "left" || key == "right" {
+				f.pick, f.scroll = max(min(f.pick+step, len(f.matches)-1), 0), 0
+			}
+			return true, nil
+		}
+		if key == "c" && f.matches[f.pick].Edited {
+			return true, m.showEdit(f.target, f.matches[f.pick].Event)
+		}
 	}
 	switch key {
 	case "esc", "q":
@@ -307,12 +312,27 @@ func (f *activityFloat) lines(m *Model, w int) []string {
 		add("", r.Path, text.Bold(true))
 	}
 	if r.Edited {
-		add("− ", r.Before, text.Foreground(m.theme.NeedsYou))
-		add("+ ", r.After, text.Foreground(m.theme.Done))
+		out = append(out, patchOf(r.Before, r.After).lines(m, w-2, false)...)
 	} else {
 		add("", r.Detail, text)
 	}
 	return out
+}
+
+// showEdit opens Changes, of the project session is in, with the edit e
+// open.
+func (m *Model) showEdit(session string, e activity.Event) tea.Cmd {
+	at := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ClaudeSession == session })
+	if at < 0 {
+		m.notice = "That session isn't open any more"
+		return nil
+	}
+	project := m.allTabs[at].ProjectID
+	m.closeFloats()
+	cmd := m.openChanges(project)
+	s := m.shell.float.(*changesFloat).state(m)
+	s.query, s.open, s.pick = "", editKey(e), editKey(e)
+	return cmd
 }
 
 func (f *activityFloat) View(m *Model, w, h int) string {
@@ -346,9 +366,6 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 			break
 		}
 		empty := "No recent events"
-		if f.action == keys.Changes {
-			empty = "No successful edits recorded"
-		}
 		if len(f.rows) > 0 {
 			empty = "No matches · / to change the filter"
 		}

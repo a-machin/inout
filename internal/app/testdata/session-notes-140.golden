@@ -4,17 +4,17 @@
 ╰─────────────────────────╯│ done.                       ││                                                                                │
 ╭ PROJECTS ───────────────╮│ Now: esc back to Claude     ││                                                                                │
 │ 1 ✳ Main harness  ^space││ ◆1                          ││                                                                                │
-│ ⌂ Top level             ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
-│ ▾ No repo               ││ ✎ Notes                  ^⇧e││                                                                                │
-│▎  2 Decisions revamp    ││ # Forum                 ^b f││                                                                                │
+│ ⌂ Top level             ││                             ││                                                                                │
+│ ▾ No repo               ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
+│▎  2 Decisions revamp    ││ ✎ Notes                  ^⇧e││                                                                                │
+│                         ││ # Forum                 ^b f││                                                                                │
 │                         ││ ☐ Board                 ^b B││                                                                                │
-│                         ││ SESSIONS 4            ^t new││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││ SESSIONS 4           ^t +new││                                                                                │
 │                         ││ 1 1A1 Sending            ◌7m││                                                                                │
 │                         ││▎2 5K1 Text box   ◆ 1 ◌2m 38%││                                                                                │
 │                         ││ 3 2F1 Dashboard            ✓││                                                                                │
 │                         ││ 4 zsh                       ││                                                                                │
-│                         ││                             ││                                                                                │
-│                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         │╰─────────────────────────────╯│                                                                                │

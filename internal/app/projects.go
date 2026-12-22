@@ -150,13 +150,13 @@ func (b *projectsBlock) View(m *Model, w, h int, focused bool) string {
 		b.edit = nil // its project went, or its repo's heading folded
 	}
 	if m.col1Strip() {
-		return b.viewStrip(m, rows, w, h, focused)
+		return m.spin(b.viewStrip(m, rows, w, h, focused))
 	}
 	var out []string
 	for _, r := range b.scroll(rows, h) {
 		out = append(out, b.draw(m, r, w, focused && r.key() == b.list.key))
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // movedFor is how long the row of a project that moved repo stays
@@ -189,6 +189,11 @@ func (m *Model) movedTick() tea.Cmd {
 // justMoved reports whether project id is still highlighted for having moved.
 func (m *Model) justMoved(id string) bool { return id == m.moved && m.now().Sub(m.movedAt) < movedFor }
 
+func (m *Model) isDropTarget(r col1Row) bool {
+	to, ok := m.dropTarget()
+	return ok && to.key() == r.key()
+}
+
 // draw is row r, w cells wide.
 func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	if b.edit != nil && r.key() == b.edit.row {
@@ -196,7 +201,7 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	}
 	t := m.theme
 	selected = selected || r.Kind == col1Project && m.justMoved(r.Project)
-	l := col1Line{open: r.Open, colour: r.Colour, selected: selected, name: seg{text: r.Label, fg: t.Text}}
+	l := col1Line{open: r.Open, colour: r.Colour, selected: selected, drop: m.isDropTarget(r), name: seg{text: r.Label, fg: t.Text}}
 	indent := ""
 	if r.Indent {
 		indent = "  "
@@ -516,19 +521,36 @@ func (b *projectsBlock) Wheel(m *Model, delta int) {
 	b.list.top = max(min(b.list.top+delta, len(m.col1Shown())-b.list.h), 0)
 }
 
+// target is the row y down the block that d, let go there, would move to.
+func (b *projectsBlock) target(m *Model, d Drag, y int) (col1Row, bool) {
+	rows := m.col1Shown()
+	i := b.rowAt(m, rows, y)
+	// An arrow stands for several, none of them in sight.
+	if b.arrowAt(m, rows, y) != 0 || i < 0 || d.Tab == "" || !m.isTab(d.Tab) {
+		return col1Row{}, false
+	}
+	r := rows[i]
+	return r, (r.Kind == col1Project || r.Kind == col1Top) && m.projectOf(d.Tab) != r.Project
+}
+
+// dropTarget is the row what's being dragged is over, if it can go there.
+func (m *Model) dropTarget() (col1Row, bool) {
+	if m.shell.dragged == nil {
+		return col1Row{}, false
+	}
+	id, _, y := m.BlockAt(m.shell.dragX, m.shell.dragY)
+	b, ok := m.blockAt(id).(*projectsBlock)
+	if !ok || id != BlockProjects {
+		return col1Row{}, false
+	}
+	return b.target(m, *m.shell.dragged, y)
+}
+
 // Drop moves a session dragged here onto the project it's let go on, or to
 // the top level.
 func (b *projectsBlock) Drop(m *Model, d Drag, x, y int) tea.Cmd {
-	rows := m.col1Shown()
-	i := b.rowAt(m, rows, y)
-	if b.arrowAt(m, rows, y) != 0 {
-		return nil // an arrow stands for several, none of them in sight
-	}
-	if i < 0 || d.Tab == "" || !m.isTab(d.Tab) {
-		return nil
-	}
-	r := rows[i]
-	if r.Kind != col1Project && r.Kind != col1Top || m.projectOf(d.Tab) == r.Project {
+	r, ok := b.target(m, d, y)
+	if !ok {
 		return nil
 	}
 	m.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: d.Tab, Project: r.Project})

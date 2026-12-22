@@ -300,8 +300,8 @@ func TestSessionBlockGrows(t *testing.T) {
 	if got := rows(sessionWindow(t, "a", sessionTabs())); got != 7 {
 		t.Errorf("a bare session is %d rows, want 7", got)
 	}
-	if got := rows(sessionWindow(t, "k", notesTabs())); got != 13 {
-		t.Errorf("the spec's drawing is %d rows, want 13", got)
+	if got := rows(sessionWindow(t, "k", notesTabs())); got != 18 {
+		t.Errorf("the spec's drawing is %d rows, want 18", got)
 	}
 	long := notesTabs()
 	long[3].AgentNotes = nil

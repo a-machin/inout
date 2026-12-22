@@ -30,6 +30,8 @@ type appState struct {
 	// ArchivedOpen whether its Archived heading is open.
 	Col1Folded   []string `json:"col1Folded,omitempty"`
 	ArchivedOpen bool     `json:"archivedOpen,omitempty"`
+	// Recent is the sessions last visited, by tab id, newest first.
+	Recent []string `json:"recent,omitempty"`
 }
 
 // loadAppState reads the state at path. A missing file is the defaults; a
@@ -94,7 +96,8 @@ func (m *Model) rememberState() {
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
 	reads.prune(m.now(), m.everyTab())
 	st := appState{NotesSeen: reads.Seen, NotesVisited: reads.Visited, NotesShown: reads.Shown,
-		EverythingSeen: m.everythingSeen, Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen}
+		EverythingSeen: m.everythingSeen, Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen,
+		Recent: mergeRecent(m.recent, disk.Recent)}
 	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
 	}

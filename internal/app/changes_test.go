@@ -1,0 +1,218 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// editLog is a transcript of edits of file, one a minute from hour.
+func editLog(session, file string, hour, n int) string {
+	var b strings.Builder
+	for i := range n {
+		at := fmt.Sprintf("2026-12-17T%02d:%02d:00Z", hour, i)
+		fmt.Fprintf(&b, `{"type":"assistant","sessionId":%[1]q,"timestamp":%[2]q,"message":{"content":[{"type":"tool_use","id":"op%[4]d","name":"Edit","input":{"file_path":%[3]q,"old_string":"keep\nold%[4]d\ntail","new_string":"keep\nnew%[4]d\nextra%[4]d\ntail"}}]}}
+{"type":"user","sessionId":%[1]q,"timestamp":%[2]q,"message":{"content":[{"type":"tool_result","tool_use_id":"op%[4]d"}]}}
+`, session, at, file, i)
+	}
+	return b.String()
+}
+
+func changesWindow(t *testing.T) *harness {
+	t.Helper()
+	h := activityWindow(t)
+	dir := filepath.Join(h.m.home, ".claude", "projects", "-home-me-inout")
+	for name, data := range map[string]string{
+		"session-a.jsonl": editLog("session-a", "/home/me/inout/alpha.go", 9, 1),
+		"session-f.jsonl": editLog("session-f", "/home/me/inout/beta.go", 8, 2),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range h.m.allTabs {
+		switch h.m.allTabs[i].ID {
+		case "a":
+			h.m.allTabs[i].Branch = "feat/palette"
+		case "f":
+			h.m.allTabs[i].Branch = "feat/drag"
+		}
+	}
+	loadActivity(h, h.press("ctrl+b", "V"))
+	return h
+}
+
+func changesPageOf(h *harness) *changesFloat {
+	h.t.Helper()
+	f, ok := h.m.shell.float.(*changesFloat)
+	if !ok {
+		h.t.Fatalf("the Changes page isn't up:\n%s", h.plain())
+	}
+	return f
+}
+
+func inTurn(t *testing.T, got string, want ...string) {
+	t.Helper()
+	at := 0
+	for _, w := range want {
+		i := strings.Index(got[at:], w)
+		if i < 0 {
+			t.Fatalf("no %q after the ones before it:\n%s", w, got)
+		}
+		at += i + len(w)
+	}
+}
+
+func TestChangesGroupsBySessionAndExpandsInPlace(t *testing.T) {
+	h := changesWindow(t)
+	inTurn(t, h.plain(), "feat/palette", "▸", "alpha.go", "+2 −1", "feat/drag", "beta.go", "beta.go")
+	if strings.Contains(h.plain(), "old0") {
+		t.Fatalf("a patch is expanded before it's asked for:\n%s", h.plain())
+	}
+	h.press("enter")
+	inTurn(t, h.plain(), "▾", "alpha.go", "keep", "− old0", "+ new0", "+ extra0", "tail", "beta.go")
+	h.press("enter")
+	if strings.Contains(h.plain(), "old0") {
+		t.Fatalf("enter again should fold it:\n%s", h.plain())
+	}
+	h.press("j", "enter")
+	inTurn(t, h.plain(), "alpha.go", "feat/drag", "▾", "beta.go", "old1")
+}
+
+func TestChangesFiltersByBranchAndKeepsItsState(t *testing.T) {
+	h := changesWindow(t)
+	h.press("/")
+	typeInto(h, "drag")
+	h.press("enter", "enter")
+	if got := h.plain(); strings.Contains(got, "alpha.go") || !strings.Contains(got, "old1") {
+		t.Fatalf("filtered by branch:\n%s", got)
+	}
+	h.press("esc")
+	loadActivity(h, h.press("ctrl+b", "V"))
+	if got := h.plain(); strings.Contains(got, "alpha.go") || !strings.Contains(got, "old1") {
+		t.Fatalf("the filter and the expanded edit are kept:\n%s", got)
+	}
+	// Another project has its own, and leaves this one's alone.
+	loadActivity(h, h.m.openChanges("q"))
+	if got := h.plain(); !strings.Contains(got, "outside.go") || strings.Contains(got, "/ drag") {
+		t.Fatalf("the other project:\n%s", got)
+	}
+	loadActivity(h, h.m.openChanges("p"))
+	if got := h.plain(); !strings.Contains(got, "/ drag") || strings.Contains(got, "alpha.go") {
+		t.Fatalf("back again:\n%s", got)
+	}
+}
+
+func TestChangesSplitNeedsWidth(t *testing.T) {
+	h := changesWindow(t)
+	h.press("enter", "s")
+	if !containsLine(h, "old0", "new0") {
+		t.Fatalf("split puts old and new side by side:\n%s", h.plain())
+	}
+	h.press("s")
+	if containsLine(h, "old0", "new0") {
+		t.Fatal("s again goes back to one column")
+	}
+	h.press("s")
+	h.update(windowSize(80, 30))
+	if containsLine(h, "old0", "new0") {
+		t.Fatalf("a narrow page isn't split:\n%s", h.plain())
+	}
+}
+
+func TestChangesGoesToTheSessionAndItsTimeline(t *testing.T) {
+	h := changesWindow(t)
+	loadActivity(h, h.press("t"))
+	f, ok := h.m.shell.float.(*activityFloat)
+	if !ok || !strings.HasPrefix(f.title, "Timeline") {
+		t.Fatalf("t: %T", h.m.shell.float)
+	}
+	h.press("esc", "j", "o")
+	if h.m.shell.float != nil || h.m.focused != "f" {
+		t.Fatalf("o went to %q", h.m.focused)
+	}
+}
+
+func TestTimelineStepsAndOpensAnEditInChanges(t *testing.T) {
+	h := changesWindow(t)
+	h.press("esc")
+	h.m.SelectTab("f")
+	loadActivity(h, h.press("ctrl+b", "Y"))
+	h.press("enter")
+	inTurn(t, h.plain(), "1 / 2", "new1")
+	h.press("right")
+	inTurn(t, h.plain(), "2 / 2", "new0")
+	h.press("h")
+	inTurn(t, h.plain(), "1 / 2", "new1")
+	h.press("l")
+	loadActivity(h, h.press("c"))
+	changesPageOf(h)
+	got := h.plain()
+	if !strings.Contains(got, "old0") || strings.Contains(got, "old1") {
+		t.Fatalf("c opens Changes with that edit expanded:\n%s", got)
+	}
+}
+
+func TestChangesListsWhatTheCheckoutHasUnrecorded(t *testing.T) {
+	// Short, as a test's own temporary folder reads as a secret in a path.
+	tmp, err := os.MkdirTemp("", "co")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	repo, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git: %v %s", err, out)
+	}
+	for _, name := range []string{"go.sum", "recorded.go"} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte("x\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := changesWindow(t)
+	h.press("esc")
+	dir := filepath.Join(h.m.home, ".claude", "projects", "-home-me-inout")
+	if err := os.WriteFile(filepath.Join(dir, "session-a.jsonl"), []byte(editLog("session-a", repo+"/recorded.go", 9, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for i := range h.m.allTabs {
+		if h.m.allTabs[i].ID == "a" {
+			h.m.allTabs[i].Cwd, h.m.allTabs[i].Repo = repo, repo
+		}
+	}
+	loadActivity(h, h.press("ctrl+b", "V"))
+	got := h.plain()
+	inTurn(t, got, "recorded.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "go.sum")
+	if strings.Count(got, "recorded.go") != 1 {
+		t.Fatalf("a recorded file is listed once:\n%s", got)
+	}
+	// The timeline's edit is the same one, though the page draws its path
+	// from the checkout.
+	h.press("esc")
+	h.m.SelectTab("a")
+	loadActivity(h, h.press("ctrl+b", "Y"))
+	h.press("enter")
+	loadActivity(h, h.press("c"))
+	if got := h.plain(); !strings.Contains(got, "old0") {
+		t.Fatalf("c didn't open the edit:\n%s", got)
+	}
+}
+
+func TestPaletteOpensAProjectsChanges(t *testing.T) {
+	h := changesWindow(t)
+	h.press("esc", "ctrl+alt+p")
+	typeInto(h, "changes")
+	found := false
+	for _, it := range h.m.paletteResults() {
+		found = found || it.kind == palChanges && it.project == "p"
+	}
+	if !found {
+		t.Fatalf("no row for the project's changes: %+v", h.m.paletteResults())
+	}
+}

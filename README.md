@@ -97,7 +97,7 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 | --- | --- |
 | `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a heading, fold it (a click does the same) |
 | `1`-`9` | Jump to that numbered project (column 1) or session (column 2) |
-| `space` | Fold or unfold a group heading (also `za`, with vim on) |
+| `space` | Fold or unfold a group heading (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
 | `/` | Search (see Moving around) |
 | `n` | New project (column 1) |
 | `m` / `a` / `x` / `r` | Move, archive (a project) or close (a session), rename |
@@ -124,6 +124,16 @@ A view goes when you or the agent closes it, when its tab closes, or when you ex
 
 A session you've scrolled back stays where it is while you use the view beside it, with the keys or the mouse. The session's title says how far back it is meanwhile. While it's scrolled back or in copy mode, or you're selecting in it, a view the agent opens or closes waits until you're done, as that changes the session's size. One that takes another's place shows at once, and so does closing it yourself. A click in the view ends copy mode and leaves the session on the lines you were reading. `ctrl+shift+l` goes to it from the session when it's beside it, and `ctrl+shift+h` goes left from it: to the session, or to column 2 when the view is over the session. With `vim` off, only the arrows, `pgup`, `pgdown`, `home` and `end` move, without counts.
 
+### Session overview
+
+The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Looking here focuses nothing and marks nothing read.
+
+`h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it. `ctrl+shift+n` and `ctrl+shift+p` walk on from the page's row in Everything's lists, which column 2 changes to.
+
+### Catch me up
+
+The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (longest first), what has finished since you looked and what's in progress, one line each, under a line saying where to start. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
+
 ### Sessions and attention
 
 | Key | Action |
@@ -137,7 +147,7 @@ A session you've scrolled back stays where it is while you use the view beside i
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
-The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the strip under it.
+The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the strip under it.
 
 ### Everything else
 
@@ -179,7 +189,9 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `space` | The top-level harness as a float, inside a project too (again to put it away) |
 | `\|` | Global float |
 | `N` | Notifications: today's, in the global float |
+| `w` / `y` | Session overview / Catch me up, full screen; again to close |
 | `g` | Go to what needs me |
+| `G` | Back to where I was, before going to what needs me |
 | `:` or `/` | Command palette |
 | `J` / `K` | Step projects: next / previous in column 1 |
 | `o` | Switch project |
@@ -205,6 +217,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | Key | Action |
 | --- | --- |
 | `n` / `p` | Next / previous row in column 2 |
+| `tab` | Previous session: the one you were in before this one; again to come back |
 | `1`-`9` | Go to that numbered session |
 | `t` | New shell in this project |
 | `c` | New Claude tab |
@@ -218,6 +231,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `u` | Reopen the session that closed last |
 | `R` | Claude's record of this session |
 | `Y` | Session timeline |
+| `i` | Session decisions: steps into the open session's decisions strip |
 | `P` | Pins: the list of this tab's pinned text |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
 | `l` | Links: every link seen in this tab |
@@ -262,11 +276,13 @@ Help lists the keys after the prefix in the menu's groups and words. Plugins' di
 
 ## Session timeline and project changes
 
-Press `ctrl+b` then `Y` for the session timeline. For recent edits across the project's open Claude sessions, press `ctrl+b` then `V` or click Changes below Board. Both views are also in the command palette.
+Press `ctrl+b` then `Y` for the session timeline. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, click Changes below Board, or take "Open <project>'s changes" in the palette. Both views are also in the palette by name.
 
-Changes is a full page above the bottom bar; the timeline is a float. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. These read-only views use recent entries from local Claude transcripts. Changes shows successful `Edit` calls. Files changed by shell commands, other editors or full-file writes can be missing.
+Changes is a full page above the bottom bar; the timeline is a float. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. Edits are grouped by session, newest first, with its branch. `enter` or a click opens one edit's patch in place, `j`/`k` move (and scroll a long patch), `s` puts the old and new side by side on a page 90 columns or wider, `/` filters by file, session or branch, `t` opens the session's timeline, `o` goes to the session, `r` reads again and `esc` closes. The filter, the open edit and the split are kept for each project while the window is up. In the timeline's detail, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
 
-Use the arrows to move, Enter for details, `/` to filter, `r` to refresh and Esc to go back.
+Changes shows successful `Edit`, `MultiEdit` and `Write` calls, a subagent's marked as one, from the local transcripts of the Claude sessions in open tabs. A written file shows only what was written, as what it held before isn't recorded. Under the edits it lists what `git status` has in the project's checkouts that no session recorded, such as files changed by shell commands or other editors.
+
+In the timeline, use the arrows to move, Enter for details, `/` to filter, `r` to refresh and Esc to go back.
 
 ## Moving around
 
@@ -318,6 +334,8 @@ A Claude tab's name, once you or Claude have given it one, is passed to Claude a
 
 There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in: its harness, notes, forum and board, then its shells. The global float (`ctrl+|`) has the main harness, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. After the prefix, `\` and `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
 
+The float's top edge names both, `Global │ InOut`, with the one that's open in the accent colour and its tab after it. Click the other to swap to it, or `×` at the right to close. A scope with something waiting on you has a count (`Global ●1`). At the top level and in an archived project there's only Global.
+
 The tabs are down the left, with their numbers and keys. Next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) move through them, the prefix then a number goes to one, and so does a click. In a narrow window that column has only the marks and numbers. Each float opens on the tab it was last on, until you close the window. With the project float open, the keys for the project's harness, notes, forum and board change its tab. They're the same tabs the main area shows, so a card or note you've half typed is there in both.
 
 New tab (`ctrl+t`, or `+ New shell` under the tabs) opens a shell in the float, and the prefix then `x` closes the one showing, asking first when something runs in it. The tabs above the shells can't be closed from here. A shell belongs to the float, not to a session, so it keeps running with the float closed, when sessions close, and after a restart. Archiving a project closes its shells, and says which have something running before it does. A note left open in nvim by an InOut from before notes were the project's shows beside the shells as `Notes (old)`. It closes with the session it was opened from.
@@ -368,7 +386,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 
-The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is, the notes Claude has left and how full its context is. Its links and branch are in Claude's record. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
+The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 
@@ -434,7 +452,7 @@ In column 2 the sessions that need you or are working come first, then the finis
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
 
-A new tab joins the project of the tab it was opened from, whether you or Claude opened it. `n` in column 1 starts a new project: type its name, and it starts with a main agent in the planner role. `a` archives one: its tabs close (asking first), its folder stays, and it moves to Archived, where `u` restores it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` on a session in column 2, or the prefix then `m` for the open one, lists the projects to move it to, with every tab under it, and so does dragging its row onto a project. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
+A new tab joins the project of the tab it was opened from, whether you or Claude opened it. `n` in column 1 starts a new project: type its name, and it starts with a main agent in the planner role. `a` archives one: its tabs close (asking first), its folder stays, and it moves to Archived, where `u` restores it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` on a session in column 2, or the prefix then `m` for the open one, lists the projects to move it to, with every tab under it, and so does dragging its row onto a project: the row under the pointer is lit and the bar says where it would go. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
 
 Each project has a folder, `projects/<id>/` in the state folder, with its forum (`forum.jsonl`) and, for a planned project, what its main agent writes: `plan.md`, `common.md`, `decided.md`, `background.md` and a brief per workstream in `briefs/`.
 
@@ -557,7 +575,7 @@ What's installed is in `plugins.json` and `plugins.lock` beside `settings.json` 
 
 ## The bottom bar
 
-The row along the bottom lists the keys for the block with focus, and a click on most of them does what the key does. While you're in a mode it says which, with that mode's keys (copy mode, the prefix, a pop-up), and those can be clicked too. Notices such as "Copied 3 lines" show there until the next key. Plugins' text goes at the right: the open session's strip text, then each plugin's count. When the row is short of room the plugins' text goes first, from the left, then InOut's name, then the keys from the right. The first key and the last, the way out, always stay, and a long notice is cut for them. In the project's forum and board the row starts with their own keys, such as `a add`, and the terminal's go first when it's short of room. Scrolled back with a column focused, how far back comes before the keys when there's room. `"keyHints": false` takes away the keys for the terminal and the columns, and leaves the rest, the forum's and board's among them.
+The row along the bottom lists the keys for the block with focus, and a click on most of them does what the key does. While you're in a mode it says which, with that mode's keys (copy mode, the prefix, a pop-up), and those can be clicked too. Notices such as "Copied 3 lines" show there until the next key. What waits on you is at the far right (`● 1 waiting`, or a blocked session by name, and `◆` for the decisions of the session on screen, which `ctrl+shift+d` opens). Plugins' text goes just before it: the open session's strip text, then each plugin's count. When the row is short of room the plugins' text goes first, a whole badge at a time from the left, then InOut's name, then the keys from the right. The first key and the last, the way out, always stay, and a long notice is cut for them. In the project's forum and board the row starts with their own keys, such as `a add`, and the terminal's go first when it's short of room. Scrolled back with a column focused, how far back comes before the keys when there's room. `"keyHints": false` takes away the keys for the terminal and the columns, and leaves the rest, the forum's and board's among them.
 
 A plugin with the `tabs.decorate` permission adds a count by declaring `[[decorations]]` with `slot = "topbar"` (the name is from when these sat in a bar across the top) and calling `tab/decorate` with `slot` `"topbar"`, no `tab`, `text` (one line, 8 columns at most), `style` (as for badges) and, optionally, `command` (the id of one of its own commands, run when the item is clicked). Empty text clears it. The decisions plugin's count shows on the Everything block's ◆ row instead. The server sends the items to windows with the tab list (`topbar` on the `tabs` message) and drops a plugin's items when it stops.
 
@@ -578,6 +596,8 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `tabIcons` | `"emoji"` |
 | `notify` | `true` |
 | `motion` | `"auto"` |
+| `theme` | `"dark"` |
+| `layout` | `"full"` |
 | `keyHints` | `true` |
 | `reopenTabs` | `true` |
 | `harness` | `{"freshAfterMinutes": 30}` |
@@ -586,9 +606,11 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `plugins` | `{}` |
 | `standingProjects` | none (see Standing projects) |
 
+With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is `dark` or `light` (light paints its own background; plugins, the forum, board and notes take it the next time they start). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+
 `keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys), the forum's and board's keys and the key that closes a plugin's pop-up, space or panel. `topBar` and `tabBarWidth`, from before the columns, do nothing now; a file that still has them loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 

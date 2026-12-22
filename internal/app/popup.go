@@ -153,7 +153,7 @@ func (m *Model) popup() string {
 	for i, l := range body {
 		body[i] = base.Render(" ") + fitStyled(l, inner, base) + base.Render(" ")
 	}
-	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(focusBorder).BorderBackground(t.Raised).Render(strings.Join(body, "\n"))
+	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(m.theme.Focus).BorderBackground(t.Raised).Render(strings.Join(body, "\n"))
 }
 
 // columnsWidth is how wide cols are drawn, side by side.
