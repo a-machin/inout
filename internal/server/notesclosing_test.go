@@ -70,6 +70,7 @@ func TestStuckNotesHoldUpNoKeys(t *testing.T) {
 	b1 := shell("b1", "beta")
 	w := windowOn(t, srv, b1)
 	f := readyNotes(t, ts, w, "beta")
+	heardMove(t, srv)
 	stopProcess(t, f.Term.ProgramPID())
 
 	start := time.Now()
@@ -101,6 +102,7 @@ func TestNextPassesClosingNotes(t *testing.T) {
 	a1 := shell("a1", "alpha")
 	w := windowOn(t, srv, b1)
 	f := readyNotes(t, ts, w, "beta")
+	heardMove(t, srv)
 	stopProcess(t, holderOf(t, f)) // so they're closing until notesEndWait is up
 	w.send(protocol.Message{Type: protocol.TypeClose, Tab: f.Record.ID})
 	w.next("a list without the closing notes", listing(f.Record.ID, false))

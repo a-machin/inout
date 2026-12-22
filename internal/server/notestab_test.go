@@ -411,6 +411,7 @@ func TestSpaceOpenForNotesOpensTheTab(t *testing.T) {
 
 	// A Claude in a shell of Alpha's, over one of Beta's tabs, opens Alpha's.
 	its := floatShell(t, ts, "alpha")
+	heardMove(t, srv)
 	w.show(its, 80, 24, b2, its)
 	eventually(t, 5*time.Second, "the window to be in the shell", func() bool { return len(srv.windowsIn(its)) == 1 })
 	if _, errText := opCall(t, srv, "space-open", its, args); errText != "" {
@@ -467,6 +468,7 @@ func TestWindowGoesToTheNotes(t *testing.T) {
 	if r := ts.Get(notes).Record; r.Kind != "notes" || r.ProjectID != "beta" {
 		t.Fatalf("moved to %+v", r)
 	}
+	heardMove(t, srv)
 	w.show(b1, 80, 24, b1)
 	eventually(t, 5*time.Second, "the window to be on b1", func() bool { return len(srv.windowsOn(b1)) == 1 })
 	w.send(protocol.Message{Type: protocol.TypeNotes, Project: "beta"})

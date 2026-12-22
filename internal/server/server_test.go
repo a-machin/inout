@@ -1272,8 +1272,7 @@ func TestHarnessAsATabIsAtTheTopLevel(t *testing.T) {
 		t.Fatalf("goto the harness: %q %s", got, fail)
 	}
 	c.inProjectNow("")
-	// Until the window has heard, a show that isn't A's input doesn't count.
-	eventually(t, 5*time.Second, "the window to hear of it", func() bool { return window(srv).movingTo() == "" })
+	heardMove(t, srv)
 
 	c.show(ids["a2"], 80, 24, ids["a2"])
 	c.inProjectNow("sd-616")
