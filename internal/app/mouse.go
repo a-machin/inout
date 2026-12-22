@@ -54,6 +54,11 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if m.popupMode() {
 		return nil
 	}
+	if press {
+		if cmd, on := m.topPress(c); on {
+			return cmd // what's open stays, unless the button is its own
+		}
+	}
 	var closed tea.Cmd
 	if cmd, handled := m.overlayMouse(msg); handled {
 		return cmd // an overlay's own, and the float under it stays

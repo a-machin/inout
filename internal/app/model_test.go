@@ -98,6 +98,7 @@ func testSettings(t *testing.T) settings.Settings {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.TopBar = false // topbar_test.go has it; the rest were written without
 	return s
 }
 

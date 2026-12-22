@@ -344,6 +344,7 @@ type barSpan struct {
 func (m *Model) barRow() (string, []barSpan) {
 	sh := m.shellLayout()
 	s, counts := m.barContent()
+	named := sh.Columns() || sh.Top.H > 0 // the app's name is elsewhere
 	w := sh.Bar.W
 	used := ansi.StringWidth(s)
 	cut := m.hintsCut()
@@ -359,11 +360,11 @@ func (m *Model) barRow() (string, []barSpan) {
 		pw := ansi.StringWidth(counts.text)
 		at(w - pw)
 		label, room = counts.text, room-pw-2
-		if aw := ansi.StringWidth(appLabel) + 2; !sh.Columns() && aw <= room && !cut {
+		if aw := ansi.StringWidth(appLabel) + 2; !named && aw <= room && !cut {
 			label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel) + "  " + label
 			room -= aw
 		}
-	} else if !sh.Columns() && ansi.StringWidth(appLabel) <= room && !cut {
+	} else if !named && ansi.StringWidth(appLabel) <= room && !cut {
 		label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel)
 		room -= ansi.StringWidth(appLabel) + 2
 	}
@@ -394,8 +395,12 @@ func (m *Model) barRow() (string, []barSpan) {
 // the prefix, the palette and help, each shown as its key is bound. The bar is
 // short of room, so the palette has the first of its keys and never cmd+k.
 func (m *Model) terminalHints() []Hint {
+	prefix := Hint{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix(), Anywhere: true}
+	if m.topShown() {
+		return []Hint{prefix} // the top bar has the rest
+	}
 	return []Hint{
-		{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix(), Anywhere: true},
+		prefix,
 		{Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette, Anywhere: true},
 		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help, Anywhere: true},
 	}

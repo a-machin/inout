@@ -17,10 +17,11 @@ The rules InOut's window follows, so that something new behaves like what's alre
 3. **A permanent tab is always there.** It can't be closed, it keeps its place, and it has its own key.
 4. **A thing is one thing, however you look at it.** The forum in the project float and the forum in the main area are the same tab, at the same point, with the same half-typed text. Never build a second version for the other place.
 5. **A project's things never show in the global float.** Going to another project's harness takes A to that project and shows it there. A repo's main agent is the exception: it belongs to every project of its repo, so its row, next and previous take A to it from any of them and column 2 stays on the project A was in.
-6. **Content goes in a float or the session panel.** The session panel is where a session's terminal shows. A page that isn't a session, such as Changes, fills that panel and no more: the columns and the bottom bar stay, and next and previous still step through it. Overview and Catch me up are the only pages over the whole window above the bottom bar, and no other page is added there unless A asks for it. Only these go anywhere else:
+6. **Content goes in a float or the session panel.** The session panel is where a session's terminal shows. A page that isn't a session, such as Changes, fills that panel and no more: the columns and the bars stay, and next and previous still step through it. Overview and Catch me up are the only pages over the whole window between the two bars, and no other page is added there unless A asks for it. Only these go anywhere else:
    - the columns, for lists to pick from and the Session block
    - the side view, beside a session
    - the bottom bar and toasts, for hints, counts and notices
+   - the top bar, for buttons that open something from anywhere
    - small pop-ups, for picking or answering one thing, such as the palette, a rename, a move or a yes/no, and for looking a key up in help
 
    A float here is the project's or the global one (rule 2), or a view of one session, such as its timeline or record. Anything else to stay and read is a tab in a float or a page in the session panel.
@@ -43,7 +44,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 ## Showing keys
 
 16. **A key that acts on what's selected shows in the bottom bar and nowhere else.** Nothing inside a block or on its border repeats it.
-17. **A key that opens something from anywhere shows beside that thing**, such as the harness's on its row and each permanent tab's on its tab. The rows under REPO show none.
+17. **A key that opens something from anywhere shows beside that thing**, such as the harness's on its row and each permanent tab's on its tab. The most used are buttons in the top bar, which show their key too, and the bottom bar doesn't say again what the top bar has. What waits on A is at the bottom right. The rows under REPO show none.
 18. **The prefix menu lists every key, grouped by level**: Global, Project, Session, then View and plugins. The repo has no group or keys of its own yet. The main harness is under Global and the project's harness is under Project. A key that works but isn't in the menu is a fault.
 19. **Two things with the same name always say which they are** when they can show together: "Main harness", "Project harness" and "<repo> main agent". In a repo's home the two are one agent, so it shows once, under REPO.
 20. **The project float lists what column 2 does, in the same order.** Change one and the other follows.
