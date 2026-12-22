@@ -59,10 +59,11 @@ func closedNow(e *entry, order []*entry, reason string) closedTab {
 
 // keepClosedLocked adds c, e's tab closing, to the front of the closed tabs,
 // when it is a tab in the bar that closed while the Tabs runs: quitting InOut
-// doesn't count. One whose program ends as the server lets go of its tabs (the
+// doesn't count, but for one closed before Start had brought it back. One whose program ends as the server lets go of its tabs (the
 // Mac shutting down) does, as the next server won't have it. ts.mu must be held.
 func (ts *Tabs) keepClosedLocked(e *entry, c closedTab) {
-	if ts.closed && !ts.detaching || !c.inBar || ownKind(c.Record) {
+	quit := ts.closed && !ts.detaching && !e.tab.Record.Closing
+	if quit || !c.inBar || ownKind(c.Record) {
 		return
 	}
 	if ts.fromHistory[c.Record.ID] && !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {

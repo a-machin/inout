@@ -1,0 +1,99 @@
+#!/bin/sh
+# Runs the tests without slowing the machine down for everyone else on it.
+# It runs at low priority, and big runs take turns.
+#
+#   scripts/test                          everything make test covers (a full run)
+#   scripts/test ./internal/app           those packages; takes any go test flags
+#
+# One full run goes at a time, and one run of internal/server beside it. A
+# run of other packages, or one narrowed with -run, doesn't wait. While it
+# waits it says what's ahead of it, so a long queue doesn't look stuck: don't
+# go round it with go test.
+set -u
+
+full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
+server=${INOUT_TEST_SERVER_LOCK:-/tmp/inout-server-tests.lock}
+queue=${INOUT_TEST_QUEUE:-/tmp/inout-tests-queue}
+limit=90m # internal/server takes 25 minutes with -race on a busy Mac
+
+cd "$(dirname "$0")/.." || exit 1
+
+# Which lock this run needs, if any.
+lock=
+if [ $# -eq 0 ]; then
+	lock=$full
+else
+	narrowed=
+	for arg in "$@"; do
+		case $arg in
+		-run | -run=* | --run | --run=*) narrowed=1 ;;
+		./... | ./internal/... | all) lock=$full ;;
+		*internal/server | *internal/server/ | *internal/server/...) [ -n "$lock" ] || lock=$server ;;
+		esac
+	done
+	[ -z "$narrowed" ] || lock=
+fi
+
+# ahead prints the live runs in the queue for this lock, oldest first, and
+# clears away those that have gone.
+ahead() {
+	for f in "$queue"/*; do
+		[ -f "$f" ] || continue
+		pid=${f##*/}
+		if ! kill -0 "$pid" 2>/dev/null; then
+			rm -f "$f"
+			continue
+		fi
+		[ "$pid" = "$$" ] || grep -F "|$lock|" "$f" 2>/dev/null
+	done | sort -n | while IFS='|' read -r _ _ state what since; do
+		echo "  $state since $since: $what"
+	done
+}
+
+if [ -n "$lock" ] && [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
+	if command -v lockf >/dev/null 2>&1; then
+		try="lockf -s -k -t 0" wait="lockf -k"
+	elif command -v flock >/dev/null 2>&1; then
+		try="flock -n" wait="flock"
+	else
+		try= wait=
+	fi
+	if [ -n "$wait" ]; then
+		mkdir -p "$queue"
+		what="$(git rev-parse --abbrev-ref HEAD 2>/dev/null) in $(basename "$PWD")"
+		if ! $try "$lock" true; then
+			before=$(ahead)
+			[ -n "$before" ] || before="  a run started without scripts/test"
+			echo "Waiting for a turn. Ahead of this run:"
+			echo "$before"
+		fi
+		INOUT_TEST_ENTRY=$queue/$$
+		INOUT_TEST_HOLDS=$lock
+		export INOUT_TEST_ENTRY INOUT_TEST_HOLDS
+		echo "$(date +%s)|$lock|waiting|$what|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
+		# exec keeps this process's id, which the entry is named after.
+		exec $wait "$lock" "$PWD/scripts/test" "$@"
+	fi
+fi
+
+if [ -n "${INOUT_TEST_ENTRY:-}" ]; then
+	trap 'rm -f "$INOUT_TEST_ENTRY"' EXIT
+	trap 'exit 130' INT TERM
+	was=$(cat "$INOUT_TEST_ENTRY")
+	echo "${was%%|*}|$lock|running|$(echo "$was" | cut -d'|' -f4)|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
+fi
+
+# Run from a tab, the tests would find the InOut the tab is in.
+tests() {
+	env -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS nice go test -timeout "$limit" "$@"
+}
+
+if [ $# -gt 0 ]; then
+	tests "$@"
+	exit
+fi
+fail=0
+tests -race ./... || fail=1
+tests -race -tags inouttest ./internal/server/ -run BuiltinRuns || fail=1
+(cd plugins/tally && tests -race ./...) || fail=1
+exit $fail

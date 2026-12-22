@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -463,6 +465,40 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	return true
 }
 
+// attachWaiting lists the tabs Start hasn't reached whose programs still run,
+// for CloseAll to close with the rest: windows have had them listed since the
+// start, so A has quit them too. Start must have stopped (beginClosing). They
+// are dialled at once, as a stuck holder takes a few seconds to give up on.
+func (ts *Tabs) attachWaiting() {
+	ts.mu.Lock()
+	var waiting []store.TabRecord
+	for id, rec := range ts.pending {
+		if ts.returning[id] || rec.PanelOf != "" {
+			waiting = append(waiting, rec)
+		}
+	}
+	ts.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, rec := range waiting {
+		wg.Go(func() {
+			c, err := holder.Dial(paths.HolderSocket(rec.ID))
+			if err != nil {
+				return // none runs, or it can't be told: it stays saved
+			}
+			tm := term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes)
+			ts.mu.Lock()
+			ts.reachedLocked(rec.ID)
+			e := ts.insertLocked(rec, tm, false)
+			if rec.Closing { // closed before it was back, not by the quit
+				e.why = cmp.Or(rec.ClosingWhy, whyInOut)
+			}
+			ts.mu.Unlock()
+			ts.started(e)
+		})
+	}
+	wg.Wait()
+}
+
 // reachedLocked is Start having dealt with record id. ts.mu must be held.
 func (ts *Tabs) reachedLocked(id string) {
 	delete(ts.pending, id)
@@ -540,8 +576,9 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		}
 		ts.waitClaudeTurn()
 	}
-	// Its turn can be many seconds away, and it may have been closed since.
-	if ts.closing(rec.ID) {
+	// Its turn can be many seconds away, and it may have been closed since, or
+	// the server may be stopping.
+	if ts.closing(rec.ID) || ts.stoppedBefore(rec.ID) {
 		return nil, rec, false, false, errShut
 	}
 	tm, err = ts.launch(rec, "reopen")
@@ -553,6 +590,15 @@ func (ts *Tabs) closing(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	return ts.pending[id].Closing
+}
+
+// stoppedBefore is whether the server began to stop before Start had brought
+// back tab id. It is false for a listed tab getting its holder back, which
+// would be dropped for it.
+func (ts *Tabs) stoppedBefore(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.closed && ts.returning[id]
 }
 
 // forgetPrompts drops r's prompt lines, for a tab getting a new terminal:

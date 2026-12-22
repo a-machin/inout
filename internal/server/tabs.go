@@ -1242,11 +1242,14 @@ func (ts *Tabs) DetachAll() {
 // CloseAll hangs up every tab's program and waits up to 3 s for them to
 // exit. Each tab is removed as its program exits, so nothing is restored
 // next time: this is for quitting InOut, not for the Mac shutting down.
-// Records Start hadn't reached and those held aside are still saved.
+// Those Start hadn't reached go too, as their programs run already. Only a
+// record with no program running, and one whose holder can't be spoken to,
+// is still saved.
 func (ts *Tabs) CloseAll() {
 	if !ts.beginClosing() {
 		return
 	}
+	ts.attachWaiting()
 	ts.mu.Lock()
 	entries := ts.ordered()
 	ts.mu.Unlock()
