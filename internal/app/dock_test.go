@@ -854,3 +854,34 @@ func TestTheServerIsToldWhenAIsInTheStrip(t *testing.T) {
 		t.Errorf("on another session, %q", got)
 	}
 }
+
+// The palette over the strip closes back into it, and nothing sent meanwhile
+// says A left: the strip's program would drop the row A was on.
+func TestThePaletteOverTheStripClosesBackIntoIt(t *testing.T) {
+	h := dockWindow(t)
+	stripKey(h)
+	h.press("ctrl+shift+j")
+	h.srv.take()
+	h.press("ctrl+alt+p")
+	if h.m.shell.float == nil || h.m.dockKeys() {
+		t.Fatal("the palette hasn't the keys")
+	}
+	h.m.sendShow() // whatever makes the window say what it shows
+	h.press("esc", "esc")
+	if h.m.shell.float != nil || !h.m.dockKeys() {
+		t.Error("closing the palette didn't give the strip its keys back")
+	}
+	h.m.sendShow()
+	n := 0
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeShow {
+			n++
+			if msg.Strip != "dt" {
+				t.Errorf("a show said A is in %q", msg.Strip)
+			}
+		}
+	}
+	if n < 2 {
+		t.Errorf("%d shows sent, want one with the palette up and one after", n)
+	}
+}
