@@ -91,6 +91,7 @@ type Model struct {
 	skipped  map[string]string // why the last apply left a change out, by change key
 	status   string            // shown until the next key
 	confirm  bool              // the question before applying is up
+	unasked  bool              // a read took the question down, and no key has come since
 	busy     bool              // an apply is out
 
 	shown   bool // the tab is in sight
@@ -123,7 +124,7 @@ func (m *Model) read() tea.Cmd {
 	dir, im, win := m.dir, m.im, m.win
 	var now keep
 	if m.review.Run != nil {
-		now = keep{m.review.Run.ID, len(m.marks) > 0}
+		now = keep{m.review.Run.ID, len(m.marks) > 0 || len(m.skipped) > 0}
 	}
 	return func() tea.Msg {
 		r, err := readReview(dir, im, now)
@@ -214,6 +215,10 @@ func (m *Model) take(msg readMsg) {
 		at = m.list[m.cur].key
 	}
 	old := m.review
+	was := map[string]string{} // the verdicts before
+	for _, c := range m.list {
+		was[c.key] = c.hunk.Verdict
+	}
 	m.review, m.open, m.loaded, m.failed = msg.r, msg.open, true, ""
 	m.list, m.doc = changes(m.review.Diff), nil
 	if old.Run == nil || m.review.Run == nil || old.Run.ID != m.review.Run.ID {
@@ -224,6 +229,7 @@ func (m *Model) take(msg readMsg) {
 			m.say("This is now " + m.review.Run.ID + ", the newest run.")
 		}
 		m.marks, m.skipped = map[string]string{}, map[string]string{}
+		m.unasked = m.unasked || m.confirm
 		m.cur, m.top, m.confirm = 0, 0, false
 		return
 	}
@@ -236,7 +242,7 @@ func (m *Model) take(msg readMsg) {
 		}
 		if v := m.marks[c.key]; v != "" {
 			gone--
-			if c.cant(v) == "" {
+			if now := c.hunk.Verdict; c.cant(v) == "" && (now == "" || now == was[c.key]) {
 				marks[c.key] = v
 			} else {
 				decided++
@@ -244,7 +250,7 @@ func (m *Model) take(msg readMsg) {
 		}
 	}
 	if m.confirm && (old.Diff.Head != m.review.Diff.Head || len(marks) != len(m.marks)) {
-		m.confirm = false
+		m.confirm, m.unasked = false, true
 		if old.Diff.Head != m.review.Diff.Head {
 			m.say("The session has changed the diff. Check it and press enter again.")
 		}
@@ -291,6 +297,11 @@ func (m *Model) left(c change) bool {
 }
 
 func (m *Model) key(k string) tea.Cmd {
+	unasked := m.unasked
+	m.unasked = false
+	if unasked && (k == "y" || k == "n" || k == "esc") {
+		return nil // an answer to a question that has just gone: leave why on the screen
+	}
 	m.status = ""
 	if m.confirm {
 		m.confirm = false
@@ -422,14 +433,17 @@ func (m *Model) markFile(v string) {
 }
 
 // markAll marks everything left to accept, but for the files that need a
-// closer look: those are marked where they are read.
+// closer look and those whose content can't be shown: they are marked one by
+// one.
 func (m *Model) markAll() {
-	n, look := 0, 0
+	n, look, unseen := 0, 0, 0
 	for _, c := range m.list {
 		switch {
 		case !m.left(c):
 		case c.file.CloserLook:
 			look++
+		case c.hunk.unseen():
+			unseen++
 		default:
 			m.marks[c.key] = accepted
 			n++
@@ -438,11 +452,18 @@ func (m *Model) markAll() {
 	m.doc = nil
 	switch {
 	case look == 1:
-		m.status = "1 change to hooks and permissions is left for you to look at."
+		m.say("1 change to hooks and permissions is left for you to look at.")
 	case look > 1:
-		m.status = fmt.Sprintf("%d changes to hooks and permissions are left for you to look at.", look)
-	case n == 0:
-		m.status = "Nothing left to mark."
+		m.say(fmt.Sprintf("%d changes to hooks and permissions are left for you to look at.", look))
+	}
+	switch {
+	case unseen == 1:
+		m.say("1 change can't be shown here, so it's left for you to mark.")
+	case unseen > 1:
+		m.say(fmt.Sprintf("%d changes can't be shown here, so they're left for you to mark.", unseen))
+	}
+	if n+look+unseen == 0 {
+		m.say("Nothing left to mark.")
 	}
 }
 

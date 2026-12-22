@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -49,12 +50,13 @@ type Diff struct {
 }
 
 // File is one changed file. Blocked says why its changes can't be applied,
-// "" when they can.
+// "" when they can. Executable is a new file that can be run.
 type File struct {
 	Path       string `json:"path"`
 	Status     string `json:"status"`
 	CloserLook bool   `json:"closerLook,omitempty"`
 	Blocked    string `json:"blocked,omitempty"`
+	Executable bool   `json:"executable,omitempty"`
 	Hunks      []Hunk `json:"hunks"`
 }
 
@@ -69,6 +71,9 @@ type Hunk struct {
 	Whole   bool   `json:"whole,omitempty"`
 	Verdict string `json:"verdict,omitempty"`
 }
+
+// unseen says the change is to content that isn't lines, so it can't be shown.
+func (h *Hunk) unseen() bool { return h.Whole && strings.HasPrefix(h.Header, "Binary file") }
 
 // Ref names a change by its number in a diff.
 type Ref struct {
@@ -142,6 +147,9 @@ func (c command) run(ctx context.Context, out any, args ...string) error {
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Closing the tab hangs up everything in its process group. In one of its
+	// own, an apply finishes what it's writing and records it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: args[1] == "apply"}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return errors.New("inout improve took too long")

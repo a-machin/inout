@@ -108,3 +108,13 @@ It reads `run.json` and `summary.md` itself. Everything else goes through two sm
 | Applying | Write as each key is pressed; mark, then apply once | Mark, then apply. One commit for each review, and a slip of a key writes nothing |
 | Drawing the diff | A library; our own | Our own. Nothing in `go.mod` draws one, and the hunks arrive already split |
 | Marks | Kept in the run folder; kept by the program | The program. Another file in the shared folder isn't worth it for re-marking a handful of changes |
+
+## Added after the second review
+
+- A run also stays up while a change on it couldn't be applied, so the reason can be read. Rejecting that change lets a newer run show. When a newer run is ready, the question says that what's left won't be shown again, not that it stays for later.
+- A mark comes off when its change gets a new verdict from the command line, whichever verdict it is.
+- When a read takes the question down, a late `y`, `n` or esc does nothing and what the read said stays up.
+- `E` also leaves out binary files, as their content can't be shown. `a` still takes one.
+- An apply runs in its own process group, so closing the tab doesn't stop it part way.
+- A `run.json` that can't be read only holds the tab on its run while that run has marks.
+- A new file that can be run says so, once `diff --json` has `executable` for it.

@@ -60,6 +60,9 @@ func (m *Model) layout() *doc {
 		case "deleted":
 			name += muted.Render("  deleted")
 		}
+		if file.Executable {
+			name += red.Render("  can be run as a program")
+		}
 		if file.CloserLook {
 			name += red.Render("  look closely: hooks and permissions run on this machine")
 		}
@@ -90,6 +93,11 @@ func (m *Model) layout() *doc {
 			if why := m.review.Why[c.ref()]; why != "" {
 				for _, l := range wrap(why, wide) {
 					under(l, muted)
+				}
+			}
+			if c.hunk.unseen() {
+				for _, l := range wrap("What's in it can't be shown here.", wide) {
+					under(l, red)
 				}
 			}
 			for _, l := range body(c.hunk) {
@@ -224,6 +232,8 @@ func (m *Model) newer() string {
 	switch {
 	case r == nil:
 		return ""
+	case r.done() && len(m.marks) == 0 && len(m.skipped) > 0:
+		return "A newer run, " + clean(r.ID) + ", is ready. It shows once what couldn't be applied here is rejected."
 	case r.done():
 		return "A newer run, " + clean(r.ID) + ", is ready. It shows once your marks here are applied or taken off."
 	case r.State == "failed":
@@ -383,7 +393,9 @@ func (m *Model) question() string {
 	if look > 0 {
 		s += fmt.Sprintf(" This includes %d to hooks and permissions.", look)
 	}
-	if left == 1 {
+	if r := m.review.Newer; left > 0 && r != nil && r.done() {
+		s += fmt.Sprintf(" %d more won't be shown again, as %s takes over.", left, clean(r.ID))
+	} else if left == 1 {
 		s += " 1 stays for later."
 	} else if left > 1 {
 		s += fmt.Sprintf(" %d stay for later.", left)

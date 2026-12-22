@@ -79,7 +79,7 @@ func readReview(dir string, im Improve, now keep) (Review, error) {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotFolder) {
 			continue // a run being made, or something else
 		}
-		if err != nil && e.Name() == now.id {
+		if err != nil && now.stay && e.Name() == now.id {
 			return r, fmt.Errorf("%s: %w", e.Name(), err)
 		}
 		if err != nil {

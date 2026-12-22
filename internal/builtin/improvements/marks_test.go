@@ -377,6 +377,81 @@ func TestReadDuringAnApply(t *testing.T) {
 	x.hides(t, "mark is off")
 }
 
+// Rejecting a change from the command line takes an accept mark off, though a
+// rejected change can be marked to accept again.
+func TestRejectedElsewhere(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("a")
+	d := sampleDiff(week)
+	d.Files[0].Hunks[0].Verdict = rejected
+	x.im.diffs[week] = d
+	x.send(tickMsg{})
+	x.shows(t, "1 mark is off: its change has been decided already.")
+	if len(x.marks) != 0 {
+		t.Errorf("marks %v", x.marks)
+	}
+	x.press("k", "a")
+	x.send(tickMsg{})
+	if len(x.marks) != 1 {
+		t.Error("a rejected change can't be marked to accept again")
+	}
+}
+
+// An answer on its way when a read takes the question down doesn't clear what
+// that read said, or close the tab.
+func TestLateAnswer(t *testing.T) {
+	for _, k := range []string{"y", "n", "esc"} {
+		x := open(t, 137, 40)
+		x.press("a", "enter")
+		x.im.diffs[week].Files[0].Hunks[0].Verdict = accepted
+		x.send(tickMsg{})
+		x.press(k)
+		x.shows(t, "1 mark is off: its change has been decided already.")
+		if len(x.im.applied) != 0 || x.win.esc != 0 {
+			t.Errorf("%s: applied %v, esc %d", k, x.im.applied, x.win.esc)
+		}
+		if x.press("j"); strings.Contains(x.plain(), "mark is off") {
+			t.Errorf("%s: it still says so after the next key", k)
+		}
+	}
+}
+
+// A change that couldn't be applied keeps its run up, with the reason, until
+// it's settled.
+func TestNewRunWaitsForWhatCouldntBeApplied(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("a")
+	writeRun(t, x.dir, readyRun("2026-W53", "2026-12-29T09:03:00Z"), "")
+	x.im.diffs["2026-W53"] = sampleDiff("2026-W53")
+	x.im.answer = Applied{Skipped: []Skip{{claudeMD, 1, "the file has changed since"}}}
+	x.press("enter", "y")
+	x.send(tickMsg{})
+	x.shows(t, "Weekly improvements 2026-W52")
+	x.shows(t, "couldn't apply: the file has changed since")
+	x.shows(t, "A newer run, 2026-W53, is ready. It shows once what couldn't be applied here is rejected.")
+	x.im.answer = Applied{Rejected: []Ref{{claudeMD, 1}}}
+	x.press("r", "enter")
+	x.shows(t, "Reject 1 change? 4 more won't be shown again, as 2026-W53 takes over. y/n")
+	x.press("y")
+	x.shows(t, "Weekly improvements 2026-W53")
+}
+
+// Accepting everything left leaves out a file whose content can't be shown.
+func TestEverythingLeftLeavesBinaryFilesOut(t *testing.T) {
+	x := open(t, 137, 40)
+	x.im.diffs[week] = Diff{ID: week, Head: "abc", Files: []File{
+		{Path: "a.md", Status: "modified", Hunks: []Hunk{{Hunk: 1, ID: "w", Header: "Binary file changed", Whole: true}}},
+		{Path: "b.md", Status: "modified", Hunks: []Hunk{{Hunk: 1, ID: "p", Header: "Permissions changed to 100755", Whole: true}}},
+	}}
+	x.send(tea.FocusMsg{})
+	x.shows(t, "What's in it can't be shown here.")
+	x.press("E")
+	if got := x.marked(); !reflect.DeepEqual(got, map[string]string{"b.md p": accepted}) {
+		t.Errorf("marks %v", got)
+	}
+	x.shows(t, "1 change can't be shown here, so it's left for you to mark.")
+}
+
 func TestTakingAMarkOffSaysSo(t *testing.T) {
 	x := open(t, 137, 40)
 	x.press("J", "J", "a")

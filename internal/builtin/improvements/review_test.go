@@ -175,7 +175,7 @@ func TestFolderWithoutRunJSONIsSkipped(t *testing.T) {
 }
 
 // A run.json that can't be read is left out and named, unless it's the run
-// being shown: then it's an error, so what was up stays up.
+// being reviewed: then it's an error, so what was up stays up.
 func TestBrokenRunJSON(t *testing.T) {
 	dir := t.TempDir()
 	writeRun(t, dir, readyRun("2026-W52", "2026-12-22T09:03:00Z"), "")
@@ -188,8 +188,11 @@ func TestBrokenRunJSON(t *testing.T) {
 	if r.Run == nil || r.Run.ID != "2026-W52" || !reflect.DeepEqual(r.Broken, []string{"2026-W10"}) {
 		t.Errorf("shown %+v, broken %v", r.Run, r.Broken)
 	}
-	if _, err := readReview(dir, im, keep{id: "2026-W10"}); err == nil {
-		t.Error("no error for the run being shown")
+	if _, err := readReview(dir, im, keep{id: "2026-W10", stay: true}); err == nil {
+		t.Error("no error for the run being reviewed")
+	}
+	if r, err := readReview(dir, im, keep{id: "2026-W10"}); err != nil || r.Run == nil || r.Run.ID != "2026-W52" {
+		t.Errorf("with nothing marked: %+v, %v", r.Run, err)
 	}
 }
 

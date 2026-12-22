@@ -311,13 +311,13 @@ func TestCloserLookIsMarked(t *testing.T) {
 func TestWholeAndBlocked(t *testing.T) {
 	x := open(t, 137, 40)
 	x.im.diffs[week] = Diff{ID: week, Head: "abc", Files: []File{
-		{Path: "a.png", Status: "added", Hunks: []Hunk{{Hunk: 1, ID: "w", Header: "binary file, 12 KB", Whole: true}}},
+		{Path: "a.png", Status: "added", Executable: true, Hunks: []Hunk{{Hunk: 1, ID: "w", Header: "binary file, 12 KB", Whole: true}}},
 		{Path: "b.sh", Status: "modified", Blocked: "it isn't on the list of tracked files", Hunks: []Hunk{hunk(1, "z", "@@ b", "+x\n")}},
 		{Path: "c.md", Status: "deleted", Hunks: []Hunk{hunk(1, "y", "@@ c", "-x\n")}},
 	}}
 	x.send(tea.FocusMsg{})
 	x.shows(t, "binary file, 12 KB")
-	x.shows(t, "a.png  new file")
+	x.shows(t, "a.png  new file  can be run as a program")
 	x.shows(t, "c.md  deleted")
 	x.shows(t, "can't be applied: it isn't on the list of tracked files")
 	x.shows(t, "2 changes")

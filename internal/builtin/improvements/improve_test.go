@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -98,5 +100,15 @@ func TestOnlyADiffIsCutOff(t *testing.T) {
 	c, _ = script(t, `sleep 1; printf '{"commit":"f00"}'`)
 	if a, err := c.Apply("2026-W52", Choice{}); err != nil || a.Commit != "f00" {
 		t.Errorf("apply: %+v, %v", a, err)
+	}
+}
+
+// Closing the tab hangs up its process group, which an apply part way through
+// writing files mustn't be in.
+func TestApplyHasItsOwnProcessGroup(t *testing.T) {
+	c, _ := script(t, `printf '{"commit":"%s"}' "$(ps -o pgid= -p $$ | tr -d ' ')"`)
+	a, err := c.Apply("2026-W52", Choice{})
+	if err != nil || a.Commit == "" || a.Commit == strconv.Itoa(syscall.Getpgrp()) {
+		t.Errorf("group %q, the tab's is %d, %v", a.Commit, syscall.Getpgrp(), err)
 	}
 }
