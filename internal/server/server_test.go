@@ -568,6 +568,21 @@ func holderRunning(id string) bool {
 	return len(holderProcs(id)) > 0
 }
 
+// wantHoldersGone waits for the holders of ids to go: each says its program
+// has exited just before it exits itself. One that stays was left running.
+func wantHoldersGone(t *testing.T, after string, ids ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for _, id := range ids {
+		for holderRunning(id) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s left the holder of %s running", after, id)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+}
+
 func TestRestartLeavesHoldersShutdownStopsThem(t *testing.T) {
 	dir := setup(t)
 	srv := runServer(t, dir)
@@ -588,11 +603,7 @@ func TestRestartLeavesHoldersShutdownStopsThem(t *testing.T) {
 	c.helloRestored(ids...)
 	c.send(protocol.Message{Type: protocol.TypeShutdown})
 	waitRun(t, srv)
-	for _, id := range ids {
-		if holderRunning(id) {
-			t.Fatalf("shutdown left the holder of %s running", id)
-		}
-	}
+	wantHoldersGone(t, "shutdown", ids...)
 	if recs := saved(t); len(recs) != 0 {
 		t.Fatalf("tabs.json after shutdown has %v", savedIDs(recs))
 	}
