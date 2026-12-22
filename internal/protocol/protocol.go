@@ -337,6 +337,9 @@ type Message struct {
 	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
+	// Viewing, in show, is the project column 2 lists while the window is on
+	// its repo's main agent, which is in another project: A is in it too.
+	Viewing string `json:"viewing,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen). In new, it is the tab to open the new

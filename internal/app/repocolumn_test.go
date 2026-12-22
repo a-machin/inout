@@ -711,3 +711,25 @@ func TestBackPastAnEmptyProject(t *testing.T) {
 	serve("in")
 	onRepoAgent(t, h, "the previous session")
 }
+
+// The server is told which project is viewed from the repo's main agent, so
+// that doesn't archive itself, and told again when it no longer is.
+func TestServerIsToldWhatIsViewed(t *testing.T) {
+	h := viewingBeta(t)
+	if h.m.sentViewing != "pb" {
+		t.Fatalf("on the agent from Beta the server was told %q", h.m.sentViewing)
+	}
+	h.srv.take()
+	h.m.SelectEverything()
+	h.update(nil)
+	sent := h.srv.take()
+	i := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeShow })
+	if i < 0 || sent[i].Viewing != "" {
+		t.Fatalf("with Everything picked it was sent %+v", sent)
+	}
+	h.m.SelectTab("b1")
+	h.repoFollow()
+	if h.m.sentViewing != "" {
+		t.Errorf("on Beta's own tab it was told %q", h.m.sentViewing)
+	}
+}
