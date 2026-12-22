@@ -49,6 +49,10 @@ func ReposFile() string { return filepath.Join(StateDir(), "repos.json") }
 // colour, and where they still look for it.
 func oldReposFile() string { return filepath.Join(StateDir(), "projects.json") }
 
+// BoardsFile is what the server remembers for the boards: the lanes A has
+// folded, and the repo each project was last known to be in.
+func BoardsFile() string { return filepath.Join(StateDir(), "boards.json") }
+
 // ProjectsFile is the store of projects (pieces of work). It isn't named
 // projects.json, so an older build, which writes repo colours there, never
 // writes over it.
@@ -92,6 +96,13 @@ func Notifications() string { return filepath.Join(StateDir(), "notifications.js
 
 // Closed is the recently closed tabs, newest first, for reopening.
 func Closed() string { return filepath.Join(StateDir(), "closed.json") }
+
+// TabRecord is the permanent record of tabs: a line for each that opened,
+// changed or closed.
+func TabRecord() string { return filepath.Join(StateDir(), "tab-record.jsonl") }
+
+// TabCopies is the folder with the dated copies of tabs.json.
+func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }
 
 func ServerLog() string { return filepath.Join(StateDir(), "server.log") }
 func AppLog() string    { return filepath.Join(StateDir(), "app.log") }

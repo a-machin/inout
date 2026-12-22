@@ -18,7 +18,7 @@ func TestBuiltinRolesLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"builder", "harness", "planner", "reviewer", "scout", "standing", "writer"}
+	want := []string{"builder", "harness", "planner", "repo", "reviewer", "scout", "standing", "writer"}
 	var got []string
 	loaded := map[string]Role{}
 	for _, f := range files {

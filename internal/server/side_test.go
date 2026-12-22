@@ -683,7 +683,7 @@ func TestSideSetAtOnce(t *testing.T) {
 		}
 		if i == 10 {
 			wg.Add(1)
-			go func() { defer wg.Done(); ts.exited(second) }()
+			go func() { defer wg.Done(); ts.exited(second, "its program exited") }()
 		}
 	}
 	wg.Wait()

@@ -98,6 +98,8 @@ type TabRecord struct {
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`
+	// ClosingWhy is why, for the tab history.
+	ClosingWhy string `json:"closingWhy,omitempty"`
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
