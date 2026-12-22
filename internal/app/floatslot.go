@@ -265,7 +265,7 @@ func (m *Model) staysUp() bool {
 	switch m.shell.float.(type) {
 	case nil:
 		return false
-	case paletteFloat, helpFloat:
+	case paletteFloat, helpFloat, *improveFloat: // reading a brief isn't typing
 		return true
 	}
 	return m.midTyping() || m.midLine() && !m.inputShow // which is A going elsewhere
@@ -506,6 +506,9 @@ func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 			m.termMouse(msg) // a selection dragged past the float's edge
 		}
 		return nil, true
+	}
+	if i, ok := f.(*improveFloat); ok && i.step == improveTaking {
+		return nil, true // it stays until Claude takes keys again
 	}
 	return m.CloseFloat(), false
 }

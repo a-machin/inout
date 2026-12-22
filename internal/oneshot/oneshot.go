@@ -1,0 +1,137 @@
+// Package oneshot asks a small Claude one question: no tools, nothing saved
+// and its answer in a JSON schema. Session records and improving a prompt
+// both use it.
+package oneshot
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Ask is one question. Model is haiku or sonnet, anything else being haiku;
+// Claude is the claude program, "" for the one on PATH; Input goes on its
+// stdin and Cwd is the folder it runs in.
+type Ask struct {
+	Claude  string
+	Model   string
+	Prompt  string
+	System  string
+	Schema  []byte
+	Input   string
+	Cwd     string
+	Timeout time.Duration
+}
+
+// killWait is how long a killed claude's output is waited for, in case something
+// it started still holds it open.
+const killWait = time.Second
+
+var models = map[string]bool{"haiku": true, "sonnet": true}
+
+// Run gives claude the ask and returns its answer's JSON: its
+// structured_output, or its result without a code fence when a reply somehow
+// came back without one. claude is killed at the timeout, or when ctx ends.
+func Run(ctx context.Context, a Ask) ([]byte, error) {
+	model := a.Model
+	if !models[model] {
+		model = "haiku"
+	}
+	program := a.Claude
+	if program == "" {
+		program = "claude"
+	}
+	limited, cancel := context.WithTimeout(ctx, a.Timeout)
+	defer cancel()
+	cmd := exec.CommandContext(limited, program,
+		"-p", a.Prompt,
+		"--model", model,
+		"--system-prompt", a.System,
+		"--tools", "",
+		"--safe-mode",
+		"--no-session-persistence",
+		"--output-format", "json",
+		"--json-schema", string(a.Schema),
+	)
+	cmd.Dir = a.Cwd
+	// Emptied, so the run never reaches InOut or the floatterm.
+	cmd.Env = append(os.Environ(), "INOUT_TAB_ID=", "INOUT_SOCKET=", "FLOATTERM_TAB_ID=")
+	cmd.Stdin = strings.NewReader(a.Input)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Its own process group, so a kill takes anything it started with it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = killWait
+
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, errors.New("claude was stopped")
+	}
+	if limited.Err() != nil {
+		return nil, fmt.Errorf("claude took longer than %v", a.Timeout)
+	}
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return nil, fmt.Errorf("couldn't start claude: %w", err)
+	}
+	return answer(err != nil, stdout.Bytes(), stderr.Bytes())
+}
+
+// output is the part of claude's --output-format json that's used.
+type output struct {
+	IsError    bool            `json:"is_error"`
+	Result     json.RawMessage `json:"result"`
+	Structured json.RawMessage `json:"structured_output"`
+}
+
+// Failed is claude's own account of why it has no answer: its stderr, or
+// what it printed. It's whole and as claude wrote it.
+type Failed struct{ Reason string }
+
+func (f *Failed) Error() string {
+	if f.Reason == "" {
+		return "claude failed"
+	}
+	return "claude failed: " + f.Reason
+}
+
+// answer is the JSON in claude's output. A failed exit, an is_error reply or
+// a result that isn't a string is a *Failed.
+func answer(failed bool, stdout, stderr []byte) ([]byte, error) {
+	var out output
+	decoded := json.Unmarshal(stdout, &out) == nil
+	var result string
+	isString := decoded && json.Unmarshal(out.Result, &result) == nil && bytes.HasPrefix(bytes.TrimSpace(out.Result), []byte(`"`))
+	if failed || !decoded || out.IsError || !isString {
+		for _, reason := range []string{string(stderr), result, string(stdout)} {
+			if reason = strings.TrimSpace(reason); reason != "" {
+				return nil, &Failed{Reason: reason}
+			}
+		}
+		return nil, &Failed{}
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(out.Structured), []byte("{")) {
+		return out.Structured, nil
+	}
+	return []byte(withoutFence(result)), nil
+}
+
+var (
+	fenceStart = regexp.MustCompile("^```[A-Za-z0-9]*\n")
+	fenceEnd   = regexp.MustCompile("\n```$")
+)
+
+// withoutFence is claude's answer without a code fence round it.
+func withoutFence(answer string) string {
+	answer = fenceStart.ReplaceAllString(strings.TrimSpace(answer), "")
+	return strings.TrimSpace(fenceEnd.ReplaceAllString(answer, ""))
+}

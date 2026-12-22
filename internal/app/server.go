@@ -179,6 +179,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.inputCloseArrived(msg.ID)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
+	case protocol.TypeImprove:
+		m.improveArrived(msg)
 	case protocol.TypeFind:
 		m.historyFound(msg)
 		m.overviewFound(msg)
@@ -218,6 +220,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
+		}
+		if m.improveRefused(msg.ID) {
+			return
 		}
 		m.historyFailed(msg.ID)
 		m.shell.list.projectRefused(msg.ID)

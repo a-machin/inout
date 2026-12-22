@@ -26,6 +26,9 @@ type HelloInfo struct {
 	// from before reloading existed sends none, and can't swap itself for
 	// a newer build: Reexec means nothing to it.
 	Build string `json:"build,omitempty"`
+	// Drafts says the program is a claude whose editor is InOut's script, so
+	// what's typed in its box can be read (see draftedit).
+	Drafts bool `json:"drafts,omitempty"`
 }
 
 // Frame is one message from the holder.

@@ -1171,7 +1171,7 @@ var testRun *testprocs.Run
 
 func TestMain(m *testing.M) {
 	testRun = testprocs.Guard()
-	testRun.Exit(m.Run())
+	testRun.Exit(testRun.Tests(m, 3))
 }
 
 // fakeFiles is a plugin whose program is the fake plugin, which follows the

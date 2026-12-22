@@ -53,6 +53,11 @@ type hookAnswer struct {
 	Block   string `json:"block,omitempty"`
 }
 
+// hookReturnWait is how long a hook waits for its tab to be brought back
+// after a restart. It's less than the second `inout hook` waits, or text
+// queued for its Claude would be handed to a hook that has gone.
+const hookReturnWait = 800 * time.Millisecond
+
 // registerClaudeCalls adds the ops Claude's hooks use.
 func (s *Server) registerClaudeCalls() {
 	s.calls["hook"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -62,6 +67,9 @@ func (s *Server) registerClaudeCalls() {
 		}
 		if caller == "" {
 			return nil, errors.New("a hook has to come from an InOut tab")
+		}
+		for until := time.Now().Add(hookReturnWait); s.tabs.isReturning(caller) && time.Now().Before(until); {
+			time.Sleep(10 * time.Millisecond)
 		}
 		if !s.tabs.Hook(caller, a.PID, a.Event) {
 			return hookAnswer{}, nil

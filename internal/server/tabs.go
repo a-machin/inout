@@ -168,6 +168,9 @@ type Tabs struct {
 
 	events *eventQueue
 
+	// claudeGap and notesEnd are the variables of those names (notesEndWait)
+	// as this Tabs was made, so a test can change one for the next.
+	claudeGap, notesEnd time.Duration
 	// rootOf finds a folder's repo root; repos.Root, which runs git,
 	// unless a test says otherwise. Its answers are kept per folder.
 	rootOf      func(dir string) (root string, answered bool)
@@ -264,6 +267,8 @@ func NewTabs(s settings.Settings) *Tabs {
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},
 		retried:     map[string]bool{},
+		claudeGap:   claudeGap,
+		notesEnd:    notesEndWait,
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
 	ts.setSettings(s)
