@@ -752,7 +752,7 @@ func TestResumedClaudeIsIdle(t *testing.T) {
 		forgetClaudeProcess(r)
 		return true
 	})
-	if why := srv.closeBlocked(p.ID, ""); len(why) != 0 {
+	if why := srv.closeBlocked(p.ID, "", false); len(why) != 0 {
 		t.Fatalf("closing is held up: %v", why)
 	}
 	quietFor(at, 25*time.Hour)
@@ -767,7 +767,7 @@ func TestCloseWaitsForADecision(t *testing.T) {
 	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
 	withState(ts, ids["w"], "s1", claude.Done)
 	attend(srv, ids["w"])
-	if why := srv.closeBlocked(p.ID, ""); len(why) != 1 || why[0] != "w is waiting on the user" {
+	if why := srv.closeBlocked(p.ID, "", false); len(why) != 1 || why[0] != "w is waiting on the user" {
 		t.Fatalf("held up by %v", why)
 	}
 }

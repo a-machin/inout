@@ -24,11 +24,11 @@ The caller's tab id comes from `INOUT_TAB_ID`, which any program can set. So whe
 - Nobody types at another session's prompt or question. For a tab the caller opened this is new.
 - A question counts as up when Claude Code said so, or when its prompt box is away and a choice is picked on the screen. The screen is needed because any key, an arrow included, or another tool finishing makes InOut count the question as answered.
 - In a tab it didn't open, a main agent types to a Claude only when the prompt box is on the screen and empty. The hint Claude Code draws there is faint, so it doesn't count. If a later Claude Code draws its box another way, main agents are refused rather than let through.
-- A shell running a program is refused: it may be asking something, and InOut can't tell. So is one waiting for the rest of a command (`dquote>`) or asking a question of its own.
+- A shell running a program is refused: it may be asking something, and InOut can't tell. So is one waiting for the rest of a command (`dquote>`) or asking a question of its own. That goes by the look of the cursor's row, so a shell whose own prompt is a bare `>` or ends in `?` is refused, and an unusual continuation prompt or a `read -p "Name: "` gets through.
 - The forum, board, notes and plugins' panels are never typed into by a session. What's typed in the forum is posted as Ash.
 - The check runs in the tab's input queue, after every key typed before it.
 - A session never closes or types into its own tab.
-- `project_close` also refuses while a session in it has something half typed.
+- `project_close` also refuses while a session in it has something half typed, unless it is given `confirmed`.
 - A tab with the main agent's own tab under it isn't moved, as that would move the agent.
 - `confirmed` is a short quote of what Ash said. It's kept in the log.
 

@@ -144,23 +144,36 @@ func boxOf(tab *Tab) (text string, open bool) {
 	return promptBox(tab.Term.SolidLines())
 }
 
+// boxRule is a rule of Claude Code's prompt box, which starts at the edge:
+// what is typed in it is indented. One with an arrow says how much of a long
+// draft is out of sight past it.
+var boxRule = regexp.MustCompile(`^(────|─── ([↑↓]))`)
+
 // promptBox is what is typed in the Claude prompt box on rows, a screen with
-// what is drawn faint left out, and whether there is one: the lowest rows
-// between two rules that start with ❯, or with ! for a shell command, which
-// counts as something typed. A choice picked below it means it isn't open.
+// what is drawn faint left out, and whether there is one: the rows between
+// the lowest two rules, starting with ❯, or with ! for a shell command, which
+// counts as something typed, or scrolled. A choice picked below it means it
+// isn't open.
 func promptBox(rows []string) (text string, open bool) {
-	end := -1 // the rule below the rows being looked at
+	end, scrolled := -1, false // the lower rule, and whether either has an arrow
 	for i := len(rows) - 1; i >= 0; i-- {
 		if end < 0 && picked.MatchString(rows[i]) {
 			return "", false
 		}
-		if !strings.HasPrefix(strings.TrimSpace(rows[i]), "────") {
+		m := boxRule.FindStringSubmatch(rows[i])
+		if m == nil {
 			continue
 		}
-		if end > i+1 && (strings.HasPrefix(rows[i+1], "❯") || strings.HasPrefix(rows[i+1], "!")) {
-			return strings.TrimSpace(strings.TrimPrefix(strings.Join(rows[i+1:end], "\n"), "❯")), true
+		scrolled = scrolled || m[2] != ""
+		if end < 0 {
+			end = i
+			continue
 		}
-		end = i
+		text = strings.TrimSpace(strings.TrimPrefix(strings.Join(rows[i+1:end], "\n"), "❯"))
+		if scrolled || end > i+1 && (strings.HasPrefix(rows[i+1], "❯") || strings.HasPrefix(rows[i+1], "!")) {
+			return text, true
+		}
+		return "", false
 	}
 	return "", false
 }
@@ -182,6 +195,15 @@ func shellWaits(tm *term.Term) bool {
 // confirmedLength is the most of what the user said that the log keeps.
 const confirmedLength = 200
 
+// quoted is what the user said as the log keeps it: one line, "" for none.
+func quoted(confirmed string) string {
+	confirmed = strings.TrimSpace(claude.OneLine(confirmed))
+	if r := []rune(confirmed); len(r) > confirmedLength {
+		return string(r[:confirmedLength]) + "…"
+	}
+	return confirmed
+}
+
 // closeFor closes tab id for the Claude in tab caller. One it didn't open
 // that closeHeld speaks up for needs confirmed, what the user said to allow
 // it. It answers "ok", or that the tab can't be reopened when the tab history
@@ -195,10 +217,7 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	confirmed = strings.TrimSpace(claude.OneLine(confirmed))
-	if r := []rune(confirmed); len(r) > confirmedLength {
-		confirmed = string(r[:confirmedLength]) + "…"
-	}
+	confirmed = quoted(confirmed)
 	if confirmed == "" && !openedBy(from, tab.Record) {
 		if why := s.closeHeld(id); why != nil {
 			return "", fmt.Errorf("tab %s %w, so it wasn't closed: ask the user, then pass confirmed, a short quote of what they said to allow it", s.numberOf(id), why)

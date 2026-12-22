@@ -871,7 +871,8 @@ var errCloseRefused = errors.New("only the harness or the project's main agent c
 // main agent's last.
 func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
-		Project string `json:"project"`
+		Project   string `json:"project"`
+		Confirmed string `json:"confirmed"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -899,19 +900,20 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if blocked := s.closeBlocked(id, r.ID); len(blocked) > 0 {
+	confirmed := quoted(a.Confirmed)
+	if blocked := s.closeBlocked(id, r.ID, confirmed != ""); len(blocked) > 0 {
 		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(blocked, ", "))
 	}
 	listed := s.tabs.Listed()
 	repo, _, _ := projectRepo(p, listed)
+	for _, t := range listed { // while their records are there
+		if t.Record.ProjectID == id && t.Record.InBar() {
+			s.acted(r.ID, t.Record.ID, "closed", confirmed)
+		}
+	}
 	n, err := s.archiveAndClose(id, repo, r.ID, whyFinished)
 	if err != nil {
 		return nil, err
-	}
-	for _, t := range listed {
-		if t.Record.ProjectID == id && t.Record.InBar() {
-			s.acted(r.ID, t.Record.ID, "closed", "")
-		}
 	}
 	s.resendTabs()
 	answer := fmt.Sprintf("closed %s: %d tabs", id, n)
@@ -925,8 +927,9 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 // whose Claude, or one in a float over it, is working, waiting on the user or
 // only just started, or that has something half typed, and each the server can't close (its program is still
 // starting, or it's out of reach). One still to be brought back can be
-// closed. What caller's own Claude is doing doesn't count.
-func (s *Server) closeBlocked(project, caller string) (why []string) {
+// closed. What caller's own Claude is doing doesn't count, nor, once the user
+// has confirmed it, does something half typed.
+func (s *Server) closeBlocked(project, caller string, confirmed bool) (why []string) {
 	listed := map[string]bool{}
 	// Listed first, so a tab that starts meanwhile is refused, not missed.
 	for _, t := range s.tabs.Listed() {
@@ -963,11 +966,11 @@ func (s *Server) closeBlocked(project, caller string) (why []string) {
 			why = append(why, name+waitingOnUser) // such as a decision it's blocked on
 		}
 		// A key that moves about InOut's own tabs marks them too.
-		if !ownKind(r) && r.ID != caller && slices.ContainsFunc(running, func(c store.TabRecord) bool {
+		if !confirmed && !ownKind(r) && r.ID != caller && slices.ContainsFunc(running, func(c store.TabRecord) bool {
 			t := s.tabs.Get(c.ID)
 			return t != nil && halfTyped(t)
 		}) {
-			why = append(why, name+" "+errHeldDraft.Error())
+			why = append(why, name+" "+errHeldDraft.Error()+" (ask the user, then pass confirmed, a short quote of what they said to allow it)")
 		}
 		for _, c := range running {
 			if doing := claudeBusy(c); doing != "" && !slices.Contains(why, name+doing) {

@@ -198,6 +198,8 @@ func TestTheScreenIsLookedAt(t *testing.T) {
 	}{
 		{"an empty box", emptyBox, "", ""},
 		{"text in the box", typedBox, "something typed and not sent", ""},
+		{"a long draft, scrolled", "─── ↑ 28 more ─────\n  line 29\n  line 30\n" + testRule, "something typed and not sent", ""},
+		{"a line of dashes in the box", testRule + "\n❯ \n  ──────\n  and more\n" + testRule, "something typed and not sent", ""},
 		{"a shell command in the box", testRule + "\n! ls\n" + testRule, "something typed and not sent", ""},
 		{"the folder question", trustAsk, "waiting on an answer", "waiting on an answer"},
 		{"a permission prompt", permAsk, "waiting on an answer", "waiting on an answer"},
@@ -299,6 +301,12 @@ func TestWhatMovesWithATab(t *testing.T) {
 	ts.setDraft(ids["s"], true)
 	_, fail = opCall(t, srv, "project-close", ids["m"], nil)
 	wantFail(t, "closing the project", fail, "something typed and not sent")
+	_, fail = opCall(t, srv, "project-close", ids["m"], map[string]any{"confirmed": "yes, close it all"})
+	wantFail(t, "closing it, confirmed", fail, "")
+	b, _ := os.ReadFile(paths.MainAgentActs())
+	if n := strings.Count(string(b), "yes, close it all"); n != 2 {
+		t.Errorf("%d closes logged, want the 2 other tabs in it:\n%s", n, b)
+	}
 }
 
 // Nobody types at another session's question, the session that opened it
