@@ -8,7 +8,7 @@
 │ |      global float      1-9  go to session     arrows  focus a block │                          │
 │ N      notifications     t    new shell         [       copy mode     │                          │
 │ g      what needs me     c    new Claude        z       zoom          │                          │
-│ : /    palette           x    close                                   │                          │
+│ : /    palette           x    close             i       improvements  │                          │
 │ J K    step projects     r    rename                                  │                          │
 │ o      switch project    X    clear notes                             │                          │
 │ ?      help              m    move to project                         │                          │
