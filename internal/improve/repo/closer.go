@@ -16,8 +16,9 @@ const claudeSettings = ".claude/settings.json"
 
 // skillCommands are the commands in a skill's text that Claude Code runs as it
 // loads the skill, without asking: !`command`, and a code block opened with
-// ```!. Its docs name only SKILL.md, so any other text is looked at to be safe.
-var skillCommands = regexp.MustCompile("(?s)```!.*?(?:```|$)|!`[^`]*`")
+// ```!. The first counts only at the start of a line or after a space (any that
+// JavaScript knows, as Claude Code goes by those). Its docs name only SKILL.md, so any other text is looked at to be safe.
+var skillCommands = regexp.MustCompile("(?s)```!.*?(?:```|$)|(?:^|[\\s\\v\\p{Z}\\x{FEFF}])!`[^`]+`")
 
 // closerLook is whether a change to f can make something run on this machine:
 // Claude Code's hooks and permissions, the programs InOut's settings name, a
