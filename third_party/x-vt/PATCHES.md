@@ -75,3 +75,20 @@ Covered by `TestStringKeepsUTF8WithByte9C` in this directory.
 
 Drop this patch once the parser stops ending strings on a 0x9C inside a
 UTF-8 character: run that test against the new upstream version first.
+
+## The scrollback packs its lines
+
+Files: `packed.go` (new), and in `scrollback.go` the `lines` field, `Push`,
+`SetMaxLines`, `Line`, `Lines`, `CellAt`, and the new `AppendLine`.
+
+Why: a `uv.Cell` is 112 bytes, so a line of 100 columns took 12 KB and one
+tab's 11,000 lines up to 130 MB. InOut's server holds every tab's history,
+and was using 2.8 GB. A packed line keeps each cell's text and width in a
+few bytes, and the style and link once for each run of cells that share
+them: 155 to 310 bytes for the same line.
+
+Lines read back are copies now, not the buffer's own memory. A caller
+reading many uses `AppendLine` with one line it reuses.
+
+Covered by `scrollback_packed_test.go`, and by the existing scrollback and
+fast path tests, in this directory.

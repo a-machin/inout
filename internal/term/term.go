@@ -452,8 +452,10 @@ func (t *Term) History(from, count int) []string {
 	defer t.mu.Unlock()
 	sb := t.emu.Scrollback()
 	var out []string
+	var line uv.Line
 	for i := max(from, 0); i < from+count && i < sb.Len(); i++ {
-		out = append(out, sb.Line(i).Render())
+		line = sb.AppendLine(line[:0], i)
+		out = append(out, line.Render())
 	}
 	return out
 }
@@ -503,8 +505,10 @@ func (t *Term) LinkTargets() []LinkTarget {
 		row++
 	}
 	sb := t.emu.Scrollback()
+	var line uv.Line
 	for i := 0; i < sb.Len(); i++ {
-		add(sb.Line(i))
+		line = sb.AppendLine(line[:0], i)
+		add(line)
 	}
 	for y := 0; y < t.emu.Height(); y++ {
 		add(t.screenLine(y))
@@ -548,8 +552,10 @@ func (t *Term) HistoryPage(first, count int, plain bool) Page {
 		if plain {
 			p.Plain = t.plainLines(from, end-from)
 		} else {
+			var line uv.Line
 			for i := from; i < end && i < sb.Len(); i++ {
-				p.Styled = append(p.Styled, sb.Line(i).Render())
+				line = sb.AppendLine(line[:0], i)
+				p.Styled = append(p.Styled, line.Render())
 			}
 		}
 	}
@@ -562,10 +568,12 @@ func (t *Term) plainLines(from, count int) []Plain {
 	width, history := t.emu.Width(), sb.Len()
 	total := history + t.emu.Height()
 	var out []Plain
+	var held uv.Line
 	for i := max(from, 0); i < from+count && i < total; i++ {
 		var line uv.Line
 		if i < history {
-			line = sb.Line(i)
+			held = sb.AppendLine(held[:0], i)
+			line = held
 		} else {
 			line = t.screenLine(i - history)
 		}
