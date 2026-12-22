@@ -7,7 +7,7 @@ DEST    := $(HOME)/.local/bin
 # plugin is its own module, so it's built here.
 build:
 	scripts/build
-	cd plugins/tally && go build -o bin/tally .
+	cd plugins/tally && go build -buildvcs=false -o bin/tally .
 
 # install puts the build in ~/.local/bin, then has any running server
 # swapped for it. Tabs keep running.
@@ -25,8 +25,8 @@ test-linux:
 	scripts/test-linux.sh
 
 lint:
-	go vet ./...
-	cd plugins/tally && go vet ./...
+	go vet -buildvcs=false ./...
+	cd plugins/tally && go vet -buildvcs=false ./...
 
 # BUMP (patch, minor or major) and SKIP_TESTS=1 are read by scripts/release
 # from the environment, so they're exported. DRY_RUN=1 passes --dry-run.

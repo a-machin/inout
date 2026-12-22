@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
 // oldHolderBin makes inout built with no build string the binary new
@@ -29,9 +29,7 @@ func oldHolderBin(t *testing.T) {
 	t.Helper()
 	oldHolder.once.Do(func() {
 		bin := filepath.Join(testBinDir, "inout-oldholder")
-		ld := "-X github.com/AaronMachin/inout/internal/version.Version="
-		if out, err := exec.Command("go", "build", "-ldflags", ld, "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
-			oldHolder.err = fmt.Errorf("build: %v\n%s", err, out)
+		if oldHolder.err = testprocs.BuildInout(bin, ""); oldHolder.err != nil {
 			return
 		}
 		// Run it once: macOS checks a new binary on its first run, which can
@@ -280,8 +278,12 @@ func TestReloadAllRestartsManyOldClaudeTabs(t *testing.T) {
 	fakeClaude(t, dir)
 	oldHolderBin(t)
 	ts := newTabs(t)
-	// More Claude tabs than fit in the old 15 s at claudeGap apart, with room.
+	// More Claude tabs than fit in the time a swap gets at claudeGap apart,
+	// with room.
 	const n = 13
+	was := reloadWait
+	t.Cleanup(func() { reloadWait = was })
+	reloadWait = (n - 3) * claudeGap
 	var tabIDs []string
 	for i := range n {
 		tab, err := ts.New("claude", dir, "", nil)

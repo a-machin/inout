@@ -1003,6 +1003,9 @@ func TestSendAsAClearSettles(t *testing.T) {
 // the clear and asks for permission at any moment, so main isn't sent a card:
 // not one sent then, nor one that waited.
 func TestClearCountsOnlyAfterAQuietStop(t *testing.T) {
+	was := clearSettle
+	clearSettle = 300 * time.Millisecond // the nothing that happens is waited for ten times
+	t.Cleanup(func() { clearSettle = was })
 	stopped := claude.Event{Name: "Stop"}
 	running := claude.Event{Name: "Stop", Running: 1}
 	prompt := claude.Event{Name: "UserPromptSubmit", Prompt: "go"}

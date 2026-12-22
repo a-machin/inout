@@ -37,7 +37,7 @@ const (
 
 // notesEndWait is how long a notes editor has to end once it has been hung up.
 // It's more than its holder gives it before killing it, 3 seconds.
-const notesEndWait = 5 * time.Second
+var notesEndWait = 5 * time.Second // shorter in some tests
 
 // notesDrawWait is how long one that has just started has to take the
 // screen over before it's asked to end: until then it may not listen for that,
@@ -47,7 +47,7 @@ const notesDrawWait = 2 * time.Second
 // notesAskWait is how long an ask for the notes waits for an editor that's
 // closing: both of those, and some over. A window gives up on its ask after
 // 10 seconds.
-const notesAskWait = notesDrawWait + notesEndWait + time.Second
+func notesAskWait() time.Duration { return notesDrawWait + notesEndWait + time.Second }
 
 // Why a project's notes can't be opened now. The first two pass, and an editor
 // that's held aside is tried again only when InOut starts.
@@ -173,7 +173,7 @@ func (ts *Tabs) OpenNotes(project string) (*Tab, error) {
 // that the next editor reads what it saved. ts.notesMu must be held.
 func (ts *Tabs) notesOf(project string) (string, error) {
 	ts.endExtraNotes(project)
-	for until := time.Now().Add(notesAskWait); ; {
+	for until := time.Now().Add(notesAskWait()); ; {
 		id, ending, err := ts.lookForNotes(project)
 		if id != "" || err == nil || err == errNotesHeld {
 			return id, err

@@ -418,7 +418,7 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 	for i, t := range tabs {
 		sym, state := stateRight(t, now)
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
-			Left: tabLabel(t), Right: sessionRight(m, t, state), Selectable: true,
+			Left: tabLabel(t) + ranBefore(t), Right: sessionRight(m, t, state), Selectable: true,
 			Purple: sym == "●" || sym == "✦", Dim: sym == "✓"}
 		if i < 9 {
 			r.Num = i + 1
@@ -431,6 +431,15 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 // tabLabel is "<key> <title>" for a tab, its name when it has neither.
 func tabLabel(t protocol.TabInfo) string {
 	return strings.TrimSpace(cleanLine(t.Key) + " " + tabTitle(t))
+}
+
+// ranBefore is what follows the name of a shell InOut brought back, " · ran
+// npm run dev", so one can be told from another. It's "" for any other tab.
+func ranBefore(t protocol.TabInfo) string {
+	if ran := cleanLine(t.RanBefore); ran != "" {
+		return " · ran " + ran
+	}
+	return ""
 }
 
 // tabTitle is tab t's title without its key, as one short line.
@@ -754,6 +763,8 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 				if t.Since != 0 {
 					r.Right = time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
 				}
+			case g.id == "waiting" && waitingSince(t) != 0:
+				r.Right = workingFor(now.Sub(time.Unix(waitingSince(t), 0)))
 			case t.Since != 0:
 				r.Right = workingFor(now.Sub(time.Unix(t.Since, 0)))
 			}

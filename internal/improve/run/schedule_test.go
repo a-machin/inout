@@ -1,11 +1,14 @@
 package run
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/improve/repo"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -125,5 +128,104 @@ func TestTheProjectIsFoundInAnOlderRun(t *testing.T) {
 	l, err := first(at(t, "UTC", "2026-12-22 09:00"))
 	if err != nil || l.Current.ID != "2026-W52" || l.Project != "weekly" {
 		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+// With the weekly run off, the user hears so as a run finishes, once.
+func TestAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
+	const off = ". Monday runs are off: "
+	w := newWorld(t)
+	w.set.Improvements.Enabled = false
+	w.tick()
+	id, err := w.Start(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	propose(t, id)
+	if _, err := Ready(context.Background(), id, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(5 * time.Minute)
+	if got := w.lastSaid(2); got != "Weekly improvements: 1 change to review, with ctrl+b I"+off+"M there turns them on" {
+		t.Fatal(got)
+	}
+	w.now = w.now.Add(20 * 24 * time.Hour)
+	w.pass(5 * time.Minute)
+	w.lastSaid(2)
+}
+
+// What the pop-up has room for comes first, unless there's something to review,
+// which takes the user to the tab.
+func TestHowAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
+	for name, c := range map[string]struct {
+		propose, answer, broken bool
+		want                    string
+	}{
+		"nothing to change": {want: "Monday runs are off (ctrl+b I, then M, turns them on). Weekly improvements: nothing to change this week"},
+		"answered before InOut looked": {propose: true, answer: true,
+			want: "Monday runs are off (ctrl+b I, then M, turns them on)"},
+		"broken settings": {propose: true, broken: true,
+			want: "Weekly improvements: 1 change to review, with ctrl+b I. No weekly run starts, as settings.json can't be read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.set.Improvements.Enabled = false
+			w.tick()
+			id, err := w.Start(context.Background(), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.propose {
+				propose(t, id)
+			} else {
+				put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"), "## Highlights\n- A quiet week.\n\n## Changes\n")
+			}
+			if _, err := Ready(context.Background(), id, w.now); err != nil {
+				t.Fatal(err)
+			}
+			if c.answer {
+				if _, err := repo.Open().Apply(context.Background(), id, repo.Choice{All: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.broken {
+				w.setErr = errors.New("broken")
+			}
+			w.pass(5 * time.Minute)
+			if got := w.lastSaid(2); got != c.want {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestLate(t *testing.T) {
+	w := newWorld(t) // Wednesday
+	off := w.set.Improvements
+	off.Enabled = false
+	if Late(w.now, off) {
+		t.Error("late before InOut first looked")
+	}
+	w.tick()
+	if Late(w.now, off) {
+		t.Error("late in the week it was installed")
+	}
+	w.now = at(t, "UTC", "2026-12-22 12:00")
+	if !Late(w.now, off) {
+		t.Error("not late a day after the first due time")
+	}
+	l, err := readLast()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Tried = w.now // one has just failed: the next try is tomorrow, not next Monday
+	if err := l.save(); err != nil || !Late(w.now, off) {
+		t.Error("not late once a try has failed", err)
+	}
+	if _, err := w.Start(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if Late(w.now, off) {
+		t.Error("late while this week's is going")
 	}
 }

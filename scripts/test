@@ -83,9 +83,10 @@ if [ -n "${INOUT_TEST_ENTRY:-}" ]; then
 	echo "${was%%|*}|$lock|running|$(echo "$was" | cut -d'|' -f4)|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
 fi
 
+# -buildvcs=false is for speed in a worktree: see scripts/build.
 # Run from a tab, the tests would find the InOut the tab is in.
 tests() {
-	env -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS nice go test -timeout "$limit" "$@"
+	env -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go test -timeout "$limit" "$@"
 }
 
 if [ $# -gt 0 ]; then

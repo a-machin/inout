@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // settings-changed from one window reloads the server's settings from the
@@ -121,4 +122,54 @@ func TestSettingsSwapRace(t *testing.T) {
 	}
 	close(stop)
 	wg.Wait()
+}
+
+// Turning tab icons back on gives an emoji to the tabs opened while they were
+// off, each its own, and leaves the others and the floats as they were.
+func TestTurningTabIconsOnGivesEmoji(t *testing.T) {
+	dir := setup(t)
+	file := filepath.Join(dir, "my-settings.json")
+	write := func(icons string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(`{"shell": "/bin/sh", "scrollback": 1000, "tabIcons": "`+icons+`"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, icons := range []string{"emoji", "symbols"} {
+		write("off")
+		set, err := settings.Load(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts := NewTabs(set)
+		t.Cleanup(ts.CloseAll)
+		srv := newServer(ts, "", withSettingsFile(file))
+		t.Cleanup(srv.close)
+		a, b, had := mustNew(t, ts, "shell", dir, ""), mustNew(t, ts, "shell", dir, ""), mustNew(t, ts, "shell", dir, "")
+		float := mustNew(t, ts, "shell", dir, "")
+		ts.update(had, func(r *store.TabRecord) bool { r.Emoji = "🐙"; return true })
+		ts.update(float, func(r *store.TabRecord) bool { r.FloatShell = true; return true })
+		emojiOf := func(id string) string { return ts.Get(id).Record.Emoji }
+
+		srv.settingsChanged(nil)
+		if emojiOf(a) != "" {
+			t.Fatalf("%s: one came with icons off", icons)
+		}
+		write(icons)
+		srv.settingsChanged(nil)
+		if x, y := emojiOf(a), emojiOf(b); x == "" || y == "" || x == y || x == "🐙" || y == "🐙" {
+			t.Errorf("%s: given %q and %q", icons, x, y)
+		}
+		if emojiOf(had) != "🐙" || emojiOf(float) != "" {
+			t.Errorf("%s: the one that had one has %q, the float's shell %q", icons, emojiOf(had), emojiOf(float))
+		}
+		first := emojiOf(a)
+		write("off")
+		srv.settingsChanged(nil)
+		write(icons)
+		srv.settingsChanged(nil)
+		if emojiOf(a) != first {
+			t.Errorf("%s: turned off and on, %q became %q", icons, first, emojiOf(a))
+		}
+	}
 }

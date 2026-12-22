@@ -86,7 +86,11 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.work = ws
 	// Once the projects are there: restore closes the shells of archived ones.
 	restored := make(chan struct{})
-	go func() { tabs.restore(records); close(restored) }()
+	go func() {
+		defer close(restored)
+		tabs.restore(records)
+		tabs.retryResumes(srv.reopened)
+	}()
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)
@@ -388,7 +392,8 @@ type Server struct {
 	// plugin or a Term.
 	plugMu      sync.Mutex
 	decorations map[string]map[string]map[string]protocol.Decoration
-	attention   map[string]map[string]string // tab, then plugin id, to the line it set
+	attention   map[string]map[string]pluginCall // by tab, then plugin id
+	callTimes   callTimes
 	popups      map[string]*popup
 	popupOn     map[string]string
 	typingSeq   uint64 // the last typing popup's place in the order they were asked
@@ -548,7 +553,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		focusSent:      map[*client]string{},
 		floatClaudes:   map[string]string{},
 		decorations:    map[string]map[string]map[string]protocol.Decoration{},
-		attention:      map[string]map[string]string{},
+		attention:      map[string]map[string]pluginCall{},
+		callTimes:      loadCallTimes(),
 		popups:         map[string]*popup{},
 		popupOn:        map[string]string{},
 		lists:          map[string]*listRows{},
@@ -618,6 +624,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerRepoCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
+	s.dropOldCallsLater()
 	return s
 }
 
@@ -1147,7 +1154,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
-			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Returning: tab.Returning}
+			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Returning: tab.Returning, RanBefore: r.RanBefore}
 		if o := r.OpenedBy; o != nil {
 			info.OpenedBy = o.Plugin
 		}
@@ -1468,6 +1475,7 @@ func (s *Server) settingsChanged(from *client) {
 		return
 	}
 	s.tabs.setSettings(set)
+	s.tabs.giveEmoji()
 	theme.Use(set.Theme)
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {

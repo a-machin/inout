@@ -139,7 +139,7 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	case "c":
 		if t, ok := m.tabInfo(id); ok {
-			return true, m.openChanges(t.ProjectID)
+			return true, m.goToChanges(t.ProjectID)
 		}
 	default:
 		return false, nil
@@ -170,10 +170,7 @@ func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 
 // catchupLine is what a row says about its session.
 func (m *Model) catchupLine(t protocol.TabInfo) string {
-	if s := cleanWhole(t.NeedsYou); s != "" {
-		return s
-	}
-	if s := cleanWhole(t.Look); s != "" {
+	if s := waitingFor(t); s != "" {
 		return s
 	}
 	a := accountOf(t)

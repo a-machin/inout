@@ -30,6 +30,7 @@ func tabProgram(_ []string, _ io.Reader, _, stderr io.Writer) int {
 		return 1
 	}
 	m := New(filepath.Join(paths.StateDir(), "improvements", "runs"), command{bin}, window{tab}, ColoursFrom(os.Getenv), after)
+	m.Weekly = weeklySettings{}
 	m.Vim = func() bool {
 		s, _ := settings.Load(paths.Settings()) // the defaults when it can't be read
 		return s.Vim

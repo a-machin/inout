@@ -22,6 +22,29 @@ type transcripts struct {
 	root     string                     // ~/.claude/projects; tests use a temp dir
 	files    map[string]*transcriptFile // by path
 	lastRead int64                      // bytes the last links call read, for tests
+	// paths remembers where each session's transcript was found, and
+	// missed when one was last searched for and not found, so neither
+	// search runs on every open.
+	paths  map[string]string
+	missed map[string]time.Time
+	glob   func(pattern string) ([]string, error) // filepath.Glob; tests count calls
+	now    func() time.Time
+}
+
+// searchAgain is how long a session whose transcript wasn't found goes
+// before it's searched for again.
+const searchAgain = time.Minute
+
+// claudeFolder is the folder under root Claude Code keeps the transcripts
+// of sessions started in dir: dir with every character but a letter, a
+// digit or - made a - ("/Users/a/.claude" is "-Users-a--claude").
+func claudeFolder(dir string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' {
+			return r
+		}
+		return '-'
+	}, dir)
 }
 
 // transcriptFile is what's been read of one transcript.
@@ -41,26 +64,75 @@ func claudeProjects() string {
 	return filepath.Join(home, ".claude", "projects")
 }
 
-// path is session's transcript, or "" when there's none.
-func (t *transcripts) path(session string) string {
+// path is session's transcript, or "" when there's none. It looks where
+// it was found last time, then in the folder for cwd (the tab's
+// directory, where Claude usually started), and only then through every
+// project's folder, which with a few hundred of them can take seconds.
+func (t *transcripts) path(session, cwd string) string {
 	if t.root == "" || session == "" || session != filepath.Base(session) || strings.ContainsAny(session, `*?[\`) || strings.HasPrefix(session, ".") {
 		return ""
 	}
-	found, _ := filepath.Glob(filepath.Join(t.root, "*", session+".jsonl"))
+	regular := func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && info.Mode().IsRegular()
+	}
+	if path := t.paths[session]; path != "" && regular(path) {
+		return path
+	}
+	if cwd != "" {
+		// Claude names the folder after the real directory: /tmp/x on a
+		// Mac is /private/tmp/x.
+		dirs := []string{cwd}
+		if real, err := filepath.EvalSymlinks(cwd); err == nil && real != cwd {
+			dirs = append(dirs, real)
+		}
+		for _, dir := range dirs {
+			if path := filepath.Join(t.root, claudeFolder(dir), session+".jsonl"); regular(path) {
+				t.remember(session, path)
+				return path
+			}
+		}
+	}
+	now := time.Now
+	if t.now != nil {
+		now = t.now
+	}
+	if at, ok := t.missed[session]; ok && now().Sub(at) < searchAgain {
+		return ""
+	}
+	glob := filepath.Glob
+	if t.glob != nil {
+		glob = t.glob
+	}
+	found, _ := glob(filepath.Join(t.root, "*", session+".jsonl"))
 	for _, path := range found {
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		if regular(path) {
+			t.remember(session, path)
 			return path
 		}
 	}
+	if t.missed == nil {
+		t.missed = map[string]time.Time{}
+	}
+	t.missed[session] = now()
 	return ""
+}
+
+// remember notes where session's transcript is.
+func (t *transcripts) remember(session, path string) {
+	if t.paths == nil {
+		t.paths = map[string]string{}
+	}
+	t.paths[session] = path
+	delete(t.missed, session)
 }
 
 // links are the links in session's transcript, in the order they first
 // appeared, each seen at the latest line that had it. nil when the
-// session has no transcript.
-func (t *transcripts) links(session string) []entry {
+// session has no transcript. cwd is the tab's directory, "" for none.
+func (t *transcripts) links(session, cwd string) []entry {
 	t.lastRead = 0
-	path := t.path(session)
+	path := t.path(session, cwd)
 	if path == "" {
 		return nil
 	}

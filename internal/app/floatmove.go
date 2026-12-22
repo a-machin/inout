@@ -202,10 +202,18 @@ func (m *Model) serverNamed() {
 
 // uncovered is a goto to tab id, which the window is on, with a float or a
 // page over it: that closes as it does for a goto to any other tab, and stays up if that
-// would (movedUnder). With the window gone from id since, A's move stands.
-func (m *Model) uncovered(id string) {
+// would (movedUnder), unless asked says A asked for it from the notes in the project float. With the
+// window gone from id since, A's move stands.
+func (m *Model) uncovered(id string, asked bool) {
 	if id == "" || id != m.focused {
 		return
+	}
+	if asked {
+		if f, ok := m.shell.float.(*scopeFloat); ok && f.onNotes() {
+			m.typedAway()
+			m.dropFloats()
+		}
+		return // A has opened something else since: it stays
 	}
 	m.movedUnder(id)
 	m.syncShow()

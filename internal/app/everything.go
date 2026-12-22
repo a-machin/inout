@@ -212,7 +212,7 @@ func (m *Model) waitingSessions() []waitingSession {
 			if t.State == "needs_you" {
 				s.glyph = "●"
 			}
-			if at := waitingSince(t); s.since == 0 || at < s.since {
+			if at := waitingSince(t); at != 0 && (s.since == 0 || at < s.since) {
 				s.since = at
 			}
 		}
