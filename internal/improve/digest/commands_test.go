@@ -19,6 +19,8 @@ func TestCommandLabels(t *testing.T) {
 		"./scripts/zebedee.sh":                     nil,
 		"/x/Will-Green.sh":                         nil,
 		"/home/will":                               nil,
+		"/home/will/":                              nil,
+		"/var/home/will":                           nil,
 		"/Users/will --x":                          nil,
 		"https://zebcorp.example/Green":            nil,
 		"https://zebcorp.example/page":             nil,

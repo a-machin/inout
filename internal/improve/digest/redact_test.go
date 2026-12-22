@@ -38,6 +38,15 @@ var personal = []struct {
 	{"number in words", "no, call me on zero seven seven zero nine one two three four and not at the site", []string{"zero", "seven", "nine", "three"}},
 	{"password in words", "no, the password is change-me-now and it should stay", []string{"change-me", "me-now"}},
 	{"short path", "no, it is in users/will and not in the other folder", []string{"users/", "will"}},
+	{"password first", "no, use change-me-now as the password and leave it there", []string{"change-me", "me-now"}},
+	{"password's", "no, the password's change-me-now and it should stay", []string{"change-me", "me-now"}},
+	{"password should", "no, the password should have been change-me-now all along", []string{"change-me", "me-now"}},
+	{"numbers with hyphens", "no, call me on zero-seven-seven-zero nine-one-two three-four-five-six today please", []string{"zero", "seven", "nine", "three"}},
+	{"numbers with dashes", "no, call me on zero - seven - seven - zero - nine - one - two please", []string{"zero", "seven", "nine"}},
+	{"numbers in a sentence", "no, the code is four then nine then two then seven so use that", []string{"nine", "seven"}},
+	{"name with a hyphen", "no, ask will-page about the design before you change it", []string{"will-page"}},
+	{"after both", "no, ask both will and page about the design before you change it", []string{"both will", "will and"}},
+	{"can as a name", "Can said the page is wrong so change it back", []string{"can said"}},
 	{"after a title", "no, talk to Dr. Green about it before you change the page", []string{"Green"}},
 }
 
@@ -90,7 +99,7 @@ func TestExcerptLength(t *testing.T) {
 
 func TestSafeName(t *testing.T) {
 	for _, keep := range []string{"inout", "control-plane", "Bash", "mcp__inout__forum_post", "weekly-improvement-suggestions-from-transcripts", "next.js",
-		"rd-0A-shell", "2026-12-22-notes", "mcp__claude_ai_Atlassian_MCP__getJiraIssue", "inout-imp-digest"} {
+		"rd-0A-shell", "2026-12-22-notes", "home-page", "users-list", "mcp__claude_ai_Atlassian_MCP__getJiraIssue", "inout-imp-digest"} {
 		if got := safeName(keep, "x"); got != keep {
 			t.Errorf("safeName(%q) = %q", keep, got)
 		}
@@ -99,7 +108,9 @@ func TestSafeName(t *testing.T) {
 		"a|b", "a\nb", "customer-07700900123", "0b9c3a52-1f0e-4d3c-9a52-aaaaaaaaaaaa", strings.Repeat("a", 90),
 		"sk-ant-api03-abcdefGHIJ", "sk_live_abcdEFGH1234abcd", "glpat-abcdEFGH1234abcdXY", "3f2a9b1c4d5e6f7a8b9c0d1e2f3a4b5c",
 		"ip-10-20-30-40", "07700-900-123", "07700 900 123", "zebcorp.ai", "zebcorp.nl", "zebcorp.co.jp", "zebcorp.com-backup",
-		"db01.zebcorp.internal.bak", "zebedee_at_zebcorp.com.eml", "-Users-zebedee-work", "-home-zebedee"} {
+		"db01.zebcorp.internal.bak", "zebedee_at_zebcorp.com.eml", "-Users-zebedee-work", "-home-zebedee",
+		"10+20+30+40", "10--20--30--40", "07700+900+123", "07700--900--123", "hf_abcdEFGHijklMNOPqrst", "whsec_abcdEFGHijklMNOP",
+		"A1B2C-D3E4F-G5H6I-J7K8L", "password-hunter2", "3c-22-fb-1a-2b-9d", "zebedee_at_zebcorp_com", "Users-zebedee-work"} {
 		if got := safeName(hide, "x"); got != "x" {
 			t.Errorf("safeName(%q) = %q, want it hidden", hide, got)
 		}

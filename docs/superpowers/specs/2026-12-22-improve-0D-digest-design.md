@@ -84,8 +84,8 @@ Subagents count towards tool errors, rejections, hook errors and commands, under
 Excerpts come only from Ash's words, at most three per pattern, 200 characters each. In order:
 
 1. The message is cut at the first code fence or pasted block.
-2. If `record.Redact` (the notes plugin's secret finder) would change it, or it has an `@` address, or it says what a password, PIN or key is in words, there's no excerpt. A message with a key in it isn't worth the risk.
-3. Each word is kept only if it's on the list, in lower case. Numbers, paths, links and anything with a digit, slash, dot or underscore inside become `[...]`, and so do two or more number words in a row.
+2. If `record.Redact` (the notes plugin's secret finder) would change it, or it has an `@` address, or it mentions a password or PIN, there's no excerpt. A message with a key in it isn't worth the risk.
+3. Each word is kept only if it's on the list, in lower case. Numbers, paths, links and anything with a digit, slash, dot or underscore inside become `[...]`, and so do number words that are together or come three to a message.
 4. A capitalised word is kept only if it's one that often starts a sentence (No, Why, The) and does here, or it's on a short list of known names (Claude, Jira, GitHub). So "Target said" and "Blue River want" don't survive as customers made of ordinary words.
 5. Words that are also first names (mark, grace, bill) aren't on the list. A few that are needed (will, page, long) are hidden after a word like ask, tell or email.
 6. If over a third was replaced, or fewer than four words are left, there's no excerpt. The message still counts.

@@ -47,15 +47,16 @@ var openers = wordSet(`a actually after again all already also always and anothe
 	same she should shouldn't so some sorry still stop sure tell than thanks that that's the their them then there there's these they they're this those too try
 	undo use wait was we we're we've well were what what's when where where's which while who why with won't would wouldn't wrong yeah yep yes yet you you're you've your`)
 
-// numberWords are hidden two or more in a row: a phone number or a PIN
-// spelled out.
+// numberWords are hidden when two are together or a message has three or
+// more: they may be a phone number or a code spelled out.
 var numberWords = wordSet(`zero oh one two three four five six seven eight nine ten hundred thousand double triple`)
 
 // Words that are names too often to show straight after a word that is
 // followed by a person.
 var (
 	maybeNames   = wordSet(`will may long page said major`)
-	beforePerson = wordSet(`ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to`)
+	beforePerson = wordSet(`both ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to`)
+	afterCan     = wordSet(`you we i it this that the they`)
 )
 
 // slashed are the only words with a slash in them that are shown: any other
@@ -84,9 +85,10 @@ func isListed(word, seps string) bool {
 
 var (
 	address = regexp.MustCompile(`[^\s@]@[^\s@]`)
-	// A secret given in words: "the password is ...", which has no = or : for
-	// record.Redact to find.
-	saidSecret = regexp.MustCompile(`(?i)\b(passwords?|passphrase|passcode|passwd|pin|secret|token|key|credentials?|login)\b[^.?!]{0,30}\b(is|are|was|to|be)\b`)
+	// A secret given in words has no = or : for record.Redact to find, and
+	// can be before or after what names it, so a message about a password is
+	// never quoted.
+	saidSecret = regexp.MustCompile(`(?i)\b(passwords?|passphrases?|passcodes?|passwd|pwd|pins?|credentials?)\b|\b(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)\b`)
 )
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
@@ -112,6 +114,14 @@ func excerpt(text string) string {
 		}
 		return strings.ToLower(cores[i+d])
 	}
+	numbers := 0
+	for _, c := range cores {
+		for _, p := range strings.Split(strings.ToLower(c), "-") {
+			if numberWords[p] {
+				numbers++
+			}
+		}
+	}
 	var out strings.Builder
 	shown, gone, length := 0, 0, 0
 	sentence := true // whether the next word starts a sentence
@@ -124,10 +134,13 @@ func excerpt(text string) string {
 			continue
 		}
 		low := strings.ToLower(core)
-		person = maybeNames[strings.TrimSuffix(low, "'s")] && (person || beforePerson[near(i, -1)])
-		counting := numberWords[low] && (numberWords[near(i, -1)] || numberWords[near(i, 1)])
+		first, _, _ := strings.Cut(strings.TrimSuffix(low, "'s"), "-")
+		person = maybeNames[first] && (person || beforePerson[near(i, -1)])
+		counting := numberWords[first] && (numbers > 2 || numberWords[near(i, -1)] || numberWords[near(i, 1)])
+		// "Can you" is a question, "Can said" is about someone.
+		named := core == "Can" && !afterCan[near(i, 1)]
 		piece := hidden
-		if !person && !counting && mayShow(core, sentence) {
+		if !person && !counting && !named && mayShow(core, sentence) {
 			piece = lead + core + trail
 			sentence = strings.ContainsAny(trail, ".?!") && !strings.Contains(trail, "..") && core != "e.g" && core != "i.e"
 			shown++
@@ -202,13 +215,19 @@ func mayShow(word string, startsSentence bool) bool {
 
 var (
 	safeChars = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9 ._+-]{0,79}$`)
-	riskyName = regexp.MustCompile(strings.Join([]string{
-		`[0-9]{1,3}([._ -][0-9]{1,3}){3}`, // an IP address, whatever is between
-		`[0-9]([._ -]?[0-9]){6}`,          // a phone or account number
-		`(?i)[0-9a-f]{8}-[0-9a-f]{4}-`,    // a UUID
-		`(?i)(^|[_-])(sk|pk|rk|glpat|ghp|pat|xox.|akia|asia|eyj|key|secret|token)[_-]?[a-z0-9]*[0-9]`, // a key by its start
-		`(?i)^(sk|pk|rk|glpat)[_-]`,
-	}, "|"))
+	// Each in a group of its own, so (?i) stays in the one it is for.
+	riskyName = regexp.MustCompile(`(?:` + strings.Join([]string{
+		`[0-9]{1,3}([._ +-]+[0-9]{1,3}){3}`,                                 // an IP address, whatever is between
+		`[0-9]([._ +-]*[0-9]){6}`,                                           // a phone or account number
+		`(?i)[0-9a-f]{8}-[0-9a-f]{4}-`,                                      // a UUID
+		`(?i)([0-9a-f]{2}[_-]){5}[0-9a-f]{2}`,                               // a network card's address
+		`([A-Z0-9]{4,}-){2,}[A-Z0-9]{4,}`,                                   // a licence key
+		`(?i)(^|[_-])(pat|xox.|akia|asia|eyj|key|token)[_-]?[a-z0-9]*[0-9]`, // a key by how it starts
+		`(?i)^(sk|pk|rk|hf|glpat|gh[pousr]|whsec)[_-]`,
+		`(?i)password|passwd|secret`,
+		`(?i)_at_|[_-](com|net|org)$`, // an address or host with its signs swapped
+		`^(-?Users|-home)-`,           // a path with its slashes swapped
+	}, `)|(?:`) + `)`)
 	// A date in a name isn't a phone number.
 	datePart  = regexp.MustCompile(`20[0-9]{2}-[01][0-9]-[0-3][0-9]`)
 	namePiece = regexp.MustCompile(`[A-Za-z0-9]{12,}`)
@@ -237,10 +256,8 @@ func safeName(name, instead string) string {
 }
 
 // underUsers is whether folder is one person's home, so its name is theirs.
+// Linux has /var/home too, and a Mac's disk shows under /System/Volumes.
 func underUsers(folder string) bool {
-	switch strings.ToLower(path.Dir(folder)) {
-	case "/users", "/home":
-		return true
-	}
-	return false
+	parent := strings.ToLower(path.Base(path.Dir(path.Clean(folder))))
+	return strings.HasPrefix(folder, "/") && (parent == "users" || parent == "home")
 }
