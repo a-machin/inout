@@ -93,7 +93,10 @@ func (m *Model) tabAsked(ask string) {
 
 // askReopen asks the server to open closed tab id again, "" for the last
 // closed, and go to it. An open float closes first, as for a new tab.
-func (m *Model) askReopen(id string) {
+func (m *Model) askReopen(id string) { m.askReopenOf(protocol.Message{Tab: id}) }
+
+// askReopenOf is askReopen for the closed tab or the conversation msg names.
+func (m *Model) askReopenOf(msg protocol.Message) {
 	m.closeFloats()
 	m.letFixedGo()
 	m.askSeq++
@@ -102,7 +105,8 @@ func (m *Model) askReopen(id string) {
 	for _, t := range m.allTabs {
 		m.reopenKnown[t.ID] = true
 	}
-	m.send(protocol.Message{Type: protocol.TypeReopen, ID: m.reopenAsked, Tab: id})
+	msg.Type, msg.ID = protocol.TypeReopen, m.reopenAsked
+	m.send(msg)
 	m.keysToTab(m.reopenAsked)
 }
 

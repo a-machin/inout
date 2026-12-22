@@ -527,3 +527,46 @@ func TestOwnPostsShowAsYou(t *testing.T) {
 		}
 	}
 }
+
+// A forum tab nobody is using reads the forum every second, so a read with
+// nothing new, and drawing the same view again, must cost next to nothing
+// however many posts there are.
+func TestAnIdleForumIsNotLaidOutAgain(t *testing.T) {
+	srv := &fakeServer{}
+	for i := range 300 {
+		srv.posts = append(srv.posts, work.Post{ID: fmt.Sprintf("p%d", i+1), At: 1, Kind: "note", Text: strings.Repeat("some words ", 60)})
+	}
+	m := New(srv, nil)
+	m.Update(readMsg{posts: srv.posts})
+	first := m.View().Content
+	n := testing.AllocsPerRun(5, func() {
+		m.Update(readMsg{})
+		m.View()
+	})
+	if n > 500 {
+		t.Errorf("a read with nothing new and a draw make %.0f allocations", n)
+	}
+	if got := m.View().Content; got != first {
+		t.Error("the view changed with nothing new")
+	}
+
+	// Everything the lines depend on still changes them.
+	m.now = func() time.Time { return time.Unix(1, 0) }
+	if m.View().Content == first {
+		t.Error("the times stayed as they were when the day changed")
+	}
+	before := m.View().Content
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if m.View().Content == before {
+		t.Error("the lines stayed as they were at another width")
+	}
+	before = m.View().Content
+	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	if m.View().Content == before {
+		t.Error("the selected post stayed as it was")
+	}
+	m.Update(readMsg{posts: []work.Post{{ID: "new", At: 2, Kind: "note", Text: "brand new"}}})
+	if !strings.Contains(strings.Join(m.lines(), "\n"), "brand new") {
+		t.Error("a new post isn't shown")
+	}
+}

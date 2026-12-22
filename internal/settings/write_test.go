@@ -78,8 +78,8 @@ func TestSetAddsMissingKey(t *testing.T) {
 	}
 }
 
-// tabBarWidth and topBar are settings of a layout that has gone. A file that
-// names them still loads, and saving another setting leaves them in it.
+// tabBarWidth is a setting of a layout that has gone. A file that names it
+// still loads, and saving another setting leaves it in the file.
 func TestSettingsOfTheOldLayoutAreKept(t *testing.T) {
 	p := write(t, `{"tabBarWidth": 40, "topBar": false, "vim": true}`)
 	if _, err := Load(p); err != nil {
@@ -88,8 +88,8 @@ func TestSettingsOfTheOldLayoutAreKept(t *testing.T) {
 	if err := Set(p, "vim", false); err != nil {
 		t.Fatal(err)
 	}
-	if s, err := Load(p); err != nil || s.Vim {
-		t.Fatalf("vim %v, %v", s.Vim, err)
+	if s, err := Load(p); err != nil || s.Vim || s.TopBar {
+		t.Fatalf("vim %v, top bar %v, %v", s.Vim, s.TopBar, err)
 	}
 	data, _ := os.ReadFile(p)
 	if want := "{\n  \"tabBarWidth\": 40,\n  \"topBar\": false,\n  \"vim\": false\n}\n"; string(data) != want {
@@ -267,5 +267,11 @@ func TestSetPluginSetting(t *testing.T) {
 	data, _ = os.ReadFile(q)
 	if err := json.Unmarshal(data, &m); err != nil || compact(m.Plugins["notes"]) != `{"askHours":6}` {
 		t.Errorf("new plugins object %s", data)
+	}
+}
+
+func TestTopBarShowsUnlessTurnedOff(t *testing.T) {
+	if s, err := Load(filepath.Join(t.TempDir(), "none.json")); err != nil || !s.TopBar {
+		t.Fatalf("top bar %v, %v", s.TopBar, err)
 	}
 }

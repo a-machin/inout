@@ -61,7 +61,7 @@ func TestFindURLs(t *testing.T) {
 
 func TestClassifyPullRequestsOnAnyHost(t *testing.T) {
 	for url, want := range map[string]Kind{
-		"https://acme.ghe.com/acme/app/pull/114":         PR,
+		"https://acme.ghe.com/acme/app/pull/114":        PR,
 		"https://git.example.com/acme/app/pull/8/files": PR,
 		"https://git.example.com/acme/app/pull/new":     Web, // not a number
 		"https://git.example.com/acme/pull/8":           Web, // no repository

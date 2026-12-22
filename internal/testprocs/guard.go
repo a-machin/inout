@@ -37,6 +37,7 @@ func Guard() *Run {
 		sweep(dir)
 		os.Exit(0)
 	}
+	takeInterrupts()
 	dir, err := os.MkdirTemp("/tmp", "io")
 	if err != nil {
 		panic(err)
@@ -56,6 +57,21 @@ func Guard() *Run {
 	r.alive = stdin
 	os.Setenv("TMPDIR", dir)
 	return r
+}
+
+// takeInterrupts has Ctrl-C work in a run that was started with it ignored, as
+// a shell starts a job in the background. Every program below would ignore it
+// too, so a test that types it in a tab would fail.
+func takeInterrupts() {
+	if !signal.Ignored(os.Interrupt) {
+		return
+	}
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt)
+	go func() {
+		<-c
+		os.Exit(130)
+	}()
 }
 
 // Exit has the sweeper clean up, waits for it, and exits with code.

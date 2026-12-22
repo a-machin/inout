@@ -519,7 +519,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.plugInput.input.Insert(msg.Content)
 		case m.paletteUp():
 			m.palette.input.Insert(msg.Content)
-			m.palette.sel = m.paletteBest(m.paletteResults())
+			m.paletteTyped()
 		case m.mode == modeCopy:
 			if m.copy.search != nil {
 				m.copy.search.Insert(msg.Content)
@@ -610,6 +610,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for

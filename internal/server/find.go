@@ -1,0 +1,366 @@
+package server
+
+// This file finds a session, open or closed, by its name, its project or what
+// was said in it, for the palette. The words come from internal/said, which
+// reads Claude Code's transcripts of the conversations the permanent record
+// of tabs has, and no others.
+
+import (
+	"context"
+	"errors"
+	"log"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/said"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+const (
+	// foundMax is the most sessions one ask gets.
+	foundMax = 30
+	// readingAfter is how long after the server starts it first reads the
+	// conversations, out of the way of bringing the tabs back.
+	readingAfter = time.Minute
+)
+
+// finds is what the server holds for finding sessions.
+type finds struct {
+	mu      sync.Mutex
+	index   *said.Index
+	reading bool // conversations are being read
+	again   bool // and are to be once more after that
+	ready   bool // all of them have been, since the server started
+}
+
+// saidIndex is the index, made the first time it's asked for.
+func (s *Server) saidIndex() *said.Index {
+	s.finds.mu.Lock()
+	defer s.finds.mu.Unlock()
+	if s.finds.index == nil {
+		s.finds.index = said.Open(paths.Search(), filepath.Join(s.tabs.homeOfClaude(), ".claude", "projects"))
+	}
+	return s.finds.index
+}
+
+// startReading reads the conversations a while after the server starts, so
+// the first search has them.
+func (s *Server) startReading() {
+	if !s.begin() {
+		return
+	}
+	go func() {
+		defer s.wg.Done()
+		if s.sleep(readingAfter) {
+			s.readSaid()
+		}
+	}()
+}
+
+// readSaid reads what the conversations have gained, in the background, then
+// answers each window's last ask again if there's more to find. Asked while it
+// runs, it goes round once more.
+func (s *Server) readSaid() {
+	f := &s.finds
+	f.mu.Lock()
+	f.again = true
+	if f.reading || !s.begin() {
+		f.mu.Unlock()
+		return
+	}
+	f.reading = true
+	f.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			select {
+			case <-s.done:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		for {
+			f.mu.Lock()
+			if !f.again || ctx.Err() != nil {
+				f.reading = false
+				f.mu.Unlock()
+				return
+			}
+			f.again = false
+			f.mu.Unlock()
+			changed, err := s.saidIndex().Update(ctx, s.tabs.everConversation())
+			if err != nil && !errors.Is(err, context.Canceled) {
+				log.Printf("server: reading what was said in the sessions, for the palette: %v", err)
+			}
+			f.mu.Lock()
+			first := !f.ready
+			f.ready = f.ready || err == nil
+			f.mu.Unlock()
+			if changed || first {
+				for _, w := range s.windows() {
+					w.findAgain()
+				}
+			}
+		}
+	}()
+}
+
+// everConversation is every Claude conversation the permanent record or an
+// open tab has.
+func (ts *Tabs) everConversation() []string {
+	var out []string
+	for _, e := range ts.record.Conversations() {
+		out = append(out, e.Record.Conversation())
+	}
+	for _, tab := range ts.Listed() {
+		if c := tab.Record.Conversation(); c != "" && tab.Record.PanelOf == "" {
+			out = append(out, c)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// find answers a window's ask, to that window only. As with record, a window
+// has one search at a time, and a newer ask replaces one that's waiting.
+func (c *client) find(m protocol.Message) {
+	if m.Open {
+		c.srv.readSaid()
+		return
+	}
+	c.findMu.Lock()
+	c.findNext, c.findLast = &m, &m
+	if c.findBusy || !c.srv.begin() {
+		c.findMu.Unlock()
+		return
+	}
+	c.findBusy = true
+	c.findMu.Unlock()
+	go func() {
+		defer c.srv.wg.Done()
+		for {
+			c.findMu.Lock()
+			ask := c.findNext
+			c.findNext = nil
+			if ask == nil {
+				c.findBusy = false
+				c.findMu.Unlock()
+				return
+			}
+			c.findMu.Unlock()
+			c.srv.finds.mu.Lock()
+			reading := c.srv.finds.reading && !c.srv.finds.ready
+			c.srv.finds.mu.Unlock()
+			c.send(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: c.srv.findSessions(ask.Text, ask.Kind), Reading: reading})
+		}
+	}()
+}
+
+// findAgain answers the window's last ask again.
+func (c *client) findAgain() {
+	c.findMu.Lock()
+	last := c.findLast
+	c.findMu.Unlock()
+	if last != nil {
+		c.find(*last)
+	}
+}
+
+// How well a session matched, best first.
+const (
+	foundWhole = iota // its name has the words, or a message has them as typed
+	foundWords        // a message has them all
+	foundAbout        // its project has some or all, and its name the rest
+)
+
+// findSessions is the sessions that have every word of text, best first and
+// then the newest, at most foundMax: the open ones, the closed ones or with
+// kind "" both. An open one found only by name is left out, as the palette
+// lists those itself.
+func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
+	q := said.Words(text)
+	if q.Empty() && kind != "closed" {
+		return nil
+	}
+	type candidate struct {
+		found       protocol.FoundSession
+		name, about string
+		rank        int
+	}
+	index := s.saidIndex()
+	known := index.Known()
+	labels, projects := map[string]string{}, map[string]string{}
+	about := map[string]string{} // by conversation, for the search
+	var all []candidate
+	add := func(r store.TabRecord, f protocol.FoundSession) {
+		if (kind == "open") != (f.Tab != "") && kind != "" || ownKind(r) {
+			return
+		}
+		if _, ok := labels[r.Role]; !ok && r.Role != "" {
+			labels[r.Role] = s.roleLabel(r.Role).label
+		}
+		if _, ok := projects[r.ProjectID]; !ok && r.ProjectID != "" && s.work != nil {
+			if p, ok := s.work.Get(r.ProjectID); ok {
+				projects[r.ProjectID] = p.Name + " " + p.Ticket
+			}
+		}
+		f.Name, f.Key, f.Title, f.ProjectID, f.RoleLabel = r.Name, r.Key, r.Title, r.ProjectID, labels[r.Role]
+		// With nothing typed the closed are listed as they closed.
+		if at := known[f.Session]; !at.IsZero() && !(q.Empty() && f.Closed != "") {
+			f.At = at.UnixMilli()
+		}
+		c := candidate{found: f, name: strings.Join([]string{r.Key, r.Title, r.Name}, " ")}
+		c.about = c.name + " " + projects[r.ProjectID] + " " + filepath.Base(r.Repo)
+		if f.Session != "" {
+			about[f.Session] = c.about
+		}
+		all = append(all, c)
+	}
+	open := map[string]bool{}
+	for _, tab := range s.tabs.Listed() { // with those still to be brought back
+		r := tab.Record
+		if session := r.Conversation(); session != "" && r.PanelOf == "" && !open[session] {
+			open[session] = true
+			add(r, protocol.FoundSession{Tab: r.ID, Session: session, At: r.Created * 1000})
+		}
+	}
+	for _, e := range s.tabs.record.Conversations() {
+		session := e.Record.Conversation()
+		if open[session] {
+			continue
+		}
+		f := protocol.FoundSession{Session: session, At: e.At}
+		if e.Event == store.TabClosed {
+			f.Closed = e.Record.ID
+		} else if _, ok := known[session]; !ok {
+			continue // its tab has moved on, and there's nothing to resume
+		}
+		add(e.Record, f)
+	}
+	for _, e := range s.tabs.record.List() {
+		if e.Record.Conversation() == "" {
+			add(e.Record, protocol.FoundSession{Closed: e.Record.ID, At: e.At})
+		}
+	}
+	hits := map[string]said.Hit{}
+	if !q.Empty() {
+		var err error
+		if hits, err = index.Search(q, about); err != nil {
+			log.Printf("server: searching what was said in the sessions: %v", err)
+		}
+	}
+	all = slices.DeleteFunc(all, func(c candidate) bool {
+		_, hit := hits[c.found.Session]
+		return !hit && (c.found.Tab != "" || !q.In(c.about))
+	})
+	for i := range all {
+		c := &all[i]
+		hit, ok := hits[c.found.Session]
+		if ok {
+			c.found.Line, c.found.Claude = hit.Line, hit.Claude
+			if !hit.At.IsZero() {
+				c.found.At = hit.At.UnixMilli()
+			}
+		}
+		switch {
+		case hit.Phrase || q.In(c.name):
+			c.rank = foundWhole
+		case ok:
+			c.rank = foundWords
+		default:
+			c.rank = foundAbout
+		}
+	}
+	slices.SortStableFunc(all, func(a, b candidate) int {
+		if a.rank != b.rank {
+			return a.rank - b.rank
+		}
+		return int(b.found.At - a.found.At)
+	})
+	var out []protocol.FoundSession
+	for _, c := range all[:min(len(all), foundMax)] {
+		out = append(out, c.found)
+	}
+	return out
+}
+
+// ReopenConversation goes to Claude conversation session: the tab already in
+// it, else its closed tab reopened (see Reopen). One whose tab is in another
+// conversation now (after /clear) opens as a tab of its own, in that tab's
+// project and folder, and so does a harness's, as plain Claude at the top
+// level.
+func (ts *Tabs) ReopenConversation(session, focused string) (Reopened, error) {
+	if tab := ts.inSession(session); tab != nil {
+		return Reopened{Tab: tab, Existing: true}, nil
+	}
+	list := ts.record.Conversations()
+	i := slices.IndexFunc(list, func(e store.TabEntry) bool { return e.Record.Conversation() == session })
+	if session == "" || i < 0 {
+		return Reopened{}, errors.New("InOut has no record of that conversation")
+	}
+	e := list[i]
+	if e.Event == store.TabClosed && e.Record.Role != roles.Harness && resumes(e.Record) == session {
+		return ts.Reopen(e.Record.ID, 0, focused)
+	}
+	claim := "conversation " + session
+	if !ts.claim(claim) {
+		return Reopened{}, errReopening
+	}
+	defer ts.release(claim)
+	// Once it's claimed, as another window may just have opened it.
+	if tab := ts.inSession(session); tab != nil {
+		return Reopened{Tab: tab, Existing: true}, nil
+	}
+	if ts.comingIn(session) {
+		return Reopened{}, errors.New("that conversation is in a tab that's still to be brought back")
+	}
+	was := e.Record
+	rec := store.TabRecord{
+		Name: was.Name, Renamed: was.Renamed, Kind: "claude", ClaudeSession: session, Cwd: was.Cwd, Repo: was.Repo,
+		ProjectID: was.ProjectID, Role: was.Role, Title: was.Title, Group: was.Group, ClaudeArgs: was.ClaudeArgs,
+	}
+	if rec.Role == roles.Harness {
+		rec.Role, rec.Title, rec.ProjectID = "", "", "" // only ensureHarness gives a tab that role
+	}
+	if !ts.hasConversation(rec) {
+		return Reopened{}, errors.New("Claude Code has deleted that conversation, so it can't be resumed")
+	}
+	rec, _ = ts.restored(rec)
+	rec.ID = newID()
+	got := Reopened{}
+	if was.Cwd != "" && rec.Cwd != was.Cwd {
+		got.Moved = was.Cwd
+	}
+	ts.mu.Lock()
+	live := ts.projectLive
+	ts.mu.Unlock()
+	if rec.ProjectID != "" && live != nil && !live(rec.ProjectID) {
+		rec.ProjectID = ""
+	}
+	// Beside the tab it was in, else beside the one A is on, when that's in
+	// its project; else last.
+	after := ""
+	for _, id := range []string{ts.record.Now(was.ID), focused} {
+		if tab := ts.Get(id); tab != nil && tab.Record.InBar() && tab.Record.ProjectID == rec.ProjectID {
+			after = id
+			break
+		}
+	}
+	ts.mu.Lock()
+	ts.fromHistory[rec.ID] = true // before it starts, as it may exit at once
+	ts.mu.Unlock()
+	tab, err := ts.addIn(rec, after, true)
+	if err != nil {
+		return Reopened{}, err
+	}
+	got.Tab = tab
+	return got, nil
+}

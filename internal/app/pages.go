@@ -12,7 +12,7 @@ import (
 )
 
 // pageRect is where a full-screen page goes.
-func pageRect(window Rect) Rect { return Rect{W: window.W, H: window.H - 1} }
+func pageRect(window Rect) Rect { return Rect{Y: window.Y, W: window.W, H: window.H - 1} }
 
 // pageShowing is the column 2 row of the page that's up.
 func (m *Model) pageShowing() (listRowKind, bool) {

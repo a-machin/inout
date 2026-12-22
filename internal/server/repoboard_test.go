@@ -415,7 +415,7 @@ func TestWindowTakesTheBoardAlong(t *testing.T) {
 	c.inProjectNow("ab-616")
 	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-616"})
 	board := c.movedTo("", "ab-616")
-	c.show(ids["b1"], 80, 24, ids["b1"])
+	c.pick(ids["b1"], 80, 24, ids["b1"])
 	c.inProjectNow("ab-700")
 	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-700"})
 	c.movedTo(board, "ab-700")

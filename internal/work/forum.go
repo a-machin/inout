@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,6 +71,12 @@ type Forum struct {
 	path string
 	mu   sync.Mutex
 	next int
+	// posts is what the file held when it had this size and time, so a read
+	// of a file that hasn't changed needn't decode it again. They are never
+	// changed: Read gives copies.
+	posts []Post
+	size  int64
+	mod   time.Time
 }
 
 // OpenForum opens the forum in projectDir, which need not have a file yet.
@@ -148,6 +155,7 @@ func (f *Forum) Read(since string, affecting string) ([]Post, error) {
 	var out []Post
 	for _, p := range posts {
 		if affecting == "" || contains(p.Affects, affecting) {
+			p.Affects = slices.Clone(p.Affects) // the kept posts stay as read
 			out = append(out, p)
 		}
 	}
@@ -155,8 +163,22 @@ func (f *Forum) Read(since string, affecting string) ([]Post, error) {
 }
 
 func (f *Forum) readAll() ([]Post, error) {
+	// Looked at before the read, so a line added between the two is only
+	// read once more than it need be, and never missed.
+	info, err := os.Stat(f.path)
+	if os.IsNotExist(err) {
+		f.posts = nil
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if f.posts != nil && info.Size() == f.size && info.ModTime().Equal(f.mod) {
+		return f.posts, nil
+	}
 	data, err := os.ReadFile(f.path)
 	if os.IsNotExist(err) {
+		f.posts = nil
 		return nil, nil
 	}
 	if err != nil {
@@ -176,7 +198,11 @@ func (f *Forum) readAll() ([]Post, error) {
 		}
 		posts = append(posts, p)
 	}
-	return posts, sc.Err()
+	if err := sc.Err(); err != nil {
+		return posts, err
+	}
+	f.posts, f.size, f.mod = posts, info.Size(), info.ModTime()
+	return posts, nil
 }
 
 // endsWithoutNewline is true when file has content and its last byte is not

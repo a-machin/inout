@@ -51,9 +51,13 @@ const quickExit = 5 * time.Second
 const (
 	EventAdded   = "added"
 	EventRemoved = "removed"
-	EventChanged = "changed" // name, folder, order, busy or program (after a restore)
-	EventOutput  = "output"  // the screen changed
-	EventClosing = "closing" // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
+	// EventPanelGone follows a panel tab's EventRemoved. That one is never
+	// sent when its EventAdded wasn't handled yet, but a window may have been
+	// given the panel by then.
+	EventPanelGone = "panel gone"
+	EventChanged   = "changed" // name, folder, order, busy or program (after a restore)
+	EventOutput    = "output"  // the screen changed
+	EventClosing   = "closing" // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
 )
 
 // Event says something happened to a tab.
@@ -1723,7 +1727,7 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	if !e.hungUp && e.quickEnd() {
 		log.Printf("server: claude --resume %s exited straight away; the session may never have been used", e.tab.Record.ClaudeSession)
 	}
-	ts.events.push(Event{EventRemoved, id})
+	ts.removed(e.tab.Record)
 	ts.markDirty()
 	ts.closedNews()
 	ts.tellEnded(id)
@@ -1758,6 +1762,14 @@ func (ts *Tabs) ended(id string) bool {
 	return ts.tabs[id] == nil && !pending && !held && !ts.detaching
 }
 
+// removed says a tab that was listed has gone.
+func (ts *Tabs) removed(r store.TabRecord) {
+	ts.events.push(Event{EventRemoved, r.ID})
+	if r.PanelOf != "" {
+		ts.events.push(Event{EventPanelGone, r.ID})
+	}
+}
+
 // holdAside unlists a tab whose holder runs but can't be spoken to. Its
 // record stays in tabs.json for the next Start to try again.
 func (ts *Tabs) holdAside(id string, why error) {
@@ -1772,7 +1784,7 @@ func (ts *Tabs) holdAside(id string, why error) {
 	ts.mu.Unlock()
 	if e != nil {
 		log.Printf("server: tab %s is held aside and will be tried again next start: %v", id, why)
-		ts.events.push(Event{EventRemoved, id})
+		ts.removed(e.tab.Record)
 		ts.markDirty()
 	}
 }
