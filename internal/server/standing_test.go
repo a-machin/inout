@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -297,6 +298,39 @@ func TestRunStandingReopensClosedMain(t *testing.T) {
 	}
 	if g := generalMains(tabs); len(g) != 1 || g[0] == first {
 		t.Fatalf("mains after the restart %v, want one other than %s", g, first)
+	}
+}
+
+// A main agent whose program ended while no server ran is saved as a tab, so
+// it must be found gone, and not taken for one coming back, before the start
+// asks whether the project has a main agent.
+func TestRunStandingReplacesAMainFoundEnded(t *testing.T) {
+	dir, s := startStandingServer(t)
+	harnessAtStart = false
+	s.ReopenTabs = true
+	w, err := work.Open(paths.ProjectsFile())
+	must(t, err)
+	p, err := w.Create("General", "", time.Now())
+	must(t, err)
+	exit := paths.HolderExit("gone1")
+	must(t, os.MkdirAll(filepath.Dir(exit), 0o700))
+	must(t, os.WriteFile(exit, []byte(`{"code":0}`+"\n"), 0o600))
+	// Tabs ahead of it, so it's still waiting its turn as the server starts.
+	var recs []store.TabRecord
+	for i := range 8 {
+		recs = append(recs, store.TabRecord{ID: fmt.Sprintf("shell%d", i), Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh"}, Order: i})
+	}
+	recs = append(recs, store.TabRecord{ID: "gone1", Kind: "claude", Role: "standing", Key: "main", ProjectID: p.ID, Cwd: dir, Order: 8})
+	must(t, store.Save(paths.Tabs(), recs))
+
+	runServerWith(t, dir, s)
+	c := dial(t)
+	isNew := func(tabs []protocol.TabInfo) bool {
+		g := generalMains(tabs)
+		return len(g) == 1 && g[0] != "gone1"
+	}
+	if !isNew(c.hello()) {
+		c.next("a new General main", func(m protocol.Message) bool { return m.Type == protocol.TypeTabs && isNew(m.Tabs) })
 	}
 }
 
