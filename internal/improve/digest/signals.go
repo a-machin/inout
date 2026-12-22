@@ -155,4 +155,11 @@ func safeHook(name string) string {
 	return event + ":" + toolName(tool)
 }
 
-func toolName(name string) string { return safeName(name, "[tool]") }
+// toolName is a tool's name when it is one: a name has no spaces, so
+// anything else a transcript holds there isn't shown.
+func toolName(name string) string {
+	if strings.Contains(name, " ") {
+		return "[tool]"
+	}
+	return safeName(name, "[tool]")
+}

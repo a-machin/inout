@@ -403,6 +403,7 @@ clean
 cleaned
 cleaner
 cleaning
+cleanly
 cleanup
 clear
 cleared
