@@ -22,6 +22,9 @@ func events(t *testing.T, path string) []string {
 	}
 	var out []string
 	for line := range strings.Lines(string(b)) {
+		if line == "\n" {
+			continue
+		}
 		_, rest, _ := strings.Cut(line, `"event":"`)
 		ev, _, _ := strings.Cut(rest, `"`)
 		_, rest, _ = strings.Cut(line, `"id":"`)

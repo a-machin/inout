@@ -55,6 +55,7 @@ func TestWhyATabClosed(t *testing.T) {
 	c.send(protocol.Message{Type: protocol.TypeClose, Tab: id})
 	check(id, "closed from the window")
 
+	mustTake(t, ts, other, pidOf(ts, other), claude.Event{Name: "SessionStart", SessionID: "s0", Cwd: dir})
 	opened, err := ts.Open(other, Opening{Kind: "shell", Cwd: dir, Name: "mine"})
 	if err != nil {
 		t.Fatal(err)
