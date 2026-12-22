@@ -297,7 +297,7 @@ func (f *improveFloat) parts(m *Model, w int) (top, body, foot []string) {
 	wait := map[improveStep]string{improveReading: "Reading your draft…", improveWriting: "Writing the brief…",
 		improveTaking: "Putting the brief in Claude's box…"}[f.step]
 	if wait != "" {
-		wait = lipgloss.NewStyle().Foreground(m.theme.Accent).Render(m.workingMark() + " " + wait)
+		wait = lipgloss.NewStyle().Foreground(m.theme.Focus).Render(m.workingMark() + " " + wait)
 	}
 	warn := func(s string) {
 		for _, l := range strings.Split(ansi.Wrap(s, w, ""), "\n") {
