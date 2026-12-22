@@ -2,15 +2,15 @@
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││> send the ready answers with s                                                                                                  │
 │ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││  ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  │
 │ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││⏺ │Tally                                                                                                                      │  │
-╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││  │                                                                                                                           │  │
-╭ PROJECTS ────────────────────╮│ ✎ Notes                        ^⇧e││⏺ │  shipped   12                                                                                                             │  │
-│ 1 ✳ Main harness     ^space ✓││ # Forum                       ^b f││  │  waiting    3                                                                                                             │  │
-│ ⌂ Top level                ◌1││ ☐ Board                       ^b B││  │  blocked    1                                                                                                             │  │
-│ ▾ inout                    ●1││ SESSIONS 2                  ^t new││  │                                                                                                                           │  │
-│   2 InOut                  ◌1││ 1 5J1 Esc back to Claude         ●││  │  r refresh   q close                                                                                                      │  │
-│▎  3 Decisions revamp    ◌3 ●1││▎2 1A1 Sending                    ◌││  │  row 8                                                                                                                    │  │
-│   4 InOut plugins          ◌1││                                   ││  │  row 9                                                                                                                    │  │
-│   5 InOut redesign         ◌1││                                   ││  │  row 10                                                                                                                   │  │
+╰──────────────────────────────╯│                                   ││  │                                                                                                                           │  │
+╭ PROJECTS ────────────────────╮│ ✳ Project harness              ^⇧s││⏺ │  shipped   12                                                                                                             │  │
+│ 1 ✳ Main harness     ^space ✓││ ✎ Notes                        ^⇧e││  │  waiting    3                                                                                                             │  │
+│ ⌂ Top level                ◌1││ # Forum                       ^b f││  │  blocked    1                                                                                                             │  │
+│ ▾ inout                    ●1││ ☐ Board                       ^b B││  │                                                                                                                           │  │
+│   2 InOut                  ◌1││                                   ││  │  r refresh   q close                                                                                                      │  │
+│▎  3 Decisions revamp    ◌3 ●1││ SESSIONS 2                 ^t +new││  │  row 8                                                                                                                    │  │
+│   4 InOut plugins          ◌1││ 1 5J1 Esc back to Claude         ●││  │  row 9                                                                                                                    │  │
+│   5 InOut redesign         ◌1││▎2 1A1 Sending                    ◌││  │  row 10                                                                                                                   │  │
 │ ▾ control-plane              ││                                   ││  │  row 11                                                                                                                   │  │
 │   6 SD-616 Session policy  ◌1││                                   ││  │  row 12                                                                                                                   │  │
 │   7 ADR-117 Platform API   ◌1││                                   ││  │  row 13                                                                                                                   │  │

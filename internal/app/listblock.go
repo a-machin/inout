@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -601,8 +602,30 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		}
 		b.pressed = rows[i].Tab
 	}
+	if b.newAt(m, rows[i], len(rows), e.X) {
+		m.askNewTab(protocol.Message{Kind: "shell"})
+		return nil
+	}
 	b.put(rows, i)
 	return b.open(m, rows)
+}
+
+// newAt reports whether cell x is on the +new at the right of the SESSIONS
+// heading r.
+func (b *listBlock) newAt(m *Model, r listRow, rows, x int) bool {
+	if r.Kind != lrHeading || !strings.HasSuffix(r.Right, newShellClick) {
+		return false
+	}
+	rect, ok := m.blockRect(BlockList)
+	if !ok {
+		return false
+	}
+	w := rect.W - 2
+	if rows > rect.H-2 {
+		w-- // scrollbar
+	}
+	// The key is part of the button, as it's read with it.
+	return x >= w-ansi.StringWidth(r.Right) && x < w
 }
 
 // Wheel scrolls the list, the cursor staying where it is. It does nothing

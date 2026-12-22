@@ -52,6 +52,9 @@ type listRow struct {
 	Dim, Purple, Bold, Selectable bool
 }
 
+// spacer reports whether the row is a blank one between the parts of the list.
+func (r listRow) spacer() bool { return r.Kind == lrText && r.Left == "" && !r.Selectable }
+
 // staleMark is before the name of a tab that runs on an older build of
 // InOut, which reloading it would move onto this one.
 const staleMark = "↻"
@@ -76,7 +79,10 @@ func (b *listBlock) rows(m *Model) []listRow {
 	w := m.listWidth()
 	rows := b.foldRows(m, b.rowsAt(m, w))
 	if h, ok := b.height(m); ok && len(rows) > h {
-		rows = b.foldRows(m, b.rowsAt(m, w-1))
+		// The blank rows go before anything has to scroll.
+		if rows = slices.DeleteFunc(rows, listRow.spacer); len(rows) > h {
+			rows = slices.DeleteFunc(b.foldRows(m, b.rowsAt(m, w-1)), listRow.spacer)
+		}
 	}
 	return rows
 }
@@ -161,6 +167,8 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
 
+	rows = append(rows, listRow{Kind: lrText})
+
 	hr := listRow{Kind: lrHarness, Symbol: "✳", Left: projectHarnessName, Selectable: true,
 		Right: m.rowKey(keys.Harness)}
 	if harness != nil {
@@ -176,9 +184,10 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		rows = append(rows, listRow{Kind: lrChanges, Symbol: "±", Left: "Changes", Right: m.rowKey(keys.Changes), Selectable: true})
 	}
 
+	rows = append(rows, listRow{Kind: lrText})
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {
-		heading.Right = k + " new"
+		heading.Right = k + " " + newShellClick
 	}
 	rows = append(rows, heading)
 	if len(list) == 0 {
@@ -557,6 +566,9 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	return "", ""
 }
 
+// newShellClick ends the SESSIONS heading; a click on it opens a new shell.
+const newShellClick = "+new"
+
 // globalFloatRow is Top level's row that opens the global float, with its key
 // after the prefix.
 const globalFloatRow = "| Global float"
@@ -570,7 +582,11 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 			tabs = append(tabs, t)
 		}
 	}
-	rows := append([]listRow{notesRowOf(m, "")}, listSessionRows(m, tabs, m.now())...)
+	rows := []listRow{notesRowOf(m, "")}
+	if len(tabs) > 0 {
+		rows = append(rows, listRow{Kind: lrText})
+	}
+	rows = append(rows, listSessionRows(m, tabs, m.now())...)
 	if shells := shellTabs(m, GlobalFloat, ""); len(shells) > 0 {
 		r := listRow{Kind: lrText, Left: globalFloatRow, Selectable: true}
 		for _, t := range shells {

@@ -31,6 +31,9 @@ func colWindow(t *testing.T, tabs []protocol.TabInfo, projects []protocol.Projec
 
 func colRows(h *harness) []listRow { return h.m.shell.list.rows(h.m) }
 
+// parts is column 2's rows, less the blank ones between its parts.
+func parts(h *harness) []listRow { return slices.DeleteFunc(colRows(h), listRow.spacer) }
+
 // colLefts is each row's text, for failure messages and order checks.
 func colLefts(rows []listRow) []string {
 	var out []string
@@ -73,7 +76,7 @@ func TestProjectRowsOrder(t *testing.T) {
 	tabs, projects := planned()
 	projects[0].ForumLatest = &protocol.ForumPost{From: "5K1 Text box", Text: "text box contract"}
 	h := colWindow(t, tabs, projects, "p")
-	rows := colRows(h)
+	rows := parts(h)
 	if len(rows) < 8 {
 		t.Fatalf("rows: %q", colLefts(rows))
 	}
@@ -102,7 +105,7 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[i+2]; r.Kind != lrNotes || r.Symbol != "✎" || r.Left != "Notes" || r.Right != "^⇧e" || r.Tab != "" || !r.Selectable {
 		t.Errorf("notes row %+v", r)
 	}
-	if r := rows[i+5]; r.Kind != lrHeading || r.Left != "SESSIONS 3" || r.Right != "^t new" || r.Group != "sessions" || !r.Selectable {
+	if r := rows[i+5]; r.Kind != lrHeading || r.Left != "SESSIONS 3" || r.Right != "^t +new" || r.Group != "sessions" || !r.Selectable {
 		t.Errorf("sessions heading %+v", r)
 	}
 	var sessions []listRow
@@ -213,7 +216,7 @@ func TestHarnessLineWrapsToTwo(t *testing.T) {
 func TestEmptyProjectNoPlan(t *testing.T) {
 	tabs := []protocol.TabInfo{{ID: "m", Key: "main", ProjectID: "p"}, {ID: "f", Kind: "forum", ProjectID: "p"}}
 	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "New", Main: "m"}}, "p")
-	got := harnessTexts(colRows(h))
+	got := harnessTexts(parts(h))
 	if len(got) != 1 || got[0].Left != "No plan yet" || !got[0].Dim {
 		t.Errorf("%+v", got)
 	}
@@ -661,7 +664,7 @@ func TestTopLevelRows(t *testing.T) {
 		{ID: "pf", Kind: "forum", ProjectID: "p"},
 	}
 	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "P"}}, "")
-	rows := colRows(h)
+	rows := parts(h)
 	if len(rows) != 3 || rows[0].Kind != lrNotes || rows[1].Num != 1 || rows[2].Num != 2 || rows[1].Tab != "l1" {
 		t.Fatalf("rows %q %+v", colLefts(rows), rows)
 	}
@@ -673,7 +676,7 @@ func TestTopLevelRows(t *testing.T) {
 		{ID: "other", FloatOf: "l1"},
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, floats...), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
-	rows = colRows(h)
+	rows = parts(h)
 	last := rows[len(rows)-1]
 	if len(rows) != 4 || last.Left != globalFloatRow || last.Num != 0 || last.Symbol != "◌" || !last.Selectable {
 		t.Fatalf("rows %q, last %+v", colLefts(rows), last)
@@ -692,13 +695,13 @@ func TestTopLevelRows(t *testing.T) {
 		}
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, protocol.TabInfo{ID: "fs", FloatOf: "th"}), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
-	rows = colRows(h)
+	rows = parts(h)
 	if last := rows[len(rows)-1]; last.Left != globalFloatRow || last.Symbol != "" {
 		t.Errorf("idle global float row %+v", last)
 	}
 	// A project's shells are in its own float, so they're no reason for the row.
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, floats[1]), Projects: []protocol.ProjectInfo{{ID: "p", Name: "P"}}})
-	if rows := colRows(h); len(rows) != 3 {
+	if rows := parts(h); len(rows) != 3 {
 		t.Errorf("with only a project's shell: %q", colLefts(rows))
 	}
 }

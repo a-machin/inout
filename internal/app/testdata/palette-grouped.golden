@@ -2,15 +2,15 @@
 │ All projects         ◌1 ●1 ✦1││ Session policy                    ││                                                                                                                                 │
 │ ● 5K Text box · Decisions re ││ Harness: idle                     ││                                                                                                                                 │
 │ ✦ 5F Flagged one · Decisions ││ ◌1                                ││                                                                                                                                 │
-╰──────────────────────────────╯│ ✳ Project harness              ^⇧s││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ # Forum                       ^b f││                                                                                                                                 │
-│ ⌂ Top level                  ││ ☐ Board                       ^b B││                                                                                                                                 │
-│ ▾ control-plane              ││ SESSIONS 2                  ^t new││                                                                                                                                 │
-│▎  2 Session policy         ◌1││▎1 1C Session policy prompt     ◌3h││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│ ▾ inout                    ●1││ 2 1B Expired sign-in prompt      ✓││              │ : sd616                                                                                          │               │
-│   3 Decisions revamp    ◌3 ●1││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
-│ ▸ Archived (1)               ││                                   ││              │ PROJECTS                                                                                         │               │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ✳ Project harness              ^⇧s││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ⌂ Top level                  ││ # Forum                       ^b f││                                                                                                                                 │
+│ ▾ control-plane              ││ ☐ Board                       ^b B││                                                                                                                                 │
+│▎  2 Session policy         ◌1││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
+│ ▾ inout                    ●1││ SESSIONS 2                 ^t +new││              │ : sd616                                                                                          │               │
+│   3 Decisions revamp    ◌3 ●1││▎1 1C Session policy prompt     ◌3h││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
+│ ▸ Archived (1)               ││ 2 1B Expired sign-in prompt      ✓││              │ PROJECTS                                                                                         │               │
 │                              ││                                   ││              │ SD-616 Session policy · control-plane                                                         ◌1 │               │
 │                              ││                                   ││              │ SESSIONS                                                                                         │               │
 │                              ││                                   ││              │ Session policy prompt 1C · SD-616                                                            ◌3h │               │

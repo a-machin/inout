@@ -382,7 +382,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 
-The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is, the notes Claude has left and how full its context is. Its links and branch are in Claude's record. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
+The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. Its links and branch are in Claude's record. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 

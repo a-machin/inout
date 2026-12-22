@@ -217,7 +217,9 @@ func (m *Model) drawRenameRow(r listRow, box *textbox.Box, w int, numbered, open
 // listText is row r's text in its colour.
 func (m *Model) listText(r listRow, base lipgloss.Style) string {
 	switch {
-	case r.Kind == lrHeading || r.Dim:
+	case r.Kind == lrHeading:
+		return base.Bold(true).Foreground(m.theme.Muted).Render(r.Left)
+	case r.Dim:
 		return base.Foreground(m.theme.Muted).Render(r.Left)
 	case r.Bold:
 		return base.Bold(true).Foreground(m.listNameColour()).Render(r.Left)

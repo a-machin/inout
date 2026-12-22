@@ -153,7 +153,7 @@ func TestNewHintFollowsTheKey(t *testing.T) {
 	for _, c := range []struct {
 		over map[string]string
 		want string
-	}{{nil, "^t new"}, {map[string]string{"new-tab": "ctrl+n"}, "^n new"}, {map[string]string{"new-tab": ""}, "^b t new"}} {
+	}{{nil, "^t +new"}, {map[string]string{"new-tab": "ctrl+n"}, "^n +new"}, {map[string]string{"new-tab": ""}, "^b t +new"}} {
 		if got := rowWith(t, colRows(keyedWindow(t, c.over, nil)), "SESSIONS").Right; got != c.want {
 			t.Errorf("with %v: %q, want %q", c.over, got, c.want)
 		}

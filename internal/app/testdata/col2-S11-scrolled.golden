@@ -1,14 +1,12 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › Clarity check ───────────────────────────────────────────────────────────────────────────────────────╮
-│ All projects            ◌4 ●1││ Now: esc back to Claude (5J1) and│││                                                                                                                                 │
-│ ● Esc back to Cl… · Decision ││ the text box (5K1).              │││                                                                                                                                 │
-╰──────────────────────────────╯│ ◌3 ●1 ◆2                         ┃││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ✳ Project harness         ^⇧s ◌4m┃││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
-│ ⌂ Top level                  ││ # Forum · 5K1: text box co… 3 new┃││                                                                                                                                 │
-│ ▾ inout                    ●1││ ☐ Board                      ^b B┃││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ SESSIONS 36                ^t new┃││                                                                                                                                 │
-│                              ││ 1 1A1 Sending you can see ◌7m 41%┃││                                                                                                                                 │
-│                              ││ 2 1C1 Popover float             ◌┃││                                                                                                                                 │
+│ All projects            ◌4 ●1││ ◌3 ●1 ◆2                         │││                                                                                                                                 │
+│ ● Esc back to Cl… · Decision ││ ✳ Project harness         ^⇧s ◌4m│││                                                                                                                                 │
+╰──────────────────────────────╯│ ✎ Notes                       ^⇧e│││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ # Forum · 5K1: text box co… 3 new┃││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ ☐ Board                      ^b B┃││                                                                                                                                 │
+│ ⌂ Top level                  ││ SESSIONS 36               ^t +new┃││                                                                                                                                 │
+│ ▾ inout                    ●1││ 1 1A1 Sending you can see ◌7m 41%┃││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ 2 1C1 Popover float             ◌┃││                                                                                                                                 │
 │                              ││ 3 5J1 Esc back to Claude     ◆1 ●┃││                                                                                                                                 │
 │                              ││ 4 5K1 Text box         ◆1 ◌2m 38%┃││                                                                                                                                 │
 │                              ││ 5 1B1 Session records           ✓┃││                                                                                                                                 │
@@ -35,10 +33,12 @@
 │                              ││   6L16 Follow-up 16             ✓┃││                                                                                                                                 │
 │                              ││   6L17 Follow-up 17             ✓┃││                                                                                                                                 │
 │                              ││   6L18 Follow-up 18             ✓┃││                                                                                                                                 │
-│                              ││   6L19 Follow-up 19             ✓│││                                                                                                                                 │
-│                              ││   6L20 Follow-up 20             ✓│││                                                                                                                                 │
-│                              ││   6L21 Follow-up 21             ✓│││                                                                                                                                 │
-│                              ││   6L22 Follow-up 22             ✓│││                                                                                                                                 │
+│                              ││   6L19 Follow-up 19             ✓┃││                                                                                                                                 │
+│                              ││   6L20 Follow-up 20             ✓┃││                                                                                                                                 │
+│                              ││   6L21 Follow-up 21             ✓┃││                                                                                                                                 │
+│                              ││   6L22 Follow-up 22             ✓┃││                                                                                                                                 │
+│                              ││   6L23 Follow-up 23             ✓│││                                                                                                                                 │
+│                              ││   6L24 Follow-up 24             ✓│││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 2E1 Clarity check                 ││                                                                                                                                 │
