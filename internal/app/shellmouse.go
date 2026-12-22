@@ -44,15 +44,16 @@ func within(r Rect, x, y int) bool {
 
 // BlockAt is the block under window cell x, y and the cell inside it: for
 // a block from inside its border (so -1 on its left or top border),
-// for the terminal from the top left of what its program draws. The bottom
-// bar, column 1's foot and anything else are BlockNone.
+// for the terminal from the top left of what its program draws, the strip's
+// box under it included. The bottom bar, column 1's foot and anything else are
+// BlockNone.
 func (m *Model) BlockAt(x, y int) (id BlockID, ix, iy int) {
 	for _, b := range []BlockID{BlockEverything, BlockProjects, BlockList, BlockSession, BlockSide} {
 		if r, ok := m.blockRect(b); ok && within(r, x, y) {
 			return b, x - r.X - 1, y - r.Y - 1
 		}
 	}
-	if within(m.mainSplit().Term, x, y) {
+	if _, box := m.dockSplit(m.dockOver()); within(m.mainSplit().Term, x, y) || within(box, x, y) && !m.sideCovers() {
 		ox, oy := m.sessionOrigin()
 		return BlockTerminal, x - ox, y - oy
 	}
@@ -102,13 +103,23 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 			return nil, true
 		}
 		m.Focus(BlockTerminal)
-		if m.dockRows() > 0 {
-			if _, h := m.sessionArea(); iy >= h || m.dock.full {
-				m.pressDock(c) // map the click before expanding the strip
-				m.dockEnter()
+		if _, box := m.dockSplit(m.dockOver()); within(box, c.X, c.Y) {
+			m.pressDock(c) // map the click before expanding the strip
+			m.dockEnter()
+			return nil, true
+		}
+		if m.dock.in {
+			if m.onDockCard(c.X, c.Y) {
 				return nil, true
 			}
-			m.dockLeave() // a press on the chat steps back out
+			// A press on the chat steps back out. Its program gets the press
+			// before the size that follows, so it's on what A saw there. One
+			// on the border or a view scrolled back does no more: at the new
+			// size another cell is under it.
+			live := within(m.progArea(), c.X, c.Y) && !m.offLive()
+			took := m.pressProgram(c)
+			m.dockLeave()
+			return nil, took || !live
 		}
 		return nil, false
 	case BlockNone:
@@ -214,6 +225,9 @@ func (m *Model) dragTo(msg tea.MouseMsg) tea.Cmd {
 // wheelLines rows, focus staying where it is. It reports whether the wheel
 // was anywhere but the terminal, or the session that would get it is covered.
 func (m *Model) blockWheel(msg tea.MouseWheelMsg) bool {
+	if m.dockWheel(msg) {
+		return true
+	}
 	id, _, _ := m.BlockAt(msg.X, msg.Y)
 	blk := m.blockAt(id)
 	if blk == nil {
