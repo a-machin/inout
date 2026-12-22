@@ -273,7 +273,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 		}
 		body = append(body, strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, row...), "\n")...)
 	}
-	return m.frameBox("Global › Overview", "", w, h, strings.Join(body, "\n"), true)
+	return m.frameBox("Global › Overview", "", w, h, m.spin(strings.Join(body, "\n")), true)
 }
 
 // card is session id's card w cells wide, its border blue when highlighted.

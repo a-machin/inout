@@ -91,7 +91,7 @@ func TestSettingsPageRows(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	want := []string{
 		"Vim keys", "Prefix", "Reopen tabs on start", "Key hints", "Tab icons",
-		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Desktop notifications",
+		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Theme", "Layout", "Desktop notifications",
 		"Shell", "Scrollback lines", "View program", "Edit program", "Harness fresh after", "Keys", "Context windows", "Plugins' settings",
 	}
 	var got []string

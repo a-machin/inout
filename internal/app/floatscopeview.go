@@ -177,7 +177,7 @@ const closeWidth = 3
 // topEdge is the float's top border, w cells wide.
 func (f *scopeFloat) topEdge(m *Model, w int) string {
 	e := m.theme.Edge
-	line := lipgloss.NewStyle().Foreground(focusBorder)
+	line := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	open := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true)
 	text := lipgloss.NewStyle().Foreground(m.theme.Text).Bold(true)

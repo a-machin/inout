@@ -506,12 +506,13 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	// The host is given the settings again on settings-changed; plugin-reload
 	// works out what InOut holds again when it needs to.
 	set := tabs.cfg()
+	theme.Use(set.Theme)
 	s.host = plugin.NewHost(plugin.Options{
 		Version:  build,
 		Settings: set,
 		Reserved: plugin.ReservedFor(set),
 		Methods:  s.pluginMethods,
-		Theme:    theme.Names(theme.Default()),
+		Theme:    theme.Names(theme.Current()),
 		Env:      os.Environ(),
 		Logf:     func(format string, args ...any) { log.Printf("server: "+format, args...) },
 		Changed:  s.pluginsChanged,
@@ -1374,6 +1375,7 @@ func (s *Server) settingsChanged(from *client) {
 		return
 	}
 	s.tabs.setSettings(set)
+	theme.Use(set.Theme)
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {
 		if w != from {

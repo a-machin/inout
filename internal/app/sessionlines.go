@@ -504,7 +504,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if a.PlanTotal > 0 {
 		plan = []styledLine{{
 			{text: "Plan ", style: muted},
-			{text: planBar(a.PlanDone, a.PlanTotal), style: lipgloss.NewStyle().Foreground(planColour)},
+			{text: planBar(a.PlanDone, a.PlanTotal), style: lipgloss.NewStyle().Foreground(th.Plan)},
 			{text: " " + strconv.Itoa(min(a.PlanDone, a.PlanTotal)) + " of " + strconv.Itoa(a.PlanTotal), style: text},
 		}}
 	}
@@ -662,9 +662,6 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 func cutTo(rows []styledLine, h int) []styledLine {
 	return rows[:max(min(len(rows), h), 0)]
 }
-
-// planColour is the canvas's cyan for a plan's bar.
-var planColour = lipgloss.Color("#4fc1c9")
 
 // planCount is how far through its plan a record says the session is: "3 of 5".
 func planCount(r *protocol.SessionRecord) string {

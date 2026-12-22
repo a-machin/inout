@@ -150,13 +150,13 @@ func (b *projectsBlock) View(m *Model, w, h int, focused bool) string {
 		b.edit = nil // its project went, or its repo's heading folded
 	}
 	if m.col1Strip() {
-		return b.viewStrip(m, rows, w, h, focused)
+		return m.spin(b.viewStrip(m, rows, w, h, focused))
 	}
 	var out []string
 	for _, r := range b.scroll(rows, h) {
 		out = append(out, b.draw(m, r, w, focused && r.key() == b.list.key))
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // movedFor is how long the row of a project that moved repo stays

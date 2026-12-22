@@ -69,7 +69,7 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[newTab], "^t") {
 		t.Fatalf("an action shows its key: %q", rows[newTab])
 	}
-	h.m.paletteWheel(6) // further down than the box shows at first
+	h.m.paletteWheel(9) // further down than the box shows at first
 	below := rowsOf(h)
 	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New tab"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
 		t.Fatalf("an action with no direct key shows the prefix form, after New tab:\n%s", h.plain())

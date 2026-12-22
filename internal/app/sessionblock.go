@@ -172,7 +172,7 @@ func (b *sessionBlock) View(m *Model, w, h int, focused bool) string {
 	for _, l := range b.lines(m, w-2, h) {
 		out = append(out, " "+l.render())
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // Hints are what the block's keys do while it has focus.

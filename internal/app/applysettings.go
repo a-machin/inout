@@ -11,6 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // unreadableSettings starts the strip's notice when settings.json won't read.
@@ -23,6 +24,7 @@ const unreadableSettings = "settings.json can't be read: "
 // has. Everything else reads m.set as it draws.
 func (m *Model) applySettings(s settings.Settings) {
 	m.set = s
+	m.theme = theme.For(s.Theme)
 	m.rebuildKeymap()
 	m.nav = keys.NewNav(s.Vim)
 	if m.help != nil {

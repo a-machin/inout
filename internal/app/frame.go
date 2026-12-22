@@ -145,7 +145,7 @@ func (m *Model) frameColour() color.Color {
 		return m.theme.Look // purple: the keys are in the strip
 	}
 	if m.shell.focus == BlockTerminal {
-		return focusBorder
+		return m.theme.Focus
 	}
 	if tab, ok := m.openTab(); ok {
 		return m.repoColour(m.inProjectRepo(tab))

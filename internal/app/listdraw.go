@@ -57,7 +57,7 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 		}
 		out = append(out, line)
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // scroll moves the first row drawn so the cursor is among the h drawn,

@@ -14,15 +14,15 @@
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs me                                                                          ^⇧g │         │
 │         │ Back to where I was                                                                         ^b G │         │
+│         │ Toggle motion                                                                                    │         │
+│         │ Toggle light and dark                                                                            │         │
+│         │ Change layout                                                                                    │         │
 │         │ Switch project                                                                              ^b o │         │
 │         │ Move tab to project                                                                         ^b m │         │
 │         │ Forum                                                                                       ^b f │         │
 │         │ Board                                                                                       ^b B │         │
 │         │ Project changes                                                                             ^b V │         │
 │         │ Project harness                                                                              ^⇧s │         │
-│         │ Main harness                                                                              ^space │         │
-│         │ Notifications                                                                               ^b N │         │
-│         │ Session overview                                                                            ^b w │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ not running                                                                                      │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

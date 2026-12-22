@@ -996,7 +996,7 @@ func (m *Model) paletteBox() string {
 
 	right, room := m.paletteHead(inner)
 	_, shown := queryView(p.input, room)
-	left := base.Foreground(focusBorder).Render(":") + base.Render(" ") + text.Render(shown)
+	left := base.Foreground(m.theme.Focus).Render(":") + base.Render(" ") + text.Render(shown)
 
 	var rows []string
 	res := m.paletteResults()
@@ -1081,7 +1081,7 @@ func (m *Model) headedBox(left, right string, rows []string, w, h int) string {
 		out = append(out, base.Render(strings.Repeat(" ", inner)))
 	}
 	out = out[:max(min(len(out), h-2), 1)]
-	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(focusBorder).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
+	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(m.theme.Focus).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
 }
 
 // queryView is the part of a query that fits in room cells, and where the

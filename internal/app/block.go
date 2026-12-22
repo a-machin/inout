@@ -18,9 +18,6 @@ import (
 	"github.com/AaronMachin/inout/internal/layout"
 )
 
-// focusBorder is the canvas's focus blue; theme.Accent is purple, which means "you".
-var focusBorder = lipgloss.Color("#6cb6ff")
-
 // Rect is a rectangle of the window in cells, from its top-left corner.
 type Rect = layout.Rect
 
@@ -200,7 +197,7 @@ func newShellState() shellState {
 // shellLayout is where each part of the window goes now: the columns go
 // while zoomed, and one may have slid out over the rest (slidOut).
 func (m *Model) shellLayout() layout.Shell {
-	sh := layout.ShellFor(m.w, m.h, m.zoomed)
+	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact")
 	if col := m.slidOut(sh); col > 0 {
 		return sh.SlideOut(col)
 	}
@@ -364,7 +361,7 @@ func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
 	}
 	colour := m.theme.Border
 	if focused {
-		colour = focusBorder
+		colour = m.theme.Focus
 	}
 	line := lipgloss.NewStyle().Foreground(colour)
 	left, right := b.Title(m)

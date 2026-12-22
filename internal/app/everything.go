@@ -266,7 +266,7 @@ func (b *everythingBlock) View(m *Model, w, h int, focused bool) string {
 		}
 		out = append(out, l.draw(m, w))
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // cursorRows is rows as the cursor sees them: the ones it can land on.

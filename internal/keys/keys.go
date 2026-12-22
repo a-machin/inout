@@ -56,6 +56,10 @@ const (
 	GoToNeedsYou Action = "go-to-needs-you"
 	// Return goes back to where going to what needs A started.
 	Return Action = "go-back"
+	// The window's looks, which the palette changes.
+	ToggleMotion Action = "toggle-motion"
+	ToggleTheme  Action = "toggle-theme"
+	ChangeLayout Action = "change-layout"
 	// Notifications opens the list of past toasts and notes from every tab.
 	Notifications Action = "notifications"
 	// Pins drops the list of the focused tab's pins; PinCopied pins what
@@ -203,6 +207,9 @@ var labels = map[Action]string{
 	Help:           "Help",
 	GoToNeedsYou:   "Go to what needs me",
 	Return:         "Back to where I was",
+	ToggleMotion:   "Toggle motion",
+	ToggleTheme:    "Toggle light and dark",
+	ChangeLayout:   "Change layout",
 	Notifications:  "Notifications",
 	Pins:           "Pins",
 	PinCopied:      "Pin copied text",
@@ -257,7 +264,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}

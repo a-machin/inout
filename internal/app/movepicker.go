@@ -343,7 +343,7 @@ func (p *movePicker) View(m *Model, w, h int) string {
 	if w < 4 || h < 5 {
 		return ""
 	}
-	line := lipgloss.NewStyle().Foreground(focusBorder)
+	line := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	e, inner := m.theme.Edge, w-2

@@ -92,6 +92,10 @@ var inoutRows = []settingRow{
 		about: "How long after the prefix the list of keys shows, 0 to 2000 ms." + appliesNow},
 	{key: "motion", label: "Motion", kind: rowChoice, choices: words("auto", "on", "off"),
 		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
+	{key: "theme", label: "Theme", kind: rowChoice, choices: words("dark", "light"),
+		about: "The window's colours." + appliesNow + " Plugins, the forum, board and notes take them the next time they start."},
+	{key: "layout", label: "Layout", kind: rowChoice, choices: words("full", "compact"),
+		about: "Compact keeps the projects column to its narrow strip." + appliesNow},
 	{key: "notify", label: "Desktop notifications", kind: rowBool, choices: onOff("on", "off"),
 		about: "A notification when a Claude needs you, finishes or stops and no window is on its tab." + appliesNow},
 	{key: "shell", label: "Shell", kind: rowText,
@@ -250,6 +254,10 @@ func settingValue(s settings.Settings, key string) any {
 		return s.KeyPopup.DelayMs
 	case "motion":
 		return s.Motion
+	case "theme":
+		return s.Theme
+	case "layout":
+		return s.Layout
 	case "notify":
 		return s.Notify
 	case "shell":

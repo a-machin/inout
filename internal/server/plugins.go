@@ -1149,7 +1149,7 @@ func pluginEnv(m *plugin.Manifest) ([]string, error) {
 		// Where the person's own settings are (vim, say), to be read as
 		// they change.
 		"INOUT_SETTINGS=" + paths.Settings(),
-	}, theme.Env(theme.Default())...), nil
+	}, theme.Env(theme.Current())...), nil
 }
 
 // windowGone tells the plugins of each panel window c docked that it
