@@ -49,6 +49,7 @@ type (
 		r    Review
 		now  keep // what the tab showed as the read went out
 		open bool // the session's tab is there
+		runs *Runs
 		err  error
 	}
 	tickMsg struct{}
@@ -57,6 +58,11 @@ type (
 		a    Applied
 		sent []change
 		err  error
+	}
+	// turnedOnMsg is how turning the weekly run on went.
+	turnedOnMsg struct {
+		day string
+		err error
 	}
 	// wentMsg is how a call to the window went: what says what failed.
 	wentMsg struct {
@@ -72,7 +78,9 @@ func (m wentMsg) Failed() bool { return m.err != nil }
 // Model is the Improvements tab.
 type Model struct {
 	// Vim says whether vim keys are on, as the settings have it now; nil is on.
-	Vim     func() bool
+	Vim func() bool
+	// Weekly is the weekly run's switch; without one the tab doesn't mention it.
+	Weekly  Weekly
 	dir     string // the folder of runs
 	im      Improve
 	win     Window
@@ -93,6 +101,8 @@ type Model struct {
 	confirm  bool              // the question before applying is up
 	unasked  bool              // a read took the question down, and no key has come since
 	busy     bool              // an apply is out
+	runs     *Runs             // the weekly run's settings, nil until they are read
+	askOn    bool              // the question before turning the weekly run on is up
 
 	shown   bool // the tab is in sight
 	reading bool // a read is out
@@ -121,7 +131,7 @@ func (m *Model) read() tea.Cmd {
 		return nil
 	}
 	m.reading = true
-	dir, im, win := m.dir, m.im, m.win
+	dir, im, win, weekly := m.dir, m.im, m.win, m.Weekly
 	var now keep
 	if m.review.Run != nil {
 		now = keep{m.review.Run.ID, len(m.marks) > 0 || len(m.skipped) > 0}
@@ -132,6 +142,10 @@ func (m *Model) read() tea.Cmd {
 		if tab := r.session(); tab != "" {
 			open, err := win.Open(tab)
 			msg.open = open || err != nil // going there will say
+		}
+		if weekly != nil {
+			runs := weekly.Runs()
+			msg.runs = &runs
 		}
 		return msg
 	}
@@ -166,6 +180,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.focus() // best effort: nobody is looking, and s says when it fails
 	case readMsg:
 		m.reading = false
+		m.takeRuns(msg.runs)
 		switch {
 		case m.busy:
 			// Its verdicts may be half of an apply's. One goes out when
@@ -182,6 +197,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case appliedMsg:
 		m.answered(msg)
 		return m, m.read()
+	case turnedOnMsg:
+		m.turnedOn(msg)
+		return m, m.read()
 	case wentMsg:
 		if msg.err != nil {
 			m.status = msg.what + ": " + clean(msg.err.Error())
@@ -196,7 +214,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scroll(wheelLines)
 		}
 	case tea.MouseClickMsg:
-		if msg.Button == tea.MouseLeft && !m.confirm {
+		if msg.Button == tea.MouseLeft && !m.confirm && !m.askOn {
 			m.click(msg.Y)
 		}
 	}
@@ -310,6 +328,13 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 		return nil
 	}
+	if m.askOn {
+		m.askOn = false
+		if k == "y" {
+			return m.turnOn()
+		}
+		return nil
+	}
 	if m.Vim != nil && !m.Vim() {
 		switch k {
 		case "j", "k", "J", "K":
@@ -334,6 +359,8 @@ func (m *Model) key(k string) tea.Cmd {
 		m.scroll(-m.bodyRows() / 2)
 	case "s":
 		return m.ask()
+	case "M":
+		m.askOn = m.canTurnOn() && !m.busy
 	case "a", "r", "A", "R", "E", "enter":
 		if m.busy || len(m.list) == 0 {
 			return nil
@@ -526,10 +553,14 @@ func (m *Model) answered(msg appliedMsg) {
 	for _, s := range msg.a.Skipped {
 		why[Ref{s.Path, s.Hunk}] = clean(s.Reason)
 	}
+	left := false
+	for _, c := range m.list {
+		left = left || m.left(c)
+	}
 	for _, c := range msg.sent {
 		delete(m.marks, c.key)
 		if w, ok := why[c.ref()]; ok {
-			m.skipped[c.key] = w
+			m.skipped[c.key], left = w, true
 		}
 	}
 	// To the first that couldn't be applied, so its reason is in view.
@@ -552,6 +583,10 @@ func (m *Model) answered(msg appliedMsg) {
 	}
 	if n := len(msg.a.Skipped); n > 0 {
 		m.status = strings.TrimSpace(fmt.Sprintf("%s %d couldn't be applied, and says why.", m.status, n))
+	}
+	// Said and not asked: the y that applied, pressed twice, would answer it.
+	if !left && m.canTurnOn() {
+		m.say(m.runs.Day + " runs are still off: M turns them on.")
 	}
 }
 

@@ -303,3 +303,24 @@ func TestScrollbackAndDelayClamp(t *testing.T) {
 		}
 	}
 }
+
+// The weekly run may be one the user switched off, so a slip in the file never
+// switches it on. The rest is the defaults, as ever.
+func TestABrokenFileSwitchesTheWeeklyRunOff(t *testing.T) {
+	for _, body := range []string{`{"improvements": {"enabled": true},}`, `{"improvements": {"enabled": "no"}}`, `{"vim": 1}`, `{`, ``} {
+		s, err := Load(write(t, body))
+		want := defaults()
+		want.Improvements.Enabled = false
+		if err == nil || !reflect.DeepEqual(s, want) {
+			t.Errorf("%s: %v\n got %+v\nwant %+v", body, err, s, want)
+		}
+	}
+	if s, err := Load(t.TempDir()); err == nil || s.Improvements.Enabled {
+		t.Errorf("a file that can't be read: %v, %v", s.Improvements, err)
+	}
+	for _, path := range []string{filepath.Join(t.TempDir(), "none.json"), write(t, `{"vim": true}`)} {
+		if s, err := Load(path); err != nil || !s.Improvements.Enabled {
+			t.Errorf("%s: %v, %v", path, s.Improvements, err)
+		}
+	}
+}

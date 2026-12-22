@@ -264,6 +264,9 @@ func (m *Model) above() []string {
 	}
 	muted := m.style("muted")
 	lines := []string{m.title(r)}
+	if s := m.offLine(); s != "" {
+		lines = append(lines, " "+muted.Render(s))
+	}
 	if s := m.newer(); s != "" {
 		lines = append(lines, " "+muted.Render(s))
 	}
@@ -355,6 +358,8 @@ func (m *Model) below() []string {
 	switch {
 	case m.confirm:
 		s = m.question()
+	case m.askOn:
+		s = m.turnOnQuestion()
 	case m.busy:
 		s = "Applying…"
 	case m.status != "":
@@ -436,6 +441,9 @@ func (m *Model) View() tea.View {
 			for _, l := range wrap(s, m.w-2) {
 				out = append(out, " "+m.style("muted").Render(l))
 			}
+		}
+		if s := m.offLine(); s != "" && m.review.Run == nil && m.loaded {
+			out = append(out, "", " "+m.style("text").Render(s))
 		}
 	}
 	for i := m.top; i < min(m.top+rows, len(d.lines)); i++ {
