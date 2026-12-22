@@ -34,7 +34,7 @@ func TestPickerListsProjectsAndTopLevel(t *testing.T) {
 	rows := pickerText(t, h)
 	// Border, "Top level", the two live projects with the waiting count,
 	// then the border and footer: the archived project is left out.
-	want := []string{"Top level", "SD-616 ● 1  here", "SD-700"}
+	want := []string{"Top level", "AB-616 ● 1  here", "AB-700"}
 	if len(rows) < 1+len(want) {
 		t.Fatalf("picker rows %q", rows)
 	}
@@ -54,9 +54,9 @@ func TestPickerListsProjectsAndTopLevel(t *testing.T) {
 func TestPickerSwitches(t *testing.T) {
 	h := pickerWindow(t, "1b1")
 	h.srv.take()
-	h.press("ctrl+b", "o", "j", "enter") // SD-616 -> SD-700
+	h.press("ctrl+b", "o", "j", "enter") // AB-616 -> AB-700
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "other" {
-		t.Fatalf("enter on SD-700 sent %+v", s)
+		t.Fatalf("enter on AB-700 sent %+v", s)
 	}
 	if h.m.mode != modeTab || h.m.picker != nil {
 		t.Fatalf("mode %v, picker %v after enter", h.m.mode, h.m.picker)
@@ -145,7 +145,7 @@ var homeTabs = func() []protocol.TabInfo {
 }()
 
 // homeProjects is treeProjects with an archived project after them.
-var homeProjects = append(slices.Clone(treeProjects), protocol.ProjectInfo{ID: "old", Name: "SD-500 Old work", Archived: true})
+var homeProjects = append(slices.Clone(treeProjects), protocol.ProjectInfo{ID: "old", Name: "AB-500 Old work", Archived: true})
 
 // projectOf is the project of treeTabs' tab id.
 func projectOf(id string) string {

@@ -30,23 +30,19 @@ import (
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
-// testBinDir is where TestMain puts the binaries it builds; it goes when
-// the tests end.
+// testBinDir is this run's folder, where TestMain puts the binaries it
+// builds. Everything started from it goes when the tests end, however they do.
 var testBinDir string
 
 // TestMain builds inout once and points SpawnHolder at it.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "iobin")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	run := testprocs.Guard()
+	dir := run.Dir
 	testBinDir = dir
 	bin := filepath.Join(dir, "inout")
-	if out, err := exec.Command("go", "build", "-tags", "inouttest", "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "build: %v\n%s", err, out)
-		os.RemoveAll(dir)
-		os.Exit(1)
+	if err := testprocs.Build(bin, "cmd/inout", "-tags", "inouttest"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		run.Exit(1)
 	}
 	os.Setenv("INOUT_BIN", bin)
 	// A test that forgets setup still never reads or writes A's live state
@@ -57,32 +53,45 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("INOUT_SOCKET", "")
 	os.Setenv("INOUT_TAB_ID", "")
+	var err error
 	if fakePluginBin, err = testprocs.BuildFakePlugin(dir); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.RemoveAll(dir)
-		os.Exit(1)
+		run.Exit(1)
 	}
 	// A server opens the harness, a Claude tab, as it starts: never the real claude.
 	quiet, err := testprocs.QuietClaude(filepath.Join(dir, "quietclaude"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.RemoveAll(dir)
-		os.Exit(1)
+		run.Exit(1)
 	}
 	os.Setenv("PATH", quiet+":"+os.Getenv("PATH"))
 	emojiSeed = func() int64 { return 1 }
+	claudeGap = shortGap    // realClaudeGap puts it back
 	harnessAtStart = false  // TestRunOpensTheHarness turns it on
 	standingAtStart = false // the TestRunStanding tests turn it on
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	run.Exit(m.Run())
+}
+
+// shortGap is claudeGap in the tests, but for those that call realClaudeGap.
+const shortGap = 100 * time.Millisecond
+
+// asBuilt is claudeGap as InOut has it.
+var asBuilt = claudeGap
+
+// realClaudeGap starts Claude tabs as far apart as InOut does, for a test
+// about that, or one that needs a restore still going. Call it before
+// anything starts one.
+func realClaudeGap(t *testing.T) {
+	t.Helper()
+	claudeGap = asBuilt
+	t.Cleanup(func() { claudeGap = shortGap })
 }
 
 // setup gives the test its own short state and config folders (holder
 // socket paths must stay under macOS's 104 bytes) and returns the folder.
 func setup(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "io")
+	dir, err := os.MkdirTemp(testBinDir, "io")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +126,11 @@ func newTabs(t *testing.T) *Tabs {
 	t.Cleanup(ts.CloseAll)
 	return ts
 }
+
+// busy is how long to wait for something a busy Mac may take many seconds
+// over, when nothing in InOut would put it right late and so hide a fault. A
+// shorter wait has a reason to be short.
+const busy = 30 * time.Second
 
 func eventually(t *testing.T, within time.Duration, what string, ok func() bool) {
 	t.Helper()
@@ -1270,7 +1284,7 @@ func TestNewTabJoinsOpenersProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts.update(in.Record.ID, func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	ts.update(in.Record.ID, func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
 	a, err := ts.Open(in.Record.ID, Opening{Kind: "shell"})
 	if err != nil {
 		t.Fatal(err)
@@ -1279,11 +1293,11 @@ func TestNewTabJoinsOpenersProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Record.ProjectID != "sd-616" || b.Record.ProjectID != "" {
+	if a.Record.ProjectID != "ab-616" || b.Record.ProjectID != "" {
 		t.Fatalf("projects = %q, %q", a.Record.ProjectID, b.Record.ProjectID)
 	}
 	c, err := ts.Open(in.Record.ID, Opening{Kind: "shell", Under: true})
-	if err != nil || c.Record.ProjectID != "sd-616" {
+	if err != nil || c.Record.ProjectID != "ab-616" {
 		t.Fatalf("child project = %+v, %v", c, err)
 	}
 }
@@ -1306,12 +1320,12 @@ func TestMoveToProjectTakesSubtree(t *testing.T) {
 		store.TabRecord{ID: "g", Parent: "c1", Order: 3},
 		store.TabRecord{ID: "sib", Order: 4},
 	)
-	got := ts.MoveToProject("s", "sd-616")
+	got := ts.MoveToProject("s", "ab-616")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c1", "c2", "g", "s"}) {
 		t.Fatalf("moved %v", got)
 	}
-	for id, want := range map[string]string{"s": "sd-616", "c1": "sd-616", "c2": "sd-616", "g": "sd-616", "sib": ""} {
+	for id, want := range map[string]string{"s": "ab-616", "c1": "ab-616", "c2": "ab-616", "g": "ab-616", "sib": ""} {
 		if p := ts.Get(id).Record.ProjectID; p != want {
 			t.Errorf("%s is in %q, want %q", id, p, want)
 		}
@@ -1331,12 +1345,12 @@ func TestMoveToProjectLeavesOtherProjects(t *testing.T) {
 		store.TabRecord{ID: "away", Parent: "s", ProjectID: "inout", Order: 2},
 		store.TabRecord{ID: "awaykid", Parent: "away", ProjectID: "inout", Order: 3},
 	)
-	got := ts.MoveToProject("s", "sd-616")
+	got := ts.MoveToProject("s", "ab-616")
 	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"c", "s"}) {
 		t.Fatalf("moved %v", got)
 	}
-	for id, want := range map[string]string{"s": "sd-616", "c": "sd-616", "away": "inout", "awaykid": "inout"} {
+	for id, want := range map[string]string{"s": "ab-616", "c": "ab-616", "away": "inout", "awaykid": "inout"} {
 		if p := ts.Get(id).Record.ProjectID; p != want {
 			t.Errorf("%s is in %q, want %q", id, p, want)
 		}

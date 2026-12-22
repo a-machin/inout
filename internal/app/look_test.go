@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/lipgloss/v2"
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
@@ -134,7 +133,6 @@ func TestLookMain(t *testing.T) {
 	golden(t, h, "main")
 
 	th := theme.Default()
-	pink, blue := lipgloss.Color("#ff7eb6"), lipgloss.Color("#7dcfff")
 	buf := screenOfView(h)
 	// 120 columns has no room for the columns: the terminal takes the
 	// window, its border blue while it has focus, with its title on the
@@ -152,28 +150,26 @@ func TestLookMain(t *testing.T) {
 	wantCell(t, buf, "a key in the bottom bar", x, y, th.Accent, nil)
 	wantCell(t, buf, "its label", x+len("^b "), y, th.Muted, nil)
 
-	// With focus elsewhere the frame takes the tab's repo colour.
+	// With focus elsewhere the frame is as grey as the other blocks.
 	h.m.shell.focus = BlockList // a terminal-only window, where no key can put it
 	buf = screenOfView(h)
-	wantCell(t, buf, "the unfocused frame's corner", 0, 0, pink, nil)
-	h.press("ctrl+b", "3")
-	wantCell(t, screenOfView(h), "the other repo's frame", 0, 0, blue, nil)
+	wantCell(t, buf, "the unfocused frame's corner", 0, 0, th.Border, nil)
 }
 
 func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	h := lookHarness(t)
-	h.m.shell.focus = BlockList // a terminal-only window, where no key can put it
 	h.press("ctrl+b", "3")
+	h.m.shell.focus = BlockList // the key takes the keys to the session
 	buf := screenOfView(h)
-	wantCell(t, buf, "the frame", 0, 0, lipgloss.Color("#7dcfff"), nil)
+	wantCell(t, buf, "the frame", 0, 0, theme.Default().Border, nil)
 	if _, y := at(t, h, "Top level › 日本語のメモ"); y != 0 {
 		t.Errorf("the title is on row %d", y)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(lookTabs),
 		protocol.TabInfo{ID: "x", Name: "new", Kind: "shell", Cwd: "/tmp", Order: 9})})
-	h.m.shell.focus = BlockList // the server's message put it back in the terminal
 	h.press("ctrl+b", "5")
-	wantCell(t, screenOfView(h), "a tab with no repo yet", 0, 0, theme.Default().Muted, nil)
+	h.m.shell.focus = BlockList // the key takes the keys to the session
+	wantCell(t, screenOfView(h), "a tab with no repo yet", 0, 0, theme.Default().Border, nil)
 }
 
 func TestLookKeyPopup(t *testing.T) {
@@ -239,9 +235,9 @@ func TestLookHelp(t *testing.T) {
 }
 
 func TestLookPaletteGrouped(t *testing.T) {
-	h := palWindow(t, "sd", "sd1c")
+	h := palWindow(t, "sd", "ab1c")
 	h.press("ctrl+alt+p")
-	typeText(h, "sd616")
+	typeText(h, "ab616")
 	golden(t, h, "palette-grouped")
 }
 

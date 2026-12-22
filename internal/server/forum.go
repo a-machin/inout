@@ -165,7 +165,7 @@ func (s *Server) wakeWaiting(tab string) {
 	r := records[i]
 	newest := newestOnWorkstream(records, r.Key)
 	for _, p := range posts {
-		if p.From.Tab == tab || p.At < r.Created || pf.has(tab, p.ID, false) || !work.Names(p.Affects, r.Key, newest) {
+		if p.From.Tab == tab || p.At < r.Created || pf.has(tab, p.ID, false) || pf.has(tab, p.ID, true) || !work.Names(p.Affects, r.Key, newest) {
 			continue
 		}
 		claimed := s.claimWake(pf, r, p)
@@ -190,7 +190,7 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	if mayWake(r, p, r.ProjectID, facts) != nil || s.cardFirst(r) || !s.claimStart(r.ID) {
 		return false
 	}
-	pf.mark(r.ID, p.ID, true)
+	pf.markWoken(r.ID, p.ID)
 	return true
 }
 
@@ -205,7 +205,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	text := wakeText(p)
 	release := func() {
 		pf.mu.Lock()
-		pf.unmark(r.ID, p.ID)
+		pf.unmarkWoken(r.ID, p.ID)
 		pf.mu.Unlock()
 		s.setWakeFact(r.ID, func(f *wakeFacts) { f.Starting = false })
 		go s.sendHeld(r.ID)
@@ -434,27 +434,21 @@ func (pf *projectForum) has(tab, post string, woken bool) bool {
 	return slices.Contains(m.Delivered, post)
 }
 
-// mark records that tab was given post, and woken for it when woken: the
-// prompt that woke it says where to read the post, so the hook needn't give
-// it again. pf.mu must be held.
-func (pf *projectForum) mark(tab, post string, woken bool) {
+// markWoken records that tab was woken for post. It isn't given it yet: the
+// hook of the prompt that wakes it does that. pf.mu must be held.
+func (pf *projectForum) markWoken(tab, post string) {
 	m := pf.marksOf(tab)
-	if !slices.Contains(m.Delivered, post) {
-		m.Delivered = append(m.Delivered, post)
-	}
-	if woken && !slices.Contains(m.Woken, post) {
+	if !slices.Contains(m.Woken, post) {
 		m.Woken = append(m.Woken, post)
 	}
 	pf.save()
 }
 
-// unmark takes back mark: tab wasn't given post after all. pf.mu must be
-// held.
-func (pf *projectForum) unmark(tab, post string) {
+// unmarkWoken takes back markWoken: nothing was typed after all. A hook that
+// gave tab the post meanwhile still counts. pf.mu must be held.
+func (pf *projectForum) unmarkWoken(tab, post string) {
 	m := pf.marksOf(tab)
-	other := func(id string) bool { return id == post }
-	m.Delivered = slices.DeleteFunc(m.Delivered, other)
-	m.Woken = slices.DeleteFunc(m.Woken, other)
+	m.Woken = slices.DeleteFunc(m.Woken, func(id string) bool { return id == post })
 	pf.save()
 }
 
@@ -480,8 +474,10 @@ func (pf *projectForum) save() {
 	}
 }
 
-// wakeText is the prompt typed into a session to wake it for p: who wrote
-// it, its kind and first line, and how to read the rest.
+// wakeText is the prompt typed into a session to wake it for p: who wrote it,
+// its kind and first line. The prompt's hook gives Claude the whole post, as
+// a call to read it costs a session with a long conversation far more than
+// the post does; how to read it is there for when the hook couldn't.
 func wakeText(p work.Post) string {
 	from := p.From.Name()
 	if from == "A" {
@@ -495,7 +491,7 @@ func wakeText(p work.Post) string {
 	} else if strings.HasSuffix(first, "?") || strings.HasSuffix(first, "!") {
 		end = ""
 	}
-	return fmt.Sprintf("New forum post for you from %s, %s: %s%s Read it with %s and carry on.", from, p.Kind, first, end, work.ReadFrom(p.ID))
+	return fmt.Sprintf("New forum post for you from %s, %s: %s%s The post comes with this message, so carry on from it. If it isn't there, read it with %s.", from, p.Kind, first, end, work.ReadFrom(p.ID))
 }
 
 // projectRecords is the records of the tabs in project.

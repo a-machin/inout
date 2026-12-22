@@ -149,7 +149,7 @@ func (b *everythingBlock) rows(m *Model) []evRow {
 			right: m.keySegs(keys.Action(m.decisionsCommand())),
 		})
 	}
-	if n := m.notesUnread(); n > 0 {
+	if n := m.notesUnread(); n > 0 && !m.topShown() {
 		text := strconv.Itoa(n) + " new notifications"
 		if n == 1 {
 			text = "1 new notification"
@@ -212,7 +212,7 @@ func (m *Model) waitingSessions() []waitingSession {
 			if t.State == "needs_you" {
 				s.glyph = "●"
 			}
-			if at := waitingSince(t); s.since == 0 || at < s.since {
+			if at := waitingSince(t); at != 0 && (s.since == 0 || at < s.since) {
 				s.since = at
 			}
 		}
@@ -250,7 +250,7 @@ func (m *Model) isHarness(t protocol.TabInfo) bool {
 
 // nameAndProject is "name · project" in w cells: the project gives way
 // first, down to its first least letters as the boards have it
-// ("paas-cod"), then the name.
+// ("book-clu"), then the name.
 func nameAndProject(name, project string, w, least int) string {
 	if over := ansi.StringWidth(name+" · "+project) - w; over > 0 {
 		pw := ansi.StringWidth(project)

@@ -109,7 +109,20 @@ const (
 	// TypeReopen reopens a recently closed tab: the one whose old id is
 	// Tab, or with no Tab, the one at Index (0 the newest). The server
 	// moves the window to it, or says in a toast that there is none.
+	//
+	// With Session it opens that Claude conversation instead, which a found
+	// row names: the tab already in it, else a tab resuming it.
 	TypeReopen = "reopen"
+	// TypeFind asks for the sessions, open or closed, whose name, project or
+	// conversation has every word of Text. Kind "open" or "closed" asks for
+	// those only, and "closed" with no Text for the last closed. The server
+	// answers the window that asked, and no other, with the same ID and
+	// Found, best first; Reading says it hasn't read every conversation yet.
+	// A newer ask replaces one still waiting. With Open the palette has just
+	// opened: the server reads what conversations have gained, and answers
+	// the window's last ask again if that finds more. Only sent to a server
+	// whose welcome has TakesFind.
+	TypeFind = "find"
 	// TypeClosedTabs asks for the recently closed tabs (ID pairs the
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
@@ -235,7 +248,8 @@ const (
 	// tab Tab in it, in the window that went: Focused is where to.
 	TypeSpaceHide = "space-hide"
 	// TypeUncover asks a window that is on tab Tab already to close the float
-	// over it, as going to it from another tab does. One A is typing in stays.
+	// over it, as going to it from another tab does. One A is typing in stays,
+	// but with Input, when A asked for it from the float.
 	TypeUncover = "uncover"
 	// TypeOpenSpace asks a window showing tab Tab to open plugin space
 	// Space (its id) over it, as if A had asked there: a program running in
@@ -331,6 +345,8 @@ type Message struct {
 	Build string `json:"build,omitempty"`
 	// TakesActive, in welcome, says the server understands active messages.
 	TakesActive bool `json:"takesActive,omitempty"`
+	// TakesFind, in welcome, says the server understands find messages.
+	TakesFind bool `json:"takesFind,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -485,6 +501,11 @@ type Message struct {
 	// recently closed tabs, newest first.
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
+	// Session, in reopen, is the Claude conversation to open.
+	Session string `json:"session,omitempty"`
+	// find: the sessions found.
+	Found   []FoundSession `json:"found,omitempty"`
+	Reading bool           `json:"reading,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
@@ -501,6 +522,9 @@ type Message struct {
 	// WantsMouse says the program tracks the mouse (DECSET 1000, 1002 or
 	// 1003), so the window sends it presses.
 	WantsMouse bool `json:"wantsMouse,omitempty"`
+	// WantsMotion says it asked for all of the pointer's moves (1003), so
+	// the window sends it those with no button held too.
+	WantsMotion bool `json:"wantsMotion,omitempty"`
 	// History is the lines of history held above the screen and Dropped
 	// the lines that have left the top of it, read with the screen, so the
 	// screen's first row is line Dropped+History. Dropped is also in a
@@ -625,6 +649,10 @@ type TabInfo struct {
 	// arguments joined with spaces: the command a shell is running, or the
 	// tab's own program.
 	Command string `json:"command,omitempty"`
+	// RanBefore is what last ran in a shell before its program was lost and
+	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
+	// out), until something else runs in it.
+	RanBefore string `json:"ranBefore,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
@@ -742,6 +770,27 @@ type Improve struct {
 	Error   string   `json:"error,omitempty"`
 }
 
+// FoundSession is a session that find found: Tab is its tab while it's open,
+// Closed the id its tab had if it's closed (neither for a conversation its tab
+// has left), and Session its Claude conversation ("" for a shell). Name, Key,
+// Title, RoleLabel and ProjectID are as in TabInfo. Line is the message that
+// matched, cut round the match ("" when only the name or project did), said by
+// Claude or else by A. At is when it was said, else when the session last had
+// anything said, else when its tab closed (unix milliseconds).
+type FoundSession struct {
+	Tab       string `json:"tab,omitempty"`
+	Closed    string `json:"closed,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Name      string `json:"name"`
+	Key       string `json:"key,omitempty"`
+	Title     string `json:"title,omitempty"`
+	RoleLabel string `json:"roleLabel,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Line      string `json:"line,omitempty"`
+	Claude    bool   `json:"claude,omitempty"`
+	At        int64  `json:"at,omitempty"`
+}
+
 // RecordDetail is what InOut's own summary of a session says that the tabs
 // list doesn't carry: every plan step with its note, the links, what was
 // decided and the details, and an Ask's question.
@@ -853,6 +902,9 @@ type Attention struct {
 	// Mark is the source's own glyph on the tab's row: ✦ for the agent, and
 	// whatever the plugin asked for.
 	Mark string `json:"mark,omitempty"`
+	// At is when a plugin first called for A here (unix seconds). The agent's
+	// is LookAt.
+	At int64 `json:"at,omitempty"`
 }
 
 // NeedsAttention reports whether the tab waits on A: its Claude needs them,
@@ -890,6 +942,8 @@ type ClosedTab struct {
 	At    int64  `json:"at"`
 
 	Reason string `json:"reason,omitempty"`
+	// LastRan is what last ran in it, for a shell, as TabInfo.RanBefore is.
+	LastRan string `json:"lastRan,omitempty"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the
@@ -1075,7 +1129,8 @@ const (
 )
 
 // MouseEvent is a press, motion or release for a tab's program. X and Y are
-// the cell in the program's screen, 0-based from its top left.
+// the cell in the program's screen, 0-based from its top left. Motion with no
+// button outside the screen says the pointer has left it.
 type MouseEvent struct {
 	X      int    `json:"x"`
 	Y      int    `json:"y"`

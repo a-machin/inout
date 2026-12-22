@@ -9,7 +9,7 @@
 │                              ││                                   ││                                                                                                                                 │
 │ Tell the harness what you're ││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
 │ working on ("I want to do    ││                                   ││              │ HELP · every key                                                                                 │               │
-│ SD-901") and it makes one.   ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
+│ AB-901") and it makes one.   ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │                              ││                                   ││              │ MOVING BETWEEN BLOCKS                                                                            │               │
 │                              ││                                   ││              │ ctrl+shift+h j k l / arrows   the block in that direction                                        │               │
 │                              ││                                   ││              │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │               │
@@ -28,10 +28,10 @@
 │                              ││                                   ││              │ enter / click                 open                                                               │               │
 │                              ││                                   ││              │ enter / space / za            fold a group                                                       │               │
 │                              ││                                   ││              │ 1-9                           that project or session                                            │               │
-│                              ││                                   ││              │ /                             search                                                             │               │
-│                              ││                                   ││              │ n                             new project                                                        │               │
-│                              ││                                   ││              │ m a x r                       move, archive, close, rename                                       │               │
-│                              ││                                   ││              │ u                             restore (Archived)                                                 │               │
+│                              │╰───────────────────────────────────╯│              │ /                             search                                                             │               │
+│                              │╭ SESSION ──────────────────────────╮│              │ n                             new project                                                        │               │
+│                              ││ 1 zsh · shell                     ││              │ m a x r                       move, archive, close, rename                                       │               │
+│                              ││ ~/inout                           ││              │ u                             restore (Archived)                                                 │               │
 │                              ││                                   ││              │ J K                           move a session                                                     │               │
 │                              ││                                   ││              │ o                             Claude's record                                                    │               │
 │                              ││                                   ││              │ tab / shift+tab               links in Claude's record                                           │               │
@@ -39,10 +39,10 @@
 │                              ││                                   ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              │╰───────────────────────────────────╯│                                                                                                                                 │
-│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ 1 zsh · shell                     ││                                                                                                                                 │
-│                              ││ ~/inout                           ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │

@@ -158,7 +158,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab, msg.Focused)
 	case protocol.TypeUncover:
-		m.uncovered(msg.Tab)
+		m.uncovered(msg.Tab, msg.Input)
 	case protocol.TypeShell:
 		m.shellFromServer(msg.Tab)
 	case protocol.TypeEscUsed:
@@ -181,6 +181,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.historyReply(msg)
 	case protocol.TypeImprove:
 		m.improveArrived(msg)
+	case protocol.TypeFind:
+		m.historyFound(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:
@@ -268,6 +270,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.keepFlags(old)
 	m.sidesListed()
 	m.projectMoved(was, old)
 	m.tabs = tabsOf(m.allTabs, m.project)

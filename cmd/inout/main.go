@@ -156,7 +156,7 @@ func runApp() error {
 		needsYou = c.NeedsYou()
 	}
 	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState(), SettingsFile: paths.Settings()})
-	_, err = tea.NewProgram(m).Run()
+	_, err = tea.NewProgram(m, tea.WithFilter(app.Filter)).Run()
 	return err
 }
 

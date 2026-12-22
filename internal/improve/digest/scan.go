@@ -366,10 +366,25 @@ func (s *scanner) user() {
 			text = append(text, b.Text)
 		}
 	}
-	if results || side || bool(s.rec.IsMeta || s.rec.IsSynthetic || s.rec.IsCompactSummary) || fromElsewhere(s.rec.Origin) {
+	if results || side || s.rec.notAsh() {
 		return
 	}
 	s.typed(strings.Join(text, "\n"))
+}
+
+// notAsh reports whether a user record says it isn't something Ash typed.
+func (l *line) notAsh() bool {
+	return bool(l.IsMeta || l.IsSynthetic || l.IsCompactSummary) || fromElsewhere(l.Origin)
+}
+
+// ownWords is what Ash typed of a message's text: without what Claude Code
+// put in it, and "" when all of it is Claude Code's or InOut's.
+func ownWords(text string) string {
+	text = strings.TrimSpace(reminders.ReplaceAllString(text, ""))
+	if notTyped.MatchString(text) && !strings.HasPrefix(text, pastedTag) {
+		return ""
+	}
+	return text
 }
 
 func fromElsewhere(o origin) bool { return o.Kind == "peer" || o.Kind == "task-notification" }
@@ -404,8 +419,7 @@ func (s *scanner) result(b block) {
 // typed is a message Ash may have typed.
 func (s *scanner) typed(text string) {
 	s.own(text)
-	text = strings.TrimSpace(reminders.ReplaceAllString(text, ""))
-	if text == "" || notTyped.MatchString(text) && !strings.HasPrefix(text, pastedTag) {
+	if text = ownWords(text); text == "" {
 		return
 	}
 	s.emit(typed, "typed", "", text)
@@ -435,7 +449,7 @@ func (s *scanner) attachment() {
 	a := s.rec.Attachment
 	switch a.Type {
 	case "queued_command":
-		if s.subagent || bool(s.rec.IsSidechain || s.rec.IsMeta || a.IsMeta) || fromElsewhere(a.Origin) || fromElsewhere(s.rec.Origin) {
+		if s.subagent || s.rec.queuedElsewhere() {
 			return
 		}
 		switch a.CommandMode {
@@ -456,4 +470,11 @@ func (s *scanner) attachment() {
 		}
 		s.emit(hookError, "hook", hookLabel(a.HookName, did, run), "")
 	}
+}
+
+// queuedElsewhere reports whether a message queued while Claude worked came
+// from anyone but Ash.
+func (l *line) queuedElsewhere() bool {
+	a := &l.Attachment
+	return bool(l.IsSidechain || l.IsMeta || a.IsMeta) || fromElsewhere(a.Origin) || fromElsewhere(l.Origin)
 }

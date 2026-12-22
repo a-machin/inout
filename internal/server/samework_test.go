@@ -18,7 +18,7 @@ func TestSameWork(t *testing.T) {
 	}{
 		{"same first two words", "InOut redesign implementation", "", []work.Project{live}, live.ID},
 		{"different second word", "InOut plugins", "", []work.Project{live}, ""},
-		{"same ticket, any case", "sd-616", "sd-616", []work.Project{{ID: "a", Name: "SD-616 Session policy", Ticket: "SD-616"}}, "a"},
+		{"same ticket, any case", "ab-616", "ab-616", []work.Project{{ID: "a", Name: "AB-616 Session policy", Ticket: "AB-616"}}, "a"},
 		{"archived 10 days ago", "InOut redesign implementation", "", []work.Project{{ID: "b", Name: live.Name, Archived: true, ArchivedAt: days(10)}}, "b"},
 		{"archived 40 days ago", "InOut redesign implementation", "", []work.Project{{ID: "b", Name: live.Name, Archived: true, ArchivedAt: days(40)}}, ""},
 		{"archived with no date", "InOut redesign implementation", "", []work.Project{{ID: "b", Name: live.Name, Archived: true}}, ""},

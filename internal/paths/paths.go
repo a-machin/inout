@@ -97,9 +97,16 @@ func Notifications() string { return filepath.Join(StateDir(), "notifications.js
 // Closed is the recently closed tabs, newest first, for reopening.
 func Closed() string { return filepath.Join(StateDir(), "closed.json") }
 
+// PluginCalls is when each plugin began calling for the user on each tab.
+func PluginCalls() string { return filepath.Join(StateDir(), "plugin-calls.json") }
+
 // TabRecord is the permanent record of tabs: a line for each that opened,
 // changed or closed.
 func TabRecord() string { return filepath.Join(StateDir(), "tab-record.jsonl") }
+
+// Search is the folder with what was said in InOut's sessions, for the
+// palette to search.
+func Search() string { return filepath.Join(StateDir(), "search") }
 
 // TabCopies is the folder with the dated copies of tabs.json.
 func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }

@@ -9,8 +9,8 @@
 │ J K     step projects     r    rename             arrows  focus a block  │   │
 │ o ⇧tab  switch, last      X    clear notes        [       copy mode      │   │
 │ ? ,     help, settings    m    move to project    z       zoom           │   │
-│ d       detach            < >  move up, down      I       improvements   │   │
-│ Q       quit              L    reload                                    │   │
+│ d Q     detach, quit      < >  move up, down                             │   │
+│ I       improvements      L    reload                                    │   │
 │ PROJECT                   H    closed tabs                               │   │
 │ S       project harness   u    reopen closed                             │   │
 │ e       notes             R    record                                    │   │

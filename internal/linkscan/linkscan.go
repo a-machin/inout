@@ -144,13 +144,15 @@ func Classify(rawURL string) Kind {
 }
 
 // prParts returns the repository path and the number label (#41 or !12)
-// when u is a GitHub pull request or GitLab merge request.
+// when u is a GitHub pull request or GitLab merge request. Both are
+// recognised on any host, so GitHub Enterprise and self-hosted GitLab
+// count too: owner/repo/pull/41 is GitHub's shape wherever it's served.
 func prParts(u *url.URL) (repo, num string, ok bool) {
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	if i := indexOf(parts, "-"); i >= 2 && i+2 < len(parts) && parts[i+1] == "merge_requests" && isNumber(parts[i+2]) {
 		return strings.Join(parts[:i], "/"), "!" + parts[i+2], true
 	}
-	if u.Hostname() == "github.com" && len(parts) >= 4 && parts[2] == "pull" && isNumber(parts[3]) {
+	if len(parts) >= 4 && parts[2] == "pull" && isNumber(parts[3]) {
 		return parts[0] + "/" + parts[1], "#" + parts[3], true
 	}
 	return "", "", false

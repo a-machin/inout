@@ -43,7 +43,7 @@ func boardCall(t *testing.T, srv *Server, op, caller string, args, out any) stri
 	return ""
 }
 
-// boardTab is a tab in sd-616 with Kind "board".
+// boardTab is a tab in ab-616 with Kind "board".
 func boardTab(t *testing.T, ts *Tabs, dir string) string {
 	t.Helper()
 	id, _ := sessionTab(t, ts, dir, "", claude.Done)
@@ -179,7 +179,7 @@ func TestBoardTopLevelRefused(t *testing.T) {
 func TestBoardCountsInProjectInfos(t *testing.T) {
 	srv, ts, ids, _ := projectWindow(t)
 	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Key = "1B2"; return true })
-	if got := forumInfoOf(t, srv, ts, "sd-616"); got.BoardTodo != 0 || got.BoardDoing != 0 {
+	if got := forumInfoOf(t, srv, ts, "ab-616"); got.BoardTodo != 0 || got.BoardDoing != 0 {
 		t.Fatalf("an empty board: %+v", got)
 	}
 	for _, title := range []string{"one", "two"} {
@@ -187,33 +187,33 @@ func TestBoardCountsInProjectInfos(t *testing.T) {
 			t.Fatal(fail)
 		}
 	}
-	if got := forumInfoOf(t, srv, ts, "sd-616"); got.BoardTodo != 2 || got.BoardDoing != 0 {
+	if got := forumInfoOf(t, srv, ts, "ab-616"); got.BoardTodo != 2 || got.BoardDoing != 0 {
 		t.Fatalf("after two adds: %+v", got)
 	}
 	if fail := boardCall(t, srv, "board-update", ids["a2"], map[string]any{"id": "b1", "column": "doing"}, nil); fail != "" {
 		t.Fatal(fail)
 	}
-	if got := forumInfoOf(t, srv, ts, "sd-616"); got.BoardTodo != 1 || got.BoardDoing != 1 {
+	if got := forumInfoOf(t, srv, ts, "ab-616"); got.BoardTodo != 1 || got.BoardDoing != 1 {
 		t.Fatalf("after a move: %+v", got)
 	}
-	if other := forumInfoOf(t, srv, ts, "sd-700"); other.BoardTodo != 0 || other.BoardDoing != 0 {
+	if other := forumInfoOf(t, srv, ts, "ab-700"); other.BoardTodo != 0 || other.BoardDoing != 0 {
 		t.Fatalf("another project: %+v", other)
 	}
-	b, err := srv.boardFor("sd-616")
+	b, err := srv.boardFor("ab-616")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srv.refreshBoardFacts("sd-616", false) {
+	if srv.refreshBoardFacts("ab-616", false) {
 		t.Fatal("a check with nothing new said it changed")
 	}
 	// Another process writing the file is noticed by the periodic check.
 	if _, err := b.Add(board.Card{Title: "from elsewhere"}, srv.clock()); err != nil {
 		t.Fatal(err)
 	}
-	if !srv.refreshBoardFacts("sd-616", false) {
+	if !srv.refreshBoardFacts("ab-616", false) {
 		t.Fatal("a card written by another process wasn't noticed")
 	}
-	if got := forumInfoOf(t, srv, ts, "sd-616"); got.BoardTodo != 2 {
+	if got := forumInfoOf(t, srv, ts, "ab-616"); got.BoardTodo != 2 {
 		t.Fatalf("after an outside card: %+v", got)
 	}
 }
@@ -369,7 +369,7 @@ func TestBoardAddResendsTabs(t *testing.T) {
 		c.next("the history reply", func(m protocol.Message) bool {
 			if m.Type == protocol.TypeTabs {
 				for _, p := range m.Projects {
-					told = told || p.ID == "sd-616" && p.BoardTodo == n
+					told = told || p.ID == "ab-616" && p.BoardTodo == n
 				}
 			}
 			return m.Type == protocol.TypeHistory && m.ID == ask
@@ -389,7 +389,7 @@ const (
 	sentDraft     = "You've started typing to the main agent, so nothing was sent."
 )
 
-// mainTab is sd-616's main agent.
+// mainTab is ab-616's main agent.
 func mainTab(t *testing.T, ts *Tabs, dir string, state claude.State) (string, string) {
 	t.Helper()
 	return sessionTab(t, ts, dir, "main", state)
@@ -605,7 +605,7 @@ func TestSendRefusesShell(t *testing.T) {
 	}
 }
 
-// claudeInShell is a Claude tab in sd-616 with key whose program is a shell,
+// claudeInShell is a Claude tab in ab-616 with key whose program is a shell,
 // and whose Claude, done, was typed into it: cat, writing to the file it
 // returns. It also gives that Claude's pid.
 func claudeInShell(t *testing.T, ts *Tabs, dir, key string) (id string, pid int, out string) {
@@ -1003,6 +1003,9 @@ func TestSendAsAClearSettles(t *testing.T) {
 // the clear and asks for permission at any moment, so main isn't sent a card:
 // not one sent then, nor one that waited.
 func TestClearCountsOnlyAfterAQuietStop(t *testing.T) {
+	was := clearSettle
+	clearSettle = 300 * time.Millisecond // the nothing that happens is waited for ten times
+	t.Cleanup(func() { clearSettle = was })
 	stopped := claude.Event{Name: "Stop"}
 	running := claude.Event{Name: "Stop", Running: 1}
 	prompt := claude.Event{Name: "UserPromptSubmit", Prompt: "go"}
@@ -1577,7 +1580,7 @@ func TestHeldCardsGoToANewMain(t *testing.T) {
 // Archiving a project drops its held cards.
 func TestArchivingDropsHeldCards(t *testing.T) {
 	srv, ts, tab, main, _ := heldServer(t)
-	if _, err := srv.work.Create("SD-616", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})

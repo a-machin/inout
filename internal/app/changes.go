@@ -26,11 +26,13 @@ import (
 const (
 	// splitFrom is the narrowest page that shows a patch in two columns.
 	splitFrom = 90
-	// gitWait is how long git may take over a checkout's status.
-	gitWait = 2 * time.Second
 	// maxUnrecorded is the most lines of git's status listed.
 	maxUnrecorded = 200
 )
+
+// gitWait is how long git may take over a checkout's status. The page shows
+// nothing until then, so it's short. Tests give it longer.
+var gitWait = 2 * time.Second
 
 // changeEntry is one recorded edit.
 type changeEntry struct {
@@ -54,6 +56,7 @@ type changesState struct {
 // changesFloat is the page in the float slot.
 type changesFloat struct {
 	project     string
+	from        *catchupBehind // where esc goes back to, nil for what's under it
 	cancel      context.CancelFunc
 	busy        bool
 	unavailable bool
@@ -88,6 +91,38 @@ func (msg changesLoaded) apply() {
 func (m *Model) openChanges(project string) tea.Cmd {
 	f := &changesFloat{project: project}
 	return tea.Batch(m.OpenFloat(f), f.load(m))
+}
+
+// goToChanges goes to project and shows its Changes page, so column 2 marks
+// that project's row. A already there stays on the session they're on.
+func (m *Model) goToChanges(project string) tea.Cmd {
+	cmd := m.openChanges(project)
+	if project != m.viewed() || m.shell.scope != ScopeProject {
+		m.beneath(func() { cmd = tea.Batch(cmd, m.toProject(project)) })
+	}
+	return cmd
+}
+
+// catchupBehind is Catch me up as Changes was opened from it: the page, and the
+// tab and scope under it.
+type catchupBehind struct {
+	page  *catchupPage
+	tab   string
+	scope Scope
+}
+
+// back puts the page back up, over the tab it was over.
+func (c *catchupBehind) back(m *Model) {
+	m.swapFloat(c.page)
+	if c.tab == "" || c.tab == m.focused || !m.isTab(c.tab) {
+		return
+	}
+	m.beneath(func() {
+		m.shell.scope = c.scope
+		m.goToTab(c.tab)
+		m.refocus()
+		m.selectionMoved()
+	})
 }
 
 // state is what the page keeps for its project.
@@ -478,6 +513,10 @@ func (f *changesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	at := f.picked(m, shown)
 	switch key {
 	case "esc", "q":
+		if f.from != nil {
+			f.from.back(m)
+			return true, nil
+		}
 		return true, m.CloseFloat()
 	case "enter":
 		f.toggle(m)

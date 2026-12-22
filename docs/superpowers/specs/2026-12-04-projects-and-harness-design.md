@@ -6,14 +6,14 @@ It started from the AWS agent harness demo (write-up: https://claude.ai/artifact
 
 ## Why
 
-A runs most of their work as workstreams: a planning session splits a piece of work with the planning-workstreams skill, writes a prompt per workstream into `.superpowers/<slug>/`, and A starts each one by hand (`claude -n "1B1 Expired sign-in"`), checks on each, passes things between them, and answers each one's questions on its own tab. On 4 December InOut had 31 tabs in one flat bar, sorted only by name prefixes A typed ("SD-616 ·", "Dev Env ·").
+A runs most of their work as workstreams: a planning session splits a piece of work with the planning-workstreams skill, writes a prompt per workstream into `.superpowers/<slug>/`, and A starts each one by hand (`claude -n "1B1 Expired sign-in"`), checks on each, passes things between them, and answers each one's questions on its own tab. On 4 December InOut had 31 tabs in one flat bar, sorted only by name prefixes A typed ("AB-616 ·", "Dev Env ·").
 
 A wants InOut to do that work instead (4 December): you say what you want to work on, InOut makes a project for it, and an agent works out how big it is and starts the right sessions with the right tools. This replaces the planning-workstreams and run-workstream skills as A's way of planning; it isn't a feature beside them.
 
 ## Goals
 
-- A says "I want to do SD-901" to the harness and gets a project with the right sessions running, without writing a prompt file or starting a session by hand.
-- A big piece of work (SD-616's next part) runs as a project whose main agent plans the split with A and starts each workstream under itself.
+- A says "I want to do AB-901" to the harness and gets a project with the right sessions running, without writing a prompt file or starting a session by hand.
+- A big piece of work (AB-616's next part) runs as a project whose main agent plans the split with A and starts each workstream under itself.
 - Everything on screen is scoped to where A is: the top level or one project.
 - One tree of every project and session, which A can move through with the keyboard or mouse and go into.
 - Sessions in a project tell each other what they've decided and changed, and a change reaches the session that has to act on it without A passing it on.
@@ -66,7 +66,7 @@ Also Claude's calls in this design, for A to check while reading (each says "my 
 
 | Word | Means |
 | --- | --- |
-| Project | A piece of work A launched, with its own folder and tree. "SD-616", "Dev Env", "SD-901" |
+| Project | A piece of work A launched, with its own folder and tree. "AB-616", "Dev Env", "AB-901" |
 | Top level | Where A is when not in a project. Holds the harness and loose tabs (an odd shell to run a command) |
 | Repo | What InOut called "project" until now: a tab's git root, which sets its colour. Renamed in the UI and code so "project" means one thing |
 | Session | A Claude tab. Shells and other tabs sit in the tree too, under the session that opened them |
@@ -83,7 +83,7 @@ Also Claude's calls in this design, for A to check while reading (each says "my 
  ├─ Harness (role: harness) ── its own folder, memory.md, past conversations
  ├─ zsh (loose tab)
  │
- ├─ Project SD-616 ── ~/.local/share/inout/projects/sd-616/
+ ├─ Project AB-616 ── ~/.local/share/inout/projects/ab-616/
  │   ├─ Forum (pinned first, reads forum.jsonl)
  │   ├─ Main agent (role: planner) ── writes plan.md, common.md, briefs/
  │   │   ├─ 1B1 Expired sign-in (role: builder)
@@ -91,8 +91,8 @@ Also Claude's calls in this design, for A to check while reading (each says "my 
  │   │   ├─ 1C1 Session policy (role: builder)
  │   │   └─ 1D1 Runbook (role: writer)
  │
- └─ Project SD-901 ── one session
-     └─ SD-901 Reply to partner (role: writer)
+ └─ Project AB-901 ── one session
+     └─ AB-901 Reply to partner (role: writer)
 
  Server: projects store, tab records (project, parent, role, key), forum store,
          wake rule, harness freshness. Sends the tree to windows.
@@ -124,11 +124,11 @@ The file names are my call, kept close to the skill's so A and the planner role 
 
 **Membership.** Each tab record gets a `ProjectID` (empty at the top level). A new tab joins the project of the tab it was opened from, whether A opened it or Claude did (d28). A tab can be moved into another project or to the top level from the tab bar (`m` on the highlighted tab, then a picker of projects), by dragging it onto a project on the home page, or by asking the harness. Moving a session moves the tabs under it with it.
 
-**Repos.** A project can hold tabs from any repos. The colour per tab stays the repo's colour, so SD-616's control-plane tabs and Dev Env's claude-decisions tab look different within one tree.
+**Repos.** A project can hold tabs from any repos. The colour per tab stays the repo's colour, so AB-616's kitchen-timer tabs and Dev Env's claude-decisions tab look different within one tree.
 
 **Archiving.** A project whose work is done is archived from the home page (`a`) or by the harness: its tabs close (asking first, as closing does today), its folder stays, and it moves to an "Archived" fold at the bottom of the home page.
 
-**On upgrade.** My call: each group Claude named with `new_tab` (the `Group` field, "InOut" today) becomes a project with those tabs, with no main agent; every other tab starts at the top level. A sorts the rest by moving tabs or asking the harness ("put the SD-616 tabs in a project"). `group` stays on `new_tab` and `update_tab` as a label inside a project and stops making groups.
+**On upgrade.** My call: each group Claude named with `new_tab` (the `Group` field, "InOut" today) becomes a project with those tabs, with no main agent; every other tab starts at the top level. A sorts the rest by moving tabs or asking the harness ("put the AB-616 tabs in a project"). `group` stays on `new_tab` and `update_tab` as a label inside a project and stops making groups.
 
 ## The session tree
 
@@ -175,14 +175,14 @@ The harness is a Claude tab at the top level, in the `harness` role, with its ow
 **Where A sees it** (fully integrated, d41). My call on the frame: the top bar the plugins work adds (one row across the top, `plugins-topbar`, with notification, needs-you and plugin counts on the right) gains, on its left, where A is and how to reach the harness. One row, not a second one:
 
 ```
- ◆ SD-616 › 1B1 Expired sign-in                    ● 2 waiting   ␣ ask the harness
+ ◆ AB-616 › 1B1 Expired sign-in                    ● 2 waiting   ␣ ask the harness
 ```
 
 Prefix then `space` drops the harness down from the top centre over whatever A is on, as the mockup's harness board option B shows: the harness's own terminal, about 80% wide and 60% high, with nothing dimmed behind it. Prefix then `space` again, or `esc` twice, puts it away. It's also the first row of the top level in the tab bar and on the home page, so it can be gone to like any tab.
 
 **Fresh, with memory** (d29). When A opens the harness and it has been idle for `harness.freshAfterMinutes` (30 by default) or was closed, InOut ends the Claude in the harness tab and starts a new one in the same tab. The `harness` role tells it to read `memory.md` in its folder first, and after each turn to add what A asked, what it did and anything to keep an eye on, keeping the file under about 200 lines by folding old days into a line each. While A is going back and forth it stays one session. `harness_history` searches its earlier conversations' transcripts when the memory doesn't have the detail.
 
-**What it does.** Answers "what's going on" questions by reading InOut's state through its tools, never by remembering it: which projects exist, each one's tree with states, what each session is waiting on, the forum's recent posts, and each session's record from the decisions mod or plugin where one exists (title, summary, now line). Starts work (d30): A says what they want to work on, it sizes it, makes the project, picks or writes the roles and starts the sessions, and says in one line what it did ("Made SD-901 with one writer session drafting the reply. Say if you want it planned as workstreams."). Takes A places: `goto_tab`, which switches A's window and its project. Moves tabs between projects when asked.
+**What it does.** Answers "what's going on" questions by reading InOut's state through its tools, never by remembering it: which projects exist, each one's tree with states, what each session is waiting on, the forum's recent posts, and each session's record from the decisions mod or plugin where one exists (title, summary, now line). Starts work (d30): A says what they want to work on, it sizes it, makes the project, picks or writes the roles and starts the sessions, and says in one line what it did ("Made AB-901 with one writer session drafting the reply. Say if you want it planned as workstreams."). Takes A places: `goto_tab`, which switches A's window and its project. Moves tabs between projects when asked.
 
 Each of its calls on A's behalf (a project's shape, a new role) is a decision recorded as Claude's call through the decisions mod's `decisions_add` with `section: claudes-call`, so it shows up today in the pane and later in the Claude's calls list.
 
@@ -214,7 +214,7 @@ A project's forum is `forum.jsonl` in its folder: one JSON object per line, appe
 
 **Who a post names.** A main agent's key is `main`, so a workstream finishing posts `status` with `affects: ["main"]`. A key without a session number (`1B`) names the newest open session on that workstream (`1B2` once it has taken over from `1B1`); a key with one (`1B1`) names only that session. `all` reaches every working session through the hook but wakes nobody, so sessions that have finished for good aren't started again by every announcement.
 
-**Reaching a working session.** My call: `inout hook` adds new posts that affect a session (or `all`) to its context, on `UserPromptSubmit` and on `PostToolUse`, once each, as `additionalContext` ("New in the SD-616 forum: 1C1 Session policy, contract: ..."). The hook asks the server with a short timeout, so a slow server never holds Claude up. A post longer than about 40 lines goes in as its first lines and the post id, to read in full with `forum_read`.
+**Reaching a working session.** My call: `inout hook` adds new posts that affect a session (or `all`) to its context, on `UserPromptSubmit` and on `PostToolUse`, once each, as `additionalContext` ("New in the AB-616 forum: 1C1 Session policy, contract: ..."). The hook asks the server with a short timeout, so a slow server never holds Claude up. A post longer than about 40 lines goes in as its first lines and the post id, to read in full with `forum_read`.
 
 **Waking a stopped session** (d39). When a post names a workstream, the server looks at each session in the project with that key:
 

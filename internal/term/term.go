@@ -333,7 +333,10 @@ func (t *Term) WantsMouse() bool {
 // the mouse, and motion only as its mode asks: 1000 takes none, 1002 only
 // with a button held, 1003 all of it. x/vt knows whether to report but not
 // which motion, and its reports without the SGR encoding (1006) are wrong
-// for releases and for cells past column 95, so those are written here.
+// for releases and for cells past column 95, so those are written here. A cell
+// off the screen is taken as the nearest on it, but for motion with no button,
+// which goes past the last column and row: that's how a program hears that the
+// pointer has left it.
 func (t *Term) Mouse(e protocol.MouseEvent) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -343,6 +346,9 @@ func (t *Term) Mouse(e protocol.MouseEvent) {
 	// A window sends cells on the screen, but one below 0 would be a control
 	// byte in the old encoding: typed, not clicked.
 	x, y := max(min(e.X, t.emu.Width()-1), 0), max(min(e.Y, t.emu.Height()-1), 0)
+	if e.Kind == protocol.MouseMotion && e.Button == 0 && (x != e.X || y != e.Y) {
+		x, y = t.emu.Width(), t.emu.Height()
+	}
 	m := uv.Mouse{X: x, Y: y, Button: uv.MouseButton(e.Button), Mod: uv.KeyMod(e.Mod)}
 	var ev uv.MouseEvent
 	switch e.Kind {
@@ -394,8 +400,9 @@ type View struct {
 	CursorHidden bool
 	WantsWheel   bool
 	WantsMouse   bool
-	History      int // lines of history held above the screen
-	Dropped      int // lines that have left the top of the history
+	WantsMotion  bool // with no button held too
+	History      int  // lines of history held above the screen
+	Dropped      int  // lines that have left the top of the history
 }
 
 // View reads the screen, the cursor, the mouse modes and the history's
@@ -406,7 +413,7 @@ func (t *Term) View() View {
 	lines, cursor, hidden := t.screen()
 	sb := t.emu.Scrollback()
 	return View{Lines: lines, Cursor: cursor, CursorHidden: hidden,
-		WantsWheel: t.modes.tracksMouse() || t.modes.alt, WantsMouse: t.modes.tracksMouse(), History: sb.Len(), Dropped: sb.Dropped()}
+		WantsWheel: t.modes.tracksMouse() || t.modes.alt, WantsMouse: t.modes.tracksMouse(), WantsMotion: t.modes.mouse[1003], History: sb.Len(), Dropped: sb.Dropped()}
 }
 
 // CursorLine is the cursor row's line number, numbered as HistoryPage names
@@ -452,8 +459,10 @@ func (t *Term) History(from, count int) []string {
 	defer t.mu.Unlock()
 	sb := t.emu.Scrollback()
 	var out []string
+	var line uv.Line
 	for i := max(from, 0); i < from+count && i < sb.Len(); i++ {
-		out = append(out, sb.Line(i).Render())
+		line = sb.AppendLine(line[:0], i)
+		out = append(out, line.Render())
 	}
 	return out
 }
@@ -503,8 +512,10 @@ func (t *Term) LinkTargets() []LinkTarget {
 		row++
 	}
 	sb := t.emu.Scrollback()
+	var line uv.Line
 	for i := 0; i < sb.Len(); i++ {
-		add(sb.Line(i))
+		line = sb.AppendLine(line[:0], i)
+		add(line)
 	}
 	for y := 0; y < t.emu.Height(); y++ {
 		add(t.screenLine(y))
@@ -548,8 +559,10 @@ func (t *Term) HistoryPage(first, count int, plain bool) Page {
 		if plain {
 			p.Plain = t.plainLines(from, end-from)
 		} else {
+			var line uv.Line
 			for i := from; i < end && i < sb.Len(); i++ {
-				p.Styled = append(p.Styled, sb.Line(i).Render())
+				line = sb.AppendLine(line[:0], i)
+				p.Styled = append(p.Styled, line.Render())
 			}
 		}
 	}
@@ -562,10 +575,12 @@ func (t *Term) plainLines(from, count int) []Plain {
 	width, history := t.emu.Width(), sb.Len()
 	total := history + t.emu.Height()
 	var out []Plain
+	var held uv.Line
 	for i := max(from, 0); i < from+count && i < total; i++ {
 		var line uv.Line
 		if i < history {
-			line = sb.Line(i)
+			held = sb.AppendLine(held[:0], i)
+			line = held
 		} else {
 			line = t.screenLine(i - history)
 		}

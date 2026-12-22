@@ -181,7 +181,7 @@ func golden(t *testing.T, m *Model, name string) {
 }
 
 var samplePosts = []work.Post{
-	{ID: "p1", At: at(10, 12), From: work.From{Tab: "t1", Key: "main", Title: "SD-616"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
+	{ID: "p1", At: at(10, 12), From: work.From{Tab: "t1", Key: "main", Title: "AB-616"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
 	{ID: "p2", At: at(10, 40), From: work.From{Tab: "t2", Key: "1C1", Title: "Session policy"}, Kind: "contract",
 		Text: "The session policy endpoint now returns 409 for an expired policy.\n+ 409 {\"error\":\"policy_expired\"}", Affects: []string{"1B"}},
 	{ID: "p3", At: at(11, 5), From: work.From{Key: "InOut"}, Kind: "note", Text: "woke 1B1"},
@@ -293,7 +293,7 @@ func TestDecisionLink(t *testing.T) {
 
 func TestForumViewS04(t *testing.T) {
 	srv := &fakeServer{posts: []work.Post{
-		{ID: "p1", At: at(10, 12), From: work.From{Key: "main", Title: "SD-616"}, Kind: "decision", Affects: []string{"all"},
+		{ID: "p1", At: at(10, 12), From: work.From{Key: "main", Title: "AB-616"}, Kind: "decision", Affects: []string{"all"},
 			Text: "Text box uses the palette's line editor; no second vim implementation."},
 		{ID: "p2", At: at(10, 40), From: work.From{Title: "Session policy work"}, Kind: "contract", Affects: []string{"5J1"},
 			Text: "Esc in the text box first leaves insert mode, see d201."},
@@ -525,5 +525,48 @@ func TestOwnPostsShowAsYou(t *testing.T) {
 		if got := posterKey(c.from); got != c.want {
 			t.Errorf("%+v shows as %q, want %q", c.from, got, c.want)
 		}
+	}
+}
+
+// A forum tab nobody is using reads the forum every second, so a read with
+// nothing new, and drawing the same view again, must cost next to nothing
+// however many posts there are.
+func TestAnIdleForumIsNotLaidOutAgain(t *testing.T) {
+	srv := &fakeServer{}
+	for i := range 300 {
+		srv.posts = append(srv.posts, work.Post{ID: fmt.Sprintf("p%d", i+1), At: 1, Kind: "note", Text: strings.Repeat("some words ", 60)})
+	}
+	m := New(srv, nil)
+	m.Update(readMsg{posts: srv.posts})
+	first := m.View().Content
+	n := testing.AllocsPerRun(5, func() {
+		m.Update(readMsg{})
+		m.View()
+	})
+	if n > 500 {
+		t.Errorf("a read with nothing new and a draw make %.0f allocations", n)
+	}
+	if got := m.View().Content; got != first {
+		t.Error("the view changed with nothing new")
+	}
+
+	// Everything the lines depend on still changes them.
+	m.now = func() time.Time { return time.Unix(1, 0) }
+	if m.View().Content == first {
+		t.Error("the times stayed as they were when the day changed")
+	}
+	before := m.View().Content
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if m.View().Content == before {
+		t.Error("the lines stayed as they were at another width")
+	}
+	before = m.View().Content
+	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	if m.View().Content == before {
+		t.Error("the selected post stayed as it was")
+	}
+	m.Update(readMsg{posts: []work.Post{{ID: "new", At: 2, Kind: "note", Text: "brand new"}}})
+	if !strings.Contains(strings.Join(m.lines(), "\n"), "brand new") {
+		t.Error("a new post isn't shown")
 	}
 }

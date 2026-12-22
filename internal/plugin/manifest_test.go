@@ -15,10 +15,8 @@ import (
 
 // TestMain keeps every test off A's live InOut and builds the fake plugin.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "inout-plugin-test")
-	if err != nil {
-		panic(err)
-	}
+	run := testprocs.Guard()
+	dir := run.Dir
 	os.Setenv("INOUT_CONFIG_DIR", filepath.Join(dir, "config"))
 	os.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state"))
 	os.Setenv("INOUT_SOCKET", "")
@@ -26,13 +24,10 @@ func TestMain(m *testing.M) {
 	bin, err := testprocs.BuildFakePlugin(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.RemoveAll(dir)
-		os.Exit(1)
+		run.Exit(1)
 	}
 	fakeBin = bin
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	run.Exit(m.Run())
 }
 
 const schemaObject = `{"type":"object"}`
@@ -137,7 +132,7 @@ id = "decisions"
 name = "Decisions"
 version = "0.1.0"
 description = "Claude's questions and decisions in a pane, answered by number"
-repository = "git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git"
+repository = "git@git.example.com:amachin/inout-term-plugin-agent-decisions.git"
 api = 1
 
 activation = ["startup"]

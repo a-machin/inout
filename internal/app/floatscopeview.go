@@ -58,16 +58,16 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		}
 		switch {
 		case t.Count != nil:
-			r.Title = countTitle(t.Title, t.Count(m))
+			r.Count = t.Count(m)
 		case t.plugin != "":
-			n := waitingCount(t.Mark, m.PluginTopbar(t.plugin))
-			r.Title, r.Waiting = countTitle(t.Title, n), r.Waiting || n > 0
+			r.Count = waitingCount(t.Mark, m.PluginTopbar(t.plugin))
+			r.Waiting = r.Waiting || r.Count > 0
 		}
 		rows = append(rows, r)
 	}
 	rows = append(rows, floatRow{}, floatRow{Title: "SHELLS"})
 	for i, t := range shellTabs(m, f.scope, f.project) {
-		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name}
+		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name + ranBefore(t)}
 		if t.Pin != "" {
 			r.Mark = "📌"
 		} else if isOldNotes(t) {
@@ -216,18 +216,37 @@ func (f *scopeFloat) topEdge(m *Model, w int) string {
 // topPress is a press on the top edge, x cells along it: on × it closes the
 // float, and on the other scope's name it opens that one.
 func (f *scopeFloat) topPress(m *Model, x, w int) tea.Cmd {
-	if x >= w-1-closeWidth && x < w-1 {
+	switch on, scope := f.topAt(m, x, w); on {
+	case topClose:
 		return m.CloseFloat()
+	case topScope:
+		return m.OpenScope(scope, "")
+	}
+	return nil
+}
+
+// What a cell of the top edge is.
+const (
+	topNothing = iota
+	topClose   // ×
+	topScope   // the other float's name
+)
+
+// topAt is what cell x of the top edge is, and the other float when it's
+// that one's name.
+func (f *scopeFloat) topAt(m *Model, x, w int) (on int, scope FloatScope) {
+	if x >= w-1-closeWidth && x < w-1 {
+		return topClose, scope
 	}
 	at := 2 // the corner and the space
 	for _, p := range f.title(m, w) {
 		n := ansi.StringWidth(p.text)
 		if p.other && x >= at && x < at+n && at+n <= w-1-closeWidth {
-			return m.OpenScope(p.scope, "")
+			return topScope, p.scope
 		}
 		at += n
 	}
-	return nil
+	return topNothing, scope
 }
 
 func (f *scopeFloat) View(m *Model, w, h int) string {

@@ -3,7 +3,7 @@ package layout
 import "testing"
 
 func TestShellForWide(t *testing.T) {
-	s := ShellFor(200, 50, false, false)
+	s := ShellFor(200, 50, false, false, false)
 	want := Shell{
 		Mode: ShellFull,
 		Col1: Rect{0, 0, 32, 48},
@@ -13,7 +13,7 @@ func TestShellForWide(t *testing.T) {
 		Term: Rect{69, 0, 131, 49},
 	}
 	if s != want {
-		t.Errorf("ShellFor(200, 50) = %+v, want %+v", s, want)
+		t.Errorf("ShellFor(200, 50, false) = %+v, want %+v", s, want)
 	}
 }
 
@@ -33,9 +33,9 @@ func TestShellForWidths(t *testing.T) {
 		{86, ShellRail, 0, 0, 82},
 		{85, ShellTermOnly, 0, 0, 85},
 	} {
-		s := ShellFor(c.cols, 40, false, false)
+		s := ShellFor(c.cols, 40, false, false, false)
 		if s.Mode != c.mode || s.Col1.W != c.c1 || s.Col2.W != c.c2 || s.Term.W != c.term {
-			t.Errorf("ShellFor(%d): mode %v, col1 %d, col2 %d, term %d; want %v, %d, %d, %d",
+			t.Errorf("ShellFor(%d, false): mode %v, col1 %d, col2 %d, term %d; want %v, %d, %d, %d",
 				c.cols, s.Mode, s.Col1.W, s.Col2.W, s.Term.W, c.mode, c.c1, c.c2, c.term)
 		}
 	}
@@ -46,7 +46,7 @@ func TestShellForWidths(t *testing.T) {
 func TestShellKeepsTheTerminalAndFillsTheWindow(t *testing.T) {
 	const rows = 30
 	for cols := 40; cols <= 240; cols++ {
-		s := ShellFor(cols, rows, false, false)
+		s := ShellFor(cols, rows, false, false, false)
 		if least := min(80, cols-FrameCols); s.Term.W-FrameCols < least {
 			t.Errorf("%d columns: the program gets %d, want %d or more", cols, s.Term.W-FrameCols, least)
 		}
@@ -69,7 +69,7 @@ func TestShellKeepsTheTerminalAndFillsTheWindow(t *testing.T) {
 }
 
 func TestSlideOut(t *testing.T) {
-	s := ShellFor(100, 30, false, false)
+	s := ShellFor(100, 30, false, false, false)
 	for col, want := range map[int]Rect{1: {0, 0, Col1Max, 29}, 2: {0, 0, Col2Max, 29}} {
 		out := s.SlideOut(col)
 		got := out.Col1
@@ -80,13 +80,13 @@ func TestSlideOut(t *testing.T) {
 			t.Errorf("SlideOut(%d) = %+v", col, out)
 		}
 	}
-	if out := ShellFor(20, 10, false, false).SlideOut(1); out.Col1.W != 20 {
+	if out := ShellFor(20, 10, false, false, false).SlideOut(1); out.Col1.W != 20 {
 		t.Errorf("in 20 columns the column is %d wide", out.Col1.W)
 	}
 }
 
 func TestShellForZoom(t *testing.T) {
-	if s := ShellFor(200, 50, true, false); s.Mode != ShellTermOnly || s.Term.W != 200 {
+	if s := ShellFor(200, 50, true, false, false); s.Mode != ShellTermOnly || s.Term.W != 200 {
 		t.Errorf("zoomed ShellFor = %+v, want the terminal alone", s)
 	}
 }

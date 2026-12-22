@@ -28,6 +28,9 @@ const (
 	RailFrom  = RailCols + TermMin
 )
 
+// TopFrom is the shortest window that shows the top bar.
+const TopFrom = 28
+
 // Rect is a rectangle of the window in cells, from its top-left corner.
 type Rect struct{ X, Y, W, H int }
 
@@ -49,7 +52,9 @@ const (
 // Shell is where each part of the window goes. What a mode doesn't show is
 // the zero Rect.
 type Shell struct {
-	Mode             ShellMode
+	Mode ShellMode
+	// Top is the top bar, zero when it doesn't show.
+	Top              Rect
 	Col1, Col2, Foot Rect
 	Rail             Rect
 	// Over is the column drawn over the rest (SlideOut), 1 or 2, 0 for none.
@@ -64,7 +69,7 @@ func (s Shell) Columns() bool { return s.Mode == ShellFull || s.Mode == ShellStr
 // SlideOut is s with column col (1 or 2) at its widest over whatever is at
 // the window's left. Nothing else moves, so the terminal keeps its size.
 func (s Shell) SlideOut(col int) Shell {
-	r := Rect{0, 0, Col1Max, s.Bar.Y}
+	r := Rect{0, s.Term.Y, Col1Max, s.Bar.Y - s.Term.Y}
 	if col == 2 {
 		r.W = Col2Max
 	}
@@ -86,8 +91,26 @@ func (s Shell) SlideOut(col int) Shell {
 // set, the terminal has the window. Whole, column 1 stops a row short of
 // column 2 to leave its foot. The bottom bar runs the window's full width, under the
 // columns and the terminal, so column 2 reaches down to it. compact keeps
-// column 1 to the strip from StripFrom up.
-func ShellFor(cols, rows int, zoom, compact bool) Shell {
+// column 1 to the strip from StripFrom up. top puts the top bar over all of
+// it in a window from TopFrom rows that isn't zoomed; it has the app's name
+// and help, so column 1 takes the foot's row.
+func ShellFor(cols, rows int, zoom, compact, top bool) Shell {
+	if !top || zoom || rows < TopFrom {
+		return shellFor(cols, rows, zoom, compact)
+	}
+	s := shellFor(cols, rows-1, zoom, compact)
+	s.Col1.H += s.Foot.H
+	s.Foot = Rect{}
+	for _, r := range []*Rect{&s.Col1, &s.Col2, &s.Rail, &s.Term, &s.Bar} {
+		if r.W > 0 {
+			r.Y++
+		}
+	}
+	s.Top = Rect{0, 0, cols, 1}
+	return s
+}
+
+func shellFor(cols, rows int, zoom, compact bool) Shell {
 	switch {
 	case zoom || cols < RailFrom:
 		return Shell{

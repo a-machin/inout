@@ -400,7 +400,7 @@ func TestPluginTabRecordHasProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.work = ws
-	p, err := ws.Create("SD-616 Sign-in", "SD-616", time.Now())
+	p, err := ws.Create("AB-616 Sign-in", "AB-616", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1000,7 +1000,15 @@ func TestDecorateFlood(t *testing.T) {
 	}
 	id := tab.Record.ID
 	eventually(t, 5*time.Second, "tab/opened", func() bool { return len(heard(msgs, "tab/opened")) == 1 })
-	time.Sleep(500 * time.Millisecond) // the tab's own changes (its repo, its colour) settle
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, busy, "the tab's program and folder to be looked up", func() bool {
+		tab := ts.Get(id)
+		return tab.Command != "" && tab.NotGit && tab.Record.Cwd == real && tab.Record.Repo == real
+	})
+	time.Sleep(500 * time.Millisecond) // the plugin hears of the tab's own changes
 	changedBefore := len(heard(msgs, "tab/changed"))
 
 	// Watch the idle window's queue all through the flood.
@@ -1663,7 +1671,7 @@ func TestPanelOpens(t *testing.T) {
 	c.next("plugins naming the panel's tab", func(m protocol.Message) bool {
 		return isPlugins(m) && len(m.Plugins.Panels) == 1 && m.Plugins.Panels[0].Tab == panel.Record.ID
 	})
-	eventually(t, 10*time.Second, "panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 1 })
+	eventually(t, busy, "panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 1 })
 	if got := heard(msgs, "panel/opened")[0]; got["panel"] != "fake" || got["tab"] != id || got["window"] != "client-1" {
 		t.Fatalf("panel/opened %v", got)
 	}
@@ -1676,8 +1684,8 @@ func TestPanelOpens(t *testing.T) {
 	}
 
 	envFile := filepath.Join(paths.PluginData("fake"), "env")
-	eventually(t, 5*time.Second, "the panel's environment", func() bool { _, err := os.Stat(envFile); return err == nil })
-	eventually(t, 5*time.Second, "the panel's environment written", func() bool {
+	eventually(t, busy, "the panel's environment", func() bool { _, err := os.Stat(envFile); return err == nil })
+	eventually(t, busy, "the panel's environment written", func() bool {
 		data, _ := os.ReadFile(envFile)
 		env := strings.Split(string(data), "\n")
 		return slices.Contains(env, "INOUT_TAB_ID="+panel.Record.ID) && slices.Contains(env, "INOUT_PANEL_ID=fake") &&
@@ -1687,12 +1695,12 @@ func TestPanelOpens(t *testing.T) {
 
 	// Focus moves to it, then it closes.
 	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Focus: true})
-	eventually(t, 5*time.Second, "panel/focused", func() bool { return len(heard(msgs, "panel/focused")) == 1 })
+	eventually(t, busy, "panel/focused", func() bool { return len(heard(msgs, "panel/focused")) == 1 })
 	if got := heard(msgs, "panel/focused")[0]; got["panel"] != "fake" || got["focused"] != true || got["window"] != "client-1" {
 		t.Fatalf("panel/focused %v", got)
 	}
 	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake"})
-	eventually(t, 5*time.Second, "panel/closed", func() bool { return len(heard(msgs, "panel/closed")) == 1 })
+	eventually(t, busy, "panel/closed", func() bool { return len(heard(msgs, "panel/closed")) == 1 })
 	if got := heard(msgs, "panel/closed")[0]; got["panel"] != "fake" || got["window"] != "client-1" {
 		t.Fatalf("panel/closed %v", got)
 	}
@@ -1709,9 +1717,7 @@ func TestPanelOpens(t *testing.T) {
 	if n := len(panelTabs(ts, "fake/fake")); n != 1 {
 		t.Fatalf("%d panel tabs", n)
 	}
-	if len(heard(msgs, "panel/opened")) != 1 {
-		eventually(t, 5*time.Second, "the second panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 2 })
-	}
+	eventually(t, busy, "the second panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 2 })
 	if got := heard(msgs, "panel/opened")[1]; got["window"] != "client-2" {
 		t.Fatalf("the second panel/opened %v", got)
 	}
@@ -1836,6 +1842,30 @@ func TestRemovingPluginClosesItsPanels(t *testing.T) {
 	c.panelMessage("fake", false)
 }
 
+// A panel that goes before the server has handled the event that added it
+// (a busy Mac) is still undocked in its window.
+func TestPanelThatGoesAtOnceIsUndocked(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	ts := newTabs(t)
+	srv := newServer(ts, "test")
+	t.Cleanup(srv.close)
+	srv.loadPlugins()
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	panel := c.panelMessage("fake", true).Tab
+	srv.closePanelTab(panel)
+	eventually(t, 30*time.Second, "the panel's tab to close", func() bool { return ts.Get(panel) == nil })
+	go srv.readEvents() // only now are the tab's events handled
+	if m := c.panelMessage("fake", false); m.Exited {
+		t.Error("the window was told the panel's program exited, but the server closed it")
+	}
+}
+
 // TestPanelSurvivesServerRestart is Review Focus 4 at the server: a panel
 // docked and a decoration shown, then the server restarts. The panel's
 // program keeps running and the new server lists it as the same panel; the
@@ -1917,7 +1947,7 @@ func TestPanelGoneUndocksOnlyItsTab(t *testing.T) {
 	panel := c.panelMessage("fake", true).Tab
 
 	// An older tab of the same panel going leaves the window docked.
-	srv.panelGone("oldpanel", "fake/fake")
+	srv.panelGone("oldpanel")
 	c.none("the panel undocked", 300*time.Millisecond, func(m protocol.Message) bool { return m.Type == protocol.TypePanel && !m.Open })
 	w := srv.lastUsed()
 	srv.mu.Lock()
@@ -3118,7 +3148,7 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 		want[l.ID] = l.Number
 	}
 	// Bar order is harness, main, a2, top, b1, b2; the window shows top as
-	// 1 (the only loose tab) and b2 as SD-700's 2.
+	// 1 (the only loose tab) and b2 as AB-700's 2.
 	if want[ids["top"]] != 1 || want[ids["b2"]] != 2 {
 		t.Fatalf("list numbers %v", want)
 	}
@@ -3137,7 +3167,7 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 	for i, tab := range barTabs(srv.tabs.List()) {
 		order[tab.Record.ID] = i + 1
 	}
-	wantProject := map[string]string{ids["main"]: "SD-616", ids["a2"]: "SD-616", ids["b1"]: "SD-700", ids["b2"]: "SD-700"}
+	wantProject := map[string]string{ids["main"]: "AB-616", ids["a2"]: "AB-616", ids["b1"]: "AB-700", ids["b2"]: "AB-700"}
 	for _, p := range list {
 		if p.Number != want[p.ID] {
 			t.Errorf("tabs/list numbers %s %d, list_tabs %d", p.ID, p.Number, want[p.ID])
@@ -3163,7 +3193,7 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 
 	// tab/close's refusal names the tab as the window does.
 	for name, msg := range map[string]string{
-		"b2":  "tab 2 in SD-700 wasn't opened by this plugin",
+		"b2":  "tab 2 in AB-700 wasn't opened by this plugin",
 		"top": "tab 1 wasn't opened by this plugin",
 	} {
 		if _, err := callMethod(t, srv, "tab/close", map[string]string{"tab": ids[name]}); err == nil || !strings.Contains(err.Error(), msg) {
@@ -3182,8 +3212,8 @@ func TestPluginTabNumbersMatchList(t *testing.T) {
 		}
 		return false
 	})
-	if changed["order"] != float64(order[ids["b2"]]) || changed["projectName"] != "SD-700" {
-		t.Errorf("tab/changed gives b2 order %v project %v, want %d SD-700", changed["order"], changed["projectName"], order[ids["b2"]])
+	if changed["order"] != float64(order[ids["b2"]]) || changed["projectName"] != "AB-700" {
+		t.Errorf("tab/changed gives b2 order %v project %v, want %d AB-700", changed["order"], changed["projectName"], order[ids["b2"]])
 	}
 	if changed["number"] != float64(want[ids["b2"]]) {
 		t.Errorf("tab/changed numbers b2 %v, list_tabs %d", changed["number"], want[ids["b2"]])

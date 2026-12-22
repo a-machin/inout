@@ -137,6 +137,7 @@ func TestStartDropsExitedRecord(t *testing.T) {
 }
 
 func TestStartRestoresAfterMacRestart(t *testing.T) {
+	realClaudeGap(t)
 	dir := setup(t)
 	fakeClaude(t, dir)
 	home := filepath.Join(dir, "home")
@@ -154,7 +155,7 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 		{ID: "c2", Kind: "claude", ClaudeSession: "sess-2", Cwd: work,
 			Argv: []string{"claude", "--session-id", "sess-2"}, Order: 2},
 		// Opened as a command running an earlier Claude session, with a first prompt.
-		{ID: "c3", Kind: "command", Cwd: work, Name: "SD-616 · triage", Renamed: true,
+		{ID: "c3", Kind: "command", Cwd: work, Name: "AB-616 · triage", Renamed: true,
 			Argv: []string{"claude", "--resume", "sess-3", "resume"}, Order: 3},
 	}
 	ts := newTabs(t)
@@ -177,10 +178,10 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 		t.Fatalf("c2 ran %q in %q", c2[0], c2[1])
 	}
 	c3 := claudeArgs(t, dir, "c3")
-	if c3[0] != "--resume sess-3 --name=SD-616 · triage" || c3[1] != realPath(t, work) {
+	if c3[0] != "--resume sess-3 --name=AB-616 · triage" || c3[1] != realPath(t, work) {
 		t.Fatalf("c3 ran %q in %q", c3[0], c3[1])
 	}
-	if r := ts.Get("c3").Record; r.Kind != "claude" || r.ClaudeSession != "sess-3" || r.Name != "SD-616 · triage" {
+	if r := ts.Get("c3").Record; r.Kind != "claude" || r.ClaudeSession != "sess-3" || r.Name != "AB-616 · triage" {
 		t.Fatalf("c3 record %+v", r)
 	}
 	// Once the program's folder is read back from the kernel the record holds
@@ -262,7 +263,7 @@ func TestUnreachableHolderIsHeldAside(t *testing.T) {
 	})
 }
 
-// threeClaudes is three saved Claude tabs, which Start restores 1.5 s apart.
+// threeClaudes is three saved Claude tabs, which Start restores claudeGap apart.
 func threeClaudes(dir string) []store.TabRecord {
 	var recs []store.TabRecord
 	for i, id := range []string{"c1", "c2", "c3"} {
@@ -281,6 +282,7 @@ func savedIDs(r []store.TabRecord) []string {
 }
 
 func TestSaveDuringStartKeepsEveryRecord(t *testing.T) {
+	realClaudeGap(t)
 	dir := setup(t)
 	fakeClaude(t, dir)
 	recs := threeClaudes(dir)
@@ -301,6 +303,7 @@ func TestSaveDuringStartKeepsEveryRecord(t *testing.T) {
 }
 
 func TestDetachAllDuringStartKeepsEveryRecord(t *testing.T) {
+	realClaudeGap(t)
 	dir := setup(t)
 	fakeClaude(t, dir)
 	recs := threeClaudes(dir)
@@ -317,6 +320,7 @@ func TestDetachAllDuringStartKeepsEveryRecord(t *testing.T) {
 		t.Fatal("Start kept adding tabs after DetachAll")
 	}
 	// The next server picks up where this one left off.
+	claudeGap = shortGap
 	next := newTabs(t)
 	Start(next, saved(t))
 	if got := ids(next.List()); !reflect.DeepEqual(got, []string{"c1", "c2", "c3"}) {
@@ -926,13 +930,13 @@ func TestRestoreSaysWhatItDid(t *testing.T) {
 		toast []string
 	}{
 		{"one fresh", []string{"sess-a"}, []string{
-			"Reopening 2 Claude tabs, one every 1.5 s",
+			"Reopening 2 Claude tabs, one every 0.1 s",
 			"Reopened 3 tabs · 1 started fresh, its conversation had gone"}},
 		{"two fresh", nil, []string{
-			"Reopening 2 Claude tabs, one every 1.5 s",
+			"Reopening 2 Claude tabs, one every 0.1 s",
 			"Reopened 3 tabs · 2 started fresh, their conversation had gone"}},
 		{"none fresh", []string{"sess-a", "sess-b"}, []string{
-			"Reopening 2 Claude tabs, one every 1.5 s",
+			"Reopening 2 Claude tabs, one every 0.1 s",
 			"Reopened 3 tabs"}},
 	}
 	for _, c := range cases {
@@ -1020,6 +1024,7 @@ func TestRestoreNewsWaitsForAListener(t *testing.T) {
 // A Claude tab whose program still runs is reattached, so it is neither
 // counted among the Claude tabs to start nor among those reopened.
 func TestRestoreCountsOnlyClaudesItStarts(t *testing.T) {
+	realClaudeGap(t)
 	dir := setup(t)
 	fakeClaude(t, dir)
 	first := newTabs(t)

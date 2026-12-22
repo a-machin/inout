@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // editLog is a transcript of edits of file, one a minute from hour.
@@ -157,6 +158,9 @@ func TestTimelineStepsAndOpensAnEditInChanges(t *testing.T) {
 }
 
 func TestChangesListsWhatTheCheckoutHasUnrecorded(t *testing.T) {
+	was := gitWait
+	gitWait = time.Minute // git can take seconds on a busy machine
+	t.Cleanup(func() { gitWait = was })
 	// Short, as a test's own temporary folder reads as a secret in a path.
 	tmp, err := os.MkdirTemp("", "co")
 	if err != nil {

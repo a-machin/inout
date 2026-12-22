@@ -20,8 +20,8 @@ func TestNormalise(t *testing.T) {
 			{"name": "   ", "state": "done"}
 		],
 		"links": [
-			{"title": "SD-494", "url": "https://jira.test/browse/SD-494", "note": "Created"},
-			{"title": "Repeat", "url": "https://jira.test/browse/SD-494", "note": ""},
+			{"title": "AB-494", "url": "https://jira.test/browse/AB-494", "note": "Created"},
+			{"title": "Repeat", "url": "https://jira.test/browse/AB-494", "note": ""},
 			{"title": "Local", "url": "file:///tmp/x", "note": ""},
 			{"title": "", "url": " http://wiki.test/page ", "note": "Read"}
 		],
@@ -46,7 +46,7 @@ func TestNormalise(t *testing.T) {
 			{Name: "Docs", State: "pending"},
 		},
 		Links: []Link{
-			{Title: "SD-494", URL: "https://jira.test/browse/SD-494", Note: "Created"},
+			{Title: "AB-494", URL: "https://jira.test/browse/AB-494", Note: "Created"},
 			{Title: "http://wiki.test/page", URL: "http://wiki.test/page", Note: "Read"},
 		},
 		Decisions: []string{"Use PKCE", "No secret on the client"},
@@ -60,9 +60,9 @@ func TestNormalise(t *testing.T) {
 }
 
 func TestNormaliseKeepsTitleAndNow(t *testing.T) {
-	d := Dossier{Title: " SD-1 · A thing ", Summary: "Other", Now: " Testing ", Tasks: []Task{{Name: "Build", State: "in_progress"}}}
+	d := Dossier{Title: " AB-1 · A thing ", Summary: "Other", Now: " Testing ", Tasks: []Task{{Name: "Build", State: "in_progress"}}}
 	d.Normalise()
-	if d.Title != "SD-1 · A thing" || d.Now != "Testing" {
+	if d.Title != "AB-1 · A thing" || d.Now != "Testing" {
 		t.Errorf("title %q, now %q", d.Title, d.Now)
 	}
 }
@@ -86,7 +86,7 @@ func TestAskCardNormalise(t *testing.T) {
 
 func TestDossierText(t *testing.T) {
 	d := Dossier{
-		Title:    "SD-494 · Console partner sign-in",
+		Title:    "AB-494 · Partner sign-in",
 		Summary:  "Partner sign-in for the console.\nTests next.",
 		Now:      "Task 2: tests",
 		Hashtags: []string{"auth", "cognito"},
@@ -97,22 +97,22 @@ func TestDossierText(t *testing.T) {
 			{Name: "Deploy", State: "blocked", Detail: "waiting on CI"},
 		},
 		Links: []Link{
-			{Title: "SD-494 · this session's ticket", URL: "https://jira.test/browse/SD-494", Note: "In development"},
+			{Title: "AB-494 · this session's ticket", URL: "https://jira.test/browse/AB-494", Note: "In development"},
 			{Title: "PR #231", URL: "https://github.test/pr/231"},
 		},
 		Decisions: []string{"Use PKCE: no client secret"},
-		Details:   []string{"Branch sd-494"},
+		Details:   []string{"Branch ab-494"},
 		ForYou:    "Sign in",
 		Mark:      "review",
 	}
-	want := `SD-494 · Console partner sign-in
+	want := `AB-494 · Partner sign-in
 Partner sign-in for the console.
 Tests next.
 Now: Task 2: tests
 #auth #cognito
 
 Links
-- SD-494 · this session's ticket (In development): https://jira.test/browse/SD-494
+- AB-494 · this session's ticket (In development): https://jira.test/browse/AB-494
 - PR #231: https://github.test/pr/231
 
 Plan (37% done)
@@ -125,7 +125,7 @@ Decisions
 - Use PKCE: no client secret
 
 Details
-- Branch sd-494`
+- Branch ab-494`
 	if got := d.Text(); got != want {
 		t.Errorf("text:\n%s\nwant:\n%s", got, want)
 	}

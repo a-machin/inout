@@ -2,7 +2,9 @@ package app
 
 // This file is the mouse for a program that tracks it: a press on its live
 // screen goes to it rather than starting a selection, and so do the motion
-// and the release after it, wherever the pointer goes.
+// and the release after it, wherever the pointer goes. One that asked for all
+// movement gets the pointer's with no button held too, whether or not it has
+// the keys, for what it lights up under it.
 
 import (
 	tea "charm.land/bubbletea/v2"
@@ -112,4 +114,77 @@ func (m *Model) endProgPress() {
 	p.last.Kind = protocol.MouseRelease
 	m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &p.last})
 	m.progPress = nil
+}
+
+// overProgram is the program the pointer is over that wants its moves: what
+// it was last told, and the size it was drawn at.
+type overProgram struct {
+	tab        string
+	x, y, w, h int
+}
+
+// programUnder is the program drawn at window cell x, y that asked for all
+// movement, nil for none: one covered there, or off its live screen, has none.
+func (m *Model) programUnder(x, y int) *overProgram {
+	if m.link != linkUp || m.popupMode() || m.overPrefixMenu(x, y) {
+		return nil
+	}
+	for _, o := range m.shell.overlays {
+		if within(m.overlayRect(o), x, y) {
+			return nil
+		}
+	}
+	id, area := m.termID(), m.progArea()
+	if m.shell.float != nil {
+		if m.openTabFloat() == nil {
+			return nil // a page of the window's own
+		}
+	} else if at, _, _ := m.BlockAt(x, y); at != BlockTerminal || m.sideCovers() {
+		return nil
+	}
+	if m.shell.float == nil && m.dockAt(x, y) {
+		id = m.dock.tab
+		area, _ = m.dockArea()
+		if m.dockLines() == nil {
+			return nil
+		}
+	} else if m.offLive() {
+		return nil
+	}
+	s := m.screens[id]
+	if s == nil || !s.wantsMotion || !within(area, x, y) {
+		return nil
+	}
+	return &overProgram{tab: id, x: x - area.X, y: y - area.Y, w: area.W, h: area.H}
+}
+
+// dockAt reports whether window cell x, y is on the strip under the session.
+func (m *Model) dockAt(x, y int) bool {
+	area, ok := m.dockArea()
+	return ok && within(area, x, y)
+}
+
+// moveProgram tells the program under the pointer that it's now at e, once a
+// cell, and the one it has left that it's gone.
+func (m *Model) moveProgram(e tea.MouseMotionMsg) {
+	was, is := m.overProg, m.programUnder(e.X, e.Y)
+	if was != nil && (is == nil || is.tab != was.tab) {
+		m.leaveProgram()
+		was = nil
+	}
+	if is == nil || was != nil && *was == *is {
+		return
+	}
+	m.overProg = is
+	m.send(protocol.Message{Type: protocol.TypeMouse, Tab: is.tab, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: is.x, Y: is.y, Mod: int(e.Mod)}})
+}
+
+// leaveProgram tells the program the pointer was over that it has gone: a move
+// to the cell past its last column and row.
+func (m *Model) leaveProgram() {
+	p := m.overProg
+	m.overProg = nil
+	if p != nil && m.link == linkUp {
+		m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: p.w, Y: p.h}})
+	}
 }

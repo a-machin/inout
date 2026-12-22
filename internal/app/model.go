@@ -52,6 +52,8 @@ type Options struct {
 	// read again with each plugins message, as inout plugin install may have
 	// saved a key to it; nothing is read again when it is "".
 	SettingsFile string
+	// Now is the clock; time.Now when nil. Tests move it on instead of waiting.
+	Now func() time.Time
 }
 
 // reconnectFor is how long the app keeps trying to reach a server that went away.
@@ -157,6 +159,7 @@ type Model struct {
 	heldBytes  int
 
 	notesFloat   string               // what notesOnFloat last saw in the open float
+	notesUnder   string               // the session reached under a page, not seen yet
 	spaceClosing map[string]time.Time // the floats' shells and pins being closed, since when
 
 	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs
@@ -247,6 +250,8 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
+	hover          hoverState                    // where the pointer is (hover.go)
 	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
@@ -344,11 +349,15 @@ func New(srv Server, o Options) *Model {
 	if clipboard == nil {
 		clipboard = systemCopy
 	}
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard,
-		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
+		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
 	}
@@ -464,6 +473,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.refocus() // the Session block may have gone
 		m.startOnHarness()
 	case tea.KeyPressMsg:
+		m.hover.on = false // the keys move the cursor now
 		return m.key(msg)
 	case spinTickMsg:
 		m.spinTicking = false
@@ -483,6 +493,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case sideTimeUp:
 		m.sideLate(msg)
 	case tea.BlurMsg:
+		m.hover.on = false
+		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 		m.endProgPress()
@@ -504,6 +516,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		at := msg.(tea.MouseMsg).Mouse()
+		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
 			return nil
@@ -520,7 +534,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.plugInput.input.Insert(msg.Content)
 		case m.paletteUp():
 			m.palette.input.Insert(msg.Content)
-			m.palette.sel = m.paletteBest(m.paletteResults())
+			m.paletteTyped()
 		case m.mode == modeCopy:
 			if m.copy.search != nil {
 				m.copy.search.Insert(msg.Content)
@@ -612,6 +626,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.list.reconnected()
 		m.recordReconnected()
 		m.improveReconnected()
+		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
@@ -739,11 +754,10 @@ func (m *Model) send(msg protocol.Message) {
 	}
 }
 
-// tabArea is the focused tab's size in the window: the terminal block's
-// inside, within its border when it has one.
+// tabArea is the main area's inside, within its border when it has one: what
+// pop-ups and floats go over. The session's own share of it is sessionArea.
 func (m *Model) tabArea() (w, h int) {
-	w, h = m.inFrame(m.shellLayout().Term)
-	return w, max(h-m.dockTaken(), 1)
+	return m.inFrame(m.shellLayout().Term)
 }
 
 // framed reports whether the terminal block has its border: not when it is
@@ -772,7 +786,6 @@ func (m *Model) syncShow() {
 	if f := m.openScope(); f != nil && f.leaving != "" && f.leaving != m.focused {
 		return
 	}
-	m.dock.full = m.dock.in && m.dock.want > m.dockCapacity()
 	if m.w == 0 || m.h == 0 {
 		return
 	}

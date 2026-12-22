@@ -14,8 +14,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"github.com/creack/pty"
 )
+
+// testRun is this run of the tests, whose holders go when it ends.
+var testRun *testprocs.Run
+
+func TestMain(m *testing.M) {
+	testRun = testprocs.Guard()
+	testRun.Exit(m.Run())
+}
 
 // shortDir returns a temp dir short enough for a Unix socket path on macOS.
 func shortDir(t *testing.T) string {
@@ -678,10 +687,7 @@ func TestStartFailureWritesExitFile(t *testing.T) {
 func TestSurvivesParentExit(t *testing.T) {
 	dir := shortDir(t)
 	bin := filepath.Join(dir, "inout")
-	build := exec.Command("go", "build", "-o", bin, "github.com/AaronMachin/inout/cmd/inout")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
+	installInout(t, bin, "old1")
 	state := filepath.Join(dir, "s")
 	parent := exec.Command("sh", "-c", `"$0" hold --id p1 --cols 80 --rows 24 --cwd "$1" -- sh -c 'echo alive; sleep 30' >/dev/null 2>&1 &`, bin, dir)
 	parent.Env = append(os.Environ(), "INOUT_STATE_DIR="+state)

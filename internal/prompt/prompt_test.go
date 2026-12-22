@@ -140,12 +140,12 @@ func TestImproveFailsCleanly(t *testing.T) {
 }
 
 func TestStrange(t *testing.T) {
-	source := "fix DE-12 in internal/app/view.go, see https://a.test/x, after 30 seconds"
+	source := "fix ABC-12 in internal/app/view.go, see https://a.test/x, after 30 seconds"
 	for brief, want := range map[string][]string{
-		"Fix DE-12 in internal/app/view.go (https://a.test/x). Wait 30 seconds.": nil,
+		"Fix ABC-12 in internal/app/view.go (https://a.test/x). Wait 30 seconds.": nil,
 		"Fix view.go":                       nil,
 		"1. Do this\n2. Then that, e.g. it": nil,
-		"Fix DE-13 in internal/app/keys.go, see https://b.test. Wait 45 seconds. DE-13 again.": {"DE-13", "internal/app/keys.go", "https://b.test", "45"},
+		"Fix ABC-13 in internal/app/keys.go, see https://b.test. Wait 45 seconds. ABC-13 again.": {"ABC-13", "internal/app/keys.go", "https://b.test", "45"},
 		"Change `loginRetry` now": {"loginRetry"},
 	} {
 		if got := strange(brief, source); !reflect.DeepEqual(got, want) {

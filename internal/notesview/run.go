@@ -51,7 +51,12 @@ func Run(args []string, getenv func(string) string) error {
 	// and all that's typed in it, from the start.
 	files := &foundFiles{find: func() (diskFiles, error) { return find(tab, getenv(DirEnv), socketPath) }}
 	m := New(files, "project", "mine")
-	p := tabprog.New(m)
+	m.typeLine = func(text string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), callWait)
+		defer cancel()
+		return client.Call(ctx, "notes-line", tab, map[string]any{"text": text}, nil)
+	}
+	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
 	// The tab closing hangs the program up. Bubble Tea doesn't listen for
 	// that, so the editor is told; the save happens once it has ended.
 	sig := make(chan os.Signal, 1)
@@ -62,7 +67,7 @@ func Run(args []string, getenv func(string) string) error {
 			p.Send(hangUpMsg{})
 		}
 	}()
-	return runProgram(p)
+	return runProgram(p, m)
 }
 
 // find is the files of the tab's notes: those of dir, the folder the server
@@ -82,15 +87,13 @@ func find(tab, dir string, call func(op, caller string) (string, error)) (diskFi
 	return diskFiles{"project": project, "mine": mine}, err
 }
 
-// runProgram runs p and then saves whatever the editor still holds
+// runProgram runs p and then saves whatever editor m still holds
 // unsaved, whether p ended by a key, a signal Bubble Tea handles itself
 // (SIGTERM, which gives it no chance to save from inside) or an error.
-func runProgram(p *tea.Program) error {
-	final, err := p.Run()
-	if m, ok := final.(*Model); ok {
-		if ferr := m.FlushNow(); ferr != nil && err == nil {
-			err = ferr
-		}
+func runProgram(p *tea.Program, m *Model) error {
+	_, err := p.Run()
+	if ferr := m.FlushNow(); ferr != nil && err == nil {
+		err = ferr
 	}
 	return err
 }

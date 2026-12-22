@@ -69,7 +69,11 @@ func (m *Model) ownBarHints() []Hint {
 	if b := m.blockAt(m.shell.focus); b != nil {
 		return b.Hints(m)
 	}
-	return m.terminalHints()
+	hs := m.terminalHints()
+	if k := m.rowKey(keys.PrevSession); m.topShown() && k != "" {
+		hs = append(hs, Hint{Key: k, Label: "previous session", Action: keys.PrevSession, Anywhere: true})
+	}
+	return hs
 }
 
 // escLast is hs with a program's esc to close last, which is the one a bar

@@ -94,3 +94,29 @@ func TestMouseForAGoneTab(t *testing.T) {
 		t.Fatalf("a mouse message without its event: %+v", m)
 	}
 }
+
+// The pointer passing over a program says nothing about which window A uses.
+func TestPointerMovesArentUse(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	id := newEcho(t, ts, dir, []string{"sh", "-c", `printf '\033[?1003h\033[?1006hready'; exec cat -v`})
+	waitAsked(t, ts, id)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.next("a screen that wants the moves", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeScreen && m.Tab == id && m.WantsMotion
+	})
+	srv.mu.Lock()
+	was := srv.lastInput
+	srv.mu.Unlock()
+	c.send(protocol.Message{Type: protocol.TypeMouse, Tab: id, Mouse: &protocol.MouseEvent{X: 2, Y: 1, Kind: protocol.MouseMotion}})
+	eventually(t, 5*time.Second, "the move", func() bool { return strings.Contains(screenOf(ts, id), "^[[<35;3;2M") })
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if srv.lastInput != was {
+		t.Error("it counted as A using the window")
+	}
+}

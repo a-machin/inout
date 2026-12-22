@@ -39,7 +39,7 @@ func ready(t *testing.T, w, h int) (*harness, *time.Time, string) {
 	t.Helper()
 	win, now, id := improving(t, w, h)
 	win.improved(id, protocol.Improve{State: protocol.ImproveDraft, Draft: roughDraft})
-	win.improved(id, protocol.Improve{State: protocol.ImproveBrief, Draft: roughDraft, Brief: fullBrief, Strange: []string{"DE-99"}})
+	win.improved(id, protocol.Improve{State: protocol.ImproveBrief, Draft: roughDraft, Brief: fullBrief, Strange: []string{"ABC-9"}})
 	win.srv.take()
 	return win, now, id
 }
@@ -64,9 +64,9 @@ func TestImproveShowsWhereItIs(t *testing.T) {
 		t.Fatalf("with the draft:\n%s", got)
 	}
 	h.improved("improve-0", protocol.Improve{State: protocol.ImproveBrief, Brief: "an older one"})
-	h.improved(id, protocol.Improve{State: protocol.ImproveBrief, Draft: roughDraft, Brief: fullBrief, Strange: []string{"DE-99"}})
+	h.improved(id, protocol.Improve{State: protocol.ImproveBrief, Draft: roughDraft, Brief: fullBrief, Strange: []string{"ABC-9"}})
 	golden(t, h, "improve-float")
-	if got := recordText(h); !strings.Contains(got, "1 question to fill in") || !strings.Contains(got, "Not in your draft or this session: DE-99") || strings.Contains(got, "older") {
+	if got := recordText(h); !strings.Contains(got, "1 question to fill in") || !strings.Contains(got, "Not in your draft or this session: ABC-9") || strings.Contains(got, "older") {
 		t.Fatalf("with the brief:\n%s", got)
 	}
 }

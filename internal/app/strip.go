@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // stripTextWidth is the most columns one plugin's strip text takes.
@@ -205,7 +207,11 @@ func (m *Model) barCounts(room int) barCount {
 		waiting-- // the only reason to jump here is already visible
 	}
 	if n := waiting; n > 0 {
-		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
+		mark := "● "
+		if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
+			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
+		}
+		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " waiting")
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render("next")
 		}
@@ -231,7 +237,7 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	if blocked == 0 {
 		return ""
 	}
-	text := "◆ " + strconv.Itoa(blocked) + " waiting"
+	text := "◆ " + strconv.Itoa(m.waitingElsewhere(here)) + " waiting" // the key goes on to the rest
 	verb := "next"
 	if blocked == 1 {
 		verb = "go there"
@@ -269,6 +275,15 @@ func (m *Model) stripBadges() []string {
 		parts = append(parts, lipgloss.NewStyle().Foreground(m.decorationColour(d.Style)).Render(text))
 	}
 	return parts
+}
+
+// waitingElsewhere is waiting without tab here.
+func (m *Model) waitingElsewhere(here string) int {
+	order := m.waitingOrder()
+	if slices.Contains(order, here) {
+		return len(order) - 1
+	}
+	return len(order)
 }
 
 // waiting is how many tabs are waiting on A: their Claude needs them, or
@@ -329,6 +344,7 @@ type barSpan struct {
 func (m *Model) barRow() (string, []barSpan) {
 	sh := m.shellLayout()
 	s, counts := m.barContent()
+	named := sh.Columns() || sh.Top.H > 0 // the app's name is elsewhere
 	w := sh.Bar.W
 	used := ansi.StringWidth(s)
 	cut := m.hintsCut()
@@ -344,11 +360,11 @@ func (m *Model) barRow() (string, []barSpan) {
 		pw := ansi.StringWidth(counts.text)
 		at(w - pw)
 		label, room = counts.text, room-pw-2
-		if aw := ansi.StringWidth(appLabel) + 2; !sh.Columns() && aw <= room && !cut {
+		if aw := ansi.StringWidth(appLabel) + 2; !named && aw <= room && !cut {
 			label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel) + "  " + label
 			room -= aw
 		}
-	} else if !sh.Columns() && ansi.StringWidth(appLabel) <= room && !cut {
+	} else if !named && ansi.StringWidth(appLabel) <= room && !cut {
 		label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel)
 		room -= ansi.StringWidth(appLabel) + 2
 	}
@@ -379,8 +395,12 @@ func (m *Model) barRow() (string, []barSpan) {
 // the prefix, the palette and help, each shown as its key is bound. The bar is
 // short of room, so the palette has the first of its keys and never cmd+k.
 func (m *Model) terminalHints() []Hint {
+	prefix := Hint{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix(), Anywhere: true}
+	if m.topShown() {
+		return []Hint{prefix} // the top bar has the rest
+	}
 	return []Hint{
-		{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix(), Anywhere: true},
+		prefix,
 		{Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette, Anywhere: true},
 		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help, Anywhere: true},
 	}

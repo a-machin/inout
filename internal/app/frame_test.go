@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -11,7 +10,7 @@ import (
 )
 
 // A project's forum, board and notes run in the project's own folder, so the
-// terminal's title and border go by the project's repo, as column 1 does.
+// terminal's title goes by the project's repo, as column 1 does.
 func TestFrameOfForumAndBoard(t *testing.T) {
 	tabs := []protocol.TabInfo{
 		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/src/inout", Colour: "#4fc1c9"},
@@ -21,14 +20,13 @@ func TestFrameOfForumAndBoard(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, open, repo, title string
-		colour                  string // "" for muted
 	}{
-		{"a session", "a", "/src/inout", "inout › Decisions revamp › Build", "#4fc1c9"},
-		{"the forum", "f", "/src/inout", "inout › Decisions revamp › Forum", "#4fc1c9"},
-		{"the board", "b", "/src/inout", "inout › Decisions revamp › Board", "#4fc1c9"},
-		{"the notes", "n", "/src/inout", "inout › Decisions revamp › Notes", "#4fc1c9"},
-		{"the board of a repo with no tabs open", "b", "/src/other", "other › Decisions revamp › Board", ""},
-		{"the board with no repo", "b", "", "Decisions revamp › Board", ""},
+		{"a session", "a", "/src/inout", "inout › Decisions revamp › Build"},
+		{"the forum", "f", "/src/inout", "inout › Decisions revamp › Forum"},
+		{"the board", "b", "/src/inout", "inout › Decisions revamp › Board"},
+		{"the notes", "n", "/src/inout", "inout › Decisions revamp › Notes"},
+		{"the board of a repo with no tabs open", "b", "/src/other", "other › Decisions revamp › Board"},
+		{"the board with no repo", "b", "", "Decisions revamp › Board"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp", Repo: c.repo}}, "p")
@@ -36,37 +34,24 @@ func TestFrameOfForumAndBoard(t *testing.T) {
 			if got := h.m.frameTitle(); got != c.title {
 				t.Errorf("title %q, want %q", got, c.title)
 			}
-			h.m.shell.focus = BlockList
-			want := h.m.theme.Muted
-			if c.colour != "" {
-				want = lipgloss.Color(c.colour)
-			}
-			if got := h.m.frameColour(); got != want {
-				t.Errorf("border %v, want %v", got, want)
-			}
 		})
 	}
 }
 
-func TestTabBorderTakesTheActiveRepoColour(t *testing.T) {
+// Only the block the keys go to is lit: with them in a list, the session's
+// border is the same grey as the other blocks', whatever its repo's colour.
+func TestSessionBorderIsGreyWithoutTheKeys(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.m.shell.focus = BlockList // while the terminal has focus its border is blue; no key can move it here, terminal-only
-	fg := colourSeq("#7dcfff")
-	if !strings.Contains(h.view()[0], fg) {
-		t.Errorf("the frame beside the terminal isn't in the focused tab's repo colour")
+	if got := h.m.frameColour(); got != h.m.theme.Focus {
+		t.Errorf("with the keys the border is %v, want the focus colour", got)
 	}
-	h.press("ctrl+b", "2")
-	fg = colourSeq("#e0af68")
-	if !strings.Contains(h.view()[0], fg) {
-		t.Errorf("after moving to tab 2 the frame should take its repo colour")
+	for _, tab := range []string{"1", "2"} { // in two repos
+		h.press("ctrl+b", tab)
+		h.m.shell.focus = BlockList // no key can move it here, terminal-only
+		if got := h.m.frameColour(); got != h.m.theme.Border {
+			t.Errorf("tab %s without the keys has a border of %v, want the other blocks' colour", tab, got)
+		}
 	}
-}
-
-// colourSeq is the escape code that writes in colour hex.
-func colourSeq(hex string) string {
-	var r, g, b int
-	fmt.Sscanf(hex, "#%02x%02x%02x", &r, &g, &b)
-	return fmt.Sprintf("38;2;%d;%d;%d", r, g, b)
 }
 
 func TestKeysStillGoToTheTabWhenZoomed(t *testing.T) {
@@ -111,12 +96,12 @@ func TestZoomResizesTheTab(t *testing.T) {
 // runs in such a folder and goes by its project's repo, as column 1 does.
 func TestFrameOfSessionOutsideGit(t *testing.T) {
 	tabs := []protocol.TabInfo{
-		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/work/paas-code-dev-catch-up", NotGit: true},
+		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/work/book-clue-dev-catch-up", NotGit: true},
 		{ID: "m", Key: "main", Name: "Billing exports", ProjectID: "p", Repo: "/state/projects/billing-exports", NotGit: true},
 	}
 	for _, c := range []struct{ name, open, repo, title string }{
-		{"a session", "a", "/src/control-plane", "Billing exports › Build"},
-		{"the harness", "m", "/src/control-plane", "control-plane › Billing exports › Project harness"},
+		{"a session", "a", "/src/kitchen-timer", "Billing exports › Build"},
+		{"the harness", "m", "/src/kitchen-timer", "kitchen-timer › Billing exports › Project harness"},
 		{"the harness with no repo", "m", "", "Billing exports › Project harness"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
