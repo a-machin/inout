@@ -4,7 +4,6 @@
 │⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
 │                                                                                                                      │
 │⏺ Read(docs/specs/inout-design.md)                                                                                    │
-│  ⎿ Read 171 lines                                                                                                    │
 ╭─────────────────────────────────────────────────────────────────────────────────────────────╮                        │
 │ GLOBAL                   PROJECT              SESSION                 VIEW                  │                        │
 │ space   main harness     S  project harness   n p  next, previous     b       column 2      │                        │
@@ -22,6 +21,7 @@
 │                                               u    reopen closed                            │                        │
 │                                               R    record                                   │                        │
 │                                               Y i  log, decisions                           │                        │
+│                                               W    improve prompt                           │                        │
 │                                               P    pins                                     │                        │
 │                                               v    side view                                │                        │
 │                                                                                             │                        │
