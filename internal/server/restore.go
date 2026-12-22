@@ -236,6 +236,19 @@ func (t *restoreRun) news() string {
 // and, when it started programs again, of how many. With two or more Claude
 // tabs to start they are told, as the first starts, how long that will take.
 func (ts *Tabs) restore(records []store.TabRecord) {
+	// Panels and plugins' own tabs first: neither can open until its record
+	// is reached, and behind the Claude tabs that could be over a minute.
+	records = slices.Clone(records)
+	slices.SortStableFunc(records, func(a, b store.TabRecord) int {
+		aFirst, bFirst := a.PanelOf != "" || a.SpaceTab(), b.PanelOf != "" || b.SpaceTab()
+		switch {
+		case aFirst && !bFirst:
+			return -1
+		case bFirst && !aFirst:
+			return 1
+		}
+		return 0
+	})
 	run := &restoreRun{}
 	if !ts.cfg().ReopenTabs {
 		run.keep = ownersOfRunningFloats(records)
