@@ -6,6 +6,7 @@ package server
 // of tabs has, and no others.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -186,6 +187,9 @@ const (
 // kind "" both. An open one found only by name is left out, as the palette
 // lists those itself.
 func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
+	if kind == "recent" {
+		return s.recentSessions()
+	}
 	q := said.Words(text)
 	if q.Empty() && kind != "closed" {
 		return nil
@@ -288,6 +292,58 @@ func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
 	var out []protocol.FoundSession
 	for _, c := range all[:min(len(all), foundMax)] {
 		out = append(out, c.found)
+	}
+	return out
+}
+
+// recentMax is more than the overview has room for.
+const recentMax = 8
+
+// recentSessions is the Claude sessions that closed last, newest first: not
+// the Asks, which have their own list, nor a harness, which InOut starts
+// afresh. One that's open again, or on its way back, isn't closed.
+func (s *Server) recentSessions() []protocol.FoundSession {
+	open := map[string]bool{}
+	for _, tab := range s.tabs.Listed() {
+		open[tab.Record.Conversation()] = true
+	}
+	var closed []store.TabEntry
+	exited := map[string]store.TabEntry{} // by tab, the last conversation of one that closed out of it
+	for _, e := range s.tabs.record.Conversations() {
+		r := e.Record
+		ask := r.OpenedBy != nil && r.OpenedBy.Plugin == "notes"
+		if open[r.Conversation()] || r.Role == roles.Harness || ask || ownKind(r) {
+			continue
+		}
+		if e.Event == store.TabClosed {
+			closed = append(closed, e)
+			continue
+		}
+		// A ended Claude with /exit, so the tab closed in no conversation.
+		last, ok := s.tabs.record.Get(r.ID)
+		if ok && last.Event == store.TabClosed && last.Record.Conversation() == "" && e.At >= exited[r.ID].At {
+			exited[r.ID] = e
+		}
+	}
+	for id, e := range exited {
+		last, _ := s.tabs.record.Get(id)
+		e.At = last.At
+		closed = append(closed, e)
+	}
+	slices.SortFunc(closed, func(a, b store.TabEntry) int {
+		return cmp.Or(cmp.Compare(b.At, a.At), cmp.Compare(a.Record.Order, b.Record.Order), cmp.Compare(a.Record.ID, b.Record.ID))
+	})
+	var out []protocol.FoundSession
+	for _, e := range closed[:min(len(closed), recentMax)] {
+		r := e.Record
+		f := protocol.FoundSession{Session: r.Conversation(), Name: r.Name, Key: r.Key, Title: r.Title, ProjectID: r.ProjectID, At: e.At}
+		if e.Event == store.TabClosed {
+			f.Closed = r.ID
+		}
+		if r.Role != "" {
+			f.RoleLabel = s.roleLabel(r.Role).label
+		}
+		out = append(out, f)
 	}
 	return out
 }

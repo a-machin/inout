@@ -46,6 +46,7 @@ func (m *Model) closedTabs(msg protocol.Message) {
 		}
 	}
 	m.closed = msg.Closed
+	m.overviewAsks()
 	m.tabHistoryClamp()
 }
 

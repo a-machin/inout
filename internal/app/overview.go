@@ -37,10 +37,12 @@ type overviewPage struct {
 	held  []string // the cards since the filter was last changed
 	sel   string   // the session highlighted
 	at    int      // its place in cards(), for when its card goes
+	picks overviewPicks
 }
 
 func (m *Model) openOverview() tea.Cmd {
 	p := &overviewPage{order: m.overviewOrder()}
+	p.askClosed(m)
 	return m.OpenFloat(p)
 }
 
@@ -130,7 +132,7 @@ func (p *overviewPage) columns(m *Model) int {
 
 // perPage is how many cards a page holds.
 func (p *overviewPage) perPage(m *Model) int {
-	return max((m.slotRect(p).H-2-overviewHead)/cardHeight, 1) * p.columns(m)
+	return max((m.slotRect(p).H-2-overviewHead-p.pickHeight(m))/cardHeight, 1) * p.columns(m)
 }
 
 // index is the highlighted card's place in cards: its session's, or, with
@@ -166,6 +168,7 @@ func (p *overviewPage) snapshotTabs(m *Model) []string { return p.visible(m) }
 
 func (p *overviewPage) move(m *Model, by int) {
 	cards := p.cards(m)
+	p.picks.list = pickNone
 	if len(cards) > 0 {
 		p.at = max(min(p.index(cards)+by, len(cards)-1), 0)
 		p.sel = cards[p.at]
@@ -184,6 +187,9 @@ func (p *overviewPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		if arrow, ok := map[string]string{"h": "left", "j": "down", "k": "up", "l": "right"}[key]; ok {
 			key = arrow
 		}
+	}
+	if took, cmd := p.pickKey(m, key); took {
+		return true, cmd
 	}
 	switch key {
 	case "esc", "q":
@@ -218,9 +224,10 @@ func (p *overviewPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-func (p *overviewPage) Hints(*Model) []Hint {
-	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
+func (p *overviewPage) Hints(m *Model) []Hint {
+	hints := []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
 		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "esc", Label: "close", Press: "esc"}}
+	return slices.Insert(hints, len(hints)-1, p.pickHints(m)...)
 }
 
 // filterSpans is where each filter's name is in the page's first row, inside
@@ -249,8 +256,9 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	i, ok := p.cardAt(m, e.X, e.Y)
 	if !ok {
-		return nil
+		return p.pickClick(m, e.X, e.Y)
 	}
+	p.picks.list = pickNone
 	shown := p.visible(m)
 	if shown[i] == p.selected(m) {
 		return m.openSession(shown[i])
@@ -298,13 +306,15 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 		body = append(body, muted.Render(" No sessions"+map[bool]string{true: "", false: " that are " + strings.ToLower(overviewFilters[m.overviewFilter])}[m.overviewFilter == 0]))
 	}
 	cardW := inner / cols
+	list, _ := p.picked(m)
 	for from := 0; from < len(shown); from += cols {
 		var row []string
 		for _, id := range shown[from:min(from+cols, len(shown))] {
-			row = append(row, p.card(m, id, cardW, id == p.selected(m)))
+			row = append(row, p.card(m, id, cardW, list == pickNone && id == p.selected(m)))
 		}
 		body = append(body, strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, row...), "\n")...)
 	}
+	body = p.withPicks(m, body, h-2)
 	return m.frameBox("Global › Overview", "", w, h, m.spin(strings.Join(body, "\n")), true)
 }
 
