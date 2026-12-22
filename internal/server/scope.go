@@ -112,6 +112,8 @@ type wakeFacts struct {
 	// could have started any; 0 otherwise. A /clear leaves it, and counts only
 	// while it holds: what runs in the background goes on after one.
 	Quiet int
+	// Waking is it having been asleep, with its Claude not up yet.
+	Waking bool
 }
 
 // clearedAt is which Claude A cleared with /clear, by its process, when, and

@@ -108,6 +108,8 @@ var inoutRows = []settingRow{
 		about: "The program a found file and settings.json open in to edit, split on spaces." + appliesNow},
 	{key: "harness.freshAfterMinutes", label: "Harness fresh after", kind: rowNumber, min: 0, max: settings.MaxHarnessFreshAfter, step: 5,
 		about: "How long the harness can sit idle before opening it starts a fresh Claude in its tab, 0 to 1440 minutes." + appliesNow},
+	{key: "sleepAfterHours", label: "Sleep after (hours)", kind: rowNumber, min: 0, max: settings.MaxSleepAfter, step: 6,
+		about: "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it. 0, as it is until you change it, is never." + appliesNow},
 	{key: "keys", label: "Keys", kind: rowShown,
 		about: "Your own keys for InOut's actions and plugins' commands." + editInFile},
 	{key: "contextWindows", label: "Context windows", kind: rowShown,
@@ -270,6 +272,8 @@ func settingValue(s settings.Settings, key string) any {
 		return s.Edit
 	case "harness.freshAfterMinutes":
 		return s.Harness.FreshAfterMinutes
+	case "sleepAfterHours":
+		return s.SleepAfterHours
 	case "keys":
 		return len(s.Keys)
 	case "contextWindows":

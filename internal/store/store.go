@@ -95,6 +95,9 @@ type TabRecord struct {
 	// It is saved so a server swap doesn't forget it, and a card or a wake
 	// isn't pasted after it.
 	Draft bool `json:"draft,omitempty"`
+	// Asleep is a Claude tab whose Claude was ended as it sat idle: its
+	// program only waits, and the conversation is resumed when it is needed.
+	Asleep bool `json:"asleep,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`

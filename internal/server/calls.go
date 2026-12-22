@@ -382,6 +382,10 @@ func (s *Server) registerMCPCalls() {
 		if _, err := s.touch("send-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
+		if t := s.tabs.Get(a.ID); t != nil && t.Record.Asleep || s.wakeFactsOf(a.ID).Waking {
+			s.wakeAsleep(a.ID)
+			return nil, errAsleep
+		}
 		if !s.typeInto(a.ID, a.Text, a.Enter) {
 			return nil, errors.New(notTakingInput)
 		}
@@ -839,6 +843,9 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		l.State = string(r.Claude.State)
 		if r.Claude.State == claude.NeedsYou {
 			l.NeedsYou = r.Claude.NeedsYou
+		}
+		if r.Asleep {
+			l.State = "asleep"
 		}
 	}
 	if r.NoteID != "" {

@@ -628,6 +628,10 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
 	rec = asClaude(rec)
+	if rec.Asleep && rec.Claude != nil && ts.hasConversation(rec) {
+		return asleepRecord(rec), false
+	}
+	rec.Asleep = false
 	if rec.Kind == "shell" && rec.Resume != "" {
 		rec.Kind, rec.ClaudeSession = "claude", rec.Resume
 	}

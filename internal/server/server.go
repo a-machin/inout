@@ -119,6 +119,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}
 	srv.wg.Add(1)
 	go srv.runAutoArchive()
+	srv.wg.Add(1)
+	go srv.runSleep()
 	go srv.watchForums()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
@@ -462,6 +464,8 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// timerChecks is what setsTimers found, by transcript, under wakeMu.
+	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex

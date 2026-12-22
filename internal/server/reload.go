@@ -197,6 +197,10 @@ func (ts *Tabs) restart(e *entry, tm *term.Term, program int, next func(store.Ta
 		return "", errors.New("the tab changed while it was being reloaded")
 	}
 	p.rec = next(cloneRecord(e.tab.Record))
+	if p.rec.ID == "" {
+		ts.mu.Unlock()
+		return "", errors.New("the tab was used meanwhile")
+	}
 	e.restart, e.hungUp = p, true
 	ts.mu.Unlock()
 	tm.Close()
@@ -301,7 +305,7 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	for deadline := time.Now().Add(3 * time.Second); answers(socket) && time.Now().Before(deadline); {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if rec.Kind == "claude" {
+	if rec.Kind == "claude" && !rec.Asleep {
 		ts.waitClaudeTurn()
 	}
 	// A may have closed the tab while it waited (its turn can be many
@@ -393,7 +397,7 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 	case rec.Resume != "":
 		session = rec.Resume
 	}
-	rec.Resume = ""
+	rec.Resume, rec.Asleep = "", false
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session

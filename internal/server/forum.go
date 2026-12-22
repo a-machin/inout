@@ -187,7 +187,14 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	facts := s.wakeFactsOf(r.ID)
 	facts.Shown = s.shownInWindow(r.ID)
 	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
-	if mayWake(r, p, r.ProjectID, facts) != nil || s.cardFirst(r) || !s.claimStart(r.ID) {
+	if facts.Waking || mayWake(r, p, r.ProjectID, facts) != nil {
+		return false
+	}
+	if r.Asleep {
+		s.wakeAsleep(r.ID) // awoken looks for the post again once it is up
+		return false
+	}
+	if s.cardFirst(r) || !s.claimStart(r.ID) {
 		return false
 	}
 	pf.markWoken(r.ID, p.ID)

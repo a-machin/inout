@@ -836,7 +836,7 @@ func TestTextForAFloatShellsSessionGoesBack(t *testing.T) {
 	if !errors.As(err, &refused) || refused.Code != plugin.CodeNoSuchThing {
 		t.Fatalf("text for the shell's id: %v", err)
 	}
-	if got, _ := srv.deliveries.take(main, "m1"); len(got) != 0 {
+	if got, _ := srv.deliveries.take(main, "m1", false); len(got) != 0 {
 		t.Fatalf("the main agent's queue has %v", deliveryIDs(got))
 	}
 }
