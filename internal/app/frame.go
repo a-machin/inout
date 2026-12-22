@@ -23,13 +23,19 @@ const termFocusNote = "keys go to the program"
 func (m *Model) frame() string {
 	t := m.mainSplit().Term
 	w, h := t.W-2, t.H-2
-	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
 	title, mark, right := m.frameEdge(w)
 	if mark != "" {
 		title += " " + mark
 	}
-	top := line.Render(e.TopLeft) + m.edgeTitle(title, right, w, line) + line.Render(e.TopRight)
+	return m.frameRound(m.edgeTitle(title, right, w, line), w, h, line)
+}
+
+// frameRound is a border drawn in line round w by h empty cells, with top
+// between its top corners.
+func (m *Model) frameRound(top string, w, h int, line lipgloss.Style) string {
+	e := m.theme.Edge
+	top = line.Render(e.TopLeft) + top + line.Render(e.TopRight)
 	side := line.Render(e.Left) + strings.Repeat(" ", w) + line.Render(e.Right)
 	rows := []string{top}
 	for range h {
@@ -112,14 +118,20 @@ func (m *Model) inProjectRepo(tab protocol.TabInfo) protocol.TabInfo {
 	return tab
 }
 
-// frameTitle is the terminal's title: "<repo> › <project> › <tab>" for a
-// session in a project (the repo left out when there is none), "Top
-// level › <tab>" at the top level, and "Nothing open" with no tab open.
+// frameTitle is the terminal's title: the open tab's, or "Nothing open" with
+// none.
 func (m *Model) frameTitle() string {
 	tab, ok := m.openTab()
 	if !ok {
 		return "Nothing open"
 	}
+	return m.titleOf(tab)
+}
+
+// titleOf is tab's title over its terminal: "<repo> › <project> › <tab>" for a
+// session in a project (the repo left out when there is none), and "Top
+// level › <tab>" at the top level.
+func (m *Model) titleOf(tab protocol.TabInfo) string {
 	name := cleanLine(tab.Name)
 	if tab.Key == "" {
 		name = tabTitle(tab) // the server names it after its role (openSession)

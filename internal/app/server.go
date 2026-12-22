@@ -263,6 +263,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.prunePanes()
 	m.sidesListed()
 	m.projectMoved(was, old)
 	m.tabs = tabsOf(m.allTabs, m.project)
@@ -298,7 +299,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
 	default:
-		m.fallTo(cmp.Or(m.backFrom(on), m.neighbour(old, was)))
+		m.fallTo(cmp.Or(m.nextPane(on), m.backFrom(on), m.neighbour(old, was)))
 		fell = m.focused != on
 	}
 	m.toastChanges(oldAll)

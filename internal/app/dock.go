@@ -264,7 +264,7 @@ func (m *Model) dockCapacity() int {
 	if m.dock.tab == "" || m.dock.want <= 0 || m.dock.of != m.focused || !m.framed() {
 		return 0
 	}
-	_, inner := m.inFrame(m.shellLayout().Term)
+	_, inner := m.inFrame(m.paneRect(m.focused))
 	most := min(inner*70/100, inner-1-dockChatMin)
 	if most < 1 {
 		return 0
@@ -313,7 +313,7 @@ func (m *Model) dockShown() (protocol.ShownTab, bool) {
 	if rows == 0 || m.nothingOpen() {
 		return protocol.ShownTab{}, false
 	}
-	w, inner := m.inFrame(m.shellLayout().Term)
+	w, inner := m.inFrame(m.paneRect(m.focused))
 	if m.dock.full {
 		rows = inner
 	}
@@ -333,10 +333,10 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	if m.dock.full {
 		var body []string
 		if lines := m.dockLines(); lines != nil {
-			_, inner := m.inFrame(m.shellLayout().Term)
+			_, inner := m.inFrame(m.paneRect(m.focused))
 			body = append(body, lines[:min(inner, len(lines))]...)
 		}
-		_, inner := m.inFrame(m.shellLayout().Term)
+		_, inner := m.inFrame(m.paneRect(m.focused))
 		for len(body) < inner {
 			body = append(body, "")
 		}
@@ -369,7 +369,7 @@ func (m *Model) dockCardRows() int {
 	if !m.dock.in || len(m.dock.card) == 0 || m.dock.cardOf != m.focused || m.dockRows() == 0 {
 		return 0
 	}
-	_, h := m.tabArea()
+	_, h := m.sessionArea()
 	room := h - dockCardMinChat
 	if room < 3 {
 		return 0
@@ -394,7 +394,7 @@ func (m *Model) dockArea() (Rect, bool) {
 	ox, oy := m.sessionOrigin()
 	w, h := m.sessionArea()
 	if m.dock.full {
-		_, inner := m.inFrame(m.shellLayout().Term)
+		_, inner := m.inFrame(m.paneRect(m.focused))
 		return Rect{X: ox, Y: oy, W: w, H: inner}, true
 	}
 	return Rect{X: ox, Y: oy + h + 1, W: w, H: rows}, true
