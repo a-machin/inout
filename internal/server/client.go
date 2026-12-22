@@ -95,6 +95,9 @@ type client struct {
 	// covered is the window's last show saying a page of its own covers
 	// what it shows: no tab counts as shown in it (see shownInWindow).
 	covered bool
+	// hidden is the tab under a page with a float's tab over it, which
+	// doesn't count as shown though the float's does, "" for none.
+	hidden string
 	// viewing is the project the window's last show said A is viewing from
 	// its repo's main agent, "" for none.
 	viewing string
@@ -566,6 +569,13 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 			left = append(left, id)
 		}
 	}
+	hidden := ""
+	if want[base].Hidden {
+		hidden = base
+	}
+	if hidden != "" && hidden != c.hidden && !covered && !c.covered {
+		left = append(left, hidden) // as with covered, for the one tab
+	}
 	first := !c.shown
 	c.shown = true
 	focusedWas := c.focused
@@ -573,7 +583,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	baseWas := c.base
 	c.base = base
 	c.dropping = ""
-	c.covered = covered
+	c.covered, c.hidden = covered, hidden
 	c.mu.Unlock()
 	if covered {
 		c.srv.moveFocus(c, "")
@@ -1112,13 +1122,14 @@ func (c *client) shows(id string) bool {
 	return c.views[id] != nil
 }
 
-// inViewLocked is the tabs A can see in the window: those it shows, or none
-// while a page of its own covers them. c.mu must be held.
+// inViewLocked is the tabs A can see in the window: those it shows less one
+// hidden under a page, or none while a page of its own covers them all. c.mu
+// must be held.
 func (c *client) inViewLocked() []string {
 	if c.covered {
 		return nil
 	}
-	return slices.Collect(maps.Keys(c.views))
+	return slices.DeleteFunc(slices.Collect(maps.Keys(c.views)), func(id string) bool { return id == c.hidden })
 }
 
 // projectNow is the project the window is in ("" the top level).

@@ -875,6 +875,7 @@ func (m *Model) shownBase() ([]protocol.ShownTab, string) {
 	if base == "" {
 		shown = append(shown, protocol.ShownTab{})
 	}
+	shown[0].Hidden = base != "" && (isPage(m.bottomFloat()) || m.sideCovers())
 	w, h := m.termArea()
 	return append(shown, protocol.ShownTab{Tab: over, Cols: w - m.shrinkFor(w, h), Rows: h}), over
 }
