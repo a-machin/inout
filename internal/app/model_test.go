@@ -33,7 +33,11 @@ type fakeServer struct {
 	// whose answers a test gives itself.
 	asks        []protocol.Message
 	old, silent bool
+	// finds is a server that finds old sessions, which a test answers for.
+	finds bool
 }
+
+func (f *fakeServer) TakesFind() bool { return f.finds }
 
 func (f *fakeServer) AnswersNew() bool { return !f.old }
 

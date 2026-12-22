@@ -103,7 +103,20 @@ const (
 	// TypeReopen reopens a recently closed tab: the one whose old id is
 	// Tab, or with no Tab, the one at Index (0 the newest). The server
 	// moves the window to it, or says in a toast that there is none.
+	//
+	// With Session it opens that Claude conversation instead, which a found
+	// row names: the tab already in it, else a tab resuming it.
 	TypeReopen = "reopen"
+	// TypeFind asks for the sessions, open or closed, whose name, project or
+	// conversation has every word of Text. Kind "open" or "closed" asks for
+	// those only, and "closed" with no Text for the last closed. The server
+	// answers the window that asked, and no other, with the same ID and
+	// Found, best first; Reading says it hasn't read every conversation yet.
+	// A newer ask replaces one still waiting. With Open the palette has just
+	// opened: the server reads what conversations have gained, and answers
+	// the window's last ask again if that finds more. Only sent to a server
+	// whose welcome has TakesFind.
+	TypeFind = "find"
 	// TypeClosedTabs asks for the recently closed tabs (ID pairs the
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
@@ -326,6 +339,8 @@ type Message struct {
 	Build string `json:"build,omitempty"`
 	// TakesActive, in welcome, says the server understands active messages.
 	TakesActive bool `json:"takesActive,omitempty"`
+	// TakesFind, in welcome, says the server understands find messages.
+	TakesFind bool `json:"takesFind,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -480,6 +495,11 @@ type Message struct {
 	// recently closed tabs, newest first.
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
+	// Session, in reopen, is the Claude conversation to open.
+	Session string `json:"session,omitempty"`
+	// find: the sessions found.
+	Found   []FoundSession `json:"found,omitempty"`
+	Reading bool           `json:"reading,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
@@ -715,6 +735,27 @@ type PlanStep struct {
 	// Note is what the step is doing, or what blocks it, which Status
 	// "blocked" says.
 	Note string `json:"note,omitempty"`
+}
+
+// FoundSession is a session that find found: Tab is its tab while it's open,
+// Closed the id its tab had if it's closed (neither for a conversation its tab
+// has left), and Session its Claude conversation ("" for a shell). Name, Key,
+// Title, RoleLabel and ProjectID are as in TabInfo. Line is the message that
+// matched, cut round the match ("" when only the name or project did), said by
+// Claude or else by A. At is when it was said, else when the session last had
+// anything said, else when its tab closed (unix milliseconds).
+type FoundSession struct {
+	Tab       string `json:"tab,omitempty"`
+	Closed    string `json:"closed,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Name      string `json:"name"`
+	Key       string `json:"key,omitempty"`
+	Title     string `json:"title,omitempty"`
+	RoleLabel string `json:"roleLabel,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Line      string `json:"line,omitempty"`
+	Claude    bool   `json:"claude,omitempty"`
+	At        int64  `json:"at,omitempty"`
 }
 
 // RecordDetail is what InOut's own summary of a session says that the tabs

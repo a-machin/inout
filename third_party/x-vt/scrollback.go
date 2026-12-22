@@ -1,8 +1,6 @@
 package vt
 
 import (
-	"slices"
-
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -16,7 +14,9 @@ const DefaultScrollbackSize = 10000
 type Scrollback struct {
 	// lines holds the lines, oldest at head once the buffer is full. Until
 	// then head is 0 and new lines are appended.
-	lines    []uv.Line
+	// Each is packed (InOut patch, see PATCHES.md).
+	lines    []packedLine
+	packer   packer
 	head     int
 	maxLines int
 	// dropped counts the lines that have left the buffer (InOut patch, see
@@ -30,7 +30,7 @@ func NewScrollback(maxLines int) *Scrollback {
 		maxLines = DefaultScrollbackSize
 	}
 	return &Scrollback{
-		lines:    make([]uv.Line, 0, min(maxLines, 1000)), // Pre-allocate reasonable capacity
+		lines:    make([]packedLine, 0, min(maxLines, 1000)), // Pre-allocate reasonable capacity
 		maxLines: maxLines,
 	}
 }
@@ -57,22 +57,12 @@ func (s *Scrollback) pushRow(line uv.Line, used int) {
 		n--
 	}
 
+	packed := s.packer.pack(line[:n])
 	if len(s.lines) < s.maxLines {
-		s.lines = append(s.lines, slices.Clone(line[:n]))
+		s.lines = append(s.lines, packed)
 		return
 	}
-
-	// Replace the oldest line, reusing its memory when it is large enough.
-	old := s.lines[s.head]
-	if cap(old) >= n {
-		old = old[:n]
-		copy(old, line[:n])
-		// Drop what the rest of the old line referenced.
-		clear(old[n:cap(old)])
-	} else {
-		old = slices.Clone(line[:n])
-	}
-	s.lines[s.head] = old
+	s.lines[s.head] = packed
 	s.dropped++
 	s.head++
 	if s.head == len(s.lines) {
@@ -148,7 +138,7 @@ func (s *Scrollback) SetMaxLines(maxLines int) {
 		return
 	}
 
-	lines := s.Lines()
+	lines := s.ordered()
 	if len(lines) > maxLines {
 		// Remove oldest lines
 		s.dropped += len(lines) - maxLines
@@ -156,7 +146,7 @@ func (s *Scrollback) SetMaxLines(maxLines int) {
 	}
 	// Copy the lines in order into a new buffer, which also lets go of the
 	// lines that were removed.
-	s.lines = append(make([]uv.Line, 0, max(len(lines), min(maxLines, 1000))), lines...)
+	s.lines = append(make([]packedLine, 0, max(len(lines), min(maxLines, 1000))), lines...)
 	s.head = 0
 	s.maxLines = maxLines
 }
@@ -165,32 +155,55 @@ func (s *Scrollback) SetMaxLines(maxLines int) {
 // Index 0 is the oldest line, Len()-1 is the most recent.
 // Returns nil if index is out of bounds.
 //
-// The line belongs to the scrollback buffer and may be overwritten once
-// another line is added.
+// The line is a copy. To read many, AppendLine can reuse one line's memory.
 func (s *Scrollback) Line(index int) uv.Line {
-	if s == nil || index < 0 || index >= len(s.lines) {
+	l, ok := s.packed(index)
+	if !ok {
 		return nil
+	}
+	return l.appendTo(make(uv.Line, 0, l.cells))
+}
+
+// AppendLine adds the cells of the line at the given index to line, which
+// is given back as it was if index is out of bounds.
+func (s *Scrollback) AppendLine(line uv.Line, index int) uv.Line {
+	l, ok := s.packed(index)
+	if !ok {
+		return line
+	}
+	return l.appendTo(line)
+}
+
+func (s *Scrollback) packed(index int) (packedLine, bool) {
+	if s == nil || index < 0 || index >= len(s.lines) {
+		return packedLine{}, false
 	}
 	index += s.head
 	if index >= len(s.lines) {
 		index -= len(s.lines)
 	}
-	return s.lines[index]
+	return s.lines[index], true
 }
 
-// Lines returns all lines in the scrollback buffer.
+// Lines returns a copy of all lines in the scrollback buffer.
 // Index 0 is the oldest line.
-//
-// The lines belong to the scrollback buffer and may be overwritten once
-// another line is added.
 func (s *Scrollback) Lines() []uv.Line {
 	if s == nil {
 		return nil
 	}
+	lines := make([]uv.Line, 0, len(s.lines))
+	for i := range s.lines {
+		lines = append(lines, s.Line(i))
+	}
+	return lines
+}
+
+// ordered is the packed lines, oldest first.
+func (s *Scrollback) ordered() []packedLine {
 	if s.head == 0 {
 		return s.lines
 	}
-	lines := make([]uv.Line, 0, len(s.lines))
+	lines := make([]packedLine, 0, len(s.lines))
 	lines = append(lines, s.lines[s.head:]...)
 	return append(lines, s.lines[:s.head]...)
 }
@@ -206,7 +219,7 @@ func (s *Scrollback) Clear() {
 	s.head = 0
 }
 
-// CellAt returns the cell at the given position in the scrollback buffer.
+// CellAt returns a copy of the cell at the given position in the scrollback buffer.
 // x is the column, y is the line index (0 = oldest).
 // Returns nil if position is out of bounds.
 func (s *Scrollback) CellAt(x, y int) *uv.Cell {

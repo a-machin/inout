@@ -50,6 +50,14 @@ type client struct {
 	recNext *protocol.Message
 	recBusy bool
 
+	// findMu guards the same for find: the newest ask not taken yet, whether
+	// a search is running, and the last ask answered, which is answered again
+	// when more has been read.
+	findMu   sync.Mutex
+	findNext *protocol.Message
+	findBusy bool
+	findLast *protocol.Message
+
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	greeted bool
 	build   string // the window's own build, from its hello ("" from an older window)
@@ -227,7 +235,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, NeedsYou: c.srv.tabs.needsYou()})
+			TakesActive: true, TakesFind: true, NeedsYou: c.srv.tabs.needsYou()})
 		c.mu.Lock()
 		c.greeted = true
 		c.build = m.Build
@@ -362,6 +370,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.ClearAgentNotes(m.Tab)
 	case protocol.TypeRecord:
 		c.record(m)
+	case protocol.TypeFind:
+		c.find(m)
 	case protocol.TypeClose:
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.
