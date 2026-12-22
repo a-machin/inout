@@ -62,7 +62,7 @@ A run could write outside the list on its branch. Those files show with a `block
 ## Applying
 
 1. Commit hand edits.
-2. Try each accepted change alone against the current files, in a scratch index, bottom of the file first so line numbers stay right. One that no longer fits is skipped and named.
+2. Try each accepted change alone against the current files, in a scratch index, bottom of the file first so line numbers stay right. One that no longer fits is skipped and named. Every line around a change must still match, though it may have moved.
 3. Write each changed file (beside, then renamed over). If the file changed in the moment since step 1, or sits behind a symlink, its changes are skipped and named.
 4. Commit what was written: `Weekly improvements <id>: accepted N of M`. N is this call's, M every change that can be applied.
 5. Record verdicts. A skipped change gets none, so it can be tried again or rejected. When none is left, the state is `applied`.

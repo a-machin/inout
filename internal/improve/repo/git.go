@@ -85,12 +85,13 @@ func runGit(ctx context.Context, c command, dir string, args ...string) ([]byte,
 
 // repoConfig is added to the config git init writes. It is for a session
 // committing on a run's branch, and for the user running git by hand: it
-// overrules their own config where that would sign, run hooks or rewrite
-// line endings. File names are kept byte for byte too.
+// overrules their own config where that would sign, run hooks, rewrite line
+// endings or leave a new file out. File names are kept byte for byte too.
 const repoConfig = `[core]
 	bare = false
 	autocrlf = false
 	hooksPath = /dev/null
+	excludesFile = /dev/null
 	quotePath = false
 	precomposeUnicode = false
 [commit]
