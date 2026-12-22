@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -329,6 +330,7 @@ func loadRecords() ([]store.TabRecord, error) {
 
 // Server is what Run serves clients with.
 type Server struct {
+	slowCall     time.Duration // what a slow call is; tests shorten it
 	tabs         *Tabs
 	work         *work.Store   // the projects
 	build        string        // the build, told to clients in welcome
@@ -504,6 +506,10 @@ type Server struct {
 	labelMu sync.Mutex
 	labels  map[string]roleLabel
 
+	// drafts is the server's presses of ctrl+g, by tab (see draft.go).
+	draftMu sync.Mutex
+	drafts  map[string]*draftSwap
+
 	finds finds // what was said in every session (see find.go)
 }
 
@@ -545,6 +551,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
 		calls:          map[string]callHandler{},
+		slowCall:       slowCall,
 		notify:         macNotify,
 		history:        newHistory(paths.Notifications()),
 		pluginMethods:  map[string]plugin.Method{},
@@ -570,6 +577,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
+		drafts:         map[string]*draftSwap{},
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -610,6 +618,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.registerClaudeCalls()
 	s.registerSideCalls()
+	s.registerDraft()
 	s.registerTabCalls()
 	s.registerClosedCalls()
 	s.registerNotesCalls()
@@ -677,10 +686,24 @@ func (s *Server) registerTabCalls() {
 
 // goTo takes the window A last used to tab id (inout goto, a plugin's
 // tab/goto), or has it show id in its float when that's a float's own shell.
-func (s *Server) goTo(id string) error {
-	w := s.lastUsed()
+func (s *Server) goTo(id string) error { return s.goToFor(id, "") }
+
+// goToFor is goTo for the row a window picked in a plugin's list, ask being
+// what list/chosen gave the plugin: that window goes there, whichever was used
+// last, and hears which tab came of it. id "" is none.
+func (s *Server) goToFor(id, ask string) error {
+	w, picked := s.pickedIn(ask)
+	if w == nil {
+		w = s.lastUsed()
+	}
 	if w == nil {
 		return errors.New("no InOut window is open")
+	}
+	if id == "" {
+		if picked != "" {
+			w.fail(picked, "That didn't open")
+		}
+		return nil
 	}
 	if r, ok := s.tabs.listedRecord(id); ok && r.FloatShell {
 		w.showShell(r)
@@ -692,6 +715,7 @@ func (s *Server) goTo(id string) error {
 	id = s.lookTab(id)
 	// The window learns of a tab opened a moment ago before it goes there.
 	s.sendTabsTo([]*client{w})
+	w.answerNew(picked, id)
 	if w.under(id) {
 		// The window has no move to follow, and which float is up is its to say.
 		w.send(protocol.Message{Type: protocol.TypeUncover, Tab: id})
@@ -699,6 +723,23 @@ func (s *Server) goTo(id string) error {
 	}
 	w.goTo(id)
 	return nil
+}
+
+// pickedIn is the window list/chosen's ask came from, and its own id for it:
+// nil and "" when that window has gone.
+func (s *Server) pickedIn(ask string) (*client, string) {
+	s.mu.Lock()
+	byUse := slices.Clone(s.byUse)
+	s.mu.Unlock()
+	for _, c := range byUse {
+		c.mu.Lock()
+		closed := c.closed
+		c.mu.Unlock()
+		if id, ok := strings.CutPrefix(ask, c.name+"/"); ok && !closed {
+			return c, id
+		}
+	}
+	return nil, ""
 }
 
 // used marks window c as the one that last sent input, and notes the time
@@ -738,9 +779,8 @@ func (s *Server) lastUsed() *client {
 }
 
 // slowCall is how long a call may take before it is logged. One still running
-// after five times that is logged too, as it may never return. A variable so
-// tests can shorten it.
-var slowCall = 2 * time.Second
+// after five times that is logged too, as it may never return.
+const slowCall = 2 * time.Second
 
 // call does what a call message asks and makes its reply.
 func (s *Server) call(m protocol.Message) protocol.Message {
@@ -753,14 +793,14 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 	began := time.Now()
 	// A plugin's tool may take its time, and has a limit of its own.
 	timed := m.Op != "plugin-tool"
-	running := time.AfterFunc(5*slowCall, func() {
+	running := time.AfterFunc(5*s.slowCall, func() {
 		if timed {
 			log.Printf("server: the call %s is still running after %v", m.Op, time.Since(began).Round(time.Millisecond))
 		}
 	})
 	out, err := h(m.Caller, m.Args)
 	running.Stop()
-	if took := time.Since(began); timed && took >= slowCall {
+	if took := time.Since(began); timed && took >= s.slowCall {
 		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
 	}
 	if err != nil {
@@ -1431,6 +1471,14 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 		log.Printf("server: tab %s isn't taking input, so %s was dropped", id, what)
 		return false
 	}
+}
+
+// inputBehind reports whether the queue of tab id's input is half full.
+func (s *Server) inputBehind(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	in := s.inputs[id]
+	return in != nil && len(in.ops) >= inputQueue/2
 }
 
 func (in *tabInput) run(done <-chan struct{}) {

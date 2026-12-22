@@ -156,6 +156,49 @@ func TestListChosenReachesPlugin(t *testing.T) {
 	}
 }
 
+// A window waiting for the tab a row goes to hears which it is as the plugin
+// goes there, before it's moved, and hears of a row that has gone.
+func TestListChosenAnswersWithItsTab(t *testing.T) {
+	dir := setup(t)
+	srv, ts, msgs := listServer(t, map[string]any{})
+	a, b, _ := threeTabs(t, ts, dir)
+	if err := setRows(t, srv, []map[string]any{{"id": "n1", "text": "one"}}); err != nil {
+		t.Fatal(err)
+	}
+	w := windowOn(t, srv, a)
+	w.send(protocol.Message{Type: protocol.TypeListChosen, ID: "ask-1", List: "fake.picker", Row: "n1", ListKey: "enter", Tab: a})
+	eventually(t, 5*time.Second, "list/chosen", func() bool { return len(heard(msgs, "list/chosen")) == 1 })
+	ask, _ := heard(msgs, "list/chosen")[0]["ask"].(string)
+	if ask == "" {
+		t.Fatalf("no ask in %v", heard(msgs, "list/chosen"))
+	}
+	if _, err := callMethod(t, srv, "tab/goto", map[string]any{"tab": b, "ask": ask}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.next("the answer or the move", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeNew || m.Type == protocol.TypeScreen && m.Focused == b
+	})
+	if got.Type != protocol.TypeNew || got.ID != "ask-1" || got.Tab != b {
+		t.Fatalf("first %+v", got)
+	}
+	w.next("the move", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused == b })
+
+	// It's this window that goes, though another has been used since, and the
+	// plugin can say that nothing came of it.
+	windowOn(t, srv, b)
+	if _, err := callMethod(t, srv, "tab/goto", map[string]any{"tab": a, "ask": ask}); err != nil {
+		t.Fatal(err)
+	}
+	w.next("the move back", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused == a })
+	if _, err := callMethod(t, srv, "tab/goto", map[string]any{"tab": "", "ask": ask}); err != nil {
+		t.Fatal(err)
+	}
+	w.next("that nothing came", func(m protocol.Message) bool { return m.Type == protocol.TypeError && m.ID == "ask-1" })
+
+	w.send(protocol.Message{Type: protocol.TypeListChosen, ID: "ask-2", List: "fake.picker", Row: "gone", ListKey: "enter", Tab: b})
+	w.next("that it's gone", func(m protocol.Message) bool { return m.Type == protocol.TypeError && m.ID == "ask-2" })
+}
+
 // A window dropping a list tells its plugin, with the tab it was dropped on
 // (a float's own tab, as list/chosen does); a list nobody has is ignored.
 func TestListOpenedReachesPlugin(t *testing.T) {

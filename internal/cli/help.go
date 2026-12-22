@@ -154,6 +154,7 @@ var internalCommands = []command{
 	{"hold", "Holds one tab's program (the server starts it)"},
 	{"hook", "Claude Code's hook handler"},
 	{"plugin-hook", "Runs the Claude Code hooks plugins declare"},
+	{"edit-draft", "Claude Code's editor in a Claude tab: improves a prompt for InOut, or opens your own"},
 	{"mcp", "The MCP server Claude Code starts"},
 	{"forum", "A project's forum, where you read and post (the server starts it in the forum tab)"},
 	{"board", "A project's board of cards (the server starts it in the board tab)"},

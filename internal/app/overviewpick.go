@@ -223,12 +223,7 @@ func (p *overviewPage) pickUp(m *Model, list, row int) tea.Cmd {
 		m.askReopenOf(protocol.Message{Tab: r.closed, Session: r.id})
 		return nil
 	}
-	on := m.listTab()
-	if on == "" {
-		on = m.focused // in an empty project: the plugin opens an Ask from a tab
-	}
-	m.closeFloats()
-	m.send(protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: r.id, ListKey: "enter", Tab: on})
+	m.pickAsk(r.id, m.listTab())
 	return nil
 }
 
@@ -319,7 +314,7 @@ func (p *overviewPage) pickLines(m *Model, list, room int) []string {
 	for i, r := range rows {
 		bg := plain
 		if list == onList && i == onRow {
-			bg = bg.Background(m.theme.Highlight)
+			bg = bg.Background(m.theme.Selected)
 		}
 		words := bg.Foreground(m.theme.Muted)
 		if r.bright {

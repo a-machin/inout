@@ -337,6 +337,42 @@ func TestHookAcrossRestart(t *testing.T) {
 	})
 }
 
+// A hook that comes once the server answers but before it has brought the tab
+// back waits for the tab: a Claude that finished then would go on being
+// listed as it was before the restart.
+func TestHookWaitsForATabStillComingBack(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	id := mustNew(t, first, "command", dir, "", "sleep", "60")
+	pid := first.Get(id).Term.ProgramPID()
+	if !first.Hook(id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"}) {
+		t.Fatal("the first hook wasn't taken")
+	}
+	first.DetachAll()
+	_, records, err := loadState(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := newTabs(t)
+	records = prepareStart(ts, records)
+	srv := newServer(ts, "test")
+	t.Cleanup(srv.close)
+	restored := make(chan struct{})
+	time.AfterFunc(200*time.Millisecond, func() { ts.restore(records); close(restored) })
+	args, err := json.Marshal(hookArgs{PID: pid, Event: claude.Event{Name: "Stop", SessionID: "s1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := srv.calls["hook"](id, args)
+	<-restored
+	if a, ok := got.(hookAnswer); err != nil || !ok || !a.Taken {
+		t.Fatalf("answered %+v, %v, want it taken", got, err)
+	}
+	if st := state(ts, id); st != claude.Done {
+		t.Fatalf("the tab is %q, want done", st)
+	}
+}
+
 // Preflight F8: a hook that lands while the tab reconnects to its holder is
 // kept, not overwritten with the record from before the reconnect.
 func TestHookDuringReconnectIsKept(t *testing.T) {

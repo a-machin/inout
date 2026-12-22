@@ -183,7 +183,7 @@ func (f *scopeFloat) topEdge(m *Model, w int) string {
 	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	open := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true)
+	open := lipgloss.NewStyle().Foreground(m.theme.Focus).Bold(true)
 	text := lipgloss.NewStyle().Foreground(m.theme.Text).Bold(true)
 	room := max(w-2-closeWidth, 0)
 	title := " "

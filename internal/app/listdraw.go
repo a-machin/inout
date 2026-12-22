@@ -104,8 +104,13 @@ func (m *Model) listBar(n, h, top int) []string {
 // its right against the edge. cursor gives it the selected background.
 func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) string {
 	base := lipgloss.NewStyle()
-	if cursor {
+	switch {
+	case cursor:
 		base = base.Background(m.theme.Selected)
+	case open:
+		base = base.Background(m.theme.Open)
+	case r.Purple:
+		base = base.Background(m.theme.Waits)
 	}
 	muted := base.Foreground(m.theme.Muted)
 	mark, left := m.listLead(r, numbered, open, base)
@@ -137,7 +142,7 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 		}
 		left += muted.Render(staleMark + " ")
 	}
-	left += m.listText(r, base)
+	left += m.listText(r, base.Bold(open))
 
 	right = ansi.Truncate(right, most, "…")
 	room := w - 1
@@ -194,11 +199,7 @@ func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 func (m *Model) listLead(r listRow, numbered, open bool, base lipgloss.Style) (mark, left string) {
 	mark = base.Render(" ")
 	if open {
-		colour := m.theme.Muted
-		if t, ok := m.tabInfo(r.Tab); ok {
-			colour = m.repoColour(t)
-		}
-		mark = base.Foreground(colour).Render("▎")
+		mark = base.Foreground(m.theme.Focus).Render("▎")
 	}
 	// The Global float row is one of the numbered list's, with no number.
 	if numbered && (r.Kind == lrSession || r.Kind == lrText && r.Selectable) {

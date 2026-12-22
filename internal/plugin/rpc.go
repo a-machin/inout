@@ -83,6 +83,8 @@ type Peer struct {
 	queue  []message
 	qlimit int
 	qclose bool
+
+	slow time.Duration // SlowCall as it was made, so a test can change it for the next
 }
 
 type reply struct {
@@ -111,6 +113,7 @@ func NewPeer(send func(line []byte) error, h Handlers) *Peer {
 		waiting: map[int64]chan reply{},
 		done:    make(chan struct{}),
 		qlimit:  max(QueueLimit, 1),
+		slow:    SlowCall,
 	}
 	p.qcond = sync.NewCond(&p.qmu)
 	go p.work()
@@ -281,12 +284,12 @@ func (p *Peer) dispatch(m message) {
 		return
 	}
 	began := time.Now()
-	running := time.AfterFunc(5*SlowCall, func() {
+	running := time.AfterFunc(5*p.slow, func() {
 		p.logf("%s is still running after %v", m.Method, time.Since(began).Round(time.Millisecond))
 	})
 	res, err := p.h.Request(m.Method, m.Params)
 	running.Stop()
-	if time.Since(m.at) >= SlowCall {
+	if time.Since(m.at) >= p.slow {
 		p.logf("%s took %v, after waiting %v behind other calls", m.Method, time.Since(began).Round(time.Millisecond), began.Sub(m.at).Round(time.Millisecond))
 	}
 	p.respond(m.ID, res, err)

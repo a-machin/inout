@@ -100,6 +100,12 @@ func (b *everythingBlock) Rows(m *Model, w, avail int) int {
 	return len(b.rows(m)) + 2
 }
 
+// cut reports whether it lists fewer waiting sessions than it would with more
+// room: no blank rows go in column 1 then.
+func (b *everythingBlock) cut(m *Model) bool {
+	return !m.col1Strip() && b.fits < maxWaiting && len(m.waitingSessions()) > b.fits
+}
+
 // rows is the block's rows, with room for b.fits waiting ones: past that
 // the last of them says how many more there are.
 func (b *everythingBlock) rows(m *Model) []evRow {
@@ -268,6 +274,7 @@ func (b *everythingBlock) View(m *Model, w, h int, focused bool) string {
 		l := col1Line{
 			open:     r.kind == evAll && m.shell.scope == ScopeEverything,
 			selected: focused && r.key() == b.list.key,
+			waits:    r.kind == evWaiting,
 			lead:     r.lead, name: r.name, right: r.right,
 		}
 		out = append(out, l.draw(m, w))

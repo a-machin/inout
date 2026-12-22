@@ -325,9 +325,9 @@ func (m *Model) hintsCut() bool {
 }
 
 // drawHints is hints as the bottom bar draws them: each key in the accent
-// colour then its label, muted, with hintSep between.
+// colour on a cap then its label, muted, with hintSep between.
 func (m *Model) drawHints(hints []Hint) string {
-	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus).Background(m.theme.KeyCap)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	var buttons []string
 	for _, h := range hints {

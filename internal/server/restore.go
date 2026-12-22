@@ -313,7 +313,7 @@ func (ts *Tabs) claudeStarting(run *restoreRun) {
 	}
 	run.told = true
 	if n := 1 + ts.claudesToStart(run); n > 1 {
-		ts.tellRestore(fmt.Sprintf("Reopening %d Claude tabs, one every %g s", n, claudeGap.Seconds()))
+		ts.tellRestore(fmt.Sprintf("Reopening %d Claude tabs, one every %g s", n, ts.claudeGap.Seconds()))
 	}
 }
 
@@ -842,7 +842,7 @@ func asClaude(rec store.TabRecord) store.TabRecord {
 func (ts *Tabs) waitClaudeTurn() {
 	ts.claudeMu.Lock()
 	defer ts.claudeMu.Unlock()
-	if wait := claudeGap - time.Since(ts.lastClaude); wait > 0 {
+	if wait := ts.claudeGap - time.Since(ts.lastClaude); wait > 0 {
 		time.Sleep(wait)
 	}
 	ts.lastClaude = time.Now()

@@ -34,12 +34,9 @@ Built since, and not in any stage below:
 - A main agent for each repo, with its own memory, and standing projects that never archive.
 - Weekly suggestions for the instruction files (prefix then `I`).
 - Going back to the last project (prefix then `shift+tab`).
+- Improving a prompt while you write it: a rough draft rewritten into a full brief (prefix then `W`).
 - Finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - Typing goes only where Ash is looking: keys typed as the window changes under them are held, not sent to the wrong program.
-
-Being built now, on branches not in main yet:
-
-- `improve-prompt`: rewriting a draft prompt into a full brief (prefix then `W`).
 
 Still to do:
 
@@ -149,7 +146,7 @@ Second version, with the decisions plugin (A, 4 December, d40). Built, apart fro
 
 After that:
 
-- *(new)* Being built on `improve-prompt`. Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
+- *(new, done on 23 December, spec `docs/superpowers/specs/2026-12-23-improve-prompt-design.md`)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
 - *(new)* "Catch me up". Built for every session at once rather than one: the prefix then `y` opens a full page of what's waiting for you, what has finished since you looked and what's in progress. For one session, `space` peeks it.
 
 ## Stage 3: Finding your way around

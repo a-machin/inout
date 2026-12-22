@@ -692,6 +692,10 @@ func (t *Term) Build() string {
 	return t.conn.Hello().Build
 }
 
+// Drafts reports whether the program is a claude whose prompt box InOut can
+// read (see draftedit).
+func (t *Term) Drafts() bool { return t.conn != nil && t.conn.Hello().Drafts }
+
 // HasHolder reports whether the Term is attached to a holder.
 func (t *Term) HasHolder() bool { return t.conn != nil }
 

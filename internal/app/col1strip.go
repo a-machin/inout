@@ -35,7 +35,38 @@ func (m *Model) col1Shown() []col1Row {
 	if m.col1Strip() {
 		return m.stripRows()
 	}
-	return m.col1Rows()
+	rows := m.col1Rows()
+	if !m.oneFrame() {
+		return rows
+	}
+	rect, _ := m.blockRect(BlockProjects)
+	if m.shell.everything.cut(m) {
+		return rows
+	}
+	return parted(rows, rect.H-2-len(rows))
+}
+
+// parted is rows with a blank one over each heading, as many as spare allows
+// from the top.
+func parted(rows []col1Row, spare int) []col1Row {
+	var out []col1Row
+	for _, r := range rows {
+		if (r.Kind == col1Repo || r.Kind == col1Archived) && spare > 0 {
+			out = append(out, col1Row{Kind: col1Empty, ID: "gap"})
+			spare--
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// Wants is how many rows the projects would fill, the blank ones too.
+func (*projectsBlock) Wants(m *Model) int {
+	if m.col1Strip() {
+		return 1 << 16 // the strip has no titles to part anything from
+	}
+	rows := m.col1Rows()
+	return len(parted(rows, len(rows)))
 }
 
 // stripRows is the strip's rows: the harness, the top level and every
@@ -183,7 +214,7 @@ func (b *projectsBlock) viewStrip(m *Model, rows []col1Row, w, h int, focused bo
 			out = append(out, "")
 			continue
 		}
-		l := col1Line{open: r.Open, colour: r.Colour, selected: focused && r.key() == b.list.key, drop: m.isDropTarget(r), name: seg{text: stripName(r), fg: r.Colour}}
+		l := col1Line{open: r.Open, selected: focused && r.key() == b.list.key, drop: m.isDropTarget(r), name: seg{text: stripName(r), fg: r.Colour}}
 		if r.Kind != col1Project {
 			l.name.fg = m.theme.Text
 		} else if r.Colour == nil {
