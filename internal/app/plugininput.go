@@ -126,7 +126,7 @@ func (m *Model) answerInput(text string, cancelled bool) {
 	}
 	m.closePluginInput()
 	msg := protocol.Message{Type: protocol.TypeInputAnswer, ID: p.id, Tab: p.tab, Text: text, Cancelled: cancelled}
-	if p.command == asksCommand && !cancelled {
+	if p.command == askCommand && !cancelled {
 		m.sendForAsk(msg)
 		return
 	}

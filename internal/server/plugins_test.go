@@ -1623,12 +1623,20 @@ func TestCommandRuns(t *testing.T) {
 	if got := heard(msgs, "command/run")[1]; got["text"] != "one\ntwo" || got["source"] != "go test" {
 		t.Fatalf("command/run with a selection %v", got)
 	}
+	// A window that waits for the tab that comes of it: the plugin gets the ask.
+	c.send(protocol.Message{Type: protocol.TypeCommand, ID: "ask-1", Name: "fake.reset", Tab: id, Text: "why?"})
+	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 3 })
+	if got := heard(msgs, "command/run")[2]; got["ask"] != "client-1/ask-1" {
+		t.Fatalf("command/run with an ask %v", got)
+	}
 
 	waitPlugin(t, srv, "crashy", plugin.StateStopped)
 	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "crashy.reset", Tab: id})
 	c.next("the stopped line", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeInfo && m.Text == "Crashy stopped after 3 crashes: inout plugin doctor crashy"
 	})
+	c.send(protocol.Message{Type: protocol.TypeCommand, ID: "ask-2", Name: "crashy.reset", Tab: id})
+	c.next("that no tab comes", func(m protocol.Message) bool { return m.Type == protocol.TypeError && m.ID == "ask-2" })
 }
 
 // panelMessage waits for a panel message for panel name that is open (or

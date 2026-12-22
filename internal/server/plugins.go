@@ -671,13 +671,13 @@ func (s *Server) registerPluginMethods() {
 	m["tab/goto"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
 			tabParam
-			Ask string `json:"ask"` // the list/chosen it's for
+			Ask string `json:"ask"` // what it's for (see askFor)
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
 		if p.Tab == "" && p.Ask != "" {
-			return nil, s.goToFor("", p.Ask) // nothing came of the row picked
+			return nil, s.goToFor("", p.Ask) // nothing came of it
 		}
 		if _, _, err := s.barTab(p.Tab); err != nil {
 			return nil, err

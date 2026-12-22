@@ -111,9 +111,6 @@ func (m *Model) pickAsk(row, on string) {
 	m.sendForAsk(protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: row, ListKey: "enter", Tab: cmp.Or(on, m.focused)})
 }
 
-// asksCommand is the notes plugin's command that asks a question.
-const asksCommand = "notes.ask"
-
 // sendForAsk sends msg, which has the notes plugin open an Ask or go to one.
 // What A types until it's there is for it, as for a closed tab: the plugin
 // gives the ask back as it goes there, and the server answers it. One of

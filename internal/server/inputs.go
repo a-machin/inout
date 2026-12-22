@@ -152,7 +152,11 @@ func (c *client) inputAnswer(m protocol.Message) {
 	if cancelled {
 		text = ""
 	}
-	if told := s.inputAnsweredFor(in, text, cancelled, c.askFor(m.Ask)); m.Ask != "" && (!told || cancelled) {
+	ask := c.askFor(m.Ask)
+	if cancelled {
+		ask = "" // it's answered here
+	}
+	if told := s.inputAnsweredFor(in, text, cancelled, ask); m.Ask != "" && (!told || cancelled) {
 		c.fail(m.Ask, noAnswer(in.plugin))
 	}
 }

@@ -303,6 +303,7 @@ func (p *plugin) command(id, tab, text, source, pick string) {
 			p.openAsk(tab, q, pick)
 			return
 		}
+		p.wentNowhere(pick) // not until it's answered
 		p.askQuestion(tab)
 	case "notes.keep":
 		p.toggleKeep(tab)

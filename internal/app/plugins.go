@@ -299,7 +299,7 @@ func (m *Model) runPluginTyped(id, text string) {
 		return
 	}
 	msg := protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused, Text: text}
-	if id == asksCommand {
+	if id == askCommand {
 		m.sendForAsk(msg)
 		return
 	}
