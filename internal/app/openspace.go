@@ -17,7 +17,7 @@ func (m *Model) looksAt(tab string) bool {
 // while A is typing or on the way somewhere the space waits for that to be
 // done (pluginFloatWaits).
 func (m *Model) openSpaceFromServer(tab, id string) {
-	if !m.looksAt(tab) || m.spaceTitle(id) == "" {
+	if !m.looksAt(tab) && (tab == "" || tab != m.searchFrom()) || m.spaceTitle(id) == "" {
 		return
 	}
 	scope, inScope := m.spaceScope(id)

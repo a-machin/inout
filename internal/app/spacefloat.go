@@ -379,7 +379,7 @@ func (m *Model) spaceFromServer(id string) {
 		harness = f.tab
 	}
 	i := slices.IndexFunc(m.floats, func(t protocol.TabInfo) bool {
-		return t.ID == id && (t.FloatOf == owner || harness != "" && t.FloatOf == harness)
+		return t.ID == id && (t.FloatOf == owner || t.FloatOf == m.searchFrom() || harness != "" && t.FloatOf == harness)
 	})
 	if i < 0 {
 		return

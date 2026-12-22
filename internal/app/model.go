@@ -216,7 +216,8 @@ type Model struct {
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
-	sentCovered bool // what the last show said of a page covering the tab
+	sentFrom    string // searchFrom as the last show had it
+	sentCovered bool   // what the last show said of a page covering the tab
 
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
@@ -779,9 +780,9 @@ func (m *Model) sendShow() {
 	if m.inputShow {
 		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
 	}
-	m.sentCovered = m.covered()
+	m.sentCovered, m.sentFrom = m.covered(), m.searchFrom()
 	m.showMoves()
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom})
 	m.inputShow = false
 }
 

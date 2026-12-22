@@ -193,6 +193,15 @@ func (m *Model) closeSearch(keep bool) tea.Cmd {
 	return cmd
 }
 
+// searchFrom is the tab search was opened from while it previews another, ""
+// otherwise. A is still to go back to it, though the window shows the other.
+func (m *Model) searchFrom() string {
+	if b := m.searching(); b != nil && b.was.Tab != m.focused {
+		return b.was.Tab
+	}
+	return ""
+}
+
 // leaveSearch closes search, if it's up, because the window is going
 // somewhere else: focus goes to the terminal there.
 func (m *Model) leaveSearch() {
@@ -518,6 +527,9 @@ func (b *findBlock) enter(m *Model) tea.Cmd {
 	}
 	cmd := b.land(m)
 	m.closeSearch(true)
+	if m.sentFrom != "" {
+		m.sendShow() // A stays here, so the server no longer has them going back
+	}
 	if h.Group == findProjects {
 		m.Focus(BlockList)
 		return cmd

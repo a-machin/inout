@@ -56,8 +56,11 @@ type client struct {
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
-	newFrom map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
-	shown   bool              // it has said what it shows
+	// searchFrom is the tab A goes back to on leaving search, while it
+	// previews another ("" when it doesn't).
+	searchFrom string
+	newFrom    map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
+	shown      bool              // it has said what it shows
 	// base is the tab the window shows full size, under any
 	// float: the first its last show named, or the one it was moved to.
 	base string
@@ -211,6 +214,9 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 	case protocol.TypeShow:
+		c.mu.Lock()
+		c.searchFrom = m.SearchFrom
+		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input)
 		if m.Input {
 			c.srv.used(c) // A clicked a tab here

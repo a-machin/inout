@@ -245,6 +245,14 @@ func (c *client) under(id string) bool {
 	return !c.closed && c.base == id && c.focused != id
 }
 
+// searchedFrom reports whether the window's search was opened from tab id and
+// previews another, so A is still to go back to id.
+func (c *client) searchedFrom(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return id != "" && c.greeted && !c.closed && c.searchFrom == id
+}
+
 // registerSpaceMethods adds space/open, space/close and space/hide. The host has
 // already checked the space is the caller's own.
 func (s *Server) registerSpaceMethods() {
@@ -268,8 +276,9 @@ func (s *Server) registerSpaceMethods() {
 		if err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
-		// The window A last typed in shows it, when that window is on the tab.
-		if w := s.lastUsed(); w != nil && w.onNow() == owner.Record.ID {
+		// The window A last typed in shows it, when that window is on the tab,
+		// or once it's back there from a search.
+		if w := s.lastUsed(); w != nil && (w.onNow() == owner.Record.ID || w.searchedFrom(owner.Record.ID)) {
 			s.sendTabsTo([]*client{w}) // it learns of the space tab before showing it
 			w.send(protocol.Message{Type: protocol.TypeSpace, Tab: tab.Record.ID})
 		}

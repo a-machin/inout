@@ -333,6 +333,9 @@ type Message struct {
 	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
+	// SearchFrom, in show, is the tab search was opened from while it
+	// previews another: A goes back to it on leaving search.
+	SearchFrom string `json:"searchFrom,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen). In new, it is the tab to open the new
