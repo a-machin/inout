@@ -347,7 +347,7 @@ func projectName(cwd, home string) string {
 	if repo, _, ok := strings.Cut(folder, "/.claude/worktrees/"); ok {
 		folder = repo
 	}
-	if folder == home {
+	if strings.EqualFold(folder, home) || underUsers(folder) {
 		return "home folder"
 	}
 	// git asks nothing of a folder that has gone.

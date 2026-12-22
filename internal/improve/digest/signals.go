@@ -126,33 +126,35 @@ func isRejection(text string) bool {
 		!strings.Contains(text, "stopped while running")
 }
 
-var hookName = regexp.MustCompile(`^[A-Za-z]{1,40}(:[A-Za-z0-9_-]{1,80})?$`)
+// hookEvents are the events Claude Code runs hooks for.
+var hookEvents = wordSet(`PreToolUse PostToolUse PostToolUseFailure PermissionRequest Notification UserPromptSubmit Stop StopFailure SubagentStart SubagentStop
+	PreCompact PostCompact SessionStart SessionEnd Setup TeammateIdle TaskCreated TaskCompleted ConfigChange WorktreeCreate WorktreeRemove InstructionsLoaded`)
+
+var scriptEndings = wordSet(`.sh .py .js .ts .mjs .rb .lua`)
 
 // hookLabel names a hook that blocked or failed, with its script's file name
 // when that is made of ordinary words.
 func hookLabel(name, did, command string) string {
-	if !hookName.MatchString(name) {
-		name = "a hook"
+	event, tool, forTool := strings.Cut(name, ":")
+	label := event
+	if !hookEvents[event] {
+		label = "a hook"
+	} else if forTool {
+		label += ":" + toolName(tool)
 	}
-	label := safeHook(name) + " " + did
+	label += " " + did
 	for _, w := range strings.Fields(command) {
 		base := path.Base(strings.Trim(w, `"'`))
 		ext := path.Ext(base)
-		if strings.Contains(" .sh .py .js .ts .mjs .rb .lua ", " "+ext+" ") && ext != "" && isListed(strings.TrimSuffix(base, ext), "-_") {
-			return label + " (" + base + ")"
+		if scriptEndings[ext] {
+			// The first is the script: any after it are what it was given.
+			if isScriptName(strings.TrimSuffix(base, ext)) && !strings.Contains(w, "://") {
+				label += " (" + base + ")"
+			}
+			break
 		}
 	}
 	return label
-}
-
-// safeHook is a hook's name with the tool after the colon checked as a tool
-// name is.
-func safeHook(name string) string {
-	event, tool, found := strings.Cut(name, ":")
-	if !found {
-		return event
-	}
-	return event + ":" + toolName(tool)
 }
 
 // toolName is a tool's name when it is one: a name has no spaces, so

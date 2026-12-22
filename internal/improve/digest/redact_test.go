@@ -27,6 +27,17 @@ var personal = []struct {
 	{"customer at the start", "Blue River Council said the page is wrong so change it back", []string{"Blue", "River", "Council"}},
 	{"name in capitals", "no, ask ZEBEDEE about the design before you change it", []string{"ZEBEDEE"}},
 	{"first name that is a word", "no, ask mark about the design before you change it", []string{"mark"}},
+	{"name of ordinary words after a verb", "no, ask will page about the design before you change it", []string{"will page", "page about"}},
+	{"surname in lower case", "no, ask will green about the design before you change it", []string{"will", "green"}},
+	{"ordinary word as a name at the start", "Target said the page is wrong so change it back", []string{"target"}},
+	{"possessive at the start", "Will's page is wrong so change it back", []string{"will"}},
+	{"before a known name", "Green AI said that is wrong so change it back", []string{"green"}},
+	{"joined with a sign", "Page & Green said the design is wrong so change it back", []string{`"page`, "page [", "green"}},
+	{"after e.g.", "no, ask someone else, e.g. Green or the team about it", []string{"green"}},
+	{"after dots", "no, ask the team... Green said it was wrong", []string{"green"}},
+	{"number in words", "no, call me on zero seven seven zero nine one two three four and not at the site", []string{"zero", "seven", "nine", "three"}},
+	{"password in words", "no, the password is change-me-now and it should stay", []string{"change-me", "me-now"}},
+	{"short path", "no, it is in users/will and not in the other folder", []string{"users/", "will"}},
 	{"after a title", "no, talk to Dr. Green about it before you change the page", []string{"Green"}},
 }
 
@@ -78,13 +89,17 @@ func TestExcerptLength(t *testing.T) {
 }
 
 func TestSafeName(t *testing.T) {
-	for _, keep := range []string{"inout", "control-plane", "Bash", "mcp__inout__forum_post", "weekly-improvement-suggestions-from-transcripts", "next.js"} {
+	for _, keep := range []string{"inout", "control-plane", "Bash", "mcp__inout__forum_post", "weekly-improvement-suggestions-from-transcripts", "next.js",
+		"rd-0A-shell", "2026-12-22-notes", "mcp__claude_ai_Atlassian_MCP__getJiraIssue", "inout-imp-digest"} {
 		if got := safeName(keep, "x"); got != keep {
 			t.Errorf("safeName(%q) = %q", keep, got)
 		}
 	}
 	for _, hide := range []string{"", "a@b.com", "10.20.30.40", "zebcorp.com", "db01.zebcorp.internal", "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
-		"a|b", "a\nb", "customer-07700900123", "0b9c3a52-1f0e-4d3c-9a52-aaaaaaaaaaaa", strings.Repeat("a", 90)} {
+		"a|b", "a\nb", "customer-07700900123", "0b9c3a52-1f0e-4d3c-9a52-aaaaaaaaaaaa", strings.Repeat("a", 90),
+		"sk-ant-api03-abcdefGHIJ", "sk_live_abcdEFGH1234abcd", "glpat-abcdEFGH1234abcdXY", "3f2a9b1c4d5e6f7a8b9c0d1e2f3a4b5c",
+		"ip-10-20-30-40", "07700-900-123", "07700 900 123", "zebcorp.ai", "zebcorp.nl", "zebcorp.co.jp", "zebcorp.com-backup",
+		"db01.zebcorp.internal.bak", "zebedee_at_zebcorp.com.eml", "-Users-zebedee-work", "-home-zebedee"} {
 		if got := safeName(hide, "x"); got != "x" {
 			t.Errorf("safeName(%q) = %q, want it hidden", hide, got)
 		}
@@ -92,7 +107,7 @@ func TestSafeName(t *testing.T) {
 }
 
 func TestWordsHaveNoFirstNames(t *testing.T) {
-	for _, name := range []string{"mark", "grace", "bill", "jane", "ash", "aaron", "aaronmachin", "jack", "rose", "smith", "baker"} {
+	for _, name := range []string{"mark", "grace", "bill", "jane", "ash", "aaron", "aaronmachin", "jack", "rose", "smith", "baker", "green", "dev", "hung", "boss", "love"} {
 		if ordinary[name] {
 			t.Errorf("%q is on the list of ordinary words", name)
 		}

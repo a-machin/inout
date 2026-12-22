@@ -50,6 +50,8 @@ func TestAshsWords(t *testing.T) {
 		add(with(user("synthetic"), "isSynthetic", true)).
 		add(with(user("peer"), "origin", obj{"kind": "peer"})).
 		add(with(user("task"), "origin", obj{"kind": "task-notification"})).
+		add(with(user("odd meta"), "isMeta", "true")).
+		add(with(user("odd origin"), "origin", "peer")).
 		types("  <task-notification>x</task-notification>").
 		types("<command-name>/clear</command-name>").
 		types("<local-command-stdout>x</local-command-stdout>").
@@ -168,8 +170,10 @@ func TestHookErrors(t *testing.T) {
 		hookError("hook_blocking_error", "PreToolUse:Bash", "bash /Users/zebedee/.claude/hooks/check-tests.sh").
 		hookError("hook_non_blocking_error", "Stop", "/opt/zebedee.py --x").
 		hookError("hook_blocking_error", "zebedee quill", "").
-		hookError("hook_success", "Stop", "")
-	want := []string{"PreToolUse:Bash blocked (check-tests.sh)", "Stop failed", "a hook blocked"}
+		hookError("hook_success", "Stop", "").
+		hookError("hook_blocking_error", "ZebedeeQuill", "/h/Will-Green.sh").
+		hookError("hook_blocking_error", "PreToolUse:ip-10-20-30-40", "bash /x/zebedee.sh target.py")
+	want := []string{"PreToolUse:Bash blocked (check-tests.sh)", "Stop failed", "a hook blocked", "a hook blocked", "PreToolUse:[tool] blocked"}
 	if got := labels(events(t, b, hookError)); !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}

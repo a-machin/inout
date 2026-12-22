@@ -260,7 +260,6 @@ bool
 boolean
 border
 borders
-boss
 both
 bother
 bothered
@@ -652,7 +651,6 @@ detaching
 detail
 details
 detector
-dev
 developer
 developing
 development
@@ -1057,7 +1055,6 @@ graph
 graphql
 graphs
 great
-green
 grid
 group
 grouped
@@ -1149,8 +1146,6 @@ his
 history
 hits
 hold
-holder
-holders
 holds
 home
 honest
@@ -1173,7 +1168,6 @@ http
 https
 huge
 hundred
-hung
 hyper
 i
 i'd
@@ -1430,7 +1424,6 @@ loses
 lost
 lot
 lots
-love
 lovely
 low
 lower
@@ -1493,7 +1486,6 @@ mess
 message
 messages
 messy
-meta
 method
 methods
 middle

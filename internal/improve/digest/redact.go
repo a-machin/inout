@@ -2,6 +2,7 @@ package digest
 
 import (
 	_ "embed"
+	"path"
 	"regexp"
 	"strings"
 	"unicode"
@@ -32,11 +33,34 @@ var knownNames = wordSet(`Claude Code InOut Jira Confluence Slack GitHub GitLab 
 	Markdown Go PHP Python TypeScript JavaScript Laravel React Vue Docker Terraform Postgres MySQL SQLite Redis
 	Mac macOS Linux English Monday Tuesday Wednesday Thursday Friday Saturday Sunday
 	API APIs PR PRs UI UX CLI AI LLM MCP ADR ADRs JSON YAML HTML CSS SQL URL CI CD AWS SDK README CLAUDE OK TDD ID IDs PDF CSV HTTP HTTPS REST SSH DNS
-	e.g i.e etc`)
+	e.g i.e`)
 
 // shouted are the words an excerpt may show in capitals: short ones people
 // shout, so a customer's name in capitals isn't taken for one.
 var shouted = wordSet(`A I DO DON'T NOT NO NEVER ALWAYS WHY WHAT STOP ALL ANY THE THIS THAT IS ARE MUST ONLY AND OR YES WAIT AGAIN EVERY EVER SO IT YOU`)
+
+// openers are the words an excerpt may show with a capital because they start
+// a sentence. Any other could be a name: "Target said", "Green wants".
+var openers = wordSet(`a actually after again all already also always and another any are as at because before both but can can't cannot could couldn't
+	did didn't do does doesn't don't dont each even every everything for from good great hang have he here hey hi how i'd i'll i'm i've if in instead is isn't it it's its
+	just keep leave let let's like look make maybe more my never nice no nope not nothing now of ok okay on once one only or our please put remove revert right
+	same she should shouldn't so some sorry still stop sure tell than thanks that that's the their them then there there's these they they're this those too try
+	undo use wait was we we're we've well were what what's when where where's which while who why with won't would wouldn't wrong yeah yep yes yet you you're you've your`)
+
+// numberWords are hidden two or more in a row: a phone number or a PIN
+// spelled out.
+var numberWords = wordSet(`zero oh one two three four five six seven eight nine ten hundred thousand double triple`)
+
+// Words that are names too often to show straight after a word that is
+// followed by a person.
+var (
+	maybeNames   = wordSet(`will may long page said major`)
+	beforePerson = wordSet(`ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to`)
+)
+
+// slashed are the only words with a slash in them that are shown: any other
+// may be a path.
+var slashed = wordSet(`and/or yes/no either/or`)
 
 func wordSet(list string) map[string]bool {
 	set := map[string]bool{}
@@ -58,37 +82,54 @@ func isListed(word, seps string) bool {
 	return len(parts) > 0
 }
 
-var address = regexp.MustCompile(`[^\s@]@[^\s@]`)
+var (
+	address = regexp.MustCompile(`[^\s@]@[^\s@]`)
+	// A secret given in words: "the password is ...", which has no = or : for
+	// record.Redact to find.
+	saidSecret = regexp.MustCompile(`(?i)\b(passwords?|passphrase|passcode|passwd|pin|secret|token|key|credentials?|login)\b[^.?!]{0,30}\b(is|are|was|to|be)\b`)
+)
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
 // words, with [...] for every other word (names, customers, hosts, paths,
 // numbers). It is "" when the message mustn't be quoted (it has an address
 // or a secret in it) or when too little would be left to be worth reading.
 func excerpt(text string) string {
-	if address.MatchString(text) || record.Redact(text) != text {
+	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
 		return ""
 	}
 	for _, paste := range []string{"```", "<pasted"} {
 		text, _, _ = strings.Cut(text, paste)
 	}
 	fields := strings.Fields(strings.NewReplacer("’", "'", "‘", "'", "“", `"`, "”", `"`, "…", "...").Replace(text))
+	cores := make([]string, len(fields))
+	for i, f := range fields {
+		_, cores[i], _ = peel(f)
+	}
+	// near is the word d away from i in lower case, "" past either end.
+	near := func(i, d int) string {
+		if i+d < 0 || i+d >= len(cores) {
+			return ""
+		}
+		return strings.ToLower(cores[i+d])
+	}
 	var out strings.Builder
 	shown, gone, length := 0, 0, 0
 	sentence := true // whether the next word starts a sentence
+	person := false  // whether the last word was hidden as a person's name
 	last := ""
 	for i, f := range fields {
 		lead, core, trail := peel(f)
 		if core == "" {
+			sentence = false
 			continue
 		}
-		next := ""
-		if i+1 < len(fields) {
-			_, next, _ = peel(fields[i+1])
-		}
+		low := strings.ToLower(core)
+		person = maybeNames[strings.TrimSuffix(low, "'s")] && (person || beforePerson[near(i, -1)])
+		counting := numberWords[low] && (numberWords[near(i, -1)] || numberWords[near(i, 1)])
 		piece := hidden
-		if mayShow(core, next, sentence) {
+		if !person && !counting && mayShow(core, sentence) {
 			piece = lead + core + trail
-			sentence = strings.ContainsAny(trail, ".?!")
+			sentence = strings.ContainsAny(trail, ".?!") && !strings.Contains(trail, "..") && core != "e.g" && core != "i.e"
 			shown++
 		} else {
 			sentence = false
@@ -143,41 +184,63 @@ func peel(field string) (lead, core, trail string) {
 }
 
 // mayShow is whether word may be shown: an ordinary word in lower case, one
-// with a capital only because it starts a sentence, or a known name. next is
-// the word after it: two capitals in a row look like a name, even one made
-// of ordinary words.
-func mayShow(word, next string, startsSentence bool) bool {
-	if knownNames[word] || shouted[word] {
+// that often starts a sentence and does here, or a known name.
+func mayShow(word string, startsSentence bool) bool {
+	low := strings.ToLower(word)
+	switch {
+	case knownNames[word] || shouted[word]:
+		return true
+	case strings.Contains(word, "/"):
+		return slashed[word]
+	case !isListed(word, "-"):
+		return false
+	case low == word || strings.HasPrefix(word, "I'"):
 		return true
 	}
-	if strings.Count(word, "/") > 1 || !isListed(word, "-/") {
-		return false
-	}
-	if strings.ToLower(word) == word || strings.HasPrefix(word, "I'") {
-		return true
-	}
-	if !startsSentence || strings.ToLower(word[1:]) != word[1:] {
-		return false
-	}
-	first, _ := utf8.DecodeRuneInString(next)
-	return !unicode.IsUpper(first) || knownNames[next] || shouted[next] || strings.HasPrefix(next, "I'")
+	return startsSentence && openers[low] && low[1:] == word[1:]
 }
 
 var (
-	safeChars = regexp.MustCompile(`^[A-Za-z0-9 ._+-]{1,80}$`)
-	riskyName = regexp.MustCompile(`(?i)` + strings.Join([]string{
-		`[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+`,
-		`[0-9]{6}`,
-		`[0-9a-f]{8}-[0-9a-f]{4}-`,
-		`\.(com|net|org|io|dev|app|co|uk|nz|au|us|eu|de|fr|ca|gov|edu|internal|local|lan|corp|cloud|site|online|tech|test|example)$`,
+	safeChars = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9 ._+-]{0,79}$`)
+	riskyName = regexp.MustCompile(strings.Join([]string{
+		`[0-9]{1,3}([._ -][0-9]{1,3}){3}`, // an IP address, whatever is between
+		`[0-9]([._ -]?[0-9]){6}`,          // a phone or account number
+		`(?i)[0-9a-f]{8}-[0-9a-f]{4}-`,    // a UUID
+		`(?i)(^|[_-])(sk|pk|rk|glpat|ghp|pat|xox.|akia|asia|eyj|key|secret|token)[_-]?[a-z0-9]*[0-9]`, // a key by its start
+		`(?i)^(sk|pk|rk|glpat)[_-]`,
 	}, "|"))
+	// A date in a name isn't a phone number.
+	datePart  = regexp.MustCompile(`20[0-9]{2}-[01][0-9]-[0-3][0-9]`)
+	namePiece = regexp.MustCompile(`[A-Za-z0-9]{12,}`)
 )
+
+// fileEndings are the endings a name with a dot in it can have: anything
+// else may be a host.
+var fileEndings = wordSet(`js ts nvim vim md`)
 
 // safeName is the name of a folder or tool as it is, or instead when it
 // could be an address, a host, a number or a key.
 func safeName(name, instead string) string {
-	if !safeChars.MatchString(name) || riskyName.MatchString(name) || record.Redact(name) != name {
+	if !safeChars.MatchString(name) || riskyName.MatchString(datePart.ReplaceAllString(name, "date")) || record.Redact(name) != name {
 		return instead
 	}
+	if parts := strings.Split(name, "."); len(parts) > 2 || len(parts) == 2 && !fileEndings[parts[1]] {
+		return instead
+	}
+	// A long run of letters and digits together is a key or a hash.
+	for _, p := range namePiece.FindAllString(name, -1) {
+		if strings.ContainsAny(p, "0123456789") {
+			return instead
+		}
+	}
 	return name
+}
+
+// underUsers is whether folder is one person's home, so its name is theirs.
+func underUsers(folder string) bool {
+	switch strings.ToLower(path.Dir(folder)) {
+	case "/users", "/home":
+		return true
+	}
+	return false
 }

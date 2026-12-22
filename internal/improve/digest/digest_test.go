@@ -132,14 +132,19 @@ func TestProjectNames(t *testing.T) {
 		}
 	}
 	for cwd, want := range map[string]string{
-		repo:                              "inout",
-		filepath.Join(home, "inout-fix"):  "inout",
-		home:                              "home folder",
-		filepath.Join(home, "gone-away"):  "gone-away",
-		"/work/x/.claude/worktrees/fix-a": "x",
-		"/private/tmp/abc/scratch":        "temporary folder",
-		"/work/zebcorp.com":               "[folder]",
-		"":                                "[folder]",
+		repo:                                 "inout",
+		filepath.Join(home, "inout-fix"):     "inout",
+		home:                                 "home folder",
+		filepath.Join(home, "gone-away"):     "gone-away",
+		"/work/x/.claude/worktrees/fix-a":    "x",
+		"/private/tmp/abc/scratch":           "temporary folder",
+		"/work/zebcorp.com":                  "[folder]",
+		"":                                   "[folder]",
+		"/Users/zebedee":                     "home folder",
+		"/home/zebedee.quill":                "home folder",
+		"/Users/zebedee/.claude/worktrees/y": "home folder",
+		strings.ToUpper(home):                "home folder",
+		"/x/-Users-zebedee-work":             "[folder]",
 	} {
 		if got := projectName(cwd, home); got != want {
 			t.Errorf("%q is %q, want %q", cwd, got, want)

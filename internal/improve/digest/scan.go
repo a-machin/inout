@@ -100,8 +100,26 @@ func findFiles(root string, since time.Time) (found, error) {
 	return out, err
 }
 
-type origin struct {
-	Kind string `json:"kind"`
+// origin is where a message came from. A bare string is taken as the kind.
+type origin struct{ Kind string }
+
+func (o *origin) UnmarshalJSON(data []byte) error {
+	var full struct {
+		Kind string `json:"kind"`
+	}
+	if json.Unmarshal(data, &o.Kind) != nil && json.Unmarshal(data, &full) == nil {
+		o.Kind = full.Kind
+	}
+	return nil
+}
+
+// flag is true for anything but false and null. These say a message isn't
+// Ash's, so one written in a way we don't expect has to count.
+type flag bool
+
+func (f *flag) UnmarshalJSON(data []byte) error {
+	*f = string(data) != "false" && string(data) != "null"
+	return nil
 }
 
 // line is the part of a transcript's record the digest looks at.
@@ -111,10 +129,10 @@ type line struct {
 	UUID             string          `json:"uuid"`
 	Timestamp        string          `json:"timestamp"`
 	Cwd              string          `json:"cwd"`
-	IsSidechain      bool            `json:"isSidechain"`
-	IsMeta           bool            `json:"isMeta"`
-	IsSynthetic      bool            `json:"isSynthetic"`
-	IsCompactSummary bool            `json:"isCompactSummary"`
+	IsSidechain      flag            `json:"isSidechain"`
+	IsMeta           flag            `json:"isMeta"`
+	IsSynthetic      flag            `json:"isSynthetic"`
+	IsCompactSummary flag            `json:"isCompactSummary"`
 	Origin           origin          `json:"origin"`
 	Content          json.RawMessage `json:"content"`
 	Message          struct {
@@ -125,7 +143,7 @@ type line struct {
 		Type          string          `json:"type"`
 		Prompt        json.RawMessage `json:"prompt"`
 		CommandMode   string          `json:"commandMode"`
-		IsMeta        bool            `json:"isMeta"`
+		IsMeta        flag            `json:"isMeta"`
 		Origin        origin          `json:"origin"`
 		HookName      string          `json:"hookName"`
 		Command       string          `json:"command"`
@@ -318,7 +336,7 @@ func (s *scanner) assistant() {
 }
 
 func (s *scanner) user() {
-	side := s.subagent || s.rec.IsSidechain
+	side := s.subagent || bool(s.rec.IsSidechain)
 	results := false
 	var text []string
 	for i, b := range blocks(s.rec.Message.Content) {
@@ -329,7 +347,7 @@ func (s *scanner) user() {
 		case "text":
 			if strings.HasPrefix(strings.TrimSpace(b.Text), interruptedText) {
 				// Turning a call down interrupts too: that's one act, not two.
-				if !side && !s.rejected && !s.rec.IsMeta && !s.rec.IsCompactSummary {
+				if !side && !s.rejected && !bool(s.rec.IsMeta || s.rec.IsCompactSummary) {
 					doing := s.doing
 					if doing == "" {
 						doing = "starting"
@@ -341,7 +359,7 @@ func (s *scanner) user() {
 			text = append(text, b.Text)
 		}
 	}
-	if results || side || s.rec.IsMeta || s.rec.IsSynthetic || s.rec.IsCompactSummary || fromElsewhere(s.rec.Origin) {
+	if results || side || bool(s.rec.IsMeta || s.rec.IsSynthetic || s.rec.IsCompactSummary) || fromElsewhere(s.rec.Origin) {
 		return
 	}
 	s.typed(strings.Join(text, "\n"))
@@ -409,7 +427,7 @@ func (s *scanner) attachment() {
 	a := s.rec.Attachment
 	switch a.Type {
 	case "queued_command":
-		if s.subagent || s.rec.IsSidechain || s.rec.IsMeta || a.IsMeta || fromElsewhere(a.Origin) || fromElsewhere(s.rec.Origin) ||
+		if s.subagent || bool(s.rec.IsSidechain || s.rec.IsMeta || a.IsMeta) || fromElsewhere(a.Origin) || fromElsewhere(s.rec.Origin) ||
 			a.CommandMode != "" && a.CommandMode != "prompt" {
 			return
 		}

@@ -82,7 +82,7 @@ func commandLabel(words []string) string {
 	if !known {
 		// A script of Ash's own, run by its path.
 		script := strings.TrimSuffix(name, path.Ext(name))
-		if strings.Contains(words[0], "/") && isListed(script, "-_") {
+		if at := words[0]; strings.Contains(at, "/") && !strings.Contains(at, "://") && !underUsers(at) && isScriptName(script) {
 			return script + " (script)"
 		}
 		return ""
@@ -110,6 +110,10 @@ func commandLabel(words []string) string {
 	}
 	return label
 }
+
+// isScriptName is whether a script's name is ordinary words in lower case. A
+// capital could make it a person's.
+func isScriptName(name string) bool { return strings.ToLower(name) == name && isListed(name, "-_") }
 
 // isSubcommand is whether every part of w is an ordinary word or a known
 // subcommand, so a make target named after a customer isn't shown.
