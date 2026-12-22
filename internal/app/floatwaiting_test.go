@@ -82,7 +82,7 @@ func TestWalkSkipsFloatShellRows(t *testing.T) {
 	h.m.Focus(BlockList)
 	var stops []string
 	for _, r := range h.m.shell.list.stops(h.m) {
-		if !r.global() { // Overview and Catch me up are pages
+		if !r.global() { // the global pages' rows, not tabs
 			stops = append(stops, r.Tab)
 		}
 	}
