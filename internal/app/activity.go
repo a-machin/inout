@@ -181,7 +181,7 @@ func (f *activityFloat) Hints(*Model) []Hint {
 		return []Hint{{Key: "⏎", Label: "apply", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
 	if f.detail {
-		hints := []Hint{{Key: "↑", Label: "up", Press: "up"}, {Key: "↓", Label: "down", Press: "down"}, {Key: "←", Label: "previous", Press: "left"}, {Key: "→", Label: "next", Press: "right"}}
+		hints := []Hint{{Key: "↑", Label: "up", Press: "up"}, {Key: "↓", Label: "down", Press: "down"}, {Key: "←", Label: "earlier", Press: "left"}, {Key: "→", Label: "later", Press: "right"}}
 		if len(f.matches) > 0 && f.matches[f.pick].Edited {
 			hints = append(hints, Hint{Key: "c", Label: "in Changes", Press: "c"})
 		}
@@ -207,14 +207,14 @@ func (f *activityFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		f.refilter()
 		return true, nil
 	}
-	if f.detail {
-		if step, ok := map[string]int{"left": -1, "right": 1, "h": -1, "l": 1}[key]; ok {
+	if f.detail || f.tracked(m.slotRect(f).H) {
+		if step, ok := map[string]int{"left": 1, "right": -1, "h": 1, "l": -1}[key]; ok {
 			if m.set.Vim || key == "left" || key == "right" {
 				f.pick, f.scroll = max(min(f.pick+step, len(f.matches)-1), 0), 0
 			}
 			return true, nil
 		}
-		if key == "c" && f.matches[f.pick].Edited {
+		if key == "c" && f.detail && f.matches[f.pick].Edited {
 			return true, m.showEdit(f.target, f.matches[f.pick].Event)
 		}
 	}
@@ -428,7 +428,8 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 	return m.frameBox(f.title, right, w, h, strings.Join(body, "\n"), true)
 }
 
-// The timeline's last row is a track of everything on it, first to last, with
+// The timeline's last row is a track of everything on it, the earliest at its
+// left though the list has the latest first, with
 // a mark at the one picked: a click on the track goes to what's there, and on
 // the arrow at either end one step that way.
 
@@ -447,20 +448,20 @@ func (f *activityFloat) trackAt(x, w int) int {
 	last, cells := len(f.matches)-1, trackLen(w)
 	switch at := x - 4; {
 	case at == -2:
-		return max(f.pick-1, 0)
-	case at == cells+1:
 		return min(f.pick+1, last)
+	case at == cells+1:
+		return max(f.pick-1, 0)
 	case at < 0 || at >= cells:
 		return -1
 	default:
-		return (at*last + max(cells-1, 1)/2) / max(cells-1, 1)
+		return last - (at*last+max(cells-1, 1)/2)/max(cells-1, 1)
 	}
 }
 
 func (f *activityFloat) track(m *Model, w int) string {
 	cells := trackLen(w)
 	last := len(f.matches) - 1
-	at := (f.pick*(cells-1) + last/2) / last // the nearest, as trackAt has it
+	at := ((last-f.pick)*(cells-1) + last/2) / last // the nearest, as trackAt has it
 	blue, line := lipgloss.NewStyle().Foreground(m.theme.Focus), lipgloss.NewStyle().Foreground(m.theme.Border)
 	return " " + blue.Render("←") + " " + blue.Render(strings.Repeat("━", at)+"●") + line.Render(strings.Repeat("─", cells-1-at)) + " " + blue.Render("→")
 }

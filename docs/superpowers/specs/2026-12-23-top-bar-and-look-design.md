@@ -29,5 +29,11 @@ Set aside: a frame round everything as the default. With five boxes on screen th
 - **Catch me up.** Two lines a session while they all fit, else one: its name and age, then what it says with a button for what opening it is for ("Answer →", "Read →"). The whole row is the button.
 - **Both** have `esc ×` at the top right to click.
 - **The palette** says what it searches while it's empty, and has a blank row between its sections when there's room.
-- **Changes and the timeline.** Lines that went are on red and lines that came on green, the whole width. The timeline's last row is a track to click along, with an arrow at each end.
+- **Changes and the timeline.** Lines that went are on red and lines that came on green, the whole width. A line that wraps has its sign once. The timeline's last row is a track to click along, earliest at the left, with an arrow at each end; `←` and `→` go the same ways.
 - **Keys** in the bottom bar and the answers to a question sit on a cap, in the same columns as before.
+
+## Checked on screen
+
+- The number on the bar's "working" button is how many cards a click on it shows, so main agents and harnesses aren't in it. "All projects" in column 1 still counts them, as the list a click on that opens has them.
+- Words have a contrast of at least 4.5 with every row they can be on, in both themes, and a test holds the themes to it. A repo's colour is lightened or darkened until it has that, and so is what's under the pointer.
+- In the light theme what's behind a float fades towards white, not black.

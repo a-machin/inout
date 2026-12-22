@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 func noVim(t *testing.T) (s settings.Settings) {
@@ -483,7 +484,7 @@ func TestPaletteFitsSmallWindows(t *testing.T) {
 // sgrColours reads the colours a styled string sets, as "38;2;r;g;b" runs.
 func firstSGR(t *testing.T, s string) string {
 	t.Helper()
-	s = strings.TrimPrefix(s, "\x1b[38;2;139;144;168m") // the muted colour Dim starts with
+	s = strings.TrimPrefix(s, "\x1b[38;2;150;155;178m") // the muted colour Dim starts with
 	i := strings.Index(s, "\x1b[")
 	if i < 0 {
 		t.Fatalf("no escape in %q", s)
@@ -521,9 +522,17 @@ func TestDimPlainCellsBecomeMuted(t *testing.T) {
 	if ansi.Strip(got) != "plain bold again" {
 		t.Fatalf("text changed: %q", got)
 	}
-	// 8b90a8 is the muted colour: 139,144,168.
-	if !strings.HasPrefix(got, "\x1b[38;2;139;144;168m") || strings.Count(got, "38;2;139;144;168") != 2 {
+	// 969bb2 is the muted colour: 150,155,178.
+	if !strings.HasPrefix(got, "\x1b[38;2;150;155;178m") || strings.Count(got, "38;2;150;155;178") != 2 {
 		t.Fatalf("plain text and the text after a reset take the muted colour: %q", got)
+	}
+}
+
+// Behind a float a light window gets paler, not darker.
+func TestDimInTheLightTheme(t *testing.T) {
+	got := dimWith("\x1b[38;2;0;0;0;48;2;200;200;200mx", 0.5, theme.Light())
+	if !strings.Contains(got, "38;2;128;128;128;48;2;228;228;228") {
+		t.Fatalf("%q", got)
 	}
 }
 
