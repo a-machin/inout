@@ -23,8 +23,9 @@ const (
 	Doing = "doing"
 	Done  = "done"
 
-	maxTitle = 200
-	maxNotes = 2000
+	// MaxTitle and MaxNotes are the characters kept of each: any more is cut.
+	MaxTitle = 200
+	MaxNotes = 2000
 )
 
 // Columns are the board's columns, left to right.
@@ -129,7 +130,7 @@ func (b *Board) Add(c Card, now time.Time) (Card, error) {
 	if c.Title == "" {
 		return Card{}, errors.New("a card needs a title")
 	}
-	c.Notes = cut(c.Notes, maxNotes)
+	c.Notes = cut(c.Notes, MaxNotes)
 	c.Waiting = false // the server's to say, never kept
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -182,7 +183,7 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 		c.Title, c.Edited = t, now.Unix()
 	}
 	if ch.Notes != nil {
-		c.Notes, c.Edited = cut(*ch.Notes, maxNotes), now.Unix()
+		c.Notes, c.Edited = cut(*ch.Notes, MaxNotes), now.Unix()
 	}
 	switch {
 	case ch.On != nil:
@@ -371,7 +372,7 @@ func validColumn(c string) bool {
 // space, and cuts the result to the title limit, with no space left at the
 // end if the cut fell on one.
 func oneLine(s string) string {
-	return strings.TrimSpace(cut(strings.Join(strings.Fields(s), " "), maxTitle))
+	return strings.TrimSpace(cut(strings.Join(strings.Fields(s), " "), MaxTitle))
 }
 
 // cut keeps at most n runes of s.

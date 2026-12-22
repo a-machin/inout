@@ -346,7 +346,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		b.list.find(cursorRows(rows), rows[at+1].key())
 		return true, nil
-	case keys.CloseTab, keys.MoveTabEarlier, keys.MoveTabLater:
+	case keys.CloseTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
 		// These are the open session's, so they only work from the row of
 		// the project it's in.
 		if !ok || r.Kind != col1Project && r.Kind != col1Top || r.Project != m.project || m.shell.scope != ScopeProject {

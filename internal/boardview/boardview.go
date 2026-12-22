@@ -7,8 +7,10 @@ import (
 	"errors"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -249,7 +251,7 @@ func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	late := !m.dropped.IsZero() && m.now().Sub(m.dropped) < lateKeys
 	switch {
 	case isKey && key.String() == "ctrl+c":
-		return tea.Quit
+		return m.interrupt()
 	case m.busy && len(m.queue) < queueMost && (len(m.queue) > 0 || !late && opensBox(msg)):
 		m.queue = append(m.queue, msg)
 	case m.busy, late && m.box == nil:
@@ -261,6 +263,29 @@ func (m *Model) typed(msg tea.Msg) tea.Cmd {
 		}
 	default:
 		return m.act(msg)
+	}
+	return nil
+}
+
+// interrupt is ctrl+c: it puts away the box, the question or what was typed
+// for a box still to come, and quits only with none of them. A box whose text
+// is on its way to the server stays.
+func (m *Model) interrupt() tea.Cmd {
+	switch {
+	case m.box != nil:
+		if !m.busy {
+			if m.boxKind == boxSearch {
+				m.filter = ""
+				m.show()
+			}
+			m.closeBox()
+		}
+	case m.confirm != "":
+		m.confirm = ""
+	case len(m.queue) > 1: // more than the key that opens the box
+		m.dropQueue()
+	default:
+		return tea.Quit
 	}
 	return nil
 }
@@ -573,6 +598,15 @@ func (m *Model) submit() tea.Cmd {
 	title, notes := boxParts(m.box.Value())
 	if title == "" {
 		m.status = "A card needs a title."
+		return nil
+	}
+	// The board would cut what's over, so it's refused while A still has it.
+	switch {
+	case utf8.RuneCountInString(strings.Join(strings.Fields(title), " ")) > board.MaxTitle:
+		m.status = "Not saved: a title holds " + strconv.Itoa(board.MaxTitle) + " characters."
+		return nil
+	case utf8.RuneCountInString(notes) > board.MaxNotes:
+		m.status = "Not saved: notes hold " + strconv.Itoa(board.MaxNotes) + " characters."
 		return nil
 	}
 	if m.boxKind == boxAdd {

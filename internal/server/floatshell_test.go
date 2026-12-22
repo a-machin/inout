@@ -147,8 +147,9 @@ func TestArchivingClosesItsShells(t *testing.T) {
 	wantKept(t, ts, "archiving sd-616", others, global)
 }
 
-// A project archived while its shell is still to be brought back has it
-// closed once it is. A session brought back late stays, as it always has.
+// A project archived while its shell and session are still to be brought back
+// has them closed once they are, the session into the closed tabs, rather than
+// left running where nothing shows it.
 func TestArchivingWhileAShellIsStillToComeBack(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
 	shell := func(id, project string) store.TabRecord {
@@ -161,7 +162,11 @@ func TestArchivingWhileAShellIsStillToComeBack(t *testing.T) {
 	eventually(t, 10*time.Second, "the project's open tabs to close", func() bool { return ts.Get(ids["main"]) == nil && ts.Get(ids["a2"]) == nil })
 	ts.restore(records)
 	eventually(t, 10*time.Second, "its shell to close", func() bool { return ts.Get("its") == nil })
-	wantKept(t, ts, "archiving sd-616", "session", "others", "global")
+	wantKept(t, ts, "archiving sd-616", "others", "global")
+	eventually(t, 10*time.Second, "the session to be in the closed tabs", func() bool {
+		return ts.Get("session") == nil &&
+			slices.ContainsFunc(ts.ClosedTabs(), func(c closedTab) bool { return c.Record.ID == "session" })
+	})
 }
 
 // startAgain is a server starting as run starts one, from what is saved.

@@ -389,7 +389,9 @@ func (f *scopeFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	if name == "esc" {
 		switch {
-		case f.missing(m) != "":
+		// No program there to take it. For one still to come, an esc after
+		// other typing is part of that, and held with it.
+		case f.missing(m) != "", f.tab == "" && len(m.floatHeld) == 0:
 			return false, nil
 		case f.onNotes():
 			m.typedAway()

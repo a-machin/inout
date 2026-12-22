@@ -75,7 +75,8 @@ func (s *Server) ensureHarnessLocked() string {
 // and gives the harness tab's id. A harness that isn't open is opened. One
 // idle for longer than harness.freshAfterMinutes has its Claude ended and a
 // fresh one started in the same tab. A window that shows it now counts as
-// A being with it, so it is never started fresh while it is in view.
+// A being with it, so it is never started fresh while it is in view, nor while
+// it has something A typed and didn't send.
 func (s *Server) openHarness(window string, now time.Time) string {
 	s.harnessOpen.Lock()
 	defer s.harnessOpen.Unlock()
@@ -92,7 +93,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 	}
 	idle := now.Sub(s.harnessIdleSince(tab.Record))
 	fresh := time.Duration(s.tabs.cfg().Harness.FreshAfterMinutes) * time.Minute
-	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && idle >= fresh {
+	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && !s.wakeFactsOf(id).Draft && idle >= fresh {
 		if err := s.freshHarness(id); err != nil {
 			log.Printf("server: couldn't start the harness fresh: %v", err)
 		}

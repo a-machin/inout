@@ -51,8 +51,8 @@ func loadKept[T any](path, what string, kept int) *keptList[T] {
 	}
 	if err != nil {
 		l.entries = nil
-		aside := path + ".unreadable"
-		if rerr := os.Rename(path, aside); rerr != nil {
+		aside, rerr := moveAside(path)
+		if rerr != nil {
 			l.closed = true
 			log.Printf("server: the %s can't be read (%v) or moved aside (%v), so new entries aren't saved", what, err, rerr)
 			return l

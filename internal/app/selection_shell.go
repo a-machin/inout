@@ -188,7 +188,11 @@ func (m *Model) refocus() {
 	if f == BlockTerminal || f == BlockNone || m.focusable(f) {
 		return
 	}
-	if f == BlockSession && m.shellLayout().Mode == layout.ShellFull && m.focusable(BlockList) {
+	// A close question in the Session block goes with it, and the y that
+	// answers it mustn't be typed into the program, so then the list has the
+	// keys in the strip too.
+	sh := m.shellLayout()
+	if f == BlockSession && (sh.Mode == layout.ShellFull || sh.Columns() && m.shell.session.asking) && m.focusable(BlockList) {
 		m.Focus(BlockList)
 		return
 	}

@@ -132,7 +132,7 @@ func TestANewTabTakesTheKeysFromAFloat(t *testing.T) {
 				h.shells()
 			},
 		} {
-			if name == "ctrl+t" {
+			if name == "ctrl+t" || name == "the palette" {
 				continue // a shell in the float
 			}
 			t.Run(name+" over "+over, func(t *testing.T) {

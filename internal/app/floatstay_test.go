@@ -268,20 +268,33 @@ func TestPaletteAndHelpStayOverAReconnectAndATabEnding(t *testing.T) {
 	}
 }
 
-// One float at a time: the palette or help opened from a harness closes the
-// harness, and closing it goes back to the session under both.
-func TestPaletteAndHelpCloseTheHarness(t *testing.T) {
+// Help opened from a harness closes it. The palette goes over it, so what's
+// picked there follows the float's rules. Closing goes back to the session
+// under them either way.
+func TestPaletteAndHelpFromAHarness(t *testing.T) {
 	for open, name := range windowFloats {
 		h := spaceWindow(t, "a1")
 		openHarness(t, h, "h", "ctrl+space")
 		h.press(open)
 		wantFloat(t, h, "from the harness", name)
-		if n := len(h.m.shell.under); n != 0 {
-			t.Fatalf("%s is over %d floats, want none", name, n)
+		want := 0
+		if h.m.paletteUp() {
+			want = 1
 		}
-		closeFloatsWithEsc(t, h)
-		if h.m.focused != "a1" {
-			t.Fatalf("%s closed onto %q, want a1", name, h.m.focused)
+		if n := len(h.m.shell.under); n != want {
+			t.Fatalf("%s is over %d floats, want %d", name, n, want)
+		}
+		if want == 1 {
+			for h.m.paletteUp() { // vim's first esc leaves insert mode
+				h.press("esc")
+			}
+			wantFloat(t, h, "with the palette closed", "global-float")
+			h.press("ctrl+space")
+		} else {
+			closeFloatsWithEsc(t, h)
+		}
+		if h.m.OpenFloatNow() != nil || h.m.focused != "a1" {
+			t.Fatalf("%s closed onto %q under %v, want a1 alone", name, h.m.focused, h.m.OpenFloatNow())
 		}
 		wantKeyTo(t, h, name+" closed", "a1")
 	}

@@ -76,7 +76,10 @@ func (c *Conn) Close() error { return c.nc.Close() }
 func Connect(ctx context.Context) (*Conn, error) {
 	c, err := startAndDial(ctx)
 	deadline := time.Now().Add(refusedWait)
-	for errors.As(err, new(errRefused)) && time.Now().Before(deadline) {
+	// Once refused, the server is on its way out, and a later try can as
+	// well find it hanging up, so any failure is waited out.
+	refused := errors.As(err, new(errRefused))
+	for refused && err != nil && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

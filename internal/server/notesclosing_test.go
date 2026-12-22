@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -202,4 +203,50 @@ func TestNotesWithAStuckHolderAreListedAgain(t *testing.T) {
 	eventually(t, 15*time.Second, "the notes to be listed again", func() bool {
 		return slices.ContainsFunc(ts.forWindows(), func(tab *Tab) bool { return tab.Record.ID == f.Record.ID })
 	})
+}
+
+// TestFrozenNotesKeepOneEditor: the notes' editor is frozen, or what holds it
+// is, and the session they were opened from is closed. The notes are still in
+// that editor, and no second one opens beside it.
+func TestFrozenNotesKeepOneEditor(t *testing.T) {
+	for _, holder := range []bool{false, true} {
+		t.Run(fmt.Sprintf("holder %v", holder), func(t *testing.T) {
+			srv, ts, shell := notesProjects(t)
+			b1, b2 := shell("b1", "beta"), shell("b2", "beta")
+			w := windowOn(t, srv, b1)
+			f := readyNotes(t, ts, w, "beta")
+			freeze := f.Term.ProgramPID()
+			if holder {
+				freeze = holderOf(t, f)
+			}
+			goOn := stopProcess(t, freeze)
+			closeAndWait(t, ts, b1)
+			w.show(b2, 80, 24, b2)
+			if id, err := srv.ensureNotesTab("beta"); err != nil || id != f.Record.ID {
+				t.Fatalf("the notes are in %q (%v), want %s", id, err, f.Record.ID)
+			}
+			if ids := notesTabs(ts); len(ids) != 1 {
+				t.Fatalf("notes tabs %v, want one", ids)
+			}
+			goOn()
+			typeKeys(w, f.Record.ID, "milk")
+			notesSaved(t, "beta", "milk")
+		})
+	}
+}
+
+// TestSessionMovesWithItsNotesFrozen: a session goes to another project at
+// once, whatever its project's notes are doing.
+func TestSessionMovesWithItsNotesFrozen(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1 := shell("b1", "beta")
+	w := windowOn(t, srv, b1)
+	f := readyNotes(t, ts, w, "beta")
+	stopProcess(t, holderOf(t, f))
+	start := time.Now()
+	w.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: b1, Project: "alpha"})
+	eventually(t, 10*time.Second, "b1 to move", projectIs(ts, b1, "alpha"))
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("it took %v", took)
+	}
 }

@@ -138,12 +138,22 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		m.leaveCopy()
 	}
 	m.mode, m.popupShown = modeTab, false
+	m.shell.pressFrom = m.shell.focus
 	m.Focus(id)
 	if !m.insideBlock(id, ix, iy) {
 		return nil, true
 	}
 	m.shell.drag = id
 	return blk.Mouse(m, m.blockMouse(id, c, MousePress)), true
+}
+
+// unpress gives the keys back to the block that had them before the press,
+// for a click that opens a float or a plugin's window: closing that puts
+// them back where they were.
+func (m *Model) unpress() {
+	if m.shell.pressFrom != BlockNone {
+		m.Focus(m.shell.pressFrom)
+	}
 }
 
 // bottomPress is a left press on the bottom bar or column 1's foot: a hint
@@ -200,12 +210,12 @@ func (m *Model) dragTo(msg tea.MouseMsg) tea.Cmd {
 
 // blockWheel is a wheel notch msg over a block: the block scrolls
 // wheelLines rows, focus staying where it is. It reports whether the wheel
-// was over one, or the session that would get it is covered.
+// was anywhere but the terminal, or the session that would get it is covered.
 func (m *Model) blockWheel(msg tea.MouseWheelMsg) bool {
 	id, _, _ := m.BlockAt(msg.X, msg.Y)
 	blk := m.blockAt(id)
 	if blk == nil {
-		return m.sideCovers()
+		return id != BlockTerminal || m.sideCovers()
 	}
 	switch msg.Button {
 	case tea.MouseWheelDown:

@@ -80,6 +80,20 @@ func (ts *Tabs) keepLostLocked(rec store.TabRecord, after string) {
 	ts.closedChanged = true
 }
 
+// keepClosingLocked adds rec, a tab closed before it was brought back, to
+// the closed tabs, as keepClosedLocked does for one that closed running.
+// after is the bar tab above it in the saved order. ts.mu must be held.
+func (ts *Tabs) keepClosingLocked(rec store.TabRecord, after string) {
+	if !rec.InBar() || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes" {
+		return
+	}
+	ts.closedTabs.push(closedTab{Record: closedRecord(rec), After: after, At: time.Now().UnixMilli()})
+	if ts.lostKept > 0 {
+		ts.lostKept++ // the next lost one still goes after the last
+	}
+	ts.closedChanged = true
+}
+
 // closedRecord is the part of r the closed tabs keep: what reopening it
 // needs (its project, the role it was started as among it, and its place
 // in the tree: its parent, who opened it and when it was made), what the

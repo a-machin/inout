@@ -143,8 +143,25 @@ func TestNotesOutsideChangesAtRandom(t *testing.T) {
 	}
 }
 
-// Lines added above the cursor leave it in the line it was in.
+// Something else adds lines above the one A is in the middle of: what they
+// type next is still in that line.
 func TestNotesLinesAddedAboveTheCursor(t *testing.T) {
+	f, dir := diskNotes(t, "alpha\nbravo\n", "")
+	m := startOn(f)
+	press(m, "up", "up", "up", "end", "!")
+	m.Update(saveMsg{m.gen})
+	put(t, dir, "notes.md", "# Claude\nnew line\nalpha!\nbravo\n")
+	m.Update(pollMsg{})
+	press(m, "?")
+	m.FlushNow()
+	if got, want := folder(t, dir)["notes.md"], "# Claude\nnew line\nalpha!?\nbravo\n"; got != want {
+		t.Fatalf("notes.md has %q, want %q", got, want)
+	}
+}
+
+// Lines added above the cursor, on the last line of notes with no newline at
+// their end, leave it in that line.
+func TestNotesLinesAddedAboveTheLastLine(t *testing.T) {
 	f, dir := diskNotes(t, "alpha\nbravo", "")
 	m := startOn(f)
 	press(m, "up", "end")

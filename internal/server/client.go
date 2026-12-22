@@ -286,7 +286,7 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.FloatOf != "" {
 			// An older window's ask for a shell of that tab's, which no tab
 			// has now. Never a new tab, which is what it would be below.
-			c.fail(m.ID, "a shell belongs to a float now, not to a tab")
+			c.fail(m.ID, "InOut was updated. Close this window (ctrl+b d) and run inout again.")
 			return true
 		}
 		// From the tab the window named (the one under the harness's
