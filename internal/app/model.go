@@ -483,8 +483,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		msg.apply()
 		return nil
 	case changesGit:
-		msg.apply()
-		return nil
+		return msg.apply()
 	case sideFormatted:
 		m.sideDone(msg)
 	case sideTimeUp:

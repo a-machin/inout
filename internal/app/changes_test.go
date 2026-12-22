@@ -173,6 +173,9 @@ func slowGit(t *testing.T, h *harness) (repo string) {
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(repo, ".git", "HEAD"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for i := range h.m.allTabs {
 		h.m.allTabs[i].Cwd, h.m.allTabs[i].Repo = repo, repo
 	}
@@ -238,8 +241,9 @@ func TestChangesOnASmallWindow(t *testing.T) {
 	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	f := changesPageOf(h)
 	for i := range 30 {
-		f.git.files = append(f.git.files, gitFile{"??", fmt.Sprint("/r/", i), fmt.Sprintf("new%d.md", i), "r"})
+		f.git.files = append(f.git.files, gitFile{"??", fmt.Sprint("/r/", i), fmt.Sprintf("new%d.md", i), "/r"})
 	}
+	f.settle()
 	f.git.failed = []string{"notes"}
 	inTurn(t, h.plain(), "git didn't answer", " 3 edits")
 	if strings.Contains(h.plain(), "new29.md") {
@@ -249,16 +253,76 @@ func TestChangesOnASmallWindow(t *testing.T) {
 	inTurn(t, h.plain(), "new29.md", "git didn't answer for notes")
 }
 
-// With more than one checkout, each of git's files says which it's in.
+// With files from more than one checkout, each says which it's in.
 func TestChangesNamesTheCheckoutOfAFile(t *testing.T) {
-	f := &changesFloat{git: gitAnswer{files: []gitFile{{"??", "/r/one/new.md", "new.md", "one"}, {"M", "/r/two/new.md", "new.md", "two"}}}}
-	if files, _ := f.unrecorded(); !slices.Equal(files, []string{"?? new.md · one", " M new.md · two"}) {
-		t.Fatalf("%q", files)
+	file := func(root string) gitFile { return gitFile{"??", root + "/new.md", "new.md", root} }
+	for _, c := range []struct{ files, want []string }{
+		{[]string{"/r/one"}, []string{"?? new.md"}},
+		{[]string{"/r/one", "/r/two"}, []string{"?? new.md · one", "?? new.md · two"}},
+		{[]string{"/a/app", "/b/app"}, []string{"?? new.md · a/app", "?? new.md · b/app"}},
+		{[]string{"/r/one", "/r/recorded"}, []string{"?? new.md"}},
+	} {
+		f := &changesFloat{recorded: map[string]bool{"/r/recorded/new.md": true}}
+		for _, root := range c.files {
+			f.git.files = append(f.git.files, file(root))
+		}
+		f.settle()
+		if !slices.Equal(f.unrecorded, c.want) {
+			t.Errorf("%v: %q, want %q", c.files, f.unrecorded, c.want)
+		}
 	}
-	f.git.files = f.git.files[:1]
-	if files, _ := f.unrecorded(); !slices.Equal(files, []string{"?? new.md"}) {
-		t.Fatalf("%q", files)
+}
+
+// A folder that's gone, a bare repo and a .git that isn't one don't lead up
+// to the repo above, which may be the home folder.
+func TestCheckouts(t *testing.T) {
+	top := realPath(t.TempDir())
+	mk := func(names ...string) {
+		for _, n := range names {
+			if err := os.MkdirAll(filepath.Join(top, n), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
+	touch := func(name string) {
+		if err := os.WriteFile(filepath.Join(top, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(".git", "app/.git", "app/sub", "wt", "bare.git/objects", "broken/.git")
+	for _, n := range []string{".git/HEAD", "app/.git/HEAD", "wt/.git", "bare.git/HEAD"} {
+		touch(n)
+	}
+	for dir, want := range map[string][]string{
+		"app/sub": {top + "/app"}, "wt": {top + "/wt"}, "gone": nil, "bare.git": nil,
+		"broken": {top}, // as git has it
+	} {
+		if got := checkouts([]string{filepath.Join(top, dir)}); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", dir, got, want)
+		}
+	}
+}
+
+// A checkout git is slow over doesn't take the others with it.
+func TestChangesOneSlowCheckout(t *testing.T) {
+	h := changesWindow(t)
+	was := gitWait
+	gitWait = 2 * time.Second
+	t.Cleanup(func() { gitWait = was })
+	repo := slowGit(t, h)
+	quick := filepath.Join(filepath.Dir(repo), "quick")
+	if err := os.MkdirAll(filepath.Join(quick, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(quick, ".git", "HEAD"), nil, 0o600)
+	script := "#!/bin/sh\ncase \"$*\" in *notes*) exec /bin/sleep 600;; esac\nprintf '?? new.md\\0'\n"
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.m.allTabs[len(h.m.allTabs)-1].ProjectID = h.m.viewed()
+	h.m.allTabs[len(h.m.allTabs)-1].Cwd = quick
+	loadActivity(h, loadEdits(t, h))
+	inTurn(t, h.plain(), "?? new.md", "git didn't answer for notes · r to retry")
 }
 
 // Leaving InOut stops it too, before the program ends.
@@ -292,6 +356,9 @@ func TestChangesInTheHomeFolder(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	if err := os.MkdirAll(filepath.Join(h.m.home, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.m.home, ".git", "HEAD"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for i := range h.m.allTabs {
