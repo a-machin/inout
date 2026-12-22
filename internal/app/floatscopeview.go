@@ -67,7 +67,7 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 	}
 	rows = append(rows, floatRow{}, floatRow{Title: "SHELLS"})
 	for i, t := range shellTabs(m, f.scope, f.project) {
-		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name}
+		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name + ranBefore(t)}
 		if t.Pin != "" {
 			r.Mark = "📌"
 		} else if isOldNotes(t) {
