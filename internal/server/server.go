@@ -123,6 +123,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Every plugin is told to shut down, and has gone, before the tabs are
 	// let go of: a new server starts them afresh.
 	srv.host.Stop()
+	srv.closeMains()
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
@@ -390,11 +391,16 @@ type Server struct {
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex
 	lastSeen map[string]tabSeen
+	// closing is the tabs being closed with their archived project, true
+	// for its main agent, until their removal is noted; under closingMu.
+	closingMu sync.Mutex
+	closing   map[string]bool
 	// mainMu is held by project-grow, project-create carrying on in a
-	// project, move-tab and ensureMain (which also opens a session while
-	// holding it) from checking who is a project's main agent until they
-	// have changed it, so two calls at once can't both act on what the
-	// first changes. Never held with another server lock, but for
+	// project, project-close, move-tab and ensureMain (which also opens a
+	// session while holding it) from checking who is a project's main
+	// agent until they have changed it, so two calls at once can't both
+	// act on what the first changes. Never held with another server lock,
+	// but for closingMu, which project-close takes inside it, and
 	// forumTabMu, which project-grow and project-create take inside it to
 	// open the forum tab (never the other way round).
 	mainMu sync.Mutex
@@ -471,6 +477,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		panelTabs:      map[string]string{},
 		forums:         map[string]*projectForum{},
 		forumTabFailed: map[string]bool{},
+		closing:        map[string]bool{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},

@@ -62,7 +62,8 @@ func (s *Server) seedSeen() {
 // its tabs. A tab opening, closing, moving between projects or its Claude
 // changing state is activity in the project it was in and the one it is
 // in, unless that project is archived. A session that starts working or
-// needing A, or a tab opened in it, brings its archived project back.
+// needing A, or a tab opened in it, brings its archived project back,
+// unless that tab is being closed with the project.
 // Output isn't noted here, and a change to anything else (a title, say)
 // isn't activity.
 func (s *Server) noteActivity(e Event) {
@@ -71,7 +72,11 @@ func (s *Server) noteActivity(e Event) {
 	}
 	var now tabSeen
 	here := false
-	if e.Kind != EventRemoved {
+	if e.Kind == EventRemoved {
+		s.closingMu.Lock()
+		delete(s.closing, e.Tab)
+		s.closingMu.Unlock()
+	} else {
 		if tab := s.tabs.Get(e.Tab); tab != nil {
 			now, here = seenOf(tab.Record), true
 		}
@@ -103,8 +108,9 @@ func (s *Server) noteActivity(e Event) {
 	}
 	// A session starting work or needing A, or a new tab opened in it,
 	// brings an archived project back.
+	// One being closed with its project doesn't, whatever it still does.
 	opened := e.Kind == EventAdded && !seen
-	if here && now.project != "" && (opened || now.state == claude.Working || now.state == claude.NeedsYou) {
+	if here && now.project != "" && !s.isClosing(e.Tab) && (opened || now.state == claude.Working || now.state == claude.NeedsYou) {
 		if err := s.restoreProject(now.project); err != nil {
 			log.Printf("server: can't bring back %s for tab %s: %v", now.project, e.Tab, err)
 		}
@@ -160,6 +166,14 @@ func (s *Server) projectRestoreCall(caller string, raw json.RawMessage) (any, er
 		return nil, err
 	}
 	return "restored " + a.Project, nil
+}
+
+// isHeldAside is whether tab id runs but its holder can't be spoken to.
+func (ts *Tabs) isHeldAside(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	_, ok := ts.heldAside[id]
+	return ok
 }
 
 // allRecords is the record of every tab: those listed, those Start hasn't

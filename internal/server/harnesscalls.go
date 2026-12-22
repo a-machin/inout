@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -680,11 +681,13 @@ func (s *Server) archiveProject(id string) error {
 	if _, err := s.project(id); err != nil {
 		return err
 	}
-	if err := s.work.Archive(id); err != nil {
-		return err
+	var tabs []string
+	for _, t := range s.tabs.List() {
+		if r := t.Record; r.ProjectID == id && r.InBar() {
+			tabs = append(tabs, r.ID)
+		}
 	}
-	s.closeProjectTabs(id, "")
-	return nil
+	return s.archiveAndClose(tabs, s.mainOf(id), "", func() error { return s.work.Archive(id) })
 }
 
 // errCloseRefused is project-close from a tab that may not close the
@@ -693,8 +696,8 @@ var errCloseRefused = errors.New("only the harness or the project's main agent c
 
 // projectClose is project-close: the harness closes project {project}, or
 // a project's main agent its own (project left out or its own id). It
-// refuses while any other tab in it has a Claude working or waiting on A.
-// Otherwise the project is archived and its tabs closed, the main agent's
+// refuses while any other tab in it is busy or can't be closed (see
+// closeBlocked). Otherwise the project is archived and its tabs closed, the main agent's
 // last.
 func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
@@ -726,33 +729,83 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var busy []string
-	for _, t := range s.tabs.List() {
-		t := t.Record
-		if t.ProjectID != id || t.ID == r.ID || t.Claude == nil {
-			continue
-		}
-		name := cmp.Or(t.Name, t.ID)
-		switch t.Claude.State {
-		case claude.Working:
-			busy = append(busy, name+" is working")
-		case claude.NeedsYou:
-			busy = append(busy, name+" is waiting on A")
-		}
+	tabs, blocked := s.closeBlocked(id, r.ID)
+	if len(blocked) > 0 {
+		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(blocked, ", "))
 	}
-	if len(busy) > 0 {
-		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(busy, ", "))
-	}
-	if err := s.work.ArchiveAt(id, s.now()); err != nil {
+	err = s.archiveAndClose(tabs, s.mainOf(id), r.ID, func() error { return s.work.ArchiveAt(id, s.now()) })
+	if err != nil {
 		return nil, err
 	}
-	n := s.closeProjectTabs(id, r.ID)
 	s.resendTabs()
-	answer := fmt.Sprintf("closed %s: %d tabs", id, n)
+	answer := fmt.Sprintf("closed %s: %d tabs", id, len(tabs))
 	if s.isStanding(p) {
 		answer += " (a standing project, so it stays archived on the next launch)"
 	}
 	return answer, nil
+}
+
+// closeBlocked is the ids of project's tabs in the bar, and why it can't
+// be closed yet, in bar order: each tab whose Claude, or one in a float
+// over it, is working, waiting on A or only just started, and each the
+// server has no hold of (still being brought back, or out of reach). What
+// caller's own Claude is doing doesn't count.
+func (s *Server) closeBlocked(project, caller string) (tabs, why []string) {
+	listed := map[string]bool{}
+	floats := map[string][]store.TabRecord{}
+	// Listed first, so a tab brought back meanwhile is refused, not missed.
+	for _, t := range s.tabs.List() {
+		listed[t.Record.ID] = true
+		if owner := t.Record.FloatOf; owner != "" {
+			floats[owner] = append(floats[owner], t.Record)
+		}
+	}
+	all := s.tabs.allRecords()
+	slices.SortFunc(all, byOrder)
+	for _, r := range all {
+		if r.ProjectID != project || !r.InBar() {
+			continue
+		}
+		name := cmp.Or(r.Name, r.ID)
+		switch {
+		case listed[r.ID]:
+			tabs = append(tabs, r.ID)
+		case s.tabs.isHeldAside(r.ID):
+			why = append(why, name+" can't be reached, so it can't be closed")
+			continue
+		default:
+			why = append(why, name+" is still being brought back")
+			continue
+		}
+		running := floats[r.ID]
+		if r.ID != caller {
+			running = append([]store.TabRecord{r}, running...)
+		}
+		for _, c := range running {
+			if doing := claudeBusy(c); doing != "" && !slices.Contains(why, name+doing) {
+				why = append(why, name+doing)
+			}
+		}
+	}
+	return tabs, why
+}
+
+// claudeBusy is what r's Claude is doing that closing its tab would cut
+// short, to follow the tab's name, or "".
+func claudeBusy(r store.TabRecord) string {
+	var state claude.State
+	if r.Claude != nil {
+		state = r.Claude.State
+	}
+	switch {
+	case state == claude.Working:
+		return " is working"
+	case state == claude.NeedsYou:
+		return " is waiting on A"
+	case state == "" && r.Kind == "claude" && r.Resume == "":
+		return " is starting"
+	}
+	return ""
 }
 
 // closeWait is how long closing a project waits for its other tabs to go
@@ -763,40 +816,95 @@ const (
 	answerWait = 500 * time.Millisecond
 )
 
-// closeProjectTabs closes project id's tabs in the bar, its main agent's
-// last: once the others have gone, or after closeWait. When the main agent
-// is asker, the tab that asked, its tab closes no sooner than answerWait
-// from now. It gives how many tabs it closes.
-func (s *Server) closeProjectTabs(id, asker string) int {
-	main := s.mainOf(id)
-	var first []string
-	n := 0
-	for _, t := range s.tabs.List() {
-		if r := t.Record; r.ProjectID == id && r.InBar() {
-			n++
-			if r.ID != main {
-				first = append(first, r.ID)
-			}
+// archiveAndClose archives a project with archive and closes its tabs,
+// its main agent main's last: once the others have gone, or after
+// closeWait, or at once when the server stops. When main is asker, the
+// tab that asked, it closes no sooner than answerWait from now. The tabs
+// are noted as closing before the archive, so nothing they still do
+// brings the project back (see noteActivity).
+func (s *Server) archiveAndClose(tabs []string, main, asker string, archive func() error) error {
+	s.closingMu.Lock()
+	for _, id := range tabs {
+		s.closing[id] = id == main
+	}
+	s.closingMu.Unlock()
+	if err := archive(); err != nil {
+		s.closingMu.Lock()
+		for _, id := range tabs {
+			delete(s.closing, id)
+		}
+		s.closingMu.Unlock()
+		return err
+	}
+	for _, id := range tabs {
+		if id != main {
+			// Close writes to the holder, which a stuck tab may not read.
+			go s.tabs.Close(id)
 		}
 	}
-	for _, t := range first {
-		// Close writes to the holder, which a stuck tab may not read.
-		go s.tabs.Close(t)
-	}
-	if main == "" {
-		return n
+	if !slices.Contains(tabs, main) {
+		return nil
 	}
 	go func() {
 		start := time.Now()
-		for time.Since(start) < closeWait && slices.ContainsFunc(first, func(t string) bool { return s.tabs.Get(t) != nil }) {
-			time.Sleep(50 * time.Millisecond)
+		waiting := func() bool {
+			since := time.Since(start)
+			if main == asker && since < answerWait {
+				return true
+			}
+			return since < closeWait && slices.ContainsFunc(tabs, func(id string) bool { return id != main && s.tabs.Get(id) != nil })
 		}
-		if main == asker {
-			time.Sleep(answerWait - time.Since(start))
+		for waiting() {
+			select {
+			case <-s.done:
+				s.tabs.Close(main)
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
 		}
 		s.tabs.Close(main)
 	}()
-	return n
+	return nil
+}
+
+// isClosing is whether tab id is being closed with its project.
+func (s *Server) isClosing(id string) bool {
+	s.closingMu.Lock()
+	defer s.closingMu.Unlock()
+	_, ok := s.closing[id]
+	return ok
+}
+
+// closeMains closes the main agents still waiting for their projects'
+// other tabs to go. A server about to let go of its tabs calls it, as
+// after that they can't be closed. It waits a second at most, as Close
+// writes to the holder, which a stuck tab may not read.
+func (s *Server) closeMains() {
+	var mains []string
+	s.closingMu.Lock()
+	for id, main := range s.closing {
+		if main {
+			mains = append(mains, id)
+		}
+	}
+	s.closingMu.Unlock()
+	if len(mains) == 0 {
+		return
+	}
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		var wg sync.WaitGroup
+		for _, id := range mains {
+			wg.Add(1)
+			go func() { defer wg.Done(); s.tabs.Close(id) }()
+		}
+		wg.Wait()
+	}()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+	}
 }
 
 // claudeTranscripts is the folder Claude Code keeps the transcripts of

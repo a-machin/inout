@@ -447,3 +447,35 @@ func TestClosingTabsOfArchivedProjectLeavesActive(t *testing.T) {
 		t.Fatalf("project %+v, want archived with active %d", q, before)
 	}
 }
+
+// A tab being closed with its project doesn't bring the project back by
+// starting work; a new tab opened in it still does.
+func TestClosingTabLeavesProjectArchived(t *testing.T) {
+	srv, ts, ids, dir, _, p := lifeServer(t, "m")
+	m := ids["m"]
+	inProject(ts, m, p.ID, "planner", "main", "")
+	withState(ts, m, "s-m", claude.Done)
+	srv.noteActivity(Event{Kind: EventAdded, Tab: m})
+	if _, fail := opCall(t, srv, "project-close", m, nil); fail != "" {
+		t.Fatal(fail)
+	}
+	withState(ts, m, "s-m", claude.Working)
+	if ts.Get(m) == nil {
+		t.Fatal("the main agent went before it could start work")
+	}
+	srv.noteActivity(Event{Kind: EventChanged, Tab: m})
+	if !storedProject(t, srv, p.ID).Archived {
+		t.Fatal("a tab being closed brought its project back")
+	}
+	eventually(t, 10*time.Second, "the main agent to close", func() bool { return ts.Get(m) == nil })
+	srv.noteActivity(Event{Kind: EventRemoved, Tab: m})
+	if srv.isClosing(m) {
+		t.Fatal("a tab that has gone is still noted as closing")
+	}
+	n := mustNew(t, ts, "shell", dir, "n")
+	inProject(ts, n, p.ID, "", "", "")
+	srv.noteActivity(Event{Kind: EventAdded, Tab: n})
+	if storedProject(t, srv, p.ID).Archived {
+		t.Fatal("a new tab didn't bring the project back")
+	}
+}
