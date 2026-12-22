@@ -17,7 +17,7 @@ Every stage is built except what's under Still to do. The redesign (specs `2026-
 | The tab bar, with its popup, width setting and rail mode | Two columns: Everything and Projects, then the project's sessions with the Session block under them. A narrow window shows less (a strip, a rail of 4 columns, or the terminal alone). `tabBarWidth` has gone |
 | The home page | Column 1 for projects, and the session overview (prefix then `w`), a full page with a card for every session |
 | A floating terminal per tab, then a floating space | Two floats: the project's (`ctrl+\`) and the global one (`ctrl+\|`), each with its own tabs and shells |
-| The thin top bar with counts | The Everything block's rows, and the right of the bottom bar for plugins' counts |
+| The thin top bar with counts | One row along the top, in a window of 28 rows or more (`topBar` in settings): Overview, Catch me up, the palette, what's working, notifications and Help. What's waiting is at the bottom right, with plugins' counts |
 | Toasts at the top centre | Top right of the terminal |
 | The notification list | The Notifications tab of the global float (still the prefix then `N`) |
 | Help docked down the right | Help is only a pop-up |
@@ -34,11 +34,11 @@ Built since, and not in any stage below:
 - A main agent for each repo, with its own memory, and standing projects that never archive.
 - Weekly suggestions for the instruction files (prefix then `I`).
 - Going back to the last project (prefix then `shift+tab`).
+- Finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - Typing goes only where Ash is looking: keys typed as the window changes under them are held, not sent to the wrong program.
 
 Being built now, on branches not in main yet:
 
-- `find-sessions`: finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - `improve-prompt`: rewriting a draft prompt into a full brief (prefix then `W`).
 
 Still to do:
