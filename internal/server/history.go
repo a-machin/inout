@@ -13,6 +13,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // historyKept is how many entries the history keeps; older ones are dropped.
@@ -75,8 +77,39 @@ func (s *Server) newsTab(id string) string {
 	return s.lookTab(id)
 }
 
-// recordEntry adds n and sends it to every window.
+// harnessTitle is what the window calls tab id's session when it's a harness,
+// open or closed, and "" for any other. An entry keeps it, as once the tab has
+// closed nothing else says it was one.
+func (s *Server) harnessTitle(id string) string {
+	if id == "" {
+		return ""
+	}
+	var r store.TabRecord
+	if tab := s.tabs.Get(id); tab != nil {
+		r = tab.Record
+	} else {
+		for _, c := range s.tabs.ClosedTabs() {
+			if c.Record.ID == id {
+				r = c.Record
+				break
+			}
+		}
+	}
+	switch {
+	case r.Role == roles.Harness:
+		return "Main harness"
+	case r.Key == "main" && r.ProjectID != "":
+		return "Project harness"
+	}
+	return ""
+}
+
+// recordEntry adds n and sends it to every window. A harness's goes by
+// harnessTitle, not its tab's name.
 func (s *Server) recordEntry(n protocol.Notification) {
+	if title := s.harnessTitle(n.Tab); title != "" {
+		n.Name = title
+	}
 	n = s.history.add(n)
 	msg := protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{n}}
 	for _, w := range s.windows() {
