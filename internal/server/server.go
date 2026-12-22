@@ -730,6 +730,10 @@ func (s *Server) lastUsed() *client {
 	return nil
 }
 
+// slowCall is how long a call may take before it is logged. A variable so
+// tests can shorten it.
+var slowCall = 2 * time.Second
+
 // call does what a call message asks and makes its reply.
 func (s *Server) call(m protocol.Message) protocol.Message {
 	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
@@ -738,7 +742,11 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 		reply.Error = fmt.Sprintf("the server doesn't know the call %q", m.Op)
 		return reply
 	}
+	began := time.Now()
 	out, err := h(m.Caller, m.Args)
+	if took := time.Since(began); took >= slowCall {
+		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
+	}
 	if err != nil {
 		reply.Error = err.Error()
 		return reply

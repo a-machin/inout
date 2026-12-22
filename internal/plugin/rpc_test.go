@@ -374,3 +374,31 @@ func TestCloseFreesAReaderWaitingForRoom(t *testing.T) {
 		t.Fatal("Serve still waiting for room after Close")
 	}
 }
+
+// A plugin's call that waits behind another, or takes long itself, is logged
+// with both times, so a stall says which call caused it.
+func TestSlowCallIsLogged(t *testing.T) {
+	was := SlowCall
+	SlowCall = 30 * time.Millisecond
+	defer func() { SlowCall = was }()
+	lines := make(chan string, 10)
+	answered := make(chan struct{}, 10)
+	p := NewPeer(func([]byte) error { answered <- struct{}{}; return nil }, Handlers{
+		Request: func(method string, _ json.RawMessage) (any, error) {
+			if method == "slow" {
+				time.Sleep(60 * time.Millisecond)
+			}
+			return nil, nil
+		},
+		Logf: func(format string, args ...any) { lines <- fmt.Sprintf(format, args...) },
+	})
+	defer p.Close(nil)
+	go p.Serve(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"slow"}` + "\n" + `{"jsonrpc":"2.0","id":2,"method":"behind"}` + "\n"))
+	<-answered
+	<-answered
+	p.Close(nil)
+	first, second := <-lines, <-lines
+	if !strings.HasPrefix(first, "slow took ") || !strings.HasPrefix(second, "behind took ") || !strings.Contains(second, "after waiting ") {
+		t.Errorf("logged %q and %q", first, second)
+	}
+}
