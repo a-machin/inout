@@ -95,8 +95,6 @@ func TestPinTooBig(t *testing.T) {
 	}
 }
 
-// Text pinned from a shell in a float goes to the session under it, whose
-// pins list A then sees.
 // A shell in a float belongs to no tab, so nothing is pinned from it, least of
 // all to the session behind it.
 func TestNothingIsPinnedFromAFloatsShell(t *testing.T) {

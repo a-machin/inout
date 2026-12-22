@@ -86,7 +86,7 @@ type pinRow struct {
 func (m *Model) pinsTab() string {
 	f := m.openScope()
 	if f == nil {
-		return m.focused
+		return m.Selection().Tab
 	}
 	if _, ok := m.tabInfo(f.tab); ok {
 		return f.tab

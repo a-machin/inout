@@ -165,3 +165,15 @@ func TestPinsOverAFloatsShell(t *testing.T) {
 	}
 	h.srv.none(t, protocol.TypePin)
 }
+
+// With nothing open there are no pins to list: not those of the session left.
+func TestNoPinsWithNothingOpen(t *testing.T) {
+	h := listWindow(t, "a1")
+	for _, p := range []string{"pa", "pc"} {
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: pinnedTabs(), Projects: listProjects, Project: p})
+	}
+	h.press("ctrl+b", "P")
+	if !h.m.nothingOpen() || h.m.pins != nil {
+		t.Errorf("nothing open is %v, and the pins listed are %+v", h.m.nothingOpen(), h.m.pins)
+	}
+}
