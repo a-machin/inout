@@ -141,13 +141,13 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
-| `ctrl+shift+d` | This session's decisions, in the strip under it |
+| `ctrl+shift+d` | This session's decisions, in the box under it, and from there back to the session |
 | `ctrl+t` | New shell in this project |
 | `ctrl+shift+t` | Reopen the session that closed last |
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
-The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the strip under it.
+The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the box under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The box says how many are waiting in its border, and whichever of the two has the keys has the blue border.
 
 ### Everything else
 

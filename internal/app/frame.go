@@ -46,7 +46,7 @@ func (m *Model) frame() string {
 func (m *Model) frameEdge(w int) (title, mark, right string) {
 	const least = 4 // of the title
 	whole := m.frameTitle()
-	if m.shell.focus == BlockTerminal && m.shell.float == nil {
+	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.dockLit() {
 		title, mark = m.sideTitle(whole, w-2)
 		return title, mark, termFocusNote
 	}
@@ -140,10 +140,7 @@ func (m *Model) frameTitle() string {
 // otherwise, as for every other block: only the block the keys go to is lit.
 // The repo's colour here made a session look as if it still had them.
 func (m *Model) frameColour() color.Color {
-	if m.dockKeys() {
-		return m.theme.Look // purple: the keys are in the strip
-	}
-	if m.shell.focus == BlockTerminal {
+	if m.shell.focus == BlockTerminal && !m.dockLit() {
 		return m.theme.Focus
 	}
 	return m.theme.Border
