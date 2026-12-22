@@ -30,4 +30,7 @@ cd "$repo"
 version=$(git describe --always --dirty)
 pkg=github.com/AaronMachin/inout/internal/version
 
-go build -ldflags "-X $pkg.Version=$version -X $pkg.Source=$repo" -o bin/inout ./cmd/inout
+# Without -buildvcs=false go takes a minute or more in a worktree: it doesn't
+# take a .git file for a repo, finds the one in the home folder instead, and
+# runs git status over all of it.
+go build -buildvcs=false -ldflags "-X $pkg.Version=$version -X $pkg.Source=$repo" -o bin/inout ./cmd/inout
