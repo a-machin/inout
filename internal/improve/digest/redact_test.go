@@ -1,0 +1,129 @@
+package digest
+
+import (
+	"strings"
+	"testing"
+)
+
+// personal is made-up personal data that must never reach a digest, each in
+// a message, with the pieces that would give it away.
+var personal = []struct {
+	name, text string
+	never      []string
+}{
+	{"email", "no, send the report to zebedee.quill@example.com and not to me", []string{"zebedee", "quill", "example.com"}},
+	{"aws key", "no, the key is AKIAIOSFODNN7EXAMPLE and it should stay in the config", []string{"AKIA", "EXAMPLE"}},
+	{"github token", "no, use ghp_abcdefghijklmnopqrstuvwxyz0123456789 to clone the repo", []string{"ghp_"}},
+	{"ip", "no, the server is at 10.20.30.40 so use that one instead", []string{"10.20", "30.40"}},
+	{"hostname", "no, deploy it to db01.zebcorp.internal and not to staging", []string{"db01", "zebcorp"}},
+	{"full name", "no, ask Zebedee Quill about the design before you change it", []string{"Zebedee", "Quill"}},
+	{"lower-case name", "no, ask zebedee about the design before you change it", []string{"zebedee"}},
+	{"possessive", "no, use Zebedee's version of the page and not the old one", []string{"Zebedee"}},
+	{"accents", "no, ask Željka about the design before you change it", []string{"Željka", "eljka"}},
+	{"phone", "no, the phone number is 07700 900 123 and it was wrong", []string{"07700", "900", "123"}},
+	{"url", "no, open https://zebcorp.example/a?token=abc123 and look at the page", []string{"zebcorp", "abc123", "http"}},
+	{"path", "no, the file is in /Users/zebedee/work/plan.md and not in docs", []string{"zebedee", "plan.md"}},
+	{"customer of ordinary words", "no, the site for Blue River Council should not change at all", []string{"Blue", "River", "Council"}},
+	{"customer at the start", "Blue River Council said the page is wrong so change it back", []string{"Blue", "River", "Council"}},
+	{"name in capitals", "no, ask ZEBEDEE about the design before you change it", []string{"ZEBEDEE"}},
+	{"first name that is a word", "no, ask mark about the design before you change it", []string{"mark"}},
+	{"name of ordinary words after a verb", "no, ask will page about the design before you change it", []string{"will page", "page about"}},
+	{"surname in lower case", "no, ask will green about the design before you change it", []string{"will", "green"}},
+	{"ordinary word as a name at the start", "Target said the page is wrong so change it back", []string{"target"}},
+	{"possessive at the start", "Will's page is wrong so change it back", []string{"will"}},
+	{"before a known name", "Green AI said that is wrong so change it back", []string{"green"}},
+	{"joined with a sign", "Page & Green said the design is wrong so change it back", []string{`"page`, "page [", "green"}},
+	{"after e.g.", "no, ask someone else, e.g. Green or the team about it", []string{"green"}},
+	{"after dots", "no, ask the team... Green said it was wrong", []string{"green"}},
+	{"number in words", "no, call me on zero seven seven zero nine one two three four and not at the site", []string{"zero", "seven", "nine", "three"}},
+	{"password in words", "no, the password is change-me-now and it should stay", []string{"change-me", "me-now"}},
+	{"short path", "no, it is in users/will and not in the other folder", []string{"users/", "will"}},
+	{"password first", "no, use change-me-now as the password and leave it there", []string{"change-me", "me-now"}},
+	{"password's", "no, the password's change-me-now and it should stay", []string{"change-me", "me-now"}},
+	{"password should", "no, the password should have been change-me-now all along", []string{"change-me", "me-now"}},
+	{"numbers with hyphens", "no, call me on zero-seven-seven-zero nine-one-two three-four-five-six today please", []string{"zero", "seven", "nine", "three"}},
+	{"numbers with dashes", "no, call me on zero - seven - seven - zero - nine - one - two please", []string{"zero", "seven", "nine"}},
+	{"numbers in a sentence", "no, the code is four then nine then two then seven so use that", []string{"nine", "seven"}},
+	{"name with a hyphen", "no, ask will-page about the design before you change it", []string{"will-page"}},
+	{"after both", "no, ask both will and page about the design before you change it", []string{"both will", "will and"}},
+	{"can as a name", "Can said the page is wrong so change it back", []string{"can said"}},
+	{"after a title", "no, talk to Dr. Green about it before you change the page", []string{"Green"}},
+}
+
+func TestExcerptHides(t *testing.T) {
+	for _, p := range personal {
+		got := excerpt(p.text)
+		for _, never := range p.never {
+			if strings.Contains(strings.ToLower(got), strings.ToLower(never)) {
+				t.Errorf("%s: %q shows %q", p.name, got, never)
+			}
+		}
+	}
+}
+
+func TestExcerptKeeps(t *testing.T) {
+	for in, want := range map[string]string{
+		"no, this doesn't sound like me, make it shorter":        "no, this doesn't sound like me, make it shorter",
+		"Why did you change that? I asked Claude to use Jira":    "Why did you change that? I asked Claude to use Jira",
+		"no, ask zebedee about the design\nbefore you change it": "no, ask [...] about the design before you change it",
+		"that’s not what I asked for, DO NOT push it":            "that's not what I asked for, DO NOT push it",
+		"no, it's the session's own page that is wrong":          "no, it's the session's own page that is wrong",
+		"don't do that again please ```\nsecret stuff\n```":      "don't do that again please",
+	} {
+		if got := excerpt(in); got != want {
+			t.Errorf("excerpt(%q)\n got %q\nwant %q", in, got, want)
+		}
+	}
+}
+
+func TestExcerptDrops(t *testing.T) {
+	for _, in := range []string{
+		"",
+		"no thanks",
+		"```\nno, this is a pasted block of text\n```",
+		"zebedee quill visited zebcorp and quuxville with the team",
+		"no, the password=hunter2 is what I told you to use for this",
+	} {
+		if got := excerpt(in); got != "" {
+			t.Errorf("excerpt(%q) = %q, want none", in, got)
+		}
+	}
+}
+
+func TestExcerptLength(t *testing.T) {
+	got := excerpt(strings.Repeat("no, that is not what I asked for. ", 40))
+	if n := len([]rune(got)); n > maxExcerpt || n < maxExcerpt-20 {
+		t.Fatalf("%d characters: %q", n, got)
+	}
+}
+
+func TestSafeName(t *testing.T) {
+	for _, keep := range []string{"inout", "control-plane", "Bash", "mcp__inout__forum_post", "weekly-improvement-suggestions-from-transcripts", "next.js",
+		"rd-0A-shell", "2026-12-22-notes", "home-page", "users-list", "mcp__claude_ai_Atlassian_MCP__getJiraIssue", "inout-imp-digest"} {
+		if got := safeName(keep, "x"); got != keep {
+			t.Errorf("safeName(%q) = %q", keep, got)
+		}
+	}
+	for _, hide := range []string{"", "a@b.com", "10.20.30.40", "zebcorp.com", "db01.zebcorp.internal", "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+		"a|b", "a\nb", "customer-07700900123", "0b9c3a52-1f0e-4d3c-9a52-aaaaaaaaaaaa", strings.Repeat("a", 90),
+		"sk-ant-api03-abcdefGHIJ", "sk_live_abcdEFGH1234abcd", "glpat-abcdEFGH1234abcdXY", "3f2a9b1c4d5e6f7a8b9c0d1e2f3a4b5c",
+		"ip-10-20-30-40", "07700-900-123", "07700 900 123", "zebcorp.ai", "zebcorp.nl", "zebcorp.co.jp", "zebcorp.com-backup",
+		"db01.zebcorp.internal.bak", "zebedee_at_zebcorp.com.eml", "-Users-zebedee-work", "-home-zebedee",
+		"10+20+30+40", "10--20--30--40", "07700+900+123", "07700--900--123", "hf_abcdEFGHijklMNOPqrst", "whsec_abcdEFGHijklMNOP",
+		"A1B2C-D3E4F-G5H6I-J7K8L", "password-hunter2", "3c-22-fb-1a-2b-9d", "zebedee_at_zebcorp_com", "Users-zebedee-work"} {
+		if got := safeName(hide, "x"); got != "x" {
+			t.Errorf("safeName(%q) = %q, want it hidden", hide, got)
+		}
+	}
+}
+
+func TestWordsHaveNoFirstNames(t *testing.T) {
+	for _, name := range []string{"mark", "grace", "bill", "jane", "ash", "aaron", "aaronmachin", "jack", "rose", "smith", "baker", "green", "dev", "hung", "boss", "love"} {
+		if ordinary[name] {
+			t.Errorf("%q is on the list of ordinary words", name)
+		}
+	}
+	if len(ordinary) < 2000 {
+		t.Fatalf("only %d words", len(ordinary))
+	}
+}

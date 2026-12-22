@@ -1120,7 +1120,11 @@ func TestForumPostSaysWhoItNamedNobody(t *testing.T) {
 func TestForumToolsRefusedAtTopLevel(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "loose", "worker")
 	for _, op := range []string{"forum-post", "forum-read", "project-path"} {
-		if _, fail := opCall(t, srv, op, ids["loose"], map[string]any{"kind": "note", "text": "hi"}); fail != "this tab isn't in a project" {
+		want := "this tab isn't in a project"
+		if op != "project-path" {
+			want += ", so name the project with project" // see forumany_test.go for naming one
+		}
+		if _, fail := opCall(t, srv, op, ids["loose"], map[string]any{"kind": "note", "text": "hi"}); fail != want {
 			t.Errorf("%s at the top level failed with %q", op, fail)
 		}
 	}

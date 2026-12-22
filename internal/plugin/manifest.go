@@ -184,6 +184,16 @@ type List struct {
 	Empty   string    `toml:"empty"`
 	Keys    []ListKey `toml:"keys"`
 	MarkKey string    `toml:"mark_key"`
+	// Filter makes typing filter the rows on their text, and Groups are
+	// what Tab cycles through after All.
+	Filter bool        `toml:"filter"`
+	Groups []ListGroup `toml:"groups"`
+}
+
+// ListGroup is one of a list's groups: rows with Group ID show under Label.
+type ListGroup struct {
+	ID    string `toml:"id"`
+	Label string `toml:"label"`
 }
 
 // ListKey is a key in a dropped list. Stay keeps the list open after it.
@@ -651,7 +661,9 @@ func (m *Manifest) checkLists() error {
 			}
 			k.Key = keys.CanonKey(k.Key)
 			l.Keys[i].Key = k.Key
-			if keys.IsNavKey(k.Key, false) {
+			// A list that filters may take ctrl+p, the second key for up,
+			// since its letters type and the arrows are how it moves.
+			if keys.IsNavKey(k.Key, false) && !(l.Filter && k.Key == "ctrl+p") {
 				return fmt.Errorf("list %q: key %q moves through the list or closes it, so a plugin can't have it", l.ID, k.Key)
 			}
 			if seen[k.Key] {
@@ -661,6 +673,32 @@ func (m *Manifest) checkLists() error {
 			if k.Label == "" {
 				return fmt.Errorf("list %q: key %q: label is missing", l.ID, k.Key)
 			}
+		}
+		for _, k := range l.Keys {
+			// Typing goes to the filter, and Tab and shift+Tab to the
+			// groups, so the list would never see such a key.
+			if l.Filter && (k.Key == "space" || utf8.RuneCountInString(k.Key) == 1) {
+				return fmt.Errorf("list %q: key %q types, and typing filters this list (filter = true)", l.ID, k.Key)
+			}
+			if l.Filter && (k.Key == "backspace" || k.Key == "ctrl+w" || k.Key == "alt+backspace") {
+				return fmt.Errorf("list %q: key %q deletes from the filter of this list (filter = true)", l.ID, k.Key)
+			}
+			if len(l.Groups) > 0 && (k.Key == "tab" || k.Key == "shift+tab") {
+				return fmt.Errorf("list %q: key %q moves between the list's groups", l.ID, k.Key)
+			}
+		}
+		groups := map[string]bool{}
+		for _, g := range l.Groups {
+			if g.ID == "" {
+				return fmt.Errorf("list %q: a group has no id", l.ID)
+			}
+			if g.Label == "" {
+				return fmt.Errorf("list %q: group %q: label is missing", l.ID, g.ID)
+			}
+			if groups[g.ID] {
+				return fmt.Errorf("list %q: group %q is declared twice", l.ID, g.ID)
+			}
+			groups[g.ID] = true
 		}
 		l.MarkKey = keys.CanonKey(l.MarkKey)
 		m.Lists[li].MarkKey = l.MarkKey

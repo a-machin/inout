@@ -48,7 +48,7 @@ func (s *Server) ownList(c plugin.Caller, id string) error {
 
 // cleanRows is rows made safe to show, or why they are refused. A row's
 // when comes in unix seconds and goes to windows in unix milliseconds.
-func cleanRows(rows []protocol.ListRow) ([]protocol.ListRow, error) {
+func cleanRows(rows []protocol.ListRow, groups []plugin.ListGroup) ([]protocol.ListRow, error) {
 	if len(rows) > listRowsMax {
 		return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("a list has at most %d rows", listRowsMax)}
 	}
@@ -65,13 +65,16 @@ func cleanRows(rows []protocol.ListRow) ([]protocol.ListRow, error) {
 		if r.MarkStyle != "" && !slices.Contains(decorationStyles, r.MarkStyle) {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("markStyle %q: want muted, accent, needs-you, working, done or running", r.MarkStyle)}
 		}
+		if r.Group != "" && !slices.ContainsFunc(groups, func(g plugin.ListGroup) bool { return g.ID == r.Group }) {
+			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: fmt.Sprintf("group %q: not one of the list's groups", r.Group)}
+		}
 		when := r.When // unix seconds from the plugin, as every time in the API
 		if when <= 0 || when > math.MaxInt64/1000 {
 			when = 0
 		}
 		out = append(out, protocol.ListRow{ID: r.ID, Text: pluginText(r.Text), Detail: pluginText(r.Detail),
 			When: when * 1000, Style: r.Style, Project: r.Project, New: r.New,
-			Tab: r.Tab, Mark: ansi.Truncate(pluginText(r.Mark), listMarkWidth, ""), MarkStyle: r.MarkStyle})
+			Tab: r.Tab, Mark: ansi.Truncate(pluginText(r.Mark), listMarkWidth, ""), MarkStyle: r.MarkStyle, Group: r.Group})
 	}
 	return out, nil
 }
@@ -91,7 +94,11 @@ func (s *Server) registerListMethods() {
 		if err := s.ownList(c, p.List); err != nil {
 			return nil, err
 		}
-		rows, err := cleanRows(p.Rows)
+		var groups []plugin.ListGroup
+		if _, l, ok := s.host.Catalogue().List(p.List); ok {
+			groups = l.Groups
+		}
+		rows, err := cleanRows(p.Rows, groups)
 		if err != nil {
 			return nil, err
 		}

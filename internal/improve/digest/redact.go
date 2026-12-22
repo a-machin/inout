@@ -1,0 +1,263 @@
+package digest
+
+import (
+	_ "embed"
+	"path"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+)
+
+const (
+	// maxExcerpt is the longest an excerpt gets, in characters.
+	maxExcerpt = 200
+	// minExcerptWords is the fewest words an excerpt is worth showing with.
+	minExcerptWords = 4
+	// hidden stands for one or more words that aren't shown.
+	hidden = "[...]"
+)
+
+// words.txt is the words an excerpt may show, one a line in lower case. A
+// word that is also a first name or a common surname is left off it.
+//
+//go:embed words.txt
+var wordsFile string
+
+var ordinary = wordSet(wordsFile)
+
+// knownNames are the capitalised names an excerpt may show, as written.
+var knownNames = wordSet(`Claude Code InOut Jira Confluence Slack GitHub GitLab Postman Figma Chrome Obsidian
+	Markdown Go PHP Python TypeScript JavaScript Laravel React Vue Docker Terraform Postgres MySQL SQLite Redis
+	Mac macOS Linux English Monday Tuesday Wednesday Thursday Friday Saturday Sunday
+	API APIs PR PRs UI UX CLI AI LLM MCP ADR ADRs JSON YAML HTML CSS SQL URL CI CD AWS SDK README CLAUDE OK TDD ID IDs PDF CSV HTTP HTTPS REST SSH DNS
+	e.g i.e`)
+
+// shouted are the words an excerpt may show in capitals: short ones people
+// shout, so a customer's name in capitals isn't taken for one.
+var shouted = wordSet(`A I DO DON'T NOT NO NEVER ALWAYS WHY WHAT STOP ALL ANY THE THIS THAT IS ARE MUST ONLY AND OR YES WAIT AGAIN EVERY EVER SO IT YOU`)
+
+// openers are the words an excerpt may show with a capital because they start
+// a sentence. Any other could be a name: "Target said", "Green wants".
+var openers = wordSet(`a actually after again all already also always and another any are as at because before both but can can't cannot could couldn't
+	did didn't do does doesn't don't dont each even every everything for from good great hang have he here hey hi how i'd i'll i'm i've if in instead is isn't it it's its
+	just keep leave let let's like look make maybe more my never nice no nope not nothing now of ok okay on once one only or our please put remove revert right
+	same she should shouldn't so some sorry still stop sure tell than thanks that that's the their them then there there's these they they're this those too try
+	undo use wait was we we're we've well were what what's when where where's which while who why with won't would wouldn't wrong yeah yep yes yet you you're you've your`)
+
+// numberWords are hidden when two are together or a message has three or
+// more: they may be a phone number or a code spelled out.
+var numberWords = wordSet(`zero oh one two three four five six seven eight nine ten hundred thousand double triple`)
+
+// Words that are names too often to show straight after a word that is
+// followed by a person.
+var (
+	maybeNames   = wordSet(`will may long page said major`)
+	beforePerson = wordSet(`both ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to`)
+	afterCan     = wordSet(`you we i it this that the they`)
+)
+
+// slashed are the only words with a slash in them that are shown: any other
+// may be a path.
+var slashed = wordSet(`and/or yes/no either/or`)
+
+func wordSet(list string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range strings.Fields(list) {
+		set[w] = true
+	}
+	return set
+}
+
+// isListed is whether every part of word, cut at any of seps, is an ordinary
+// word.
+func isListed(word, seps string) bool {
+	parts := strings.FieldsFunc(strings.ToLower(word), func(r rune) bool { return strings.ContainsRune(seps, r) })
+	for _, p := range parts {
+		if !ordinary[p] && !ordinary[strings.TrimSuffix(p, "'s")] {
+			return false
+		}
+	}
+	return len(parts) > 0
+}
+
+var (
+	address = regexp.MustCompile(`[^\s@]@[^\s@]`)
+	// A secret given in words has no = or : for record.Redact to find, and
+	// can be before or after what names it, so a message about a password is
+	// never quoted.
+	saidSecret = regexp.MustCompile(`(?i)\b(passwords?|passphrases?|passcodes?|passwd|pwd|pins?|credentials?)\b|\b(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)\b`)
+)
+
+// excerpt is what may be shown of a message Ash typed: one line of ordinary
+// words, with [...] for every other word (names, customers, hosts, paths,
+// numbers). It is "" when the message mustn't be quoted (it has an address
+// or a secret in it) or when too little would be left to be worth reading.
+func excerpt(text string) string {
+	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
+		return ""
+	}
+	for _, paste := range []string{"```", "<pasted"} {
+		text, _, _ = strings.Cut(text, paste)
+	}
+	fields := strings.Fields(strings.NewReplacer("’", "'", "‘", "'", "“", `"`, "”", `"`, "…", "...").Replace(text))
+	cores := make([]string, len(fields))
+	for i, f := range fields {
+		_, cores[i], _ = peel(f)
+	}
+	// near is the word d away from i in lower case, "" past either end.
+	near := func(i, d int) string {
+		if i+d < 0 || i+d >= len(cores) {
+			return ""
+		}
+		return strings.ToLower(cores[i+d])
+	}
+	numbers := 0
+	for _, c := range cores {
+		for _, p := range strings.Split(strings.ToLower(c), "-") {
+			if numberWords[p] {
+				numbers++
+			}
+		}
+	}
+	var out strings.Builder
+	shown, gone, length := 0, 0, 0
+	sentence := true // whether the next word starts a sentence
+	person := false  // whether the last word was hidden as a person's name
+	last := ""
+	for i, f := range fields {
+		lead, core, trail := peel(f)
+		if core == "" {
+			sentence = false
+			continue
+		}
+		low := strings.ToLower(core)
+		first, _, _ := strings.Cut(strings.TrimSuffix(low, "'s"), "-")
+		person = maybeNames[first] && (person || beforePerson[near(i, -1)])
+		counting := numberWords[first] && (numbers > 2 || numberWords[near(i, -1)] || numberWords[near(i, 1)])
+		// "Can you" is a question, "Can said" is about someone.
+		named := core == "Can" && !afterCan[near(i, 1)]
+		piece := hidden
+		if !person && !counting && !named && mayShow(core, sentence) {
+			piece = lead + core + trail
+			sentence = strings.ContainsAny(trail, ".?!") && !strings.Contains(trail, "..") && core != "e.g" && core != "i.e"
+			shown++
+		} else {
+			sentence = false
+			gone++
+			if last == hidden {
+				continue
+			}
+		}
+		n := utf8.RuneCountInString(piece) + 1
+		if length+n > maxExcerpt-len("...") {
+			out.WriteString("...")
+			break
+		}
+		if out.Len() > 0 {
+			out.WriteByte(' ')
+		}
+		out.WriteString(piece)
+		length += n
+		last = piece
+	}
+	if shown < minExcerptWords || gone*3 > shown+gone {
+		return ""
+	}
+	return out.String()
+}
+
+// peel splits a word from the punctuation round it, keeping only the
+// punctuation that reads in a line of markdown.
+func peel(field string) (lead, core, trail string) {
+	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	start := strings.IndexFunc(field, inWord)
+	if start < 0 {
+		return "", "", ""
+	}
+	end := strings.LastIndexFunc(field, inWord)
+	_, size := utf8.DecodeRuneInString(field[end:])
+	end += size
+	keep := func(s, set string) string {
+		return strings.Map(func(r rune) rune {
+			if strings.ContainsRune(set, r) {
+				return r
+			}
+			return -1
+		}, s)
+	}
+	lead, trail = field[:start], field[end:]
+	// A sign that makes it more than a word: @someone, /path, #channel, $VAR.
+	if strings.ContainsAny(lead, `@/\#$~.`) || strings.ContainsAny(trail, `@/\`) {
+		return "", field, ""
+	}
+	return keep(lead, "("), field[start:end], keep(trail, ".,?!;:)")
+}
+
+// mayShow is whether word may be shown: an ordinary word in lower case, one
+// that often starts a sentence and does here, or a known name.
+func mayShow(word string, startsSentence bool) bool {
+	low := strings.ToLower(word)
+	switch {
+	case knownNames[word] || shouted[word]:
+		return true
+	case strings.Contains(word, "/"):
+		return slashed[word]
+	case !isListed(word, "-"):
+		return false
+	case low == word || strings.HasPrefix(word, "I'"):
+		return true
+	}
+	return startsSentence && openers[low] && low[1:] == word[1:]
+}
+
+var (
+	safeChars = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9 ._+-]{0,79}$`)
+	// Each in a group of its own, so (?i) stays in the one it is for.
+	riskyName = regexp.MustCompile(`(?:` + strings.Join([]string{
+		`[0-9]{1,3}([._ +-]+[0-9]{1,3}){3}`,                                 // an IP address, whatever is between
+		`[0-9]([._ +-]*[0-9]){6}`,                                           // a phone or account number
+		`(?i)[0-9a-f]{8}-[0-9a-f]{4}-`,                                      // a UUID
+		`(?i)([0-9a-f]{2}[_-]){5}[0-9a-f]{2}`,                               // a network card's address
+		`([A-Z0-9]{4,}-){2,}[A-Z0-9]{4,}`,                                   // a licence key
+		`(?i)(^|[_-])(pat|xox.|akia|asia|eyj|key|token)[_-]?[a-z0-9]*[0-9]`, // a key by how it starts
+		`(?i)^(sk|pk|rk|hf|glpat|gh[pousr]|whsec)[_-]`,
+		`(?i)password|passwd|secret`,
+		`(?i)_at_|[_-](com|net|org)$`, // an address or host with its signs swapped
+		`^(-?Users|-home)-`,           // a path with its slashes swapped
+	}, `)|(?:`) + `)`)
+	// A date in a name isn't a phone number.
+	datePart  = regexp.MustCompile(`20[0-9]{2}-[01][0-9]-[0-3][0-9]`)
+	namePiece = regexp.MustCompile(`[A-Za-z0-9]{12,}`)
+)
+
+// fileEndings are the endings a name with a dot in it can have: anything
+// else may be a host.
+var fileEndings = wordSet(`js ts nvim vim md`)
+
+// safeName is the name of a folder or tool as it is, or instead when it
+// could be an address, a host, a number or a key.
+func safeName(name, instead string) string {
+	if !safeChars.MatchString(name) || riskyName.MatchString(datePart.ReplaceAllString(name, "date")) || record.Redact(name) != name {
+		return instead
+	}
+	if parts := strings.Split(name, "."); len(parts) > 2 || len(parts) == 2 && !fileEndings[parts[1]] {
+		return instead
+	}
+	// A long run of letters and digits together is a key or a hash.
+	for _, p := range namePiece.FindAllString(name, -1) {
+		if strings.ContainsAny(p, "0123456789") {
+			return instead
+		}
+	}
+	return name
+}
+
+// underUsers is whether folder is one person's home, so its name is theirs.
+// Linux has /var/home too, and a Mac's disk shows under /System/Volumes.
+func underUsers(folder string) bool {
+	parent := strings.ToLower(path.Base(path.Dir(path.Clean(folder))))
+	return strings.HasPrefix(folder, "/") && (parent == "users" || parent == "home")
+}
