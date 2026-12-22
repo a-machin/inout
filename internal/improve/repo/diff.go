@@ -33,7 +33,10 @@ type DiffFile struct {
 	CloserLook bool `json:"closerLook,omitempty"`
 	// Blocked is why the file's changes can't be applied, when they can't.
 	Blocked string `json:"blocked,omitempty"`
-	Hunks   []Hunk `json:"hunks"`
+	// Executable marks an added file that can be run once it's accepted. On a
+	// file that is there already, that is a change of its own.
+	Executable bool   `json:"executable,omitempty"`
+	Hunks      []Hunk `json:"hunks"`
 
 	was, now entry // before and after; the zero entry is no file
 }
@@ -135,6 +138,7 @@ func (r *Repo) diffFile(ctx context.Context, l list, f []string, name string) (D
 	switch f[4] {
 	case "A":
 		file.Status, file.was, was = "added", entry{}, now
+		file.Executable = now == "100755"
 	case "D":
 		file.Status, file.now, now = "deleted", entry{}, was
 	}
