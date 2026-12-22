@@ -113,7 +113,7 @@ func TestDecisionsTabRow(t *testing.T) {
 			t.Errorf("it's a shell too: %+v", r)
 		}
 	}
-	if row.Title != "Decisions 3" || !row.Waiting || row.Mark != "◆" || row.Hint != h.m.rowKey(keys.Action(decisionsTabName)) || row.Hint == "" {
+	if row.Title != "Decisions" || row.Count != 3 || !row.Waiting || row.Mark != "◆" || row.Hint != h.m.rowKey(keys.Action(decisionsTabName)) || row.Hint == "" {
 		t.Errorf("its row: %+v", row)
 	}
 	if got := scopeTitle(h); !strings.Contains(got, "Global › Decisions ") {

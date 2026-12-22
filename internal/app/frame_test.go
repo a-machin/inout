@@ -56,6 +56,7 @@ func TestTabBorderTakesTheActiveRepoColour(t *testing.T) {
 		t.Errorf("the frame beside the terminal isn't in the focused tab's repo colour")
 	}
 	h.press("ctrl+b", "2")
+	h.m.shell.focus = BlockList // the key takes the keys to the session
 	fg = colourSeq("#e0af68")
 	if !strings.Contains(h.view()[0], fg) {
 		t.Errorf("after moving to tab 2 the frame should take its repo colour")
