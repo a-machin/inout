@@ -86,6 +86,13 @@ func holderProcs(id string) []testprocs.Proc {
 	return testprocs.Matching(func(c string) bool { return strings.HasPrefix(c, prefix) })
 }
 
+// childrenOf is every process one of parents started.
+func childrenOf(parents []testprocs.Proc) []testprocs.Proc {
+	return slices.DeleteFunc(testprocs.List(), func(p testprocs.Proc) bool {
+		return !slices.ContainsFunc(parents, func(q testprocs.Proc) bool { return q.PID == p.PPID })
+	})
+}
+
 // waitRun waits for Run to return.
 func waitRun(t *testing.T, r *running) {
 	t.Helper()
@@ -613,6 +620,7 @@ func TestRestartLeavesHoldersShutdownStopsThem(t *testing.T) {
 }
 
 func TestRestartDuringStartKeepsEveryRecord(t *testing.T) {
+	realClaudeGap(t)
 	dir := setup(t)
 	fakeClaude(t, dir)
 	if err := store.Save(paths.Tabs(), threeClaudes(dir)); err != nil {
@@ -905,6 +913,12 @@ func TestRunningFollowsTheForegroundProgram(t *testing.T) {
 	if took := time.Since(at); took > within {
 		t.Errorf("running took %v to show, more than %v", took, within)
 	}
+	// The shell's child counts as running a moment before it is sleep, and
+	// may not take a ctrl+c until then.
+	eventually(t, 10*time.Second, "sleep itself", func() bool {
+		shells := childrenOf(holderProcs(id))
+		return testprocs.ChildOf(shells, "sleep 30") != nil
+	})
 	ctrlC := protocol.Key{Code: 'c', Mod: int(uv.ModCtrl)}
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &ctrlC})
 	at = time.Now()

@@ -18,6 +18,15 @@ import (
 // These tests are about what a window can do while a project's notes close,
 // which takes as long as their editor does (notestab.go).
 
+// shortNotesEnd gives a notes editor a second to end, for a test that waits
+// for that to be up with its holder stopped. Call it first, so it's put back
+// once the tabs have gone.
+func shortNotesEnd(t *testing.T) {
+	was := notesEndWait
+	notesEndWait = time.Second
+	t.Cleanup(func() { notesEndWait = was })
+}
+
 // stopProcess stops process pid until the test ends, or go on is called.
 func stopProcess(t *testing.T, pid int) (goOn func()) {
 	t.Helper()
@@ -128,6 +137,7 @@ func TestNextPassesClosingNotes(t *testing.T) {
 // can't be ended. No second one is started, and after the wait the notes are
 // listed and used again.
 func TestNotesThatNeverClose(t *testing.T) {
+	shortNotesEnd(t)
 	srv, ts, shell := notesProjects(t)
 	w := windowOn(t, srv, shell("b1", "beta"))
 	f := readyNotes(t, ts, w, "beta")
@@ -168,6 +178,7 @@ func TestNotesKilledAreNeverListedAgain(t *testing.T) {
 // TestNotesToldTwiceToClose: notes told to close again, before they're taken
 // to have stayed, have the whole time again before they're listed.
 func TestNotesToldTwiceToClose(t *testing.T) {
+	shortNotesEnd(t)
 	srv, ts, _ := notesProjects(t)
 	f := openedNotes(t, srv, "beta")
 	stopProcess(t, holderOf(t, f)) // so it never ends
@@ -188,6 +199,7 @@ func TestNotesToldTwiceToClose(t *testing.T) {
 // was sent to it before fills its socket, so telling it to close never
 // returns. The notes are still listed again after the wait.
 func TestNotesWithAStuckHolderAreListedAgain(t *testing.T) {
+	shortNotesEnd(t)
 	srv, ts, _ := notesProjects(t)
 	f := openedNotes(t, srv, "beta")
 	stopProcess(t, holderOf(t, f))
