@@ -6,9 +6,9 @@ A wants to flick between two projects: press a key and you're in the project you
 
 - The prefix then `shift+tab` ("Last project" in the palette and help, action `last-project`) switches the window to the project it was in before this one, landing on the session last open there (what `SelectProject` already does).
 - Pressed again, it goes back. Each press is a visit, so two presses always return to the start.
-- A visit is any change of the window's project, however it happened: column 1, the picker, J/K, a toast, a tab moving the window. Moving between sessions in one project isn't one. Everything is a view, not a project, so picking it isn't one either.
+- A visit is any change of the window's project, however it happened: column 1, the picker, J/K, a toast, a tab moving the window. Moving between sessions in one project isn't one. Everything is a view, not a project, so picking it isn't one either. Nor is what search shows as you type, unless you go there, or a project the window only passes through on its way to another.
 - Going to the repo's main agent from a project isn't one: the agent is the home's tab, but column 2 stays on the project, so Ash is still in it. From the agent the key goes to the project before that one. Picking the home itself is a visit.
-- The top level counts as a project (pending A's answer in the pane; my recommendation).
+- The top level counts as a project, and going back to it opens the main harness if that was what was open there.
 - A remembered project that has since been archived, by hand or by itself for being quiet, or deleted is skipped: the key goes to the most recent one still there.
 - With nowhere to go, the bottom bar says "No other project to go back to" and nothing moves.
 - No direct key by default (A's pane answer d355 took a prefix key only). It was prefix `tab`, which has since become the previous session. Settings can add one: `"keys": {"last-project": "ctrl+o"}`.

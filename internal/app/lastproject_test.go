@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -195,15 +197,20 @@ func TestTheRepoAgentIsNotAVisit(t *testing.T) {
 // A window opens at the top level until the server puts it on its first tab:
 // that isn't a visit.
 func TestLastProjectInANewWindow(t *testing.T) {
-	s := testSettings(t)
-	h := start(t, s, 200, 60, nil)
-	h.m.openOn = "b1"
-	h.repoServer("")
-	h.repoFollow()
-	h.update(nil)
-	backTo(t, h, "in a new window", "pb", "b1")
-	if h.m.notice != noLastProject {
-		t.Errorf("notice %q", h.m.notice)
+	for _, late := range []bool{false, true} { // whether its size comes after its tabs
+		h := start(t, testSettings(t), 200, 60, nil)
+		h.m.openOn = "b1"
+		if late {
+			h.m.w, h.m.h = 0, 0
+		}
+		h.repoServer("")
+		h.update(tea.WindowSizeMsg{Width: 200, Height: 60})
+		h.repoFollow()
+		h.update(nil)
+		backTo(t, h, "in a new window", "pb", "b1")
+		if h.m.notice != noLastProject {
+			t.Errorf("size late %v: notice %q", late, h.m.notice)
+		}
 	}
 }
 
@@ -220,5 +227,158 @@ func TestLastProjectPassesOverAnArchivedOne(t *testing.T) {
 	h.press("ctrl+b", "shift+tab")
 	if h.m.focused != "o1" {
 		t.Fatalf("went to %q, want o1", h.m.focused)
+	}
+}
+
+// oneList is the server's list with the window in project, and nothing else
+// answered yet.
+func oneList(h *harness, projects []protocol.ProjectInfo, project string) {
+	h.t.Helper()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: h.m.allTabs, Projects: projects, Project: project})
+}
+
+// emptyProject is stepProjects and Empty, which has no tabs.
+var emptyProject = append(slices.Clone(stepProjects), protocol.ProjectInfo{ID: "pe", Name: "Empty"})
+
+// A project the window only passes through, on its way to an empty one A has
+// picked since, isn't one it was in.
+func TestLastProjectWhenPassingThrough(t *testing.T) {
+	h := stepWindow(t, "a1")
+	oneList(h, emptyProject, "pa")
+	h.answerAll()
+	h.m.SelectProject("pb")
+	h.update(nil)
+	h.srv.take()
+	h.m.SelectProject("pe")
+	h.update(nil)
+	oneList(h, emptyProject, "pb") // the answer to the first
+	oneList(h, emptyProject, "pe")
+	h.srv.take()
+	if p := h.m.Selection().Project; p != "pe" {
+		t.Fatalf("the window is in %q, want Empty", p)
+	}
+	back(h)
+	if p := h.m.Selection().Project; p != "pa" {
+		t.Fatalf("the key went to %q, want Alpha", p)
+	}
+}
+
+// Nor is the top level, where the server starts a new connection, with the
+// window in an empty project.
+func TestLastProjectOverAReconnectInAnEmptyProject(t *testing.T) {
+	h := stepWindow(t, "a1")
+	oneList(h, emptyProject, "pa")
+	h.answerAll()
+	h.m.SelectProject("pe")
+	h.answerAll()
+	h.update(reconnectedMsg{h.srv})
+	oneList(h, emptyProject, "")
+	oneList(h, emptyProject, "pe")
+	h.answerAll()
+	if p := h.m.Selection().Project; p != "pe" {
+		t.Fatalf("after the reconnect the window is in %q, want Empty", p)
+	}
+	back(h)
+	if p := h.m.Selection().Project; p != "pa" {
+		t.Fatalf("the key went to %q, want Alpha", p)
+	}
+}
+
+// From Everything, picked on the repo's main agent, the project before Beta is
+// still the one the key goes to when that's InOut, whose tab the agent is.
+func TestLastProjectFromEverythingOnTheRepoAgent(t *testing.T) {
+	h := repoWindow(t, "in1", 200, 60)
+	h.repoFollow()
+	goToTab(h, "b1")
+	h.m.goToRepoAgent("in")
+	h.repoFollow()
+	h.update(nil)
+	h.m.SelectEverything()
+	h.repoFollow()
+	h.update(nil)
+	h.press("ctrl+b", "shift+tab")
+	h.repoFollow()
+	h.update(nil)
+	if h.m.shell.scope != ScopeProject || h.m.viewed() != "in" {
+		t.Fatalf("the key went to %+v, want InOut", h.m.Selection())
+	}
+	backTo(t, h, "again", "pb", "b1")
+}
+
+// What search shows on the way isn't a visit, unless A goes there.
+func TestSearchIsNotAProjectVisit(t *testing.T) {
+	for end, want := range map[string]string{"esc": "pb", "enter": "pa"} {
+		h := stepWindow(t, "b1")
+		goPick(h, "pa")
+		h.tabsIn(append(slices.Clone(h.m.allTabs), protocol.TabInfo{ID: "c1", Name: "zebra", Kind: "shell", ProjectID: "pc"}), "pa")
+		h.m.Focus(BlockProjects)
+		h.press("/")
+		searchFor(h, "zebra")
+		h.answerAll()
+		if p := h.m.Selection().Project; p != "pc" {
+			t.Fatalf("search shows %q, want Gamma", p)
+		}
+		h.press(end)
+		h.answerAll()
+		h.update(nil)
+		back(h)
+		if p := h.m.Selection().Project; p != want {
+			t.Errorf("after %s the key went to %q, want %q", end, p, want)
+		}
+	}
+}
+
+// Two presses go back to the main harness when that was what was open, and to
+// the session at the top level when that was.
+func TestLastProjectGoesBackToTheMainHarness(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.m.GoToFixed("", "harness")
+	h.answerAll()
+	h.update(nil)
+	if !h.m.onMainHarness() {
+		t.Fatalf("the window is at %+v, want the main harness", h.m.Selection())
+	}
+	back(h)
+	wantPlace(t, h, "the first press", ScopeProject, "pa", "a1", BlockTerminal)
+	back(h)
+	if !h.m.onMainHarness() {
+		t.Fatalf("the second press went to %+v, want the main harness", h.m.Selection())
+	}
+	h.m.SelectTab("l1")
+	h.answerAll()
+	back(h)
+	back(h)
+	if s := h.m.Selection(); s.Tab != "l1" {
+		t.Fatalf("from l1 two presses went to %+v", s)
+	}
+}
+
+// With the only other project archived there's nowhere to go, even though
+// this one was visited before it.
+func TestLastProjectWithTheOnlyOtherArchived(t *testing.T) {
+	h := stepWindow(t, "a1")
+	goPick(h, "pb")
+	goPick(h, "pa")
+	projects := slices.Clone(h.m.projects)
+	projects[slices.IndexFunc(projects, func(p protocol.ProjectInfo) bool { return p.ID == "pb" })].Archived = true
+	oneList(h, projects, "pa")
+	back(h)
+	if h.m.notice != noLastProject {
+		t.Fatalf("notice %q, at %+v", h.m.notice, h.m.Selection())
+	}
+}
+
+// A session of another project opened from Everything's lists is a visit to
+// that project.
+func TestLastProjectAfterASessionFromEverything(t *testing.T) {
+	h := stepWindow(t, "b1")
+	h.m.SelectEverything()
+	h.answerAll()
+	h.m.SelectTab("a1")
+	h.answerAll()
+	h.update(nil)
+	back(h)
+	if s := h.m.Selection(); s.Project != "pb" || s.Scope != ScopeProject {
+		t.Fatalf("the key went to %+v, want Beta", s)
 	}
 }
