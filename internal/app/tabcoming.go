@@ -268,6 +268,21 @@ func (m *Model) reopenHere() {
 	}
 }
 
+// passedOver is the server having taken the window to tab id before A went
+// somewhere else: a closed tab or a project's harness A asked for is there,
+// and the window isn't on its way to it any more.
+func (m *Model) passedOver(id string) {
+	if id == "" {
+		return
+	}
+	if id == m.reopenTab {
+		m.reopenAsked = ""
+	}
+	if made := m.shell.projects.made; made != nil && made.tab == id {
+		m.shell.projects.made = nil
+	}
+}
+
 // syncTabTyped follows every message: what was typed for a tab is sent to it
 // once it's there, and dropped when it isn't coming.
 func (m *Model) syncTabTyped() {

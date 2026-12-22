@@ -97,6 +97,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 		s.apply(msg)
 		if m.outOfDate(msg) {
+			m.passedOver(msg.Focused)
 			msg.Focused = "" // A has gone somewhere since
 		}
 		if msg.Focused != "" && (m.projectOf(msg.Focused) == m.project || m.projectOf(msg.Focused) != m.showTo) {

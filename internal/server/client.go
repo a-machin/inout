@@ -1208,6 +1208,7 @@ func (c *client) switchProject(m protocol.Message) {
 	base := c.base
 	c.mu.Unlock()
 	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == base }) {
+		c.nameAgain(base, m.Asked)
 		return
 	}
 	land := order[0]
@@ -1228,6 +1229,21 @@ func (c *client) switchProject(m protocol.Message) {
 		land = order[i]
 	}
 	c.goTo(land.ID)
+}
+
+// nameAgain has the next screen of tab id, which the window is on with nothing
+// over it, say so again: the window passes over one from before A's move asked,
+// and a list names no tab.
+func (c *client) nameAgain(id string, asked int) {
+	c.mu.Lock()
+	v := c.views[id]
+	if asked == 0 && c.moving != id || v == nil || c.focused != id {
+		c.mu.Unlock()
+		return
+	}
+	v.full, v.focus, v.asked = true, true, c.took+1
+	c.mu.Unlock()
+	v.redraw()
 }
 
 // step moves the window delta (1 or -1) tabs along its project's tabs in

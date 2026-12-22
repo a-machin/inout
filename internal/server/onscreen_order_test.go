@@ -89,3 +89,22 @@ func TestAnEmptyProjectPickedRoundAGotoWithAFloat(t *testing.T) {
 		t.Logf("11 seconds later the window is at %+v, the server at %+v", j.window(), j.server())
 	}
 }
+
+// A goto takes the window to a session just opened in a project that had none,
+// and Ash picks that project before hearing of either: both are on the session.
+func TestPickingTheProjectAGotoWentTo(t *testing.T) {
+	j := join(t, false)
+	defer j.notePrograms()
+	j.put(false)
+	g := gate(j)
+	tab, err := j.ts.New("command", t.TempDir(), "extra", []string{"sleep", "3000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(j.ts, tab.Record.ID, "pc", "", "", "")
+	j.goTo(tab.Record.ID)
+	time.Sleep(50 * time.Millisecond) // the screen naming it has been written
+	j.do(func() tea.Cmd { return j.m.SelectProject("pc") })
+	g.openAll()
+	j.wantOnBoth(standing{tab: tab.Record.ID, project: "pc"})
+}
