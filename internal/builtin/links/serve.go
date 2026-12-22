@@ -322,7 +322,7 @@ func (p *plugin) send() {
 	}
 }
 
-// chosen acts on a key on a row: p pins or unpins the link, Enter opens a
+// chosen acts on a key on a row: ctrl+p pins or unpins the link, Enter opens a
 // web link in the browser and a file in the tab's floating space.
 func (p *plugin) chosen(rowID, key string) {
 	id, linkID, ok := strings.Cut(rowID, " ")
@@ -335,7 +335,7 @@ func (p *plugin) chosen(rowID, key string) {
 	}
 	e := p.rows[id][i]
 	switch key {
-	case "p":
+	case "ctrl+p":
 		t := p.tabRecord(id)
 		p.pins.toggle(pinKey(t.ID, t.Session), e, p.now())
 		p.refresh(id)
