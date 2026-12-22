@@ -1,6 +1,7 @@
 package run
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -79,5 +80,35 @@ func TestNextSkipsADueTimeAlreadyCovered(t *testing.T) {
 	l := Last{ID: "2026-W51", At: at(t, "UTC", "2026-12-20 22:00")}
 	if got := l.next(at(t, "UTC", "2026-12-20 23:00"), weekly); !got.Equal(at(t, "UTC", "2026-12-28 09:00")) {
 		t.Errorf("%v", got)
+	}
+}
+
+func TestWhenItTriesAgainIsRight(t *testing.T) {
+	set := settings.Settings{Improvements: weekly}
+	old := at(t, "UTC", "2026-12-14 09:00")
+	for name, c := range map[string]struct{ now, tried, want string }{
+		"a day from now":      {"2026-12-22 10:00", "2026-12-22 10:00", ". It tries again tomorrow"},
+		"due again before it": {"2026-12-28 08:50", "2026-12-28 08:50", ". It tries again on Monday at 09:00"},
+		"already waited":      {"2026-12-24 10:00", "2026-12-22 10:00", ". It's trying again now"},
+	} {
+		l := Last{ID: "2026-W51", At: old, Tried: at(t, "UTC", c.tried)}
+		if got := new(Runner).again(l, at(t, "UTC", c.now), set); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestTheProjectIsFoundAgainWithoutLastRun(t *testing.T) {
+	w := started(t)
+	want := Project()
+	if want == "" {
+		t.Fatal("no project")
+	}
+	if err := os.Remove(lastFile()); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(time.Minute)
+	if got := Project(); got != want {
+		t.Fatalf("project %q, want %q", got, want)
 	}
 }

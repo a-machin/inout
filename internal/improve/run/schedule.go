@@ -142,6 +142,7 @@ func first(now time.Time) (Last, error) {
 	r, err := newest(now)
 	if err == nil {
 		l.Current = Seen{ID: r.ID, State: r.State, Begun: true}
+		l.Project = r.Session.Project
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Last{}, err
 	}

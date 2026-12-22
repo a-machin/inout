@@ -330,10 +330,17 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 
 // again is what a notification of a run that failed says comes next.
 func (r *Runner) again(l Last, now time.Time, set settings.Settings) string {
-	if set.Improvements.Enabled && l.owed(now, set.Improvements) {
-		return ". It tries again tomorrow"
+	if !set.Improvements.Enabled || !l.owed(now, set.Improvements) {
+		return ""
 	}
-	return ""
+	day, due := l.Tried.Add(tryAgain), l.next(now, set.Improvements)
+	switch {
+	case !day.After(now):
+		return ". It's trying again now"
+	case due.Before(day):
+		return ". It tries again on " + due.Format("Monday at 15:04")
+	}
+	return ". It tries again tomorrow"
 }
 
 // watch counts how long the session seen is of, in tab and as t says, has done

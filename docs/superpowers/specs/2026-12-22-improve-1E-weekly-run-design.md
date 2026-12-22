@@ -85,7 +85,7 @@ A toast, an entry in Notifications, and a desktop notification when `notify` is 
 - Ready: `Weekly improvements: 5 changes to review. ctrl+b i, or Improvements in the global float (ctrl+|)`
 - Nothing: `Weekly improvements: nothing to change this week`
 - Not begun: `Weekly improvements: its session hasn't begun. It may be asking you to trust its folder, so look at W52 in the Weekly improvements project`
-- Failed: `Weekly improvements didn't finish: <reason>. It tries again tomorrow`
+- Failed: `Weekly improvements didn't finish: <reason>. It tries again tomorrow` (or `on Monday at 09:00`, when a run is due before then)
 - Waiting: `Weekly improvements: last week's changes are still waiting, so no new run. ctrl+b i`
 
 ### Throwaways
@@ -94,7 +94,7 @@ With `INOUT_STATE_DIR` set, and `HOME` or `INOUT_INSTRUCTIONS_HOME` the account'
 
 ### Commits
 
-At start and every 5 minutes, one at a time, away from the minute's checks as one can take 30 seconds. The list of files left out is logged when it changes. When commits fail twice in a row (a typo in `instructions.git/track`, say), Ash is told once, with the error, as no history is kept until it's put right. It's said again for a different error that lasts, or once it has worked in between. A single failure is only logged.
+At start and every 5 minutes, one at a time, away from the minute's checks as one can take 30 seconds. The list of files left out is logged when it changes. When commits fail three times in a row (a typo in `instructions.git/track`, say), Ash is told, with the first line of the error, as no history is kept until it's put right. It's said again for a different error that lasts, and otherwise once a day. One or two failures are only logged, as git's own leftover locks are cleared up within that.
 
 ## Left to the builder
 
