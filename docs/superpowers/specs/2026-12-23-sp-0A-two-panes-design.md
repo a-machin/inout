@@ -41,9 +41,11 @@ Moving to another pane is going to its tab, with everything that already does: c
 
 **The side view** covers the panel when Ash goes to it, as it does in a window with no room beside the session.
 
-**The strip** is in the pane with the keys. Going to another pane can change both panes' heights by its line. Keeping the line in every pane would show one that's about another session.
+**The strip** runs along the bottom of the whole split, not inside a pane, and shows the decisions of the pane with the keys, saying whose they are. Inside a pane its rows would come out of that session's height, so every move between panes would resize two programs. Its closed row stays for as long as the strip's program runs, whichever sessions have decisions: the plugin only says how many rows a session wants once that session has the keys, so waiting to be told would resize every pane on the first move to one. The strip's own box is being built separately, so until that's merged a strip in a split is inside the pane with the keys, and moving to or from a session with decisions does resize them.
 
 **Down** goes to the strip first, as today, then to the pane below. From inside the strip, left, right and down go to a pane that way when there is one, and otherwise to the strip's program as today.
+
+**Two panes that way** (one pane beside a stack of two): the keys go to the one sharing most of the edge, or the first when it's within a row, so that halving an odd height doesn't decide it.
 
 ## What the show says
 
@@ -72,7 +74,7 @@ A tab has one size: that of the window that last showed it or typed in it. The o
 
 ## A pane without the keys
 
-Its border and its title are muted, where the pane with the keys has the blue border (or its repo's colour when the keys are in a column), and it has no "keys go to the program". The cursor is only in the pane with the keys.
+Its border is grey and its title muted, where the pane with the keys has the blue border, and it has no "keys go to the program". The cursor is only in the pane with the keys.
 
 ## Adding one
 
