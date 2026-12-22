@@ -2816,7 +2816,7 @@ func TestTabSendAsksFirst(t *testing.T) {
 		return p.Popup
 	}
 	pop := popupOf(callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": id, "text": "said-yes\x1b[2J", "enter": true}))
-	want := protocol.Message{Type: protocol.TypePopup, ID: pop, Tab: id, Name: "The Fake plugin wants to type here",
+	want := protocol.Message{Type: protocol.TypePopup, ID: pop, Tab: id, Name: "The Fake plugin wants to type here", Plugin: "fake",
 		Text: "said-yes\u241b[2J", Open: true, Typing: true,
 		Choices: []protocol.Choice{{Key: "n", Label: "Don't type it"}, {Key: "y", Label: "Type it, then press Enter"}}}
 	if m := w.next("the popup", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {
