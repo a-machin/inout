@@ -185,7 +185,10 @@ func TestSkippedChangeSaysWhy(t *testing.T) {
 	x.im.answer = Applied{Commit: "f00", Accepted: []Ref{{claudeMD, 2}}, Skipped: []Skip{{claudeMD, 1, "the file has changed since"}}}
 	x.press("a", "a", "enter", "y")
 	x.shows(t, "couldn't apply: the file has changed since")
-	x.shows(t, "Wrote 1 change to your files. 1 couldn't be applied, marked below.")
+	x.shows(t, "Wrote 1 change to your files. 1 couldn't be applied, and says why.")
+	if x.at() != claudeMD+":1" {
+		t.Errorf("at %s, not on the one that couldn't be applied", x.at())
+	}
 	if len(x.marks) != 0 {
 		t.Errorf("marks %v", x.marks)
 	}

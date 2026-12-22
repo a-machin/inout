@@ -492,6 +492,13 @@ func (m *Model) answered(msg appliedMsg) {
 			m.skipped[c.key] = w
 		}
 	}
+	// To the first that couldn't be applied, so its reason is in view.
+	for i, c := range m.list {
+		if m.skipped[c.key] != "" {
+			m.cur = i
+			break
+		}
+	}
 	var did []string
 	if n := len(msg.a.Accepted); n > 0 {
 		did = append(did, "wrote "+count(n, "change")+" to your files")
@@ -504,7 +511,7 @@ func (m *Model) answered(msg appliedMsg) {
 		m.status = strings.ToUpper(s[:1]) + s[1:]
 	}
 	if n := len(msg.a.Skipped); n > 0 {
-		m.status = strings.TrimSpace(fmt.Sprintf("%s %d couldn't be applied, marked below.", m.status, n))
+		m.status = strings.TrimSpace(fmt.Sprintf("%s %d couldn't be applied, and says why.", m.status, n))
 	}
 }
 
