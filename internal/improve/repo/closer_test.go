@@ -3,6 +3,7 @@ package repo
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -24,6 +25,7 @@ func TestCloserLook(t *testing.T) {
 		skill("broken"):               front + "---\none\n",
 		skill("runs"):                 front + "---\none\n",
 		skill("after"):                front + "---\nSay `done!` at the end. State: !`make x`\n",
+		skill("stray"):                front + "---\nrun !`foo\n" + fence,
 		skill("space"):                front + "---\nKEY=!`make x`\n",
 		skill("text"):                 front + "---\nKEY=!`make x`\n",
 		skill("fence"):                front + "---\none\n",
@@ -51,6 +53,7 @@ func TestCloserLook(t *testing.T) {
 		skill("less"):                     {front + "---\none\n", true},
 		skill("broken"):                   {front + "\"hooks\" : [\n---\none\n", true},
 		skill("after"):                    {front + "---\nSay `done!` at the end. State: !`make y`\n", true},
+		skill("stray"):                    {front + "---\nrun !`foo\n" + strings.Replace(fence, "make x", "make y", 1), true},
 		skill("space"):                    {front + "---\nKEY= !`make x`\n", true},
 		skill("text"):                     {front + "---\nKEY=!`make y`\n", false}, // Claude Code leaves it as text
 		skill("nbsp"):                     {front + "---\nState:\u00a0!`make x`\n", true},

@@ -18,7 +18,10 @@ const claudeSettings = ".claude/settings.json"
 // loads the skill, without asking: !`command`, and a code block opened with
 // ```!. The first counts only at the start of a line or after a space (any that
 // JavaScript knows, as Claude Code goes by those). Its docs name only SKILL.md, so any other text is looked at to be safe.
-var skillCommands = regexp.MustCompile("(?s)```!.*?(?:```|$)|(?:^|[\\s\\v\\p{Z}\\x{FEFF}])!`[^`]+`")
+var skillCommands = []*regexp.Regexp{ // looked for one by one, so a stray !` can't hide a block
+	regexp.MustCompile("(?:^|[\\s\\v\\p{Z}\\x{FEFF}])!`[^`]+`"),
+	regexp.MustCompile("(?s)```!.*?(?:```|$)"),
+}
 
 // closerLook is whether a change to f can make something run on this machine:
 // Claude Code's hooks and permissions, the programs InOut's settings name, a
@@ -48,7 +51,10 @@ func (r *Repo) closerLook(ctx context.Context, f DiffFile) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		front[i], runs[i] = frontMatter(string(data)), skillCommands.FindAllString(string(data), -1)
+		front[i] = frontMatter(string(data))
+		for _, re := range skillCommands {
+			runs[i] = append(runs[i], re.FindAllString(string(data), -1)...)
+		}
 	}
 	if !slices.Equal(runs[0], runs[1]) {
 		return true, nil
