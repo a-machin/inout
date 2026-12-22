@@ -783,10 +783,11 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		}
 	}
 	// A project the tabs left with no session goes to the archive, and what
-	// is left of it (its forum, board and notes) closes.
+	// is left of it (its forum, board and notes) closes. One with any of
+	// those on screen is left to archive itself once it has been quiet.
 	archived := false
 	for pid := range left {
-		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid) {
+		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid) || s.onScreen(pid) {
 			continue
 		}
 		if _, err := s.archiveAndClose(pid, repos[pid], "", whyArchived); err != nil {
@@ -814,6 +815,13 @@ func (s *Server) hasSessions(project string) bool {
 		}
 	}
 	return false
+}
+
+// onScreen is whether a window shows a tab of project.
+func (s *Server) onScreen(project string) bool {
+	return slices.ContainsFunc(s.tabs.List(), func(t *Tab) bool {
+		return t.Record.ProjectID == project && s.shownInWindow(t.Record.ID)
+	})
 }
 
 // archiveProject archives project id and closes its tabs and its float's

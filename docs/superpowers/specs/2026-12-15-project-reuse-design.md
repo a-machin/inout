@@ -87,3 +87,4 @@ Added when the repo main agent, repo board, tab recovery and harness memory were
 - **A repo's home never archives itself**, as a standing project never does, nor when its last session is moved out. The harness, its main agent or Ash can still close it by hand.
 - **Tab history says why.** A tab closed by `project_close` says "its project was finished, so it was closed", the main agent's included. One closed by archiving from the window says "its project was archived".
 - **A home that comes back** after its repo got another home comes back as an ordinary project, whichever way it's restored.
+- **A project emptied by a move stays while its forum, board or notes are on screen**, so notes don't close as Ash types in them. It archives itself after its quiet day like any other.

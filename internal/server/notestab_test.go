@@ -190,6 +190,26 @@ func TestMovingASessionLeavesTheNotes(t *testing.T) {
 	}
 }
 
+// A project whose last session is moved out goes to the archive, but not
+// while a window shows its notes: they'd close as A types in them.
+func TestMovingTheLastSessionLeavesNotesOnScreen(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1 := shell("b1", "beta")
+	w := windowOn(t, srv, b1)
+	f := readyNotes(t, ts, w, "beta")
+	harness := shell("harness", "")
+	ts.update(harness, func(r *store.TabRecord) bool { r.Role = "harness"; return true })
+	if _, fail := opCall(t, srv, "move-tab", harness, map[string]any{"id": b1, "project": "alpha"}); fail != "" {
+		t.Fatal(fail)
+	}
+	if p, _ := srv.work.Get("beta"); p.Archived {
+		t.Fatal("the project was archived with its notes on screen")
+	}
+	if ts.Get(f.Record.ID) == nil {
+		t.Fatal("the notes closed")
+	}
+}
+
 func TestArchivingSavesTheNotes(t *testing.T) {
 	srv, ts, shell := notesProjects(t)
 	w := windowOn(t, srv, shell("b1", "beta"))
