@@ -119,7 +119,7 @@ func TestMenuGroups(t *testing.T) {
 	with := km.WithPlugins([]PluginKey{
 		{Key: "prefix T", Command: "tally.reset", Label: "Reset the count", Group: GroupPlugins},
 		{Key: "prefix l", Command: "links.show", Label: "Links", Short: "links", Group: GroupSession},
-		{Key: "prefix w", Command: "x.y", Label: "A title longer than sixteen"}, // no group: still shown
+		{Key: "prefix q", Command: "x.y", Label: "A title longer than sixteen"}, // no group: still shown
 		{Key: "prefix t", Command: "x.z", Label: "Taken"},                       // InOut's
 		{Key: "ctrl+shift+y", Command: "x.d", Label: "Direct", Group: GroupGlobal},
 	})

@@ -71,9 +71,31 @@ type Overlay interface {
 	Mouse(m *Model, e BlockMouse) tea.Cmd // a click on it; keys never come
 }
 
+// isPage reports whether f is a full-screen page rather than a float.
+func isPage(f Float) bool {
+	switch f.(type) {
+	case *changesFloat, *overviewPage, *catchupPage:
+		return true
+	}
+	return false
+}
+
 // OpenFloat closes the open float (and any it was over) and puts f up,
-// remembering the focused block to go back to.
+// remembering the focused block to go back to. A page stays under a float
+// put up while it shows, and only another page takes its place.
 func (m *Model) OpenFloat(f Float) tea.Cmd {
+	bottom := m.shell.float
+	if len(m.shell.under) > 0 {
+		bottom = m.shell.under[0]
+	}
+	if isPage(bottom) && !isPage(f) {
+		for m.shell.float != bottom {
+			top := m.shell.float
+			m.shell.float = m.popUnder()
+			top.Closed(m)
+		}
+		return m.OpenFloatOver(f)
+	}
 	if m.shell.float == nil {
 		m.rememberFocus()
 	} else {

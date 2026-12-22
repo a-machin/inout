@@ -334,9 +334,12 @@ func TestSpaceZaFold(t *testing.T) {
 	}
 	cursorTo(t, h, "1B1")
 	h.srv.take()
-	h.press("space", "z", "a")
-	if folded() || h.m.Selection().Tab != "b" || h.m.notice != "" || len(h.srv.take()) != 0 {
-		t.Fatalf("folding on a session row did something: notice %q\n%s", h.m.notice, col2Text(h))
+	for _, ks := range [][]string{{"space"}, {"z", "a"}} {
+		h.press(ks...)
+		if _, peeking := h.m.shell.float.(*peekFloat); !peeking || folded() || h.m.Selection().Tab != "b" {
+			t.Fatalf("%v on a session row should peek it: notice %q\n%s", ks, h.m.notice, col2Text(h))
+		}
+		h.press("esc")
 	}
 	wantFocus(t, h, BlockList, "space on a session row")
 }
@@ -515,7 +518,7 @@ func TestHints(t *testing.T) {
 	for _, hint := range newListBlock().Hints(keysWindow(t, "b").m) {
 		got = append(got, hint.Key+" "+hint.Label)
 	}
-	want := "[⏎ open o record x close r rename m move j/k switch esc back]"
+	want := "[⏎ open o record space peek x close r rename m move j/k switch esc back]"
 	if fmt.Sprint(got) != want {
 		t.Errorf("hints %v, want %s", got, want)
 	}
@@ -1337,7 +1340,7 @@ func listHeight(h *harness) int {
 // o opens the record from a session's row in column 2, so the bar says so.
 func TestColumnTwoSaysTheRecordKey(t *testing.T) {
 	h := keysWindow(t, "b")
-	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · x close") {
+	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · space peek · x close") {
 		t.Fatalf("bar %q", got)
 	}
 }

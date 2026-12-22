@@ -27,7 +27,7 @@ func TestLoadDefaults(t *testing.T) {
 		Prefix: "ctrl+b", Shell: "/bin/fish", Scrollback: 10000,
 		View: []string{"nvim", "-R"}, Edit: []string{"nvim"}, Keys: map[string]string{},
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
-		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", KeyHints: true, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
+		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", Theme: "dark", Layout: "full", KeyHints: true, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 		Harness: Harness{FreshAfterMinutes: 30}, StandingProjects: []StandingProject{},
 	}
 	if !reflect.DeepEqual(s, want) {

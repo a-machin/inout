@@ -1,0 +1,109 @@
+package app
+
+// This file turns the working mark round while something is working, and
+// holds the palette's three looks: motion, light and dark, and the layout.
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+const (
+	// spinFrame is how long each frame of the working mark shows.
+	spinFrame = 200 * time.Millisecond
+	// working is the mark of a session at work, still.
+	working = "◌"
+)
+
+var spinFrames = []string{"◜", "◝", "◞", "◟"}
+
+type spinTickMsg struct{}
+
+// spinning reports whether the working mark turns now: with motion on,
+// something working and somewhere to show it.
+func (m *Model) spinning() bool {
+	if !m.motionOn() {
+		return false
+	}
+	page, up := m.pageShowing()
+	if !m.shellLayout().Columns() && !(up && page == lrOverview) {
+		return false
+	}
+	for _, t := range m.allTabs {
+		if t.Running && t.State == "working" {
+			return true
+		}
+	}
+	return false
+}
+
+// workingMark is the mark of a session at work, as it is now.
+func (m *Model) workingMark() string {
+	if !m.spinning() {
+		return working
+	}
+	return spinFrames[m.spun%len(spinFrames)]
+}
+
+// spin is a drawn column or page with its working marks as they are now.
+func (m *Model) spin(view string) string {
+	return strings.ReplaceAll(view, working, m.workingMark())
+}
+
+// spinTick schedules the next frame of the mark while it turns and none is
+// on its way.
+func (m *Model) spinTick() tea.Cmd {
+	if m.spinTicking || !m.spinning() {
+		return nil
+	}
+	m.spinTicking = true
+	return tea.Tick(spinFrame, func(time.Time) tea.Msg { return spinTickMsg{} })
+}
+
+// changeSetting writes value under key in settings.json and takes it, or,
+// with no file to write, applies s, which has it already.
+func (m *Model) changeSetting(key string, value any, s settings.Settings) tea.Cmd {
+	if m.settingsFile == "" {
+		m.applySettings(s)
+		return m.motionRead()
+	}
+	if err := settings.Set(m.settingsFile, key, value); err != nil {
+		m.notice = "Couldn't save settings.json: " + err.Error()
+		return nil
+	}
+	if m.reloadSettings(true) != nil {
+		return nil
+	}
+	return m.motionRead()
+}
+
+// cycle is the one of choices after now, the first after the last.
+func cycle(now string, choices ...string) string {
+	return choices[(slices.Index(choices, now)+1)%len(choices)]
+}
+
+func (m *Model) toggleMotion() tea.Cmd {
+	s := m.set
+	s.Motion = "on"
+	if m.motionOn() {
+		s.Motion = "off"
+	}
+	return m.changeSetting("motion", s.Motion, s)
+}
+
+func (m *Model) toggleTheme() tea.Cmd {
+	s := m.set
+	s.Theme = cycle(s.Theme, "dark", "light")
+	return m.changeSetting("theme", s.Theme, s)
+}
+
+func (m *Model) changeLayout() tea.Cmd {
+	s := m.set
+	s.Layout = cycle(s.Layout, "full", "compact")
+	return m.changeSetting("layout", s.Layout, s)
+}

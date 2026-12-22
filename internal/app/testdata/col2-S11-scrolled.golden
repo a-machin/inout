@@ -6,7 +6,7 @@
 │ 1 ✳ Main harness       ^space││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
 │ ⌂ Top level                  ││ # Forum · 5K1: text box co… 3 new┃││                                                                                                                                 │
 │ ▾ inout                    ●1││ ☐ Board                      ^b B┃││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ SESSIONS 36                ^t new┃││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ SESSIONS 36               ^t +new┃││                                                                                                                                 │
 │                              ││ 1 1A1 Sending you can see ◌7m 41%┃││                                                                                                                                 │
 │                              ││ 2 1C1 Popover float             ◌┃││                                                                                                                                 │
 │                              ││ 3 5J1 Esc back to Claude     ◆1 ●┃││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ open · o record · x close · k back to list · esc terminal  ● 1 waiting ^⇧g next
+⏎ open · o record · x close · k back to list · esc terminal                                                                                                                         ● 1 waiting ^⇧g next

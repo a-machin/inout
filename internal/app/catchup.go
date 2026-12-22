@@ -1,0 +1,239 @@
+package app
+
+// This file is Catch me up: a full-screen page of what waits for A, what has
+// finished since they looked and what is in progress. It reads only: opening
+// it marks nothing read.
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// catchupRow is a session listed, or, with no id, a section's heading or a
+// blank line.
+type catchupRow struct {
+	id, heading string
+	mark        string
+	since       int64
+	tab         protocol.TabInfo
+}
+
+// catchupPage is Catch me up in the float slot.
+type catchupPage struct {
+	sel string // the session highlighted
+	top int    // the first row drawn
+}
+
+func (m *Model) openCatchUp() tea.Cmd { return m.OpenFloat(&catchupPage{}) }
+
+// catchupRows is the page's lines, its headline aside.
+func (m *Model) catchupRows() []catchupRow {
+	var waiting, finished, working []catchupRow
+	listed := map[string]bool{}
+	for _, s := range m.waitingSessions() {
+		listed[s.tab.ID] = true
+		waiting = append(waiting, catchupRow{id: s.tab.ID, mark: s.glyph, since: s.since, tab: s.tab})
+	}
+	for _, id := range m.sessionIDs() {
+		t, ok := m.tabInfo(id)
+		switch {
+		case !ok || listed[id]:
+		case t.State == "done" && t.Since*1000 > m.reads.Visited[id]:
+			finished = append(finished, catchupRow{id: id, mark: "✓", since: t.Since, tab: t})
+		case t.State == "working":
+			working = append(working, catchupRow{id: id, mark: "◌", since: t.Since, tab: t})
+		}
+	}
+	var out []catchupRow
+	for _, g := range []struct {
+		title string
+		rows  []catchupRow
+	}{{"WAITING FOR YOU", waiting}, {"FINISHED SINCE YOU LOOKED", finished}, {"IN PROGRESS", working}} {
+		if len(g.rows) == 0 {
+			continue
+		}
+		if len(out) > 0 {
+			out = append(out, catchupRow{})
+		}
+		out = append(out, catchupRow{heading: g.title + " · " + strconv.Itoa(len(g.rows))})
+		out = append(out, g.rows...)
+	}
+	return out
+}
+
+// ids is the sessions listed, in order.
+func catchupIDs(rows []catchupRow) []string {
+	var out []string
+	for _, r := range rows {
+		if r.id != "" {
+			out = append(out, r.id)
+		}
+	}
+	return out
+}
+
+// selected is the highlighted session: the first, until another is picked.
+func (p *catchupPage) selected(m *Model) string {
+	ids := catchupIDs(m.catchupRows())
+	if !slices.Contains(ids, p.sel) {
+		p.sel = ""
+		if len(ids) > 0 {
+			p.sel = ids[0]
+		}
+	}
+	return p.sel
+}
+
+func (p *catchupPage) move(m *Model, by int) {
+	ids := catchupIDs(m.catchupRows())
+	at := slices.Index(ids, p.selected(m))
+	if at >= 0 {
+		p.sel = ids[max(min(at+by, len(ids)-1), 0)]
+	}
+}
+
+func (p *catchupPage) Name() string                       { return "catch-up" }
+func (p *catchupPage) Dims() bool                         { return false }
+func (p *catchupPage) Rect(_ *Model, window, _ Rect) Rect { return pageRect(window) }
+func (p *catchupPage) Closed(*Model)                      {}
+func (p *catchupPage) Wheel(m *Model, delta int)          { p.move(m, delta) }
+
+func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
+	key := k.String()
+	if m.set.Vim {
+		if arrow, ok := map[string]string{"j": "down", "k": "up"}[key]; ok {
+			key = arrow
+		}
+	}
+	id := p.selected(m)
+	switch key {
+	case "esc", "q":
+		return true, m.CloseFloat()
+	case "up":
+		p.move(m, -1)
+	case "down":
+		p.move(m, 1)
+	case "pgup":
+		p.move(m, -10)
+	case "pgdown":
+		p.move(m, 10)
+	case "enter":
+		if id != "" {
+			return true, m.openSession(id)
+		}
+	case "space":
+		if id != "" {
+			return true, m.openPeek(catchupIDs(m.catchupRows()), id)
+		}
+	case "t":
+		if id != "" {
+			return true, m.openTimeline(id)
+		}
+	case "c":
+		if t, ok := m.tabInfo(id); ok {
+			return true, m.openChanges(t.ProjectID)
+		}
+	default:
+		return false, nil
+	}
+	return true, nil
+}
+
+func (p *catchupPage) Hints(*Model) []Hint {
+	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
+		{Key: "t", Label: "timeline", Press: "t"}, {Key: "c", Label: "changes", Press: "c"}, {Key: "esc", Label: "close", Press: "esc"}}
+}
+
+// catchupTop is the lines of the page above its rows: the headline and a
+// blank one.
+const catchupTop = 2
+
+func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	if e.Kind != MousePress || e.Button != tea.MouseLeft {
+		return nil
+	}
+	rows := m.catchupRows()
+	i := p.top + e.Y - 1 - catchupTop
+	if e.Y-1 < catchupTop || e.Y >= m.slotRect(p).H-1 || i < 0 || i >= len(rows) || rows[i].id == "" {
+		return nil
+	}
+	return m.openSession(rows[i].id)
+}
+
+// catchupLine is what a row says about its session.
+func (m *Model) catchupLine(t protocol.TabInfo) string {
+	if s := cleanWhole(t.NeedsYou); s != "" {
+		return s
+	}
+	if s := cleanWhole(t.Look); s != "" {
+		return s
+	}
+	a := accountOf(t)
+	switch {
+	case a.Now != "" && a.Old:
+		return nowLabel(a, m.now()) + a.Now
+	case a.Now != "":
+		return a.Now
+	case a.Summary != "":
+		return a.Summary
+	}
+	return "No summary yet"
+}
+
+func (p *catchupPage) View(m *Model, w, h int) string {
+	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	text := lipgloss.NewStyle().Foreground(m.theme.Text)
+	mark := map[string]lipgloss.Style{
+		"●": lipgloss.NewStyle().Foreground(m.theme.NeedsYou), "✦": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
+		"◆": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
+		"✓": lipgloss.NewStyle().Foreground(m.theme.Done), "◌": lipgloss.NewStyle().Foreground(m.theme.Working),
+	}
+	rows, sel := m.catchupRows(), p.selected(m)
+	headline := "Nothing blocking your agents."
+	if waiting := m.waitingSessions(); len(waiting) > 0 {
+		headline = "Start with " + cleanWhole(sessionName(waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
+	}
+	inner := max(w-2, 1)
+	nameW := max(min(inner/3, 44), 12)
+	body := []string{" " + text.Bold(true).Render(ansi.Truncate(headline, inner-1, "…")), ""}
+	room := max(h-2-catchupTop, 1)
+	at := slices.IndexFunc(rows, func(r catchupRow) bool { return r.id == sel })
+	if at >= 0 {
+		p.top = max(min(p.top, at), at-room+1)
+	}
+	p.top = max(min(p.top, len(rows)-room), 0)
+	for _, r := range rows[p.top:min(p.top+room, len(rows))] {
+		if r.id == "" {
+			body = append(body, muted.Bold(true).Render(" "+r.heading))
+			continue
+		}
+		where := "Top level"
+		if r.tab.ProjectID != "" {
+			where = cleanWhole(m.projectName(r.tab.ProjectID))
+		}
+		name := nameAndProject(cleanWhole(sessionName(r.tab)), where, nameW, 6)
+		age := ""
+		if r.since > 0 {
+			age = ageText(m.now().Sub(time.Unix(r.since, 0)))
+		}
+		lineW := max(inner-nameW-ansi.StringWidth(age)-8, 1)
+		line := ansi.Truncate(m.catchupLine(r.tab), lineW, "…")
+		gap := strings.Repeat(" ", max(lineW-ansi.StringWidth(line), 0))
+		base, nameStyle, lineStyle := lipgloss.NewStyle(), text, muted
+		if r.id == sel {
+			base = base.Background(m.theme.Selected)
+			nameStyle, lineStyle = text.Background(m.theme.Selected).Bold(true), text.Background(m.theme.Selected)
+		}
+		body = append(body, base.Render("  ")+mark[r.mark].Background(base.GetBackground()).Render(r.mark)+base.Render(" ")+
+			nameStyle.Render(fit(name, nameW))+base.Render("  ")+lineStyle.Render(line+gap)+base.Render("  ")+muted.Background(base.GetBackground()).Render(age)+base.Render(" "))
+	}
+	return m.frameBox("Global › Catch me up", "", w, h, strings.Join(body, "\n"), true)
+}

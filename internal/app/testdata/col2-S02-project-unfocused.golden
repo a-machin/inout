@@ -3,11 +3,13 @@
 │ Nothing waiting on you       ││ Harness: PR 65 review answered;   ││                                                                                                                                 │
 ╰──────────────────────────────╯│ waiting on the 1C prompt to finis…││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ▾ control-plane              ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
-│▎  2 SD-616 Session policy  ◌1││ ☐ Board                       ^b B││                                                                                                                                 │
-│                              ││ SESSIONS 7                  ^t new││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
+│ ▾ control-plane              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│▎  2 SD-616 Session policy  ◌1││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
+│                              ││ ☐ Board                       ^b B││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││ SESSIONS 7                 ^t +new││                                                                                                                                 │
 │                              ││▎1 Session policy prompt 1C     ◌3h││                                                                                                                                 │
 │                              ││ 2 Expired sign-in prompt 1B      ✓││                                                                                                                                 │
 │                              ││ 3 PR 65 approach review          ✓││                                                                                                                                 │
@@ -15,8 +17,6 @@
 │                              ││ 5 SD-887 forced reauth           ✓││                                                                                                                                 │
 │                              ││ 6 SD-494 integration prompt      ✓││                                                                                                                                 │
 │                              ││ 7 ADR notes                      ✓││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

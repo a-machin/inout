@@ -2,11 +2,13 @@
 │ Decisions revamp                  │                                                              │
 │ Harness: idle                     │                                                              │
 │ ◌3 ●1                             │                                                              │
+│                                   │                                                              │
 │ ✳ Project harness              ^⇧s│                                                              │
 │ ✎ Notes                        ^⇧e│                                                              │
 │ # Forum                       ^b f│                                                              │
 │ ☐ Board                       ^b B│                                                              │
-│ SESSIONS 2                  ^t new│                                                              │
+│                                   │                                                              │
+│ SESSIONS 2                 ^t +new│                                                              │
 │ 1 5J1 Esc back to Claude         ●│                                                              │
 │▎2 1A1 Sending                    ◌│                                                              │
 │                                   │                                                              │
@@ -44,7 +46,5 @@
 │                                   │                                                              │
 │                                   │                                                              │
 │                                   │                                                              │
-│                                   │                                                              │
-│                                   │                                                              │
 ╰───────────────────────────────────╯──────────────────────────────────────────────────────────────╯
-⏎ open · o record · x close · r rename · m move · j/k switch · esc back  ● 2 waiting ^⇧g next
+⏎ open · o record · space peek · x close · r rename · m move · esc back         ● 2 waiting ^⇧g next

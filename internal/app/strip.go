@@ -104,6 +104,15 @@ func (m *Model) barLead() (text, gap string) {
 		return plain.Render("/"+shown) + muted.Render(tag), "  "
 	}
 	var parts []string
+	if to, ok := m.dropTarget(); ok {
+		if t, has := m.tabInfo(m.shell.dragged.Tab); has {
+			name := m.projectName(to.Project)
+			if to.Kind == col1Top {
+				name = "Top level"
+			}
+			parts = append(parts, plain.Render("Move "+cleanWhole(sessionName(t))+" to "+cleanWhole(name)))
+		}
+	}
 	if notice := m.barNotice(); notice != "" {
 		parts = append(parts, plain.Render(notice))
 	}
@@ -177,7 +186,7 @@ func (m *Model) barCounts(room int) barCount {
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	_, own := m.modeHints()
 	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
-	here := m.Selection().Tab
+	here := m.here() // the session ^⇧g leaves out, so the two agree
 	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
 	if !own && !m.popupMode() && !m.notesShowing() && m.shownToast() == nil {
 		left := room
@@ -203,6 +212,7 @@ func (m *Model) barCounts(room int) barCount {
 		out.add(count, barSpan{jump: true})
 	}
 	out.add(decisions, barSpan{cmd: command})
+	out.atRight = out.text != ""
 	return out
 }
 
@@ -334,6 +344,10 @@ func (m *Model) barRow() (string, []barSpan) {
 		pw := ansi.StringWidth(counts.text)
 		at(w - pw)
 		label, room = counts.text, room-pw-2
+		if aw := ansi.StringWidth(appLabel) + 2; !sh.Columns() && aw <= room && !cut {
+			label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel) + "  " + label
+			room -= aw
+		}
 	} else if !sh.Columns() && ansi.StringWidth(appLabel) <= room && !cut {
 		label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel)
 		room -= ansi.StringWidth(appLabel) + 2

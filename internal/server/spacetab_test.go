@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/AaronMachin/inout/internal/work"
 	"os"
 	"path/filepath"
 	"slices"
@@ -209,6 +210,51 @@ func TestSpaceShownCarriesWhatWasAsked(t *testing.T) {
 	eventually(t, 5*time.Second, "space/shown again", func() bool { return len(heard(msgs, "space/shown")) == 2 })
 	if got := heard(msgs, "space/shown")[1]; got["arg"] != nil {
 		t.Fatalf("the arg came again: %v", got)
+	}
+}
+
+// An ask carries where the caller is: its project's name and repo, so a bare
+// decision id is looked for there and nowhere else. With no project it's the
+// caller's own repo.
+func TestSpaceShownSaysWhereTheAskCameFrom(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", []string{"tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"space/shown"}}, tabsManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	repo := t.TempDir()
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
+	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.work.SetRepo("sd-800", repo); err != nil {
+		t.Fatal(err)
+	}
+	ts.MoveToProject(y, "sd-800")
+	c := windowOn(t, srv, x)
+	all, _ := c.askTab("q", "", "fake.all")
+	ask := func(from string, n int) map[string]any {
+		t.Helper()
+		c.show(from, 80, 24, from)
+		eventually(t, 5*time.Second, "the window on the caller", func() bool { return len(srv.windowsOn(from)) == 1 })
+		if _, errText := opCall(t, srv, "space-open", from, map[string]any{"plugin": "fake", "space": "fake.all", "arg": "d3"}); errText != "" {
+			t.Fatal(errText)
+		}
+		c.show(all, 80, 24, from, all)
+		eventually(t, 5*time.Second, "space/shown", func() bool { return len(heard(msgs, "space/shown")) == n })
+		return heard(msgs, "space/shown")[n-1]
+	}
+	if got := ask(y, 1); got["argProject"] != "SD-800" || got["argRepo"] != repo {
+		t.Fatalf("from a project: %v, want SD-800 and %s", got, repo)
+	}
+	r, _ := ts.listedRecord(x)
+	if got := ask(x, 2); got["argProject"] != nil || got["argRepo"] != r.Repo || r.Repo == "" {
+		t.Fatalf("from no project: %v, want repo %q", got, r.Repo)
 	}
 }
 

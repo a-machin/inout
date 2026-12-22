@@ -578,12 +578,12 @@ func TestSessionHintsHaveClose(t *testing.T) {
 func TestListHintsAreCutToTheBar(t *testing.T) {
 	h := shellWindow(t)
 	h.m.Focus(BlockList)
-	if got := barText(h); got != "⏎ open · o record · x close · r rename · m move · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ open · o record · space peek · x close · r rename · m move · j/k switch · esc back" {
 		t.Errorf("the hints are %q", got)
 	}
 	h = narrowWindow(t, 120)
 	h.m.Focus(BlockList)
-	if got := barText(h); got != "⏎ open · o record · x close · r rename · m move · h strip · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ open · o record · space peek · x close · r rename · m move · h strip · j/k switch · esc back" {
 		t.Errorf("at 120 columns the hints are %q", got)
 	}
 }
@@ -853,7 +853,7 @@ func TestListHintsFollowTheRow(t *testing.T) {
 		want string
 	}{
 		{lrHarness, open}, {lrForum, open}, {lrBoard, open}, {lrNotes, open},
-		{lrSession, "⏎ open · o record · x close · r rename · m move · j/k switch · esc back"},
+		{lrSession, "⏎ open · o record · space peek · x close · r rename · m move · j/k switch · esc back"},
 		{lrHeading, "⏎ fold · j/k switch · esc back"},
 	} {
 		rows := colRows(h)

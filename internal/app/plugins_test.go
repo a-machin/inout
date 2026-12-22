@@ -775,7 +775,7 @@ func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
 	// Free keys: the window's notes action holds the notes plugin's own.
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "builtin-notes.open", Title: "Notes for this tab", Plugin: "builtin-notes", PluginName: "Notes", Builtin: true}},
-		Keys:     []protocol.PluginKey{{Key: "prefix w", Command: "builtin-notes.open", Group: "View", Label: "notes"}},
+		Keys:     []protocol.PluginKey{{Key: "prefix q", Command: "builtin-notes.open", Group: "View", Label: "notes"}},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
@@ -789,7 +789,7 @@ func TestHelpShowsTheWholeTitleOfALabelledKey(t *testing.T) {
 func TestHelpListsPluginKeys(t *testing.T) {
 	info := &protocol.PluginsInfo{
 		Commands: []protocol.PluginCommand{{ID: "tally.reset", Title: "Tally: reset the count", Plugin: "tally", PluginName: "Tally"}},
-		Keys:     []protocol.PluginKey{{Key: "ctrl+shift+w", Command: "tally.reset", Group: "View"}, {Key: "prefix w", Command: "tally.reset", Group: "View"}},
+		Keys:     []protocol.PluginKey{{Key: "ctrl+shift+w", Command: "tally.reset", Group: "View"}, {Key: "prefix q", Command: "tally.reset", Group: "View"}},
 	}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 40, threeTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
@@ -797,7 +797,7 @@ func TestHelpListsPluginKeys(t *testing.T) {
 	lines := h.m.helpLines().plain
 	head := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "PLUGIN KEYS" })
 	row := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "reset the count") })
-	if head < 0 || row < head || !strings.Contains(lines[row], "ctrl+shift+w / ctrl+b w") {
+	if head < 0 || row < head || !strings.Contains(lines[row], "ctrl+shift+w / ctrl+b q") {
 		t.Fatalf("help doesn't list the plugin's keys under PLUGIN KEYS:\n%s", strings.Join(lines, "\n"))
 	}
 }

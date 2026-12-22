@@ -12,6 +12,10 @@ func (m *Model) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.ReportFocus = true // so a drag whose release went to another app ends
+	if m.set.Theme == "light" {
+		// The dark theme leaves the terminal's own background.
+		v.BackgroundColor, v.ForegroundColor = m.theme.Background, m.theme.Text
+	}
 	if m.w <= 0 || m.h <= 0 {
 		return v
 	}
