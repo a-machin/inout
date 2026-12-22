@@ -307,3 +307,77 @@ func TestPressInAFloatIsItsPrograms(t *testing.T) {
 		})
 	}
 }
+
+// moves puts a screen on tab id whose program asked for all movement.
+func (h *harness) moves(id string) {
+	h.t.Helper()
+	m := screenOf(id, testTabH, map[int]string{0: "the board"})
+	m.WantsMouse, m.WantsMotion = true, true
+	h.server(m)
+	h.srv.take()
+}
+
+func moved(x, y int) protocol.MouseEvent {
+	return protocol.MouseEvent{X: x, Y: y, Kind: "motion"}
+}
+
+func TestPointerMovesGoToAProgramThatAskedForThem(t *testing.T) {
+	h := mouseWindow(t)
+	h.point(testTabX+2, testTabY+1)
+	h.wantMouse("a program that only takes presses", "a")
+
+	h.moves("a")
+	h.point(testTabX+2, testTabY+1)
+	h.point(testTabX+2, testTabY+1)
+	h.point(testTabX+3, testTabY+1)
+	h.wantMouse("two cells", "a", moved(2, 1), moved(3, 1))
+
+	// It hears once that the pointer has gone.
+	w, rows := h.m.tabArea()
+	h.point(testTabX+3, testWinH-1)
+	h.point(testTabX+4, testWinH-1)
+	h.wantMouse("out of it", "a", moved(w, rows))
+
+	h.point(testTabX+3, testTabY+1)
+	h.srv.take()
+	h.update(tea.BlurMsg{})
+	h.wantMouse("the window left", "a", moved(w, rows))
+}
+
+func TestPointerMovesNeedNoKeysThere(t *testing.T) {
+	h := mouseWindow(t)
+	h.update(windowSize(160, testWinH))
+	h.moves("a")
+	h.m.zoomed = false
+	h.m.Focus(BlockProjects)
+	if h.m.shell.focus != BlockProjects {
+		t.Fatalf("focus %v", h.m.shell.focus)
+	}
+	h.srv.take()
+	x, y := h.m.tabOrigin()
+	h.point(x+1, y)
+	h.wantMouse("with the keys in the columns", "a", moved(1, 0))
+	if h.m.shell.focus != BlockProjects {
+		t.Error("moving the pointer took the keys")
+	}
+}
+
+func TestPointerMovesStopAtWhatCoversTheProgram(t *testing.T) {
+	h := mouseWindow(t)
+	h.moves("a")
+	h.press("ctrl+b", ":")
+	h.srv.take()
+	h.point(testTabX+30, testTabY+5)
+	h.wantMouse("under the palette", "a")
+}
+
+// Moving across a program redraws nothing of the window.
+func TestPointerOverAProgramDoesntRedraw(t *testing.T) {
+	h := mouseWindow(t)
+	h.moves("a")
+	h.point(testTabX+2, testTabY+1)
+	if h.point(testTabX+3, testTabY+1) {
+		t.Error("the move reached the window")
+	}
+	h.wantMouse("two cells", "a", moved(2, 1), moved(3, 1))
+}

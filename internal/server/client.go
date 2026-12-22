@@ -276,6 +276,13 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.Mouse.Kind != protocol.MousePress && c.srv.tabs.Get(m.Tab) == nil {
 			return true // the press ended its tab (a click on quit, say)
 		}
+		if m.Mouse.Kind == protocol.MouseMotion && m.Mouse.Button == 0 && !c.srv.tabs.isReturning(m.Tab) {
+			// The pointer passing over isn't A using the tab or the window.
+			c.srv.input(m.Tab, "the pointer", func(in *tabInput) {
+				in.withTerm(c.srv, func(tm *term.Term) { tm.Mouse(*m.Mouse) })
+			})
+			return true
+		}
 		c.input(m, "a mouse event", func(tm *term.Term) { tm.Mouse(*m.Mouse) })
 	case protocol.TypeHistory:
 		// A window left scrolled back on a busy tab asks for history on
@@ -1517,7 +1524,7 @@ func (v *view) redraw() {
 func (c *client) runView(v *view) {
 	var last []string
 	var lastCursor protocol.Cursor
-	var lastWheel, lastMouse bool
+	var lastWheel, lastMouse, lastMotion bool
 	var lastHistory, lastDropped int
 	var sentAt time.Time
 	for {
@@ -1558,7 +1565,7 @@ func (c *client) runView(v *view) {
 		asked := v.asked
 		c.mu.Unlock()
 		m := protocol.Message{Type: protocol.TypeScreen, Tab: v.tab, Rows: len(lines), Full: full,
-			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, WantsMouse: tv.WantsMouse, History: tv.History, Dropped: tv.Dropped}
+			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, WantsMouse: tv.WantsMouse, WantsMotion: tv.WantsMotion, History: tv.History, Dropped: tv.Dropped}
 		if focus {
 			m.Focused, m.Asked = v.tab, asked
 		}
@@ -1569,7 +1576,7 @@ func (c *client) runView(v *view) {
 		}
 		// A line can scroll into history without the screen changing (a
 		// stream of the same line), and the app needs to know it moved.
-		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel && tv.WantsMouse == lastMouse &&
+		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel && tv.WantsMouse == lastMouse && tv.WantsMotion == lastMotion &&
 			tv.History == lastHistory && tv.Dropped == lastDropped {
 			continue
 		}
@@ -1584,7 +1591,7 @@ func (c *client) runView(v *view) {
 		case <-c.done:
 			return
 		}
-		last, lastCursor, lastWheel, lastMouse, sentAt = lines, cursor, wheel, tv.WantsMouse, time.Now()
+		last, lastCursor, lastWheel, lastMouse, lastMotion, sentAt = lines, cursor, wheel, tv.WantsMouse, tv.WantsMotion, time.Now()
 		lastHistory, lastDropped = tv.History, tv.Dropped
 	}
 }

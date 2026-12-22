@@ -38,10 +38,16 @@ type hoverState struct {
 
 // Filter drops the pointer's moves that change nothing, before they cost an
 // update and a drawing. It's the program's tea.WithFilter.
+// A program under the pointer that wants its moves gets them here, as passing
+// one on changes nothing of the window's own.
 func Filter(model tea.Model, msg tea.Msg) tea.Msg {
 	m, ok := model.(*Model)
 	move, moved := msg.(tea.MouseMotionMsg)
-	if ok && moved && m.freeMove(move) && m.hover.on && m.hoverAt(move.X, move.Y) == m.hover.spot {
+	if !ok || !moved || !m.freeMove(move) {
+		return msg
+	}
+	m.moveProgram(move)
+	if m.hover.on && m.hoverAt(move.X, move.Y) == m.hover.spot {
 		return nil
 	}
 	return msg

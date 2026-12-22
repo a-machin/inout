@@ -249,6 +249,7 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
 	hover          hoverState                    // where the pointer is (hover.go)
 	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
@@ -484,6 +485,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sideLate(msg)
 	case tea.BlurMsg:
 		m.hover.on = false
+		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 		m.endProgPress()
