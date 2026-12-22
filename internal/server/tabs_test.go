@@ -39,6 +39,7 @@ func TestMain(m *testing.M) {
 	run := testprocs.Guard()
 	dir := run.Dir
 	testBinDir = dir
+	repos.RootTimeout = busy
 	bin := filepath.Join(dir, "inout")
 	if err := testprocs.Build(bin, "cmd/inout", "-tags", "inouttest"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
