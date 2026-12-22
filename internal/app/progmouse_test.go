@@ -340,7 +340,7 @@ func TestPointerMovesGoToAProgramThatAskedForThem(t *testing.T) {
 	h.point(testTabX+3, testTabY+1)
 	h.srv.take()
 	h.update(tea.BlurMsg{})
-	h.wantMouse("the window left", "a", moved(w, rows))
+	h.wantMouse("the window left", "a", moved(-1, -1))
 }
 
 func TestPointerMovesNeedNoKeysThere(t *testing.T) {
