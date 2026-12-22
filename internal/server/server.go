@@ -128,6 +128,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
+	srv.startReading()
 	srv.startImprove() // before accept: it adds a call
 	srv.wg.Add(1)
 	go srv.accept(ln)
@@ -504,6 +505,8 @@ type Server struct {
 	// under labelMu.
 	labelMu sync.Mutex
 	labels  map[string]roleLabel
+
+	finds finds // what was said in every session (see find.go)
 }
 
 // callHandler does one op for the tab caller (the calling tab's

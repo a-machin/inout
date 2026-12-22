@@ -1147,7 +1147,7 @@ func TestPaletteHintsOverAScrolledBackTab(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
 	h.m.scroll.on = true
-	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · esc close") {
+	if bar := strings.Split(h.plain(), "\n")[49]; !strings.HasPrefix(bar, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close") {
 		t.Fatalf("bar %q", bar)
 	}
 }
