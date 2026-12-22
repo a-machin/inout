@@ -269,6 +269,44 @@ func TestMouseDragCopies(t *testing.T) {
 	h.srv.none(t, protocol.TypeShow)
 }
 
+// What's copied is what the pointer went over: with line numbers in copy mode
+// they don't come up part-way through a drag and push the text along. Scrolled
+// back, where they show already, they stay.
+func TestADragCopiesTheColumnsUnderThePointer(t *testing.T) {
+	set := testSettings(t)
+	set.LineNumbers = "copy"
+	pointer := func(h *harness, from, to int) {
+		h.update(tea.MouseClickMsg{X: testTabX + from, Y: testTabY, Button: tea.MouseLeft})
+		h.pump()
+		for x := from + 1; x <= to; x++ {
+			h.update(tea.MouseMotionMsg{X: testTabX + x, Y: testTabY, Button: tea.MouseLeft})
+			h.pump()
+		}
+		h.update(tea.MouseReleaseMsg{X: testTabX + to, Y: testTabY, Button: tea.MouseLeft})
+		h.pump()
+	}
+	h := start(t, set, 120, testWinH, threeTabs)
+	h.fill(screenRows("0123456789abcdefghij"), protocol.Cursor{X: 20})
+	h.srv.take()
+	pointer(h, 10, 13)
+	h.wantCopied("abcd")
+
+	h = start(t, set, 120, testWinH, threeTabs)
+	h.fill(numbered(50), protocol.Cursor{Y: 8})
+	for range 4 {
+		h.update(wheel(true, 40, 3))
+		h.pump()
+	}
+	g := h.m.gutter
+	if g == 0 {
+		t.Fatal("no line numbers scrolled back")
+	}
+	row := h.textAt(0)
+	h.srv.take()
+	pointer(h, g, g+3)
+	h.wantCopied(row[:4])
+}
+
 func TestPasteInCopyModeIsDropped(t *testing.T) {
 	h := copyHarness(t, testSettings(t), numbered(50), protocol.Cursor{Y: 8})
 	h.srv.take()

@@ -43,6 +43,7 @@ type copyMode struct {
 	search      *Input // the search being typed
 	query       string // the last search
 	mouse       bool   // started by a mouse press, so a click that selects nothing ends it
+	bare        bool   // the mouse started it with no gutter showing, so none comes up
 	dragging    bool
 }
 

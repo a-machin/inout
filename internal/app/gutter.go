@@ -28,8 +28,9 @@ func (m *Model) gutterShown() bool {
 	case "always":
 		return true
 	case "copy":
-		// Not for a mouse drag: the text under the pointer would move.
-		return m.copy != nil && !m.copy.mouse || m.scroll.on
+		// It doesn't come up for a mouse drag: the text under the pointer
+		// would move. Copy mode has the scrollback on whoever started it.
+		return m.scroll.on && !(m.copy != nil && m.copy.bare)
 	}
 	return false
 }
