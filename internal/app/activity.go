@@ -207,14 +207,14 @@ func (f *activityFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		f.refilter()
 		return true, nil
 	}
-	if f.detail {
+	if f.detail || f.tracked(m.slotRect(f).H) {
 		if step, ok := map[string]int{"left": 1, "right": -1, "h": 1, "l": -1}[key]; ok {
 			if m.set.Vim || key == "left" || key == "right" {
 				f.pick, f.scroll = max(min(f.pick+step, len(f.matches)-1), 0), 0
 			}
 			return true, nil
 		}
-		if key == "c" && f.matches[f.pick].Edited {
+		if key == "c" && f.detail && f.matches[f.pick].Edited {
 			return true, m.showEdit(f.target, f.matches[f.pick].Event)
 		}
 	}

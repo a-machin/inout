@@ -120,8 +120,8 @@ func Light() Theme {
 		HoverRow:   lipgloss.Color("#e6e9f3"),
 		Open:       lipgloss.Color("#d9e8fa"),
 		Symbols: [8]color.Color{
-			lipgloss.Color("#6b3fd4"), lipgloss.Color("#8a5a00"), lipgloss.Color("#b54e0f"), lipgloss.Color("#2a5fc4"),
-			lipgloss.Color("#3f7a1c"), lipgloss.Color("#c0264a"), lipgloss.Color("#0b6e99"), lipgloss.Color("#b8246f"),
+			lipgloss.Color("#6b3fd4"), lipgloss.Color("#865600"), lipgloss.Color("#a74001"), lipgloss.Color("#265bc0"),
+			lipgloss.Color("#336e10"), lipgloss.Color("#ba2044"), lipgloss.Color("#036691"), lipgloss.Color("#b4206b"),
 		},
 		Edge: lipgloss.RoundedBorder(),
 	}

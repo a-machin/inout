@@ -26,6 +26,9 @@ func TestTextReadsOnEveryRow(t *testing.T) {
 				check(word, c, row, on)
 			}
 		}
+		for _, c := range th.Symbols {
+			check("a tab's symbol", c, "selected", th.Selected)
+		}
 		check("a key", th.Focus, "its cap", th.KeyCap)
 		check("an added line", th.Done, "its row", th.Came)
 		check("a removed line", th.Red, "its row", th.Gone)
