@@ -27,6 +27,8 @@ acts
 actual
 actually
 add
+add-on
+add-ons
 added
 adding
 addition
@@ -187,6 +189,7 @@ away
 awful
 back
 back-end
+back-up
 backed
 backend
 background
@@ -378,6 +381,7 @@ chat
 chats
 cheap
 check
+check-in
 checked
 checking
 checkout
@@ -402,6 +406,7 @@ clashes
 class
 classes
 clean
+clean-up
 cleaned
 cleaner
 cleaning
@@ -753,6 +758,7 @@ drive
 driven
 drop
 drop-down
+drop-in
 dropped
 dropping
 drops
@@ -1422,6 +1428,7 @@ lock
 locked
 locks
 log
+log-in
 logged
 logging
 logic
@@ -1818,6 +1825,7 @@ planner
 planning
 plans
 please
+plug-in
 plugin
 plugins
 plus
@@ -2177,6 +2185,7 @@ risky
 robotic
 role
 roles
+roll-back
 room
 root
 round
@@ -2328,7 +2337,9 @@ side-by-side
 sides
 sideways
 sign
+sign-in
 sign-off
+sign-up
 signal
 signature
 signed
@@ -2442,6 +2453,7 @@ standing
 stands
 standup
 start
+start-up
 started
 starting
 starts

@@ -46,6 +46,7 @@ func TestCommandLabels(t *testing.T) {
 		"php artisan make:migration add_zebedee_to_users": {"php artisan make:migration"},
 		"make zero-seven-seven-zero-nine":                 {"make"},
 		"docker -H partner ps":                            {"docker ps"},
+		"docker --platform partner ps":                    {"docker ps"},
 		"docker --host partner ps":                        {"docker ps"},
 		"helm --namespace customer list":                  {"helm list"},
 		"kubectl --kubeconfig partner get pods":           {"kubectl get"},

@@ -69,6 +69,12 @@ var personal = []struct {
 	{"so as a name", "So said the page is wrong so change it back", []string{"so said"}},
 	{"do as a name", "Do says the page is wrong so change it back", []string{"do says"}},
 	{"my as a name", "My wants the page to change so change it back", []string{"my wants"}},
+	{"pw", "no, my pw is quick change table and it should stay", []string{"quick", "table"}},
+	{"sign in with", "no, sign in with quick change table and leave it there please", []string{"quick", "table"}},
+	{"to log in", "no, use quick change table to log in please and leave it there", []string{"quick", "table"}},
+	{"wifi", "no, the wifi is quick change table paper so use that", []string{"quick", "table"}},
+	{"security question", "no, the answer to the security question is quick table and it should stay", []string{"quick", "table"}},
+	{"after cheers", "no, cheers will, the page is wrong so change it back", []string{"cheers will"}},
 	{"after a title", "no, talk to Dr. Green about it before you change the page", []string{"Green"}},
 }
 
@@ -91,6 +97,8 @@ func TestExcerptKeeps(t *testing.T) {
 		"that’s not what I asked for, DO NOT push it":            "that's not what I asked for, DO NOT push it",
 		"no, it's the session's own page that is wrong":          "no, it's the session's own page that is wrong",
 		"no, that is a read-only follow-up, the trade-off is ok": "no, that is a read-only follow-up, the trade-off is ok",
+		"no, you can log in with a test user and edit it":        "no, you can log in with a test user and edit it",
+		"no, the sign-in page is still wrong":                    "no, the sign-in page is still wrong",
 		"I said no, change it back please":                       "I said no, change it back please",
 		"It said the page is wrong":                              "It said the page is wrong",
 		"You said it was done. They said it wasn't":              "You said it was done. They said it wasn't",
@@ -133,7 +141,7 @@ func TestExcerptLength(t *testing.T) {
 
 func TestSafeName(t *testing.T) {
 	for _, keep := range []string{"inout", "control-plane", "Bash", "mcp__inout__forum_post", "weekly-improvement-suggestions-from-transcripts", "next.js",
-		"rd-0A-shell", "2026-12-22-notes", "team-ai", "claude-ai", "local-notes", "internal-tools", "OAuth2", "mcp__zebcorp_crm__get_customer", "home-page", "users-list", "mcp__claude_ai_Atlassian_MCP__getJiraIssue", "inout-imp-digest"} {
+		"rd-0A-shell", "food-co-op", "2026-12-22-notes", "team-ai", "claude-ai", "local-notes", "internal-tools", "OAuth2", "mcp__zebcorp_crm__get_customer", "home-page", "users-list", "mcp__claude_ai_Atlassian_MCP__getJiraIssue", "inout-imp-digest"} {
 		if got := safeName(keep, "x"); got != keep {
 			t.Errorf("safeName(%q) = %q", keep, got)
 		}
@@ -145,7 +153,7 @@ func TestSafeName(t *testing.T) {
 		"db01.zebcorp.internal.bak", "zebedee_at_zebcorp.com.eml", "-Users-zebedee-work", "-home-zebedee",
 		"10+20+30+40", "10--20--30--40", "07700+900+123", "07700--900--123", "hf_abcdEFGHijklMNOPqrst", "whsec_abcdEFGHijklMNOP",
 		"A1B2C-D3E4F-G5H6I-J7K8L", "password-hunter2", "3c-22-fb-1a-2b-9d", "zebedee_at_zebcorp_com", "Users-zebedee-work",
-		"zebcorp-co-uk", "zebcorp_co_uk", "zebcorp-co-uk-site", "zebcorp-io", "zebcorp-internal", "db01-zebcorp-local", "zebcorp-corp", "zebcorp-LAN",
+		"zebcorp-co-uk", "zebcorp_co_uk", "zebcorp-com-au", "zebcorp-co-nz", "zebcorp-gov-uk", "zebcorp-co-uk-site", "zebcorp-io", "zebcorp-internal", "db01-zebcorp-local", "zebcorp-corp", "zebcorp-LAN",
 		"zebedee-at-zebcorp", "mcp__db01_zebcorp_internal__query", "mcp__zebcorp_com__query", "zc_live_8fK2mQ9xLp", "Zq8Rt2Lm-Xp4Vn7Kd-Bw3Hs9Jf",
 		"AIzaSyDabcdefghijklmnopqrstuvwxyzABCDEF", "mcp__0b9c3a52_1f0e_4d3c_9a52_aaaaaaaaaaaa__q"} {
 		if got := safeName(hide, "x"); got != "x" {

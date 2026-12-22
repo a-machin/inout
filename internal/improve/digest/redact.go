@@ -56,7 +56,7 @@ var numberWords = wordSet(`zero oh one two three four five six seven eight nine 
 var (
 	maybeNames   = wordSet(`will may long page said major mac english`)
 	beforePerson = wordSet(`both ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to mr mrs ms dr`)
-	greetings    = wordSet(`hi hey hello thanks`)
+	greetings    = wordSet(`hi hey hello thanks cheers morning`)
 	// "Hi will, the page" is to someone, "hey will the page" isn't.
 	afterWill = wordSet(`you we i it they this that these those the do be not have need try`)
 	afterCan  = wordSet(`you we i it this that the they`)
@@ -107,14 +107,16 @@ var (
 	// can be before or after what names it, so a message about a password is
 	// never quoted.
 	saidSecret = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
-		`pass[\s-]*(words?|phrases?|codes?)|passwd|pwd|pins?|credentials?|creds`,
+		`pass[\s-]*(words?|phrases?|codes?)|passwd|pwd|pw|passkeys?|pins?|credentials?|creds`,
 		`my pass|(the|your|our) pass (is|was)`,
 		`(seed|recovery|backup) (phrase|code|key)s?`,
-		`(wi-?fi|door|gate|alarm|entry|access|security|unlock|login) code`,
+		`wi-?fi|security (question|answer)|(door|gate|alarm|entry|access|security|unlock|login) code`,
 		`(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)`,
 		`as (the|my|your|our) (secret|token|key|login)`,
-		`log(ged|ging)? ?in (with|as)`,
+		`(log|sign)(ged|ging|ed|ing)? ?in (with|as)|use [^.?!]{1,40} to (log|sign) ?in`,
 	}, "|") + `)\b`)
+	// "Log in with a test user" says nothing secret.
+	plainLogin = regexp.MustCompile(`(?i)\b(log|sign)(ged|ging|ed|ing)? ?in (with|as) (an?|the|another|this|that)\b`)
 )
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
@@ -129,7 +131,7 @@ func excerpt(text string) string {
 		}
 		return r
 	}, text)
-	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
+	if address.MatchString(text) || saidSecret.MatchString(plainLogin.ReplaceAllString(text, "")) || record.Redact(text) != text {
 		return ""
 	}
 	for _, paste := range []string{"```", "~~~", pastedTag} {
@@ -265,7 +267,7 @@ var (
 		`AIza`, // a Google key
 		// An address or host with its signs swapped. A tool's server ends at __.
 		// Not -ai: projects are called that.
-		`(?i)[_-]at[_-]|[_-]co[_-]uk([_-]|$)|[_-](com|net|org|io|internal|local|corp|lan)($|__)`,
+		`(?i)[_-]at[_-]|[_-](com?|gov|org|net|ac)[_-](uk|nz|au|za|jp|sg|br)([_-]|$)|[_-](com|net|org|io|internal|local|corp|lan)($|__)`,
 		`^(-?Users|-home)-`, // a path with its slashes swapped
 	}, `)|(?:`) + `)`)
 	// A date in a name isn't a phone number.

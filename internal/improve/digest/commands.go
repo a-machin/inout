@@ -27,7 +27,7 @@ var deeper = map[string]bool{
 	"sail artisan": true, "php artisan": true, "sail npm": true, "sail composer": true, "git worktree": true, "go mod": true, "go tool": true,
 }
 
-const dockerFlags = " -H --host -c -f --file -p --project-name --project-directory --context --profile --env-file -l --log-level "
+const dockerFlags = " -H --host -c -f --file -p --project-name --project-directory --context --profile --env-file --platform -l --log-level "
 
 // claudeCommands are claude's own: any other word after it is a prompt.
 var claudeCommands = wordSet(`mcp plugin config update doctor install agents`)
