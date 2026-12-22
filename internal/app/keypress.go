@@ -125,6 +125,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return m.do(a)
 		} else {
 			m.sendKeyTo(m.dock.tab, msg)
+			m.nowTyping(k) // an answer being typed there is typing too
 		}
 		return nil
 	}

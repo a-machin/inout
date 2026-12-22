@@ -487,6 +487,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 			if m.dockKeys() {
 				m.sendTo(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				m.nowTyping("")
 				break
 			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
