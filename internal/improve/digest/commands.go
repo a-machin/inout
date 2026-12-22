@@ -34,8 +34,10 @@ var valueFlags = map[string]string{
 }
 
 // subcommands are ones that aren't ordinary words.
-var subcommands = wordSet(`ps rm ls mv cp mod vet fmt init exec pr repo api auth ci env rev-parse cherry-pick bisect reflog fsck prune
-	tinker migrate up down logs get apply destroy whoami sso s3 ec2 iam ecs lambda sts bootout kickstart sync mcp artisan compose worktree`)
+var subcommands = wordSet(`ps rm ls mv cp mod vet fmt init exec pr repo api auth ci env bisect reflog fsck prune
+	tinker migrate up down logs get apply destroy whoami sso s3 ec2 iam ecs lambda sts bootout kickstart sync mcp artisan compose worktree
+	rev-parse cherry-pick merge-base ls-files ls-remote ls-tree rev-list show-ref update-ref for-each-ref check-ignore diff-tree cat-file
+	type-check dry-run`)
 
 // wrappers come before the command that matters.
 var wrappers = wordSet(`do then else elif if while until ! { time sudo env nohup exec command caffeinate`)
@@ -113,17 +115,22 @@ func commandLabel(words []string) string {
 
 // isScriptName is whether a script's name is ordinary words in lower case. A
 // capital could make it a person's.
-func isScriptName(name string) bool { return strings.ToLower(name) == name && isListed(name, "-_") }
+func isScriptName(name string) bool {
+	return strings.ToLower(name) == name && isListed(name, "-_") &&
+		!spellsNumber(strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' }))
+}
 
 // isSubcommand is whether every part of w is an ordinary word or a known
-// subcommand, so a make target named after a customer isn't shown.
+// subcommand, so a make target named after a customer isn't shown. A part
+// with a hyphen has to be known whole.
 func isSubcommand(w string) bool {
-	for _, p := range strings.FieldsFunc(w, func(r rune) bool { return strings.ContainsRune("-:_", r) }) {
+	parts := strings.FieldsFunc(w, func(r rune) bool { return r == ':' || r == '_' })
+	for _, p := range parts {
 		if !ordinary[p] && !subcommands[p] {
 			return false
 		}
 	}
-	return true
+	return !spellsNumber(parts)
 }
 
 var heredoc = regexp.MustCompile(`^<<-?[ \t]*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)

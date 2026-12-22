@@ -44,6 +44,12 @@ func TestCommandLabels(t *testing.T) {
 		"git 'zebedee":                                    {"git"},
 		"":                                                nil,
 		"php artisan make:migration add_zebedee_to_users": {"php artisan make:migration"},
+		"make zero-seven-seven-zero-nine":                 {"make"},
+		"make zero:seven_seven":                           {"make"},
+		"./zero-seven-seven.sh":                           nil,
+		"make blue-page":                                  {"make"},
+		"./scripts/run-tests.sh":                          {"run-tests (script)"},
+		"git merge-base main x && git cherry-pick x":      {"git merge-base", "git cherry-pick"},
 		"kubectl -n zebcorp get pods":                     {"kubectl get"},
 	} {
 		if got := commandLabels(script); !slices.Equal(got, want) {

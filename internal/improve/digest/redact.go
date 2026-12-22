@@ -49,7 +49,7 @@ var openers = wordSet(`a actually after again all already also always and anothe
 
 // numberWords are hidden when two are together or a message has three or
 // more: they may be a phone number or a code spelled out.
-var numberWords = wordSet(`zero oh one two three four five six seven eight nine ten hundred thousand double triple`)
+var numberWords = wordSet(`zero oh one two three four five six seven eight nine ten eleven hundred thousand double triple`)
 
 // Words that are names too often to show straight after a word that is
 // followed by a person.
@@ -83,12 +83,31 @@ func isListed(word, seps string) bool {
 	return len(parts) > 0
 }
 
+// spellsNumber is whether two or more of a name's parts are number words.
+func spellsNumber(parts []string) bool {
+	n := 0
+	for _, p := range parts {
+		if numberWords[p] {
+			n++
+		}
+	}
+	return n > 1
+}
+
 var (
 	address = regexp.MustCompile(`[^\s@]@[^\s@]`)
 	// A secret given in words has no = or : for record.Redact to find, and
 	// can be before or after what names it, so a message about a password is
 	// never quoted.
-	saidSecret = regexp.MustCompile(`(?i)\b(passwords?|passphrases?|passcodes?|passwd|pwd|pins?|credentials?)\b|\b(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)\b`)
+	saidSecret = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
+		`pass[\s-]*(words?|phrases?|codes?)|passwd|pwd|pins?|credentials?|creds`,
+		`my pass|(the|your|our) pass (is|was)`,
+		`(seed|recovery|backup) (phrase|code|key)s?`,
+		`(wi-?fi|door|gate|alarm|entry|access|security|unlock|login) code`,
+		`(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)`,
+		`as (the|my|your|our) (secret|token|key|login)`,
+		`log(ged|ging)? ?in (with|as)`,
+	}, "|") + `)\b`)
 )
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
@@ -96,6 +115,13 @@ var (
 // numbers). It is "" when the message mustn't be quoted (it has an address
 // or a secret in it) or when too little would be left to be worth reading.
 func excerpt(text string) string {
+	// Characters nobody sees can sit inside a word and hide what it is.
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, text)
 	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
 		return ""
 	}
@@ -205,7 +231,8 @@ func mayShow(word string, startsSentence bool) bool {
 		return true
 	case strings.Contains(word, "/"):
 		return slashed[word]
-	case !isListed(word, "-"):
+	case !isListed(word, ""):
+		// One with a hyphen has to be listed whole: build-server is a host.
 		return false
 	case low == word || strings.HasPrefix(word, "I'"):
 		return true

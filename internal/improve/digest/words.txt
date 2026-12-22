@@ -62,6 +62,7 @@ aligned
 alignment
 alive
 all
+all-in-one
 allow
 allowance
 allowed
@@ -185,6 +186,7 @@ aware
 away
 awful
 back
+back-end
 backed
 backend
 background
@@ -295,6 +297,7 @@ builders
 building
 builds
 built
+built-in
 bullet
 bullets
 business
@@ -425,6 +428,7 @@ closed
 closes
 closing
 cloud
+co-author
 code
 codebase
 coded
@@ -531,6 +535,7 @@ conversations
 copied
 copies
 copy
+copy-paste
 copying
 core
 corner
@@ -567,6 +572,7 @@ currently
 cursor
 custom
 customer
+customer-facing
 customers
 cut
 cuts
@@ -725,6 +731,7 @@ done
 dont
 dossier
 double
+double-check
 doubt
 down
 downwards
@@ -745,6 +752,7 @@ draws
 drive
 driven
 drop
+drop-down
 dropped
 dropping
 drops
@@ -779,6 +787,8 @@ eleven
 eligible
 else
 elsewhere
+em-dash
+em-dashes
 email
 emails
 embed
@@ -794,6 +804,7 @@ enables
 encodes
 encoding
 end
+end-to-end
 ended
 ending
 endpoint
@@ -971,6 +982,8 @@ folders
 folding
 folds
 follow
+follow-up
+follow-ups
 followed
 following
 follows
@@ -1006,11 +1019,13 @@ freshness
 friday
 from
 front
+front-end
 frontend
 frustrating
 fuck
 fucking
 full
+full-screen
 fully
 function
 functions
@@ -1092,6 +1107,7 @@ happened
 happening
 happens
 hard
+hard-coded
 harder
 hardly
 harness
@@ -1134,6 +1150,7 @@ hide
 hides
 hiding
 high
+high-level
 higher
 highlight
 highlighted
@@ -1348,6 +1365,7 @@ leaves
 leaving
 led
 left
+left-hand
 legacy
 less
 let
@@ -1373,6 +1391,7 @@ limit
 limited
 limits
 line
+line-by-line
 lines
 link
 linked
@@ -1410,6 +1429,7 @@ login
 logs
 lol
 long
+long-term
 longer
 longest
 look
@@ -1426,6 +1446,7 @@ lot
 lots
 lovely
 low
+low-level
 lower
 lying
 machine
@@ -1537,6 +1558,7 @@ moved
 moves
 moving
 much
+multi-line
 multiple
 must
 mustn't
@@ -1578,6 +1600,7 @@ nine
 no
 nobody
 node
+non-technical
 none
 nonsense
 nope
@@ -1624,6 +1647,9 @@ older
 on
 once
 one
+one-line
+one-liner
+one-off
 ones
 only
 onto
@@ -1634,6 +1660,8 @@ opening
 opens
 opinion
 opinions
+opt-in
+opt-out
 optimise
 optimised
 optimize
@@ -1657,6 +1685,8 @@ our
 ours
 ourselves
 out
+out-of-date
+out-of-scope
 outcome
 outcomes
 outline
@@ -1668,6 +1698,8 @@ outputs
 outside
 outstanding
 over
+over-engineered
+over-technical
 overall
 overlap
 overlay
@@ -1798,6 +1830,7 @@ pointless
 points
 policy
 polls
+pop-up
 popover
 popovers
 pops
@@ -1815,6 +1848,7 @@ postman
 posts
 pr
 practice
+pre-existing
 prefer
 preferred
 prefers
@@ -1918,6 +1952,8 @@ range
 rare
 rarely
 rather
+re-read
+re-run
 reach
 reachable
 reached
@@ -1925,6 +1961,7 @@ reaches
 reaching
 react
 read
+read-only
 readable
 reader
 reading
@@ -1932,6 +1969,8 @@ readme
 reads
 ready
 real
+real-life
+real-time
 really
 reason
 reasons
@@ -2129,6 +2168,7 @@ rewritten
 rewrote
 ridiculous
 right
+right-hand
 rights
 ring
 risk
@@ -2220,6 +2260,7 @@ selection
 selections
 selects
 self
+self-contained
 send
 sending
 sends
@@ -2241,6 +2282,7 @@ serving
 session
 sessions
 set
+set-up
 sets
 setting
 settings
@@ -2266,6 +2308,7 @@ ship
 ships
 shit
 short
+short-term
 shorten
 shortened
 shorter
@@ -2281,9 +2324,11 @@ shows
 shrinks
 shutdown
 side
+side-by-side
 sides
 sideways
 sign
+sign-off
 signal
 signature
 signed
@@ -2300,6 +2345,7 @@ simplified
 simplify
 since
 single
+single-line
 site
 sites
 sits
@@ -2331,6 +2377,7 @@ smaller
 smallest
 snapshot
 so
+so-called
 sock
 socket
 software
@@ -2406,6 +2453,7 @@ statuses
 stay
 stays
 step
+step-by-step
 stepped
 stepping
 steps
@@ -2437,6 +2485,8 @@ style
 styled
 styles
 styling
+sub-agent
+sub-agents
 subagent
 subagents
 submit
@@ -2591,6 +2641,7 @@ tls
 tmp
 tmux
 to
+to-do
 toast
 toasted
 toasts
@@ -2656,6 +2707,7 @@ turning
 turns
 twice
 two
+two-line
 type
 typed
 types
@@ -2707,6 +2759,7 @@ until
 untouched
 unused
 up
+up-to-date
 update
 updated
 updater
@@ -2725,6 +2778,7 @@ used
 useful
 useless
 user
+user-facing
 users
 uses
 using
@@ -2813,6 +2867,7 @@ weeks
 weird
 welcome
 well
+well-known
 went
 were
 weren't
@@ -2856,6 +2911,7 @@ woke
 won't
 wont
 word
+word-for-word
 worded
 wording
 words

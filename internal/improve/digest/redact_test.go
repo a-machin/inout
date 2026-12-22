@@ -47,6 +47,19 @@ var personal = []struct {
 	{"name with a hyphen", "no, ask will-page about the design before you change it", []string{"will-page"}},
 	{"after both", "no, ask both will and page about the design before you change it", []string{"both will", "will and"}},
 	{"can as a name", "Can said the page is wrong so change it back", []string{"can said"}},
+	{"pass for password", "no, my pass is quick change table and it should stay", []string{"quick", "table"}},
+	{"pass phrase", "no, the pass phrase is quick change table paper and it should stay", []string{"quick", "table"}},
+	{"pass word over two lines", "no, the pass\nword is quick change table paper and it should stay", []string{"quick", "table"}},
+	{"password with an unseen character", "no, the pass\u200bword is quick change table paper and it should stay", []string{"quick", "table"}},
+	{"creds", "no, the creds are quick change table and they should stay", []string{"quick", "table"}},
+	{"recovery phrase", "no, the recovery phrase is quick change table paper and it should stay", []string{"quick", "table"}},
+	{"door code", "no, the door code is quick change table and it should stay", []string{"quick", "table"}},
+	{"as the key", "no, use quick change table as the key and leave it there", []string{"quick", "table"}},
+	{"log in with", "no, log in with quick change table and leave it there please", []string{"quick", "table"}},
+	{"joined with hyphens", "no, change-me-now is the one to use and it should stay there", []string{"change-me", "me-now"}},
+	{"host of ordinary words", "no, ssh to build-server and look at the logs there please", []string{"build-server"}},
+	{"number after a word", "no, call me on area-zero-seven-seven-zero-nine-one-two and not at the site", []string{"zero", "seven"}},
+	{"elevens", "no, call me on eleven eleven eleven eleven and not at the site", []string{"eleven"}},
 	{"after a title", "no, talk to Dr. Green about it before you change the page", []string{"Green"}},
 }
 
@@ -68,6 +81,8 @@ func TestExcerptKeeps(t *testing.T) {
 		"no, ask zebedee about the design\nbefore you change it": "no, ask [...] about the design before you change it",
 		"that’s not what I asked for, DO NOT push it":            "that's not what I asked for, DO NOT push it",
 		"no, it's the session's own page that is wrong":          "no, it's the session's own page that is wrong",
+		"no, that is a read-only follow-up, the trade-off is ok": "no, that is a read-only follow-up, the trade-off is ok",
+		"no, the tests don't pass and the code is still wrong":   "no, the tests don't pass and the code is still wrong",
 		"don't do that again please ```\nsecret stuff\n```":      "don't do that again please",
 	} {
 		if got := excerpt(in); got != want {
