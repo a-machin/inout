@@ -30,7 +30,7 @@ func BenchmarkKey(b *testing.B) {
 			b.Run(kind+"/"+strconv.Itoa(n), func(b *testing.B) {
 				m := New(&fakeServer{}, Colours{}, func() time.Time { return clock })
 				m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
-				m.Update(readMsg{cards: longCards(n)})
+				m.Update(readMsg{board: oneLane(longCards(n))})
 				m.View()
 				keys := []rune{'j', 'k'}
 				if kind == "search" {

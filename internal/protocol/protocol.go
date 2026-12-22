@@ -732,8 +732,9 @@ type ProjectInfo struct {
 	// how many posts A hasn't seen.
 	ForumLatest *ForumPost `json:"forumLatest,omitempty"`
 	ForumNew    int        `json:"forumNew,omitempty"`
-	// BoardTodo and BoardDoing are how many cards are in the project's
-	// board's todo and doing columns.
+	// BoardTodo and BoardDoing are how many cards are in the todo and doing
+	// columns of the board of the project's repo: those of all its projects
+	// that aren't archived.
 	BoardTodo  int `json:"boardTodo,omitempty"`
 	BoardDoing int `json:"boardDoing,omitempty"`
 	// LastTab is the id of the project's tab A was last on.

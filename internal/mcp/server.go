@@ -120,22 +120,26 @@ type (
 		Project   string `json:"project,omitempty" jsonschema:"another project's forum to read, by its id or name (projects_list has them); this tab's own project when left out"`
 	}
 	boardAddArgs struct {
-		Title  string `json:"title" jsonschema:"one line saying what it is"`
-		Notes  string `json:"notes,omitempty" jsonschema:"a few lines of detail"`
-		Column string `json:"column,omitempty" jsonschema:"todo (default), doing or done"`
+		Title   string `json:"title" jsonschema:"one line saying what it is"`
+		Notes   string `json:"notes,omitempty" jsonschema:"a few lines of detail"`
+		Column  string `json:"column,omitempty" jsonschema:"todo (default), doing or done"`
+		Project string `json:"project,omitempty" jsonschema:"another project of the same repo to add it to, by its id or name; this tab's own project when left out"`
 	}
 	boardListArgs struct {
-		Search string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
-		Column string `json:"column,omitempty" jsonschema:"todo, doing or done"`
+		Search  string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
+		Column  string `json:"column,omitempty" jsonschema:"todo, doing or done"`
+		Project string `json:"project,omitempty" jsonschema:"another project of the same repo, by its id or name; this tab's own project when left out"`
+		Repo    bool   `json:"repo,omitempty" jsonschema:"every project of this repo, each with its own cards"`
 	}
 	// boardUpdateArgs leaves out what's empty, so a move alone doesn't blank
 	// the title or notes, and an unset take doesn't clear who is on the card.
 	boardUpdateArgs struct {
-		ID     string `json:"id" jsonschema:"the card's id, such as b12"`
-		Column string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
-		Title  string `json:"title,omitempty" jsonschema:"a new title"`
-		Notes  string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
-		Take   bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
+		ID      string `json:"id" jsonschema:"the card's id, such as b12 for one of this tab's own project, or project-id/b12 for another project's"`
+		Column  string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
+		Title   string `json:"title,omitempty" jsonschema:"a new title"`
+		Notes   string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
+		Take    bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
+		Project string `json:"project,omitempty" jsonschema:"the project of the same repo the card belongs to, by its id or name; this tab's own project when left out"`
 	}
 	projectStatusArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
@@ -236,11 +240,11 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key.",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
-	add(m, s, "board_add", "Adds a card to this project's board, for an idea or task that isn't being done now, and gives its id.",
+	add(m, s, "board_add", "Adds a card to this project's board, or to another project's of the same repo when you name it in project, for an idea or task that isn't being done now, and gives its id.",
 		func(a boardAddArgs) (string, any) { return "board-add", a })
-	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word.",
+	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. With project, another project's of the same repo; with repo true, every project's, each with its id, name and cards, the repo's own project first. On a big board, give a column or a search word.",
 		func(a boardListArgs) (string, any) { return "board-list", a })
-	add(m, s, "board_update", "Moves, edits or takes a card on this project's board.",
+	add(m, s, "board_update", "Moves, edits or takes a card on this project's board, or on another project's of the same repo.",
 		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
