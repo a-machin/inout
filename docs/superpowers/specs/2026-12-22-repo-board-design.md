@@ -42,11 +42,13 @@ A bare id always means the caller's own project. `inout/b1` works for any live p
 
 **The Board row's count is the repo's.** `BoardTodo` and `BoardDoing` add up the repo's open projects, the same on each. The column itself, with its REPO heading, is `repo-main-agent`'s.
 
-**A project's repo is remembered.** The server guesses it from a project's open tabs, so a project with none open would drop off the board. The board keeps the last one it saw, for its own use only.
+**A project's repo is remembered.** The server guesses it from a project's open tabs, so a project with none open would drop off the board. The board keeps the last one that was chosen or that a Claude session worked in, for its own use only. A shell passing through a repo isn't enough. Setting the project's repo back to InOut's guess forgets it.
 
 ## Choices the brief left open
 
 - Lanes hold their order until nothing has been pressed for a minute, so a lane doesn't jump away as Ash adds a card to it.
 - A moved card loses who was on it, unless that's Ash: `1B1` in one project is someone else in another.
 - An agent acting on another project's board is shown as `<its project>/<its key>`, for the same reason.
+- Reopening the board from the same project leaves the selection where it was, as the board is one thing at one point (design guideline 4). Opening it from another project moves the selection to that project's lane.
+- Two windows can't have the board open in two projects of one repo: there is one tab, so the second takes it over.
 - Agents can't move a card between projects. They weren't given it in the brief.

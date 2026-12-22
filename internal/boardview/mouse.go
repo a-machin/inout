@@ -22,6 +22,7 @@ type layout struct {
 	bodyEnd    int // the line after the last line of cards
 	cards      [3][]drawn
 	lanes      []drawnLane // those shown, top to bottom; none with only one
+	lanesEnd   int         // the line after the last lane
 }
 
 // drawnLane is a lane and the line its heading is on, which is off the board
@@ -115,7 +116,7 @@ func (m *Model) mouse(msg tea.Msg) tea.Cmd {
 		id := m.pressID
 		col, lane, ok := m.dropAt(msg.X, msg.Y)
 		m.pressID, m.drag, m.dragLane = "", -1, ""
-		if id == "" || m.box != nil || m.asking() || m.busy {
+		if id == "" || msg.X == m.pressX && msg.Y == m.pressY || m.box != nil || m.asking() || m.busy {
 			return nil
 		}
 		if !ok {
@@ -138,7 +139,7 @@ func (m *Model) dropAt(x, y int) (col int, project string, ok bool) {
 	if col < 0 || y >= m.lay.bodyEnd {
 		return -1, "", false
 	}
-	if l, in := m.lay.laneOf(y); in && y >= m.lay.bodyTop && l.project != m.pressLane {
+	if l, in := m.lay.laneOf(y); in && y >= m.lay.bodyTop && y < m.lay.lanesEnd && l.project != m.pressLane {
 		return col, l.project, !l.archived
 	}
 	return col, "", col != m.pressCol
@@ -190,6 +191,7 @@ func (m *Model) press(x, y int) tea.Cmd {
 	}
 	m.row = m.rowOf(col, id)
 	m.pressID, m.pressCol, m.pressLane = id, col, in.project
+	m.pressX, m.pressY = x, y
 	now := m.now()
 	double := m.lastID == id && now.Sub(m.lastAt) <= doubleClick
 	m.lastID, m.lastAt = id, now

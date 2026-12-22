@@ -179,6 +179,49 @@ func TestBoardRemembersTheRepo(t *testing.T) {
 	}
 }
 
+// A shell passing through a repo puts its project on that board only while it
+// is there, and taking back a chosen repo forgets it.
+func TestBoardForgetsAPassingRepo(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	set := func(repo string) {
+		t.Helper()
+		if err := srv.work.SetRepo("one", repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	on := func() string { return srv.boardRepos(srv.work.List())["one"] }
+	if on() != "/r" {
+		t.Fatal("not in its repo")
+	}
+	set("")
+	if on() != "/r" {
+		t.Fatal("the last known repo isn't used")
+	}
+	srv.forgetBoardRepo("one")
+	if got := on(); got != "" {
+		t.Fatalf("still in %q", got)
+	}
+	tab, err := ts.New("command", dir, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	repo := func(root string) {
+		ts.mu.Lock()
+		e := ts.tabs[id]
+		e.tab.Record.Kind, e.tab.Record.ProjectID, e.tab.Record.Repo, e.tab.RepoGit = "shell", "one", root, root != ""
+		ts.mu.Unlock()
+	}
+	repo("/r")
+	if on() != "/r" {
+		t.Fatal("not there while the shell is")
+	}
+	repo("")
+	if got := on(); got != "" {
+		t.Fatalf("still in %q once the shell has left", got)
+	}
+}
+
 // A session names another project of its repo, by id or name, and a card of
 // it as project/b1. A bare id is always its own project's. Another repo's
 // board, an archived one's and one that isn't there are refused.

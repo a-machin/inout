@@ -61,6 +61,15 @@ func TestMoveToKeepsTheUserOnIt(t *testing.T) {
 	}
 }
 
+func TestMoveToTodoTakesTheUserOff(t *testing.T) {
+	from, _ := open(t)
+	to, _ := open(t)
+	c := add(t, from, Card{Title: "mine", Column: Doing, On: "A"}, t0)
+	if got, err := from.MoveTo(to, c.ID, "one", Todo, t0); err != nil || got.On != "" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}
+
 func TestMoveToRefused(t *testing.T) {
 	from, fromDir := open(t)
 	to, toDir := open(t)

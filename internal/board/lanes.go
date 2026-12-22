@@ -56,7 +56,7 @@ func LastChange(cards []Card) int64 {
 // MoveTo moves the card with id to board to, in column ("" for the one it is
 // in), and gives it as it is there: with to's next id, and Was saying what it
 // was called on b, project's board. Keys are a project's own, so whoever was
-// on it is taken off, unless that is the user, and its adder's key says which
+// on it is taken off, unless that is the user and it doesn't go back to todo, and its adder's key says which
 // project it is from. It is written to to before it is taken off b, so a stop
 // between the two leaves two of it and never none.
 func (b *Board) MoveTo(to *Board, id, project, column string, now time.Time) (Card, error) {
@@ -89,10 +89,11 @@ func (b *Board) MoveTo(to *Board, id, project, column string, now time.Time) (Ca
 	c := old.Cards[i]
 	c.ID, c.Was = "b"+strconv.Itoa(next.Next), Ref(project, id)
 	c.Moved = now.Unix()
+	toTodo := column == Todo && c.Column != Todo
 	if column != "" {
 		c.Column = column
 	}
-	if c.On != "A" {
+	if c.On != "A" || toTodo { // as Update does
 		c.On = ""
 	}
 	if c.By.Tab != "" && c.By.Key != "" && !strings.Contains(c.By.Key, "/") {

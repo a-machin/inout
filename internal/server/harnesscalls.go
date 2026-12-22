@@ -334,6 +334,9 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	if err := s.work.SetRepo(p.ID, repo); err != nil {
 		return nil, err
 	}
+	if repo == "" {
+		s.forgetBoardRepo(p.ID)
+	}
 	s.resendTabs()
 	return projectSetRepoAnswer{Project: p.ID, Repo: repo}, nil
 }

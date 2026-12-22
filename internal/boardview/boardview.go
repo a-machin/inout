@@ -146,16 +146,17 @@ type Model struct {
 	reads   int       // how many reads have been asked for
 	shown   int       // the number of the read shown
 
-	lay       layout    // where the last View drew things
-	pressID   string    // the card the left button went down on, until it comes up
-	pressCol  int       // the column that card is in
-	pressLane string    // and its project
-	drag      int       // the column a dragged card is over, or -1
-	dragLane  string    // the other project it is over, or ""
-	lastID    string    // the card the last press was on, for a double click
-	lastAt    time.Time // when
-	wraps     int       // how many titles have been wrapped, for the tests
-	followed  cursorKey // where follow last took the cursor, so it only follows it when it moves
+	lay            layout    // where the last View drew things
+	pressID        string    // the card the left button went down on, until it comes up
+	pressCol       int       // the column that card is in
+	pressX, pressY int       // and where it went down
+	pressLane      string    // and its project
+	drag           int       // the column a dragged card is over, or -1
+	dragLane       string    // the other project it is over, or ""
+	lastID         string    // the card the last press was on, for a double click
+	lastAt         time.Time // when
+	wraps          int       // how many titles have been wrapped, for the tests
+	followed       cursorKey // where follow last took the cursor, so it only follows it when it moves
 }
 
 // boxKind is what the text box at the bottom is for.
@@ -547,7 +548,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 	case "v":
 		if m.unfinished > 0 || m.archived {
-			m.archived = !m.archived
+			m.archived, m.busy = !m.archived, true // until it has been read: things change place
 			return m.reread()
 		}
 	case "m":
@@ -576,9 +577,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "t":
 		if c, ok := m.selected(); ok {
 			// A card A added may read the same either way, so it is said.
-			take, status := c.On != "A", "You're off "+c.ref+"."
+			take, status := c.On != "A", "You're off "+m.say(c.ref)+"."
 			if take {
-				status = "You're on " + c.ref + "."
+				status = "You're on " + m.say(c.ref) + "."
 			}
 			return m.call(status, func() (string, error) {
 				_, err := m.srv.Update(c.ref, nil, nil, nil, &take)
@@ -618,7 +619,7 @@ func (m *Model) open(kind boxKind, text string) {
 	case boxSearch:
 		m.box = textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "})
 	case boxEdit:
-		m.box = textbox.New(textbox.Opts{Prompt: "edit " + m.cardID() + " › "})
+		m.box = textbox.New(textbox.Opts{Prompt: "edit " + m.say(m.cardID()) + " › "})
 	default:
 		prompt := "new card › "
 		if l := m.laneAt(); m.multi() && l != nil {
@@ -689,11 +690,15 @@ func (m *Model) submit() tea.Cmd {
 	if m.boxKind == boxAdd {
 		col, project, filter := board.Columns[m.boxCol], m.boxLane, m.filter
 		m.busy = true
+		multi := m.multi()
 		return func() tea.Msg {
 			c, err := m.srv.Add(project, title, notes, col)
-			status, ref := "", m.refOf(project, c.ID)
+			status, ref, name := "", refOf(project, c.ID), c.ID
+			if multi {
+				name = ref
+			}
 			if !board.Matches(c, filter) {
-				status = "Added " + ref + ", hidden by the search."
+				status = "Added " + name + ", hidden by the search."
 			}
 			return doneMsg{err: err, status: status, id: ref}
 		}
@@ -706,7 +711,7 @@ func (m *Model) submit() tea.Cmd {
 	}
 	now, found := m.card(m.boxID)
 	if !found {
-		m.status = m.boxID + " was deleted, so the edit wasn't saved."
+		m.status = m.say(m.boxID) + " was deleted, so the edit wasn't saved."
 		return nil
 	}
 	var t, n *string
@@ -723,7 +728,7 @@ func (m *Model) submit() tea.Cmd {
 	}
 	switch {
 	case clash:
-		m.status = m.boxID + " changed while you were editing. Enter again saves yours."
+		m.status = m.say(m.boxID) + " changed while you were editing. Enter again saves yours."
 		return nil
 	case t == nil && n == nil: // someone else made the same change
 		m.closeBox()
@@ -793,18 +798,19 @@ func (m *Model) change(id string, column, title, notes *string, take *bool) tea.
 // for the main agent to stop.
 func (m *Model) send(id string) tea.Cmd {
 	m.busy = true
+	name := m.say(id)
 	return func() tea.Msg {
 		c, err := m.srv.Send(id)
 		if errors.Is(err, errNoAnswer) {
 			// The card may be typed after the board gave up waiting.
-			err = errors.New("InOut didn't answer in time, so " + id + " may still be sent.")
+			err = errors.New("InOut didn't answer in time, so " + name + " may still be sent.")
 		}
-		status := "Sent " + id + " to the main agent."
+		status := "Sent " + name + " to the main agent."
 		switch {
 		case c.Waiting && c.Cleared:
-			status = "The main agent has just been cleared. It gets " + id + " in a moment."
+			status = "The main agent has just been cleared. It gets " + name + " in a moment."
 		case c.Waiting:
-			status = "The main agent is working. It gets " + id + " when it stops."
+			status = "The main agent is working. It gets " + name + " when it stops."
 		}
 		return doneMsg{err, status, id, c.Waiting}
 	}

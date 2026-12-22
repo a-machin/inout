@@ -31,7 +31,7 @@ const keepOrder = time.Minute
 // entry is what the cursor can be on: a card, or a lane's heading.
 type entry struct {
 	board.Card
-	ref  string // what the card is called outside its lane, "one/b1", or "one/" for a heading; with one lane, its id
+	ref  string // the card's project and id, "one/b1", or "one/" for a heading, however many lanes there are
 	lane int    // its place in Model.lanes
 	head bool
 }
@@ -51,13 +51,21 @@ func (l *lane) matches() int { return l.n[0] + l.n[1] + l.n[2] }
 // multi reports whether there is more than one lane, so they have headings.
 func (m *Model) multi() bool { return len(m.lanes) > 1 }
 
-// refOf is what card id of project is called: with one lane there is nothing
-// to tell it from.
-func (m *Model) refOf(project, id string) string {
-	if !m.multi() {
+// refOf is the ref of card id of project, "" being one there's no name for.
+func refOf(project, id string) string {
+	if project == "" {
 		return id
 	}
 	return board.Ref(project, id)
+}
+
+// say is how A is told of card ref: with one lane there is nothing to tell
+// its id from.
+func (m *Model) say(ref string) string {
+	if _, id := board.SplitRef(ref); !m.multi() {
+		return id
+	}
+	return ref
 }
 
 // setLanes puts what a read gave in the lanes, in the order given, or the one
@@ -98,7 +106,7 @@ func (m *Model) setLanes(from []board.Lane) {
 			if col < 0 {
 				continue
 			}
-			m.lanes[i].cards[col] = append(m.lanes[i].cards[col], entry{Card: c, ref: m.refOf(l.Project, c.ID), lane: i})
+			m.lanes[i].cards[col] = append(m.lanes[i].cards[col], entry{Card: c, ref: refOf(l.Project, c.ID), lane: i})
 			m.idW = max(m.idW, ansi.StringWidth(clean(c.ID)))
 		}
 	}
@@ -271,7 +279,7 @@ func (m *Model) moveTo(ref, project, column string) tea.Cmd {
 func (m *Model) pickLines(text, muted lipgloss.Style) []string {
 	p := m.pick
 	lines := []string{text.Render("move " + clean(p.ref) + " to")}
-	rows := min(len(p.to), max(m.h/3, 1))
+	rows := min(len(p.to), max(min(m.h/3, m.h-5), 1))
 	first := max(min(p.at-rows/2, len(p.to)-rows), 0)
 	for i := first; i < first+rows; i++ {
 		num, name := muted, text

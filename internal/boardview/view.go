@@ -43,7 +43,7 @@ func (m *Model) bottom() []string {
 		}
 		lines = append(lines, strings.Split(m.box.View(max(m.w, 1)), "\n")...)
 	case m.confirm != "":
-		lines = append(lines, text.Render("delete "+clean(m.confirm)+"? y/n"))
+		lines = append(lines, text.Render("delete "+clean(m.say(m.confirm))+"? y/n"))
 	case m.pick != nil:
 		lines = append(lines, m.pickLines(text, muted)...)
 	case m.note() != "":
@@ -110,10 +110,12 @@ type laid struct {
 }
 
 // laidCard is a card's id, and its title wrapped to the column. A line of who
-// and how long comes under them (meta). A lane's heading is one line.
+// and how long comes under them (meta), then for one moved from another
+// project what it was called there. A lane's heading is one line.
 type laidCard struct {
 	id    string
 	title []string
+	was   []string
 	head  bool
 	y     int
 }
@@ -122,7 +124,7 @@ func (c laidCard) lines() int {
 	if c.head {
 		return 1
 	}
-	return len(c.title) + 1
+	return len(c.title) + 1 + len(c.was)
 }
 
 // at is the card that line is on or the next one after it, or the number of
@@ -149,7 +151,11 @@ func (m *Model) laidOut(col int) *laid {
 			}
 			m.wraps++
 			title := strings.Split(ansi.Wrap(clean(e.Title), tw, ""), "\n")
-			l.cards = append(l.cards, laidCard{id: clean(e.ID), title: title})
+			c := laidCard{id: clean(e.ID), title: title}
+			if e.Was != "" {
+				c.was = strings.Split(ansi.Wrap("was "+clean(e.Was), tw, ""), "\n")
+			}
+			l.cards = append(l.cards, c)
 		}
 		m.laid[i], m.placed = l, false
 	}
@@ -175,8 +181,7 @@ func (m *Model) span(col, row int) (start, end int) {
 }
 
 // meta is the line under a card's title: who is on it, else who added it,
-// and how long ago it moved, or that it waits for main, and what it was called
-// in the project it came from.
+// and how long ago it moved, or that it waits for main.
 func (m *Model) meta(c board.Card) string {
 	who := clean(c.On)
 	if who == "" {
@@ -191,9 +196,6 @@ func (m *Model) meta(c board.Card) string {
 	meta := who + " · " + age(m.now().Sub(time.Unix(c.Moved, 0)))
 	if c.Waiting {
 		meta = "to main when it stops"
-	}
-	if c.Was != "" {
-		meta += " · was " + clean(c.Was)
 	}
 	return ansi.Truncate(meta, m.textWidth(), "…")
 }
@@ -243,6 +245,9 @@ func (m *Model) block(col, sel, rows int) []string {
 			add(c.y+j, before+text.Render(t))
 		}
 		add(c.y+len(c.title), pad.Render(indent)+muted.Render(m.meta(m.cols[col][i].Card)))
+		for j, w := range c.was {
+			add(c.y+len(c.title)+1+j, pad.Render(indent)+muted.Render(w))
+		}
 	}
 	for _, more := range l.more {
 		if more.y >= top && more.y < top+rows {
@@ -358,5 +363,6 @@ func (m *Model) record(rows int) {
 			l.lanes = append(l.lanes, drawnLane{x.Project, x.Archived, 2 + x.y - m.top[0]})
 		}
 	}
+	l.lanesEnd = 2 + m.laidOut(0).height - m.top[0]
 	m.lay = l
 }

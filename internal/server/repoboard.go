@@ -68,19 +68,46 @@ func (s *Server) changeBoardNotes(change func(n *boardNotes) bool) error {
 	return store.WriteFile(paths.BoardsFile(), data)
 }
 
-// boardRepos is each project's repo (see repoOfProject), or the one it was
-// last known to be in while nothing says; one in none isn't in it.
+// repoIsSure reports whether repo, which repoOfProject gave for p, is worth
+// remembering: it was chosen, or a Claude session of p works in it. A shell
+// that is only passing through a repo doesn't put the project there for good.
+func repoIsSure(p work.Project, repo string, list []*Tab) bool {
+	return repo == p.Home || repo == p.Repo || slices.ContainsFunc(list, func(t *Tab) bool {
+		r := t.Record
+		return r.ProjectID == p.ID && r.Kind == "claude" && r.InBar() && t.RepoGit && r.Repo == repo
+	})
+}
+
+// forgetBoardRepo has the board work out project's repo afresh, for when A
+// takes back the one they chose.
+func (s *Server) forgetBoardRepo(project string) {
+	err := s.changeBoardNotes(func(n *boardNotes) bool {
+		_, had := n.Repos[project]
+		delete(n.Repos, project)
+		return had
+	})
+	if err != nil {
+		log.Printf("server: can't save %s: %v", paths.BoardsFile(), err)
+	}
+}
+
+// boardRepos is each project's repo: the one chosen or that its sessions work
+// in, else the one it was last known to be in, else what any tab of it says
+// (see repoOfProject). One in none isn't in it.
 func (s *Server) boardRepos(projects []work.Project) map[string]string {
 	list := s.tabs.List()
-	repos := map[string]string{}
+	repos, sure := map[string]string{}, map[string]string{}
 	for _, p := range projects {
 		if repo := repoOfProject(p, list); repo != "" {
 			repos[p.ID] = repo
+			if repoIsSure(p, repo, list) {
+				sure[p.ID] = repo
+			}
 		}
 	}
 	err := s.changeBoardNotes(func(n *boardNotes) bool {
 		was := maps.Clone(n.Repos)
-		maps.Copy(n.Repos, repos)
+		maps.Copy(n.Repos, sure)
 		for _, p := range projects {
 			if repo := n.Repos[p.ID]; repo != "" {
 				repos[p.ID] = repo
@@ -261,8 +288,17 @@ func (s *Server) boardNamed(caller string, r store.TabRecord, name string) (stri
 		func(p work.Project) bool { return p.ID == name },
 		func(p work.Project) bool { return strings.EqualFold(p.Name, name) },
 	} {
-		if i := slices.IndexFunc(live, same); i >= 0 {
-			return live[i].ID, nil
+		var found []work.Project
+		for _, p := range live {
+			if same(p) && (len(found) == 0 || !p.Archived) { // an open one before an archived
+				found = append(found, p)
+			}
+		}
+		if len(found) > 1 {
+			return "", fmt.Errorf("more than one project of this repo is called %q, so give its id", name)
+		}
+		if len(found) == 1 {
+			return found[0].ID, nil
 		}
 	}
 	return "", fmt.Errorf("no open project of this repo is called %q (board_list with repo true gives them)", name)
