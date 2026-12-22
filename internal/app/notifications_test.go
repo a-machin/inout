@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,7 +225,7 @@ func TestListKeepsTheSelectionInView(t *testing.T) {
 func notesRowTitle(h *harness) string {
 	for _, r := range h.m.openScope().rows(h.m) {
 		if r.Key == notesTab {
-			return r.Title
+			return strings.TrimSpace(r.Title + strings.TrimSuffix(" "+strconv.Itoa(r.Count), " 0"))
 		}
 	}
 	return ""

@@ -72,12 +72,18 @@ type Overlay interface {
 }
 
 // bottomFloat is the float the others are over, nil when none is open. A
-// page is only ever there.
+// page is only ever there, or a full-screen one straight over Changes.
 func (m *Model) bottomFloat() Float {
 	if len(m.shell.under) > 0 {
 		return m.shell.under[0]
 	}
 	return m.shell.float
+}
+
+// isChanges reports whether f is the Changes page.
+func isChanges(f Float) bool {
+	_, ok := f.(*changesFloat)
+	return ok
 }
 
 // isPage reports whether f is a page rather than a float.
@@ -91,11 +97,17 @@ func isPage(f Float) bool {
 
 // OpenFloat closes the open float (and any it was over) and puts f up,
 // remembering the focused block to go back to. A page stays under a float
-// put up while it shows, and only another page takes its place.
+// put up while it shows, and only another page takes its place. Changes stays
+// under the full-screen pages too, being what the session panel holds.
 func (m *Model) OpenFloat(f Float) tea.Cmd {
-	bottom := m.bottomFloat()
-	if isPage(bottom) && !isPage(f) {
-		for m.shell.float != bottom {
+	stays := func(under Float) bool {
+		if isPage(f) {
+			return isChanges(under) && !isChanges(f)
+		}
+		return isPage(under)
+	}
+	if stays(m.bottomFloat()) {
+		for !stays(m.shell.float) {
 			top := m.shell.float
 			m.shell.float = m.popUnder()
 			top.Closed(m)
@@ -395,8 +407,7 @@ func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	if f := m.shell.float; f != nil {
 		under := m.shell.under
 		for i, u := range under {
-			_, page := u.(*changesFloat)
-			if page || i == len(under)-1 && m.paletteUp() {
+			if isChanges(u) || i == len(under)-1 && m.paletteUp() {
 				// Drawn as the open float, which is how it finds its tab's screen.
 				m.shell.float, m.shell.under = u, under[:i]
 				layers = m.floatLayer(layers, u)
