@@ -193,6 +193,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
 	mark := map[string]lipgloss.Style{
 		"●": lipgloss.NewStyle().Foreground(m.theme.NeedsYou), "✦": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
+		"◆": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"✓": lipgloss.NewStyle().Foreground(m.theme.Done), "◌": lipgloss.NewStyle().Foreground(m.theme.Working),
 	}
 	rows, sel := m.catchupRows(), p.selected(m)

@@ -18,8 +18,10 @@ command = ["file"]
 id = "links.list"
 title = "Links"
 empty = "No links in this tab yet."
-keys = [{ key = "p", label = "pin", stay = true }]
-mark_key = "p"
+keys = [{ key = "ctrl+p", label = "pin", stay = true }]
+mark_key = "ctrl+p"
+filter = true
+groups = [{ id = "urls", label = "URLs" }, { id = "files", label = "Files" }]
 
 [[commands]]
 id = "links.show"

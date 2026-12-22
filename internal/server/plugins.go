@@ -838,6 +838,10 @@ func (s *Server) pluginsMessage() protocol.Message {
 			for _, k := range l.Keys {
 				pl.Keys = append(pl.Keys, protocol.PluginListKey{Key: k.Key, Label: pluginText(k.Label), Stay: k.Stay})
 			}
+			pl.Filter = l.Filter
+			for _, g := range l.Groups {
+				pl.Groups = append(pl.Groups, protocol.PluginListGroup{ID: g.ID, Label: pluginText(g.Label)})
+			}
 			info.Lists = append(info.Lists, pl)
 		}
 		for _, sel := range p.Selections {

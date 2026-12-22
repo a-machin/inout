@@ -27,6 +27,11 @@ type pluginList struct {
 	dropList
 	id, command, on string
 	moved           bool
+	// query is what's been typed, in a list that filters (nil in one that
+	// doesn't), and group the group showing: 0 for All, else one more than
+	// its place in the list's groups. Both start fresh each time it opens.
+	query *Input
+	group int
 }
 
 // pluginListDef is list id as the plugins declare it.
@@ -49,6 +54,9 @@ func (m *Model) togglePluginList(c protocol.PluginCommand) {
 	}
 	m.leaveCopy()
 	m.plist = &pluginList{dropList: newDropList(m.set.Vim), id: c.List, command: c.ID}
+	if def, _ := m.pluginListDef(c.List); def.Filter {
+		m.plist.query = NewInput("", false)
+	}
 	m.mode, m.popupShown = modePluginList, false
 	m.pluginListClamp()
 	m.send(protocol.Message{Type: protocol.TypeListOpened, List: c.List, Tab: m.listTab()})
@@ -75,10 +83,49 @@ func (m *Model) closePluginList() {
 	}
 }
 
-// visibleRows is list id's rows that show for listTab: those with
+// visibleRows is list id's rows that show: scopedRows, narrowed to the
+// group showing and to the rows whose text has what's been typed in it,
+// ignoring case, when id is the open list.
+func (m *Model) visibleRows(id string) []protocol.ListRow {
+	rows := m.scopedRows(id)
+	l := m.plist
+	if l == nil || l.id != id {
+		return rows
+	}
+	group := m.listGroup()
+	q := ""
+	if l.query != nil {
+		q = strings.ToLower(l.query.Value())
+	}
+	if group.ID == "" && q == "" {
+		return rows
+	}
+	var out []protocol.ListRow
+	for _, r := range rows {
+		if (group.ID == "" || r.Group == group.ID) && strings.Contains(strings.ToLower(cleanLine(r.Text)), q) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// listGroup is the open list's group showing, with no ID for All.
+func (m *Model) listGroup() protocol.PluginListGroup {
+	l := m.plist
+	if l == nil || l.group == 0 {
+		return protocol.PluginListGroup{Label: "All"}
+	}
+	def, _ := m.pluginListDef(l.id)
+	if l.group > len(def.Groups) {
+		return protocol.PluginListGroup{Label: "All"}
+	}
+	return def.Groups[l.group-1]
+}
+
+// scopedRows is list id's rows that show for listTab: those with
 // no project, and those whose project is its repo (git root), less those
 // for another tab. A plugin's space isn't m.focused: its tab still is.
-func (m *Model) visibleRows(id string) []protocol.ListRow {
+func (m *Model) scopedRows(id string) []protocol.ListRow {
 	project := ""
 	on := m.listTab()
 	if tab, ok := m.tabInfo(on); ok {
@@ -140,9 +187,20 @@ func (m *Model) listCloseArrived(id string) {
 // pluginListsChanged closes the list showing when its plugin no longer
 // declares it, and drops rows no list declares.
 func (m *Model) pluginListsChanged() {
-	if m.plist != nil {
-		if _, ok := m.pluginListDef(m.plist.id); !ok {
+	if l := m.plist; l != nil {
+		if def, ok := m.pluginListDef(l.id); !ok {
 			m.closePluginList()
+		} else {
+			// Keep its filter and group to what the list now declares.
+			if l.group > len(def.Groups) {
+				l.group = 0
+			}
+			if def.Filter && l.query == nil {
+				l.query = NewInput("", false)
+			} else if !def.Filter {
+				l.query = nil
+			}
+			m.pluginListClamp()
 		}
 	}
 	for id := range m.listRows {
@@ -164,9 +222,12 @@ func (m *Model) pluginListClamp() {
 	}
 }
 
-// pluginListKey is a key while the list shows: one of the list's own keys
-// picks the selected row with it; the rest are the dropped lists' keys.
-func (m *Model) pluginListKey(k string) {
+// pluginListKey is a key while the list shows, typing text when it types
+// any: one of the list's own keys picks the selected row with it; in a list
+// that filters, typing and deleting change the filter and Esc clears it
+// before it closes; Tab and shift+Tab change the group; the rest are the
+// dropped lists' keys.
+func (m *Model) pluginListKey(k, text string) {
 	l := m.plist
 	n := len(m.visibleRows(l.id))
 	if def, ok := m.pluginListDef(l.id); ok && !l.prefixed && k != m.keymap.Prefix() {
@@ -177,10 +238,49 @@ func (m *Model) pluginListKey(k string) {
 			m.pluginListClamp()
 			return
 		}
+		if m.pluginListFilterKey(def, k, text) {
+			return
+		}
 	}
 	sel := l.sel
 	m.dropKey(&l.dropList, k, n, keys.Action(l.command), m.acceptPluginRow, m.closePluginList)
 	l.moved = l.moved || l.sel != sel
+	m.pluginListClamp()
+}
+
+// pluginListFilterKey is k changing the open list's filter or group, and
+// false when it does neither. A change puts the highlight back on the top
+// row, as a list that has just opened.
+func (m *Model) pluginListFilterKey(def protocol.PluginList, k, text string) bool {
+	l := m.plist
+	switch {
+	case len(def.Groups) > 0 && (k == "tab" || k == "shift+tab"):
+		step := 1
+		if k == "shift+tab" {
+			step = len(def.Groups)
+		}
+		l.group = (l.group + step) % (len(def.Groups) + 1)
+	case l.query == nil:
+		return false
+	case k == "esc" && l.query.Value() != "":
+		l.query = NewInput("", false)
+	case k == "backspace" || k == "ctrl+u" || k == "ctrl+w" || k == "alt+backspace" || text != "" && k != "enter":
+		l.query.Feed(k, text)
+	default:
+		return false
+	}
+	l.nav.Reset()
+	l.sel, l.top, l.moved = 0, 0, false
+	m.pluginListClamp()
+	return true
+}
+
+// pluginListPaste adds text to the open list's filter, as typing it would.
+func (m *Model) pluginListPaste(text string) {
+	l := m.plist
+	l.query.Insert(text)
+	l.nav.Reset()
+	l.sel, l.top, l.moved = 0, 0, false
 	m.pluginListClamp()
 }
 
@@ -192,7 +292,33 @@ func (m *Model) pluginListHints() []Hint {
 	for _, k := range def.Keys {
 		own = append(own, Hint{Key: shortKey(cleanLine(k.Key)), Label: cleanLine(k.Label), Press: k.Key})
 	}
-	return m.dropHints("open", len(m.visibleRows(m.plist.id)), own...)
+	var group []Hint
+	if len(def.Groups) > 0 {
+		next := def.Groups[0].Label
+		if g := m.plist.group; g > 0 && g < len(def.Groups) {
+			next = def.Groups[g].Label
+		} else if g == len(def.Groups) {
+			next = "All"
+		}
+		group = []Hint{{Key: "⇥", Label: cleanLine(next), Press: "tab"}}
+	}
+	n := len(m.visibleRows(m.plist.id))
+	hints := m.dropHints("open", n, append(own, group...)...)
+	if n == 0 {
+		// Tab still goes to a group that may have rows.
+		hints = append(group, hints...)
+	}
+	if def.Filter {
+		for i := range hints {
+			switch {
+			case hints[i].Label == "move":
+				hints[i].Key = "↑/↓" // letters type, so vim's j/k don't move here
+			case hints[i].Press == "esc" && m.plist.query != nil && m.plist.query.Value() != "":
+				hints[i].Label = "clear"
+			}
+		}
+	}
+	return hints
 }
 
 // pluginListClick is a click while the list shows: a row is Enter on it,
@@ -323,11 +449,48 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
-		rows = []string{fitStyled(base.Foreground(t.Muted).Render(cleanLine(def.Empty)), inner, base)}
+		rows = []string{fitStyled(base.Foreground(t.Muted).Render(m.pluginListEmpty(def)), inner, base)}
 	}
 	title := " " + cleanLine(def.Title)
 	if note := cleanLine(m.listNotes[l.id]); note != "" {
 		title += " · " + note // as the notifications list's "· 3 new"
 	}
-	return m.dropBox(title+" ", inner, rows)
+	if l.query != nil {
+		if q := cleanLine(l.query.Value()); q != "" {
+			title += " › " + q
+		} else {
+			title += " › type to filter"
+		}
+	}
+	if len(def.Groups) == 0 {
+		return m.dropBox(title+" ", inner, rows)
+	}
+	// The groups go in the bottom edge, the one showing in brackets, so the
+	// rows stay where clicks expect them.
+	labels := []string{"All"}
+	for _, g := range def.Groups {
+		labels = append(labels, cleanLine(g.Label))
+	}
+	labels[l.group] = "[" + labels[l.group] + "]"
+	tabW, _ := m.tabArea()
+	ox, oy := m.tabOrigin()
+	box = m.raisedBox(ansi.Truncate(title+" ", inner, ""), " "+strings.Join(labels, "  ")+" ", rows)
+	return box, ox + max((tabW-lipgloss.Width(box))/2, 0), oy
+}
+
+// pluginListEmpty is what the open list says with no rows showing: the
+// list's own empty line when it has none, else what's narrowing it.
+func (m *Model) pluginListEmpty(def protocol.PluginList) string {
+	l := m.plist
+	if len(m.scopedRows(l.id)) == 0 {
+		return cleanLine(def.Empty)
+	}
+	in := ""
+	if g := m.listGroup(); g.ID != "" {
+		in = " in " + cleanLine(g.Label)
+	}
+	if l.query != nil && l.query.Value() != "" {
+		return "Nothing matches \"" + cleanLine(l.query.Value()) + "\"" + in
+	}
+	return "Nothing" + in
 }
