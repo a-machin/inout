@@ -106,7 +106,7 @@ func TestTidyHarnessMemoryMovesEntriesToTheEndedFile(t *testing.T) {
 	memory, ended := filepath.Join(dir, "memory.md"), filepath.Join(dir, "memory-ended.md")
 	tidy := func(now time.Time) {
 		t.Helper()
-		if err := tidyHarnessMemory(dir, now, memoryArchived); err != nil {
+		if err := tidyMemoryIn(dir, now, memoryArchived); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,7 +135,7 @@ func TestTidyHarnessMemoryLeavesAnUnchangedFileAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := tidyHarnessMemory(dir, memoryNow, memoryArchived); err != nil {
+		if err := tidyMemoryIn(dir, memoryNow, memoryArchived); err != nil {
 			t.Fatal(err)
 		}
 		wantMemoryFile(t, path, text)
@@ -166,7 +166,7 @@ func TestTidyHarnessMemoryFailingLosesNothing(t *testing.T) {
 	t.Run("writing the ended file", func(t *testing.T) {
 		dir := memoryFolder(t, text)
 		blockWrite(t, filepath.Join(dir, "memory-ended.md"))
-		if err := tidyHarnessMemory(dir, memoryNow, memoryArchived); err == nil {
+		if err := tidyMemoryIn(dir, memoryNow, memoryArchived); err == nil {
 			t.Fatal("no error")
 		}
 		wantMemoryFile(t, filepath.Join(dir, "memory.md"), text)
@@ -176,7 +176,7 @@ func TestTidyHarnessMemoryFailingLosesNothing(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(dir, "memory-ended.md"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := tidyHarnessMemory(dir, memoryNow, memoryArchived); err == nil {
+		if err := tidyMemoryIn(dir, memoryNow, memoryArchived); err == nil {
 			t.Fatal("no error")
 		}
 		wantMemoryFile(t, filepath.Join(dir, "memory.md"), text)
@@ -184,7 +184,7 @@ func TestTidyHarnessMemoryFailingLosesNothing(t *testing.T) {
 	t.Run("between the two writes", func(t *testing.T) {
 		dir := memoryFolder(t, text)
 		blockWrite(t, filepath.Join(dir, "memory.md"))
-		if err := tidyHarnessMemory(dir, memoryNow, memoryArchived); err == nil {
+		if err := tidyMemoryIn(dir, memoryNow, memoryArchived); err == nil {
 			t.Fatal("no error")
 		}
 		wantMemoryFile(t, filepath.Join(dir, "memory.md"), text)

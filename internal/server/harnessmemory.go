@@ -1,6 +1,7 @@
 package server
 
-// This file tidies the harness's memory.md before a harness starts: a "For
+// This file tidies a memory.md, the harness's or a repo's, before the agent
+// that keeps it starts: a "For
 // now" entry that is over moves to memory-ended.md, and one that doesn't say
 // when it ends is given an end.
 
@@ -30,10 +31,10 @@ var memoryUntil = regexp.MustCompile("\\(until (?:(\\d{4}-\\d{2}-\\d{2})|project
 // memoryHeading is a heading that ends the "For now" section.
 var memoryHeading = regexp.MustCompile(`^##?\s`)
 
-// tidyHarnessMemory tidies memory.md in dir. The ended entries are saved
+// tidyMemoryIn tidies memory.md in dir. The ended entries are saved
 // before they are taken out of memory.md, so a failure in between can
 // leave one in both files but never in neither.
-func tidyHarnessMemory(dir string, now time.Time, archived func(id string) bool) error {
+func tidyMemoryIn(dir string, now time.Time, archived func(id string) bool) error {
 	path := filepath.Join(dir, "memory.md")
 	b, err := os.ReadFile(path)
 	if err != nil {
