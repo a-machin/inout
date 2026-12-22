@@ -975,7 +975,7 @@ func (s *Server) handle(e Event) {
 			// one outside it, such as a float whose tab has gone too, it's
 			// the project's tab the window still shows, else its first.
 			to, p := next, c.projectNow()
-			if v := c.viewingFrom(e.Tab); len(trees[v]) > 0 {
+			if v := c.viewingFrom(e.Tab); v != "" && len(trees[v]) > 0 {
 				p = v // the repo's main agent has gone: back to where A went to it from
 			}
 			switch {

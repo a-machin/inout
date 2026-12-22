@@ -459,7 +459,7 @@ func (m *Model) goTo(tab string) tea.Cmd {
 // flagged the tab, blocked decisions then the rest, each oldest first: the floats' shells and pins too, by their own
 // ids. A plugin's space stands for its tab.
 func (m *Model) waitingOrder() []string {
-	ids := waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+	ids := waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats), standsFor)
 	// A Claude blocked on a decision is the one to go to first.
 	last := func(id string) int {
 		if i := tabIndex(m.allTabs, id); i >= 0 && decisionBlocked(m.allTabs[i]) {
@@ -471,25 +471,48 @@ func (m *Model) waitingOrder() []string {
 	return ids
 }
 
+// tabRefs is every tab of lists, one list after another, to read and not to
+// change. Tabs are big, and the window goes through them several times at
+// every drawing.
+func tabRefs(lists ...[]protocol.TabInfo) []*protocol.TabInfo {
+	n := 0
+	for _, l := range lists {
+		n += len(l)
+	}
+	out := make([]*protocol.TabInfo, 0, n)
+	for _, l := range lists {
+		for i := range l {
+			out = append(out, &l[i])
+		}
+	}
+	return out
+}
+
 // waitingIDs is waitingOrder over tabs, the ones A can be sent to, and
 // floats, each waiting as the tab stands gives for it.
-func waitingIDs(tabs, floats []protocol.TabInfo, stands func(protocol.TabInfo) string) []string {
+func waitingIDs(tabs, floats []*protocol.TabInfo, stands func(protocol.TabInfo) string) []string {
 	type waiting struct {
 		id    string
 		since int64
 		at    int
 	}
 	var all []waiting
-	for _, t := range append(slices.Clone(tabs), floats...) {
+	for i := range len(tabs) + len(floats) {
+		var t *protocol.TabInfo
+		if i < len(tabs) {
+			t = tabs[i]
+		} else {
+			t = floats[i-len(tabs)]
+		}
 		if !t.NeedsAttention() {
 			continue
 		}
-		id := stands(t)
-		at := tabIndex(tabs, id)
+		id := stands(*t)
+		at := slices.IndexFunc(tabs, func(t *protocol.TabInfo) bool { return t.ID == id })
 		if at < 0 {
 			continue // it has gone, or is being closed
 		}
-		all = append(all, waiting{id, waitingSince(t), at})
+		all = append(all, waiting{id, waitingSince(*t), at})
 	}
 	slices.SortStableFunc(all, func(a, b waiting) int {
 		if a.since != b.since {
