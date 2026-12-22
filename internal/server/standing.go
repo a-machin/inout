@@ -131,6 +131,11 @@ func isFolder(path string) bool {
 func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
+	return s.ensureMainLocked(p, e)
+}
+
+// ensureMainLocked is ensureMain with s.mainMu held.
+func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject) (string, error) {
 	if s.tabs.mainID(p.ID) != "" {
 		return "", nil
 	}
@@ -142,11 +147,7 @@ func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string,
 	if cwd == "" {
 		cwd = paths.ProjectDir(p.ID)
 	}
-	if p.Home != "" {
-		if err := tidyMemoryIn(paths.ProjectDir(p.ID), s.clock(), s.projectOver); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("server: couldn't tidy the memory of %s: %v", p.Home, err)
-		}
-	}
+	s.tidyRepoMemory(p)
 	tab, err := s.openSession("", role, Opening{Cwd: cwd, Prompt: e.Prompt, Key: "main", Title: p.Name,
 		Project: p.ID, Root: true, Unowned: true})
 	if err != nil {
@@ -156,6 +157,17 @@ func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string,
 		return "", err
 	}
 	return tab.Record.ID, nil
+}
+
+// tidyRepoMemory takes what is over out of the memory p's main agent is about
+// to read, when p is a repo's home.
+func (s *Server) tidyRepoMemory(p work.Project) {
+	if p.Home == "" {
+		return
+	}
+	if err := tidyMemoryIn(paths.ProjectDir(p.ID), s.clock(), s.projectOver); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("server: couldn't tidy the memory of %s: %v", p.Home, err)
+	}
 }
 
 // mainRole is role, or when that is empty the role of the main agent of a

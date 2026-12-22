@@ -244,6 +244,14 @@ func (m *Model) goToNote(r noteRow) tea.Cmd {
 		m.notice = "That session has closed"
 		return nil
 	}
+	if r.Tab == m.topHarnessID() && r.Tab == m.Selection().Tab {
+		// In the main area already: the float would only cover it with itself.
+		m.dropFloats()
+		m.leaveCopy()
+		m.mode, m.popupShown = modeTab, false
+		m.Focus(BlockTerminal)
+		return nil
+	}
 	return m.goToWaitingTab(r.Tab)
 }
 

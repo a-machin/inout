@@ -889,6 +889,11 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 	}
 	tab := s.toldTab(caller)
 	windows := s.windowsOn(tab)
+	for _, w := range s.clientsNow() {
+		if w.searchedFrom(tab) {
+			windows = append(windows, w) // it opens once A is back from the search
+		}
+	}
 	if len(windows) == 0 {
 		return nil, errors.New("no window is showing that tab")
 	}

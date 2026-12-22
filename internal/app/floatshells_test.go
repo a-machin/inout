@@ -573,7 +573,7 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 				h.press(over)
 			}
 			h.srv.take()
-			h.m.openPin("pin1")
+			h.m.openPin(c.on, "pin1")
 			sent := h.srv.take()
 			news := newMessages(sent)
 			if len(news) != 1 || news[0].FloatOf != c.on || news[0].Pin != "pin1" || news[0].FloatShell {
@@ -593,13 +593,13 @@ func TestPinOpensInItsProjectsFloat(t *testing.T) {
 				t.Errorf("on %s: the column has %q, want %q", c.on, got, c.column)
 			}
 			h.press("ctrl+b", "2")
-			h.m.openPin("pin1")
+			h.m.openPin(c.on, "pin1")
 			wantShell(t, h, "there already", c.scope, "p1")
 			h.srv.none(t, protocol.TypeNew)
 		}
 	}
 	h := listWindow(t, "a1")
-	h.m.openPin("pin1")
+	h.m.openPin("a1", "pin1")
 	h.press("q")
 	refuse(h, "that pin has gone")
 	wantNone(t, h, "refused with no float before it")

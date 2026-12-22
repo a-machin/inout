@@ -627,6 +627,7 @@ func (m *Model) askTab(kind, project string) {
 	m.askSeq++
 	m.forumAsked, m.forumAt = kind+"-tab-"+strconv.Itoa(m.askSeq), m.now()
 	m.forumKind, m.forumOf, m.forumTaken = kind, project, false
+	m.shell.places.from = ""
 	m.tabAsked(m.forumAsked)
 	m.send(protocol.Message{Type: kind, ID: m.forumAsked, Project: project, Stay: kind != protocol.TypeHarness})
 }

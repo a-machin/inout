@@ -478,8 +478,19 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		}
 		m.notice = "There's nothing to copy here"
 		return true
+	case keys.Pins:
+		if m.pinsTab() == "" {
+			m.notice = noPinsHere
+			return true
+		}
+		m.openPins()
+		return true
 	case keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
 		m.notice = "That key is for a session, not a tab of a float"
+		return true
+	}
+	if a == keys.Harness && f.scope == ProjectFloat && m.startsHarness(f.project, "harness") {
+		m.GoToFixed(f.project, "harness") // in the main area, as from anywhere else
 		return true
 	}
 	for _, t := range f.tabs(m) {

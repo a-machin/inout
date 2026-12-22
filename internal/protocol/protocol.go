@@ -228,6 +228,9 @@ const (
 	// running. It also closes the float over a tab A went to from plugin
 	// tab Tab in it, in the window that went: Focused is where to.
 	TypeSpaceHide = "space-hide"
+	// TypeUncover asks a window that is on tab Tab already to close the float
+	// over it, as going to it from another tab does. One A is typing in stays.
+	TypeUncover = "uncover"
 	// TypeOpenSpace asks a window showing tab Tab to open plugin space
 	// Space (its id) over it, as if A had asked there: a program running in
 	// Tab asked with the space-open call.
@@ -337,6 +340,15 @@ type Message struct {
 	// page) covers the focused tab: the server keeps it at
 	// its size and focus, but A isn't looking at it, so it can be woken.
 	Covered bool `json:"covered,omitempty"`
+	// SearchFrom, in show, is the tab search was opened from while it
+	// previews another: A goes back to it on leaving search.
+	SearchFrom string `json:"searchFrom,omitempty"`
+	// Asked numbers the moves A makes in a window, from 1 on each connection:
+	// in a show with Input and in project it's that move's own. In tabs, and in
+	// a screen with Focused, it's one more than the last the server had taken
+	// when it said so, so the window can tell one from before its last move. 0
+	// is from a side that doesn't say.
+	Asked int `json:"asked,omitempty"`
 	// Viewing, in show, is the project column 2 lists while the window is on
 	// its repo's main agent, which is in another project: A is in it too.
 	Viewing string `json:"viewing,omitempty"`
@@ -519,6 +531,9 @@ type ShownTab struct {
 	Tab  string `json:"tab"`
 	Cols int    `json:"cols"`
 	Rows int    `json:"rows"`
+	// Hidden is the window's own tab under a page (see Covered) that has a
+	// float's tab over it: A sees the float's and not this one.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // TabInfo is one tab record in a tabs message.

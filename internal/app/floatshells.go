@@ -296,10 +296,10 @@ func (f *scopeFloat) closeShell(m *Model, t protocol.TabInfo) {
 	m.askClose(t, end)
 }
 
-// openPin opens the float of the open session's project on the tab of that
-// session's pin id, asking for the tab when it isn't there yet.
-func (m *Model) openPin(id string) {
-	owner, _ := m.tabInfo(m.focused)
+// openPin opens the float of tab of's project on the tab of its pin id,
+// asking for the tab when it isn't there yet.
+func (m *Model) openPin(of, id string) {
+	owner, _ := m.tabInfo(of)
 	tab := protocol.TabInfo{FloatOf: owner.ID, Pin: id}
 	scope, project := m.floatOf(tab)
 	if i := slices.IndexFunc(m.openSpaceTabs(), func(t protocol.TabInfo) bool { return t.Pin == id && t.FloatOf == owner.ID }); i >= 0 {

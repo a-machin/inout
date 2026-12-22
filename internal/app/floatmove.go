@@ -72,6 +72,9 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	}
 	m.awaiting = false
 	if asked {
+		if m.leftBehind() && m.projectOf(m.focused) == m.project {
+			m.settled() // an older list, of a project A picked and left, had the window with nothing open
+		}
 		return // A went to a tab there, and may have opened a float since
 	}
 	if f := m.openTabFloat(); (f == nil || !m.isTab(f.Tab())) && m.leftTab == "" && m.projectOf(m.focused) == m.project {
@@ -134,7 +137,8 @@ func (m *Model) askProject(id string) {
 	m.pickedAt, m.pickedTwo = m.now(), false
 	m.askSeq++
 	m.pickedID = "project-" + strconv.Itoa(m.askSeq)
-	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
+	m.moves++
+	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id, Asked: m.moves})
 }
 
 // pickLate is the project picked having gone unanswered for too long. One with
@@ -194,6 +198,17 @@ func (m *Model) serverNamed() {
 	m.settled()
 	m.movedUnder(m.focused)
 	m.sendShow()
+}
+
+// uncovered is a goto to tab id, which the window is on, with a float or a
+// page over it: that closes as it does for a goto to any other tab, and stays up if that
+// would (movedUnder). With the window gone from id since, A's move stands.
+func (m *Model) uncovered(id string) {
+	if id == "" || id != m.focused {
+		return
+	}
+	m.movedUnder(id)
+	m.syncShow()
 }
 
 // awaitTick times a wait that has just started, nil for none.

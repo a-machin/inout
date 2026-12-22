@@ -285,3 +285,15 @@ func TestFormatLeft(t *testing.T) {
 		}
 	}
 }
+
+// A tab the window shows no number for is listed without one, and asked from
+// without one.
+func TestPromptLeavesOutNumberZero(t *testing.T) {
+	h := Tab{ID: "h1", Name: "main Alpha", Cwd: "/srv"}
+	got := Prompt("where?", &h, []Tab{h, {ID: "a1", Number: 1, Name: "api", Cwd: "/srv"}}, "/p", "")
+	for _, want := range []string{"\nid: h1 | name: main Alpha", "\n1 | id: a1", "from tab (main Alpha)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+}

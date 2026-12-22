@@ -19,8 +19,8 @@ import (
 // maxPin is the most text one pin holds; the server refuses more.
 const maxPin = 1 << 20
 
-// copied is a mouse copy that can still be pinned: the tab it was copied in
-// (the focused tab, never its float) and the text.
+// copied is a mouse copy that can still be pinned: the tab it goes to
+// (pinsTab where it was copied) and the text.
 type copied struct {
 	tab, text string
 }
@@ -79,12 +79,34 @@ type pinRow struct {
 	pin    protocol.PinInfo
 }
 
-// openPins drops the focused tab's pins list.
+// pinsTab is the tab whose pins A would see and add to: the one in front. In
+// a float that's its harness, forum, board or notes, and for a shell or pin
+// that belongs to a session, that session. Any other shell of a float, or a
+// plugin's tab in one, has no pins: it's "" there, and with nothing open.
+func (m *Model) pinsTab() string {
+	f := m.openScope()
+	if f == nil {
+		return m.Selection().Tab
+	}
+	if _, ok := m.tabInfo(f.tab); ok {
+		return f.tab
+	}
+	if t, ok := m.toastTab(f.tab); ok && t.Space == "" {
+		return t.FloatOf
+	}
+	return ""
+}
+
+// noPinsHere is what a key for pins says where there are none to have.
+const noPinsHere = "A shell in a float has no pins"
+
+// openPins drops the pins list of the tab in front (pinsTab).
 func (m *Model) openPins() {
-	if m.focused == "" {
+	tab := m.pinsTab()
+	if tab == "" {
 		return
 	}
-	m.pins = &pinList{tab: m.focused, nav: keys.NewNav(m.set.Vim), gone: map[string]bool{}}
+	m.pins = &pinList{tab: tab, nav: keys.NewNav(m.set.Vim), gone: map[string]bool{}}
 	m.mode, m.popupShown = modePins, false
 	m.pinsClamp(m.pinRows())
 }
@@ -101,10 +123,10 @@ func (m *Model) closePins() {
 // pin, then the tab's pins, newest first.
 func (m *Model) pinRows() []pinRow {
 	var rows []pinRow
-	if c := m.lastCopy; c != nil && c.tab == m.focused {
+	if c := m.lastCopy; c != nil && c.tab == m.pinsTab() {
 		rows = append(rows, pinRow{copied: true})
 	}
-	if tab, i := m.focusedTab(); i >= 0 {
+	if tab, ok := m.tabInfo(m.pinsTab()); ok {
 		pins := tab.Pins
 		for j := len(pins) - 1; j >= 0; j-- {
 			if m.pins == nil || !m.pins.gone[pins[j].ID] {
@@ -134,7 +156,7 @@ func (m *Model) followPins() {
 	if l == nil {
 		return
 	}
-	if m.focused != l.tab {
+	if m.pinsTab() != l.tab {
 		m.closePins()
 		return
 	}
@@ -224,7 +246,7 @@ func (m *Model) pinsOpen(rows []pinRow) {
 		m.pinCopied()
 	} else {
 		m.closePins()
-		m.openPin(r.pin.ID)
+		m.openPin(l.tab, r.pin.ID)
 	}
 }
 
