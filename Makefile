@@ -17,10 +17,9 @@ install: build
 	install -m 755 $(BIN) $(DEST)/inout
 	$(DEST)/inout restart
 
+# scripts/test runs at low priority and takes turns with other full runs.
 test:
-	go test -race -timeout 30m ./...
-	go test -race -timeout 30m -tags inouttest ./internal/server/ -run BuiltinRuns
-	cd plugins/tally && go test -race -timeout 30m ./...
+	scripts/test
 
 test-linux:
 	scripts/test-linux.sh
