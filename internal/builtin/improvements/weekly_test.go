@@ -62,9 +62,10 @@ func TestTurningTheWeeklyRunOnAsksFirst(t *testing.T) {
 	if f.on != 0 {
 		t.Fatal("turned on before the answer")
 	}
-	x.shows(t, "Start a run by itself every Thursday at 10:30?")
+	x.shows(t, "Start a run by itself every Thursday at 10:30? (y/n)")
 	x.shows(t, "counts and labels")
-	x.hides(t, "straight away")
+	x.hides(t, "as soon as it can")
+	x.shows(t, "your transcripts since the last run, up to four weeks")
 	if h := x.hints(); h != "y turn on, n not yet" {
 		t.Errorf("hints %s", h)
 	}
@@ -93,7 +94,7 @@ func TestTheQuestionSaysWhatStarts(t *testing.T) {
 	x.send(tickMsg{})
 	x.press("M")
 	said := strings.Join(strings.Fields(x.plain()), " ")
-	for _, want := range []string{"This week's hasn't happened, so one starts straight away", "short redacted lines"} {
+	for _, want := range []string{"This week's hasn't happened, so one starts as soon as it can, not on Thursday", "short redacted lines"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("%q isn't in:\n%s", want, x.plain())
 		}

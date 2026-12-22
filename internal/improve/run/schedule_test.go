@@ -2,11 +2,13 @@ package run
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/improve/repo"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -152,6 +154,51 @@ func TestAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
 	w.lastSaid(2)
 }
 
+// What the pop-up has room for comes first, unless there's something to review,
+// which takes the user to the tab.
+func TestHowAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
+	for name, c := range map[string]struct {
+		propose, answer, broken bool
+		want                    string
+	}{
+		"nothing to change": {want: "Monday runs are off (ctrl+b I, then M, turns them on). Weekly improvements: nothing to change this week"},
+		"answered before InOut looked": {propose: true, answer: true,
+			want: "Monday runs are off (ctrl+b I, then M, turns them on)"},
+		"broken settings": {propose: true, broken: true,
+			want: "Weekly improvements: 1 change to review, with ctrl+b I. No weekly run starts, as settings.json can't be read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.set.Improvements.Enabled = false
+			w.tick()
+			id, err := w.Start(context.Background(), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.propose {
+				propose(t, id)
+			} else {
+				put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"), "## Highlights\n- A quiet week.\n\n## Changes\n")
+			}
+			if _, err := Ready(context.Background(), id, w.now); err != nil {
+				t.Fatal(err)
+			}
+			if c.answer {
+				if _, err := repo.Open().Apply(context.Background(), id, repo.Choice{All: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.broken {
+				w.setErr = errors.New("broken")
+			}
+			w.pass(5 * time.Minute)
+			if got := w.lastSaid(2); got != c.want {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
 func TestLate(t *testing.T) {
 	w := newWorld(t) // Wednesday
 	off := w.set.Improvements
@@ -163,7 +210,16 @@ func TestLate(t *testing.T) {
 	if Late(w.now, off) {
 		t.Error("late in the week it was installed")
 	}
-	if now := at(t, "UTC", "2026-12-22 12:00"); !Late(now, off) {
+	w.now = at(t, "UTC", "2026-12-22 12:00")
+	if !Late(w.now, off) {
 		t.Error("not late a day after the first due time")
+	}
+	l, err := readLast()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Tried = w.now // one has just failed: the next try is tomorrow, not next Monday
+	if err := l.save(); err != nil || !Late(w.now, off) {
+		t.Error("not late once a try has failed", err)
 	}
 }

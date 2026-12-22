@@ -92,7 +92,7 @@ func (r *Runner) Tick(ctx context.Context) {
 		return
 	}
 	set, setErr := r.Settings()
-	if err := r.follow(ctx, &l, now, set); err != nil {
+	if err := r.follow(ctx, &l, now, set, setErr); err != nil {
 		if ctx.Err() == nil {
 			log.Printf("improve: run %s: %v", l.Current.ID, err)
 		}
@@ -142,7 +142,7 @@ func (r *Runner) Start(ctx context.Context, force bool) (string, error) {
 		return "", err
 	}
 	set, setErr := r.Settings()
-	if err := r.follow(ctx, &l, now, set); err != nil {
+	if err := r.follow(ctx, &l, now, set, setErr); err != nil {
 		return "", err
 	}
 	switch state := l.Current.State; {
@@ -181,7 +181,7 @@ func (r *Runner) last(now time.Time) (Last, error) {
 
 // follow brings l up to date with the newest run, failing one that has
 // stopped, and tells the user what became of it.
-func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set settings.Settings) error {
+func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set settings.Settings, setErr error) error {
 	if l.Current.ID == "" {
 		return nil
 	}
@@ -304,16 +304,27 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		if err == nil && c.changes > 0 && c.accepted+c.rejected == 0 && run.State == improve.Applied {
 			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + set.Prefix + " I shows them"
 		}
-		if !set.Improvements.Enabled {
-			// In one notice, and short: a second would take the first one's
-			// place on the screen, and a long one is cut.
+		if !set.Improvements.Enabled || setErr != nil {
 			day, _, _ := set.Improvements.When()
-			there := set.Prefix + " I, then M,"
-			if run.State == improve.Ready && err == nil {
-				text = fmt.Sprintf("Weekly improvements: %s to review, with %s I", plural(left(d, run.Verdicts), "change"), set.Prefix)
-				there = "M there"
+			off := day.String() + " runs are off (" + set.Prefix + " I, then M, turns them on)"
+			if setErr != nil {
+				off = "No weekly run starts, as settings.json can't be read"
 			}
-			text += ". " + day.String() + " runs are off: " + there + " turns them on"
+			// In one notice, as a second takes the first one's place on the
+			// screen, with what matters first, as InOut's own pop-up cuts it.
+			switch {
+			case text == "": // all answered before InOut looked
+				text = off
+			case err == nil && run.State == improve.Ready:
+				if setErr == nil {
+					off = day.String() + " runs are off: M there turns them on"
+				}
+				text = fmt.Sprintf("Weekly improvements: %s to review, with %s I. %s", plural(left(d, run.Verdicts), "change"), set.Prefix, off)
+			case err == nil && c.changes == 0:
+				text = off + ". " + text
+			default:
+				text += ". " + off
+			}
 		}
 		if was == improve.Ready {
 			text = "" // the user has just reviewed it
@@ -436,7 +447,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 		if _, ferr := fail(ctx, s.ID, improve.Digesting, err.Error(), now); ferr != nil {
 			return "", errors.Join(err, ferr)
 		}
-		return "", errors.Join(err, r.follow(ctx, l, now, set))
+		return "", errors.Join(err, r.follow(ctx, l, now, set, setErr))
 	}
 	r.Notify("Weekly improvements: reading your week. You'll hear when there's something to review")
 	r.tidy(s.ID)

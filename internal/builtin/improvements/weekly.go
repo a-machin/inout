@@ -18,7 +18,7 @@ import (
 type Runs struct {
 	On        bool
 	Day, Time string // when one is due: Monday, 09:00
-	Late      bool   // turned on, one starts straight away
+	Late      bool   // turned on, one starts before the next is due
 	Excerpts  bool   // the digest may quote the user
 	Broken    bool   // the settings can't be read, so the rest isn't known
 }
@@ -71,12 +71,12 @@ func (m *Model) turnOnQuestion() string {
 	if m.runs.Excerpts {
 		what = "counts from them, and short redacted lines of what you typed"
 	}
-	s := fmt.Sprintf("Start a run by itself every %s at %s? InOut reads your last week's transcripts on this machine and starts a Claude session that gets %s.",
+	s := fmt.Sprintf("Start a run by itself every %s at %s? (y/n) InOut reads your transcripts since the last run, up to four weeks, on this machine and starts a Claude session that gets %s.",
 		m.runs.Day, m.runs.Time, what)
 	if m.runs.Late {
-		s += " This week's hasn't happened, so one starts straight away, or once you've answered the changes that are waiting."
+		s += " This week's hasn't happened, so one starts as soon as it can, not on " + m.runs.Day + "."
 	}
-	return s + " y/n"
+	return s
 }
 
 // turnOn turns the weekly run on.

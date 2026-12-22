@@ -100,11 +100,12 @@ func (l Last) due(now time.Time, set settings.Improvements) bool {
 	return l.owed(now, set) && (l.Tried.Before(Slot(now, set)) || now.Sub(l.Tried) >= tryAgain)
 }
 
-// Late is whether the weekly run, switched on now, would start one straight
-// away: this week's hasn't happened.
+// Late is whether the weekly run, switched on now, would start one before the
+// next due time: this week's hasn't happened. It starts within a minute, or
+// once the last one's changes are answered, or a day after one that failed.
 func Late(now time.Time, set settings.Improvements) bool {
 	l, err := readLast()
-	return err == nil && l.due(now, set)
+	return err == nil && l.owed(now, set)
 }
 
 func lastFile() string { return filepath.Join(paths.Improvements(), "last-run.json") }
