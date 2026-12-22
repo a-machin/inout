@@ -49,7 +49,6 @@ func TestTypedWhileTheServerIsSlowIsKept(t *testing.T) {
 	go m.read()() // under way, as when the editor is up
 	press(m, "milk")
 	start := time.Now()
-	files.endSoon()
 	m.FlushNow()
 	if took := time.Since(start); hangUpMost+took > 2500*time.Millisecond {
 		t.Errorf("it took %v after the %v it has to end", took, hangUpMost)
@@ -77,7 +76,6 @@ func TestTypedAsTheServerAnswersInTime(t *testing.T) {
 	m := New(files, "project", "mine")
 	go m.read()()
 	press(m, "milk")
-	files.endSoon()
 	m.FlushNow()
 	startOn(f)
 	if got := folder(t, dir); got["notes.md"] != "milk" {

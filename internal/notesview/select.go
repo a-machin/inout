@@ -28,6 +28,7 @@ type selection struct {
 	on       bool // it has been dragged, so there's something selected
 	held     bool // the button is still down
 	from, to spot
+	endLine  int // the note's endLine at the press
 }
 
 type (
@@ -58,7 +59,8 @@ func (m *Model) spotAt(x, row int) spot {
 		col := charAt(gs, row, x)
 		to := col
 		for _, g := range gs {
-			if g.from == col && g.row == row && x < g.x+g.w {
+			// A wide character that didn't fit leaves the end of a row blank.
+			if g.from == col && g.row == row && (x < g.x+g.w || row < lastRow(gs)) {
 				to = g.to
 			}
 		}
@@ -139,6 +141,9 @@ func (m *Model) letGo() tea.Cmd {
 		return nil
 	}
 	s.held = false
+	if !s.on {
+		m.tabs[m.cur].sel = nil // a click
+	}
 	return m.copySelected()
 }
 

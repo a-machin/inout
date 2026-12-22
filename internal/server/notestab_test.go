@@ -11,7 +11,9 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 
+	notesbuiltin "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
@@ -788,18 +790,25 @@ func TestSpaceOpenLeavesAWindowThatMovedOn(t *testing.T) {
 }
 
 // A tab of the old notes, from before they were the project's, whose nvim has
-// gone as after a restart of the Mac: the program it ran isn't in this build,
-// so the tab isn't brought back. Its owner is.
+// gone as after a restart of the Mac, isn't brought back, as the program it ran
+// isn't in this build. One in the same space whose program is here is, so it's
+// the program and nothing before it that decides.
 func TestOldNoteInNvimIsNotBroughtBack(t *testing.T) {
 	dir := setup(t)
+	plugin.RegisterBuiltin(notesbuiltin.Builtin())
+	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
 	ts := newTabs(t)
 	Start(ts, []store.TabRecord{
 		{ID: "owner", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh"}},
 		{ID: "oldnote", Kind: "command", Cwd: dir, Argv: []string{inoutBin(), "builtin", "notes", "edit"},
 			Name: "Notes", FloatOf: "owner", Space: "notes/notes.notes", Order: 1},
+		{ID: "stillhere", Kind: "command", Cwd: dir, Argv: []string{"/bin/cat"},
+			Name: "Notes", FloatOf: "owner", Space: "notes/notes.notes", Order: 2},
 	})
 	eventually(t, 10*time.Second, "the old note's tab to go", func() bool { return ts.Get("oldnote") == nil })
-	if ts.Get("owner") == nil {
-		t.Fatal("its owner went too")
+	for _, id := range []string{"owner", "stillhere"} {
+		if ts.Get(id) == nil {
+			t.Fatalf("%s wasn't brought back", id)
+		}
 	}
 }

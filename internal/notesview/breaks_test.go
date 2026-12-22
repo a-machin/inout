@@ -94,3 +94,15 @@ func TestNotesUnsavedWindowsText(t *testing.T) {
 		t.Fatalf("the file has %q", got)
 	}
 }
+
+// A line that ends in a carriage return of its own doesn't get another.
+func TestNotesCarriageReturnAtALineEnd(t *testing.T) {
+	m, _, dir := onDisk(t, "x\ry")
+	press(m, "right", "right", "enter")
+	save(m)
+	press(m, "z", "backspace")
+	save(m)
+	press(m, "z")
+	save(m)
+	wantOnly(t, dir, "x\r\nzy")
+}

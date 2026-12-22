@@ -2,6 +2,7 @@ package notesview
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -57,10 +58,15 @@ func TestNotesDragCopies(t *testing.T) {
 		{"onto an empty line", "one\n\ntwo", 0, 1, 0, 2, "one\n", "one "},
 		{"something wide", "a✅b", 1, 1, 2, 1, "✅", "✅"},
 		{"into something wide", "a" + family + "b", 0, 1, 1, 1, "a" + family, "a" + family},
+		{"a wide row's blank last cell", strings.Repeat("中", 6) + "b", 0, 1, 10, 1, strings.Repeat("中", 5), strings.Repeat("中", 5)},
 		{"Windows notes", "one\r\ntwo", 0, 1, 2, 2, "one\ntwo", "one two"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m, copied := selecting(t, 10, c.text)
+			w := 10
+			if c.x2 == w {
+				w++ // so a wide character doesn't fit in the last cell
+			}
+			m, copied := selecting(t, w, c.text)
 			drag(m, c.x, c.y, c.x2, c.y2)
 			if len(*copied) != 1 || (*copied)[0] != c.want {
 				t.Fatalf("copied %q, want %q", *copied, c.want)
@@ -209,4 +215,49 @@ func TestNotesCopyFails(t *testing.T) {
 	if got := footer(m); !strings.Contains(got, "couldn't copy: pbcopy broke") {
 		t.Fatalf("the footer has %q", got)
 	}
+}
+
+// The text stays where it is under the pointer from the press until the
+// button is let go, whatever row the cursor was adding or leaving blank.
+func TestNotesDragHoldsTheTextStill(t *testing.T) {
+	t.Run("the cursor was after a full row", func(t *testing.T) {
+		m, copied := selecting(t, 10, "abcdefghij\nsecond\nthird\nfourth")
+		press(m, "end")
+		drag(m, 0, 3, 5, 3)
+		if (*copied)[0] != "second" {
+			t.Fatalf("copied %q", *copied)
+		}
+	})
+	t.Run("it goes to the end of one", func(t *testing.T) {
+		m, copied := selecting(t, 10, "abcdefghij\nsecond\nthird\nfourth")
+		click(m, 0, 1)
+		dragTo(m, 9, 1)
+		dragTo(m, 5, 2)
+		letGo(m, 5, 2)
+		if (*copied)[0] != "abcdefghij\nsecond" {
+			t.Fatalf("copied %q", *copied)
+		}
+	})
+	t.Run("lines were taken out at the end", func(t *testing.T) {
+		var text []string
+		for i := range 30 {
+			text = append(text, fmt.Sprintf("line%02d", i))
+		}
+		m, copied := selecting(t, 20, strings.Join(text, "\n"))
+		press(m, "pgdown", "pgdown", "pgdown", "pgdown", "pgdown", "pgdown", "end")
+		for range 14 {
+			press(m, "backspace")
+		}
+		if r := rows(m); strings.TrimSpace(r[1]) == "" || strings.TrimSpace(r[5]) == "" {
+			t.Fatalf("there's room under the notes with more above:\n%s", plain(m))
+		}
+		want := strings.TrimSpace(rows(m)[2])
+		click(m, 0, 2)
+		dragTo(m, 1, 2)
+		dragTo(m, 5, 2)
+		letGo(m, 5, 2)
+		if (*copied)[0] != want {
+			t.Fatalf("copied %q, want %q", *copied, want)
+		}
+	})
 }

@@ -62,7 +62,7 @@ func Run(args []string, getenv func(string) string) error {
 			p.Send(hangUpMsg{})
 		}
 	}()
-	return runProgram(p, files.endSoon)
+	return runProgram(p)
 }
 
 // find is the files of the tab's notes: those of dir, the folder the server
@@ -82,12 +82,11 @@ func find(tab, dir string, call func(op, caller string) (string, error)) (diskFi
 	return diskFiles{"project": project, "mine": mine}, err
 }
 
-// runProgram runs p, calls ending, and then saves whatever the editor still holds
+// runProgram runs p and then saves whatever the editor still holds
 // unsaved, whether p ended by a key, a signal Bubble Tea handles itself
 // (SIGTERM, which gives it no chance to save from inside) or an error.
-func runProgram(p *tea.Program, ending func()) error {
+func runProgram(p *tea.Program) error {
 	final, err := p.Run()
-	ending()
 	if m, ok := final.(*Model); ok {
 		if ferr := m.FlushNow(); ferr != nil && err == nil {
 			err = ferr

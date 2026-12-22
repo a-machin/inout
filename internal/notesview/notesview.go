@@ -151,7 +151,8 @@ func (n *note) join(i int) {
 func (n *note) breaksOf(text string) {
 	parts := strings.Split(text, "\n")
 	for i := range parts[:len(parts)-1] {
-		n.crlf[i] = strings.HasSuffix(parts[i], "\r")
+		// A line can end in a carriage return of its own.
+		n.crlf[i] = parts[i] == string(n.lines[i])+"\r"
 	}
 }
 
@@ -318,7 +319,11 @@ const wheelRows = 3
 // click puts the cursor at column x of screen row y, or shows the tab whose
 // name is there.
 func (m *Model) click(x, y int) {
-	m.notice, m.tabs[m.cur].sel = "", nil
+	m.notice = ""
+	n := m.tabs[m.cur]
+	endLine := n.endLine() // as it's drawn now
+	at := m.spotAt(x, n.top+y-1)
+	n.sel = nil
 	if y == 0 {
 		for i, t := range m.tabs {
 			w := ansi.StringWidth(tabLabel(t))
@@ -329,14 +334,12 @@ func (m *Model) click(x, y int) {
 		}
 		return
 	}
-	n := m.tabs[m.cur]
 	if !n.loaded || y > m.bodyRows() {
 		return
 	}
 	n.away, n.going = false, false
-	at := m.spotAt(x, n.top+y-1)
 	n.row, n.col = at.from.row, at.from.col
-	n.sel = &selection{x: x, y: y, held: true, from: at, to: at}
+	n.sel = &selection{x: x, y: y, held: true, from: at, to: at, endLine: endLine}
 }
 
 // scroll moves the notes by rows under the window, and not the cursor.
@@ -447,6 +450,9 @@ func (m *Model) reloadNote(n *note) {
 // when something has written over it and it can't be kept beside that.
 // Run calls it when the program ends, however it ends.
 func (m *Model) FlushNow() error {
+	if f, ok := m.files.(interface{ endSoon() }); ok {
+		f.endSoon()
+	}
 	err := m.save()
 	defer m.keepPlaces()
 	if other := 1 - m.cur; !m.chose && len(m.tabs[m.cur].held) > 0 {
@@ -723,16 +729,26 @@ func (m *Model) insert(text string) {
 
 // rowsOf is how many screen rows line i takes at width w, laid out as gs.
 func (n *note) rowsOf(i int, gs []glyph, w int) int {
-	rows := 1
-	if len(gs) > 0 {
-		rows += gs[len(gs)-1].row
-	}
-	if i == n.row {
+	rows := lastRow(gs) + 1
+	if i == n.endLine() {
 		// A cursor after the last character of a full row needs a row.
-		row, _ := placeOf(gs, n.col, w)
+		row, _ := placeOf(gs, len(n.lines[i]), w)
 		rows = max(rows, row+1)
 	}
 	return rows
+}
+
+// endLine is the line the cursor is at the end of, -1 for none. While there's
+// a selection it's as it was at the press, so that the text doesn't move under
+// the pointer.
+func (n *note) endLine() int {
+	switch {
+	case n.sel != nil:
+		return n.sel.endLine
+	case n.col == len(n.lines[n.row]):
+		return n.row
+	}
+	return -1
 }
 
 // wrapped is the screen rows n's lines take at width w, as the text of
@@ -753,19 +769,19 @@ func (n *note) wrapped(w int) (rows []string, cy, cx int) {
 }
 
 // follow scrolls the current tab so its cursor shows, unless the wheel has
-// scrolled it since the last key.
+// scrolled it since the last key or the mouse is selecting. There's no room
+// left under the notes with more of them above.
 func (m *Model) follow() {
 	n := m.tabs[m.cur]
 	rows, cy, _ := n.wrapped(m.w)
 	h := m.bodyRows()
-	if n.away {
-		n.top = max(0, min(n.top, len(rows)-h))
-		return
+	if !n.away && n.sel == nil {
+		if cy >= n.top+h {
+			n.top = cy - h + 1
+		}
+		n.top = min(n.top, cy)
 	}
-	n.top = max(0, min(n.top, cy))
-	if cy >= n.top+h {
-		n.top = cy - h + 1
-	}
+	n.top = max(0, min(n.top, len(rows)-h))
 }
 
 // tabLabel is the name of t in the top row, and tabBetween what's between two.
@@ -825,7 +841,7 @@ func (m *Model) View() tea.View {
 	v := tea.NewView(strings.Join(append(append([]string{tabs.String()}, body...), foot), "\n"))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	if cy >= n.top && cy < n.top+h {
+	if _, _, selected := n.selected(); !selected && cy >= n.top && cy < n.top+h {
 		v.Cursor = tea.NewCursor(min(cx, max(m.w-1, 0)), cy-n.top+1)
 	}
 	return v
