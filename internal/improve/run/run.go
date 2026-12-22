@@ -48,7 +48,8 @@ type Opening struct{ Key, Title, Cwd, Prompt string }
 // Tab is what a run's session is doing.
 type Tab struct {
 	Open    bool
-	Begun   bool // has started work; one that hasn't may be asking to trust its folder
+	ID      string // its id now, another one once it was closed and reopened
+	Begun   bool   // has started work; one that hasn't may be asking to trust its folder
 	Working bool
 	Waiting bool      // on the user: a question or a permission prompt
 	Changed time.Time // when its screen last changed
@@ -205,13 +206,29 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		}
 		return nil // its folder was deleted otherwise, by the user
 	}
+	tab := Tab{}
+	if run.Session.Tab != "" {
+		tab = r.Look(run.Session.Tab)
+	}
+	if old := run.Session.Tab; tab.Open && tab.ID != "" && tab.ID != old {
+		// Kept in run.json, where the Improvements tab finds its session.
+		err := improve.UpdateRun(ctx, run.ID, func(now *improve.Run) error {
+			if now.Session.Tab == old {
+				now.Session.Tab = tab.ID
+			}
+			run = *now
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
 	why := ""
 	switch run.State {
 	case improve.Digesting:
 		// start holds the lock while it digests, so nobody is.
 		why = "InOut stopped while it was reading the week's transcripts"
 	case improve.Analysing:
-		tab := r.Look(run.Session.Tab)
 		if tab.Begun && !l.Current.Begun {
 			// Remembered, as InOut forgets it when a Mac restart ends the
 			// session, which then comes back with nothing to do.

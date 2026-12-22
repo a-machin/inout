@@ -208,13 +208,15 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 	return improve.Session{Tab: tab.Record.ID, Project: p.ID, Key: o.Key}, nil
 }
 
-// lookImprover is what the session in tab id is doing.
+// lookImprover is what the session in tab id is doing, in the tab it has now
+// when that one was closed and reopened.
 func (s *Server) lookImprover(id string) weekly.Tab {
+	id = s.tabs.record.Now(id)
 	tab := s.tabs.Get(id)
 	if tab == nil {
 		return weekly.Tab{}
 	}
-	t := weekly.Tab{Open: true, Changed: tab.LastOutput}
+	t := weekly.Tab{Open: true, ID: id, Changed: tab.LastOutput}
 	if c := tab.Record.Claude; c != nil {
 		// A state is forgotten when the program goes, but its last prompt isn't.
 		t.Begun = c.State != "" || c.LastPrompt != ""
@@ -226,6 +228,7 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 // closeImprover closes a finished run's session, unless it's doing something
 // or a window is on it. It can be reopened from the tab history.
 func (s *Server) closeImprover(id string) {
+	id = s.tabs.record.Now(id)
 	tab := s.tabs.Get(id)
 	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 {
 		return

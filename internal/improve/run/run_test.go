@@ -811,3 +811,33 @@ func TestTheNextDateSaidSkipsACoveredDueTime(t *testing.T) {
 		t.Fatalf("%v %v", s.Next, err)
 	}
 }
+
+func TestAReopenedSessionIsFollowedUnderItsNewID(t *testing.T) {
+	const id = "2026-W52"
+	w := started(t)
+	looked := ""
+	w.Look = func(tab string) Tab { looked = tab; return w.tab }
+	reopenedAs := func(tab string) {
+		t.Helper()
+		w.tab.ID = tab
+		w.tick()
+		if got := w.run(id).Session; got.Tab != tab || got.Key != "W52" {
+			t.Fatalf("%+v, want tab %s", got, tab)
+		}
+	}
+	reopenedAs("t2")
+	w.tick()
+	if looked != "t2" {
+		t.Fatalf("looked at %s", looked)
+	}
+	// Ready to review: the Improvements tab goes to it by run.json too.
+	propose(t, id)
+	if _, err := Ready(context.Background(), id, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	reopenedAs("t3")
+	if r := w.run(id); r.State != improve.Ready {
+		t.Fatalf("%+v", r)
+	}
+}

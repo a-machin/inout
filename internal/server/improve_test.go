@@ -151,6 +151,29 @@ func TestImproverLookAndClose(t *testing.T) {
 	}
 }
 
+func TestAReopenedImproverIsFound(t *testing.T) {
+	srv, ts, _, _ := improveServer(t)
+	s, err := srv.openImprover(weekly.Opening{Key: "W52", Title: "x", Cwd: t.TempDir(), Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.Close(s.Tab)
+	eventually(t, 5*time.Second, "the session to close", func() bool { return ts.Get(s.Tab) == nil })
+	got, err := ts.Reopen(s.Tab, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := got.Tab.Record.ID
+	if l := srv.lookImprover(s.Tab); !l.Open || l.ID != now || now == s.Tab {
+		t.Fatalf("%+v, reopened as %s", l, now)
+	}
+	ts.mu.Lock()
+	ts.tabs[now].tab.Record.Claude = &claude.Session{State: claude.Done}
+	ts.mu.Unlock()
+	srv.closeImprover(s.Tab)
+	eventually(t, 5*time.Second, "the reopened session to close", func() bool { return ts.Get(now) == nil })
+}
+
 func TestImproveCommitsHandEdits(t *testing.T) {
 	srv, _, _, _ := improveServer(t)
 	old := commitEvery
