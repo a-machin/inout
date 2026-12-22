@@ -82,6 +82,7 @@ type plugin struct {
 	// Held while the picker and badges are read and sent, and guarding
 	// the fields after it.
 	refreshMu sync.Mutex
+	notes     notesfile.Lister  // under refreshMu
 	rows      []row             // the picker's rows as last sent
 	askRowsAt []row             // the Asks list's rows as last sent
 	askNoteAt string            // and the note after its title
@@ -642,7 +643,7 @@ func (p *plugin) refresh() {
 	}
 	var all []found
 	for _, project := range projects {
-		notes, err := notesfile.List(notesDir(project))
+		notes, err := p.notes.List(notesDir(project))
 		if err != nil {
 			p.log.Printf("reading the notes in %s: %v", project, err)
 		}
