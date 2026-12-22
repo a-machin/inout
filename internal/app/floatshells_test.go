@@ -101,7 +101,7 @@ func TestNewShellGoesToTheOpenFloat(t *testing.T) {
 			wantShell(t, h, name+", it came", c.scope, "s1")
 			wantKeyTo(t, h, name, "s1")
 			wantOn(t, h, "pa", "a1", name)
-			if title := scopeTitle(h); !strings.Contains(title, " › zsh ─") {
+			if title := scopeTitle(h); !strings.Contains(title, " › zsh ") {
 				t.Errorf("%s, %s: the title is %q", name, c.key, title)
 			}
 		}

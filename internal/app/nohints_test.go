@@ -140,7 +140,7 @@ func (b drawnBox) edgeText() []string {
 // onEdges is all there is on a box's edges beside its title: the key that goes
 // to what needs A from anywhere, the palette's vim mode, and when a side view
 // is from.
-var onEdges = []string{"^⇧g what needs you", "normal", "from the agent, 14:02"}
+var onEdges = []string{"^⇧g what needs you", "normal", "from the agent, 14:02", "×"}
 
 // hintsAbove are the hints drawn in the window above the bottom bar: any of
 // hints, any hintKeys, and anything on a box's edge but onEdges. but is what's

@@ -2,13 +2,13 @@
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││> send the ready answers with s                                                                                                  │
 │ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││                                                                                                                                 │
 │ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││⏺ I'll write the failing test first.                                                                                             │
-╰───────────────╭ Global › Main harness ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-╭ PROJECTS ─────│ 1 ✳ Main harness    ^space │> what's everyone waiting on?                                                                                                            │               │
-│▎1 ✳ Main harne│ 2 🔔 Notifications    ^b N │                                                                                                                                         │               │
-│ ⌂ Top level   │                            │⏺ Two sessions need you:                                                                                                                 │               │
-│ ▾ inout       │ SHELLS                     │                                                                                                                                         │               │
-│   2 InOut     │ + New shell                │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.                                                                   │               │
-│▎  3 Decisions │                            │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.                                                                    │               │
+╰───────────────╭ Global › Main harness │ Decisions revamp ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── × ╮               │
+╭ PROJECTS ─────│                            │> what's everyone waiting on?                                                                                                            │               │
+│▎1 ✳ Main harne│ 1 ✳ Main harness    ^space │                                                                                                                                         │               │
+│ ⌂ Top level   │ 2 🔔 Notifications    ^b N │⏺ Two sessions need you:                                                                                                                 │               │
+│ ▾ inout       │                            │                                                                                                                                         │               │
+│   2 InOut     │ SHELLS                     │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.                                                                   │               │
+│▎  3 Decisions │ + New shell                │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.                                                                    │               │
 │   4 InOut plug│                            │                                                                                                                                         │               │
 │   5 InOut rede│                            │  Eleven others are working and don't need anything.                                                                                     │               │
 │ ▾ control-plan│                            │                                                                                                                                         │               │
