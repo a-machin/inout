@@ -471,13 +471,30 @@ func (m *Model) typingTick() tea.Cmd {
 // pluginFloatWaits reports whether the space or panel msg, which a plugin opens
 // by itself, or the shell an agent goes to, is to wait: A is typing in InOut,
 // in the float that's open or in the session with none, or is on the way
-// somewhere, or to a tab of a float that's still to come. From a plugin's own float its keys are commands, so one it opens
-// for them doesn't wait for the typing.
+// somewhere, or to a tab of a float that's still to come. From a plugin's own float or strip its keys are commands, so
+// what it opens for them was asked for and doesn't wait for the typing.
 func (m *Model) pluginFloatWaits(msg protocol.Message) bool {
 	if m.typing() || m.awaiting || m.onTheWay() || m.scopeComing() {
 		return true
 	}
+	if p, ok := m.dockPanel(); ok && m.dockKeys() && p.Plugin == m.pluginOpening(msg) {
+		return false
+	}
 	return m.midSentence() && (m.pluginUp() == "" || m.pluginUp() != m.pluginAsking(msg))
+}
+
+// pluginOpening is the plugin whose space or panel msg opens: what pluginAsking
+// says, but for a space over a session, where msg names the session and the
+// space.
+func (m *Model) pluginOpening(msg protocol.Message) string {
+	if msg.Type != protocol.TypeOpenSpace {
+		return m.pluginAsking(msg)
+	}
+	i := slices.IndexFunc(m.plugins.Spaces, func(sp protocol.PluginSpace) bool { return sp.ID == msg.Space })
+	if i < 0 {
+		return ""
+	}
+	return m.plugins.Spaces[i].Plugin
 }
 
 // pluginUp is the plugin whose float is open, "" for none.
