@@ -260,7 +260,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "no projects", open: topLevel(BlockProjects), bar: noProjects},
 		{name: "a project's list", open: focused(BlockList), bar: session},
 		{name: "a session being renamed", open: focused(BlockList, "r"), bar: "⏎ save · esc cancel"},
-		{name: "the top level's list", open: topLevel(BlockList), bar: "⏎ open · x close · r rename · m move · j/k switch · esc back"},
+		{name: "the top level's list", open: topLevel(BlockList), bar: "⏎ open · space peek · x close · r rename · m move · j/k switch · esc back"},
 		{name: "Everything's lists", open: func(t *testing.T) *harness { return with(everythingWindow(t), BlockList) }, bar: session, but: session5J1},
 		{name: "the Session block", open: focused(BlockSession), bar: "⏎ open · o record · x close · k back to list · esc terminal"},
 		{name: "search", open: func(t *testing.T) *harness { return searchFrom(t, "t1", BlockList) }, bar: "⏎ go · tab next group · esc clear", but: session5J1},

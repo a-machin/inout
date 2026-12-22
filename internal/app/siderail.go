@@ -15,8 +15,8 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // slidOut is the column drawn over the rest of sh, the layout without one:
