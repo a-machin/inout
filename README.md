@@ -128,7 +128,11 @@ A session you've scrolled back stays where it is while you use the view beside i
 
 The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Looking here focuses nothing and marks nothing read.
 
-`h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it. `ctrl+shift+n` and `ctrl+shift+p` walk on from the page's row in Everything's lists, which column 2 changes to.
+`h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it.
+
+Along the bottom are the sessions that closed last, newest first, and your Asks, three to five of each. `tab` goes to the closed sessions, then the Asks, then back to the cards. The arrows move there too, and `enter` or a click resumes a closed session in its own project, goes to an open Ask or opens an earlier one again. For anything older, use the palette, or the prefix then `A` for every Ask. A window too short for a card as well leaves them out.
+
+`ctrl+shift+n` and `ctrl+shift+p` walk on from the page's row in Everything's lists, which column 2 changes to.
 
 ### Catch me up
 

@@ -157,3 +157,39 @@ func TestReopenAHarnessConversation(t *testing.T) {
 		t.Fatalf("opened %+v", r)
 	}
 }
+
+func TestRecentSessions(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	closed := func(id, session string, at int64, change func(*store.TabRecord)) {
+		r := store.TabRecord{ID: id, Name: id, Renamed: true, Kind: "claude", Cwd: dir, ClaudeSession: session, ProjectID: "p1"}
+		change(&r)
+		ts.record.Closed(store.TabEntry{At: at, Record: r})
+	}
+	as := func(*store.TabRecord) {}
+	now := time.Now().UnixMilli()
+	closed("old", "s1", now-5000, as)
+	closed("new", "s2", now-1000, as)
+	closed("ask", "s3", now-900, func(r *store.TabRecord) { r.OpenedBy = &store.Opener{Plugin: "notes"} })
+	closed("harness", "s4", now-800, func(r *store.TabRecord) { r.Role = roles.Harness })
+	closed("shell", "", now-700, func(r *store.TabRecord) { r.Kind = "shell" })
+	open := mustNew(t, ts, "claude", dir, "Open one")
+	closed("again", ts.Get(open).Record.ClaudeSession, now-600, as)
+
+	names := func() []string { return foundNames(protocol.Message{Found: srv.findSessions("", "recent")}) }
+	if got := names(); !slices.Equal(got, []string{"new", "old"}) {
+		t.Fatalf("recent: %v", got)
+	}
+	if f := srv.findSessions("", "recent")[0]; f.Closed != "new" || f.Session != "s2" || f.ProjectID != "p1" || f.At != now-1000 || f.Tab != "" {
+		t.Errorf("%+v", f)
+	}
+	for i := range recentMax + 3 {
+		closed(fmt.Sprintf("m%d", i), fmt.Sprintf("t%d", i), now+int64(i), as)
+	}
+	if got := names(); len(got) != recentMax || got[0] != fmt.Sprintf("m%d", recentMax+2) {
+		t.Errorf("the newest %d: %v", recentMax, got)
+	}
+}

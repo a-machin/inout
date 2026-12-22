@@ -186,6 +186,9 @@ const (
 // kind "" both. An open one found only by name is left out, as the palette
 // lists those itself.
 func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
+	if kind == "recent" {
+		return s.recentSessions()
+	}
 	q := said.Words(text)
 	if q.Empty() && kind != "closed" {
 		return nil
@@ -288,6 +291,38 @@ func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
 	var out []protocol.FoundSession
 	for _, c := range all[:min(len(all), foundMax)] {
 		out = append(out, c.found)
+	}
+	return out
+}
+
+// recentMax is more than the overview has room for.
+const recentMax = 8
+
+// recentSessions is the Claude sessions that closed last, newest first: not
+// the Asks, which have their own list, nor a harness, which InOut starts
+// afresh. One that's open again, or on its way back, isn't closed.
+func (s *Server) recentSessions() []protocol.FoundSession {
+	open := map[string]bool{}
+	for _, tab := range s.tabs.Listed() {
+		open[tab.Record.Conversation()] = true
+	}
+	var closed []store.TabEntry
+	for _, e := range s.tabs.record.Conversations() {
+		r := e.Record
+		ask := r.OpenedBy != nil && r.OpenedBy.Plugin == "notes"
+		if e.Event == store.TabClosed && !open[r.Conversation()] && r.Role != roles.Harness && !ask && !ownKind(r) {
+			closed = append(closed, e)
+		}
+	}
+	slices.SortStableFunc(closed, func(a, b store.TabEntry) int { return int(b.At - a.At) })
+	var out []protocol.FoundSession
+	for _, e := range closed[:min(len(closed), recentMax)] {
+		r := e.Record
+		f := protocol.FoundSession{Closed: r.ID, Session: r.Conversation(), Name: r.Name, Key: r.Key, Title: r.Title, ProjectID: r.ProjectID, At: e.At}
+		if r.Role != "" {
+			f.RoleLabel = s.roleLabel(r.Role).label
+		}
+		out = append(out, f)
 	}
 	return out
 }
