@@ -192,6 +192,10 @@ func (ts *Tabs) restart(e *entry, tm *term.Term, program int, next func(store.Ta
 	p := &pendingRestart{exited: make(chan struct{}), done: make(chan error, 1)}
 	ts.mu.Lock()
 	id := e.tab.Record.ID
+	if ts.closed {
+		ts.mu.Unlock()
+		return "", errStopping
+	}
 	if ts.tabs[id] != e || e.tab.Term != tm || e.restart != nil {
 		ts.mu.Unlock()
 		return "", errors.New("the tab changed while it was being reloaded")
@@ -202,7 +206,9 @@ func (ts *Tabs) restart(e *entry, tm *term.Term, program int, next func(store.Ta
 		return "", errors.New("the tab was used meanwhile")
 	}
 	e.restart, e.hungUp = p, true
+	e.tab.Record.Replacing = true
 	ts.mu.Unlock()
+	ts.markDirty()
 	tm.Close()
 	killAfter := restartKillAfter
 	go func() {
@@ -285,6 +291,11 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	errClosed := errors.New("the tab was closed while it was being restarted")
 	ts.mu.Lock()
 	e := ts.tabs[id]
+	if e != nil && e.restart == nil && e.tab.Record.Replacing {
+		// The server that hung it up stopped before it exited.
+		e.hungUp = true
+		e.restart = &pendingRestart{exited: make(chan struct{}), done: make(chan error, 1), rec: restartRecord(cloneRecord(e.tab.Record))}
+	}
 	if e == nil || e.restart == nil || e.restart.taken {
 		ts.mu.Unlock()
 		return nil, false
@@ -397,7 +408,7 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 	case rec.Resume != "":
 		session = rec.Resume
 	}
-	rec.Resume, rec.Asleep = "", false
+	rec.Resume, rec.Asleep, rec.Waking, rec.Replacing = "", false, false, false
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session

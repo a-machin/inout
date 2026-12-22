@@ -187,7 +187,7 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	facts := s.wakeFactsOf(r.ID)
 	facts.Shown = s.shownInWindow(r.ID)
 	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
-	if facts.Waking || mayWake(r, p, r.ProjectID, facts) != nil {
+	if facts.Sleeping || r.Waking || mayWake(r, p, r.ProjectID, facts) != nil {
 		return false
 	}
 	if r.Asleep {
@@ -219,7 +219,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
-		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft {
+		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) || s.asksHowToResume(r.ID) {
 			release()
 			return
 		}
@@ -270,7 +270,10 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 // typed for one stop.
 func (s *Server) claimStart(tab string) bool {
 	claimed := false
-	s.setWakeFact(tab, func(f *wakeFacts) { claimed, f.Starting = !f.Starting, true })
+	s.setWakeFact(tab, func(f *wakeFacts) {
+		claimed = !f.Starting && !f.Sleeping
+		f.Starting = f.Starting || claimed
+	})
 	return claimed
 }
 
@@ -310,6 +313,11 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 	}
 	if e.Name == "UserPromptSubmit" {
 		s.drafting(tab, false)
+		s.tabs.update(tab, func(r *store.TabRecord) bool {
+			was := r.Replacing // it outlived a hangup, and is in use
+			r.Replacing = false
+			return was
+		})
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
 		if stateChanged && now != claude.Done {

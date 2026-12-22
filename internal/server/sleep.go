@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,12 +29,13 @@ import (
 // a sleeping tab to wake it, so going past one doesn't.
 const (
 	sleepEvery   = 5 * time.Minute
-	ownWorkAfter = 10 * time.Minute
+	ownWorkAfter = time.Minute
 	glance       = 300 * time.Millisecond
 )
 
-// asleepArgv is the program a sleeping session's tab runs: it only waits.
-var asleepArgv = []string{"/bin/sh", "-c", `printf 'Asleep since it sat idle. It starts again when you open it.\r\n'; exec tail -f /dev/null`}
+// asleepArgv is the program a sleeping session's tab runs: it only waits,
+// whatever is typed.
+var asleepArgv = []string{"/bin/sh", "-c", `trap '' INT QUIT TSTP; stty -echo; printf 'Asleep since it sat idle. It starts again when you open it.\r\n'; exec tail -f /dev/null`}
 
 // awakeArgv is the program a session waking up runs. A var so tests can run
 // one that isn't Claude.
@@ -66,16 +69,7 @@ func (s *Server) sleepIdle(now time.Time) []string {
 	if after <= 0 {
 		return nil
 	}
-	tabs := s.tabs.List()
-	over := map[string]bool{} // tabs with something open over them
-	for _, t := range tabs {
-		over[t.Record.FloatOf], over[t.Record.PanelOf] = true, true
-	}
-	called := s.calledFor()
-	idle := slices.DeleteFunc(slices.Clone(tabs), func(t *Tab) bool {
-		id := t.Record.ID
-		return over[id] || called[id] || !sleepable(t, now, after) || s.mainOf(t.Record.ProjectID) == id
-	})
+	idle := slices.DeleteFunc(s.tabs.List(), func(t *Tab) bool { return !s.maySleep(t, now, after) })
 	if len(idle) == 0 {
 		return nil
 	}
@@ -87,20 +81,30 @@ func (s *Server) sleepIdle(now time.Time) []string {
 	var slept []string
 	for _, t := range idle {
 		id, c := t.Record.ID, t.Record.Claude
-		if startedBySession(procs, c.PID) || s.setsTimers(c.Transcript) || s.shownInWindow(id) {
+		if startedBySession(procs, c.PID) || s.setsTimers(c.Transcript) {
 			continue
 		}
+		// Those before it can have taken minutes, so look again.
+		t = s.tabs.Get(id)
+		if t == nil || !s.maySleep(t, now, after) || !s.claimSleep(id) {
+			continue
+		}
+		c = t.Record.Claude
 		err := s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
-			if r.Draft || r.Claude == nil || r.Claude.PID != c.PID || r.Claude.State != c.State || !r.Claude.Since.Equal(c.Since) {
+			if r.Draft || r.Claude == nil || !reflect.DeepEqual(*r.Claude, *c) {
 				return store.TabRecord{} // it was used meanwhile
 			}
 			return asleepRecord(r)
 		})
+		s.setWakeFact(id, func(f *wakeFacts) { f.Sleeping = false })
+		if errors.Is(err, errStopping) {
+			return slept
+		}
 		if err != nil {
 			log.Printf("server: couldn't put tab %s to sleep: %v", id, err)
-			continue
+		} else {
+			slept = append(slept, id)
 		}
-		slept = append(slept, id)
 		// What came while its Claude was ending found it not yet asleep.
 		s.wakeIfShown(id)
 		if s.deliveries.hasVisible(id) {
@@ -111,17 +115,40 @@ func (s *Server) sleepIdle(now time.Time) []string {
 	return slept
 }
 
+// claimSleep keeps anything from being typed into tab id while its Claude
+// is ended, and reports false when something already is on its way.
+func (s *Server) claimSleep(id string) bool {
+	claimed := false
+	s.setWakeFact(id, func(f *wakeFacts) {
+		claimed = !f.Starting && !f.Sleeping && !f.Rousing && !f.Settling
+		f.Sleeping = f.Sleeping || claimed
+	})
+	return claimed
+}
+
+// maySleep reports whether t has sat idle for at least after at now, with
+// nothing that keeps it awake but what it may be running (see sleepIdle).
+func (s *Server) maySleep(t *Tab, now time.Time, after time.Duration) bool {
+	id := t.Record.ID
+	if !sleepable(t, now, after) || s.mainOf(t.Record.ProjectID) == id || s.calledFor()[id] || s.shownInWindow(id) || s.asksHowToResume(id) || menuKeys.MatchString(s.lowest(id)) {
+		return false
+	}
+	return !slices.ContainsFunc(s.tabs.List(), func(o *Tab) bool { return o.Record.FloatOf == id || o.Record.PanelOf == id })
+}
+
 // sleepable reports whether t, as far as its record says, is a session that
 // has sat idle for at least after, with nothing waiting on Ash.
 func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 	r, c := t.Record, t.Record.Claude
 	switch {
-	case r.Kind != "claude" || c == nil || r.Asleep || r.Closing:
+	case r.Kind != "claude" || c == nil || r.Asleep || r.Waking || r.Closing:
 		return false
 	case !r.InBar() || r.Role == roles.Harness || r.Key == "main":
 		return false
-	case c.State != claude.Done && c.State != "" || c.Look != "" || r.Draft:
-		return false // no state is one resumed after a restart and not used since
+	case c.Switched || !firstConversation(r):
+		return false
+	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || r.Draft:
+		return false
 	case c.ID == "" || c.PID == 0 || c.PID != t.Term.ProgramPID():
 		return false // none, or one started by hand in a shell
 	case now.Sub(c.Since) < after || now.Sub(t.LastOutput) < after:
@@ -131,21 +158,45 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// firstConversation reports whether r's Claude is in the conversation it was
+// started with. After a /clear it isn't, and what it ran in the background
+// or set to wake it before that may go on, with nothing in its transcript to
+// say so. Its state, none, is then no sign that it is idle either: one with
+// no state in its first conversation was resumed and not used since.
+func firstConversation(r store.TabRecord) bool {
+	for i, a := range r.Argv[:max(len(r.Argv)-1, 0)] {
+		if (a == "--resume" || a == "--session-id") && r.Argv[i+1] == r.Claude.ID {
+			return true
+		}
+	}
+	return false
+}
+
 // asleepRecord is r with the waiting program in place of its Claude. Its
 // Claude keeps its state (done, or none), in no process.
 func asleepRecord(r store.TabRecord) store.TabRecord {
 	c := *r.Claude
 	c.PID = 0
 	r.Claude, r.ClaudeSession = &c, c.ID
-	r.Argv, r.Cwd, r.Modes, r.Asleep = asleepArgv, usableDir(r.Cwd), store.Modes{}, true
+	r.Argv, r.Cwd, r.Modes, r.Asleep, r.Replacing = asleepArgv, usableDir(r.Cwd), store.Modes{}, true, false
 	return r
 }
 
 // awakeRecord is r, asleep, resuming its conversation. One that was done
 // still is, so a post can be typed into it once its Claude is up.
 func awakeRecord(r store.TabRecord) store.TabRecord {
-	r.Argv, r.Cwd, r.Modes, r.Asleep = awakeArgv(r), usableDir(r.Cwd), store.Modes{}, false
+	r.Argv, r.Cwd, r.Modes, r.Asleep, r.Waking = awakeArgv(r), usableDir(r.Cwd), store.Modes{}, false, true
 	return r
+}
+
+// up reports whether tab id can be typed into: it isn't asleep, going to
+// sleep, or waking with its Claude not at its prompt yet.
+func (s *Server) up(id string) bool {
+	if s.wakeFactsOf(id).Sleeping {
+		return false
+	}
+	t := s.tabs.Get(id)
+	return t == nil || !t.Record.Asleep && !t.Record.Waking
 }
 
 // wakeAsleep starts the Claude of tab id again if it is asleep, away from
@@ -155,19 +206,19 @@ func (s *Server) wakeAsleep(id string) {
 		return
 	}
 	claimed := false
-	s.setWakeFact(id, func(f *wakeFacts) { claimed, f.Waking = !f.Waking, true })
+	s.setWakeFact(id, func(f *wakeFacts) { claimed, f.Rousing = !f.Rousing, true })
 	if !claimed {
 		return
 	}
 	go func() {
+		defer s.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
 		var err error
-		for range 20 { // a reload of the tab may be under way
+		for range 90 { // a reload of the tab may be under way
 			if t := s.tabs.Get(id); t == nil || !t.Record.Asleep {
-				err = nil
-				break
+				return
 			}
 			if err = s.tabs.Renew(id, awakeRecord); err == nil {
-				s.flagResumeQuestion(id)
+				go s.flagResumeQuestion(id)
 				return
 			}
 			select {
@@ -176,10 +227,7 @@ func (s *Server) wakeAsleep(id string) {
 			case <-time.After(500 * time.Millisecond):
 			}
 		}
-		if err != nil {
-			log.Printf("server: couldn't wake tab %s: %v", id, err)
-		}
-		s.setWakeFact(id, func(f *wakeFacts) { f.Waking = false })
+		log.Printf("server: couldn't wake tab %s: %v", id, err)
 	}()
 }
 
@@ -196,17 +244,32 @@ func (s *Server) wakeIfShown(id string) {
 	})
 }
 
+// lowest is the last lines on tab id's screen that aren't blank, where
+// Claude puts its questions and menus.
+func (s *Server) lowest(id string) string {
+	t := s.tabs.Get(id)
+	if t == nil {
+		return ""
+	}
+	lines, _, _ := t.Term.Screen()
+	for i := range lines {
+		lines[i] = ansi.Strip(lines[i])
+	}
+	lines = slices.DeleteFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "" })
+	return strings.Join(lines[max(len(lines)-15, 0):], "\n")
+}
+
 // asksHowToResume reports whether tab id shows Claude's own question about
 // resuming an old, long conversation. Text typed then would answer it.
 func (s *Server) asksHowToResume(id string) bool {
-	t := s.tabs.Get(id)
-	if t == nil {
-		return false
-	}
-	lines, _, _ := t.Term.Screen()
-	text := ansi.Strip(strings.Join(lines, "\n"))
-	return strings.Contains(text, "Resume from summary") || strings.Contains(text, "Resume this conversation?")
+	text := s.lowest(id)
+	return strings.Contains(text, "Resume from summary") && strings.Contains(text, "Resume full session") ||
+		strings.Contains(text, "Resume this conversation?")
 }
+
+// menuKeys is how Claude's menus and questions say which keys they take. No
+// hook tells of one Ash opened himself (/model, say).
+var menuKeys = regexp.MustCompile(`(?i)\b(esc|escape) to (cancel|exit|close|go back|dismiss)|\benter to (confirm|select|submit|continue)`)
 
 // flagResumeQuestion watches tab id, just woken, for that question and flags
 // the tab if it comes up, as only Ash can answer it.
@@ -223,7 +286,7 @@ func (s *Server) flagResumeQuestion(id string) {
 			}
 			return
 		}
-		if !s.wakeFactsOf(id).Waking {
+		if s.up(id) {
 			return
 		}
 	}
@@ -233,10 +296,16 @@ func (s *Server) flagResumeQuestion(id string) {
 // was woken says it is up. Once its screen has settled, it is given the post
 // that woke it.
 func (s *Server) awoken(tab string) {
-	if !s.wakeFactsOf(tab).Waking {
+	if t := s.tabs.Get(tab); t == nil || !t.Record.Waking {
+		return
+	}
+	claimed := false
+	s.setWakeFact(tab, func(f *wakeFacts) { claimed, f.Settling = !f.Settling, true })
+	if !claimed {
 		return
 	}
 	go func() {
+		defer s.setWakeFact(tab, func(f *wakeFacts) { f.Settling = false })
 		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) || s.asksHowToResume(tab); {
 			select {
 			case <-s.done:
@@ -247,7 +316,11 @@ func (s *Server) awoken(tab string) {
 				break
 			}
 		}
-		s.setWakeFact(tab, func(f *wakeFacts) { f.Waking = false })
+		s.tabs.update(tab, func(r *store.TabRecord) bool {
+			was := r.Waking
+			r.Waking = false
+			return was
+		})
 		if !s.shownInWindow(tab) {
 			s.wakeWaiting(tab)
 		}

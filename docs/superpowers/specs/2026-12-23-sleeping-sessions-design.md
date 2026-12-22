@@ -17,13 +17,23 @@ It wakes, with `claude --resume` as its role again, when:
 
 ## What never sleeps
 
-- a session that's working, waiting on you, flagged, or blocked on a decision
+- a session that's working, waiting on you, blocked on a decision, or flagged and not prompted since, whether or not you've seen the flag
 - one a window shows, or with something half typed in it
+- one with a menu or question of Claude's own on screen, such as `/model` or how to resume
 - the harness and every project's main agent, as cards and posts go to them
 - one with a float open
-- one with a process under it that it started itself (more than ten minutes after it started, `inout`'s own aside)
+- one with a process under it that it started itself (more than a minute after its Claude started, `inout`'s own aside)
 - one whose transcript shows it ever set a timer or a watch (`ScheduleWakeup`, `CronCreate`, `Monitor`, a `watch` tool), as those end with the process
+- one whose Claude has moved to another conversation (`/clear`, `/resume`), as what it left running or scheduled in the one before isn't in its transcript
 - one whose conversation isn't on disk, or whose Claude was started by hand in a shell
+
+A session resumed after a restart and not used since has no state from its hooks. It counts as idle from when the server last saw its screen change.
+
+## Part way through
+
+- **InOut stops while a session is going to sleep.** The tab is marked before its Claude is told to end, and the next server starts it again, awake. A reload cut short the same way comes back too.
+- **A post comes while its Claude is ending.** Nothing is typed into it. Once it's asleep the post wakes it.
+- **InOut stops while a session is waking.** That it's waking is saved with the tab, so the next server types the post once its Claude is up.
 
 ## What it costs
 

@@ -1473,7 +1473,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	}
 	ts.update(id, func(r *store.TabRecord) bool {
 		changed := false
-		if name != "" && !r.Renamed && r.Name != name {
+		if name != "" && !r.Renamed && !r.Asleep && r.Name != name {
 			r.Name, changed = name, true
 		}
 		if cwd != "" && r.Cwd != cwd {
@@ -1844,7 +1844,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Draft = false // what was half typed went with the old program
-			r.Asleep = rec.Asleep
+			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, false
 		}
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match

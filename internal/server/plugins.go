@@ -211,7 +211,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
-	s.awoken(tab)
+	if e.Name != "" {
+		s.awoken(tab)
+	}
 	s.sideSessionEnded(tab, e)
 	if rec.PanelOf != "" {
 		return
@@ -664,8 +666,8 @@ func (s *Server) registerPluginMethods() {
 		if _, err := s.touch("send-tab", call.From, p.Tab); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
-		if !s.typeInto(p.Tab, p.Text, p.Enter) {
-			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: notTakingInput}
+		if err := s.typeInto(p.Tab, p.Text, p.Enter); err != nil {
+			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
 		return nil, nil
 	}

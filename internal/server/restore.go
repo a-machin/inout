@@ -561,7 +561,10 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	if _, err := os.Stat(exit); err == nil {
 		gone := readExit(exit)
 		os.Remove(exit)
-		return nil, rec, false, false, gone
+		if !rec.Replacing {
+			return nil, rec, false, false, gone
+		}
+		reopen = true // InOut ended it, to start its program again
 	}
 	if rec.PanelOf != "" {
 		// A panel isn't brought back once its program has gone: it starts
@@ -662,7 +665,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	if rec.Asleep && rec.Claude != nil && ts.hasConversation(rec) {
 		return asleepRecord(rec), false
 	}
-	rec.Asleep = false
+	rec.Asleep, rec.Waking, rec.Replacing = false, false, false
 	if rec.Kind == "shell" && rec.Resume != "" {
 		rec.Kind, rec.ClaudeSession = "claude", rec.Resume
 	}

@@ -383,12 +383,8 @@ func (s *Server) registerMCPCalls() {
 		if _, err := s.touch("send-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
-		if t := s.tabs.Get(a.ID); t != nil && t.Record.Asleep || s.wakeFactsOf(a.ID).Waking {
-			s.wakeAsleep(a.ID)
-			return nil, errAsleep
-		}
-		if !s.typeInto(a.ID, a.Text, a.Enter) {
-			return nil, errors.New(notTakingInput)
+		if err := s.typeInto(a.ID, a.Text, a.Enter); err != nil {
+			return nil, err
 		}
 		return "ok", nil
 	}
@@ -646,10 +642,14 @@ func (s *Server) homeName(id string) string {
 const notTakingInput = "the tab isn't taking input"
 
 // typeInto types text into tab id, pressing Enter after it if enter, through
-// the tab's input queue so it lands in order with A's keys. It reports
-// false when the tab isn't taking input.
-func (s *Server) typeInto(id, text string, enter bool) bool {
-	return s.input(id, "text from Claude", func(in *tabInput) {
+// the tab's input queue so it lands in order with A's keys. It fails when
+// the tab isn't taking input, or is asleep, which wakes it.
+func (s *Server) typeInto(id, text string, enter bool) error {
+	if !s.up(id) {
+		s.wakeAsleep(id)
+		return errAsleep
+	}
+	queued := s.input(id, "text from Claude", func(in *tabInput) {
 		in.withTerm(s, func(tm *term.Term) {
 			// Left there without enter, it's something not sent, as if A had typed it.
 			if text != "" || enter {
@@ -663,6 +663,10 @@ func (s *Server) typeInto(id, text string, enter bool) bool {
 			}
 		})
 	})
+	if !queued {
+		return errors.New(notTakingInput)
+	}
+	return nil
 }
 
 // callerRecord is the record of tab caller, which op has to come from.

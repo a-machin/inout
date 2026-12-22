@@ -56,6 +56,10 @@ type Session struct {
 	Look        string    `json:"look,omitempty"`
 	LookAt      time.Time `json:"lookAt,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
+	// Switched is its process having moved to another conversation (/clear,
+	// /resume). What it had running or set to wake it may go on from the one
+	// before, which this one's transcript doesn't say.
+	Switched bool `json:"switched,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
 }
 

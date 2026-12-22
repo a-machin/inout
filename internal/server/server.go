@@ -997,6 +997,14 @@ func (s *Server) handle(e Event) {
 	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" && t.Record.Kind != "notes" }) {
 		s.closeStraySpaces() // brought back after its plugin went
 	}
+	if e.Kind == EventAdded {
+		// One brought back asleep to a window already on it, or by a server
+		// that took over while it was waking.
+		s.wakeIfShown(e.Tab)
+		if t := s.tabs.Get(e.Tab); t != nil && t.Record.Claude != nil && t.Record.Claude.PID != 0 {
+			s.awoken(e.Tab)
+		}
+	}
 	if e.Kind == EventRemoved {
 		s.tabGone(e.Tab)
 		s.setWakeFact(e.Tab, func(f *wakeFacts) { f.Cleared, f.Quiet = clearedAt{}, 0 })

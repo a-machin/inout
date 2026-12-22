@@ -166,6 +166,9 @@ func (s *Server) unwatch(tab string, w *watcher) {
 	s.takeBackLocked(tab)
 	s.watchers.mu.Unlock()
 	s.backAfterClose(tab)
+	if s.deliveries.hasVisible(tab) {
+		s.wakeAsleep(tab) // it went to sleep before taking it
+	}
 }
 
 // unwatchClosed closes the watcher of tab, which has closed, and returns

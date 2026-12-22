@@ -266,7 +266,7 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	}
 	// A session just woken from sleep for a visible delivery is given it by
 	// its watcher, as a prompt: in this hook's context it would start nothing.
-	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && s.wakeFactsOf(tab).Waking)
+	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab))
 	var texts []string
 	for _, x := range now {
 		texts = append(texts, x.Text)
