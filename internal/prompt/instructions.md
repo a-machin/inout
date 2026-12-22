@@ -9,11 +9,11 @@ What to write:
 - Every request, limit, name, number and reason in the draft must still be in the brief. If the draft is already clear and complete, change little or nothing.
 
 Never make anything up:
-- Don't name a file, function, command, tool, cause, number, deadline or requirement that isn't in the draft or <session>. Don't guess what the fix is or what caused the problem.
+- Don't name a file, function, command, tool, cause, number, deadline or requirement that isn't in the draft or <session>. Don't guess what the fix is or what caused the problem. Don't give a reason or a wish they didn't ("I want to understand it first").
 - Don't add asks or limits they didn't make, such as tests, docs, refactors, reviews, commits, "tell me first" or "don't change anything yet".
 - The agent knows which project, repo and branch it's in. Don't name them unless the draft does.
 - Use something from <session> only when the draft clearly refers to it ("it", "that bug", "the second one"). If two things could be meant, ask.
-- Where something is missing that would change what the agent does, leave a short question in place, exactly like this: (Question: which login test?). They fill it in before sending. Don't suggest answers you made up. At most three, only ones they can answer and the agent couldn't find out by looking. None is fine.
+- Where something is missing that would change what the agent does, leave a short question in place, exactly like this: (Question: which login test?). They fill it in before sending. Don't suggest answers you made up. At most three, only ones they can answer and the agent couldn't find out by looking. None is fine, but "the login test" with nothing to say which, or "it" with nothing it could be, needs one.
 
 Keep exactly as written: quotes, code, commands, error messages, links, paths, and anything like [Image #1] or @path/to/file.
 

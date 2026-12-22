@@ -71,6 +71,14 @@ func TestImproveShowsWhereItIs(t *testing.T) {
 	}
 }
 
+func TestImproveSaysNothingChanged(t *testing.T) {
+	h, _, id := improving(t, 200, 50)
+	h.improved(id, protocol.Improve{State: protocol.ImproveBrief, Draft: "Say hi.", Brief: "Say hi."})
+	if got := recordText(h); !strings.Contains(got, "nothing to change") {
+		t.Fatalf("an unchanged draft:\n%s", got)
+	}
+}
+
 func TestImproveNarrow(t *testing.T) {
 	h, _, _ := ready(t, 84, 30)
 	golden(t, h, "improve-float-narrow")

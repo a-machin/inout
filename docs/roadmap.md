@@ -103,7 +103,7 @@ Second version, with the decisions plugin (A, 4 December, d40):
 
 After that:
 
-- *(new)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
+- *(new, done on 23 December, spec `docs/superpowers/specs/2026-12-23-improve-prompt-design.md`)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
 - *(new)* "Catch me up" on a session from its summary: what it's for, what's done, what it's waiting on and what changed since you last looked. It needs stage 4's session summaries.
 
 ## Stage 3: Finding your way around

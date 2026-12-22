@@ -29,11 +29,13 @@ So a Claude tab starts with `VISUAL` naming a small script of InOut's. The scrip
 3. The file is replaced by a rename, so Claude never reads half of one.
 4. Nothing is sent. InOut never presses enter.
 5. If Claude doesn't run the editor within 10 seconds (a permission question is up, say), the float says so. If the editor turns up late, it changes nothing.
-6. A Claude started before this build has no script. The float says to reload the tab, and `ctrl+g` isn't pressed, as that would open Ash's editor.
+6. If the stand-in crashes at any point, Claude keeps the draft, as it only loads the file of an editor that ended well. If the server restarts between the key and the editor asking, Ash's own editor opens on the draft.
+7. An enter within a second of the brief landing is taken for a second press of the one that took it, and isn't passed on. After that, enter sends it as usual.
+8. A Claude started before this build has no script. The float says to reload the tab, and `ctrl+g` isn't pressed, as that would open Ash's editor.
 
 ## The rewrite
 
-It runs as session records do: `claude -p` with no tools, safe mode, nothing saved, a JSON schema, its own process group, killed at the time limit or on esc. The model and the program are the notes plugin's settings. The runner moves out of `record` into `internal/oneshot`, which both use.
+It runs as session records do: `claude -p` with no tools, safe mode, nothing saved, a JSON schema, its own process group, killed at the time limit or on esc. The program is the notes plugin's setting. The model is always sonnet: tried on 11 made-up drafts, haiku added asks of its own ("tell me before changing it") and dropped the `5m` from a `/loop`, and sonnet did neither and took 4 to 8 seconds. The runner moves out of `record` into `internal/oneshot`, which both use.
 
 It's given the draft, what the session already shows (project, repo, branch, title, InOut's summary, the last few prompts and replies, with secrets removed) and `~/.claude/CLAUDE.md` for how Ash writes. It's told to keep Ash's words where they work, not to invent, and to leave a short `(Question: which test?)` where something is missing. The writing rules only matter for style, so they come marked as that.
 
@@ -46,7 +48,7 @@ Checked in code, not left to the model:
 
 ## The float
 
-A float over the session, medium size, in the usual frame. It opens at once, saying "Reading your draft…", then shows the draft with "Writing the brief…". When the brief comes, words that went are marked on the left and new ones on the right. In a narrow window the brief is above the draft. The arrows, `j`/`k` and the wheel scroll both sides.
+A float over the session, in the usual frame and size. It opens at once, saying "Reading your draft…", then shows the draft with "Writing the brief…". When the brief comes, words that went are marked on the left and new ones on the right. In a narrow window the brief is above the draft. The arrows, `j`/`k` and the wheel scroll both sides.
 
 - Enter does nothing until the brief has been up for 0.4 seconds, as with a yes/no, so an enter already on its way can't take one nobody has read.
 - The float closes once Claude has the brief, so what Ash types next goes after it.

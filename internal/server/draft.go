@@ -74,6 +74,8 @@ func (s *Server) pressEditor(ctx context.Context, tab string, d *draftSwap) (str
 		return "", errDraftGone
 	case !t.Term.Drafts():
 		return "", errDraftOld
+	case t.Record.Claude == nil: // starting, or asking whether to trust the folder
+		return "", errDraftNoBox
 	case !claudeAtPrompt(t):
 		return "", errDraftGone
 	case inShellMode(t.Term):

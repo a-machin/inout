@@ -299,7 +299,10 @@ func (f *improveFloat) parts(m *Model, w int) (top, body, foot []string) {
 		foot = append([]string{""}, foot...)
 	}
 
-	if f.step == improveReading || f.draft == "" {
+	if f.draft == "" { // nothing to show but how it's going
+		if f.step == improveStuck {
+			return nil, foot[1:], nil
+		}
 		return nil, []string{wait}, foot
 	}
 	brief := func(w int) []string {
@@ -348,6 +351,9 @@ func (f *improveFloat) View(m *Model, w, h int) string {
 	var note []string
 	if n := f.questions(); n > 0 {
 		note = append(note, plural(n, "question")+" to fill in")
+	}
+	if f.step == improveReady && f.brief == f.draft {
+		note = append(note, "nothing to change")
 	}
 	if more > 0 {
 		note = append(note, "↓ "+strconv.Itoa(more)+" more")
