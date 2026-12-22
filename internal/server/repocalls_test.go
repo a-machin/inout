@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -84,6 +85,9 @@ func TestRepoHomeCreateMarksAProject(t *testing.T) {
 	if h, _ := srv.work.HomeOf(repo); h.ID != p.ID {
 		t.Fatalf("home %+v", h)
 	}
+	if h, _ := srv.work.HomeOf(repo); h.Repo != repo {
+		t.Fatalf("its stored repo is %q, want the one it is the home of", h.Repo)
+	}
 	if r := ts.Get(ids["main"]).Record; r.Role != "planner" {
 		t.Fatalf("its main agent is now a %s", r.Role)
 	}
@@ -91,17 +95,31 @@ func TestRepoHomeCreateMarksAProject(t *testing.T) {
 
 // What repo-home-create refuses changes nothing.
 func TestRepoHomeCreateRefuses(t *testing.T) {
-	srv, ts, ids, _, _ := harnessServer(t, "main")
+	srv, ts, ids, dir, _ := harnessServer(t, "main")
 	repo, other := gitRepo(t, "app"), gitRepo(t, "other")
 	home, plain, old := mustCreate(t, srv, "Home"), mustCreate(t, srv, filepath.Base(repo)), mustCreate(t, srv, "Old")
 	must(t, srv.work.SetHome(home.ID, other))
 	must(t, srv.work.Archive(old.ID))
+	kept := gitRepo(t, "kept")
+	must(t, srv.work.SetHome(mustCreate(t, srv, "Kept").ID, kept))
+	must(t, srv.work.Archive("kept"))
+	mustCreate(t, srv, "Weekly")
+	no := false
+	standingEntries(ts, settings.StandingProject{Name: "weekly", Home: &no})
+	float, err := ownedShell(ts, ids["harness"], dir)
+	must(t, err)
+	ids["float"] = float.Record.ID
 	inProject(ts, ids["main"], plain.ID, "planner", "main", "app")
 	for _, tc := range []struct {
 		caller string
 		args   map[string]any
 		fail   string
 	}{
+		{"float", map[string]any{"repo": repo}, "only the harness can make a repo's home"},
+		{"harness", map[string]any{"repo": kept, "project": plain.ID}, `"Kept" is the home of ` + kept + " and is archived, so restore it"},
+		{"harness", map[string]any{"repo": kept, "name": "New"}, `"Kept" is the home of ` + kept + " and is archived, so restore it"},
+		{"harness", map[string]any{"repo": repo, "project": "weekly"}, `"Weekly" is never a repo's home`},
+		{"harness", map[string]any{"repo": repo, "name": "weekly"}, `a project is already called "Weekly"`},
 		{"main", map[string]any{"repo": repo}, "only the harness can make a repo's home"},
 		{"harness", map[string]any{}, "needs a repo"},
 		{"harness", map[string]any{"repo": t.TempDir()}, "isn't in a git repo"},
@@ -117,8 +135,8 @@ func TestRepoHomeCreateRefuses(t *testing.T) {
 			t.Errorf("%v from %s failed with %q, want %q", tc.args, tc.caller, fail, tc.fail)
 		}
 	}
-	if n := len(srv.work.List()); n != 3 {
-		t.Fatalf("refusals left %d projects, want 3", n)
+	if n := len(srv.work.List()); n != 5 {
+		t.Fatalf("refusals left %d projects, want 5", n)
 	}
 	if p, ok := srv.work.HomeOf(repo); ok {
 		t.Fatalf("a refusal made %+v a home", p)
@@ -151,7 +169,7 @@ func repoWorld(t *testing.T) (*Server, *Tabs, map[string]string, string) {
 // agent and sessions, and can name one. Another repo's project, one in no
 // repo and an archived one are refused, whatever its own repo is set to.
 func TestProjectStatusOfARepo(t *testing.T) {
-	srv, ts, ids, _ := repoWorld(t)
+	srv, ts, ids, dir := repoWorld(t)
 	withState(ts, ids["onework"], "s1", claude.NeedsYou)
 	var got projectStatus
 	opAnswer(t, srv, "project-status", ids["homemain"], nil, &got)
@@ -169,12 +187,11 @@ func TestProjectStatusOfARepo(t *testing.T) {
 		t.Fatalf("One by name %+v", named)
 	}
 
-	// Its own repo set elsewhere doesn't take it there.
-	if _, fail := opCallAny(t, srv, "project-set-repo", ids["homemain"], map[string]any{"repo": gitRepo(t, "other")}); fail != "" {
-		t.Fatal(fail)
-	}
+	// Its own repo stored as another doesn't take it there.
+	must(t, srv.work.SetRepo("home", "/other"))
+	opAnswer(t, srv, "project-status", ids["homemain"], map[string]any{"project": "one"}, &named)
 	for _, project := range []string{"other", "loose", "nope"} {
-		if _, fail := opCall(t, srv, "project-status", ids["homemain"], map[string]any{"project": project}); fail != "a repo's main agent can read only its own repo's projects" {
+		if _, fail := opCall(t, srv, "project-status", ids["homemain"], map[string]any{"project": project}); fail != "a repo's main agent can read only its own repo's open projects, by the ids in repoProjects" {
 			t.Errorf("status of %s failed with %q", project, fail)
 		}
 	}
@@ -185,7 +202,10 @@ func TestProjectStatusOfARepo(t *testing.T) {
 
 	// No one else gains anything: not a session of the home, nor another
 	// project's main agent, whose own status has no repo part.
-	for _, who := range []string{"homework", "onemain"} {
+	float, err := ownedShell(ts, ids["homemain"], dir)
+	must(t, err)
+	ids["float"] = float.Record.ID
+	for _, who := range []string{"homework", "onemain", "float"} {
 		if _, fail := opCall(t, srv, "project-status", ids[who], map[string]any{"project": "home"}); fail == "" {
 			t.Errorf("%s read Home's status", who)
 		}
@@ -229,7 +249,7 @@ func TestRepoMemory(t *testing.T) {
 	}
 	for who, want := range map[string]string{
 		"othermain": "/other has no home project, so it has no memory",
-		"loose":     "this project isn't in a repo",
+		"loose":     "this project isn't known to be in a repo",
 		"top":       "this tab isn't in a project",
 	} {
 		if _, fail := opCall(t, srv, "repo-memory", ids[who], nil); !strings.Contains(fail, want) {
@@ -247,6 +267,18 @@ func TestRepoMemory(t *testing.T) {
 func TestWhoamiGivesTheRepoHome(t *testing.T) {
 	srv, ts, ids, dir := repoWorld(t)
 	want := &repoHome{Repo: "/r", Project: "home", Name: "Home", Main: ids["homemain"]}
+	// A memory with nothing in it isn't worth a session's time, so whoami
+	// says to read it only once it has something.
+	path := filepath.Join(paths.ProjectDir("home"), "memory.md")
+	for text, says := range map[string]bool{newRepoMemory: false, "## For good\n- Tests first.\n": true} {
+		must(t, os.WriteFile(path, []byte(text), 0o600))
+		var me listedTab
+		opAnswer(t, srv, "whoami", ids["onework"], nil, &me)
+		if strings.Contains(me.RepoHome.Memory, "repo_memory") != says {
+			t.Errorf("with memory %q whoami says %q", text, me.RepoHome.Memory)
+		}
+	}
+	must(t, os.Remove(path))
 	float, err := ownedShell(ts, ids["onework"], dir)
 	must(t, err)
 	ids["float"] = float.Record.ID
@@ -291,6 +323,64 @@ func TestProjectsListGivesHomes(t *testing.T) {
 	for _, p := range list {
 		if want := map[string]string{"home": "/r"}[p.ID]; p.Home != want {
 			t.Errorf("%s's home is %q, want %q", p.ID, p.Home, want)
+		}
+	}
+}
+
+// standingEntries makes list the standing projects in ts's settings.
+func standingEntries(ts *Tabs, list ...settings.StandingProject) {
+	cfg := ts.cfg()
+	cfg.StandingProjects = list
+	ts.setSettings(cfg)
+}
+
+// Two calls at once make one home, not a home and a stray project.
+func TestRepoHomeCreateTwiceAtOnce(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t)
+	raw, err := json.Marshal(map[string]any{"repo": gitRepo(t, "app")})
+	must(t, err)
+	replies := make(chan protocol.Message, 4)
+	for range cap(replies) {
+		go func() {
+			replies <- srv.call(protocol.Message{Type: protocol.TypeCall, Op: "repo-home-create", Caller: ids["harness"], Args: raw})
+		}()
+	}
+	first := <-replies
+	for range cap(replies) - 1 {
+		if r := <-replies; r.Error != "" || string(r.Data) != string(first.Data) {
+			t.Errorf("answered %s, %q, and before that %s, %q", r.Data, r.Error, first.Data, first.Error)
+		}
+	}
+	if n := len(srv.work.List()); n != 1 {
+		t.Fatalf("%d projects, want 1", n)
+	}
+}
+
+// A standing home's main agent that was closed comes back as its entry in
+// settings says, not in the repo role.
+func TestRepoHomeCreateReopensAsItsEntrySays(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t)
+	repo := gitRepo(t, "app")
+	sub := filepath.Join(repo, "sub")
+	must(t, os.MkdirAll(sub, 0o700))
+	p := mustCreate(t, srv, "App")
+	must(t, srv.work.SetHome(p.ID, repo))
+	standingEntries(ts, settings.StandingProject{Name: "app", Cwd: sub, Role: "writer"})
+	var got repoHomeCreated
+	opAnswer(t, srv, "repo-home-create", ids["harness"], map[string]any{"repo": repo}, &got)
+	if r := ts.Get(got.Tab).Record; r.Role != "writer" || r.Cwd != sub {
+		t.Fatalf("its main agent is a %s in %s, want a writer in %s", r.Role, r.Cwd, sub)
+	}
+}
+
+// A home's repo isn't changed by project-set-repo, by anyone: it would be
+// filed under a repo it isn't the home of.
+func TestProjectSetRepoLeavesAHome(t *testing.T) {
+	srv, _, ids, _ := repoWorld(t)
+	for who, repo := range map[string]string{"homemain": gitRepo(t, "other"), "harness": ""} {
+		_, fail := opCallAny(t, srv, "project-set-repo", ids[who], map[string]any{"project": "home", "repo": repo})
+		if fail != `"Home" is the home of /r, so its repo stays that` {
+			t.Errorf("%s setting it to %q failed with %q", who, repo, fail)
 		}
 	}
 }

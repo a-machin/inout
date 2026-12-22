@@ -135,6 +135,14 @@ func TestEnsureStandingLeavesWhatIsThere(t *testing.T) {
 	if tabs := mainTabs(ts, p.ID); len(tabs) != 1 || tabs[0].Record.Role != "standing" {
 		t.Fatalf("main tabs %+v, want the standing one it had", tabs)
 	}
+	// A checkout that has been moved: the entry's new place is its home.
+	if err := os.Rename(repo, repo+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	srv.ensureStanding([]settings.StandingProject{{Name: "App", Cwd: other}})
+	if p, _ = srv.work.Get(p.ID); p.Home != other || p.Repo != other {
+		t.Fatalf("after the repo moved its home is %q and repo %q, want %q", p.Home, p.Repo, other)
+	}
 	if got := memoryOf(p.ID); got != "mine" {
 		t.Fatalf("memory.md is now %q", got)
 	}

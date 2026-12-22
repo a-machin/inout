@@ -30,12 +30,15 @@ import (
 const newRepoMemory = "# Repo memory\n\n## For good\n\n## For now\n"
 
 // repoHome is a repo's home as whoami gives it: the project's id and name,
-// and its main agent's tab ("" while it has none).
+// and its main agent's tab ("" while it has none). Memory says how to read
+// what is remembered about the repo, once anything is: every role runs
+// whoami when it starts.
 type repoHome struct {
 	Repo    string `json:"repo"`
 	Project string `json:"project"`
 	Name    string `json:"name"`
 	Main    string `json:"main,omitempty"`
+	Memory  string `json:"memory,omitempty"`
 }
 
 // repoHomeCreated is repo-home-create's answer: the repo's folder, its home
@@ -51,7 +54,7 @@ type repoHomeCreated struct {
 // it is in none or e says no (Home false). A repo that has a home keeps it,
 // even while that project is archived.
 func (s *Server) homeFor(e settings.StandingProject) string {
-	if e.Cwd == "" || e.Home != nil && !*e.Home {
+	if e.Cwd == "" || neverHome(e) {
 		return ""
 	}
 	repo, answered := repos.Root(e.Cwd)
@@ -61,20 +64,41 @@ func (s *Server) homeFor(e settings.StandingProject) string {
 		}
 		return ""
 	}
-	if slices.ContainsFunc(s.work.List(), func(p work.Project) bool { return p.Home == repo }) {
+	if _, ok := s.anyHomeOf(repo); ok {
 		return ""
 	}
 	return repo
 }
 
-// makeHome makes p the home of repo, with an empty memory when it has none,
-// and gives p as it is now.
+// neverHome reports whether e says its project never becomes a repo's home.
+func neverHome(e settings.StandingProject) bool { return e.Home != nil && !*e.Home }
+
+// anyHomeOf is repo's home, an archived one included (live ones first, as
+// List gives them).
+func (s *Server) anyHomeOf(repo string) (work.Project, bool) {
+	list := s.work.List()
+	i := slices.IndexFunc(list, func(p work.Project) bool { return p.Home == repo })
+	if i < 0 {
+		return work.Project{}, false
+	}
+	return list[i], true
+}
+
+// makeHome makes p the home of repo and stores that as its repo, so the
+// window lists it there too, with an empty memory when it has none, and
+// gives p as it is now. Held under homeMu.
 func (s *Server) makeHome(p work.Project, repo string) (work.Project, error) {
 	if p.Home != repo {
 		if err := s.work.SetHome(p.ID, repo); err != nil {
 			return p, err
 		}
 		p.Home = repo
+	}
+	if p.Repo != repo {
+		if err := s.work.SetRepo(p.ID, repo); err != nil {
+			return p, err
+		}
+		p.Repo, p.LastRepo = repo, ""
 	}
 	f, err := os.OpenFile(repoMemoryFile(p.ID), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, fs.ErrExist) {
@@ -99,9 +123,8 @@ func (s *Server) registerRepoCalls() {
 }
 
 // repoHomeCreate is repo-home-create: the harness makes a project a repo's
-// home, one named or a new one, and opens its main agent when it has none.
-// A repo that has a home keeps it. Everything is checked before anything is
-// made.
+// home, one named or a new one, and opens its main agent when it has none, as
+// its entry in A's settings says when it's a standing project.
 func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Repo    string `json:"repo"`
@@ -130,46 +153,19 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	p, found := s.work.HomeOf(repo)
-	if named != "" {
-		n, ok := s.work.Get(named)
-		if !ok {
-			n, ok = s.work.FindByName(named)
-		}
-		switch {
-		case !ok:
-			return nil, fmt.Errorf("no project %q", named)
-		case found && n.ID != p.ID:
-			return nil, fmt.Errorf("%q is already the home of %s", p.Name, repo)
-		case n.Archived:
-			return nil, fmt.Errorf("%q is archived", n.Name)
-		case n.Home != "" && n.Home != repo:
-			return nil, fmt.Errorf("%q is already the home of %s", n.Name, n.Home)
-		}
-		p, found = n, true
-	}
-	if _, err := startableRole(repoRole); err != nil {
+	p, err := s.chooseHome(repo, named, name)
+	if err != nil {
 		return nil, err
 	}
-	if !found {
-		if name == "" {
-			name = filepath.Base(repo)
-		}
-		if other, ok := s.work.FindByName(name); ok && !other.Archived {
-			return nil, fmt.Errorf("a project is already called %q: name it in project to make it the home, or give the new one another name", other.Name)
-		}
-		if p, err = s.work.Create(name, "", time.Now()); err != nil {
-			return nil, err
-		}
-		// Chosen, so it stays under its repo while it has no tabs.
-		if err := s.work.SetRepo(p.ID, repo); err != nil {
-			return nil, err
-		}
+	s.resendTabs() // its repo may be a different one now
+	e, ok := s.standingEntry(p.Name)
+	if !ok {
+		e = settings.StandingProject{Name: p.Name}
 	}
-	if p, err = s.makeHome(p, repo); err != nil {
-		return nil, err
+	if e.Cwd == "" || !isFolder(e.Cwd) {
+		e.Cwd = repo
 	}
-	tab, err := s.ensureMain(p, settings.StandingProject{Name: p.Name, Cwd: repo})
+	tab, err := s.ensureMain(p, e)
 	if err != nil {
 		return nil, fmt.Errorf("%s is the home of %s but its main agent couldn't be started: %w", p.ID, repo, err)
 	}
@@ -177,6 +173,55 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 		tab = s.tabs.mainID(p.ID)
 	}
 	return repoHomeCreated{Repo: repo, Project: p.ID, Tab: tab}, nil
+}
+
+// chooseHome is repo's home: the one it has, else the project named (an id
+// or a name) or a new one called name (the repo's folder when ""), made its
+// home. It refuses before anything is made.
+func (s *Server) chooseHome(repo, named, name string) (work.Project, error) {
+	s.homeMu.Lock()
+	defer s.homeMu.Unlock()
+	var none work.Project
+	p, found := s.anyHomeOf(repo)
+	if found && p.Archived {
+		return none, fmt.Errorf("%q is the home of %s and is archived, so restore it", p.Name, repo)
+	}
+	if named != "" {
+		n, ok := s.work.Get(named)
+		if !ok {
+			n, ok = s.work.FindByName(named)
+		}
+		switch {
+		case !ok:
+			return none, fmt.Errorf("no project %q", named)
+		case found && n.ID != p.ID:
+			return none, fmt.Errorf("%q is already the home of %s", p.Name, repo)
+		case n.Archived:
+			return none, fmt.Errorf("%q is archived", n.Name)
+		case n.Home != "" && n.Home != repo && isFolder(n.Home):
+			return none, fmt.Errorf("%q is already the home of %s", n.Name, n.Home)
+		}
+		if e, ok := s.standingEntry(n.Name); ok && neverHome(e) {
+			return none, fmt.Errorf("%q is never a repo's home: its entry in settings.json says so", n.Name)
+		}
+		p, found = n, true
+	}
+	if _, err := startableRole(repoRole); err != nil {
+		return none, err
+	}
+	if !found {
+		if name == "" {
+			name = filepath.Base(repo)
+		}
+		if other, ok := s.work.FindByName(name); ok && !other.Archived {
+			return none, fmt.Errorf("a project is already called %q: name it in project to make it the home, or give the new one another name", other.Name)
+		}
+		var err error
+		if p, err = s.work.Create(name, "", time.Now()); err != nil {
+			return none, err
+		}
+	}
+	return s.makeHome(p, repo)
 }
 
 // repoMemory is repo-memory: the memory of the repo that the caller's
@@ -192,7 +237,7 @@ func (s *Server) repoMemory(caller string, _ json.RawMessage) (any, error) {
 	}
 	repo := repoOfProject(p, s.tabs.List())
 	if repo == "" {
-		return nil, errors.New("this project isn't in a repo that InOut knows of, so there's no memory for it")
+		return nil, errors.New("this project isn't known to be in a repo, so there's no memory for it (just after a restart that can take a few seconds, so try once more)")
 	}
 	home, ok := s.work.HomeOf(repo)
 	if !ok {
@@ -227,7 +272,12 @@ func (s *Server) repoHomeOf(r store.TabRecord) *repoHome {
 	if !ok {
 		return nil
 	}
-	return &repoHome{Repo: repo, Project: home.ID, Name: home.Name, Main: s.mainOf(home.ID)}
+	h := &repoHome{Repo: repo, Project: home.ID, Name: home.Name, Main: s.mainOf(home.ID)}
+	if b, err := os.ReadFile(repoMemoryFile(home.ID)); err == nil && r.ProjectID != "" &&
+		strings.TrimSpace(string(b)) != strings.TrimSpace(newRepoMemory) && strings.TrimSpace(string(b)) != "" {
+		h.Memory = "there's something in it: read it with repo_memory before you start"
+	}
+	return h
 }
 
 // repoStatus is home's status with those of its repo's other projects, as
@@ -238,7 +288,7 @@ func (s *Server) repoStatus(home work.Project, named string, now time.Time) (any
 	if named != "" && named != home.ID {
 		i := slices.IndexFunc(list, func(p work.Project) bool { return p.ID == named })
 		if i < 0 {
-			return nil, errors.New("a repo's main agent can read only its own repo's projects")
+			return nil, errors.New("a repo's main agent can read only its own repo's open projects, by the ids in repoProjects")
 		}
 		return s.projectStatus(list[i], now), nil
 	}

@@ -189,7 +189,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	defer cancel()
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
-	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state.",
+	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state, and the repo's home project with its main agent when it has one (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
 	add(m, s, "list_tabs", "Every tab, in every InOut project and the top level, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
 		func(noArgs) (string, any) { return "list", nil })
@@ -244,7 +244,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
-	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user and whether it is archived.",
+	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })

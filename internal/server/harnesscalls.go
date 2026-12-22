@@ -322,6 +322,9 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	if p.Home != "" {
+		return nil, fmt.Errorf("%q is the home of %s, so its repo stays that", p.Name, p.Home)
+	}
 	repo := strings.TrimSpace(a.Repo)
 	if repo != "" {
 		if repo, err = s.resolveRepo(repo); err != nil {

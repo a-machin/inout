@@ -1,6 +1,8 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -32,51 +34,85 @@ func (s *Server) ensureStanding(list []settings.StandingProject) {
 		return
 	}
 	for _, e := range list {
-		name := strings.TrimSpace(e.Name)
-		if name == "" {
-			log.Printf("server: standing project %q: it needs a name", e.Name)
-			continue
+		if err := s.ensureStandingOne(e); err != nil {
+			log.Printf("server: standing project %q: %v", strings.TrimSpace(e.Name), err)
 		}
-		if e.Cwd != "" {
-			e.Cwd = expandHome(e.Cwd)
-			if fi, err := os.Stat(e.Cwd); err != nil || !fi.IsDir() {
-				log.Printf("server: standing project %q: no folder %s", name, e.Cwd)
-				continue
-			}
+	}
+}
+
+// ensureStandingOne makes sure standing project e exists with a main agent.
+func (s *Server) ensureStandingOne(e settings.StandingProject) error {
+	name := strings.TrimSpace(e.Name)
+	if name == "" {
+		return errors.New("it needs a name")
+	}
+	if e.Cwd != "" {
+		e.Cwd = expandHome(e.Cwd)
+		if !isFolder(e.Cwd) {
+			return fmt.Errorf("no folder %s", e.Cwd)
 		}
-		p, ok := s.work.FindByName(name)
-		if ok && p.Archived {
-			log.Printf("server: standing project %q: archived, skipped", name)
-			continue
+	}
+	p, err := s.standingProject(name, e)
+	if err != nil {
+		return err
+	}
+	_, err = s.ensureMain(p, e)
+	return err
+}
+
+// standingProject is the project of standing entry e, called name, made
+// when there is none, and its repo's home when it should be.
+func (s *Server) standingProject(name string, e settings.StandingProject) (work.Project, error) {
+	s.homeMu.Lock()
+	defer s.homeMu.Unlock()
+	p, ok := s.work.FindByName(name)
+	if ok && p.Archived {
+		return p, errors.New("archived, skipped")
+	}
+	home := p.Home
+	if home == "" || !isFolder(home) {
+		// None yet, or its checkout has gone (the folder was renamed, say).
+		if repo := s.homeFor(e); repo != "" {
+			home = repo
 		}
-		home := p.Home
-		if home == "" {
-			home = s.homeFor(e)
+	}
+	// The role is checked before anything is made, so a bad one never
+	// leaves an empty project behind.
+	if _, err := startableRole(mainRole(e.Role, home)); err != nil {
+		return p, err
+	}
+	if !ok {
+		var err error
+		if p, err = s.work.Create(name, "", time.Now()); err != nil {
+			return p, err
 		}
-		// The role is checked before anything is made, so a bad one never
-		// leaves an empty project behind.
-		if _, err := startableRole(mainRole(e.Role, home)); err != nil {
-			log.Printf("server: standing project %q: %v", name, err)
-			continue
-		}
-		if !ok {
-			var err error
-			if p, err = s.work.Create(name, "", time.Now()); err != nil {
-				log.Printf("server: standing project %q: %v", name, err)
-				continue
-			}
-		}
-		if home != "" {
-			var err error
-			if p, err = s.makeHome(p, home); err != nil {
-				// It still gets its main agent, as any standing project does.
-				log.Printf("server: standing project %q: %v", name, err)
-			}
-		}
-		if _, err := s.ensureMain(p, e); err != nil {
+	}
+	if home != "" {
+		var err error
+		if p, err = s.makeHome(p, home); err != nil {
+			// It still gets its main agent, as any standing project does.
 			log.Printf("server: standing project %q: %v", name, err)
 		}
 	}
+	return p, nil
+}
+
+// standingEntry is the entry in A's settings for a project called name, its
+// folder in full.
+func (s *Server) standingEntry(name string) (settings.StandingProject, bool) {
+	for _, e := range s.tabs.cfg().StandingProjects {
+		if strings.EqualFold(strings.TrimSpace(e.Name), strings.TrimSpace(name)) {
+			e.Cwd = expandHome(e.Cwd)
+			return e, true
+		}
+	}
+	return settings.StandingProject{}, false
+}
+
+// isFolder reports whether path is a folder that's there.
+func isFolder(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
 }
 
 // ensureMain opens p's main agent from e when p has none, and gives its tab

@@ -6,9 +6,10 @@ A repo's home is the project with `work.Project.Home` set to the repo's main che
 
 ## Which project is a repo's home
 
-- At launch, a `standingProjects` entry whose `cwd` is in a git repo becomes that repo's home, if the repo has none and the project isn't already another repo's. A worktree counts as its main checkout. A repo that has a home keeps it, even while that project is archived, and an entry with `"home": false` never becomes one (Weekly improvements uses this). If git doesn't answer in time, it's logged and tried again next launch.
+- At launch, a `standingProjects` entry whose `cwd` is in a git repo becomes that repo's home, if the repo has none and the project isn't already another repo's. A worktree counts as its main checkout. A repo that has a home keeps it, even while that project is archived, and an entry with `"home": false` never becomes one (Weekly improvements uses this). A standing home whose checkout has gone (the folder was renamed) moves to the repo its `cwd` is in now. If git doesn't answer in time, it's logged and tried again next launch.
 - `repo_home_create {repo, project?, name?}`, for the harness only, when Ash asks. It marks the project named, or makes one called after the repo's folder (or `name`), and opens its main agent in the repo if it has none. Calling it again gives the same home, and reopens its main agent if that was closed.
-  - It refuses a different project when the repo has a home, an archived project, a project that is another repo's home, and a new name an open project already has.
+  - A standing project's main agent opens as its entry says (role, folder, prompt).
+  - It refuses a repo whose home is archived (restore it), a standing project with `"home": false`, a different project when the repo has a home, an archived project, a project that is another repo's home, and a new name an open project already has.
 - Nothing else makes a home, so no repo gets a running Claude by itself.
 
 ## Role
@@ -25,9 +26,9 @@ A repo's home is the project with `work.Project.Home` set to the repo's main che
 
 `project_status` from a home's main agent, with no project named, adds `repo` and `repoProjects`: each other live project of the repo with its main agent and tabs. It may also name one of them. Any other project is refused. Nothing about typing into, closing or reading tabs changes.
 
-Which repo a project is in is `repoOfProject`: a home's repo can't be changed with `project_set_repo`, so a main agent can't reach another repo that way.
+Which repo a project is in is `repoOfProject`: `project_set_repo` is refused for a home, so a main agent can't reach another repo that way.
 
-`whoami` adds `repoHome {repo, project, name, main}` when the repo has a home: the project's repo, or the tab's own at the top level. `projects_list` gives each project's `home`.
+`whoami` adds `repoHome {repo, project, name, main}` when the repo has a home: the project's repo, or the tab's own at the top level. Its `memory` line says to read the memory once there's something in it, as every role runs `whoami` when it starts. `projects_list` gives each project's `home`.
 
 ## Not doing
 
