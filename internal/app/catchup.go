@@ -139,7 +139,12 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	case "c":
 		if t, ok := m.tabInfo(id); ok {
-			return true, m.goToChanges(t.ProjectID)
+			from := &catchupBehind{page: p, tab: m.focused, scope: m.shell.scope}
+			cmd := m.goToChanges(t.ProjectID)
+			if f, ok := m.shell.float.(*changesFloat); ok {
+				f.from = from
+			}
+			return true, cmd
 		}
 	default:
 		return false, nil
@@ -189,6 +194,9 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 		return a.Now
 	case a.Summary != "":
 		return a.Summary
+	}
+	if p := cleanWhole(t.LastPrompt); p != "" {
+		return "\"" + p + "\"" // as the Session block has it
 	}
 	return "No summary yet"
 }

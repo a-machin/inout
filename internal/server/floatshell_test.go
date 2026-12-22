@@ -76,15 +76,15 @@ func wantKept(t *testing.T, ts *Tabs, after string, tabs ...string) {
 
 func TestFloatShellIsNotInTheBar(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	info := askShell(t, c, "sd-616", ids["b1"])
-	if !info.FloatShell || info.ProjectID != "sd-616" || info.FloatOf != "" || info.Kind != "shell" {
+	info := askShell(t, c, "ab-616", ids["b1"])
+	if !info.FloatShell || info.ProjectID != "ab-616" || info.FloatOf != "" || info.Kind != "shell" {
 		t.Fatalf("the window is told %+v", info)
 	}
 	r := ts.Get(info.ID).Record
 	if r.InBar() || !r.InFloat() || r.Emoji != "" {
 		t.Fatalf("record %+v", r)
 	}
-	if order := recordIDs(treeOrder(tabRecords(ts.List()), "sd-616")); slices.Contains(order, info.ID) {
+	if order := recordIDs(treeOrder(tabRecords(ts.List()), "ab-616")); slices.Contains(order, info.ID) {
 		t.Fatalf("the project's tabs %v have the shell", order)
 	}
 	var list []listedTab
@@ -93,15 +93,15 @@ func TestFloatShellIsNotInTheBar(t *testing.T) {
 		t.Fatal("list has the shell")
 	}
 	// It's always a new one.
-	if again := askShell(t, c, "sd-616", ids["b1"]); again.ID == info.ID {
+	if again := askShell(t, c, "ab-616", ids["b1"]); again.ID == info.ID {
 		t.Fatal("a second ask gave the first shell")
 	}
 }
 
 func TestFloatShellStartsInTheProjectFolder(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
-	info := askShell(t, c, "sd-616", ids["b1"])
-	want := realDir(paths.ProjectDir("sd-616"))
+	info := askShell(t, c, "ab-616", ids["b1"])
+	want := realDir(paths.ProjectDir("ab-616"))
 	eventually(t, 5*time.Second, "the shell to be in "+want, func() bool { return realDir(liveCwd(ts.Get(info.ID))) == want })
 }
 
@@ -121,7 +121,7 @@ func TestGlobalShellStartsInTheOpenTabsFolder(t *testing.T) {
 
 func TestFloatShellOutlivesTheMainAgent(t *testing.T) {
 	_, ts, ids, _ := projectWindow(t)
-	shell := floatShell(t, ts, "sd-616")
+	shell := floatShell(t, ts, "ab-616")
 	for _, name := range []string{"a2", "main"} {
 		ts.Close(ids[name])
 		eventually(t, 5*time.Second, name+" to close", func() bool { return ts.Get(ids[name]) == nil })
@@ -139,12 +139,12 @@ func TestGlobalShellOutlivesTheHarness(t *testing.T) {
 
 func TestArchivingClosesItsShells(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
-	its, others, global := floatShell(t, ts, "sd-616"), floatShell(t, ts, "sd-700"), floatShell(t, ts, "")
-	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "sd-616"})
+	its, others, global := floatShell(t, ts, "ab-616"), floatShell(t, ts, "ab-700"), floatShell(t, ts, "")
+	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "ab-616"})
 	eventually(t, 10*time.Second, "the project's tabs and shell to close", func() bool {
 		return ts.Get(ids["main"]) == nil && ts.Get(ids["a2"]) == nil && ts.Get(its) == nil
 	})
-	wantKept(t, ts, "archiving sd-616", others, global)
+	wantKept(t, ts, "archiving ab-616", others, global)
 }
 
 // A project archived while its shell and session are still to be brought back
@@ -155,14 +155,14 @@ func TestArchivingWhileAShellIsStillToComeBack(t *testing.T) {
 	shell := func(id, project string) store.TabRecord {
 		return store.TabRecord{ID: id, Kind: "shell", Cwd: os.TempDir(), ProjectID: project, FloatShell: true, Order: 9}
 	}
-	session := shell("session", "sd-616")
+	session := shell("session", "ab-616")
 	session.FloatShell = false
-	records := prepareStart(ts, []store.TabRecord{shell("its", "sd-616"), session, shell("others", "sd-700"), shell("global", "")})
-	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "sd-616"})
+	records := prepareStart(ts, []store.TabRecord{shell("its", "ab-616"), session, shell("others", "ab-700"), shell("global", "")})
+	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "ab-616"})
 	eventually(t, 10*time.Second, "the project's open tabs to close", func() bool { return ts.Get(ids["main"]) == nil && ts.Get(ids["a2"]) == nil })
 	ts.restore(records)
 	eventually(t, 10*time.Second, "its shell to close", func() bool { return ts.Get("its") == nil })
-	wantKept(t, ts, "archiving sd-616", "others", "global")
+	wantKept(t, ts, "archiving ab-616", "others", "global")
 	eventually(t, 10*time.Second, "the session to be in the closed tabs", func() bool {
 		return ts.Get("session") == nil &&
 			slices.ContainsFunc(ts.ClosedTabs(), func(c closedTab) bool { return c.Record.ID == "session" })
@@ -193,16 +193,16 @@ func TestStartClosesAnArchivedProjectsShell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"SD-616", "SD-700"} {
+	for _, name := range []string{"AB-616", "AB-700"} {
 		if _, err := ws.Create(name, "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := ws.Archive("sd-616"); err != nil {
+	if err := ws.Archive("ab-616"); err != nil {
 		t.Fatal(err)
 	}
 	first := newTabs(t)
-	its, others, global := floatShell(t, first, "sd-616"), floatShell(t, first, "sd-700"), floatShell(t, first, "")
+	its, others, global := floatShell(t, first, "ab-616"), floatShell(t, first, "ab-700"), floatShell(t, first, "")
 	pid := pidOf(first, its)
 	first.DetachAll()
 	_, next := startAgain(t)
@@ -215,7 +215,7 @@ func TestStartClosesAnArchivedProjectsShell(t *testing.T) {
 func TestStartKeepsTheShellsOfProjectsItCantRead(t *testing.T) {
 	setup(t)
 	first := newTabs(t)
-	shell := floatShell(t, first, "sd-616")
+	shell := floatShell(t, first, "ab-616")
 	pid := pidOf(first, shell)
 	first.DetachAll()
 	if err := os.WriteFile(paths.ProjectsFile(), []byte("not json"), 0o600); err != nil {
@@ -230,18 +230,18 @@ func TestStartKeepsTheShellsOfProjectsItCantRead(t *testing.T) {
 		t.Fatal("the shell isn't listed and running the program it was")
 	}
 	// A new one is still refused, as its project isn't there.
-	if _, err := next.NewFloatShell("sd-616", os.TempDir()); err == nil {
+	if _, err := next.NewFloatShell("ab-616", os.TempDir()); err == nil {
 		t.Fatal("a new shell opened for a project that isn't there")
 	}
 }
 
 func TestNewShellRefusedForAnArchivedProject(t *testing.T) {
 	srv, ts, _, c := projectWindow(t)
-	if err := srv.work.Archive("sd-700"); err != nil {
+	if err := srv.work.Archive("ab-700"); err != nil {
 		t.Fatal(err)
 	}
 	before := len(ts.List())
-	for _, project := range []string{"sd-700", "nope"} {
+	for _, project := range []string{"ab-700", "nope"} {
 		c.send(protocol.Message{Type: protocol.TypeNew, ID: "float-1", Kind: "shell", FloatShell: true, Project: project})
 		if m := c.next("an answer", func(m protocol.Message) bool { return m.ID == "float-1" }); m.Type != protocol.TypeError || m.Text == "" {
 			t.Fatalf("a shell of %s answered %+v", project, m)
@@ -252,12 +252,12 @@ func TestNewShellRefusedForAnArchivedProject(t *testing.T) {
 	}
 	// Archived while its program starts, it's closed again.
 	launchedHook(func(string) {
-		if err := srv.work.Archive("sd-616"); err != nil {
+		if err := srv.work.Archive("ab-616"); err != nil {
 			t.Error(err)
 		}
 	})
 	t.Cleanup(func() { addLaunched.Store(nil) })
-	if tab, err := ts.NewFloatShell("sd-616", os.TempDir()); err == nil {
+	if tab, err := ts.NewFloatShell("ab-616", os.TempDir()); err == nil {
 		t.Fatalf("archived as it started, it opened as %s", tab.Record.ID)
 	}
 	eventually(t, 5*time.Second, "the late shell to close", func() bool { return len(ts.List()) == before })
@@ -266,18 +266,18 @@ func TestNewShellRefusedForAnArchivedProject(t *testing.T) {
 func TestRestartKeepsFloatShells(t *testing.T) {
 	setup(t)
 	first := newTabs(t)
-	a, b := floatShell(t, first, "sd-616"), floatShell(t, first, "")
+	a, b := floatShell(t, first, "ab-616"), floatShell(t, first, "")
 	pids := map[string]int{a: pidOf(first, a), b: pidOf(first, b)}
 	first.DetachAll()
 	// One whose program was lost is started again.
 	records := append(saved(t), store.TabRecord{ID: "lost", Kind: "shell", Cwd: os.TempDir(), Argv: []string{"/bin/sh", "-l"},
-		ProjectID: "sd-616", FloatShell: true, Order: 9})
+		ProjectID: "ab-616", FloatShell: true, Order: 9})
 	next := newTabs(t)
 	Start(next, records)
 	if got := ids(next.List()); !slices.Equal(got, []string{a, b, "lost"}) {
 		t.Fatalf("listed %v, want %v", got, []string{a, b, "lost"})
 	}
-	for id, project := range map[string]string{a: "sd-616", b: "", "lost": "sd-616"} {
+	for id, project := range map[string]string{a: "ab-616", b: "", "lost": "ab-616"} {
 		r := next.Get(id).Record
 		if !r.FloatShell || r.ProjectID != project || !runs(next, id) {
 			t.Errorf("%s came back as %+v", id, r)
@@ -292,7 +292,7 @@ func TestRestartKeepsFloatShells(t *testing.T) {
 func oldShells() []store.TabRecord {
 	return []store.TabRecord{
 		{ID: "h", Kind: "claude", Role: roles.Harness, Order: 0},
-		{ID: "s", Kind: "claude", ProjectID: "sd-616", Pins: []store.Pin{{ID: "p1", Text: "x"}}, Order: 1},
+		{ID: "s", Kind: "claude", ProjectID: "ab-616", Pins: []store.Pin{{ID: "p1", Text: "x"}}, Order: 1},
 		{ID: "ofHarness", Kind: "shell", FloatOf: "h", Order: 2},
 		{ID: "ofSession", Kind: "claude", FloatOf: "s", Order: 3},
 		{ID: "ofGone", Kind: "shell", FloatOf: "gone", Order: 4},
@@ -306,7 +306,7 @@ func oldShells() []store.TabRecord {
 func newShells() []store.TabRecord {
 	want := oldShells()
 	want[2].FloatOf, want[2].FloatShell = "", true
-	want[3].FloatOf, want[3].FloatShell, want[3].ProjectID = "", true, "sd-616"
+	want[3].FloatOf, want[3].FloatShell, want[3].ProjectID = "", true, "ab-616"
 	want[4].FloatOf, want[4].FloatShell = "", true
 	return want
 }
@@ -395,7 +395,7 @@ func TestRestartPartWayThroughConverting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(first, owner.Record.ID, "sd-616", "", "", "")
+	inProject(first, owner.Record.ID, "ab-616", "", "", "")
 	pids := map[string]int{}
 	for range 3 {
 		id := shellOf(t, first, owner.Record.ID)
@@ -424,7 +424,7 @@ func TestRestartPartWayThroughConverting(t *testing.T) {
 	}
 	for id, pid := range pids {
 		tab := third.Get(id)
-		if tab == nil || !tab.Record.FloatShell || tab.Record.FloatOf != "" || tab.Record.ProjectID != "sd-616" {
+		if tab == nil || !tab.Record.FloatShell || tab.Record.FloatOf != "" || tab.Record.ProjectID != "ab-616" {
 			t.Fatalf("shell %s came back as %+v", id, tab)
 		}
 		if got := pidOf(third, id); got != pid || !isRunning(pid) {
@@ -461,7 +461,7 @@ func TestOlderBuildReadsTheRecords(t *testing.T) {
 			continue
 		}
 		shells++
-		if r.FloatOf != "" || r.PanelOf != "" || r.ID == "ofSession" && r.ProjectID != "sd-616" {
+		if r.FloatOf != "" || r.PanelOf != "" || r.ID == "ofSession" && r.ProjectID != "ab-616" {
 			t.Errorf("an older build reads %+v", r)
 		}
 	}
@@ -496,8 +496,8 @@ func gotoShell(t *testing.T, srv *Server, c *testClient, shell, project string, 
 func TestGotoAShellSendsItsFloat(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["b1"], 80, 24, ids["b1"])
-	c.inProjectNow("sd-700")
-	for _, project := range []string{"sd-616", ""} {
+	c.inProjectNow("ab-700")
+	for _, project := range []string{"ab-616", ""} {
 		shell := floatShell(t, ts, project)
 		gotoShell(t, srv, c, shell, project, func() {
 			if _, fail := opCall(t, srv, "goto", ids["main"], map[string]any{"id": shell}); fail != "" {
@@ -512,13 +512,13 @@ func TestGotoAShellSendsItsFloat(t *testing.T) {
 func TestReopeningGoesToTheShellWithItsClaude(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["b1"], 80, 24, ids["b1"])
-	c.inProjectNow("sd-700")
-	shell := floatShell(t, ts, "sd-616")
+	c.inProjectNow("ab-700")
+	shell := floatShell(t, ts, "ab-616")
 	withSession(ts, shell, "sess-x")
 	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Kind, r.ClaudeSession = "claude", "sess-x"; return true })
 	ts.Close(ids["a2"])
 	eventually(t, 5*time.Second, "a2 to close", func() bool { return ts.Get(ids["a2"]) == nil })
-	gotoShell(t, srv, c, shell, "sd-616", func() { c.send(protocol.Message{Type: protocol.TypeReopen, Tab: ids["a2"]}) })
+	gotoShell(t, srv, c, shell, "ab-616", func() { c.send(protocol.Message{Type: protocol.TypeReopen, Tab: ids["a2"]}) })
 }
 
 func TestFloatShellNewsIsItsOwn(t *testing.T) {
@@ -556,7 +556,7 @@ func TestFloatShellNewsIsItsOwn(t *testing.T) {
 
 func TestWhoamiInAFloatShell(t *testing.T) {
 	srv, ts, ids, _ := projectWindow(t)
-	shell := floatShell(t, ts, "sd-616")
+	shell := floatShell(t, ts, "ab-616")
 	withState(ts, shell, "s-shell", claude.Working)
 	withState(ts, ids["main"], "s-main", claude.Done)
 	raw, fail := rawCall(t, srv, "whoami", shell, nil)
@@ -567,7 +567,7 @@ func TestWhoamiInAFloatShell(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != shell || got.Project != "sd-616" || got.ProjectName != "SD-616" || got.Main != ids["main"] ||
+	if got.ID != shell || got.Project != "ab-616" || got.ProjectName != "AB-616" || got.Main != ids["main"] ||
 		got.State != "working" || got.Role != "" || got.Key != "" {
 		t.Fatalf("whoami %+v", got)
 	}
@@ -584,7 +584,7 @@ func TestWhoamiInAFloatShell(t *testing.T) {
 // it, as no tab of the list is the shell.
 func TestTabOpenedFromAFloatShell(t *testing.T) {
 	srv, ts, _, _ := projectWindow(t)
-	for _, project := range []string{"sd-616", ""} {
+	for _, project := range []string{"ab-616", ""} {
 		shell := floatShell(t, ts, project)
 		for _, under := range []bool{false, true} {
 			id, fail := opCall(t, srv, "new-tab", shell, map[string]any{"kind": "command", "argv": []string{"sleep", "60"}, "under": under})
@@ -602,11 +602,11 @@ func TestTabOpenedFromAFloatShell(t *testing.T) {
 // project, not at the top level.
 func TestNewTabWithOnlyAShellOpen(t *testing.T) {
 	srv, ts, _, c, _ := emptyProject(t, true)
-	shell := floatShell(t, ts, "sd-800")
+	shell := floatShell(t, ts, "ab-800")
 	c.over(srv, shell, "")
 	id := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "shell"})
-	if r := ts.Get(id).Record; r.ProjectID != "sd-800" || !r.InBar() {
-		t.Fatalf("opened %+v, want a tab of sd-800", r)
+	if r := ts.Get(id).Record; r.ProjectID != "ab-800" || !r.InBar() {
+		t.Fatalf("opened %+v, want a tab of ab-800", r)
 	}
 }
 
@@ -628,7 +628,7 @@ func TestNoFloatOverAFloatShell(t *testing.T) {
 
 func TestForumPostsNotGivenToAFloatShell(t *testing.T) {
 	srv, ts, dir := forumServer(t)
-	if _, err := srv.work.Create("SD-616", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	main, _ := sessionTab(t, ts, dir, "main", claude.Done)
@@ -844,7 +844,7 @@ func TestTextForAFloatShellsSessionGoesBack(t *testing.T) {
 // A file a shell's Claude offers is its stand-in's, where A is shown it.
 func TestOfferFromAFloatShell(t *testing.T) {
 	srv, ts, ids, _ := projectWindow(t)
-	shell := floatShell(t, ts, "sd-616")
+	shell := floatShell(t, ts, "ab-616")
 	file := filepath.Join(t.TempDir(), "plan.md")
 	if _, err := srv.offer(shell, file, 0); err != nil {
 		t.Fatal(err)
@@ -856,7 +856,7 @@ func TestOfferFromAFloatShell(t *testing.T) {
 
 func TestWaitingShellIsNamedToANewWindow(t *testing.T) {
 	srv, ts, ids, _ := projectWindow(t)
-	shell := floatShell(t, ts, "sd-616")
+	shell := floatShell(t, ts, "ab-616")
 	asks(t, ts, shell, "Which region?")
 	asks(t, ts, ids["b1"], "Later")
 	c := pipeClient(t, srv)

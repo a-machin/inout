@@ -11,10 +11,10 @@ import (
 // and asks for nothing.
 func TestPrefixFFromAnywhereInProject(t *testing.T) {
 	for _, on := range []string{"main", "1b1", "sh"} {
-		h := treeWindow(t, Options{}, "sd-616", on, treeTabs)
+		h := treeWindow(t, Options{}, "ab-616", on, treeTabs)
 		h.srv.take()
 		h.press("ctrl+b", "f")
-		if got := h.srv.last(t, protocol.TypeForum); got.Project != "sd-616" {
+		if got := h.srv.last(t, protocol.TypeForum); got.Project != "ab-616" {
 			t.Fatalf("from %s the prefix then f sent %+v", on, got)
 		}
 	}
@@ -30,10 +30,10 @@ func TestPrefixFFromAnywhereInProject(t *testing.T) {
 
 // The prefix then B goes to the project's board; the top level has none.
 func TestBoardKey(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "main", treeTabs)
+	h := treeWindow(t, Options{}, "ab-616", "main", treeTabs)
 	h.srv.take()
 	h.press("ctrl+b", "B")
-	if got := h.srv.last(t, protocol.TypeBoard); got.Project != "sd-616" {
+	if got := h.srv.last(t, protocol.TypeBoard); got.Project != "ab-616" {
 		t.Fatalf("the prefix then B sent %+v", got)
 	}
 

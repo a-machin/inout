@@ -33,6 +33,11 @@ func (m *Model) Selection() Selection {
 // Column 2 goes back to listing a project.
 func (m *Model) SelectProject(id string) tea.Cmd {
 	m.dropFloats()
+	return m.toProject(id)
+}
+
+// toProject is SelectProject with the open float left to the caller.
+func (m *Model) toProject(id string) tea.Cmd {
 	m.shell.scope = ScopeProject
 	if id == m.shell.view.home {
 		m.shell.view.project = "" // the home itself

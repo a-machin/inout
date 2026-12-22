@@ -235,9 +235,9 @@ func TestLookHelp(t *testing.T) {
 }
 
 func TestLookPaletteGrouped(t *testing.T) {
-	h := palWindow(t, "sd", "sd1c")
+	h := palWindow(t, "sd", "ab1c")
 	h.press("ctrl+alt+p")
-	typeText(h, "sd616")
+	typeText(h, "ab616")
 	golden(t, h, "palette-grouped")
 }
 

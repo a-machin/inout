@@ -82,7 +82,7 @@ func TestRecordFloat(t *testing.T) {
 		"PLAN · 3 of 5", "✓ 1 Box renders in the pane", "✓ 2 Enter sends, esc cancels", "✓ 3 Grows to 5 lines",
 		"◌ 4 Vim keys (now)", "5 Tests and handover",
 		"DECISIONS", "◆ 1 waiting",
-		"LINKS", "branch dr-textbox", "PR 412 open", "SD-1",
+		"LINKS", "branch dr-textbox", "PR 412 open", "AB-1",
 		"STARTED 09:40 · last prompt 2m ago",
 	}
 	if !strings.HasPrefix(got[0], "5K1 Text box · record") || strings.Contains(got[0], "close") {
@@ -143,8 +143,8 @@ func TestRecordFloatLinks(t *testing.T) {
 	openLinks(h, h.press("enter"))
 	openLinks(h, h.press("tab", "enter"))
 	h.press("shift+tab")
-	openLinks(h, clickRecord(h, "SD-1"))
-	if want := []string{"https://example.test/pull/412", "https://example.test/browse/SD-1", "https://example.test/browse/SD-1"}; !slices.Equal(*opened, want) {
+	openLinks(h, clickRecord(h, "AB-1"))
+	if want := []string{"https://example.test/pull/412", "https://example.test/browse/AB-1", "https://example.test/browse/AB-1"}; !slices.Equal(*opened, want) {
 		t.Errorf("opened %q, want %q", *opened, want)
 	}
 	if !recordUp(h) {
@@ -656,8 +656,8 @@ func TestRecordHasNoHints(t *testing.T) {
 	if want := []string{"tab", "⏎", "d", "y", "esc"}; !slices.Equal(keys, want) {
 		t.Errorf("hints %q, want %q", keys, want)
 	}
-	openLinks(h, clickRecord(h, "SD-1"))
-	if want := []string{"https://example.test/browse/SD-1"}; !slices.Equal(*opened, want) {
+	openLinks(h, clickRecord(h, "AB-1"))
+	if want := []string{"https://example.test/browse/AB-1"}; !slices.Equal(*opened, want) {
 		t.Errorf("a click opened %q, want %q", *opened, want)
 	}
 }

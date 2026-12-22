@@ -57,16 +57,16 @@ func TestNotificationsGolden(t *testing.T) {
 			}
 			h.tabs(projects, s01Tabs(), "1a1")
 			ago := func(d time.Duration) int64 { return col1Now.Add(-d).UnixMilli() }
-			h.m.reads = noteReads{Seen: ago(9 * time.Hour), Visited: map[string]int64{"sd616-1": ago(30 * time.Minute)}}
+			h.m.reads = noteReads{Seen: ago(9 * time.Hour), Visited: map[string]int64{"ab616-1": ago(30 * time.Minute)}}
 			h.m.notesAll = []protocol.Notification{
 				{At: ago(2 * time.Minute), Kind: protocol.NotifyNeedsYou, Tab: "5j1", Name: "5J1 Esc back to Claude", Text: "Allow?", Project: "dec"},
 				{At: ago(4 * time.Minute), Kind: protocol.NotifyForum, Text: "decision: one", Project: "dec"},
 				{At: ago(5 * time.Minute), Kind: protocol.NotifyForum, Text: "status: two", Project: "dec"},
 				{At: ago(6 * time.Minute), Kind: protocol.NotifyForum, Text: "note: three", Project: "dec"},
-				{At: ago(9 * time.Minute), Kind: protocol.NotifyLook, Tab: "r1", Name: "R1 release.sh", Text: "can't find the tag", Project: "paas"},
+				{At: ago(9 * time.Minute), Kind: protocol.NotifyLook, Tab: "r1", Name: "R1 release.sh", Text: "can't find the tag", Project: "book"},
 				{At: ago(12 * time.Minute), Kind: protocol.NotifyDone, Tab: "gen-1", Name: "gen", Text: "Claude has finished", Project: "gen"},
-				{At: ago(15 * time.Minute), Kind: protocol.NotifyPlugin, Plugin: "Decisions", Tab: "adr-1", Name: "adr", Text: "added a decision", Project: "adr"},
-				{At: ago(40 * time.Minute), Kind: protocol.NotifyDone, Tab: "sd616-1", Name: "sd616", Text: "Claude has finished", Project: "sd616"},
+				{At: ago(15 * time.Minute), Kind: protocol.NotifyPlugin, Plugin: "Decisions", Tab: "rfc-1", Name: "adr", Text: "added a decision", Project: "adr"},
+				{At: ago(40 * time.Minute), Kind: protocol.NotifyDone, Tab: "ab616-1", Name: "ab616", Text: "Claude has finished", Project: "ab616"},
 				{At: ago(50 * time.Minute), Kind: protocol.NotifyStarted, Tab: "1a1", Name: "1A1 Sending", Project: "dec"},
 			}
 			before, focus := h.m.Selection(), h.m.FocusedBlock()

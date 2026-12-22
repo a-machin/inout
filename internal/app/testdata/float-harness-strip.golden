@@ -6,21 +6,21 @@
 │ ⌂ Top ◌││ 1 ✳ Main harness    ^space │                                                                               │         │
 │        ││ 2 🔔 Notifications    ^b N │⏺ Two sessions need you:                                                       │         │
 │ InOu  ◌││                            │                                                                               │         │
-│▎DecR  ●││ SHELLS                     │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.         │         │
+│▎DecR  ●││ SHELLS                     │  - R1 release.sh (book-clue-dev catch-up) can't find the release tag.         │         │
 │ InOP  ◌││ + New shell                │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.          │         │
 │ InOR  ◌││                            │                                                                               │         │
 │        ││                            │  Eleven others are working and don't need anything.                           │         │
-│ S616  ◌││                            │                                                                               │         │
-│ A117  ◌││                            │> tell R1 the tag is v2.4.1                                                    │         │
-│ S478  ◌││                            │                                                                               │         │
+│ A616  ◌││                            │                                                                               │         │
+│ R117  ◌││                            │> tell R1 the tag is v2.4.1                                                    │         │
+│ A478  ◌││                            │                                                                               │         │
 │ DevE  ✓││                            │⏺ Sent. It has picked the release up again.                                    │         │
 │        ││                            │                                                                               │         │
 │ FacG  ◌││                            │────────────────────────────────────────                                       │         │
 │        ││                            │>                                                                              │         │
 │ Gene  ✓││                            │────────────────────────────────────────                                       │         │
-│ paaC  ✦││                            │                                                                               │         │
-│ S430  ✓││                            │                                                                               │         │
-│ S478  ✓││                            │                                                                               │         │
+│ booC  ✦││                            │                                                                               │         │
+│ A430  ✓││                            │                                                                               │         │
+│ A478  ✓││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │        ││                            │                                                                               │         │

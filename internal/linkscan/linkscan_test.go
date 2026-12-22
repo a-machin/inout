@@ -13,7 +13,7 @@ func TestFind(t *testing.T) {
 		in   string
 		want []Link
 	}{
-		{"github pr", "open https://github.com/totara/inout/pull/41.", []Link{{"https://github.com/totara/inout/pull/41", PR, 0}}},
+		{"github pr", "open https://github.com/example/inout/pull/41.", []Link{{"https://github.com/example/inout/pull/41", PR, 0}}},
 		{"paren url", "(see https://x.y/a).", []Link{{"https://x.y/a", Web, 0}}},
 		{"angle url", "<https://x.y>", []Link{{"https://x.y", Web, 0}}},
 		{"markdown link", "[t](https://x.y/a)", []Link{{"https://x.y/a", Web, 0}}},
@@ -61,7 +61,7 @@ func TestFindURLs(t *testing.T) {
 
 func TestClassifyPullRequestsOnAnyHost(t *testing.T) {
 	for url, want := range map[string]Kind{
-		"https://acme.ghe.com/acme/app/pull/114":         PR,
+		"https://acme.ghe.com/acme/app/pull/114":        PR,
 		"https://git.example.com/acme/app/pull/8/files": PR,
 		"https://git.example.com/acme/app/pull/new":     Web, // not a number
 		"https://git.example.com/acme/pull/8":           Web, // no repository
@@ -78,7 +78,7 @@ func TestShort(t *testing.T) {
 		l    Link
 		want string
 	}{
-		{Link{"https://github.com/totara/inout/pull/41", PR, 0}, "totara/inout #41"},
+		{Link{"https://github.com/example/inout/pull/41", PR, 0}, "example/inout #41"},
 		// GitHub Enterprise, on ghe.com or a company's own server.
 		{Link{"https://acme.ghe.com/acme/app/pull/114", PR, 0}, "acme/app #114"},
 		{Link{"https://git.example.com/acme/app/pull/8", PR, 0}, "acme/app #8"},

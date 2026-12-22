@@ -391,13 +391,13 @@ func TestNotesComeBackWithReopenOff(t *testing.T) {
 	dir := setup(t)
 	ts := newNotesTabs(t)
 	rec := store.TabRecord{ID: "gonenotes", Kind: "notes", Cwd: dir, Argv: []string{"/old/inout", "builtin", "notes", "notebook"},
-		ProjectID: "sd-616", Name: "Notes", Renamed: true, Space: projectNotesSpace}
+		ProjectID: "ab-616", Name: "Notes", Renamed: true, Space: projectNotesSpace}
 	Start(ts, []store.TabRecord{rec})
 	back := ts.Get(rec.ID)
 	if back == nil {
 		t.Fatalf("the notes weren't brought back; tab history %+v", ts.ClosedTabs())
 	}
-	if r := back.Record; r.Kind != "notes" || r.ProjectID != "sd-616" || !slices.Equal(r.Argv, asNotes(rec).Argv) {
+	if r := back.Record; r.Kind != "notes" || r.ProjectID != "ab-616" || !slices.Equal(r.Argv, asNotes(rec).Argv) {
 		t.Fatalf("brought back as %+v", r)
 	}
 }

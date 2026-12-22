@@ -16,8 +16,8 @@
 │ J K     step projects                         r    rename                                   │                        │
 │ o ⇧tab  switch, last                          X    clear notes                              │                        │
 │ ? ,     help, settings                        m    move to project                          │                        │
-│ d       detach                                < >  move up, down                            │                        │
-│ Q       quit                                  L    reload                                   │                        │
+│ d Q     detach, quit                          < >  move up, down                            │                        │
+│                                               L    reload                                   │                        │
 │                                               H    closed tabs                              │                        │
 │                                               u    reopen closed                            │                        │
 │                                               R    record                                   │                        │

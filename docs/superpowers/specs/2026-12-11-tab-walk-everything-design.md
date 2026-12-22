@@ -7,10 +7,10 @@ This document covers ctrl+shift+n/p walking every tab in every project, with pro
 The window's tabs, as the left list shows them:
 
 ```
-Top level                 Inside InOut            Inside SD-616
+Top level                 Inside InOut            Inside AB-616
 1 harness                 ‹ Back to top level     ‹ Back to top level
 ▸ InOut                   1 Forum                 1 Forum
-▸ SD-616                  2 main                  2 main
+▸ AB-616                  2 main                  2 main
 scratch                   3 1A1
 notes
 ```
@@ -24,14 +24,14 @@ ctrl+shift+n from the harness, one press per line:
 | 2 | InOut main | |
 | 3 | InOut 1A1 | |
 | 4 | Back (leaving InOut) | moves out to the top level, Home opens with InOut highlighted |
-| 5 | SD-616 row | moves into SD-616, onto its forum |
-| 6 | SD-616 main | |
-| 7 | Back (leaving SD-616) | top level, Home opens with SD-616 highlighted |
+| 5 | AB-616 row | moves into AB-616, onto its forum |
+| 6 | AB-616 main | |
+| 7 | Back (leaving AB-616) | top level, Home opens with AB-616 highlighted |
 | 8 | scratch | Home closes, onto scratch |
 | 9 | notes | |
 | 10 | harness | round to the start |
 
-ctrl+shift+p walks exactly the same list backwards, so it's always the reverse of ctrl+shift+n. From the SD-616 forum, ctrl+shift+p lands on Back, which is the row you can see above the forum.
+ctrl+shift+p walks exactly the same list backwards, so it's always the reverse of ctrl+shift+n. From the AB-616 forum, ctrl+shift+p lands on Back, which is the row you can see above the forum.
 
 The rules behind the table:
 
@@ -53,7 +53,7 @@ ctrl+shift+n/p do the same walk while the tab bar has the keyboard (today they'r
 
 ## Numbers (d137, d152)
 
-- At the top level, project rows get numbers in the left list: 1 harness, 2 InOut, 3 SD-616, 4 scratch, 5 notes. Pressing 2 goes into InOut, onto its forum. Inside a project nothing changes (Back has no number, 1 Forum, 2 main...).
+- At the top level, project rows get numbers in the left list: 1 harness, 2 InOut, 3 AB-616, 4 scratch, 5 notes. Pressing 2 goes into InOut, onto its forum. Inside a project nothing changes (Back has no number, 1 Forum, 2 main...).
 - Home shows the same numbers on project rows and top-level tab rows, and 1 to 9 on Home go there, as they do in the tab bar. Tabs inside a project have no number on Home.
 - list_tabs and whoami give each tab the number it has in its own list on screen, with its project's name beside it (1A1 is "3, InOut"). The one-long-list number goes. One function works out the numbering for the left list, Home, number keys and the tools, and a test checks the screen and list_tabs agree.
 
@@ -89,7 +89,7 @@ Outside the tab bar and Home, ctrl+shift+n/p go round the list the window is in,
 | Where the window is | ctrl+shift+n from the last row | What a stop does |
 | --- | --- | --- |
 | Inside InOut (Forum, main, 1A1) | 1A1 → Forum | goes to the tab |
-| Top level (harness, InOut, SD-616, scratch, notes) | notes → harness | a tab row goes to it; a project row goes into the project onto its forum, and from there ctrl+shift+n/p stay in InOut |
+| Top level (harness, InOut, AB-616, scratch, notes) | notes → harness | a tab row goes to it; a project row goes into the project onto its forum, and from there ctrl+shift+n/p stay in InOut |
 
 The order is the list's numbered rows (barorder.Rows), so it matches the numbers. A project with no tabs has nothing to go round, so they do nothing there. barorder.Walk and its Stop go.
 

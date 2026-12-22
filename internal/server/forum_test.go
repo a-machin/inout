@@ -17,10 +17,10 @@ import (
 	"github.com/AaronMachin/inout/internal/work"
 )
 
-const forumProject = "sd-616"
+const forumProject = "ab-616"
 
 // forumServer is a server reading its events, with the folder of project
-// sd-616 made.
+// ab-616 made.
 func forumServer(t *testing.T) (*Server, *Tabs, string) {
 	t.Helper()
 	srv, ts, _, dir := callServer(t)
@@ -30,7 +30,7 @@ func forumServer(t *testing.T) (*Server, *Tabs, string) {
 	return srv, ts, dir
 }
 
-// sessionTab is a Claude tab in sd-616 with key and state whose program is
+// sessionTab is a Claude tab in ab-616 with key and state whose program is
 // cat, taken as its Claude, writing what is typed into it to the file it
 // returns.
 func sessionTab(t *testing.T, ts *Tabs, dir, key string, state claude.State) (string, string) {
@@ -55,7 +55,7 @@ func typed(out string) string {
 	return string(b)
 }
 
-// forumPosts is every post in sd-616's forum.
+// forumPosts is every post in ab-616's forum.
 func forumPosts(t *testing.T) []work.Post {
 	t.Helper()
 	f, err := work.OpenForum(paths.ProjectDir(forumProject))
@@ -220,7 +220,7 @@ func TestStatusToMainWakesMainAgent(t *testing.T) {
 	}
 }
 
-// tabByKey is the id of the tab in sd-616 with key.
+// tabByKey is the id of the tab in ab-616 with key.
 func tabByKey(s *Server, key string) string {
 	for _, tab := range s.tabs.List() {
 		if r := tab.Record; r.ProjectID == forumProject && r.Key == key {
@@ -230,7 +230,7 @@ func tabByKey(s *Server, key string) string {
 	return ""
 }
 
-// notes is the notes InOut has posted in sd-616's forum.
+// notes is the notes InOut has posted in ab-616's forum.
 func notes(t *testing.T) []string {
 	t.Helper()
 	var out []string
@@ -566,7 +566,7 @@ func TestAWakeWithNoHookHoldsNothingUp(t *testing.T) {
 // been given, and is given the ones made while it was closed.
 func TestReopenedSessionKeepsItsPosts(t *testing.T) {
 	srv, ts, dir := forumServer(t)
-	if _, err := srv.work.Create("SD-616", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	id, _ := sessionTab(t, ts, dir, "main", claude.Working)
@@ -661,28 +661,28 @@ func TestForumFactsFollowPosts(t *testing.T) {
 	from := work.From{Key: "1B1"}
 	post := func(text string) {
 		t.Helper()
-		if _, err := srv.postToForum("sd-616", work.Post{From: from, Kind: "note", Text: text}); err != nil {
+		if _, err := srv.postToForum("ab-616", work.Post{From: from, Kind: "note", Text: text}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	post("one")
 	post("two")
 	post("three")
-	got := forumInfoOf(t, srv, ts, "sd-616")
+	got := forumInfoOf(t, srv, ts, "ab-616")
 	if got.ForumLatest == nil || got.ForumLatest.ID != "p3" || got.ForumLatest.Text != "three" || got.ForumLatest.From != from.Name() || got.ForumNew != 3 {
 		t.Fatalf("after three posts: latest %+v, new %d", got.ForumLatest, got.ForumNew)
 	}
-	c.send(protocol.Message{Type: protocol.TypeForumSeen, Project: "sd-616"})
-	eventually(t, 5*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "sd-616").ForumNew == 0 })
-	if p, _ := srv.work.Get("sd-616"); p.ForumSeen != 3 {
+	c.send(protocol.Message{Type: protocol.TypeForumSeen, Project: "ab-616"})
+	eventually(t, 5*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "ab-616").ForumNew == 0 })
+	if p, _ := srv.work.Get("ab-616"); p.ForumSeen != 3 {
 		t.Fatalf("stored ForumSeen = %d, want 3", p.ForumSeen)
 	}
 	post("four")
-	got = forumInfoOf(t, srv, ts, "sd-616")
+	got = forumInfoOf(t, srv, ts, "ab-616")
 	if got.ForumLatest.ID != "p4" || got.ForumNew != 1 {
 		t.Fatalf("after a fourth: latest %+v, new %d", got.ForumLatest, got.ForumNew)
 	}
-	if other := forumInfoOf(t, srv, ts, "sd-700"); other.ForumLatest != nil || other.ForumNew != 0 {
+	if other := forumInfoOf(t, srv, ts, "ab-700"); other.ForumLatest != nil || other.ForumNew != 0 {
 		t.Fatalf("a project with no forum: %+v, %d", other.ForumLatest, other.ForumNew)
 	}
 }
@@ -691,23 +691,23 @@ func TestForumFactsFollowPosts(t *testing.T) {
 // again, and a check that finds nothing changed says so.
 func TestForumFactsSeeOtherWriters(t *testing.T) {
 	srv, ts, _, _ := projectWindow(t)
-	if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
+	if _, err := srv.postToForum("ab-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
 		t.Fatal(err)
 	}
-	if srv.refreshForumFacts("sd-616") {
+	if srv.refreshForumFacts("ab-616") {
 		t.Fatal("a check with nothing new said it changed")
 	}
-	other, err := work.OpenForum(paths.ProjectDir("sd-616"))
+	other, err := work.OpenForum(paths.ProjectDir("ab-616"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := other.Post(work.Post{From: work.From{Key: "1B2"}, Kind: "note", Text: "from elsewhere"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if !srv.refreshForumFacts("sd-616") {
+	if !srv.refreshForumFacts("ab-616") {
 		t.Fatal("a post from another process wasn't noticed")
 	}
-	if got := forumInfoOf(t, srv, ts, "sd-616"); got.ForumLatest.Text != "from elsewhere" || got.ForumNew != 2 {
+	if got := forumInfoOf(t, srv, ts, "ab-616"); got.ForumLatest.Text != "from elsewhere" || got.ForumNew != 2 {
 		t.Fatalf("latest %+v, new %d", got.ForumLatest, got.ForumNew)
 	}
 }
@@ -716,29 +716,29 @@ func TestForumFactsSeeOtherWriters(t *testing.T) {
 // as having seen its posts.
 func TestForumMessageMarksSeen(t *testing.T) {
 	srv, ts, _, c := projectWindow(t)
-	if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
+	if _, err := srv.postToForum("ab-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "one"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := forumInfoOf(t, srv, ts, "sd-616").ForumNew; got != 1 {
+	if got := forumInfoOf(t, srv, ts, "ab-616").ForumNew; got != 1 {
 		t.Fatalf("new before opening = %d", got)
 	}
-	c.send(protocol.Message{Type: protocol.TypeForum, Project: "sd-616"})
-	eventually(t, 10*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "sd-616").ForumNew == 0 })
+	c.send(protocol.Message{Type: protocol.TypeForum, Project: "ab-616"})
+	eventually(t, 10*time.Second, "the forum to be seen", func() bool { return forumInfoOf(t, srv, ts, "ab-616").ForumNew == 0 })
 }
 
 // More seen than there are posts (a forum file that was trimmed) is no new
 // posts, never a negative count.
 func TestForumNewNeverNegative(t *testing.T) {
 	srv, ts, _, _ := projectWindow(t)
-	if err := srv.work.SetForumSeen("sd-616", 10); err != nil {
+	if err := srv.work.SetForumSeen("ab-616", 10); err != nil {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"one", "two"} {
-		if _, err := srv.postToForum("sd-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: text}); err != nil {
+		if _, err := srv.postToForum("ab-616", work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: text}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := forumInfoOf(t, srv, ts, "sd-616").ForumNew; got != 0 {
+	if got := forumInfoOf(t, srv, ts, "ab-616").ForumNew; got != 0 {
 		t.Fatalf("new = %d, want 0", got)
 	}
 }
@@ -760,11 +760,11 @@ func TestForumAllAnswersOneWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	post("sd-616", "a", 100)
-	post("sd-700", "b", 300)
-	post("sd-616", "c", 300) // the same second as b, and later
-	post("sd-700", "d", 200)
-	post("sd-616", "gone", 500) // in the forum of a project archived below
+	post("ab-616", "a", 100)
+	post("ab-700", "b", 300)
+	post("ab-616", "c", 300) // the same second as b, and later
+	post("ab-700", "d", 200)
+	post("ab-616", "gone", 500) // in the forum of a project archived below
 	if _, err := srv.work.Create("Old", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -782,7 +782,7 @@ func TestForumAllAnswersOneWindow(t *testing.T) {
 
 	c.send(protocol.Message{Type: protocol.TypeForumAll})
 	m := c.next("the forum-all reply", isType(protocol.TypeForumAll))
-	if got, want := texts(m), "sd-616:gone sd-616:c sd-700:b sd-700:d sd-616:a"; got != want {
+	if got, want := texts(m), "ab-616:gone ab-616:c ab-700:b ab-700:d ab-616:a"; got != want {
 		t.Fatalf("every post: %q, want %q", got, want)
 	}
 
@@ -791,7 +791,7 @@ func TestForumAllAnswersOneWindow(t *testing.T) {
 	defer func() { forumAllCap = old }()
 	c.send(protocol.Message{Type: protocol.TypeForumAll})
 	m = c.next("the capped reply", isType(protocol.TypeForumAll))
-	if got, want := texts(m), "sd-616:gone sd-616:c sd-700:b"; got != want {
+	if got, want := texts(m), "ab-616:gone ab-616:c ab-700:b"; got != want {
 		t.Fatalf("capped: %q, want %q", got, want)
 	}
 
