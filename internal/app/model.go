@@ -216,7 +216,8 @@ type Model struct {
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
-	sentCovered bool // what the last show said of a page covering the tab
+	sentCovered bool   // what the last show said of a page covering the tab
+	sentViewing string // and of the project A is viewing (see viewing)
 
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
@@ -584,6 +585,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
+		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
@@ -779,9 +781,9 @@ func (m *Model) sendShow() {
 	if m.inputShow {
 		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
 	}
-	m.sentCovered = m.covered()
+	m.sentCovered, m.sentViewing = m.covered(), m.viewing()
 	m.showMoves()
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, Viewing: m.sentViewing})
 	m.inputShow = false
 }
 
@@ -794,10 +796,11 @@ func (m *Model) covered() bool {
 	return m.mode == modeSettings || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
-// syncCovered tells the server when a page has come over the tab or gone,
-// with the same show otherwise.
+// syncCovered tells the server when a page has come over the tab or gone, or
+// A has begun or stopped viewing a project from there, with the same show
+// otherwise.
 func (m *Model) syncCovered() {
-	if m.w > 0 && m.h > 0 && m.focused != "" && m.covered() != m.sentCovered {
+	if m.w > 0 && m.h > 0 && m.focused != "" && (m.covered() != m.sentCovered || m.viewing() != m.sentViewing) {
 		m.sendShow()
 	}
 }

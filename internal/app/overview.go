@@ -312,7 +312,7 @@ func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
 	if t.ProjectID != "" {
 		project = cleanWhole(m.projectName(t.ProjectID))
 	}
-	title := project + " · " + cleanWhole(sessionName(t))
+	title := project + " · " + cleanWhole(sessionName(m.projects, t))
 	if id == m.focused {
 		title = "▎" + title
 	}

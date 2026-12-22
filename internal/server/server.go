@@ -970,6 +970,9 @@ func (s *Server) handle(e Event) {
 			// one outside it, such as a float whose tab has gone too, it's
 			// the project's tab the window still shows, else its first.
 			to, p := next, c.projectNow()
+			if v := c.viewingFrom(e.Tab); len(trees[v]) > 0 {
+				p = v // the repo's main agent has gone: back to where A went to it from
+			}
 			switch {
 			case slices.Contains(treesBefore[p], e.Tab):
 				if n := neighbour(treesBefore[p], trees[p], e.Tab); n != "" {
@@ -1273,6 +1276,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 		}
 		info.Repo, info.RepoUnsure, info.RepoSeen = projectRepo(p, list)
 		info.RepoStored = p.Repo != ""
+		info.Home = p.Home
 		if forum != nil {
 			var count int
 			info.ForumLatest, count = forum(p.ID)

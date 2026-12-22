@@ -58,8 +58,8 @@ func noteGlyph(n protocol.Notification) string {
 
 // tabWho is who a session is in the list: its key and name, the key not
 // said twice when the name already starts with it, or what a harness is.
-func tabWho(t protocol.TabInfo) string {
-	if h := harnessWord(t); h != "" {
+func tabWho(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
+	if h := harnessWord(projects, t); h != "" {
 		return h
 	}
 	key, name := cleanLine(t.Key), cleanLine(t.Name)
@@ -76,11 +76,11 @@ func tabWho(t protocol.TabInfo) string {
 
 // tabShort is who a session is where the row says what it wants or that it
 // started: its key alone, or its name when it has none.
-func tabShort(t protocol.TabInfo) string {
-	if key := cleanLine(t.Key); key != "" && harnessWord(t) == "" {
+func tabShort(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
+	if key := cleanLine(t.Key); key != "" && harnessWord(projects, t) == "" {
 		return key
 	}
-	return tabWho(t)
+	return tabWho(projects, t)
 }
 
 // noteRows builds the list: tabs waiting on A pinned oldest first, then
@@ -167,7 +167,7 @@ func noteRows(in noteInput) []noteRow {
 				t = f
 			}
 		}
-		row := noteRow{Who: tabShort(byID[id]), Project: projectName(tabProject(id)), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		row := noteRow{Who: tabShort(in.Projects, byID[id]), Project: projectName(tabProject(id)), At: waitingSince(t) * 1000, Relative: true, Tab: id}
 		if t.State == "needs_you" {
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
 		} else {
@@ -223,9 +223,9 @@ func noteRows(in noteInput) []noteRow {
 			who = n.Plugin
 		}
 		if t, ok := byID[tab]; ok {
-			who = tabWho(t)
+			who = tabWho(in.Projects, t)
 			if n.Kind == protocol.NotifyStarted {
-				who = tabShort(t)
+				who = tabShort(in.Projects, t)
 			}
 		}
 		row := noteRow{
@@ -299,8 +299,8 @@ func (m *Model) notesUnread() int { return noteUnread(m.notesRowsNow()) }
 // whoOf is who a session is in a list of every project's tabs: tabWho, and a
 // harness by what it is and whose.
 func (m *Model) whoOf(t protocol.TabInfo) string {
-	if harnessWord(t) != "" {
+	if harnessWord(m.projects, t) != "" {
 		return m.harnessName(t)
 	}
-	return tabWho(t)
+	return tabWho(m.projects, t)
 }

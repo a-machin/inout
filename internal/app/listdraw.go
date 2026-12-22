@@ -122,7 +122,7 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	// a project's own harness row before its name is, which says which it is.
 	taken := ansi.StringWidth(right) + ansi.StringWidth(staleMark) + 1
 	fits := taken <= most
-	if r.Kind == lrHarness && r.Group == "" {
+	if r.Kind == lrRepoAgent || r.Kind == lrHarness && r.Group == "" {
 		fits = fits && 1+ansi.StringWidth(left)+ansi.StringWidth(r.Left)+1+taken <= w
 	}
 	if t, _ := m.tabInfo(r.Tab); t.Stale && fits {
@@ -251,7 +251,7 @@ func (m *Model) listNameColour() color.Color {
 	if m.shell.scope == ScopeEverything {
 		return m.theme.Text
 	}
-	i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.project })
+	i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.viewed() })
 	if i < 0 || m.projects[i].Repo == "" {
 		return m.theme.Text
 	}

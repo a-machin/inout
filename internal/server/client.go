@@ -86,6 +86,9 @@ type client struct {
 	// covered is the window's last show saying a page of its own covers
 	// what it shows: no tab counts as shown in it (see shownInWindow).
 	covered bool
+	// viewing is the project the window's last show said A is viewing from
+	// its repo's main agent, "" for none.
+	viewing string
 	// watching is a deliveries-watch connection (see watch.go): nothing
 	// more is read from it but its end.
 	watching bool
@@ -211,6 +214,9 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 	case protocol.TypeShow:
+		c.mu.Lock()
+		c.viewing = m.Viewing
+		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input)
 		if m.Input {
 			c.srv.used(c) // A clicked a tab here
@@ -295,6 +301,9 @@ func (c *client) handle(m protocol.Message) bool {
 		from, on := c.focusedNow(), c.onNow()
 		if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
 			from, on = m.Tab, c.srv.lookTab(m.Tab)
+		} else if p, err := c.srv.project(m.Project); m.Project != "" && err == nil && !p.Archived {
+			c.newTabIn(p, m) // one with no tabs, whose repo's main agent the window is on
+			return true
 		} else if p, ok := c.nothingOpenIn(on); ok {
 			c.newTabIn(p, m)
 			return true
@@ -373,6 +382,16 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Starting the main agent takes a moment: never on the reader.
 		go c.newProject(m)
+	case protocol.TypeRepoHome:
+		c.srv.used(c)
+		go func() {
+			if _, err := c.srv.repoHomeFor(m.Project); err != nil {
+				c.fail(m.ID, err.Error())
+				return
+			}
+			c.srv.resendTabs()
+			c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: m.ID, Project: m.Project})
+		}()
 	case protocol.TypeArchiveProject:
 		c.srv.used(c)
 		// After a move that's still going: the tab may be leaving the project.
@@ -1039,6 +1058,24 @@ func (c *client) projectNow() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.project
+}
+
+// viewingNow is the project A is viewing from its repo's main agent, "" for
+// none.
+func (c *client) viewingNow() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.viewing
+}
+
+// viewingFrom is viewingNow with the window on tab id, else "".
+func (c *client) viewingFrom(id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.base != id {
+		return ""
+	}
+	return c.viewing
 }
 
 // on is the tab A is on with the window's focus on focused: the tab under

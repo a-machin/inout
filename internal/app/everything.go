@@ -234,6 +234,9 @@ func (m *Model) waitingText(t protocol.TabInfo, w int) string {
 	case t.ProjectID == "":
 		return mainHarnessName
 	}
+	if p := m.projectInfo(t.ProjectID); isHome(p) {
+		return ansi.Truncate(repoAgentName(p.Home), w, "…")
+	}
 	return nameAndProject(projectHarnessName, m.projectName(t.ProjectID), w, 1)
 }
 
@@ -380,6 +383,7 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 		return nil
 	}
 	if m.isHarness(t) {
+		m.view("", t.ProjectID)
 		return m.GoToFixed(t.ProjectID, "harness")
 	}
 	m.shell.scope = ScopeProject

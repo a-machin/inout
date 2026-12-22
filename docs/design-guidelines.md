@@ -4,18 +4,19 @@ The rules InOut's window follows, so that something new behaves like what's alre
 
 ## Where things live
 
-1. **Everything belongs to one of three levels: global, a project, or a session.** Work out which before anything else, because it decides where the thing shows, which float it's in, which group its key is under and who can see it.
+1. **Everything belongs to one of four levels: global, a repo, a project, or a session.** Work out which before anything else, because it decides where the thing shows, which float it's in, which group its key is under and who can see it.
 
 | Level | Examples | In the main area | In a float |
 |---|---|---|---|
 | Global | main harness, decisions, notifications, global shells | the main harness, from its row in column 1 | the global float, `ctrl+\|` |
-| Project | the project's harness, forum, board, notes, project shells | its row in column 2 | the project float, `ctrl+\` |
+| Repo | the repo's main agent and its board | its row under REPO in column 2, in every project of the repo | the first tabs of the project float |
+| Project | the project's harness, forum, notes, project shells (and the board, for a project in no repo) | its row in column 2 | the project float, `ctrl+\` |
 | Session | Claude or shell session, its summary, its side view | its row in column 2 | not in a float |
 
 2. **There are two floats, and they're the same thing with different contents.** Same frame, same size, tabs down the left side, permanent tabs first and then shells. Only one is open at a time: opening the other swaps it. Each one opens on the tab it was last on.
 3. **A permanent tab is always there.** It can't be closed, it keeps its place, and it has its own key.
 4. **A thing is one thing, however you look at it.** The forum in the project float and the forum in the main area are the same tab, at the same point, with the same half-typed text. Never build a second version for the other place.
-5. **A project's things never show in the global float.** Going to another project's harness takes A to that project and shows it there.
+5. **A project's things never show in the global float.** Going to another project's harness takes A to that project and shows it there. A repo's main agent is the exception: it belongs to every project of its repo, so its row, next and previous take A to it from any of them and column 2 stays on the project A was in.
 6. **Small pop-ups are for picking or answering one thing**, such as the palette, help, a rename, a move or a yes/no. If A would stay and read, it's a tab.
 
 ## Size and frames
@@ -28,7 +29,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 9. **Going somewhere and bringing something over are different.** A project's keys (harness, notes, forum, board) go there, in the main area, and the same key again goes back to where A was. With the project float open, they change its tab instead. The global keys (main harness, decisions, notifications) bring the global float over what A is doing, on that tab. If the float is already open on another tab, the key changes tab.
 10. **The key that opens a float, or the tab it's showing, closes it.** esc closes it too, unless the tab is running a program that uses esc itself, such as Claude or a shell. Then esc goes to the program.
 11. **Everything that opens can be closed from the keyboard**, whether it was opened by a key or a click. Closing puts the keys back where they were.
-12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings and folded groups. `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: Everything, the main harness, Top level and each project.
+12. **Next and previous move through what you can see, in the order it's drawn**, skipping only headings, folded groups and a row that would start something (a repo's offer of a main agent). `ctrl+shift+n/p` is the list you're in: column 2, or the open float's tabs. With cmd as well, it's column 1: Everything, the main harness, Top level and each project.
 13. **The same letter means the same thing at every level.** `x` closes, `n`/`p` is next and previous, `\` and `|` are the two floats, and space is the main harness.
 14. **`x` asks first** when closing would end something running or lose something. The question names it.
 15. **Every direct key has a prefix key too.** A terminal or macOS can take a direct key before InOut sees it, and the prefix always arrives.
@@ -36,15 +37,17 @@ The rules InOut's window follows, so that something new behaves like what's alre
 ## Showing keys
 
 16. **A key that acts on what's selected shows in the bottom bar and nowhere else.** Nothing inside a block or on its border repeats it.
-17. **A key that opens something from anywhere shows beside that thing**, such as the harness's on its row and each permanent tab's on its tab.
-18. **The prefix menu lists every key, grouped by level**: Global, Project, Session, then View and plugins. The main harness is under Global and the project's harness is under Project. A key that works but isn't in the menu is a fault.
-19. **Two things with the same name always say which they are** when they can show together: "Main harness" and "Project harness".
+17. **A key that opens something from anywhere shows beside that thing**, such as the harness's on its row and each permanent tab's on its tab. The rows under REPO show none.
+18. **The prefix menu lists every key, grouped by level**: Global, Project, Session, then View and plugins. The repo has no group or keys of its own yet. The main harness is under Global and the project's harness is under Project. A key that works but isn't in the menu is a fault.
+19. **Two things with the same name always say which they are** when they can show together: "Main harness", "Project harness" and "<repo> main agent". In a repo's home the two are one agent, so it shows once, under REPO.
+20. **The project float lists what column 2 does, in the same order.** Change one and the other follows.
+21. **Nothing starts a Claude but A asking for it.** A row that offers to waits for enter or a click, and moving onto it does nothing.
 
 ## What agents can do
 
-20. **Agents can add and A stays in charge.** An agent can put notes in its session's summary, open a side view or add a card. It never takes the keys, moves A, or covers what A is typing in.
-21. **What an agent adds is marked as the agent's and A can clear it.**
-22. **Summaries say what A can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
+22. **Agents can add and A stays in charge.** An agent can put notes in its session's summary, open a side view or add a card. It never takes the keys, moves A, or covers what A is typing in.
+23. **What an agent adds is marked as the agent's and A can clear it.**
+24. **Summaries say what A can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
 
 ## Before calling a change done
 

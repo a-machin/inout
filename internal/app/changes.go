@@ -128,7 +128,7 @@ func (f *changesFloat) load(m *Model) tea.Cmd {
 		if t.ClaudeSession != "" && !seen[t.ClaudeSession] {
 			seen[t.ClaudeSession] = true
 			sources = append(sources, changeEntry{session: t.ClaudeSession, tab: t.ID,
-				who: cleanWhole(sessionName(t)), branch: cleanWhole(t.Branch)})
+				who: cleanWhole(sessionName(m.projects, t)), branch: cleanWhole(t.Branch)})
 		}
 	}
 	home := m.home

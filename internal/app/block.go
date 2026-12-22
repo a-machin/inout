@@ -143,6 +143,7 @@ type Selection struct {
 	Scope   Scope
 	Project string // the window's project, "" the top level
 	Tab     string // the open session (the terminal), "" none
+	Viewing string // the project column 2 stays on with its repo's main agent open, "" for none
 }
 
 // shellState is everything the shell keeps for its blocks. What only one
@@ -163,6 +164,8 @@ type shellState struct {
 	overlays   []Overlay         // over everything, drawn in order; never take keys
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
 	places     placesState       // the way back from a project's harness, forum or board (places.go)
+	view       viewState         // the project column 2 stays on with its repo's main agent open (repocolumn.go)
+	repoAsk    repoAsk           // the repo's main agent asked for that hasn't come
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
 	pressFrom  BlockID // the block that had the keys before that press

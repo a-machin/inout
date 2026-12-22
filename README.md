@@ -138,7 +138,7 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 
 | Key | Action |
 | --- | --- |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, notes, forum and board, then its sessions |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | This session's decisions, in the strip under it |
@@ -334,7 +334,7 @@ A Claude tab's name, once you or Claude have given it one, is passed to Claude a
 
 ## The project float and the global float
 
-There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in: its harness, notes, forum and board, then its shells. The global float (`ctrl+|`) has the main harness, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. After the prefix, `\` and `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
+There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. After the prefix, `\` and `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
 
 The float's top edge names both, `Global │ InOut`, with the one that's open in the accent colour and its tab after it. Click the other to swap to it, or `×` at the right to close. A scope with something waiting on you has a count (`Global ●1`). At the top level and in an archived project there's only Global.
 
@@ -456,11 +456,11 @@ A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claud
 
 Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. Moving up and down it switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
-In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the project's harness, notes, forum and board, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
+In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
 
-A new tab joins the project of the tab it was opened from, whether you or Claude opened it. `n` in column 1 starts a new project: type its name, and it starts with a main agent in the planner role. `a` archives one: its tabs close (asking first), its folder stays, and it moves to Archived, where `u` restores it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` on a session in column 2, or the prefix then `m` for the open one, lists the projects to move it to, with every tab under it, and so does dragging its row onto a project: the row under the pointer is lit and the bar says where it would go. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
+A new tab joins the project of the tab it was opened from, whether you or Claude opened it. From a repo's main agent, one you open joins the project column 2 lists. `n` in column 1 starts a new project: type its name, and it starts with a main agent in the planner role. `a` archives one: its tabs close (asking first), its folder stays, and it moves to Archived, where `u` restores it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` on a session in column 2, or the prefix then `m` for the open one, lists the projects to move it to, with every tab under it, and so does dragging its row onto a project: the row under the pointer is lit and the bar says where it would go. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
 
 Each project has a folder, `projects/<id>/` in the state folder, with its forum (`forum.jsonl`) and, for a planned project, what its main agent writes: `plan.md`, `common.md`, `decided.md`, `background.md` and a brief per workstream in `briefs/`.
 
@@ -504,6 +504,25 @@ A repo can have a home: a project whose main agent knows that repo and keeps its
 A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give control-plane a main agent"), and it makes a project for it or uses one you name. A repo that has a home keeps it, even while that project is archived: when two standing projects work in one repo, the first listed is its home, and one with `"home": false` never is. InOut never makes a home by itself otherwise, as each is a running Claude.
 
 Its memory is `memory.md` in the project's folder, in InOut's state and not in the repo: `For good` for what stays true, `For now` for what ends, each with an `(until ...)`. You can edit it like any file. Sessions in any of the repo's projects can read it, and post to the home's forum to have something added, which the main agent decides on. `project_status` gives it every open project in its repo and no others, and it can't type into or close their tabs. A session finds it with `whoami`, which also says when there's something in the memory to read. A main agent that was already running when its project became a home keeps the role it had until it's closed and a new one opens. A standing project's opens again at the next launch; for any other home, ask the harness again.
+
+Column 2 has it in every project of the repo:
+
+```
+REPO
+✳ inout main agent        ◌
+☐ Board               3 · 1
+
+PROJECT
+✳ Project harness       ^⇧s
+✎ Notes                 ^⇧e
+# Forum                ^b f
+
+SESSIONS 2          ^t +new
+1 1A1 Sending             ◌
+2 zsh
+```
+
+Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. Picking the home itself, in column 1, the project picker or search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
 
 ### Roles
 

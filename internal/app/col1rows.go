@@ -105,7 +105,7 @@ func (m *Model) col1AllRows() []col1Row { return m.col1Build(true) }
 
 func (m *Model) col1Build(all bool) []col1Row {
 	onHarness := m.onMainHarness()
-	here := func(id string) bool { return m.shell.scope == ScopeProject && m.project == id && !onHarness }
+	here := func(id string) bool { return m.shell.scope == ScopeProject && m.viewed() == id && !onHarness }
 	rows := []col1Row{
 		{Kind: col1Harness, ID: harnessRow, Label: mainHarnessName, Num: 1, Counts: m.topHarnessCounts(), Open: onHarness || m.mainHarnessUp()},
 		{Kind: col1Top, ID: topLevelRow, Label: "Top level", Counts: m.topLevelCounts(), Open: here("")},

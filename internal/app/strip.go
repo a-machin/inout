@@ -110,7 +110,7 @@ func (m *Model) barLead() (text, gap string) {
 			if to.Kind == col1Top {
 				name = "Top level"
 			}
-			parts = append(parts, plain.Render("Move "+cleanWhole(sessionName(t))+" to "+cleanWhole(name)))
+			parts = append(parts, plain.Render("Move "+cleanWhole(sessionName(m.projects, t))+" to "+cleanWhole(name)))
 		}
 	}
 	if notice := m.barNotice(); notice != "" {

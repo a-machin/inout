@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -382,5 +383,97 @@ func TestProjectSetRepoLeavesAHome(t *testing.T) {
 		if fail != `"Home" is the home of /r, so its repo stays that` {
 			t.Errorf("%s setting it to %q failed with %q", who, repo, fail)
 		}
+	}
+}
+
+// A asking from a window for a main agent for the repo a project is in makes
+// the repo's home and leaves the window where it is. The window learns of it
+// in its list before the answer, and asking again gives the same one.
+func TestRepoHomeFromAWindow(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	must(t, roles.InstallBuiltins(paths.Roles()))
+	repo := gitRepo(t, "app")
+	must(t, srv.work.SetRepo("sd-700", repo))
+	was := c.srvFocus(srv)
+	for _, id := range []string{"r1", "r2"} {
+		c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: id, Project: "sd-700"})
+		listed := false
+		c.next("the answer", func(m protocol.Message) bool {
+			if m.Type == protocol.TypeError {
+				t.Fatalf("refused: %+v", m)
+			}
+			if m.Type == protocol.TypeTabs {
+				for _, p := range m.Projects {
+					listed = listed || p.Home == repo && p.Main != ""
+				}
+			}
+			return m.Type == protocol.TypeRepoHome && m.ID == id
+		})
+		if !listed {
+			t.Fatalf("%s: answered before the list had the home", id)
+		}
+	}
+	home, ok := srv.work.HomeOf(repo)
+	if !ok || ts.Get(home.Main) == nil || ts.Get(home.Main).Record.Role != "repo" {
+		t.Fatalf("home %+v (%v)", home, ok)
+	}
+	if on := c.srvFocus(srv); on != was {
+		t.Fatalf("the window went from %s to %s", was, on)
+	}
+	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r3", Project: "sd-616"})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r3" || !strings.Contains(e.Text, "isn't in a repo") {
+		t.Fatalf("error %+v", e)
+	}
+}
+
+// With a project already called after the repo A is told so, as only the main
+// harness can say which it should be.
+func TestRepoHomeFromAWindowNameTaken(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	repo := gitRepo(t, "app")
+	must(t, srv.work.SetRepo("sd-700", repo))
+	mustCreate(t, srv, filepath.Base(repo))
+	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r1", Project: "sd-700"})
+	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r1" || !strings.Contains(e.Text, "Ask the main harness") {
+		t.Fatalf("error %+v", e)
+	}
+	if _, ok := srv.work.HomeOf(repo); ok {
+		t.Fatal("a home was made")
+	}
+}
+
+// A new tab for a named project opens in it, though the window is on another's
+// tab: A is viewing a project with no tabs from its repo's main agent.
+func TestNewTabInANamedProject(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	p := mustCreate(t, srv, "Empty")
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "n1", Kind: "shell", Cwd: t.TempDir(), Project: p.ID})
+	m := c.next("the answer", func(m protocol.Message) bool { return m.ID == "n1" })
+	if tab := ts.Get(m.Tab); m.Type != protocol.TypeNew || tab == nil || tab.Record.ProjectID != p.ID {
+		t.Fatalf("answered %+v", m)
+	}
+}
+
+// Asking from a window for the main agent of a home whose own was closed
+// starts one in that home, not another home.
+func TestRepoHomeFromAWindowStartsAStoppedAgent(t *testing.T) {
+	srv, ts, _, c := projectWindow(t)
+	must(t, roles.InstallBuiltins(paths.Roles()))
+	repo := gitRepo(t, "app")
+	must(t, srv.work.SetRepo("sd-700", repo))
+	ask := func(id string) work.Project {
+		c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: id, Project: "sd-700"})
+		if m := c.next("the answer", func(m protocol.Message) bool { return m.ID == id }); m.Type != protocol.TypeRepoHome {
+			t.Fatalf("answered %+v", m)
+		}
+		p, _ := srv.work.HomeOf(repo)
+		return p
+	}
+	was := ask("r1")
+	ts.Close(was.Main)
+	eventually(t, 10*time.Second, "the agent to close", func() bool { return ts.Get(was.Main) == nil })
+	now := ask("r2")
+	if now.ID != was.ID || now.Main == was.Main || ts.Get(now.Main) == nil || ts.Get(now.Main).Record.Role != "repo" {
+		t.Fatalf("home was %+v, is %+v", was, now)
 	}
 }

@@ -41,7 +41,7 @@ func (m *Model) openActivity(a keys.Action) tea.Cmd {
 		if m.onChanges() {
 			return m.CloseFloat()
 		}
-		return m.openChanges(m.project)
+		return m.openChanges(m.viewed())
 	}
 	if prev, ok := m.shell.float.(*activityFloat); ok && prev.action == a {
 		return m.CloseFloat()
@@ -56,7 +56,7 @@ func (m *Model) openActivity(a keys.Action) tea.Cmd {
 // openTimeline shows what has happened in session tab id.
 func (m *Model) openTimeline(id string) tea.Cmd {
 	t, _ := m.tabInfo(id)
-	f := &activityFloat{action: keys.Timeline, target: t.ClaudeSession, title: "Timeline · " + cleanWhole(sessionName(t))}
+	f := &activityFloat{action: keys.Timeline, target: t.ClaudeSession, title: "Timeline · " + cleanWhole(sessionName(m.projects, t))}
 	return tea.Batch(m.OpenFloatOver(f), f.load(m))
 }
 

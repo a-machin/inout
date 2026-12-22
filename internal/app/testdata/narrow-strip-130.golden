@@ -3,18 +3,18 @@
 ╰────────╯│ Idle                              ││                                                                                 │
 ╭────────╮│ ◌3 ●1                             ││                                                                                 │
 │ ✳ Hns ✓││                                   ││                                                                                 │
-│ ⌂ Top ◌││ ✳ Project harness              ^⇧s││                                                                                 │
+│ ⌂ Top ◌││ REPO                              ││                                                                                 │
+│        ││ + No main agent · add one         ││                                                                                 │
+│ InOu  ◌││ ☐ Board                           ││                                                                                 │
+│▎DecR  ●││                                   ││                                                                                 │
+│ InOP  ◌││ PROJECT                           ││                                                                                 │
+│ InOR  ◌││ ✳ Project harness              ^⇧s││                                                                                 │
 │        ││ ✎ Notes                        ^⇧e││                                                                                 │
-│ InOu  ◌││ # Forum                       ^b f││                                                                                 │
-│▎DecR  ●││ ☐ Board                       ^b B││                                                                                 │
-│ InOP  ◌││                                   ││                                                                                 │
-│ InOR  ◌││ SESSIONS 2                 ^t +new││                                                                                 │
-│        ││ 1 5J1 Esc back to Claude         ●││                                                                                 │
-│ S616  ◌││▎2 1A1 Sending                    ◌││                                                                                 │
+│ S616  ◌││ # Forum                       ^b f││                                                                                 │
 │ A117  ◌││                                   ││                                                                                 │
-│ S478  ◌││                                   ││                                                                                 │
-│ DevE  ✓││                                   ││                                                                                 │
-│        ││                                   ││                                                                                 │
+│ S478  ◌││ SESSIONS 2                 ^t +new││                                                                                 │
+│ DevE  ✓││ 1 5J1 Esc back to Claude         ●││                                                                                 │
+│        ││▎2 1A1 Sending                    ◌││                                                                                 │
 │ FacG  ◌││                                   ││                                                                                 │
 │        ││                                   ││                                                                                 │
 │ Gene  ✓││                                   ││                                                                                 │

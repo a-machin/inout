@@ -199,7 +199,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	rows, sel := m.catchupRows(), p.selected(m)
 	headline := "Nothing blocking your agents."
 	if waiting := m.waitingSessions(); len(waiting) > 0 {
-		headline = "Start with " + cleanWhole(sessionName(waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
+		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
 	}
 	inner := max(w-2, 1)
 	nameW := max(min(inner/3, 44), 12)
@@ -219,7 +219,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		if r.tab.ProjectID != "" {
 			where = cleanWhole(m.projectName(r.tab.ProjectID))
 		}
-		name := nameAndProject(cleanWhole(sessionName(r.tab)), where, nameW, 6)
+		name := nameAndProject(cleanWhole(sessionName(m.projects, r.tab)), where, nameW, 6)
 		age := ""
 		if r.since > 0 {
 			age = ageText(m.now().Sub(time.Unix(r.since, 0)))

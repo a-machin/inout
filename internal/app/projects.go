@@ -63,11 +63,11 @@ func (b *projectsBlock) home(m *Model, rows []col1Row) bool {
 	if m.onMainHarness() {
 		return b.list.find(keys, harnessRow)
 	}
-	if b.list.find(keys, projectRow(m.project)) {
+	if b.list.find(keys, projectRow(m.viewed())) {
 		return true
 	}
 	for _, p := range m.projects {
-		if p.ID == m.project && !p.Archived {
+		if p.ID == m.viewed() && !p.Archived {
 			return b.list.find(keys, repoRow(p.Repo))
 		}
 	}
@@ -354,7 +354,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	case keys.CloseTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
 		// These are the open session's, so they only work from the row of
 		// the project it's in.
-		if !ok || r.Kind != col1Project && r.Kind != col1Top || r.Project != m.project || m.shell.scope != ScopeProject {
+		if !ok || r.Kind != col1Project && r.Kind != col1Top || r.Project != m.viewed() || m.shell.scope != ScopeProject {
 			return true, nil
 		}
 	}
@@ -376,7 +376,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 		// from it by ctrl+shift+j, without landing anywhere, or the screen have moved to
 		// another project since (ctrl+shift+g).
 		var cmd tea.Cmd
-		if m.shell.scope == ScopeEverything || r.Project != m.project {
+		if m.shell.scope == ScopeEverything || r.Project != m.viewed() {
 			cmd = m.SelectProject(r.Project)
 		}
 		m.Focus(BlockList)

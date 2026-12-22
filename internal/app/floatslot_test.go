@@ -281,8 +281,8 @@ func TestClickOutsideFloatClosesAndActs(t *testing.T) {
 	if h.m.OpenFloatNow() != f {
 		t.Fatal("a click inside the float closed it")
 	}
-	// Alpha's list: a2 is y 10.
-	h.clicked(40, 10)
+	// Alpha's list: a2 is y 11.
+	h.clicked(40, 11)
 	h.follow(listTabs)
 	if h.m.OpenFloatNow() != nil || f.closed != 1 {
 		t.Fatalf("after a click outside: open %v, closed %d", h.m.OpenFloatNow(), f.closed)

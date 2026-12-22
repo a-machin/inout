@@ -285,8 +285,8 @@ func (s *Server) runAutoArchive() {
 // for autoArchiveAfter at now, and returns their ids. Finished means it
 // isn't standing or a repo's home, every Claude session in it is done or idle and not flagged
 // (by itself or a plugin, as for a decision it's blocked on), none
-// is still starting, and no window is in it or shows any of its tabs (its
-// forum included). Quiet means its last activity, and the last output of its
+// is still starting, and no window is in it, lists it from its repo's main
+// agent or shows any of its tabs (its forum included). Quiet means its last activity, and the last output of its
 // tabs with no Claude running (shells and commands), are that long ago.
 // Its tabs stay open, hidden with it. Activity recorded after the projects
 // are read stops a project archiving.
@@ -346,6 +346,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 	}
 	for _, c := range s.windows() {
 		busy[c.projectNow()] = true // A is in it, if with nothing open
+		busy[c.viewingNow()] = true // from its repo's main agent
 	}
 	var archived []string
 	for _, p := range s.work.List() {

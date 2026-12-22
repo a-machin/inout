@@ -7,6 +7,7 @@ package app
 // session to another project is movepicker.go.
 
 import (
+	"cmp"
 	"strconv"
 
 	"charm.land/lipgloss/v2"
@@ -48,7 +49,7 @@ func (m *Model) openProjectPicker() {
 	}
 	pk := &projectPicker{list: newDropList(m.set.Vim), rows: m.pickerRows()}
 	for i, r := range pk.rows {
-		if r.project == m.project {
+		if r.project == m.viewed() {
 			pk.list.sel = i
 		}
 	}
@@ -96,7 +97,7 @@ func (m *Model) pickProject(i int) {
 	}
 	row := pk.rows[i]
 	m.closeProjectPicker()
-	on := func() bool { return m.isTab(m.focused) && m.projectOf(m.focused) == row.project }
+	on := func() bool { return m.isTab(m.focused) && cmp.Or(m.viewing(), m.projectOf(m.focused)) == row.project }
 	if on() {
 		m.shell.scope = ScopeProject
 		m.SelectTab(m.focused)
@@ -135,7 +136,7 @@ func (m *Model) pickerBox() (box string, x, y int) {
 		if r.waiting > 0 {
 			row += bg.Foreground(t.NeedsYou).Render(" ● " + strconv.Itoa(r.waiting))
 		}
-		if r.project == m.project {
+		if r.project == m.viewed() {
 			row += bg.Foreground(t.Muted).Render("  here")
 		}
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))

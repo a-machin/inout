@@ -230,7 +230,7 @@ func (m *Model) keysNow() keysAt {
 		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
 	about := cmp.Or(was.box.tab, was.tab)
 	if t, ok := m.tabInfo(about); ok {
-		was.name = sessionName(t)
+		was.name = sessionName(m.projects, t)
 	}
 	if scope != nil {
 		was.on = scope.on
@@ -367,7 +367,7 @@ func (m *Model) keysGone(was keysAt) {
 // wentOn is the notice that the server has taken the window to another tab.
 func (m *Model) wentOn() string {
 	t, _ := m.tabInfo(m.focused)
-	return "The window went to " + sessionName(t)
+	return "The window went to " + sessionName(m.projects, t)
 }
 
 // boxGone is why the text box in was has gone, up being whether the float

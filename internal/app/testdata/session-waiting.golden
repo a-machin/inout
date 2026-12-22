@@ -4,9 +4,10 @@
 ╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ▾ No repo                    ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ # Forum                       ^b f││                                                                                                                                 │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ # Forum                       ^b f││                                                                                                                                 │
 │                              ││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 4                 ^t +new││                                                                                                                                 │
@@ -14,7 +15,6 @@
 │                              ││▎2 5K1 Text box           ◆ 1 ● 38%││                                                                                                                                 │
 │                              ││ 3 2F1 Dashboard                  ✓││                                                                                                                                 │
 │                              ││ 4 zsh                             ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

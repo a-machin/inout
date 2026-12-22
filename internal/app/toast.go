@@ -337,6 +337,7 @@ func (m *Model) goBackFromReview() tea.Cmd {
 		return nil
 	}
 	m.closeFloats()
+	m.viewAgain(id)
 	return m.goToWaitingTab(id)
 }
 
