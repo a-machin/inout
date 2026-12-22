@@ -14,10 +14,10 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// Fault 2: a real window, opened as inout opens one (NeedsYou is what the
+// A real window, opened as inout opens one (NeedsYou is what the
 // server's welcome names), on a real server where a float shell waits on A.
 // It should land on the float open on that shell, as ctrl+shift+g does.
-func TestOnscreenC2ANewWindowLandsOnTheFloatShell(t *testing.T) {
+func TestNewWindowLandsOnTheFloatShell(t *testing.T) {
 	for _, kind := range []string{"global", "project", "owned by the main harness", "owned by the project's harness", "pin of the project's harness"} {
 		for _, ownerToo := range []bool{false, true} {
 			name := kind
