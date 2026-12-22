@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -30,9 +31,9 @@ const (
 	maxUnrecorded = 200
 )
 
-// gitWait is how long git may take over a checkout's status. The page shows
-// nothing until then, so it's short. Tests give it longer.
-var gitWait = 2 * time.Second
+// gitWait is how long git may take over the status of the page's checkouts.
+// The page shows the edits meanwhile. A test gives it less.
+var gitWait = 30 * time.Second
 
 // changeEntry is one recorded edit.
 type changeEntry struct {
@@ -62,7 +63,8 @@ type changesFloat struct {
 	unavailable bool
 	status      string
 	entries     []changeEntry
-	unrecorded  []string
+	recorded    map[string]bool // the files entries are of
+	git         gitAnswer
 	filter      *Input
 	top         int
 	moved       bool // the highlight moved, so it has to be in view
@@ -72,7 +74,7 @@ type changesLoaded struct {
 	f           *changesFloat
 	ctx         context.Context
 	entries     []changeEntry
-	unrecorded  []string
+	recorded    map[string]bool
 	status      string
 	unavailable bool
 }
@@ -82,8 +84,34 @@ func (msg changesLoaded) apply() {
 		return
 	}
 	f := msg.f
-	f.busy, f.unavailable, f.status, f.entries, f.unrecorded = false, msg.unavailable, msg.status, msg.entries, msg.unrecorded
+	f.busy, f.unavailable, f.status, f.entries = false, msg.unavailable, msg.status, msg.entries
+	f.recorded = msg.recorded
 	f.moved = true
+}
+
+// gitFile is a file git says has changed.
+type gitFile struct{ code, path, short string }
+
+// gitAnswer is what git says of the page's checkouts.
+type gitAnswer struct {
+	asking bool
+	files  []gitFile
+	failed []string // the checkouts it didn't answer for
+	home   bool     // one is the home folder, asked for tracked files alone
+}
+
+// changesGit is git's answer, which comes after the page has its edits, or
+// before.
+type changesGit struct {
+	f      *changesFloat
+	ctx    context.Context
+	answer gitAnswer
+}
+
+func (msg changesGit) apply() {
+	if msg.ctx.Err() == nil {
+		msg.f.git = msg.answer
+	}
 }
 
 // openChanges shows the Changes page of project, in place of any float or
@@ -136,9 +164,15 @@ func (f *changesFloat) state(m *Model) *changesState {
 	return m.changes[f.project]
 }
 
-// load reads the transcripts of the project's open sessions and the status of
-// its checkouts, from what the window has now.
+// load reads what the page shows, from what the window has now.
 func (f *changesFloat) load(m *Model) tea.Cmd {
+	edits, git := f.reads(m)
+	return tea.Batch(edits, git)
+}
+
+// reads is the page's two reads, each shown as it comes: the transcripts of
+// the project's open sessions, and git's status of their checkouts.
+func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 	if f.cancel != nil {
 		f.cancel()
 	}
@@ -165,8 +199,12 @@ func (f *changesFloat) load(m *Model) tea.Cmd {
 		}
 	}
 	home := m.home
-	return func() tea.Msg {
-		msg := changesLoaded{f: f, ctx: ctx}
+	f.git = gitAnswer{asking: len(dirs) > 0}
+	git = func() tea.Msg {
+		return changesGit{f, ctx, askGit(ctx, checkouts(dirs), home)}
+	}
+	edits = func() tea.Msg {
+		msg := changesLoaded{f: f, ctx: ctx, recorded: map[string]bool{}}
 		partial, missing := false, 0
 		for _, s := range sources {
 			if ctx.Err() != nil {
@@ -189,14 +227,17 @@ func (f *changesFloat) load(m *Model) tea.Cmd {
 			}
 		}
 		slices.SortStableFunc(msg.entries, func(a, b changeEntry) int { return b.At.Compare(a.At) })
-		var roots []string
-		msg.unrecorded, roots = gitUnrecorded(ctx, dirs, msg.entries)
+		roots := checkouts(dirs)
 		// An entry's path is drawn from the checkout it's in.
 		for i := range msg.entries {
 			e := &msg.entries[i]
 			e.short = e.Path
+			msg.recorded[realPath(e.Path)] = true
 			for _, root := range roots {
 				if rel, ok := relTo(e.Path, root); ok {
+					e.short = rel
+					break
+				} else if rel, ok := relTo(realPath(e.Path), root); ok {
 					e.short = rel
 					break
 				}
@@ -216,6 +257,7 @@ func (f *changesFloat) load(m *Model) tea.Cmd {
 		}
 		return msg
 	}
+	return edits, git
 }
 
 // relTo is path from root, when it's inside it.
@@ -227,36 +269,52 @@ func relTo(path, root string) (string, bool) {
 	return rel, true
 }
 
-// gitUnrecorded is the status lines of the checkouts dirs are in, less the
-// files entries record, and the checkouts' roots. A checkout git can't
-// answer for is left out.
-func gitUnrecorded(ctx context.Context, dirs []string, entries []changeEntry) (lines, roots []string) {
+// realPath is path with its links followed, or as it is when it's gone.
+func realPath(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
+}
+
+// checkouts is the checkouts dirs are in, found without git, which can be
+// slow to answer.
+func checkouts(dirs []string) (roots []string) {
+	for _, dir := range dirs {
+		for at := realPath(dir); ; at = filepath.Dir(at) {
+			if _, err := os.Stat(filepath.Join(at, ".git")); err == nil {
+				if !slices.Contains(roots, at) {
+					roots = append(roots, at)
+				}
+				break
+			}
+			if at == filepath.Dir(at) {
+				break
+			}
+		}
+	}
+	return roots
+}
+
+// askGit is git's status of the checkouts at roots, one at a time. In the
+// home folder it's of tracked files alone: looking for others reads all of it,
+// which takes a minute.
+func askGit(ctx context.Context, roots []string, home string) (a gitAnswer) {
 	ctx, cancel := context.WithTimeout(ctx, gitWait)
 	defer cancel()
-	git := func(dir string, args ...string) (string, bool) {
-		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "--no-optional-locks"}, args...)...).Output()
-		return string(out), err == nil
-	}
-	recorded := map[string]bool{}
-	for _, e := range entries {
-		path := e.Path
-		if real, err := filepath.EvalSymlinks(path); err == nil {
-			path = real
+	for _, root := range roots {
+		untracked := "--untracked-files=all"
+		if home != "" && root == realPath(home) {
+			untracked, a.home = "--untracked-files=no", true
 		}
-		recorded[e.Path], recorded[path] = true, true
-	}
-	for _, dir := range dirs {
-		top, ok := git(dir, "rev-parse", "--show-toplevel")
-		top = strings.TrimSpace(top)
-		if !ok || top == "" || slices.Contains(roots, top) {
+		cmd := exec.CommandContext(ctx, "git", "-C", root, "--no-optional-locks", "status", "--porcelain", "-z", untracked)
+		cmd.WaitDelay = time.Second // a program git started may keep its output open
+		out, err := cmd.Output()
+		if err != nil {
+			a.failed = append(a.failed, cleanWhole(filepath.Base(root)))
 			continue
 		}
-		roots = append(roots, top)
-		out, ok := git(top, "status", "--porcelain", "-z", "--untracked-files=all")
-		if !ok {
-			continue
-		}
-		fields := strings.Split(out, "\x00")
+		fields := strings.Split(string(out), "\x00")
 		for i := 0; i < len(fields); i++ {
 			if len(fields[i]) < 4 {
 				continue
@@ -265,12 +323,30 @@ func gitUnrecorded(ctx context.Context, dirs []string, entries []changeEntry) (l
 			if strings.ContainsAny(code, "RC") {
 				i++ // the name it had follows
 			}
-			if !recorded[filepath.Join(top, path)] && len(lines) < maxUnrecorded {
-				lines = append(lines, fmt.Sprintf("%2s %s", strings.TrimSpace(code), cleanWhole(path)))
-			}
+			a.files = append(a.files, gitFile{strings.TrimSpace(code), filepath.Join(root, path), path})
 		}
 	}
-	return lines, roots
+	return a
+}
+
+// unrecorded is git's part of the page: the changed files no edit is of, and
+// what git hasn't said.
+func (f *changesFloat) unrecorded() (files, notes []string) {
+	for _, g := range f.git.files {
+		if !f.recorded[g.path] && len(files) < maxUnrecorded {
+			files = append(files, fmt.Sprintf("%2s %s", g.code, cleanWhole(g.short)))
+		}
+	}
+	if f.git.asking {
+		notes = append(notes, "Asking git…")
+	}
+	if len(f.git.failed) > 0 {
+		notes = append(notes, "git didn't answer for "+strings.Join(f.git.failed, ", ")+" · r to retry")
+	}
+	if f.git.home {
+		notes = append(notes, "New files in the home folder aren't listed")
+	}
+	return files, notes
 }
 
 // shown is the entries the filter leaves, a session's together, the session
@@ -390,11 +466,14 @@ func (f *changesFloat) list(m *Model, w int) []changeLine {
 		plain("")
 		plain("  " + muted.Render(empty))
 	}
-	if len(f.unrecorded) > 0 {
+	if files, notes := f.unrecorded(); len(files)+len(notes) > 0 {
 		plain("")
 		plain(" " + muted.Bold(true).Render("CHANGED IN THE CHECKOUT, NOT RECORDED"))
-		for _, l := range f.unrecorded {
+		for _, l := range files {
 			plain("  " + lipgloss.NewStyle().Foreground(m.theme.Text).Render(l))
+		}
+		for _, l := range notes {
+			plain("  " + muted.Render(l))
 		}
 	}
 	return out

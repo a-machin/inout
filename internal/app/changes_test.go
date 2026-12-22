@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // editLog is a transcript of edits of file, one a minute from hour.
@@ -154,6 +156,100 @@ func TestTimelineStepsAndOpensAnEditInChanges(t *testing.T) {
 	got := h.plain()
 	if !strings.Contains(got, "old0") || strings.Contains(got, "old1") {
 		t.Fatalf("c opens Changes with that edit expanded:\n%s", got)
+	}
+}
+
+// slowGit makes git a program that never answers, and puts the open
+// sessions in a checkout.
+func slowGit(t *testing.T, h *harness) (repo string) {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexec /bin/sleep 600\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	repo = filepath.Join(t.TempDir(), "notes")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range h.m.allTabs {
+		h.m.allTabs[i].Cwd, h.m.allTabs[i].Repo = repo, repo
+	}
+	return repo
+}
+
+// loadEdits runs the first of the page's two reads, the transcripts, and
+// gives the one that asks git.
+func loadEdits(t *testing.T, h *harness) (git tea.Cmd) {
+	t.Helper()
+	h.press("esc")
+	f := &changesFloat{project: h.m.viewed()}
+	h.m.OpenFloat(f)
+	edits, git := f.reads(h.m)
+	h.update(edits())
+	return git
+}
+
+// The recorded edits show while git is still being asked, and the page says
+// so when git doesn't answer.
+func TestChangesDoesNotWaitForGit(t *testing.T) {
+	h := changesWindow(t)
+	was := gitWait
+	gitWait = 200 * time.Millisecond
+	t.Cleanup(func() { gitWait = was })
+	slowGit(t, h)
+	git := loadEdits(t, h)
+	inTurn(t, h.plain(), "alpha.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "Asking git…")
+
+	h.update(git())
+	got := h.plain()
+	inTurn(t, got, "alpha.go", "CHANGED IN THE CHECKOUT, NOT RECORDED", "git didn't answer for notes · r to retry")
+	if strings.Contains(got, "Asking git…") {
+		t.Fatalf("still asking:\n%s", got)
+	}
+}
+
+// Closing the page, or reading it again, stops the git it had running.
+func TestChangesStopsGitWithThePage(t *testing.T) {
+	for _, key := range []string{"esc", "r"} {
+		h := changesWindow(t)
+		slowGit(t, h)
+		git := loadEdits(t, h)
+		done := make(chan tea.Msg, 1)
+		go func() { done <- git() }()
+		h.press(key)
+		select {
+		case msg := <-done:
+			h.update(msg)
+		case <-time.After(10 * time.Second):
+			t.Fatalf("git still runs after %s", key)
+		}
+		if strings.Contains(h.plain(), "didn't answer") {
+			t.Fatalf("%s: the stopped git's answer shows:\n%s", key, h.plain())
+		}
+	}
+}
+
+// In the home folder, as a checkout, git isn't asked for the files it doesn't
+// track: looking for them reads everything there.
+func TestChangesInTheHomeFolder(t *testing.T) {
+	h := changesWindow(t)
+	bin, asked := t.TempDir(), filepath.Join(t.TempDir(), "asked")
+	script := "#!/bin/sh\necho \"$@\" >> " + asked + "\nprintf ' M .zshrc\\0'\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if err := os.MkdirAll(filepath.Join(h.m.home, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range h.m.allTabs {
+		h.m.allTabs[i].Cwd = h.m.home
+	}
+	h.update(loadEdits(t, h)())
+	inTurn(t, h.plain(), "NOT RECORDED", "M .zshrc", "New files in the home folder aren't listed")
+	if b, _ := os.ReadFile(asked); !strings.Contains(string(b), "--untracked-files=no") || strings.Contains(string(b), "=all") {
+		t.Fatalf("git was asked:\n%s", b)
 	}
 }
 
