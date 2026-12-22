@@ -337,8 +337,9 @@ type confirmation struct {
 // Messages the model sends itself.
 type (
 	serverMsg struct {
-		gen int
-		msg protocol.Message
+		gen    int
+		before []protocol.Message // screens that were waiting ahead of msg (see listen)
+		msg    protocol.Message
 	}
 	serverGoneMsg      struct{ gen int }
 	reconnectedMsg     struct{ srv Server }
@@ -589,6 +590,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case serverMsg:
 		if msg.gen != m.gen {
 			return nil
+		}
+		for _, screen := range msg.before {
+			m.fromServer(screen)
 		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
