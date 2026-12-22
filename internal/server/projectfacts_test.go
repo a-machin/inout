@@ -103,7 +103,7 @@ func TestRestoredProjectKeepsItsRepo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := filepath.Join(dir, "control-plane")
+	repo := filepath.Join(dir, "kitchen-timer")
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)
 	}

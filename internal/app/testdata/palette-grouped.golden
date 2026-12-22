@@ -6,44 +6,44 @@
 ╭ PROJECTS ────────────────────╮│ REPO                              ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ + No main agent · add one         ││                                                                                                                                 │
 │ ⌂ Top level                  ││ ☐ Board                           ││                                                                                                                                 │
-│ ▾ control-plane              ││                                   ││                                                                                                                                 │
+│ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
 │▎  2 Session policy         ◌1││ PROJECT                           ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│ ▾ inout                    ●1││ ✳ Project harness              ^⇧s││              │ : sd616                                                                                          │               │
+│ ▾ inout                    ●1││ ✳ Project harness              ^⇧s││              │ : ab616                                                                                          │               │
 │   3 Decisions revamp    ◌3 ●1││ ✎ Notes                        ^⇧e││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │ ▸ Archived (1)               ││ # Forum                       ^b f││              │ PROJECTS                                                                                         │               │
-│                              ││                                   ││              │ SD-616 Session policy · control-plane                                                         ◌1 │               │
+│                              ││                                   ││              │ AB-616 Session policy · kitchen-timer                                                         ◌1 │               │
 │                              ││ SESSIONS 2                 ^t +new││              │ SESSIONS                                                                                         │               │
-│                              ││▎1 1C Session policy prompt     ◌3h││              │ Session policy prompt 1C · SD-616                                                            ◌3h │               │
-│                              ││ 2 1B Expired sign-in prompt      ✓││              │ Expired sign-in prompt 1B · SD-616                                                             ✓ │               │
+│                              ││▎1 1C Session policy prompt     ◌3h││              │ Session policy prompt 1C · AB-616                                                            ◌3h │               │
+│                              ││ 2 1B Expired sign-in prompt      ✓││              │ Expired sign-in prompt 1B · AB-616                                                             ✓ │               │
 │                              ││                                   ││              │ ACTIONS                                                                                          │               │
-│                              ││                                   ││              │ Open SD-616's harness                                                                        ^⇧s │               │
-│                              ││                                   ││              │ Open SD-616's forum                                                                         ^b f │               │
-│                              ││                                   ││              │ Open SD-616's board                                                                         ^b B │               │
-│                              ││                                   ││              │ Open SD-616's notes                                                                          ^⇧e │               │
-│                              ││                                   ││              │ Open SD-616's changes                                                                       ^b V │               │
-│                              ││                                   ││              │ ✳ Ask Claude: “sd616”                                                                         ^s │               │
+│                              ││                                   ││              │ Open AB-616's harness                                                                        ^⇧s │               │
+│                              ││                                   ││              │ Open AB-616's forum                                                                         ^b f │               │
+│                              ││                                   ││              │ Open AB-616's board                                                                         ^b B │               │
+│                              ││                                   ││              │ Open AB-616's notes                                                                          ^⇧e │               │
+│                              ││                                   ││              │ Open AB-616's changes                                                                       ^b V │               │
+│                              ││                                   ││              │ ✳ Ask Claude: “ab616”                                                                         ^s │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
+│                              │╰───────────────────────────────────╯│              │                                                                                                  │               │
+│                              │╭ SESSION ──────────────────────────╮│              │                                                                                                  │               │
+│                              ││ 1C Session policy prompt          ││              │                                                                                                  │               │
+│                              ││ ◌ working 3h                      ││              │                                                                                                  │               │
+│                              ││ No summary yet                    ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │                              ││                                   ││              │ not running                                                                                      │               │
 │                              ││                                   ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              │╰───────────────────────────────────╯│                                                                                                                                 │
-│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ 1C Session policy prompt          ││                                                                                                                                 │
-│                              ││ ◌ working 3h                      ││                                                                                                                                 │
-│                              ││ No summary yet                    ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

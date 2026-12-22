@@ -365,7 +365,7 @@ func TestReopeningAClosedHarnessWithoutAServerIsPlainClaude(t *testing.T) {
 func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	before := func() time.Time {
 		srv.harnessMu.Lock()
 		defer srv.harnessMu.Unlock()
@@ -373,7 +373,7 @@ func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 	}
 	shown := before()
 
-	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a1", Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a1", Project: "ab-616"})
 	if m := c.next("the main agent", isType(protocol.TypeHarness)); m.ID != "a1" || m.Tab != ids["main"] {
 		t.Fatalf("reply %+v, want the main agent %s", m, ids["main"])
 	}
@@ -382,10 +382,10 @@ func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 	}
 
 	// A project with none has its own started: never the main harness.
-	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a2", Project: "sd-700"})
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a2", Project: "ab-700"})
 	m := c.next("its own harness", isType(protocol.TypeHarness))
-	if r, ok := srv.tabs.listedRecord(m.Tab); m.ID != "a2" || !ok || r.ProjectID != "sd-700" || r.Key != "main" || m.Tab == ids["harness"] {
-		t.Fatalf("reply %+v (%+v), want a harness of sd-700's own", m, r)
+	if r, ok := srv.tabs.listedRecord(m.Tab); m.ID != "a2" || !ok || r.ProjectID != "ab-700" || r.Key != "main" || m.Tab == ids["harness"] {
+		t.Fatalf("reply %+v (%+v), want a harness of ab-700's own", m, r)
 	}
 	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a3", Project: "gone"})
 	if m := c.next("a refusal", isType(protocol.TypeError)); m.ID != "a3" || !strings.Contains(m.Text, "that project has gone") {

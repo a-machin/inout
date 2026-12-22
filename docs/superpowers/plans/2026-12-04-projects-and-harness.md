@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Projects you launch that hold their sessions as a tree, roles, the harness, the forum with wakes, and the screens for them, so A can run a piece of work like SD-616 without the planning-workstreams skill.
+**Goal:** Projects you launch that hold their sessions as a tree, roles, the harness, the forum with wakes, and the screens for them, so A can run a piece of work like AB-616 without the planning-workstreams skill.
 
 **Architecture:** Everything is in InOut's core (d42). The server gains a projects store, project and role fields on tab records, a forum store and a wake rule beside `mayTouch`. Roles are Claude Code agent files that InOut turns into a `claude` command line. The harness, main agents and workstreams are ordinary Claude tabs with extra `inout mcp` tools that the server checks against the caller's role. The app draws the tree: a scoped, nested tab bar, the home page, the harness drop-down and the top bar's left side.
 
@@ -106,7 +106,7 @@ Task 5 builds the command line from this document. If no option limits skills, T
   func Slug(name string) string
   ```
 
-- [ ] **Step 1: Failing tests.** `TestSlug`: `"SD-616"` → `"sd-616"`, `"Dev Env"` → `"dev-env"`, `"  Fix: the bar!  "` → `"fix-the-bar"`. `TestCreateMakesFolder`: `Create("SD-616","SD-616",t)` makes `projects/sd-616/briefs/` and lists it. `TestCreateSameNameGetsSuffix`: a second `"SD-616"` gets id `sd-616-2`. `TestStoreSurvivesReopen`: create, `SetMain`, `Archive`, reopen, same values. `TestListArchivedLast`.
+- [ ] **Step 1: Failing tests.** `TestSlug`: `"AB-616"` → `"ab-616"`, `"Dev Env"` → `"dev-env"`, `"  Fix: the bar!  "` → `"fix-the-bar"`. `TestCreateMakesFolder`: `Create("AB-616","AB-616",t)` makes `projects/ab-616/briefs/` and lists it. `TestCreateSameNameGetsSuffix`: a second `"AB-616"` gets id `ab-616-2`. `TestStoreSurvivesReopen`: create, `SetMain`, `Archive`, reopen, same values. `TestListArchivedLast`.
 - [ ] **Step 2:** Run `go test ./internal/work/`; expect FAIL.
 - [ ] **Step 3:** Implement. Save with `store.WriteFile` (write, flush, rename).
 - [ ] **Step 4:** Tests pass.
@@ -134,7 +134,7 @@ Task 5 builds the command line from this document. If no option limits skills, T
   A marker file `<state>/projects.upgraded` stops the upgrade running twice.
 
 - [ ] **Step 1: Failing tests.**
-  - `TestNewTabJoinsOpenersProject`: a tab opened from a tab in `sd-616` has `ProjectID "sd-616"`; one opened from a top-level tab has `""`.
+  - `TestNewTabJoinsOpenersProject`: a tab opened from a tab in `ab-616` has `ProjectID "ab-616"`; one opened from a top-level tab has `""`.
   - `TestMoveToProjectTakesSubtree`: moving a session with two children and a grandchild moves all four; a sibling stays.
   - `TestTreeOrder`: main agent, then `1B1` with its shell under it, then `1C1`, by `Order`.
   - `TestTreeOrderOrphanAtRoot` (Review Focus 2): a tab whose `Parent` is closed or in another project sits at the root after the main agent.
@@ -155,7 +155,7 @@ Task 5 builds the command line from this document. If no option limits skills, T
 **Interfaces:**
 - Produces: `read-tab` allows: same repo (as today); same project (d43); caller's role is `harness` (any tab); caller is its project's main agent (any tab in that project). Refusal reasons unchanged, plus `errOtherProjectAndRepo = "is in another project and repo"`.
 
-- [ ] **Step 1: Failing table test** `TestMayTouchReadByProject` with rows: same repo other project → ok; same project other repo → ok; neither → `is in another project and repo`; harness → ok for anything; main agent of `sd-616` reading a `sd-616` tab in another repo → ok; top-level tab, other repo → refused. Existing `send-tab`/`close-tab`/`update-tab` rows unchanged and still passing.
+- [ ] **Step 1: Failing table test** `TestMayTouchReadByProject` with rows: same repo other project → ok; same project other repo → ok; neither → `is in another project and repo`; harness → ok for anything; main agent of `ab-616` reading a `ab-616` tab in another repo → ok; top-level tab, other repo → refused. Existing `send-tab`/`close-tab`/`update-tab` rows unchanged and still passing.
 - [ ] **Step 2:** Run; FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Pass.
@@ -269,7 +269,7 @@ Task 5 builds the command line from this document. If no option limits skills, T
 
 **Interfaces:**
 - Consumes: `pendingPosts` (Task 7).
-- Produces: hook output `{"hookSpecificOutput":{"hookEventName":"<event>","additionalContext":"New in the SD-616 forum:\n- 1C1 Session policy, contract (p17): ..."}}`. A post over 40 lines is cut to its first 40 with "(cut: forum_read p17 for the rest)". The call waits at most 300 ms; past that, or with no server, the hook prints nothing and exits 0.
+- Produces: hook output `{"hookSpecificOutput":{"hookEventName":"<event>","additionalContext":"New in the AB-616 forum:\n- 1C1 Session policy, contract (p17): ..."}}`. A post over 40 lines is cut to its first 40 with "(cut: forum_read p17 for the rest)". The call waits at most 300 ms; past that, or with no server, the hook prints nothing and exits 0.
 
 - [ ] **Step 1: Failing tests.** `TestHookDeliversPendingPosts`; `TestHookCutsLongPost`; `TestHookSilentWhenServerSlow` (a fake server that doesn't answer: the hook returns within 500 ms with no output); `TestHookNothingOutsideProject`.
 - [ ] **Step 2:** Run; FAIL.
@@ -378,7 +378,7 @@ Task 5 builds the command line from this document. If no option limits skills, T
 - Consumes: `TabInfo.Depth`, `ProjectInfo` (Task 12).
 - Produces: the bar draws a heading row with the project's name (or "Top level"), then its tabs indented two columns per depth, the forum tab pinned first under the heading once it exists, the role label muted at the right of a session's first row, and the role's `Describe()` line in the tab popup where the stage 3 popup exists. `za` (vim) or `-`/`+` fold the highlighted node; a click on the fold arrow does too.
 
-- [ ] **Step 1: Failing golden tests.** `TestTabBarProjectTree` (SD-616 with main, 1B1 and its shell, 1C1), `TestTabBarTopLevel` (harness first), `TestTabBarFolded`, `TestTabBarOrphanAtRoot` (Review Focus 2), `TestRailShowsTree`. Compare against the mockup's tab bar board option C.
+- [ ] **Step 1: Failing golden tests.** `TestTabBarProjectTree` (AB-616 with main, 1B1 and its shell, 1C1), `TestTabBarTopLevel` (harness first), `TestTabBarFolded`, `TestTabBarOrphanAtRoot` (Review Focus 2), `TestRailShowsTree`. Compare against the mockup's tab bar board option C.
 - [ ] **Step 2-4:** Run, implement, pass (`go test ./internal/app/ -update` only after checking the picture by eye).
 - [ ] **Step 5:** Commit: `feat(app): The tab bar is the tree of the project you're in`.
 
@@ -390,7 +390,7 @@ Task 5 builds the command line from this document. If no option limits skills, T
 - Modify: `internal/app/topbar.go`, `internal/app/strip.go`
 - Test: `internal/app/topbar_test.go`
 
-- [ ] **Step 1: Failing tests.** `TestTopBarBreadcrumb`: in SD-616 on `1B1 Expired sign-in` the left reads `◆ SD-616 › 1B1 Expired sign-in` and the right keeps its counts then `␣ ask the harness` (shown as the real prefix, e.g. `^b ␣ harness`). `TestTopBarNarrowCutsBreadcrumbFirst`. `TestBreadcrumbInStripWhenTopBarOff`.
+- [ ] **Step 1: Failing tests.** `TestTopBarBreadcrumb`: in AB-616 on `1B1 Expired sign-in` the left reads `◆ AB-616 › 1B1 Expired sign-in` and the right keeps its counts then `␣ ask the harness` (shown as the real prefix, e.g. `^b ␣ harness`). `TestTopBarNarrowCutsBreadcrumbFirst`. `TestBreadcrumbInStripWhenTopBarOff`.
 - [ ] **Step 2-4:** Run, implement, pass.
 - [ ] **Step 5:** Commit: `feat(app): The top bar shows the project and tab you're in, and the harness's key`.
 

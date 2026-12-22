@@ -17,7 +17,7 @@ Not in scope: the Decisions and Notifications tabs (5U), going to a project's ha
 ## What A sees
 
 ```
- ╭─ Cloud Console › Forum ──────────────────────────────────────────────────╮
+ ╭─ Kitchen Timer › Forum ──────────────────────────────────────────────────╮
  │ 1 ✳ Project harness  ^⇧s │                                               │
  │ 2 ✎ Notes            ^⇧e │   the tab                                     │
  │ 3 # Forum            ^bf │                                               │
@@ -62,7 +62,7 @@ The global float is the same with the title `Global › Main harness` and one pe
 
 **esc.** In a harness or a shell it goes to the program, and esc twice no longer closes the harness. In Notes it closes the float. In the forum and the board it goes to the program, which calls `esc-unused` when it has no text box or filter to leave, and that closes the float. If A has pressed anything since that esc, the float stays. A window-drawn page says itself whether it used esc.
 
-**A project with no harness** shows "Cloud Console has no harness." in that tab. Keys there go nowhere. The main harness is never shown in its place. Opening a project's harness from anywhere else goes to the project (4R's `GoToFixed`).
+**A project with no harness** shows "Kitchen Timer has no harness." in that tab. Keys there go nowhere. The main harness is never shown in its place. Opening a project's harness from anywhere else goes to the project (4R's `GoToFixed`).
 
 **An archived project** has no float. The bottom bar says it's archived.
 

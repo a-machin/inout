@@ -95,7 +95,7 @@ func TestWhyATabClosed(t *testing.T) {
 // Archiving a project says so on its tabs.
 func TestWhyAnArchivedProjectsTabsClosed(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a")
-	p, err := srv.work.Create("SD-616", "", time.Now())
+	p, err := srv.work.Create("AB-616", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

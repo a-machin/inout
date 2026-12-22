@@ -23,12 +23,8 @@
 │                              ││                                   ││              │ LINKS                                                                                            │               │
 │                              ││                                   ││              │ branch dr-textbox                                                                                │               │
 │                              ││                                   ││              │ PR 412 open                                                                                      │               │
-│                              ││                                   ││              │ SD-1                                                                                             │               │
+│                              ││                                   ││              │ AB-1                                                                                             │               │
 │                              ││                                   ││              │ STARTED 09:40 · last prompt 2m ago                                                               │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
@@ -36,15 +32,19 @@
 │                              │╭ SESSION ──────────────────────────╮│              │                                                                                                  │               │
 │                              ││ 5K1 Text box · builder            ││              │                                                                                                  │               │
 │                              ││ ◌ working 2m · Edit pane/text.go  ││              │                                                                                                  │               │
-│                              ││ Building the answer box in the    ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
-│                              ││ decisions pane, with vim keys.    ││                                                                                                                                 │
-│                              ││ Now: wiring vim keys into the box ││                                                                                                                                 │
-│                              ││ Plan ▰▰▰▱▱ 3 of 5                 ││                                                                                                                                 │
-│                              ││ ✓ 1 Box renders in the pane       ││                                                                                                                                 │
+│                              ││ Building the answer box in the    ││              │                                                                                                  │               │
+│                              ││ decisions pane, with vim keys.    ││              │                                                                                                  │               │
+│                              ││ Now: wiring vim keys into the box ││              │                                                                                                  │               │
+│                              ││ Plan ▰▰▰▱▱ 3 of 5                 ││              │                                                                                                  │               │
+│                              ││ ✓ 1 Box renders in the pane       ││              ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯               │
 │                              ││ ✓ 2 Enter sends, esc cancels      ││                                                                                                                                 │
 │                              ││ ✓ 3 Grows to 5 lines              ││                                                                                                                                 │
 │                              ││ ◌ 4 Vim keys                      ││                                                                                                                                 │
 │                              ││   5 Tests and handover            ││                                                                                                                                 │
-╰──────────────────────────────╯│ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
+│                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 tab links · ⏎ open · d decision · y copy · esc close

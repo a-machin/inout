@@ -70,7 +70,7 @@ func TestSection(t *testing.T) {
 }
 
 // worked is the spec's worked example, in the server's tree order:
-// the harness, InOut (forum, main, 1A1 under main), SD-616 (forum, main),
+// the harness, InOut (forum, main, 1A1 under main), AB-616 (forum, main),
 // then two loose tabs.
 func worked() ([]protocol.TabInfo, []protocol.ProjectInfo) {
 	tabs := []protocol.TabInfo{
@@ -83,7 +83,7 @@ func worked() ([]protocol.TabInfo, []protocol.ProjectInfo) {
 		{ID: "sdf", Kind: "forum", ProjectID: "sd"},
 		{ID: "sdm", Key: "main", ProjectID: "sd"},
 	}
-	return tabs, []protocol.ProjectInfo{{ID: "in", Name: "InOut"}, {ID: "sd", Name: "SD-616"}}
+	return tabs, []protocol.ProjectInfo{{ID: "in", Name: "InOut"}, {ID: "sd", Name: "AB-616"}}
 }
 
 func rowsOf(rows []Row) string {

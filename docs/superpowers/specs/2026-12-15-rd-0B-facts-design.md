@@ -102,7 +102,7 @@ One new message: `forum-seen` with `Project`. 1D sends it when the forum view op
 
 ### MCP tool and CLI
 
-`project_set_repo` may be called by a project's main agent (for its own project) or by the main harness (`roles.Harness`, for any project, which it must name); any other tab is refused, since W1 panel 3 says "either harness can move a project". It takes `project` (optional for a main agent, its own project when empty) and `repo`: an absolute folder (its git root is stored; a folder outside git is refused), a repo's name as the window shows it ("control-plane", matched against the repos InOut knows from tabs and repos.json, refused when it matches none or several), or "" to clear back to the guess. Op `project-set-repo`. The answer names the stored root.
+`project_set_repo` may be called by a project's main agent (for its own project) or by the main harness (`roles.Harness`, for any project, which it must name); any other tab is refused, since W1 panel 3 says "either harness can move a project". It takes `project` (optional for a main agent, its own project when empty) and `repo`: an absolute folder (its git root is stored; a folder outside git is refused), a repo's name as the window shows it ("kitchen-timer", matched against the repos InOut knows from tabs and repos.json, refused when it matches none or several), or "" to clear back to the guess. Op `project-set-repo`. The answer names the stored root.
 
 No CLI: none of the project tools have one (`project_create`, `project_status`, `project_grow` are MCP only), so the brief's "if the others have it" doesn't apply.
 
@@ -136,10 +136,10 @@ It refuses unless `INOUT_STATE_DIR`, `INOUT_CONFIG_DIR` and `INOUT_DECISIONS_DIR
 
 What it makes, from S01:
 
-- Repos under `$T/repos/`: `inout`, `control-plane`, `factory-game-cyberpunk` (git init, one commit), with worktrees for branches (`inout-dr-textbox` on `dr-textbox` and so on), and plain folders outside git (`paas-code-dev`).
+- Repos under `$T/repos/`: `inout`, `kitchen-timer`, `factory-game-cyberpunk` (git init, one commit), with worktrees for branches (`inout-dr-textbox` on `dr-textbox` and so on), and plain folders outside git (`book-clue-dev`).
 - Role files `builder` and `planner` in the throwaway's config (projects need a startable role).
 - The fake Claude also answers the other things InOut runs `claude` for: `claude plugin ...` and `claude mcp ...` exit at once (`plugin list --json` prints `[]`), as `testprocs.QuietClaude` does.
-- Projects through the same server ops the MCP tools use (`project-create`, `start-session`): under inout "InOut", "Decisions revamp" (several sessions: 5J1 needs you, 5K1 working on Edit, 1A1 working on Bash, a few done), "InOut plugins", "InOut redesign"; under control-plane "SD-616 Session policy", "ADR-117 Platform API", "SD-478 PR 65 review" (one session in `paas-code-dev`'s git repo so it shows `?`), "Dev Env tooling"; "Factory game" under factory-game-cyberpunk; under No repo "General", "paas-code-dev catch-up" (flagged), "SD-430 runbook". Names follow S01.
+- Projects through the same server ops the MCP tools use (`project-create`, `start-session`): under inout "InOut", "Decisions revamp" (several sessions: 5J1 needs you, 5K1 working on Edit, 1A1 working on Bash, a few done), "InOut plugins", "InOut redesign"; under kitchen-timer "AB-616 Session policy", "RFC-117 Shopping API", "AB-478 PR 65 review" (one session in `book-clue-dev`'s git repo so it shows `?`), "Dev Env tooling"; "Factory game" under factory-game-cyberpunk; under No repo "General", "book-clue-dev catch-up" (flagged), "AB-430 runbook". Names follow S01.
 - A session record per seeded session that has a plan, written under `$INOUT_DECISIONS_DIR` (which must be set, and outside `~/.claude`; the start line above gives the server the same folder).
 - Forum posts in Decisions revamp (S04's five).
 - A transcript per session with a usage line, so context % shows.

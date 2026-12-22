@@ -45,7 +45,7 @@ The plugin build (branch `plugins`) adds a lot of tests to `internal/server` and
 | Does a Mac binary need notarising? | Only if it's quarantined. Quarantine is set by the app that downloads a file (browsers do); `curl` and Go's own HTTP client don't. So a binary InOut downloads itself, or one fetched with `curl` by an install script, is never checked by Gatekeeper. One downloaded in Safari would be | https://developer.apple.com/forums/thread/666452, https://eclecticlight.co/2025/12/08/who-decides-to-quarantine-files/ |
 | Ad-hoc signing on Apple silicon | Go's linker ad-hoc signs every darwin/arm64 binary it links internally (which `CGO_ENABLED=0` gives), whatever machine it's built on. Not tried with `codesign -v` on a Linux-built binary yet | https://go.dev/src/cmd/link/internal/ld/lib.go (`NeedCodeSign`) |
 
-The repo: `github.com/AaronMachin/inout` is public. But `origin` in `~/inout` is `git@cssh.flashcloud.nz:amachin/inout-term.git`, not GitHub, and GitHub's `main` was last pushed on 3 December (at 2229c19, behind local `main`). So which one is the repo of record, and how GitHub gets new commits and tags, is open.
+The repo: `github.com/AaronMachin/inout` is public. But `origin` in `~/inout` is `git@git.example.com:amachin/inout-term.git`, not GitHub, and GitHub's `main` was last pushed on 3 December (at 2229c19, behind local `main`). So which one is the repo of record, and how GitHub gets new commits and tags, is open.
 
 ## Updating itself
 

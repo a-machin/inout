@@ -632,16 +632,16 @@ func TestListFitsAnyScreen(t *testing.T) {
 }
 
 func TestForumRowOpensThatForum(t *testing.T) {
-	projects := []protocol.ProjectInfo{{ID: "sd-616", Name: "SD-616", Main: "main", ForumNew: 1}, {ID: "sd-700", Name: "SD-700", Main: "other"}}
+	projects := []protocol.ProjectInfo{{ID: "ab-616", Name: "AB-616", Main: "main", ForumNew: 1}, {ID: "ab-700", Name: "AB-700", Main: "other"}}
 	h := startWith(t, Options{Settings: testSettings(t)}, 120, 30, nil)
 	h.m.now = func() time.Time { return claudeNow }
 	h.m.openOn = "other"
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: projects, Project: "sd-700"})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: treeTabs, Projects: projects, Project: "ab-700"})
 	h.m.reads.Seen = noteAt(3, 0, 0)
 	h.server(protocol.Message{Type: protocol.TypeNotifications, Notifications: []protocol.Notification{
-		{At: noteAt(3, 13, 0), Project: "sd-616", Kind: protocol.NotifyForum, Text: "decision: use the overlay"}}})
+		{At: noteAt(3, 13, 0), Project: "ab-616", Kind: protocol.NotifyForum, Text: "decision: use the overlay"}}})
 	h.press("ctrl+b", "N")
-	if h.m.project != "sd-700" {
+	if h.m.project != "ab-700" {
 		t.Fatalf("on project %q", h.m.project)
 	}
 	r := noteListAt(h)
@@ -652,8 +652,8 @@ func TestForumRowOpensThatForum(t *testing.T) {
 	for _, m := range sent {
 		if m.Type == protocol.TypeForum {
 			asks++
-			if m.Project != "sd-616" {
-				t.Fatalf("asked for the forum of %q, want sd-616", m.Project)
+			if m.Project != "ab-616" {
+				t.Fatalf("asked for the forum of %q, want ab-616", m.Project)
 			}
 		}
 	}
@@ -752,9 +752,9 @@ func TestNotificationsFloorIsSharedBetweenWindows(t *testing.T) {
 
 func TestForumRowKeepsItsProject(t *testing.T) {
 	h := noteListHarness(t)
-	row := noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 3, Project: "Cloud Console access control", At: noteAt(3, 13, 50), ForumProject: "p"}
+	row := noteRow{Glyph: "#", Kind: protocol.NotifyForum, Count: 3, Project: "Kitchen Timer access control", At: noteAt(3, 13, 50), ForumProject: "p"}
 	line := ansi.Strip(h.m.noteLine(row, 52, false))
-	if !strings.Contains(line, "# 3 forum posts · Cloud Console access control") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
+	if !strings.Contains(line, "# 3 forum posts · Kitchen Timer access control") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
 		t.Fatalf("full width: %q", line)
 	}
 	row.Project = strings.Repeat("long project ", 8)
@@ -766,16 +766,16 @@ func TestForumRowKeepsItsProject(t *testing.T) {
 
 func TestRowKeepsItsProjectWhenTheWholeRowFits(t *testing.T) {
 	h := noteListHarness(t)
-	row := noteRow{Glyph: "✓", Kind: protocol.NotifyDone, Who: "5J1", What: "Claude has finished", Project: "Cloud Console access control", At: noteAt(3, 13, 50)}
+	row := noteRow{Glyph: "✓", Kind: protocol.NotifyDone, Who: "5J1", What: "Claude has finished", Project: "Kitchen Timer access control", At: noteAt(3, 13, 50)}
 	line := ansi.Strip(h.m.noteLine(row, 60, false))
-	if !strings.Contains(line, "✓ 5J1 finished · Cloud Console access control") || strings.Contains(line, "…") {
+	if !strings.Contains(line, "✓ 5J1 finished · Kitchen Timer access control") || strings.Contains(line, "…") {
 		t.Fatalf("fits: %q", line)
 	}
 	// Not quite: the project is cut first, the text and time stay.
 	row.What = "wants to run make test"
 	row.Kind = protocol.NotifyNeedsYou
 	line = ansi.Strip(h.m.noteLine(row, 52, false))
-	if !strings.Contains(line, "5J1 wants to run make test · Cloud") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
+	if !strings.Contains(line, "5J1 wants to run make test · Kitch") || !strings.Contains(line, "…") || !strings.HasSuffix(strings.TrimSpace(line), "13:50") {
 		t.Fatalf("project cut first: %q", line)
 	}
 	// With under 6 columns of it left it goes, and the text is cut instead.
@@ -1011,10 +1011,10 @@ func TestHistoryIsAskedForOnEveryConnect(t *testing.T) {
 // the key alone can be the same in two projects.
 func TestPinnedRowKeepsItsProject(t *testing.T) {
 	h := noteListHarness(t)
-	row := noteRow{Glyph: "●", Kind: protocol.NotifyNeedsYou, Who: "R1", Project: "Cloud Console access control",
+	row := noteRow{Glyph: "●", Kind: protocol.NotifyNeedsYou, Who: "R1", Project: "Kitchen Timer access control",
 		What: "Can I push the release branch to origin and open the pull request now?", At: noteAt(3, 13, 58), Relative: true}
 	line := ansi.Strip(h.m.noteLine(row, 52, false))
-	if !strings.Contains(line, "● R1 Can I push") || !strings.Contains(line, "… · Cloud Con…") ||
+	if !strings.Contains(line, "● R1 Can I push") || !strings.Contains(line, "… · Kitchen T…") ||
 		!strings.HasSuffix(line, " 2m") || ansi.StringWidth(line) != 52 {
 		t.Fatalf("a long project: %q", line)
 	}
@@ -1024,8 +1024,8 @@ func TestPinnedRowKeepsItsProject(t *testing.T) {
 		t.Fatalf("a short project: %q", line)
 	}
 	// With room for more of the project than that, it has it.
-	row.What, row.Project = "push it?", "Cloud Console access control"
-	if line = ansi.Strip(h.m.noteLine(row, 52, false)); !strings.Contains(line, "R1 push it? · Cloud Console access control") {
+	row.What, row.Project = "push it?", "Kitchen Timer access control"
+	if line = ansi.Strip(h.m.noteLine(row, 52, false)); !strings.Contains(line, "R1 push it? · Kitchen Timer access control") {
 		t.Fatalf("a short question: %q", line)
 	}
 	// In the narrowest list the session and the time are what's left.
