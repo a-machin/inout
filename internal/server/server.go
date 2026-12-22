@@ -1051,7 +1051,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		// program is what runs, so the tab is running while it exists.
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
-			Repo: r.Repo, Colour: tab.Colour, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
+			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
 			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Returning: tab.Returning}

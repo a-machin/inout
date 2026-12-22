@@ -420,7 +420,7 @@ func boardPrompt(c board.Card) string {
 	if notes := claude.Lines(ansi.Strip(c.Notes), math.MaxInt); notes != "" {
 		text += "\n" + notes
 	}
-	return fmt.Sprintf("A sent you card %s from the project board. It's now in doing, with you on it.\n\n%s\n\n"+
+	return fmt.Sprintf("The user sent you card %s from the project board. It's now in doing, with you on it.\n\n%s\n\n"+
 		"Act on it, and move it to done with board_update id %s when it's finished and checked.", c.ID, text, c.ID)
 }
 

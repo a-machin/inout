@@ -308,10 +308,16 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 	for _, k := range palette {
 		shown[k] = true
 	}
+	// With the strip, the direct key is this session's and the prefix one all
+	// of them.
+	overlayWhat, bigWhat := "decisions overlay", "decisions, big picture"
+	if slices.ContainsFunc(plugins, func(c protocol.PluginCommand) bool { return c.ID == "decisions.session" }) {
+		overlayWhat, bigWhat = "this session's decisions", "all decisions"
+	}
 	group("FLOATS",
 		helpRow{Keys: tab, What: "decisions"},
-		helpRow{Keys: overlay, What: "decisions overlay"},
-		helpRow{Keys: bigPicture, What: "decisions, big picture"},
+		helpRow{Keys: overlay, What: overlayWhat},
+		helpRow{Keys: bigPicture, What: bigWhat},
 		helpRow{Keys: direct(keys.Float), What: "project float"},
 		helpRow{Keys: direct(keys.GlobalFloat), What: "global float"},
 		helpRow{Keys: direct(keys.RecordFloat), What: "Claude's record"},

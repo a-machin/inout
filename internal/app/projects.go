@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -158,12 +159,43 @@ func (b *projectsBlock) View(m *Model, w, h int, focused bool) string {
 	return strings.Join(out, "\n")
 }
 
+// movedFor is how long the row of a project that moved repo stays
+// highlighted. It's a colour and nothing moves, so motion off keeps it.
+const movedFor = 2 * time.Second
+
+// movedMsg redraws once a moved project's highlight is over.
+type movedMsg struct{}
+
+// noteMoved marks a project whose stored repo is about to change, as
+// project_set_repo changes it: its row jumps to another heading.
+func (m *Model) noteMoved(next []protocol.ProjectInfo) {
+	for _, p := range next {
+		i := slices.IndexFunc(m.projects, func(o protocol.ProjectInfo) bool { return o.ID == p.ID })
+		if i >= 0 && p.RepoStored && m.projects[i].Repo != p.Repo {
+			m.moved, m.movedAt, m.movedDue = p.ID, m.now(), true
+		}
+	}
+}
+
+// movedTick schedules the redraw that ends a highlight just begun.
+func (m *Model) movedTick() tea.Cmd {
+	if !m.movedDue {
+		return nil
+	}
+	m.movedDue = false
+	return tea.Tick(movedFor, func(time.Time) tea.Msg { return movedMsg{} })
+}
+
+// justMoved reports whether project id is still highlighted for having moved.
+func (m *Model) justMoved(id string) bool { return id == m.moved && m.now().Sub(m.movedAt) < movedFor }
+
 // draw is row r, w cells wide.
 func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	if b.edit != nil && r.key() == b.edit.row {
 		return b.edit.draw(m, w)
 	}
 	t := m.theme
+	selected = selected || r.Kind == col1Project && m.justMoved(r.Project)
 	l := col1Line{open: r.Open, colour: r.Colour, selected: selected, name: seg{text: r.Label, fg: t.Text}}
 	indent := ""
 	if r.Indent {
@@ -336,7 +368,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 		m.col1Fold(r.ID)
 	case col1Project, col1Top:
 		// Everything may be picked still, the cursor having come down here
-		// from it without landing anywhere, or the screen have moved to
+		// from it by ctrl+shift+j, without landing anywhere, or the screen have moved to
 		// another project since (ctrl+shift+g).
 		var cmd tea.Cmd
 		if m.shell.scope == ScopeEverything || r.Project != m.project {

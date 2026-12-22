@@ -44,7 +44,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch m.mode {
 	case modeCopy:
-		return m.copyKey(msg)
+		cmd := m.copyKey(msg)
+		if m.mode == modeCopy {
+			m.nowTyping(k) // the session ending under it stops what follows
+		}
+		return cmd
 	case modeOffer:
 		return m.offerKey(k)
 	case modeTabHistory:
@@ -121,6 +125,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return m.do(a)
 		} else {
 			m.sendKeyTo(m.dock.tab, msg)
+			m.nowTyping(k) // an answer being typed there is typing too
 		}
 		return nil
 	}
@@ -335,6 +340,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.walkPlaces(-1)
 	case keys.MoveTabEarlier, keys.MoveTabLater:
 		m.moveAmongSiblings(at, a == keys.MoveTabLater)
+	case keys.NewProject:
+		return m.newProject()
 	case keys.ProjectPicker:
 		m.openProjectPicker()
 	case keys.MoveTab:

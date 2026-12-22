@@ -530,3 +530,66 @@ func TestQClosesAPluginsFloat(t *testing.T) {
 		}
 	}
 }
+
+// What nobody asked for waits while A types in a session too: a file Claude
+// offers, a plugin's pop-up and a plugin's input would take the rest.
+func TestPopupsWaitWhileATypesInASession(t *testing.T) {
+	for name, c := range map[string]struct {
+		come protocol.Message
+		is   mode
+	}{
+		"a file Claude offers": {protocol.Message{Type: protocol.TypeOffer, Tab: "b1", ID: "o1", Path: "/tmp/x.md"}, modeOffer},
+		"a plugin's pop-up":    {protocol.Message{Type: protocol.TypePopup, Tab: "b1", ID: "p1", Open: true, Name: "Ask", Text: "Go on?", Choices: []protocol.Choice{{Key: "y", Label: "yes"}}}, modePluginPopup},
+		"a plugin's input":     {protocol.Message{Type: protocol.TypeInput, Tab: "b1", ID: "i1", Title: "Name"}, modePluginInput},
+	} {
+		h := columnWindow(t, BlockTerminal)
+		step := h.clock()
+		c.come.Tab = h.m.focused
+		typeText(h, "half a sent")
+		h.server(c.come)
+		if h.m.mode == c.is {
+			t.Fatalf("%s: it came as A typed", name)
+		}
+		h.srv.take()
+		typeText(h, "en")
+		if to := keysTo(h.srv.take()); len(to) != 2 {
+			t.Fatalf("%s: the keys went to %q", name, to)
+		}
+		step(typingFor)
+		h.m.typingTicking = false
+		h.update(typingOverMsg{})
+		if h.m.mode != c.is {
+			t.Fatalf("%s: it didn't come once A had stopped: mode %v", name, h.m.mode)
+		}
+	}
+}
+
+// The prefix starts something new too: swallowed, the key after it would go
+// to the session.
+func TestThePrefixWorksWhileTypingIsStopped(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	h.m.stopTyping("It ended")
+	h.srv.take()
+	h.press("ctrl+b")
+	step(typingPause + time.Second)
+	h.press("c")
+	h.srv.none(t, protocol.TypeKey)
+}
+
+// Moving about in copy mode as its session ends doesn't send the next keys
+// to whatever shows next.
+func TestASessionEndingUnderCopyModeStopsTyping(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.clock()
+	h.server(screenOf(h.m.focused, 20, map[int]string{0: "one", 1: "two", 2: "three"}))
+	h.copyKeys("ctrl+x")
+	if h.m.mode != modeCopy {
+		t.Fatalf("not in copy mode: %v", h.m.mode)
+	}
+	h.copyKeys("j", "k", "j")
+	listOf(h, "b1")
+	h.srv.take()
+	h.press("j")
+	h.srv.none(t, protocol.TypeKey)
+}

@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -390,5 +391,15 @@ func TestPinnedCountIgnoresBlankEnds(t *testing.T) {
 		if h.m.notice != want {
 			t.Errorf("pinning %q says %q, want %q", text, h.m.notice, want)
 		}
+	}
+}
+
+// A float is in front, so the pins of the session behind it don't open over it.
+func TestPinsDoesNothingOverAFloat(t *testing.T) {
+	h := scratchWindow(t, testSettings(t), 120, 32)
+	openFloat(t, h)
+	h.m.do(keys.Pins)
+	if h.m.pins != nil || h.m.mode == modePins {
+		t.Error("pins opened over the float")
 	}
 }

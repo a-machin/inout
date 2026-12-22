@@ -66,6 +66,9 @@ func (m *Model) stopTyping(why string) {
 // opens something for A to type in: not typing, so it works while typing is
 // stopped, and ends that.
 func (m *Model) opensAnew(name string) bool {
+	if name == m.keymap.Prefix() {
+		return true
+	}
 	a, ok := m.keymap.Direct(name)
 	if !ok {
 		return false
@@ -457,7 +460,7 @@ type typingOverMsg struct{}
 // nil with none waiting or with that on its way already.
 func (m *Model) typingTick() tea.Cmd {
 	floats := (len(m.pluginFloats) > 0 || m.shellAfter != nil) && m.midSentence()
-	popUps := len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && m.midNote()
+	popUps := len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
 	if m.typingTicking || !floats && !popUps {
 		return nil
 	}

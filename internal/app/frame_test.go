@@ -106,3 +106,56 @@ func TestZoomResizesTheTab(t *testing.T) {
 		t.Fatalf("back at %+v, want %d columns", s.Shown, before)
 	}
 }
+
+// A folder outside git isn't a repo, so the title doesn't name it. A harness
+// runs in such a folder and goes by its project's repo, as column 1 does.
+func TestFrameOfSessionOutsideGit(t *testing.T) {
+	tabs := []protocol.TabInfo{
+		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/work/paas-code-dev-catch-up", NotGit: true},
+		{ID: "m", Key: "main", Name: "Billing exports", ProjectID: "p", Repo: "/state/projects/billing-exports", NotGit: true},
+	}
+	for _, c := range []struct{ name, open, repo, title string }{
+		{"a session", "a", "/src/control-plane", "Billing exports › Build"},
+		{"the harness", "m", "/src/control-plane", "control-plane › Billing exports › Project harness"},
+		{"the harness with no repo", "m", "", "Billing exports › Project harness"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "Billing exports", Repo: c.repo, Main: "m"}}, "p")
+			h.m.focused = c.open
+			if got := h.m.frameTitle(); got != c.title {
+				t.Errorf("title %q, want %q", got, c.title)
+			}
+		})
+	}
+}
+
+// S01 and S13 draw the key in the Everything block's title purple.
+func TestEverythingTitleKeyIsPurple(t *testing.T) {
+	h := colWindow(t, nil, nil, "")
+	r, ok := h.m.blockRect(BlockEverything)
+	if !ok {
+		t.Fatal("no Everything block")
+	}
+	top := h.m.drawBlock(h.m.shell.everything, r, false)
+	top, _, _ = strings.Cut(top, "\n")
+	purple := lipgloss.NewStyle().Foreground(h.m.theme.NeedsYou).Render("^⇧g")
+	if !strings.Contains(top, purple) {
+		t.Errorf("title %q has no purple key", top)
+	}
+}
+
+// The server names a session with no key after its role, so the title goes by
+// what column 2 shows: the title it was started with, or its new name.
+func TestFrameOfSessionWithNoKey(t *testing.T) {
+	for _, c := range []struct{ name, title string }{
+		{"Builder", "Decisions revamp › Home by repo"},
+		{"Home page", "Decisions revamp › Home page"},
+	} {
+		tabs := []protocol.TabInfo{{ID: "a", Name: c.name, Title: "Home by repo", RoleLabel: "Builder", Kind: "claude", ProjectID: "p"}}
+		h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp"}}, "p")
+		h.m.focused = "a"
+		if got := h.m.frameTitle(); got != c.title {
+			t.Errorf("named %q: title %q, want %q", c.name, got, c.title)
+		}
+	}
+}

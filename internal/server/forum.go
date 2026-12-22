@@ -472,6 +472,9 @@ func (pf *projectForum) save() {
 // it, its kind and first line, and how to read the rest.
 func wakeText(p work.Post) string {
 	from := p.From.Name()
+	if from == "A" {
+		from = "the user" // the key their posts are stored under
+	}
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
 	first = strings.TrimRight(strings.TrimSpace(first), ".")
 	end := "."

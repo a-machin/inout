@@ -1018,3 +1018,66 @@ func TestEverythingWaitingShell(t *testing.T) {
 		t.Errorf("the flagged row is %q", row)
 	}
 }
+
+// W1: a project that project_set_repo moves to another repo has its row
+// highlighted for a moment, motion on or off, as nothing moves.
+func TestMovedProjectIsHighlightedForAMoment(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "a", Name: "Build", Kind: "claude", ProjectID: "p"}}
+	p := protocol.ProjectInfo{ID: "p", Name: "Billing exports"}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{p}, "p")
+	h.m.set.Motion = "off"
+	// highlighted is whether the project's row is drawn as a selected one.
+	highlighted := func() bool {
+		b := h.m.shell.projects
+		for _, r := range h.m.col1Rows() {
+			if r.Kind == col1Project && r.Project == "p" {
+				return b.draw(h.m, r, 30, false) == b.draw(h.m, r, 30, true)
+			}
+		}
+		t.Fatal("no row")
+		return false
+	}
+	if highlighted() {
+		t.Fatal("highlighted before anything moved")
+	}
+	p.Repo, p.RepoStored = "/src/control-plane", true
+	msg := protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: []protocol.ProjectInfo{p}, Project: "p"}
+	h.server(msg)
+	if !highlighted() {
+		t.Fatal("not highlighted after its repo changed")
+	}
+	h.m.now = func() time.Time { return colNow.Add(movedFor) }
+	if highlighted() {
+		t.Error("still highlighted after its moment")
+	}
+	// The same list again is no move.
+	h.server(msg)
+	if highlighted() {
+		t.Error("highlighted again with nothing changed")
+	}
+}
+
+// j walking from Everything into Projects switches the screen, as k going
+// up does; ctrl+shift+j only moves focus.
+func TestJFromEverythingSwitchesTheScreen(t *testing.T) {
+	for _, c := range []struct {
+		key      string
+		switches bool
+	}{{"j", true}, {"down", true}, {"ctrl+shift+j", false}} {
+		h := s01Window(t, "5j1")
+		h.m.SelectEverything()
+		h.m.Focus(BlockEverything)
+		for range 20 {
+			if h.m.FocusedBlock() != BlockEverything {
+				break
+			}
+			h.press(c.key)
+		}
+		if got := cursorLabel(h); h.m.FocusedBlock() != BlockProjects || got != mainHarnessName {
+			t.Fatalf("%s: focus %v on %q", c.key, h.m.FocusedBlock(), got)
+		}
+		if got := h.m.shell.scope != ScopeEverything; got != c.switches {
+			t.Errorf("%s: switched %v, want %v", c.key, got, c.switches)
+		}
+	}
+}

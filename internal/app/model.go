@@ -274,6 +274,9 @@ type Model struct {
 	motionTicking bool        // a motion frame is on its way
 	slide         *barSlide   // a column sliding out, while it does
 	easeStart     time.Time   // when the pop-up that opened last started easing in
+	moved         string      // the project that last moved repo (noteMoved)
+	movedAt       time.Time   // when it did
+	movedDue      bool        // its redraw isn't scheduled yet
 
 	inputShow bool // the next show follows A's own input here (a click)
 
@@ -484,10 +487,14 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 			if m.dockKeys() {
 				m.sendTo(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				m.nowTyping("")
 				break
 			}
 			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
 				break // the block's own text box's
+			}
+			if f := m.shell.focus; m.shell.float == nil && f != BlockTerminal && f != BlockNone && !m.forTab() {
+				break // a list has the keys, so nothing is for the session
 			}
 			if m.sideKeeps() {
 				break // the session is under its side view
@@ -508,7 +515,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.fromServer(msg.msg)
 		m.serverMoved()
 		m.finishDockJump()
-		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg)}
+		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg), m.movedTick()}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))

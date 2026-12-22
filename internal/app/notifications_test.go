@@ -1134,3 +1134,41 @@ func TestListSelectionStaysInView(t *testing.T) {
 		seen("the wheel up")
 	}
 }
+
+// The float's border is not the list: a press on it opens nothing.
+func TestClickOnTheFloatsBorderOpensNothing(t *testing.T) {
+	h := noteListHarness(t)
+	h.press("ctrl+b", "N")
+	in := h.m.openScope().Inner(h.m)
+	row := noteListRowAt(t, h, "ring buffer finished")
+	for name, at := range map[string][2]int{
+		"right":  {in.X + in.W, row},
+		"bottom": {in.X + 8, in.Y + in.H},
+	} {
+		h.clicked(at[0], at[1])
+		if !h.m.notesShowing() || h.m.Selection().Tab != "d" {
+			t.Fatalf("%s border: showing %v, on %q", name, h.m.notesShowing(), h.m.Selection().Tab)
+		}
+	}
+}
+
+// With vim keys off the list moves with the arrows and their like alone.
+func TestListLettersDoNothingWithVimOff(t *testing.T) {
+	h := noteListHarness(t)
+	h.m.set.Vim = false
+	h.press("ctrl+b", "N")
+	at := func() int { return h.m.notesSelected(h.m.notesLines()) }
+	h.press("down")
+	start := at()
+	for _, k := range []string{"j", "k", "g", "G", "ctrl+d", "ctrl+u"} {
+		h.press(k)
+		if at() != start {
+			t.Errorf("%s moved the selection", k)
+			h.press("home", "down")
+		}
+	}
+	h.press("end")
+	if at() == start {
+		t.Error("end doesn't move with vim off")
+	}
+}

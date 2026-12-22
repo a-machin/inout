@@ -228,7 +228,9 @@ func (m *Model) paletteResults() []palItem {
 	var actions []palItem
 	actions = append(actions, m.paletteProjectActions(q, projects)...)
 	var others []palItem
-	for _, a := range keys.All() {
+	// New project is column 1's n, so it has no key from anywhere and keys.All
+	// leaves it out.
+	for _, a := range append(keys.All(), keys.NewProject) {
 		if a.TabNumber() > 0 {
 			continue // the session group opens any session
 		}

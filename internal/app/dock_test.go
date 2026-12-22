@@ -504,3 +504,38 @@ func TestDockHiddenComesBack(t *testing.T) {
 		t.Errorf("dock tab %q", h.m.dock.tab)
 	}
 }
+
+// Typing and pasting an answer in the strip is typing too: nothing asked for
+// by itself takes the rest of it.
+func TestTypingInTheStripIsTyping(t *testing.T) {
+	h := dockWindow(t)
+	h.clock()
+	h.m.dock.in = true
+	h.m.Focus(BlockTerminal)
+	offer := func() {
+		h.server(protocol.Message{Type: protocol.TypeOffer, Tab: h.m.focused, ID: "o1", Path: "/tmp/x.md"})
+	}
+	typeText(h, "because")
+	offer()
+	if h.m.mode == modeOffer {
+		t.Fatal("the offer came as A typed in the strip")
+	}
+	h.m.typedAway()
+	h.update(tea.PasteMsg{Content: "pasted"})
+	if !h.m.midSentence() {
+		t.Fatal("a paste into the strip isn't typing")
+	}
+}
+
+// The strip's own box, asked for by a key in it, doesn't wait.
+func TestTheStripsOwnBoxDoesntWait(t *testing.T) {
+	h := dockWindow(t)
+	h.clock()
+	h.m.dock.in = true
+	h.m.Focus(BlockTerminal)
+	typeText(h, "d")
+	h.server(protocol.Message{Type: protocol.TypeInput, Tab: h.m.focused, ID: "i1", Title: "Name"})
+	if h.m.mode != modePluginInput {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+}

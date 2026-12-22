@@ -204,6 +204,10 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyLeft}
 		case "right":
 			msg = tea.KeyPressMsg{Code: tea.KeyRight}
+		case "shift+left":
+			msg = tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift}
+		case "shift+right":
+			msg = tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift}
 		case "enter":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
 		case "esc":
@@ -640,8 +644,8 @@ func TestTake(t *testing.T) {
 	if got := srv.last(); got != "Update(b15 take=true)" {
 		t.Fatalf("got %q", got)
 	}
-	if !strings.Contains(plain(m), "A · 5m") {
-		t.Fatalf("the card doesn't show A on it:\n%s", plain(m))
+	if !strings.Contains(plain(m), "you · 5m") {
+		t.Fatalf("the card doesn't show you on it:\n%s", plain(m))
 	}
 	press(m, "t")
 	if got := srv.last(); got != "Update(b15 take=false)" {
@@ -800,6 +804,9 @@ func TestSendWaits(t *testing.T) {
 	run(m, m.read())
 	if strings.Contains(plain(m), "to main when it stops") {
 		t.Fatal("the line is still up once the card no longer waits")
+	}
+	if got := bottomLine(m); !isRule(got) {
+		t.Fatalf("the foot still says %q", got)
 	}
 }
 
@@ -1557,5 +1564,71 @@ func TestTinyWindowDrawsWithinItsRows(t *testing.T) {
 			press(m, "j", "l", "s")
 			m.View()
 		}
+	}
+}
+
+// A card the user added, or is on, says "you": "A" is only the stored key.
+func TestOwnCardsSayYou(t *testing.T) {
+	m := view(t, &fakeServer{}, 120, 30)
+	for _, c := range []board.Card{
+		card("b1", "one", board.Todo, "A", time.Hour),
+		{ID: "b2", On: "A", By: board.From{Tab: "t", Key: "1B1"}, Moved: clock.Add(-time.Hour).Unix()},
+	} {
+		if got := m.meta(c); got != "you · 1h" {
+			t.Errorf("%s: %q", c.ID, got)
+		}
+	}
+}
+
+// With vim keys off the board moves with the arrows alone.
+func TestLettersDoNothingWithVimOff(t *testing.T) {
+	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	m.Vim = func() bool { return false }
+	at := func() [2]int { return [2]int{m.col, m.row} }
+	press(m, "down")
+	start := at()
+	for _, k := range []string{"j", "k", "g", "g", "G", "h", "l"} {
+		press(m, k)
+		if at() != start {
+			t.Fatalf("%s moved the cursor from %v to %v", k, start, at())
+		}
+	}
+	press(m, "right")
+	if at() == start {
+		t.Error("right doesn't move with vim off")
+	}
+}
+
+// The board reads the setting as it is now, so a change applies to a board
+// that's already open.
+func TestVimFollowsTheSettingsFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	vim := vimFrom(path)
+	if !vim() {
+		t.Error("vim is on by default")
+	}
+	if err := os.WriteFile(path, []byte(`{"vim": false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if vim() {
+		t.Error("still on after the file turned it off")
+	}
+}
+
+// With vim keys off a card moves with shift and an arrow, and the hint says so.
+func TestShiftArrowsMoveACard(t *testing.T) {
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
+	m.Vim = func() bool { return false }
+	if h := fmt.Sprint(m.Hints()); !strings.Contains(h, "⇧←/→") || strings.Contains(h, "H/L") {
+		t.Fatalf("hints %s", h)
+	}
+	press(m, "shift+right")
+	if got := srv.last(); got != "Update(b14 column=doing)" {
+		t.Fatalf("got %q", got)
+	}
+	press(m, "shift+left")
+	if got := srv.last(); got != "Update(b14 column=todo)" {
+		t.Fatalf("got %q", got)
 	}
 }
