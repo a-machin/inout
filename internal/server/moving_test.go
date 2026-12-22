@@ -33,6 +33,15 @@ func held(t *testing.T, srv *Server, id string) (release func()) {
 	return release
 }
 
+// heardMove waits until the server is done telling the window of its move.
+// The window has the screen naming the tab a moment before that, and until
+// then a show that isn't A's input is ignored (see client.stale), which a
+// test can send in time and a person can't.
+func heardMove(t *testing.T, srv *Server) {
+	t.Helper()
+	eventually(t, 5*time.Second, "the window to hear of its move", func() bool { return window(srv).movingTo() == "" })
+}
+
 // movingWindow is a window on b1 being moved to a2, which it hasn't heard.
 func movingWindow(t *testing.T) (srv *Server, ts *Tabs, ids map[string]string, c *testClient, release func()) {
 	t.Helper()

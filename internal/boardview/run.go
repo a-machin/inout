@@ -19,9 +19,9 @@ const callWait = 5 * time.Second
 // noAnswerError). The server may have done what it was asked, late.
 var errNoAnswer = errors.New("no answer in time")
 
-// Run is `inout board <project id>`, run by the server in the project's
-// board tab. The server knows the project from the tab (INOUT_TAB_ID); the
-// id in the command line says which board the program holds.
+// Run is `inout board <project id>`, run by the server in the repo's board
+// tab. The server knows the project it was last opened from by the tab
+// (INOUT_TAB_ID); the id in the command line is the one it started in.
 func Run(args []string, getenv func(string) string) error {
 	if len(args) != 1 || args[0] == "" {
 		return errors.New("usage: inout board <project id>")
@@ -68,15 +68,25 @@ func (e noAnswerError) Error() string      { return e.err.Error() }
 func (e noAnswerError) Unwrap() error      { return e.err }
 func (noAnswerError) Is(target error) bool { return target == errNoAnswer }
 
-func (s socketServer) List() ([]board.Card, error) {
-	var cards []board.Card
-	err := s.call("board-list", map[string]any{}, &cards)
-	return cards, err
+func (s socketServer) List(archived bool) (board.Lanes, error) {
+	var lanes board.Lanes
+	err := s.call("board-lanes", map[string]any{"archived": archived}, &lanes)
+	return lanes, err
 }
 
-func (s socketServer) Add(title, notes, column string) (board.Card, error) {
+func (s socketServer) Move(ref, project, column string) (board.Card, error) {
 	var card board.Card
-	err := s.call("board-add", map[string]any{"title": title, "notes": notes, "column": column}, &card)
+	err := s.call("board-move", map[string]any{"id": ref, "project": project, "column": column}, &card)
+	return card, err
+}
+
+func (s socketServer) Fold(project string, folded bool) error {
+	return s.call("board-fold", map[string]any{"project": project, "folded": folded}, nil)
+}
+
+func (s socketServer) Add(project, title, notes, column string) (board.Card, error) {
+	var card board.Card
+	err := s.call("board-add", map[string]any{"project": project, "title": title, "notes": notes, "column": column}, &card)
 	return card, err
 }
 

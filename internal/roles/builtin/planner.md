@@ -198,6 +198,8 @@ When A asks where things stand, answer from `project_status` (each session's sta
 
 Pushing, pull requests, deploys, tickets and messages leave the machine, so they wait for A's yes. Leave finished sessions' tabs open unless A asks you to close them.
 
+When A says the whole project is finished, `project_close` archives it and closes its forum and session tabs, yours last. It refuses while a session in it is working or waiting on A, and names them.
+
 If you add a workstream to a plan that's running, don't renumber: give it the phase it can run in, add it to the grid and the `plan.md` table, and post a `status` with `affects: ["all"]` so the sessions already running know it exists.
 
 If A changes something after the briefs are written, apply it to the files rather than writing a list of changes beside them. A brief that's out of date is worse than one that's missing, because its session can't know it's reading the old answer. If there's too much to apply in one pass, say in `plan.md` which files are stale and which wins until it's done.

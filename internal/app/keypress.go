@@ -312,7 +312,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).
-		if rows := barorder.Rows(m.allTabs, m.projects, m.project); n <= len(rows) {
+		if rows := barorder.Rows(m.allTabs, m.projects, m.viewed()); n <= len(rows) {
 			m.goToTab(rows[n-1].Tab)
 		}
 		return nil

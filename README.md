@@ -138,7 +138,7 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 
 | Key | Action |
 | --- | --- |
-| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, notes, forum and board, then its sessions |
+| `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | This session's decisions, in the strip under it |
@@ -326,13 +326,15 @@ The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`) opens as a 
 
 Help opens as a pop-up over the terminal, and only as a pop-up (it doesn't dock). It lists every direct key by group, then the keys after the prefix as the prefix menu has them, then this README. `/` searches it, `n` and `N` go to the next and previous match, and `q`, `esc`, the key that opened it or a click outside closes it.
 
-InOut keeps the last 50 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program exited while InOut's server wasn't running isn't in it either. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers and `inout tab reopen [n]` reopens one from a tab's shell.
+InOut keeps the last 200 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program ended while InOut's server wasn't running is in it from the next start, in the order they had, and a toast says how many there were. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), as does a project's main agent you left with `/exit`, and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers, when each closed and why (closed from the window, `close_tab` and by which tab, its project archived, its program's exit status, or how its Claude ended), and `inout tab reopen [n]` reopens one from a tab's shell.
+
+Every tab in the bar is also in a permanent record, `tab-record.jsonl`: a line when it opens, when its name, project, role, key, parent, Claude session or folder changes, and when it closes, with the reason. A closed tab stays in it for at least 90 days, including those quitting InOut closed. `inout tab closed --all` lists them each with its id, and `inout tab reopen <id>` brings one back. InOut also copies `tabs.json` into `tabs-copies/` at each start, before it changes anything, and once a day, and keeps 14 days of them.
 
 A Claude tab's name, once you or Claude have given it one, is passed to Claude as its session name (`--name`), so it shows under that name in other sessions' peer lists. Renaming a tab while Claude runs doesn't change the running session; the new name applies the next time that tab's Claude starts (a reload or a restore).
 
 ## The project float and the global float
 
-There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in: its harness, notes, forum and board, then its shells. The global float (`ctrl+|`) has the main harness, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. After the prefix, `\` and `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
+There are two floats, the same box with different tabs in it. The project float (`ctrl+\`) has the project you're in, in column 2's order: its repo's main agent and board, its harness, notes and forum, then its shells. In a project with no repo the board comes after the forum. The global float (`ctrl+|`) has the main harness, then the shells that belong to no project. The same key closes its float, and the other one's key swaps to it. After the prefix, `\` and `|` do the same two things. A click outside closes a float too. The window shows on every side of it.
 
 The float's top edge names both, `Global │ InOut`, with the one that's open in the accent colour and its tab after it. Click the other to swap to it, or `×` at the right to close. A scope with something waiting on you has a count (`Global ●1`). At the top level and in an archived project there's only Global.
 
@@ -343,6 +345,10 @@ New tab (`ctrl+t`, or `+ New shell` under the tabs) opens a shell in the float, 
 `esc` goes to the program in a harness or a shell. In the notes it closes the float, and what you've typed is saved. In the forum and board it first leaves a box you're typing in, and otherwise closes the float.
 
 A plugin's panel or space opens in the same box with its own title and no tabs, and a pop-up at the size it asks for. Opened over one of the two floats, it goes back to that float when it closes.
+
+The board is the repo's, whichever of its projects you open it from: To do, In progress and Done across the top, and a lane for each project under them. The repo's home project is first, then the ones whose cards changed last (they hold still while you're working on them), and the cursor starts in the lane of the project you opened it from. A repo has one board tab, which goes to the project you open it from. A project that's in no repo has a board of its own.
+
+The up and down arrows (or `j`/`k` with vim on) go through the cards and the lanes' headings, and left and right (or `h`/`l`) change column in the same lane. On a heading `a` adds a card to that project and enter folds the lane, as `z` does anywhere in it. `shift` with left or right (or `H`/`L`) moves a card between columns, and `m` moves it to another project, picked from a list with enter or its number. Dragging a card does both. It gets that project's next id and says what it was called ("was inout/b5"). `s` sends a card to its own project's main agent. A lane with a long Done shows the newest and how many more there are, and `D` shows them all. `v` shows archived projects that still have unfinished cards. A search looks in every lane, folded or not.
 
 ### Pins
 
@@ -408,7 +414,7 @@ Typing filters the list as you go, on the text each row shows (a pull request sh
 
 `ctrl+p` on the highlighted link, or clicking the 📌 at the right of its row, pins it to the top of the list in the accent colour, and the same again unpins it. Pins survive restarts and stay after the link has scrolled away. In a Claude tab they belong to the Claude session, otherwise to the tab. A pin made in a tab before Claude started there belongs to the tab, so once Claude runs the list shows the session's pins instead and that pin can seem to vanish until Claude leaves. Claude's record keeps its own links section of tickets and pull requests, as before.
 
-When no window is on the tab, a Claude that needs you, finishes or stops unexpectedly also sends a macOS notification, whether or not InOut is open. `"notify": false` turns these off.
+When no window is on the tab, a Claude that needs you, finishes or stops unexpectedly also sends a macOS notification, whether or not InOut is open. One whose tab closes with it sends it even with a window on the tab. `"notify": false` turns these off.
 
 In Claude's prompt box, use Claude Code's own vim mode (its `editorMode` setting set to `"vim"`, which `/vim` turns on and off). InOut passes the keys straight through and draws no editor over it.
 
@@ -450,11 +456,11 @@ A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claud
 
 Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. Moving up and down it switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
-In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the project's harness, notes, forum and board, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
+In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
 The line above the terminal says where you are (`inout › Decisions revamp › 5K1 Text box`), and adds "keys go to the program" when it has focus.
 
-A new tab joins the project of the tab it was opened from, whether you or Claude opened it. `n` in column 1 starts a new project: type its name, and it starts with a main agent in the planner role. `a` archives one: its tabs close (asking first), its folder stays, and it moves to Archived, where `u` restores it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` on a session in column 2, or the prefix then `m` for the open one, lists the projects to move it to, with every tab under it, and so does dragging its row onto a project: the row under the pointer is lit and the bar says where it would go. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
+A new tab joins the project of the tab it was opened from, whether you or Claude opened it. From a repo's main agent, one you open joins the project column 2 lists. `n` in column 1 starts a new project: type its name, and it starts with a main agent in the planner role. `a` archives one: its tabs close (asking first), its folder stays, and it moves to Archived, where `u` restores it. The prefix then `o` drops a list of projects to switch the window to (the top level first). `m` on a session in column 2, or the prefix then `m` for the open one, lists the projects to move it to, with every tab under it, and so does dragging its row onto a project: the row under the pointer is lit and the bar says where it would go. Each group from before projects became a project of its own on the first start after the upgrade, and every tab without one started at the top level. A group named since is only a label on its tabs.
 
 Each project has a folder, `projects/<id>/` in the state folder, with its forum (`forum.jsonl`) and, for a planned project, what its main agent writes: `plan.md`, `common.md`, `decided.md`, `background.md` and a brief per workstream in `briefs/`.
 
@@ -464,7 +470,9 @@ The harness is the Claude you talk to about any project: what's going on, starti
 
 Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
-It works in the `harness/` folder in the state folder. When you open it after it has sat idle for `harness.freshAfterMinutes` (30 by default), or after it was closed, InOut starts a fresh Claude in its tab, which reads `memory.md` there first. It adds to that file after each turn, and can search its earlier conversations when the memory doesn't have the detail.
+It works in the `harness/` folder in the state folder. When you open it after it has sat idle for `harness.freshAfterMinutes` (30 by default), or after it was closed, InOut starts a fresh Claude in its tab, which reads `memory.md` there first. It saves only what the next one would need and couldn't find in InOut, and can search its earlier conversations when the memory doesn't have the detail.
+
+`memory.md` is a plain file you can edit. An entry is one line starting with `- `, and any more lines of it are indented. Entries under `## For good` stay until someone removes them. Entries under `## For now` say when they end, as `(until 2026-12-31)` (the last day it's kept) or `(until project some-id is archived)`. Before each fresh Claude, InOut moves the ones that are over to `memory-ended.md` beside it, and gives any with no end two weeks. An entry naming a project that doesn't exist counts as over. The rest of the file is left as it is.
 
 ### Standing projects
 
@@ -482,11 +490,39 @@ It works in the `harness/` folder in the state folder. When you open it after it
 | Field | Meaning |
 | --- | --- |
 | `name` | The project's name. Required. |
-| `role` | The main agent's role. Optional, `standing` if left out. |
-| `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. |
+| `role` | The main agent's role. Optional, `standing` if left out, or `repo` when the project is a repo's home. |
+| `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. In a git repo, it makes the project that repo's home. |
 | `prompt` | The main agent's first prompt. Optional. |
+| `home` | `false` stops the project becoming the home of the repo its `cwd` is in. Optional. |
 
 If you close a standing project's main agent, a new one opens at the next launch. If you archive the project it stays archived and nothing is made for it; edit the setting to get it back or to stop it for good. A project is matched by name ignoring case, so an existing `general` is reused rather than a second `General` made. If several match, the oldest one that isn't archived wins, and an archived one counts only when it's the only match. An entry InOut can't use (no name, an unknown role, a `cwd` that isn't a folder) is logged and skipped.
+
+### A repo's main agent
+
+A repo can have a home: a project whose main agent knows that repo and keeps its memory. Ask it "what's going on in control-plane?" or "should this project use the shared token helper?", and it answers from the repo's projects, their sessions and what it remembers.
+
+A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give control-plane a main agent"), and it makes a project for it or uses one you name. A repo that has a home keeps it, even while that project is archived: when two standing projects work in one repo, the first listed is its home, and one with `"home": false` never is. InOut never makes a home by itself otherwise, as each is a running Claude.
+
+Its memory is `memory.md` in the project's folder, in InOut's state and not in the repo: `For good` for what stays true, `For now` for what ends, each with an `(until ...)`. You can edit it like any file. Sessions in any of the repo's projects can read it, and post to the home's forum to have something added, which the main agent decides on. `project_status` gives it every open project in its repo and no others, and it can't type into or close their tabs. A session finds it with `whoami`, which also says when there's something in the memory to read. A main agent that was already running when its project became a home keeps the role it had until it's closed and a new one opens. A standing project's opens again at the next launch; for any other home, ask the harness again.
+
+Column 2 has it in every project of the repo:
+
+```
+REPO
+✳ inout main agent        ◌
+☐ Board               3 · 1
+
+PROJECT
+✳ Project harness       ^⇧s
+✎ Notes                 ^⇧e
+# Forum                ^b f
+
+SESSIONS 2          ^t +new
+1 1A1 Sending             ◌
+2 zsh
+```
+
+Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. Picking the home itself, in column 1, the project picker or search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
 
 ### Roles
 
@@ -497,6 +533,7 @@ A role is what a session is started as: a Claude Code agent file (Markdown with 
 | `harness` | The harness |
 | `planner` | A planned project's main agent: splits the work with you, writes the plan and briefs, starts and coordinates the workstreams |
 | `builder` | Building one piece of work end to end |
+| `repo` | The main agent of a repo's home: answers about the repo and keeps its memory |
 | `reviewer` | Reviewing a change read-only and reporting findings |
 | `scout` | Answering one narrow question quickly, read-only |
 | `standing` | The main agent of a standing project: does small requests itself and starts sessions under it for bigger ones |
@@ -526,7 +563,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
-`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness reads any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). `whoami` and `list_tabs` give each tab's project, role and key, and `list_tabs` lists every tab, in every project and the top level.
+`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness reads any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). `whoami` and `list_tabs` give each tab's project, role and key, `whoami` also says which project is the repo's home and its main agent, and `list_tabs` lists every tab, in every project and the top level.
 
 | Tool | Who | What it does |
 | --- | --- | --- |
@@ -534,7 +571,9 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum; reads all of it, the posts after one, or those affecting a key |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
-| `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state |
+| `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
+| `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
+| `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project |
 | `project_create`, `move_tab` | harness | Makes a project and starts its first session, moves a tab to a project |
 | `roles_list`, `role_write` | harness | Lists roles, writes a new one |
@@ -618,7 +657,7 @@ With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the c
 
 The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows the defaults and says why. `keys`, `contextWindows` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them, and "Reload settings" in the palette applies a hand edit. `esc`, the prefix then `,` again, or a click outside closes the page.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder and `memory.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `app.json` (what's folded in column 1, and which notifications you've read), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, and which notifications you've read), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ## Commands
 

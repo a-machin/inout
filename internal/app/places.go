@@ -82,6 +82,9 @@ func (m *Model) staysPut(tab string) bool {
 
 // alwaysThere is what staysPut says, for a row whose tab may not be open.
 func (m *Model) alwaysThere(which string) {
+	if which == repoAgentTab {
+		which = "repo's main agent"
+	}
 	is := " is"
 	if which == "notes" {
 		is = " are"
@@ -92,6 +95,8 @@ func (m *Model) alwaysThere(which string) {
 // fixedRow is which fixed tab a row of column 2 is for, "" for any other row.
 func fixedRow(kind listRowKind) string {
 	switch kind {
+	case lrRepoAgent:
+		return repoAgentTab
 	case lrHarness:
 		return "harness"
 	case lrForum:
@@ -250,6 +255,9 @@ func (m *Model) fixedKey(which string) tea.Cmd {
 	if s.Tab != "" {
 		project = m.projectOf(s.Tab)
 	}
+	if v := m.viewing(); v != "" {
+		project = v
+	}
 	switch {
 	case project == "" && which == "harness":
 		m.notice = "The top level has no project harness"
@@ -303,6 +311,9 @@ func (m *Model) goBack(project string) tea.Cmd {
 // goToPlace puts the window back at to, with the keys where they were.
 func (m *Model) goToPlace(to place) tea.Cmd {
 	m.shell.places.now, m.shell.places.fixed = to, ""
+	if to.tab == m.mainAgentOf(m.projectOf(to.tab)) {
+		m.view(to.project, m.projectOf(to.tab))
+	}
 	m.leaveSearch()
 	m.shell.scope = to.scope
 	cmd := m.SelectTab(to.tab)

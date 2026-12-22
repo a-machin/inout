@@ -118,7 +118,7 @@ func (f *peekFloat) View(m *Model, w, h int) string {
 			body = append(body, " "+text.Render(cut(l, inner)))
 		}
 	}
-	title := cleanWhole(sessionName(t))
+	title := cleanWhole(sessionName(m.projects, t))
 	if t.ProjectID != "" {
 		title += " · " + cleanWhole(m.projectName(t.ProjectID))
 	}

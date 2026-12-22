@@ -35,6 +35,9 @@ type StandingProject struct {
 	// Prompt is the first message the main agent is given. Empty means no
 	// first prompt.
 	Prompt string `json:"prompt,omitempty"`
+	// Home false keeps the project from becoming the home of the git repo
+	// Cwd is in. Left out, it becomes that repo's home if it has none.
+	Home *bool `json:"home,omitempty"`
 }
 
 type Settings struct {

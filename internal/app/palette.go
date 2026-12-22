@@ -391,13 +391,13 @@ func (m *Model) paletteSessions(q string) []palItem {
 	if n, err := strconv.Atoi(q); err == nil && n >= 1 && strings.Trim(q, "0123456789") == "" {
 		number = n
 	}
-	order := []string{m.project}
+	order := []string{m.viewed()}
 	for _, id := range barorder.ProjectRows(m.projects) {
-		if id != m.project {
+		if id != m.viewed() {
 			order = append(order, id)
 		}
 	}
-	if m.project != "" {
+	if m.viewed() != "" {
 		order = append(order, "")
 	}
 	now := m.now()
@@ -414,7 +414,7 @@ func (m *Model) paletteSessions(q string) []palItem {
 				continue
 			}
 			s := sessionScore(q, t, ptexts)
-			if project == m.project && number > 0 && m.tabNumber(t.ID) == number {
+			if project == m.viewed() && number > 0 && m.tabNumber(t.ID) == number {
 				s = max(s, tabNumberScore)
 			}
 			if s < 0 {
@@ -581,13 +581,17 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 			items = append(items, it)
 		}
 		keyHere := func(a keys.Action) string {
-			if id != m.project {
+			if id != m.viewed() {
 				return ""
 			}
 			return shortKey(m.keymap.KeyFor(a))
 		}
 		if p.Main != "" {
-			add(palItem{kind: palHarness, project: id, label: "Open " + possessive(short) + " harness", right: keyHere(keys.Harness)}, "harness")
+			label := "Open " + possessive(short) + " harness"
+			if isHome(p) {
+				label = "Open " + repoAgentName(p.Home)
+			}
+			add(palItem{kind: palHarness, project: id, label: label, right: keyHere(keys.Harness)}, "harness")
 		}
 		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: keyHere(keys.Forum)}, "forum")
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
@@ -873,10 +877,14 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		if !m.isTab(it.tabID) {
 			return nil
 		}
+		if it.tabID == m.mainAgentOf(it.project) {
+			m.view("", it.project)
+		}
 		cmd := m.SelectTab(it.tabID)
 		m.Focus(BlockTerminal)
 		return cmd
 	case palHarness:
+		m.view("", it.project) // asked for by name, so it lists its own project
 		return m.GoToFixed(it.project, "harness")
 	case palForum:
 		return m.GoToFixed(it.project, "forum")

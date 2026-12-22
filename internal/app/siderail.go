@@ -114,7 +114,7 @@ func (m *Model) railRows() []col1Row {
 func (m *Model) railTop(rows []col1Row, h int) int {
 	at := 0
 	for i, r := range rows {
-		if r.Kind == col1Project && r.ID == m.project {
+		if r.Kind == col1Project && r.ID == m.viewed() {
 			at = i
 		}
 	}

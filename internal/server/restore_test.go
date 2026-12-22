@@ -763,10 +763,13 @@ func TestLostTabReopensFromTheHistory(t *testing.T) {
 	t.Cleanup(ts.CloseAll)
 	Start(ts, recs)
 	closed := ts.ClosedTabs()
-	if len(closed) != 1 || closed[0].After != "gone1" || closed[0].Colour != "" {
+	if len(closed) != 2 || closed[1].After != "gone1" || closed[1].Colour != "" {
 		t.Fatalf("tab history %+v", closed)
 	}
-	got, err := ts.Reopen("", 0, "")
+	if got, want := closed[0].Reason, "found ended when InOut started: its program exited with status 0"; closed[0].Record.ID != "gone1" || got != want {
+		t.Fatalf("the ended tab is %q, for %q", closed[0].Record.ID, got)
+	}
+	got, err := ts.Reopen("", 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -777,13 +780,13 @@ func TestLostTabReopensFromTheHistory(t *testing.T) {
 	if r.Name != "notes" || r.Kind != "shell" || len(r.Pins) != 1 || r.Pins[0].Text != "kept text" {
 		t.Fatalf("reopened %+v", r)
 	}
-	if len(ts.ClosedTabs()) != 0 {
-		t.Fatalf("still in the history: %v", closedIDs(ts))
+	if got := closedIDs(ts); !slices.Equal(got, []string{"gone1"}) {
+		t.Fatalf("still in the history: %v", got)
 	}
 }
 
-// A lost tab past the tab history's 50 is left out with a line in the log,
-// not dropped without trace.
+// A lost tab past the tab history's limit is left out with a line in the log,
+// and is still in the permanent record.
 func TestLostTabPastAFullHistoryIsLogged(t *testing.T) {
 	dir := setup(t)
 	logs := &logBuffer{}
@@ -791,17 +794,24 @@ func TestLostTabPastAFullHistoryIsLogged(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	var recs []store.TabRecord
 	for i := range closedKept + 1 {
-		recs = append(recs, store.TabRecord{ID: fmt.Sprintf("lost%02d", i), Kind: "shell", Cwd: dir,
+		recs = append(recs, store.TabRecord{ID: fmt.Sprintf("lost%03d", i), Kind: "shell", Cwd: dir,
 			Argv: []string{"/bin/sh", "-l"}, Order: i})
 	}
 	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
 	t.Cleanup(ts.CloseAll)
 	Start(ts, recs)
-	if got := closedIDs(ts); len(got) != closedKept || got[0] != "lost00" || got[closedKept-1] != "lost49" {
+	if got := closedIDs(ts); len(got) != closedKept || got[0] != "lost000" || got[closedKept-1] != fmt.Sprintf("lost%03d", closedKept-1) {
 		t.Fatalf("tab history %v", got)
 	}
-	if !strings.Contains(logs.String(), "tab lost50's program was lost and the tab history is full") {
+	past := fmt.Sprintf("lost%03d", closedKept)
+	if !strings.Contains(logs.String(), "the tab history is full, so tab "+past+" is only in the permanent record") {
 		t.Fatalf("log %q", logs.String())
+	}
+	if all := ts.everClosed(); len(all) != closedKept+1 || all[closedKept].ID != past {
+		t.Fatalf("%d in the permanent record", len(all))
+	}
+	if got, err := ts.Reopen(past, 0, ""); err != nil || got.Tab.Record.Cwd != dir {
+		t.Fatalf("reopened %+v, %v", got, err)
 	}
 }
 

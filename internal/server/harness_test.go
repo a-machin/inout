@@ -225,7 +225,7 @@ func TestOpenHarnessCountsFromLastShown(t *testing.T) {
 	srv, ts, argvFile := harnessTabServer(t)
 	now := time.Now()
 	var at atomic.Int64 // the server's clock, as minutes after now
-	srv.clock = func() time.Time { return now.Add(time.Duration(at.Load()) * time.Minute) }
+	srv.setClock(func() time.Time { return now.Add(time.Duration(at.Load()) * time.Minute) })
 	id, before := startedHarness(t, srv, ts, argvFile, now)
 	c := pipeClient(t, srv)
 	c.hello()

@@ -4,10 +4,14 @@
 ╰──────────────────────────────╯│ waiting on the 1C prompt to finis…││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
-│ ▾ control-plane              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│▎  2 SD-616 Session policy  ◌1││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
-│                              ││ ☐ Board                       ^b B││                                                                                                                                 │
+│ ⌂ Top level                  ││ REPO                              ││                                                                                                                                 │
+│ ▾ control-plane              ││ + No main agent · add one         ││                                                                                                                                 │
+│▎  2 SD-616 Session policy  ◌1││ ☐ Board                           ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││ PROJECT                           ││                                                                                                                                 │
+│                              ││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
+│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ # Forum · decision: idle tim… ^b f││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 7                 ^t +new││                                                                                                                                 │
 │                              ││▎1 Session policy prompt 1C     ◌3h││                                                                                                                                 │
@@ -17,10 +21,6 @@
 │                              ││ 5 SD-887 forced reauth           ✓││                                                                                                                                 │
 │                              ││ 6 SD-494 integration prompt      ✓││                                                                                                                                 │
 │                              ││ 7 ADR notes                      ✓││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

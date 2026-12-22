@@ -20,7 +20,7 @@ func (m *Model) Selection() Selection {
 	if m.nothingOpen() {
 		tab = ""
 	}
-	return Selection{Scope: m.shell.scope, Project: m.project, Tab: tab}
+	return Selection{Scope: m.shell.scope, Project: m.project, Tab: tab, Viewing: m.viewing()}
 }
 
 // SelectProject switches the whole screen to project id ("" the top
@@ -34,6 +34,9 @@ func (m *Model) Selection() Selection {
 func (m *Model) SelectProject(id string) tea.Cmd {
 	m.dropFloats()
 	m.shell.scope = ScopeProject
+	if id == m.shell.view.home {
+		m.shell.view.project = "" // the home itself
+	}
 	last := m.shell.lastTab[id]
 	if last != "" && last == m.topHarnessID() {
 		last = m.lastSession(id) // the main harness has a row of its own in column 1
@@ -116,6 +119,7 @@ func (m *Model) OnSelect(f func(prev, now Selection)) {
 // selectionMoved tells the OnSelect listeners when the selection isn't
 // what they were last told.
 func (m *Model) selectionMoved() {
+	m.viewMoved()
 	now := m.Selection()
 	prev := m.shell.told
 	if now == prev {

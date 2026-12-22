@@ -133,7 +133,7 @@ func (f *scopeFloat) Closed(m *Model) {}
 
 // tabs is its permanent tabs: InOut's own, then the plugins'.
 func (f *scopeFloat) tabs(m *Model) []FloatTab {
-	return append(slices.Clip(permanentTabs[f.scope]), m.pluginFloatTabs(f.scope)...)
+	return append(slices.Clip(m.repoFloatTabs(f, permanentTabs[f.scope])), m.pluginFloatTabs(f.scope)...)
 }
 
 // named is its permanent tab called name.
@@ -175,8 +175,15 @@ func (f *scopeFloat) missing(m *Model) string {
 	if t, _ := f.named(m, f.on); t.Page != nil || t.Ask != nil || f.tab != "" || f.ask != "" {
 		return ""
 	}
+	if f.on == repoAgentTab {
+		return f.tabTitle(m) + " isn't running"
+	}
 	return m.projectName(f.project) + " has no harness"
 }
+
+// onHarness reports whether the tab showing is a harness: a project's, a
+// repo's or the main one.
+func (f *scopeFloat) onHarness() bool { return f.on == "harness" || f.on == repoAgentTab }
 
 // lastTabKey is what f's last tab is kept under in Model.lastFloatTab.
 func (f *scopeFloat) lastTabKey() string {
@@ -265,6 +272,9 @@ func (m *Model) projectHere() string {
 	if m.goingEmpty() {
 		return m.pickedTo
 	}
+	if v := m.viewing(); v != "" {
+		return v
+	}
 	tab := m.Selection().Tab
 	if m.goingTo(m.focused) {
 		tab = m.focused // from a project with nothing open, as the list still has it
@@ -341,7 +351,7 @@ func (m *Model) openScopeOf(scope FloatScope, project, tab string) tea.Cmd {
 	if tab == "" {
 		tab = m.lastFloatTab[f.lastTabKey()]
 		if !f.has(m, tab) {
-			tab = f.tabs(m)[0].Name
+			tab = firstOwnTab(f.tabs(m))
 		}
 	}
 	t, _ := f.named(m, tab)
@@ -429,8 +439,11 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 	}
 	switch a {
 	case keys.SideView:
-		if f.on != "harness" {
+		if !f.onHarness() {
 			return false
+		}
+		if f.on == repoAgentTab {
+			m.viewFrom(m.projectOf(f.tab))
 		}
 		m.goToSideOf(f.tab)
 		return true

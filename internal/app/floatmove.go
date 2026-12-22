@@ -38,6 +38,9 @@ type awaitOverMsg struct{ seq int }
 // project was to m.project. old is the tabs before the list. The caller's
 // syncShow tells the server.
 func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
+	if m.picked && m.project == m.pickedTo && m.project != m.shell.view.project {
+		m.shell.view.project = "" // the window is in the project picked, with nothing open in it perhaps
+	}
 	if m.project != was {
 		m.fellAway = ""
 	}

@@ -3,10 +3,10 @@
 ╰────────╯│ Idle                              ││                                                                                 │
 ╭────────╮╭ Global │ Decisions revamp › zsh ──────────────────────────────────────────────────────────────────────── × ╮         │
 │ ✳ Hns ✓││                            │~/code/decisions $ go test ./pane                                              │         │
-│ ⌂ Top ◌││ 1 ✳ Project harness    ^⇧s │ok      github.com/AaronMachin/decisions/pane   0.412s                         │         │
-│        ││ 2 ✎ Notes              ^⇧e │~/code/decisions $ git status --short                                          │         │
-│ InOu  ◌││ 3 # Forum             ^b f │ M pane/send.go                                                                │         │
-│▎DecR  ●││ 4 ☐ Board             ^b B │ M pane/send_test.go                                                           │         │
+│ ⌂ Top ◌││ 1 ☐ Board             ^b B │ok      github.com/AaronMachin/decisions/pane   0.412s                         │         │
+│        ││ 2 ✳ Project harness    ^⇧s │~/code/decisions $ git status --short                                          │         │
+│ InOu  ◌││ 3 ✎ Notes              ^⇧e │ M pane/send.go                                                                │         │
+│▎DecR  ●││ 4 # Forum             ^b f │ M pane/send_test.go                                                           │         │
 │ InOP  ◌││                            │~/code/decisions $                                                             │         │
 │ InOR  ◌││ SHELLS                     │                                                                               │         │
 │        ││ 5 ⌗ zsh                    │                                                                               │         │

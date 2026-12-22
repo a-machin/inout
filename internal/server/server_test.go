@@ -245,11 +245,23 @@ func (c *testClient) newTab(kind string, argv ...string) string {
 }
 
 func (c *testClient) show(focused string, cols, rows int, tabs ...string) {
+	c.sendShow(false, focused, cols, rows, tabs)
+}
+
+// pick is show for a tab Ash went to in the window. A test that takes the
+// window on from where the server has just moved it uses this: the server
+// can still be about to note that the window was told, and until then it
+// ignores any other show.
+func (c *testClient) pick(focused string, cols, rows int, tabs ...string) {
+	c.sendShow(true, focused, cols, rows, tabs)
+}
+
+func (c *testClient) sendShow(input bool, focused string, cols, rows int, tabs []string) {
 	var shown []protocol.ShownTab
 	for _, tab := range tabs {
 		shown = append(shown, protocol.ShownTab{Tab: tab, Cols: cols, Rows: rows})
 	}
-	c.send(protocol.Message{Type: protocol.TypeShow, Shown: shown, Focused: focused})
+	c.send(protocol.Message{Type: protocol.TypeShow, Shown: shown, Focused: focused, Input: input})
 }
 
 // typeText sends s a key at a time; \r is Enter.
@@ -1272,8 +1284,7 @@ func TestHarnessAsATabIsAtTheTopLevel(t *testing.T) {
 		t.Fatalf("goto the harness: %q %s", got, fail)
 	}
 	c.inProjectNow("")
-	// Until the window has heard, a show that isn't A's input doesn't count.
-	eventually(t, 5*time.Second, "the window to hear of it", func() bool { return window(srv).movingTo() == "" })
+	heardMove(t, srv)
 
 	c.show(ids["a2"], 80, 24, ids["a2"])
 	c.inProjectNow("sd-616")

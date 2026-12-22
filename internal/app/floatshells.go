@@ -368,6 +368,7 @@ func (m *Model) toShell(id string, byA bool) bool {
 		return false
 	}
 	m.closeFloats()
+	m.shell.view.project = "" // it opens over its own project
 	m.askProject(project)
 	if byA {
 		m.keysToTab(m.pickedID)

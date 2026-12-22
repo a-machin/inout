@@ -159,7 +159,7 @@ func (f *scopeFloat) title(m *Model, w int) []titlePart {
 		open := scope
 		parts = append(parts, titlePart{text: name, scope: open}, titlePart{text: tab})
 	}
-	if f.on == "harness" && m.sideViewHidden(f.tab) {
+	if f.onHarness() && m.sideViewHidden(f.tab) {
 		// Less the corners, the spaces by the title and the ×.
 		_, mark := withSideMark(partsText(parts), cleanWhole(m.sideInfo(f.tab).Title), m.sideKey(), w-4-closeWidth)
 		parts = append(parts, titlePart{text: " " + mark})
@@ -240,7 +240,7 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 		body = m.startingBody(why+".", in.W, in.H)
 	case f.tab != "" && !m.comesBack(f.tab):
 		body = m.termBody(in.W, in.H)
-	case f.on == "harness":
+	case f.onHarness():
 		body = m.startingBody(harnessStarting, in.W, in.H)
 	case f.coming == newShellTitle:
 		body = m.startingBody(shellStarting, in.W, in.H)
@@ -345,7 +345,7 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 		}
 	}
 	add(keys.NewTab, "new shell")
-	if f.on == "harness" && m.sideInfo(f.tab) != nil {
+	if f.onHarness() && m.sideInfo(f.tab) != nil {
 		add(keys.SideView, "side view")
 	}
 	t, shell := f.shellTab(m, f.on)

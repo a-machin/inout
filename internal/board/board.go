@@ -74,6 +74,9 @@ type Card struct {
 	Added  int64  `json:"added"`           // unix s
 	Moved  int64  `json:"moved"`           // last column change, unix s (= Added at first)
 	Edited int64  `json:"edited,omitempty"`
+	// Was is what the card was called on the board it was moved from, such as
+	// "inout/b5", "" for one that has always been here.
+	Was string `json:"was,omitempty"`
 	// Waiting is set only in the server's answers: the card goes to the main
 	// agent when it next stops. It is never written to the file.
 	Waiting bool `json:"waiting,omitempty"`
@@ -269,13 +272,13 @@ func (b *Board) Counts() (todo, doing, done int) {
 }
 
 // Matches is true when every word of search, case ignored, is in the card's
-// id, title, notes, adder's key or On. An empty search matches every card.
+// id, title, notes, adder's key, On or Was. An empty search matches every card.
 func Matches(c Card, search string) bool {
 	words := strings.Fields(strings.ToLower(search))
 	if len(words) == 0 {
 		return true
 	}
-	hay := strings.ToLower(strings.Join([]string{c.ID, c.Title, c.Notes, c.By.Key, c.On}, "\n"))
+	hay := strings.ToLower(strings.Join([]string{c.ID, c.Title, c.Notes, c.By.Key, c.On, c.Was}, "\n"))
 	for _, w := range words {
 		if !strings.Contains(hay, w) {
 			return false

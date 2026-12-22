@@ -62,9 +62,15 @@ type tabLateMsg struct{}
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
 	m.letFixedGo()
+	viewed := ""
+	if msg.Tab == "" && !msg.FloatShell {
+		viewed, msg.Project = m.viewingTab() // so it opens in the project A is looking at
+		msg.Tab = viewed
+	}
+	from := cmp.Or(viewed, m.focused)
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
-	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, empty: m.nothingOpen(), at: m.now()})
+	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.viewed(), from: from, empty: m.nothingOpen() || msg.Project != "" && !msg.FloatShell, at: m.now()})
 	m.send(msg)
 	m.keysToTab(msg.ID)
 }

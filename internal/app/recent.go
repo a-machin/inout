@@ -86,6 +86,7 @@ func (m *Model) previousSession() tea.Cmd {
 		m.notice = "No previous session"
 		return nil
 	}
+	m.viewAgain(recent[0])
 	cmd := m.SelectTab(recent[0])
 	m.Focus(BlockTerminal)
 	return cmd

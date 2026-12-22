@@ -86,6 +86,7 @@ var endedByUser = map[string]bool{
 	"prompt_input_exit": true,
 	"clear":             true,
 	"logout":            true,
+	"resume":            true, // /resume: A switched to another session
 }
 
 // Apply works out s after the hook event e arrived at now.

@@ -458,7 +458,7 @@ func TestSessionName(t *testing.T) {
 		{protocol.TabInfo{Key: "main", Title: "Planner", Name: "Decisions revamp"}, "Decisions revamp"},
 		{protocol.TabInfo{Name: "zsh"}, "zsh"},
 	} {
-		if got := sessionName(c.tab); got != c.want {
+		if got := sessionName(nil, c.tab); got != c.want {
 			t.Errorf("%+v is called %q, want %q", []string{c.tab.Key, c.tab.Title, c.tab.Name}, got, c.want)
 		}
 	}

@@ -4,17 +4,17 @@
 ╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ▾ No repo                    ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ # Forum                       ^b f││                                                                                                                                 │
-│                              ││ ☐ Board                       ^b B││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
-│                              ││                                   ││              │ PURPOSE                                                                                          │               │
-│                              ││ SESSIONS 4                 ^t +new││              │ Building the answer box in the decisions pane, with vim keys.                                    │               │
-│                              ││ 1 1A1 Sending                  ◌7m││              │ NOW                                                                                              │               │
-│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ wiring vim keys into the box                                                                     │               │
-│                              ││ 3 2F1 Dashboard                  ✓││              │ PLAN · 3 of 5                                                                                    │               │
-│                              ││ 4 zsh                             ││              │ ✓ 1 Box renders in the pane                                                                      │               │
-│                              ││                                   ││              │ ✓ 2 Enter sends, esc cancels                                                                     │               │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ # Forum                       ^b f││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
+│                              ││ ☐ Board                       ^b B││              │ PURPOSE                                                                                          │               │
+│                              ││                                   ││              │ Building the answer box in the decisions pane, with vim keys.                                    │               │
+│                              ││ SESSIONS 4                 ^t +new││              │ NOW                                                                                              │               │
+│                              ││ 1 1A1 Sending                  ◌7m││              │ wiring vim keys into the box                                                                     │               │
+│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ PLAN · 3 of 5                                                                                    │               │
+│                              ││ 3 2F1 Dashboard                  ✓││              │ ✓ 1 Box renders in the pane                                                                      │               │
+│                              ││ 4 zsh                             ││              │ ✓ 2 Enter sends, esc cancels                                                                     │               │
 │                              ││                                   ││              │ ✓ 3 Grows to 5 lines                                                                             │               │
 │                              ││                                   ││              │ ◌ 4 Vim keys (now)                                                                               │               │
 │                              ││                                   ││              │   5 Tests and handover                                                                           │               │

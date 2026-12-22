@@ -58,6 +58,8 @@ type listedTab struct {
 	Notes       string `json:"notes,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	OpenedByMe  bool   `json:"openedByMe"`
+	// RepoHome is the repo's home; only whoami gives it.
+	RepoHome *repoHome `json:"repoHome,omitempty"`
 }
 
 // shellTab is a float's own shell as whoami describes it: a listedTab with no
@@ -121,7 +123,9 @@ func (s *Server) registerMCPCalls() {
 			if tab == nil {
 				return nil, fmt.Errorf("no tab has the id %s", caller)
 			}
-			return shellTab{listedTab: s.describe(tab, from, s.mainOf, time.Now())}, nil
+			l := s.describe(tab, from, s.mainOf, time.Now())
+			l.RepoHome = s.repoHomeOf(from)
+			return shellTab{listedTab: l}, nil
 		}
 		// A tab's float isn't in the bar: it is its tab.
 		own := s.lookTab(caller)
@@ -134,6 +138,7 @@ func (s *Server) registerMCPCalls() {
 						l.State = string(c.State)
 					}
 				}
+				l.RepoHome = s.repoHomeOf(store.TabRecord{ProjectID: l.Project, Repo: l.Repo})
 				return l, nil
 			}
 		}
@@ -227,7 +232,7 @@ func (s *Server) registerMCPCalls() {
 		if _, err := s.touch("close-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
-		s.tabs.Close(a.ID)
+		s.tabs.CloseFor(a.ID, s.closedBy(caller))
 		return "ok", nil
 	}
 	s.calls["read-tab"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -257,6 +262,11 @@ func (s *Server) registerMCPCalls() {
 		r, target, err := s.forumTarget("forum-post", caller, a.Project)
 		if err != nil {
 			return nil, err
+		}
+		if target.Archived && target.TabsKept && target.ID != r.ProjectID {
+			// It archived itself for being quiet, and its main agent is there.
+			s.bringBackKept(target.ID)
+			target.Archived = false
 		}
 		if target.Archived && target.ID != r.ProjectID {
 			return nil, fmt.Errorf("%s is archived, so nothing is posted to its forum", target.Name)

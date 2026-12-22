@@ -5,8 +5,9 @@
 ╭ PROJECTS ───────────────╮│ Now: esc back to Claude     ││                                                                                │
 │ 1 ✳ Main harness  ^space││ ◆1                          ││                                                                                │
 │ ⌂ Top level             ││                             ││                                                                                │
-│ ▾ No repo               ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
-│▎  2 Decisions revamp    ││ ✎ Notes                  ^⇧e││                                                                                │
+│ ▾ No repo               ││ PROJECT                     ││                                                                                │
+│▎  2 Decisions revamp    ││ ✳ Project harness    ^⇧s ◌4m││                                                                                │
+│                         ││ ✎ Notes                  ^⇧e││                                                                                │
 │                         ││ # Forum                 ^b f││                                                                                │
 │                         ││ ☐ Board                 ^b B││                                                                                │
 │                         ││                             ││                                                                                │
@@ -15,7 +16,6 @@
 │                         ││▎2 5K1 Text box   ◆ 1 ◌2m 38%││                                                                                │
 │                         ││ 3 2F1 Dashboard            ✓││                                                                                │
 │                         ││ 4 zsh                       ││                                                                                │
-│                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         │╰─────────────────────────────╯│                                                                                │
 │                         │╭ SESSION ────────────────────╮│                                                                                │

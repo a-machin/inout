@@ -99,7 +99,7 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 			continue
 		}
 		name := t.Key
-		if h := harnessWord(t); h != "" {
+		if h := harnessWord(m.projects, t); h != "" {
 			name = h
 		} else if name == "" || name == "main" {
 			name = cleanLine(t.Name)
@@ -121,12 +121,12 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 // archiveFrom asks about archiving the window's project from block back,
 // moving focus to the project's row for the answer.
 func (b *projectsBlock) archiveFrom(m *Model, back BlockID) tea.Cmd {
-	if m.shell.scope != ScopeProject || m.project == "" || m.shell.col1 != nil {
+	if m.shell.scope != ScopeProject || m.viewed() == "" || m.shell.col1 != nil {
 		m.notice = "Only a project can be archived"
 		return nil
 	}
 	for _, r := range m.col1AllRows() {
-		if r.Kind != col1Project || r.ID != m.project {
+		if r.Kind != col1Project || r.ID != m.viewed() {
 			continue
 		}
 		m.unfoldFor(r)
