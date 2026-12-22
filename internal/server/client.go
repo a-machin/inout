@@ -258,6 +258,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing
 		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
+		c.srv.moveStrip(c, m.Strip)
 		if m.Input {
 			c.listTaken()
 			c.srv.used(c) // A clicked a tab here
@@ -959,7 +960,7 @@ func (c *client) cameBack(focused string) {
 	c.srv.tabs.SetLastUser(focused, c.name)
 	f := &c.srv.focus
 	f.mu.Lock()
-	on := f.of[c] == focused
+	on := f.of[focusSeat{c: c}] == focused
 	f.mu.Unlock()
 	if on {
 		c.srv.focusReport(focused, true)
@@ -1142,6 +1143,7 @@ func (c *client) leaveTab(project string) {
 	if !over {
 		c.srv.moveFocus(c, "")
 	}
+	c.srv.moveStrip(c, "")
 	if v != nil {
 		c.srv.stoppedShowing([]string{base}, base)
 	}
@@ -1820,6 +1822,7 @@ func (c *client) drop() {
 	close(c.done)
 	c.conn.Close()
 	c.srv.moveFocus(c, "")
+	c.srv.moveStrip(c, "")
 	c.srv.remove(c)
 	c.srv.stoppedShowing(left, base)
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // termFocusNote is at the right of the terminal's top border while it has
@@ -152,7 +153,7 @@ func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
 	if tab.Colour == "" {
 		return m.theme.Muted
 	}
-	return quieter(lipgloss.Color(tab.Colour), m.theme.Muted)
+	return theme.Readable(quieter(lipgloss.Color(tab.Colour), m.theme.Muted), m.theme.Selected)
 }
 
 // crumbSep is between the project and the session in the terminal's title.

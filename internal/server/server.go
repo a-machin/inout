@@ -332,6 +332,7 @@ func loadRecords() ([]store.TabRecord, error) {
 
 // Server is what Run serves clients with.
 type Server struct {
+	slowCall     time.Duration // what a slow call is; tests shorten it
 	tabs         *Tabs
 	work         *work.Store   // the projects
 	build        string        // the build, told to clients in welcome
@@ -554,6 +555,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		clients:        map[*client]bool{},
 		inputs:         map[string]*tabInput{},
 		calls:          map[string]callHandler{},
+		slowCall:       slowCall,
 		notify:         macNotify,
 		history:        newHistory(paths.Notifications()),
 		pluginMethods:  map[string]plugin.Method{},
@@ -781,9 +783,8 @@ func (s *Server) lastUsed() *client {
 }
 
 // slowCall is how long a call may take before it is logged. One still running
-// after five times that is logged too, as it may never return. A variable so
-// tests can shorten it.
-var slowCall = 2 * time.Second
+// after five times that is logged too, as it may never return.
+const slowCall = 2 * time.Second
 
 // call does what a call message asks and makes its reply.
 func (s *Server) call(m protocol.Message) protocol.Message {
@@ -796,14 +797,14 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 	began := time.Now()
 	// A plugin's tool may take its time, and has a limit of its own.
 	timed := m.Op != "plugin-tool"
-	running := time.AfterFunc(5*slowCall, func() {
+	running := time.AfterFunc(5*s.slowCall, func() {
 		if timed {
 			log.Printf("server: the call %s is still running after %v", m.Op, time.Since(began).Round(time.Millisecond))
 		}
 	})
 	out, err := h(m.Caller, m.Args)
 	running.Stop()
-	if took := time.Since(began); timed && took >= slowCall {
+	if took := time.Since(began); timed && took >= s.slowCall {
 		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
 	}
 	if err != nil {

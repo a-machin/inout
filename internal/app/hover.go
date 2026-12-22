@@ -13,6 +13,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // hoverSpot is what a click would act on, where it's drawn: frame lights its
@@ -265,6 +267,9 @@ func (m *Model) hoverLit() {
 				lit.Style.Bg = m.theme.HoverRow
 			default:
 				lit.Style.Bg = m.theme.Hover
+			}
+			if !s.frame && lit.Style.Fg != nil {
+				lit.Style.Fg = theme.Readable(lit.Style.Fg, lit.Style.Bg)
 			}
 			m.canvas.SetCell(x, y, &lit)
 		}

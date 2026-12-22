@@ -126,7 +126,7 @@ func TestSlowCallsAreLogged(t *testing.T) {
 	ts := newTabs(t)
 	srv := newServer(ts, "")
 	t.Cleanup(srv.close)
-	setWait(t, &slowCall, 200*time.Millisecond)
+	srv.slowCall = 200 * time.Millisecond
 	srv.calls["quick"] = func(string, json.RawMessage) (any, error) { return nil, nil }
 	srv.calls["slow"] = func(string, json.RawMessage) (any, error) { time.Sleep(300 * time.Millisecond); return nil, nil }
 	srv.calls["stuck"] = func(string, json.RawMessage) (any, error) { time.Sleep(1200 * time.Millisecond); return nil, nil }

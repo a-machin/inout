@@ -58,8 +58,10 @@ func (p patch) lines(m *Model, w int, split bool) []string {
 	if !split {
 		add := func(sign string, lines []string, style lipgloss.Style) {
 			for _, l := range lines {
+				sign := sign // on the first row of a line that wraps
 				for _, part := range wrap(l, w-4) {
 					out = append(out, "  "+filled(sign+part, w-2, style))
+					sign = "  "
 				}
 			}
 		}
@@ -71,8 +73,20 @@ func (p patch) lines(m *Model, w int, split bool) []string {
 	}
 	half := max((w-5)/2, 8)
 	rule := lipgloss.NewStyle().Foreground(m.theme.Border).Render("│")
+	// A line's sign is on its first row alone, and the rest line up under it.
+	signed := func(l string) []string {
+		if l == "" {
+			return nil
+		}
+		sign, text := string([]rune(l)[:2]), string([]rune(l)[2:])
+		out := wrap(text, half-2)
+		for i := range out {
+			out[i], sign = sign+out[i], "  "
+		}
+		return out
+	}
 	row := func(l, r string, ls, rs lipgloss.Style) {
-		left, right := wrap(l, half), wrap(r, half)
+		left, right := signed(l), signed(r)
 		for i := range max(len(left), len(right)) {
 			var a, b string
 			if i < len(left) {

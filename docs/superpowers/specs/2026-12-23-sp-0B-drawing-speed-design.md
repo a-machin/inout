@@ -1,0 +1,81 @@
+# Typing while other panes are busy
+
+This document says how fast a key shows while other tabs on screen are printing, what was slow about it, and what changes.
+
+## What happens today
+
+- Bubble Tea draws the whole window after every message it handles, and writes to the terminal at most 60 times a second. Drawings made between two writes are thrown away.
+- The server sends each shown tab's screen at most every 16 ms, so each busy tab can add about 60 drawings a second.
+- Each message from the server was handled alone. Several waiting ones didn't share a drawing.
+- The server sends screens in the order they were queued, after any other message, with no priority for the tab with the keys. Only tabs on screen are sent.
+
+So once the busy tabs send more screens than the window has time to draw, they queue up. A key gets to its program quickly, but the program's answer joins the back of that queue. On this Mac the window managed about 115 drawings a second, which two tabs printing flat out are enough to pass.
+
+The three commits of the 22 December lag fix (789e1265, 865e3f3c, 7fca1548) are in this branch. They made one drawing cheaper: one kept canvas, no copies of the tab list, a cheap unread count. None of that changes here, and their tests in `draw_cost_test.go` are untouched.
+
+## What is measured
+
+The time from a key reaching the window to the bytes that draw it leaving for the terminal, with the real window, server and tabs, at about ten keys a second, or fewer when a key takes longer than that to show, as the next waits for it. `cat` is the program typed into, so its own share is next to nothing. 0, 1, 2 and 4 other tabs print meanwhile.
+
+Measuring only the cost of a drawing would have missed this: a drawing costs the same however many tabs are busy, and it's the queue that hurts. `BenchmarkOutput` still measures that cost.
+
+Two rates:
+
+- **streaming**: 30 updates a second, a new line every fourth. This is an estimate of a Claude writing a long answer, not a measurement.
+- **flat out**: 200 lines a second, more than the server's 16 ms limit lets through. No program can send the window more screens, though a bigger or more colourful one costs more to draw, so if the estimate is low the answer is still covered.
+
+Until panes are merged the busy tabs are added to the window's show message, so the server sends their screens and the window takes them, but the window doesn't draw them.
+
+"Visibly later" is taken to mean more than two frames (33 ms) later at the median than with one busy tab.
+
+## Approaches
+
+| Option | For | Against |
+|---|---|---|
+| Take every waiting screen into one drawing (picked) | Fixes the queue itself, whatever the number of tabs. Nothing is lost: each screen is still applied, in order. About 20 lines in the window | A drawing can still start just before a key arrives, so a key waits for one or two drawings |
+| Send the pane with the keys first | The echo passes the others in the server's queue | Doesn't help on its own: the queue is mostly on the window's side, in the socket and the 256 messages held there |
+| Slow the other panes down | Fewer drawings | Panes being watched get jerky, and the right rate depends on the machine |
+| Draw only what changed | The cheapest drawing | A large change to `View`, which other workstreams are changing now. Not needed for this |
+| Change nothing | No work | Two tabs printing flat out make a key take up to two seconds or more |
+
+## What changes
+
+`listen` in `internal/app/server.go` waits for a message as before. If it's a screen that changes only a tab's rows, it also takes whatever is already waiting, up to and including the first message that isn't one. `serverMsg` carries the earlier screens in `before`, and `update` applies them ahead of the message itself.
+
+It never waits for more to arrive, so with one quiet tab nothing is different.
+
+A screen that names the focused tab moves the window, and `Update` works out where the keys were once per message. So such a screen always ends a batch, as does every message that isn't a screen (agreed with 0A).
+
+## Results
+
+On an M3 Pro shared with other sessions' test runs, 1 minute load average 20 to 40 throughout. Three rounds, before and after in turns, 40 keys each. The figures are the range of the three medians, with the range of the three 95th percentiles in brackets, in ms.
+
+| Busy tabs on screen beside the one typed in | Before | After |
+|---|---|---|
+| none | 25-29 (36-43) | 26-29 (36-46) |
+| 1 streaming | 29-29 (40-43) | 27-31 (42-44) |
+| 2 streaming | 29-34 (45-53) | 30-33 (49-67) |
+| 4 streaming | 77-1140 (197-2678) | 31-40 (52-114) |
+| 1 flat out | 32-35 (48-59) | 31-39 (40-93) |
+| 2 flat out | 2044-2493 (2530-2923) | 43-47 (63-95) |
+| 4 flat out | 2391-2650 (2948-3167) | 46-50 (64-138) |
+
+What a window with no split can meet, with everything named flat out:
+
+| Case | Before | After |
+|---|---|---|
+| one session, nothing else | 27-28 (40-40) | 25-29 (38-40) |
+| 4 busy sessions that aren't on screen | 26-29 (38-51) | 27-29 (39-48) |
+| the session typed in is itself busy | 31-36 (44-88) | 29-31 (46-73) |
+| typing in a float over a busy session | 44-171 (93-628) | 50-57 (99-124) |
+| the same, with the float's program busy too | 3498-3567 (4016-4276) | 75-95 (127-165) |
+
+- Two streaming panes make typing no later than one, before or after. Two flat out made it about 2 s later, and now about 12 ms, under the two frames taken as visible.
+- Sessions that aren't on screen never slowed typing by adding drawings, as the server doesn't send their screens. This changes nothing for them. What they cost the Mac's processors is another matter, and isn't measured here.
+- A drawing under a float takes about twice as long, as the window behind is dimmed. That's why the float's figures stay the highest.
+- One line of output and its drawing (`BenchmarkOutput`) takes 3.8-5.1 ms before and 4.1-4.8 ms after, with the same allocations, on this busy Mac. The lag fix's own figures were 8 ms before it and 3 ms after.
+
+## Not done
+
+- The window still draws more often than the 60 times a second the terminal gets. That's wasted work, not lateness.
+- The last measurement, with real panes drawn, waits for 0A.

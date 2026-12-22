@@ -41,8 +41,9 @@ func (m *Model) topShown() bool { return m.shellLayout().Top.H > 0 }
 // them against the right edge. Short of room they lose their words first, then
 // the ones that have a row or key elsewhere go.
 func (m *Model) topButtons(w int) []topButton {
+	atWork := m.overviewCounts()[overviewWorking] // what a click on it shows
 	for level := 0; ; level++ {
-		left, right := m.topButtonsAt(level)
+		left, right := m.topButtonsAt(level, atWork)
 		used := ansi.StringWidth(topLogoText) + 1
 		for _, b := range append(slices.Clone(left), right...) {
 			used += b.width() + topGap
@@ -74,10 +75,9 @@ func (m *Model) topButtons(w int) []topButton {
 // topLevels is how many times the bar can shrink.
 const topLevels = 4
 
-func (m *Model) topButtonsAt(level int) (left, right []topButton) {
+func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 	page, up := m.pageShowing()
 	do := func(a keys.Action) func(*Model) tea.Cmd { return func(m *Model) tea.Cmd { return m.do(a) } }
-	atWork, _, _, _ := m.everythingCounts()
 	overview := topButton{name: "overview", mark: "▦", text: "Overview", key: m.rowKey(keys.Overview), press: do(keys.Overview),
 		on: up && page == lrOverview}
 	catchUp := topButton{name: "catchup", mark: "◎", text: "Catch me up", key: m.rowKey(keys.CatchUp), press: do(keys.CatchUp),
@@ -125,7 +125,7 @@ func (m *Model) topButtonsAt(level int) (left, right []topButton) {
 // openWorking opens the overview on the sessions at work, and closes it when
 // that's what shows.
 func (m *Model) openWorking() tea.Cmd {
-	at := slices.Index(overviewFilters[:], "Working")
+	at := overviewWorking
 	if p, ok := m.shell.float.(*overviewPage); ok {
 		if m.overviewFilter == at {
 			return m.CloseFloat()

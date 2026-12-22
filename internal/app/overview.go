@@ -23,6 +23,9 @@ import (
 // The overview's filters.
 var overviewFilters = [...]string{"All", "Waiting", "Working", "Done"}
 
+// overviewWorking is where the sessions at work are in overviewFilters.
+const overviewWorking = 2
+
 const (
 	cardHeight = 11
 	cardLines  = 4 // of the terminal's last lines on a card
@@ -233,20 +236,21 @@ func (p *overviewPage) Hints(m *Model) []Hint {
 // filterNames is what each filter's button says: its name, and how many
 // sessions it has.
 func (m *Model) filterNames() (out [len(overviewFilters)]string) {
-	var tabs []protocol.TabInfo
-	for _, id := range m.sessionIDs() {
-		if t, ok := m.tabInfo(id); ok {
-			tabs = append(tabs, t)
-		}
+	for i, n := range m.overviewCounts() {
+		out[i] = overviewFilters[i] + " " + strconv.Itoa(n)
 	}
-	for i, name := range overviewFilters {
-		n := 0
-		for _, t := range tabs {
-			if overviewShows(i, t) {
-				n++
+	return out
+}
+
+// overviewCounts is how many cards each filter shows.
+func (m *Model) overviewCounts() (out [len(overviewFilters)]int) {
+	for _, id := range m.sessionIDs() {
+		t, ok := m.tabInfo(id)
+		for i := range out {
+			if ok && overviewShows(i, t) {
+				out[i]++
 			}
 		}
-		out[i] = name + " " + strconv.Itoa(n)
 	}
 	return out
 }

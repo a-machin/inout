@@ -16,7 +16,10 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// listen waits for the server's next message.
+// listen waits for the server's next message. The window is drawn once after
+// each serverMsg, and busy tabs send screens faster than they can be drawn,
+// so every screen already waiting is taken with it: what's typed never waits
+// behind a drawing for each of them.
 func (m *Model) listen() tea.Cmd {
 	ch, gen := m.srv.Messages(), m.gen
 	return func() tea.Msg {
@@ -24,8 +27,27 @@ func (m *Model) listen() tea.Cmd {
 		if !ok {
 			return serverGoneMsg{gen}
 		}
-		return serverMsg{gen, msg}
+		var before []protocol.Message
+		for onlyRows(msg) {
+			select {
+			case next, ok := <-ch:
+				if !ok {
+					return serverMsg{gen, before, msg} // the next listen finds it closed
+				}
+				before, msg = append(before, msg), next
+				continue
+			default:
+			}
+			break
+		}
+		return serverMsg{gen, before, msg}
 	}
+}
+
+// onlyRows is a screen that changes what a tab shows and nothing else: it
+// doesn't say where the window is.
+func onlyRows(msg protocol.Message) bool {
+	return msg.Type == protocol.TypeScreen && msg.Focused == ""
 }
 
 // reconnect tries to reach a server, starting one if need be, for reconnectFor.
