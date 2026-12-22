@@ -34,7 +34,12 @@ const (
 	// slowStart is how long a session can take to begin before the user is
 	// told to look at it.
 	slowStart = 5 * time.Minute
-	week      = 7 * 24 * time.Hour
+	// neverBegan is how long until such a session's run fails.
+	neverBegan = 24 * time.Hour
+	// unreadLimit is how many looks in a row a run.json can't be read before
+	// the run is let go of. Fewer may be a passing trouble.
+	unreadLimit = 5
+	week        = 7 * 24 * time.Hour
 )
 
 // Opening is the session a run asks for.
@@ -67,6 +72,7 @@ type Runner struct {
 	changed  time.Time
 	ticked   time.Time
 	stuck    time.Duration // how long it has been open without beginning
+	unread   int           // looks in a row at a run.json that couldn't be read
 	told     string        // the run whose stuck session the user was told of
 }
 
@@ -133,7 +139,7 @@ func (r *Runner) Start(ctx context.Context, force bool) (string, error) {
 	case state == improve.Ready:
 		return "", fmt.Errorf("run %s is still waiting for you to review it (--force starts another anyway)", l.Current.ID)
 	case !l.owed(now, set.Improvements):
-		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", Next(now, set.Improvements).Format("Monday 2 January at 15:04"))
+		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", l.next(now, set.Improvements).Format("Monday 2 January at 15:04"))
 	}
 	return r.start(ctx, &l, now, set, setErr)
 }
@@ -167,6 +173,12 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		return nil
 	}
 	run, err := improve.ReadRun(l.Current.ID)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		if r.unread++; r.unread < unreadLimit {
+			return err
+		}
+	}
+	r.unread = 0
 	if err != nil {
 		// Let go of, whatever is wrong with it, or no run would ever start
 		// again.
@@ -191,8 +203,21 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		// start holds the lock while it digests, so nobody is.
 		why = "InOut stopped while it was reading the week's transcripts"
 	case improve.Analysing:
-		if r.quietFor(run.Session.Tab, now) >= quietLimit {
+		tab := r.Look(run.Session.Tab)
+		if tab.Begun && !l.Current.Begun {
+			// Remembered, as InOut forgets it when a Mac restart ends the
+			// session, which then comes back with nothing to do.
+			l.Current.Begun = true
+			if err := l.save(); err != nil {
+				return err
+			}
+		}
+		r.watch(run.Session.Tab, tab, l.Current.Begun, now)
+		switch {
+		case r.quiet >= quietLimit:
 			why = "its session did nothing for two hours"
+		case r.stuck >= neverBegan:
+			why = "its session never began"
 		}
 		if r.stuck >= slowStart && r.told != run.ID {
 			r.told = run.ID
@@ -220,6 +245,8 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		}
 		c := count(d)
 		switch {
+		case err != nil && run.State == improve.Applied:
+			log.Printf("improve: %v", err)
 		case err != nil:
 			log.Printf("improve: %v", err)
 			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + set.Prefix + " i"
@@ -228,6 +255,9 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		case run.State == improve.Ready:
 			text = fmt.Sprintf("Weekly improvements: %s to review. %s i, or Improvements in the global float (ctrl+|)",
 				plural(left(d, run.Verdicts), "change"), set.Prefix)
+		}
+		if err == nil && c.changes > 0 && c.accepted+c.rejected == 0 && run.State == improve.Applied {
+			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + set.Prefix + " i shows them"
 		}
 		if was == improve.Ready {
 			text = "" // the user has just reviewed it
@@ -261,26 +291,25 @@ func (r *Runner) again(l Last, now time.Time, set settings.Settings) string {
 	return ""
 }
 
-// quietFor is how long session tab has done nothing while this server was
+// watch counts how long session tab, which is as t says, has done nothing
+// (quiet), or been open without beginning (stuck), while this server was
 // watching. Time the machine was asleep, or InOut wasn't running, isn't
 // counted, and a session waiting on the user isn't quiet.
-func (r *Runner) quietFor(tab string, now time.Time) time.Duration {
-	t := r.Look(tab)
+func (r *Runner) watch(tab string, t Tab, begun bool, now time.Time) {
 	passed := min(max(now.Sub(r.ticked), 0), Every)
-	waiting := t.Open && (t.Waiting || !t.Begun)
-	if tab != r.quietTab || !t.Open || t.Begun {
-		r.stuck = 0
-	} else {
-		r.stuck += passed
+	if tab != r.quietTab {
+		r.quiet, r.stuck = 0, 0
 	}
 	switch {
-	case tab != r.quietTab || waiting || t.Working && !t.Changed.Equal(r.changed):
+	case t.Open && !begun:
+		r.quiet = 0
+		r.stuck += passed
+	case t.Waiting || t.Working && !t.Changed.Equal(r.changed):
 		r.quiet = 0
 	default:
 		r.quiet += passed
 	}
 	r.quietTab, r.changed, r.ticked = tab, t.Changed, now
-	return r.quiet
 }
 
 // fail makes run id failed, unless it has moved on from state meanwhile, and
@@ -316,7 +345,7 @@ func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings
 		return "", err
 	}
 	// From here follow says what becomes of it, in this server or the next.
-	l.Current = Seen{s.ID, improve.Digesting}
+	l.Current = Seen{ID: s.ID, State: improve.Digesting}
 	if err := l.save(); err != nil {
 		return "", err
 	}
@@ -396,7 +425,7 @@ func digestFrom(now time.Time, l Last) time.Time {
 // tidy closes the sessions of the runs that are over, and deletes the digests
 // of old ones. The rest of a run is kept.
 func (r *Runner) tidy(current string) {
-	runs, err := list()
+	runs, err := list(r.Now())
 	if err != nil {
 		log.Printf("improve: %v", err)
 		return
@@ -416,8 +445,9 @@ func (r *Runner) tidy(current string) {
 	}
 }
 
-// list is every run with a run.json that can be read, newest first.
-func list() ([]improve.Run, error) {
+// list is every run with a run.json that can be read, newest first. One from
+// after now was made while the clock was ahead, so it goes last.
+func list(now time.Time) ([]improve.Run, error) {
 	entries, err := os.ReadDir(filepath.Join(paths.Improvements(), "runs"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -429,7 +459,7 @@ func list() ([]improve.Run, error) {
 		}
 	}
 	started := func(r improve.Run) int64 {
-		if r.Started == nil {
+		if r.Started == nil || r.Started.After(now) {
 			return 0
 		}
 		return r.Started.UnixNano()
@@ -440,8 +470,8 @@ func list() ([]improve.Run, error) {
 
 // newest is the run started last. The error is os.ErrNotExist's kind when
 // there are none.
-func newest() (improve.Run, error) {
-	runs, err := list()
+func newest(now time.Time) (improve.Run, error) {
+	runs, err := list(now)
 	if err != nil {
 		return improve.Run{}, err
 	}

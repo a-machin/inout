@@ -30,7 +30,7 @@ func Ready(ctx context.Context, id string, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := canFinish(run); err != nil {
+	if err := canFinish(run, now); err != nil {
 		return 0, err
 	}
 	dir := paths.ImprovementRun(id)
@@ -54,7 +54,7 @@ func Ready(ctx context.Context, id string, now time.Time) (int, error) {
 	n := 0
 	err = improve.UpdateRun(ctx, id, func(run *improve.Run) error {
 		// Looked at again under the lock: it may have been discarded since.
-		if err := canFinish(*run); err != nil {
+		if err := canFinish(*run, now); err != nil {
 			return err
 		}
 		// By the verdicts as they are now: the last may just have been given.
@@ -86,10 +86,10 @@ func left(d repo.Diff, verdicts []improve.Verdict) int {
 // canFinish is why run can't be made ready, if it can't. One that failed can:
 // its session finished late. But not once another has taken its place, as
 // that one is what the user is shown.
-func canFinish(run improve.Run) error {
+func canFinish(run improve.Run, now time.Time) error {
 	switch run.State {
 	case improve.Failed:
-		if last, err := newest(); err == nil && last.ID != run.ID {
+		if last, err := newest(now); err == nil && last.ID != run.ID {
 			return fmt.Errorf("run %s failed and run %s has taken its place, so there's nothing left to do", run.ID, last.ID)
 		}
 	case improve.Discarded:
@@ -208,10 +208,11 @@ type Status struct {
 func ReadStatus(ctx context.Context, now time.Time, set settings.Improvements) (Status, error) {
 	var s Status
 	if set.Enabled {
-		next := Next(now, set)
+		l, _ := readLast()
+		next := l.next(now, set)
 		s.Next = &next
 	}
-	run, err := newest()
+	run, err := newest(now)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}

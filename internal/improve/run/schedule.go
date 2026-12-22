@@ -61,15 +61,32 @@ type Last struct {
 type Seen struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
+	Begun bool   `json:"begun,omitempty"` // its session has started work
 }
 
 // tryAgain is how long after a run that failed the next try comes.
 const tryAgain = 24 * time.Hour
 
-// owed is whether this week's run hasn't happened yet. One that ran less than
-// a day ago is this week's, even if the time it's due has been moved since.
-func (l Last) owed(now time.Time, set settings.Improvements) bool {
-	return l.At.Before(Slot(now, set)) && (l.ID == "" || now.Sub(l.At) >= tryAgain)
+// covers is whether the last run stands for the one due at slot: it came
+// after it, or within the day before, as when it was started by hand on Sunday
+// night or the time has been moved since.
+func (l Last) covers(slot time.Time) bool {
+	if l.ID == "" {
+		return !l.At.Before(slot)
+	}
+	return slot.Sub(l.At) < tryAgain
+}
+
+// owed is whether this week's run hasn't happened yet.
+func (l Last) owed(now time.Time, set settings.Improvements) bool { return !l.covers(Slot(now, set)) }
+
+// next is when the next run is due.
+func (l Last) next(now time.Time, set settings.Improvements) time.Time {
+	n := Next(now, set)
+	if l.covers(n) {
+		n = Next(n, set)
+	}
+	return n
 }
 
 // due is whether a run should start now: this week's hasn't happened, and it
@@ -116,9 +133,9 @@ func Project() string {
 // next due time.
 func first(now time.Time) (Last, error) {
 	l := Last{At: now}
-	r, err := newest()
+	r, err := newest(now)
 	if err == nil {
-		l.Current = Seen{r.ID, r.State}
+		l.Current = Seen{ID: r.ID, State: r.State, Begun: true}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Last{}, err
 	}

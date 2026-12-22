@@ -518,6 +518,8 @@ func TestARunThatCantBeReadIsSaidAndLetGo(t *testing.T) {
 	w := started(t)
 	put(t, filepath.Join(paths.ImprovementRun("2026-W52"), "run.json"), "{broken")
 	w.pass(3 * time.Minute)
+	w.lastSaid(1) // it may be passing
+	w.pass(3 * time.Minute)
 	if got := w.lastSaid(2); !strings.Contains(got, "2026-W52") || !strings.Contains(got, "can't be read") {
 		t.Fatal(got)
 	}
@@ -568,7 +570,7 @@ func TestStoppedBeforeRunJSONWasWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Current = Seen{"2026-W52", improve.Digesting}
+	l.Current = Seen{ID: "2026-W52", State: improve.Digesting}
 	if err := errors.Join(l.save(), os.Remove(filepath.Join(paths.ImprovementRun("2026-W52"), "run.json"))); err != nil {
 		t.Fatal(err)
 	}
@@ -581,12 +583,55 @@ func TestStoppedBeforeRunJSONWasWritten(t *testing.T) {
 func TestASessionThatNeverBegins(t *testing.T) {
 	w := started(t)
 	w.tab.Begun, w.tab.Working = false, false
-	w.pass(5 * time.Hour)
+	w.pass(23 * time.Hour)
 	if r := w.run("2026-W52"); r.State != improve.Analysing {
 		t.Fatalf("%+v", r)
 	}
 	if got := w.lastSaid(2); !strings.Contains(got, "W52") || !strings.Contains(got, "trust") {
 		t.Fatal(got)
+	}
+	// A day on it's given up, so it can't hold up later weeks.
+	w.pass(2 * time.Hour)
+	if r := w.run("2026-W52"); r.State != improve.Failed || !strings.Contains(r.Error, "never began") || len(w.opened) != 2 {
+		t.Fatalf("%+v, %d opened", r, len(w.opened))
+	}
+}
+
+func TestARestoredSessionHasBegun(t *testing.T) {
+	w := started(t)
+	w.tick()
+	w.tab.Begun, w.tab.Working = false, false // the Mac restarted: InOut knows nothing of its Claude yet
+	w.pass(3 * time.Hour)
+	if r := w.run("2026-W52"); r.State != improve.Failed || strings.Contains(strings.Join(w.said, " "), "trust") {
+		t.Fatalf("%+v %q", r, w.said)
+	}
+}
+
+func TestOnlyBlockedChangesAreSaid(t *testing.T) {
+	const id = "2026-W52"
+	w := started(t)
+	tree := filepath.Join(paths.ImprovementRun(id), "tree")
+	put(t, filepath.Join(tree, ".claude/skills/x/my-token.md"), "x\n")
+	git(t, tree, "add", "-Af")
+	git(t, tree, "commit", "-qm", "A file InOut won't take")
+	put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"), "## Highlights\n- x\n\n## Changes\n- `.claude/skills/x/my-token.md` hunk 1: x\n")
+	if _, err := Ready(context.Background(), id, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	if got := w.lastSaid(2); !strings.Contains(got, "can't be applied") {
+		t.Fatal(got)
+	}
+}
+
+func TestARunFromAClockThatWasAheadIsntTheNewest(t *testing.T) {
+	w := started(t)
+	ahead := at(t, "UTC", "2030-01-01 12:00")
+	if err := improve.UpdateRun(context.Background(), "2030-W01", func(r *improve.Run) error { r.State, r.Started = improve.Applied, &ahead; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := newest(w.now); err != nil || got.ID != "2026-W52" {
+		t.Fatal(got.ID, err)
 	}
 }
 

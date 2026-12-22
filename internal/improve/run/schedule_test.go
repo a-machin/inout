@@ -52,6 +52,9 @@ func TestDue(t *testing.T) {
 		{"off on Monday, on again on Wednesday", "2026-12-23 14:00", "2026-12-14 09:00", "2026-12-14 09:00", true},
 		{"the Monday after a Wednesday run", "2026-12-28 09:00", "2026-12-23 14:00", "2026-12-23 14:00", true},
 		{"ran at eight, then the time was moved to nine", "2026-12-21 09:00", "2026-12-21 08:00", "2026-12-21 08:00", false},
+		{"the next day, after the time was moved", "2026-12-22 10:00", "2026-12-21 08:00", "2026-12-21 08:00", false},
+		{"forced late on Sunday, Monday night", "2026-12-21 23:00", "2026-12-20 22:00", "2026-12-20 22:00", false},
+		{"forced late on Sunday, a week on", "2026-12-28 09:00", "2026-12-20 22:00", "2026-12-20 22:00", true},
 		{"off for a month", "2026-12-23 14:00", "2026-11-16 09:00", "2026-11-16 09:00", true},
 		{"failed an hour ago", "2026-12-21 10:00", "2026-12-14 09:00", "2026-12-21 09:00", false},
 		{"failed yesterday", "2026-12-22 09:00", "2026-12-14 09:00", "2026-12-21 09:00", true},
@@ -69,5 +72,12 @@ func TestSessionKey(t *testing.T) {
 		if got := sessionKey(id); got != want {
 			t.Errorf("%s: %s, want %s", id, got, want)
 		}
+	}
+}
+
+func TestNextSkipsADueTimeAlreadyCovered(t *testing.T) {
+	l := Last{ID: "2026-W51", At: at(t, "UTC", "2026-12-20 22:00")}
+	if got := l.next(at(t, "UTC", "2026-12-20 23:00"), weekly); !got.Equal(at(t, "UTC", "2026-12-28 09:00")) {
+		t.Errorf("%v", got)
 	}
 }
