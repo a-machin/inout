@@ -113,7 +113,8 @@ var (
 		`wi-?fi|security (question|answer)|(door|gate|alarm|entry|access|security|unlock|login) code`,
 		`(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)`,
 		`as (the|my|your|our) (secret|token|key|login)`,
-		`(log|sign)(ged|ging|ed|ing)? ?in (with|as)|use [^.?!]{1,40} to (log|sign) ?in`,
+		`(log|sign)(ged|ging|ed|ing|s)?( me| us)? ?(in|on)(to)?\b[^.?!]{0,60}\b(with|as|using|use)`,
+		`(use|using)\b[^.?!]{1,60}\b(log|sign)(ged|ging|ed|ing|s)?[ -]?(in|on)(to)?`,
 	}, "|") + `)\b`)
 )
 
