@@ -132,7 +132,7 @@ func excerpt(text string) string {
 	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
 		return ""
 	}
-	for _, paste := range []string{"```", "<pasted"} {
+	for _, paste := range []string{"```", "~~~", pastedTag} {
 		text, _, _ = strings.Cut(text, paste)
 	}
 	fields := strings.Fields(strings.NewReplacer("’", "'", "‘", "'", "“", `"`, "”", `"`, "…", "...").Replace(text))

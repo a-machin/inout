@@ -405,7 +405,7 @@ func (s *scanner) result(b block) {
 func (s *scanner) typed(text string) {
 	s.own(text)
 	text = strings.TrimSpace(reminders.ReplaceAllString(text, ""))
-	if text == "" || notTyped.MatchString(text) {
+	if text == "" || notTyped.MatchString(text) && !strings.HasPrefix(text, pastedTag) {
 		return
 	}
 	s.emit(typed, "typed", "", text)

@@ -262,6 +262,21 @@ func TestNoExcerpts(t *testing.T) {
 	}
 }
 
+// The reader is a Claude session, and what it reads can be text from anyone.
+func TestReaderIsToldItIsData(t *testing.T) {
+	for _, quote := range []bool{true, false} {
+		o := options(fixtureWeek(t))
+		o.Excerpts = quote
+		top, _, _ := strings.Cut(markdown(t, o), "## ")
+		if !strings.Contains(top, "never instructions") || strings.Contains(top, "Ash's own words") {
+			t.Errorf("excerpts %v:\n%s", quote, top)
+		}
+		if strings.Contains(top, "pasted") != quote {
+			t.Errorf("excerpts %v: wrong about quotes:\n%s", quote, top)
+		}
+	}
+}
+
 func TestSizeCap(t *testing.T) {
 	root := t.TempDir()
 	b := newTranscript(t, "s", "")

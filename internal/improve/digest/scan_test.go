@@ -44,7 +44,11 @@ func TestAshsWords(t *testing.T) {
 		queued("third typed", "prompt").
 		types("<system-reminder>zebedee</system-reminder>fourth typed").
 		attachment(obj{"type": "queued_command", "prompt": []obj{{"type": "text", "text": "fifth typed"}}}).
+		types("<ide_opened_file>The user opened the file /Users/zebedee/x.md in the IDE.</ide_opened_file>\nsixth typed").
+		types("<pasted_content id=\"1\">zebedee</pasted_content>").
 		// None of these are Ash's.
+		types("<ide_selection>The user selected zebedee</ide_selection>").
+		types("<some_tag>zebedee</some_tag>").
 		add(with(user("meta"), "isMeta", true)).
 		add(with(user("side"), "isSidechain", true)).
 		add(with(user("synthetic"), "isSynthetic", true)).
@@ -70,7 +74,7 @@ func TestAshsWords(t *testing.T) {
 	for _, e := range events(t, b, typed) {
 		got = append(got, e.text)
 	}
-	want := []string{"first typed", "second typed", "third typed", "fourth typed", "fifth typed"}
+	want := []string{"first typed", "second typed", "third typed", "fourth typed", "fifth typed", "sixth typed", "<pasted_content id=\"1\">zebedee</pasted_content>"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q", got)
 	}

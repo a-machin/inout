@@ -114,6 +114,7 @@ func TestExcerptDrops(t *testing.T) {
 		"",
 		"no thanks",
 		"```\nno, this is a pasted block of text\n```",
+		"~~~\nno, this is a pasted block of text\n~~~",
 		"zebedee quill visited zebcorp and quuxville with the team",
 		"no, the password=hunter2 is what I told you to use for this",
 	} {
