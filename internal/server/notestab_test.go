@@ -510,7 +510,7 @@ func TestNotesTabIsTreatedAsTheForumIs(t *testing.T) {
 	if _, err := srv.forumPoster(id, r); err == nil {
 		t.Error("the notes may post to the forum")
 	}
-	if _, err := boardActor(id, r); err == nil {
+	if _, err := boardActor(id, r, r.ProjectID); err == nil {
 		t.Error("the notes may act on the board")
 	}
 	opened, err := ts.NewFromWindow(id, "command", os.TempDir(), "x", []string{"sleep", "60"})

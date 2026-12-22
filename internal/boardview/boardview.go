@@ -1,6 +1,6 @@
-// Package boardview is `inout board`: the program in a project's board tab,
-// where A reads the project's board of cards in three columns (todo, in
-// progress, done) and moves about it.
+// Package boardview is `inout board`: the program in a repo's board tab,
+// where A reads the cards of the repo's projects in three columns (todo, in
+// progress, done), with a lane for each project, and moves about them.
 package boardview
 
 import (
@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/textbox"
@@ -30,16 +31,21 @@ const queueMost = 64
 // keys to reach the board again (see typed).
 const lateKeys = 400 * time.Millisecond
 
-// Server is how the view reaches the board. Send gives the card as it then
+// Server is how the view reaches the board. List gives the lanes, with those
+// of archived projects when asked. A card is named by its ref: "one/b1", or
+// "b1" for one of the project the board was opened from. Move gives the card
+// as it is in the other project. Send gives the card as it then
 // is, Waiting when it goes once the main agent stops, or in a moment when
 // Cleared is set too; its error text is
 // shown on the status line as it is.
 type Server interface {
-	List() ([]board.Card, error)
-	Add(title, notes, column string) (board.Card, error)
-	Update(id string, column, title, notes *string, take *bool) (board.Card, error)
-	Delete(id string) error
-	Send(id string) (board.Sent, error)
+	List(archived bool) (board.Lanes, error)
+	Add(project, title, notes, column string) (board.Card, error)
+	Update(ref string, column, title, notes *string, take *bool) (board.Card, error)
+	Move(ref, project, column string) (board.Card, error)
+	Delete(ref string) error
+	Send(ref string) (board.Sent, error)
+	Fold(project string, folded bool) error
 	// EscUnused tells InOut that A pressed esc with nothing in the view to
 	// leave, so a float showing it can close.
 	EscUnused() error
@@ -68,13 +74,13 @@ type (
 	// reads are numbered as they are asked for.
 	readMsg struct {
 		n     int
-		cards []board.Card
+		board board.Lanes
 		err   error
 	}
 	tickMsg struct{}
 
 	// doneMsg is what a call to the server came back with: the status to
-	// show if it worked, and the card the cursor goes to.
+	// show if it worked, and the ref of the card or lane the cursor goes to.
 	doneMsg struct {
 		err    error
 		status string
@@ -101,12 +107,19 @@ type Model struct {
 	now     func() time.Time
 	w, h    int
 
-	all    [3][]board.Card // the cards in each column, as List gave them
-	cols   [3][]board.Card // the cards of all that match the filter
-	laid   [3]*laid        // cols as laid out, nil once they change (see laidOut)
-	idW    int             // the width of the longest id in all
-	loaded bool            // the first read has answered
-	status string          // what A needs to know, until the next key
+	lanes                  []lane          // the projects and their cards, as List gave them
+	cols                   [3][]entry      // what each column lists of them (see listed)
+	from                   string          // the project the board was last opened from
+	touched                time.Time       // when A last pressed or clicked something
+	allDone                map[string]bool // the projects whose done cards all show
+	archived               bool            // the archived projects show too
+	unfinished, archivedIn int             // the cards to do in archived projects, and how many those are in
+	pick                   *picker         // the list of projects to move a card to, while it is up
+	laid                   [3]*laid        // cols as laid out, nil once they change (see laidOut)
+	placed                 bool            // and whether each has its line (see place)
+	idW                    int             // the width of the longest id
+	loaded                 bool            // the first read has answered
+	status                 string          // what A needs to know, until the next key
 	// waiting is the card status last said waits for the main agent, and
 	// waitingSays what it said.
 	waiting, waitingSays string
@@ -118,10 +131,11 @@ type Model struct {
 
 	box     *textbox.Box // the box at the bottom, while one is up
 	boxKind boxKind      // what the box is for
-	boxID   string       // the card the edit box is for
+	boxID   string       // the ref of the card the edit box is for
 	boxText string       // what the edit box opened with
 	boxCard board.Card   // the card as it was then, but for what A has been told changed
 	boxCol  int          // the column the add box adds to
+	boxLane string       // and the project
 	filter  string       // the words the cards shown must have, or ""
 	confirm string       // the card the delete question is about, or ""
 	focus   string       // the card the cursor goes to at the next read
@@ -132,14 +146,16 @@ type Model struct {
 	reads   int       // how many reads have been asked for
 	shown   int       // the number of the read shown
 
-	lay      layout    // where the last View drew things
-	pressID  string    // the card the left button went down on, until it comes up
-	pressCol int       // the column that card is in
-	drag     int       // the column a dragged card is over, or -1
-	lastID   string    // the card the last press was on, for a double click
-	lastAt   time.Time // when
-	wraps    int       // how many titles have been wrapped, for the tests
-	followed cursorKey // where follow last took the cursor, so it only follows it when it moves
+	lay       layout    // where the last View drew things
+	pressID   string    // the card the left button went down on, until it comes up
+	pressCol  int       // the column that card is in
+	pressLane string    // and its project
+	drag      int       // the column a dragged card is over, or -1
+	dragLane  string    // the other project it is over, or ""
+	lastID    string    // the card the last press was on, for a double click
+	lastAt    time.Time // when
+	wraps     int       // how many titles have been wrapped, for the tests
+	followed  cursorKey // where follow last took the cursor, so it only follows it when it moves
 }
 
 // boxKind is what the text box at the bottom is for.
@@ -154,17 +170,17 @@ const (
 // New is the view of the board srv reaches, drawn in colours; now says what
 // time it is, for the ages on the cards.
 func New(srv Server, colours Colours, now func() time.Time) *Model {
-	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24, drag: -1}
+	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24, drag: -1, allDone: map[string]bool{}}
 }
 
 func (m *Model) Init() tea.Cmd { return m.read() }
 
 func (m *Model) read() tea.Cmd {
 	m.reads++
-	n := m.reads
+	n, archived := m.reads, m.archived
 	return func() tea.Msg {
-		cards, err := m.srv.List()
-		return readMsg{n, cards, err}
+		b, err := m.srv.List(archived)
+		return readMsg{n, b, err}
 	}
 }
 
@@ -224,10 +240,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.follow()
 		return m, m.reread()
 	case tea.KeyPressMsg, tea.PasteMsg:
+		m.touched = m.now()
 		cmd := m.typed(msg)
 		m.follow()
 		return m, cmd
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg:
+		m.touched = m.now()
 		cmd := m.mouse(msg)
 		if _, ok := msg.(tea.MouseWheelMsg); ok {
 			return m, cmd
@@ -280,8 +298,8 @@ func (m *Model) interrupt() tea.Cmd {
 			}
 			m.closeBox()
 		}
-	case m.confirm != "":
-		m.confirm = ""
+	case m.asking():
+		m.confirm, m.pick = "", nil
 	case len(m.queue) > 1: // more than the key that opens the box
 		m.dropQueue()
 	default:
@@ -369,6 +387,9 @@ func (m *Model) took(msg readMsg) {
 	m.shown = msg.n
 	m.loaded = true
 	m.failed = ""
+	if b := msg.board; msg.err == nil && len(b.Lanes) == 1 && b.Lanes[0].Err != "" {
+		msg.err = errors.New(b.Lanes[0].Err) // the whole of the board
+	}
 	if msg.err != nil {
 		m.failed = msg.err.Error()
 		if !strings.HasPrefix(m.failed, board.Unreadable) {
@@ -376,57 +397,70 @@ func (m *Model) took(msg readMsg) {
 		}
 		return
 	}
-	m.all = [3][]board.Card{}
-	for _, c := range msg.cards {
-		for i, name := range board.Columns {
-			if c.Column == name {
-				m.all[i] = append(m.all[i], c)
-			}
-		}
+	moved := msg.board.From != m.from
+	if moved {
+		m.touched = time.Time{} // it has just been opened, so the lanes may change places
 	}
-	m.idW = m.idWidth()
+	m.from = msg.board.From
+	m.unfinished, m.archivedIn = msg.board.Unfinished, msg.board.Archived
+	m.setLanes(msg.board.Lanes)
 	// What was said of a card that waits goes once it no longer does.
-	if m.waiting != "" && !slices.ContainsFunc(msg.cards, func(c board.Card) bool { return c.ID == m.waiting && c.Waiting }) {
+	if c, _ := m.card(m.waiting); m.waiting != "" && !c.Waiting {
 		if m.status == m.waitingSays {
 			m.status = ""
 		}
 		m.waiting, m.waitingSays = "", ""
 	}
 	m.show()
+	if moved {
+		m.goToLane(m.from)
+	}
 }
 
-// show puts the cards of all that match the filter in their columns. The
-// cursor goes to the card in focus, else stays on the same card if it is
-// still shown, even in another column, otherwise on the card now at its
-// place, or the last one.
+// show lists in the columns what the lanes, folds and search say. The cursor
+// goes to the card or heading in focus, else stays on the one it is on if
+// that still shows, even in another column. A card that is only folded away or
+// left out leaves it on its lane's heading, and a search takes it to a match.
+// Otherwise it is on what is now at its place, or the last.
 func (m *Model) show() {
-	id := m.focus
+	ref := m.focus
 	m.focus = ""
-	if c, ok := m.selected(); ok && id == "" {
-		id = c.ID
+	if e, ok := m.at(); ok && ref == "" {
+		ref = e.ref
 	}
-	for i := range m.all {
-		var in []board.Card
-		for _, c := range m.all[i] {
-			if board.Matches(c, m.filter) {
-				in = append(in, c)
-			}
-		}
+	for i, in := range m.listed() {
 		if !slices.Equal(in, m.cols[i]) {
 			m.cols[i], m.laid[i] = in, nil
 		}
 	}
-	if id != "" {
-		for i := range m.cols {
-			for j, c := range m.cols[i] {
-				if c.ID == id {
-					m.col, m.row = i, j
-					return
-				}
+	m.placed = false
+	typing := m.box != nil && m.boxKind == boxSearch // from a heading it goes to a match
+	if ref != "" && !(typing && m.filter != "" && strings.HasSuffix(ref, "/")) && m.find(ref) {
+		return
+	}
+	if _, there := m.card(ref); m.multi() && m.filter != "" {
+		for _, col := range []int{m.col, 0, 1, 2} {
+			if row := slices.IndexFunc(m.cols[col], func(e entry) bool { return !e.head }); row >= 0 {
+				m.col, m.row = col, row
+				return
 			}
 		}
+	} else if project, _ := board.SplitRef(ref); m.multi() && there && m.find(board.Ref(project, "")) {
+		return
 	}
 	m.clamp()
+}
+
+// find puts the cursor on ref, in the column it is in if that has it, and
+// reports whether any has.
+func (m *Model) find(ref string) bool {
+	for _, col := range []int{m.col, 0, 1, 2} {
+		if row := slices.IndexFunc(m.cols[col], func(e entry) bool { return e.ref == ref }); row >= 0 {
+			m.col, m.row = col, row
+			return true
+		}
+	}
+	return false
 }
 
 // clamp keeps the cursor on a card, or at row 0 of an empty column.
@@ -434,13 +468,24 @@ func (m *Model) clamp() {
 	m.row = max(min(m.row, len(m.cols[m.col])-1), 0)
 }
 
-// selected is the card the cursor is on, if the column has one.
-func (m *Model) selected() (board.Card, bool) {
+// at is what the cursor is on, if the column has anything.
+func (m *Model) at() (entry, bool) {
 	if m.row < len(m.cols[m.col]) {
 		return m.cols[m.col][m.row], true
 	}
-	return board.Card{}, false
+	return entry{}, false
 }
+
+// selected is the card the cursor is on, if it is on one.
+func (m *Model) selected() (entry, bool) {
+	if e, ok := m.at(); ok && !e.head {
+		return e, true
+	}
+	return entry{}, false
+}
+
+// asking reports whether a question is up: a delete, or where to move a card.
+func (m *Model) asking() bool { return m.confirm != "" || m.pick != nil }
 
 // key does what key msg does: move about the board, or work the box or the
 // question if one is up. Any key clears the status first.
@@ -452,6 +497,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.boxKey(msg)
 	case m.confirm != "":
 		return m.confirmKey(k)
+	case m.pick != nil:
+		return m.pickKey(k)
 	}
 	g := m.pendingG
 	m.pendingG = false
@@ -486,15 +533,41 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "G":
 		m.row = max(len(m.cols[m.col])-1, 0)
 	case "a", "n":
+		m.boxCol, m.boxLane = m.col, ""
+		if l := m.laneAt(); l != nil {
+			m.boxLane = l.Project
+		}
 		m.open(boxAdd, "")
-		m.boxCol = m.col
+	case "z":
+		return m.fold(m.laneAt())
+	case "D":
+		if l := m.laneAt(); m.doneTooMany(l) {
+			m.allDone[l.Project] = !m.allDone[l.Project]
+			m.show()
+		}
+	case "v":
+		if m.unfinished > 0 || m.archived {
+			m.archived = !m.archived
+			return m.reread()
+		}
+	case "m":
+		if c, ok := m.selected(); ok {
+			if to := m.targets(c.lane); len(to) > 0 {
+				m.pick = &picker{ref: c.ref, to: to}
+			} else {
+				m.status = "This repo has no other project to move it to."
+			}
+		}
 	case "e", "enter":
+		if e, ok := m.at(); ok && e.head && k == "enter" {
+			return m.fold(&m.lanes[e.lane])
+		}
 		if c, ok := m.selected(); ok {
 			m.open(boxEdit, c.Title)
 			if c.Notes != "" {
 				m.box.SetValue(c.Title + "\n" + c.Notes)
 			}
-			m.boxID, m.boxCard, m.boxText = c.ID, c, m.box.Value()
+			m.boxID, m.boxCard, m.boxText = c.ref, c.Card, m.box.Value()
 		}
 	case "L", "shift+right":
 		return m.move(1)
@@ -503,24 +576,24 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "t":
 		if c, ok := m.selected(); ok {
 			// A card A added may read the same either way, so it is said.
-			take, status := c.On != "A", "You're off "+c.ID+"."
+			take, status := c.On != "A", "You're off "+c.ref+"."
 			if take {
-				status = "You're on " + c.ID + "."
+				status = "You're on " + c.ref + "."
 			}
 			return m.call(status, func() (string, error) {
-				_, err := m.srv.Update(c.ID, nil, nil, nil, &take)
-				return c.ID, err
+				_, err := m.srv.Update(c.ref, nil, nil, nil, &take)
+				return c.ref, err
 			})
 		}
 	case "s":
 		if c, ok := m.selected(); ok {
-			return m.send(c.ID)
+			return m.send(c.ref)
 		}
 	case "/":
 		m.open(boxSearch, m.filter)
 	case "d":
 		if c, ok := m.selected(); ok {
-			m.confirm = c.ID
+			m.confirm = c.ref
 		}
 	}
 	return nil
@@ -530,7 +603,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 // search, and no box coming with the keys kept for it. One that failed is let
 // go, as an older InOut doesn't know the call.
 func (m *Model) escUnused() tea.Cmd {
-	if m.box != nil || m.confirm != "" || m.filter != "" || len(m.queue) > 0 {
+	if m.box != nil || m.asking() || m.filter != "" || len(m.queue) > 0 {
 		return nil
 	}
 	return func() tea.Msg {
@@ -547,7 +620,11 @@ func (m *Model) open(kind boxKind, text string) {
 	case boxEdit:
 		m.box = textbox.New(textbox.Opts{Prompt: "edit " + m.cardID() + " › "})
 	default:
-		m.box = textbox.New(textbox.Opts{Prompt: "new card › "})
+		prompt := "new card › "
+		if l := m.laneAt(); m.multi() && l != nil {
+			prompt = "new " + board.Columns[m.boxCol] + " card in " + ansi.Truncate(laneName(l), 40, "…") + " › "
+		}
+		m.box = textbox.New(textbox.Opts{Prompt: prompt})
 	}
 	m.boxKind = kind
 	if text != "" {
@@ -555,10 +632,10 @@ func (m *Model) open(kind boxKind, text string) {
 	}
 }
 
-// cardID is the id of the card under the cursor, or "".
+// cardID is the ref of the card under the cursor, or "".
 func (m *Model) cardID() string {
 	c, _ := m.selected()
-	return c.ID
+	return c.ref
 }
 
 // closeBox takes the box down.
@@ -610,15 +687,15 @@ func (m *Model) submit() tea.Cmd {
 		return nil
 	}
 	if m.boxKind == boxAdd {
-		col, filter := board.Columns[m.boxCol], m.filter
+		col, project, filter := board.Columns[m.boxCol], m.boxLane, m.filter
 		m.busy = true
 		return func() tea.Msg {
-			c, err := m.srv.Add(title, notes, col)
-			status := ""
+			c, err := m.srv.Add(project, title, notes, col)
+			status, ref := "", m.refOf(project, c.ID)
 			if !board.Matches(c, filter) {
-				status = "Added " + c.ID + ", hidden by the search."
+				status = "Added " + ref + ", hidden by the search."
 			}
-			return doneMsg{err: err, status: status, id: c.ID}
+			return doneMsg{err: err, status: status, id: ref}
 		}
 	}
 	// Only what A changed is sent, so what others changed meanwhile stays.
@@ -662,16 +739,24 @@ func boxParts(text string) (title, notes string) {
 	return strings.TrimSpace(first), strings.TrimSpace(rest)
 }
 
-// card is the card with id as last read, whether or not the search shows it.
-func (m *Model) card(id string) (board.Card, bool) {
-	for _, col := range m.all {
-		for _, c := range col {
-			if c.ID == id {
-				return c, true
+// card is the card called ref as last read, whether or not it is shown.
+func (m *Model) card(ref string) (board.Card, bool) {
+	for i := range m.lanes {
+		for _, col := range m.lanes[i].cards {
+			for _, e := range col {
+				if e.ref == ref {
+					return e.Card, true
+				}
 			}
 		}
 	}
 	return board.Card{}, false
+}
+
+// doneTooMany reports whether l has more done cards than it shows unless
+// asked.
+func (m *Model) doneTooMany(l *lane) bool {
+	return l != nil && m.multi() && m.filter == "" && !l.Folded && l.n[2] > doneShown(l)
 }
 
 // confirmKey answers the delete question: y deletes, and any other key
@@ -692,7 +777,7 @@ func (m *Model) move(by int) tea.Cmd {
 		return nil
 	}
 	col := board.Columns[m.col+by]
-	return m.change(c.ID, &col, nil, nil, nil)
+	return m.change(c.ref, &col, nil, nil, nil)
 }
 
 // change updates card id with only what is given, then reads the board with
@@ -729,9 +814,19 @@ func (m *Model) send(id string) tea.Cmd {
 func boardColumn(i int) string { return board.Columns[i] }
 
 // toColumn moves the cursor to column i, if there is one, keeping its row
-// when the column has it and going to the last card when not.
+// when the column has it and going to the last card when not. With lanes it
+// stays in its lane, going to the heading when that has no card in the column.
 func (m *Model) toColumn(i int) {
 	if i < 0 || i >= len(m.cols) {
+		return
+	}
+	e, ok := m.at()
+	if ok && m.multi() {
+		head, _ := m.inLane(m.col, e.lane)
+		under := max(m.row-head, 1)
+		m.col = i
+		to, cards := m.inLane(i, e.lane)
+		m.row = to + min(under, cards)
 		return
 	}
 	m.col = i

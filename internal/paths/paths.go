@@ -49,6 +49,10 @@ func ReposFile() string { return filepath.Join(StateDir(), "repos.json") }
 // colour, and where they still look for it.
 func oldReposFile() string { return filepath.Join(StateDir(), "projects.json") }
 
+// BoardsFile is what the server remembers for the boards: the lanes A has
+// folded, and the repo each project was last known to be in.
+func BoardsFile() string { return filepath.Join(StateDir(), "boards.json") }
+
 // ProjectsFile is the store of projects (pieces of work). It isn't named
 // projects.json, so an older build, which writes repo colours there, never
 // writes over it.

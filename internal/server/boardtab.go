@@ -2,16 +2,19 @@ package server
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
-// A project's board tab is where A works the project's cards: a tab of kind
-// "board" running `inout board <project id>`, pinned in its project's bar
-// right after the forum. There is at most one per project. Unlike the
+// A repo's board tab is where A works the cards of its projects: a tab of
+// kind "board" running `inout board <project id>`, pinned in a project's bar
+// right after the forum. There is one per repo, or per project that is in
+// none, and it moves to the project it is opened from. Unlike the
 // forum's, the server never opens it for its own reasons: it opens when A
 // goes to it, and closing it is allowed. Its ops come from A (see
 // boardActor).
@@ -47,28 +50,113 @@ func (ts *Tabs) OpenBoard(project string) (*Tab, error) {
 	return ts.add(rec, "", false)
 }
 
-// boardOf is the id of project's board tab, open or waiting to be brought
-// back, or "" when it has none.
-func (ts *Tabs) boardOf(project string) string {
-	return ts.tabOfKind("board", project)
+// boardTabsOf is the board tabs in the projects of project's repo, open or
+// waiting to be brought back, by Order.
+func (s *Server) boardTabsOf(project string) []store.TabRecord {
+	live, archived := s.boardProjects(project)
+	var out []store.TabRecord
+	for _, r := range s.tabs.boardTabs() {
+		if slices.ContainsFunc(append(live, archived...), func(p work.Project) bool { return p.ID == r.ProjectID }) {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
-// ensureBoardTab is the id of project's board tab, opened when it has none.
-// Asks for one project are taken one at a time, so two never open two.
+// boardTabs is every board tab that isn't closing, open or waiting to be
+// brought back, by Order.
+func (ts *Tabs) boardTabs() []store.TabRecord {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	var out []store.TabRecord
+	for _, e := range ts.tabs {
+		if r := e.tab.Record; r.Kind == "board" && !e.hungUp {
+			out = append(out, r)
+		}
+	}
+	for _, r := range ts.pending {
+		if r.Kind == "board" && !r.Closing {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, byOrder)
+	return out
+}
+
+// tidyBoardTabs closes all but one of a repo's board tabs, leaving any that a
+// window shows: tabs saved when each project had its own, or a project with
+// one that has joined the repo.
+func (s *Server) tidyBoardTabs() {
+	s.boardTabMu.Lock()
+	defer s.boardTabMu.Unlock()
+	tabs := s.tabs.boardTabs()
+	if len(tabs) < 2 {
+		return
+	}
+	done := map[string]bool{}
+	for _, r := range tabs {
+		if done[r.ID] {
+			continue
+		}
+		same := s.boardTabsOf(r.ProjectID)
+		keep := max(slices.IndexFunc(same, func(r store.TabRecord) bool { return s.shownInWindow(r.ID) }), 0)
+		for i, x := range same {
+			done[x.ID] = true
+			if i != keep && !s.shownInWindow(x.ID) {
+				go s.tabs.Close(x.ID) // it writes to the holder, which may be stuck
+			}
+		}
+	}
+}
+
+// ensureBoardTab is the id of the board tab of project's repo, opened when it
+// has none, and in project once this returns. Any others the repo has are
+// closed. Asks are taken one at a time, so two never open two.
 func (s *Server) ensureBoardTab(project string) (string, error) {
 	if project == "" {
 		return "", errNoBoardAtTop
 	}
 	s.boardTabMu.Lock()
 	defer s.boardTabMu.Unlock()
-	if id := s.tabs.boardOf(project); id != "" {
-		return id, nil
+	if tabs := s.boardTabsOf(project); len(tabs) > 0 {
+		keep := max(slices.IndexFunc(tabs, func(r store.TabRecord) bool { return r.ProjectID == project }), 0)
+		for i, r := range tabs {
+			if i != keep {
+				go s.tabs.Close(r.ID)
+			}
+		}
+		s.tabs.moveBoard(tabs[keep].ID, project)
+		return tabs[keep].ID, nil
 	}
 	tab, err := s.tabs.OpenBoard(project)
 	if err != nil {
 		return "", err
 	}
 	return tab.Record.ID, nil
+}
+
+// moveBoard puts board tab id, on its own, in project, and has what it is run
+// as say so.
+func (ts *Tabs) moveBoard(id, project string) {
+	move := func(r *store.TabRecord) bool {
+		if r.ProjectID == project {
+			return false
+		}
+		r.ProjectID, r.Argv = project, boardArgv(project)
+		return true
+	}
+	ts.mu.Lock()
+	r, waiting := ts.pending[id]
+	if waiting = waiting && ts.tabs[id] == nil; waiting && move(&r) {
+		ts.pending[id] = r
+	}
+	ts.mu.Unlock()
+	if waiting {
+		ts.events.push(Event{EventChanged, id})
+		ts.markDirty()
+		return
+	}
+	ts.update(id, move)
 }
 
 // goToBoard moves window c to the board tab of the project m names, opening
