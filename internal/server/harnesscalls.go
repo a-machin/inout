@@ -135,10 +135,23 @@ func (s *Server) registerHarnessCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		if _, err := s.harnessCaller("move-tab", caller, "move a tab"); err != nil {
+		// One that isn't there is moveTab's to refuse, once the caller may move any.
+		from, err := s.callerRecord("move-tab", caller)
+		if err != nil {
 			return nil, err
 		}
-		return s.moveTab(a.ID, a.Project)
+		r, _ := s.tabs.listedRecord(a.ID)
+		if err := mayTouch("move-tab", from, r, s.mainOf); err != nil {
+			if a.ID == "" || errors.Is(err, errNotMain) {
+				return nil, errors.New("only the harness or a main agent can move a tab")
+			}
+			return nil, fmt.Errorf("tab %s %w", s.numberOf(a.ID), err)
+		}
+		said, err := s.moveTab(a.ID, a.Project)
+		if err == nil {
+			s.acted(caller, a.ID, "moved", "")
+		}
+		return said, err
 	}
 	s.calls["roles-list"] = func(caller string, _ json.RawMessage) (any, error) {
 		if _, err := s.harnessCaller("roles-list", caller, "list roles"); err != nil {

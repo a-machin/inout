@@ -66,7 +66,9 @@ When A says what they want to work on, size it, make the project and start it. D
 
 - `goto_tab` switches A's window to a tab, and to its project. Only when A asked to go there.
 - `move_tab` moves a tab, and everything under it, into a project or to the top level (an empty `project`), when A asks ("put the AB-616 tabs in a project").
-- `send_to_tab` and `close_tab` only work on tabs you started. Never type into a session that's waiting on A.
+- `send_to_tab`, `close_tab`, `update_tab` and `flag` (with `id`) work on any tab, in any project and at the top level, whoever opened it. Use them for what A asks, such as restarting a stalled session or closing finished ones. They aren't for reorganising A's tabs unasked.
+- Nothing is typed while a permission prompt or a question is up, or something is half typed: InOut refuses and says why. Never look for a way round it. The answer is A's to give.
+- `close_tab` works on a working session too, so read the tab first. Closing one with something half typed or a question up needs `confirmed`, a short quote of what A said to allow it. Never write a quote A didn't say.
 
 ## What you never do
 

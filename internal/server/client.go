@@ -201,7 +201,12 @@ func (c *client) serve() {
 // connection is closed next, and a call is never a window, so nothing else
 // is ever sent on it.
 func (c *client) answer(m protocol.Message) {
-	reply := c.srv.call(m)
+	reply := protocol.Message{Type: protocol.TypeReply, ID: m.ID}
+	if err := c.srv.notItsTab(m, c.conn); err != nil {
+		reply.Error = err.Error()
+	} else {
+		reply = c.srv.call(m)
+	}
 	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
 	if err := c.enc.Send(reply); errors.Is(err, protocol.ErrTooLong) {
 		c.enc.Send(protocol.Message{Type: protocol.TypeReply, ID: m.ID, Error: "the answer to " + m.Op + " was too long to send"})

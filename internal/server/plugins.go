@@ -660,11 +660,8 @@ func (s *Server) registerPluginMethods() {
 		}
 		// The Claude whose call it is asks, under the rule its own
 		// send_to_tab follows.
-		if _, err := s.touch("send-tab", call.From, p.Tab); err != nil {
+		if err := s.typeFor(call.From, p.Tab, p.Text, p.Enter); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
-		}
-		if !s.typeInto(p.Tab, p.Text, p.Enter) {
-			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: notTakingInput}
 		}
 		return nil, nil
 	}
