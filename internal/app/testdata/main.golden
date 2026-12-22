@@ -1,30 +1,30 @@
-╭──────────────────────────╮╭─ 2 · stage 1 plan · ~/inout ─────────────────────────────────────────────────────────────╮
-│▎ 1  zsh                  ││> write the stage 1 plan, keep it to signatures and tests                                 │
-│▎    idle · ~/inout       ││                                                                                          │
-│▎ 2  stage 1 plan         ││⏺ I'm using the writing-plans skill to create the implementation plan.                    │
-│▎    ~/inout              ││                                                                                          │
-│▎ 3  日本語のメモ         ││⏺ Read(docs/specs/inout-design.md)                                                        │
-│▎    idle · ~/notes/日記  ││  ⎿ Read 171 lines                                                                        │
-│▎ 4  make test            ││                                                                                          │
-│▎    running · ~/notes    ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-│                          ││                                                                                          │
-╰──────────────────────────╯╰──────────────────────────────────────────────────────────────────────────────────────────╯
-ctrl+b commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab bar…
+╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
+│> write the stage 1 plan, keep it to signatures and tests                                                             │
+│                                                                                                                      │
+│⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
+│                                                                                                                      │
+│⏺ Read(docs/specs/inout-design.md)                                                                                    │
+│  ⎿ Read 171 lines                                                                                                    │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+^b prefix · ^⌥p palette · ^⇧? help                                                                            InOut Term

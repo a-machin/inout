@@ -8,6 +8,7 @@ type screen struct {
 	lines      []string
 	cursor     protocol.Cursor
 	wantsWheel bool // the program takes wheel notches (it tracks the mouse or is full screen)
+	wantsMouse bool // the program takes presses (it tracks the mouse)
 	hist       int  // lines of history held above the screen
 	dropped    int  // lines that have left the top of the history
 }
@@ -34,5 +35,5 @@ func (s *screen) apply(m protocol.Message) {
 	if m.Cursor != nil {
 		s.cursor = *m.Cursor
 	}
-	s.wantsWheel, s.hist, s.dropped = m.WantsWheel, m.History, m.Dropped
+	s.wantsWheel, s.wantsMouse, s.hist, s.dropped = m.WantsWheel, m.WantsMouse, m.History, m.Dropped
 }

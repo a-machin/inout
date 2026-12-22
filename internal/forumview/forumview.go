@@ -1,14 +1,16 @@
 // Package forumview is `inout forum <project id>`: the program in a
 // project's forum tab, where A reads the project's forum and posts to it.
-// Posts show newest last, each as "kind · from · affects" then its text,
-// with a line at the bottom to write in. While A is at the bottom, new
-// posts are followed as they come.
+// Posts show oldest first, each as "time key kind → affects" then its text
+// indented, with a box at the bottom while A writes. While A is at the bottom,
+// new posts are followed as they come.
 package forumview
 
 import (
 	"image/color"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -17,6 +19,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -32,7 +35,17 @@ var kinds = []string{"note", "decision", "contract", "status", "question", "chal
 type Server interface {
 	Read(since string) ([]work.Post, error)
 	Post(kind, text string, affects []string) error
+	// OpenSpace opens a plugin's space (a popover) and tells it arg.
+	OpenSpace(plugin, space, arg string) error
+	// ProjectPath is the project's folder, where pasted images are kept.
+	ProjectPath() (string, error)
+	// EscUnused tells InOut that A pressed esc with nothing in the view to
+	// leave, so a float showing it can close.
+	EscUnused() error
 }
+
+// The decisions plugin's overlay space (its inout-plugin.toml [[spaces]] id).
+const decisionsPlugin, decisionsSpace = "decisions", "decisions.overlay"
 
 // Colours are the theme's colours by name (text, muted, accent, border),
 // as #rrggbb; one missing is drawn in the terminal's own colour.
@@ -56,18 +69,29 @@ type (
 		posts []work.Post
 		err   error
 	}
+	// reloadMsg is a read A's own post asked for. Unlike readMsg it doesn't
+	// schedule the next tick: the poll loop is already running.
+	reloadMsg readMsg
 	postedMsg struct {
 		kind, text string
 		err        error
 	}
 	tickMsg struct{}
+	pathMsg struct{ dir string } // the project folder; "" if it can't be found
 )
+
+// Failed is for tabprog.WithHints, which sends the hints again after a call
+// that did.
+func (m readMsg) Failed() bool   { return m.err != nil }
+func (m reloadMsg) Failed() bool { return m.err != nil }
+func (m postedMsg) Failed() bool { return m.err != nil }
 
 // Model is the forum tab's view.
 type Model struct {
 	srv     Server
 	colours Colours
 	w, h    int
+	now     func() time.Time
 
 	posts  []work.Post
 	seen   map[string]bool
@@ -75,28 +99,50 @@ type Model struct {
 	status string // why the forum can't be read or a post didn't go
 
 	scroll int // lines up from the bottom: 0 follows new posts
+	cursor int // the post the cursor is over (the last by default)
 
 	writing bool
-	text    []rune
-	cur     int // the cursor's place in text
+	box     *textbox.Box
 	kind    int // index in kinds
 }
 
 // New is the view of the forum srv reaches, drawn in colours.
 func New(srv Server, colours Colours) *Model {
-	return &Model{srv: srv, colours: colours, w: 80, h: 24, seen: map[string]bool{}}
+	m := &Model{srv: srv, colours: colours, w: 80, h: 24, seen: map[string]bool{}, now: time.Now,
+		box: textbox.New(textbox.Opts{})}
+	m.setKind(0)
+	return m
 }
 
-func (m *Model) Init() tea.Cmd { return m.read() }
+// setKind picks the kind the next post is, which the box's prompt shows.
+func (m *Model) setKind(i int) {
+	m.kind = (i + len(kinds)) % len(kinds)
+	m.box.SetPrompt(kinds[m.kind] + " › ")
+}
 
-// read asks for the posts after the newest the view has.
-func (m *Model) read() tea.Cmd {
+func (m *Model) Init() tea.Cmd {
+	srv := m.srv
+	return tea.Batch(m.read(false), func() tea.Msg {
+		dir, err := srv.ProjectPath()
+		if err != nil || dir == "" {
+			return pathMsg{}
+		}
+		return pathMsg{filepath.Join(dir, "images")}
+	})
+}
+
+// read asks for the posts after the newest the view has. A reload read (after
+// A posts) doesn't keep the poll loop going.
+func (m *Model) read(reload bool) tea.Cmd {
 	since := ""
 	if n := len(m.posts); n > 0 {
 		since = m.posts[n-1].ID
 	}
 	return func() tea.Msg {
 		posts, err := m.srv.Read(since)
+		if reload {
+			return reloadMsg{posts, err}
+		}
 		return readMsg{posts, err}
 	}
 }
@@ -108,23 +154,31 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case readMsg:
 		m.took(msg)
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
+	case reloadMsg:
+		m.took(readMsg(msg))
+		return m, nil
 	case tickMsg:
-		return m, m.read()
+		return m, m.read(false)
+	case pathMsg:
+		m.box.SetImageDir(msg.dir)
 	case postedMsg:
 		if msg.err != nil {
 			m.status = "Not posted: " + msg.err.Error()
-			if len(m.text) == 0 {
-				// Put it back to try again.
-				m.text, m.cur, m.writing = []rune(msg.text), len([]rune(msg.text)), true
-				m.kind = max(slices.Index(kinds, msg.kind), 0)
+			// Put it back to try again, above anything begun since.
+			if since := m.box.Value(); strings.TrimSpace(since) != "" {
+				m.box.SetValue(msg.text + "\n" + since)
+			} else {
+				m.box.SetValue(msg.text)
+				m.writing = true
+				m.setKind(max(slices.Index(kinds, msg.kind), 0))
 			}
 			return m, nil
 		}
-		m.status, m.scroll = "", 0
-		return m, m.read()
+		m.status, m.scroll, m.cursor = "", 0, max(len(m.posts)-1, 0)
+		return m, m.read(true)
 	case tea.PasteMsg:
 		m.writing = true
-		m.insert(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(msg.Content))
+		m.box.Update(msg)
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
@@ -132,14 +186,60 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.MouseWheelDown:
 			m.scrollBy(-3)
 		}
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			m.click(msg.X, msg.Y)
+		}
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
 	}
 	return m, nil
 }
 
+// click acts on a left click at column x, row y of the view: on the rule or
+// the composer under it it starts writing, on a post it selects it, and on the
+// " → d201" cells ending a linked post's header it opens the decision.
+func (m *Model) click(x, y int) {
+	rows := m.bodyRows()
+	if y >= rows {
+		m.writing = true
+		m.box.Focus()
+		return
+	}
+	lines, starts := m.layout()
+	if len(starts) == 0 {
+		return
+	}
+	scroll := max(0, min(m.scroll, max(len(lines)-rows, 0)))
+	end := len(lines) - scroll
+	idx := max(end-rows, 0) + y - (rows - min(rows, end))
+	if idx < 0 || idx >= end {
+		return
+	}
+	post := sort.Search(len(starts), func(i int) bool { return starts[i] > idx }) - 1
+	if post < 0 {
+		return
+	}
+	m.cursor = post
+	if m.writing && m.box.Value() == "" {
+		m.writing = false
+	}
+	if idx != starts[post] {
+		return
+	}
+	if d := decisionLink(clean(m.posts[post].Text)); d != "" {
+		head := ansi.Strip(lines[idx])
+		if i := strings.LastIndex(head, " → "+d); i >= 0 && x >= ansi.StringWidth(head[:i]) && x < ansi.StringWidth(head) {
+			if err := m.srv.OpenSpace(decisionsPlugin, decisionsSpace, d); err != nil {
+				m.status = "open it with ^⇧d"
+			}
+		}
+	}
+}
+
 // took adds the posts a read gave that the view hasn't got. While A has
-// scrolled up, what they are reading stays where it is.
+// scrolled up, what they are reading stays where it is, and the cursor
+// follows the newest post only if it was on it.
 func (m *Model) took(msg readMsg) {
 	m.loaded = true
 	if msg.err != nil {
@@ -150,39 +250,41 @@ func (m *Model) took(msg readMsg) {
 		m.status = ""
 	}
 	before := len(m.lines())
+	onLast := m.cursor >= len(m.posts)-1
 	for _, p := range msg.posts {
 		if !m.seen[p.ID] {
 			m.seen[p.ID] = true
 			m.posts = append(m.posts, p)
 		}
 	}
+	if onLast {
+		m.cursor = max(len(m.posts)-1, 0)
+	}
 	if m.scroll > 0 {
 		m.scroll += len(m.lines()) - before
 	}
 }
 
-// key does what key k does: on the line while writing, otherwise to move
-// through the posts or to start writing.
+// key does what key k does: in the box while writing, otherwise to move
+// through the posts or open a decision. Any letter starts writing, and is
+// the first of the post, so none has another use here.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
+	if strings.HasPrefix(m.status, "open it") {
+		m.status = ""
+	}
 	switch k {
 	case "ctrl+c":
-		if m.writing && len(m.text) > 0 {
-			m.text, m.cur = nil, 0
+		if m.box.Value() != "" { // a draft left with esc is lost too
+			m.box.Reset()
 			return nil
 		}
 		return tea.Quit
 	case "tab":
-		m.kind = (m.kind + 1) % len(kinds)
+		m.setKind(m.kind + 1)
 		return nil
 	case "shift+tab":
-		m.kind = (m.kind + len(kinds) - 1) % len(kinds)
-		return nil
-	case "up":
-		m.scrollBy(1)
-		return nil
-	case "down":
-		m.scrollBy(-1)
+		m.setKind(m.kind - 1)
 		return nil
 	case "pgup":
 		m.scrollBy(max(m.bodyRows()/2, 1))
@@ -193,15 +295,34 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if !m.writing {
 		switch {
-		case k == "i" || k == "enter":
+		case k == "up":
+			m.moveCursor(-1)
+		case k == "down":
+			m.moveCursor(1)
+		case k == "enter":
+			if m.cursor < len(m.posts) {
+				if d := decisionLink(m.posts[m.cursor].Text); d != "" {
+					if err := m.srv.OpenSpace(decisionsPlugin, decisionsSpace, d); err != nil {
+						m.status = "open it with ^⇧d"
+					}
+					return nil
+				}
+			}
 			m.writing = true
 		case k == "home":
 			m.scroll = m.maxScroll()
 		case k == "end":
-			m.scroll = 0
+			m.scroll, m.cursor = 0, max(len(m.posts)-1, 0)
+		case k == "esc":
+			// Nothing to leave, so it's for InOut. One that failed is let go,
+			// as an older InOut doesn't know the call.
+			return func() tea.Msg {
+				m.srv.EscUnused()
+				return nil
+			}
 		case msg.Text != "" && msg.Mod&^tea.ModShift == 0:
 			m.writing = true
-			m.insert(msg.Text)
+			m.box.Update(msg)
 		}
 		return nil
 	}
@@ -210,58 +331,48 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.writing = false
 	case "enter":
 		return m.send()
-	case "backspace":
-		if m.cur > 0 {
-			m.text = slices.Delete(m.text, m.cur-1, m.cur)
-			m.cur--
-		}
-	case "delete", "ctrl+d":
-		if m.cur < len(m.text) {
-			m.text = slices.Delete(m.text, m.cur, m.cur+1)
-		}
-	case "left", "ctrl+b":
-		m.cur = max(m.cur-1, 0)
-	case "right", "ctrl+f":
-		m.cur = min(m.cur+1, len(m.text))
-	case "home", "ctrl+a":
-		m.cur = 0
-	case "end", "ctrl+e":
-		m.cur = len(m.text)
-	case "ctrl+u":
-		m.text, m.cur = slices.Clone(m.text[m.cur:]), 0
-	case "ctrl+w":
-		at := m.cur
-		for at > 0 && m.text[at-1] == ' ' {
-			at--
-		}
-		for at > 0 && m.text[at-1] != ' ' {
-			at--
-		}
-		m.text, m.cur = slices.Delete(m.text, at, m.cur), at
+	case "ctrl+v":
+		// Pasting from the clipboard is the terminal's job: it sends a paste.
 	default:
-		if msg.Text != "" && msg.Mod&^tea.ModShift == 0 {
-			m.insert(msg.Text)
-		}
+		m.box.Update(msg)
 	}
 	return nil
 }
 
-// insert puts s into the line at the cursor.
-func (m *Model) insert(s string) {
-	r := []rune(s)
-	m.text = slices.Insert(m.text, m.cur, r...)
-	m.cur += len(r)
+// moveCursor moves the cursor n posts, and scrolls so its post shows: all
+// of it when it fits, else its start.
+func (m *Model) moveCursor(n int) {
+	if len(m.posts) == 0 {
+		return
+	}
+	m.cursor = max(0, min(m.cursor+n, len(m.posts)-1))
+	_, starts := m.layout()
+	total, rows, s := len(m.lines()), m.bodyRows(), starts[m.cursor]
+	last := total // the line after the post's last
+	if m.cursor+1 < len(starts) {
+		last = starts[m.cursor+1]
+	}
+	last = min(last, s+rows)
+	end := total - m.scroll
+	switch {
+	case s < end-rows:
+		m.scroll = total - s - rows
+	case last > end:
+		m.scroll = total - last
+	}
+	m.scrollBy(0)
 }
 
-// send posts the line as its kind, affecting each @key it mentions, and
-// empties the line and sets the kind back to note.
+// send posts the box's text as its kind, affecting each @key it mentions,
+// and empties the box and sets the kind back to note.
 func (m *Model) send() tea.Cmd {
-	text := strings.TrimSpace(string(m.text))
+	text := m.box.SendText()
 	if text == "" {
 		return nil
 	}
 	kind := kinds[m.kind]
-	m.text, m.cur, m.kind = nil, 0, 0
+	m.box.Reset()
+	m.setKind(0)
 	srv := m.srv
 	return func() tea.Msg {
 		return postedMsg{kind: kind, text: text, err: srv.Post(kind, text, Mentions(text))}
@@ -283,6 +394,11 @@ func Mentions(text string) []string {
 	return out
 }
 
+var decision = regexp.MustCompile(`\bd[0-9]+\b`)
+
+// decisionLink is the first decision a text names ("d201"), or "".
+func decisionLink(text string) string { return decision.FindString(text) }
+
 // scrollBy moves the posts n lines up (down for n < 0), from the bottom
 // to the first post.
 func (m *Model) scrollBy(n int) {
@@ -291,8 +407,29 @@ func (m *Model) scrollBy(n int) {
 
 func (m *Model) maxScroll() int { return max(len(m.lines())-m.bodyRows(), 0) }
 
-// bodyRows is the rows for posts: all but the rule and the line to write in.
-func (m *Model) bodyRows() int { return max(m.h-2, 1) }
+// composerRows is the rows the bottom takes: the box while writing, a row for
+// a draft left there, else none.
+func (m *Model) composerRows() int {
+	if m.writing {
+		return m.box.Lines(m.w)
+	}
+	if m.draft() != "" {
+		return 1
+	}
+	return 0
+}
+
+// draft is what's in the box while A isn't writing, on one line: a post left
+// half written, "" for none.
+func (m *Model) draft() string {
+	if m.writing {
+		return ""
+	}
+	return strings.Join(strings.Fields(clean(m.box.Value())), " ")
+}
+
+// bodyRows is the rows for posts: all but the rule and the composer.
+func (m *Model) bodyRows() int { return max(m.h-1-m.composerRows(), 1) }
 
 func (m *Model) colour(name string) color.Color {
 	if c := m.colours[name]; c != "" {
@@ -301,35 +438,69 @@ func (m *Model) colour(name string) color.Color {
 	return lipgloss.NoColor{}
 }
 
-// lines is every post as drawn, oldest first, a blank line between posts.
+// lines is every post as drawn, oldest first, with no blank line between.
 func (m *Model) lines() []string {
+	l, _ := m.layout()
+	return l
+}
+
+// layout is lines and the line each post's header is on.
+func (m *Model) layout() (out []string, starts []int) {
 	text := lipgloss.NewStyle().Foreground(m.colour("text"))
 	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
-	accent := lipgloss.NewStyle().Foreground(m.colour("accent")).Bold(true)
-	var out []string
+	accent := lipgloss.NewStyle().Foreground(m.colour("accent"))
+	selected := !m.writing
 	for i, p := range m.posts {
-		if i > 0 {
-			out = append(out, "")
-		}
-		head := accent.Render(clean(p.Kind)) + muted.Render(" · ") + text.Render(from(p.From))
+		affects := "all"
 		if len(p.Affects) > 0 {
-			head += muted.Render(" · " + clean(strings.Join(p.Affects, ", ")))
+			affects = clean(strings.Join(p.Affects, ", "))
 		}
-		out = append(out, ansi.Truncate(head, m.w, "…"))
+		head := muted.Render(m.postTime(p.At)) + " " + accent.Render(posterKey(p.From)) + "  " +
+			text.Render(clean(p.Kind)+" → "+affects)
+		if d := decisionLink(clean(p.Text)); d != "" {
+			head += muted.Render(" → " + d)
+		}
+		head = ansi.Truncate(head, m.w, "…")
+		if selected && i == m.cursor {
+			head = lipgloss.NewStyle().Reverse(true).Render(ansi.Strip(head))
+		}
+		starts = append(starts, len(out))
+		out = append(out, head)
+		if strings.TrimSpace(p.Text) == "" {
+			continue
+		}
 		for _, l := range strings.Split(clean(p.Text), "\n") {
-			for _, w := range strings.Split(ansi.Wrap(l, max(m.w, 1), " "), "\n") {
-				out = append(out, text.Render(w))
+			for _, w := range strings.Split(ansi.Wrap(l, max(m.w-2, 1), " "), "\n") {
+				out = append(out, "  "+text.Render(w))
 			}
 		}
 	}
-	return out
+	return out, starts
 }
 
-// from is who wrote a post as the forum shows it (see work.From.Name),
-// worked out once its key and title are cleaned, so a control character
-// can't make a session's name come out as A.
-func from(f work.From) string {
-	return work.From{Tab: f.Tab, Key: clean(f.Key), Title: clean(f.Title)}.Name()
+// postTime is when a post was made: HH:MM today, else "Mon 14 10:12".
+func (m *Model) postTime(at int64) string {
+	now := m.now()
+	t := time.Unix(at, 0).In(now.Location())
+	if t.Year() == now.Year() && t.YearDay() == now.YearDay() {
+		return t.Format("15:04")
+	}
+	return t.Format("Mon 2 15:04")
+}
+
+// posterKey is the key of who wrote a post, else the first word of their
+// title; the user's own, kept under the key A, say "you".
+func posterKey(f work.From) string {
+	if f.Key == "A" && f.Tab == "" {
+		return "you"
+	}
+	if k := strings.TrimSpace(clean(f.Key)); k != "" {
+		return k
+	}
+	if w := strings.Fields(clean(f.Title)); len(w) > 0 {
+		return w[0]
+	}
+	return "someone"
 }
 
 // clean is s with escape sequences and control characters taken out, as
@@ -347,8 +518,6 @@ func clean(s string) string {
 func (m *Model) View() tea.View {
 	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
 	border := lipgloss.NewStyle().Foreground(m.colour("border"))
-	accent := lipgloss.NewStyle().Foreground(m.colour("accent"))
-	text := lipgloss.NewStyle().Foreground(m.colour("text"))
 
 	rows := m.bodyRows()
 	all := m.lines()
@@ -363,7 +532,7 @@ func (m *Model) View() tea.View {
 	shown := all[max(end-rows, 0):end]
 	body := make([]string, 0, rows)
 	for range rows - len(shown) {
-		body = append(body, "") // the newest post sits just above the line
+		body = append(body, "") // the newest post sits just above the rule
 	}
 	body = append(body, shown...)
 
@@ -371,7 +540,7 @@ func (m *Model) View() tea.View {
 	// there are newer posts below.
 	note := m.status
 	if note == "" && scroll > 0 {
-		note = "newer posts below, end to follow"
+		note = "newer posts below"
 	}
 	rule := border.Render(strings.Repeat("─", max(m.w, 0)))
 	if note != "" {
@@ -379,28 +548,15 @@ func (m *Model) View() tea.View {
 		rule = border.Render("──") + muted.Render(label) + border.Render(strings.Repeat("─", max(m.w-2-ansi.StringWidth(label), 0)))
 	}
 
-	prompt := kinds[m.kind] + " › "
-	line := accent.Render(prompt)
-	switch {
-	case m.writing && len(m.text) > 0:
-		// Scrolled sideways so the cursor shows.
-		room := max(m.w-ansi.StringWidth(prompt)-1, 1)
-		from := max(ansi.StringWidth(string(m.text[:m.cur]))-room, 0)
-		line += text.Render(ansi.Cut(string(m.text), from, from+room))
-	case m.writing:
-		line += muted.Render("enter posts, tab changes the kind, @1B says who it affects")
-	default:
-		line += muted.Render("i or type to write")
+	lines := append(body, rule)
+	if m.writing {
+		lines = append(lines, m.box.View(m.w))
+	} else if d := m.draft(); d != "" {
+		lines = append(lines, muted.Render(ansi.Truncate("draft › "+d, m.w, "…")))
 	}
-	line = ansi.Truncate(line, m.w, "")
 
-	v := tea.NewView(strings.Join(append(body, rule, line), "\n"))
+	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
-	if m.writing {
-		room := max(m.w-ansi.StringWidth(prompt)-1, 1)
-		x := ansi.StringWidth(prompt) + min(ansi.StringWidth(string(m.text[:m.cur])), room)
-		v.Cursor = tea.NewCursor(min(x, max(m.w-1, 0)), rows+1)
-	}
 	return v
 }

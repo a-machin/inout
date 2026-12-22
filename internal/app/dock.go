@@ -1,279 +1,414 @@
 package app
 
-// This file is the one thing a window docks down the right of the tab:
-// help, or a plugin's panel. Which one is Model.dock. A panel is a tab the
-// server runs for the plugin; the window shows it at the size inside its
-// frame, and while it has the keys they go to it.
-
 import (
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// dockHelp is Model.dock while help is docked.
-const dockHelp = "help"
+// jumpFor is how long a plugin may take to answer what the person asked for
+// by taking the keys to its strip.
+const jumpFor = 15 * time.Second
 
-// panelTooNarrow is the strip's note when a panel can't be docked.
-const panelTooNarrow = "Too narrow to dock a panel"
+// asksForJump notes that the person did something a plugin may answer by
+// giving its strip the keys: ran a command, or used a plugin's own program.
+// Anything they type, paste or click afterwards takes that back (Update), so
+// no plugin takes the keys mid-sentence.
+func (m *Model) asksForJump() { m.jumpAsked = m.now() }
 
-// noPanelDocked is the strip's note for focus-panel with nothing docked.
-const noPanelDocked = "No panel is docked"
+// noJump takes back what asksForJump noted.
+func (m *Model) noJump() { m.jumpAsked, m.dock.pending = time.Time{}, "" }
 
-// dockedPanel is the id of the plugin panel docked here, or "".
-func (m *Model) dockedPanel() string {
-	if m.dock == dockHelp {
-		return ""
+// isPluginProgram is whether tab id runs a plugin's own program.
+func (m *Model) isPluginProgram(id string) bool {
+	if id == "" {
+		return false
 	}
-	return m.dock
+	if id == m.dock.tab {
+		return true
+	}
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats, m.panelTabs} {
+		if i := tabIndex(list, id); i >= 0 {
+			return list[i].Kind == "panel" || strings.Contains(list[i].Space, "/")
+		}
+	}
+	return false
 }
 
-// panelInfo is what the plugins message says of panel id.
-func (m *Model) panelInfo(id string) (protocol.PluginPanel, bool) {
-	i := slices.IndexFunc(m.panels, func(p protocol.PluginPanel) bool { return p.ID == id })
+// dockState is the plugin strip under the open session's terminal: tab is
+// the panel tab it draws, and want the rows it asked for (dock/size). The
+// rows and the card are each for one session, of and cardOf, and show only
+// while it is the one on screen: the strip is one program, told of a switch
+// after it has happened.
+type dockState struct {
+	panel   string // the panel's id, once the window has asked for it
+	tab     string
+	want    int
+	of      string
+	cardOf  string
+	hidden  bool     // its plugin hid it
+	pending string   // session whose strip should receive the keys after a jump
+	in      bool     // A's keys go to the strip
+	full    bool     // it has the whole session box, drawn over the chat
+	card    []string // the details card's lines, drawn over the bottom of the chat
+}
+
+// dockMarker is the link the strip's program puts in each frame to say
+// which session the frame is for.
+var dockMarker = regexp.MustCompile(`\x1b\]8;[^;\x1b\x07]*;inout://strip/([^\x1b\x07]*)(?:\x1b\\|\x07)`)
+
+// dockLines is the strip's screen as it may be drawn: blank while its frame
+// is still another session's.
+func (m *Model) dockLines() []string {
+	s := m.screens[m.dock.tab]
+	if s == nil {
+		return nil
+	}
+	lines := slices.Clone(s.lines)
+	for i, l := range lines {
+		if at := dockMarker.FindStringSubmatch(l); at != nil {
+			if at[1] != m.focused {
+				return nil
+			}
+			lines[i] = dockMarker.ReplaceAllString(l, "")
+		}
+	}
+	return lines
+}
+
+// stepToStrip is c, a command of the strip's panel: the plugin is told, and
+// answers by giving the strip of the session on screen the keys. With no
+// session to show it for (the lists have the keys) the plugin's global tab
+// opens instead.
+func (m *Model) stepToStrip(c protocol.PluginCommand) {
+	if m.nothingOpen() || m.focused == "" || m.shell.float == nil && m.shell.focus != BlockTerminal {
+		i := slices.IndexFunc(m.plugins.Spaces, func(s protocol.PluginSpace) bool { return s.Plugin == c.Plugin && s.Scope == "global" })
+		if i >= 0 {
+			m.toggleSpace(m.plugins.Spaces[i].ID)
+		}
+		return
+	}
+	if m.shell.float != nil {
+		m.CloseFloat()
+	}
+	if m.dock.hidden {
+		m.dock.hidden = false
+		m.sendPanel(c.Panel, true, false)
+	}
+	m.Focus(BlockTerminal)
+	m.sendCommand(c.ID, m.focused)
+}
+
+// stripCommand is the decisions plugin's command for its strip.
+func (m *Model) stripCommand() (protocol.PluginCommand, bool) {
+	p, ok := m.dockPanel()
+	i := slices.IndexFunc(m.plugins.Commands, func(c protocol.PluginCommand) bool { return c.Plugin == decisionsPlugin && c.Panel == p.ID })
+	if !ok || i < 0 {
+		return protocol.PluginCommand{}, false
+	}
+	return m.plugins.Commands[i], true
+}
+
+// dockRestarts is how often a minute the strip's program is started again.
+const dockRestarts = 3
+
+// dockChatMin is the rows of chat the terminal always keeps beside a strip.
+const dockChatMin = 4
+
+// dockPanel is the plugin panel docked below the terminal, if one is installed.
+func (m *Model) dockPanel() (protocol.PluginPanel, bool) {
+	i := slices.IndexFunc(m.panels, func(p protocol.PluginPanel) bool { return p.Dock == "below" })
 	if i < 0 {
 		return protocol.PluginPanel{}, false
 	}
 	return m.panels[i], true
 }
 
-// panelWidth is the docked panel's width, help's or a plugin's: none when
-// nothing is docked or the window is too narrow for it.
-func (m *Model) panelWidth() int {
-	switch m.dock {
-	case "":
-		return 0
-	case dockHelp:
-		if m.help == nil {
-			return 0
-		}
-		return layout.PanelCols(m.w)
-	}
-	p, _ := m.panelInfo(m.dock)
-	return layout.PluginPanelCols(m.w, p.Width)
-}
-
-// helpPanelShown reports whether help shows as a panel down the right.
-func (m *Model) helpPanelShown() bool { return m.dock == dockHelp && m.panelWidth() > 0 }
-
-// pluginPanelShown reports whether a plugin's panel shows down the right.
-func (m *Model) pluginPanelShown() bool { return m.dockedPanel() != "" && m.panelWidth() > 0 }
-
-// panelKeys reports whether keys go to the docked plugin panel's tab.
-func (m *Model) panelKeys() bool { return m.pluginPanelShown() && m.panelFocused }
-
-// panelTabID is the docked panel's tab: the one the tabs list holds for it,
-// else the one the server last named, else "".
-func (m *Model) panelTabID() string {
-	id := m.dockedPanel()
-	if id == "" {
-		return ""
-	}
-	if p, ok := m.panelInfo(id); ok {
-		if i := slices.IndexFunc(m.panelTabs, func(t protocol.TabInfo) bool { return t.PanelOf == p.Plugin+"/"+id }); i >= 0 {
-			return m.panelTabs[i].ID
-		}
-	}
-	return m.panelHint
-}
-
-// panelInner is the size inside the panel's frame.
-func (m *Model) panelInner() (w, h int) {
-	return max(m.panelWidth()-2, 1), max(m.bodyRows()-2, 1)
-}
-
-// sendPanel tells the server this window's state for panel id.
-func (m *Model) sendPanel(id string, open, focus bool) {
-	m.send(protocol.Message{Type: protocol.TypePanel, Name: id, Open: open, Focus: open && focus})
-}
-
-// leaveDock empties the dock: help is dropped, a panel is closed here and
-// the server told. Callers go on to dock something else, so they send the
-// show.
-func (m *Model) leaveDock() {
-	m.wantPanel = ""
-	switch id := m.dockedPanel(); {
-	case m.dock == dockHelp:
-		m.help = nil
-		if m.mode == modeHelp {
-			m.mode = modeTab
-		}
-	case id != "":
-		m.sendPanel(id, false, false)
-	}
-	m.dock, m.panelFocused, m.panelHint = "", false, ""
-}
-
-// togglePanel docks panel id with the keys, replacing what is docked, or
-// closes it when it is docked already.
-func (m *Model) togglePanel(id string) {
-	if m.dock == id {
-		m.leaveDock()
-		m.dockChanged()
-		return
-	}
-	p, _ := m.panelInfo(id)
-	if layout.PluginPanelCols(m.w, p.Width) == 0 {
-		m.notice = panelTooNarrow
-		return
-	}
-	m.leaveDock()
-	m.dock, m.panelFocused, m.panelHint = id, true, p.Tab
-	m.sendPanel(id, true, true)
-	m.dockChanged()
-}
-
-// dockChanged follows a change of what is docked: it is remembered, and the
-// tab is resized at once (a rail slide under way ends where it was going).
-func (m *Model) dockChanged() {
-	m.rememberDock()
-	m.stopSlide()
-	m.syncShow()
-}
-
-// setPanelFocus gives the docked panel the keys, or takes them back, and
-// tells the server.
-func (m *Model) setPanelFocus(focus bool) {
-	if m.panelFocused == focus {
-		return
-	}
-	m.panelFocused = focus
-	if id := m.dockedPanel(); id != "" {
-		m.sendPanel(id, true, focus)
-	}
-}
-
-// focusPanel is the focus-panel action: the keys move between the tab and
-// the docked panel (help or a plugin's).
-func (m *Model) focusPanel() {
+// dockArrived asks for the strip when the plugins arrive: a panel docked
+// below isn't opened by a key but by the window, which says it's open here
+// without the keys. The tab comes back in a panel message (dockFromServer).
+func (m *Model) dockArrived() {
+	p, ok := m.dockPanel()
 	switch {
-	case m.pluginPanelShown():
-		m.setPanelFocus(!m.panelFocused)
-	case m.helpPanelShown():
-		m.openHelp()
-	default:
-		m.notice = noPanelDocked
+	case !ok:
+		m.dock = dockState{}
+	case m.dock.panel != p.ID:
+		m.dock = dockState{panel: p.ID}
+		m.sendPanel(p.ID, true, false)
 	}
 }
 
-// panelFromServer docks, undocks or focuses a panel as the server says. A
-// panel message the window acts on is answered with the window's state.
-func (m *Model) panelFromServer(msg protocol.Message) {
-	id := msg.Name
-	if !msg.Open {
-		if m.dock == id {
-			m.leaveDock() // tells the server it is closed here
-			m.dockChanged()
-		} else if m.wantPanel == id {
-			m.wantPanel = ""
-			m.rememberDock()
+// dockPanelFromServer takes the server's word on the strip's panel: its tab
+// once it has one, or that it has gone. It reports whether id is the strip.
+// The window opened it, so the window says so again for it to come back:
+// after its program exits (dockRestarts times a minute at most), and when its
+// plugin shows what it hid.
+func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
+	if p, ok := m.dockPanel(); !ok || p.ID != msg.Name {
+		return false
+	}
+	switch {
+	case !msg.Open:
+		m.dock = dockState{panel: m.dock.panel, hidden: !msg.Exited}
+		m.sendPanel(msg.Name, false, false) // the server still has it open here
+		if !msg.Exited {
+			break
+		}
+		m.dockExits = slices.DeleteFunc(m.dockExits, func(at time.Time) bool { return m.now().Sub(at) > time.Minute })
+		if len(m.dockExits) < dockRestarts {
+			m.dockExits = append(m.dockExits, m.now())
+			m.sendPanel(msg.Name, true, false)
+		}
+	case m.dock.hidden:
+		// A tab named here may be the one being closed: the server names
+		// the new one once told.
+		m.dock.hidden = false
+		m.sendPanel(msg.Name, true, false)
+	case msg.Tab != "":
+		m.dock.tab = msg.Tab
+	}
+	m.syncShow()
+	return true
+}
+
+// dockFromServer is what the strip asks of this window: its rows, or the keys
+// handed back.
+func (m *Model) dockFromServer(msg protocol.Message) {
+	if msg.Name != m.dock.panel {
+		return
+	}
+	if msg.Leave {
+		m.dock.pending = ""
+		m.dockOut()
+		return
+	}
+	// The rest is about one session: the one on screen, or the one a jump is
+	// taking the window to.
+	target := msg.Focused
+	f := m.openScope()
+	arriving := target != "" && f != nil && f.leaving == target
+	if target == "" || !arriving && target != m.focused {
+		return
+	}
+	if msg.Card {
+		m.dock.card, m.dock.cardOf = nil, target
+		if msg.Text != "" {
+			m.dock.card = strings.Split(msg.Text, "\n")
 		}
 		return
 	}
-	if msg.Tab != "" {
-		m.panelHint = msg.Tab
+	// A float has the keys, but the rows are still the strip's.
+	if msg.Focus && msg.Rows > 0 && (arriving || m.shell.float == nil) && m.now().Sub(m.jumpAsked) < jumpFor {
+		m.dock.pending, m.jumpAsked = target, time.Time{}
 	}
-	if m.dock != id {
-		tab := m.panelHint
-		m.leaveDock()
-		m.dock, m.panelHint = id, tab
-	}
-	m.panelFocused = msg.Focus
-	m.dockChanged()
-	if !m.pluginPanelShown() {
-		m.panelFocused = false // too narrow: the keys stay with the tab
-	}
-	m.sendPanel(id, true, m.panelFocused)
-}
-
-// pluginsArrived takes the panels the plugins add. A panel docked when the
-// window last ran is docked again, unfocused, once it is named; one no
-// plugin has any more is forgotten. After a reconnect the new server is
-// told the panel is still docked here.
-func (m *Model) pluginsArrived(info *protocol.PluginsInfo) {
-	m.panels = nil
-	if info != nil {
-		m.panels = slices.Clone(info.Panels)
-	}
-	if id := m.wantPanel; id != "" {
-		m.wantPanel = ""
-		p, ok := m.panelInfo(id)
-		switch {
-		case !ok:
-			m.rememberDock()
-		case m.dock == "":
-			m.dock, m.panelHint = id, p.Tab
-			m.sendPanel(id, true, false)
-			m.dockChanged()
-		}
-	}
-	if m.redock {
-		m.redock = false
-		id := m.dockedPanel()
-		if _, ok := m.panelInfo(id); ok && id != "" {
-			m.sendPanel(id, true, m.panelFocused)
-		} else if id != "" {
-			m.dock, m.panelFocused, m.panelHint = "", false, ""
-			m.dockChanged()
-		}
+	m.dock.want, m.dock.of = msg.Rows, target
+	if msg.Rows <= 0 {
+		m.dock.pending = ""
+		m.dockOut()
 	}
 	m.syncShow()
 }
 
-// panelBox is the docked plugin panel: a frame titled with its title, in the
-// accent colour while the keys go to it and the border colour while they go
-// to the tab, with the panel's tab inside.
-func (m *Model) panelBox() string {
-	id := m.dockedPanel()
-	p, _ := m.panelInfo(id)
-	title := p.Title
-	if title == "" {
-		title = id
+// finishDockJump runs after a server message. A goto queues space-hide before
+// replying to the plugin, but the screen carrying the destination and the
+// panel's own tab may arrive after its one-shot request for the keys.
+func (m *Model) finishDockJump() {
+	target := m.dock.pending
+	if target == "" {
+		return
 	}
-	w, h := m.panelInner()
-	t := m.theme
-	colour := t.Border
-	footer := ""
-	if m.panelFocused {
-		colour = t.Accent
-	} else if pk := m.keymap.Prefix(); pk != "" {
-		footer = " " + shortKey(pk) + " tab to use "
+	if f := m.openScope(); f != nil && f.leaving == target {
+		return
 	}
-	edge := lipgloss.NewStyle().Foreground(colour)
-	e := t.Edge
-	line := func(left, label, right, fill string) string {
-		label = ansi.Truncate(label, w, "")
-		return edge.Render(left) + edge.Bold(true).Render(label) +
-			edge.Render(strings.Repeat(fill, w-ansi.StringWidth(label))+right)
+	if m.focused != target || m.shell.float != nil || m.mode != modeTab {
+		m.dock.pending = ""
+		return
 	}
-	rows := []string{line(e.TopLeft, " "+strings.ReplaceAll(strings.TrimSpace(title), "\n", " ")+" ", e.TopRight, e.Top)}
-	var lines []string
-	if s := m.screens[m.panelTabID()]; s != nil {
-		lines = s.lines
+	if m.dock.tab == "" || m.nothingOpen() {
+		return
 	}
-	for y := range h {
-		row := ""
-		if y < len(lines) {
-			row = lines[y]
-		}
-		rows = append(rows, edge.Render(e.Left)+cut(row, w)+edge.Render(e.Right))
+	m.dock.pending = ""
+	if m.dockCapacity() > 0 {
+		m.Focus(BlockTerminal)
+		m.dock.in = true
+		m.syncShow()
 	}
-	rows = append(rows, line(e.BottomLeft, footer, e.BottomRight, e.Bottom))
-	return strings.Join(rows, "\n")
 }
 
-// panelCursor is where the focused panel's program has its cursor.
-func (m *Model) panelCursor() *tea.Cursor {
-	s := m.screens[m.panelTabID()]
-	w, h := m.panelInner()
-	if s == nil || s.cursor.Hidden || s.cursor.X >= w || s.cursor.Y >= h {
-		return nil
+// setDock gives the strip its tab and the rows it asks for.
+func (m *Model) setDock(tab string, want int) {
+	m.dock = dockState{tab: tab, want: want, of: m.focused}
+}
+
+// dockRows leaves the strip at one line until entered. A full-screen
+// strip covers the chat without resizing the shell underneath.
+func (m *Model) dockRows() int {
+	n := m.dockCapacity()
+	if !m.dock.in || m.dock.full {
+		return min(n, 1)
 	}
-	return tea.NewCursor(m.w-m.panelWidth()+1+s.cursor.X, 1+s.cursor.Y)
+	return n
+}
+
+// dockCapacity is how many rows the strip has: what it asked for, up to 70% of
+// the session's box and never so many that less than dockChatMin rows of
+// chat are left once the line between them is drawn. 0 for no strip, or no
+// room for one.
+func (m *Model) dockCapacity() int {
+	if m.dock.tab == "" || m.dock.want <= 0 || m.dock.of != m.focused || !m.framed() {
+		return 0
+	}
+	_, inner := m.inFrame(m.shellLayout().Term)
+	most := min(inner*70/100, inner-1-dockChatMin)
+	if most < 1 {
+		return 0
+	}
+	return min(m.dock.want, most)
+}
+
+// dockTaken is the rows the strip takes from the session's box: its own and
+// the line between it and the chat.
+func (m *Model) dockTaken() int {
+	if n := m.dockRows(); n > 0 {
+		return n + 1
+	}
+	return 0
+}
+
+// dockEnter steps into the strip from the terminal: keys then go to its
+// program. False when there is no strip to step into.
+func (m *Model) dockEnter() bool {
+	if m.dockRows() == 0 || m.shell.focus != BlockTerminal || m.dock.in {
+		return false
+	}
+	m.dock.in = true
+	m.syncShow()
+	return true
+}
+
+// dockLeave steps out of the strip. ctrl+shift+k does it whatever the
+// plugin is doing, so a hung one can never hold the keys.
+func (m *Model) dockLeave() bool {
+	was := m.dock.in
+	m.dockOut()
+	return was
+}
+
+// dockKeys reports whether A's keys go to the strip now.
+func (m *Model) dockKeys() bool {
+	// A float over the strip has them, and gives them back as it closes.
+	return m.dock.in && m.shell.float == nil && m.dockRows() > 0 && m.shell.focus == BlockTerminal
+}
+
+// dockShown is the strip's tab as the window shows it: as wide as the
+// session and as tall as it has rows.
+func (m *Model) dockShown() (protocol.ShownTab, bool) {
+	rows := m.dockRows()
+	if rows == 0 || m.nothingOpen() {
+		return protocol.ShownTab{}, false
+	}
+	w, inner := m.inFrame(m.shellLayout().Term)
+	if m.dock.full {
+		rows = inner
+	}
+	return protocol.ShownTab{Tab: m.dock.tab, Cols: w, Rows: rows}, true
+}
+
+// dockLayers draws the line between the chat and the strip, and the strip's
+// screen under it, inside the terminal block. The line is the block's
+// colour, so it shows when A is in the strip.
+func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
+	rows := m.dockRows()
+	if rows == 0 || m.sideCovers() {
+		return layers
+	}
+	w, h := m.sessionArea()
+	ox, oy := m.sessionOrigin()
+	if m.dock.full {
+		var body []string
+		if lines := m.dockLines(); lines != nil {
+			_, inner := m.inFrame(m.shellLayout().Term)
+			body = append(body, lines[:min(inner, len(lines))]...)
+		}
+		_, inner := m.inFrame(m.shellLayout().Term)
+		for len(body) < inner {
+			body = append(body, "")
+		}
+		return append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, inner)).X(ox).Y(oy).Z(1))
+	}
+	line := lipgloss.NewStyle().Foreground(m.frameColour()).Render(strings.Repeat("─", w))
+	layers = append(layers, lipgloss.NewLayer(line).X(ox).Y(oy+h))
+	var body []string
+	if lines := m.dockLines(); lines != nil {
+		body = append(body, lines[:min(rows, len(lines))]...)
+	}
+	for len(body) < rows {
+		body = append(body, "")
+	}
+	layers = append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, rows)).X(ox).Y(oy+h+1))
+	if n := m.dockCardRows(); n > 0 {
+		card := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(boxed(strings.Join(m.dock.card[:n], "\n"), w, n))
+		layers = append(layers, lipgloss.NewLayer(card).X(ox).Y(oy+h-n))
+	}
+	return layers
+}
+
+// dockCardMinChat is the rows of chat the details card leaves.
+const dockCardMinChat = 6
+
+// dockCardRows is how many rows the card has over the chat: all its lines,
+// when that leaves the chat 6 rows, else what does, and none when that is
+// under 3.
+func (m *Model) dockCardRows() int {
+	if !m.dock.in || len(m.dock.card) == 0 || m.dock.cardOf != m.focused || m.dockRows() == 0 {
+		return 0
+	}
+	_, h := m.tabArea()
+	room := h - dockCardMinChat
+	if room < 3 {
+		return 0
+	}
+	return min(len(m.dock.card), room)
+}
+
+// dockOut takes A's keys, and the whole box if it had it, out of the strip.
+func (m *Model) dockOut() {
+	if m.dock.in {
+		m.dock.in, m.dock.full = false, false
+		m.syncShow()
+	}
+}
+
+// dockArea is where the strip's program draws in the window.
+func (m *Model) dockArea() (Rect, bool) {
+	rows := m.dockRows()
+	if rows == 0 || m.sideCovers() {
+		return Rect{}, false
+	}
+	ox, oy := m.sessionOrigin()
+	w, h := m.sessionArea()
+	if m.dock.full {
+		_, inner := m.inFrame(m.shellLayout().Term)
+		return Rect{X: ox, Y: oy, W: w, H: inner}, true
+	}
+	return Rect{X: ox, Y: oy + h + 1, W: w, H: rows}, true
+}
+
+// pressDock gives press c to the strip's program when it tracks the mouse
+// and the press is in it, and reports whether it did.
+func (m *Model) pressDock(c tea.MouseClickMsg) bool {
+	area, ok := m.dockArea()
+	s := m.screens[m.dock.tab]
+	if !ok || s == nil || m.dockLines() == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
+		return false
+	}
+	m.progPress = &progPress{tab: m.dock.tab, area: area, last: protocol.MouseEvent{Button: int(c.Button)}}
+	m.sendProgMouse(protocol.MousePress, c.Mouse())
+	return true
 }

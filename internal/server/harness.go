@@ -71,11 +71,12 @@ func (s *Server) ensureHarnessLocked() string {
 	return tab.Record.ID
 }
 
-// openHarness is told window is opening the harness (its drop-down) at now,
+// openHarness is told window is opening the harness (its float) at now,
 // and gives the harness tab's id. A harness that isn't open is opened. One
 // idle for longer than harness.freshAfterMinutes has its Claude ended and a
 // fresh one started in the same tab. A window that shows it now counts as
-// A being with it, so it is never started fresh while it is in view.
+// A being with it, so it is never started fresh while it is in view, nor while
+// it has something A typed and didn't send.
 func (s *Server) openHarness(window string, now time.Time) string {
 	s.harnessOpen.Lock()
 	defer s.harnessOpen.Unlock()
@@ -92,7 +93,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 	}
 	idle := now.Sub(s.harnessIdleSince(tab.Record))
 	fresh := time.Duration(s.tabs.cfg().Harness.FreshAfterMinutes) * time.Minute
-	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && idle >= fresh {
+	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && !s.wakeFactsOf(id).Draft && idle >= fresh {
 		if err := s.freshHarness(id); err != nil {
 			log.Printf("server: couldn't start the harness fresh: %v", err)
 		}
@@ -130,16 +131,16 @@ func later(a, b time.Time) time.Time {
 	return a
 }
 
-// harnessLeft is told the tabs a window has stopped showing: a window
-// showing the harness is A being with it, so the time it stopped is
-// activity.
-func (s *Server) harnessLeft(ids []string) {
+// harnessLeft is told the tabs a window has stopped showing, base being the
+// one under them: a window showing the harness is A being with it, so the
+// time it stopped is activity.
+func (s *Server) harnessLeft(ids []string, base string) {
 	id := s.tabs.harnessID()
 	if id == "" {
 		return
 	}
 	for _, v := range ids {
-		if v == id || s.lookTab(v) == id {
+		if v == id || s.onTab(v, base) == id {
 			s.harnessMu.Lock()
 			s.harnessShown = s.clock()
 			s.harnessMu.Unlock()

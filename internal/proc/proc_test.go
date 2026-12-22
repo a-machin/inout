@@ -1,12 +1,18 @@
 package proc
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/creack/pty"
 )
 
 func TestParentAndName(t *testing.T) {
@@ -100,4 +106,65 @@ func TestNameIsArgvZeroNotComm(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("Name = %q, want %q", Name(cmd.Process.Pid), want)
+}
+
+// A program has the terminal while its group is in the foreground and it
+// runs: not once it is stopped, in the background, gone, or with no terminal.
+func TestHasTerminal(t *testing.T) {
+	becomes := func(pid int, want bool, what string) {
+		t.Helper()
+		for range 500 {
+			if HasTerminal(pid) == want {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("%s: HasTerminal = %v", what, !want)
+	}
+	cmd := exec.Command("cat")
+	tty, err := pty.Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait(); tty.Close() })
+	pid := cmd.Process.Pid
+	becomes(pid, true, "in the foreground")
+	syscall.Kill(pid, syscall.SIGSTOP)
+	becomes(pid, false, "stopped")
+	syscall.Kill(pid, syscall.SIGCONT)
+	becomes(pid, true, "continued")
+
+	sh := exec.Command("/bin/sh", "-c", "set -m; sleep 30 & echo $!; wait")
+	tty2, err := pty.Start(sh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sh.Process.Kill(); sh.Wait(); tty2.Close() })
+	line, err := bufio.NewReader(tty2).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(job, syscall.SIGKILL) })
+	if !Alive(job) || HasTerminal(job) {
+		t.Fatalf("a background job: alive %v, HasTerminal %v", Alive(job), HasTerminal(job))
+	}
+
+	none := exec.Command("sleep", "30")
+	none.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := none.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { none.Process.Kill(); none.Wait() })
+	if HasTerminal(none.Process.Pid) || HasTerminal(0) || HasTerminal(-1) {
+		t.Fatal("a process with no terminal, or no process, has one")
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	if HasTerminal(pid) {
+		t.Fatal("a process that has gone has the terminal")
+	}
 }

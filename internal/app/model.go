@@ -1,5 +1,6 @@
-// Package app is the InOut window: the tab bar, the focused tab's screen, the
-// strip of keys and the key popup. It talks to the server over Server.
+// Package app is the InOut window: two columns of blocks, the open tab's
+// terminal, the bottom bar and the key popup. It talks to the server over
+// Server.
 package app
 
 import (
@@ -10,10 +11,12 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/side"
+	"github.com/AaronMachin/inout/internal/side/draw"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -29,7 +32,7 @@ type Options struct {
 	Settings settings.Settings
 	// Connect makes a new connection when the server goes away.
 	Connect func(context.Context) (Server, error)
-	// Home is the user's home folder, shown as ~ in the tab bar.
+	// Home is the user's home folder, shown as ~ in a folder.
 	Home string
 	// Notice is shown in the strip until the first key (a broken settings file).
 	Notice string
@@ -58,23 +61,16 @@ type mode int
 const (
 	modeTab           mode = iota // keys go to the focused tab
 	modePrefix                    // the prefix was pressed
-	modeTabBar                    // moving through the tab bar
 	modeConfirm                   // a y/n question
 	modeRename                    // typing a tab's new name
 	modeCopy                      // copy mode: moving through the frozen view, selecting
-	modePalette                   // the command palette is open
-	modeHelp                      // keys go to help: the pop-up, or the docked panel
 	modeOffer                     // an offer's pop-up shows
-	modeFound                     // the list of a tab's found files shows
 	modePluginPopup               // a plugin's popup shows
-	modeNotifications             // the notification list shows
-	modeCommand                   // the box with a tab's whole command shows
 	modePins                      // the focused tab's pins list shows
 	modeTabHistory                // the list of recently closed tabs shows
 	modePluginList                // a plugin's list shows
 	modePluginInput               // a plugin's text field shows
 	modeSettings                  // the settings page shows
-	modeHome                      // the home page shows
 	modeProjectPicker             // the project picker shows
 )
 
@@ -107,80 +103,97 @@ type Model struct {
 	home       string
 
 	w, h int
-	// allTabs is every tab in a bar, every project's, in tree order (floats
-	// and panels left out); tabs is the bar's: the tabs of the project the
-	// window is in (project, "" the top level), the forum pinned first.
+	// allTabs is every project's tabs, in tree order (floats and panels left
+	// out); tabs is those of the project the window is in (project, "" the
+	// top level), its forum, board and main agent first.
 	// projects is every project, as the server last listed them.
 	allTabs  []protocol.TabInfo
 	tabs     []protocol.TabInfo
-	barOwn   int // how many of tabs lead it as the Project section; 0 means none
 	project  string
 	projects []protocol.ProjectInfo
-	// folded is the tabs folded in the bar, their tabs under them hidden;
-	// foldKey is a z waiting for the a of za (vim).
-	folded  map[string]bool
-	foldKey bool
-	focused string // the tab: the float, when it shows, sits over it
-	screens map[string]*screen
+	// col1Folded is the repo headings folded in column 1, by row id, and
+	// archivedOpen whether its Archived heading is open.
+	col1Folded   map[string]bool
+	archivedOpen bool
+	focused      string // the tab: the float, when it shows, sits over it
+	screens      map[string]*screen
+	sides        map[string]*sideState                                            // each tab's side view (sideview.go)
+	sideFormat   *sideFormat                                                      // the side view's text being formatted, nil for none
+	formatView   func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order
-	floatShown bool               // the focused tab's float shows over it
-	floatAsked string             // the tab whose float was asked for and hasn't come yet
-	floatAskID string             // the id of that new message
 	floatSeq   int
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
-	floatCur   map[string]string  // each tab's space tab that showed last, by the tab's id
-	spaceAsks  []spaceAsk         // new space tabs asked for that haven't come yet
+	keptNotes  []keptNotes        // what A typed for notes that weren't there yet (keepNote)
+	backHeld   []protocol.Message // keys and pastes for tabs still being brought back (toTab)
+	unlisted   bool               // a new connection hasn't sent its list of tabs
+	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
+	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
+	overSeq    int                // the last command that set it
+	leftTab    string             // the tab focus was left on with nothing open (see leftBehind)
+	fellAway   string             // the tab in another project that the window fell to under a float (see nothingOpen)
+	awaiting   bool               // the server is about to name the tab it moves the window to; no show until then (floatmove.go)
+	awaitSeq   int                // the last such wait
+	awaitTimed int                // the last one with a timer
+	showMoved  bool               // the last show takes the window to project showTo, and no list has said so yet
+	showTo     string             // see showMoved
+	picked     bool               // the window asked for project pickedTo, and the server hasn't said it's there yet
+	pickedTo   string             // see picked
+	pickedAt   time.Time          // when it was last asked for
+	pickedTwo  bool               // it has been asked for twice (pickLate)
+	toldTab    string             // the tab the last show named, "" once the window has asked for a project since
+	pickedID   string             // the id of the message asking for it
+	rejoinID   string             // the pickedID sent on connecting again
+	askSeq     int                // numbers the messages asking for a project or a forum
+	forumAsked string             // the id of the message asking for a forum, board, notes or the main harness, while the window waits to be there
+	forumAt    time.Time          // when it was sent
+	forumKind  string             // which of those it is
+	forumOf    string             // whose
+	forumTaken bool               // the server has named another tab since: what A types is still for the forum
+	rejoining  bool               // a new connection hasn't said which project the window is in
 	heldBytes  int
 
-	// harnessUp is the harness dropped down over the focused tab, which
-	// stays the tab under it. harnessTab is the harness's id once the server
-	// has said it is ready (until then "Starting the harness" shows), and
-	// harnessAsk the harness message waiting on that answer. escAt is when
-	// esc last went to the harness, for esc esc to put it away.
-	// harnessTop is that the one down is the top-level harness, not a
-	// project's main agent.
-	harnessUp  bool
-	harnessTop bool
-	harnessTab string
-	harnessAsk string
-	harnessSeq int
-	escAt      time.Time
+	notesFloat   string               // what notesOnFloat last saw in the open float
+	spaceClosing map[string]time.Time // the floats' shells and pins being closed, since when
+
+	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs
+
+	lastFloatTab map[string]string // the tab each project's float was last on, and the global one's under "|"
 
 	mode       mode
-	prefixSeq  int     // which prefix press a popup timer belongs to
-	popupShown bool    // the key popup is up
-	barSel     int     // the selected tab in tab bar mode
-	barTop     int     // the first row the bar shows, an index into barEntries()
-	barPick    barPick // a row selected in tab bar mode that isn't a tab
+	prefixSeq  int  // which prefix press a popup timer belongs to
+	popupShown bool // the key popup is up
 	confirm    *confirmation
-	input      *Input // the rename field
-	renaming   string // the tab being renamed
-	back       mode   // where confirm and rename return to
+	clickedAt  time.Time // when a click last answered a y/n question
+	deadPress  bool      // the mouse's button went down too soon after (afterAnswer)
+	input      *Input    // the rename field
+	renaming   string    // the tab being renamed
 
-	// browsing is set once A moves in or out of a project in the tab bar:
-	// it shows browse's tabs ("" the top level) whatever the window's
-	// project, so A can look round without leaving the tab. Only picking
-	// a tab moves the window.
-	browsing bool
-	browse   string
-
-	// walkInto is the project next or previous sent the window into from
-	// the top level, until the server says it's there: presses before
-	// then go round its tabs.
-	walkInto string
-	// walkTo is the project Back with the tab bar open has sent the
-	// window to (walkGoing set) and the server hasn't yet said it's in:
-	// the bar keeps showing it, with its highlight, until then.
-	walkTo    string
-	walkGoing bool
-
-	pendingNew int // new tabs asked for and not yet seen, which take focus when they come
-	newSeq     int
-	notice     string
+	// The tabs A has asked for and isn't on yet (tabcoming.go). newAsks are
+	// the new ones. reopenAsked is the message asking for a closed tab
+	// again, "" once it's there, reopenAt when it went, reopenKnown the tabs
+	// there were, and reopenTab the tab the server says it is. asked is
+	// every such message still waited on, in order, cameAsk the one whose
+	// tab has just come, and tabTyped what A has typed for them.
+	newAsks     []tabAsk
+	reopenAsked string
+	reopenAt    time.Time
+	reopenKnown map[string]bool
+	reopenTab   string
+	asked       []askedTab
+	cameAsk     string
+	cameTab     string // that tab, "" for whatever has the keys
+	tabTyped    []typedForTab
+	tabLeft     bool // A has gone elsewhere since asking
+	answered    bool // the server has said which tab an ask got
+	lateTicking bool
+	slowTicking bool // harnessSlowMsg is on its way
+	newSeq      int
+	notice      string
 
 	scroll      scrollback // how far the focused tab is scrolled back
 	copy        *copyMode  // copy mode, while it's on
+	progPress   *progPress // a press a program got, until its release (progmouse.go)
 	gutter      int        // the line number gutter's width
 	sentShrink  int        // the columns the last show took off the tab for the gutter
 	clipboard   func(string) error
@@ -190,22 +203,17 @@ type Model struct {
 	lastCopy    *copied  // the last mouse copy, to pin, until something else is copied
 	find        *findJob // a search waiting for history rows
 
-	palette *palette  // the command palette, while it's open
-	help    *helpPage // help, while it shows
-	// dock is what is docked down the right: "", "help" (as a panel rather
-	// than a pop-up, with keys going to it only in modeHelp) or the id of a
-	// plugin's panel. panelFocused is the keys going to that panel's tab.
-	dock         string
-	panelFocused bool
+	palette      *palette               // the command palette, while its float is open
+	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
-	panelHint    string                 // the docked panel's tab, as the server last named it
-	wantPanel    string                 // the panel docked when the window last ran, to dock when named
-	redock       bool                   // after a reconnect: tell the server the panel is docked
+	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string
 
-	railChosen  bool                // the user chose the rail (for this window's life)
 	zoomed      bool                // only the tab and the strip show
+	dock        dockState           // the plugin strip under the open session's terminal
+	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
+	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
 	sentCovered bool // what the last show said of a page covering the tab
@@ -215,52 +223,65 @@ type Model struct {
 
 	activeSent time.Time // when an active message was last sent
 
-	offers     []protocol.Message // offers for the focused tab waiting to show, oldest first
-	offer      *offerPopup        // the offer pop-up, while it shows
-	offerDone  map[string]bool    // offers picked here or in another window
-	found      *foundList         // the found list, while it shows
-	commandTab string             // the tab whose command the command box shows
+	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
+	offer     *offerPopup        // the offer pop-up, while it shows
+	offerDone map[string]bool    // offers picked here or in another window
 
 	notesAsked bool                  // the history was asked for on this connection, so the bell counts what came before
-	winH       int                   // the window's rows; h is what is left under the top bar
-	topbar     []protocol.Decoration // plugins' items in the top bar, as the last tabs message gave them
+	topbar     []protocol.Decoration // plugins' topbar items, as the last tabs message gave them
 
-	notes        *notifyList                   // the notification list, while it shows
-	pins         *pinList                      // the pins list, while it shows
-	tabHist      *dropList                     // the tab history, while it shows
-	plist        *pluginList                   // a plugin's list, while it shows
-	listRows     map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
-	listNotes    map[string]string             // each plugin list's note after its title
-	picker       *projectPicker                // the project picker, while it shows
-	settingsPage *settingsPage                 // the settings page, while it shows
-	homePage     *homePage                     // the home page, once it has shown
-	closed       []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
-	notesAll     []protocol.Notification       // every entry this window knows, newest first
-	notesSeen    int64                         // when the list was last closed here (unix ms)
+	notes          notesState                    // the notifications in the global float
+	pins           *pinList                      // the pins list, while it shows
+	tabHist        *dropList                     // the tab history, while it shows
+	plist          *pluginList                   // a plugin's list, while it shows
+	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
+	listNotes      map[string]string             // each plugin list's note after its title
+	picker         *projectPicker                // the project picker, while it shows
+	settingsPage   *settingsPage                 // the settings page, while it shows
+	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	notesAll       []protocol.Notification       // every entry this window knows, newest first
+	reads          noteReads                     // what counts as read, saved per window
+	everythingSeen int64                         // when Everything's list last stopped showing (unix ms), 0 for never
 
 	pluginPops []protocol.Message // plugins' popups waiting for the window to be on their tab
 	pluginPop  *pluginPopup       // a plugin's popup, while it shows
 	plugInputs []*pluginInput     // plugins' inputs waiting for the window to be on their tab
 	plugInput  *pluginInput       // a plugin's input, while it shows
 
+	pluginFloats []protocol.Message // spaces and panels their plugins opened while A types, waiting (floatwait.go)
+	pausedFor    Float              // the float they wait for A to stop typing in, nil for none
+
+	lastTyped     lastTyped           // A's last key when it was typing (typing.go)
+	typingTicking bool                // typingTick's message is on its way
+	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
+	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
+	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
+	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
+	closing       map[string]bool     // the tabs A has asked to have closed
+
 	openOn   string // the tab to open on when the first tabs come, if it's there
 	toast    *toast // what happened on another tab, shown for a moment
+	toastSeq int    // the number of the last toast, so older timers do nothing
 	toastNew bool   // a toast came with the last message, and needs its timer
 
-	// homeFirst is set until the first tabs come: then the window opens on
-	// the home page unless it opens on a tab that needs A.
-	homeFirst bool
+	starting     bool   // no tabs have come yet (start.go)
+	startHarness bool   // the window opens on the main harness, once it has a size
+	startShell   string // or on this shell or pin, in its float
 
-	readReduce    func() bool          // reads macOS Reduce motion
-	reduceRead    bool                 // Reduce motion has been read
-	reduceMotion  bool                 // and it is on
-	motionTicking bool                 // a motion frame is on its way
-	slide         *barSlide            // the tab bar sliding, while it does
-	easeStart     time.Time            // when the pop-up that opened last started easing in
-	flashes       map[string]time.Time // when each flashing tab became done
+	readReduce    func() bool // reads macOS Reduce motion
+	reduceRead    bool        // Reduce motion has been read
+	reduceMotion  bool        // and it is on
+	motionTicking bool        // a motion frame is on its way
+	slide         *barSlide   // a column sliding out, while it does
+	easeStart     time.Time   // when the pop-up that opened last started easing in
+	moved         string      // the project that last moved repo (noteMoved)
+	movedAt       time.Time   // when it did
+	movedDue      bool        // its redraw isn't scheduled yet
 
-	drag      *barDrag // a tab being dragged in the bar, from its press until it is let go
-	inputShow bool     // the next show follows A's own input here (a click)
+	inputShow bool // the next show follows A's own input here (a click)
+
+	// shell is the columns' blocks and where focus is (block.go).
+	shell shellState
 }
 
 // confirmation is a y/n question as it shows.
@@ -292,25 +313,32 @@ func New(srv Server, o Options) *Model {
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
-		screens: map[string]*screen{}, scroll: newScrollback(""), clipboard: clipboard,
+		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard,
 		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
-		readReduce: o.ReduceMotion, appStatePath: o.AppState, notesSeen: time.Now().UnixMilli(),
-		settingsFile: o.SettingsFile, homeFirst: true,
+		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
+		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
 	}
 	m.applySettings(o.Settings)
+	m.OnSelect(m.notesOnSelect)
+	m.OnSelect(m.toastOnSelect)
 	saved := loadAppState(o.AppState)
-	m.folded = map[string]bool{}
-	for _, id := range saved.Folded {
-		m.folded[id] = true
+	m.col1Folded, m.archivedOpen = map[string]bool{}, saved.ArchivedOpen
+	for _, id := range saved.Col1Folded {
+		m.col1Folded[id] = true
 	}
 	if saved.NotesSeen > 0 {
-		m.notesSeen = saved.NotesSeen
+		m.reads.Seen = saved.NotesSeen
 	}
-	if saved.HelpDocked {
-		m.help, m.dock = newHelpPage(m.set.Vim), dockHelp
-	} else {
-		m.wantPanel = saved.Panel
-	}
+	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
+	m.everythingSeen = saved.EverythingSeen
+	// Leaving Everything for a project starts "finished since you looked"
+	// from now.
+	m.OnSelect(func(prev, now Selection) {
+		if prev.Scope == ScopeEverything && now.Scope != ScopeEverything {
+			m.shell.list.leftEverything(m)
+		}
+		m.shell.list.forumSelected(m, prev, now)
+	})
 	return m
 }
 
@@ -322,147 +350,194 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	// Whatever the message was (a key, a click, the server), tell the
+	// OnSelect listeners if the open session or project is now another.
+	defer func() {
+		m.selectionMoved()
+		m.notesOnFloat()
+	}()
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()
 	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
+		m.noJump() // before it is handled, which may ask again
+	}
+	if click, ok := msg.(tea.MouseClickMsg); ok {
+		m.clickEndsTyping(click)
+	}
+	was := m.keysNow()
+	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
 	}
+	m.syncTabTyped()
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		m.boxTyped(msg.String())
+	case tea.PasteMsg:
+		m.boxTyped("")
+	case serverMsg, reconnectedMsg:
+		m.keysGone(was)
+	}
+	late, slow := m.lateTick(), m.slowTick()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
-	if m.drag != nil && !m.dragKept() {
-		m.drag = nil // a pop-up or question came up mid-press
-	}
+	m.syncPluginFloat()
+	typed := m.typingTick()
+	m.settleSide() // before what follows focus and the show
+	format := m.formatSide()
+	m.sideGone(was)
+	m.columnMoved()
 	m.syncCovered()
-	m.syncBrowse()
-	m.scrollBar()
+	m.paletteKeep(held)
+	m.followPins()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, m.motionTick())
+	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		panel, plugin := m.helpPanelShown(), m.pluginPanelShown()
-		m.w, m.winH = msg.Width, msg.Height
-		m.h = m.winH - m.topRows()
-		if panel && !m.helpPanelShown() && m.mode == modeHelp {
-			m.mode = modeTab // the panel hid: too narrow for it
-		}
-		if plugin && !m.pluginPanelShown() {
-			m.setPanelFocus(false) // likewise: the keys go back to the tab
-		}
+		had := m.shellLayout().Columns()
+		m.w, m.h = msg.Width, msg.Height
 		m.stopSlide() // the show below resizes the tab
 		m.hideFloatIfTooSmall()
-		m.hideHarnessIfTooSmall()
 		// The program redraws at the new size, so a frozen or scrolled view is out of date.
 		m.leaveCopy()
+		// A view that waited for that shows now, so the session is sized once.
+		// One that waits for a copy's rows or the program's mouse still does.
+		m.takeSides()
 		m.sendShow()
+		if had && !m.shellLayout().Columns() {
+			if m.shell.focus != BlockSide {
+				m.Focus(BlockTerminal) // the columns went, and the one with focus doesn't slide out unasked
+			}
+			if m.shell.back != BlockNone && m.shell.back != BlockSide {
+				m.shell.back = BlockTerminal // nor when the float open now closes
+			}
+		}
+		m.refocus() // the Session block may have gone
+		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case activityLoaded:
+		msg.apply()
+		return nil
+	case sideFormatted:
+		m.sideDone(msg)
+	case sideTimeUp:
+		m.sideLate(msg)
 	case tea.BlurMsg:
-		m.drag = nil // the release may never come
+		// The release may never come.
+		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endProgPress()
 	case tea.MouseWheelMsg:
-		// msg is this case's own copy, so shifting it here only changes what the code below sees.
-		if msg.Y -= m.topRows(); msg.Y < 0 {
-			return nil // on the top bar
-		}
-		if m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modeCommand || m.mode == modePins || m.drag != nil {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
 			return nil
 		}
-		if m.mode == modeHome {
-			// The wheel moves the highlight a row a notch, which scrolls
-			// the tree with it.
-			step := 1
-			if msg.Button == tea.MouseWheelUp {
-				step = -1
-			}
-			m.homeStep(step)
-			m.homeSync()
+		if m.overToast(msg.X, msg.Y) {
+			return nil // the toast takes no wheel, and nothing under it does
+		}
+		if m.overPrefixMenu(msg.X, msg.Y) {
 			return nil
 		}
-		if m.mode == modePalette {
-			m.paletteWheel(msg.Button == tea.MouseWheelUp)
-			return nil
+		if m.tabFloatWheel(msg) {
+			return nil // a float's, or nowhere under it
 		}
-		if m.helpPanelShown() && msg.X >= m.w-m.panelWidth() || m.mode == modeHelp && !m.helpPanelShown() {
-			m.helpWheel(msg.Button == tea.MouseWheelUp)
-			return nil
-		}
-		if m.pluginPanelShown() && msg.X >= m.w-m.panelWidth() {
-			return nil // the panel's program takes no wheel here
-		}
-		if m.mode == modeHelp {
-			return nil
+		if m.blockWheel(msg) {
+			return nil // a column block scrolls; focus stays
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
 		if m.link != linkUp {
+			m.progPressWhileDown(msg.(tea.MouseMsg))
 			return nil
 		}
-		shifted, onBar := m.belowTopBar(msg)
-		if onBar {
-			m.drag = nil // a press here ends a tab drag, as any new press does
-			return m.topBarMouse(msg)
-		}
-		return m.mouse(shifted.(tea.MouseMsg))
+		return m.mouse(msg.(tea.MouseMsg))
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:
+		case m.typingStopped():
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
 			m.plugInput.input.Insert(msg.Content)
-		case m.mode == modePalette:
+		case m.paletteUp():
 			m.palette.input.Insert(msg.Content)
 			m.palette.sel = m.paletteBest(m.paletteResults())
 		case m.mode == modeCopy:
 			if m.copy.search != nil {
 				m.copy.search.Insert(msg.Content)
 			}
-		case m.mode == modeHelp:
+		case m.helpUp():
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
 		case m.mode == modeSettings:
 			m.settingsPaste(msg.Content) // into the text box, if one is up
-		case m.mode == modeHome:
-			m.homePaste(msg.Content) // into the name or search, if one is up
-		case m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins:
 			// A pop-up waits for a key: the paste goes nowhere.
-		case m.mode == modeTabBar || m.mode == modeConfirm:
+		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
 		default: // the tab, or the prefix pending, which the paste cancels
 			m.mode, m.popupShown = modeTab, false
+			if took, cmd := m.floatPaste(msg.Content); took {
+				m.nowTyping("")
+				return cmd // the float's tab's or page's, or nowhere under a float
+			}
+			if m.dockKeys() {
+				m.sendTo(m.dock.tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+				m.nowTyping("")
+				break
+			}
+			if p, ok := m.blockAt(m.shell.focus).(Paster); ok && p.Paste(m, msg.Content) {
+				break // the block's own text box's
+			}
+			if f := m.shell.focus; m.shell.float == nil && f != BlockTerminal && f != BlockNone && !m.forTab() {
+				break // a list has the keys, so nothing is for the session
+			}
+			if m.sideKeeps() {
+				break // the session is under its side view
+			}
+			if m.shell.float == nil && m.keepForTab(msg) {
+				break
+			}
 			m.toLive()
-			m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+			m.nowTyping("")
+			if !m.keysNowhere() { // nothing open: never another project's session
+				m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
+			}
 		}
 	case serverMsg:
 		if msg.gen != m.gen {
 			return nil
 		}
 		m.fromServer(msg.msg)
-		cmds := []tea.Cmd{m.listen()}
+		m.serverMoved()
+		m.finishDockJump()
+		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg), m.movedTick()}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))
 		case protocol.TypeSettingsChanged:
 			cmds = append(cmds, m.motionRead())
 		case protocol.TypeTabs:
-			if m.homeShown() {
-				cmds = append(cmds, m.homeFolders())
-			}
+			m.shell.list.forumTabs(m)
+			m.shell.list.pickersTabs(m)
 		}
 		if m.toastNew {
 			m.toastNew = false
-			cmds = append(cmds, tea.Tick(toastFor, func(time.Time) tea.Msg { return toastGoneMsg{} }))
+			if m.toast != nil {
+				cmds = append(cmds, toastTick(m.toast.seq, toastFor))
+			}
 		}
-		cmds = append(cmds, m.startTick())
+		cmds = append(cmds, m.awaitTick(), m.startTick())
 		return tea.Batch(cmds...)
 	case serverGoneMsg:
 		if msg.gen != m.gen {
@@ -472,30 +547,72 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.link = linkReconnecting
 		return m.reconnect()
 	case reconnectedMsg:
+		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
 		m.activeSent = time.Time{}
 		m.gen++
-		m.pendingNew, m.floatAsked, m.notesAsked = 0, "", false
-		if m.harnessUp && m.harnessTab == "" {
-			m.hideHarness() // its ask went with the old server
+		m.newAsks, m.answered, m.notesAsked = nil, false, false
+		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
+		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
+		m.shell.list.reconnected()
+		m.recordReconnected()
+		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
+			if s, is := f.(*scopeFloat); is {
+				return s.ask != "" && s.coming == "" // it may have no tab to wait for
+			}
+			tf, is := f.(TabFloat)
+			return is && tf.Tab() == ""
+		})
+		if f := m.openPanelFloat(); f != nil {
+			// A per-window panel's tab belonged to the old connection. The
+			// float waits for the tab the new server names.
+			f.tab = ""
 		}
 		m.dropHeld()
 		m.leaveCopy()
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.pluginPops = nil
-		m.plugInputs = nil // the server sends them again on the tab
+		m.pluginFloats, m.pausedFor = nil, nil // their plugins start afresh, and ask again
+		m.forumAsked = ""
+		m.dock = dockState{} // the new server has no strip: ask for it again
+		m.plugInputs = nil   // the server sends them again on the tab
 		m.screens = map[string]*screen{}
-		m.redock = m.dockedPanel() != ""
+		m.redock = m.openPanelFloat() != nil
+		m.settled() // the new server was going nowhere
+		m.showMoved, m.picked = false, false
+		m.rejoining, m.unlisted = true, true
+		if empty {
+			m.leftTab = m.focused // so the show names no tab: A isn't on it
+		}
+		m.shellAfter = nil
+		for _, f := range m.scopesUp() {
+			f.before = nil
+			if f.coming != "" {
+				f.goBack(m, newTabLate) // what it asked for isn't coming
+			}
+		}
 		m.sendShow()
+		m.askKeptNotes(func(keptNotes) bool { return true }) // the server that was asked has gone
+		if empty {
+			m.askProject(in)
+			m.picked = true // though the window has it as the project already
+			m.rejoinID = m.pickedID
+		}
+		if m.progPress != nil && m.progPress.letGo {
+			m.endProgPress()
+		}
+		m.askForum() // search's posts may not have come
 		return m.listen()
 	case reconnectFailedMsg:
 		log.Printf("app: couldn't reach the server: %v", msg.err)
 		m.link = linkUnreachable
-	case homeFoldersMsg:
-		m.homeFoldersCame(msg)
+	case linkOpenedMsg:
+		m.linkOpened(msg)
 	case toastGoneMsg:
-		m.toastGone()
+		return m.toastGone(msg.seq)
+	case toastFadeMsg:
+		return m.toastFade(msg.seq)
 	case motionTickMsg:
 		m.motionFrameCame()
 	case reduceMotionMsg:
@@ -503,6 +620,20 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case workingTickMsg:
 		m.ticking = false
 		return m.startTick()
+	case spaceEscMsg:
+		return m.spaceEsc(msg)
+	case spaceOverMsg:
+		m.spaceOverDone(msg)
+	case awaitOverMsg:
+		m.awaitOver(msg)
+	case tabLateMsg:
+		m.lateTicking = false // giveUpLate does the rest, after every message
+	case harnessSlowMsg:
+		m.slowTicking = false // drawing again is all it's for
+	case typingOverMsg:
+		m.typingTicking = false // syncPluginFloat does the rest, after every message
+	case searchFollowMsg:
+		return m.searchFollow(msg)
 	case popupMsg:
 		if m.mode == modePrefix && msg.seq == m.prefixSeq {
 			m.popupShown = true
@@ -536,60 +667,47 @@ func (m *Model) send(msg protocol.Message) {
 	if m.link != linkUp {
 		return
 	}
+	m.sentTo(msg)
 	if err := m.srv.Send(msg); err != nil {
 		// The connection is going; Messages closing brings the reconnect.
 		log.Printf("app: sending %s: %v", msg.Type, err)
 	}
 }
 
-// tabArea is the focused tab's size in the window: beside the bar and the
-// docked panel, inside the frame when it shows.
+// tabArea is the focused tab's size in the window: the terminal block's
+// inside, within its border when it has one.
 func (m *Model) tabArea() (w, h int) {
-	return layout.TabAreaFor(m.w, m.h, m.barWidth(), m.panelWidth())
+	w, h = m.inFrame(m.shellLayout().Term)
+	return w, max(h-m.dockTaken(), 1)
 }
 
-// framed reports whether the tab has its frame (not in a tiny window).
-func (m *Model) framed() bool { return layout.Framed(m.w-m.panelWidth(), m.h, m.barWidth()) }
+// framed reports whether the terminal block has its border: not when it is
+// too small to have anything inside one.
+func (m *Model) framed() bool {
+	t := m.shellLayout().Term
+	return t.W >= 3 && t.H >= 3
+}
 
-// tabOrigin is where the tab's top left cell is in the window: beside the
-// bar, and inside the frame when it shows.
+// tabOrigin is where the tab's top left cell is in the window: the terminal
+// block's top left, inside its border when it has one.
 func (m *Model) tabOrigin() (x, y int) {
+	t := m.shellLayout().Term
 	if m.framed() {
-		return m.barWidth() + 1, 1
+		return t.X + 1, t.Y + 1
 	}
-	return m.barWidth(), 0
+	return t.X, t.Y
 }
-
-// bodyRows is the rows above the strip: the bar's height, and the frame's.
-func (m *Model) bodyRows() int { return layout.BodyRows(m.h) }
-
-// barWidth is the tab bar's width with its border: a rail when the user chose
-// one or the window is narrow, nothing when zoomed or when there's no room.
-// While the bar slides it is the width it slides from, which the tab is
-// sized beside until the slide ends.
-func (m *Model) barWidth() int {
-	if m.slide != nil {
-		return m.slide.from
-	}
-	return layout.BarCols(m.w, m.fullBarWidth(), m.railChosen, m.zoomed)
-}
-
-// fullBarWidth is the full tab bar's width: the tabBarWidth setting, kept
-// between its least and most (so a model without it set gets the default).
-func (m *Model) fullBarWidth() int {
-	if m.set.TabBarWidth == 0 {
-		return settings.DefaultTabBarWidth
-	}
-	return min(max(m.set.TabBarWidth, settings.MinTabBarWidth), settings.MaxTabBarWidth)
-}
-
-// railShown reports whether the bar is a rail.
-func (m *Model) railShown() bool { return m.barWidth() == layout.RailCols }
 
 // syncShow tells the server what the window shows when it is not what the
-// last show said: after rail or zoom changed the tab area, or the float
+// last show said: after a resize or zoom changed the tab area, or the float
 // came or went.
 func (m *Model) syncShow() {
+	// A strip may ask for its rows before the destination screen arrives.
+	// Showing the old tab here would send the server back to it.
+	if f := m.openScope(); f != nil && f.leaving != "" && f.leaving != m.focused {
+		return
+	}
+	m.dock.full = m.dock.in && m.dock.want > m.dockCapacity()
 	if m.w == 0 || m.h == 0 {
 		return
 	}
@@ -597,27 +715,52 @@ func (m *Model) syncShow() {
 	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused {
 		return
 	}
+	if len(shown) == 0 && len(m.sentShown) == 1 && m.sentShown[0].Tab == m.focused {
+		// The window has just gone to an empty project, or is about to. The
+		// server knows, and a show now would undo a move of its own already
+		// on the way. Nothing stays open when someone else opens a tab there.
+		if !m.picked {
+			m.leftTab = m.focused
+			// The server has stopped showing the tab, so going back to it
+			// is news, though nothing was sent meanwhile.
+			m.sentShown, m.sentFocused = nil, ""
+		}
+		return
+	}
 	// The program redraws at the new size, so a frozen or scrolled view is out of date.
 	m.leaveCopy()
 	m.sendShow()
 }
 
-// sendShow tells the server what the window shows.
+// sendShow tells the server what the window shows, unless the server is
+// about to say which tab that is.
 func (m *Model) sendShow() {
-	if m.w == 0 || m.h == 0 {
+	if m.w == 0 || m.h == 0 || m.awaiting {
 		return
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
+	m.leftTab, m.toldTab = "", ""
+	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
+		m.leftTab = m.focused
+	} else {
+		m.toldTab = m.sentShown[0].Tab
+	}
+	if m.inputShow {
+		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
+	}
 	m.sentCovered = m.covered()
+	m.showMoves()
 	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered})
 	m.inputShow = false
 }
 
-// covered reports whether a page of the window's own covers the tab: the
-// home page, or the settings page. The server then doesn't count the tab as
-// one A is looking at.
-func (m *Model) covered() bool { return m.homeShown() || m.mode == modeSettings }
+// covered reports whether a page of the window's own, the settings page or a
+// side view, covers the tab. The server then doesn't count the tab as one A
+// is looking at. A float's tab over a side view still is one.
+func (m *Model) covered() bool {
+	return m.mode == modeSettings || m.openTabFloat() == nil && m.sideCovers()
+}
 
 // syncCovered tells the server when a page has come over the tab or gone,
 // with the same show otherwise.
@@ -628,46 +771,92 @@ func (m *Model) syncCovered() {
 }
 
 // shown is what the window shows and which has focus: the focused tab at
-// the tab area's size, and while it shows, its float at the size inside the
-// box, with focus. Each is less the gutter with lineNumbers "always".
+// the size its side view leaves it, and after it the open float's tab at the
+// size inside its box, with focus. Each is less the gutter with lineNumbers
+// "always".
+// The server takes the first as the window's own tab, so a float with no
+// session open under it has an empty one before it. In an empty project the
+// tab focus was left on is left out, with a float or without, until A or the
+// server goes to a tab (leftTab): showing it would take the window to that
+// tab's project. One the server hasn't been told of yet is where the window
+// is going, such as the first tab of a new window, so that is named.
 func (m *Model) shown() ([]protocol.ShownTab, string) {
-	if m.focused == "" {
-		return nil, ""
+	shown, focused := m.shownBase()
+	if d, ok := m.dockShown(); ok && focused != "" {
+		shown = append(shown, d)
 	}
-	w, h := m.tabArea()
-	shown := []protocol.ShownTab{{Tab: m.focused, Cols: w - m.shrinkFor(w, h), Rows: h}}
-	if id := m.panelTabID(); id != "" && m.pluginPanelShown() {
-		pw, ph := m.panelInner()
-		shown = append(shown, protocol.ShownTab{Tab: id, Cols: pw, Rows: ph})
+	return shown, focused
+}
+
+func (m *Model) shownBase() ([]protocol.ShownTab, string) {
+	over := ""
+	if m.openTabFloat() != nil {
+		over = m.termID()
 	}
-	if id := m.shownHarness(); id != "" {
-		w, h = m.harnessInner()
-		return append(shown, protocol.ShownTab{Tab: id, Cols: w - m.shrinkFor(w, h), Rows: h}), id
+	base := m.focused
+	told := m.leftBehind() || len(m.sentShown) > 0 && m.sentShown[0].Tab == base
+	if !m.inputShow && !m.goingTo(base) && (told || over != "") && (m.nothingOpen() || m.goingEmpty()) {
+		base = ""
 	}
-	f := m.shownFloat()
-	if f == "" {
-		return shown, m.focused
+	var shown []protocol.ShownTab
+	if base != "" {
+		w, h := m.sessionAreaOf(base)
+		shown = append(shown, protocol.ShownTab{Tab: base, Cols: w - m.shrinkFor(w, h), Rows: h})
 	}
-	w, h = m.floatInner()
-	return append(shown, protocol.ShownTab{Tab: f, Cols: w - m.shrinkFor(w, h), Rows: h}), f
+	if over == "" {
+		return shown, base
+	}
+	if base == "" {
+		shown = append(shown, protocol.ShownTab{})
+	}
+	w, h := m.termArea()
+	return append(shown, protocol.ShownTab{Tab: over, Cols: w - m.shrinkFor(w, h), Rows: h}), over
 }
 
 func (m *Model) setFocus(id string) {
 	if id == m.focused {
 		return
 	}
-	if m.toast != nil && m.toast.tab == id && m.toast.kind != toastNote && m.toast.kind != toastPlugin {
-		m.toast = nil // it was about here
-	}
-	if m.floatShown {
-		m.hideFloat() // the space belongs to the tab it opened on
-	}
-	m.hideHarness() // changing tab puts the harness away, as it does the float
 	m.focused = id
-	m.pluginListFollow()   // its project may show other rows
-	m.setPanelFocus(false) // a new tab has the keys, whatever moved there
-	m.leaveCopy()
+	m.dockOut() // a strip belongs to the session it was entered from
+	m.settled()
+	m.movedUnder(id)     // without going back to the tab under them
+	m.pluginListFollow() // its project may show other rows
+	if m.openTabFloat() == nil {
+		m.leaveCopy() // one that stays up keeps its own
+	}
 	m.sendShow()
+}
+
+// fallTo puts the window on tab id because the one it was on has gone:
+// nobody asked to move, so an open float stays up, with its keys, over the
+// new tab. The caller tells the server, once any float that went with the
+// old tab has closed.
+func (m *Model) fallTo(id string) {
+	if m.shell.float == nil {
+		m.setFocus(id)
+		return
+	}
+	if id == m.focused {
+		return
+	}
+	m.focused, m.fellAway = id, ""
+	if m.projectOf(id) != m.project {
+		m.fellAway = id
+	}
+	m.settled()
+	m.pluginListFollow() // its project may show other rows
+}
+
+// showUnder tells the server what's under the open float after fallTo. The
+// float's own tab is the same size as before, so copy mode and scrolling
+// back in it go on, which syncShow would end.
+func (m *Model) showUnder() {
+	if m.openTabFloat() != nil {
+		m.sendShow()
+		return
+	}
+	m.syncShow()
 }
 
 // focusAsInput goes to tab id because A asked for it here (a key, a click,
@@ -675,32 +864,90 @@ func (m *Model) setFocus(id string) {
 // the tab, so the server counts this window as the one last used.
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
+	m.typedAway()
+	m.settled()
+	m.movedUnder(id) // over this very tab too, which setFocus leaves as it is
 	m.setFocus(id)
 	if m.inputShow {
 		m.sendShow()
 	}
 }
 
-// focusedIndex is the focused tab's place in the bar, or -1 when it isn't
-// in it (none, the harness dropped down over another project, or the bar
-// browsing another project). The chrome round the screen uses focusedTab.
+// focusedIndex is the focused tab's place in m.tabs, or -1 when it isn't
+// in them (none focused, or one of another project's).
 func (m *Model) focusedIndex() int {
 	return slices.IndexFunc(m.tabs, func(t protocol.TabInfo) bool { return t.ID == m.focused })
 }
 
-// focusedTab is the focused tab and its place among the window's
-// project's tabs, whatever project the bar is browsing: what the screen
-// and the chrome round it are about. It is the zero tab and -1 when there
-// is none (none focused, or the harness dropped down over another
-// project).
+// focusedTab is the focused tab and its place in m.tabs: what the screen and
+// the chrome round it are about. It is the zero tab and -1 when there is
+// none.
 func (m *Model) focusedTab() (protocol.TabInfo, int) {
-	own := m.tabs // the window's project's, unless the bar is browsing
-	if m.browsing {
-		own = barTabs(m.allTabs, m.project)
-	}
-	i := slices.IndexFunc(own, func(t protocol.TabInfo) bool { return t.ID == m.focused })
+	i := m.focusedIndex()
 	if i < 0 {
 		return protocol.TabInfo{}, -1
 	}
-	return own[i], i
+	return m.tabs[i], i
+}
+
+// topLevelHeading is what the top level is called where a project's name
+// would be.
+const topLevelHeading = "Top level"
+
+// projectName is project's name, or "Top level" for "".
+func (m *Model) projectName(project string) string {
+	if project == "" {
+		return topLevelHeading
+	}
+	for _, p := range m.projects {
+		if p.ID == project {
+			return cleanLine(p.Name)
+		}
+	}
+	return project
+}
+
+// tabsOf is the tabs of project ("" the top level) out of all, in
+// barorder.Tabs' order: the server's, with a project's forum, board and main
+// agent leading.
+func tabsOf(all []protocol.TabInfo, project string) []protocol.TabInfo {
+	out, _ := barorder.Tabs(all, project)
+	return out
+}
+
+// projectOf is tab id's project, "" for the top level or a tab the window
+// doesn't know.
+func (m *Model) projectOf(id string) string {
+	if i := slices.IndexFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == id }); i >= 0 {
+		return m.allTabs[i].ProjectID
+	}
+	return ""
+}
+
+// tabNumber is tab id's number in its own project's list, as column 2 shows
+// it there (barorder.Number); 0 for a tab in no list.
+func (m *Model) tabNumber(id string) int { return barorder.Number(m.allTabs, m.projects, id) }
+
+// workingTickMsg comes each second while some tab's Claude is working, so
+// the time it has been at it goes up.
+type workingTickMsg struct{}
+
+// anyWorking reports whether some tab's Claude is working.
+func (m *Model) anyWorking() bool {
+	for _, tab := range m.allTabs {
+		if tab.State == "working" {
+			return true
+		}
+	}
+	return false
+}
+
+// startTick starts the working tick when some tab is working, or waiting on
+// A (column 1 says for how long), and it isn't already running.
+func (m *Model) startTick() tea.Cmd {
+	if m.ticking || !m.anyWorking() && len(m.waitingOrder()) == 0 {
+		return nil
+	}
+	m.ticking = true
+	return tea.Tick(time.Second, func(time.Time) tea.Msg { return workingTickMsg{} })
 }

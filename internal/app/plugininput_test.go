@@ -49,7 +49,7 @@ func TestPluginInputVimEditing(t *testing.T) {
 		t.Fatalf("mode %v", h.m.mode)
 	}
 	plain := h.plain()
-	for _, want := range []string{" Add a line to this tab's notes ", "one two", " enter ok   esc cancel "} {
+	for _, want := range []string{" Add a line to this tab's notes ", "one two", "⏎ ok · esc cancel"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("no %q in\n%s", want, plain)
 		}

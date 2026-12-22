@@ -186,6 +186,173 @@ func TestFindByNameOnlyArchivedMatches(t *testing.T) {
 	}
 }
 
+func TestOpenReadsTodaysFile(t *testing.T) {
+	s, path := newStore(t)
+	old := `[{"id":"p1","name":"A","created":1,"main":"t1"}]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s.Get("p1")
+	if !ok || p.ID != "p1" || p.Name != "A" || p.Main != "t1" {
+		t.Fatalf("got %+v, %v", p, ok)
+	}
+	if p.Repo != "" || p.ForumSeen != 0 || p.LastTab != "" {
+		t.Fatalf("new fields not zero: %+v", p)
+	}
+}
+
+func TestSettersSurviveReopen(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.SetRepo("one", "/r"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetForumSeen("one", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLastTab("one", "t2"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s2.Get("one")
+	if p.Repo != "/r" || p.ForumSeen != 3 || p.LastTab != "t2" {
+		t.Fatalf("reopened = %+v", p)
+	}
+	if s.SetRepo("nope", "x") == nil || s.SetForumSeen("nope", 1) == nil || s.SetLastTab("nope", "x") == nil {
+		t.Fatal("unknown id should error")
+	}
+}
+
+func TestRestoreClearsArchived(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.Archive("one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestoreAt("one", t0); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Get("one"); p.Archived {
+		t.Fatalf("still archived: %+v", p)
+	}
+	if err := s.RestoreAt("nope", t0); err == nil {
+		t.Error("Restore on unknown id should fail")
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.Archived {
+		t.Fatalf("archived again after reopen: %+v", p)
+	}
+}
+
+// Restoring an archived project while a live one has its name would make
+// two live projects with one name, so it is refused, naming the clash.
+func TestRestoreRefusesANameInUse(t *testing.T) {
+	s, _ := newStore(t)
+	old, err := s.Create("Foo", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Archive(old.ID); err != nil {
+		t.Fatal(err)
+	}
+	live, err := s.Create("foo ", "", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.RestoreAt(old.ID, t0)
+	if err == nil || !strings.Contains(err.Error(), `"Foo"`) || !strings.Contains(err.Error(), "foo") {
+		t.Fatalf("Restore = %v, want a refusal naming the clash", err)
+	}
+	if p, _ := s.Get(old.ID); !p.Archived {
+		t.Fatalf("restored anyway: %+v", p)
+	}
+	if err := s.Archive(live.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestoreAt(old.ID, t0); err != nil {
+		t.Fatalf("Restore once the other is archived: %v", err)
+	}
+}
+
+func TestRenameRules(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	s.Create("Two", "", t0)
+	s.Create("Old", "", t0)
+	s.Archive("old")
+
+	if err := s.Rename("one", "  Uno \n"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.Get("one"); p.Name != "Uno" || p.ID != "one" {
+		t.Fatalf("after a trimmed rename: %+v", p)
+	}
+	if err := s.Rename("one", "Uno"); err != nil {
+		t.Errorf("renaming to its own name: %v", err)
+	}
+	if err := s.Rename("one", "UNO"); err != nil {
+		t.Errorf("renaming to its own name in another case: %v", err)
+	}
+	if err := s.Rename("one", " \t"); err == nil {
+		t.Error("an empty name should be refused")
+	}
+	if err := s.Rename("one", " two "); err == nil {
+		t.Error("a name a live project has should be refused")
+	}
+	if err := s.Rename("one", "Old"); err != nil {
+		t.Errorf("a name only an archived project has: %v", err)
+	}
+	if err := s.Rename("nope", "Whatever"); err == nil {
+		t.Error("an unknown id should be refused")
+	}
+	if p, _ := s.Get("one"); p.Name != "Old" {
+		t.Fatalf("refusals changed the name: %+v", p)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.Name != "Old" {
+		t.Fatalf("after reopen: %+v", p)
+	}
+}
+
+// LastRepo is kept apart from the repo A chose, survives a reopen, and goes
+// when the chosen repo is set or cleared.
+func TestLastRepo(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.SetLastRepo("one", "/r"); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.LastRepo != "/r" || p.Repo != "" {
+		t.Fatalf("reopened = %+v", p)
+	}
+	if err := s2.SetRepo("one", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); p.LastRepo != "" {
+		t.Fatalf("after clearing the repo = %+v", p)
+	}
+	if s2.SetLastRepo("nope", "/r") == nil {
+		t.Fatal("unknown id should error")
+	}
+}
+
 func TestTouchMovesActiveForwardOnly(t *testing.T) {
 	s, path := newStore(t)
 	s.Create("One", "", t0)
@@ -247,7 +414,7 @@ func TestArchiveAtAndRestore(t *testing.T) {
 	if p.Archived || p.ArchivedAt != 0 || p.Active != t2.Unix() {
 		t.Fatalf("restored = %+v", p)
 	}
-	if err := s.Restore("one"); err != nil {
+	if err := s.RestoreAt("one", t0); err != nil {
 		t.Fatal(err)
 	}
 	for name, err := range map[string]error{
@@ -297,5 +464,69 @@ func TestArchiveIfQuiet(t *testing.T) {
 	}
 	if _, err := s.ArchiveIfQuiet("ghost", 0, t1); err == nil || !strings.Contains(err.Error(), "ghost") {
 		t.Fatalf("unknown id: %v", err)
+	}
+}
+
+// A session waking brings its project back whatever its name: a taken one
+// gets a number.
+func TestRestoreRenamed(t *testing.T) {
+	s, _ := newStore(t)
+	for _, name := range []string{"Foo", "Free"} {
+		if _, err := s.Create(name, "", t0); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ArchiveAt(Slug(name), t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Create("foo", "", t0)
+	s.Create("Foo (2)", "", t0)
+	for id, want := range map[string]string{"foo": "Foo (3)", "free": "Free"} {
+		if err := s.RestoreRenamed(id, t0.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.Get(id); p.Archived || p.Name != want || p.Active != t0.Add(time.Hour).Unix() {
+			t.Fatalf("restored %+v, want it called %q", p, want)
+		}
+	}
+	if s.RestoreRenamed("ghost", t0) == nil {
+		t.Fatal("an unknown id was restored")
+	}
+}
+
+// Only a project that archived itself keeps its tabs, until it's back.
+func TestTabsKept(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("One", "", t0)
+	kept := func() bool { p, _ := s.Get("one"); return p.TabsKept }
+	if ok, err := s.ArchiveIfQuiet("one", 0, t0); !ok || err != nil || !kept() {
+		t.Fatalf("archived itself: %v, %v, kept %v", ok, err, kept())
+	}
+	if err := s.RestoreAt("one", t0); err != nil || kept() {
+		t.Fatalf("restored: %v, kept %v", err, kept())
+	}
+	if ok, err := s.ArchiveIfQuiet("one", t0.Unix(), t0); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := s.ArchiveAt("one", t0); err != nil || kept() {
+		t.Fatalf("archived by hand: %v, kept %v", err, kept())
+	}
+}
+
+// Projects from before activity was kept start their clock at the upgrade.
+func TestStartClocks(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("Old", "", t0)
+	s.Create("Used", "", t0)
+	s.Create("Gone", "", t0)
+	s.ArchiveAt("gone", t0)
+	s.Touch("used", t0.Add(time.Hour))
+	if err := s.StartClocks(t0.Add(48 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int64{"old": t0.Add(48 * time.Hour).Unix(), "used": t0.Add(time.Hour).Unix(), "gone": 0} {
+		if p, _ := s.Get(id); p.Active != want {
+			t.Errorf("%s is active at %d, want %d", id, p.Active, want)
+		}
 	}
 }

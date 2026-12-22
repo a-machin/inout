@@ -93,15 +93,19 @@ type Command struct {
 // MaxTyped is how many characters a command's typed row title may have.
 const MaxTyped = 30
 
-// Key binds a key to one of the plugin's commands. Group is which of
-// InOut's own groups it shows in (KeyGroups), "" for "Plugins".
+// Key binds a key to one of the plugin's commands. Group is the group of the
+// prefix menu a key after the prefix shows in, one of KeyGroups, or "" for
+// Session for a built-in and Plugins for any other. The names in oldKeyGroups
+// still load, and mean the same as "". A key
+// "bar <k>", from when InOut had a tab bar, is checked and then left out of
+// Manifest.Keys: it does nothing.
 type Key struct {
 	Key     string `toml:"key"`
 	Command string `toml:"command"`
 	When    When   `toml:"when"`
 	Group   string `toml:"group"`
-	// Label is the key's short label where InOut shows one (the strip, the
-	// key popup, the tab bar's box), "" for the command's title.
+	// Label is the key's short label in the prefix menu, "" for the command's
+	// title.
 	Label string `toml:"label"`
 }
 
@@ -120,17 +124,24 @@ func checkKeyLabel(label string) error {
 	return nil
 }
 
-// KeyGroups are InOut's groups a plugin's key can show in.
-var KeyGroups = []string{"Tabs", "Claude", "View"}
+// KeyGroups are the groups of the prefix menu a plugin's key can show in.
+var KeyGroups = []string{string(keys.GroupGlobal), string(keys.GroupProject), string(keys.GroupSession), string(keys.GroupView)}
+
+// oldKeyGroups are the groups from before the menu went by level, which a
+// manifest may still name.
+var oldKeyGroups = []string{"Tabs", "Claude"}
 
 // Space is a kind of space tab: its program runs as a float of a tab.
 // Title is its name in the space's row, Icon one character before it.
 // Kind is "" or "space" for a space tab, or SpaceKindPopover for a popover
-// float, which is Width columns by Height rows and has no icon.
+// float, which is Width columns by Height rows and has no icon, or
+// SpaceKindTab for a permanent tab of the float Scope names, which belongs to
+// no tab.
 type Space struct {
 	ID      string   `toml:"id"`
 	Title   string   `toml:"title"`
 	Kind    string   `toml:"kind"`
+	Scope   string   `toml:"scope"`
 	Width   int      `toml:"width"`
 	Height  int      `toml:"height"`
 	Icon    string   `toml:"icon"`
@@ -139,6 +150,19 @@ type Space struct {
 
 // SpaceKindPopover is the kind of a space that floats as a popover.
 const SpaceKindPopover = "popover"
+
+// SpaceKindTab is the kind of a space that is a permanent tab of one of the
+// two floats: the global one with the scope ScopeGlobal, each project's with
+// ScopeProject.
+const (
+	SpaceKindTab = "tab"
+	ScopeGlobal  = "global"
+	ScopeProject = "project"
+)
+
+// Tab reports whether the space is a permanent tab of a float rather than a
+// space of a tab.
+func (s Space) Tab() bool { return s.Kind == SpaceKindTab }
 
 // Popover reports whether the space is a popover rather than a space tab.
 func (s Space) Popover() bool { return s.Kind == SpaceKindPopover }
@@ -152,12 +176,14 @@ const (
 )
 
 // List is a list the window drops, with rows the plugin sets. Empty is what
-// it says with no rows, and Keys are its keys besides Enter.
+// it says with no rows, and Keys are its keys besides Enter. MarkKey is the
+// key (one of Keys) a click on a row's mark picks the row with.
 type List struct {
-	ID    string    `toml:"id"`
-	Title string    `toml:"title"`
-	Empty string    `toml:"empty"`
-	Keys  []ListKey `toml:"keys"`
+	ID      string    `toml:"id"`
+	Title   string    `toml:"title"`
+	Empty   string    `toml:"empty"`
+	Keys    []ListKey `toml:"keys"`
+	MarkKey string    `toml:"mark_key"`
 }
 
 // ListKey is a key in a dropped list. Stay keeps the list open after it.
@@ -196,8 +222,8 @@ var SettingTypes = []string{"bool", "choice", "number", "text"}
 // Limits on a space.
 const maxSpaceTitle = 20
 
-// Panel is a program docked beside a tab. PerWindow runs it once for each
-// window that docks it, rather than once shared by every window.
+// Panel is a program shown in a float. PerWindow runs it once for each
+// window that opens it, rather than once shared by every window.
 type Panel struct {
 	ID        string   `toml:"id"`
 	Title     string   `toml:"title"`
@@ -282,6 +308,7 @@ var EventPermission = map[string]string{
 	"tab/changed":             "tabs.read",
 	"tab/closed":              "tabs.read",
 	"window/focus":            "tabs.read",
+	"space/shown":             "tabs.read",
 	"claude/state":            "tabs.read",
 	"claude/sessionStart":     "claude.events",
 	"claude/userPromptSubmit": "claude.events",
@@ -504,8 +531,11 @@ func (m *Manifest) checkPanels() error {
 		if p.Dock == "" {
 			p.Dock = "right"
 		}
-		if p.Dock != "right" {
-			return fmt.Errorf("panel %q: dock %q: right is the only place for now", p.ID, p.Dock)
+		if p.Dock != "right" && p.Dock != "below" {
+			return fmt.Errorf("panel %q: dock %q: right or below are the only places for now", p.ID, p.Dock)
+		}
+		if p.Dock == "below" && !p.PerWindow {
+			return fmt.Errorf("panel %q: dock below needs perWindow, as it shows what its window is on", p.ID)
 		}
 		if p.Width == "" {
 			p.Width = "40%"
@@ -553,8 +583,14 @@ func (m *Manifest) checkSpaces() error {
 		if utf8.RuneCountInString(s.Title) > maxSpaceTitle {
 			return fmt.Errorf("space %q: title %q: at most %d characters", s.ID, s.Title, maxSpaceTitle)
 		}
-		if s.Kind != "" && s.Kind != "space" && !s.Popover() {
-			return fmt.Errorf("space %q: kind %q must be \"space\" or \"popover\"", s.ID, s.Kind)
+		if s.Kind != "" && s.Kind != "space" && !s.Popover() && !s.Tab() {
+			return fmt.Errorf("space %q: kind %q must be \"space\", \"popover\" or \"tab\"", s.ID, s.Kind)
+		}
+		if s.Tab() && s.Scope != ScopeGlobal && s.Scope != ScopeProject {
+			return fmt.Errorf("space %q: scope %q: a tab's must be %q or %q", s.ID, s.Scope, ScopeGlobal, ScopeProject)
+		}
+		if !s.Tab() && s.Scope != "" {
+			return fmt.Errorf("space %q: scope is only for a tab", s.ID)
 		}
 		if s.Popover() {
 			if s.Width == 0 || s.Height == 0 {
@@ -601,7 +637,7 @@ func oneSymbol(s string) bool {
 }
 
 func (m *Manifest) checkLists() error {
-	for _, l := range m.Lists {
+	for li, l := range m.Lists {
 		if err := m.checkOwnID("list", l.ID); err != nil {
 			return err
 		}
@@ -609,10 +645,12 @@ func (m *Manifest) checkLists() error {
 			return fmt.Errorf("list %q: title is missing", l.ID)
 		}
 		seen := map[string]bool{}
-		for _, k := range l.Keys {
+		for i, k := range l.Keys {
 			if !keys.ValidName(k.Key) {
 				return fmt.Errorf("list %q: key %q isn't a key name the keys setting accepts", l.ID, k.Key)
 			}
+			k.Key = keys.CanonKey(k.Key)
+			l.Keys[i].Key = k.Key
 			if keys.IsNavKey(k.Key, false) {
 				return fmt.Errorf("list %q: key %q moves through the list or closes it, so a plugin can't have it", l.ID, k.Key)
 			}
@@ -623,6 +661,11 @@ func (m *Manifest) checkLists() error {
 			if k.Label == "" {
 				return fmt.Errorf("list %q: key %q: label is missing", l.ID, k.Key)
 			}
+		}
+		l.MarkKey = keys.CanonKey(l.MarkKey)
+		m.Lists[li].MarkKey = l.MarkKey
+		if l.MarkKey != "" && !seen[l.MarkKey] {
+			return fmt.Errorf("list %q: mark_key %q must be one of the list's keys", l.ID, l.MarkKey)
 		}
 	}
 	return nil
@@ -712,10 +755,10 @@ func (m *Manifest) checkCommands() error {
 }
 
 func (m *Manifest) checkKeys() error {
-	for _, k := range m.Keys {
+	for i, k := range m.Keys {
 		if bar, ok := strings.CutPrefix(k.Key, "bar "); ok {
-			if err := checkBarKey(k.Key, bar); err != nil {
-				return err
+			if !oneKey(bar) {
+				return fmt.Errorf("key %q: after bar give one character, without ctrl, alt or cmd", k.Key)
 			}
 		} else {
 			name, after := strings.CutPrefix(k.Key, "prefix ")
@@ -727,11 +770,13 @@ func (m *Manifest) checkKeys() error {
 					return err
 				}
 			}
+			// As a key press is named, for whatever compares the two.
+			m.Keys[i].Key = strings.TrimSuffix(k.Key, name) + keys.CanonKey(name)
 		}
 		if !m.hasCommand(k.Command) {
 			return fmt.Errorf("key %q: command %q isn't its own", k.Key, k.Command)
 		}
-		if k.Group != "" && !slices.Contains(KeyGroups, k.Group) {
+		if k.Group != "" && !slices.Contains(KeyGroups, k.Group) && !slices.Contains(oldKeyGroups, k.Group) {
 			return fmt.Errorf("key %q: group %q: want one of %s, or leave it out for Plugins", k.Key, k.Group, strings.Join(KeyGroups, ", "))
 		}
 		if err := checkKeyLabel(k.Label); err != nil {
@@ -741,6 +786,7 @@ func (m *Manifest) checkKeys() error {
 			return err
 		}
 	}
+	m.Keys = slices.DeleteFunc(m.Keys, func(k Key) bool { return keys.BarKey(k.Key) })
 	return nil
 }
 
@@ -749,22 +795,10 @@ func (m *Manifest) checkKeys() error {
 var copyTaken = []string{"q", "v", "V", "o", "y", "p", "/", "[", "]", "n", "N", "i"}
 
 // oneKey reports whether k is one printable character other than a space,
-// as a key in the tab bar or copy mode must be.
+// as a key in copy mode must be.
 func oneKey(k string) bool {
 	r := []rune(k)
 	return len(r) == 1 && unicode.IsPrint(r[0]) && !unicode.IsSpace(r[0])
-}
-
-// checkBarKey checks key, "bar " and k: one character the tab bar doesn't
-// use.
-func checkBarKey(key, k string) error {
-	if !oneKey(k) {
-		return fmt.Errorf("key %q: after bar give one character, without ctrl, alt or cmd", key)
-	}
-	if !keys.BarKeyFree(k) {
-		return fmt.Errorf("key %q: the tab bar uses %s itself", key, k)
-	}
-	return nil
 }
 
 func (m *Manifest) checkSelections() error {
@@ -856,7 +890,7 @@ func CheckDirectKey(key string) error {
 	if key == "ctrl+c" {
 		return fmt.Errorf("key %q stops what runs in a tab; a plugin can't have it", key)
 	}
-	parts := strings.Split(key, "+")
+	parts := strings.Split(keys.CanonKey(key), "+")
 	for _, mod := range parts[:len(parts)-1] {
 		if mod == "ctrl" || mod == "alt" || mod == "super" {
 			return nil

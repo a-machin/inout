@@ -325,15 +325,36 @@ func TestCheckRefusesWhatBuildRefuses(t *testing.T) {
 
 func TestReservedForHoldsInOutsOwn(t *testing.T) {
 	res := testReserved(t)
-	for _, c := range []string{"new-tab", "focus-panel", "palette"} {
+	for _, c := range []string{"new-tab", "focus-left", "palette"} {
 		if !res.Commands[c] {
 			t.Errorf("commands lack %s", c)
 		}
 	}
-	if !res.Direct["ctrl+t"] || !res.AfterPrefix["tab"] || !res.AfterPrefix["ctrl+b"] || !res.Tools["whoami"] {
+	if !res.Direct["ctrl+t"] || !res.AfterPrefix["space"] || !res.AfterPrefix["ctrl+b"] || !res.Tools["whoami"] {
 		t.Errorf("%+v", res)
 	}
-	if keys.FocusPanel != "focus-panel" {
+	if keys.FocusLeft != "focus-left" {
 		t.Error("name")
+	}
+}
+
+// InOut's own keys for the notes and Claude's record clash with a plugin's
+// on them, the notes plugin's included: its command has none.
+func TestNotesAndRecordKeysClash(t *testing.T) {
+	command := func(id string, keys ...string) string {
+		out := fmt.Sprintf("\n[[commands]]\nid = %q\ntitle = \"T\"\n", id)
+		for _, k := range keys {
+			out += fmt.Sprintf("\n[[keys]]\nkey = %q\ncommand = %q\n", k, id)
+		}
+		return out
+	}
+	if got := Clashes(manifestFor(t, "notes", 1, command("notes.record")), Catalogue{}, testReserved(t)); len(got) != 0 {
+		t.Errorf("the notes command clashes with no key: %q", got)
+	}
+	for _, k := range []string{"ctrl+shift+e", "prefix e", "ctrl+shift+o"} {
+		other := manifestFor(t, "other", 1, command("other.go", k))
+		if got := Clashes(other, Catalogue{}, testReserved(t)); len(got) != 1 || got[0] != k+" is already InOut's" {
+			t.Errorf("another command on %s: %q", k, got)
+		}
 	}
 }

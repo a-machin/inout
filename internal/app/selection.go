@@ -111,8 +111,12 @@ func (c *copyMode) highlight(row int, line string, t theme.Theme) string {
 
 // termMouse handles a press, drag and release of the left button in the
 // tab's terminal: a drag in the tab area selects, and letting go copies. A
-// press starts copy mode; a click that selects nothing ends it again.
+// press starts copy mode; a click that selects nothing ends it again. A
+// press on a program that tracks the mouse is the program's instead.
 func (m *Model) termMouse(msg tea.MouseMsg) {
+	if c, ok := msg.(tea.MouseClickMsg); ok && m.pressProgram(c) {
+		return
+	}
 	e := msg.Mouse()
 	if e.Button != tea.MouseLeft && !(m.copy != nil && m.copy.dragging) {
 		return
@@ -213,6 +217,15 @@ func (m *Model) sourceOf(id string) string {
 	return ""
 }
 
+// runningCommand is the whole command a tab runs, or "" when nothing runs
+// in it (an idle shell) or the server hasn't said.
+func runningCommand(tab protocol.TabInfo) string {
+	if !tab.Running {
+		return ""
+	}
+	return cleanWhole(tab.Command)
+}
+
 // takeJob takes job's region and leaves copy mode. Rows on the frozen
 // screen are taken straight away; history rows are asked for first.
 func (m *Model) takeJob(job *copyJob) {
@@ -253,6 +266,7 @@ func (m *Model) finishTake(job *copyJob, text string) {
 		m.pinText(job.owner, text)
 		return
 	case takeCommand:
+		m.asksForJump()
 		m.send(protocol.Message{Type: protocol.TypeCommand, Name: job.command, Tab: job.owner, Text: text, Source: job.source})
 		return
 	}

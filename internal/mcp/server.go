@@ -9,6 +9,7 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -55,11 +56,18 @@ func Run(ctx context.Context, env func(string) string) error {
 	return err
 }
 
+// sessionNotesAbout is session_notes' description: the tool has to say what
+// counts as a note, as Claude Code can cut long server instructions.
+const sessionNotesAbout = "Puts up to 5 short notes in your session's summary in the user's window: what they need to know about this session and can't see elsewhere, such as a choice you made that they may want to change, something you left out on purpose, a risk, or what to check first. Each call replaces the whole list, so send every note that's still true; an empty list clears them. Not for progress, what you're doing now, your plan, links or questions: those have their own places. Main session only, not a subagent."
+
 // The tools' arguments. A field marked omitempty may be left out.
 type (
 	noArgs   struct{}
 	flagArgs struct {
 		Text string `json:"text" jsonschema:"one short line saying what you're stuck on"`
+	}
+	sessionNotesArgs struct {
+		Notes []string `json:"notes" jsonschema:"every note that's still true, at most 5 of up to 160 characters each; an empty list clears them"`
 	}
 	offerArgs struct {
 		Path string `json:"path" jsonschema:"the file to offer"`
@@ -109,8 +117,30 @@ type (
 		Since     string `json:"since,omitempty" jsonschema:"only posts after this post id"`
 		Affecting string `json:"affecting,omitempty" jsonschema:"only posts that affect this key"`
 	}
+	boardAddArgs struct {
+		Title  string `json:"title" jsonschema:"one line saying what it is"`
+		Notes  string `json:"notes,omitempty" jsonschema:"a few lines of detail"`
+		Column string `json:"column,omitempty" jsonschema:"todo (default), doing or done"`
+	}
+	boardListArgs struct {
+		Search string `json:"search,omitempty" jsonschema:"only cards with all these words in them"`
+		Column string `json:"column,omitempty" jsonschema:"todo, doing or done"`
+	}
+	// boardUpdateArgs leaves out what's empty, so a move alone doesn't blank
+	// the title or notes, and an unset take doesn't clear who is on the card.
+	boardUpdateArgs struct {
+		ID     string `json:"id" jsonschema:"the card's id, such as b12"`
+		Column string `json:"column,omitempty" jsonschema:"move it to todo, doing or done"`
+		Title  string `json:"title,omitempty" jsonschema:"a new title"`
+		Notes  string `json:"notes,omitempty" jsonschema:"new notes, in place of the old ones: include what should stay"`
+		Take   bool   `json:"take,omitempty" jsonschema:"put yourself on it"`
+	}
 	projectStatusArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
+	}
+	projectSetRepoArgs struct {
+		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
+		Repo    string `json:"repo" jsonschema:"the repo's name, such as control-plane, or the full path of a folder in it; empty to go back to InOut's guess"`
 	}
 	projectCreateArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"an existing project's id to carry on in instead of making a new one: its folder and forum carry over, it comes back if archived, and a main agent still open there goes under the new one"`
@@ -166,6 +196,14 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "list", nil })
 	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user.",
 		func(a flagArgs) (string, any) { return "look", a })
+	add(m, s, "session_notes", sessionNotesAbout,
+		func(a sessionNotesArgs) (string, any) {
+			if a.Notes == nil {
+				a.Notes = []string{} // an empty list, not null
+			}
+			return "session-notes", a
+		})
+	s.addSideTools(m)
 	add(m, s, "new_tab", "Opens a Claude, shell or command tab in a folder (with a first prompt for Claude), optionally in a group you name, without moving the user's focus.",
 		func(a newTabArgs) (string, any) {
 			if a.Kind == "" {
@@ -199,12 +237,26 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
 	add(m, s, "forum_read", "This project's forum posts, oldest first: all of them, those after a post id, or those affecting a key.",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
+	add(m, s, "board_add", "Adds a card to this project's board, for an idea or task that isn't being done now, and gives its id.",
+		func(a boardAddArgs) (string, any) { return "board-add", a })
+	add(m, s, "board_list", "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word.",
+		func(a boardListArgs) (string, any) { return "board-list", a })
+	add(m, s, "board_update", "Moves, edits or takes a card on this project's board.",
+		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
 	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user and whether it is archived.",
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
+	add(m, s, "project_set_repo", "The harness, or a project's main agent for its own: sets which git repo a project belongs in, when the user says which, and gives the repo's folder.",
+		func(a projectSetRepoArgs) (string, any) {
+			// A relative path is made full here, as the server isn't in this folder.
+			if strings.Contains(a.Repo, "/") {
+				a.Repo = absolute(a.Repo)
+			}
+			return "project-set-repo", a
+		})
 	add(m, s, "project_create", "The harness only: makes a project, or carries on in an existing one, and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {

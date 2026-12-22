@@ -93,6 +93,9 @@ func (c *client) watch(m protocol.Message) bool {
 	if cur := claudeSession(rec); cur != "" && cur != a.Session {
 		return refuse(notCurrent(a.Session, m.Caller))
 	}
+	// A float's own shell watches as itself, so it never replaces its main
+	// agent's watcher. Nothing is queued for it, but refusing it would have
+	// it try again for as long as its Claude runs.
 	tab := m.Caller
 	if rec.FloatOf != "" {
 		tab = rec.FloatOf

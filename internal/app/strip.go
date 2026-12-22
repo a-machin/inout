@@ -1,7 +1,6 @@
 package app
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -11,152 +10,243 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 )
 
-// strip is the bottom row: what the app is waiting for, or the short hint
-// of the prefix and the direct keys.
+// stripTextWidth is the most columns one plugin's strip text takes.
+const stripTextWidth = 40
+
+// strip is the bottom row: what the app is waiting for, or the notice, the
+// hints and what's waiting on A (barParts).
 func (m *Model) strip() string {
-	t := m.theme
-	keyStyle := lipgloss.NewStyle().Foreground(t.Accent)
-	muted := lipgloss.NewStyle().Foreground(t.Muted)
-	text := lipgloss.NewStyle().Foreground(t.Text)
-	mode := lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
-	hints := func(pairs [][2]string) string {
-		var parts []string
-		for _, p := range pairs {
-			parts = append(parts, keyStyle.Render(p[0])+" "+muted.Render(p[1]))
-		}
-		return strings.Join(parts, "  ")
+	left, counts := m.barContent()
+	if counts.atRight {
+		left += "  " + counts.text
 	}
-	switch {
-	case m.link == linkReconnecting:
-		return text.Render("Reconnecting…")
-	case m.link == linkUnreachable:
-		return text.Render("Couldn't reach the InOut server. q to quit.")
-	}
-	switch m.mode {
-	case modeCopy:
-		return m.copyStrip(text, muted, hints)
-	case modeRename:
-		s := mode.Render("Rename") + " " + text.Render(m.input.Value())
-		if m.set.Vim && m.input.Normal() {
-			s += "  " + muted.Render("normal")
-		}
-		return s
-	case modeHelp:
-		return m.helpStrip(mode, muted, text, hints)
-	case modeHome:
-		return m.homeStrip(mode, muted, text, hints)
-	case modePalette:
-		move := "ctrl+j/k"
-		if m.set.Vim && m.palette.input.Normal() {
-			move = "j/k"
-		}
-		return mode.Render("Palette") + "  " + hints([][2]string{
-			{move, "move"}, {"tab", "section"}, {"enter", "go"}, {"esc", "close"},
-		})
-	case modeOffer:
-		if m.offer.asked {
-			return mode.Render("Found") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n", "don't open"}, {"esc", "back"}})
-		}
-		return mode.Render("Offer") + "  " + hints([][2]string{{"v", "view"}, {"e", "edit"}, {"y", "copy path"}, {"n/esc", "don't open"}})
-	case modePluginPopup:
-		return mode.Render("Popup") + "  " + hints([][2]string{{"enter", "pick"}, {"↑/↓", "move"}, {"esc", "close"}})
-	case modeFound:
-		numbers := "1-" + strconv.Itoa(min(len(m.found.items), 9))
-		if len(m.found.items) == 10 {
-			numbers += ", 0"
-		}
-		return mode.Render("Found") + "  " + hints([][2]string{{numbers, "pick"}, {"esc", "back"}})
-	case modeCommand:
-		return mode.Render("Command") + "  " + hints([][2]string{{"y", "copy"}, {"c/esc", "close"}})
-	case modeTabBar:
-		move, moveTab := "↑/↓", "K/J"
-		if m.set.Vim {
-			move, moveTab = "j/k/h/l", "K/J/H/L"
-		}
-		keys := [][2]string{
-			{move, "move"}, {"enter", "open"}, {"x", "close"}, {"r", "rename"},
-			{moveTab, "move tab"}, {"f", "found"}, {"c", "command"}, {"1-9", "open"}, {"q/esc", "back"},
-		}
-		if !m.barOnTab() {
-			// The Back row or a project's row: only these act on it.
-			return mode.Render("Tab bar") + "  " + hints([][2]string{{move, "move"}, {"enter", "show"}, {"1-9", "open"}, {"q/esc", "back"}})
-		}
-		if m.foldRoom() > 0 {
-			fold := "-/+"
-			if m.set.Vim {
-				fold = "za -/+"
-			}
-			// In place of c, the whole command, which the popup's keys list
-			// on a tab running one, so q/esc still fits at 120 columns.
-			keys = slices.Insert(slices.Delete(keys, 6, 7), 5, [2]string{fold, "fold"})
-		}
-		return mode.Render("Tab bar") + "  " + hints(keys)
-	}
-	if m.mode == modeTab && m.scrolledBack() {
-		return text.Render(m.scrollHint())
-	}
-	// With keyHints off the tab's own hints go; the prefix's line stays, as
-	// A has asked for it by pressing the prefix.
-	showHints := m.set.KeyHints || m.mode == modePrefix
-	s := ""
-	if showHints {
-		prefix := keyStyle.Render(m.keymap.Prefix())
-		if m.mode == modePrefix {
-			// The prefix lit in the popup's border colour, so the popup above
-			// reads as coming from it.
-			prefix = lipgloss.NewStyle().Background(t.Accent).Foreground(t.Raised).Bold(true).Render(" " + m.keymap.Prefix() + " ")
-		}
-		s = prefix + " " + muted.Render("commands")
-		chip := lipgloss.NewStyle().Background(t.Raised).Foreground(t.Accent).Bold(true)
-		sep := muted.Render(" │ ")
-		// The untitled group (help) goes first, next to the prefix, so a narrow
-		// window cuts off a group's last key rather than how to get help.
-		groups := m.keymap.HintGroups()
-		if n := len(groups); n > 0 && groups[n-1].Title == "" {
-			groups = append(groups[n-1:], groups[:n-1]...)
-		}
-		for _, g := range groups {
-			var pairs [][2]string
-			for _, h := range g.Hints {
-				pairs = append(pairs, [2]string{shortKey(h.Key), h.Label})
-			}
-			s += sep
-			if g.Title != "" {
-				s += chip.Render(" "+g.Title+" ") + " "
-			}
-			s += hints(pairs)
-		}
-	}
-	if extra := m.stripText(); extra != "" {
-		s = extra + "  " + s
-	}
-	if m.notice != "" {
-		s = text.Render(m.notice) + "  " + s
-	}
-	if n := m.waiting(); n > 0 {
-		count := lipgloss.NewStyle().Foreground(t.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
-		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && showHints {
-			count += " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("next")
-		}
-		s = count + "  " + s
-	}
-	// With no top bar, where A is goes at the strip's left end.
-	if m.topRows() == 0 {
-		if crumb := m.crumb(lipgloss.NewStyle()); crumb != "" {
-			s = crumb + "  " + s
-		}
-	}
-	return strings.TrimRight(s, " ")
+	return strings.TrimSpace(left)
 }
 
-// stripText is the focused tab's plugin strip text, each cut to
-// stripTextWidth columns with "…", joined with " · ".
-func (m *Model) stripText() string {
-	tab, i := m.focusedTab()
-	if i < 0 {
+// barContent is the bar's left side and its counts, which end that side
+// except the prompt for a blocked session, kept at the far right.
+func (m *Model) barContent() (left string, counts barCount) {
+	if text, ok := m.barText(); ok {
+		return lipgloss.NewStyle().Foreground(m.theme.Text).Render(text), barCount{}
+	}
+	lead, hints, counts := m.barParts()
+	left = lead + m.drawHints(hints)
+	if counts.atRight {
+		return left, counts
+	}
+	if left != "" && counts.text != "" {
+		left += "  "
+	}
+	return left + counts.text, counts
+}
+
+// barText is what the bottom bar says in place of its hints, if anything:
+// that the server is unreachable, or how far the tab that has the keys is
+// scrolled back. A popover's hints stay, as they say how it closes.
+func (m *Model) barText() (string, bool) {
+	switch {
+	case m.link == linkReconnecting:
+		return "Reconnecting…", true
+	case m.link == linkUnreachable:
+		return "Couldn't reach the InOut server. q to quit.", true
+	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
+		return m.scrolledText() + " · any key returns", true
+	}
+	return "", false
+}
+
+// terminalKeys reports whether A's keys go to a terminal: the open session's,
+// or the one in a float.
+func (m *Model) terminalKeys() bool {
+	if m.shell.float != nil {
+		return m.openTabFloat() != nil
+	}
+	return m.blockAt(m.shell.focus) == nil
+}
+
+// barScrolled is how far the tab on screen is scrolled back, for the bottom
+// bar to say before the hints: while a block or a popover has the keys, "" for
+// no other time. The side view has the room for its hints, as the title of the
+// session beside it says so.
+func (m *Model) barScrolled() string {
+	if m.mode != modeTab || !m.scrolledBack() || m.inSide() || m.sideCovers() || m.popover() == nil && (m.shell.float != nil || m.terminalKeys()) {
 		return ""
 	}
-	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	return lipgloss.NewStyle().Foreground(m.theme.Muted).Render(m.scrolledText())
+}
+
+// barToItself reports whether the bottom bar has no badges or counts now: it
+// has a text in place of its hints, or a mode that takes the whole bar.
+func (m *Model) barToItself() bool {
+	switch m.mode {
+	case modeCopy, modeRename, modeOffer, modePluginPopup:
+		return true
+	}
+	_, ok := m.barText()
+	return ok
+}
+
+// barLead is what the bottom bar says before its hints, and the gap to them:
+// the notice, then what mode it's in, where that has a name or a text of its
+// own. The line about the prefix shows with keyHints off too, as A has just
+// pressed it.
+func (m *Model) barLead() (text, gap string) {
+	t := m.theme
+	plain := lipgloss.NewStyle().Foreground(t.Text)
+	muted := lipgloss.NewStyle().Foreground(t.Muted)
+	mode := lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
+	if m.mode == modeRename {
+		shown, tag, _ := m.barField(m.input, renamePrefixWidth)
+		return mode.Render("Rename") + " " + plain.Render(shown) + muted.Render(tag), "  "
+	}
+	if m.mode == modeCopy && m.copy.search != nil {
+		shown, tag, _ := m.barField(m.copy.search, 1)
+		return plain.Render("/"+shown) + muted.Render(tag), "  "
+	}
+	var parts []string
+	if notice := m.barNotice(); notice != "" {
+		parts = append(parts, plain.Render(notice))
+	}
+	gap = "  "
+	switch m.mode {
+	case modePrefix:
+		// The popup above lists the keys; the bar says what is happening.
+		parts = append(parts, muted.Render("prefix › waiting for a key"))
+		gap = muted.Render(hintSep)
+	case modeCopy:
+		s := lipgloss.NewStyle().Foreground(t.Background).Background(t.CopyBadge).Bold(true).Render(" COPY ")
+		if back := m.copy.base - m.viewTop(); back > 0 {
+			s += " " + muted.Render("↑ "+strconv.Itoa(back))
+		}
+		parts = append(parts, s)
+	case modeOffer:
+		parts = append(parts, mode.Render("Offer"))
+	case modePluginPopup:
+		parts = append(parts, mode.Render("Popup"))
+	}
+	return strings.Join(parts, "  "), gap
+}
+
+// barFieldMin is the fewest columns a field in the bottom bar has before its
+// "normal" goes to make room.
+const barFieldMin = 12
+
+// barField is the part of field in's text the bottom bar has room for, after
+// its first before columns and with the hints after it, the tag that says
+// it's in vim's normal mode ("" for not, or no room) and where the cursor is
+// in the text.
+func (m *Model) barField(in *Input, before int) (shown, tag string, cursor int) {
+	hints, _ := m.modeHints()
+	room := m.shellLayout().Bar.W - before - 2 - hintsWidth(hints)
+	if t := "  normal"; m.set.Vim && in.Normal() && room-len(t) >= barFieldMin {
+		tag = t
+		room -= len(t)
+	}
+	shown, cursor = settingsInputView(in, max(room, 1))
+	return shown, tag, cursor
+}
+
+// barCount is what the bar says is waiting. spans are its buttons, x within
+// text; atRight puts it at the bar's far right.
+type barCount struct {
+	text    string
+	spans   []barSpan
+	atRight bool
+}
+
+// add puts a button reading s after what's there.
+func (c *barCount) add(s string, span barSpan) {
+	if s == "" {
+		return
+	}
+	if c.text != "" {
+		c.text += "  "
+	}
+	span.x, span.w = ansi.StringWidth(c.text), ansi.StringWidth(s)
+	c.text += s
+	c.spans = append(c.spans, span)
+}
+
+// barCounts is how many tabs and decisions are waiting, at any width, each
+// with the key that goes to it while that key works.
+func (m *Model) barCounts(room int) barCount {
+	var out barCount
+	if m.barToItself() {
+		return out
+	}
+	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	_, own := m.modeHints()
+	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
+	here := m.Selection().Tab
+	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
+	if !own && !m.popupMode() && !m.notesShowing() && m.shownToast() == nil {
+		left := room
+		if decisions != "" {
+			left -= ansi.StringWidth(decisions) + 2
+		}
+		if prompt := m.decisionPrompt(here, left, keysShown); prompt != "" {
+			out.atRight = true
+			out.add(prompt, barSpan{jump: true})
+			out.add(decisions, barSpan{cmd: command})
+			return out
+		}
+	}
+	waiting := m.waiting()
+	if tab, ok := m.tabInfo(here); ok && decisionBlocked(tab) && len(tab.Attention) == 1 && tab.State != "needs_you" {
+		waiting-- // the only reason to jump here is already visible
+	}
+	if n := waiting; n > 0 {
+		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
+		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
+			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render("next")
+		}
+		out.add(count, barSpan{jump: true})
+	}
+	out.add(decisions, barSpan{cmd: command})
+	return out
+}
+
+// decisionPrompt names one blocked session, or counts them. The key and the click both follow the usual queue.
+func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
+	blocked, name := 0, ""
+	for _, t := range m.allTabs {
+		if t.ID == here || !t.NeedsAttention() {
+			continue
+		}
+		if decisionBlocked(t) {
+			blocked++
+			name = tabLabel(t)
+		}
+	}
+	if blocked == 0 {
+		return ""
+	}
+	text := "◆ " + strconv.Itoa(blocked) + " waiting"
+	verb := "next"
+	if blocked == 1 {
+		verb = "go there"
+	}
+	key := ""
+	if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
+		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+		key = muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Accent).Render(shortKey(k)) + muted.Render(" "+verb)
+	}
+	if nameRoom := room - ansi.StringWidth("◆  asks you"+key); blocked == 1 && nameRoom >= 5 && name != "" {
+		text = "◆ " + ansi.Truncate(name, min(nameRoom, 42), "…") + " asks you"
+	}
+	if ansi.StringWidth(text+key) > room {
+		key = ""
+	}
+	return lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(text) + key
+}
+
+// stripBadges are the focused tab's plugin strip decorations, each cut to
+// stripTextWidth columns with "…" and drawn in its plugin's colour.
+func (m *Model) stripBadges() []string {
+	tab, i := m.focusedTab()
+	if i < 0 {
+		return nil
+	}
 	var parts []string
 	for _, d := range tab.Decorations {
 		if d.Slot != "strip" {
@@ -168,56 +258,18 @@ func (m *Model) stripText() string {
 		}
 		parts = append(parts, lipgloss.NewStyle().Foreground(m.decorationColour(d.Style)).Render(text))
 	}
-	return strings.Join(parts, muted.Render(" · "))
+	return parts
 }
 
 // waiting is how many tabs are waiting on A: their Claude needs them, or
-// lit the tab up.
-func (m *Model) waiting() int {
-	n := 0
-	for _, tab := range m.allTabs {
-		if tab.State == "needs_you" || tab.Look != "" {
-			n++
-		}
-	}
-	return n
-}
+// lit the tab up, the floats' shells among them.
+func (m *Model) waiting() int { return len(m.waitingOrder()) }
 
 // renamePrefixWidth is where the rename text starts in the strip, for the cursor.
 const renamePrefixWidth = len("Rename ")
 
-// copyStrip is the strip in copy mode: the search being typed, or a COPY
-// badge and the keys.
-func (m *Model) copyStrip(text, muted lipgloss.Style, hints func([][2]string) string) string {
-	c := m.copy
-	if c.search != nil {
-		return text.Render("/" + c.search.Value())
-	}
-	pairs := [][2]string{
-		{"hjkl w b e f {}", "move"}, {"v V ctrl+v", "select"}, {"y", "copy"}, {"p", "pin"},
-		{"/ n N", "search"}, {"q", "leave"},
-	}
-	if !m.set.Vim {
-		pairs = [][2]string{
-			{"arrows", "move"}, {"shift+arrows", "select"}, {"enter", "copy"}, {"p", "pin"},
-			{"/", "search"}, {"esc", "leave"},
-		}
-	}
-	// The plugins' selection keys, after pin, as copy mode's own.
-	pairs = slices.Insert(pairs, 4, m.selectionHints()...)
-	s := lipgloss.NewStyle().Foreground(m.theme.Background).Background(m.theme.CopyBadge).Bold(true).Render(" COPY ")
-	if back := m.copy.base - m.viewTop(); back > 0 {
-		s += " " + muted.Render("↑ "+strconv.Itoa(back))
-	}
-	s += "  " + hints(pairs)
-	if m.notice != "" {
-		s = text.Render(m.notice) + "  " + s
-	}
-	return s
-}
-
 // shortKey writes a key the short way the strip uses: ^ for ctrl, ⌥ for
-// alt and ⇧ for shift, in the Mac's order, so ctrl+shift+n/p is ^⇧n/p.
+// alt, ⇧ for shift and ⌘ for super, in the Mac's order, so ctrl+shift+n/p is ^⇧n/p.
 func shortKey(k string) string {
 	parts := strings.Split(k, "+")
 	if len(parts) < 2 || parts[len(parts)-1] == "" {
@@ -228,7 +280,7 @@ func shortKey(k string) string {
 		has[p] = true
 	}
 	out := ""
-	for _, mod := range []struct{ name, sign string }{{"ctrl", "^"}, {"alt", "⌥"}, {"shift", "⇧"}} {
+	for _, mod := range []struct{ name, sign string }{{"ctrl", "^"}, {"alt", "⌥"}, {"shift", "⇧"}, {"super", "⌘"}} {
 		if has[mod.name] {
 			out += mod.sign
 			delete(has, mod.name)
@@ -240,19 +292,82 @@ func shortKey(k string) string {
 	return out + parts[len(parts)-1]
 }
 
-// appLabel is the app's name, muted at the right end of the strip.
+// appLabel is the app's name: at the right of column 1's foot, and at
+// the right end of the bottom bar while the columns are hidden.
 const appLabel = "InOut Term"
 
-// stripRow is the strip as drawn, m.w wide, with the app's name at the
-// right end when there's room for it after the strip's own text and two
-// spaces; otherwise it's left out.
+// stripRow is the bottom bar as drawn (barRow).
 func (m *Model) stripRow() string {
-	s := m.strip()
+	row, _ := m.barRow()
+	return row
+}
+
+// barSpan locates a clickable badge or the attention prompt in the bar.
+type barSpan struct {
+	x, w int
+	cmd  string
+	jump bool
+}
+
+// barRow is the bottom bar as drawn, the shell's Bar wide, and where each
+// plugin badge in it is, so a click finds the badge drawn there: strip's
+// text at the left and, unless the bar is the mode's to itself, the plugin
+// badges at the right in whatever room is left, two spaces clear of the text
+// (badgesFitting cuts them from the left). While the columns are hidden
+// (the bar spans the window) the app's name goes at the right end, after
+// the badges, which give way before it does. Both go before any hint does.
+func (m *Model) barRow() (string, []barSpan) {
+	sh := m.shellLayout()
+	s, counts := m.barContent()
+	w := sh.Bar.W
 	used := ansi.StringWidth(s)
-	label := ansi.StringWidth(appLabel)
-	if used+2+label > m.w {
-		return fit(s, m.w)
+	cut := m.hintsCut()
+	room, label := w-used-2, ""
+	var spans []barSpan
+	at := func(x int) {
+		for _, sp := range counts.spans {
+			sp.x += x
+			spans = append(spans, sp)
+		}
 	}
-	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	return s + strings.Repeat(" ", m.w-used-label) + muted.Render(appLabel)
+	if counts.atRight {
+		pw := ansi.StringWidth(counts.text)
+		at(w - pw)
+		label, room = counts.text, room-pw-2
+	} else if !sh.Columns() && ansi.StringWidth(appLabel) <= room && !cut {
+		label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel)
+		room -= ansi.StringWidth(appLabel) + 2
+	}
+	if !counts.atRight {
+		at(used - ansi.StringWidth(counts.text))
+	}
+	right, badges := "", []barBadge(nil)
+	if room > 0 && !m.barToItself() && !cut {
+		right, badges = m.badgesFitting(room)
+	}
+	if right != "" && label != "" {
+		right += "  "
+	}
+	right += label
+	if right == "" {
+		return fit(s, w), spans
+	}
+	x := w - ansi.StringWidth(right)
+	for _, b := range badges {
+		bw := ansi.StringWidth(b.text)
+		spans = append(spans, barSpan{x: x, w: bw, cmd: b.cmd})
+		x += bw + ansi.StringWidth(hintSep)
+	}
+	return s + strings.Repeat(" ", w-used-ansi.StringWidth(right)) + right, spans
+}
+
+// terminalHints are the bottom bar's buttons while the terminal has focus:
+// the prefix, the palette and help, each shown as its key is bound. The bar is
+// short of room, so the palette has the first of its keys and never cmd+k.
+func (m *Model) terminalHints() []Hint {
+	return []Hint{
+		{Key: shortKey(m.keymap.Prefix()), Label: "prefix", Press: m.keymap.Prefix(), Anywhere: true},
+		{Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette, Anywhere: true},
+		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help, Anywhere: true},
+	}
 }

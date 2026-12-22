@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -93,8 +95,10 @@ func TestPinTooBig(t *testing.T) {
 	}
 }
 
-func TestPinFromFloatGoesToOwner(t *testing.T) {
-	h := start(t, testSettings(t), 120, 32, threeTabs)
+// Text pinned from a shell in a float goes to the session under it, whose
+// pins list A then sees.
+func TestPinFromFloatGoesToTheSession(t *testing.T) {
+	h := scratchWindow(t, testSettings(t), 120, 32)
 	openFloat(t, h)
 	h.server(screenOf("a", 29, map[int]string{0: "main-line"}))
 	h.server(screenOf("fa", 21, map[int]string{0: "float-line"}))
@@ -274,24 +278,6 @@ func TestPinsListNoCopiedRowWhenCopyFailed(t *testing.T) {
 	}
 }
 
-// Copying a command with y in the command box replaces the mouse copy, so
-// the list no longer offers to pin the older text.
-func TestPinsListCopiedRowGoesAfterCommandCopy(t *testing.T) {
-	tabs := append([]protocol.TabInfo(nil), threeTabs...)
-	tabs[0].Command, tabs[0].Running = "sleep 30", true
-	h := start(t, testSettings(t), 120, testWinH, tabs)
-	h.fill(screenRows("abcdef", "ghijkl"), protocol.Cursor{})
-	h.mouseCopy()
-	h.press("ctrl+shift+b", "home", "c", "y", "esc")
-	if len(h.copied) != 2 || h.copied[1] != "sleep 30" {
-		t.Fatalf("copied %q, want the mouse copy then sleep 30", h.copied)
-	}
-	h.press("ctrl+b", "P")
-	if p := h.plain(); strings.Contains(p, "Pin what you just copied") {
-		t.Fatalf("the mouse copy is still offered after copying a command:\n%s", p)
-	}
-}
-
 func TestPinsEnterOpens(t *testing.T) {
 	h := pinsHarness(t)
 	h.srv.take()
@@ -300,25 +286,24 @@ func TestPinsEnterOpens(t *testing.T) {
 	if n.FloatOf != "a" || n.Pin != "p1" {
 		t.Fatalf("enter sent %+v, want new with floatOf a and pin p1", n)
 	}
-	if h.m.mode != modeTab || !h.m.floatShown {
-		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, h.m.floatShown)
+	if h.m.mode != modeTab || !shellUp(h) {
+		t.Fatalf("after enter: mode %v, float shown %v", h.m.mode, shellUp(h))
 	}
-	float := floatOf("fa", "a", 3)
-	float.Pin, float.Kind, float.Name = "p1", "command", "older pin"
+	float := pinOf("fa", "a", "p1", "older pin", 3)
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(pinTabs(h.m.tabs[0].Pins...), float)})
-	if got := h.m.shownFloat(); got != "fa" {
-		t.Fatalf("the space shows %q, want the pin's float", got)
+	if got := shellShows(h); got != "fa" {
+		t.Fatalf("the float shows %q, want the pin", got)
 	}
-	if !strings.Contains(h.plain(), "📌") {
-		t.Fatalf("the space row has no pin:\n%s", h.plain())
+	if !strings.Contains(h.plain(), "Global › older pin") {
+		t.Fatalf("the float isn't titled with the pin:\n%s", h.plain())
 	}
 	// Opening it again shows it, asking for nothing.
-	h.press(`ctrl+\`)
+	h.shells()
 	h.press("ctrl+b", "P", "j")
 	h.srv.take()
 	h.press("enter")
 	h.srv.none(t, protocol.TypeNew)
-	if got := h.m.shownFloat(); !h.m.floatShown || got != "fa" {
+	if got := shellShows(h); !shellUp(h) || got != "fa" {
 		t.Fatalf("opening it again shows %q", got)
 	}
 }
@@ -354,7 +339,7 @@ func TestPinsClick(t *testing.T) {
 	if n := h.srv.last(t, protocol.TypeNew); n.Pin != "p1" {
 		t.Fatalf("the click sent %+v", n)
 	}
-	h.press(`ctrl+\`)
+	h.shells()
 	h.press("ctrl+b", "P")
 	h.clicked(0, 0)
 	if h.m.mode != modeTab {
@@ -363,33 +348,33 @@ func TestPinsClick(t *testing.T) {
 }
 
 // A pin opened on an empty space that the server refuses hides the space
-// again, so typing goes to the tab rather than nowhere.
+// again, so typing goes to the tab rather than nowhere, once A has paused.
 func TestPinsRefusedOpenHidesEmptySpace(t *testing.T) {
 	h := pinsHarness(t)
 	h.srv.take()
 	h.press("j", "enter")
 	n := h.srv.last(t, protocol.TypeNew)
 	h.server(protocol.Message{Type: protocol.TypeError, ID: n.ID, Text: "no view program is set to show a pin"})
-	if h.m.floatShown {
+	if shellUp(h) {
 		t.Fatal("the refused pin left the empty space showing")
 	}
-	h.srv.take()
+	wantKeyTo(t, h, "at once, as if typing", "")
+	h.rests()
 	h.press("x")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "a" {
 		t.Fatalf("a key went to %q, want the main tab a", k.Tab)
 	}
 }
 
-// The pins list's footer names j/k only when vim keys are on.
-func TestPinsFooterShowsTheKeysThatWork(t *testing.T) {
+// The pins list's hints name j/k only when vim keys are on.
+func TestPinsHintsShowTheKeysThatWork(t *testing.T) {
 	for vim, want := range map[bool]string{true: "j/k move", false: "↑/↓ move"} {
 		s := testSettings(t)
 		s.Vim = vim
 		h := start(t, s, 120, 32, pinTabs(protocol.PinInfo{ID: "p1", First: "a pin", Lines: 1, At: 1}))
 		h.press("ctrl+b", "P")
-		rows := pinRows(t, h)
-		if !strings.Contains(rows[len(rows)-1], want) {
-			t.Errorf("vim %v: footer %q, want %q", vim, rows[len(rows)-1], want)
+		if got := barText(h); !strings.Contains(got, want) {
+			t.Errorf("vim %v: the hints are %q, want %q", vim, got, want)
 		}
 	}
 }
@@ -407,5 +392,43 @@ func TestPinnedCountIgnoresBlankEnds(t *testing.T) {
 		if h.m.notice != want {
 			t.Errorf("pinning %q says %q, want %q", text, h.m.notice, want)
 		}
+	}
+}
+
+// A pin made while the list shows doesn't move the highlight to another, so d
+// deletes the one A is on.
+func TestPinsDeleteAfterANewPin(t *testing.T) {
+	h := pinsHarness(t)
+	h.press("j") // on p1
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: pinTabs(
+		protocol.PinInfo{ID: "p1", First: "older pin", Lines: 1},
+		protocol.PinInfo{ID: "p2", First: "newer pin", Lines: 3},
+		protocol.PinInfo{ID: "p3", First: "brand new", Lines: 1},
+	)})
+	h.srv.take()
+	h.press("d")
+	if got := h.srv.last(t, protocol.TypeUnpin); got.Tab != "a" || got.Pin != "p1" {
+		t.Errorf("unpinned %q of %q, want p1 of a", got.Pin, got.Tab)
+	}
+}
+
+// The list is one tab's: it closes when the window leaves that tab.
+func TestPinsCloseWhenTheirTabGoes(t *testing.T) {
+	h := pinsHarness(t)
+	tabs := slices.Clone(threeTabs[1:])
+	tabs[0].Pins = []protocol.PinInfo{{ID: "q1", First: "b pin", Lines: 1}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
+	if h.m.pins != nil || h.m.mode == modePins {
+		t.Errorf("the list still shows, mode %v on %q", h.m.mode, h.m.focused)
+	}
+}
+
+// A float is in front, so the pins of the session behind it don't open over it.
+func TestPinsDoesNothingOverAFloat(t *testing.T) {
+	h := scratchWindow(t, testSettings(t), 120, 32)
+	openFloat(t, h)
+	h.m.do(keys.Pins)
+	if h.m.pins != nil || h.m.mode == modePins {
+		t.Error("pins opened over the float")
 	}
 }

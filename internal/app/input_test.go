@@ -143,6 +143,33 @@ func TestInputVimNormalLettersAreNotTyped(t *testing.T) {
 func TestInputPaste(t *testing.T) {
 	in := NewInput("ac", false)
 	press(in, "left")
-	in.Insert("b\nb")
-	check(t, in, "abbc", 3) // one line: the newline is dropped
+	in.Insert("b\r\nb\n")
+	check(t, in, "ab bc", 4) // one line: the newline is a space
+}
+
+// Cmd and Option keys edit as in the shared text box, Cmd however the
+// terminal names it; in normal mode they do nothing.
+func TestInputCmdAndOptionKeys(t *testing.T) {
+	for _, cmd := range []string{"super", "meta"} {
+		in := NewInput("one SD-616  end", false)
+		press(in, cmd+"+left")
+		check(t, in, "one SD-616  end", 0)
+		press(in, "alt+right", "alt+right")
+		check(t, in, "one SD-616  end", 10)
+		press(in, cmd+"+right")
+		check(t, in, "one SD-616  end", 15)
+		press(in, "alt+left", "alt+left")
+		check(t, in, "one SD-616  end", 4)
+		press(in, "alt+f", "alt+backspace")
+		check(t, in, "one   end", 4)
+		press(in, cmd+"+backspace")
+		check(t, in, "  end", 0)
+		press(in, "alt+b", "alt+backspace")
+		check(t, in, "  end", 0)
+	}
+	in := NewInput("one two", true)
+	press(in, "esc", "alt+backspace", "super+backspace", "alt+left")
+	check(t, in, "one two", 6)
+	press(in, "i", "alt+backspace", "esc", "u")
+	check(t, in, "one two", 6)
 }

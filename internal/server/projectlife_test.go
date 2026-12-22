@@ -299,6 +299,11 @@ func TestAutoArchiveSkips(t *testing.T) {
 			set.StandingProjects = []settings.StandingProject{{Name: "sd-616"}}
 			srv.tabs.setSettings(set)
 		}},
+		{"working in a float", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			withState(ts, id, "s1", claude.Done)
+			f := shellOf(t, ts, id)
+			withState(ts, f, "s2", claude.Working)
+		}},
 		{"shell output", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
 			outputAgo(t, srv, ts, id, p, time.Hour)
 		}},
@@ -477,5 +482,145 @@ func TestClosingTabLeavesProjectArchived(t *testing.T) {
 	srv.noteActivity(Event{Kind: EventAdded, Tab: n})
 	if storedProject(t, srv, p.ID).Archived {
 		t.Fatal("a new tab didn't bring the project back")
+	}
+}
+
+// The projects InOut keeps never archive themselves, however long they are
+// quiet and whether or not they have a tab open; one beside them does.
+func TestStandingProjectsNeverArchiveThemselves(t *testing.T) {
+	srv, ts, ids, _, at, other := lifeServer(t, "w")
+	names := []string{"InOut", "General", "Weekly improvements"}
+	set := srv.tabs.cfg()
+	set.StandingProjects = nil
+	var standing []string
+	for _, name := range names {
+		set.StandingProjects = append(set.StandingProjects, settings.StandingProject{Name: name})
+		p, err := srv.work.Create(name, "", lifeBase.Add(-48*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		standing = append(standing, p.ID)
+	}
+	srv.tabs.setSettings(set)
+	inProject(ts, ids["w"], standing[2], "standing", "main", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	for _, d := range []time.Duration{25 * time.Hour, 8 * 24 * time.Hour, 60 * 24 * time.Hour} {
+		quietFor(at, d)
+		srv.autoArchive(srv.now())
+		for _, id := range standing {
+			if storedProject(t, srv, id).Archived {
+				t.Fatalf("%s archived itself after %v", id, d)
+			}
+		}
+	}
+	if !storedProject(t, srv, other.ID).Archived {
+		t.Fatal("the ordinary project didn't archive itself")
+	}
+}
+
+// A window in a project keeps it, with nothing open in it too.
+func TestAutoArchiveSkipsProjectAWindowIsIn(t *testing.T) {
+	srv, _, _, _, at, p := lifeServer(t)
+	c := pipeClient(t, srv)
+	c.hello()
+	eventually(t, 10*time.Second, "the window", func() bool { return len(srv.windows()) == 1 })
+	w := srv.windows()[0]
+	w.mu.Lock()
+	w.project = p.ID
+	w.mu.Unlock()
+	quietFor(at, 25*time.Hour)
+	if got := srv.autoArchive(srv.now()); len(got) != 0 {
+		t.Fatalf("archived %v with a window in it", got)
+	}
+}
+
+// A project that archived itself keeps its tabs over a restart; closed by
+// hand, they'd go (TestStartClosesAnArchivedProjectsTabs).
+func TestRestartKeepsTabsOfProjectThatArchivedItself(t *testing.T) {
+	setup(t)
+	ws, err := loadProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ws.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := newTabs(t)
+	its := floatShell(t, first, "")
+	first.update(its, func(r *store.TabRecord) bool { r.FloatShell, r.ProjectID = false, p.ID; return true })
+	pid := pidOf(first, its)
+	first.DetachAll()
+	if ok, err := ws.ArchiveIfQuiet(p.ID, 0, time.Now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	_, next := startAgain(t)
+	eventually(t, 10*time.Second, "the tab to come back", func() bool { return next.Get(its) != nil })
+	time.Sleep(500 * time.Millisecond)
+	if next.Get(its) == nil || !isRunning(pid) {
+		t.Fatal("the restart closed the tab")
+	}
+}
+
+// A session needing A brings its project back even when a newer one has
+// taken its name; asking for it back by hand is refused.
+func TestWakeRestoresProjectWhoseNameIsTaken(t *testing.T) {
+	srv, ts, ids, _, _, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	srv.seedSeen()
+	if ok, err := srv.work.ArchiveIfQuiet(p.ID, storedProject(t, srv, p.ID).Active, srv.now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if _, err := srv.work.Create(p.Name, "", srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.restoreProject(p.ID); err == nil {
+		t.Fatal("restoring it by hand wasn't refused")
+	}
+	withState(ts, ids["w"], "s1", claude.NeedsYou)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: ids["w"]})
+	if q := storedProject(t, srv, p.ID); q.Archived || q.Name != p.Name+" (2)" {
+		t.Fatalf("the project is %+v", q)
+	}
+}
+
+// A Claude in a float over a project's tab counts as one of its sessions:
+// it brings the project back.
+func TestFloatClaudeRestoresArchivedProject(t *testing.T) {
+	srv, ts, ids, _, _, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+	f := shellOf(t, ts, ids["w"])
+	srv.seedSeen()
+	if ok, err := srv.work.ArchiveIfQuiet(p.ID, storedProject(t, srv, p.ID).Active, srv.now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	withState(ts, f, "s2", claude.NeedsYou)
+	srv.noteActivity(Event{Kind: EventChanged, Tab: f})
+	if storedProject(t, srv, p.ID).Archived {
+		t.Fatal("the project stayed archived")
+	}
+}
+
+// A tab closed while it's still coming back may start before it goes, which
+// doesn't bring its project back; nor does a change to one that's kept.
+func TestTabStillComingBackLeavesProjectArchived(t *testing.T) {
+	srv, ts, _, _, _, p := lifeServer(t)
+	ts.mu.Lock()
+	ts.pending["back"] = store.TabRecord{ID: "back", Kind: "shell", ProjectID: p.ID}
+	ts.returning["back"] = true
+	ts.mu.Unlock()
+	srv.seedSeen()
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	ts.Rename("back", "renamed")
+	srv.noteActivity(Event{Kind: EventChanged, Tab: "back"})
+	srv.noteActivity(Event{Kind: EventAdded, Tab: "back"})
+	ts.Close("back")
+	srv.noteActivity(Event{Kind: EventRemoved, Tab: "back"})
+	srv.noteActivity(Event{Kind: EventAdded, Tab: "back"})
+	if !storedProject(t, srv, p.ID).Archived {
+		t.Fatal("it brought its project back")
 	}
 }

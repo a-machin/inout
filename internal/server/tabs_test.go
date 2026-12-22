@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -630,6 +631,11 @@ func TestTabsOutsideGitIsNotARepo(t *testing.T) {
 			t.Errorf("in %s: repo %q colour %q, want the folder itself and no colour", d, got.Record.Repo, got.Colour)
 		}
 	}
+	// The window is told, so it doesn't name the folder as a repo.
+	notGit := func() bool { return newServer(ts, "").tabsMessage(ts.List()).Tabs[0].NotGit }
+	if !notGit() {
+		t.Error("a folder outside git isn't marked for the window")
+	}
 	time.Sleep(2 * saveDelay)
 	if _, err := os.Stat(paths.ReposFile()); !os.IsNotExist(err) {
 		t.Errorf("repos.json written for folders outside git (stat err %v)", err)
@@ -638,6 +644,9 @@ func TestTabsOutsideGitIsNotARepo(t *testing.T) {
 	ts.resolveRepo(id, repo)
 	if got := ts.Get(id).Colour; got != theme.RepoColours[0] {
 		t.Errorf("the first repository got %q, want the first colour, as no plain folder used one", got)
+	}
+	if notGit() {
+		t.Error("a repo is marked as outside git")
 	}
 }
 
@@ -677,8 +686,8 @@ func TestDetachWhileAddingKeepsTab(t *testing.T) {
 	launched, release := make(chan string, 1), make(chan struct{})
 	var releaseOnce sync.Once
 	letGo := func() { releaseOnce.Do(func() { close(release) }) }
-	addLaunched = func(id string) { launched <- id; <-release }
-	t.Cleanup(func() { addLaunched = nil })
+	launchedHook(func(id string) { launched <- id; <-release })
+	t.Cleanup(func() { addLaunched.Store(nil) })
 	t.Cleanup(letGo) // runs first, so a held add can't hold the cleanups
 	added := make(chan error, 1)
 	go func() {
@@ -693,7 +702,7 @@ func TestDetachWhileAddingKeepsTab(t *testing.T) {
 	}
 	ts.DetachAll()
 	letGo()
-	if err := <-added; err != errStopping {
+	if err := <-added; !errors.Is(err, errStopping) {
 		t.Errorf("add returned %v, want errStopping", err)
 	}
 	recs := saved(t)
@@ -781,33 +790,13 @@ func floatsOf(ts *Tabs) []*Tab {
 	return out
 }
 
-func TestNewFloatIsOnePerOwner(t *testing.T) {
-	dir := setup(t)
-	ts := newTabs(t)
-	owner, err := ts.New("command", dir, "", []string{"sleep", "60"})
-	if err != nil {
-		t.Fatal(err)
+// ownedShell starts a shell in dir that is a float of owner's, as a server
+// from before shells had floats of their own left.
+func ownedShell(ts *Tabs, owner, dir string) (*Tab, error) {
+	if ts.Get(owner) == nil {
+		return nil, errors.New("no such tab")
 	}
-	f, err := ts.NewFloat(owner.Record.ID, dir, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.Record.FloatOf != owner.Record.ID || f.Record.Kind != "shell" || f.Record.Cwd != dir {
-		t.Fatalf("float %+v", f.Record)
-	}
-	again, err := ts.NewFloat(owner.Record.ID, dir, false)
-	if err != nil || again.Record.ID != f.Record.ID {
-		t.Fatalf("second NewFloat gave %v, %v; want the same float", again, err)
-	}
-	if n := len(ts.List()); n != 2 {
-		t.Fatalf("%d tabs, want the owner and its float", n)
-	}
-	if _, err := ts.NewFloat(f.Record.ID, dir, false); err == nil {
-		t.Fatal("a float of a float was made")
-	}
-	if _, err := ts.NewFloat("nosuchtab", dir, false); err == nil {
-		t.Fatal("a float of no tab was made")
-	}
+	return ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: dir, Argv: ts.shellArgv(), FloatOf: owner}, "", false)
 }
 
 func TestClosingOwnerClosesItsFloat(t *testing.T) {
@@ -815,8 +804,8 @@ func TestClosingOwnerClosesItsFloat(t *testing.T) {
 	ts := newTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
 	other, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	ts.NewFloat(other.Record.ID, dir, false)
-	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil {
+	ownedShell(ts, other.Record.ID, dir)
+	if _, err := ownedShell(ts, owner.Record.ID, dir); err != nil {
 		t.Fatal(err)
 	}
 	ts.Close(owner.Record.ID)
@@ -830,7 +819,7 @@ func TestOwnerExitingClosesItsFloat(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "1"})
-	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil {
+	if _, err := ownedShell(ts, owner.Record.ID, dir); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 10*time.Second, "the owner and its float to go", func() bool { return len(ts.List()) == 0 })
@@ -840,7 +829,7 @@ func TestMoveCountsOwnersOnly(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	a, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	ts.NewFloat(a.Record.ID, dir, false)
+	ownedShell(ts, a.Record.ID, dir)
 	b, _ := ts.New("command", dir, "", []string{"sleep", "60"})
 	// a is 1st and b 2nd among owners; moving a to 2nd puts it after b.
 	ts.Move(a.Record.ID, 1)
@@ -859,7 +848,7 @@ func TestFloatsSurviveStart(t *testing.T) {
 	dir := setup(t)
 	first := newTabs(t)
 	owner, _ := first.New("command", dir, "", []string{"sleep", "60"})
-	f, err := first.NewFloat(owner.Record.ID, dir, false)
+	f, err := ownedShell(first, owner.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -877,7 +866,7 @@ func TestFloatWithoutItsOwnerIsClosedAtStart(t *testing.T) {
 	dir := setup(t)
 	first := newTabs(t)
 	owner, _ := first.New("command", dir, "", []string{"sleep", "60"})
-	f, err := first.NewFloat(owner.Record.ID, dir, false)
+	f, err := ownedShell(first, owner.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -895,43 +884,24 @@ func TestFloatWithoutItsOwnerIsClosedAtStart(t *testing.T) {
 	eventually(t, 5*time.Second, "the orphaned float's program to stop", func() bool { return !holderRunning(f.Record.ID) })
 }
 
-func TestNewFloatOverTheProtocol(t *testing.T) {
+// A float whose program exits hands focus back to its owner.
+func TestFloatExitingFocusesItsOwner(t *testing.T) {
 	dir := setup(t)
-	runServer(t, dir)
-	c := dial(t)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	c := pipeClient(t, srv)
 	c.hello()
 	owner := c.newTab("command", "sleep", "60")
-	c.send(protocol.Message{Type: protocol.TypeNew, Kind: "shell", FloatOf: owner})
-	var float string
-	c.next("tabs with the float", func(m protocol.Message) bool {
-		for _, tab := range m.Tabs {
-			if tab.FloatOf == owner {
-				float = tab.ID
-			}
-		}
-		return m.Type == protocol.TypeTabs && float != ""
-	})
+	f, err := ownedShell(ts, owner, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	float := f.Record.ID
 	c.newTab("command", "sleep", "60") // after the float by order, so not who it hands back to
 	c.show(float, 60, 15, owner, float)
 	c.next("a screen of the float", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == float })
-
-	// Asking again makes no second float: by the time a tab asked for
-	// after it comes, there is still one.
-	c.send(protocol.Message{Type: protocol.TypeNew, Kind: "shell", FloatOf: owner})
-	c.newTab("command", "sleep", "60")
-	c.mu.Lock()
-	floats := 0
-	for _, tab := range c.tabs {
-		if tab.FloatOf != "" {
-			floats++
-		}
-	}
-	c.mu.Unlock()
-	if floats != 1 {
-		t.Fatalf("%d floats, want one", floats)
-	}
-
-	// The float's shell exits: focus goes back to its owner.
 	c.typeText(float, "exit\r")
 	s := c.next("a screen that moves focus", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused != "" })
 	if s.Tab != owner || s.Focused != owner {
@@ -939,17 +909,38 @@ func TestNewFloatOverTheProtocol(t *testing.T) {
 	}
 }
 
-func TestTwoNewFloatsAtOnceMakeOne(t *testing.T) {
-	dir := setup(t)
+// A window from before shells had floats of their own asks for one of a
+// tab's: it's refused, and nothing opens.
+func TestShellOfATabIsRefused(t *testing.T) {
+	setup(t)
 	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	c := pipeClient(t, srv)
+	c.hello()
+	owner := c.newTab("command", "sleep", "60")
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "float-1", Kind: "shell", FloatOf: owner})
+	if m := c.next("a refusal", isType(protocol.TypeError)); m.ID != "float-1" {
+		t.Fatalf("refused %+v", m)
+	}
+	if n := len(ts.List()); n != 1 {
+		t.Fatalf("%d tabs, want only the one there was", n)
+	}
+}
+
+func TestTwoAsksForAPinAtOnceMakeOneFloat(t *testing.T) {
+	dir := setup(t)
+	ts := pinTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	pin := pinned(t, ts, owner.Record.ID)
 	var wg sync.WaitGroup
 	got := make([]string, 2)
 	for i := range got {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if f, err := ts.NewFloat(owner.Record.ID, dir, false); err == nil {
+			if f, err := ts.OpenPin(owner.Record.ID, pin); err == nil {
 				got[i] = f.Record.ID
 			}
 		}()
@@ -960,31 +951,26 @@ func TestTwoNewFloatsAtOnceMakeOne(t *testing.T) {
 	}
 }
 
+// pinned pins a text to tab id, and gives the pin's id.
+func pinned(t *testing.T, ts *Tabs, id string) string {
+	t.Helper()
+	if err := ts.AddPin(id, "text"); err != nil {
+		t.Fatal(err)
+	}
+	return ts.Get(id).Record.Pins[0].ID
+}
+
 func TestOwnerClosingWhileItsFloatStartsLeavesNoFloat(t *testing.T) {
 	dir := setup(t)
-	ts := newTabs(t)
+	ts := pinTabs(t)
 	for range 3 {
 		owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+		pin := pinned(t, ts, owner.Record.ID)
 		done := make(chan struct{})
-		go func() { ts.NewFloat(owner.Record.ID, dir, false); close(done) }()
+		go func() { ts.OpenPin(owner.Record.ID, pin); close(done) }()
 		ts.Close(owner.Record.ID)
 		<-done
 		eventually(t, 5*time.Second, "the owner and any float to go", func() bool { return len(ts.List()) == 0 })
-	}
-}
-
-func TestNoSecondFloatWhileOneIsHeldAside(t *testing.T) {
-	dir := setup(t)
-	ts := newTabs(t)
-	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	ts.mu.Lock()
-	ts.heldAside["f1"] = store.TabRecord{ID: "f1", Kind: "shell", FloatOf: owner.Record.ID}
-	ts.mu.Unlock()
-	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err == nil {
-		t.Fatal("a second float was made")
-	}
-	if n := len(floatsOf(ts)); n != 0 {
-		t.Fatalf("%d floats listed", n)
 	}
 }
 
@@ -1061,11 +1047,11 @@ func TestColourSaveOutsideTabsLock(t *testing.T) {
 
 func TestFloatLocksEmptyAfterUse(t *testing.T) {
 	dir := setup(t)
-	ts := newTabs(t)
+	ts := pinTabs(t)
 	var wg sync.WaitGroup
 	for i := range 50 {
 		wg.Go(func() {
-			if _, err := ts.NewFloat(fmt.Sprintf("nosuchtab%d", i), dir, false); err == nil {
+			if _, err := ts.OpenPin(fmt.Sprintf("nosuchtab%d", i), "pin"); err == nil {
 				t.Errorf("a float of no tab %d was made", i)
 			}
 		})
@@ -1074,7 +1060,7 @@ func TestFloatLocksEmptyAfterUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil {
+	if _, err := ts.OpenPin(owner.Record.ID, pinned(t, ts, owner.Record.ID)); err != nil {
 		t.Fatal(err)
 	}
 	wg.Wait()
@@ -1131,7 +1117,7 @@ func TestEmojiFloatHasNone(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	f, err := ts.NewFloat(owner.Record.ID, dir, false)
+	f, err := ownedShell(ts, owner.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1175,7 +1161,7 @@ func TestEmojiSameSavedOnesComeBackDifferent(t *testing.T) {
 	first := newTabs(t)
 	a, _ := first.New("command", dir, "", []string{"sleep", "60"})
 	b, _ := first.New("command", dir, "", []string{"sleep", "60"})
-	f, _ := first.NewFloat(a.Record.ID, dir, false)
+	f, _ := ownedShell(first, a.Record.ID, dir)
 	first.DetachAll()
 
 	recs := saved(t)
@@ -1253,31 +1239,6 @@ func TestCommandIsQuoted(t *testing.T) {
 	eventually(t, 5*time.Second, "the quoted command "+want, func() bool {
 		return ts.Get(id).Command == want
 	})
-}
-
-func TestNewFloatAnother(t *testing.T) {
-	dir := setup(t)
-	ts := newTabs(t)
-	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	first, err := ts.NewFloat(owner.Record.ID, dir, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again, err := ts.NewFloat(owner.Record.ID, dir, false); err != nil || again.Record.ID != first.Record.ID {
-		t.Fatalf("plain NewFloat again gave %v, %v; want the first float", again, err)
-	}
-	second, err := ts.NewFloat(owner.Record.ID, dir, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second.Record.ID == first.Record.ID || second.Record.FloatOf != owner.Record.ID {
-		t.Fatalf("another float %+v, want a new one of the owner", second.Record)
-	}
-	if n := len(floatsOf(ts)); n != 2 {
-		t.Fatalf("%d floats, want 2", n)
-	}
-	ts.Close(owner.Record.ID)
-	eventually(t, 5*time.Second, "the owner and both floats to go", func() bool { return len(ts.List()) == 0 })
 }
 
 func TestEmojiSymbolsGivesNewTabsDistinctSlots(t *testing.T) {
@@ -1476,5 +1437,29 @@ func TestOpenForResumesAsTheSessionsRole(t *testing.T) {
 	}
 	if r := ts.Get(built.Record.ID).Record.Role; r != "builder" {
 		t.Fatalf("Role %q, want builder", r)
+	}
+}
+
+// launchedHook sets addLaunched to f.
+func launchedHook(f func(id string)) { addLaunched.Store(&f) }
+
+// Before the folder has been looked up it isn't known to be outside git, so
+// the window keeps naming it: a restart mustn't blank every repo.
+func TestATabNotYetLookedUpIsNotMarkedOutsideGit(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	release := make(chan struct{})
+	ts.rootOf = func(string) (string, bool) { <-release; return "", true }
+	t.Cleanup(func() { close(release) })
+	tab, err := ts.New("shell", resolved(t), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As a restart leaves it: the repo saved, whether it's git's not.
+	ts.mu.Lock()
+	ts.tabs[tab.Record.ID].tab.Record.Repo = "/somewhere/saved"
+	ts.mu.Unlock()
+	if newServer(ts, "").tabsMessage(ts.List()).Tabs[0].NotGit {
+		t.Error("marked outside git before anyone looked")
 	}
 }

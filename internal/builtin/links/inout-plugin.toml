@@ -1,0 +1,33 @@
+schema = 1
+id = "links"
+name = "Links"
+version = "0.1.0"
+description = "Every link seen in a tab: web links, pull requests, artifacts and files, with pins"
+api = 1
+
+activation = ["startup"]
+permissions = ["tabs.read", "tabs.read-screen", "ui.notify"]
+
+[[spaces]]
+id = "links.file"
+title = "File"
+icon = "↗"
+command = ["file"]
+
+[[lists]]
+id = "links.list"
+title = "Links"
+empty = "No links in this tab yet."
+keys = [{ key = "p", label = "pin", stay = true }]
+mark_key = "p"
+
+[[commands]]
+id = "links.show"
+title = "Links"
+list = "links.list"
+
+[[keys]]
+key = "prefix l"
+command = "links.show"
+group = "Session"
+label = "links"

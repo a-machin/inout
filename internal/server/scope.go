@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -101,9 +102,27 @@ var (
 type wakeFacts struct {
 	Shown    bool // a window shows the tab, or a float over it
 	Draft    bool // A has typed into it since its last Enter or prompt
-	Starting bool // it was woken and its Claude hasn't changed state since
+	Starting bool // it was woken or sent a card and its Claude hasn't started on it
 	Woken    bool // it was already woken for (or given) this post
+	// Cleared is A having just cleared its Claude, with nothing heard from it
+	// since that says it is doing anything. Only a board card asks (see finished); a wake doesn't.
+	Cleared clearedAt
+	// Quiet is the process of its Claude while this server has seen that
+	// finish with nothing running in the background, and nothing since that
+	// could have started any; 0 otherwise. A /clear leaves it, and counts only
+	// while it holds: what runs in the background goes on after one.
+	Quiet int
 }
+
+// clearedAt is which Claude A cleared with /clear, by its process, when, and
+// when a card that waited may be typed into it.
+type clearedAt struct {
+	pid         int
+	at, settled time.Time
+}
+
+// settling reports whether it is too soon after the clear to type anything.
+func (c clearedAt) settling() bool { return time.Now().Before(c.settled) }
 
 // mayWake says whether the server may type a prompt into target to deliver
 // post, a post in project, and why not when it may not. Whether the post

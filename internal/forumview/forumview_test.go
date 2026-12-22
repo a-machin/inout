@@ -3,12 +3,14 @@ package forumview
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -26,6 +28,36 @@ type fakeServer struct {
 	posts  []work.Post
 	posted []work.Post
 	fail   error
+
+	opened   [][3]string // plugin, space, arg of each OpenSpace
+	openErr  error
+	pathWait chan struct{} // ProjectPath blocks until this is closed
+
+	escs   int // the times EscUnused was called
+	escErr error
+}
+
+// EscUnused counts the escs the view had no use for. It's kept out of what
+// else was called.
+func (f *fakeServer) EscUnused() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.escs++
+	return f.escErr
+}
+
+func (f *fakeServer) OpenSpace(plugin, space, arg string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opened = append(f.opened, [3]string{plugin, space, arg})
+	return f.openErr
+}
+
+func (f *fakeServer) ProjectPath() (string, error) {
+	if f.pathWait != nil {
+		<-f.pathWait
+	}
+	return "", errors.New("no project")
 }
 
 func (f *fakeServer) Read(since string) ([]work.Post, error) {
@@ -50,6 +82,12 @@ func (f *fakeServer) Post(kind, text string, affects []string) error {
 	return nil
 }
 
+// clock is the time every view is drawn at: 15 December, midday, UTC.
+var clock = time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+
+// at is a time on 15 December as the unix seconds a post carries.
+func at(h, min int) int64 { return time.Date(2026, 12, 15, h, min, 0, 0, time.UTC).Unix() }
+
 // view is a forum view of srv, w by h, with the theme's colours as InOut
 // gives them, that has read the forum.
 func view(t *testing.T, srv *fakeServer, w, h int) *Model {
@@ -60,6 +98,7 @@ func view(t *testing.T, srv *fakeServer, w, h int) *Model {
 		env[k] = v
 	}
 	m := New(srv, ColoursFrom(func(k string) string { return env[k] }))
+	m.now = func() time.Time { return clock }
 	m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	run(m, m.Init())
 	return m
@@ -72,9 +111,15 @@ func run(m *Model, cmd tea.Cmd) {
 	}
 	switch msg := cmd().(type) {
 	case tickMsg, nil:
-	case readMsg, postedMsg:
+	case tea.BatchMsg:
+		for _, c := range msg {
+			run(m, c)
+		}
+	case pathMsg:
+		m.Update(msg)
+	case readMsg, reloadMsg, postedMsg:
 		_, next := m.Update(msg)
-		if _, isRead := msg.(readMsg); !isRead {
+		if _, isPosted := msg.(postedMsg); isPosted {
 			run(m, next)
 		}
 	}
@@ -93,6 +138,10 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "up":
 			msg = tea.KeyPressMsg{Code: tea.KeyUp}
+		case "down":
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
+		case "shift+tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
 		case "end":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnd}
 		default:
@@ -132,15 +181,15 @@ func golden(t *testing.T, m *Model, name string) {
 }
 
 var samplePosts = []work.Post{
-	{ID: "p1", From: work.From{Tab: "t1", Key: "main", Title: "SD-616"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
-	{ID: "p2", From: work.From{Tab: "t2", Key: "1C1", Title: "Session policy"}, Kind: "contract",
+	{ID: "p1", At: at(10, 12), From: work.From{Tab: "t1", Key: "main", Title: "SD-616"}, Kind: "decision", Text: "Sessions expire after 30 minutes idle.", Affects: []string{"all"}},
+	{ID: "p2", At: at(10, 40), From: work.From{Tab: "t2", Key: "1C1", Title: "Session policy"}, Kind: "contract",
 		Text: "The session policy endpoint now returns 409 for an expired policy.\n+ 409 {\"error\":\"policy_expired\"}", Affects: []string{"1B"}},
-	{ID: "p3", From: work.From{Key: "InOut"}, Kind: "note", Text: "woke 1B1"},
-	{ID: "p4", From: work.From{Key: "A"}, Kind: "question", Text: "Does the sign-in page show why?", Affects: []string{"1B", "1C"}},
+	{ID: "p3", At: at(11, 5), From: work.From{Key: "InOut"}, Kind: "note", Text: "woke 1B1"},
+	{ID: "p4", At: at(11, 30), From: work.From{Key: "A"}, Kind: "question", Text: "Does the sign-in page show why?", Affects: []string{"1B", "1C"}},
 }
 
-// Posts show newest last, each with its kind, who wrote it and who it
-// affects, then its text, above the line to write in.
+// Posts show oldest first, each as "time key kind → affects" then its
+// text indented, above the box to write in.
 func TestForumViewGolden(t *testing.T) {
 	srv := &fakeServer{posts: slices.Clone(samplePosts)}
 	m := view(t, srv, 60, 16)
@@ -148,8 +197,8 @@ func TestForumViewGolden(t *testing.T) {
 
 	press(m, "Go with 409 @1B")
 	golden(t, m, "forum-writing")
-	if c := m.View().Cursor; c == nil || c.Y != 15 || c.X != ansi.StringWidth("note › Go with 409 @1B") {
-		t.Fatalf("cursor %+v", c)
+	if !strings.Contains(m.View().Content, "▏") {
+		t.Fatalf("no cursor drawn:\n%s", plain(m))
 	}
 
 	empty := view(t, &fakeServer{}, 60, 6)
@@ -161,24 +210,24 @@ func TestForumViewGolden(t *testing.T) {
 func TestForumViewPostsAsA(t *testing.T) {
 	srv := &fakeServer{posts: slices.Clone(samplePosts[:1])}
 	m := view(t, srv, 60, 16)
-	press(m, "i", "Looks right", "enter")
+	press(m, "Looks right", "enter")
 	press(m, "tab", "tab", "tab", "Done here", "enter")
 	if len(srv.posted) != 2 || srv.posted[0].Kind != "note" || srv.posted[0].Text != "Looks right" ||
 		srv.posted[1].Kind != "status" || srv.posted[1].Text != "Done here" {
 		t.Fatalf("posted %+v", srv.posted)
 	}
-	if len(m.text) != 0 || kinds[m.kind] != "note" {
-		t.Fatalf("after posting the line holds %q as a %s", string(m.text), kinds[m.kind])
+	if m.box.Value() != "" || kinds[m.kind] != "note" {
+		t.Fatalf("after posting the line holds %q as a %s", m.box.Value(), kinds[m.kind])
 	}
-	if !strings.Contains(plain(m), "status · A\nDone here") {
+	if !strings.Contains(plain(m), "you  status → all\n  Done here") {
 		t.Fatalf("the post isn't shown:\n%s", plain(m))
 	}
 
 	// A post that doesn't go is kept, with why, to try again.
 	srv.fail = errors.New("the server isn't running")
 	press(m, "Lost?", "enter")
-	if string(m.text) != "Lost?" || !strings.Contains(plain(m), "Not posted: the server isn't running") {
-		t.Fatalf("after a failed post the line holds %q:\n%s", string(m.text), plain(m))
+	if m.box.Value() != "Lost?" || !strings.Contains(plain(m), "Not posted: the server isn't running") {
+		t.Fatalf("after a failed post the line holds %q:\n%s", m.box.Value(), plain(m))
 	}
 }
 
@@ -210,14 +259,14 @@ func TestForumViewFollowsAtTheBottom(t *testing.T) {
 	srv := &fakeServer{posts: slices.Clone(samplePosts[:2])}
 	m := view(t, srv, 60, 8)
 	srv.posts = append(srv.posts, samplePosts[2])
-	run(m, m.read())
+	run(m, m.read(false))
 	if !strings.Contains(plain(m), "woke 1B1") {
 		t.Fatalf("a new post wasn't followed:\n%s", plain(m))
 	}
 	press(m, "up", "up")
 	before := plain(m)
 	srv.posts = append(srv.posts, samplePosts[3])
-	run(m, m.read())
+	run(m, m.read(false))
 	after := plain(m)
 	if strings.Contains(after, "Does the sign-in page") || !strings.Contains(after, "newer posts below") {
 		t.Fatalf("scrolled up, a new post moved the view:\n%s", after)
@@ -228,5 +277,253 @@ func TestForumViewFollowsAtTheBottom(t *testing.T) {
 	press(m, "end")
 	if !strings.Contains(plain(m), "Does the sign-in page") {
 		t.Fatalf("end didn't go to the newest:\n%s", plain(m))
+	}
+}
+
+func TestDecisionLink(t *testing.T) {
+	for text, want := range map[string]string{
+		"see d201 for it": "d201", "d12, then d13": "d12",
+		"dd": "", "d2x": "", "odd201": "", "": "",
+	} {
+		if got := decisionLink(text); got != want {
+			t.Errorf("decisionLink(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestForumViewS04(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{
+		{ID: "p1", At: at(10, 12), From: work.From{Key: "main", Title: "SD-616"}, Kind: "decision", Affects: []string{"all"},
+			Text: "Text box uses the palette's line editor; no second vim implementation."},
+		{ID: "p2", At: at(10, 40), From: work.From{Title: "Session policy work"}, Kind: "contract", Affects: []string{"5J1"},
+			Text: "Esc in the text box first leaves insert mode, see d201."},
+	}}
+	m := view(t, srv, 72, 8)
+	golden(t, m, "forum-link")
+	for _, want := range []string{
+		"10:12 main  decision → all\n  Text box uses the palette's line editor; no second vim implementation.\n",
+		"10:40 Session  contract → 5J1 → d201\n",
+	} {
+		if !strings.Contains(plain(m), want) {
+			t.Errorf("missing %q in:\n%s", want, plain(m))
+		}
+	}
+	press(m, "shift+tab")
+	if !strings.Contains(hintText(m), "tab kind (challenge)") {
+		t.Errorf("the hints don't show the kind: %q", hintText(m))
+	}
+}
+
+func TestPostTimeBeforeToday(t *testing.T) {
+	yesterday := time.Date(2026, 12, 14, 10, 12, 0, 0, time.UTC).Unix()
+	srv := &fakeServer{posts: []work.Post{{ID: "p1", At: yesterday, From: work.From{Key: "main"}, Kind: "note", Text: "x"}}}
+	m := view(t, srv, 60, 6)
+	if !strings.Contains(plain(m), "Mon 14 10:12 main  note → all") {
+		t.Fatalf("got:\n%s", plain(m))
+	}
+}
+
+func TestCursorOverPosts(t *testing.T) {
+	srv := &fakeServer{posts: slices.Clone(samplePosts)}
+	m := view(t, srv, 60, 16)
+	if m.cursor != 3 {
+		t.Fatalf("cursor starts at %d, want the last post", m.cursor)
+	}
+	press(m, "up", "up")
+	if m.cursor != 1 || m.writing {
+		t.Fatalf("after up up: cursor %d writing %v", m.cursor, m.writing)
+	}
+	press(m, "down")
+	if m.cursor != 2 {
+		t.Fatalf("after down: cursor %d", m.cursor)
+	}
+}
+
+// Every letter starts a post and is its first one.
+func TestLettersStartAPost(t *testing.T) {
+	for _, k := range []string{"j", "k", "i", "x"} {
+		srv := &fakeServer{posts: slices.Clone(samplePosts)}
+		m := view(t, srv, 60, 16)
+		press(m, k, "o")
+		if !m.writing || m.box.Value() != k+"o" || m.cursor != 3 {
+			t.Errorf("%s o: writing %v %q, cursor %d", k, m.writing, m.box.Value(), m.cursor)
+		}
+	}
+}
+
+// Up and down keep the post the cursor is on in sight.
+func TestCursorScrollsPosts(t *testing.T) {
+	var posts []work.Post
+	for i := range 20 {
+		posts = append(posts, work.Post{ID: fmt.Sprint("p", i), At: at(10, i), From: work.From{Key: fmt.Sprint("W", i)}, Kind: "note", Text: "words"})
+	}
+	m := view(t, &fakeServer{posts: posts}, 60, 10)
+	inSight := func() bool { return strings.Contains(plain(m), fmt.Sprintf("W%d  note", m.cursor)) }
+	for range 19 {
+		if press(m, "up"); !inSight() {
+			t.Fatalf("post %d is out of sight:\n%s", m.cursor, plain(m))
+		}
+	}
+	if m.cursor != 0 {
+		t.Fatalf("nineteen ups are on post %d", m.cursor)
+	}
+	for range 19 {
+		if press(m, "down"); !inSight() {
+			t.Fatalf("post %d is out of sight:\n%s", m.cursor, plain(m))
+		}
+	}
+	if m.scroll != 0 {
+		t.Errorf("on the last post the view is %d lines up, with its words out of sight", m.scroll)
+	}
+}
+
+func TestEnterOnLinkedPostOpensDecision(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{{ID: "p1", At: at(10, 0), From: work.From{Key: "main"}, Kind: "decision", Text: "see d201"}}}
+	m := view(t, srv, 60, 8)
+	press(m, "enter")
+	if len(srv.opened) != 1 || srv.opened[0] != [3]string{"decisions", "decisions.overlay", "d201"} {
+		t.Fatalf("opened %v", srv.opened)
+	}
+	if m.writing {
+		t.Fatal("enter on a linked post started writing")
+	}
+	srv.openErr = errors.New("nope")
+	press(m, "enter")
+	if !strings.Contains(plain(m), "open it with ^⇧d") {
+		t.Fatalf("no hint:\n%s", plain(m))
+	}
+}
+
+func TestOddPostsDraw(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{
+		{ID: "p1", At: at(9, 0), From: work.From{Key: "main"}, Kind: "note", Text: ""},
+		{ID: "p2", At: at(9, 1), From: work.From{Key: "1B"}, Kind: "note", Text: strings.Repeat("x", 80)},
+	}}
+	m := view(t, srv, 30, 8)
+	if got := plain(m); !strings.Contains(got, "09:01 1B  note → all") {
+		t.Fatalf("got:\n%s", got)
+	}
+}
+
+func click(x, y int) tea.MouseClickMsg { return tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft} }
+
+// rowOf is the screen row of the first line of m's view that contains s.
+func rowOf(t *testing.T, m *Model, s string) int {
+	t.Helper()
+	for y, l := range strings.Split(plain(m), "\n") {
+		if strings.Contains(l, s) {
+			return y
+		}
+	}
+	t.Fatalf("no %q in:\n%s", s, plain(m))
+	return 0
+}
+
+func TestClickSelectsPost(t *testing.T) {
+	srv := &fakeServer{posts: []work.Post{
+		{ID: "p1", At: at(10, 0), From: work.From{Key: "main"}, Kind: "decision", Text: "first d201"},
+		{ID: "p2", At: at(10, 5), From: work.From{Key: "1B"}, Kind: "note", Text: "second"},
+	}}
+	m := view(t, srv, 60, 10)
+	m.Update(click(3, rowOf(t, m, "first d201")))
+	if m.cursor != 0 || len(srv.opened) != 0 {
+		t.Fatalf("a click on the text: cursor %d opened %v", m.cursor, srv.opened)
+	}
+	m.Update(click(3, rowOf(t, m, "10:05")))
+	if m.cursor != 1 {
+		t.Fatalf("a click on a header: cursor %d", m.cursor)
+	}
+	head := rowOf(t, m, "10:00")
+	m.Update(click(3, head))
+	if len(srv.opened) != 0 || m.cursor != 0 {
+		t.Fatalf("a click off the link opened %v", srv.opened)
+	}
+	x := strings.Index(strings.Split(plain(m), "\n")[head], "→ d201")
+	m.Update(click(x+1, head))
+	if len(srv.opened) != 1 || srv.opened[0] != [3]string{"decisions", "decisions.overlay", "d201"} {
+		t.Fatalf("opened %v", srv.opened)
+	}
+	// Writing with an empty box stops; with text it carries on.
+	m.Update(click(5, 9))
+	m.Update(click(3, rowOf(t, m, "second")))
+	if m.writing || m.cursor != 1 {
+		t.Fatalf("writing %v cursor %d", m.writing, m.cursor)
+	}
+	press(m, "hello")
+	m.Update(click(3, rowOf(t, m, "10:00")))
+	if !m.writing || m.cursor != 0 {
+		t.Fatalf("with text: writing %v cursor %d", m.writing, m.cursor)
+	}
+}
+
+// The last line is the rule until A writes, and then the box.
+func TestClickComposerStartsWriting(t *testing.T) {
+	m := view(t, &fakeServer{posts: slices.Clone(samplePosts)}, 60, 10)
+	m.Update(click(5, 9))
+	if !m.writing {
+		t.Fatal("a click on the last line didn't start writing")
+	}
+}
+
+func TestWheelScrolls(t *testing.T) {
+	m := view(t, &fakeServer{posts: slices.Clone(samplePosts)}, 60, 6)
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	if m.scroll != 3 {
+		t.Fatalf("scroll %d after wheel up", m.scroll)
+	}
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})
+	if m.scroll != 0 {
+		t.Fatalf("scroll %d after wheel down", m.scroll)
+	}
+}
+
+func TestNewDoesNotWaitForProjectPath(t *testing.T) {
+	srv := &fakeServer{pathWait: make(chan struct{})}
+	done := make(chan *Model)
+	go func() { done <- New(srv, Colours{}) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("New waited for ProjectPath")
+	}
+	close(srv.pathWait)
+}
+
+// The poll loop runs once for the program's life: a read after A posts must
+// not schedule another tick beside it.
+func TestPostingDoesNotStartAnotherPoll(t *testing.T) {
+	srv := &fakeServer{posts: slices.Clone(samplePosts[:1])}
+	m := view(t, srv, 60, 16)
+
+	// The read the tick drives keeps the loop going: it gives back a timer.
+	_, next := m.Update(readMsg{})
+	if next == nil {
+		t.Fatal("a read from the poll loop should schedule the next tick")
+	}
+
+	// The read after a post doesn't.
+	_, cmd := m.Update(postedMsg{kind: "note", text: "hi"})
+	if cmd == nil {
+		t.Fatal("a post should be followed by a read")
+	}
+	_, after := m.Update(cmd())
+	if after != nil {
+		t.Fatalf("the read after a post scheduled another tick: %T", after())
+	}
+}
+
+// The user's own posts are kept under the key "A" and shown as "you".
+func TestOwnPostsShowAsYou(t *testing.T) {
+	for _, c := range []struct {
+		from work.From
+		want string
+	}{
+		{work.From{Key: "A"}, "you"},
+		{work.From{Tab: "t1", Key: "A", Title: "workstream A"}, "A"},
+		{work.From{Tab: "t2", Key: "1B1"}, "1B1"},
+	} {
+		if got := posterKey(c.from); got != c.want {
+			t.Errorf("%+v shows as %q, want %q", c.from, got, c.want)
+		}
 	}
 }

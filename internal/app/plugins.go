@@ -33,6 +33,7 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	if p := m.settingsPage; p != nil {
 		selected = m.settingsRows()[p.sel].key
 	}
+	shown := m.shownPluginTabs()
 	m.plugins = protocol.PluginsInfo{}
 	if info != nil {
 		m.plugins = *info
@@ -44,13 +45,14 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 		if !ok {
 			continue
 		}
-		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command, Group: k.Group,
-			Label: pluginLabel(c), Short: k.Label})
+		pk = append(pk, keys.PluginKey{Key: k.Key, Command: k.Command,
+			Label: pluginLabel(c), Group: menuGroup(c, k.Group), Short: k.Label})
 	}
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
 	m.rebuildKeymap()
 	m.pluginListsChanged()
+	m.pluginTabsGone(shown)
 }
 
 // reloadKeysSetting reads the keys setting from settings.json again, as
@@ -70,6 +72,20 @@ func (m *Model) reloadKeysSetting() {
 	m.set.Keys = s.Keys
 }
 
+// menuGroup is the group of the prefix menu a key of command c shows in: the
+// one its manifest names, if it's one of the menu's, else Session for a
+// built-in and Plugins for anyone else's.
+func menuGroup(c protocol.PluginCommand, named string) keys.Group {
+	switch g := keys.Group(named); g {
+	case keys.GroupGlobal, keys.GroupProject, keys.GroupSession, keys.GroupView:
+		return g
+	}
+	if c.Builtin {
+		return keys.GroupSession
+	}
+	return keys.GroupPlugins
+}
+
 // pluginLabel is c's title less "<plugin name>: ", as its keys show it.
 func pluginLabel(c protocol.PluginCommand) string {
 	return strings.TrimPrefix(c.Title, c.PluginName+": ")
@@ -86,7 +102,7 @@ func (m *Model) pluginCommand(id string) (protocol.PluginCommand, bool) {
 
 // pluginKeyHolds reports whether command id may run from the key just
 // pressed, on tab: its own contexts and that key's entry's hold. entry is
-// the key as the manifest writes it ("ctrl+shift+y", "prefix T", "bar p").
+// the key as the manifest writes it ("ctrl+shift+y", "prefix T").
 // Other keys of the command don't count. A key the settings moved has no
 // entry, so only the command's contexts apply.
 func (m *Model) pluginKeyHolds(tab protocol.TabInfo, id, entry string) bool {
@@ -106,19 +122,11 @@ func (m *Model) keyEntryHolds(tab protocol.TabInfo, c protocol.PluginCommand, en
 	return true
 }
 
-// contextTab is the tab the tab contexts are about: the one highlighted in
-// the tab bar while it has the keys, else the focused one. It is the zero
-// tab when there is none, as while the bar highlights its Back row.
+// contextTab is the tab the tab contexts are about: the focused one, the
+// zero tab when there is none.
 func (m *Model) contextTab() protocol.TabInfo {
-	if m.mode != modeTabBar {
-		tab, _ := m.focusedTab()
-		return tab
-	}
-	i := m.barSelection()
-	if i < 0 || i >= len(m.tabs) {
-		return protocol.TabInfo{}
-	}
-	return m.tabs[i]
+	tab, _ := m.focusedTab()
+	return tab
 }
 
 // holds reports whether every context holds for a command of plugin, as
@@ -137,18 +145,20 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		case c == "tab.shell":
 			ok = tab.Kind == "shell" && tab.State == ""
 		case c == "tab.needs-you":
-			ok = tab.State == "needs_you" || tab.Look != ""
+			ok = tab.NeedsAttention()
 		case c == "tab.mine":
 			ok = plugin != "" && tab.OpenedBy == plugin
 		case c == "float":
-			ok = m.floatShown
+			// A shell or pin in one of the two floats, or a plugin's own space
+			// tab. A panel has its own context.
+			f, scope := m.openSpaceFloat(), m.openScope()
+			ok = scope != nil && scope.onShell(m) || f != nil && f.kind != spacePanel
 		case strings.HasPrefix(c, "panel."):
 			id, state, found := strings.Cut(strings.TrimPrefix(c, "panel."), ".")
 			switch state {
-			case "open":
-				ok = found && m.dockedPanel() == id && m.panelWidth() > 0
-			case "focused":
-				ok = found && m.dockedPanel() == id && m.panelWidth() > 0 && m.panelFocused
+			case "open", "focused": // a panel's float has every key while it's up
+				f := m.openPanelFloat()
+				ok = found && f != nil && f.panel == id
 			}
 		}
 		if !ok {
@@ -161,18 +171,23 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 // runPlugin runs command id: a panel's or space tab's is shown or hidden
 // here, a list's dropped or taken down from the rows already here, a text
 // box it opened closed, and any other is sent to the server, which tells
-// the plugin. Nothing waits for
-// the answer.
+// the plugin. Nothing waits for the answer.
 func (m *Model) runPlugin(id string) {
 	c, ok := m.pluginCommand(id)
 	if !ok {
 		return
 	}
+	m.typedAway() // what it opens is what A asked for
 	if c.Panel != "" {
+		if p, ok := m.dockPanel(); ok && p.ID == c.Panel {
+			m.stepToStrip(c)
+			return
+		}
 		m.togglePanel(c.Panel)
 		return
 	}
 	if c.Space != "" {
+		m.spaceOver = nil // its own key or command: RunCommandOver's is done with
 		m.toggleSpace(c.Space)
 		return
 	}
@@ -183,53 +198,13 @@ func (m *Model) runPlugin(id string) {
 	if m.closeInputOf(id) {
 		return
 	}
-	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused})
+	m.sendCommand(id, m.focused)
 }
 
-// runPluginOn runs command id for tab, from a key in the tab bar. A
-// command that shows a panel, space tab or list does that as runPlugin
-// does, for the window and its focused tab.
-func (m *Model) runPluginOn(id, tab string) {
-	c, ok := m.pluginCommand(id)
-	if !ok {
-		return
-	}
-	if c.Panel != "" || c.Space != "" || c.List != "" {
-		m.runPlugin(id)
-		return
-	}
+// sendCommand sends command id, which A ran, for tab.
+func (m *Model) sendCommand(id, tab string) {
+	m.asksForJump()
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: tab})
-}
-
-// barPluginKey runs the plugin command key k has in the tab bar, for the
-// highlighted tab when its contexts hold there, reporting whether k is
-// such a key.
-func (m *Model) barPluginKey(k string) bool {
-	a, ok := m.keymap.Bar(k)
-	if !ok {
-		return false
-	}
-	if m.barSel >= 0 && m.barSel < len(m.tabs) {
-		tab := m.tabs[m.barSel]
-		if m.pluginKeyHolds(tab, string(a), "bar "+k) {
-			m.runPluginOn(string(a), tab.ID)
-		}
-	}
-	return true
-}
-
-// barPluginKeys is the plugins' tab bar keys that work on tab, as the tab's
-// box lists them ("p keep this ask").
-func (m *Model) barPluginKeys(tab protocol.TabInfo) []string {
-	var out []string
-	for _, c := range m.plugins.Commands {
-		for _, k := range m.keymap.BarKeys(keys.Action(c.ID)) {
-			if m.pluginKeyHolds(tab, c.ID, "bar "+k) {
-				out = append(out, k+" "+m.keymap.BarLabel(keys.Action(c.ID), k))
-			}
-		}
-	}
-	return out
 }
 
 // selectionCommand is the command a plugin's copy mode key k sends the
@@ -243,18 +218,18 @@ func (m *Model) selectionCommand(k string) (protocol.PluginCommand, bool) {
 	return protocol.PluginCommand{}, false
 }
 
-// selectionHints is the plugins' copy mode keys as the copy mode strip
-// lists them: the selection's label, else the command's title in lower
+// selectionHints is the plugins' copy mode keys as the bottom bar lists them
+// in copy mode: the selection's label, else the command's title in lower
 // case as its own are.
-func (m *Model) selectionHints() [][2]string {
-	var out [][2]string
+func (m *Model) selectionHints() []Hint {
+	var out []Hint
 	for _, s := range m.plugins.Selections {
 		if c, ok := m.pluginCommand(s.Command); ok && m.holds(c.Plugin, c.When) {
 			label := s.Label
 			if label == "" {
 				label = strings.ToLower(pluginLabel(c))
 			}
-			out = append(out, [2]string{s.Key, label})
+			out = append(out, Hint{Key: shortKey(s.Key), Label: label, Press: s.Key})
 		}
 	}
 	return out
@@ -287,7 +262,7 @@ func (m *Model) pluginPaletteItems(q string) []palItem {
 		if c.Stopped {
 			right = "stopped"
 		}
-		out = append(out, palItem{section: paletteActions, tab: -1, action: keys.Action(c.ID), label: c.Title, right: right, score: s})
+		out = append(out, palItem{kind: palAction, action: keys.Action(c.ID), label: c.Title, right: shortKey(right), score: s})
 	}
 	return out
 }
@@ -311,8 +286,8 @@ func (m *Model) typedPaletteItems(q string) []palItem {
 		if c.Stopped {
 			right = "stopped"
 		}
-		out = append(out, palItem{section: paletteActions, tab: -1, action: keys.Action(c.ID),
-			label: c.Typed + ": “" + q + "”", right: right, arg: q, score: -1, typed: true})
+		out = append(out, palItem{kind: palTyped, action: keys.Action(c.ID),
+			label: c.Typed + ": “" + q + "”", right: shortKey(right), arg: q, score: -1})
 	}
 	return out
 }
@@ -323,6 +298,7 @@ func (m *Model) runPluginTyped(id, text string) {
 	if _, ok := m.pluginCommand(id); !ok {
 		return
 	}
+	m.asksForJump()
 	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused, Text: text})
 }
 

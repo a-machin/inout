@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -92,6 +94,54 @@ func TestOpenSpaceStartsOnce(t *testing.T) {
 	}
 	if _, err := ts.OpenSpace(r.ID, "fake", data, notesSpace, spaceEnv(data)); err == nil {
 		t.Fatal("a space tab of a float was made")
+	}
+}
+
+// A space tab that was closed but whose program hasn't ended yet (it
+// ignores the hangup) isn't the space tab any more: opening the space
+// again starts a new one, and space/close and space/hide don't find it.
+func TestOpenSpaceAfterCloseStartsNew(t *testing.T) {
+	dir := setup(t)
+	data := t.TempDir()
+	ts := newTabs(t)
+	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
+	id := owner.Record.ID
+	stubborn := notesSpace
+	stubborn.Command = []string{"sh", "-c", `trap "" HUP; echo $$ > "$INOUT_PLUGIN_DATA/pid-$INOUT_TAB_ID"; exec sleep 60`}
+
+	first, err := ts.OpenSpace(id, "fake", data, stubborn, spaceEnv(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(readSoon(t, filepath.Join(data, "pid-"+first.Record.ID))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) }) // it ignores the hangup
+	ts.Close(first.Record.ID)
+	if ts.Get(first.Record.ID) == nil {
+		t.Fatal("the closed space tab went at once, though its program ignores the hangup")
+	}
+	if got := ts.spaceTab(id, "fake/fake.notes"); got != nil {
+		t.Fatalf("spaceTab found the closed space tab %s", got.Record.ID)
+	}
+
+	again, err := ts.OpenSpace(id, "fake", data, stubborn, spaceEnv(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Record.ID == first.Record.ID {
+		t.Fatal("opening the space again gave the closed space tab")
+	}
+	ts.mu.Lock()
+	e := ts.tabs[again.Record.ID]
+	hung := e == nil || e.hungUp
+	ts.mu.Unlock()
+	if hung {
+		t.Fatal("the new space tab is hung up")
+	}
+	if got := ts.spaceTab(id, "fake/fake.notes"); got == nil || got.Record.ID != again.Record.ID {
+		t.Fatalf("spaceTab gave %v, want the new space tab", got)
 	}
 }
 
@@ -407,7 +457,7 @@ func TestSpaceCloseMethod(t *testing.T) {
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
 	x, _, _ := threeTabs(t, ts, dir)
-	shell, err := ts.NewFloat(x, dir, false)
+	shell, err := ownedShell(ts, x, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +518,7 @@ func TestTabRecordSaysOpenSpaces(t *testing.T) {
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
 	x, y, _ := threeTabs(t, ts, dir)
-	if _, err := ts.NewFloat(x, dir, false); err != nil { // a terminal isn't a space
+	if _, err := ownedShell(ts, x, dir); err != nil { // a terminal isn't a space
 		t.Fatal(err)
 	}
 	spaces := func(id, as string) []string {

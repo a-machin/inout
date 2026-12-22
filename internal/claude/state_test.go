@@ -35,20 +35,20 @@ func TestApply(t *testing.T) {
 			name:   "first prompt",
 			in:     Session{},
 			e:      Event{Name: "UserPromptSubmit", Prompt: "fix the bug"},
-			want:   Session{State: Working, Since: now, LastPrompt: "fix the bug"},
+			want:   Session{State: Working, Since: now, PromptAt: now, LastPrompt: "fix the bug"},
 			effect: Effect{FirstPrompt: true},
 		},
 		{
 			name: "prompt while working keeps Since",
 			in:   Session{State: Working, Since: then, LastPrompt: "old"},
 			e:    Event{Name: "UserPromptSubmit", Prompt: "\n\n   next one  \nmore"},
-			want: Session{State: Working, Since: then, LastPrompt: "next one"},
+			want: Session{State: Working, Since: then, PromptAt: now, LastPrompt: "next one"},
 		},
 		{
 			name: "prompt clears needs you and the look flag",
 			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?", LookFlagged: true, Look: "l", LastPrompt: "old"},
 			e:    Event{Name: "UserPromptSubmit", Prompt: "yes"},
-			want: Session{State: Working, Since: now, LastPrompt: "yes", Look: "l"},
+			want: Session{State: Working, Since: now, PromptAt: now, LastPrompt: "yes", Look: "l"},
 		},
 		{
 			name: "empty prompt keeps the last one",
@@ -60,7 +60,7 @@ func TestApply(t *testing.T) {
 			name:   "long multi-line prompt",
 			in:     Session{},
 			e:      Event{Name: "UserPromptSubmit", Prompt: long + "\nsecond line"},
-			want:   Session{State: Working, Since: now, LastPrompt: strings.Repeat("a", 79) + "…"},
+			want:   Session{State: Working, Since: now, PromptAt: now, LastPrompt: strings.Repeat("a", 79) + "…"},
 			effect: Effect{FirstPrompt: true},
 		},
 		{
@@ -172,7 +172,7 @@ func TestApply(t *testing.T) {
 			name: "a prompt after a mid-turn ask starts a new turn",
 			in:   Session{State: NeedsYou, Since: then, Turn: then.Add(-time.Hour), NeedsYou: "q?", LastPrompt: "old"},
 			e:    Event{Name: "UserPromptSubmit", Prompt: "new"},
-			want: Session{State: Working, Since: now, LastPrompt: "new"},
+			want: Session{State: Working, Since: now, PromptAt: now, LastPrompt: "new"},
 		},
 		{
 			name:   "done after a mid-turn ask forgets the turn",
@@ -220,7 +220,7 @@ func TestApply(t *testing.T) {
 			name:   "prompt with no SessionStart before it takes the session",
 			in:     Session{},
 			e:      Event{Name: "UserPromptSubmit", SessionID: "s2", TranscriptPath: "/s2.jsonl", Prompt: "go"},
-			want:   Session{ID: "s2", Transcript: "/s2.jsonl", State: Working, Since: now, LastPrompt: "go"},
+			want:   Session{ID: "s2", Transcript: "/s2.jsonl", State: Working, Since: now, PromptAt: now, LastPrompt: "go"},
 			effect: Effect{FirstPrompt: true},
 		},
 		{
@@ -343,5 +343,105 @@ func TestAnswered(t *testing.T) {
 		if got := Answered(in, now); !reflect.DeepEqual(got, in) {
 			t.Fatalf("%q: got %+v", s, got)
 		}
+	}
+}
+
+func applyAll(t *testing.T, events ...Event) Session {
+	t.Helper()
+	var s Session
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	for _, e := range events {
+		s, _ = Apply(s, e, now)
+	}
+	return s
+}
+
+func TestPreToolUseSetsTool(t *testing.T) {
+	s := Session{State: Working, LastAction: "Read a.go"}
+	s, _ = Apply(s, Event{Name: "PreToolUse", ToolName: "Edit", ToolSummary: "state.go"}, time.Now())
+	if s.Tool != "Edit state.go" || s.LastAction != "Read a.go" || s.State != Working {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestPreToolUseLeavesNeedsYouAlone(t *testing.T) {
+	// A permission prompt comes after PreToolUse, so it can't mean A answered.
+	s := Session{State: NeedsYou, NeedsYou: "ok?"}
+	s, _ = Apply(s, Event{Name: "PreToolUse", ToolName: "Bash"}, time.Now())
+	if s.State != NeedsYou || s.NeedsYou != "ok?" || s.Tool != "Bash" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+// A Stop hook can keep Claude going after its Stop, and no prompt says so: a
+// tool starting does. A subagent's tool says nothing of the main Claude.
+func TestPreToolUseAfterAStop(t *testing.T) {
+	then := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	now := then.Add(time.Minute)
+	s, effect := Apply(Session{State: Done, Since: then}, Event{Name: "PreToolUse", ToolName: "Bash"}, now)
+	if s.State != Working || !s.Since.Equal(now) || s.Tool != "Bash" || effect != (Effect{}) {
+		t.Errorf("got %+v, %+v", s, effect)
+	}
+	s, _ = Apply(Session{State: Done, Since: then}, Event{Name: "PreToolUse", ToolName: "Bash", AgentID: "a1"}, now)
+	if s.State != Done || !s.Since.Equal(then) {
+		t.Errorf("after a subagent's tool: %+v", s)
+	}
+}
+
+func TestPreToolUseTakesTheSessionIDs(t *testing.T) {
+	s := applyAll(t, Event{Name: "PreToolUse", ToolName: "Bash", SessionID: "s1", TranscriptPath: "/s1.jsonl"})
+	if s.ID != "s1" || s.Transcript != "/s1.jsonl" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestPostToolUseClearsItsOwnTool(t *testing.T) {
+	s := applyAll(t,
+		Event{Name: "PreToolUse", ToolName: "Edit", ToolSummary: "a.go"},
+		Event{Name: "PostToolUse", ToolName: "Edit", ToolSummary: "a.go"})
+	if s.Tool != "" || s.LastAction != "Edit a.go" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestParallelToolsKeepTheLaterOne(t *testing.T) {
+	s := applyAll(t,
+		Event{Name: "PreToolUse", ToolName: "Edit", ToolSummary: "a.go"},
+		Event{Name: "PreToolUse", ToolName: "Read", ToolSummary: "b.go"},
+		Event{Name: "PostToolUse", ToolName: "Edit", ToolSummary: "a.go"})
+	if s.Tool != "Read b.go" || s.LastAction != "Edit a.go" {
+		t.Errorf("got %+v", s)
+	}
+}
+
+func TestStopAndPromptClearTool(t *testing.T) {
+	for _, name := range []string{"Stop", "UserPromptSubmit", "SessionEnd"} {
+		s := applyAll(t, Event{Name: "PreToolUse", ToolName: "Bash"}, Event{Name: name})
+		if s.Tool != "" {
+			t.Errorf("%s left Tool %q", name, s.Tool)
+		}
+	}
+}
+
+// A prompt sets PromptAt; a turn Claude starts itself, with no prompt of A's,
+// leaves the last one.
+func TestPromptAtSetOnPrompt(t *testing.T) {
+	then := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	now := then.Add(time.Minute)
+	s, _ := Apply(Session{}, Event{Name: "UserPromptSubmit", Prompt: "fix the bug"}, then)
+	if !s.PromptAt.Equal(then) {
+		t.Fatalf("PromptAt %v after a prompt, want %v", s.PromptAt, then)
+	}
+	s, _ = Apply(s, Event{Name: "UserPromptSubmit"}, now)
+	if !s.PromptAt.Equal(then) {
+		t.Fatalf("PromptAt %v after a turn with no prompt, want %v", s.PromptAt, then)
+	}
+	s, _ = Apply(Session{}, Event{Name: "UserPromptSubmit"}, now)
+	if !s.PromptAt.IsZero() {
+		t.Fatalf("PromptAt %v with no prompt ever, want none", s.PromptAt)
+	}
+	s, _ = Apply(s, Event{Name: "UserPromptSubmit", Prompt: "again"}, now)
+	if !s.PromptAt.Equal(now) {
+		t.Fatalf("PromptAt %v after a later prompt, want %v", s.PromptAt, now)
 	}
 }

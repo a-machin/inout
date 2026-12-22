@@ -232,7 +232,15 @@ func TestOpenHarnessCountsFromLastShown(t *testing.T) {
 	eventually(t, 10*time.Second, "the window to show the harness", func() bool { return srv.shownInWindow(id) })
 	at.Store(25)
 	c.show("", 80, 24)
-	eventually(t, 10*time.Second, "the window to stop showing the harness", func() bool { return !srv.shownInWindow(id) })
+	// The window stops showing it a moment before the server notes when.
+	eventually(t, 10*time.Second, "the server to note when the window left the harness", func() bool {
+		srv.harnessMu.Lock()
+		defer srv.harnessMu.Unlock()
+		return srv.harnessShown.Equal(now.Add(25 * time.Minute))
+	})
+	if srv.shownInWindow(id) {
+		t.Fatal("the window still shows the harness")
+	}
 
 	srv.openHarness("w", now.Add(40*time.Minute)) // 15 minutes since it was shown
 	if ts.Get(id).Term.ProgramPID() != before.Term.ProgramPID() {
@@ -375,5 +383,19 @@ func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a2", Project: "sd-700"})
 	if m := c.next("the harness", isType(protocol.TypeHarness)); m.ID != "a2" || m.Tab != ids["harness"] {
 		t.Fatalf("reply %+v, want the harness %s for a project with no main agent", m, ids["harness"])
+	}
+}
+
+// A prompt A has half typed isn't dropped, however long the harness has been
+// idle.
+func TestHarnessWithADraftIsNotStartedFresh(t *testing.T) {
+	srv, ts, argvFile := harnessTabServer(t)
+	now := time.Now()
+	id, _ := startedHarness(t, srv, ts, argvFile, now)
+	srv.drafting(id, true)
+	before := ts.Get(id).Record.ClaudeSession
+	srv.openHarness("w", now.Add(31*time.Minute))
+	if after := ts.Get(id).Record.ClaudeSession; after != before {
+		t.Fatalf("started fresh, from %s to %s", before, after)
 	}
 }

@@ -62,3 +62,15 @@ For reuse: a new parameter on `project_create` rather than a new tool, so the ha
 ## Added 15 Dec: closing a project
 
 A asked that projects can be closed. A new `project_close` tool archives a project and closes its forum tab and every session, the main agent's own tab last. The harness can close any project; a main agent only its own. It refuses while a session in it is working or waiting on A, naming them (d: closing refuses on needs-you too). This is the by-hand close; auto-archive still never closes tabs.
+
+## Added 22 Dec: merged with the redesign
+
+The redesign (branch rd-final) had grown its own restore and archive rules. Where the two met:
+
+- **Moving a tab into an archived project is refused**, as the redesign has it, in place of "moved into it" under "Coming back" above. Restore the project first.
+- **One way to restore.** `u` in Archived, `project_restore`, carrying on with `project_create`, a reopened tab and a waking session all go through the server's `restoreWith`. Asking for a project back is refused while another live project has its name, as the redesign has it. A session waking can't be refused, or it would wait on Ash unseen, so its project comes back as "Name (2)".
+- **A restart leaves the tabs of a project that archived itself.** The redesign closes an archived project's tabs as a restart brings them back. That now applies only to one archived by hand, told apart by `tabsKept` in work.json.
+- **Tabs still coming back after a restart** count: archiving and closing close them, and a project whose only tab is one of them isn't empty.
+- **A float counts as part of its tab's project**, so a Claude working in one keeps the project from archiving itself. So does a window that is in the project with nothing open.
+- **The project's own float shells** close with it, and a Claude working in one holds up `project_close`.
+- **Projects from before this change** start their 24 hours at the first start of the new build, not when they were made. Otherwise every finished project would archive itself a minute after the upgrade, even one used that day. This replaces "fall back to `Created`" for them.

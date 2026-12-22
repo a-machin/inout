@@ -1,0 +1,40 @@
+␛[1;36mHow sign-in works␛[m
+
+␛[97mA paragraph with ␛[m␛[1;97mbold␛[m␛[97m, ␛[m␛[3;97mitalic␛[m␛[97m, ␛[m␛[97;9mstruck␛[m
+␛[97mand ␛[m␛[33minline code␛[m␛[97m words, a link to the␛[m
+␛[97mdocs ␛[m␛[90m(https://example.com/docs/sign-in)␛[m
+␛[97mand a bare https://example.com address.␛[m
+␛[97mIt is long enough that it has to wrap at␛[m
+␛[97mforty columns.␛[m
+
+␛[1;36mSteps␛[m
+
+␛[90m1. ␛[m␛[97mOpen the console␛[m
+␛[90m2. ␛[m␛[97mPick a partner␛[m
+␛[97m   ␛[m␛[90m• ␛[m␛[97mnested bullet one␛[m
+␛[97m   ␛[m␛[90m• ␛[m␛[97mnested bullet two with enough words␛[m
+␛[97m     to wrap onto a second line␛[m
+␛[90m3. ␛[m␛[97mSign in␛[m
+
+␛[90m• ␛[m␛[97m[x] done task␛[m
+␛[90m• ␛[m␛[97m[ ] open task␛[m
+
+␛[90m│ A quote that runs on for a while so␛[m
+␛[90m│ that it wraps.␛[m
+␛[90m│␛[m
+␛[90m│ │ Quoted again.␛[m
+
+␛[90m────────────────────────────────────────␛[m
+
+␛[33m+------------------------+␛[m
+␛[33m| a box wider than forty |␛[m
+␛[33m+------------------------+␛[m
+
+␛[1;36mName␛[m␛[97m ␛[m␛[90m │ ␛[m␛[1;36mQty␛[m␛[90m │ ␛[m␛[1;36mNote␛[m
+␛[90m──────┼─────┼─────␛[m
+␛[97mapple␛[m␛[90m │ ␛[m␛[97m  3␛[m␛[90m │ ␛[m␛[97mripe␛[m
+␛[97m日本 ␛[m␛[90m │ ␛[m␛[97m 12␛[m␛[90m │ ␛[m␛[97m 👩‍💻␛[m
+
+␛[33m<div>raw html</div>␛[m
+
+␛[97m![a chart](chart.png)␛[m

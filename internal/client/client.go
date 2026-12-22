@@ -22,8 +22,10 @@ const (
 	// startWait is how long Connect keeps trying a server it has just
 	// started; a busy Mac can take seconds.
 	startWait = 10 * time.Second
-	// goneWait is how long a restarting server has to remove its socket.
-	goneWait = 3 * time.Second
+	// goneWait is how long a restarting server has to stop. Its plugins may
+	// take 4 s of it (twice plugin.ShutdownWait) before it lets go of its
+	// tabs, and a busy Mac makes all of that slower.
+	goneWait = 10 * time.Second
 	// helloWait is how long a server has to answer hello.
 	helloWait = 5 * time.Second
 )
@@ -53,6 +55,10 @@ func (c *Conn) NeedsYou() string { return c.needsYou }
 // TakesActive says the server understands active messages.
 func (c *Conn) TakesActive() bool { return c.active }
 
+// AnswersNew says the server answers a new message with the tab it made:
+// one of this build does, and there's no telling with another.
+func (c *Conn) AnswersNew() bool { return c.build == version.Version }
+
 // Send sends a message to the server.
 func (c *Conn) Send(m protocol.Message) error { return c.enc.Send(m) }
 
@@ -70,7 +76,10 @@ func (c *Conn) Close() error { return c.nc.Close() }
 func Connect(ctx context.Context) (*Conn, error) {
 	c, err := startAndDial(ctx)
 	deadline := time.Now().Add(refusedWait)
-	for errors.As(err, new(errRefused)) && time.Now().Before(deadline) {
+	// Once refused, the server is on its way out, and a later try can as
+	// well find it hanging up, so any failure is waited out.
+	refused := errors.As(err, new(errRefused))
+	for refused && err != nil && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

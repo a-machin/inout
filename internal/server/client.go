@@ -5,15 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/work"
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
@@ -25,13 +27,28 @@ const screenEvery = 16 * time.Millisecond
 const maxQueued = 1000
 
 // client is one app window connected to the server.
+// spaceAsk is what a program asked a space to be opened at (space-open's
+// arg), held until the window shows it.
+type spaceAsk struct{ space, arg string }
+
 type client struct {
-	srv  *Server
-	name string // what Tabs records as a tab's LastUser
-	conn net.Conn
-	enc  *protocol.Encoder
-	done chan struct{} // closed when the client is dropped
-	wake chan struct{} // something is queued
+	asked spaceAsk // under mu
+	srv   *Server
+	name  string // what Tabs records as a tab's LastUser
+	conn  net.Conn
+	enc   *protocol.Encoder
+	done  chan struct{} // closed when the client is dropped
+	wake  chan struct{} // something is queued
+
+	// showing is held for the whole of a show, so one that counts late (see
+	// showLate) and one just sent don't mix. It's taken before any other lock.
+	showing sync.Mutex
+
+	// recMu guards recNext, the newest ask for a tab's record that no read
+	// has taken yet, and recBusy, whether a read is running (see record).
+	recMu   sync.Mutex
+	recNext *protocol.Message
+	recBusy bool
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	greeted bool
@@ -39,10 +56,27 @@ type client struct {
 	closed  bool
 	views   map[string]*view // the tabs it shows
 	focused string
-	// base is the tab the window shows full size, under any drop-down or
+	newFrom map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
+	shown   bool              // it has said what it shows
+	// base is the tab the window shows full size, under any
 	// float: the first its last show named, or the one it was moved to.
-	base    string
-	project string // the project the window is in ("" the top level)
+	base string
+	// leftCols and leftRows are the size it showed the tab it last left for
+	// a project with no tabs (see leaveTab).
+	leftCols, leftRows int
+	// moving is the tab the window has been moved to without hearing of it
+	// yet, "" for none, and movingSince when it was: see goTo and stale.
+	moving      string
+	movingSince time.Time
+	// ignored is the last show ignored during that move (see ignoredOn).
+	ignored *protocol.Message
+	// ignoredTimer has it count once the move is given up (see showLate).
+	ignoredTimer *time.Timer
+	project      string // the project the window is in ("" the top level)
+	// followed is the project of the tab the window last followed, so a
+	// change to that tab moves the window only when the tab itself has
+	// moved to another project.
+	followed string
 	// dropping is the harness the window was told it may drop down, which
 	// counts as shown (so nothing wakes into it) until the window's next
 	// show says what it shows.
@@ -55,6 +89,14 @@ type client struct {
 	// watching is a deliveries-watch connection (see watch.go): nothing
 	// more is read from it but its end.
 	watching bool
+	// moves is closed once the last move the window asked for, and what
+	// waited for it, is done. Only the reader uses it (see afterMoves).
+	moves chan struct{}
+	// notMoved is when each tab the window asked to move was refused. Only
+	// what afterMoves runs uses it, one at a time.
+	notMoved map[string]time.Time
+	// sentSide is the revision of the last side view it was sent for each tab.
+	sentSide map[string]int64
 	// closing is set by closeWith: the client is dropped once its queue
 	// is written.
 	closing bool
@@ -86,7 +128,7 @@ func newClient(s *Server, nc net.Conn, name string) *client {
 	return &client{
 		srv: s, name: name, conn: nc, enc: protocol.NewEncoder(nc),
 		done: make(chan struct{}), wake: make(chan struct{}, 1),
-		views: map[string]*view{},
+		views: map[string]*view{}, sentSide: map[string]int64{},
 	}
 }
 
@@ -169,7 +211,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
 	case protocol.TypeShow:
-		c.show(m.Shown, m.Focused, m.Covered)
+		c.show(m.Shown, m.Focused, m.Covered, m.Input)
 		if m.Input {
 			c.srv.used(c) // A clicked a tab here
 		}
@@ -179,6 +221,9 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		k := m.Key.UV()
+		if endsProgram(k) {
+			c.settledIn(m.Tab) // before it can end
+		}
 		if id := c.input(m, "a key", func(tm *term.Term) { tm.SendKey(k) }); id != "" {
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
@@ -193,6 +238,15 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 	case protocol.TypeWheel:
 		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
+	case protocol.TypeMouse:
+		if m.Mouse == nil {
+			c.fail(m.ID, "a mouse message needs its event")
+			return true
+		}
+		if m.Mouse.Kind != protocol.MousePress && c.srv.tabs.Get(m.Tab) == nil {
+			return true // the press ended its tab (a click on quit, say)
+		}
+		c.input(m, "a mouse event", func(tm *term.Term) { tm.Mouse(*m.Mouse) })
 	case protocol.TypeHistory:
 		// A window left scrolled back on a busy tab asks for history on
 		// every screen, so asking isn't a sign A is there. What A does to
@@ -210,6 +264,15 @@ func (c *client) handle(m protocol.Message) bool {
 		// Starting the tab's program takes a moment: never on the reader.
 		go c.reopen(m)
 	case protocol.TypeNew:
+		if m.FloatShell {
+			// In the project's folder, or the one open's for a global shell.
+			cwd := paths.ProjectDir(m.Project)
+			if m.Project == "" {
+				cwd = c.tabCwd(m.Tab)
+			}
+			c.opened(m.ID)(c.srv.tabs.NewFloatShell(m.Project, cwd))
+			return true
+		}
 		if m.FloatOf != "" && m.Space != "" {
 			if _, err := c.srv.openSpace(m.FloatOf, m.Space); err != nil {
 				c.fail(m.ID, err.Error())
@@ -217,41 +280,52 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.FloatOf != "" && m.Pin != "" {
-			if _, err := c.srv.tabs.OpenPin(m.FloatOf, m.Pin); err != nil {
-				c.fail(m.ID, err.Error())
-			}
+			c.opened(m.ID)(c.srv.tabs.OpenPin(m.FloatOf, m.Pin))
 			return true
 		}
 		if m.FloatOf != "" {
-			if _, err := c.srv.tabs.NewFloat(m.FloatOf, c.tabCwd(m.FloatOf), m.Another); err != nil {
-				c.fail(m.ID, err.Error())
-			}
+			// An older window's ask for a shell of that tab's, which no tab
+			// has now. Never a new tab, which is what it would be below.
+			c.fail(m.ID, "InOut was updated. Close this window (ctrl+b d) and run inout again.")
 			return true
 		}
 		// From the tab the window named (the one under the harness's
-		// drop-down), else its focused tab (a float's tab, for a float),
-		// in the folder of that tab (or float).
-		from := c.focusedNow()
+		// float), else the tab A is on (under any float), in the
+		// folder of the one named or focused.
+		from, on := c.focusedNow(), c.onNow()
 		if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
-			from = m.Tab
+			from, on = m.Tab, c.srv.lookTab(m.Tab)
+		} else if p, ok := c.nothingOpenIn(on); ok {
+			c.newTabIn(p, m)
+			return true
 		}
-		on := c.srv.lookTab(from)
 		cwd := m.Cwd
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
-		if _, err := c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv); err != nil {
+		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
+	case protocol.TypeSpaceTab:
+		tab, err := c.srv.openSpaceTab(m.Project, m.Space)
+		if err != nil {
 			c.fail(m.ID, err.Error())
+			return true
 		}
+		c.srv.sendTabsTo([]*client{c})
+		c.send(protocol.Message{Type: m.Type, ID: m.ID, Project: m.Project, Tab: tab.Record.ID})
 	case protocol.TypePin:
 		if err := c.srv.tabs.AddPin(m.Tab, m.Text); err != nil {
 			c.fail(m.ID, err.Error())
 		}
 	case protocol.TypeUnpin:
 		c.srv.tabs.RemovePin(m.Tab, m.Pin)
+	case protocol.TypeClearAgentNotes:
+		c.srv.tabs.ClearAgentNotes(m.Tab)
+	case protocol.TypeRecord:
+		c.record(m)
 	case protocol.TypeClose:
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.
+		c.settledIn(m.Tab)
 		go c.srv.tabs.Close(m.Tab)
 	case protocol.TypeRename:
 		c.srv.tabs.Rename(m.Tab, m.Name)
@@ -260,10 +334,15 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.Move(m.Tab, m.To)
 	case protocol.TypePick:
 		c.pick(m)
+	case protocol.TypeSideClose:
+		c.srv.used(c)
+		c.closeSide(m)
 	case protocol.TypePopupAnswer:
 		c.popupAnswer(m)
 	case protocol.TypeListChosen:
 		c.listChosen(m)
+	case protocol.TypeListOpened:
+		c.listOpened(m)
 	case protocol.TypeInputAnswer:
 		c.inputAnswer(m)
 	case protocol.TypeCommand:
@@ -287,34 +366,64 @@ func (c *client) handle(m protocol.Message) bool {
 		c.goToNumber(m.Index)
 	case protocol.TypeMoveTab:
 		c.srv.used(c)
-		if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil {
-			c.fail(m.ID, err.Error())
-		}
+		// Writes the projects store: never on the reader.
+		was := c.srv.tabs.Get(m.Tab)
+		c.afterMoves(true, func() { c.moveTab(m, was != nil) })
 	case protocol.TypeNewProject:
 		c.srv.used(c)
 		// Starting the main agent takes a moment: never on the reader.
 		go c.newProject(m)
 	case protocol.TypeArchiveProject:
 		c.srv.used(c)
-		if err := c.srv.archiveProject(m.Project); err != nil {
-			c.fail(m.ID, err.Error())
-		}
+		// After a move that's still going: the tab may be leaving the project.
+		c.afterMoves(false, func() {
+			if c.keptIn(m.Project) {
+				p, _ := c.srv.project(m.Project)
+				c.fail(m.ID, p.Name+" wasn't archived, as a session couldn't be moved out of it.")
+			} else if err := c.srv.archiveProject(m.Project); err != nil {
+				c.fail(m.ID, err.Error())
+			}
+		})
 	case protocol.TypeRestoreProject:
 		c.srv.used(c)
-		if err := c.srv.restoreProject(m.Project); err != nil {
-			c.fail(m.ID, err.Error())
-		}
-	case protocol.TypeProjectDetails:
-		// Reads the forum and the decisions record: never on the reader.
-		go c.projectDetails(m)
-	case protocol.TypeOpenPR:
+		c.afterMoves(false, func() { // as archiving it may be waiting for one
+			if err := c.srv.restoreProject(m.Project); err != nil {
+				c.fail(m.ID, err.Error())
+			}
+		})
+	case protocol.TypeRenameProject:
 		c.srv.used(c)
-		// Reads the tab's notes and may ask gh: never on the reader.
-		go c.openPR(m)
+		if err := c.srv.work.Rename(m.Project, m.Name); err != nil {
+			c.fail(m.ID, err.Error())
+		} else {
+			c.srv.resendTabs()
+		}
 	case protocol.TypeForum:
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.
-		go c.goToForum(m.Project, m.ID)
+		go c.goToForum(m)
+	case protocol.TypeBoard:
+		c.srv.used(c)
+		// Opening the board tab starts a program: never on the reader.
+		go c.goToBoard(m)
+	case protocol.TypeNotes:
+		c.srv.used(c)
+		// Waits for an editor that's closing, and starts one: never on the
+		// reader.
+		go c.goToNotes(m)
+	case protocol.TypeForumSeen:
+		// Reads the forum file and writes the projects store: never on
+		// the reader.
+		go func() {
+			if err := c.srv.markForumSeen(m.Project); err != nil {
+				log.Printf("server: can't mark the forum of %q seen: %v", m.Project, err)
+			}
+		}()
+	case protocol.TypeForumAll:
+		// Reads every project's forum file: never on the reader.
+		go func() {
+			c.send(protocol.Message{Type: protocol.TypeForumAll, ForumAll: c.srv.allForumPosts()})
+		}()
 	case protocol.TypeHarness:
 		c.srv.used(c)
 		// Opening the harness can mean starting it fresh, which takes a
@@ -343,7 +452,17 @@ func (c *client) fail(id, text string) {
 // new size, gets a full screen. The client becomes the last user of every
 // tab it shows, each sized as it shows it. covered says a page of the
 // window's own is over them, so none counts as shown (see shownInWindow).
-func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
+// One that isn't A's own input is ignored while the window is being moved
+// to another tab (see stale).
+func (c *client) show(shown []protocol.ShownTab, focused string, covered, input bool) {
+	c.showIf(nil, shown, focused, covered, input)
+}
+
+// showIf is show. With late, the show ignored that this is, it does nothing
+// unless that's still the last one.
+func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focused string, covered, input bool) {
+	c.showing.Lock()
+	defer c.showing.Unlock()
 	want := map[string]protocol.ShownTab{}
 	for _, st := range shown {
 		if st.Cols >= 1 && st.Rows >= 1 {
@@ -351,9 +470,24 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 		}
 	}
 	c.mu.Lock()
-	if c.closed {
+	if c.closed || late != nil && c.ignored != late {
 		c.mu.Unlock()
 		return
+	}
+	base := ""
+	if len(shown) > 0 {
+		base = shown[0].Tab
+	}
+	if !input && c.stale(base) {
+		if late == nil { // else another move has begun, with a wait of its own
+			c.ignoreLocked(&protocol.Message{Shown: shown, Focused: focused, Covered: covered})
+		}
+		c.mu.Unlock()
+		return
+	}
+	c.ignoreLocked(nil)
+	if input || base != c.moving {
+		c.stayLocked()
 	}
 	var left []string
 	for id, v := range c.views {
@@ -381,11 +515,12 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 			left = append(left, id)
 		}
 	}
+	first := !c.shown
+	c.shown = true
+	focusedWas := c.focused
 	c.focused = focused
-	c.base = ""
-	if len(shown) > 0 {
-		c.base = shown[0].Tab
-	}
+	baseWas := c.base
+	c.base = base
 	c.dropping = ""
 	c.covered = covered
 	c.mu.Unlock()
@@ -396,8 +531,18 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 	}
 	c.arrived(focused)
 	c.srv.focusMoved(c, focused)
+	if focused != focusedWas {
+		c.srv.spaceShown(c, focused)
+	}
 	c.follow(focused)
-	c.srv.stoppedShowing(left)
+	if first && focused != base {
+		// Connected again with a float up: the window is where the tab
+		// under it is, which no later show says until the float closes.
+		if r, ok := c.srv.tabs.listedRecord(base); ok && r.InBar() {
+			c.followTo(r, func() bool { return c.base == base })
+		}
+	}
+	c.srv.stoppedShowing(left, baseWas)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
 			c.srv.tabs.SetLastUser(id, c.name)
@@ -410,6 +555,91 @@ func (c *client) show(shown []protocol.ShownTab, focused string, covered bool) {
 			}
 		})
 	}
+}
+
+// moveWait is how long a move to a tab may go unheard before the window's
+// shows count again: a tab whose program is stuck may never be sized, and
+// the window is told of the move only after that.
+const moveWait = 5 * time.Second
+
+// stale reports whether a show with tab base under it is one the window sent
+// before it heard that the server was moving it to another tab: it would
+// undo the move. The window shows the tab it's moved to once it has heard, so
+// nothing the show said is lost. c.mu must be held.
+func (c *client) stale(base string) bool {
+	return c.moving != "" && base != c.moving && time.Since(c.movingSince) < moveWait
+}
+
+// heard ends the move to tab id, if that's the one going on: the window has
+// been told of it, or can't be.
+func (c *client) heard(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.moving == id {
+		c.moving = ""
+		c.ignoreLocked(nil)
+	}
+}
+
+// ignoredOn is the show ignored since the window was moved off tab id, nil
+// for none. Moved back there before it heard it had left, the window has
+// nothing more to say, so that show counts after all (see backTo). c.mu
+// must be held.
+func (c *client) ignoredOn(id string) *protocol.Message {
+	if m := c.ignored; m != nil && len(m.Shown) > 0 && m.Shown[0].Tab == id {
+		return m
+	}
+	return nil
+}
+
+// backTo has show m (see ignoredOn) count, now the window has been moved
+// back to tab id, unless A has gone on from there since.
+func (c *client) backTo(id string, m *protocol.Message) {
+	if m == nil {
+		return
+	}
+	c.mu.Lock()
+	on := c.focused == id && c.base == id
+	c.mu.Unlock()
+	if on {
+		c.show(m.Shown, m.Focused, m.Covered, false)
+	}
+}
+
+// stayLocked ends any move the window hasn't heard of, as A or the server
+// has taken it somewhere else since: it's no longer told. c.mu must be held.
+func (c *client) stayLocked() {
+	if c.moving == "" {
+		return
+	}
+	if v := c.views[c.moving]; v != nil {
+		v.focus = false
+	}
+	for _, q := range c.screens {
+		q.msg.Focused = ""
+	}
+	c.moving = ""
+}
+
+// ignoreLocked keeps m as the last show ignored, nil for none. Once the move
+// going on is given up it counts (see showLate), unless something has taken
+// its place by then. c.mu must be held.
+func (c *client) ignoreLocked(m *protocol.Message) {
+	if c.ignoredTimer != nil {
+		c.ignoredTimer.Stop()
+		c.ignoredTimer = nil
+	}
+	c.ignored = m
+	if m != nil {
+		c.ignoredTimer = time.AfterFunc(time.Until(c.movingSince.Add(moveWait)), func() { c.showLate(m) })
+	}
+}
+
+// showLate has show m, ignored during a move, count now that the move has
+// gone unheard for moveWait: it's still where the window is, which won't say
+// so again. It does nothing once m isn't the last thing said.
+func (c *client) showLate(m *protocol.Message) {
+	c.showIf(m, m.Shown, m.Focused, m.Covered, false)
 }
 
 // startView starts showing tab id. c.mu must be held.
@@ -435,6 +665,9 @@ func (c *client) input(m protocol.Message, what string, f func(*term.Term)) stri
 		cols, rows = v.cols, v.rows
 	}
 	c.mu.Unlock()
+	if c.srv.tabs.isReturning(id) {
+		return "" // typed just after a restart: dropped, as while there's no server
+	}
 	if c.srv.tabs.Get(id) == nil {
 		c.fail(m.ID, "no such tab")
 		return ""
@@ -461,6 +694,105 @@ func (c *client) shownSize(id string) (cols, rows int, ok bool) {
 		return v.cols, v.rows, true
 	}
 	return 0, 0, false
+}
+
+// nothingOpenIn is the project the window is in while the tab it's on, on,
+// isn't one of the project's: A picked one with no tabs. ok is false at the
+// top level, and with a tab of the project open.
+func (c *client) nothingOpenIn(on string) (p work.Project, ok bool) {
+	id := c.projectNow()
+	if id == "" {
+		return p, false
+	}
+	if tab := c.srv.tabs.Get(on); tab != nil && tab.Record.InBar() && tab.Record.ProjectID == id {
+		return p, false
+	}
+	p, err := c.srv.project(id)
+	return p, err == nil && !p.Archived
+}
+
+// newTabIn opens the tab m asks for at the top of project p, in the folder
+// m names, else the project's, else the home folder: the folder of the tab
+// A left is another project's.
+func (c *client) newTabIn(p work.Project, m protocol.Message) {
+	cwd := m.Cwd
+	if cwd == "" {
+		cwd, _, _ = projectRepo(p, c.srv.tabs.List())
+	}
+	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
+	c.openedFrom("", m.ID)(c.srv.tabs.Open("", o))
+}
+
+// openedFrom is opened for a tab of the window's own, asked for from tab
+// from, "" for none open in its project.
+func (c *client) openedFrom(from, ask string) func(*Tab, error) {
+	answer := c.opened(ask)
+	return func(tab *Tab, err error) {
+		if err == nil {
+			c.mu.Lock()
+			if c.newFrom == nil {
+				c.newFrom = map[string]string{}
+			}
+			c.newFrom[tab.Record.ID] = from
+			c.mu.Unlock()
+		}
+		answer(tab, err)
+	}
+}
+
+// settledIn is A having pressed enter or ctrl+d in tab id, or asked to have
+// it closed: from then on it's a tab like any other as it goes.
+func (c *client) settledIn(id string) {
+	c.mu.Lock()
+	delete(c.newFrom, id)
+	c.mu.Unlock()
+}
+
+// endsProgram reports whether k is how A ends a program. The window has the
+// same rule (endsProgram in internal/app).
+func endsProgram(k uv.Key) bool { return k.String() == "enter" || k.String() == "ctrl+d" }
+
+// backFrom is where the window goes as tab gone ends, when it's a new one A
+// asked for here and hasn't pressed enter in: back to the tab they asked
+// from, of those left, or nowhere when their project had none open then and
+// has none now (empty). ok is false for any other, whose neighbour is next.
+// The window works out the same (backFrom in internal/app).
+func (c *client) backFrom(gone string, left []string, empty bool) (to string, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for {
+		from, isNew := c.newFrom[gone]
+		switch {
+		case !isNew:
+			return "", false
+		case from == "":
+			return "", empty
+		case slices.Contains(left, from):
+			return from, true
+		}
+		gone = from // it was new itself, and has gone as well
+	}
+}
+
+// opened answers the window's ask for a new tab with the one made for it, or
+// why there's none.
+func (c *client) opened(ask string) func(*Tab, error) {
+	return func(tab *Tab, err error) {
+		if err != nil {
+			c.fail(ask, err.Error())
+			return
+		}
+		c.srv.sendTabsTo([]*client{c})
+		c.answerNew(ask, tab.Record.ID)
+	}
+}
+
+// answerNew tells the window which tab its ask named ask is (see
+// protocol.TypeNew), once it has been sent a list with the tab.
+func (c *client) answerNew(ask, tab string) {
+	if ask != "" {
+		c.send(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: tab})
+	}
 }
 
 // tabCwd is the folder of tab id's program now, the folder last recorded for
@@ -492,11 +824,32 @@ func liveCwd(tab *Tab) string {
 // longer than Info itself waits for an answer.
 const infoWait = 1500 * time.Millisecond
 
+// cameBack is the tab A is on, with the window's focus on focused, having
+// been brought back since the window said so: it does what that show
+// couldn't.
+func (c *client) cameBack(focused string) {
+	c.srv.tabs.SetLastUser(focused, c.name)
+	f := &c.srv.focus
+	f.mu.Lock()
+	on := f.of[c] == focused
+	f.mu.Unlock()
+	if on {
+		c.srv.focusReport(focused, true)
+	}
+	c.arrived(focused)
+	c.srv.focusMoved(c, focused)
+}
+
 // vanished deals with tab gone having gone: the client stops showing it, and
-// if it had focus, moves to next at the same size, with a full screen that
-// says so. With no next, the client is left without a focused tab.
-func (c *client) vanished(gone, next string) {
+// if it had focus, moves on with a full screen that says so. From something
+// over another tab (a float, a panel, the harness dropped down) that's the
+// tab under it, at its own size, or nothing when nothing was open under it.
+// From a tab of the window's own, or with the one under it not among the
+// tabs left either, it's next, at the same size. With no next, the client is
+// left without a focused tab.
+func (c *client) vanished(gone, next string, left []string) {
 	c.mu.Lock()
+	delete(c.sentSide, gone)
 	v := c.views[gone]
 	if v != nil {
 		close(v.stop)
@@ -511,11 +864,25 @@ func (c *client) vanished(gone, next string) {
 		return false
 	})
 	if c.focused != gone || c.closed {
+		if c.moving == gone {
+			c.moving = ""
+			c.ignoreLocked(nil)
+		}
 		c.mu.Unlock()
 		return
 	}
 	c.focused = ""
+	if c.base == "" {
+		next = ""
+	} else if c.base != gone && slices.Contains(left, c.base) {
+		next = c.base
+		if under := c.views[next]; under != nil {
+			v = under
+		}
+	}
 	if next == "" {
+		c.moving = ""
+		c.ignoreLocked(nil)
 		c.mu.Unlock()
 		return
 	}
@@ -524,16 +891,26 @@ func (c *client) vanished(gone, next string) {
 		cols, rows = v.cols, v.rows
 	}
 	n := c.focusLocked(next, cols, rows)
+	m := c.ignoredOn(next)
 	c.mu.Unlock()
 	n.redraw()
 	c.srv.focusMoved(c, next)
 	c.follow(next)
+	c.backTo(next, m)
 }
 
 // focusLocked moves the client's focus to tab id at cols by rows, without
 // a show: the next screen of it is full and says the focus moved. c.mu must
 // be held; redraw the view it returns once it is released.
 func (c *client) focusLocked(id string, cols, rows int) *view {
+	if id != c.base {
+		if c.moving == "" {
+			c.ignoreLocked(nil)
+		}
+		c.stayLocked() // this takes the place of any move before it
+		c.moving, c.movingSince = id, time.Now()
+		c.ignoreLocked(c.ignored) // waiting for this move now
+	}
 	n := c.views[id]
 	if n == nil {
 		n = c.startView(id)
@@ -543,24 +920,102 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 	return n
 }
 
-// goTo moves the client's focus to tab id, at the size it shows the tab
-// it is on.
+// goTo moves the client's focus to tab id, at the size it shows the tab it
+// is on (the one under any float), or showed the one it left for a project
+// with none.
 func (c *client) goTo(id string) {
-	on := c.srv.lookTab(c.focusedNow())
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return
 	}
 	cols, rows := defaultCols, defaultRows
-	if v := c.views[on]; v != nil {
+	if v := c.views[c.base]; v != nil {
 		cols, rows = v.cols, v.rows
+	} else if c.base == "" && c.leftCols > 0 {
+		cols, rows = c.leftCols, c.leftRows
 	}
 	n := c.focusLocked(id, cols, rows)
+	m := c.ignoredOn(id)
 	c.mu.Unlock()
 	n.redraw()
 	c.srv.focusMoved(c, id)
 	c.follow(id)
+	c.backTo(id, m)
+	if _, ok := c.srv.tabs.listedRecord(id); !ok {
+		c.heard(id) // it has ended already; one ending from here on is for vanished
+	}
+}
+
+// goToOrStay moves the window to tab, which its ask m was for. With m's Stay
+// it answers with the tab instead, and the window stays where it is. Either
+// way the window learns of the tab from a list first.
+func (c *client) goToOrStay(m protocol.Message, tab string) {
+	c.srv.sendTabsTo([]*client{c})
+	if m.Stay {
+		if !slices.ContainsFunc(c.srv.tabs.forWindows(), func(t *Tab) bool { return t.Record.ID == tab }) {
+			c.fail(m.ID, "The "+m.Type+" closed before it could be shown") // it has ended already, or is about to
+			return
+		}
+		c.send(protocol.Message{Type: m.Type, ID: m.ID, Project: m.Project, Tab: tab})
+		return
+	}
+	c.goTo(tab)
+}
+
+// showShell asks the window to show float's own shell r in its float, once it
+// has been sent a list with it. It's the window that moves, when r is another
+// project's.
+func (c *client) showShell(r store.TabRecord) {
+	c.srv.sendTabsTo([]*client{c})
+	c.send(protocol.Message{Type: protocol.TypeShell, Tab: r.ID, Project: r.ProjectID})
+}
+
+// leaveTab puts the client in project, which A has gone to and has no tabs,
+// on no tab: it stops showing the one it was on, which then counts as any
+// other tab A isn't on. The window knows, having asked, and shows nothing
+// there. A float over the tab stays until the window says it's gone. The
+// project and the tab change under one lock, as a change to the tab in
+// between would have the window follow it back (see followMoved).
+func (c *client) leaveTab(project string) {
+	c.mu.Lock()
+	if c.project != project {
+		c.project = project
+		defer c.srv.sendTabsTo([]*client{c})
+	}
+	c.stayLocked()
+	c.ignoreLocked(nil)
+	base := c.base
+	if c.closed || base == "" {
+		c.mu.Unlock()
+		return
+	}
+	over := c.focused != "" && c.focused != base
+	c.base = ""
+	if !over {
+		c.focused = ""
+	}
+	v := c.views[base]
+	if v != nil {
+		c.leftCols, c.leftRows = v.cols, v.rows
+		close(v.stop)
+		delete(c.views, base)
+	}
+	// One still waiting could say the window is on the tab after all.
+	c.screens = slices.DeleteFunc(c.screens, func(q *queuedScreen) bool {
+		if q.msg.Tab != base {
+			return false
+		}
+		close(q.written)
+		return true
+	})
+	c.mu.Unlock()
+	if !over {
+		c.srv.moveFocus(c, "")
+	}
+	if v != nil {
+		c.srv.stoppedShowing([]string{base}, base)
+	}
 }
 
 // shows reports whether the window shows tab id.
@@ -570,6 +1025,15 @@ func (c *client) shows(id string) bool {
 	return c.views[id] != nil
 }
 
+// inViewLocked is the tabs A can see in the window: those it shows, or none
+// while a page of its own covers them. c.mu must be held.
+func (c *client) inViewLocked() []string {
+	if c.covered {
+		return nil
+	}
+	return slices.Collect(maps.Keys(c.views))
+}
+
 // projectNow is the project the window is in ("" the top level).
 func (c *client) projectNow() string {
 	c.mu.Lock()
@@ -577,25 +1041,107 @@ func (c *client) projectNow() string {
 	return c.project
 }
 
-// follow puts the window in the project of tab id, which its focus has
-// just moved to (a float's tab's, for a float). Panels leave it where it
-// is, and so does the harness dropped down over another tab, as it drops
-// down over any project. The harness gone to as a tab, the window's base,
-// puts the window at the top level, where the harness is.
+// on is the tab A is on with the window's focus on focused: the tab under
+// it for a float or a panel, whoever it belongs to, as it only shows over
+// that. With nothing open under it, it's the float's owner. The harness
+// dropped down is a tab like any other: A is on it.
+func (c *client) on(focused string) string {
+	c.mu.Lock()
+	base := c.base
+	c.mu.Unlock()
+	return c.srv.onTab(focused, base)
+}
+
+// onNow is the tab A is on in the window now.
+func (c *client) onNow() string {
+	c.mu.Lock()
+	focused, base := c.focused, c.base
+	c.mu.Unlock()
+	return c.srv.onTab(focused, base)
+}
+
+// onTab is on for a window with tab base under what it shows. It takes the
+// tabs' lock, so no client's mu may be held.
+func (s *Server) onTab(focused, base string) string {
+	if r, ok := s.tabs.listedRecord(focused); !ok || r.InBar() {
+		return focused
+	}
+	if under, ok := s.tabs.listedRecord(base); ok && under.InBar() {
+		return base
+	}
+	return s.lookTab(focused)
+}
+
+// follow puts the window in the project of the tab A is on now that its
+// focus has just moved to id. A float or panel with nothing open under it
+// leaves the window where it is, and so does a tab shown in a float, such as
+// a project's forum or the harness, whatever is under it. One gone to as a
+// tab, the window's base, puts the window in its project: the harness's is
+// the top level.
 func (c *client) follow(id string) {
-	tab := c.srv.tabs.Get(c.srv.lookTab(id))
-	if tab == nil || !tab.Record.InBar() {
+	r, ok := c.srv.tabs.listedRecord(c.on(id))
+	if !ok || !r.InBar() {
 		return
 	}
-	if tab.Record.Role == roles.Harness {
-		c.mu.Lock()
-		over := c.base != tab.Record.ID
-		c.mu.Unlock()
-		if over {
-			return
-		}
+	c.mu.Lock()
+	over := c.base != r.ID
+	c.mu.Unlock()
+	if over {
+		return
 	}
-	c.setProject(tab.Record.ProjectID)
+	c.followTo(r, func() bool { return c.focused == id })
+}
+
+// followTo puts the window in tab r's project, unless still, asked with c.mu
+// held, says it has been taken on from there meanwhile, such as by A picking
+// a project.
+func (c *client) followTo(r store.TabRecord, still func() bool) {
+	project := r.ProjectID
+	c.mu.Lock()
+	if !still() {
+		c.mu.Unlock()
+		return
+	}
+	c.followed = project
+	changed := c.project != project
+	c.project = project
+	c.mu.Unlock()
+	c.remember(r)
+	if changed {
+		c.srv.sendTabsTo([]*client{c})
+	}
+}
+
+// followMoved follows the tab A is on, the window's focus being on id, when
+// it has moved to another project since the window last followed it. Any
+// other change to it (its name, busy or program) leaves the window where it
+// is: A may have switched project since, and the window must not be pulled
+// back.
+func (c *client) followMoved(id string) {
+	tab := c.srv.tabs.Get(c.on(id))
+	if tab == nil {
+		return
+	}
+	c.mu.Lock()
+	moved := tab.Record.ProjectID != c.followed
+	c.mu.Unlock()
+	if moved {
+		c.follow(id)
+	}
+}
+
+// remember saves r as the tab its project was last on, when it is not the
+// project's main agent (which A reaches by other means) and it is a change.
+// The save happens on another goroutine (see lastTabs).
+func (c *client) remember(r store.TabRecord) {
+	s := c.srv
+	if s.work == nil || r.ProjectID == "" {
+		return
+	}
+	if r.ID == mainIn(s.tabs.Listed(), r.ProjectID) {
+		return
+	}
+	s.rememberLastTab(r.ProjectID, r.ID)
 }
 
 // setProject puts the window in project, sending it the tab list that says
@@ -613,16 +1159,18 @@ func (c *client) setProject(project string) {
 // bar is the window's project's tabs in the bar, in tree order.
 func (c *client) bar() []string {
 	var ids []string
-	for _, r := range treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow()) {
+	for _, r := range treeOrder(tabRecords(c.srv.tabs.forWindows()), c.projectNow()) {
 		ids = append(ids, r.ID)
 	}
 	return ids
 }
 
 // switchProject is A switching the window to project m.Project ("" the top
-// level): unless it is on one of the project's tabs already, it moves to
+// level): unless it is on one of the project's tabs already, which is the
+// one under any float whatever the float shows, it moves to
 // the first in tree order that wasn't opened to be first (an Ask), or to
-// the first when there's nothing else.
+// the first when there's nothing else. A project's last tab (see remember)
+// comes before either.
 func (c *client) switchProject(m protocol.Message) {
 	if m.Project != "" {
 		if _, err := c.srv.project(m.Project); err != nil {
@@ -630,12 +1178,32 @@ func (c *client) switchProject(m protocol.Message) {
 			return
 		}
 	}
+	order := treeOrder(tabRecords(c.srv.tabs.forWindows()), m.Project)
+	if len(order) == 0 {
+		c.leaveTab(m.Project)
+		return
+	}
 	c.setProject(m.Project)
-	order := treeOrder(tabRecords(c.srv.tabs.List()), c.projectNow())
-	if len(order) == 0 || slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == c.srv.lookTab(c.focusedNow()) }) {
+	c.mu.Lock()
+	base := c.base
+	c.mu.Unlock()
+	if slices.ContainsFunc(order, func(r store.TabRecord) bool { return r.ID == base }) {
 		return
 	}
 	land := order[0]
+	// The queue is read before the project, so a save that lands in between
+	// is seen in one or the other.
+	queued, isQueued := c.srv.lastTabs.queued(m.Project)
+	if p, err := c.srv.project(m.Project); err == nil && m.Project != "" {
+		// A last tab still being saved is the one A was last on.
+		if isQueued {
+			p.LastTab = queued
+		}
+		if last := lastTabIn(p, c.srv.tabs.forWindows()); last != "" {
+			c.goTo(last)
+			return
+		}
+	}
 	if i := slices.IndexFunc(order, func(r store.TabRecord) bool { return !r.First }); i >= 0 {
 		land = order[i]
 	}
@@ -651,7 +1219,7 @@ func (c *client) step(delta int) {
 	if len(bar) == 0 {
 		return
 	}
-	on := c.srv.lookTab(c.focusedNow())
+	on := c.onNow()
 	at := slices.Index(bar, on)
 	switch {
 	case at >= 0:
@@ -684,10 +1252,69 @@ func (c *client) newProject(m protocol.Message) {
 	}
 	// The window learns of the tab before it goes there.
 	c.srv.sendTabsTo([]*client{c})
+	c.answerNew(m.ID, made.Tab)
 	c.goTo(made.Tab)
 }
 
-// harness opens the harness for the window's drop-down (see openHarness)
+// afterMoves runs f once the moves the window asked for before have been
+// made, in its own goroutine if it's slow or has one to wait for. Only the
+// reader calls it.
+func (c *client) afterMoves(slow bool, f func()) {
+	before := c.moves
+	if before != nil {
+		select {
+		case <-before:
+			before = nil
+		default:
+		}
+	}
+	if before == nil && !slow {
+		f()
+		return
+	}
+	done := make(chan struct{})
+	c.moves = done
+	go func() {
+		defer close(done)
+		if before != nil {
+			<-before
+		}
+		f()
+	}()
+}
+
+// moveTab moves the tab m names. was is whether it was there when the window
+// asked: one that A has closed since isn't an error.
+func (c *client) moveTab(m protocol.Message, was bool) {
+	delete(c.notMoved, m.Tab)
+	if _, err := c.srv.moveTab(m.Tab, m.Project); err != nil && !(was && c.srv.tabs.Get(m.Tab) == nil) {
+		if c.notMoved == nil {
+			c.notMoved = map[string]time.Time{}
+		}
+		c.notMoved[m.Tab] = time.Now()
+		c.fail(m.ID, err.Error())
+	}
+}
+
+// refusedFor is how long after a move was refused A may not know of it yet,
+// and archive the project thinking the tab has left.
+const refusedFor = 10 * time.Second
+
+// keptIn reports whether a tab that the window asked to have moved out of
+// project a moment ago is still there. It says so once: asked to archive it
+// again, A knows.
+func (c *client) keptIn(project string) bool {
+	kept := false
+	for id, at := range c.notMoved {
+		if tab := c.srv.tabs.Get(id); tab != nil && tab.Record.ProjectID == project {
+			kept = kept || time.Since(at) < refusedFor
+			delete(c.notMoved, id)
+		}
+	}
+	return kept
+}
+
+// harness opens the harness for the window's float (see openHarness)
 // and only then tells the window which tab it is, so the window never
 // shows it before it is ready. With m.Project set it is that project's
 // main agent instead, already running, so none of the harness's
@@ -744,7 +1371,7 @@ func (v *view) redraw() {
 func (c *client) runView(v *view) {
 	var last []string
 	var lastCursor protocol.Cursor
-	var lastWheel bool
+	var lastWheel, lastMouse bool
 	var lastHistory, lastDropped int
 	var sentAt time.Time
 	for {
@@ -784,7 +1411,7 @@ func (c *client) runView(v *view) {
 		v.full, v.focus = false, false
 		c.mu.Unlock()
 		m := protocol.Message{Type: protocol.TypeScreen, Tab: v.tab, Rows: len(lines), Full: full,
-			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, History: tv.History, Dropped: tv.Dropped}
+			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, WantsMouse: tv.WantsMouse, History: tv.History, Dropped: tv.Dropped}
 		if focus {
 			m.Focused = v.tab
 		}
@@ -795,7 +1422,7 @@ func (c *client) runView(v *view) {
 		}
 		// A line can scroll into history without the screen changing (a
 		// stream of the same line), and the app needs to know it moved.
-		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel &&
+		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel && tv.WantsMouse == lastMouse &&
 			tv.History == lastHistory && tv.Dropped == lastDropped {
 			continue
 		}
@@ -810,7 +1437,7 @@ func (c *client) runView(v *view) {
 		case <-c.done:
 			return
 		}
-		last, lastCursor, lastWheel, sentAt = lines, cursor, wheel, time.Now()
+		last, lastCursor, lastWheel, lastMouse, sentAt = lines, cursor, wheel, tv.WantsMouse, time.Now()
 		lastHistory, lastDropped = tv.History, tv.Dropped
 	}
 }
@@ -943,6 +1570,9 @@ func (c *client) write() {
 		err := c.enc.Send(m)
 		if q != nil {
 			close(q.written)
+			if m.Focused != "" {
+				c.heard(m.Focused) // or never will, when that failed
+			}
 		}
 		if errors.Is(err, protocol.ErrTooLong) {
 			log.Printf("server: a %s message for %s was too long to send", m.Type, c.name)
@@ -993,7 +1623,8 @@ func (c *client) drop() {
 		c.mu.Unlock()
 		return
 	}
-	c.closed = true
+	c.closed, c.moving = true, ""
+	c.ignoreLocked(nil)
 	var left []string
 	for id, v := range c.views {
 		close(v.stop)
@@ -1001,10 +1632,11 @@ func (c *client) drop() {
 		left = append(left, id)
 	}
 	c.queue, c.screens = nil, nil
+	base := c.base
 	c.mu.Unlock()
 	close(c.done)
 	c.conn.Close()
 	c.srv.moveFocus(c, "")
 	c.srv.remove(c)
-	c.srv.stoppedShowing(left)
+	c.srv.stoppedShowing(left, base)
 }

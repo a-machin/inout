@@ -33,9 +33,9 @@ const (
 
 // listedTab is one tab as whoami and list describe it. Number is its place
 // in the bar, from 1; State is its Claude's (needs_you, working, done), or
-// empty for a tab with no Claude. Project is the InOut project's id ("" at
-// the top level), with its name and its main agent's tab id; Repo is the
-// tab's git root.
+// empty for a tab with no Claude.
+// Project is the InOut project's id ("" at the top level), with its name and
+// its main agent's tab id; Repo is the tab's git root.
 type listedTab struct {
 	ID          string `json:"id"`
 	Number      int    `json:"number"`
@@ -58,6 +58,13 @@ type listedTab struct {
 	Notes       string `json:"notes,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	OpenedByMe  bool   `json:"openedByMe"`
+}
+
+// shellTab is a float's own shell as whoami describes it: a listedTab with no
+// number, as it's in no list. Number hides listedTab's and is never set.
+type shellTab struct {
+	listedTab
+	Number *int `json:"number,omitempty"`
 }
 
 // updateTabArgs is what update-tab is sent: a field left out isn't
@@ -108,7 +115,14 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		// A float isn't in the bar: it is its tab.
+		if from.FloatShell || from.SpaceTab() {
+			tab := s.tabs.Get(caller)
+			if tab == nil {
+				return nil, fmt.Errorf("no tab has the id %s", caller)
+			}
+			return shellTab{listedTab: s.describe(tab, from, s.mainOf, time.Now())}, nil
+		}
+		// A tab's float isn't in the bar: it is its tab.
 		own := s.lookTab(caller)
 		for _, l := range s.listed(from, time.Now()) {
 			if l.ID == own {
@@ -131,7 +145,7 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if from.FloatOf != "" {
+		if from.InFloat() {
 			return forumPending{}, nil
 		}
 		tab := caller
@@ -160,7 +174,7 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if from.FloatOf == "" {
+		if !from.InFloat() {
 			s.markDelivered(caller, a.IDs)
 		}
 		return "ok", nil
@@ -180,7 +194,7 @@ func (s *Server) registerMCPCalls() {
 		if a.ID == "" {
 			a.ID = caller // a float is itself, not the tab it floats over
 		}
-		if _, err := s.touch("update-tab", caller, a.ID); err != nil {
+		if err := s.touchListed("update-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
 		if a.Name != nil {
@@ -188,11 +202,14 @@ func (s *Server) registerMCPCalls() {
 		}
 		if a.Group != nil {
 			group := claude.OneLine(*a.Group)
-			s.tabs.update(a.ID, func(r *store.TabRecord) bool {
+			set := func(r *store.TabRecord) bool {
 				changed := r.Group != group
 				r.Group = group
 				return changed
-			})
+			}
+			if !s.tabs.updateReturning(a.ID, set) {
+				s.tabs.update(a.ID, set)
+			}
 		}
 		if a.Position > 0 {
 			s.tabs.Move(a.ID, a.Position-1)
@@ -252,6 +269,8 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
+		// History only, no toast: whether a post shows one is for the window.
+		s.recordIn(r.ProjectID, protocol.NotifyForum, caller, posted.Kind+": "+firstLineOf(posted.Text), "")
 		if none := namedNobody(projectRecords(s.tabs.List(), r.ProjectID), a.Affects); len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.
@@ -293,6 +312,9 @@ func (s *Server) registerMCPCalls() {
 		}
 		return paths.ProjectDir(r.ProjectID), nil
 	}
+	s.calls["space-open"] = s.spaceOpen
+	s.calls["esc-unused"] = s.escUnused
+	s.calls["esc-used"] = s.escUsed
 	s.calls["send-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			ID    string `json:"id"`
@@ -468,6 +490,12 @@ func (s *Server) forumPoster(caller string, r store.TabRecord) (work.From, error
 		}
 		return work.From{Key: aKey}, nil
 	}
+	if r.Kind == "board" {
+		return work.From{}, errors.New("the board doesn't post to the forum")
+	}
+	if r.Kind == "notes" {
+		return work.From{}, errors.New("the notes don't post to the forum")
+	}
 	if strings.EqualFold(r.Key, aKey) {
 		return work.From{}, errors.New("only A posts as A")
 	}
@@ -544,6 +572,26 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 	return tab, nil
 }
 
+// touchListed is touch for an op that also reaches a tab still to be brought
+// back, which has only its record.
+func (s *Server) touchListed(op, caller, id string) error {
+	from, err := s.callerRecord(op, caller)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("no tab id given")
+	}
+	r, listed := s.tabs.listedRecord(id)
+	if !listed {
+		return fmt.Errorf("no tab has the id %s", id)
+	}
+	if err := mayTouch(op, from, r, s.mainOf); err != nil {
+		return fmt.Errorf("tab %s %w", s.numberOf(id), err)
+	}
+	return nil
+}
+
 // mainOf is the id of project's main agent tab (Key main), "" when it has
 // none.
 func (s *Server) mainOf(project string) string {
@@ -598,17 +646,29 @@ func (s *Server) projectName(id string) string {
 // out) and those projects, so an event numbers tabs as they were when it
 // happened.
 func numberingOf(all []*Tab, projects []work.Project) func(id string) int {
+	tabs, infos := numberingInfos(all, projects)
+	return func(id string) int { return barorder.Number(tabs, infos, id) }
+}
+
+// numberingInfos is the tabs and projects numberingOf gives barorder, in the
+// bar's order. Each tab has what the window's own list gives it to number by:
+// its kind, key, role, project, depth, and its Claude's state and what it
+// asked, so a number can follow the state shown in the second column.
+func numberingInfos(all []*Tab, projects []work.Project) ([]protocol.TabInfo, []protocol.ProjectInfo) {
 	list, depth := inTreeOrder(barTabs(slices.Clone(all)), projects)
 	tabs := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
 		tabs[i] = protocol.TabInfo{ID: r.ID, Kind: r.Kind, Key: r.Key, Role: r.Role, ProjectID: r.ProjectID, Depth: depth[r.ID]}
+		if c := r.Claude; c != nil {
+			tabs[i].State, tabs[i].NeedsYou = string(c.State), c.NeedsYou
+		}
 	}
 	infos := make([]protocol.ProjectInfo, len(projects))
 	for i, p := range projects {
 		infos[i] = protocol.ProjectInfo{ID: p.ID, Archived: p.Archived}
 	}
-	return func(id string) int { return barorder.Number(tabs, infos, id) }
+	return tabs, infos
 }
 
 // barTabs is the tabs the bar shows, in its order: every listed tab but
@@ -625,51 +685,59 @@ func (s *Server) listed(caller store.TabRecord, now time.Time) []listedTab {
 	mains := map[string]string{} // project id to its main agent's tab, from mainOf
 	number := s.numbering()
 	var out []listedTab
+	mainOf := func(project string) string {
+		main, ok := mains[project]
+		if !ok {
+			main = s.mainOf(project)
+			mains[project] = main
+		}
+		return main
+	}
 	for _, tab := range barTabs(list) {
-		r := tab.Record
-		l := listedTab{ID: r.ID, Number: number(r.ID), Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
-			Role: r.Role, Key: r.Key, Title: r.Title,
-			Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
-			IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
-		if r.ProjectID != "" {
-			main, ok := mains[r.ProjectID]
-			if !ok {
-				main = s.mainOf(r.ProjectID)
-				mains[r.ProjectID] = main
-			}
-			l.Main = main
-			if s.work != nil {
-				if p, ok := s.work.Get(r.ProjectID); ok {
-					l.ProjectName = p.Name
-					if l.Main == "" {
-						l.Main = p.Main
-					}
-				}
-			}
-		}
-		if r.Claude != nil {
-			l.State = string(r.Claude.State)
-			if r.Claude.State == claude.NeedsYou {
-				l.NeedsYou = r.Claude.NeedsYou
-			}
-		}
-		if r.NoteID != "" {
-			l.Notes = filepath.Join(s.tabs.repoOf(r), ".nvim", "fterm", "notes", r.NoteID+".md")
-		}
+		l := s.describe(tab, caller, mainOf, now)
+		l.Number = number(l.ID)
 		out = append(out, l)
 	}
 	return out
 }
 
-// lastLines is the last n lines of tm's scrollback and then screen as plain
-// text: a row that wraps onto the next is joined to it, trailing spaces go,
-// and blank lines at the end (the screen below the cursor) are dropped.
-func lastLines(tm *term.Term, n int) string {
-	// One read, so the history can't move between reads.
-	rows := tm.PlainLines(0, 1<<30)
-	var lines []string
+// describe is tab as caller sees it at now, without its number. mainOf gives
+// a project's main agent's tab.
+func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project string) string, now time.Time) listedTab {
+	r := tab.Record
+	l := listedTab{ID: r.ID, Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
+		Role: r.Role, Key: r.Key, Title: r.Title,
+		Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
+		IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
+	if r.ProjectID != "" {
+		l.Main = mainOf(r.ProjectID)
+		if s.work != nil {
+			if p, ok := s.work.Get(r.ProjectID); ok {
+				l.ProjectName = p.Name
+				if l.Main == "" {
+					l.Main = p.Main
+				}
+			}
+		}
+	}
+	if r.Claude != nil {
+		l.State = string(r.Claude.State)
+		if r.Claude.State == claude.NeedsYou {
+			l.NeedsYou = r.Claude.NeedsYou
+		}
+	}
+	if r.NoteID != "" {
+		l.Notes = filepath.Join(s.tabs.repoOf(r), ".nvim", "fterm", "notes", r.NoteID+".md")
+	}
+	return l
+}
+
+// joinRows joins the rows that wrap onto the next into lines, with trailing
+// spaces trimmed. rowLine[i] is the index in lines of rows[i].
+func joinRows(rows []term.Plain) (lines []string, rowLine []int) {
 	var line strings.Builder
 	for _, r := range rows {
+		rowLine = append(rowLine, len(lines))
 		line.WriteString(r.Text)
 		if !r.Wrapped {
 			lines = append(lines, strings.TrimRight(line.String(), " "))
@@ -679,8 +747,86 @@ func lastLines(tm *term.Term, n int) string {
 	if line.Len() > 0 {
 		lines = append(lines, strings.TrimRight(line.String(), " "))
 	}
+	return lines, rowLine
+}
+
+// lastLines is the last n lines of tm's scrollback and then screen as plain
+// text: a row that wraps onto the next is joined to it, trailing spaces go,
+// and blank lines at the end (the screen below the cursor) are dropped.
+func lastLines(tm *term.Term, n int) string {
+	// One read, so the history can't move between reads.
+	lines, _ := joinRows(tm.PlainLines(0, 1<<30))
 	for len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
 	return strings.Join(lines[max(len(lines)-n, 0):], "\n")
+}
+
+// spaceOpen is the space-open call: a program in a tab asks for plugin
+// Plugin's space Space to open over the tab. The window opens it, as if A
+// had asked there, so it shows; the server only checks the space is real and
+// that the plugin has it, and asks every window showing the tab. Arg is
+// accepted but nothing uses it: no plugin space takes an argument yet (the
+// decisions overlay opens as it is, not at the decision asked for). The
+// notes are a tab now and not a space: asked for as one, the windows go to it.
+func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
+	var a struct {
+		Plugin string `json:"plugin"`
+		Space  string `json:"space"`
+		Arg    string `json:"arg"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	if a.Plugin+"/"+a.Space == projectNotesSpace {
+		if err := s.openNotesFrom(caller); err != nil {
+			return nil, err
+		}
+		return "ok", nil
+	}
+	if p, _, ok := s.host.Catalogue().Space(a.Space); !ok || p.Manifest.ID != a.Plugin {
+		return nil, fmt.Errorf("plugin %q has no space %q", a.Plugin, a.Space)
+	}
+	tab := s.toldTab(caller)
+	windows := s.windowsOn(tab)
+	if len(windows) == 0 {
+		return nil, errors.New("no window is showing that tab")
+	}
+	for _, w := range windows {
+		w.mu.Lock()
+		w.asked = spaceAsk{space: a.Plugin + "/" + a.Space, arg: a.Arg}
+		w.mu.Unlock()
+		w.send(protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: a.Space})
+	}
+	return "ok", nil
+}
+
+// escUnused is the esc-unused call: A pressed esc in tab caller and its
+// program had nothing to leave. Every window showing the tab now is told, as
+// what esc does there is the window's to say. None showing it isn't an error,
+// as A may have just left.
+func (s *Server) escUnused(caller string, _ json.RawMessage) (any, error) {
+	return s.tellShowing("esc-unused", protocol.TypeEscUnused, caller)
+}
+
+// escUsed is the esc-used call: A pressed esc in tab caller and its program
+// used it, so a float that esc would close stays up.
+func (s *Server) escUsed(caller string, _ json.RawMessage) (any, error) {
+	return s.tellShowing("esc-used", protocol.TypeEscUsed, caller)
+}
+
+// tellShowing sends every window showing tab caller a message of type kind.
+func (s *Server) tellShowing(op, kind, caller string) (any, error) {
+	if _, err := s.callerRecord(op, caller); err != nil {
+		return nil, err
+	}
+	for _, w := range s.windows() {
+		w.mu.Lock()
+		showing := slices.Contains(w.inViewLocked(), caller)
+		w.mu.Unlock()
+		if showing {
+			w.send(protocol.Message{Type: kind, Tab: caller})
+		}
+	}
+	return "ok", nil
 }

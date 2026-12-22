@@ -294,6 +294,7 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	ts.mu.Unlock()
+	ts.forgetHints(id)
 	rec := p.rec
 	// The old holder has written its exit file and is closing its socket.
 	socket := paths.HolderSocket(id)
@@ -313,8 +314,13 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	}
 	ts.mu.Unlock()
 	rec = withRole(rec)
-	if rec.Kind == "forum" {
+	switch rec.Kind {
+	case "forum":
 		rec = asForum(rec) // this build's forum program
+	case "board":
+		rec = asBoard(rec)
+	case "notes":
+		rec = asNotes(rec)
 	}
 	tm, err := ts.launch(rec, "reload")
 	if err != nil {

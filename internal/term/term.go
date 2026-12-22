@@ -1,6 +1,6 @@
 // Package term keeps one tab's terminal on the server: an emulator rebuilt
 // from what the tab's holder replays, kept up to date with its live output,
-// and the way keys, pastes and the mouse wheel reach the program.
+// and the way keys, pastes and the mouse reach the program.
 package term
 
 import (
@@ -15,8 +15,10 @@ import (
 
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/kitty"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
 )
 
@@ -319,6 +321,70 @@ func (t *Term) WantsWheel() bool {
 	return t.modes.tracksMouse() || t.modes.alt
 }
 
+// WantsMouse reports whether the program tracks the mouse, so Mouse would
+// send it presses.
+func (t *Term) WantsMouse() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.modes.tracksMouse()
+}
+
+// Mouse passes a press, motion or release to the program while it tracks
+// the mouse, and motion only as its mode asks: 1000 takes none, 1002 only
+// with a button held, 1003 all of it. x/vt knows whether to report but not
+// which motion, and its reports without the SGR encoding (1006) are wrong
+// for releases and for cells past column 95, so those are written here.
+func (t *Term) Mouse(e protocol.MouseEvent) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.modes.tracksMouse() {
+		return
+	}
+	// A window sends cells on the screen, but one below 0 would be a control
+	// byte in the old encoding: typed, not clicked.
+	x, y := max(min(e.X, t.emu.Width()-1), 0), max(min(e.Y, t.emu.Height()-1), 0)
+	m := uv.Mouse{X: x, Y: y, Button: uv.MouseButton(e.Button), Mod: uv.KeyMod(e.Mod)}
+	var ev uv.MouseEvent
+	switch e.Kind {
+	case protocol.MousePress:
+		ev = uv.MouseClickEvent(m)
+	case protocol.MouseRelease:
+		ev = uv.MouseReleaseEvent(m)
+	case protocol.MouseMotion:
+		if !t.modes.mouse[1003] && (!t.modes.mouse[1002] || m.Button == uv.MouseNone) {
+			return
+		}
+		ev = uv.MouseMotionEvent(m)
+	default:
+		return
+	}
+	if t.modes.mouse[1006] {
+		t.emu.SendMouse(ev)
+		return
+	}
+	t.emu.SendText(oldMouseReport(e.Kind, m))
+}
+
+// oldMouseMax is the furthest cell a report without the SGR encoding can
+// name: each of its numbers is one byte, the cell counted from 33.
+const oldMouseMax = 255 - 33
+
+// oldMouseReport is m as a program that tracks the mouse without the SGR
+// encoding gets it. A release doesn't say which button. A cell past
+// oldMouseMax can't be said, so it is "", but for a release, which a
+// program must not miss: it goes at the furthest cell.
+func oldMouseReport(kind string, m uv.Mouse) string {
+	if kind == protocol.MouseRelease {
+		m.Button, m.X, m.Y = uv.MouseNone, min(m.X, oldMouseMax), min(m.Y, oldMouseMax)
+	}
+	if m.X > oldMouseMax || m.Y > oldMouseMax {
+		return ""
+	}
+	b := ansi.EncodeMouseButton(m.Button, kind == protocol.MouseMotion,
+		m.Mod.Contains(uv.ModShift), m.Mod.Contains(uv.ModAlt), m.Mod.Contains(uv.ModCtrl))
+	return "\x1b[M" + string([]byte{b + 32, byte(m.X + 33), byte(m.Y + 33)})
+}
+
 // View is the screen and where it sits among the tab's lines, all read at
 // one moment. A line's number is Dropped plus its index from the oldest
 // line held, so the screen's first row is line Dropped+History.
@@ -327,11 +393,12 @@ type View struct {
 	Cursor       uv.Position
 	CursorHidden bool
 	WantsWheel   bool
+	WantsMouse   bool
 	History      int // lines of history held above the screen
 	Dropped      int // lines that have left the top of the history
 }
 
-// View reads the screen, the cursor, the wheel mode and the history's
+// View reads the screen, the cursor, the mouse modes and the history's
 // length under one lock, so they agree with each other.
 func (t *Term) View() View {
 	t.mu.Lock()
@@ -339,7 +406,7 @@ func (t *Term) View() View {
 	lines, cursor, hidden := t.screen()
 	sb := t.emu.Scrollback()
 	return View{Lines: lines, Cursor: cursor, CursorHidden: hidden,
-		WantsWheel: t.modes.tracksMouse() || t.modes.alt, History: sb.Len(), Dropped: sb.Dropped()}
+		WantsWheel: t.modes.tracksMouse() || t.modes.alt, WantsMouse: t.modes.tracksMouse(), History: sb.Len(), Dropped: sb.Dropped()}
 }
 
 // CursorLine is the cursor row's line number, numbered as HistoryPage names
@@ -404,6 +471,55 @@ func (t *Term) PlainLines(from, count int) []Plain {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.plainLines(from, count)
+}
+
+// LinkTarget is an OSC 8 hyperlink URL and the row it was last seen on, in
+// the numbering PlainLines uses (the scrollback oldest first, then the screen).
+type LinkTarget struct {
+	URL string
+	Row int
+}
+
+// LinkTargets returns the OSC 8 hyperlink URLs held in the scrollback and on
+// the screen, each once at its last appearance, ordered by that appearance
+// (oldest first). The scrollback keeps each cell's link, so history is
+// covered as well as the screen.
+func (t *Term) LinkTargets() []LinkTarget {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var seen []LinkTarget
+	row := 0
+	add := func(line uv.Line) {
+		prev := ""
+		for i := range line {
+			u := line[i].Link.URL
+			if u != "" && u != prev {
+				seen = append(seen, LinkTarget{u, row})
+			}
+			if u != "" || !line[i].IsZero() {
+				prev = u
+			}
+		}
+		row++
+	}
+	sb := t.emu.Scrollback()
+	for i := 0; i < sb.Len(); i++ {
+		add(sb.Line(i))
+	}
+	for y := 0; y < t.emu.Height(); y++ {
+		add(t.screenLine(y))
+	}
+	last := make(map[string]int, len(seen))
+	for i, l := range seen {
+		last[l.URL] = i
+	}
+	var out []LinkTarget
+	for i, l := range seen {
+		if last[l.URL] == i {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // Page is rows read by line number (see View).

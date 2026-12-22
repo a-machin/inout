@@ -1,0 +1,40 @@
+╭────────╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────╮
+│ All   ●││ Decisions revamp                  ││                                                                                 │
+╰────────╯│ Idle                              ││                                                                                 │
+╭────────╮╭ Decisions revamp › zsh ────────────────────────────────────────────────────────────────────────────────────╮         │
+│ ✳ Hns ✓││ 1 ✳ Project harness    ^⇧s │~/code/decisions $ go test ./pane                                              │         │
+│ ⌂ Top ◌││ 2 ✎ Notes              ^⇧e │ok      github.com/AaronMachin/decisions/pane   0.412s                         │         │
+│        ││ 3 # Forum             ^b f │~/code/decisions $ git status --short                                          │         │
+│ InOu  ◌││ 4 ☐ Board             ^b B │ M pane/send.go                                                                │         │
+│▎DecR  ●││                            │ M pane/send_test.go                                                           │         │
+│ InOP  ◌││ SHELLS                     │~/code/decisions $                                                             │         │
+│ InOR  ◌││ 5 ⌗ zsh                    │                                                                               │         │
+│        ││ 6 ⌗ npm run dev            │                                                                               │         │
+│ S616  ◌││ 7 📌 panic: runtime error  │                                                                               │         │
+│ A117  ◌││ + New shell                │                                                                               │         │
+│ S478  ◌││                            │                                                                               │         │
+│ DevE  ✓││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│ FacG  ◌││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│ Gene  ✓││                            │                                                                               │         │
+│ paaC  ✦││                            │                                                                               │         │
+│ S430  ✓││                            │                                                                               │         │
+│ S478  ✓││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        ││                            │                                                                               │         │
+│        │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯         │
+│        ││                                   ││                                                                                 │
+╰────────╯╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────╯
+^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^\ close  ● 2 waiting ^⇧g next

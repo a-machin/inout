@@ -5,9 +5,8 @@ import (
 	"errors"
 	"time"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -25,7 +24,8 @@ func Run(args []string, getenv func(string) string) error {
 	if tab == "" {
 		return errors.New("inout forum runs in a project's forum tab, which InOut opens")
 	}
-	_, err := tea.NewProgram(New(socketServer{tab: tab}, ColoursFrom(getenv))).Run()
+	m := New(socketServer{tab: tab}, ColoursFrom(getenv))
+	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
 	return err
 }
 
@@ -45,4 +45,27 @@ func (s socketServer) Post(kind, text string, affects []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), callWait)
 	defer cancel()
 	return client.Call(ctx, "forum-post", s.tab, map[string]any{"kind": kind, "text": text, "affects": affects}, nil)
+}
+
+// OpenSpace asks the server to open plugin's space over this tab, in the
+// window showing it. arg is sent for a space that takes one, though none does
+// yet (the decisions overlay opens as it is).
+func (s socketServer) OpenSpace(plugin, space, arg string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	defer cancel()
+	return client.Call(ctx, "space-open", s.tab, map[string]string{"plugin": plugin, "space": space, "arg": arg}, nil)
+}
+
+func (s socketServer) ProjectPath() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	defer cancel()
+	var path string
+	err := client.Call(ctx, "project-path", s.tab, nil, &path)
+	return path, err
+}
+
+func (s socketServer) EscUnused() error {
+	ctx, cancel := context.WithTimeout(context.Background(), callWait)
+	defer cancel()
+	return client.Call(ctx, "esc-unused", s.tab, nil, nil)
 }

@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -27,7 +28,14 @@ type fakeServer struct {
 	// focused is the focused tab the window's last show named, which the
 	// real server steps from.
 	focused string
+	// asks is the tabs asked for that it hasn't answered yet (see
+	// answerNew). old is a server from before those answers, and silent one
+	// whose answers a test gives itself.
+	asks        []protocol.Message
+	old, silent bool
 }
+
+func (f *fakeServer) AnswersNew() bool { return !f.old }
 
 func newFake() *fakeServer { return &fakeServer{msgs: make(chan protocol.Message, 16)} }
 
@@ -40,6 +48,10 @@ func (f *fakeServer) Send(m protocol.Message) error {
 		f.moves = append(f.moves, m)
 	case protocol.TypeShow:
 		f.focused = m.Focused
+	case protocol.TypeNew, protocol.TypeReopen, protocol.TypeNewProject:
+		if m.ID != "" && m.Space == "" {
+			f.asks = append(f.asks, m)
+		}
 	}
 	return nil
 }
@@ -82,7 +94,6 @@ func testSettings(t *testing.T) settings.Settings {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.TopBar = false // the older tests are of the window without the top bar
 	return s
 }
 
@@ -137,6 +148,7 @@ type harness struct {
 	// dropped is the lines that have left the top of tab a's history, and
 	// keep is how many history lines it holds before more drop (0: no limit).
 	dropped, keep int
+	opens         protocol.Message // what waitOpen has a plugin open
 }
 
 func start(t *testing.T, s settings.Settings, w, h int, tabs []protocol.TabInfo) *harness {
@@ -154,6 +166,10 @@ func startWith(t *testing.T, o Options, w, h int, tabs []protocol.TabInfo) *harn
 		return nil
 	}
 	h0.m = New(h0.srv, o)
+	// Most tests here are about the terminal and what's over it, and were
+	// written when a window this narrow had no columns. Zoomed, it still
+	// hasn't. narrow_test.go has the strip and the rail.
+	h0.m.zoomed = w < layout.FullFrom
 	h0.update(tea.WindowSizeMsg{Width: w, Height: h})
 	h0.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 	return h0
@@ -167,7 +183,7 @@ func (h *harness) update(msg tea.Msg) tea.Cmd {
 }
 
 // answerMoves moves the window as the server does for the next, previous
-// and go-to-number messages it sent: through the bar's tabs in order,
+// and go-to-number messages it sent: through the tabs in order,
 // going round at the ends.
 func (h *harness) answerMoves() {
 	h.srv.mu.Lock()
@@ -180,12 +196,10 @@ func (h *harness) answerMoves() {
 		if len(bar) == 0 {
 			continue
 		}
-		// From the focused tab the last show named, a float standing for
-		// the tab it floats over, as the server's lookTab has it.
-		for _, f := range h.m.floats {
-			if f.ID == from {
-				from = f.FloatOf
-			}
+		// From the focused tab the last show named, or the one under it for
+		// a float, as the server's onNow has it.
+		if tabIndex(h.m.floats, from) >= 0 {
+			from = h.m.sentShown[0].Tab
 		}
 		at := slices.IndexFunc(bar, func(t protocol.TabInfo) bool { return t.ID == from })
 		to := -1
@@ -230,7 +244,33 @@ func (h *harness) press(names ...string) tea.Cmd {
 
 func (h *harness) server(m protocol.Message) {
 	h.t.Helper()
+	before := append(slices.Clone(h.m.allTabs), h.m.floats...)
+	m.Tabs = withAgentAttention(m.Tabs)
 	h.update(serverMsg{gen: h.m.gen, msg: m})
+	if m.Type == protocol.TypeTabs && !h.srv.old && !h.srv.silent {
+		h.answerNew(m, before)
+	}
+}
+
+// answerNew says which tabs new in list are those the window asked for, the
+// oldest ask's first, as the server does once it has sent the list.
+func (h *harness) answerNew(list protocol.Message, before []protocol.TabInfo) {
+	for _, ask := range slices.Clone(h.srv.asks) {
+		i := slices.IndexFunc(list.Tabs, func(t protocol.TabInfo) bool {
+			is := (tabIndex(before, t.ID) < 0 || ask.Pin != "") && t.FloatShell == ask.FloatShell && (!t.FloatShell || t.ProjectID == ask.Project)
+			if ask.Type == protocol.TypeNewProject {
+				is = slices.ContainsFunc(list.Projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID && p.Name == ask.Name })
+			}
+			return is && t.PanelOf == "" && t.Space == "" && t.FloatOf == ask.FloatOf && t.Pin == ask.Pin
+		})
+		if i < 0 {
+			continue
+		}
+		id := list.Tabs[i].ID
+		before = append(before, list.Tabs[i])
+		h.srv.asks = slices.DeleteFunc(h.srv.asks, func(a protocol.Message) bool { return a.ID == ask.ID })
+		h.update(serverMsg{gen: h.m.gen, msg: protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: id}})
+	}
 }
 
 func (h *harness) view() []string {
@@ -269,13 +309,13 @@ func quits(cmd tea.Cmd) bool {
 func TestFirstTabsShowsTheFirstTab(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	show := h.srv.last(t, protocol.TypeShow)
-	if show.Focused != "a" || len(show.Shown) != 1 || show.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 90, Rows: 27}) {
+	if show.Focused != "a" || len(show.Shown) != 1 || show.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 118, Rows: 27}) {
 		t.Fatalf("show %+v", show)
 	}
 	h.update(tea.WindowSizeMsg{Width: 50, Height: 20})
 	show = h.srv.last(t, protocol.TypeShow)
 	if show.Shown[0] != (protocol.ShownTab{Tab: "a", Cols: 48, Rows: 17}) {
-		t.Fatalf("a narrow window has no tab bar, so the tab is the full width less its frame: %+v", show)
+		t.Fatalf("a narrow window has no columns, so the tab is the full width less its frame: %+v", show)
 	}
 }
 
@@ -292,7 +332,7 @@ func TestDirectKeys(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b" || s.Shown[0].Tab != "b" {
 		t.Fatalf("ctrl+shift+n: show %+v", s)
 	}
-	h.press("ctrl+shift+p", "ctrl+shift+p")
+	h.press("ctrl+shift+p", "ctrl+shift+p", "ctrl+shift+p") // past the notes, the first row
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "c" {
 		t.Fatalf("ctrl+shift+p wraps round: %+v", s)
 	}
@@ -309,7 +349,7 @@ func TestDirectKeys(t *testing.T) {
 		t.Fatalf("shift+enter: %+v", k.Key)
 	}
 
-	h.press("ctrl+shift+k")
+	h.press("ctrl+alt+up")
 	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "c" || mv.To != 1 {
 		t.Fatalf("move earlier: %+v", mv)
 	}
@@ -431,53 +471,6 @@ func TestRename(t *testing.T) {
 	}
 }
 
-// The tab bar's strip lists q beside esc, and with vim on h/l and H/L
-// beside j/k and K/J, which take the same moves.
-func TestTabBarStripListsItsKeys(t *testing.T) {
-	for _, vim := range []bool{true, false} {
-		set := testSettings(t)
-		set.Vim = vim
-		h := start(t, set, 180, 30, threeTabs)
-		h.press("ctrl+shift+b")
-		want := "Tab bar  j/k/h/l move  enter open  x close  r rename  K/J/H/L move tab  f found  c command  1-9 open  q/esc back"
-		if !vim {
-			want = "Tab bar  ↑/↓ move  enter open  x close  r rename  K/J move tab  f found  c command  1-9 open  q/esc back"
-		}
-		if !strings.Contains(h.plain(), want) {
-			t.Fatalf("vim %v: the strip doesn't read %q:\n%s", vim, want, h.plain())
-		}
-	}
-}
-
-func TestTabBarMode(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	h.srv.take()
-	h.press("ctrl+shift+b")
-	if !strings.Contains(h.plain(), "Tab bar") {
-		t.Fatalf("the strip names the mode:\n%s", h.plain())
-	}
-	h.press("j", "j", "k")
-	h.srv.none(t, protocol.TypeKey)
-	h.press("enter")
-	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "b" {
-		t.Fatalf("enter opens the selected tab: %+v", s)
-	}
-	h.press("j")
-	if k := h.srv.last(t, protocol.TypeKey); k.Key.Text != "j" {
-		t.Fatal("after enter, keys go to the tab again")
-	}
-	h.press("ctrl+shift+b", "J")
-	if mv := h.srv.last(t, protocol.TypeMove); mv.Tab != "b" || mv.To != 2 {
-		t.Fatalf("J moves the selected tab later: %+v", mv)
-	}
-	h.press("down", "J")
-	h.srv.none(t, protocol.TypeMove) // the last tab can't go later
-	h.press("esc", "j")
-	if k := h.srv.last(t, protocol.TypeKey); k.Key.Text != "j" {
-		t.Fatal("esc goes back to the tab")
-	}
-}
-
 func TestPopupAfterDelay(t *testing.T) {
 	s := testSettings(t)
 	s.KeyPopup.DelayMs = 5
@@ -486,11 +479,11 @@ func TestPopupAfterDelay(t *testing.T) {
 	before := h.view()
 
 	cmd := h.press("ctrl+b")
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the popup drew before the delay")
 	}
 	h.update(cmd())
-	if !strings.Contains(h.plain(), "New Claude tab") {
+	if !strings.Contains(h.plain(), "main harness") {
 		t.Fatalf("no popup after the delay:\n%s", h.plain())
 	}
 	x, y, _, ht := h.m.popupRect()
@@ -512,12 +505,12 @@ func TestPopupAfterDelay(t *testing.T) {
 
 	// The screen keeps updating under the popup.
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "a", Rows: 29, Lines: map[int]string{0: "updated row"}})
-	if !strings.Contains(h.plain(), "updated row") || !strings.Contains(h.plain(), "New Claude tab") {
+	if !strings.Contains(h.plain(), "updated row") || !strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the screen should update with the popup up")
 	}
 	h.press("t")
 	h.srv.last(t, protocol.TypeNew)
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the popup should close after a key")
 	}
 }
@@ -530,7 +523,7 @@ func TestPrefixInsideDelayNeverDrawsPopup(t *testing.T) {
 	h.press("t")
 	h.srv.last(t, protocol.TypeNew)
 	h.update(cmd())
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the popup drew after the key it was waiting for")
 	}
 	// A late timer from one prefix doesn't open the popup for the next.
@@ -538,11 +531,11 @@ func TestPrefixInsideDelayNeverDrawsPopup(t *testing.T) {
 	h.press("esc")
 	cmd2 := h.press("ctrl+b")
 	h.update(cmd())
-	if strings.Contains(h.plain(), "New Claude tab") {
+	if strings.Contains(h.plain(), "main harness") {
 		t.Fatal("an old timer opened the popup")
 	}
 	h.update(cmd2())
-	if !strings.Contains(h.plain(), "New Claude tab") {
+	if !strings.Contains(h.plain(), "main harness") {
 		t.Fatal("the current timer should open it")
 	}
 }
@@ -555,7 +548,7 @@ func TestPopupCorners(t *testing.T) {
 			h := start(t, s, 120, 30, threeTabs)
 			h.press("ctrl+b")
 			x, y, w, ht := h.m.popupRect()
-			const tabX, tabY, tabW, tabH = 29, 1, 90, 27 // inside the frame
+			const tabX, tabY, tabW, tabH = 1, 1, 118, 27 // inside the frame
 			left, top := x == tabX+1, y == tabY+1
 			right, bottom := x+w == tabX+tabW-1, y+ht == tabY+tabH-1
 			want := map[string]bool{
@@ -575,10 +568,10 @@ func TestPopupCorners(t *testing.T) {
 
 func TestStripHint(t *testing.T) {
 	h := start(t, testSettings(t), 200, 10, threeTabs)
+	h.press("ctrl+b", "z", "ctrl+b")
 	lines := h.view()
 	strip := ansi.Strip(lines[len(lines)-1])
-	i, j := strings.Index(strip, "ctrl+b commands"), strings.Index(strip, "^t new")
-	if i < 0 || j < i {
+	if !strings.HasPrefix(strip, "prefix › waiting for a key") || strings.Contains(strip, "^t new") {
 		t.Fatalf("strip %q", strip)
 	}
 }
@@ -660,35 +653,10 @@ func TestSmallWindows(t *testing.T) {
 				}
 			}
 			if strings.Contains(h.plain(), "idle") {
-				t.Errorf("%v: drew the tab bar:\n%s", size, h.plain())
+				t.Errorf("%v: drew the columns:\n%s", size, h.plain())
 			}
 			h.press("esc")
 		}
-	}
-}
-
-func TestTabBarRows(t *testing.T) {
-	h := start(t, testSettings(t), 120, 30, threeTabs)
-	p := h.plain()
-	for _, want := range []string{"1  zsh", "~/one", "idle", "2  claude", "~/two", "3  logs", "/srv/three"} {
-		if !strings.Contains(p, want) {
-			t.Errorf("tab bar lacks %q:\n%s", want, p)
-		}
-	}
-}
-
-func TestTabBarScrollsToSelection(t *testing.T) {
-	var tabs []protocol.TabInfo
-	for i := range 30 {
-		tabs = append(tabs, protocol.TabInfo{ID: string(rune('a' + i)), Name: "tab" + string(rune('a'+i)), Kind: "shell", Cwd: "/x", Order: i})
-	}
-	h := start(t, testSettings(t), 120, 20, tabs)
-	h.press("ctrl+b", "9")
-	for range 15 {
-		h.press("ctrl+shift+n")
-	}
-	if !strings.Contains(h.plain(), "24  tabx") {
-		t.Fatalf("the focused tab should be in view:\n%s", h.plain())
 	}
 }
 
@@ -759,10 +727,12 @@ func TestPopupFitsANarrowTab(t *testing.T) {
 	h := start(t, s, 80, 50, threeTabs)
 	h.press("ctrl+b")
 	x, _, w, _ := h.m.popupRect()
-	if x < 28 || x+w > 80-1 {
-		t.Fatalf("popup x=%d w=%d in a 52-column tab area", x, w)
+	tabX, _ := h.m.tabOrigin()
+	tabW, _ := h.m.tabArea()
+	if x <= tabX || x+w >= tabX+tabW {
+		t.Fatalf("popup x=%d w=%d in a %d-column tab area at %d", x, w, tabW, tabX)
 	}
-	if !strings.Contains(h.plain(), "Quit InOut") {
+	if !strings.Contains(h.plain(), "notifications") {
 		t.Fatal("the popup lost a group")
 	}
 }
@@ -776,7 +746,7 @@ func TestPopupOnTheStripFitsANarrowScreen(t *testing.T) {
 	if x != 0 || w > 60 {
 		t.Fatalf("popup x=%d w=%d on a 60-column screen", x, w)
 	}
-	if !strings.Contains(h.plain(), "Quit InOut") {
+	if !strings.Contains(h.plain(), "notifications") {
 		t.Fatal("the popup lost a group")
 	}
 }
@@ -785,7 +755,7 @@ func TestRenameOfAGoneTabStops(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
 	h.press("ctrl+b", "r")
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs[1:]})
-	h.srv.take()
+	h.stillTyping()
 	h.press("j")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "b" {
 		t.Fatalf("keys should go to the tab again: %+v", k)
@@ -805,14 +775,7 @@ func TestPasteLeavesModesCleanly(t *testing.T) {
 		t.Fatal("the prefix should be cancelled by the paste")
 	}
 
-	h.press("ctrl+shift+b")
-	h.update(tea.PasteMsg{Content: "dropped"})
-	h.press("j")
-	sent := h.srv.take()
-	if len(sent) != 1 || sent[0].Type != protocol.TypeKey {
-		t.Fatalf("in tab bar mode a paste is dropped and the mode left: %+v", sent)
-	}
-
+	h.srv.take()
 	h.press("ctrl+b", "2", "ctrl+b", "x")
 	h.update(tea.PasteMsg{Content: "dropped"})
 	if strings.Contains(h.plain(), "Close claude?") {
@@ -820,4 +783,46 @@ func TestPasteLeavesModesCleanly(t *testing.T) {
 	}
 	h.press("y")
 	h.srv.none(t, protocol.TypeClose)
+}
+
+// A new window opens on the session waiting longest on A, not the first.
+func TestNewWindowOpensOnTheTabThatNeedsYou(t *testing.T) {
+	h := startWith(t, Options{Settings: testSettings(t), NeedsYou: "c"}, 120, 30, threeTabs)
+	if h.m.focused != "c" || h.m.mode != modeTab {
+		t.Fatalf("on %q in mode %v, want c", h.m.focused, h.m.mode)
+	}
+	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "c" {
+		t.Fatalf("show %+v", s)
+	}
+}
+
+// withAgentAttention is tabs as the server sends them: a tab with a look
+// flag has the agent as one source of attention, which the window reads.
+func withAgentAttention(tabs []protocol.TabInfo) []protocol.TabInfo {
+	if tabs == nil {
+		return nil
+	}
+	out := slices.Clone(tabs)
+	for i := range out {
+		out[i].Attention = slices.DeleteFunc(slices.Clone(out[i].Attention), func(a protocol.Attention) bool { return a.Source == "agent" })
+		if out[i].Look != "" {
+			out[i].Attention = append([]protocol.Attention{{Source: "agent", Text: out[i].Look}}, out[i].Attention...)
+		}
+	}
+	return out
+}
+
+// With a column focused, keys don't reach the session, so a paste doesn't
+// either.
+func TestPasteWithAColumnFocusedGoesNowhere(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs)
+	for range 3 {
+		h.press("ctrl+shift+h")
+		if h.m.shell.focus == BlockTerminal {
+			t.Fatal("focus didn't leave the terminal")
+		}
+		h.srv.take()
+		h.update(tea.PasteMsg{Content: "pasted"})
+		h.srv.none(t, protocol.TypePaste)
+	}
 }

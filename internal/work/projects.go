@@ -3,6 +3,7 @@ package work
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -28,6 +30,20 @@ type Project struct {
 	Active int64 `json:"active,omitempty"`
 	// ArchivedAt is when the project was archived (unix seconds).
 	ArchivedAt int64 `json:"archivedAt,omitempty"`
+	// TabsKept is set on a project that archived itself for being quiet: its
+	// tabs are still open, hidden with it, and stay so over a restart. One
+	// archived by hand had them closed.
+	TabsKept bool `json:"tabsKept,omitempty"`
+	// Repo is the git root A chose for the project, "" until one is stored.
+	Repo string `json:"repo,omitempty"`
+	// LastRepo is the git root the project's tabs were in when it was last
+	// archived. It stands in for Repo while no tab of the project gives one.
+	LastRepo string `json:"lastRepo,omitempty"`
+	// ForumSeen is how many forum posts A had seen when a window last
+	// opened the project's forum.
+	ForumSeen int `json:"forumSeen,omitempty"`
+	// LastTab is the id of the project's tab A was last on.
+	LastTab string `json:"lastTab,omitempty"`
 }
 
 // LastActive is when the project last had activity, or when it was created
@@ -165,6 +181,27 @@ func (s *Store) SetMain(id, tab string) error {
 	return s.change(id, func(p *Project) { p.Main = tab })
 }
 
+// SetRepo records the git root chosen for the project. It forgets LastRepo,
+// so clearing the repo ("") doesn't bring an old one back.
+func (s *Store) SetRepo(id, repo string) error {
+	return s.change(id, func(p *Project) { p.Repo, p.LastRepo = repo, "" })
+}
+
+// SetLastRepo records the git root the project's tabs were in.
+func (s *Store) SetLastRepo(id, repo string) error {
+	return s.change(id, func(p *Project) { p.LastRepo = repo })
+}
+
+// SetForumSeen records how many forum posts A has seen.
+func (s *Store) SetForumSeen(id string, n int) error {
+	return s.change(id, func(p *Project) { p.ForumSeen = n })
+}
+
+// SetLastTab records the project's tab A was last on.
+func (s *Store) SetLastTab(id, tab string) error {
+	return s.change(id, func(p *Project) { p.LastTab = tab })
+}
+
 // Touch records activity in the project at now. It only moves forward, and
 // saves nothing when now is not later than the recorded time.
 func (s *Store) Touch(id string, now time.Time) error {
@@ -182,6 +219,28 @@ func (s *Store) Touch(id string, now time.Time) error {
 	})
 }
 
+// StartClocks counts every project that has no recorded activity, as in a
+// file from before it was kept, as active at now. Going by when it was made
+// would have one in use today look long quiet.
+func (s *Store) StartClocks(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, changed := append([]Project(nil), s.list...), false
+	for i := range s.list {
+		if p := &s.list[i]; p.Active == 0 && !p.Archived {
+			p.Active, changed = now.Unix(), true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := s.save(); err != nil {
+		s.list = old
+		return err
+	}
+	return nil
+}
+
 // Archive marks the project archived now. Its folder stays.
 func (s *Store) Archive(id string) error { return s.ArchiveAt(id, time.Now()) }
 
@@ -190,20 +249,101 @@ func (s *Store) ArchiveAt(id string, now time.Time) error {
 	return s.change(id, func(p *Project) {
 		p.Archived = true
 		p.ArchivedAt = now.Unix()
+		p.TabsKept = false
 	})
 }
 
-// Restore brings an archived project back, as active now.
-func (s *Store) Restore(id string) error { return s.RestoreAt(id, time.Now()) }
+// ErrNameInUse is a project that can't have a name, or come back with its
+// own, because another that isn't archived has it.
+var ErrNameInUse = errors.New("rename one of them first")
 
 // RestoreAt brings an archived project back and counts it as active at now,
-// so it is not archived again for being idle straight away.
+// so it isn't archived again for being idle straight away. Closed sessions
+// aren't reopened. It is refused with ErrNameInUse while another project that
+// isn't archived has its name (compared as Rename does), so no two live
+// projects share one.
 func (s *Store) RestoreAt(id string, now time.Time) error {
-	return s.change(id, func(p *Project) {
-		p.Archived = false
-		p.ArchivedAt = 0
-		p.Active = now.Unix()
-	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	if other, taken := s.nameTaken(id, s.list[i].Name); taken {
+		return fmt.Errorf("can't restore %q: another project is called %q; %w", s.list[i].Name, other, ErrNameInUse)
+	}
+	return s.restoreLocked(i, s.list[i].Name, now)
+}
+
+// RestoreRenamed is RestoreAt for a project that has to come back, as a
+// session in it is working or needs answering: while its name is in use it
+// gets the first of "name (2)", "name (3)" and so on that isn't.
+func (s *Store) RestoreRenamed(id string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	was := strings.TrimSpace(s.list[i].Name)
+	name := s.list[i].Name
+	for n := 2; ; n++ {
+		if _, taken := s.nameTaken(id, name); !taken {
+			return s.restoreLocked(i, name, now)
+		}
+		name = fmt.Sprintf("%s (%d)", was, n)
+	}
+}
+
+// restoreLocked brings s.list[i] back called name. s.mu must be held.
+func (s *Store) restoreLocked(i int, name string, now time.Time) error {
+	old := s.list[i]
+	p := &s.list[i]
+	p.Name, p.Archived, p.ArchivedAt, p.TabsKept, p.Active = name, false, 0, false, now.Unix()
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return err
+	}
+	return nil
+}
+
+// nameTaken is the name of a project other than id that isn't archived and
+// is called name, ignoring case and spaces at either end. s.mu must be held.
+func (s *Store) nameTaken(id, name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	for _, p := range s.list {
+		if p.ID != id && !p.Archived && strings.EqualFold(strings.TrimSpace(p.Name), name) {
+			return p.Name, true
+		}
+	}
+	return "", false
+}
+
+// Rename gives the project a new name (its id stays). The name is made one
+// line with claude.OneLine and can't be empty or the name of another project
+// that isn't archived (compared as FindByName does); an archived project's
+// name can be reused, and a project can be given its own name again.
+func (s *Store) Rename(id, name string) error {
+	name = claude.OneLine(name)
+	if name == "" {
+		return fmt.Errorf("a project needs a name")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	if other, taken := s.nameTaken(id, name); taken {
+		return fmt.Errorf("another project is called %q", other)
+	}
+	old := s.list[i]
+	s.list[i].Name = name
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return err
+	}
+	return nil
 }
 
 func (s *Store) change(id string, f func(*Project)) error {
@@ -263,6 +403,7 @@ func (s *Store) ArchiveIfQuiet(id string, active int64, now time.Time) (bool, er
 	old := s.list[i]
 	s.list[i].Archived = true
 	s.list[i].ArchivedAt = now.Unix()
+	s.list[i].TabsKept = true
 	if err := s.save(); err != nil {
 		s.list[i] = old
 		return false, err

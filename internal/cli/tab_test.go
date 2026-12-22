@@ -64,8 +64,8 @@ func TestTabFails(t *testing.T) {
 	}{
 		"cwd not there":  {[]string{"new", "--cwd", "/no/such/dir"}, in, nil, "inout tab: no folder at /no/such/dir\n"},
 		"cwd is a file":  {[]string{"new", "--cwd", file}, in, nil, "inout tab: no folder at " + file + "\n"},
-		"no tab":         {[]string{"new"}, map[string]string{}, nil, "inout tab: not running in an InOut tab, so there's no tab bar to open it in\n"},
-		"floatterm tab":  {[]string{"new"}, map[string]string{"INOUT_TAB_ID": "3", "FLOATTERM_TAB_ID": "2"}, nil, "inout tab: not running in an InOut tab, so there's no tab bar to open it in\n"},
+		"no tab":         {[]string{"new"}, map[string]string{}, nil, "inout tab: not running in an InOut tab, so there's no window to open it in\n"},
+		"floatterm tab":  {[]string{"new"}, map[string]string{"INOUT_TAB_ID": "3", "FLOATTERM_TAB_ID": "2"}, nil, "inout tab: not running in an InOut tab, so there's no window to open it in\n"},
 		"no server":      {[]string{"new"}, in, fmt.Errorf("%w (dial)", client.ErrNoServer), "inout tab: InOut didn't answer\n"},
 		"too slow":       {[]string{"new"}, in, context.DeadlineExceeded, "inout tab: InOut didn't answer\n"},
 		"server refused": {[]string{"new"}, in, errors.New("no tab has the id 3"), "inout tab: no tab has the id 3\n"},

@@ -101,7 +101,7 @@ func AppLog() string    { return filepath.Join(StateDir(), "app.log") }
 func UpdateState() string { return filepath.Join(StateDir(), "update.json") }
 func UpdateLog() string   { return filepath.Join(StateDir(), "update.log") }
 
-// AppState is what the app window remembers between runs, such as help docked.
+// AppState is what the app window remembers between runs, such as what is folded.
 func AppState() string { return filepath.Join(StateDir(), "app.json") }
 
 func holders() string { return filepath.Join(StateDir(), "holders") }

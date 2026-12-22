@@ -42,7 +42,7 @@ func TestAddPinSavedOnOwner(t *testing.T) {
 	dir := setup(t)
 	ts := pinTabs(t)
 	owner, _ := ts.New("command", dir, "", []string{"sleep", "60"})
-	f, err := ts.NewFloat(owner.Record.ID, dir, false)
+	f, err := ownedShell(ts, owner.Record.ID, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestPinOverTheProtocol(t *testing.T) {
 		return m.Type == protocol.TypeTabs && pin != ""
 	})
 
-	c.send(protocol.Message{Type: protocol.TypeNew, FloatOf: id, Pin: pin, Another: true})
+	c.send(protocol.Message{Type: protocol.TypeNew, FloatOf: id, Pin: pin})
 	c.next("tabs with the pin's float", func(m protocol.Message) bool {
 		for _, tab := range m.Tabs {
 			if tab.FloatOf == id && tab.Pin == pin {

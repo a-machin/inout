@@ -1,0 +1,50 @@
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││> send the ready answers with s                                                                                                  │
+│ ✦ R1 release.sh · paas-cod 9m││ Harness: idle                     ││                                                                                                                                 │
+│ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││⏺ I'll write the failing test first.                                                                                             │
+╰───────────────╭ Global › Main harness ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮               │
+╭ PROJECTS ─────│ 1 ✳ Main harness    ^space │> what's everyone waiting on?                                                                                                            │               │
+│▎1 ✳ Main harne│ 2 🔔 Notifications    ^b N │                                                                                                                                         │               │
+│ ⌂ Top level   │                            │⏺ Two sessions need you:                                                                                                                 │               │
+│ ▾ inout       │ SHELLS                     │                                                                                                                                         │               │
+│   2 InOut     │ + New shell                │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.                                                                   │               │
+│▎  3 Decisions │                            │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.                                                                    │               │
+│   4 InOut plug│                            │                                                                                                                                         │               │
+│   5 InOut rede│                            │  Eleven others are working and don't need anything.                                                                                     │               │
+│ ▾ control-plan│                            │                                                                                                                                         │               │
+│   6 SD-616 Ses│                            │> tell R1 the tag is v2.4.1                                                                                                              │               │
+│   7 ADR-117 Pl│                            │                                                                                                                                         │               │
+│   8 SD-478 PR │                            │⏺ Sent. It has picked the release up again.                                                                                              │               │
+│   9 Dev Env to│                            │                                                                                                                                         │               │
+│ ▾ factory-game│                            │────────────────────────────────────────                                                                                                 │               │
+│   Factory game│                            │>                                                                                                                                        │               │
+│ ▾ No repo     │                            │────────────────────────────────────────                                                                                                 │               │
+│   General     │                            │                                                                                                                                         │               │
+│   paas-code-de│                            │                                                                                                                                         │               │
+│   SD-430 runbo│                            │                                                                                                                                         │               │
+│   SD-478/SD-88│                            │                                                                                                                                         │               │
+│ ▸ Archived (3)│                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               │                            │                                                                                                                                         │               │
+│               ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯               │
+│                              ││                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│                                   ││                                                                                                                                 │
+ ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^| close  ● 2 waiting ^⇧g next

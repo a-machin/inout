@@ -88,7 +88,7 @@ func (s *Server) pluginRecord(r store.TabRecord, number int, list []*Tab, plugin
 		}
 	}
 	if r.Claude != nil {
-		t.Look = r.Claude.Look // a flag is always on the tab, never its float
+		t.Look = r.Claude.Look // its own: a scratch shell's flag isn't the tab's
 	}
 	t.ProjectName = s.projectName(r.ProjectID)
 	c := r.Claude
@@ -205,16 +205,21 @@ type claudeHookParams struct {
 // like, named after the hook), then of its Claude's new state when it
 // changed. A Claude that ended has no state to tell. A Claude in a float
 // is told as its tab's, with float the float's id: plugins only see tabs in
-// the bar. One in a panel isn't told at all.
+// the bar. A float's own shell is told as its stand-in's (see standIn), and
+// with none isn't told, nor is one in a panel.
 func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, was claude.State) {
 	stateChanged := claudeState(rec) != was
 	s.claudeMoved(tab, e, was, claudeState(rec))
+	s.claudeCleared(tab, e, rec)
+	s.sideSessionEnded(tab, e)
 	if rec.PanelOf != "" {
 		return
 	}
 	float := ""
-	if rec.FloatOf != "" {
-		tab, float = rec.FloatOf, tab
+	if rec.InFloat() {
+		if tab, float = s.standIn(rec), tab; tab == "" {
+			return
+		}
 	}
 	session := e.SessionID
 	if session == "" && rec.Claude != nil {
@@ -259,10 +264,10 @@ func hookEvent(name string) string {
 }
 
 // focusMoved tells the plugins, as window/focus, when window c's focus has
-// moved to another tab in the bar. A float counts as its tab, and a panel
-// isn't a move at all.
+// moved to another tab in the bar. A float or panel over a tab counts as that
+// tab, and a panel over nothing isn't a move at all.
 func (s *Server) focusMoved(c *client, focused string) {
-	id := s.lookTab(focused)
+	id := c.on(focused)
 	if tab := s.tabs.Get(id); tab == nil || !tab.Record.InBar() {
 		return
 	}
@@ -274,6 +279,51 @@ func (s *Server) focusMoved(c *client, focused string) {
 	s.focusSent[c] = id
 	s.mu.Unlock()
 	s.host.Event("window/focus", map[string]any{"window": c.name, "tab": id})
+}
+
+// spaceShown tells a plugin, as space/shown, that window c has come to show
+// tab id when that's the plugin's permanent tab of a float: the window, and
+// the tab of the bar under the float ("" for none). It's said every time, where
+// window/focus is only when that tab changes.
+func (s *Server) spaceShown(c *client, id string) {
+	r, ok := s.tabs.listedRecord(id)
+	if !ok || !r.SpaceTab() {
+		return
+	}
+	under := c.on(id)
+	if u, ok := s.tabs.listedRecord(under); !ok || !u.InBar() {
+		under = ""
+	}
+	of, sp, _ := strings.Cut(r.Space, "/")
+	params := map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID}
+	c.mu.Lock()
+	if c.asked.space == r.Space && c.asked.arg != "" {
+		params["arg"], c.asked = c.asked.arg, spaceAsk{}
+	}
+	c.mu.Unlock()
+	s.host.EventTo(of, "space/shown", params)
+}
+
+// startedShown is spaceShown again, to each plugin that has started since it
+// was last called, for what every window shows now: it heard none of it.
+func (s *Server) startedShown() {
+	running := map[string]bool{}
+	for _, p := range s.host.Catalogue().Plugins {
+		if st, _ := s.host.State(p.Manifest.ID); st == plugin.StateRunning {
+			running[p.Manifest.ID] = true
+		}
+	}
+	s.mu.Lock()
+	was := s.ranPlugins
+	s.ranPlugins = running
+	s.mu.Unlock()
+	for _, c := range s.windows() {
+		id := c.focusedNow()
+		r, ok := s.tabs.listedRecord(id)
+		if of, _, _ := strings.Cut(r.Space, "/"); ok && running[of] && !was[of] {
+			s.spaceShown(c, id)
+		}
+	}
 }
 
 // registerPluginCalls adds the ops inout plugin uses.
@@ -303,6 +353,7 @@ func (s *Server) registerPluginCalls() {
 			s.host.SetReserved(plugin.ReservedFor(set))
 		}
 		s.host.Reload(reg, a.Restart...)
+		s.closeOldSpaceTabs(a.Restart)
 		return "ok", nil
 	}
 	s.calls["plugin-status"] = func(string, json.RawMessage) (any, error) {
@@ -350,8 +401,15 @@ func (s *Server) registerPluginCalls() {
 		}
 		call := plugin.MCPCall{Tool: a.Tool, Args: a.Args, Tab: rec.ID, Session: rec.ClaudeSession,
 			Repo: rec.Repo, ProjectID: rec.ProjectID, Cwd: rec.Cwd, From: rec.ID}
-		if rec.FloatOf != "" {
-			call.Tab = rec.FloatOf // plugins know a float as its tab
+		if rec.InFloat() {
+			// Plugins know a float as its tab. With none, what the plugin
+			// answers or delivers later would have nowhere to go.
+			if call.Tab = s.standIn(rec); call.Tab == "" {
+				if rec.ProjectID == "" {
+					return nil, errors.New("the main harness isn't open, so a plugin's answer couldn't get back to you: ask from a session instead")
+				}
+				return nil, errors.New("this project has no main agent, so a plugin's answer couldn't get back to you: ask from one of its sessions")
+			}
 		}
 		if rec.Claude != nil && rec.Claude.ID != "" {
 			call.Session = rec.Claude.ID
@@ -474,6 +532,17 @@ func (s *Server) registerPluginMethods() {
 			n = readLines
 		}
 		return map[string]string{"text": lastLines(tab.Term, min(n, maxReadLines))}, nil
+	}
+	m["tab/links"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p tabParam
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		tab, _, err := s.barTab(p.Tab)
+		if err != nil {
+			return nil, err
+		}
+		return map[string][]tabLink{"links": tabLinks(tab.Term)}, nil
 	}
 	m["tab/open"] = func(c plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
@@ -610,10 +679,11 @@ func (s *Server) registerPluginMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
-		if _, _, err := s.barTab(s.lookTab(p.Tab)); err != nil {
+		tab := s.toldTab(p.Tab)
+		if _, _, err := s.barTab(tab); err != nil {
 			return nil, err
 		}
-		path, err := s.notesPath(p.Tab)
+		path, err := s.notesPath(tab)
 		if err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
@@ -749,15 +819,15 @@ func (s *Server) pluginsMessage() protocol.Message {
 			info.Keys = append(info.Keys, protocol.PluginKey{Key: k.Key, Command: k.Command, When: w, Group: k.Group, Label: pluginText(k.Label)})
 		}
 		for _, pn := range p.Panels {
-			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width,
+			info.Panels = append(info.Panels, protocol.PluginPanel{ID: pn.ID, Title: pluginText(pn.Title), Width: pn.Width, Dock: dockOf(pn),
 				Plugin: id, PluginName: name, Tab: panelTab[panelOf(id, pn.ID, "")]})
 		}
 		for _, sp := range p.Spaces {
 			info.Spaces = append(info.Spaces, protocol.PluginSpace{ID: sp.ID, Title: pluginText(sp.Title), Icon: sp.Icon,
-				Kind: sp.Kind, Width: sp.Width, Height: sp.Height})
+				Kind: sp.Kind, Width: sp.Width, Height: sp.Height, Scope: sp.Scope, Plugin: id})
 		}
 		for _, l := range p.Lists {
-			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty)}
+			pl := protocol.PluginList{ID: l.ID, Title: pluginText(l.Title), Empty: pluginText(l.Empty), MarkKey: l.MarkKey}
 			for _, k := range l.Keys {
 				pl.Keys = append(pl.Keys, protocol.PluginListKey{Key: k.Key, Label: pluginText(k.Label), Stay: k.Stay})
 			}
@@ -792,6 +862,7 @@ func (s *Server) pluginsChanged() {
 	s.closeStrayPanels()
 	s.closeStraySpaces()
 	s.sendPluginsTo(s.clientsNow())
+	s.startedShown()
 }
 
 // closeStrayPanels closes every panel tab whose plugin isn't in the
@@ -903,7 +974,7 @@ func (s *Server) panelGone(id, of string) {
 	s.mu.Unlock()
 	line := possessive(s.pluginName(pluginID)) + " panel exited"
 	for _, c := range windows {
-		c.send(protocol.Message{Type: protocol.TypePanel, Name: panelID})
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: panelID, Exited: !onPurpose})
 		if !onPurpose {
 			c.send(protocol.Message{Type: protocol.TypeInfo, Text: line})
 		}
@@ -913,8 +984,8 @@ func (s *Server) panelGone(id, of string) {
 
 // panel is window c's state for one panel (a panel message). The plugin
 // hears what changed: panel/opened, panel/closed or panel/focused. A panel
-// docked here starts its tab if it isn't running, and the window is sent
-// the tab once there is one. A per-window panel undocked here has its tab
+// opened here starts its tab if it isn't running, and the window is sent
+// the tab once there is one. A per-window panel closed here has its tab
 // closed.
 func (c *client) panel(m protocol.Message) {
 	s := c.srv
@@ -955,7 +1026,7 @@ func (c *client) panel(m protocol.Message) {
 	id := p.Manifest.ID
 	switch {
 	case now.open && !was.open:
-		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": s.lookTab(c.focusedNow()), "window": c.name})
+		s.tellPanel(id, "panel/opened", map[string]any{"panel": m.Name, "tab": s.toldTab(c.onNow()), "window": c.name})
 	case !now.open && was.open:
 		s.tellPanel(id, "panel/closed", map[string]any{"panel": m.Name, "window": c.name})
 	}
@@ -1075,6 +1146,9 @@ func pluginEnv(m *plugin.Manifest) ([]string, error) {
 		"INOUT_PLUGIN_DIR=" + m.Dir,
 		"INOUT_PLUGIN_DATA=" + data,
 		"INOUT_PLUGIN_API=" + strconv.Itoa(plugin.APILevel),
+		// Where the person's own settings are (vim, say), to be read as
+		// they change.
+		"INOUT_SETTINGS=" + paths.Settings(),
 	}, theme.Env(theme.Default())...), nil
 }
 
@@ -1135,6 +1209,50 @@ func (s *Server) showPanel(w *client, id string, open, focus bool) error {
 // host has already checked the panel is the caller's own.
 func (s *Server) registerPanelMethods() {
 	m := s.pluginMethods
+	// dock/size and dock/leave are a strip's own asks of one window: how many
+	// rows it wants under the terminal, and the keys handed back. The window
+	// has the last word on the rows.
+	dock := func(leave bool) func(plugin.Caller, json.RawMessage) (any, error) {
+		return func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+			var p struct {
+				Panel  string `json:"panel"`
+				Window string `json:"window"`
+				Rows   int    `json:"rows"`
+				Focus  bool   `json:"focus"`
+				Tab    string `json:"tab"`
+			}
+			if err := pluginParams(raw, &p); err != nil {
+				return nil, err
+			}
+			for _, c := range s.clientsNow() {
+				if c.name == p.Window {
+					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Focus: p.Focus, Focused: p.Tab})
+					return nil, nil
+				}
+			}
+			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no window is called %s", p.Window)}
+		}
+	}
+	m["dock/card"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
+		var p struct {
+			Panel  string `json:"panel"`
+			Window string `json:"window"`
+			Text   string `json:"text"`
+			Tab    string `json:"tab"`
+		}
+		if err := pluginParams(raw, &p); err != nil {
+			return nil, err
+		}
+		for _, c := range s.clientsNow() {
+			if c.name == p.Window {
+				c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Card: true, Text: pluginText2(p.Text), Focused: p.Tab})
+				return nil, nil
+			}
+		}
+		return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: fmt.Sprintf("no window is called %s", p.Window)}
+	}
+	m["dock/size"] = dock(false)
+	m["dock/leave"] = dock(true)
 	m["panel/show"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
 			Panel string `json:"panel"`
@@ -1189,7 +1307,9 @@ func (c *client) command(m protocol.Message) {
 	case !ok:
 		c.fail(m.ID, fmt.Sprintf("no plugin has the command %q", m.Name))
 		return
-	case cmd.Panel != "":
+	// A strip is the window's to show: its command is the plugin's to
+	// answer, as any other.
+	case cmd.Panel != "" && !slices.ContainsFunc(p.Manifest.Panels, func(pn plugin.Panel) bool { return pn.ID == cmd.Panel && dockOf(pn) == "below" }):
 		c.fail(m.ID, fmt.Sprintf("%s shows a panel: send a panel message for %s", m.Name, cmd.Panel))
 		return
 	case cmd.Space != "":
@@ -1198,7 +1318,7 @@ func (c *client) command(m protocol.Message) {
 	}
 	s.used(c) // A ran it here
 	// Plugins know a float as its tab.
-	params := map[string]any{"command": cmd.ID, "tab": s.lookTab(m.Tab), "window": c.name}
+	params := map[string]any{"command": cmd.ID, "tab": s.toldTab(m.Tab), "window": c.name}
 	if m.Text != "" {
 		params["text"] = m.Text
 	}
@@ -1208,4 +1328,21 @@ func (c *client) command(m protocol.Message) {
 	if err := s.host.Send(p.Manifest.ID, "command/run", params); err != nil {
 		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: m.Tab, Text: err.Error()})
 	}
+}
+
+// dockOf is "below" for a strip under the terminal, "" for a float.
+func dockOf(pn plugin.Panel) string {
+	if pn.Dock == "below" {
+		return "below"
+	}
+	return ""
+}
+
+// pluginText2 is a card's text: lines kept, each made plain as pluginText does.
+func pluginText2(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = pluginText(l)
+	}
+	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
 }

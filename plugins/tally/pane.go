@@ -197,7 +197,7 @@ func sendGoto(cfg paneConfig, id string) error {
 // runPane is `tally pane`.
 func runPane(getenv func(string) string) error {
 	cfg := paneConfigFrom(getenv)
-	p := tea.NewProgram(newPane(cfg))
+	p := newProgram(newPane(cfg))
 	sock := filepath.Join(getenv("INOUT_PLUGIN_DATA"), panelSocket)
 	go keepConnected(sock, p.Send)
 	_, err := p.Run()

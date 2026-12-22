@@ -26,17 +26,14 @@ slot = "tab.label"
 [[decorations]]
 slot = "strip"
 
+# The project's notes are a tab of InOut's own, not a space. Nothing opens this
+# one now. Tabs from before the notes were the project's have a note open in
+# nvim in it, and InOut closes a tab whose space is gone.
 [[spaces]]
 id = "notes.notes"
 title = "Notes"
 icon = "✎"
-command = ["edit"]
-
-[[spaces]]
-id = "notes.record"
-title = "Claude"
-icon = "✳"
-command = ["record"]
+command = ["notebook"]
 
 [[lists]]
 id = "notes.picker"
@@ -50,41 +47,7 @@ title = "Asks"
 empty = "No Asks yet. Prefix then a asks a question."
 keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close", stay = true }]
 
-# Keys after the prefix have no label, so the key popup shows the whole
-# title as it does for InOut's own; direct and tab bar keys get the strip's
-# short lower-case word.
-
-[[commands]]
-id = "notes.open"
-title = "Notes for this tab"
-space = "notes.notes"
-
-[[keys]]
-key = "ctrl+shift+e"
-command = "notes.open"
-group = "View"
-label = "notes"
-
-[[keys]]
-key = "prefix e"
-command = "notes.open"
-group = "View"
-
-[[commands]]
-id = "notes.record"
-title = "Claude's record for this tab"
-space = "notes.record"
-
-[[keys]]
-key = "ctrl+shift+o"
-command = "notes.record"
-group = "Claude"
-label = "record"
-
-[[keys]]
-key = "prefix C"
-command = "notes.record"
-group = "Claude"
+# A key's label is what the prefix menu calls it. Help has the command's title.
 
 [[commands]]
 id = "notes.picker"
@@ -94,7 +57,8 @@ list = "notes.picker"
 [[keys]]
 key = "prefix O"
 command = "notes.picker"
-group = "View"
+group = "Project"
+label = "all notes"
 
 [[commands]]
 id = "notes.line"
@@ -103,7 +67,8 @@ title = "Add a line to this tab's notes"
 [[keys]]
 key = "prefix E"
 command = "notes.line"
-group = "View"
+group = "Session"
+label = "add a note"
 
 [[commands]]
 id = "notes.refresh"
@@ -118,7 +83,8 @@ typed = "✳ Ask Claude"
 [[keys]]
 key = "prefix a"
 command = "notes.ask"
-group = "Claude"
+group = "Session"
+label = "ask a question"
 
 [[commands]]
 id = "notes.asks"
@@ -128,18 +94,13 @@ list = "notes.asks"
 [[keys]]
 key = "prefix A"
 command = "notes.asks"
-group = "Claude"
+group = "Session"
+label = "asks"
 
 [[commands]]
 id = "notes.keep"
 title = "Keep this Ask"
 when = "tab.mine"
-
-[[keys]]
-key = "bar p"
-command = "notes.keep"
-group = "Claude"
-label = "keep"
 
 [[commands]]
 id = "notes.selection"

@@ -1,30 +1,30 @@
-╭──────────────────────────╮╭─ 2 · stage 1 plan · ~/inout ─────────────────────────────────────────────────────────────╮
-│▎ 1  zsh                  ││> write the stage 1 plan, keep it to signatures and tests                                 │
-│▎    idle · ~/inout       ││                                                                                          │
-│▎ 2  stage 1 plan         ││⏺ I'm using the writing-plans skill to create the implementation plan.                    │
-│▎    ~/inout              ││                                                                                          │
-│▎ 3  日本語のメモ         ││⏺ Read(docs/specs/inout-design.md)                                                        │
-│▎    idle · ~/notes/日記  ││  ⎿ Read 171 lines                                                                        │
-│▎ 4  make test            ││                                                                                          │
-│▎    running · ~/notes    ││                                                                                          │
-│                          ││                                                                                          │
-╭──────────────────────────────────────────────────────────────────────────────────────╮                               │
-│ ctrl+b                                                                    esc closes │                               │
-│                                                                                      │                               │
-│ TABS                 PROJECTS                     VIEW                               │                               │
-│ t    New tab         h      Home                  [           Copy mode              │                               │
-│ n    Next tab        o      Switch project        P           Pins                   │                               │
-│ p    Previous tab    m      Move tab to project   b           Tab bar                │                               │
-│ 1-9  Go to tab 1-9   f      Forum                 : /         Command palette        │                               │
-│ <    Move tab up     space  Harness               \           Floating space         │                               │
-│ >    Move tab down   S      Top-level harness     R           Rail mode              │                               │
-│ x    Close tab                                    z           Zoom                   │                               │
-│ r    Rename tab      CLAUDE                       d           Detach                 │                               │
-│ L    Reload tab      c  New Claude tab            Q           Quit InOut             │                               │
-│ H    Tab history     g  Go to what needs me       ?           Help                   │                               │
-│                      N  Notifications             ,           Settings               │                               │
-│                                                   tab         Focus the panel        │                               │
-│                                                   ctrl+b      Send ctrl+b to the tab │                               │
-│                                                   direct key  Send it to the tab     │                               │
-╰──────────────────────────────────────────────────────────────────────────────────────╯───────────────────────────────╯
- ctrl+b  commands │ ^⇧? help │  Tabs  ^t new  ^⇧n/p next/prev  ^⇧k/j move up/down │  View  ^\ float  ^x copy  ^⇧b tab b…
+╭ Top level › stage 1 plan ──────────────────────────────────────────────────────────────────── keys go to the program ╮
+│> write the stage 1 plan, keep it to signatures and tests                                                             │
+│                                                                                                                      │
+│⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
+│                                                                                                                      │
+│⏺ Read(docs/specs/inout-design.md)                                                                                    │
+│  ⎿ Read 171 lines                                                                                                    │
+│                                                                                                                      │
+╭───────────────────────────────────────────────────────────────────────────────────────────╮                          │
+│ GLOBAL                  PROJECT              SESSION                VIEW                  │                          │
+│ space  main harness     S  project harness   n p  next, previous    b       column 2      │                          │
+│ |      global float     e  notes             1-9  go to session     arrows  focus a block │                          │
+│ N      notifications    f  forum             t    new shell         [       copy mode     │                          │
+│ g      what needs me    B  board             c    new Claude        z       zoom          │                          │
+│ : /    palette          V  changes           x    close                                   │                          │
+│ J K    step projects    \  project float     r    rename                                  │                          │
+│ o      switch project                        X    clear notes                             │                          │
+│ ?      help                                  m    move to project                         │                          │
+│ ,      settings                              < >  move up, down                           │                          │
+│ d      detach                                L    reload                                  │                          │
+│ Q      quit                                  H    closed tabs                             │                          │
+│                                              u    reopen closed                           │                          │
+│                                              R    record                                  │                          │
+│                                              Y    timeline                                │                          │
+│                                              P    pins                                    │                          │
+│                                              v    side view                               │                          │
+│                                                                                           │                          │
+│ ctrl+b again, or a direct key, goes to the program                                        │                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯──────────────────────────╯
+prefix › waiting for a key · esc cancel                                                                       InOut Term

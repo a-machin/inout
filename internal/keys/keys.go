@@ -3,6 +3,7 @@
 package keys
 
 import (
+	"cmp"
 	"log"
 	"maps"
 	"slices"
@@ -25,9 +26,13 @@ const (
 	// ReopenTab reopens the tab that closed most recently.
 	ReopenTab Action = "reopen-tab"
 	// TabHistory drops the list of recently closed tabs, to reopen one.
-	TabHistory     Action = "tab-history"
-	NextTab        Action = "next-tab"
-	PrevTab        Action = "prev-tab"
+	TabHistory Action = "tab-history"
+	NextTab    Action = "next-tab"
+	PrevTab    Action = "prev-tab"
+	// NextPlace and PrevPlace step through column 1: Everything, the main
+	// harness, the top level and each project.
+	NextPlace      Action = "next-place"
+	PrevPlace      Action = "prev-place"
 	MoveTabEarlier Action = "move-tab-earlier"
 	MoveTabLater   Action = "move-tab-later"
 	CloseTab       Action = "close-tab"
@@ -37,14 +42,15 @@ const (
 	ReloadTab     Action = "reload-tab"
 	ReloadAllTabs Action = "reload-all-tabs"
 	CopyMode      Action = "copy-mode"
-	TabBar        Action = "tab-bar"
 	Palette       Action = "palette"
-	Rail          Action = "rail"
 	Zoom          Action = "zoom"
-	Float         Action = "float"
-	Detach        Action = "detach"
-	QuitAll       Action = "quit-all"
-	Help          Action = "help"
+	// Float is the project's float, and GlobalFloat the one for what
+	// belongs to no project.
+	Float       Action = "float"
+	GlobalFloat Action = "global-float"
+	Detach      Action = "detach"
+	QuitAll     Action = "quit-all"
+	Help        Action = "help"
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
@@ -54,38 +60,94 @@ const (
 	// the mouse last copied.
 	Pins      Action = "pins"
 	PinCopied Action = "pin-copied"
-	// FocusPanel moves focus between a tab and the panel docked beside it.
-	FocusPanel Action = "focus-panel"
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
 	ReloadSettings Action = "reload-settings"
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
-	// Harness drops down the harness for where you are, or puts it away:
-	// the project's main agent inside a project, the top-level harness
-	// otherwise.
+	// Harness goes to the project's harness, its main agent, in the main
+	// area, or from there back to where A was.
 	Harness Action = "harness"
 	// TopHarness drops down the top-level harness, inside a project too.
 	TopHarness Action = "top-harness"
-	// Home shows the home page: the top level and every project as one
-	// tree.
-	Home Action = "home"
 	// ProjectPicker drops the list of projects, to switch the window to one
 	// (or the top level).
 	ProjectPicker Action = "project-picker"
 	// MoveTab drops the list of projects, to move the tab (and every tab
-	// under it) to one, or to the top level. m does it in the tab bar and on
-	// the home page.
+	// under it) to one, or to the top level.
 	MoveTab Action = "move-tab"
 	// Forum goes to the window's project's forum tab, opening it when it
 	// isn't open. The top level has no forum.
 	Forum Action = "forum"
+	// Board goes to the window's project's board tab, as Forum does to its
+	// forum.
+	Board Action = "board"
+
+	// Timeline and Changes read recent events from local Claude transcripts.
+	Timeline Action = "session-timeline"
+	Changes  Action = "project-changes"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
 	SendToTab Action = "send-to-tab"
+
+	// FocusLeft, FocusDown, FocusUp and FocusRight move focus to the block
+	// that way, from any block, the terminal included; FocusList moves it
+	// to column 2's list.
+	FocusLeft  Action = "focus-left"
+	FocusDown  Action = "focus-down"
+	FocusUp    Action = "focus-up"
+	FocusRight Action = "focus-right"
+	FocusList  Action = "focus-list"
+
+	// RecordFloat shows Claude's record for the open session, and Notes
+	// the notes of its project.
+	RecordFloat Action = "record-float"
+	Notes       Action = "notes"
+
+	// SideView goes to the open session's side view, and from it back to the
+	// session.
+	SideView Action = "side-view"
 )
+
+// The actions of the keys inside a list block (Keymap.List and the moves
+// keys.Nav reads), given to the focused block's Do. A block that doesn't
+// take one leaves it to the shell: list-down and list-up at the end of a
+// list move focus to the block below or above, list-back goes back to the
+// terminal, and another block's key does nothing.
+const (
+	ListDown   Action = "list-down"   // j, down (with a count)
+	ListUp     Action = "list-up"     // k, up
+	ListTop    Action = "list-top"    // gg
+	ListBottom Action = "list-bottom" // G
+	ListOpen   Action = "list-open"   // enter: the block decides whether that folds a heading
+	ListFold   Action = "list-fold"   // space, za
+	ListBack   Action = "list-back"   // esc, q
+	Search     Action = "search"      // /
+	NewProject Action = "new-project" // n, in column 1
+	Archive    Action = "archive"     // a
+	Restore    Action = "restore"     // u, in Archived
+	Record     Action = "record"      // o: Claude's record for the highlighted session
+	NextLink   Action = "next-link"   // tab, in the Session block
+	PrevLink   Action = "prev-link"   // shift+tab
+)
+
+// ClearAgentNotes clears the notes Claude has put in a session's summary.
+const ClearAgentNotes Action = "clear-agent-notes"
+
+// MoveItem is m in a list: the same move as MoveTab, from the highlighted row.
+const MoveItem = MoveTab // m
+
+// listKeys is the keys inside a list block that aren't moves. m, x and r
+// are the move, close and rename of after the prefix; J and K move the tab, as
+// ctrl+alt+arrows do. 1-9 are added by List.
+var listKeys = map[string]Action{
+	"enter": ListOpen, "space": ListFold, "esc": ListBack, "q": ListBack,
+	"/": Search, "n": NewProject, "m": MoveTab, "a": Archive, "u": Restore,
+	"x": CloseTab, "r": RenameTab, "o": Record, "tab": NextLink, "shift+tab": PrevLink,
+	"J": MoveTabLater, "K": MoveTabEarlier,
+}
 
 // GoToTab is the action for tab n, 1 to 9.
 func GoToTab(n int) Action { return Action("go-to-tab-" + strconv.Itoa(n)) }
@@ -104,12 +166,16 @@ func (a Action) TabNumber() int {
 }
 
 var labels = map[Action]string{
+	ClearAgentNotes: "Clear Claude's notes on this session",
+
 	NewTab:         "New tab",
 	NewClaudeTab:   "New Claude tab",
 	ReopenTab:      "Reopen closed tab",
 	TabHistory:     "Tab history",
 	NextTab:        "Next tab",
 	PrevTab:        "Previous tab",
+	NextPlace:      "Next in column 1",
+	PrevPlace:      "Previous in column 1",
 	MoveTabEarlier: "Move tab up",
 	MoveTabLater:   "Move tab down",
 	CloseTab:       "Close tab",
@@ -117,11 +183,10 @@ var labels = map[Action]string{
 	ReloadTab:      "Reload tab",
 	ReloadAllTabs:  "Reload all tabs",
 	CopyMode:       "Copy mode",
-	TabBar:         "Tab bar",
 	Palette:        "Command palette",
-	Rail:           "Rail mode",
 	Zoom:           "Zoom",
-	Float:          "Floating space",
+	Float:          "Project float",
+	GlobalFloat:    "Global float",
 	Detach:         "Detach",
 	QuitAll:        "Quit InOut",
 	Help:           "Help",
@@ -130,15 +195,38 @@ var labels = map[Action]string{
 	Pins:           "Pins",
 	PinCopied:      "Pin copied text",
 	SendToTab:      "Send the key to the tab",
-	FocusPanel:     "Focus the panel",
 	ReloadSettings: "Reload settings",
 	Settings:       "Settings",
-	Harness:        "Harness",
-	TopHarness:     "Top-level harness",
-	Home:           "Home",
+	Harness:        "Project harness",
+	TopHarness:     "Main harness",
 	ProjectPicker:  "Switch project",
 	MoveTab:        "Move tab to project",
 	Forum:          "Forum",
+	Board:          "Board",
+	Changes:        "Project changes",
+	Timeline:       "Session timeline",
+	FocusLeft:      "Focus the block left",
+	FocusDown:      "Focus the block below",
+	FocusUp:        "Focus the block above",
+	FocusRight:     "Focus the block right",
+	FocusList:      "Focus column 2",
+	ListDown:       "Down",
+	ListUp:         "Up",
+	ListTop:        "Top",
+	ListBottom:     "Bottom",
+	ListOpen:       "Open",
+	ListFold:       "Fold",
+	ListBack:       "Back to the terminal",
+	Search:         "Search",
+	NewProject:     "New project",
+	Archive:        "Archive",
+	Restore:        "Restore",
+	Record:         "Claude's record",
+	NextLink:       "Next link",
+	PrevLink:       "Previous link",
+	RecordFloat:    "Claude's record",
+	Notes:          "Notes for this project",
+	SideView:       "Side view",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -154,11 +242,21 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Home, ProjectPicker, MoveTab, Forum, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, TabBar, Palette, Float, Rail, Zoom, FocusPanel, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+}
+
+// addedKeys are the default keys marked added in defaultDirect.
+var addedKeys = map[string]bool{}
+
+// added marks k, in defaultDirect, as a key InOut took after A could
+// have given it to a plugin's command in the settings: that command keeps it.
+func added(k string) string {
+	addedKeys[k] = true
+	return k
 }
 
 // defaultDirect is each action's direct keys, in the order the strip lists them.
@@ -167,105 +265,141 @@ var defaultDirect = []struct {
 	keys   []string
 	short  string // the strip's label
 }{
-	{Float, []string{`ctrl+\`}, "float"},
+	{Float, []string{`ctrl+\`}, "project float"},
+	// Terminals name ctrl+shift+\ differently, as they do help's key. It was
+	// next tab's, so A may have moved that and given it to a plugin's command.
+	{GlobalFloat, []string{added("ctrl+|"), added(`ctrl+shift+\`), added("ctrl+shift+|")}, "global float"},
 	{NewTab, []string{"ctrl+t"}, "new"},
 	{ReopenTab, []string{"ctrl+shift+t"}, "reopen closed"},
-	{NextTab, []string{"ctrl+shift+n", `ctrl+shift+\`}, "next"},
+	{NextTab, []string{"ctrl+shift+n"}, "next"},
 	{PrevTab, []string{"ctrl+shift+p"}, "previous"},
-	{MoveTabEarlier, []string{"ctrl+shift+k", "ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
-	{MoveTabLater, []string{"ctrl+shift+j", "ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
+	{NextPlace, []string{added("ctrl+shift+super+n")}, "next in column 1"},
+	{PrevPlace, []string{added("ctrl+shift+super+p")}, "previous in column 1"},
+	{MoveTabEarlier, []string{"ctrl+alt+up", "ctrl+alt+left"}, "move tab up"},
+	{MoveTabLater, []string{"ctrl+alt+down", "ctrl+alt+right"}, "move tab down"},
 	{CopyMode, []string{"ctrl+x"}, "copy"},
-	{TabBar, []string{"ctrl+shift+b"}, "tab bar"},
-	{Palette, []string{"ctrl+alt+p"}, "palette"},
+	{FocusLeft, []string{"ctrl+shift+h", "ctrl+shift+left"}, "block left"},
+	{FocusDown, []string{"ctrl+shift+j", "ctrl+shift+down"}, "block below"},
+	{FocusUp, []string{"ctrl+shift+k", "ctrl+shift+up"}, "block above"},
+	{FocusRight, []string{"ctrl+shift+l", "ctrl+shift+right"}, "block right"},
+	{FocusList, []string{"ctrl+shift+b"}, "column 2"},
+	{Palette, []string{"ctrl+alt+p", added("super+k")}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
 	{Settings, []string{"ctrl+shift+,", "ctrl+<"}, "settings"},
-	{Harness, []string{"ctrl+shift+h"}, "harness"},
-	{TopHarness, []string{"ctrl+alt+shift+h"}, "top harness"},
+	{Harness, []string{"ctrl+shift+s"}, "project harness"},
+	{TopHarness, []string{"ctrl+space"}, "main harness"},
+	{Notes, []string{"ctrl+shift+e"}, "notes"},
+	{RecordFloat, []string{"ctrl+shift+o"}, "record"},
 }
 
-// notInStrip are the actions whose direct key the strip's groups leave
-// out: go to what needs me shows beside the waiting count instead, and
-// reopen closed, settings and the harness keys are left out so the strip keeps its room for the rest.
-var notInStrip = map[Action]bool{GoToNeedsYou: true, ReopenTab: true, Settings: true, Harness: true, TopHarness: true}
+// Group is a level in the prefix menu.
+type Group string
 
-// groupOf is the strip group each action's direct key shows in. An action
-// that isn't here shows after the groups, with no title.
-var groupOf = map[Action]string{
-	NewTab: "Tabs", NewClaudeTab: "Tabs", ReopenTab: "Tabs", NextTab: "Tabs", PrevTab: "Tabs",
-	MoveTabEarlier: "Tabs", MoveTabLater: "Tabs", CloseTab: "Tabs", RenameTab: "Tabs",
-	Float: "View", CopyMode: "View", TabBar: "View", Palette: "View", Rail: "View", Zoom: "View",
+const (
+	GroupGlobal  Group = "Global"
+	GroupProject Group = "Project"
+	GroupSession Group = "Session"
+	GroupView    Group = "View"
+	GroupPlugins Group = "Plugins"
+)
+
+// groups are the menu's groups, in its order.
+var groups = []Group{GroupGlobal, GroupProject, GroupSession, GroupView, GroupPlugins}
+
+// afterPrefix is every key after the prefix, in the order the prefix menu
+// shows them. The keymap and the menu are both built from it, so a key is
+// added by putting one on line in its group. The prefix itself isn't here:
+// pressed again, it goes to the tab.
+var afterPrefix = map[Group][]prefixItem{
+	GroupGlobal: {
+		on("space", "main harness", TopHarness),
+		on("|", "global float", GlobalFloat),
+		on("N", "notifications", Notifications),
+		on("g", "what needs me", GoToNeedsYou),
+		on(": /", "palette", Palette),
+		on("J K", "step projects", NextPlace, PrevPlace),
+		on("o", "switch project", ProjectPicker),
+		on("?", "help", Help),
+		on(",", "settings", Settings),
+		on("d", "detach", Detach),
+		on("Q", "quit", QuitAll),
+	},
+	GroupProject: {
+		on("S", "project harness", Harness),
+		on("e", "notes", Notes),
+		on("f", "forum", Forum),
+		on("B", "board", Board),
+		on("V", "changes", Changes),
+		on(`\`, "project float", Float),
+	},
+	GroupSession: {
+		on("n p", "next, previous", NextTab, PrevTab),
+		on("1 2 3 4 5 6 7 8 9", "go to session", GoToTab(1), GoToTab(2), GoToTab(3), GoToTab(4), GoToTab(5),
+			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9"),
+		on("t", "new shell", NewTab),
+		on("c", "new Claude", NewClaudeTab),
+		on("x", "close", CloseTab),
+		on("r", "rename", RenameTab),
+		on("X", "clear notes", ClearAgentNotes),
+		on("m", "move to project", MoveTab),
+		on("< >", "move up, down", MoveTabEarlier, MoveTabLater),
+		on("L", "reload", ReloadTab),
+		on("H", "closed tabs", TabHistory),
+		on("u", "reopen closed", ReopenTab),
+		on("R", "record", RecordFloat),
+		on("Y", "timeline", Timeline),
+		on("P", "pins", Pins),
+		on("v", "side view", SideView),
+	},
+	GroupView: {
+		on("b", "column 2", FocusList),
+		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows"),
+		on("[", "copy mode", CopyMode),
+		on("z", "zoom", Zoom),
+	},
 }
 
-// groupOrder is the order the strip shows its groups in, as the key popup
-// does. InOut has no direct key of its own in Claude: a plugin's key in
-// that group gives it one.
-var groupOrder = []string{"Tabs", "Claude", "View", ""}
-
-// pairs are two actions the strip shows as one hint when both have keys,
-// such as ctrl+shift+n/p next/prev.
-var pairs = []struct {
-	first, second Action
-	short         string
-}{
-	{NextTab, PrevTab, "next/prev"},
-	{MoveTabEarlier, MoveTabLater, "move up/down"},
-}
-
-// afterPrefix is the keys after the prefix, grouped as the popup shows them.
-// A popup item may stand for several keys ("1-9", ": /").
-var afterPrefix = []struct {
-	title string
-	items []prefixItem
-}{
-	{"Tabs", []prefixItem{
-		{"t", []string{"t"}, NewTab},
-		{"", nil, ReopenTab}, // a direct key only: listed in help, not the popup
-		{"n", []string{"n"}, NextTab},
-		{"p", []string{"p"}, PrevTab},
-		{"1-9", nil, ""}, // go-to-tab-1 … 9
-		{"<", []string{"<"}, MoveTabEarlier},
-		{">", []string{">"}, MoveTabLater},
-		{"x", []string{"x"}, CloseTab},
-		{"r", []string{"r"}, RenameTab},
-		{"L", []string{"L"}, ReloadTab},
-		{"H", []string{"H"}, TabHistory},
-	}},
-	{"Projects", []prefixItem{
-		{"h", []string{"h"}, Home},
-		{"o", []string{"o"}, ProjectPicker},
-		{"m", []string{"m"}, MoveTab},
-		{"f", []string{"f"}, Forum},
-		{"space", []string{"space"}, Harness},
-		{"S", []string{"S"}, TopHarness},
-	}},
-	{"Claude", []prefixItem{
-		{"c", []string{"c"}, NewClaudeTab},
-		{"g", []string{"g"}, GoToNeedsYou},
-		{"N", []string{"N"}, Notifications},
-	}},
-	{"View", []prefixItem{
-		{"[", []string{"["}, CopyMode},
-		{"P", []string{"P"}, Pins},
-		{"b", []string{"b"}, TabBar},
-		{": /", []string{":", "/"}, Palette},
-		{`\`, []string{`\`}, Float},
-		{"R", []string{"R"}, Rail},
-		{"z", []string{"z"}, Zoom},
-		{"d", []string{"d"}, Detach},
-		{"Q", []string{"Q"}, QuitAll},
-		{"?", []string{"?"}, Help},
-		{",", []string{","}, Settings},
-		{"tab", []string{"tab"}, FocusPanel},
-		{"", nil, SendToTab}, // the prefix key itself, and any direct key
-	}},
-}
-
+// prefixItem is one line of the prefix menu: its keys, what each does
+// (actions is as long as keys), and how the menu writes it.
 type prefixItem struct {
-	shown  string
-	keys   []string
-	action Action
+	shown   string
+	keys    []string
+	actions []Action
+	label   string
+}
+
+// on is the menu line for keys, separated by spaces, with an action for each,
+// or one action that they all do. The label is at most menuLabel characters.
+func on(keys, label string, actions ...Action) prefixItem {
+	it := prefixItem{shown: keys, keys: strings.Fields(keys), actions: actions, label: label}
+	for len(it.actions) < len(it.keys) {
+		it.actions = append(it.actions, actions[0])
+	}
+	return it
+}
+
+// as is it with its keys written as shown ("1-9").
+func (it prefixItem) as(shown string) prefixItem {
+	it.shown = shown
+	return it
+}
+
+// menuLabel is how many characters a label in the prefix menu may have.
+const menuLabel = 16
+
+// MenuItem is one line of the prefix menu.
+type MenuItem struct {
+	Shown string   // "n p", "1-9", ": /"
+	Keys  []string // every key after the prefix it stands for
+	Label string   // at most 16 characters
+}
+
+// MenuGroup is a group of the prefix menu with its lines.
+type MenuGroup struct {
+	Title Group
+	Items []MenuItem
 }
 
 // Keymap is the resolved keys: the defaults with the settings' overrides.
@@ -275,6 +409,9 @@ type Keymap struct {
 	// order is the actions with direct keys, each with its keys, in strip order.
 	order []directKeys
 	after map[string]Action
+	// added is the action of each default key marked added, unless the
+	// settings gave that action a key.
+	added map[string]Action
 	// unknown is the settings' key names that aren't InOut's actions, set
 	// aside for WithPlugins to match against plugin command ids.
 	unknown map[string]string
@@ -282,26 +419,22 @@ type Keymap struct {
 	overridden map[Action]bool
 	// plugins are the plugin commands in install order.
 	plugins []pluginCommand
-	// bar is the plugins' keys in the tab bar, each without "bar ".
-	bar map[string]Action
+	// menu is the plugins' lines in the prefix menu, each with its group, in
+	// the order they were bound.
+	menu []pluginItem
 }
 
-// pluginCommand is a plugin command's place in the keymap. afterKeys are its
-// keys after the prefix, afterGroups the group of InOut's each shows in (""
-// for Plugins), directGroups the same for its direct keys, and shown every
-// direct and after-prefix key it holds as the palette writes it, all in
-// manifest order. barKeys are its keys in the tab bar, which the palette
-// doesn't show. shorts are the manifest's short labels, by key as the
-// keymap holds it ("ctrl+shift+e", "prefix e", "bar p").
+// pluginCommand is a plugin command's place in the keymap. shown is
+// every key it holds as the palette writes it, in manifest order.
 type pluginCommand struct {
-	shorts       map[string]string
-	action       Action
-	label        string
-	afterKeys    []string
-	afterGroups  []string
-	directGroups map[string]string
-	shown        []string
-	barKeys      []string
+	action Action
+	shown  []string
+}
+
+// pluginItem is a plugin's line in the prefix menu.
+type pluginItem struct {
+	group Group
+	item  MenuItem
 }
 
 type directKeys struct {
@@ -310,21 +443,54 @@ type directKeys struct {
 	short  string
 }
 
+// oldNames are the settings' names that have since changed, with the action
+// that does now what each did. The old rail, focus-panel and home have none.
+var oldNames = map[string]Action{
+	"tab-bar":      FocusList,
+	"notes.open":   Notes,
+	"notes.record": RecordFloat,
+}
+
+// renamed is the settings' keys with each old name's key under its new one,
+// unless the new one has a key of its own there.
+func renamed(keys map[string]string) map[string]string {
+	out := maps.Clone(keys)
+	for old, a := range oldNames {
+		key, ok := out[old]
+		if !ok {
+			continue
+		}
+		delete(out, old)
+		if _, set := out[string(a)]; !set && !BarKey(key) {
+			out[string(a)] = key
+		}
+	}
+	return out
+}
+
 // Resolve builds the keymap from s. An entry in s.Keys replaces that
 // action's direct keys with the one given, or leaves it without one when
 // the key is "". Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
-	km := Keymap{prefix: s.Prefix, direct: map[string]Action{}, after: map[string]Action{},
-		unknown: map[string]string{}, overridden: map[Action]bool{}, bar: map[string]Action{}}
+	s.Keys = renamed(s.Keys)
+	km := Keymap{prefix: CanonKey(s.Prefix), direct: map[string]Action{}, after: map[string]Action{},
+		added: map[string]Action{}, unknown: map[string]string{}, overridden: map[Action]bool{}}
 	known := map[Action]bool{}
 	for _, a := range All() {
 		known[a] = true
 	}
 	for _, d := range defaultDirect {
 		km.order = append(km.order, directKeys{d.action, d.keys, d.short})
+		if _, ok := s.Keys[string(d.action)]; !ok {
+			for _, k := range d.keys {
+				if addedKeys[k] {
+					km.added[k] = d.action
+				}
+			}
+		}
 	}
 	for name, key := range s.Keys {
-		a := Action(name)
+		a, key := Action(name), CanonKey(key)
 		if !known[a] {
 			km.unknown[name] = key // a plugin's command, maybe; WithPlugins logs it if not
 			continue
@@ -351,40 +517,41 @@ func Resolve(s settings.Settings) Keymap {
 			}
 		}
 	}
-	for _, g := range afterPrefix {
-		for _, it := range g.items {
-			for _, k := range it.keys {
-				km.after[k] = it.action
+	for _, items := range afterPrefix {
+		for _, it := range items {
+			for i, k := range it.keys {
+				km.after[k] = it.actions[i]
 			}
 		}
 	}
-	for n := 1; n <= 9; n++ {
-		km.after[strconv.Itoa(n)] = GoToTab(n)
-	}
-	km.after[s.Prefix] = SendToTab
+	km.after[km.prefix] = SendToTab
 	return km
 }
 
 // PluginKey is one key a plugin's manifest gives a command. Key is as in the
-// manifest ("prefix T", "ctrl+shift+y" or "bar p"), Command the command's id
-// ("tally.reset"), Label its title less "<plugin name>: " and Group the
-// group of InOut's the key shows in ("Tabs", "Claude" or "View"), or "" for
-// Plugins. Short is the key's short label from the manifest, shown in place
-// of Label wherever InOut shows a short label; "" keeps Label.
-type PluginKey struct{ Key, Command, Label, Group, Short string }
+// manifest ("prefix T" or "ctrl+shift+y"), Command the command's id
+// ("tally.reset") and Label its title less "<plugin name>: ". Group is where
+// the prefix menu shows a key after the prefix (Plugins when it isn't one of
+// the menu's groups), and Short its label there, "" for Label.
+type PluginKey struct {
+	Key, Command, Label string
+	Group               Group
+	Short               string
+}
 
-// barTaken are the keys the tab bar uses itself, besides the moves a Nav
-// reads (see internal/app's tabBarKey).
-var barTaken = []string{"x", "r", "m", "f", "c", "q", "K", "J", "H", "L", "-", "+", "z", "h", "l", "j", "k", "g", "G"}
+// BarKey reports whether key is "bar <k>", a key of the tab bar InOut used to
+// have. Manifests and the keys setting may still name one, and it does
+// nothing.
+func BarKey(key string) bool { return strings.HasPrefix(key, "bar ") }
 
-// BarKeyFree reports whether k can be a plugin's key in the tab bar: one
-// printable character, not a space, that the tab bar doesn't use itself.
-func BarKeyFree(k string) bool {
-	r := []rune(k)
-	if len(r) != 1 || !unicode.IsPrint(r[0]) || unicode.IsSpace(r[0]) {
-		return false
+// override is the direct key the settings give plugin command id ("" for
+// none), and whether they give it one.
+func (km Keymap) override(id string) (string, bool) {
+	key, ok := km.unknown[id]
+	if BarKey(key) {
+		return "", false
 	}
-	return !slices.Contains(barTaken, k) && !IsNavKey(k, false)
+	return key, ok
 }
 
 // IsPlugin reports whether a is a plugin's command.
@@ -410,18 +577,17 @@ type PluginCommand struct{ ID, Label, Plugin string }
 // otherwise pass through to the tab, stays with its holder and the later
 // entry goes without, logged once. A plugin never takes a key from an InOut
 // action, even one the settings name: it is free only once the settings move
-// the action off it. A settings name that is a plugin command's id replaces
-// that command's direct keys with the one given, or none when ""; its keys
-// after the prefix stay. A command id that is an InOut action's is logged
+// the action off it. The exception is a default key marked added, which goes
+// to the command the settings give it to. A settings name that is a plugin
+// command's id replaces that command's direct keys with the one given, or none
+// when ""; its keys after the prefix stay. A command id that is an InOut action's is logged
 // and skipped. commands are every plugin command there is: a settings name
 // that matches one binds its key even when the command has no entry in pk
 // (its manifest key was taken, and the settings gave it another).
 //
-// A "bar <k>" key is the command's key in the tab bar, not a direct key. A
-// settings value "bar <k>" replaces the command's tab bar keys and leaves
-// its direct keys; a direct key replaces its direct keys and leaves its tab
-// bar keys; "" leaves it with neither. A key the tab bar uses itself, or one
-// an earlier plugin has there, is logged and left out.
+// A "bar <k>" key was the command's key in the tab bar, which InOut no longer
+// has (see BarKey). In pk or the settings it does nothing: the command keeps
+// its other keys.
 //
 // Names that match nothing are logged. With pk nil (no plugins message yet)
 // only names that can't be command ids (no dot) are; a non-nil pk, even
@@ -432,15 +598,15 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.after = maps.Clone(km.after)
 	out.order = slices.Clone(km.order)
 	out.plugins = slices.Clone(km.plugins)
-	out.bar = maps.Clone(km.bar)
-	if out.bar == nil {
-		out.bar = map[string]Action{}
-	}
+	out.menu = slices.Clone(km.menu)
 	used := map[string]bool{}
 	skipped := map[string]bool{}
-	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string) {
+	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string, bySettings bool) {
 		a := Action(p.Command)
 		holder, held := out.direct[direct]
+		if bySettings && held && km.added[direct] == holder {
+			held = false
+		}
 		switch {
 		case direct == out.prefix:
 			log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
@@ -450,41 +616,12 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
-			pc.setShort(direct, p.Short)
-			if p.Group != "" {
-				if pc.directGroups == nil {
-					pc.directGroups = map[string]string{}
-				}
-				pc.directGroups[direct] = p.Group
-			}
 		}
-	}
-	bindBar := func(p PluginKey, pc *pluginCommand, k string) {
-		holder, held := out.bar[k]
-		switch {
-		case !BarKeyFree(k):
-			log.Printf("keys: %s can't have %q: the tab bar uses it itself", p.Command, "bar "+k)
-		case held:
-			log.Printf("keys: %s can't have %q: %s has it", p.Command, "bar "+k, holder)
-		default:
-			out.bar[k] = Action(p.Command)
-			pc.barKeys = append(pc.barKeys, k)
-			pc.setShort("bar "+k, p.Short)
-		}
-	}
-	// bindOverride binds the key the settings gave a command, in the tab
-	// bar or as a direct key.
-	bindOverride := func(p PluginKey, pc *pluginCommand, oi int, override string) {
-		if k, bar := strings.CutPrefix(override, "bar "); bar {
-			bindBar(p, pc, k)
-			return
-		}
-		bindDirect(p, pc, oi, override)
 	}
 	at := map[Action]int{} // a command's place in out.plugins
 	bindKeyless := func(c PluginCommand) {
 		a := Action(c.ID)
-		override, overridden := km.unknown[c.ID]
+		override, overridden := km.override(c.ID)
 		if _, seen := at[a]; seen || !overridden || skipped[c.ID] {
 			return
 		}
@@ -497,10 +634,9 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			return
 		}
 		out.order = append(out.order, directKeys{action: a, short: c.Label})
-		out.plugins = append(out.plugins, pluginCommand{action: a, label: c.Label})
+		out.plugins = append(out.plugins, pluginCommand{action: a})
 		at[a] = len(out.plugins) - 1
-		bindOverride(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override)
-
+		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override, true)
 	}
 	// A settings key for a command that has no entry in pk is bound in its
 	// plugin's turn, after that plugin's own keys, so install order decides
@@ -537,57 +673,86 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			skipped[p.Command] = true
 			continue
 		}
-		override, overridden := km.unknown[p.Command]
+		override, overridden := km.override(p.Command)
 		pi, seen := at[a]
 		if !seen {
 			out.order = append(out.order, directKeys{action: a, short: p.Label})
-			out.plugins = append(out.plugins, pluginCommand{action: a, label: p.Label})
+			out.plugins = append(out.plugins, pluginCommand{action: a})
 			pi = len(out.plugins) - 1
 			at[a] = pi
 		}
 		pc := &out.plugins[pi]
 		oi := out.indexOf(a)
-		// The settings' key replaces the manifest's keys of its kind; ""
-		// replaces direct and tab bar keys alike.
-		_, barOverride := strings.CutPrefix(override, "bar ")
-		directReplaced := overridden && !barOverride
-		barReplaced := overridden && (barOverride || override == "")
 		if overridden {
 			used[p.Command] = true
 			if !seen && override != "" {
-				bindOverride(p, pc, oi, override)
+				bindDirect(p, pc, oi, override, true)
 			}
 		}
-		if k, bar := strings.CutPrefix(p.Key, "bar "); bar {
-			if !barReplaced {
-				bindBar(p, pc, k)
-			}
-		} else if k, after := strings.CutPrefix(p.Key, "prefix "); after {
+		if BarKey(p.Key) {
+			continue
+		}
+		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
+			k = CanonKey(k)
 			if _, taken := out.after[k]; taken {
 				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
 			} else if _, passes := out.direct[k]; passes {
 				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
 			} else {
 				out.after[k] = a
-				pc.afterKeys = append(pc.afterKeys, k)
-				pc.afterGroups = append(pc.afterGroups, p.Group)
-				pc.setShort("prefix "+k, p.Short)
 				pc.shown = append(pc.shown, out.prefix+" "+k)
+				out.menu = append(out.menu, pluginMenuItem(p, k))
 			}
-		} else if !directReplaced {
-			bindDirect(p, pc, oi, p.Key)
+		} else if !overridden { // the settings' key replaces the manifest's direct keys
+			bindDirect(p, pc, oi, CanonKey(p.Key), false)
 		}
 	}
 	flushUpTo(len(plugins))
 	names := make([]string, 0, len(km.unknown))
-	for name := range km.unknown {
-		if !used[name] && (pk != nil || !strings.Contains(name, ".")) {
+	for name, key := range km.unknown {
+		if !used[name] && !BarKey(key) && (pk != nil || !strings.Contains(name, ".")) {
 			names = append(names, name)
 		}
 	}
 	sort.Strings(names)
 	for _, name := range names {
 		log.Printf("keys: settings name an action %q that doesn't exist", name)
+	}
+	return out
+}
+
+// pluginMenuItem is p's line in the prefix menu, for key k after the prefix.
+// A label too long for the menu is cut.
+func pluginMenuItem(p PluginKey, k string) pluginItem {
+	group := p.Group
+	if !slices.Contains(groups, group) {
+		group = GroupPlugins
+	}
+	label := []rune(cmp.Or(p.Short, p.Label, p.Command))
+	if len(label) > menuLabel {
+		label = append(label[:menuLabel-1:menuLabel-1], '…')
+	}
+	return pluginItem{group, MenuItem{Shown: k, Keys: []string{k}, Label: string(label)}}
+}
+
+// Menu is the prefix menu: every key after the prefix, by group, each
+// group's own keys before the plugins'. A group with nothing in it is left
+// out.
+func (km Keymap) Menu() []MenuGroup {
+	var out []MenuGroup
+	for _, g := range groups {
+		var items []MenuItem
+		for _, it := range afterPrefix[g] {
+			items = append(items, MenuItem{Shown: it.shown, Keys: slices.Clone(it.keys), Label: it.label})
+		}
+		for _, p := range km.menu {
+			if p.group == g {
+				items = append(items, p.item)
+			}
+		}
+		if len(items) > 0 {
+			out = append(out, MenuGroup{g, items})
+		}
 	}
 	return out
 }
@@ -599,58 +764,6 @@ func (km Keymap) PluginKeys(a Action) []string {
 	for _, p := range km.plugins {
 		if p.action == a {
 			return slices.Clone(p.shown)
-		}
-	}
-	return nil
-}
-
-// setShort keeps key's short label, if it has one.
-func (pc *pluginCommand) setShort(key, short string) {
-	if short == "" {
-		return
-	}
-	if pc.shorts == nil {
-		pc.shorts = map[string]string{}
-	}
-	pc.shorts[key] = short
-}
-
-// labelFor is key's label where InOut shows a short one: its own short
-// label, else the command's label, in lower case when lower (as InOut's own
-// are in the strip).
-func (pc pluginCommand) labelFor(key string, lower bool) string {
-	if s := pc.shorts[key]; s != "" {
-		return s
-	}
-	if lower {
-		return strings.ToLower(pc.label)
-	}
-	return pc.label
-}
-
-// BarLabel is the label the tab bar's box gives command a's key k there:
-// its short label, else the command's label in lower case.
-func (km Keymap) BarLabel(a Action, k string) string {
-	for _, p := range km.plugins {
-		if p.action == a {
-			return p.labelFor("bar "+k, true)
-		}
-	}
-	return ""
-}
-
-// Bar is the plugin command key k runs in the tab bar, if any.
-func (km Keymap) Bar(k string) (Action, bool) {
-	a, ok := km.bar[k]
-	return a, ok
-}
-
-// BarKeys is every key plugin command a holds in the tab bar, each without
-// "bar ", in manifest order.
-func (km Keymap) BarKeys(a Action) []string {
-	for _, p := range km.plugins {
-		if p.action == a {
-			return slices.Clone(p.barKeys)
 		}
 	}
 	return nil
@@ -670,15 +783,46 @@ func (km Keymap) Prefix() string { return km.prefix }
 
 // Direct is the action key k does on its own, if any.
 func (km Keymap) Direct(k string) (Action, bool) {
-	a, ok := km.direct[k]
+	a, ok := km.direct[CanonKey(k)]
 	return a, ok
+}
+
+// List is the action key k does inside a list block, if it isn't a move
+// (keys.Nav reads those): 1-9 go to that numbered row, the block deciding
+// whether that's a project or a session. These keys aren't settings'.
+func (km Keymap) List(k string) (Action, bool) {
+	if len(k) == 1 && k[0] >= '1' && k[0] <= '9' {
+		return GoToTab(int(k[0] - '0')), true
+	}
+	a, ok := listKeys[k]
+	return a, ok
+}
+
+// ListKeys is every key that does a inside a list block, sorted ("esc", "q"
+// for ListBack). The moves keys.Nav reads and the 1-9 rows aren't here.
+func (km Keymap) ListKeys(a Action) []string {
+	var out []string
+	for k, la := range listKeys {
+		if la == a {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // AfterPrefix is the action key k does after the prefix, if any. A direct
 // key after the prefix is sent to the tab, so a program can still get it.
 func (km Keymap) AfterPrefix(k string) (Action, bool) {
+	k = CanonKey(k)
 	if a, ok := km.after[k]; ok {
 		return a, true
+	}
+	if k == "ctrl+space" && strings.HasPrefix(km.prefix, "ctrl+") {
+		// A ctrl prefix leaves ctrl held: ctrl+space after it is space.
+		if a, ok := km.after["space"]; ok {
+			return a, true
+		}
 	}
 	if _, ok := km.direct[k]; ok {
 		return SendToTab, true
@@ -716,121 +860,25 @@ func (km Keymap) KeyFor(a Action) string {
 	if k := km.DirectKey(a); k != "" {
 		return k
 	}
-	if n := a.TabNumber(); n > 0 {
-		return km.prefix + " " + strconv.Itoa(n)
-	}
 	return km.PrefixKeyFor(a)
 }
 
-// PrefixKeyFor is action a's key after the prefix as the key popup shows it
+// PrefixKeyFor is action a's key after the prefix, with the prefix before it
 // ("ctrl+b space"), whether or not a has a direct key too, or "" when it
 // has none after the prefix.
 func (km Keymap) PrefixKeyFor(a Action) string {
-	for _, g := range afterPrefix {
-		for _, it := range g.items {
-			if it.action == a && len(it.keys) > 0 {
-				return km.prefix + " " + it.keys[0]
+	for _, g := range groups {
+		for _, it := range afterPrefix[g] {
+			if i := slices.Index(it.actions, a); i >= 0 {
+				return km.prefix + " " + it.keys[i]
 			}
 		}
 	}
 	return ""
 }
 
-// Hint is one key the strip shows, with a short label.
-type Hint struct{ Key, Label string }
-
-// HintGroup is one group of the strip's hints, such as Tabs. The last
-// group may have no title: the keys that belong to no other.
-type HintGroup struct {
-	Title string
-	Hints []Hint
-}
-
-// HintGroups is the direct keys as the strip groups them: Tabs, Claude,
-// View, then anything else, with Plugins before the untitled group, with
-// next/prev and move up/down each shown as one hint. A plugin's key that
-// names a group shows in it after InOut's own, labelled in lower case as
-// InOut's are; one that names none shows under Plugins. The prefix isn't in
-// it.
-func (km Keymap) HintGroups() []HintGroup {
-	keyOf := map[Action]string{}
-	var acts []Action
-	for _, d := range km.order {
-		if len(d.keys) > 0 && km.direct[d.keys[0]] == d.action && !notInStrip[d.action] && !km.IsPlugin(d.action) {
-			keyOf[d.action] = d.keys[0]
-			acts = append(acts, d.action)
-		}
-	}
-	short := map[Action]string{}
-	for _, d := range km.order {
-		short[d.action] = d.short
-	}
-	merged := map[Action]bool{} // the second of a pair shown with the first
-	label := map[Action]string{}
-	for _, p := range pairs {
-		a, b := keyOf[p.first], keyOf[p.second]
-		if a == "" || b == "" || groupOf[p.first] != groupOf[p.second] {
-			continue
-		}
-		keyOf[p.first], label[p.first], merged[p.second] = joinKeys(a, b), p.short, true
-	}
-	var out []HintGroup
-	for _, title := range groupOrder {
-		g := HintGroup{Title: title}
-		for _, a := range acts {
-			if groupOf[a] != title || merged[a] {
-				continue
-			}
-			l := label[a]
-			if l == "" {
-				l = short[a]
-			}
-			g.Hints = append(g.Hints, Hint{keyOf[a], l})
-		}
-		if title != "" {
-			for _, p := range km.plugins {
-				for _, k := range km.directKeysOf(p.action) {
-					if p.directGroups[k] == title {
-						g.Hints = append(g.Hints, Hint{k, p.labelFor(k, true)})
-					}
-				}
-			}
-		}
-		if len(g.Hints) > 0 {
-			out = append(out, g)
-		}
-	}
-	plugins := HintGroup{Title: "Plugins"}
-	for _, p := range km.plugins {
-		for _, k := range km.directKeysOf(p.action) {
-			if p.directGroups[k] == "" {
-				plugins.Hints = append(plugins.Hints, Hint{k, p.labelFor(k, false)})
-			}
-		}
-	}
-	if len(plugins.Hints) > 0 {
-		// Before the untitled group, which the strip expects to come last.
-		at := len(out)
-		if at > 0 && out[at-1].Title == "" {
-			at--
-		}
-		out = slices.Insert(out, at, plugins)
-	}
-	return out
-}
-
-// joinKeys writes two keys as one: ctrl+shift+n and ctrl+shift+p are
-// ctrl+shift+n/p, and keys with different modifiers are joined whole.
-func joinKeys(a, b string) string {
-	ai, bi := strings.LastIndex(a, "+"), strings.LastIndex(b, "+")
-	if ai >= 0 && bi >= 0 && a[:ai] == b[:bi] && ai+1 < len(a) && bi+1 < len(b) {
-		return a + "/" + b[bi+1:]
-	}
-	return a + "/" + b
-}
-
-// directKeysOf is every direct key a holds, in order.
-func (km Keymap) directKeysOf(a Action) []string {
+// DirectKeysOf is every direct key a holds, in order.
+func (km Keymap) DirectKeysOf(a Action) []string {
 	var out []string
 	if i := km.indexOf(a); i >= 0 {
 		for _, k := range km.order[i].keys {
@@ -854,84 +902,43 @@ func (km Keymap) DirectKey(a Action) string {
 	return ""
 }
 
-// PopupGroup is one titled group of keys in the key popup.
-type PopupGroup struct {
-	Title string
-	Items []PopupItem
-}
+// modifiers are the names of the modifiers, in the order the decoder writes
+// them.
+var modifiers = []string{"ctrl", "alt", "shift", "meta", "hyper", "super"}
 
-// PopupItem is one key in the key popup, and the action it does ("" for
-// the 1-9 row, which stands for nine). An item with no Key has only a
-// direct key: help lists it, the key popup leaves it out.
-//
-// Title is a plugin command's whole title (less its plugin's name) when
-// Label is its key's short label, for help, which lists every action by
-// its whole name; "" when Label is already that.
-type PopupItem struct {
-	Key, Label, Title string
-	Action            Action
-}
-
-// Popup is the keys after the prefix, grouped: Tabs, Projects, Claude,
-// View, then Plugins. A plugin's key that names one of InOut's groups shows
-// in it, after InOut's own; a command whose only keys there are direct is
-// listed with no Key, for help. A tab bar key isn't in it.
-func (km Keymap) Popup() []PopupGroup {
-	var out []PopupGroup
-	for _, g := range afterPrefix {
-		pg := PopupGroup{Title: g.title}
-		for _, it := range g.items {
-			switch {
-			case it.shown == "1-9":
-				pg.Items = append(pg.Items, PopupItem{Key: "1-9", Label: "Go to tab 1-9"})
-			case it.action == SendToTab:
-				pg.Items = append(pg.Items,
-					PopupItem{Key: km.prefix, Label: "Send " + km.prefix + " to the tab", Action: SendToTab},
-					PopupItem{Key: "direct key", Label: "Send it to the tab", Action: SendToTab})
-			default:
-				pg.Items = append(pg.Items, PopupItem{Key: it.shown, Label: it.action.Label(), Action: it.action})
-			}
-		}
-		pg.Items = append(pg.Items, km.pluginItems(g.title)...)
-		out = append(out, pg)
+// cutModifier is k's first modifier, with cmd read as super, and what comes
+// after it. ok is false when k starts with none.
+func cutModifier(k string) (mod, rest string, ok bool) {
+	mod, rest, found := strings.Cut(k, "+")
+	if mod == "cmd" {
+		mod = "super"
 	}
-	plugins := PopupGroup{Title: "Plugins", Items: km.pluginItems("")}
-	if len(plugins.Items) > 0 {
-		out = append(out, plugins)
+	if !found || rest == "" || !slices.Contains(modifiers, mod) {
+		return "", k, false
 	}
-	return out
+	return mod, rest, true
 }
 
-// pluginItems is the plugins' popup items in group title ("" for Plugins),
-// in install order: each key after the prefix in it, or for a command with
-// none there but a direct key in it, one item with no Key.
-func (km Keymap) pluginItems(title string) []PopupItem {
-	var out []PopupItem
-	for _, p := range km.plugins {
-		n := len(out)
-		for i, k := range p.afterKeys {
-			if p.afterGroups[i] == title {
-				it := PopupItem{Key: k, Label: p.labelFor("prefix "+k, false), Action: p.action}
-				if it.Label != p.label {
-					it.Title = p.label
-				}
-				out = append(out, it)
-			}
+// CanonKey is k as a key press is named: its modifiers in the decoder's order
+// (ctrl, alt, shift, meta, hyper, super), cmd read as super. Settings and
+// manifests may have them in any order.
+func CanonKey(k string) string {
+	has := map[string]bool{}
+	for {
+		mod, rest, ok := cutModifier(k)
+		if !ok {
+			break
 		}
-		if len(out) > n || title == "" {
-			continue
-		}
-		for _, k := range km.directKeysOf(p.action) {
-			if p.directGroups[k] == title {
-				out = append(out, PopupItem{Label: p.label, Action: p.action})
-				break
-			}
+		has[mod], k = true, rest
+	}
+	out := ""
+	for _, mod := range modifiers {
+		if has[mod] {
+			out += mod + "+"
 		}
 	}
-	return out
+	return out + k
 }
-
-var modifiers = map[string]bool{"ctrl": true, "alt": true, "shift": true, "super": true, "meta": true, "hyper": true}
 
 var namedKeys = func() map[string]bool {
 	m := map[string]bool{}
@@ -945,13 +952,14 @@ var namedKeys = func() map[string]bool {
 }()
 
 // ValidName reports whether k is a key name the keys setting accepts: any
-// modifiers (ctrl, alt, shift, super, meta, hyper, each once) joined with "+",
+// modifiers (ctrl, alt, shift, super or cmd, meta, hyper, each once, in any
+// order) joined with "+",
 // then one printable character or a named key such as "tab" or "f12".
 func ValidName(k string) bool {
 	seen := map[string]bool{}
 	for {
-		mod, rest, found := strings.Cut(k, "+")
-		if !found || !modifiers[mod] || rest == "" {
+		mod, rest, ok := cutModifier(k)
+		if !ok {
 			break
 		}
 		if seen[mod] {

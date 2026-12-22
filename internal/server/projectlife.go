@@ -19,7 +19,12 @@ type tabSeen struct {
 	state   claude.State
 }
 
-func seenOf(r store.TabRecord) tabSeen {
+// seenOf is r as noteActivity sees it. A tab's float has its tab's project.
+func (s *Server) seenOf(r store.TabRecord) tabSeen {
+	if r.FloatOf != "" {
+		owner, _ := s.tabs.listedRecord(r.FloatOf)
+		r.ProjectID = owner.ProjectID
+	}
 	ts := tabSeen{project: r.ProjectID}
 	if r.Claude != nil {
 		ts.state = r.Claude.State
@@ -47,14 +52,17 @@ func (s *Server) setClock(f func() time.Time) {
 // bring back, as already seen, so the tabs a start brings back aren't
 // counted as activity, nor as sessions waking.
 func (s *Server) seedSeen() {
-	records := s.tabs.allRecords()
+	seen := map[string]tabSeen{}
+	for _, r := range s.tabs.allRecords() {
+		seen[r.ID] = s.seenOf(r)
+	}
 	s.seenMu.Lock()
 	defer s.seenMu.Unlock()
 	if s.lastSeen == nil {
 		s.lastSeen = map[string]tabSeen{}
 	}
-	for _, r := range records {
-		s.lastSeen[r.ID] = seenOf(r)
+	for id, seen := range seen {
+		s.lastSeen[id] = seen
 	}
 }
 
@@ -77,8 +85,10 @@ func (s *Server) noteActivity(e Event) {
 		delete(s.closing, e.Tab)
 		s.closingMu.Unlock()
 	} else {
-		if tab := s.tabs.Get(e.Tab); tab != nil {
-			now, here = seenOf(tab.Record), true
+		// One closed while it was coming back is on its way out, though its
+		// program may start first.
+		if r, ok := s.tabs.listedRecord(e.Tab); ok && !r.Closing {
+			now, here = s.seenOf(r), true
 		}
 	}
 	s.seenMu.Lock()
@@ -106,20 +116,30 @@ func (s *Server) noteActivity(e Event) {
 			_ = s.work.Touch(project, at)
 		}
 	}
-	// A session starting work or needing A, or a new tab opened in it,
-	// brings an archived project back.
-	// One being closed with its project doesn't, whatever it still does.
-	opened := e.Kind == EventAdded && !seen
-	if here && now.project != "" && !s.isClosing(e.Tab) && (opened || now.state == claude.Working || now.state == claude.NeedsYou) {
-		if err := s.restoreProject(now.project); err != nil {
+	// A session starting work or needing A, or a tab new to it, brings an
+	// archived project back. (No tab can be moved into an archived one, but
+	// it may be archived as a move into it is made.) One being closed with
+	// its project doesn't, whatever it still does.
+	arrived := e.Kind == EventAdded && !seen || seen && was.project != now.project
+	if here && now.project != "" && !s.isClosing(e.Tab) && (arrived || now.state == claude.Working || now.state == claude.NeedsYou) {
+		if err := s.bringBackProject(now.project); err != nil {
 			log.Printf("server: can't bring back %s for tab %s: %v", now.project, e.Tab, err)
 		}
 	}
 }
 
 // restoreProject brings archived project id back into the windows' lists,
-// active now. One that isn't archived is left as it is.
-func (s *Server) restoreProject(id string) error {
+// active now. One that isn't archived is left as it is. It is refused while
+// another project has its name. Every way of asking for a project back goes
+// through here.
+func (s *Server) restoreProject(id string) error { return s.restoreWith(id, s.work.RestoreAt) }
+
+// bringBackProject is restoreProject for what a session does, with no one to
+// refuse: a project whose name is in use comes back with a number after it,
+// rather than hide a session that is waiting on A.
+func (s *Server) bringBackProject(id string) error { return s.restoreWith(id, s.work.RestoreRenamed) }
+
+func (s *Server) restoreWith(id string, restore func(id string, now time.Time) error) error {
 	p, err := s.project(id)
 	if err != nil {
 		return err
@@ -127,7 +147,7 @@ func (s *Server) restoreProject(id string) error {
 	if !p.Archived {
 		return nil
 	}
-	if err := s.work.RestoreAt(id, s.now()); err != nil {
+	if err := restore(id, s.now()); err != nil {
 		return err
 	}
 	s.resendTabs()
@@ -219,8 +239,8 @@ func (s *Server) runAutoArchive() {
 // autoArchive archives every project that is finished and has been quiet
 // for autoArchiveAfter at now, and returns their ids. Finished means it
 // isn't standing, every Claude session in it is done and not flagged, none
-// is still starting, and no window shows any of its tabs (its forum
-// included). Quiet means its last activity, and the last output of its
+// is still starting, and no window is in it or shows any of its tabs (its
+// forum included). Quiet means its last activity, and the last output of its
 // tabs with no Claude running (shells and commands), are that long ago.
 // Its tabs stay open, hidden with it. Activity recorded after the projects
 // are read stops a project archiving.
@@ -232,8 +252,16 @@ func (s *Server) autoArchive(now time.Time) []string {
 	latest := map[string]time.Time{}
 	// Every record, those still being brought back included, for what
 	// their Claude is doing.
-	for _, r := range s.tabs.allRecords() {
-		if r.ProjectID == "" || r.Kind == "forum" {
+	records := s.tabs.allRecords()
+	projectOf := map[string]string{}
+	for _, r := range records {
+		projectOf[r.ID] = r.ProjectID
+	}
+	for _, r := range records {
+		if r.FloatOf != "" {
+			r.ProjectID = projectOf[r.FloatOf] // a tab's float has none itself
+		}
+		if r.ProjectID == "" || r.Kind == "forum" || r.Closing {
 			continue
 		}
 		switch {
@@ -247,6 +275,9 @@ func (s *Server) autoArchive(now time.Time) []string {
 	}
 	for _, tab := range s.tabs.List() {
 		r := tab.Record
+		if r.FloatOf != "" {
+			r.ProjectID = projectOf[r.FloatOf]
+		}
 		if r.ProjectID == "" || busy[r.ProjectID] {
 			continue
 		}
@@ -260,6 +291,9 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if quietKind && r.Claude == nil && tab.LastOutput.After(latest[r.ProjectID]) {
 			latest[r.ProjectID] = tab.LastOutput
 		}
+	}
+	for _, c := range s.windows() {
+		busy[c.projectNow()] = true // A is in it, if with nothing open
 	}
 	var archived []string
 	for _, p := range s.work.List() {

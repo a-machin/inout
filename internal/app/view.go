@@ -15,80 +15,68 @@ func (m *Model) View() tea.View {
 	if m.w <= 0 || m.h <= 0 {
 		return v
 	}
-	// Everything below works in the rows under the top bar (m.h), which is
-	// put above the result at the end.
-	barW := m.barWidth()
-	tabW, tabH := m.tabArea()
-	ox, oy := m.tabOrigin()
-	// Layers are drawn lowest Z first: the tab, then what sits over it (a
-	// float, the docked help, the sliding rail's fill, the strip), the
-	// sliding rail, then toasts and pop-ups.
-	layers := m.barLayers(barW)
-	if m.framed() {
-		layers = append(layers, lipgloss.NewLayer(m.frame()).X(barW))
+	sh := m.shellLayout()
+	split, covered := m.mainSplit(), m.sideCovers()
+	tabW, tabH := m.sessionArea()
+	ox, oy := m.sessionOrigin()
+	// Layers are drawn lowest Z first: the columns and the terminal's frame,
+	// the tab and its side view, then what sits over it (a float, the bottom
+	// bar), then toasts and pop-ups.
+	layers := m.columnLayers(sh)
+	if m.framed() && !covered {
+		layers = append(layers, lipgloss.NewLayer(m.frame()).X(split.Term.X).Y(split.Term.Y))
 	}
 	switch {
-	case m.homeShown():
-		layers = append(layers, lipgloss.NewLayer(m.homeView(tabW, tabH)).X(ox).Y(oy))
+	case covered:
+		// The side view is over all of it.
 	case m.focused == "" && len(m.tabs) == 0:
 		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
-	case m.floatShown || m.harnessUp:
-		// The tab under the float or the harness stays live, and isn't dimmed.
-		if s := m.screens[m.focused]; s != nil {
+	case m.openTabFloat() != nil:
+		// The tab under the float stays live.
+		if s := m.screens[m.focused]; s != nil && !m.nothingOpen() {
 			g := m.shrinkFor(tabW, tabH)
 			if g > 0 {
 				layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(m.focused, g, tabH)).X(ox).Y(oy))
 			}
-			layers = append(layers, lipgloss.NewLayer(strings.Join(s.lines[:min(tabH, len(s.lines))], "\n")).X(ox+g).Y(oy))
+			lines := strings.Join(s.lines[:min(tabH, len(s.lines))], "\n")
+			if m.termID() == m.focused || split.Beside {
+				// The float shows the same tab, at its own size, or a side view
+				// has just opened: keep what's under it inside the terminal.
+				lines = boxed(lines, tabW-g, tabH)
+			}
+			layers = append(layers, lipgloss.NewLayer(lines).X(ox+g).Y(oy))
 		}
-		if m.shownFloat() != "" {
-			x, y, _, _ := m.floatRect()
-			layers = append(layers, lipgloss.NewLayer(m.floatBox()).X(x).Y(y).Z(1))
-		}
-		if m.harnessUp {
-			x, y, _, _ := m.harnessRect()
-			layers = append(layers, lipgloss.NewLayer(m.harnessBox()).X(x).Y(y).Z(1))
-		}
+	case m.nothingOpen():
+		// The window's project is empty: the tab focus was left on is
+		// another project's, and the terminal shows nothing.
+	case m.comesBack(m.focused):
+		layers = append(layers, lipgloss.NewLayer(strings.Join(m.startingBody(spaceStarting, tabW, 1), "\n")).X(ox).Y(oy))
 	case m.screens[m.focused] != nil || m.offLive():
 		if m.gutter > 0 {
 			layers = append(layers, lipgloss.NewLayer(m.gutterRows(tabH)).X(ox).Y(oy))
 		}
-		layers = append(layers, lipgloss.NewLayer(strings.Join(m.tabRows(tabH), "\n")).X(ox+m.gutter).Y(oy))
-	}
-	if pw := m.panelWidth(); pw > 0 {
-		// Docked help or a panel, down the right beside the tab.
-		box := m.helpBox
-		if m.dock != dockHelp {
-			box = m.panelBox
+		lines := strings.Join(m.tabRows(tabH), "\n")
+		if split.Beside {
+			// The program's last screen is from before the side view opened
+			// until it draws again, and wider than it has room for now.
+			lines = boxed(lines, tabW-m.gutter, tabH)
 		}
-		layers = append(layers, lipgloss.NewLayer(box()).X(m.w-pw).Z(1))
+		layers = append(layers, lipgloss.NewLayer(lines).X(ox+m.gutter).Y(oy))
 	}
-	if box, x, y := m.tabPopup(); box != "" {
-		// Beside the highlighted tab in tab bar mode; nothing is dimmed, and
-		// the bar's keys work as ever.
-		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(2))
-	}
-	if t := m.shownToast(); t != nil {
-		// Over the tab; nothing is dimmed, and keys still go to the tab.
-		if box, x, y := m.toastBox(t); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
-		}
-	}
-	if m.mode == modeNotifications {
-		// Over the tab and any toast; nothing is dimmed.
-		if box, x, y := m.notesBox(); box != "" {
-			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
-		}
-	}
+	layers = m.dockLayers(layers)
+	layers = m.sideLayer(layers)
+	layers = m.overLayers(layers, sh)
+	// The open float over the columns and the terminal, then the overlays.
+	layers = m.floatLayers(layers)
 	if m.mode == modeProjectPicker {
-		// As the tab history: over the tab, or the home page.
+		// As the tab history: over the tab.
 		if box, x, y := m.pickerBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
 	if m.mode == modeTabHistory {
-		// As the notification list: over the tab and any toast.
+		// Over the tab and any toast.
 		if box, x, y := m.tabHistoryBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
@@ -112,14 +100,14 @@ func (m *Model) View() tea.View {
 		}
 	}
 	if m.mode == modePins {
-		// As the notification list: over the tab and any toast.
+		// Over the tab and any toast.
 		if box, x, y := m.pinsBox(); box != "" {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
 	if over, dims := m.overDimmed(); dims {
 		// What needs an answer draws over the screen dimmed (the tab keeps
-		// updating underneath); the strip below stays as it is.
+		// updating underneath); the bottom bar stays as it is.
 		under := lipgloss.NewCanvas(m.w, m.h)
 		under.Compose(lipgloss.NewCompositor(layers...))
 		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
@@ -127,7 +115,7 @@ func (m *Model) View() tea.View {
 			layers = append(layers, over.Z(3))
 		}
 	}
-	layers = append(layers, lipgloss.NewLayer(m.stripRow()).Y(m.h-1).Z(1))
+	layers = append(layers, lipgloss.NewLayer(m.stripRow()).X(sh.Bar.X).Y(sh.Bar.Y).Z(1))
 	if m.mode == modePrefix && m.popupShown {
 		x, y, _, _ := m.popupRect()
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
@@ -137,35 +125,45 @@ func (m *Model) View() tea.View {
 	canvas.Compose(lipgloss.NewCompositor(layers...))
 	v.Content = canvas.Render()
 	v.Cursor = m.cursor()
-	if top := m.topRows(); top > 0 {
-		v.Content = m.topBarRow() + "\n" + v.Content
-		if v.Cursor != nil {
-			v.Cursor.Y += top
-		}
-	}
 	return v
 }
 
 // cursor is where the terminal's cursor goes: in the rename field or the
 // search, on copy mode's cursor, or where the focused terminal's program has it.
 func (m *Model) cursor() *tea.Cursor {
+	c := m.cursorAt()
+	if c == nil {
+		return nil
+	}
+	switch m.mode {
+	case modeRename, modeSettings, modePluginInput:
+		return c // in a box of their own, drawn over the overlays
+	}
+	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
+		return nil // under the column that has slid out
+	}
+	if m.mode == modePrefix && m.popupShown {
+		if x, y, w, h := m.popupRect(); within(Rect{X: x, Y: y, W: w, H: h}, c.X, c.Y) {
+			return nil // under the prefix menu
+		}
+	}
+	for _, o := range m.shell.overlays {
+		if within(m.overlayRect(o), c.X, c.Y) {
+			return nil // under the toast or the list
+		}
+	}
+	return c
+}
+
+// cursorAt is where the cursor goes before anything drawn over it is taken
+// into account.
+func (m *Model) cursorAt() *tea.Cursor {
 	if m.link != linkUp {
 		return nil
 	}
 	if m.mode == modeRename {
-		return tea.NewCursor(min(renamePrefixWidth+m.input.Cursor(), m.w-1), m.h-1)
-	}
-	if m.mode == modePalette {
-		if m.easing(m.now()) {
-			return nil // the box is still growing round it
-		}
-		return m.paletteCursor()
-	}
-	if m.mode == modeHelp {
-		if s := m.help.search; s != nil {
-			return tea.NewCursor(min(1+s.Cursor(), m.w-1), m.h-1)
-		}
-		return nil
+		_, _, at := m.barField(m.input, renamePrefixWidth)
+		return tea.NewCursor(min(renamePrefixWidth+at, m.w-1), m.h-1)
 	}
 	if m.mode == modeSettings {
 		return m.settingsCursor() // in the text box, as in the rename
@@ -173,80 +171,59 @@ func (m *Model) cursor() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeHome {
-		return m.homeCursor()
-	}
-	if m.mode == modeConfirm || m.mode == modeTabBar || m.mode == modeOffer || m.mode == modeFound || m.mode == modePluginPopup || m.mode == modeNotifications || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modeCommand || m.mode == modePins {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins {
 		return nil
 	}
-	if m.panelKeys() {
-		return m.panelCursor()
+	if c := m.copy; c != nil && c.search != nil {
+		_, _, at := m.barField(c.search, 1)
+		return tea.NewCursor(min(1+at, m.w-1), m.h-1)
 	}
+	if f := m.shell.float; f != nil {
+		return m.floatCursor(f) // the terminal's cursor is under it
+	}
+	if m.nothingOpenTerm() || m.sideCovers() {
+		return nil
+	}
+	if x, y, ok := m.termCursor(); ok {
+		return tea.NewCursor(x, y)
+	}
+	return nil
+}
+
+// termCursor is where the focused terminal's cursor is in the window: copy
+// mode's, or its program's. ok is false when it shows none, or it's outside
+// the rows that show.
+func (m *Model) termCursor() (x, y int, ok bool) {
 	ox, oy := m.termOrigin()
-	termW, termH := m.termArea()
-	if m.shownHarness() == "" && m.shownPopover() {
-		_, _, _, bh := m.floatRect()
-		termH = bh - 2 // only the rows the popover has drawn show
-	}
-	x0 := ox + m.gutter
+	termW, _ := m.termArea()
+	termH := m.termShownRows()
 	if c := m.copy; c != nil {
-		if c.search != nil {
-			return tea.NewCursor(min(1+c.search.Cursor(), m.w-1), m.h-1)
-		}
-		x, y := x0+c.cur.col-c.pan, c.cur.row-m.viewTop()
-		if y < 0 || y >= termH || x >= ox+termW {
-			return nil
-		}
-		return tea.NewCursor(x, oy+y)
+		x, y = m.gutter+c.cur.col-c.pan, c.cur.row-m.viewTop()
+		return ox + x, oy + y, y >= 0 && y < termH && x < termW
 	}
 	s := m.screens[m.termID()]
 	if s == nil || s.cursor.Hidden || s.cursor.X >= termW-m.gutter {
-		return nil
+		return 0, 0, false
 	}
-	y := s.top() + s.cursor.Y - m.viewTop()
-	if y >= termH {
-		return nil
-	}
-	return tea.NewCursor(x0+s.cursor.X, oy+y)
+	y = s.top() + s.cursor.Y - m.viewTop()
+	return ox + m.gutter + s.cursor.X, oy + y, y < termH
 }
 
 // behindDim is how much the screen is dimmed behind what needs an answer.
 const behindDim = 0.3
 
-// overDimmed reports whether the screen is dimmed, as it is behind the
-// palette, the help pop-up, an offer's pop-up, the found list, the command
-// box and a y/n question, and the box drawn over it.
-// The key popup, toasts, the float and docked help never dim it.
+// overDimmed reports whether the screen is dimmed, as it is behind an
+// offer's pop-up, a plugin's popup and a y/n question, and the box drawn over it. A float dims for itself
+// (Float.Dims); the key popup and toasts never do.
 func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 	switch m.mode {
-	case modePalette:
-		x, y, _, _ := m.paletteRect()
-		box, x, y := m.easeIn(m.paletteBox(), x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modeOffer:
 		box := m.offerBox()
 		x, y := m.centred(box)
 		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
-	case modeFound:
-		box := m.foundBox()
-		x, y := m.centred(box)
-		box, x, y = m.easeIn(box, x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
 	case modePluginPopup:
 		box := m.pluginPopupBox()
-		x, y := m.centred(box)
-		box, x, y = m.easeIn(box, x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
-	case modeHelp:
-		if m.helpPanelShown() {
-			return nil, false
-		}
-		x, y, _, _ := m.helpRect()
-		box, x, y := m.easeIn(m.helpBox(), x, y, easeCentre)
-		return lipgloss.NewLayer(box).X(x).Y(y), true
-	case modeCommand:
-		box := m.commandBox()
 		x, y := m.centred(box)
 		box, x, y = m.easeIn(box, x, y, easeCentre)
 		return lipgloss.NewLayer(box).X(x).Y(y), true
@@ -257,20 +234,4 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	}
 	return nil, false
-}
-
-// barLayers is the tab bar, barW wide, or while the rail slides the fill
-// behind it and the sliding bar over that, both drawn over the tab, which
-// keeps its size until the end.
-func (m *Model) barLayers(barW int) []*lipgloss.Layer {
-	if m.slide != nil {
-		return []*lipgloss.Layer{
-			lipgloss.NewLayer(m.slideGround(m.bodyRows())).Z(1),
-			lipgloss.NewLayer(m.slidingBar(m.drawnBarWidth(), m.bodyRows())).Z(2),
-		}
-	}
-	if barW > 0 {
-		return []*lipgloss.Layer{lipgloss.NewLayer(m.tabBar(barW, m.bodyRows()))}
-	}
-	return nil
 }

@@ -44,9 +44,10 @@ func (in *Input) Normal() bool  { return in.normal }
 // Pending reports whether a d or c in normal mode is waiting for its motion.
 func (in *Input) Pending() bool { return in.op != "" }
 
-// Insert puts s at the cursor (a paste). Newlines are dropped: it is one line.
+// Insert puts s at the cursor (a paste). Newlines become spaces: it is one line.
 func (in *Input) Insert(s string) {
-	s = strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	s = strings.TrimRight(s, "\r\n")
+	s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
 	if s == "" {
 		return
 	}
@@ -75,10 +76,16 @@ func (in *Input) Feed(key, text string) InputResult {
 		in.pos = max(in.pos-1, 0)
 	case "right":
 		in.pos = min(in.pos+1, len(in.text))
-	case "home", "ctrl+a":
+	// Cmd comes as super from a kitty terminal and as meta from others, and
+	// Option and an arrow as alt and the arrow or as Esc b and Esc f.
+	case "home", "ctrl+a", "super+left", "meta+left":
 		in.pos = 0
-	case "end", "ctrl+e":
+	case "end", "ctrl+e", "super+right", "meta+right":
 		in.pos = len(in.text)
+	case "alt+left", "alt+b":
+		in.pos = in.spacedBack(in.pos)
+	case "alt+right", "alt+f":
+		in.pos = in.spacedEnd(in.pos)
 	case "backspace":
 		if in.pos > 0 {
 			in.save()
@@ -89,9 +96,12 @@ func (in *Input) Feed(key, text string) InputResult {
 			in.save()
 			in.delete(in.pos, in.pos+1)
 		}
-	case "ctrl+u":
+	case "ctrl+u", "super+backspace", "meta+backspace":
 		in.save()
 		in.delete(0, in.pos)
+	case "alt+backspace":
+		in.save()
+		in.delete(in.spacedBack(in.pos), in.pos)
 	case "ctrl+w":
 		in.save()
 		in.delete(in.wordBack(in.pos), in.pos)
@@ -229,6 +239,29 @@ func (in *Input) wordBack(pos int) int {
 	c := class(in.text[pos-1])
 	for pos > 0 && class(in.text[pos-1]) == c {
 		pos--
+	}
+	return pos
+}
+
+// spacedBack is where the word before pos starts, a word being anything
+// between spaces: the Option keys' words, as in the shared text box.
+func (in *Input) spacedBack(pos int) int {
+	for pos > 0 && unicode.IsSpace(in.text[pos-1]) {
+		pos--
+	}
+	for pos > 0 && !unicode.IsSpace(in.text[pos-1]) {
+		pos--
+	}
+	return pos
+}
+
+// spacedEnd is just after the word at or after pos, by spacedBack's words.
+func (in *Input) spacedEnd(pos int) int {
+	for pos < len(in.text) && unicode.IsSpace(in.text[pos]) {
+		pos++
+	}
+	for pos < len(in.text) && !unicode.IsSpace(in.text[pos]) {
+		pos++
 	}
 	return pos
 }

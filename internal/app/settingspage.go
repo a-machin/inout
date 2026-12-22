@@ -78,12 +78,8 @@ var inoutRows = []settingRow{
 		about: "h/j/k/l, gg and G in lists, copy mode and text fields." + appliesNow},
 	{key: "prefix", label: "Prefix", kind: rowKey,
 		about: "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt." + appliesNow},
-	{key: "tabBarWidth", label: "Tab bar width", kind: rowNumber, min: settings.MinTabBarWidth, max: settings.MaxTabBarWidth, step: 2,
-		about: "The full tab bar's width in columns, 16 to 60." + appliesNow},
 	{key: "reopenTabs", label: "Reopen tabs on start", kind: rowBool, choices: onOff("yes", "no"),
 		about: "Whether tabs whose program was lost (after a restart or a crash) start again. Applies the next time InOut's server starts."},
-	{key: "topBar", label: "Top bar", kind: rowBool, choices: onOff("shown", "hidden"),
-		about: "The thin bar of counts across the top of the window." + appliesNow},
 	{key: "keyHints", label: "Key hints", kind: rowBool, choices: onOff("shown", "hidden"),
 		about: "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show." + appliesNow},
 	{key: "tabIcons", label: "Tab icons", kind: rowChoice, choices: words("emoji", "symbols", "off"),
@@ -95,7 +91,7 @@ var inoutRows = []settingRow{
 	{key: "keyPopup.delayMs", label: "Key popup delay (ms)", kind: rowNumber, min: 0, max: settings.MaxKeyPopupDelay, step: 100,
 		about: "How long after the prefix the list of keys shows, 0 to 2000 ms." + appliesNow},
 	{key: "motion", label: "Motion", kind: rowChoice, choices: words("auto", "on", "off"),
-		about: "Whether the window moves (the rail sliding, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
+		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
 	{key: "notify", label: "Desktop notifications", kind: rowBool, choices: onOff("on", "off"),
 		about: "A notification when a Claude needs you, finishes or stops and no window is on its tab." + appliesNow},
 	{key: "shell", label: "Shell", kind: rowText,
@@ -240,12 +236,8 @@ func settingValue(s settings.Settings, key string) any {
 		return s.Vim
 	case "prefix":
 		return s.Prefix
-	case "tabBarWidth":
-		return s.TabBarWidth
 	case "reopenTabs":
 		return s.ReopenTabs
-	case "topBar":
-		return s.TopBar
 	case "keyHints":
 		return s.KeyHints
 	case "tabIcons":
@@ -359,6 +351,10 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		}
 		return nil
 	}
+	if a, ok := m.keymap.Direct(k); ok && a == keys.Settings && text == "" {
+		m.closeSettings() // the key that opens it closes it
+		return nil
+	}
 	if k == "e" && !p.prefixed && !p.nav.Pending() {
 		m.settingsEditFile()
 		return nil
@@ -370,6 +366,32 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		m.settingsPage.clamp(len(m.settingsRows()), m.settingsShown())
 	}
 	return cmd
+}
+
+// settingsHints are the bottom bar's buttons while the page shows: what the
+// keys do to the selected row, or those of the text box or the wait for a new
+// prefix.
+func (m *Model) settingsHints() []Hint {
+	p := m.settingsPage
+	if p.input != nil {
+		return fieldHints("save")
+	}
+	if p.capture {
+		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
+	}
+	side, enter := Hint{Key: m.settingsSideKeys(), Label: "change"}, Hint{Key: "⏎", Label: "edit", Press: "enter"}
+	var out []Hint
+	switch m.settingsRows()[p.sel].kind {
+	case rowChoice, rowBool:
+		enter.Label = "next"
+		out = []Hint{enter, side}
+	case rowNumber:
+		out = []Hint{enter, side}
+	case rowText, rowWords, rowKey:
+		out = []Hint{enter}
+	}
+	return append(out, Hint{Key: "e", Label: "settings.json", Press: "e"},
+		Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: "close", Press: "esc"})
 }
 
 // settingsEnter is Enter on the selected row: a choice goes round, a
@@ -507,10 +529,7 @@ func (m *Model) settingsEditFile() {
 	}
 	m.closeSettings()
 	argv := append(slices.Clone(edit), m.settingsFile)
-	m.newSeq++
-	m.pendingNew++
-	m.send(protocol.Message{Type: protocol.TypeNew, ID: "new-" + strconv.Itoa(m.newSeq), Kind: "command",
-		Cwd: filepath.Dir(m.settingsFile), Argv: argv})
+	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(m.settingsFile), Argv: argv})
 }
 
 // settingsPaste is a paste while the page shows: into the text box, if one is up.
@@ -532,6 +551,9 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	j := y - by - 1
 	if j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+lipgloss.Width(box)-1 {
 		return nil
+	}
+	if p.input != nil && p.top+j == p.sel {
+		return nil // the box being typed in
 	}
 	p.sel, p.input, p.capture = p.top+j, nil, false
 	r := m.settingsRows()[p.sel]
@@ -597,7 +619,8 @@ func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	for _, r := range all {
 		keep = max(keep, min(len(wrap(r.about)), 2))
 	}
-	text := all[p.sel].about
+	// A move is measured, for the page it jumps, before it's clamped.
+	text := all[max(min(p.sel, len(all)-1), 0)].about
 	if p.broken != nil {
 		text = settingsUnreadable(p.broken)
 	}
@@ -640,7 +663,7 @@ func (m *Model) directKeyOf(k string) string {
 	return a.Label()
 }
 
-// settingsSideKeys is how the footer names ←/→.
+// settingsSideKeys is how the bottom bar names ←/→.
 func (m *Model) settingsSideKeys() string {
 	if m.set.Vim {
 		return "h/l"
@@ -688,10 +711,7 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		}
 		rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 	}
-	side, moves := m.settingsSideKeys(), m.dropMoves()
-	box, x, y = m.dropBox(" Settings ",
-		" "+side+" change   enter edit   e settings.json   "+moves+" move   esc close ",
-		" "+side+" change   enter edit   e settings.json   esc close ", inner, rows)
+	box, x, y = m.dropBox(" Settings ", inner, rows)
 	// The rule runs from edge to edge, as the box's own edges do.
 	lines := strings.Split(box, "\n")
 	e := t.Edge

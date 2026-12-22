@@ -132,18 +132,12 @@ func (m *Model) viewTop() int {
 // wheel, else the window scrolls its own view.
 func (m *Model) wheel(msg tea.MouseWheelMsg) {
 	id := m.termID()
-	if id == "" || m.link != linkUp || (m.mode != modeTab && m.mode != modeCopy) {
+	if id == "" || m.nothingOpenTerm() || m.link != linkUp || (m.mode != modeTab && m.mode != modeCopy) {
 		return
 	}
 	up := msg.Button == tea.MouseWheelUp
 	if !up && msg.Button != tea.MouseWheelDown {
 		return
-	}
-	if m.shownPopover() {
-		// Below a popover's box is the tab under it, not the popover.
-		if _, oy := m.termOrigin(); msg.Y-oy >= m.termShownRows() {
-			return
-		}
 	}
 	if s := m.screens[m.termID()]; !m.offLive() && s != nil && s.wantsWheel {
 		ox, oy := m.termOrigin()
@@ -353,14 +347,17 @@ func (m *Model) tabRows(tabH int) []string {
 	return rows
 }
 
-// scrollHint is the strip while scrolled back.
-func (m *Model) scrollHint() string {
+// scrolledText is how far the view is scrolled back, as the bottom bar says it.
+func (m *Model) scrolledText() string { return "↑ " + m.linesBack() }
+
+// linesBack is how far back the view is: "12 lines back".
+func (m *Model) linesBack() string {
 	back := m.screenTop() - m.viewTop()
 	unit := "lines"
 	if back == 1 {
 		unit = "line"
 	}
-	return "↑ " + strconv.Itoa(back) + " " + unit + " back · any key returns"
+	return strconv.Itoa(back) + " " + unit + " back"
 }
 
 // promptsOf is the lines where A's prompts start in tab or float id, as the

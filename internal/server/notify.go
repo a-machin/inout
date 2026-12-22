@@ -82,23 +82,32 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 
 // claudeNews tells A, with a notification, what tab id's Claude did (rec
 // is the tab's record just after), unless notify is off or a window is on
-// the tab, where A can see it already.
+// the tab or on the float it's in, where A can see it already.
 func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	set := s.tabs.cfg()
 	// A float's tab is in rec: a float that died has already gone, so
-	// lookTab couldn't map it.
-	tab := s.lookTab(id)
+	// lookTab couldn't map it. tab says when A can see it already, and about
+	// whose news it is: a scratch shell's is its own, and a plugin's space's
+	// is its tab's, which it's named by, as the toast names it.
+	tab, about := s.lookTab(id), id
 	if rec.FloatOf != "" {
 		tab = rec.FloatOf
 	}
 	if rec.FloatOf != "" {
-		// A float's Claude is named by its tab, as the toast names it.
-		if owner := s.tabs.Get(rec.FloatOf); owner != nil {
-			rec.Name, rec.Emoji = owner.Record.Name, owner.Record.Emoji
+		owner := s.tabs.Get(tab)
+		if owner != nil && rec.ProjectID == "" {
+			rec.ProjectID = owner.Record.ProjectID
+		}
+		if rec.Space != "" {
+			about = tab
+			if owner != nil {
+				rec.Name, rec.Emoji = owner.Record.Name, owner.Record.Emoji
+			}
 		}
 	}
-	s.recordNews(tab, news, rec)
-	if !set.Notify || len(s.windowsOn(tab)) > 0 {
+	s.recordNews(about, news, rec)
+	seen := slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
+	if !set.Notify || seen || len(s.windowsOn(tab)) > 0 {
 		return
 	}
 	s.notify(notifyTitle, newsText(rec, news, set.TabIcons != "off"))
@@ -195,7 +204,7 @@ func (ts *Tabs) needsYou() string {
 // recordNews puts what tab id's Claude did in the notification history, as
 // a toast would say it, and a Claude that stopped unexpectedly.
 func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
-	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji}
+	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji, Project: rec.ProjectID}
 	switch news {
 	case newsNeedsYou:
 		n.Kind, n.Text = protocol.NotifyNeedsYou, "Claude is waiting"

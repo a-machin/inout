@@ -144,7 +144,7 @@ func TestNotifyNotWhileAWindowIsOnTheTab(t *testing.T) {
 		t.Fatalf("notified %q with a window on the tab", got)
 	}
 
-	f, err := ts.NewFloat(id, os.TempDir(), false)
+	f, err := ownedShell(ts, id, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,6 +161,30 @@ func TestNotifyNotWhileAWindowIsOnTheTab(t *testing.T) {
 	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
 	if got := n.take(); len(got) != 1 {
 		t.Fatalf("notified %q with the window on another tab, want one", got)
+	}
+}
+
+// A window on no tab (an empty project picked) isn't on the tab it left: it
+// is sent, and a look lights the tab up. The window stays in its project.
+func TestNotifyWhenTheWindowIsOnNoTab(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	pid := pidOf(ts, id)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.next("the screen", isType(protocol.TypeScreen))
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	c.show("", 80, 24)
+	eventually(t, 5*time.Second, "the window to leave", func() bool { return len(srv.windowsOn(id)) == 0 })
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("notified %q with the window on no tab, want one", got)
+	}
+	if got, fail := lookCall(t, srv, id, "Which region?"); fail != "" || got == "shown" {
+		t.Fatalf("look answered %q, %q, want the tab lit up", got, fail)
+	}
+	if line, _ := look(ts, id); line != "Which region?" {
+		t.Fatalf("the tab's line is %q", line)
 	}
 }
 
@@ -214,7 +238,7 @@ func TestNeedsYouInWelcome(t *testing.T) {
 
 	// A float's Claude stands for its tab.
 	ts.update(second, func(r *store.TabRecord) bool { r.Claude = nil; return true })
-	f, err := ts.NewFloat(second, os.TempDir(), false)
+	f, err := ownedShell(ts, second, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,18 +275,71 @@ func TestNotifyWhenAClaudeTabsProgramDies(t *testing.T) {
 	}
 }
 
-// A Claude in a float is named by the float's tab.
-func TestNotifyNamesAFloatByItsTab(t *testing.T) {
-	_, ts, n, id, _ := notifyServer(t, true)
-	f, err := ts.NewFloat(id, os.TempDir(), false)
+// A Claude in a plugin's space is named by the space's tab.
+func TestNotifyNamesAPluginsSpaceByItsTab(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	f, err := ts.OpenSpace(id, "fake", os.TempDir(), notesSpace, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pf := pidOf(ts, f.Record.ID)
-	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
-	mustTake(t, ts, f.Record.ID, pf, claude.Event{Name: "Notification", SessionID: "s1", Message: "Which region?"})
+	asks(t, ts, f.Record.ID, "Which region?")
 	if got, want := n.take(), []string{"InOut: " + who(ts, id) + " needs you: Which region?"}; !slices.Equal(got, want) {
-		t.Fatalf("a float's Claude notified %q, want %q", got, want)
+		t.Fatalf("a space's Claude notified %q, want %q", got, want)
+	}
+	if e := srv.history.list()[0]; e.Tab != id || e.Kind != protocol.NotifyNeedsYou {
+		t.Fatalf("recorded %+v, want it under the tab %s", e, id)
+	}
+}
+
+// asks has a Claude start in tab id and ask question.
+func asks(t *testing.T, ts *Tabs, id, question string) {
+	t.Helper()
+	p := pidOf(ts, id)
+	mustTake(t, ts, id, p, claude.Event{Name: "SessionStart", SessionID: "s-" + id, Cwd: os.TempDir()})
+	mustTake(t, ts, id, p, claude.Event{Name: "Notification", SessionID: "s-" + id, Message: question})
+}
+
+// A scratch shell's owner is only who it outlives: what its Claude does, and
+// how it ends, is recorded as the shell's. A pin's tab is one too.
+func TestAShellsNewsIsItsOwn(t *testing.T) {
+	for _, kind := range []string{"a shell", "a pin's tab"} {
+		t.Run(kind, func(t *testing.T) {
+			srv, ts, n, id, _ := notifyServer(t, true)
+			f, err := ownedShell(ts, id, os.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			shell := f.Record.ID
+			ts.update(id, func(r *store.TabRecord) bool { r.ProjectID = "P"; return true })
+			ts.update(shell, func(r *store.TabRecord) bool {
+				r.Name = "try a fix"
+				if kind == "a pin's tab" {
+					r.Pin = "p1"
+				}
+				return true
+			})
+			newest := func(want string) {
+				t.Helper()
+				e := srv.history.list()[0]
+				if e.Tab != shell || e.Name != "try a fix" || e.Kind != want || e.Project != "P" {
+					t.Fatalf("recorded %+v, want %s of the shell %s in project P", e, want, shell)
+				}
+			}
+			asks(t, ts, shell, "Which region?")
+			newest(protocol.NotifyNeedsYou)
+			if got, want := n.take(), []string{"InOut: " + who(ts, shell) + " needs you: Which region?"}; !slices.Equal(got, want) {
+				t.Fatalf("notified %q, want %q", got, want)
+			}
+			if _, fail := lookCall(t, srv, shell, "See this"); fail != "" {
+				t.Fatal(fail)
+			}
+			newest(protocol.NotifyLook)
+			syscall.Kill(pidOf(ts, shell), syscall.SIGKILL)
+			eventually(t, 10*time.Second, "the stopped entry", func() bool {
+				return srv.history.list()[0].Kind == protocol.NotifyStopped
+			})
+			newest(protocol.NotifyStopped)
+		})
 	}
 }
 
@@ -287,7 +364,7 @@ func TestNoNotifyWhenAFloatsClaudeDiesWhileAWindowIsOnItsTab(t *testing.T) {
 	c.hello()
 	c.show(id, 80, 24, id)
 	c.next("the screen", isType(protocol.TypeScreen))
-	f, err := ts.NewFloat(id, os.TempDir(), false)
+	f, err := ownedShell(ts, id, os.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

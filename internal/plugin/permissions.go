@@ -9,6 +9,7 @@ var MethodPermission = map[string]string{
 	"tabs/list":      "tabs.read",
 	"tab/get":        "tabs.read",
 	"tab/read":       "tabs.read-screen",
+	"tab/links":      "tabs.read-screen",
 	"tab/open":       "tabs.write",
 	"tab/update":     "tabs.write",
 	"tab/goto":       "tabs.write",
@@ -18,10 +19,14 @@ var MethodPermission = map[string]string{
 	"tab/decorate":   "tabs.decorate",
 	"toast/show":     "ui.notify",
 	"tab/flag":       "ui.notify",
+	"tab/attention":  "ui.notify",
 	"strip/say":      "ui.notify",
 	"popup/show":     "ui.popup",
 	"input/show":     "ui.popup",
 	"claude/deliver": "claude.deliver",
+	"dock/size":      "",
+	"dock/card":      "",
+	"dock/leave":     "",
 	"panel/show":     "",
 	"panel/hide":     "",
 	"panel/focus":    "",
@@ -43,14 +48,14 @@ var MethodAlsoPermitted = map[string]string{"tab/send": "tabs.type"}
 // panels, popups, lists, inputs and settings, and about the text it left
 // for Claude. They need no permission, can't be subscribed to, and only ever
 // go to the plugin they are about.
-var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "input/answered", "claude/delivered", "claude/undelivered", "settings/changed"}
+var OwnNotifications = []string{"command/run", "panel/opened", "panel/closed", "panel/focused", "popup/answered", "list/chosen", "list/opened", "input/answered", "claude/delivered", "claude/undelivered", "settings/changed"}
 
 // ServerRequests are the requests InOut sends a plugin.
 var ServerRequests = []string{"initialize", "mcp/call", "shutdown"}
 
 // panelMethods are the methods whose panel param must be one of the
 // caller's own.
-var panelMethods = []string{"panel/show", "panel/hide", "panel/focus"}
+var panelMethods = []string{"panel/show", "panel/hide", "panel/focus", "dock/size", "dock/leave", "dock/card"}
 
 // spaceMethods are the methods whose space param must be one of the
 // caller's own.
