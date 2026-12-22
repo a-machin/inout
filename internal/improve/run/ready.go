@@ -41,6 +41,19 @@ func Ready(ctx context.Context, id string, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	refused, err := repo.Open().Refused(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	if len(refused) > 0 {
+		tree := filepath.Join(dir, "tree")
+		why := fmt.Sprintf("these can't be changed by a run, and mustn't stay in its commits. Run git -C %s reset --soft %s, delete each from tree/ "+
+			"(or put it back, if it was there when the run started), then git add -A and commit the rest again:", tree, d.Base)
+		for _, f := range refused {
+			why += "\n" + f.Path + ": " + f.Reason
+		}
+		return 0, errors.New(why)
+	}
 	summary, err := os.ReadFile(filepath.Join(dir, "summary.md"))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, fmt.Errorf("write %s first", filepath.Join(dir, "summary.md"))
@@ -70,7 +83,8 @@ func Ready(ctx context.Context, id string, now time.Time) (int, error) {
 }
 
 // left is how many of d's changes are still to be answered, going by d and by
-// verdicts, which can be newer. One that can't be applied has no answer to give, as in repo.
+// verdicts, which can be newer. One that can't be applied has no answer to
+// give, as in repo.
 func left(d repo.Diff, verdicts []improve.Verdict) int {
 	n := 0
 	for _, f := range d.Files {

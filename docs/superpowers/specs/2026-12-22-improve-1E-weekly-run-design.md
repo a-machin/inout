@@ -70,6 +70,8 @@ inout improve run [--force]     prints the run's id. Asks the running InOut to s
                                 --force skips the due and waiting checks, not the one for a run still going.
 inout improve ready <id>        the session's last step. Refuses, saying what to fix, when: summary.md is
                                 missing or has no Highlights or Changes; tree/ has uncommitted changes;
+                                a commit on the run's branch has a file InOut never tracks, even one
+                                taken out again later;
                                 a change has no line in Changes. Sets ready, finished and head,
                                 or applied when nothing is proposed.
 inout improve status [--json]   {"id","state","started","finished","error","files","changes","accepted","rejected","next"}

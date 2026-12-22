@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -129,6 +131,55 @@ func (r *Repo) Diff(ctx context.Context, id string) (Diff, error) {
 	}
 	d.judge(run.Verdicts)
 	return d, nil
+}
+
+// Refused is every file in a run's commits that can't be applied, and why,
+// also one that a later commit takes out again: it is still in the branch.
+func (r *Repo) Refused(ctx context.Context, id string) ([]Skipped, error) {
+	base, head, err := r.ends(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	l, err := readList()
+	if err != nil {
+		return nil, err
+	}
+	commits, err := r.git(ctx, "rev-list", head, "^"+base)
+	if err != nil {
+		return nil, err
+	}
+	// The whole run comes last: it also has what the run deletes.
+	why := map[string]string{}
+	look := func(whole bool, args ...string) error {
+		out, err := r.git(ctx, append([]string{"diff-tree", "-r", "-m", "-z", "--raw", "--no-renames", "--no-abbrev", "--no-commit-id"}, args...)...)
+		if err != nil {
+			return err
+		}
+		fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+		for i := 0; i+1 < len(fields); i += 2 {
+			f, err := r.diffFile(ctx, l, strings.Fields(strings.TrimPrefix(fields[i], ":")), fields[i+1])
+			if err != nil {
+				return err
+			}
+			if f.Blocked != "" && (whole || f.Status != "deleted") {
+				why[f.Path] = f.Blocked
+			}
+		}
+		return nil
+	}
+	for _, c := range strings.Fields(string(commits)) {
+		if err := look(false, c); err != nil {
+			return nil, err
+		}
+	}
+	if err := look(true, base, head); err != nil {
+		return nil, err
+	}
+	var out []Skipped
+	for _, p := range slices.Sorted(maps.Keys(why)) {
+		out = append(out, Skipped{p, why[p]})
+	}
+	return out, nil
 }
 
 // diffFile reads one line of git diff --raw: the modes and blobs before and
