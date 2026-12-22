@@ -7,9 +7,11 @@ package store
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,13 +55,14 @@ type TabLog struct {
 
 	mu       sync.Mutex
 	last     map[string]TabEntry
-	unsaved  []byte // lines not in the file yet
-	size     int64  // the file's
-	limit    int64  // the size at which it's next rewritten
-	torn     bool   // the file ends, or may, part-way through a line
-	blind    bool   // the file couldn't be read, so it's added to but never rewritten
-	unsynced bool   // lines are in the file but not flushed to disk
-	failing  bool   // the last write failed, and that has been logged
+	earlier  map[string]TabEntry // by conversation, the last entry of a tab that has since left it
+	unsaved  []byte              // lines not in the file yet
+	size     int64               // the file's
+	limit    int64               // the size at which it's next rewritten
+	torn     bool                // the file ends, or may, part-way through a line
+	blind    bool                // the file couldn't be read, so it's added to but never rewritten
+	unsynced bool                // lines are in the file but not flushed to disk
+	failing  bool                // the last write failed, and that has been logged
 	now      func() time.Time
 }
 
@@ -67,7 +70,7 @@ type TabLog struct {
 // one, and a line that doesn't read is passed over. A file that can't be
 // read at all is still added to, but never rewritten, so what it has stays.
 func OpenTabLog(path string) *TabLog {
-	l := &TabLog{path: path, last: map[string]TabEntry{}, limit: tabLogMax, now: time.Now}
+	l := &TabLog{path: path, last: map[string]TabEntry{}, earlier: map[string]TabEntry{}, limit: tabLogMax, now: time.Now}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return l
@@ -88,7 +91,7 @@ func OpenTabLog(path string) *TabLog {
 			bad++
 			continue
 		}
-		l.last[e.Record.ID] = e
+		l.putLocked(e)
 	}
 	if bad > 0 {
 		log.Printf("server: %d lines of the permanent record of tabs can't be read and were passed over", bad)
@@ -230,6 +233,48 @@ func (l *TabLog) List() []TabEntry {
 	return out
 }
 
+// putLocked makes e the last entry of its tab, keeping the one before it when
+// the tab has left the Claude conversation it was in. l.mu must be held.
+func (l *TabLog) putLocked(e TabEntry) {
+	if was, ok := l.last[e.Record.ID]; ok {
+		if c := was.Record.Conversation(); c != "" && c != e.Record.Conversation() {
+			l.earlier[c] = was
+		}
+	}
+	l.last[e.Record.ID] = e
+}
+
+// Conversation is the Claude conversation the tab is in, or that its Claude
+// stopped in without being ended; "" for none.
+func (r TabRecord) Conversation() string { return cmp.Or(r.ClaudeSession, r.Resume) }
+
+// Conversations is an entry for each Claude conversation the record has: the
+// newest of a tab that was in it, a tab it was reopened from counting only
+// when there's no other. In no order.
+func (l *TabLog) Conversations() []TabEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	best := map[string]TabEntry{}
+	add := func(e TabEntry) {
+		c := e.Record.Conversation()
+		if c == "" {
+			return
+		}
+		was, ok := best[c]
+		reopened, wasReopened := e.Event == TabReopened, was.Event == TabReopened
+		if !ok || wasReopened && !reopened || wasReopened == reopened && e.At > was.At {
+			best[c] = e
+		}
+	}
+	for _, e := range l.last {
+		add(e)
+	}
+	for _, e := range l.earlier {
+		add(e)
+	}
+	return slices.Collect(maps.Values(best))
+}
+
 // gone reports whether e's tab isn't open under its id any more.
 func (e TabEntry) gone() bool { return e.Event == TabClosed || e.Event == TabReopened }
 
@@ -255,7 +300,7 @@ func (l *TabLog) addLocked(e TabEntry) {
 	if e.At == 0 {
 		e.At = l.now().UnixMilli()
 	}
-	l.last[e.Record.ID] = e
+	l.putLocked(e)
 	if line, err := json.Marshal(e); err == nil {
 		l.unsaved = append(append(l.unsaved, line...), '\n')
 	}
@@ -329,13 +374,22 @@ func (l *TabLog) syncLocked() {
 // out tabs that closed over tabLogKeep ago. l.mu must be held.
 func (l *TabLog) compactLocked() error {
 	oldest := l.now().Add(-tabLogKeep).UnixMilli()
-	var keep []TabEntry
+	var keep, before []TabEntry
 	for _, e := range l.last {
 		if !e.gone() || e.At >= oldest {
 			keep = append(keep, e)
 		}
 	}
-	slices.SortFunc(keep, func(a, b TabEntry) int { return int(a.At - b.At) })
+	for _, e := range l.earlier {
+		if e.At >= oldest {
+			before = append(before, e)
+		}
+	}
+	byTime := func(a, b TabEntry) int { return int(a.At - b.At) }
+	slices.SortFunc(keep, byTime)
+	slices.SortFunc(before, byTime)
+	// The earlier ones first, so each tab's last line is still its last.
+	keep = append(before, keep...)
 	var b bytes.Buffer
 	for _, e := range keep {
 		line, err := json.Marshal(e)
@@ -348,9 +402,9 @@ func (l *TabLog) compactLocked() error {
 	if err := WriteFile(l.path, b.Bytes()); err != nil {
 		return err
 	}
-	l.last = map[string]TabEntry{}
+	l.last, l.earlier = map[string]TabEntry{}, map[string]TabEntry{}
 	for _, e := range keep {
-		l.last[e.Record.ID] = e
+		l.putLocked(e)
 	}
 	l.size, l.unsynced = int64(b.Len()), false
 	l.limit = max(tabLogMax, 2*l.size)

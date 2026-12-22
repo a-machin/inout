@@ -313,7 +313,7 @@ Archived projects, and what's in them, aren't searched. The screen follows the h
 
 Everything else you type goes into the query, `j` and `k` included. Leaving search any other way, such as a key that moves to another block or a click in one, closes it and keeps you where the highlight had taken you.
 
-The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in three groups: PROJECTS (go into one), SESSIONS of every project (open one) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board" and its notes as "Open <project>'s notes". A project or session shows its state at the right.
+The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`) opens as a float over the terminal. Type to filter, and it lists matches in four groups: PROJECTS (go into one), SESSIONS of every project (open one), HISTORY (below) and ACTIONS, each with its key beside it. A project's harness and forum are in ACTIONS as "Open <project>'s harness" and "Open <project>'s forum", its board as "Open <project>'s board" and its notes as "Open <project>'s notes". A project or session shows its state at the right.
 
 | Key | Action |
 | --- | --- |
@@ -321,16 +321,22 @@ The palette (`ctrl+alt+p` or `cmd+k`, or the prefix then `:` or `/`) opens as a 
 | `pgdown` / `pgup` | Half a page down / up |
 | `tab` / `shift+tab` | The first row of the next / previous group (going round) |
 | `enter` | Go to, open or run the highlighted row |
+| `alt+t` | Open tabs only; again for everything |
+| `alt+s` | Closed sessions only, newest first when nothing is typed; again for everything |
 | `ctrl+s` | Run the first row made from what you typed, when a plugin command has one |
 | `esc` | Close the palette |
 
 `home` and `end` move the cursor in the query, not the list. With vim on, `esc` puts the query in normal mode first, and `j`, `k`, `gg`, `G`, `ctrl+u` and `ctrl+d` then move the list; another `esc` closes it. Opened with `:`, the text after an action's name is its argument (`rename my tab`).
 
+HISTORY finds a session by what you and Claude said in it. Type "CloudFront certificate" and it lists each session with those words in one message, open or closed, with its project, when it was said and the line itself. A word can be in the session's name or project instead ("saas certificate"), and a closed tab is found by its name alone. The words as you typed them come first, then the newest. `enter` goes to the session if it's open. If it's closed, it opens again in its project with its conversation resumed, and so does a conversation its tab has left with `/clear`, in a tab of its own. It covers the Claude conversations that ran in InOut's tabs (not a float's shells once they've closed), for as long as Claude Code keeps their transcripts, and never tool output.
+
+What was said is kept in `search/` in the state folder, which only you can read, with keys, tokens and passwords taken out. The server adds what's new a minute after it starts and each time the palette opens. Reading everything the first time takes a while, and the palette says "still reading old sessions" until it's done. When a transcript goes, its words go too.
+
 Help opens as a pop-up over the terminal, and only as a pop-up (it doesn't dock). It lists every direct key by group, then the keys after the prefix as the prefix menu has them, then this README. `/` searches it, `n` and `N` go to the next and previous match, and `q`, `esc`, the key that opened it or a click outside closes it.
 
 InOut keeps the last 200 tabs that closed, as a browser does: closed by you or by Claude, or because their program exited (not floats or panels, and not the ones quitting InOut closes, as those come back on their own). A tab whose program ended while InOut's server wasn't running is in it from the next start, in the order they had, and a toast says how many there were. `ctrl+shift+t` reopens the newest, and says "No closed tabs" when there is none. A Claude tab comes back resuming its conversation (under its name, if it had one), as does a project's main agent you left with `/exit`, and any other tab comes back as a fresh shell in its folder, with nothing run again. It goes back after the tab it sat after, or under its parent if that tab has gone too, or else after the tab you're on, and the window moves to it. If that conversation is already open in another tab, the window goes there instead. A folder that has gone since opens in your home folder, and a toast says so. The list is kept in `closed.json`, so it survives a restart. `inout tab closed` lists them with their numbers, when each closed and why (closed from the window, `close_tab` and by which tab, its project archived, its program's exit status, or how its Claude ended), and `inout tab reopen [n]` reopens one from a tab's shell.
 
-Every tab in the bar is also in a permanent record, `tab-record.jsonl`: a line when it opens, when its name, project, role, key, parent, Claude session or folder changes, and when it closes, with the reason. A closed tab stays in it for at least 90 days, including those quitting InOut closed. `inout tab closed --all` lists them each with its id, and `inout tab reopen <id>` brings one back. InOut also copies `tabs.json` into `tabs-copies/` at each start, before it changes anything, and once a day, and keeps 14 days of them.
+Every tab in the bar is also in a permanent record, `tab-record.jsonl`: a line when it opens, when its name, project, role, key, parent, Claude session or folder changes, and when it closes, with the reason. The conversations a tab was in before its last one are kept too. A closed tab stays in it for at least 90 days, including those quitting InOut closed. `inout tab closed --all` lists them each with its id, and `inout tab reopen <id>` brings one back. InOut also copies `tabs.json` into `tabs-copies/` at each start, before it changes anything, and once a day, and keeps 14 days of them.
 
 A Claude tab's name, once you or Claude have given it one, is passed to Claude as its session name (`--name`), so it shows under that name in other sessions' peer lists. Renaming a tab while Claude runs doesn't change the running session; the new name applies the next time that tab's Claude starts (a reload or a restore).
 

@@ -1,10 +1,8 @@
 package links
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/linkscan"
 )
 
@@ -86,34 +85,16 @@ func (t *transcripts) links(session string) []entry {
 // again from the start. A last line with no newline yet is left for next
 // time.
 func (tf *transcriptFile) read(path string) int64 {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0
-	}
-	defer f.Close()
-	info, err := f.Stat()
+	info, err := os.Stat(path)
 	if err != nil {
 		return 0
 	}
 	if info.Size() < tf.offset {
 		*tf = transcriptFile{links: map[string]entry{}}
 	}
-	if _, err := f.Seek(tf.offset, io.SeekStart); err != nil {
-		return 0
-	}
-	counted := &countingReader{r: f}
-	r := bufio.NewReaderSize(counted, 64<<10)
-	for {
-		line, err := r.ReadBytes('\n')
-		if err != nil {
-			// io.EOF with a partial line, or a read error: either way
-			// the line is read again next time.
-			break
-		}
-		tf.offset += int64(len(line))
-		tf.add(line)
-	}
-	return counted.n
+	end, n, _ := claude.ReadLines(path, tf.offset, func(line []byte) bool { tf.add(line); return true })
+	tf.offset = end
+	return n
 }
 
 // transcriptLine is the part of a transcript line read for links. The
@@ -237,16 +218,4 @@ func stringsIn(v any) []string {
 		return out
 	}
 	return nil
-}
-
-// countingReader counts the bytes read through it.
-type countingReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countingReader) Read(b []byte) (int, error) {
-	n, err := c.r.Read(b)
-	c.n += int64(n)
-	return n, err
 }

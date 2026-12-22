@@ -248,3 +248,56 @@ func TestTabLogFlushAndPartialWrite(t *testing.T) {
 		t.Fatalf("read back %+v", e)
 	}
 }
+
+// A tab whose Claude starts another conversation (/clear) or ends keeps the
+// ones before it, through a restart and a rewrite of the file.
+func TestTabLogKeepsEarlierConversations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tab-record.jsonl")
+	l := OpenTabLog(path)
+	at := time.UnixMilli(1_000)
+	l.now = func() time.Time { at = at.Add(time.Second); return at }
+	r := TabRecord{ID: "a", Kind: "claude", ClaudeSession: "s1", Title: "Certs"}
+	l.Saw([]TabRecord{r})
+	r.ClaudeSession = "s2"
+	l.Saw([]TabRecord{r})
+	r.Kind, r.ClaudeSession = "shell", ""
+	l.Saw([]TabRecord{r})
+	l.Closed(TabEntry{Record: r})
+	check := func(when string, l *TabLog) {
+		t.Helper()
+		got := map[string]string{}
+		for _, e := range l.Conversations() {
+			got[e.Record.Conversation()] = e.Record.ID + " " + e.Event
+		}
+		if len(got) != 2 || got["s1"] != "a opened" || got["s2"] != "a changed" {
+			t.Fatalf("%s: %v", when, got)
+		}
+		if e, _ := l.Get("a"); e.Event != TabClosed {
+			t.Fatalf("%s: the tab's last entry is %+v", when, e)
+		}
+	}
+	check("as it goes", l)
+	l = OpenTabLog(path)
+	check("read again", l)
+	l.now = func() time.Time { return at }
+	if err := l.compactLocked(); err != nil {
+		t.Fatal(err)
+	}
+	check("shortened", l)
+	check("shortened and read again", OpenTabLog(path))
+}
+
+// A conversation carried on in the tab it was reopened as is that tab's.
+func TestTabLogConversationIsTheNewestTabs(t *testing.T) {
+	l := OpenTabLog(filepath.Join(t.TempDir(), "tab-record.jsonl"))
+	at := time.UnixMilli(1_000)
+	l.now = func() time.Time { at = at.Add(time.Second); return at }
+	a := TabRecord{ID: "a", Kind: "shell", Resume: "s1"}
+	l.Closed(TabEntry{Record: a})
+	b := TabRecord{ID: "b", Kind: "claude", ClaudeSession: "s1"}
+	l.Reopened(a, "b", b)
+	got := l.Conversations()
+	if len(got) != 1 || got[0].Record.ID != "b" {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -7,7 +7,7 @@ This document outlines how the palette finds a session by what was said in it, o
 - Every Claude conversation that ran in a tab of InOut's bar. The list comes from the permanent record of tabs (`tab-record.jsonl`), so a tab that has dropped off the tab history is still found.
 - Earlier conversations of the same tab. `/clear` starts a new conversation in the tab, and the record now keeps the ones before it too.
 - Closed tabs with no conversation (shells) by name and project only.
-- Only what Ash and Claude said. Tool calls, their output, thinking, subagents, reminders and compaction summaries are left out. The first prompt another session gave it counts, as it's what the session was about.
+- Only what Ash and Claude said. Tool calls, their output, thinking, subagents, reminders and compaction summaries are left out. A first prompt written by another session counts, unless it has InOut's own opening ("You are `1B1`").
 
 Conversations started in a plain terminal aren't searched, nor are closed shells of the floats, which the record doesn't have.
 
@@ -15,13 +15,13 @@ A session matches when every word typed is in one message, or in its name, title
 
 ## Approaches
 
-1. **A text file per conversation, made by the server, scanned on each search (picked).** What was said is about 2% of a transcript (9 MB of 457 MB in Ash's state now), so a plain scan is quick enough and there's nothing to keep in step. Nothing stays in memory between searches.
+1. **One text file of everything said, made by the server, scanned on each search (picked).** What was said is about 2% of a transcript (9 MB of 457 MB in Ash's state now), so a plain scan is quick enough. Nothing stays in memory between searches. A file per conversation was tried first and took 2 to 3 seconds a search, nearly all of it opening 500 files.
 2. Search the transcripts themselves each time. No index, but it reads hundreds of MB for each letter typed.
 3. SQLite with full text search. Quicker on far more data than this, but a new dependency and a second copy of the words in a form that's harder to check.
 
 ## The index
 
-- `search/` in the state folder (folder 0700, files 0600): `<session>.txt`, one message a line, and `index.json`, which says how far into each transcript we've read.
+- `search/` in the state folder (folder 0700, files 0600): `said-<n>.txt`, one message a line, and `index.json`, which says how far into each transcript we've read. When a conversation goes, the text is written again without it under the next number.
 - Text goes through the same `Redact` that Claude's record uses, so keys, tokens and passwords are never written. A message is cut at 64 KB.
 - Reading carries on from where the last read stopped, with the reader the links plugin uses (moved to `internal/claude`). What counts as said comes from the weekly improvements digest, which already works that out.
 - It's read a minute after the server starts, and when the palette opens. One read at a time, and it rests as long as it works, so it never takes more than half a core. A search meanwhile uses what's been read, and is answered again when the read ends.

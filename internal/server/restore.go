@@ -691,14 +691,21 @@ func (ts *Tabs) hasConversation(rec store.TabRecord) bool {
 			return true
 		}
 	}
-	home := ts.claudeHome
-	if home == "" {
-		home, _ = os.UserHomeDir()
-	}
+	home := ts.homeOfClaude()
 	if home == "" {
 		return true // nowhere to look, so resume as InOut always did
 	}
 	return claude.TranscriptExists(home, rec.ClaudeSession)
+}
+
+// homeOfClaude is the folder Claude Code's .claude is in, "" when there's no
+// home folder.
+func (ts *Tabs) homeOfClaude() string {
+	if ts.claudeHome != "" {
+		return ts.claudeHome
+	}
+	home, _ := os.UserHomeDir()
+	return home
 }
 
 // forgetConversation drops what named the conversation r's Claude was in,

@@ -117,12 +117,12 @@ Started early, on main on 4 December: the tab popup that spells out the bar, `c`
 - *(new, A asked 4 December)* Tab history, as a browser has: done on 4 December. The last 50 tabs that closed are kept (in `closed.json`). `Ctrl+Shift+t` reopens the newest, back where it was, a Claude tab resuming its conversation; the prefix then `H` (or "Tab history" in the palette) drops the list from the top centre, like the notification list, to reopen any of them. `inout tab closed` and `inout tab reopen [n]` do the same from a shell.
 - `c` on a highlighted tab shows its whole running command when it's too long for the bar.
 - The palette's actions name the tab they act on and list only the ones that apply to it. Actions answer to other words too ("kill" finds Close tab).
-- Palette filters: `Alt+t` for tabs, `Alt+s` for closed sessions, once closed sessions join it. These come from the plugins that add those rows.
+- Palette filters: `Alt+t` for open tabs and `Alt+s` for closed sessions. Done on 23 December.
 - Putting a tab under another needs a new key: the floatterm's `Ctrl+Shift+g` is "go to what needs me" in InOut.
 - Parent and child tabs, headings and folding are done by Projects and the harness: the tab bar is the project's tree, under its name, and any tab with tabs under it folds. Projects replace the suggested parent from a `.superpowers/` folder. Marks are still to come.
 - Groups named by Claude became projects with Projects and the harness. A group named since is a label on its tabs.
 - The tab popup says what role a tab was started as.
-- The palette gains closed sessions (with search through transcripts) and decisions, plus decisions counts on tabs.
+- The palette gains closed sessions with search through transcripts: done on 23 December (spec `docs/superpowers/specs/2026-12-23-find-sessions-design.md`). Decisions in the palette are still to come, as a plugin can't add rows for what's typed yet, and so are decisions counts on tabs.
 - *(new)* Peek: the highlighted tab's last lines in the palette's right-hand side, and on hovering a tab in the bar.
 
 ## Stage 4: Notes and Asks

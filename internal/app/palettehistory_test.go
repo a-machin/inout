@@ -1,0 +1,154 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+var certs = protocol.FoundSession{Closed: "c1", Session: "s1", Name: "Certs for the docs site", ProjectID: "p1", Claude: true,
+	Line: "…so the CloudFront certificate has to be in us-east-1, which is why…"}
+
+// withFinds is a window on a server that finds old sessions, in 2026.
+func withFinds(t *testing.T) *harness {
+	t.Helper()
+	h := start(t, testSettings(t), 120, 60, threeTabs)
+	h.srv.finds = true
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs, Projects: []protocol.ProjectInfo{{ID: "p1", Name: "SaaS console"}}})
+	h.srv.take()
+	h.press("ctrl+alt+p")
+	return h
+}
+
+// finds answers the window's last find with found.
+func (h *harness) finds(found ...protocol.FoundSession) protocol.Message {
+	h.t.Helper()
+	ask := h.srv.last(h.t, protocol.TypeFind)
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: found})
+	return ask
+}
+
+func TestPaletteFindsAnOldSession(t *testing.T) {
+	h := withFinds(t)
+	if ask := h.srv.last(t, protocol.TypeFind); !ask.Open {
+		t.Fatalf("opening it has the server read what's new: %+v", ask)
+	}
+	typeText(h, "cloudfront certificate")
+	c := certs
+	c.At = h.m.now().Add(-14 * 24 * time.Hour).UnixMilli()
+	if ask := h.finds(c); ask.Text != "cloudfront certificate" || ask.Kind != "" {
+		t.Fatalf("asked %+v", ask)
+	}
+	rows := rowsOf(h)
+	at := indexOfRow(rows, "Certs for the docs site · SaaS console")
+	if at < 1 || !strings.Contains(rows[at-1], "HISTORY") || !strings.Contains(rows[at], "closed · "+h.m.noteWhen(c.At)) ||
+		!strings.Contains(rows[at+1], "Claude: …so the CloudFront certificate has to be") {
+		t.Fatalf("the session, its project, its date and the line:\n%s", h.plain())
+	}
+	h.press("enter")
+	if ask := h.srv.last(t, protocol.TypeReopen); ask.Session != "s1" || ask.Tab != "c1" || h.m.paletteUp() {
+		t.Fatalf("enter resumes it: %+v", ask)
+	}
+}
+
+func TestPaletteGoesToAFoundOpenSession(t *testing.T) {
+	h := withFinds(t)
+	typeText(h, "certificate")
+	h.finds(protocol.FoundSession{Tab: "c", Session: "s3", Name: "logs", Line: "the certificate"})
+	h.press("enter")
+	h.srv.none(t, protocol.TypeReopen)
+	if h.m.focused != "c" {
+		t.Fatalf("on %q", h.m.focused)
+	}
+}
+
+func TestPaletteHistoryKeepsTheHighlight(t *testing.T) {
+	h := withFinds(t)
+	typeText(h, "l")
+	h.press("down")
+	res := h.m.paletteResults()
+	was := res[h.m.palette.sel]
+	h.finds(certs)
+	if now := h.m.paletteResults()[h.m.palette.sel]; now.label != was.label || now.kind != was.kind {
+		t.Fatalf("was on %q, now on %q", was.label, now.label)
+	}
+}
+
+func TestPaletteHistoryIgnoresAnOldAnswer(t *testing.T) {
+	h := withFinds(t)
+	typeText(h, "cert")
+	old := h.srv.last(t, protocol.TypeFind)
+	typeText(h, "x")
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: old.ID, Found: []protocol.FoundSession{certs}})
+	if indexOfRow(rowsOf(h), "HISTORY") >= 0 {
+		t.Fatalf("an answer to an older query shows:\n%s", h.plain())
+	}
+	// Moving in the query asks nothing.
+	h.srv.take()
+	h.press("left")
+	h.srv.none(t, protocol.TypeFind)
+}
+
+func TestPaletteFilters(t *testing.T) {
+	h := withFinds(t)
+	h.press("alt+s")
+	if ask := h.finds(certs); ask.Kind != "closed" || ask.Text != "" {
+		t.Fatalf("asked %+v", ask)
+	}
+	rows := rowsOf(h)
+	if indexOfRow(rows, "Certs for the docs site") < 0 || indexOfRow(rows, "logs") >= 0 || indexOfRow(rows, "New tab") >= 0 || !strings.Contains(rows[1], "closed only") {
+		t.Fatalf("closed sessions only:\n%s", h.plain())
+	}
+	h.press("alt+t")
+	h.srv.none(t, protocol.TypeFind) // SESSIONS has them all
+	rows = rowsOf(h)
+	if indexOfRow(rows, "Certs for the docs site") >= 0 || indexOfRow(rows, "logs") < 0 || indexOfRow(rows, "New tab") >= 0 || !strings.Contains(rows[1], "open only") {
+		t.Fatalf("open tabs only:\n%s", h.plain())
+	}
+	typeText(h, "certs")
+	if ask := h.srv.last(t, protocol.TypeFind); ask.Kind != "open" {
+		t.Fatalf("asked %+v", ask)
+	}
+	for range len("certs") {
+		h.press("backspace")
+	}
+	h.press("alt+t")
+	if rows = rowsOf(h); indexOfRow(rows, "New tab") < 0 || strings.Contains(rows[1], "only") {
+		t.Fatalf("again shows everything:\n%s", h.plain())
+	}
+	if h.m.palette.input.Value() != "" {
+		t.Fatalf("typed %q", h.m.palette.input.Value())
+	}
+}
+
+// Both of a found row's lines are on screen when it's highlighted, and a click
+// on either goes to it.
+func TestPaletteFoundRowsTakeTwoLines(t *testing.T) {
+	h := withFinds(t)
+	h.press("alt+s")
+	var many []protocol.FoundSession
+	for range 30 {
+		many = append(many, certs)
+	}
+	many[29].Name, many[29].Line = "The last one", "its line"
+	h.finds(many...)
+	h.press("esc", "G")
+	rows := rowsOf(h)
+	at := indexOfRow(rows, "The last one")
+	if at < 0 || !strings.Contains(rows[at+1], "its line") {
+		t.Fatalf("the last row shows whole:\n%s", h.plain())
+	}
+	x, y, _, _ := h.m.paletteRect()
+	h.m.paletteClick(x+5, y+at+1)
+	if h.m.paletteUp() || h.srv.last(t, protocol.TypeReopen).Session != "s1" {
+		t.Fatal("a click on its line opens it")
+	}
+}
+
+func TestPaletteWithAnOlderServer(t *testing.T) {
+	h := start(t, testSettings(t), 120, 60, threeTabs)
+	h.press("ctrl+alt+p", "x")
+	h.srv.none(t, protocol.TypeFind)
+}
