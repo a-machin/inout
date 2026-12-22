@@ -574,7 +574,7 @@ func TestRunProgramSavesAfterQuit(t *testing.T) {
 	m := New(f, "project", "mine")
 	p := tea.NewProgram(m, tea.WithInput(nil), tea.WithOutput(io.Discard))
 	done := make(chan error, 1)
-	go func() { done <- runProgram(p) }()
+	go func() { done <- runProgram(p, m) }()
 	p.Send(tea.WindowSizeMsg{Width: 80, Height: 10})
 	p.Send(readMsg{})
 	p.Send(tea.KeyPressMsg{Code: 'h', Text: "h"})
