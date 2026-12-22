@@ -71,8 +71,11 @@ func TestRenamingASkillByCaseKeepsIt(t *testing.T) {
 	f.write(".claude/skills/foo/SKILL.md", "a skill\n")
 	f.write(".claude/skills/other/SKILL.md", "other\n")
 	r := f.start()
-	if _, err := runGit(context.Background(), command{}, r.Tree, "mv", ".claude/skills/foo", ".claude/skills/Foo"); err != nil {
-		t.Fatal(err)
+	// git can't rename a folder to itself, which this is on a Mac.
+	for _, mv := range [][2]string{{"foo", "tmp"}, {"tmp", "Foo"}} {
+		if _, err := runGit(context.Background(), command{}, r.Tree, "mv", ".claude/skills/"+mv[0], ".claude/skills/"+mv[1]); err != nil {
+			t.Fatal(err)
+		}
 	}
 	r.save()
 	if n := len(r.diff().Files); n != 2 {
