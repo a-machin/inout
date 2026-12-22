@@ -129,6 +129,33 @@ func TestStartMainTwiceAtOnceStartsOne(t *testing.T) {
 	}
 }
 
+// One ended with /exit is kept as a shell that names the conversation to
+// resume, and comes back in it all the same, as Claude in its role.
+func TestStartMainAfterExitResumes(t *testing.T) {
+	srv, ts, p := restartServer(t)
+	was := exitedHarness(t, srv, ts, p)
+	got, err := ts.Reopen(was.ID, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(got.Tab.Record.ID, func(r *store.TabRecord) bool {
+		r.Kind, r.ClaudeSession, r.Resume, r.Claude = "shell", "", was.ClaudeSession, nil
+		return true
+	})
+	ts.Close(got.Tab.Record.ID)
+	eventually(t, 10*time.Second, "it to go", func() bool { return harnessesOf(ts, p) == 0 })
+	if c := ts.ClosedTabs()[0].Record; c.Kind != "shell" || c.Resume != was.ClaudeSession || c.Key != "main" {
+		t.Fatalf("kept as %+v", c)
+	}
+	id, err := srv.startMain(p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ts.Get(id).Record; r.Kind != "claude" || r.ClaudeSession != was.ClaudeSession || r.Role != was.Role || r.Key != "main" || !slices.Contains(r.Argv, "--resume") {
+		t.Errorf("it came back as %+v", r)
+	}
+}
+
 // With no conversation on record it starts afresh, as Claude in the role and
 // folder it had, and never as a shell.
 func TestStartMainWithNothingToResumeStartsAfresh(t *testing.T) {
