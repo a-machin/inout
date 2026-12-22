@@ -117,7 +117,7 @@ func startedFrom(dir string, all []Proc) []int {
 	var pids []int
 	for _, p := range all {
 		children[p.PPID] = append(children[p.PPID], p.PID)
-		if strings.HasPrefix(p.Command, dir+"/") {
+		if strings.HasPrefix(strings.TrimPrefix(p.Command, "/private"), dir+"/") { // /tmp is a link to /private/tmp
 			pids = append(pids, p.PID)
 		}
 	}

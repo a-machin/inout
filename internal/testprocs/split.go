@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const (
@@ -43,14 +44,19 @@ func (r *Run) Tests(m *testing.M, workers int) int {
 	if r.Worker || workers < 2 || !whole {
 		return m.Run()
 	}
-	list, err := exec.Command(os.Args[0], "-test.list=.").Output()
+	timeout := flag.Lookup("test.timeout").Value.(flag.Getter).Get().(time.Duration)
+	deadline := time.Now().Add(timeout)
+	failFast := flag.Lookup("test.failfast").Value.String() == "true"
+	lister := exec.Command(os.Args[0], "-test.list=.")
+	lister.Env = append(os.Environ(), workerEnv+"="+r.Dir) // so nothing is built again
+	list, err := lister.Output()
 	if err != nil {
 		fmt.Printf("listing the tests: %v\n%s", err, list)
 		return 1
 	}
 	var names []string
 	for _, l := range strings.Fields(string(list)) {
-		if strings.HasPrefix(l, "Test") {
+		if strings.HasPrefix(l, "Test") || strings.HasPrefix(l, "Example") || strings.HasPrefix(l, "Fuzz") {
 			names = append(names, l)
 		}
 	}
@@ -63,19 +69,31 @@ func (r *Run) Tests(m *testing.M, workers int) int {
 		}
 		dirs = append(dirs, dir)
 	}
-	batches := make(chan []string)
-	go func() {
-		for b := range slices.Chunk(names, min(maxBatch, len(names)/(4*workers)+1)) {
-			batches <- b
-		}
-		close(batches)
-	}()
 	code := 0
 	var mu sync.Mutex
+	batches := make(chan []string)
+	go func() {
+		defer close(batches)
+		for b := range slices.Chunk(names, min(maxBatch, len(names)/(4*workers)+1)) {
+			mu.Lock()
+			stop := failFast && code != 0
+			mu.Unlock()
+			if stop {
+				return
+			}
+			batches <- b
+		}
+	}()
 	var wg sync.WaitGroup
 	for _, dir := range dirs {
 		wg.Go(func() {
 			for b := range batches {
+				args := slices.Clone(args)
+				if timeout > 0 {
+					// What is left of the run's time: a test that hangs is
+					// named by its worker before go test stops this process.
+					args = append(args, "-test.timeout="+max(time.Until(deadline), time.Millisecond).String())
+				}
 				out, err := r.batch(dir, args, b)
 				mu.Lock()
 				os.Stdout.Write(out)
@@ -152,6 +170,7 @@ func (r *Run) batch(dir string, args, names []string) ([]byte, error) {
 	cmd.Env = append(cmd.Env, workerEnv+"="+dir)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = 10 * time.Second // a program a test left may still hold the output
 	err := cmd.Run()
 	return withoutVerdict(out.Bytes()), err
 }
