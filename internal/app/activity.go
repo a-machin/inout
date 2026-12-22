@@ -159,7 +159,15 @@ func (f *activityFloat) Name() string { return string(f.action) }
 func (f *activityFloat) Rect(_ *Model, _, term Rect) Rect { return FloatMedium(term) }
 func (f *activityFloat) Dims() bool                       { return true }
 
-// onChanges is whether the Changes page is what's showing.
+// changesUp is whether the Changes page is in the session panel, on top or
+// under a float.
+func (m *Model) changesUp() bool {
+	_, ok := m.bottomFloat().(*changesFloat)
+	return ok
+}
+
+// onChanges is whether the Changes page is what's showing, with no float
+// over it.
 func (m *Model) onChanges() bool {
 	_, ok := m.shell.float.(*changesFloat)
 	return ok

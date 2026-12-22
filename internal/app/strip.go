@@ -372,7 +372,7 @@ func (m *Model) barRow() (string, []barSpan) {
 		spans = append(spans, barSpan{x: x, w: bw, cmd: b.cmd})
 		x += bw + ansi.StringWidth(hintSep)
 	}
-	return s + strings.Repeat(" ", w-used-ansi.StringWidth(right)) + right, spans
+	return fit(s+strings.Repeat(" ", max(w-used-ansi.StringWidth(right), 0))+right, w), spans
 }
 
 // terminalHints are the bottom bar's buttons while the terminal has focus:

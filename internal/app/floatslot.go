@@ -71,7 +71,16 @@ type Overlay interface {
 	Mouse(m *Model, e BlockMouse) tea.Cmd // a click on it; keys never come
 }
 
-// isPage reports whether f is a full-screen page rather than a float.
+// bottomFloat is the float the others are over, nil when none is open. A
+// page is only ever there.
+func (m *Model) bottomFloat() Float {
+	if len(m.shell.under) > 0 {
+		return m.shell.under[0]
+	}
+	return m.shell.float
+}
+
+// isPage reports whether f is a page rather than a float.
 func isPage(f Float) bool {
 	switch f.(type) {
 	case *changesFloat, *overviewPage, *catchupPage:
@@ -84,10 +93,7 @@ func isPage(f Float) bool {
 // remembering the focused block to go back to. A page stays under a float
 // put up while it shows, and only another page takes its place.
 func (m *Model) OpenFloat(f Float) tea.Cmd {
-	bottom := m.shell.float
-	if len(m.shell.under) > 0 {
-		bottom = m.shell.under[0]
-	}
+	bottom := m.bottomFloat()
 	if isPage(bottom) && !isPage(f) {
 		for m.shell.float != bottom {
 			top := m.shell.float
@@ -382,16 +388,20 @@ func boxed(view string, w, h int) string {
 }
 
 // floatLayers is layers with the open float drawn over them, then the
-// overlays over that. The palette has the float it was opened over drawn under
-// it, so A can see what its actions would act on.
+// overlays over that. The Changes page stays drawn under any float over it, as
+// it's what the session panel holds. The palette has the float it was opened
+// over drawn under it too, so A can see what its actions would act on.
 func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	if f := m.shell.float; f != nil {
-		if n := len(m.shell.under); n > 0 && m.paletteUp() {
-			// Drawn as the open float, which is how it finds its tab's screen.
-			under := m.shell.under
-			m.shell.float, m.shell.under = under[n-1], under[:n-1]
-			layers = m.floatLayer(layers, under[n-1])
-			m.shell.float, m.shell.under = f, under
+		under := m.shell.under
+		for i, u := range under {
+			_, page := u.(*changesFloat)
+			if page || i == len(under)-1 && m.paletteUp() {
+				// Drawn as the open float, which is how it finds its tab's screen.
+				m.shell.float, m.shell.under = u, under[:i]
+				layers = m.floatLayer(layers, u)
+				m.shell.float, m.shell.under = f, under
+			}
 		}
 		layers = m.floatLayer(layers, f)
 	}
@@ -495,6 +505,9 @@ func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 		return true
 	}
 	if fw, ok := m.shell.float.(FloatWheel); ok {
+		if m.onChanges() && !within(m.slotRect(m.shell.float), msg.X, msg.Y) {
+			return false // a page has no say over the columns beside it
+		}
 		if within(m.slotRect(m.shell.float), msg.X, msg.Y) {
 			switch msg.Button {
 			case tea.MouseWheelDown:

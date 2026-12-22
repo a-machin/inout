@@ -16,8 +16,8 @@ New prefix keys (all free in core and in builtin, tally and decisions manifests)
 
 ## Choices made
 
-- Overview, Catch me up and Changes are full-screen pages, not float tabs (Ash, 22 Dec, for Changes: "it should open as a fullscreen page, not a float"). Each takes the whole window above the bottom bar, opens from its column 2 row, its key or the palette, and next and previous walk through them. This replaces the float tabs described under F3, F4 and F5.
-- A session-panel version of Changes (branch `changes-panel`) is not taken unless Ash picks it.
+- Overview and Catch me up are full-screen pages, not float tabs. Each takes the whole window above the bottom bar, opens from its row, its key or the palette, and next and previous walk through them. This replaces the float tabs described under F3 and F4.
+- Changes is a page in the panel sessions are in, not a float and not over the whole window (Ash, 22 Dec: "when I said whole page for the changes - I meant just the panel where sessions usually are, not a whole page over the tab bars"). The columns and the bottom bar stay, column 2 marks the Changes row, and next and previous still step through it. This replaces the float tab described under F5, and is now rule 6 of the design guidelines.
 - All three take every key but the window's own, stay underneath help, the palette, peek or the timeline and come back when that closes, and the session they hide doesn't count as looked at.
 - Overview's cards don't move until the filter changes: a card that stops matching stays, later matches go at the end, and only a closed session's card goes (the highlight stays on its session).
 - No top bar as in the mockup: it costs a terminal row, and its counts are already in Everything and the bottom bar. "N working" is Overview's Working filter.
