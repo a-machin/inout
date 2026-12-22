@@ -339,7 +339,7 @@ func (c *client) handle(m protocol.Message) bool {
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.
 		c.settledIn(m.Tab)
-		go c.srv.tabs.Close(m.Tab)
+		go c.srv.tabs.CloseFor(m.Tab, whyWindow)
 	case protocol.TypeRename:
 		c.srv.tabs.Rename(m.Tab, m.Name)
 	case protocol.TypeMove:
@@ -400,10 +400,8 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeRestoreProject:
 		c.srv.used(c)
 		c.afterMoves(false, func() { // as archiving it may be waiting for one
-			if err := c.srv.work.Restore(m.Project); err != nil {
+			if err := c.srv.restoreProject(m.Project); err != nil {
 				c.fail(m.ID, err.Error())
-			} else {
-				c.srv.resendTabs()
 			}
 		})
 	case protocol.TypeRenameProject:
@@ -1152,6 +1150,7 @@ func (c *client) follow(id string) {
 // a project.
 func (c *client) followTo(r store.TabRecord, still func() bool) {
 	project := r.ProjectID
+	c.srv.bringBackKept(project) // A went to a tab of one that archived itself
 	c.mu.Lock()
 	if !still() {
 		c.mu.Unlock()

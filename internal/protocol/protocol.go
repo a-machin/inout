@@ -133,8 +133,10 @@ const (
 	// it. The window asks A first about tabs whose programs are running,
 	// as it does before closing a tab.
 	TypeArchiveProject = "archive-project"
-	// TypeRestoreProject clears project Project's archived mark. Its
-	// sessions aren't reopened.
+	// TypeRestoreProject brings archived project Project back into the
+	// project lists, as active now. The tabs it kept are there again; closed
+	// ones aren't reopened. It's refused while another project that isn't
+	// archived has its name.
 	TypeRestoreProject = "restore-project"
 	// TypeRenameProject gives project Project the name Name: trimmed,
 	// not empty, and refused when another project that isn't archived has
@@ -735,8 +737,9 @@ type ProjectInfo struct {
 	// how many posts A hasn't seen.
 	ForumLatest *ForumPost `json:"forumLatest,omitempty"`
 	ForumNew    int        `json:"forumNew,omitempty"`
-	// BoardTodo and BoardDoing are how many cards are in the project's
-	// board's todo and doing columns.
+	// BoardTodo and BoardDoing are how many cards are in the todo and doing
+	// columns of the board of the project's repo: those of all its projects
+	// that aren't archived.
 	BoardTodo  int `json:"boardTodo,omitempty"`
 	BoardDoing int `json:"boardDoing,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
@@ -817,8 +820,8 @@ type Notification struct {
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is
-// the id it had (a reopen names it by this), and At when it closed, in
-// unix milliseconds.
+// the id it had (a reopen names it by this), At when it closed, in unix
+// milliseconds, and Reason why, "" for one an older build closed.
 type ClosedTab struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
@@ -826,6 +829,8 @@ type ClosedTab struct {
 	Kind  string `json:"kind"`
 	Cwd   string `json:"cwd"`
 	At    int64  `json:"at"`
+
+	Reason string `json:"reason,omitempty"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the

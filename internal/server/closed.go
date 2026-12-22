@@ -18,18 +18,23 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// closedKept is how many closed tabs are kept; older ones are dropped.
-const closedKept = 50
+// closedKept is how many closed tabs the list keeps; older ones are only in
+// the permanent record.
+const closedKept = 200
 
 // closedTab is a tab that closed: what it was, its project's colour then,
-// the bar tab it sat after ("" when it was first), and when it closed (unix
-// milliseconds). Its record keeps only what reopening it needs, what the
+// the bar tab it sat after ("" when it was first), when it closed (unix
+// milliseconds), and why ("" for one an older build closed). Its record keeps only what reopening it needs, what the
 // list shows, and what is A's own: its notes file and its pins.
 type closedTab struct {
 	Record store.TabRecord `json:"record"`
 	Colour string          `json:"colour,omitempty"`
 	After  string          `json:"after,omitempty"`
 	At     int64           `json:"at"`
+	Reason string          `json:"reason,omitempty"`
+
+	order int  // its place in the bar, for the permanent record
+	inBar bool // it was in the bar, so it's kept in the permanent record
 }
 
 // errNoClosed is a reopen with no closed tabs to reopen. Its text is what
@@ -39,59 +44,88 @@ var errNoClosed = errors.New("No closed tabs")
 // ClosedTabs is the closed tabs, newest first.
 func (ts *Tabs) ClosedTabs() []closedTab { return ts.closedTabs.list() }
 
-// keepClosedLocked adds e's tab to the front of the closed tabs, when it is
-// a tab in the bar that closed while the Tabs runs: quitting InOut and a
-// restart don't count, as those tabs come back through restore. order is
-// the bar as it was with the tab in it. ts.mu must be held.
-func (ts *Tabs) keepClosedLocked(e *entry, order []*entry) {
+// closedNow is e's tab closing now, for reason. order is the bar as it was
+// with the tab in it. ts.mu must be held.
+func closedNow(e *entry, order []*entry, reason string) closedTab {
 	r := e.tab.Record
-	if ts.closed || !r.InBar() || r.Kind == "forum" || r.Kind == "board" || r.Kind == "notes" {
-		return // the window's forum and notes keys and board row open those again
-	}
-	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
-		// A Claude whose resume exited straight away: its session can't be
-		// resumed, so reopening it again would only do the same.
-		return
-	}
-	c := closedTab{Record: closedRecord(r), Colour: e.tab.Colour, At: time.Now().UnixMilli()}
+	c := closedTab{Record: closedRecord(r), Colour: e.tab.Colour, At: time.Now().UnixMilli(), Reason: reason, order: r.Order, inBar: r.InBar()}
 	for i, o := range order {
 		if o == e && i > 0 {
 			c.After = order[i-1].tab.Record.ID
 		}
 	}
+	return c
+}
+
+// keepClosedLocked adds c, e's tab closing, to the front of the closed tabs,
+// when it is a tab in the bar that closed while the Tabs runs: quitting InOut
+// doesn't count. One whose program ends as the server lets go of its tabs (the
+// Mac shutting down) does, as the next server won't have it. ts.mu must be held.
+func (ts *Tabs) keepClosedLocked(e *entry, c closedTab) {
+	if ts.closed && !ts.detaching || !c.inBar || ownKind(c.Record) {
+		return
+	}
+	if ts.fromHistory[c.Record.ID] && !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
+		// Reopened, and its Claude's resume exited straight away: its
+		// session can't be resumed, so reopening it again would only do the
+		// same. The permanent record still has it.
+		return
+	}
 	ts.closedTabs.push(c)
+	if ts.lostKept > 0 {
+		ts.lostKept++ // the next one Start puts there still goes after the last
+	}
 	ts.closedChanged = true
 }
 
-// keepLostLocked adds rec, a tab in the bar whose program was lost while no
-// server ran (a Mac restart, say), to the closed tabs, for Start when
-// reopenTabs is off. after is the bar tab above it in the saved order ("" when
-// it was first). The ones one Start keeps go in at the front in bar order,
-// the top one newest, so reopening them one after another puts them back
-// in the order they had. ts.mu must be held.
-func (ts *Tabs) keepLostLocked(rec store.TabRecord, after string) {
-	if ts.lostKept >= closedKept {
-		log.Printf("server: tab %s's program was lost and the tab history is full, so it isn't kept", rec.ID)
-		return
+// ownKind reports whether r is one of InOut's own tabs, which the window's
+// forum and notes keys and board row open again: the tab history leaves
+// them out.
+func ownKind(r store.TabRecord) bool {
+	return r.Kind == "forum" || r.Kind == "board" || r.Kind == "notes"
+}
+
+// keepLostLocked adds rec, a tab Start won't bring back for the reason given,
+// to the closed tabs, and returns it for recordClosed. after is the bar tab
+// above it in the saved order ("" when it was first). The ones one Start keeps
+// go in at the front in bar order, the top one newest, so reopening them one
+// after another puts them back in the order they had. Past closedKept they
+// are only in the permanent record. All closed as the server started, so
+// they sort in bar order there too. ts.mu must be held.
+func (ts *Tabs) keepLostLocked(rec store.TabRecord, after, reason string) closedTab {
+	c := closedTab{Record: closedRecord(rec), After: after, At: ts.startedAt, Reason: reason, order: rec.Order, inBar: rec.InBar()}
+	if !c.inBar || ownKind(rec) {
+		return c
 	}
-	c := closedTab{Record: closedRecord(rec), After: after, At: time.Now().UnixMilli()}
+	if ts.lostKept >= closedKept {
+		log.Printf("server: the tab history is full, so tab %s is only in the permanent record (inout tab closed --all)", rec.ID)
+		return c
+	}
 	ts.closedTabs.insert(ts.lostKept, c)
 	ts.lostKept++
 	ts.closedChanged = true
+	return c
 }
 
 // keepClosingLocked adds rec, a tab closed before it was brought back, to
-// the closed tabs, as keepClosedLocked does for one that closed running.
-// after is the bar tab above it in the saved order. ts.mu must be held.
-func (ts *Tabs) keepClosingLocked(rec store.TabRecord, after string) {
-	if !rec.InBar() || rec.Kind == "forum" || rec.Kind == "board" || rec.Kind == "notes" {
-		return
+// the closed tabs, as keepClosedLocked does for one that closed running, and
+// returns it for recordClosed. after is the bar tab above it in the saved
+// order. ts.mu must be held.
+func (ts *Tabs) keepClosingLocked(rec store.TabRecord, after string) closedTab {
+	why := rec.ClosingWhy
+	if why == "" {
+		why = whyInOut
 	}
-	ts.closedTabs.push(closedTab{Record: closedRecord(rec), After: after, At: time.Now().UnixMilli()})
+	c := closedTab{Record: closedRecord(rec), After: after, At: time.Now().UnixMilli(), Reason: why, order: rec.Order, inBar: rec.InBar()}
+	if !c.inBar || ownKind(rec) {
+		return c
+	}
+	ts.closedTabs.push(c)
 	if ts.lostKept > 0 {
 		ts.lostKept++ // the next lost one still goes after the last
 	}
 	ts.closedChanged = true
+	return c
 }
 
 // closedRecord is the part of r the closed tabs keep: what reopening it
@@ -104,6 +138,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
+		ClaudeArgs: r.ClaudeArgs, First: r.First,
 	}
 }
 
@@ -126,9 +161,8 @@ func (ts *Tabs) onHarness(harness func() string) {
 	ts.harness = harness
 }
 
-// onProjects has Reopen ask live whether a project is still open (there,
-// and not archived), so a tab of one that isn't comes back at the top
-// level.
+// onProjects has Reopen ask live whether a project is still there, so a
+// tab of one that has gone comes back at the top level.
 func (ts *Tabs) onProjects(live func(id string) bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -142,6 +176,23 @@ func (ts *Tabs) onArchived(archived func(id string) bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.projectArchived = archived
+}
+
+// onProjectClosed has closed say whether a project was archived by hand, so
+// its tabs are closed as a start brings them back. One that archived itself
+// keeps them.
+func (ts *Tabs) onProjectClosed(closed func(id string) bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.projectClosed = closed
+}
+
+// inClosed reports whether project was archived by hand.
+func (ts *Tabs) inClosed(project string) bool {
+	ts.mu.Lock()
+	closed := ts.projectClosed
+	ts.mu.Unlock()
+	return project != "" && closed != nil && closed(project)
 }
 
 // onClosedTabs has f told whenever the closed tabs change.
@@ -168,27 +219,52 @@ type Reopened struct {
 // fresh shell in its folder. It goes after the tab it sat after, else under
 // its parent, else after tab focused (as a new tab does). The tabs under
 // it, and the tabs it opened, are its again under its new id. A tab whose
-// project was archived or has gone comes back at the top level. When its
+// project has gone comes back at the top level; one whose project was
+// archived comes back in it, and the server brings the project back (see
+// Server.reopened). When its
 // conversation is open in another tab already, nothing opens and Reopened
 // names that tab. A closed harness never comes back as a second harness:
 // reopening it goes to the live one (opened if there is none), or with no
-// server to ask, reopens it as plain Claude at the top level.
+// server to ask, reopens it as plain Claude at the top level. An id no longer
+// on the list is looked for in the permanent record (see fromRecord).
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
+	if ok && !ts.claim(c.Record.ID) {
+		end(true)
+		return Reopened{}, errReopening
+	}
+	if !ok && id != "" {
+		var open *Tab
+		var err error
+		if c, open, ok, err = ts.fromRecord(id); err != nil {
+			return Reopened{}, err
+		} else if open != nil {
+			return Reopened{Tab: open, Existing: true}, nil
+		}
+		end = func(bool) {} // it isn't on the list to put back
+	}
 	if !ok {
 		switch {
-		case len(ts.closedTabs.list()) == 0:
-			return Reopened{}, errNoClosed
 		case id != "":
 			return Reopened{}, fmt.Errorf("no closed tab had the id %s", id)
+		case len(ts.closedTabs.list()) == 0:
+			return Reopened{}, errNoClosed
 		}
 		return Reopened{}, fmt.Errorf("there is no closed tab %d", index)
 	}
 	defer ts.closedNews()
-	back := false
-	defer func() { end(back) }()
+	back, now := false, "" // now is the id of the tab it is once reopened
+	var opened store.TabRecord
+	was := c.Record
+	defer func() {
+		if now != "" {
+			ts.record.Reopened(was, now, forRecord([]store.TabRecord{opened})...)
+		}
+		end(back)
+		ts.release(was.ID)
+	}()
 	ts.mu.Lock()
 	ts.closedChanged = true
 	harness := ts.harness
@@ -199,6 +275,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	if c.Record.Role == roles.Harness {
 		if harness != nil {
 			if tab := ts.Get(harness()); tab != nil {
+				now, opened = tab.Record.ID, tab.Record
 				return Reopened{Tab: tab, Existing: true}, nil
 			}
 			back = true
@@ -212,7 +289,12 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	// have written it yet).
 	if session := resumes(c.Record); session != "" {
 		if tab := ts.inSession(session); tab != nil {
+			now, opened = tab.Record.ID, tab.Record
 			return Reopened{Tab: tab, Existing: true}, nil
+		}
+		if ts.comingIn(session) {
+			back = true
+			return Reopened{}, errors.New("that conversation is in a tab that's still to be brought back")
 		}
 	}
 	rec, _ := ts.restored(c.Record)
@@ -234,10 +316,19 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	if rec.Key == "main" && rec.ProjectID != "" && ts.mainID(rec.ProjectID) != "" {
 		rec.Key = ""
 	}
+	// The tabs it was among may have been reopened before it, under new ids.
+	rec.Parent, c.After = ts.record.Now(rec.Parent), ts.record.Now(c.After)
+	if rec.OpenedBy != nil {
+		next := *rec.OpenedBy // Get hands out the pointer
+		next.Tab = ts.record.Now(next.Tab)
+		rec.OpenedBy = &next
+	}
 	ts.mu.Lock()
 	inBar := func(id string) bool { e := ts.tabs[id]; return id != "" && e != nil && e.tab.Record.InBar() }
-	if rec.Parent != "" && !inBar(rec.Parent) {
-		rec.Parent = ""
+	orphaned := "" // the closed tab it was under
+	_, held := ts.heldAside[rec.Parent]
+	if rec.Parent != "" && !inBar(rec.Parent) && !ts.comingLocked(rec.Parent) && !held {
+		orphaned, rec.Parent = rec.Parent, ""
 	}
 	after, family := focused, true
 	switch {
@@ -249,31 +340,57 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		after, family = c.After, false
 	case rec.Parent != "":
 		after = rec.Parent
-	case inBar(focused):
-		rec.Parent = ts.tabs[focused].tab.Record.Parent // beside it, as Open does
+	case orphaned != "" && inBar(focused) && ts.tabs[focused].tab.Record.ProjectID == rec.ProjectID:
+		// Its parent has gone: beside the focused tab, as Open does.
+		rec.Parent = ts.tabs[focused].tab.Record.Parent
 	}
+	ts.fromHistory[rec.ID] = true // before it starts, as it may exit at once
 	if ts.cfg().TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
 	}
 	ts.mu.Unlock()
-	tab, err := ts.add(rec, after, family)
+	tab, err := ts.addIn(rec, after, family)
 	if err != nil {
-		back = !errors.Is(err, errLeftRunning)
+		if back = !errors.Is(err, errLeftRunning); !back {
+			now, opened = rec.ID, rec
+		}
 		return Reopened{}, err
+	}
+	now, opened = rec.ID, tab.Record
+	if orphaned != "" {
+		ts.mu.Lock()
+		ts.orphans[rec.ID] = orphan{orphaned, rec.Parent}
+		ts.mu.Unlock()
 	}
 	ts.adopt(c.Record.ID, rec.ID)
 	got.Tab = tab
 	return got, nil
 }
 
+// orphan is a tab reopened before the tab it was under: of is that tab's id
+// as it was last open, and under what it was put under instead ("" for
+// nothing).
+type orphan struct{ of, under string }
+
 // adopt makes the tabs whose parent or opener was tab was (closed, and now
-// reopened as tab now) name now instead.
+// reopened as tab now) name now instead, those reopened before it included,
+// unless they have been put under another tab, or in another project, since.
 func (ts *Tabs) adopt(was, now string) {
 	var changed []string
+	project := ""
+	if tab := ts.Get(now); tab != nil {
+		project = tab.Record.ProjectID
+	}
 	ts.mu.Lock()
 	for id, e := range ts.tabs {
 		r := &e.tab.Record
 		moved := false
+		if o, ok := ts.orphans[id]; ok && o.of == was {
+			delete(ts.orphans, id)
+			if r.Parent == o.under && r.ProjectID == project && id != now {
+				r.Parent, moved = now, true
+			}
+		}
 		if r.Parent == was {
 			r.Parent, moved = now, true
 		}
@@ -324,10 +441,14 @@ func (ts *Tabs) inSession(session string) *Tab {
 func (ts *Tabs) closedInfo() []protocol.ClosedTab {
 	var out []protocol.ClosedTab
 	for _, c := range ts.ClosedTabs() {
-		out = append(out, protocol.ClosedTab{ID: c.Record.ID, Name: c.Record.Name, Emoji: c.Record.Emoji,
-			Kind: c.Record.Kind, Cwd: c.Record.Cwd, At: c.At})
+		out = append(out, c.info())
 	}
 	return out
+}
+
+func (c closedTab) info() protocol.ClosedTab {
+	return protocol.ClosedTab{ID: c.Record.ID, Name: c.Record.Name, Emoji: c.Record.Emoji,
+		Kind: c.Record.Kind, Cwd: c.Record.Cwd, At: c.At, Reason: c.Reason}
 }
 
 // closedTabsChanged sends every window the closed tabs.
@@ -368,15 +489,28 @@ func (c *client) reopen(m protocol.Message) {
 	}
 }
 
-// reopenArgs is what the reopen-tab call is sent.
+// reopenArgs is what the reopen-tab call is sent: the closed tab's old ID,
+// or its Index in the list.
 type reopenArgs struct {
-	Index int `json:"index"`
+	Index int    `json:"index"`
+	ID    string `json:"id"`
 }
 
 // registerClosedCalls adds the ops inout tab closed and inout tab reopen use.
 func (s *Server) registerClosedCalls() {
-	s.calls["closed-tabs"] = func(string, json.RawMessage) (any, error) {
+	s.calls["closed-tabs"] = func(_ string, raw json.RawMessage) (any, error) {
+		var a struct {
+			All bool `json:"all"` // the permanent record's too
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
 		list := s.tabs.closedInfo()
+		if a.All {
+			list = s.tabs.everClosed()
+		}
 		if list == nil {
 			list = []protocol.ClosedTab{}
 		}
@@ -389,7 +523,7 @@ func (s *Server) registerClosedCalls() {
 				return nil, err
 			}
 		}
-		got, err := s.tabs.Reopen("", a.Index, s.lookTab(caller))
+		got, err := s.tabs.Reopen(a.ID, a.Index, s.lookTab(caller))
 		if err != nil {
 			return nil, err
 		}
@@ -402,14 +536,14 @@ func (s *Server) registerClosedCalls() {
 	}
 }
 
-// projectOpen is whether project id is there and not archived. With no
-// projects loaded, every project counts as open.
+// projectOpen is whether project id is there, archived or not. With no
+// projects loaded, every project counts as there.
 func (s *Server) projectOpen(id string) bool {
 	if s.work == nil {
 		return true
 	}
-	p, ok := s.work.Get(id)
-	return ok && !p.Archived
+	_, ok := s.work.Get(id)
+	return ok
 }
 
 // projectArchived is whether project id is there and archived.
@@ -421,10 +555,29 @@ func (s *Server) projectArchived(id string) bool {
 	return ok && p.Archived
 }
 
-// reopened carries what the forum knows of a reopened tab under its old
-// id (the posts it was given or woken for) over to its new one, so the
-// hook doesn't give them again.
+// projectClosed is whether project id was archived by hand, which closes its
+// tabs, and not by itself.
+func (s *Server) projectClosed(id string) bool {
+	if s.work == nil {
+		return false
+	}
+	p, ok := s.work.Get(id)
+	return ok && p.Archived && !p.TabsKept
+}
+
+// reopened brings back the archived project a reopened tab came back in,
+// and carries what the forum knows of the tab under its old id (the posts
+// it was given or woken for) over to its new one, so the hook doesn't give
+// them again.
 func (s *Server) reopened(got Reopened) {
+	if got.Existing && got.Tab != nil {
+		s.bringBackKept(got.Tab.Record.ProjectID)
+	}
+	if !got.Existing && got.Tab != nil && got.Tab.Record.ProjectID != "" && s.work != nil {
+		if err := s.bringBackProject(got.Tab.Record.ProjectID); err != nil {
+			log.Printf("server: can't bring back %s for reopened tab %s: %v", got.Tab.Record.ProjectID, got.Tab.Record.ID, err)
+		}
+	}
 	if got.Existing || got.Tab == nil || got.Was == "" || got.Tab.Record.ProjectID == "" {
 		return
 	}

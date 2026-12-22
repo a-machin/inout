@@ -125,7 +125,7 @@ func TestRestoredProjectKeepsItsRepo(t *testing.T) {
 			t.Fatal(err)
 		}
 		eventually(t, 5*time.Second, "the project's tab to close", func() bool { return ts.Get(id) == nil })
-		if err := srv.work.Restore(p.ID); err != nil {
+		if err := srv.work.RestoreAt(p.ID, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		if got := info(); got.Archived || got.Repo != repo || got.RepoStored || got.RepoUnsure {

@@ -236,13 +236,13 @@ func TestRestoreClearsArchived(t *testing.T) {
 	if err := s.Archive("one"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Restore("one"); err != nil {
+	if err := s.RestoreAt("one", t0); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := s.Get("one"); p.Archived {
 		t.Fatalf("still archived: %+v", p)
 	}
-	if err := s.Restore("nope"); err == nil {
+	if err := s.RestoreAt("nope", t0); err == nil {
 		t.Error("Restore on unknown id should fail")
 	}
 	s2, err := Open(path)
@@ -269,7 +269,7 @@ func TestRestoreRefusesANameInUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.Restore(old.ID)
+	err = s.RestoreAt(old.ID, t0)
 	if err == nil || !strings.Contains(err.Error(), `"Foo"`) || !strings.Contains(err.Error(), "foo") {
 		t.Fatalf("Restore = %v, want a refusal naming the clash", err)
 	}
@@ -279,7 +279,7 @@ func TestRestoreRefusesANameInUse(t *testing.T) {
 	if err := s.Archive(live.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Restore(old.ID); err != nil {
+	if err := s.RestoreAt(old.ID, t0); err != nil {
 		t.Fatalf("Restore once the other is archived: %v", err)
 	}
 }
@@ -350,5 +350,183 @@ func TestLastRepo(t *testing.T) {
 	}
 	if s2.SetLastRepo("nope", "/r") == nil {
 		t.Fatal("unknown id should error")
+	}
+}
+
+func TestTouchMovesActiveForwardOnly(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.Touch("one", t0.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Touch("one", t0.Add(5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.Get("one")
+	if p.Active != t0.Add(10*time.Second).Unix() {
+		t.Fatalf("Active = %d", p.Active)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s2.Get("one")
+	if p.Active != t0.Add(10*time.Second).Unix() {
+		t.Fatalf("reloaded Active = %d", p.Active)
+	}
+	if err := s.Touch("nope", t0); err == nil {
+		t.Fatal("Touch of an unknown project should fail")
+	}
+}
+
+func TestLastActiveFallsBackToCreated(t *testing.T) {
+	s, path := newStore(t)
+	data := `[{"id":"old","name":"Old","created":1700000000}]`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.Get("old")
+	if !p.LastActive().Equal(time.Unix(p.Created, 0)) || p.LastActive().Unix() != 1700000000 {
+		t.Fatalf("LastActive = %v", p.LastActive())
+	}
+}
+
+func TestArchiveAtAndRestore(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("One", "", t0)
+	t1 := t0.Add(time.Hour)
+	if err := s.ArchiveAt("one", t1); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := s.Get("one")
+	if !p.Archived || p.ArchivedAt != t1.Unix() {
+		t.Fatalf("archived = %+v", p)
+	}
+	t2 := t0.Add(2 * time.Hour)
+	if err := s.RestoreAt("one", t2); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s.Get("one")
+	if p.Archived || p.ArchivedAt != 0 || p.Active != t2.Unix() {
+		t.Fatalf("restored = %+v", p)
+	}
+	if err := s.RestoreAt("one", t0); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"ArchiveAt": s.ArchiveAt("ghost", t1),
+		"RestoreAt": s.RestoreAt("ghost", t1),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "ghost") {
+			t.Fatalf("%s on unknown id: %v", name, err)
+		}
+	}
+}
+
+// ArchiveIfQuiet archives only while Active is still what the caller read
+// and the project isn't archived already.
+func TestArchiveIfQuiet(t *testing.T) {
+	s, path := newStore(t)
+	s.Create("One", "", t0)
+	if err := s.Touch("one", t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	read := t0.Add(time.Hour).Unix()
+	if err := s.Touch("one", t0.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	t1 := t0.Add(30 * time.Hour)
+	if ok, err := s.ArchiveIfQuiet("one", read, t1); ok || err != nil {
+		t.Fatalf("archived after a touch: %v, %v", ok, err)
+	}
+	if p, _ := s.Get("one"); p.Archived {
+		t.Fatal("archived after a touch")
+	}
+	if ok, err := s.ArchiveIfQuiet("one", t0.Add(2*time.Hour).Unix(), t1); !ok || err != nil {
+		t.Fatalf("not archived: %v, %v", ok, err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s2.Get("one"); !p.Archived || p.ArchivedAt != t1.Unix() {
+		t.Fatalf("reloaded %+v", p)
+	}
+	if ok, err := s.ArchiveIfQuiet("one", t0.Add(2*time.Hour).Unix(), t1.Add(time.Hour)); ok || err != nil {
+		t.Fatalf("archived again: %v, %v", ok, err)
+	}
+	if p, _ := s.Get("one"); p.ArchivedAt != t1.Unix() {
+		t.Fatalf("archiving again moved ArchivedAt: %+v", p)
+	}
+	if _, err := s.ArchiveIfQuiet("ghost", 0, t1); err == nil || !strings.Contains(err.Error(), "ghost") {
+		t.Fatalf("unknown id: %v", err)
+	}
+}
+
+// A session waking brings its project back whatever its name: a taken one
+// gets a number.
+func TestRestoreRenamed(t *testing.T) {
+	s, _ := newStore(t)
+	for _, name := range []string{"Foo", "Free"} {
+		if _, err := s.Create(name, "", t0); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ArchiveAt(Slug(name), t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Create("foo", "", t0)
+	s.Create("Foo (2)", "", t0)
+	for id, want := range map[string]string{"foo": "Foo (3)", "free": "Free"} {
+		if err := s.RestoreRenamed(id, t0.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.Get(id); p.Archived || p.Name != want || p.Active != t0.Add(time.Hour).Unix() {
+			t.Fatalf("restored %+v, want it called %q", p, want)
+		}
+	}
+	if s.RestoreRenamed("ghost", t0) == nil {
+		t.Fatal("an unknown id was restored")
+	}
+}
+
+// Only a project that archived itself keeps its tabs, until it's back.
+func TestTabsKept(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("One", "", t0)
+	kept := func() bool { p, _ := s.Get("one"); return p.TabsKept }
+	if ok, err := s.ArchiveIfQuiet("one", 0, t0); !ok || err != nil || !kept() {
+		t.Fatalf("archived itself: %v, %v, kept %v", ok, err, kept())
+	}
+	if err := s.RestoreAt("one", t0); err != nil || kept() {
+		t.Fatalf("restored: %v, kept %v", err, kept())
+	}
+	if ok, err := s.ArchiveIfQuiet("one", t0.Unix(), t0); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := s.ArchiveAt("one", t0); err != nil || kept() {
+		t.Fatalf("archived by hand: %v, kept %v", err, kept())
+	}
+}
+
+// Projects from before activity was kept start their clock at the upgrade.
+func TestStartClocks(t *testing.T) {
+	s, _ := newStore(t)
+	s.Create("Old", "", t0)
+	s.Create("Used", "", t0)
+	s.Create("Gone", "", t0)
+	s.ArchiveAt("gone", t0)
+	s.Touch("used", t0.Add(time.Hour))
+	if err := s.StartClocks(t0.Add(48 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int64{"old": t0.Add(48 * time.Hour).Unix(), "used": t0.Add(time.Hour).Unix(), "gone": 0} {
+		if p, _ := s.Get(id); p.Active != want {
+			t.Errorf("%s is active at %d, want %d", id, p.Active, want)
+		}
 	}
 }
