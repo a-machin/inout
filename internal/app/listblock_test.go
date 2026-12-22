@@ -1035,3 +1035,16 @@ func TestForumRowCallsTheUserYou(t *testing.T) {
 	projects[0].ForumLatest = &protocol.ForumPost{From: "A", Text: "go with 409"}
 	rowWith(t, colRows(colWindow(t, tabs, projects, "p")), "# Forum · you: go with 409")
 }
+
+// The harness's row has the plugins' badges a session's row does.
+func TestHarnessRowShowsPluginBadges(t *testing.T) {
+	tabs, projects := planned()
+	i := tabIndex(tabs, projects[0].Main)
+	tabs[i].Decorations = []protocol.Decoration{{Plugin: decisionsPlugin, Slot: "tab.badge", Text: "◆ 2", Style: "needs-you"}}
+	tabs[i].Attention = []protocol.Attention{{Source: decisionsPlugin, Mark: "◆", Text: "blocked on a decision"}}
+	h := colWindow(t, tabs, projects, "p")
+	r := rowWith(t, colRows(h), projectHarnessName)
+	if !strings.Contains(r.Right, "◆ 2") || strings.Count(r.Right, "◆") != 1 {
+		t.Errorf("the harness row has %q at its right, want one ◆ 2", r.Right)
+	}
+}

@@ -163,9 +163,9 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		Right: m.rowKey(keys.Harness)}
 	if harness != nil {
 		hr.Tab = harness.ID
-		if _, right := stateRight(*harness, now); right != "" {
-			hr.Right = strings.TrimSpace(hr.Right + " " + right)
-		}
+		_, state := stateRight(*harness, now)
+		badges, state := badgesAndState(m, *harness, state)
+		hr.Right = strings.Join(strings.Fields(hr.Right+" "+strings.Join(badges, " ")+" "+state), " ")
 	}
 	rows = append(rows, hr, notesRowOf(m, proj.ID), forumRowOf(m, proj), boardRowOf(m, proj))
 	if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool {
@@ -436,15 +436,8 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	if m.sideViewHidden(t.ID) {
 		parts = append(parts, strings.TrimSpace(sideMark))
 	}
-	for _, d := range m.TabBadges(t.ID) {
-		if s := cleanLine(d.Text); s != "" {
-			parts = append(parts, s)
-			if d.Plugin == decisionsPlugin && strings.HasPrefix(s, "◆") && decisionBlocked(t) {
-				// The count already carries this source's attention mark.
-				state = strings.Replace(state, "◆", "", 1)
-			}
-		}
-	}
+	badges, state := badgesAndState(m, t, state)
+	parts = append(parts, badges...)
 	if state != "" {
 		parts = append(parts, state)
 	}
@@ -452,6 +445,22 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 		parts = append(parts, strconv.Itoa(t.ContextUsed*100/t.ContextWindow)+"%")
 	}
 	return strings.Join(parts, " ")
+}
+
+// badgesAndState is the plugins' badges on tab t as they draw them, and its
+// state without the mark a badge already carries.
+func badgesAndState(m *Model, t protocol.TabInfo, state string) ([]string, string) {
+	var badges []string
+	for _, d := range m.TabBadges(t.ID) {
+		if s := cleanLine(d.Text); s != "" {
+			badges = append(badges, s)
+			if d.Plugin == decisionsPlugin && strings.HasPrefix(s, "◆") && decisionBlocked(t) {
+				// The count already carries this source's attention mark.
+				state = strings.Replace(state, "◆", "", 1)
+			}
+		}
+	}
+	return badges, state
 }
 
 // nesting is how far each of tabs is indented. A session is nested only
