@@ -95,6 +95,7 @@ type forumPostArgs struct {
 	Text    string   `json:"text"`
 	Affects []string `json:"affects"`
 	ReplyTo string   `json:"replyTo"`
+	Project string   `json:"project"` // another project's forum, by id or name
 }
 
 // errNotInProject is why the forum ops refuse a tab at the top level.
@@ -250,28 +251,56 @@ func (s *Server) registerMCPCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		r, err := s.projectCaller("forum-post", caller)
+		r, target, err := s.forumTarget("forum-post", caller, a.Project)
 		if err != nil {
 			return nil, err
+		}
+		if target.Archived && target.ID != r.ProjectID {
+			return nil, fmt.Errorf("%s is archived, so nothing is posted to its forum", target.Name)
 		}
 		from, err := s.forumPoster(caller, r)
 		if err != nil {
 			return nil, err
 		}
+		if target.ID != r.ProjectID {
+			// Someone from outside: the post says where they are from, so
+			// the project's readers can tell it from its own sessions'.
+			if r.Kind == "forum" {
+				return nil, errors.New("the forum tab only posts to its own project's forum")
+			}
+			from.Home = s.homeName(r.ProjectID)
+			// From outside, a post is for the project's main agent and no
+			// one else (it wakes it, and it decides what to do): affects is
+			// main, whether given or not.
+			for _, n := range a.Affects {
+				if n != "main" {
+					return nil, fmt.Errorf("a post to another project's forum is for its main agent only, so affects is main, not %q", n)
+				}
+			}
+			a.Affects = []string{"main"}
+		}
 		if strings.TrimSpace(a.Text) == "" {
 			return nil, errors.New("a post needs text")
 		}
-		posted, err := s.postToForum(r.ProjectID, work.Post{From: from,
+		posted, err := s.postToForum(target.ID, work.Post{From: from,
 			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo})
 		if err != nil {
 			return nil, err
 		}
 		// History only, no toast: whether a post shows one is for the window.
-		s.recordIn(r.ProjectID, protocol.NotifyForum, caller, posted.Kind+": "+firstLineOf(posted.Text), "")
-		if none := namedNobody(projectRecords(s.tabs.List(), r.ProjectID), a.Affects); len(none) > 0 {
+		line := posted.Kind + ": " + firstLineOf(posted.Text)
+		if from.Home != "" {
+			line = "(from " + from.Home + ") " + line
+		}
+		s.recordIn(target.ID, protocol.NotifyForum, caller, line, "")
+		if none := namedNobody(projectRecords(s.tabs.List(), target.ID), a.Affects); len(none) > 0 {
 			// Posted all the same: the poster is told, so a typo ("mian",
 			// "1b") isn't a post nobody is ever woken for.
-			return fmt.Sprintf("%s, but no open session in this project is named %s, so nobody was woken for it", posted.ID, strings.Join(none, " or ")), nil
+			where := "this project"
+			if target.ID != r.ProjectID {
+				where = target.Name
+			}
+			return fmt.Sprintf("%s, but no open session in %s is named %s, so nobody was woken for it", posted.ID, where, strings.Join(none, " or ")), nil
 		}
 		return posted.ID, nil
 	}
@@ -279,17 +308,18 @@ func (s *Server) registerMCPCalls() {
 		var a struct {
 			Since     string `json:"since"`
 			Affecting string `json:"affecting"`
+			Project   string `json:"project"`
 		}
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &a); err != nil {
 				return nil, err
 			}
 		}
-		r, err := s.projectCaller("forum-read", caller)
+		_, target, err := s.forumTarget("forum-read", caller, a.Project)
 		if err != nil {
 			return nil, err
 		}
-		pf, err := s.forumFor(r.ProjectID)
+		pf, err := s.forumFor(target.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -517,6 +547,66 @@ func (s *Server) projectCaller(op, caller string) (store.TabRecord, error) {
 		return store.TabRecord{}, errNotInProject
 	}
 	return r, nil
+}
+
+// forumTarget is the tab caller speaks for (as projectCaller) and the project
+// whose forum an op is about: the one named (by id, or by name ignoring
+// case), else the caller's own. Any tab may name any project, a tab at the
+// top level included; with none named a tab at the top level is refused. A
+// name that is no project is refused, so nothing is made for a typo.
+func (s *Server) forumTarget(op, caller, named string) (store.TabRecord, work.Project, error) {
+	r, err := s.projectCaller(op, caller)
+	if named = strings.TrimSpace(named); named != "" {
+		if _, cerr := s.callerRecord(op, caller); cerr != nil {
+			return store.TabRecord{}, work.Project{}, cerr
+		}
+		if r, err = s.callerRecord(op, s.lookTab(caller)); err != nil {
+			return store.TabRecord{}, work.Project{}, err
+		}
+		p, ok := work.Project{}, false
+		if s.work != nil {
+			if p, ok = s.work.Get(named); !ok {
+				p, ok = s.work.FindByName(named)
+			}
+		}
+		if !ok && r.ProjectID != "" && named == r.ProjectID {
+			// The caller's own project, even if the store doesn't list it.
+			p, ok = work.Project{ID: r.ProjectID, Name: r.ProjectID}, true
+		}
+		if !ok {
+			return store.TabRecord{}, work.Project{}, fmt.Errorf("no project is called %q (projects_list gives the ids and names)", named)
+		}
+		return r, p, nil
+	}
+	if err != nil {
+		if errors.Is(err, errNotInProject) {
+			err = errors.New(errNotInProject.Error() + ", so name the project with project")
+		}
+		return store.TabRecord{}, work.Project{}, err
+	}
+	p, _ := work.Project{}, false
+	if s.work != nil {
+		p, _ = s.work.Get(r.ProjectID)
+	}
+	if p.ID == "" {
+		// A project the store doesn't list (an old one): its forum still works.
+		p = work.Project{ID: r.ProjectID, Name: r.ProjectID}
+	}
+	return r, p, nil
+}
+
+// homeName is the name of project id for a post's "from", or "no project"
+// for a tab at the top level.
+func (s *Server) homeName(id string) string {
+	if id == "" {
+		return "no project"
+	}
+	if s.work != nil {
+		if p, ok := s.work.Get(id); ok && p.Name != "" {
+			return p.Name
+		}
+	}
+	return id
 }
 
 // notTakingInput is why text can't be typed into a tab.
