@@ -473,6 +473,18 @@ func noteWhat(r noteRow) string {
 	return text
 }
 
+// when is row r's time as it shows: how long a waiting row has waited, and
+// the clock on the others.
+func (r noteRow) when(now time.Time) string {
+	switch {
+	case !r.Relative:
+		return noteClock(r.At, now)
+	case r.At == 0: // an older server doesn't say when a plugin called for A
+		return ""
+	}
+	return noteAgo(r.At, now)
+}
+
 // noteAgo is how long before now at was, as the waiting rows say it.
 func noteAgo(at int64, now time.Time) string {
 	d := now.Sub(time.UnixMilli(at))
@@ -523,10 +535,7 @@ func (m *Model) noteLine(r noteRow, inner int, selected bool) string {
 	if r.Heading != "" {
 		return fitStyled(seg(r.Heading, th.Muted, true), inner, bg)
 	}
-	when := noteClock(r.At, m.now())
-	if r.Relative {
-		when = noteAgo(r.At, m.now())
-	}
+	when := r.when(m.now())
 	glyph, text, project := noteParts(r)
 	avail := inner - ansi.StringWidth(glyph+" ") - ansi.StringWidth(when) - 1
 	suffix := ""

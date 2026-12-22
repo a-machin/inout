@@ -162,15 +162,13 @@ func (f *activityFloat) Dims() bool                       { return true }
 // changesUp is whether the Changes page is in the session panel, on top or
 // under a float.
 func (m *Model) changesUp() bool {
-	_, ok := m.bottomFloat().(*changesFloat)
-	return ok
+	return isChanges(m.bottomFloat())
 }
 
 // onChanges is whether the Changes page is what's showing, with no float
 // over it.
 func (m *Model) onChanges() bool {
-	_, ok := m.shell.float.(*changesFloat)
-	return ok
+	return isChanges(m.shell.float)
 }
 func (f *activityFloat) Closed(*Model) {
 	if f.cancel != nil {
@@ -337,7 +335,7 @@ func (m *Model) showEdit(session string, e activity.Event) tea.Cmd {
 	}
 	project := m.allTabs[at].ProjectID
 	m.closeFloats()
-	cmd := m.openChanges(project)
+	cmd := m.goToChanges(project)
 	s := m.shell.float.(*changesFloat).state(m)
 	s.query, s.open, s.pick = "", editKey(e), editKey(e)
 	return cmd
