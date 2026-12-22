@@ -117,6 +117,7 @@ func (m *Model) paletteTyped() {
 
 // historyReconnected asks a new server what an open palette asked the last.
 func (m *Model) historyReconnected() {
+	m.overviewAsks()
 	if m.palette == nil {
 		return
 	}
@@ -140,13 +141,7 @@ func (m *Model) paletteFilter(only string) {
 func (m *Model) paletteFound() []palItem {
 	var out []palItem
 	for i, f := range m.palette.history.found {
-		t := protocol.TabInfo{Name: f.Name, Key: f.Key, Title: f.Title, RoleLabel: f.RoleLabel}
-		label, project := tabLabel(t), "Top level"
-		for _, p := range m.projects {
-			if p.ID == f.ProjectID && f.ProjectID != "" {
-				project = projectShort(p)
-			}
-		}
+		label, project := m.foundLabel(f)
 		state := "closed"
 		if f.Tab != "" {
 			state = "open"
@@ -169,6 +164,17 @@ func (m *Model) paletteFound() []palItem {
 		out = append(out, it)
 	}
 	return out
+}
+
+// foundLabel is what f is called, and the project it's in.
+func (m *Model) foundLabel(f protocol.FoundSession) (label, project string) {
+	label, project = tabLabel(protocol.TabInfo{Name: f.Name, Key: f.Key, Title: f.Title, RoleLabel: f.RoleLabel}), "Top level"
+	for _, p := range m.projects {
+		if p.ID == f.ProjectID && f.ProjectID != "" {
+			project = projectShort(p)
+		}
+	}
+	return label, project
 }
 
 // saidRow draws a found row's second line, what was said with the words

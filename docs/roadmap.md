@@ -50,7 +50,6 @@ Still to do:
 - A session's role and its whole running command. The tab popup had them, and the columns that replaced it don't.
 - An Ask offering a closed session to go to. It can take you to an open tab.
 - An InOut skill for Claude in place of the floatterm one.
-- From the home screen: recent sessions to resume, and the most used keys.
 - From the floatterm: the tab bar along the top of the window, and a size setting for the floats.
 
 ## Stage 1: A terminal worth living in
@@ -228,4 +227,4 @@ The switch over:
 ## After switching over
 
 - *(new)* Not started. Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
-- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Still to do from the home screen: recent sessions to resume, and the most used keys. (Asks have their own list, the prefix then `A`.)
+- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in Asks are along the bottom of the Overview, done on 23 December. The most used keys were left out.

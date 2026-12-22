@@ -117,7 +117,7 @@ func (p *overviewPage) HoverAt(m *Model, x, y int) hoverSpot {
 	}
 	i, ok := p.cardAt(m, x, y)
 	if !ok {
-		return hoverSpot{}
+		return p.pickHover(m, x, y)
 	}
 	if p.onPeek(m, i, x, y) {
 		return hoverSpot{Rect: p.peekRect(m, i)}
