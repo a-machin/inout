@@ -307,8 +307,9 @@ func TestListOpenedSetsRows(t *testing.T) {
 		t.Fatalf("rows %v, want %v", got, want)
 	}
 	details := []string{"file", "web", "pull request"}
+	groups := []string{"files", "urls", "urls"}
 	for i, r := range rows {
-		if r["tab"] != "t1" || r["mark"] != "📌" || r["markStyle"] != "muted" || r["detail"] != details[i] || r["style"] != "" {
+		if r["tab"] != "t1" || r["mark"] != "📌" || r["markStyle"] != "muted" || r["detail"] != details[i] || r["style"] != "" || r["group"] != groups[i] {
 			t.Errorf("row %d %v", i, r)
 		}
 	}
@@ -344,16 +345,16 @@ func TestRowsAreTabScoped(t *testing.T) {
 	}
 }
 
-func TestPKeyPinsToTop(t *testing.T) {
+func TestPinKeyPinsToTop(t *testing.T) {
 	h := startHost(t, t.TempDir(), map[string][]fakeLink{"t1": threeLinks()}, fakeTab{ID: "t1"})
 	rows := h.open("t1")
 	oldest := rows[len(rows)-1]
-	rows = h.choose("t1", oldest["id"].(string), "p")
+	rows = h.choose("t1", oldest["id"].(string), "ctrl+p")
 	if rows[0]["id"] != oldest["id"] || rows[0]["style"] != "accent" || rows[0]["markStyle"] != "" {
 		t.Fatalf("first row after pinning %v", rows[0])
 	}
 	// p again unpins it, back to its place.
-	rows = h.choose("t1", oldest["id"].(string), "p")
+	rows = h.choose("t1", oldest["id"].(string), "ctrl+p")
 	if last := rows[len(rows)-1]; last["id"] != oldest["id"] || last["style"] != "" || last["markStyle"] != "muted" {
 		t.Fatalf("rows after unpinning %v", texts(rows))
 	}
@@ -414,7 +415,7 @@ func TestPinSurvivesRestartAndScrollOut(t *testing.T) {
 	h := startHost(t, data, map[string][]fakeLink{"t1": threeLinks()}, tab)
 	rows := h.open("t1")
 	pr := rows[len(rows)-1]
-	h.choose("t1", pr["id"].(string), "p")
+	h.choose("t1", pr["id"].(string), "ctrl+p")
 	h.shutdown()
 
 	// After a restart the tab has a new id but the same session, and the
@@ -480,7 +481,8 @@ func TestPrefixLKeyDeclared(t *testing.T) {
 	if !found {
 		t.Errorf("no prefix l key, links under Session: %+v", m.Keys)
 	}
-	if len(m.Lists) != 1 || m.Lists[0].ID != listID || m.Lists[0].MarkKey != "p" {
+	if len(m.Lists) != 1 || m.Lists[0].ID != listID || m.Lists[0].MarkKey != "ctrl+p" || !m.Lists[0].Filter ||
+		len(m.Lists[0].Groups) != 2 || m.Lists[0].Groups[0] != (pluginapi.ListGroup{ID: "urls", Label: "URLs"}) || m.Lists[0].Groups[1] != (pluginapi.ListGroup{ID: "files", Label: "Files"}) {
 		t.Errorf("lists %+v", m.Lists)
 	}
 }
@@ -671,7 +673,7 @@ func TestPinnedFileKeptWhenGone(t *testing.T) {
 	dir := folderWith(t, "a/b.go")
 	h := startHost(t, t.TempDir(), map[string][]fakeLink{"t1": {{Text: "a/b.go", Kind: "file", Line: 7, Row: 1}}}, fakeTab{ID: "t1", Cwd: dir})
 	rows := h.open("t1")
-	h.choose("t1", rows[0]["id"].(string), "p")
+	h.choose("t1", rows[0]["id"].(string), "ctrl+p")
 	if err := os.Remove(filepath.Join(dir, "a/b.go")); err != nil {
 		t.Fatal(err)
 	}
@@ -680,7 +682,7 @@ func TestPinnedFileKeptWhenGone(t *testing.T) {
 		t.Fatalf("rows %v, first %v", got, rows)
 	}
 	// p on it unpins it, and then it's gone.
-	if rows = h.choose("t1", rows[0]["id"].(string), "p"); len(rows) != 0 {
+	if rows = h.choose("t1", rows[0]["id"].(string), "ctrl+p"); len(rows) != 0 {
 		t.Fatalf("rows after unpinning %v", texts(rows))
 	}
 }
