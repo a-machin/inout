@@ -144,13 +144,9 @@ func nearest(rows []listRow, i int) int {
 }
 
 // openRow is the place of the open session's row (the forum's, the board's
-// and the notes' too), or Changes' while its page is up, -1 for none. A
-// harness, forum, board or notes A has asked for that isn't here yet counts
-// as open, so its row is highlighted at once.
+// and the notes' too), -1 for none. A harness, forum, board or notes A has
+// asked for that isn't here yet counts as open, so its row is highlighted at once.
 func openRow(m *Model, rows []listRow) int {
-	if m.onChanges() {
-		return slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrChanges })
-	}
 	if project, which, ok := m.fixedComing(); ok {
 		i := slices.IndexFunc(rows, func(r listRow) bool {
 			return fixedRow(r.Kind) == which && m.shell.list.harnessProject(m, r) == project

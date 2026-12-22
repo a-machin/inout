@@ -373,18 +373,9 @@ func (f *changesFloat) size(m *Model) (w, page int) {
 	return max(r.W-2, 1), max(r.H-3, 1)
 }
 
-func (f *changesFloat) Name() string { return string(keys.Changes) }
-func (f *changesFloat) Dims() bool   { return false }
-
-// Rect is the panel sessions are in, frame and all, with the columns and the
-// bottom bar left showing. A column that has slid out stays over the panel, so
-// the page starts where it ends.
-func (f *changesFloat) Rect(m *Model, _, _ Rect) Rect {
-	sh := m.shellLayout()
-	p, col := sh.Term, overRect(sh)
-	x := max(p.X, col.X+col.W)
-	return Rect{X: x, Y: p.Y, W: p.X + p.W - x, H: p.H}
-}
+func (f *changesFloat) Name() string                       { return string(keys.Changes) }
+func (f *changesFloat) Dims() bool                         { return false }
+func (f *changesFloat) Rect(_ *Model, window, _ Rect) Rect { return pageRect(window) }
 
 func (f *changesFloat) Closed(*Model) {
 	if f.cancel != nil {

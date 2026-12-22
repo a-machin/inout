@@ -476,9 +476,6 @@ func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 		return true
 	}
 	if fw, ok := m.shell.float.(FloatWheel); ok {
-		if m.onChanges() && !within(m.slotRect(m.shell.float), msg.X, msg.Y) {
-			return false // a page has no say over the columns beside it
-		}
 		if within(m.slotRect(m.shell.float), msg.X, msg.Y) {
 			switch msg.Button {
 			case tea.MouseWheelDown:
