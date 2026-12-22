@@ -120,7 +120,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.dockKeys() {
 		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
-		} else if ok && m.leavesStripFor(a) {
+		} else if ok && a == keys.FocusDown && m.paneTowards(dirDown) != "" {
 			return m.do(a)
 		} else if k == m.keymap.Prefix() {
 			return m.startPrefix()

@@ -11,7 +11,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -79,20 +78,6 @@ func (m *Model) paneTowards(d dir) string {
 		return ""
 	}
 	return layout.Towards(m.panes(), m.focused, layout.Side(d))
-}
-
-// leavesStripFor reports whether action a, pressed in the strip, goes to a pane
-// rather than to the strip's program: left, right or down, with a pane there.
-func (m *Model) leavesStripFor(a keys.Action) bool {
-	switch a {
-	case keys.FocusLeft:
-		return m.paneTowards(dirLeft) != ""
-	case keys.FocusRight:
-		return m.paneTowards(dirRight) != ""
-	case keys.FocusDown:
-		return m.paneTowards(dirDown) != ""
-	}
-	return false
 }
 
 // pressPane is a press at window cell x, y in a pane without the keys: it

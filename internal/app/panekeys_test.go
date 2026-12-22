@@ -250,8 +250,8 @@ func TestTheNextKeysAreHeldWhenAGotoMovesThem(t *testing.T) {
 	h.wantSent("typing as the keys move")
 }
 
-// ctrl+shift+j goes to the strip and then on to the pane below, and from the
-// strip a move goes to a pane that way rather than to the strip's program.
+// ctrl+shift+j goes to the strip and then on to the pane below, or to the
+// strip's program with none there. Left and right go to a pane that way.
 func TestStripGoesOnToAPane(t *testing.T) {
 	split := func(t *testing.T, side layout.Side) (*harness, string) {
 		h := dockWindow(t)
@@ -276,6 +276,6 @@ func TestStripGoesOnToAPane(t *testing.T) {
 		h.wantSent(key)
 	}
 	h, _ := split(t, layout.SideLeft)
-	h.press("ctrl+shift+l") // nothing that way: the program's, as with no split
-	h.wantSent("with no pane that way", "key:dt")
+	h.press("ctrl+shift+j") // nothing below: the program's, as with no split
+	h.wantSent("with no pane below", "key:dt")
 }
