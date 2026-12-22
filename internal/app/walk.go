@@ -13,9 +13,9 @@ import (
 
 // stop reports whether next and previous stop at row r: one that opens
 // something in the terminal. Headings, the global float's row and a harness
-// with no tab are stepped over.
+// with no tab are stepped over, as is a float's shell.
 func (r listRow) stop() bool {
-	return r.Selectable && r.Kind != lrHeading && r.Kind != lrText && (r.Kind != lrHarness || r.Tab != "")
+	return r.Selectable && !r.Float && r.Kind != lrHeading && r.Kind != lrText && (r.Kind != lrHarness || r.Tab != "")
 }
 
 // stops is the rows of column 2 next and previous go through, less

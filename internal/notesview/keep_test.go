@@ -238,7 +238,8 @@ func TestLinesAddedElsewhereAreKept(t *testing.T) {
 		"with no line break":  {"one", "!", "one\ntwo", "!one\ntwo"},
 		"to an empty file":    {"", "mine", "theirs\n", "mine\ntheirs\n"},
 		"A added there too":   {"one\n", "end", "one\ntwo\n", "one\nmine\ntwo\n"},
-		"with Windows breaks": {"one\r\n", "!", "one\r\ntwo\r\n", "!one\ntwo\n"},
+		"with Windows breaks": {"one\r\n", "!", "one\r\ntwo\r\n", "!one\r\ntwo\r\n"},
+		"Windows, no break":   {"one", "!", "one\r\ntwo", "!one\r\ntwo"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, _, dir := onDisk(t, c.read)

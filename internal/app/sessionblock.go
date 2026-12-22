@@ -277,6 +277,7 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	case actDecisions:
 		// The overlay is about the open session.
 		if m.Selection().Tab == b.tab {
+			m.unpress()
 			return m.openDecisions()
 		}
 		return nil

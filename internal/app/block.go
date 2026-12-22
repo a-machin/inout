@@ -165,6 +165,7 @@ type shellState struct {
 	places     placesState       // the way back from a project's harness, forum or board (places.go)
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
+	pressFrom  BlockID // the block that had the keys before that press
 	over       int     // the column that had slid out after the last Update (columnMoved)
 	focusWas   BlockID // the block that had focus after the last Update (columnMoved)
 	dragX      int     // where the mouse is while something is dragged

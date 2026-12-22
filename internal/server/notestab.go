@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/notesview"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
@@ -58,14 +59,22 @@ var (
 )
 
 // asNotes is rec, a notes tab's record, running this build's notes editor
-// with the theme's colours in its environment. Restore and reload use it too,
-// so a notes tab comes back as the notes.
+// with the theme's colours and the folder of rec's project in its environment.
+// Restore and reload use it too, so a notes tab comes back as the notes.
 func asNotes(rec store.TabRecord) store.TabRecord {
 	rec.Kind, rec.Space, rec.FloatOf = "notes", projectNotesSpace, ""
 	rec.Argv = []string{inoutBin(), "builtin", "notes", "notebook"}
-	rec.Env = theme.Env(theme.Current())
+	rec.Env = append(theme.Env(theme.Current()), notesview.DirEnv+"="+notesDir(rec.ProjectID))
 	rec.Name, rec.Renamed = notesTabName, true
 	return rec
+}
+
+// notesDir is the folder project's notes are in, "" being the top level.
+func notesDir(project string) string {
+	if project == "" {
+		return paths.Harness()
+	}
+	return paths.ProjectDir(project)
 }
 
 // runsNotes reports whether rec's program is the editor of a project's notes:
@@ -114,8 +123,8 @@ func oldNotes(records []store.TabRecord) (all []store.TabRecord, extra []string)
 			continue
 		}
 		has[owner.ProjectID] = true
+		r.ProjectID = owner.ProjectID
 		all[i] = asNotes(r)
-		all[i].ProjectID = owner.ProjectID
 	}
 	return all, extra
 }
@@ -156,11 +165,7 @@ func extraProjects(records []store.TabRecord, extra []string) map[string]extraNo
 // session may type into or close it. The caller makes sure there isn't one
 // already (notesOf).
 func (ts *Tabs) OpenNotes(project string) (*Tab, error) {
-	dir := paths.Harness()
-	if project != "" {
-		dir = paths.ProjectDir(project)
-	}
-	return ts.add(asNotes(store.TabRecord{ID: newID(), ProjectID: project, Cwd: usableDir(dir)}), "", false)
+	return ts.add(asNotes(store.TabRecord{ID: newID(), ProjectID: project, Cwd: usableDir(notesDir(project))}), "", false)
 }
 
 // notesOf is the id of project's notes tab, open or waiting to be brought

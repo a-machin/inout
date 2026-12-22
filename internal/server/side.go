@@ -247,7 +247,14 @@ func (s *Server) setSide(id string, v side.View) (sideOpened, error) {
 	s.sendSideTo(on, id)
 	s.resendTabs()
 	s.sides.save(id)
-	return sideOpened{OnScreen: len(on) > 0, Replaced: was.Title}, nil
+	// A float draws no side view, so one that shows the tab over another
+	// (base is the tab under it) doesn't have it on screen.
+	seen := slices.ContainsFunc(on, func(c *client) bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.base == id
+	})
+	return sideOpened{OnScreen: seen, Replaced: was.Title}, nil
 }
 
 // removeSide takes away tab id's side view as sides.remove does, with its

@@ -375,23 +375,38 @@ func boxed(view string, w, h int) string {
 	return strings.Join(out, "\n")
 }
 
-// floatLayers is layers with the open float drawn over them, what's under
-// dimmed when it asks, then the overlays over that.
+// floatLayers is layers with the open float drawn over them, then the
+// overlays over that. The palette has the float it was opened over drawn under
+// it, so A can see what its actions would act on.
 func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	if f := m.shell.float; f != nil {
-		if f.Dims() {
-			under := lipgloss.NewCanvas(m.w, m.h)
-			under.Compose(lipgloss.NewCompositor(layers...))
-			layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
+		if n := len(m.shell.under); n > 0 && m.paletteUp() {
+			// Drawn as the open float, which is how it finds its tab's screen.
+			under := m.shell.under
+			m.shell.float, m.shell.under = under[n-1], under[:n-1]
+			layers = m.floatLayer(layers, under[n-1])
+			m.shell.float, m.shell.under = f, under
 		}
-		if r := m.slotRect(f); r.W > 0 && r.H > 0 {
-			layers = append(layers, lipgloss.NewLayer(boxed(f.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(1))
-		}
+		layers = m.floatLayer(layers, f)
 	}
 	for _, o := range m.shell.overlays {
 		if r := m.overlayRect(o); r.W > 0 && r.H > 0 {
 			layers = append(layers, lipgloss.NewLayer(boxed(o.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(2))
 		}
+	}
+	return layers
+}
+
+// floatLayer is layers with float f drawn over them, what's under dimmed when
+// it asks.
+func (m *Model) floatLayer(layers []*lipgloss.Layer, f Float) []*lipgloss.Layer {
+	if f.Dims() {
+		under := lipgloss.NewCanvas(m.w, m.h)
+		under.Compose(lipgloss.NewCompositor(layers...))
+		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
+	}
+	if r := m.slotRect(f); r.W > 0 && r.H > 0 {
+		layers = append(layers, lipgloss.NewLayer(boxed(f.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(1))
 	}
 	return layers
 }

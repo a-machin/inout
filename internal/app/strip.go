@@ -272,16 +272,8 @@ func (m *Model) stripBadges() []string {
 }
 
 // waiting is how many tabs are waiting on A: their Claude needs them, or
-// lit the tab up.
-func (m *Model) waiting() int {
-	n := 0
-	for _, tab := range m.allTabs {
-		if tab.NeedsAttention() {
-			n++
-		}
-	}
-	return n
-}
+// lit the tab up, the floats' shells among them.
+func (m *Model) waiting() int { return len(m.waitingOrder()) }
 
 // renamePrefixWidth is where the rename text starts in the strip, for the cursor.
 const renamePrefixWidth = len("Rename ")

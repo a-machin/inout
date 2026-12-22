@@ -927,3 +927,14 @@ func TestOpenScopeOnNoSuchTab(t *testing.T) {
 		t.Errorf("notice %q", h.m.notice)
 	}
 }
+
+// With nothing running in the float's tab yet, esc has nowhere to go but the
+// float: it closes it.
+func TestEscClosesAFloatWhoseTabIsStillToCome(t *testing.T) {
+	h := listWindow(t, "a1")
+	h.m.OpenScope(GlobalFloat, "harness")
+	h.press("esc")
+	if f := h.m.OpenFloatNow(); f != nil || len(h.m.floatHeld) != 0 {
+		t.Fatalf("float %v, holding %d", f, len(h.m.floatHeld))
+	}
+}

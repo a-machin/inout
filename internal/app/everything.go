@@ -338,7 +338,7 @@ func (b *everythingBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			return true, m.openPeek(ids, r.id)
 		}
 		return true, nil
-	case a == keys.RenameTab, a == keys.Archive, a == keys.CloseTab, a == keys.MoveTabEarlier, a == keys.MoveTabLater:
+	case a == keys.RenameTab, a == keys.Archive, a == keys.CloseTab, a == keys.MoveTab, a == keys.MoveTabEarlier, a == keys.MoveTabLater:
 		return true, nil // these are a project's or the open session's, and neither is highlighted
 	case a.TabNumber() > 1 && !slices.ContainsFunc(m.col1AllRows(), func(r col1Row) bool { return r.Num == a.TabNumber() }):
 		return true, nil // no such project
@@ -392,8 +392,12 @@ func (b *everythingBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft || e.Y < 0 || e.Y >= len(rows) || rows[e.Y].kind == evNothing {
 		return nil
 	}
-	b.list.find(b.cursorRows(rows), rows[e.Y].key())
-	return b.open(m, rows[e.Y])
+	r := rows[e.Y]
+	b.list.find(b.cursorRows(rows), r.key())
+	if r.kind == evDecisions || r.kind == evNotes || r.kind == evWaiting && tabIndex(m.FloatingSpaceTabs(), r.id) >= 0 {
+		m.unpress()
+	}
+	return b.open(m, r)
 }
 
 // Hints are the bottom bar's buttons.

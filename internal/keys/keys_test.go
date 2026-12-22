@@ -790,8 +790,9 @@ func TestKeysPageBindings(t *testing.T) {
 }
 
 // The tab bar, Home and the docked panel's actions are gone from what a
-// user can pick, and a settings file that still names them resolves with
-// those names set aside, as any unknown name is.
+// user can pick. A settings file that still names Home's or the panel's, which
+// have nothing in their place, resolves with those names set aside, as any
+// unknown name is.
 func TestOldActionNamesInSettingsAreSetAside(t *testing.T) {
 	for _, a := range All() {
 		if a == "tab-bar" || a == "home" || a == "focus-panel" {
@@ -801,7 +802,7 @@ func TestOldActionNamesInSettingsAreSetAside(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	s := defaults(t)
-	s.Keys = map[string]string{"tab-bar": "ctrl+y", "home": "ctrl+o", "focus-panel": "ctrl+e"}
+	s.Keys = map[string]string{"rail": "ctrl+y", "home": "ctrl+o", "focus-panel": "ctrl+e"}
 	km := Resolve(s).WithPlugins([]PluginKey{})
 	for _, k := range []string{"ctrl+y", "ctrl+o", "ctrl+e"} {
 		if a, ok := km.Direct(k); ok {

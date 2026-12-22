@@ -191,11 +191,15 @@ func (m *Model) shortPaletteKeys() string {
 	return strings.Join(ks, "/")
 }
 
-// openPalette opens the palette in place of any other float; viaColon is
-// set when the : key opened it.
+// openPalette opens the palette over any open float, so an action picked
+// from it follows that float's rules; viaColon is set when the : key opened
+// it.
 func (m *Model) openPalette(viaColon bool) tea.Cmd {
 	m.mode, m.popupShown = modeTab, false
-	cmd := m.OpenFloat(paletteFloat{})
+	if m.paletteUp() {
+		m.CloseFloat()
+	}
+	cmd := m.OpenFloatOver(paletteFloat{})
 	m.startEaseIn()
 	m.palette = &palette{
 		input: NewInput("", m.set.Vim), eased: m.easeStart, command: viaColon,
@@ -647,6 +651,45 @@ func sortByScore(items []palItem) {
 	slices.SortStableFunc(items, func(a, b palItem) int { return b.score - a.score })
 }
 
+// heldRow is the palette's highlighted row, and which palette it was in.
+type heldRow struct {
+	in *palette
+	it palItem
+}
+
+// paletteHeld is the highlighted row as msg arrives, when msg isn't A's own:
+// what they type or click moves the highlight itself.
+func (m *Model) paletteHeld(msg tea.Msg) heldRow {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
+		return heldRow{}
+	}
+	if m.palette == nil {
+		return heldRow{}
+	}
+	res := m.paletteResults()
+	if m.palette.sel < 0 || m.palette.sel >= len(res) {
+		return heldRow{}
+	}
+	return heldRow{m.palette, res[m.palette.sel]}
+}
+
+// paletteKeep puts the highlight back on held's row, wherever the list has it
+// now, or on the best match when it has gone.
+func (m *Model) paletteKeep(held heldRow) {
+	if held.in == nil || held.in != m.palette {
+		return
+	}
+	res, was := m.paletteResults(), held.it
+	at := slices.IndexFunc(res, func(it palItem) bool {
+		return it.kind == was.kind && it.project == was.project && it.tabID == was.tabID && it.action == was.action
+	})
+	if at < 0 {
+		at = m.paletteBest(res)
+	}
+	m.palette.sel = at
+}
+
 // paletteBest is the row to highlight: the best score, the earliest row (so
 // a tab) winning a tie.
 func (m *Model) paletteBest(res []palItem) int {
@@ -847,7 +890,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:
-		if it.arg != "" && it.action == keys.RenameTab {
+		if it.arg != "" && it.action == keys.RenameTab && m.shell.float == nil {
 			if m.focused != "" && !m.staysPut(m.focused) {
 				m.send(protocol.Message{Type: protocol.TypeRename, Tab: m.focused, Name: it.arg})
 			}

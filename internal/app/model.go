@@ -386,6 +386,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clickEndsTyping(click)
 	}
 	was := m.keysNow()
+	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
@@ -410,6 +411,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.sideGone(was)
 	m.columnMoved()
 	m.syncCovered()
+	m.paletteKeep(held)
+	m.followPins()
 	m.scrollPalette()
 	m.syncGutter()
 	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick(), m.spinTick())
@@ -467,6 +470,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		if m.overToast(msg.X, msg.Y) {
 			return nil // the toast takes no wheel, and nothing under it does
+		}
+		if m.overPrefixMenu(msg.X, msg.Y) {
+			return nil
 		}
 		if m.tabFloatWheel(msg) {
 			return nil // a float's, or nowhere under it

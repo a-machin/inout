@@ -669,3 +669,43 @@ func TestShowSaysCoveredUnderSettings(t *testing.T) {
 		t.Fatalf("settings closed: %+v", s)
 	}
 }
+
+// Moving past either end of the settings stays on the end row: the sentence
+// under the rows is read for the selection before it's clamped.
+func TestSettingsMovesPastTheEnds(t *testing.T) {
+	for _, keys := range [][]string{{"k"}, {"up"}, {"ctrl+u"}, {"G", "j"}, {"G", "down"}, {"G", "ctrl+d"}} {
+		h := start(t, testSettings(t), 120, 40, threeTabs)
+		h.press("ctrl+shift+,")
+		h.press(keys...)
+		h.plain()
+		if sel, n := h.m.settingsPage.sel, len(h.m.settingsRows()); sel < 0 || sel >= n {
+			t.Errorf("%v: row %d of %d", keys, sel, n)
+		}
+	}
+}
+
+// A click on the box being typed in leaves what's typed.
+func TestSettingsClickOnTheBoxKeepsItsText(t *testing.T) {
+	h := start(t, testSettings(t), 120, 40, threeTabs)
+	h.m.openSettings()
+	rows := h.m.settingsRows()
+	h.m.settingsPage.sel = slices.IndexFunc(rows, func(r settingRow) bool { return r.key == "shell" })
+	h.m.settingsPage.clamp(len(rows), h.m.settingsShown())
+	h.press("enter")
+	typeText(h, "XYZ")
+	want := h.m.settingsPage.input.Value()
+	_, bx, by := h.m.settingsBox()
+	h.clicked(bx+30, by+1+h.m.settingsPage.sel-h.m.settingsPage.top)
+	if h.m.settingsPage == nil || h.m.settingsPage.input == nil || h.m.settingsPage.input.Value() != want {
+		t.Fatal("the box and its text went")
+	}
+}
+
+func TestSettingsKeyClosesSettings(t *testing.T) {
+	h := start(t, testSettings(t), 120, 40, threeTabs)
+	h.press("ctrl+shift+,")
+	h.press("ctrl+shift+,")
+	if h.m.mode != modeTab || h.m.settingsPage != nil {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+}
