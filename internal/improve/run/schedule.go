@@ -62,6 +62,8 @@ type Seen struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
 	Begun bool   `json:"begun,omitempty"` // its session has started work
+	// Stuck is when the user was told its session hasn't begun.
+	Stuck time.Time `json:"stuck,omitzero"`
 }
 
 // tryAgain is how long after a run that failed the next try comes.

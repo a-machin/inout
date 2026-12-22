@@ -34,7 +34,7 @@ const (
 	// slowStart is how long a session can take to begin before the user is
 	// told to look at it.
 	slowStart = 5 * time.Minute
-	// neverBegan is how long until such a session's run fails.
+	// neverBegan is how long after that such a session's run fails.
 	neverBegan = 24 * time.Hour
 	// unreadLimit is how many looks in a row a run.json can't be read before
 	// the run is let go of. Fewer may be a passing trouble.
@@ -73,7 +73,6 @@ type Runner struct {
 	ticked   time.Time
 	stuck    time.Duration // how long it has been open without beginning
 	unread   int           // looks in a row at a run.json that couldn't be read
-	told     string        // the run whose stuck session the user was told of
 }
 
 // Tick looks at the newest run, tells the user when it has finished or
@@ -98,17 +97,26 @@ func (r *Runner) Tick(ctx context.Context) {
 	if setErr != nil || !set.Improvements.Enabled || !l.due(now, set.Improvements) {
 		return
 	}
+	waits := ""
 	switch l.Current.State {
 	case improve.Digesting, improve.Analysing:
-		return
+		// One started by hand just before the due time isn't late.
+		if Slot(now, set.Improvements).Sub(l.Tried) < tryAgain {
+			return
+		}
+		waits = "Weekly improvements: run " + l.Current.ID + " is still going, so no new run. Look at " + sessionKey(l.Current.ID) +
+			" in the " + ProjectName + " project: it may be waiting for you. Closing its tab gives up on it"
 	case improve.Ready:
+		waits = "Weekly improvements: last week's changes are still waiting, so no new run. " + set.Prefix + " i"
+	}
+	if waits != "" {
 		if slot := Slot(now, set.Improvements); !l.Told.Equal(slot) {
 			l.Told = slot
 			if err := l.save(); err != nil {
 				log.Printf("improve: %v", err)
 				return
 			}
-			r.Notify("Weekly improvements: last week's changes are still waiting, so no new run. " + set.Prefix + " i")
+			r.Notify(waits)
 		}
 		return
 	}
@@ -151,8 +159,8 @@ func (r *Runner) last(now time.Time) (Last, error) {
 	if err == nil {
 		// The clock was ahead when these were written. Left as they are, no
 		// run would be due until it caught up.
-		if l.At.After(now) || l.Tried.After(now) {
-			l.At, l.Tried = earlier(l.At, now), earlier(l.Tried, now)
+		if l.At.After(now) || l.Tried.After(now) || l.Current.Stuck.After(now) {
+			l.At, l.Tried, l.Current.Stuck = earlier(l.At, now), earlier(l.Tried, now), earlier(l.Current.Stuck, now)
 			return l, l.save()
 		}
 		return l, nil
@@ -213,16 +221,22 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 			}
 		}
 		r.watch(run.Session.Tab, tab, l.Current.Begun, now)
+		stuck := l.Current.Stuck
+		if stuck.IsZero() && r.stuck >= slowStart {
+			// Remembered, so that restarting InOut doesn't start the day
+			// again. Saved first, so it's said once.
+			l.Current.Stuck = now
+			if err := l.save(); err != nil {
+				return err
+			}
+			r.Notify("Weekly improvements: its session hasn't begun. It may be asking you to trust its folder, so look at " +
+				run.Session.Key + " in the " + ProjectName + " project")
+		}
 		switch {
 		case r.quiet >= quietLimit:
 			why = "its session did nothing for two hours"
-		case r.stuck >= neverBegan:
+		case !l.Current.Begun && !stuck.IsZero() && now.Sub(stuck) >= neverBegan:
 			why = "its session never began"
-		}
-		if r.stuck >= slowStart && r.told != run.ID {
-			r.told = run.ID
-			r.Notify("Weekly improvements: its session hasn't begun. It may be asking you to trust its folder, so look at " +
-				run.Session.Key + " in the " + ProjectName + " project")
 		}
 	}
 	if why != "" {
@@ -247,6 +261,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		switch {
 		case err != nil && run.State == improve.Applied:
 			log.Printf("improve: %v", err)
+			text = "Weekly improvements: it finished with nothing for you to answer, but InOut couldn't read what it changed"
 		case err != nil:
 			log.Printf("improve: %v", err)
 			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + set.Prefix + " i"

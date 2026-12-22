@@ -684,3 +684,130 @@ func TestAClockThatWasAhead(t *testing.T) {
 		t.Fatal("no run until 2030")
 	}
 }
+
+// restart is the server starting again: only what's on disk is remembered.
+func (w *world) restart() {
+	o := w.Runner
+	w.Runner = &Runner{Now: o.Now, Settings: o.Settings, Open: o.Open, Look: o.Look, Close: o.Close, Notify: o.Notify}
+}
+
+func TestRestartsDontKeepAStuckSessionAlive(t *testing.T) {
+	w := started(t)
+	w.tab = Tab{Open: true, Changed: w.now}
+	for range 2 {
+		w.pass(8 * time.Hour)
+		w.restart()
+		w.now = w.now.Add(16 * time.Hour)
+	}
+	w.tick()
+	if r := w.run("2026-W52"); r.State != improve.Failed || r.Error != "its session never began" {
+		t.Fatalf("%+v", r)
+	}
+	told := 0
+	for _, s := range w.said {
+		if strings.Contains(s, "hasn't begun") && strings.Contains(s, "look at W52 in") {
+			told++
+		}
+	}
+	if told != 1 {
+		t.Fatalf("told %d times: %q", told, w.said)
+	}
+}
+
+func TestARunStillGoingAtTheNextDueTimeIsSaid(t *testing.T) {
+	w := started(t)
+	w.tab = Tab{Open: true, Begun: true, Waiting: true, Changed: w.now}
+	w.now = at(t, "UTC", "2026-12-28 08:59")
+	w.tick()
+	w.lastSaid(1)
+	w.now = at(t, "UTC", "2026-12-28 09:00")
+	w.pass(time.Hour)
+	if got := w.lastSaid(2); !strings.Contains(got, "2026-W52 is still going") || !strings.Contains(got, "W52 in the Weekly improvements project") {
+		t.Fatal(got)
+	}
+	w.now = at(t, "UTC", "2027-01-04 09:00")
+	w.pass(time.Hour)
+	w.lastSaid(3)
+	if len(w.opened) != 1 {
+		t.Fatalf("opened %d", len(w.opened))
+	}
+}
+
+func TestARunStartedJustBeforeADueTimeIsntCalledLate(t *testing.T) {
+	w := newWorld(t)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-21 08:00")
+	if _, err := w.Start(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	w.tab.Waiting = true
+	w.pass(2 * time.Hour)
+	w.lastSaid(1)
+}
+
+func TestNothingToChangeIsSaidEvenWhenItCantBeCounted(t *testing.T) {
+	w := started(t)
+	put(t, filepath.Join(paths.ImprovementRun("2026-W52"), "summary.md"), "## Highlights\n- quiet week\n\n## Changes\n")
+	if _, err := Ready(context.Background(), "2026-W52", w.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(paths.Instructions()); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	if got := w.lastSaid(2); !strings.Contains(got, "finished") || strings.Contains(got, "ready to review") {
+		t.Fatal(got)
+	}
+}
+
+func TestALateFinishGoesByTheRunBeingFollowed(t *testing.T) {
+	w := newWorld(t)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-17 09:00")
+	first, err := w.Start(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(paths.ImprovementRun(first), "summary.md"), "## Highlights\n- quiet week\n\n## Changes\n")
+	if _, err := Ready(context.Background(), first, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-25 09:00") // the clock is a week ahead
+	second, err := w.Start(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.now = at(t, "UTC", "2026-12-18 09:00")
+	w.tab.Working = false
+	w.pass(125 * time.Minute)
+	if s := w.run(second).State; s != improve.Failed {
+		t.Fatal(s)
+	}
+	propose(t, second)
+	if _, err := Ready(context.Background(), second, w.now); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheNextDateSaidSkipsACoveredDueTime(t *testing.T) {
+	w := newWorld(t)
+	w.tick()
+	w.now = at(t, "UTC", "2026-12-20 20:00") // Sunday night
+	id, err := w.Start(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"), "## Highlights\n- quiet week\n\n## Changes\n")
+	if _, err := Ready(context.Background(), id, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.tick()
+	if _, err := w.Start(context.Background(), false); err == nil || !strings.Contains(err.Error(), "Monday 28 December") {
+		t.Fatal(err)
+	}
+	s, err := ReadStatus(context.Background(), w.now, w.set.Improvements)
+	if err != nil || s.Next == nil || !s.Next.Equal(at(t, "UTC", "2026-12-28 09:00")) {
+		t.Fatalf("%v %v", s.Next, err)
+	}
+}
