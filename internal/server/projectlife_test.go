@@ -567,6 +567,26 @@ func TestARepoHomeNeverArchivesItself(t *testing.T) {
 	}
 }
 
+// The project InOut makes for the weekly runs is kept with nothing in the
+// settings about it: A may review a run days after its session finished.
+func TestTheWeeklyProjectNeverArchivesItself(t *testing.T) {
+	srv, ts, ids, _, at, other := lifeServer(t, "w")
+	weekly, err := srv.work.Create("Weekly improvements", "", lifeBase.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["w"], weekly.ID, "builder", "run", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	quietFor(at, 25*time.Hour)
+	srv.autoArchive(srv.now())
+	if storedProject(t, srv, weekly.ID).Archived {
+		t.Fatal("the weekly project archived itself")
+	}
+	if !storedProject(t, srv, other.ID).Archived {
+		t.Fatal("the ordinary project didn't archive itself")
+	}
+}
+
 // A window in a project keeps it, with nothing open in it too.
 func TestAutoArchiveSkipsProjectAWindowIsIn(t *testing.T) {
 	srv, _, _, _, at, p := lifeServer(t)
