@@ -220,6 +220,7 @@ func (s *Server) registerMCPCalls() {
 		}
 		if a.Name != nil {
 			s.tabs.Rename(a.ID, claude.OneLine(*a.Name))
+			s.acted(caller, a.ID, "renamed", "")
 		}
 		if a.Group != nil {
 			group := claude.OneLine(*a.Group)
@@ -231,24 +232,45 @@ func (s *Server) registerMCPCalls() {
 			if !s.tabs.updateReturning(a.ID, set) {
 				s.tabs.update(a.ID, set)
 			}
+			s.acted(caller, a.ID, "grouped", "")
 		}
 		if a.Position > 0 {
 			s.tabs.Move(a.ID, a.Position-1)
+			s.acted(caller, a.ID, "moved", "")
 		}
 		return "ok", nil
 	}
 	s.calls["close-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
-			ID string `json:"id"`
+			ID        string `json:"id"`
+			Confirmed string `json:"confirmed"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		if _, err := s.touch("close-tab", caller, a.ID); err != nil {
+		return s.closeFor(caller, a.ID, a.Confirmed)
+	}
+	s.calls["flag-tab"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a struct {
+			ID   string `json:"id"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		s.tabs.CloseFor(a.ID, s.closedBy(caller))
-		return "ok", nil
+		line := claude.OneLine(a.Text)
+		if line == "" {
+			return nil, errors.New("give a line")
+		}
+		if _, err := s.touch("flag-tab", caller, a.ID); err != nil {
+			return nil, err
+		}
+		said, err := s.look(a.ID, line)
+		if err != nil {
+			return nil, err
+		}
+		s.acted(caller, a.ID, "flagged", "")
+		return said, nil
 	}
 	s.calls["read-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -380,11 +402,8 @@ func (s *Server) registerMCPCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		if _, err := s.touch("send-tab", caller, a.ID); err != nil {
+		if err := s.typeFor(caller, a.ID, a.Text, a.Enter); err != nil {
 			return nil, err
-		}
-		if !s.typeInto(a.ID, a.Text, a.Enter) {
-			return nil, errors.New(notTakingInput)
 		}
 		return "ok", nil
 	}
@@ -645,19 +664,22 @@ const notTakingInput = "the tab isn't taking input"
 // the tab's input queue so it lands in order with A's keys. It reports
 // false when the tab isn't taking input.
 func (s *Server) typeInto(id, text string, enter bool) bool {
-	return s.input(id, "text from Claude", func(in *tabInput) {
-		in.withTerm(s, func(tm *term.Term) {
-			// Left there without enter, it's something not sent, as if A had typed it.
-			if text != "" || enter {
-				s.drafting(id, !enter)
-			}
-			if text != "" {
-				tm.Paste(text)
-			}
-			if enter {
-				tm.SendKey(uv.Key{Code: uv.KeyEnter})
-			}
-		})
+	return s.input(id, "text from Claude", func(in *tabInput) { in.typeText(s, text, enter) })
+}
+
+// typeText is typeInto on the tab's input goroutine.
+func (in *tabInput) typeText(s *Server, text string, enter bool) {
+	in.withTerm(s, func(tm *term.Term) {
+		// Left there without enter, it's something not sent, as if A had typed it.
+		if text != "" || enter {
+			s.drafting(in.id, !enter)
+		}
+		if text != "" {
+			tm.Paste(text)
+		}
+		if enter {
+			tm.SendKey(uv.Key{Code: uv.KeyEnter})
+		}
 	})
 }
 
@@ -827,7 +849,7 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 	r := tab.Record
 	l := listedTab{ID: r.ID, Name: r.Name, Emoji: r.Emoji, Project: r.ProjectID, Repo: r.Repo,
 		Role: r.Role, Key: r.Key, Title: r.Title,
-		Parent: r.Parent, Group: r.Group, OpenedByMe: mayTouch("close-tab", caller, r, nil) == nil,
+		Parent: r.Parent, Group: r.Group, OpenedByMe: openedBy(caller, r),
 		IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
 	if r.ProjectID != "" {
 		l.Main = mainOf(r.ProjectID)

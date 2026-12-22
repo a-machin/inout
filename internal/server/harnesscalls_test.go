@@ -828,7 +828,7 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 		{"project-create", ids["builder"], map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
 		{"project-create", ids["main"], map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
 		{"project-create", float.Record.ID, map[string]any{"name": "x", "shape": "planned"}, "only the harness can make a project"},
-		{"move-tab", ids["main"], map[string]any{"id": ids["builder"], "project": ""}, "only the harness can move a tab"},
+		{"move-tab", ids["builder"], map[string]any{"id": ids["builder"], "project": ""}, "only the harness or a main agent can move a tab"},
 		{"roles-list", ids["builder"], nil, "only the harness can list roles"},
 		{"role-write", ids["main"], map[string]any{"name": "x", "content": "x"}, "only the harness can write a role"},
 		{"harness-history", ids["builder"], map[string]any{"query": "x"}, "only the harness can search its history"},

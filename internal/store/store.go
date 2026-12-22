@@ -95,6 +95,9 @@ type TabRecord struct {
 	// It is saved so a server swap doesn't forget it, and a card or a wake
 	// isn't pasted after it.
 	Draft bool `json:"draft,omitempty"`
+	// Acted is the last thing a main agent did to the tab without having
+	// opened it, nil for nothing. It is replaced, never changed.
+	Acted *protocol.Acted `json:"acted,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`
