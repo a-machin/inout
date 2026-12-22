@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,6 +175,81 @@ func TestOwnNumberLeavesTheStrip(t *testing.T) {
 	h.press("ctrl+shift+j", "ctrl+b", "2") // a1 is second
 	if h.m.focused != "a1" || h.m.dock.in {
 		t.Fatalf("on %s, in the strip %v", h.m.focused, h.m.dock.in)
+	}
+}
+
+// With no summary, Catch me up shows what was last asked, as the Session
+// block does.
+func TestCatchUpShowsTheLastPrompt(t *testing.T) {
+	h := col1Window(t, overviewProjects, blockedTabs(), "o")
+	if got := h.m.catchupLine(protocol.TabInfo{State: "done", LastPrompt: "tidy the docs"}); got != "\"tidy the docs\"" {
+		t.Errorf("line %q", got)
+	}
+	if got := h.m.catchupLine(protocol.TabInfo{State: "done"}); got != "No summary yet" {
+		t.Errorf("line %q", got)
+	}
+}
+
+// Changes opened from Catch me up closes back to it, on the same row, and
+// closing that leaves nothing up.
+func TestChangesClosesBackToCatchUp(t *testing.T) {
+	h := col1Window(t, overviewProjects, blockedTabs(), "o")
+	h.press("ctrl+b", "y", "j")
+	page := h.m.shell.float
+	loadActivity(h, h.press("c"))
+	if !h.m.changesUp() {
+		t.Fatal("c didn't open Changes")
+	}
+	h.press("esc")
+	if h.m.shell.float != page || len(h.m.shell.under) != 0 {
+		t.Fatalf("esc went to %T over %d", h.m.shell.float, len(h.m.shell.under))
+	}
+	h.press("esc")
+	if h.m.shell.float != nil {
+		t.Fatalf("%T is still up", h.m.shell.float)
+	}
+}
+
+// A flag goes out as its session opens; the Session block keeps what it said
+// until something is typed there.
+func TestSessionBlockKeepsTheFlagUntilTyping(t *testing.T) {
+	flagged := []protocol.TabInfo{{ID: "a", Name: "one", Kind: "claude", Running: true, ProjectID: "p", State: "done", Look: "can't find the tag"}}
+	h := col1Window(t, overviewProjects, flagged, "a")
+	seen := slices.Clone(flagged)
+	seen[0].Look = ""
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: seen, Projects: overviewProjects, Project: "p", Focused: "a"})
+	flag := func() string { return h.m.factsOf(h.m.allTabs[0]).Tab.Look }
+	if flag() != "can't find the tag" {
+		t.Fatalf("the block says %q", flag())
+	}
+	h.press("x")
+	if flag() != "" {
+		t.Fatalf("still %q after typing", flag())
+	}
+}
+
+// The Session block is one height whatever the session, so the rows of the
+// list above it stay put; it grows for what it cuts while it has the keys.
+func TestSessionBlockIsOneHeight(t *testing.T) {
+	long := &protocol.SessionRecord{Summary: strings.Repeat("a long summary of the work ", 12), Now: strings.Repeat("doing one thing then the next ", 8), PlanDone: 1, PlanTotal: 8}
+	for _, s := range []string{"done", "active", "todo", "todo", "todo", "todo", "todo", "todo"} {
+		long.Plan = append(long.Plan, protocol.PlanStep{Text: "a step", Status: s})
+	}
+	tabs := []protocol.TabInfo{
+		{ID: "a", Name: "one", Kind: "claude", Running: true, ProjectID: "p", Order: 1},
+		{ID: "b", Name: "two", Kind: "claude", Running: true, ProjectID: "p", Order: 2, State: "working", Record: long, AgentNotes: []string{"a note", "another", "a third", "a fourth", "a fifth"}},
+	}
+	rows := func(open string, on BlockID) int {
+		h := col1Window(t, overviewProjects, tabs, open)
+		h.m.shell.focus = on
+		return h.m.blockAt(BlockSession).Rows(h.m, 35, 48)
+	}
+	short, tall := rows("a", BlockTerminal), rows("b", BlockTerminal)
+	if short != tall {
+		t.Errorf("%d rows, then %d", short, tall)
+	}
+	if grown := rows("b", BlockSession); grown <= tall {
+		t.Errorf("%d rows with the keys, %d without", grown, tall)
 	}
 }
 

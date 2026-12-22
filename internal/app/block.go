@@ -164,6 +164,7 @@ type shellState struct {
 	overlays   []Overlay         // over everything, drawn in order; never take keys
 	lastTab    map[string]string // each project's last open session, by project id ("" top level)
 	places     placesState       // the way back from a project's harness, forum or board (places.go)
+	flags      map[string]string // what each tab's flag said, once it has gone out and until A types there
 	visits     projectVisits     // the projects the window was in before this one (lastproject.go)
 	view       viewState         // the project column 2 stays on with its repo's main agent open (repocolumn.go)
 	repoAsk    repoAsk           // the repo's main agent asked for that hasn't come

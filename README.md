@@ -132,7 +132,7 @@ The prefix then `w` (or "Session overview" in the palette, or the Overview row a
 
 ### Catch me up
 
-The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, one line each, under a line saying where to start. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
+The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, one line each, under a line saying where to start. A session with no summary shows the last thing you typed there, in quotes. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
 
 ### Sessions and attention
 
@@ -200,6 +200,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `,` | Settings: change `settings.json` from inside InOut |
 | `d` | Detach (leave the window, tabs keep running) |
 | `Q` | Quit InOut (closes every tab, asks first) |
+| `I` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
 
 #### Project
 
@@ -248,7 +249,6 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `z` | Zoom |
-| `I` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
 
 #### Plugins
 
@@ -394,7 +394,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 
-The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
+The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 

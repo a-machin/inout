@@ -54,6 +54,7 @@ type changesState struct {
 // changesFloat is the page in the float slot.
 type changesFloat struct {
 	project     string
+	from        *catchupPage // the page it was opened from, which esc goes back to
 	cancel      context.CancelFunc
 	busy        bool
 	unavailable bool
@@ -488,7 +489,11 @@ func (f *changesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	at := f.picked(m, shown)
 	switch key {
 	case "esc", "q":
-		return true, m.CloseFloat()
+		cmd := m.CloseFloat()
+		if f.from != nil {
+			cmd = tea.Batch(cmd, m.OpenFloat(f.from))
+		}
+		return true, cmd
 	case "enter":
 		f.toggle(m)
 		return true, nil
