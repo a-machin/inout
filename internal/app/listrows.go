@@ -754,6 +754,8 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 				if t.Since != 0 {
 					r.Right = time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
 				}
+			case g.id == "waiting" && waitingSince(t) != 0:
+				r.Right = workingFor(now.Sub(time.Unix(waitingSince(t), 0)))
 			case t.Since != 0:
 				r.Right = workingFor(now.Sub(time.Unix(t.Since, 0)))
 			}

@@ -893,8 +893,7 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	case palNotes:
 		return m.GoToFixed(it.project, "notes")
 	case palChanges:
-		cmd := m.SelectProject(it.project)
-		return tea.Batch(cmd, m.openChanges(it.project))
+		return m.goToChanges(it.project)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

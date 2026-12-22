@@ -100,11 +100,3 @@ func waitingCount(icon, topbar string) int {
 	n, _ := strconv.Atoi(found[1])
 	return n
 }
-
-// countTitle is a tab's title with how many wait in it, when any do.
-func countTitle(title string, n int) string {
-	if n == 0 {
-		return title
-	}
-	return title + " " + strconv.Itoa(n)
-}

@@ -538,15 +538,43 @@ func waitingIDs(tabs, floats []*protocol.TabInfo, stands func(protocol.TabInfo) 
 }
 
 // waitingSince is when tab t started waiting on A: when its Claude asked,
-// or when it lit the tab up, whichever came first.
+// when it lit the tab up or when a plugin called for A, whichever came first.
+// 0 is a time nobody gave.
 func waitingSince(t protocol.TabInfo) int64 {
-	switch {
-	case t.State != "needs_you":
-		return t.LookAt
-	case t.Look != "" && t.LookAt < t.Since:
-		return t.LookAt
+	var first int64
+	sooner := func(at int64) {
+		if at > 0 && (first == 0 || at < first) {
+			first = at
+		}
 	}
-	return t.Since
+	if t.State == "needs_you" {
+		sooner(t.Since)
+	}
+	if t.Look != "" {
+		sooner(t.LookAt)
+	}
+	for _, a := range t.Attention {
+		sooner(a.At)
+	}
+	return first
+}
+
+// waitingFor is what tab t waits on A for, in one line: what its Claude asks,
+// what it flagged, or what a plugin says ("blocked on a decision"). "" when
+// it waits for nothing.
+func waitingFor(t protocol.TabInfo) string {
+	_, called := pluginCall(t)
+	return cmp.Or(cleanWhole(t.NeedsYou), cleanWhole(t.Look), cleanWhole(called))
+}
+
+// pluginCall is the first plugin's call for A on t: its mark and its line.
+func pluginCall(t protocol.TabInfo) (mark, text string) {
+	for _, a := range t.Attention {
+		if a.Source != "agent" && a.Text != "" {
+			return a.Mark, a.Text
+		}
+	}
+	return "", ""
 }
 
 // toastLook is what a toast of kind t says: the glyph and its colour, the

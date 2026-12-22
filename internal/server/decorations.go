@@ -435,33 +435,40 @@ func (s *Server) setDecoration(tab string, d protocol.Decoration) bool {
 	return true
 }
 
+// pluginCall is one plugin's call for A on a tab.
+type pluginCall struct {
+	text, mark string
+	at         time.Time // when it began
+}
+
 // setAttention sets plugin's attention on tab to text, or clears it for "",
 // and reports whether that changed anything. s.plugMu must be held.
 func (s *Server) setAttention(tab, plugin, text, mark string) bool {
 	by := s.attention[tab]
 	old, had := by[plugin]
-	text = mark + "\x00" + text // kept together, so a new mark counts as a change
-	if text == mark+"\x00" {
-		text = ""
-	}
 	if text == "" {
 		if !had {
 			return false
 		}
 		delete(by, plugin)
+		s.callTimes.end(tab, plugin)
 		if len(by) == 0 {
 			delete(s.attention, tab)
 		}
 		return true
 	}
-	if had && old == text {
+	if had && old.text == text && old.mark == mark {
 		return false
 	}
 	if by == nil {
-		by = map[string]string{}
+		by = map[string]pluginCall{}
 		s.attention[tab] = by
 	}
-	by[plugin] = text
+	at := old.at // new wording is the same wait
+	if !had {
+		at = s.callTimes.begin(tab, plugin)
+	}
+	by[plugin] = pluginCall{text: text, mark: mark, at: at}
 	return true
 }
 
@@ -485,8 +492,7 @@ func (s *Server) pluginAttention() map[string][]protocol.Attention {
 	for tab, by := range s.attention {
 		for _, id := range order {
 			if kept, ok := by[id]; ok {
-				mark, text, _ := strings.Cut(kept, "\x00")
-				out[tab] = append(out[tab], protocol.Attention{Source: id, Text: text, Mark: mark})
+				out[tab] = append(out[tab], protocol.Attention{Source: id, Text: kept.text, Mark: kept.mark, At: kept.at.Unix()})
 			}
 		}
 	}
@@ -532,6 +538,8 @@ func (s *Server) tabDecorations() map[string][]protocol.Decoration {
 func (s *Server) pluginGone(id string) {
 	s.listsGone(id)
 	s.plugMu.Lock()
+	s.callTimes.until[id] = time.Now().Add(callsAgainWithin) // it may be back
+	s.dropOldCallsLater()
 	cleared := false
 	for tab, by := range s.attention {
 		if _, ok := by[id]; ok {
@@ -574,6 +582,7 @@ func (s *Server) tabGone(id string) {
 	s.plugMu.Lock()
 	delete(s.decorations, id)
 	delete(s.attention, id)
+	s.callTimes.end(id, "")
 	pop := s.popups[s.popupOn[id]]
 	if pop != nil {
 		delete(s.popups, pop.id)
