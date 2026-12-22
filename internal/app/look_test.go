@@ -157,13 +157,14 @@ func TestLookMain(t *testing.T) {
 	buf = screenOfView(h)
 	wantCell(t, buf, "the unfocused frame's corner", 0, 0, pink, nil)
 	h.press("ctrl+b", "3")
+	h.m.shell.focus = BlockList // the key takes the keys to the session
 	wantCell(t, screenOfView(h), "the other repo's frame", 0, 0, blue, nil)
 }
 
 func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	h := lookHarness(t)
-	h.m.shell.focus = BlockList // a terminal-only window, where no key can put it
 	h.press("ctrl+b", "3")
+	h.m.shell.focus = BlockList // the key takes the keys to the session
 	buf := screenOfView(h)
 	wantCell(t, buf, "the frame", 0, 0, lipgloss.Color("#7dcfff"), nil)
 	if _, y := at(t, h, "Top level › 日本語のメモ"); y != 0 {
@@ -171,8 +172,8 @@ func TestLookFrameFollowsTheFocusedTab(t *testing.T) {
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(lookTabs),
 		protocol.TabInfo{ID: "x", Name: "new", Kind: "shell", Cwd: "/tmp", Order: 9})})
-	h.m.shell.focus = BlockList // the server's message put it back in the terminal
 	h.press("ctrl+b", "5")
+	h.m.shell.focus = BlockList // the key takes the keys to the session
 	wantCell(t, screenOfView(h), "a tab with no repo yet", 0, 0, theme.Default().Muted, nil)
 }
 

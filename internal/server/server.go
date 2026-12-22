@@ -391,7 +391,8 @@ type Server struct {
 	// plugin or a Term.
 	plugMu      sync.Mutex
 	decorations map[string]map[string]map[string]protocol.Decoration
-	attention   map[string]map[string]string // tab, then plugin id, to the line it set
+	attention   map[string]map[string]pluginCall // by tab, then plugin id
+	callTimes   callTimes
 	popups      map[string]*popup
 	popupOn     map[string]string
 	typingSeq   uint64 // the last typing popup's place in the order they were asked
@@ -549,7 +550,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		focusSent:      map[*client]string{},
 		floatClaudes:   map[string]string{},
 		decorations:    map[string]map[string]map[string]protocol.Decoration{},
-		attention:      map[string]map[string]string{},
+		attention:      map[string]map[string]pluginCall{},
+		callTimes:      loadCallTimes(),
 		popups:         map[string]*popup{},
 		popupOn:        map[string]string{},
 		lists:          map[string]*listRows{},
@@ -619,6 +621,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerRepoCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
+	s.dropOldCallsLater()
 	return s
 }
 

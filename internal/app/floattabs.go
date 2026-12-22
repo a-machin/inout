@@ -20,6 +20,7 @@ type floatRow struct {
 	// the heading's; Hint a permanent tab's key as it's drawn ("^⇧s").
 	Mark, Title, Hint string
 	Waiting           bool // draws Mark in purple
+	Count             int  // how many wait in it, after its name, which is cut to fit it
 	New               bool // the + New shell row: the last one, with nothing else set
 }
 
@@ -117,7 +118,12 @@ func (m *Model) drawFloatRow(r floatRow, showing bool, w int) string {
 	if r.Hint != "" {
 		right = muted.Render(" " + r.Hint + " ")
 	}
-	left = fitStyled(left+text.Render(" "+cleanLine(r.Title)), w-ansi.StringWidth(right), base)
+	title, count := cleanLine(r.Title), ""
+	if r.Count > 0 {
+		count = " " + strconv.Itoa(r.Count)
+	}
+	room := w - ansi.StringWidth(left+" "+count+right)
+	left = fitStyled(left+text.Render(" "+ansi.Truncate(title, room, "…")+count), w-ansi.StringWidth(right), base)
 	return fitStyled(left+right, w, base)
 }
 

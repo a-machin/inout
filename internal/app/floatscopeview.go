@@ -58,10 +58,10 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		}
 		switch {
 		case t.Count != nil:
-			r.Title = countTitle(t.Title, t.Count(m))
+			r.Count = t.Count(m)
 		case t.plugin != "":
-			n := waitingCount(t.Mark, m.PluginTopbar(t.plugin))
-			r.Title, r.Waiting = countTitle(t.Title, n), r.Waiting || n > 0
+			r.Count = waitingCount(t.Mark, m.PluginTopbar(t.plugin))
+			r.Waiting = r.Waiting || r.Count > 0
 		}
 		rows = append(rows, r)
 	}

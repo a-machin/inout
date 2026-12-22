@@ -530,7 +530,8 @@ func (b *listBlock) behind(m *Model) bool {
 // the board or the notes (the server opens the last three when they have no tab
 // yet). Column 2 goes on listing what it lists, so going through Everything's
 // lists doesn't end them at a harness. Any other row opens nothing: j/k never
-// opens a float.
+// opens a float or a page, Changes included, as that would take the keys and
+// leave A unable to go on past it.
 func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 	r, _ := b.row(rows)
 	switch r.Kind {
@@ -544,8 +545,6 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 		return m.showFixed(m.viewed(), "board")
 	case lrNotes:
 		return m.showFixed(m.viewed(), "notes")
-	case lrChanges:
-		return m.openActivity(keys.Changes)
 	case lrSession:
 		return m.SelectTab(r.Tab)
 	}
