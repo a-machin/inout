@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/app"
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -133,9 +134,7 @@ func TestStartMainTwiceAtOnceStartsOne(t *testing.T) {
 }
 
 // A record kept as a shell that names the conversation to resume comes back in
-// it all the same, as Claude in its role. That's how one ended with /exit is to
-// be kept (the tab-recovery branch): until then /exit leaves nothing to resume,
-// and it starts afresh.
+// it all the same, as Claude in its role.
 func TestStartMainResumesARecordKeptAsAShell(t *testing.T) {
 	srv, ts, p := restartServer(t)
 	was := exitedHarness(t, srv, ts, p)
@@ -172,7 +171,7 @@ func TestStartMainWithNothingToResumeStartsAfresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.update(got.Tab.Record.ID, func(r *store.TabRecord) bool {
-		r.Kind, r.ClaudeSession, r.Resume, r.Claude, r.Cwd = "shell", "", "", nil, dir // as /exit leaves it
+		r.Kind, r.ClaudeSession, r.Resume, r.Claude, r.Cwd = "shell", "", "", nil, dir
 		return true
 	})
 	ts.Close(got.Tab.Record.ID)
@@ -385,5 +384,30 @@ func TestAResumedRepoAgentsMemoryIsTidied(t *testing.T) {
 	must(t, err)
 	if got := string(b); strings.Contains(got, "old") || !strings.Contains(got, "keep") {
 		t.Errorf("its memory is\n%s", got)
+	}
+}
+
+// One ended with /exit comes back in its conversation, from what Claude's own
+// events leave in the tab history.
+func TestStartMainAfterExit(t *testing.T) {
+	srv, ts, p := restartServer(t)
+	pr, _ := srv.work.Get(p)
+	id, err := srv.ensureMain(pr, settings.StandingProject{})
+	must(t, err)
+	was := ts.Get(id).Record
+	eventually(t, 5*time.Second, "its program", func() bool { return ts.Get(id).Term.ProgramPID() > 0 })
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: was.ClaudeSession, Cwd: was.Cwd})
+	transcripts(t, ts, was.ClaudeSession)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionEnd", SessionID: was.ClaudeSession, Reason: "prompt_input_exit"})
+	syscall.Kill(-pid, syscall.SIGKILL)
+	eventually(t, 10*time.Second, "the harness to go", func() bool { return ts.Get(id) == nil })
+	if c := ts.ClosedTabs(); len(c) != 1 || !strings.HasPrefix(c[0].Reason, "Claude ended (/exit)") {
+		t.Fatalf("tab history %+v", c)
+	}
+	back, err := srv.startMain(p, "")
+	must(t, err)
+	if r := ts.Get(back).Record; r.Kind != "claude" || r.ClaudeSession != was.ClaudeSession || r.Role != was.Role || r.Key != "main" || !slices.Contains(r.Argv, "--resume") {
+		t.Errorf("it came back as %+v", r)
 	}
 }
