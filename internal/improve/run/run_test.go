@@ -592,8 +592,20 @@ func TestASessionThatNeverBegins(t *testing.T) {
 	}
 	// A day on it's given up, so it can't hold up later weeks.
 	w.pass(2 * time.Hour)
-	if r := w.run("2026-W52"); r.State != improve.Failed || !strings.Contains(r.Error, "never began") || len(w.opened) != 2 {
-		t.Fatalf("%+v, %d opened", r, len(w.opened))
+	if r := w.run("2026-W52"); r.State != improve.Failed || !strings.Contains(r.Error, "never began") {
+		t.Fatalf("%+v", r)
+	}
+	// The next try is a day after that, as it says.
+	if got := w.lastSaid(3); !strings.Contains(got, "tries again tomorrow") || len(w.opened) != 1 {
+		t.Fatalf("%q, %d opened", got, len(w.opened))
+	}
+	w.pass(22 * time.Hour)
+	if len(w.opened) != 1 {
+		t.Fatal("tried again the same day")
+	}
+	w.pass(2 * time.Hour)
+	if len(w.opened) != 2 {
+		t.Fatalf("%d opened", len(w.opened))
 	}
 }
 
@@ -640,7 +652,7 @@ func TestAFailedRunIsReplacedByTheNext(t *testing.T) {
 	propose(t, "2026-W52")
 	w.tab.Working = false
 	w.pass(3 * time.Hour)
-	w.now = at(t, "UTC", "2026-12-22 09:00")
+	w.now = at(t, "UTC", "2026-12-22 12:00")
 	w.tick()
 	if len(w.opened) != 2 {
 		t.Fatalf("%q", w.said)

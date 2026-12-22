@@ -34,7 +34,7 @@ Not goals: changing real files (the Improvements tab does that), side by side, d
  "tried": "...", "told": "...", "project": "weekly-improvements"}
 ```
 
-`id` and `at` are the last run that became ready, `at` being when it started. `current` is the newest run and the last state the server saw it in. `tried` is when a run was last started. `told` is the due time Ash was last told a run is waiting for. When the file doesn't exist, the server writes `at` as now with no `id`, so the first run is the next Monday, not the moment a build is installed.
+`id` and `at` are the last run that became ready, `at` being when it started. `current` is the newest run and the last state the server saw it in. `tried` is when a run was last started, or when it failed if it did, so the next try is always a day after Ash was told. `told` is the due time Ash was last told a run is waiting for. When the file doesn't exist, the server writes `at` as now with no `id`, so the first run is the next Monday, not the moment a build is installed.
 
 ### Each minute
 

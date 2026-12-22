@@ -193,6 +193,9 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		// again.
 		gone, was := *l, l.Current
 		gone.Current = Seen{}
+		if !errors.Is(err, os.ErrNotExist) || was.State == improve.Digesting {
+			gone.Tried = now // it failed: the next try is a day from here
+		}
 		if err := gone.save(); err != nil {
 			return err
 		}
@@ -268,6 +271,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 	text := ""
 	switch run.State {
 	case improve.Failed:
+		l.Tried = now // the next try is a day from here
 		text = "Weekly improvements didn't finish: " + run.Error + r.again(*l, now, set)
 	case improve.Ready, improve.Applied:
 		d, err := repo.Open().Diff(ctx, run.ID)

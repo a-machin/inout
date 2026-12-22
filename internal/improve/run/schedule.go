@@ -49,7 +49,8 @@ type Last struct {
 	At time.Time `json:"at,omitzero"`
 	// Current is the newest run, and the state the user last heard about.
 	Current Seen `json:"current,omitzero"`
-	// Tried is when a run was last started, whether or not it went well.
+	// Tried is when a run was last started, or when it failed if it did: the
+	// next try is a day later.
 	Tried time.Time `json:"tried,omitzero"`
 	// Told is the due time the user was last told a run waits on them for.
 	Told time.Time `json:"told,omitzero"`
