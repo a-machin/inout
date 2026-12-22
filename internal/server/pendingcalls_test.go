@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -137,5 +138,67 @@ func TestClosingATabStillComingBackStartsNothing(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if _, err := os.Stat(args); err == nil {
 		t.Error("claude was started")
+	}
+}
+
+// A move to another project and a group set on a tab still coming back are
+// kept, and a tab that moves takes those under it that aren't back yet.
+func TestMoveAndGroupReachATabStillComingBack(t *testing.T) {
+	setup(t)
+	ws, err := loadProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.Create("SD-616", "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	first := newTabs(t)
+	var ids []string
+	for range 3 {
+		tab, err := first.New("shell", "", "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, tab.Record.ID)
+	}
+	a, child, under := ids[0], ids[1], ids[2]
+	first.update(child, func(r *store.TabRecord) bool { r.Parent = a; return true })
+	first.DetachAll()
+	_, records, err := loadState(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := newTabs(t)
+	records = prepareStart(next, records)
+	srv := newServer(next, "test")
+	t.Cleanup(srv.close)
+	srv.work = ws
+	caller, err := next.New("shell", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := caller.Record.ID
+	next.updateReturning(a, func(r *store.TabRecord) bool { r.OpenedBy = &store.Opener{Tab: live, Session: "s"}; return true })
+	withSession(next, live, "s")
+	next.updateReturning(under, func(r *store.TabRecord) bool { r.Parent = child; return true })
+
+	got, err := srv.moveTab(a, "sd-616")
+	if err != nil || got != "moved 3 tabs" {
+		t.Errorf("move-tab = %v, %v", got, err)
+	}
+	args, _ := json.Marshal(updateTabArgs{ID: a, Group: new("bugs")})
+	if _, err := srv.calls["update-tab"](live, args); err != nil {
+		t.Errorf("update-tab: %v", err)
+	}
+
+	next.restore(records)
+	for _, id := range ids {
+		eventually(t, 10*time.Second, "the tab to be back", func() bool { return next.Get(id) != nil })
+		if got := next.Get(id).Record.ProjectID; got != "sd-616" {
+			t.Errorf("tab %s is in project %q", id, got)
+		}
+	}
+	if got := next.Get(a).Record.Group; got != "bugs" {
+		t.Errorf("group %q", got)
 	}
 }

@@ -301,9 +301,10 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), starting)
 	ts.mu.Lock()
 	if p, ok := ts.pending[saved.ID]; ok {
-		// What was closed, renamed or moved while it was coming back.
+		// What was closed, renamed, grouped or moved while it was coming back.
 		for _, r := range []*store.TabRecord{&saved, &rec} {
 			r.Name, r.Renamed, r.Order, r.Closing = p.Name, p.Renamed, p.Order, p.Closing
+			r.ProjectID, r.Key, r.Group = p.ProjectID, p.Key, p.Group
 		}
 	}
 	listed := ts.returning[saved.ID] && !saved.Closing // Close said it was removed

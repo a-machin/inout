@@ -549,13 +549,16 @@ func (s *Server) projectGrow(caller string, raw json.RawMessage) (any, error) {
 
 // setKey gives tab id key; a name made from its old key and title follows.
 func (s *Server) setKey(id, key string) {
-	s.tabs.update(id, func(rec *store.TabRecord) bool {
+	change := func(rec *store.TabRecord) bool {
 		if rec.Name == strings.TrimSpace(rec.Key+" "+rec.Title) {
 			rec.Name = strings.TrimSpace(key + " " + rec.Title)
 		}
 		rec.Key = key
 		return true
-	})
+	}
+	if !s.tabs.updateReturning(id, change) {
+		s.tabs.update(id, change)
+	}
 }
 
 // moveTab is move-tab: tab id and the tabs under it go to project ("" is
@@ -565,19 +568,19 @@ func (s *Server) setKey(id, key string) {
 func (s *Server) moveTab(id, project string) (any, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
-	tab := s.tabs.Get(id)
+	r, listed := s.tabs.listedRecord(id) // one still coming back moves too
 	switch {
 	case id == "":
 		return nil, errors.New("no tab id given")
-	case tab == nil || !tab.Record.InBar():
+	case !listed || !r.InBar():
 		return nil, fmt.Errorf("no tab has the id %s", id)
-	case tab.Record.Role == roles.Harness:
+	case r.Role == roles.Harness:
 		return nil, errors.New("the harness stays at the top level")
-	case tab.Record.Kind == "forum":
+	case r.Kind == "forum":
 		return nil, errors.New("a forum tab stays with its project")
-	case tab.Record.Kind == "board":
+	case r.Kind == "board":
 		return nil, errors.New("a board tab stays with its project")
-	case tab.Record.Kind == "notes":
+	case r.Kind == "notes":
 		return nil, errors.New("a notes tab stays where it is")
 	}
 	if project != "" {
@@ -590,7 +593,7 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		}
 	}
 	// The main agents among the tabs moving, and the projects they leave.
-	list := s.tabs.List()
+	list := s.tabs.Listed()
 	moving := family(tabRecords(list), id)
 	var mains []store.TabRecord
 	for _, t := range list {
@@ -602,13 +605,13 @@ func (s *Server) moveTab(id, project string) (any, error) {
 		if len(mains) > 1 {
 			return nil, errors.New("those tabs hold more than one main agent")
 		}
-		if other := s.mainOf(project); other != "" {
+		if other := mainIn(list, project); other != "" {
 			return nil, fmt.Errorf("project %s already has a main agent", project)
 		}
 	}
 	moved := s.tabs.MoveToProject(id, project)
 	for _, m := range mains {
-		if m.ProjectID != "" && s.mainOf(m.ProjectID) == "" {
+		if m.ProjectID != "" && mainIn(s.tabs.Listed(), m.ProjectID) == "" {
 			if err := s.work.SetMain(m.ProjectID, ""); err != nil {
 				log.Printf("server: clearing project %s's main agent: %v", m.ProjectID, err)
 			}

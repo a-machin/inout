@@ -194,7 +194,7 @@ func (s *Server) registerMCPCalls() {
 		if a.ID == "" {
 			a.ID = caller // a float is itself, not the tab it floats over
 		}
-		if _, err := s.touch("update-tab", caller, a.ID); err != nil {
+		if err := s.touchListed("update-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
 		if a.Name != nil {
@@ -202,11 +202,14 @@ func (s *Server) registerMCPCalls() {
 		}
 		if a.Group != nil {
 			group := claude.OneLine(*a.Group)
-			s.tabs.update(a.ID, func(r *store.TabRecord) bool {
+			set := func(r *store.TabRecord) bool {
 				changed := r.Group != group
 				r.Group = group
 				return changed
-			})
+			}
+			if !s.tabs.updateReturning(a.ID, set) {
+				s.tabs.update(a.ID, set)
+			}
 		}
 		if a.Position > 0 {
 			s.tabs.Move(a.ID, a.Position-1)
@@ -566,6 +569,26 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 		return nil, fmt.Errorf("tab %s %w", s.numberOf(id), err)
 	}
 	return tab, nil
+}
+
+// touchListed is touch for an op that also reaches a tab still to be brought
+// back, which has only its record.
+func (s *Server) touchListed(op, caller, id string) error {
+	from, err := s.callerRecord(op, caller)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("no tab id given")
+	}
+	r, listed := s.tabs.listedRecord(id)
+	if !listed {
+		return fmt.Errorf("no tab has the id %s", id)
+	}
+	if err := mayTouch(op, from, r, s.mainOf); err != nil {
+		return fmt.Errorf("tab %s %w", s.numberOf(id), err)
+	}
+	return nil
 }
 
 // mainOf is the id of project's main agent tab (Key main), "" when it has

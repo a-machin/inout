@@ -862,7 +862,7 @@ func (ts *Tabs) Move(id string, to int) {
 // treeOrder) and goes back under its parent if it returns.
 func (ts *Tabs) MoveToProject(id, project string) []string {
 	ts.mu.Lock()
-	if ts.tabs[id] == nil {
+	if ts.tabs[id] == nil && !ts.comingLocked(id) {
 		ts.mu.Unlock()
 		return nil
 	}
@@ -870,13 +870,25 @@ func (ts *Tabs) MoveToProject(id, project string) []string {
 	for _, e := range ts.tabs {
 		records = append(records, e.tab.Record)
 	}
+	for rid := range ts.returning {
+		if ts.comingLocked(rid) {
+			records = append(records, ts.pending[rid])
+		}
+	}
+	slices.SortFunc(records, byOrder)
 	moving := family(records, id)
 	var moved []string
-	for _, e := range ts.ordered() {
-		if r := &e.tab.Record; moving[r.ID] && r.ProjectID != project {
-			r.ProjectID = project
-			moved = append(moved, r.ID)
+	for _, r := range records {
+		if !moving[r.ID] || r.ProjectID == project {
+			continue
 		}
+		if e := ts.tabs[r.ID]; e != nil {
+			e.tab.Record.ProjectID = project
+		} else {
+			r.ProjectID = project
+			ts.pending[r.ID] = r
+		}
+		moved = append(moved, r.ID)
 	}
 	ts.mu.Unlock()
 	for _, m := range moved {
