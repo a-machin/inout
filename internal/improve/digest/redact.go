@@ -113,10 +113,25 @@ var (
 		`wi-?fi|security (question|answer)|(door|gate|alarm|entry|access|security|unlock|login) code`,
 		`(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)`,
 		`as (the|my|your|our) (secret|token|key|login)`,
-		// Any mention of logging in, as there are too many ways to say the rest.
-		`(log|sign)(ged|ging|ed|ing)?( (me|us|it|him|her|them|yourself|back))?[ -]?(in|on)(to)?|logins?|authenticat(e|ed|es|ing)`,
+		// Any mention of logging in, as there are too many ways to say the rest,
+		// with who is logged in between: me back, the user, Sam.
+		`(log|sign)(ged|ging|ed|ing|s)?( (me|us|you|it|him|her|them|back|\w+sel(f|ves)|(the|a|an|my|your|our|this|that) \w+|(?-i:\p{Lu})\S*)){0,3}[ -]*(in|on)(to)?s?`,
+		`log[io]ns?|auth|authenticat\w*`,
 	}, "|") + `)\b`)
+	// theLogs is logs or signs as things, which are often in or on something.
+	theLogs = regexp.MustCompile(`(?i)\b(the|these|those|my|your|our|their|some|any|no|more|of) (logs|signs)\b`)
 )
+
+// tellsSecret says text may give a secret in words.
+func tellsSecret(text string) bool {
+	text = strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Pd, r) {
+			return '-' // one that doesn't break, say
+		}
+		return r
+	}, strings.Join(strings.Fields(text), " "))
+	return saidSecret.MatchString(theLogs.ReplaceAllString(text, "$1 ..."))
+}
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
 // words, with [...] for every other word (names, customers, hosts, paths,
@@ -130,7 +145,7 @@ func excerpt(text string) string {
 		}
 		return r
 	}, text)
-	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
+	if address.MatchString(text) || tellsSecret(text) || record.Redact(text) != text {
 		return ""
 	}
 	for _, paste := range []string{"```", "~~~", pastedTag} {
