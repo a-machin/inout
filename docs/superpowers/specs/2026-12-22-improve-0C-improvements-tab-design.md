@@ -70,7 +70,7 @@ One call for the whole review:
 
 `s` writes `focus.json` (the path, number and header of the change Ash is on), then asks InOut to go to the session, which closes the float. The session answers "why this one?" from `focus.json`. `ctrl+|` comes back to the tab with the cursor where it was. `focus.json` is also written whenever the tab goes out of sight, so it's right when Ash reaches the session another way.
 
-When the session's tab is closed, the title line says "session closed" and `s` isn't in the hints.
+When the session's tab is closed, a line under the title says so and `s` isn't in the hints.
 
 ### Which run
 
