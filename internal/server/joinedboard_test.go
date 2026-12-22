@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -35,13 +36,33 @@ func (j *joined) lanesOn() (on []string) {
 		if at < 0 {
 			continue
 		}
-		main := ansi.TruncateLeft(l, ansi.StringWidth(plain[:at]+"││"), "")
-		name, _, _ := strings.Cut(strings.TrimLeft(ansi.Strip(main), "▾▸ "), " ")
-		if (name == "pa" || name == "pb" || name == "pc") && strings.Contains(main, "48;2;") {
+		name, _, _ := strings.Cut(strings.TrimLeft(plain[at+len("││"):], "▾▸ "), " ")
+		if (name == "pa" || name == "pb" || name == "pc") && filledAt(l, ansi.StringWidth(plain[:at]+"││")) {
 			on = append(on, name)
 		}
 	}
 	return on
+}
+
+// filledAt reports whether the cell at col of a drawn line has a background.
+func filledAt(line string, col int) (filled bool) {
+	at := 0
+	for len(line) > 0 && at <= col {
+		if end := strings.IndexByte(line, 'm'); strings.HasPrefix(line, "\x1b[") && end > 0 {
+			switch codes := line[2:end]; {
+			case strings.Contains(codes, "48;2;"):
+				filled = true
+			case codes == "", codes == "0", codes == "49", strings.HasSuffix(codes, ";49"):
+				filled = false
+			}
+			line = line[end+1:]
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line)
+		at += ansi.StringWidth(string(r))
+		line = line[size:]
+	}
+	return filled
 }
 
 // onBoard waits for both sides to be on board tab id in project, with the
@@ -133,19 +154,16 @@ func (j *joined) listing(when, project string, want ...string) {
 	}
 }
 
-// column2 is column 2's lines, its heading first.
+// column2 is column 2's lines, its heading first, without the blank ones.
 func (j *joined) column2() (out []string) {
 	for _, l := range strings.Split(j.drawn(), "\n") {
-		if _, after, ok := strings.Cut(l, "││"); ok {
-			row, _, _ := strings.Cut(after, "││")
-			out = append(out, strings.TrimSpace(row))
-		} else if strings.Contains(l, "╭ PROJECT ─") {
-			out = append(out, "PROJECT")
-		} else if _, after, ok := strings.Cut(l, "│╭ PROJECT ─"); ok {
-			out = append(out, after)
-		} else if _, after, ok := strings.Cut(l, "╯│"); ok {
-			row, _, _ := strings.Cut(after, "││")
-			out = append(out, strings.TrimSpace(row))
+		_, after, ok := strings.Cut(l, "│")
+		if !ok {
+			continue
+		}
+		row, _, _ := strings.Cut(after, "│")
+		if row = strings.Trim(row, " ─"); row != "" {
+			out = append(out, row)
 		}
 	}
 	return out
