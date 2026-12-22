@@ -117,7 +117,7 @@ func TestNotesClickSelectsNothing(t *testing.T) {
 }
 
 // Backspace and delete take the selected text out. Typing leaves it, as a
-// drag is how A copies and there's no undo.
+// drag is how Ash copies and there's no undo.
 func TestNotesKeysOnASelection(t *testing.T) {
 	for key, want := range map[string]string{
 		"backspace": "oree", "delete": "oree", "x": "one\ntwo\nthxree", "enter": "one\ntwo\nth\nree", "left": "one\ntwo\nthree",

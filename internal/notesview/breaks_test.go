@@ -64,7 +64,7 @@ func TestNotesLineUnderWindowsText(t *testing.T) {
 	}
 }
 
-// Another program adds to Windows notes as A types: all of it keeps its
+// Another program adds to Windows notes as Ash types: all of it keeps its
 // line breaks, and nothing is taken to have changed that hasn't.
 func TestNotesWindowsTextChangedElsewhere(t *testing.T) {
 	m, _, dir := onDisk(t, "a\r\nb\r\n")

@@ -117,7 +117,7 @@ func locate(tab string, call func(op, caller string) (string, error)) (project, 
 	return "", "", err
 }
 
-// projectFiles is the notes of the project whose folder is dir, and A's own.
+// projectFiles is the notes of the project whose folder is dir, and Ash's own.
 func projectFiles(dir string) (project, mine string) {
 	own := filepath.Base(dir)
 	if own == "top" {

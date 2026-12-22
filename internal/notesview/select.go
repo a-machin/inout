@@ -2,7 +2,7 @@ package notesview
 
 // This file is selecting with the mouse. A drag selects and letting go copies,
 // as in any other tab. Backspace and delete take the selected text out; typing
-// leaves it, as a drag is how A copies and there's nothing here to undo with.
+// leaves it, as a drag is how Ash copies and there's nothing here to undo with.
 
 import (
 	"fmt"
