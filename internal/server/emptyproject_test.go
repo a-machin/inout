@@ -13,24 +13,24 @@ import (
 
 // These tests are about a window in a project with no tabs.
 
-// emptyProject is a window on b1 that has just picked sd-800, which has no
+// emptyProject is a window on b1 that has just picked ab-800, which has no
 // tabs, and repo, the folder of its own it's given when withFolder.
 func emptyProject(t *testing.T, withFolder bool) (srv *Server, ts *Tabs, ids map[string]string, c *testClient, repo string) {
 	t.Helper()
 	srv, ts, ids, c = projectWindow(t)
-	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if withFolder {
 		repo = t.TempDir()
-		if err := srv.work.SetRepo("sd-800", repo); err != nil {
+		if err := srv.work.SetRepo("ab-800", repo); err != nil {
 			t.Fatal(err)
 		}
 	}
 	c.show(ids["b1"], 80, 24, ids["b1"])
-	c.inProjectNow("sd-700")
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
-	c.inProjectNow("sd-800")
+	c.inProjectNow("ab-700")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
+	c.inProjectNow("ab-800")
 	return srv, ts, ids, c, repo
 }
 
@@ -65,13 +65,13 @@ func TestNewTabInAnEmptyProject(t *testing.T) {
 				}
 				added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "shell"})
 				r := ts.Get(added).Record
-				if r.ProjectID != "sd-800" || r.Parent != "" {
-					t.Errorf("the new tab is in %q under %q, want the top of sd-800", r.ProjectID, r.Parent)
+				if r.ProjectID != "ab-800" || r.Parent != "" {
+					t.Errorf("the new tab is in %q under %q, want the top of ab-800", r.ProjectID, r.Parent)
 				}
 				if realDir(r.Cwd) != realDir(want) {
 					t.Errorf("the new tab is in folder %s, want %s", r.Cwd, want)
 				}
-				if got := window(srv).projectNow(); got != "sd-800" {
+				if got := window(srv).projectNow(); got != "ab-800" {
 					t.Errorf("the window went to %q", got)
 				}
 			})
@@ -83,7 +83,7 @@ func TestNewTabInAnEmptyProject(t *testing.T) {
 // beside or under the one A is on, as it did.
 func TestNewTabWithAProjectsTabOpen(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
-	for tab, want := range map[string][2]string{"b1": {"sd-700", ids["b1"]}, "top": {"", ""}} {
+	for tab, want := range map[string][2]string{"b1": {"ab-700", ids["b1"]}, "top": {"", ""}} {
 		c.show(ids[tab], 80, 24, ids[tab])
 		c.took()
 		added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "shell"})
@@ -109,13 +109,13 @@ func TestAWindowInAnEmptyProjectIsOnNoTab(t *testing.T) {
 		t.Errorf("%q's program still has the focus", on)
 	}
 	// b1 moving project doesn't take the window along, nor does it ending.
-	ts.update(b1, func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
+	ts.update(b1, func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
 	c.took()
 	ts.Close(b1)
 	eventually(t, 5*time.Second, "b1 to go", func() bool { return ts.Get(b1) == nil })
 	c.none("a screen moving the window", 300*time.Millisecond, func(m protocol.Message) bool { return m.Focused != "" })
-	if w.projectNow() != "sd-800" || w.onNow() != "" {
-		t.Errorf("after b1 ended the window is in %q on %q, want sd-800 on none", w.projectNow(), w.onNow())
+	if w.projectNow() != "ab-800" || w.onNow() != "" {
+		t.Errorf("after b1 ended the window is in %q on %q, want ab-800 on none", w.projectNow(), w.onNow())
 	}
 }
 
@@ -123,30 +123,30 @@ func TestAWindowInAnEmptyProjectIsOnNoTab(t *testing.T) {
 // shows tabs.
 func TestGoingFromAnEmptyProjectToATab(t *testing.T) {
 	srv, _, ids, c, _ := emptyProject(t, true)
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-616"})
 	c.next("the window to move to a tab", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused != "" })
 	eventually(t, 5*time.Second, "the move to be over", func() bool { return window(srv).movingTo() == "" })
 	c.show(ids["b1"], 91, 25, ids["b1"])
-	c.inProjectNow("sd-700")
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
-	c.inProjectNow("sd-800")
+	c.inProjectNow("ab-700")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
+	c.inProjectNow("ab-800")
 	if err := srv.goTo(ids["b1"]); err != nil {
 		t.Fatal(err)
 	}
 	c.focusedOn(ids["b1"])
-	wantOn(t, srv, "gone back", ids["b1"], 91, 25, "sd-700")
+	wantOn(t, srv, "gone back", ids["b1"], 91, 25, "ab-700")
 }
 
 // A float that stays up over the empty project keeps the keys.
 func TestPickingAnEmptyProjectUnderAFloat(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c.show(ids["b1"], 80, 24, ids["b1"])
 	shell := shellOf(t, ts, ids["harness"])
 	c.over(srv, shell, ids["b1"])
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
 	c.took()
 	w := window(srv)
 	if w.focusedNow() != shell || !w.shows(shell) || w.shows(ids["b1"]) || srv.shownInWindow(ids["b1"]) {
@@ -154,8 +154,8 @@ func TestPickingAnEmptyProjectUnderAFloat(t *testing.T) {
 	}
 	ts.Close(shell)
 	eventually(t, 5*time.Second, "the shell to go", func() bool { return w.focusedNow() != shell })
-	if w.focusedNow() != "" || w.projectNow() != "sd-800" {
-		t.Fatalf("on %q in %q, want none in sd-800", w.focusedNow(), w.projectNow())
+	if w.focusedNow() != "" || w.projectNow() != "ab-800" {
+		t.Fatalf("on %q in %q, want none in ab-800", w.focusedNow(), w.projectNow())
 	}
 }
 
@@ -202,14 +202,14 @@ func TestWhatTheTabLeftForAnEmptyProjectNeeds(t *testing.T) {
 // project, or on none in the empty one: never in the tab's project with
 // nothing open.
 func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
-	pick := protocol.Message{Type: protocol.TypeProject, Project: "sd-800"}
+	pick := protocol.Message{Type: protocol.TypeProject, Project: "ab-800"}
 	start := func(t *testing.T) (*Server, *client, string) {
 		srv, _, ids, c := projectWindow(t)
-		if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+		if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		c.show(ids["a2"], 80, 24, ids["a2"])
-		c.inProjectNow("sd-616")
+		c.inProjectNow("ab-616")
 		return srv, window(srv), ids["b1"]
 	}
 	t.Run("the pick is last", func(t *testing.T) {
@@ -219,16 +219,16 @@ func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
 		w.mu.Unlock()
 		w.switchProject(pick)
 		w.follow(b1) // the goto's last step
-		if w.focusedNow() != "" || w.projectNow() != "sd-800" {
-			t.Fatalf("on %q in %q, want none in sd-800", w.focusedNow(), w.projectNow())
+		if w.focusedNow() != "" || w.projectNow() != "ab-800" {
+			t.Fatalf("on %q in %q, want none in ab-800", w.focusedNow(), w.projectNow())
 		}
 	})
 	t.Run("the goto is last", func(t *testing.T) {
 		_, w, b1 := start(t)
 		w.switchProject(pick) // in one step, so the goto is before or after all of it
 		w.goTo(b1)
-		if w.focusedNow() != b1 || w.projectNow() != "sd-700" {
-			t.Fatalf("on %q in %q, want b1 in sd-700", w.focusedNow(), w.projectNow())
+		if w.focusedNow() != b1 || w.projectNow() != "ab-700" {
+			t.Fatalf("on %q in %q, want b1 in ab-700", w.focusedNow(), w.projectNow())
 		}
 	})
 	t.Run("at the same moment", func(t *testing.T) {
@@ -238,8 +238,8 @@ func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
 			go func() { defer close(went); w.goTo(b1) }()
 			w.switchProject(pick)
 			<-went
-			if on, in := w.focusedNow(), w.projectNow(); (on != b1 || in != "sd-700") && (on != "" || in != "sd-800") {
-				t.Fatalf("on %q in %q, want b1 in sd-700 or none in sd-800", on, in)
+			if on, in := w.focusedNow(), w.projectNow(); (on != b1 || in != "ab-700") && (on != "" || in != "ab-800") {
+				t.Fatalf("on %q in %q, want b1 in ab-700 or none in ab-800", on, in)
 			}
 		}
 	})
@@ -249,16 +249,16 @@ func TestAGotoAsAPicksAnEmptyProject(t *testing.T) {
 // picks an empty project, doesn't take the window back there.
 func TestAChangeToTheTabLeftAsAPicksAnEmptyProject(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
-	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	w, b1 := window(srv), ids["b1"]
 	bad := 0
 	for range 300 {
 		w.mu.Lock()
-		w.followed = "sd-616" // the goto is yet to follow b1
+		w.followed = "ab-616" // the goto is yet to follow b1
 		w.focusLocked(b1, 80, 24)
 		w.mu.Unlock()
 		stop, stopped := make(chan struct{}), make(chan struct{})
@@ -273,10 +273,10 @@ func TestAChangeToTheTabLeftAsAPicksAnEmptyProject(t *testing.T) {
 				}
 			}
 		}()
-		w.switchProject(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+		w.switchProject(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
 		close(stop)
 		<-stopped
-		if w.focusedNow() != "" || w.projectNow() != "sd-800" {
+		if w.focusedNow() != "" || w.projectNow() != "ab-800" {
 			bad++
 		}
 	}

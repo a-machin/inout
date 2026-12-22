@@ -179,6 +179,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.inputCloseArrived(msg.ID)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
+	case protocol.TypeFind:
+		m.historyFound(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:
@@ -263,6 +265,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.keepFlags(old)
 	m.sidesListed()
 	m.projectMoved(was, old)
 	m.tabs = tabsOf(m.allTabs, m.project)

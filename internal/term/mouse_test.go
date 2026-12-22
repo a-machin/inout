@@ -177,3 +177,25 @@ func TestFullResetClearsTheModes(t *testing.T) {
 		t.Fatal("WantsWheel() = true after a reset from the alternate screen")
 	}
 }
+
+// A drag past the edge stays on the last cell, and the pointer going off the
+// screen with no button held is past it, so a program can tell.
+func TestPointerLeavingIsOffTheScreen(t *testing.T) {
+	tm, r := detached(t, 80, 24, store.Modes{})
+	tm.output([]byte("\x1b[?1003;1006h"))
+	tm.Mouse(mouseEvent(protocol.MouseMotion, 90, 30, uv.MouseLeft, 0))
+	r.wantSent(t, tm, "a drag past the edge", "\x1b[<32;80;24M")
+	for _, at := range [][2]int{{80, 24}, {80, 3}, {4, 40}, {-1, 2}} {
+		tm.Mouse(mouseEvent(protocol.MouseMotion, at[0], at[1], uv.MouseNone, 0))
+		r.wantSent(t, tm, "the pointer gone", "\x1b[<35;81;25M")
+	}
+	tm.Mouse(mouseEvent(protocol.MouseMotion, 79, 23, uv.MouseNone, 0))
+	r.wantSent(t, tm, "on the last cell", "\x1b[<35;80;24M")
+	if !tm.View().WantsMotion {
+		t.Error("it doesn't say it wants the moves")
+	}
+	tm.output([]byte("\x1b[?1003l\x1b[?1002h"))
+	if v := tm.View(); v.WantsMotion || !v.WantsMouse {
+		t.Errorf("with 1002: %+v", v)
+	}
+}

@@ -146,19 +146,19 @@ var example = []demoProject{
 		}},
 	{Name: "InOut plugins", Shape: "single", Cwd: "repos/inout", Main: "demo:working:Edit plugins/tally/main.go:19"},
 	{Name: "InOut redesign", Shape: "planned", Cwd: "repos/inout", Main: "demo:working:Read canvas/S01-top-level.dc.html:63"},
-	{Name: "SD-616 Session policy", Ticket: "SD-616", Shape: "single", Cwd: "repos/control-plane-sd-616", Main: "demo:working:Edit app/Policies/SessionPolicy.php:47"},
-	{Name: "ADR-117 Platform API", Ticket: "ADR-117", Shape: "planned", Cwd: "repos/control-plane", Main: "demo:working:WebFetch:58"},
-	// One session in paas-code-dev's repo, so the guess is unsure (the ?).
-	{Name: "SD-478 PR 65 review", Ticket: "SD-478", Shape: "single", Cwd: "repos/control-plane", Main: "demo:working:Bash gh pr diff 65:35",
-		Sessions: []demoSession{{Key: "P1", Title: "paas-code-dev side", Cwd: "repos/paas-code-dev", Scenario: "demo:done::18"}}},
-	{Name: "Dev Env tooling", Shape: "single", Cwd: "repos/control-plane", Main: "demo:done::26"},
+	{Name: "AB-616 Session policy", Ticket: "AB-616", Shape: "single", Cwd: "repos/kitchen-timer-ab-616", Main: "demo:working:Edit app/Policies/SessionPolicy.php:47"},
+	{Name: "RFC-117 Shopping API", Ticket: "RFC-117", Shape: "planned", Cwd: "repos/kitchen-timer", Main: "demo:working:WebFetch:58"},
+	// One session in book-clue-dev's repo, so the guess is unsure (the ?).
+	{Name: "AB-478 PR 65 review", Ticket: "AB-478", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:working:Bash gh pr diff 65:35",
+		Sessions: []demoSession{{Key: "P1", Title: "book-clue-dev side", Cwd: "repos/book-clue-dev", Scenario: "demo:done::18"}}},
+	{Name: "Dev Env tooling", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:done::26"},
 	{Name: "Factory game", Shape: "planned", Cwd: "repos/factory-game-cyberpunk", Main: "demo:working::40",
 		Sessions: []demoSession{{Key: "6.1", Title: "Panels", Scenario: "demo:working:Edit src/ui/panels.ts:33"}}},
 	{Name: "General", Shape: "single", Cwd: "folders/general", Main: "demo:done::14"},
-	{Name: "paas-code-dev catch-up", Shape: "single", Main: "demo:done::20",
+	{Name: "book-clue-dev catch-up", Shape: "single", Main: "demo:done::20",
 		Sessions: []demoSession{{Key: "R1", Title: "release.sh change report", Scenario: "demo:done::29"}}},
-	{Name: "SD-430 runbook", Ticket: "SD-430", Shape: "single", Main: "demo:done::11"},
-	{Name: "SD-478/SD-887 tickets", Shape: "single", Main: "demo:done::9"},
+	{Name: "AB-430 runbook", Ticket: "AB-430", Shape: "single", Main: "demo:done::11"},
+	{Name: "AB-478/AB-887 tickets", Shape: "single", Main: "demo:done::9"},
 }
 
 // posts are S04's five posts in Decisions revamp.
@@ -171,7 +171,7 @@ var posts = []demoPost{
 }
 
 // flips are the states seed-demo state gives once everything has started:
-// 5J1 waits on A, and R1 in paas-code-dev catch-up flags A.
+// 5J1 waits on A, and R1 in book-clue-dev catch-up flags A.
 var flips = []struct{ Key, State, Text string }{
 	{"5J1", "needs-you", "wants to run make test"},
 	{"R1", "flagged", "can't find the old release tag"},
@@ -180,8 +180,8 @@ var flips = []struct{ Key, State, Text string }{
 // repoNames are the git repos the example's sessions work in, and
 // worktrees the branches checked out beside them.
 var (
-	repoNames = []string{"inout", "control-plane", "factory-game-cyberpunk", "paas-code-dev"}
-	worktrees = []struct{ Repo, Branch string }{{"inout", "dr-textbox"}, {"inout", "dr-sending"}, {"control-plane", "sd-616"}}
+	repoNames = []string{"inout", "kitchen-timer", "factory-game-cyberpunk", "book-clue-dev"}
+	worktrees = []struct{ Repo, Branch string }{{"inout", "dr-textbox"}, {"inout", "dr-sending"}, {"kitchen-timer", "ab-616"}}
 )
 
 // seedMarker is the file that says seed-demo made a folder, so a second

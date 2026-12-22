@@ -352,8 +352,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("J K", "step projects", NextPlace, PrevPlace),
 		on("o shift+tab", "switch, last", ProjectPicker, LastProject).as("o ⇧tab"),
 		on("? ,", "help, settings", Help, Settings),
-		on("d", "detach", Detach),
-		on("Q", "quit", QuitAll),
+		on("d Q", "detach, quit", Detach, QuitAll),
 	},
 	GroupProject: {
 		on("S", "project harness", Harness),

@@ -102,6 +102,9 @@ type Settings struct {
 	Layout string `json:"layout"`
 	// Harness is the harness tab's settings.
 	Harness Harness `json:"harness"`
+	// TopBar is whether the row of buttons along the top shows, in a window
+	// tall enough for it.
+	TopBar bool `json:"topBar"`
 	// KeyHints is whether the strip along the bottom shows the keys you can
 	// press in the tab. Off, it keeps the waiting count, notices, plugins'
 	// text and the line of a mode you have entered.
@@ -165,6 +168,7 @@ func defaults() Settings {
 		Theme:       "dark",
 		Layout:      "full",
 		Harness:     Harness{FreshAfterMinutes: 30},
+		TopBar:      true,
 		KeyHints:    true,
 		ReopenTabs:  true,
 

@@ -247,19 +247,26 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		}
 		return nil
 	}
-	cols := p.columns(m)
-	cardW := (m.slotRect(p).W - 2) / cols
-	row, col := (y-overviewHead)/cardHeight, x/max(cardW, 1)
-	shown := p.visible(m)
-	i := row*cols + col
-	if y < overviewHead || x < 0 || col >= cols || i < 0 || i >= len(shown) {
+	i, ok := p.cardAt(m, e.X, e.Y)
+	if !ok {
 		return nil
 	}
+	shown := p.visible(m)
 	if shown[i] == p.selected(m) {
 		return m.openSession(shown[i])
 	}
 	p.sel = shown[i]
 	return nil
+}
+
+// cardAt is which of the page's cards is at x, y of the page.
+func (p *overviewPage) cardAt(m *Model, x, y int) (int, bool) {
+	x, y = x-1, y-1
+	cols := p.columns(m)
+	cardW := (m.slotRect(p).W - 2) / cols
+	row, col := (y-overviewHead)/cardHeight, x/max(cardW, 1)
+	i := row*cols + col
+	return i, y >= overviewHead && x >= 0 && col < cols && i < len(p.visible(m))
 }
 
 func (p *overviewPage) Wheel(m *Model, delta int) {

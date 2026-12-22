@@ -17,7 +17,7 @@ Every stage is built except what's under Still to do. The redesign (specs `2026-
 | The tab bar, with its popup, width setting and rail mode | Two columns: Everything and Projects, then the project's sessions with the Session block under them. A narrow window shows less (a strip, a rail of 4 columns, or the terminal alone). `tabBarWidth` has gone |
 | The home page | Column 1 for projects, and the session overview (prefix then `w`), a full page with a card for every session |
 | A floating terminal per tab, then a floating space | Two floats: the project's (`ctrl+\`) and the global one (`ctrl+\|`), each with its own tabs and shells |
-| The thin top bar with counts | The Everything block's rows, and the right of the bottom bar for plugins' counts |
+| The thin top bar with counts | One row along the top, in a window of 28 rows or more (`topBar` in settings): Overview, Catch me up, the palette, what's working, notifications and Help. What's waiting is at the bottom right, with plugins' counts |
 | Toasts at the top centre | Top right of the terminal |
 | The notification list | The Notifications tab of the global float (still the prefix then `N`) |
 | Help docked down the right | Help is only a pop-up |
@@ -34,11 +34,11 @@ Built since, and not in any stage below:
 - A main agent for each repo, with its own memory, and standing projects that never archive.
 - Weekly suggestions for the instruction files (prefix then `I`).
 - Going back to the last project (prefix then `shift+tab`).
+- Finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - Typing goes only where Ash is looking: keys typed as the window changes under them are held, not sent to the wrong program.
 
 Being built now, on branches not in main yet:
 
-- `find-sessions`: finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - `improve-prompt`: rewriting a draft prompt into a full brief (prefix then `W`).
 
 Still to do:
@@ -164,12 +164,12 @@ Started early, on main on 4 December: the tab popup that spells out the bar, `c`
 - *(new, A asked 4 December)* Tab history, as a browser has: done on 4 December. The last 50 tabs that closed are kept (in `closed.json`). `Ctrl+Shift+t` reopens the newest, back where it was, a Claude tab resuming its conversation; the prefix then `H` (or "Tab history" in the palette) drops the list from the top centre, like the notification list, to reopen any of them. `inout tab closed` and `inout tab reopen [n]` do the same from a shell.
 - `c` on a highlighted tab shows its whole running command when it's too long for the bar. Built, and gone since the redesign.
 - Not built: the palette's actions name the tab they act on and list only the ones that apply to it. Actions answer to other words too ("kill" finds Close tab).
-- Being built on `find-sessions`: palette filters, `Alt+t` for tabs, `Alt+s` for closed sessions, once closed sessions join it. These come from the plugins that add those rows.
+- Palette filters: `Alt+t` for open tabs and `Alt+s` for closed sessions. Done on 23 December.
 - Not built: putting a tab under another, which needs a new key: the floatterm's `Ctrl+Shift+g` is "go to what needs me" in InOut.
 - Parent and child tabs, headings and folding are done by Projects and the harness: the tab bar is the project's tree, under its name, and any tab with tabs under it folds. Projects replace the suggested parent from a `.superpowers/` folder. Marks are still to come.
 - Groups named by Claude became projects with Projects and the harness. A group named since is a label on its tabs.
 - The tab popup says what role a tab was started as. Built, and gone with the popup.
-- The palette gains closed sessions, with search through transcripts (being built on `find-sessions`). Decisions counts show on sessions in column 2, and decisions have their own tab in the global float.
+- The palette gains closed sessions with search through transcripts: done on 23 December (spec `docs/superpowers/specs/2026-12-23-find-sessions-design.md`). Decisions in the palette are still to come, as a plugin can't add rows for what's typed yet. Decisions counts show on sessions in column 2, and decisions have their own tab in the global float.
 - *(new)* Peek. Built as `space` on a session in the columns, the overview and Catch me up: what it says and the last lines of its screen, without going there. Not in the palette or on hover.
 
 ## Stage 4: Notes and Asks

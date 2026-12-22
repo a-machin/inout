@@ -2,25 +2,25 @@
 │ All   ●││ Decisions revamp         ││                                                                                │
 ╰────────╭ Global › Notifications │ Decisions revamp ────────────────────────────────────────────────────── × ╮        │
 ╭────────│                            │ NEEDS YOU                                                             │        │
-│ ✳ Hns ✓│ 1 ✳ Main harness    ^space │ ✦ R1 flagged you: can't find the tag · paas-code-dev catch-up      9m │        │
+│ ✳ Hns ✓│ 1 ✳ Main harness    ^space │ ✦ R1 flagged you: can't find the tag · book-clue-dev catch-up      9m │        │
 │ ⌂ Top ◌│ 2 🔔 Notifications 5  ^b N │ ● 5J1 Allow? · Decisions revamp                                    2m │        │
 │        │                            │ SINCE YOU LOOKED                                                      │        │
 │ InOu  ◌│ SHELLS                     │ # 3 forum posts · Decisions revamp                              07:56 │        │
 │▎DecR  ●│ + New shell                │ ✓ gen finished · General                                        07:48 │        │
-│ InOP  ◌│                            │ ◆ adr added a decision · ADR-117 Platform API                   07:45 │        │
-│ InOR  ◌│                            │ ✓ sd616 finished · SD-616 Session policy                        07:20 │        │
+│ InOP  ◌│                            │ ◆ adr added a decision · RFC-117 Shopping API                   07:45 │        │
+│ InOR  ◌│                            │ ✓ ab616 finished · AB-616 Session policy                        07:20 │        │
 │        │                            │ ◌ 1A1 started · Decisions revamp                                07:10 │        │
-│ S616  ◌│                            │                                                                       │        │
-│ A117  ◌│                            │                                                                       │        │
-│ S478  ◌│                            │                                                                       │        │
+│ A616  ◌│                            │                                                                       │        │
+│ R117  ◌│                            │                                                                       │        │
+│ A478  ◌│                            │                                                                       │        │
 │ DevE  ✓│                            │                                                                       │        │
 │        │                            │                                                                       │        │
 │ FacG  ◌│                            │                                                                       │        │
 │        │                            │                                                                       │        │
 │ Gene  ✓│                            │                                                                       │        │
-│ paaC  ✦│                            │                                                                       │        │
-│ S430  ✓│                            │                                                                       │        │
-│ S478  ✓│                            │                                                                       │        │
+│ booC  ✦│                            │                                                                       │        │
+│ A430  ✓│                            │                                                                       │        │
+│ A478  ✓│                            │                                                                       │        │
 │        │                            │                                                                       │        │
 │        │                            │                                                                       │        │
 │        │                            │                                                                       │        │

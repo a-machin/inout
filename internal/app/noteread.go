@@ -137,10 +137,14 @@ func (m *Model) notesOnSelect(prev, now Selection) {
 		return
 	}
 	at := m.now().UnixMilli()
-	for _, tab := range []string{prev.Tab, now.Tab} {
-		if tab != "" {
-			m.reads.visit(tab, at)
-		}
+	if prev.Tab != "" && prev.Tab != m.notesUnder {
+		m.reads.visit(prev.Tab, at)
+	}
+	m.notesUnder = ""
+	if isPage(m.bottomFloat()) {
+		m.notesUnder = now.Tab // notesOnFloat counts it once the page closes
+	} else if now.Tab != "" {
+		m.reads.visit(now.Tab, at)
 	}
 	m.saveReads()
 }
@@ -177,8 +181,16 @@ func (m *Model) floatSeen(f Float) string {
 
 // notesOnFloat counts the harness or scratch shell that has just come into
 // the open float, and the one that has just left it, as visited now: no
-// change of selection says so. It runs at the end of every Update.
+// change of selection says so. So too the session a page has just closed onto,
+// when the window went to it under the page. It runs at the end of every Update.
 func (m *Model) notesOnFloat() {
+	if under := m.notesUnder; under != "" && !isPage(m.bottomFloat()) {
+		m.notesUnder = ""
+		if under == m.Selection().Tab {
+			m.reads.visit(under, m.now().UnixMilli())
+			m.saveReads()
+		}
+	}
 	prev, now := m.notesFloat, m.floatSeen(m.shell.float)
 	if now == prev {
 		return

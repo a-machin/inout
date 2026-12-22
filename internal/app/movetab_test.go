@@ -67,18 +67,18 @@ func TestMoveNotAcrossRealParent(t *testing.T) {
 // parent, which the server places by every tab's order, across projects. The
 // forum, the main agent and the harness keep their places.
 func TestMoveTabKeysStayAmongSiblings(t *testing.T) {
-	forum := protocol.TabInfo{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "sd-616", Parent: "main", Order: 8}
+	forum := protocol.TabInfo{ID: "forum", Name: "Forum", Kind: "forum", ProjectID: "ab-616", Parent: "main", Order: 8}
 	tabs := slices.Concat(treeTabs[:2], []protocol.TabInfo{forum}, treeTabs[2:])
 	for _, c := range []struct {
 		project, on, key string
 		to               int // where the move goes, -1 for none
 	}{
-		{"sd-616", "1c1", "ctrl+alt+up", 3}, // 1B1's place
-		{"sd-616", "1c1", "ctrl+alt+down", -1},
-		{"sd-616", "1b1", "ctrl+alt+down", 5},
-		{"sd-616", "sh", "ctrl+alt+up", -1}, // under 1B1, with no sibling
-		{"sd-616", "sh", "ctrl+alt+down", -1},
-		{"sd-616", "forum", "ctrl+alt+down", -1},
+		{"ab-616", "1c1", "ctrl+alt+up", 3}, // 1B1's place
+		{"ab-616", "1c1", "ctrl+alt+down", -1},
+		{"ab-616", "1b1", "ctrl+alt+down", 5},
+		{"ab-616", "sh", "ctrl+alt+up", -1}, // under 1B1, with no sibling
+		{"ab-616", "sh", "ctrl+alt+down", -1},
+		{"ab-616", "forum", "ctrl+alt+down", -1},
 		{"", "loose", "ctrl+alt+up", -1}, // the harness is first
 	} {
 		h := treeWindow(t, Options{}, c.project, c.on, tabs)

@@ -104,7 +104,20 @@ type Model struct {
 	writing bool
 	box     *textbox.Box
 	kind    int // index in kinds
+
+	// laid is the lines layout last made and what they were made from.
+	laid laidOut
 }
+
+// laidOut is a layout of the posts, which stays right while from does: posts
+// are only ever added, and the colours never change.
+type laidOut struct {
+	from   laidFrom
+	lines  []string
+	starts []int
+}
+
+type laidFrom struct{ w, posts, selected, year, day int }
 
 // New is the view of the forum srv reaches, drawn in colours.
 func New(srv Server, colours Colours) *Model {
@@ -444,8 +457,23 @@ func (m *Model) lines() []string {
 	return l
 }
 
-// layout is lines and the line each post's header is on.
+// layout is lines and the line each post's header is on. The view asks for it
+// several times a second, so it is only made again when something in it has
+// changed. The caller mustn't change what it gets.
 func (m *Model) layout() (out []string, starts []int) {
+	now := m.now()
+	from := laidFrom{m.w, len(m.posts), m.cursor, now.Year(), now.YearDay()}
+	if m.writing {
+		from.selected = -1
+	}
+	if from != m.laid.from {
+		out, starts = m.layOut()
+		m.laid = laidOut{from, out, starts}
+	}
+	return m.laid.lines, m.laid.starts
+}
+
+func (m *Model) layOut() (out []string, starts []int) {
 	text := lipgloss.NewStyle().Foreground(m.colour("text"))
 	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
 	accent := lipgloss.NewStyle().Foreground(m.colour("accent"))

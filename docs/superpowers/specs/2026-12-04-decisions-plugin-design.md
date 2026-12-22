@@ -105,7 +105,7 @@ Each call arrives with the tab, Claude session id, project and folder, so the to
 
 ## Pieces
 
-- **The plugin** is a Go program (d21) in its own repository (`git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git`), installed with `inout plugin install`. One binary: `serve` (store, tools, threshold, delivery, badges, toasts, top bar), `pane` (the panel, Bubble Tea, a copy per window) and `hook` (its own Claude Code hooks).
+- **The plugin** is a Go program (d21) in its own repository (`git@git.example.com:amachin/inout-term-plugin-agent-decisions.git`), installed with `inout plugin install`. One binary: `serve` (store, tools, threshold, delivery, badges, toasts, top bar), `pane` (the panel, Bubble Tea, a copy per window) and `hook` (its own Claude Code hooks).
 - **The store** is the mod's: one JSON file per decision under `~/.claude/decisions/<repository>/`, read and written in the same format, with fields added and none changed (d25). New fields: `impact`, `project`, `tab`, `decidedBy`, `step`, `overruled`, `agreedAt`, `heldFor`, `toldAt`.
 - **Host changes**, built on this branch: `claude/deliver` and the hook side, plugin instructions for Claude (d27), a panel per window. Still to build: plugin hooks (d49), below.
 - **The mod** stands down inside InOut tabs when the plugin is installed (d22). Outside InOut it works as now.

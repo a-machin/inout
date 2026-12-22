@@ -139,7 +139,12 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	case "c":
 		if t, ok := m.tabInfo(id); ok {
-			return true, m.goToChanges(t.ProjectID)
+			from := &catchupBehind{page: p, tab: m.focused, scope: m.shell.scope}
+			cmd := m.goToChanges(t.ProjectID)
+			if f, ok := m.shell.float.(*changesFloat); ok {
+				f.from = from
+			}
+			return true, cmd
 		}
 	default:
 		return false, nil
@@ -160,12 +165,20 @@ func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
-	rows := m.catchupRows()
-	i := p.top + e.Y - 1 - catchupTop
-	if e.Y-1 < catchupTop || e.Y >= m.slotRect(p).H-1 || i < 0 || i >= len(rows) || rows[i].id == "" {
-		return nil
+	if i := p.rowAt(m, e.Y); i >= 0 {
+		return m.openSession(m.catchupRows()[i].id)
 	}
-	return m.openSession(rows[i].id)
+	return nil
+}
+
+// rowAt is the session's row at row y of the page, -1 for none.
+func (p *catchupPage) rowAt(m *Model, y int) int {
+	rows := m.catchupRows()
+	i := p.top + y - 1 - catchupTop
+	if y-1 < catchupTop || y >= m.slotRect(p).H-1 || i < 0 || i >= len(rows) || rows[i].id == "" {
+		return -1
+	}
+	return i
 }
 
 // catchupLine is what a row says about its session.
@@ -181,6 +194,9 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 		return a.Now
 	case a.Summary != "":
 		return a.Summary
+	}
+	if p := cleanWhole(t.LastPrompt); p != "" {
+		return "\"" + p + "\"" // as the Session block has it
 	}
 	return "No summary yet"
 }

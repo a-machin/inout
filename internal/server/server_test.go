@@ -993,24 +993,24 @@ func TestHolderStartLimitIsTenSeconds(t *testing.T) {
 	}
 }
 
-// projectWindow is harnessServer with a window: project sd-616 holds
-// main (its main agent, a planner) and a2, project sd-700 holds b1 and b2,
+// projectWindow is harnessServer with a window: project ab-616 holds
+// main (its main agent, a planner) and a2, project ab-700 holds b1 and b2,
 // and top is at the top level with the harness.
 func projectWindow(t *testing.T) (*Server, *Tabs, map[string]string, *testClient) {
 	t.Helper()
 	srv, ts, ids, _, _ := harnessServer(t, "main", "a2", "top", "b1", "b2")
-	for _, name := range []string{"SD-616", "SD-700"} {
+	for _, name := range []string{"AB-616", "AB-700"} {
 		if _, err := srv.work.Create(name, "", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	inProject(ts, ids["main"], "sd-616", "planner", "main", "SD-616")
-	if err := srv.work.SetMain("sd-616", ids["main"]); err != nil {
+	inProject(ts, ids["main"], "ab-616", "planner", "main", "AB-616")
+	if err := srv.work.SetMain("ab-616", ids["main"]); err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["a2"], "sd-616", "", "", "")
-	inProject(ts, ids["b1"], "sd-700", "", "", "")
-	inProject(ts, ids["b2"], "sd-700", "", "", "")
+	inProject(ts, ids["a2"], "ab-616", "", "", "")
+	inProject(ts, ids["b1"], "ab-700", "", "", "")
+	inProject(ts, ids["b2"], "ab-700", "", "", "")
 	c := pipeClient(t, srv)
 	c.hello()
 	return srv, ts, ids, c
@@ -1052,7 +1052,7 @@ func (c *testClient) focusedOn(id string) {
 func TestNextTabStaysInProject(t *testing.T) {
 	_, _, ids, c := projectWindow(t)
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	c.send(protocol.Message{Type: protocol.TypeNext})
 	c.focusedOn(ids["a2"])
 	c.send(protocol.Message{Type: protocol.TypeNext})
@@ -1081,7 +1081,7 @@ func TestGoToNumberOneIsTheForum(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
 	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Kind, r.Parent = "forum", ids["main"]; return true })
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 1})
 	c.focusedOn(ids["a2"])
 	c.send(protocol.Message{Type: protocol.TypeNext})
@@ -1093,11 +1093,11 @@ func TestGoToNumberOneIsTheForum(t *testing.T) {
 func TestGotoOtherProjectSwitchesWindow(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	if _, fail := opCall(t, srv, "goto", "", map[string]any{"id": ids["b2"]}); fail != "" {
 		t.Fatal(fail)
 	}
-	c.movedTo(ids["b2"], "sd-700")
+	c.movedTo(ids["b2"], "ab-700")
 	c.send(protocol.Message{Type: protocol.TypeNext})
 	c.focusedOn(ids["b1"])
 }
@@ -1107,12 +1107,12 @@ func TestGotoOtherProjectSwitchesWindow(t *testing.T) {
 func TestGoToNeedsYouCrossesProjects(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	withState(ts, ids["b2"], "sess-b2", claude.NeedsYou)
-	m := c.next("sd-700 waiting", func(m protocol.Message) bool {
+	m := c.next("ab-700 waiting", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeTabs && len(m.Projects) == 2 && m.Projects[1].Waiting == 1
 	})
-	if m.Project != "sd-616" || m.Projects[0].Waiting != 0 {
+	if m.Project != "ab-616" || m.Projects[0].Waiting != 0 {
 		t.Fatalf("tabs message %+v", m)
 	}
 	other := pipeClient(t, srv)
@@ -1121,7 +1121,7 @@ func TestGoToNeedsYouCrossesProjects(t *testing.T) {
 		t.Fatalf("welcome opens on %q, want b2 in another project", w.NeedsYou)
 	}
 	c.show(ids["b2"], 80, 24, ids["b2"])
-	c.inProjectNow("sd-700")
+	c.inProjectNow("ab-700")
 }
 
 // The tabs message has every project and every tab in tree order, each
@@ -1132,19 +1132,19 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 		"---\nname: scribe\ndescription: Writes.\ninout:\n  label: Scribe\n---\nYou write.\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.work.Archive("sd-700"); err != nil {
+	if err := srv.work.Archive("ab-700"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := srv.work.Create("SD-901 Reply", "SD-901", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-901 Reply", "AB-901", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	a3, err := ts.New("command", os.TempDir(), "a3", []string{"sleep", "60"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["a2"], "sd-616", "scribe", "1A", "Sign-in")
+	inProject(ts, ids["a2"], "ab-616", "scribe", "1A", "Sign-in")
 	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Parent = ids["main"]; return true })
-	ts.update(a3.Record.ID, func(r *store.TabRecord) bool { r.ProjectID, r.Parent = "sd-616", ids["a2"]; return true })
+	ts.update(a3.Record.ID, func(r *store.TabRecord) bool { r.ProjectID, r.Parent = "ab-616", ids["a2"]; return true })
 	withState(ts, a3.Record.ID, "sess-a3", claude.NeedsYou)
 	m := c.next("the tree", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeTabs && len(m.Tabs) == 7 && m.Tabs[4].Depth == 2 && m.Projects[0].Waiting == 1
@@ -1160,11 +1160,11 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 	want := []row{
 		{ids["harness"], "", "harness", "Harness", "", "", 0},
 		{ids["top"], "", "", "", "", "", 0},
-		{ids["main"], "sd-616", "planner", "Planner", "main", "SD-616", 0},
-		{ids["a2"], "sd-616", "scribe", "Scribe", "1A", "Sign-in", 1},
-		{a3.Record.ID, "sd-616", "", "", "", "", 2},
-		{ids["b1"], "sd-700", "", "", "", "", 0},
-		{ids["b2"], "sd-700", "", "", "", "", 0},
+		{ids["main"], "ab-616", "planner", "Planner", "main", "AB-616", 0},
+		{ids["a2"], "ab-616", "scribe", "Scribe", "1A", "Sign-in", 1},
+		{a3.Record.ID, "ab-616", "", "", "", "", 2},
+		{ids["b1"], "ab-700", "", "", "", "", 0},
+		{ids["b2"], "ab-700", "", "", "", "", 0},
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tabs\n%+v\nwant\n%+v", got, want)
@@ -1177,9 +1177,9 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 		t.Errorf("a2's role line %q, want %q", line, scribe.Describe())
 	}
 	wantProjects := []protocol.ProjectInfo{
-		{ID: "sd-616", Name: "SD-616", Main: ids["main"], Waiting: 1, NeedsYou: 1},
-		{ID: "sd-901-reply", Name: "SD-901 Reply", Ticket: "SD-901"},
-		{ID: "sd-700", Name: "SD-700", Archived: true},
+		{ID: "ab-616", Name: "AB-616", Main: ids["main"], Waiting: 1, NeedsYou: 1},
+		{ID: "ab-901-reply", Name: "AB-901 Reply", Ticket: "AB-901"},
+		{ID: "ab-700", Name: "AB-700", Archived: true},
 	}
 	if !reflect.DeepEqual(m.Projects, wantProjects) {
 		t.Fatalf("projects\n%+v\nwant\n%+v", m.Projects, wantProjects)
@@ -1192,7 +1192,7 @@ func TestTabsMessageHasProjectsAndDepth(t *testing.T) {
 func TestClosingStaysInProject(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	ts.Close(ids["a2"])
 	c.focusedOn(ids["main"])
 }
@@ -1202,9 +1202,9 @@ func TestClosingStaysInProject(t *testing.T) {
 // archive-project closes a project's tabs and archives it.
 func TestProjectWindowMessages(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	c.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: ids["top"], Project: "sd-616"})
-	eventually(t, 5*time.Second, "top to move", func() bool { return ts.Get(ids["top"]).Record.ProjectID == "sd-616" })
-	c.send(protocol.Message{Type: protocol.TypeMoveTab, ID: "m1", Tab: ids["harness"], Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: ids["top"], Project: "ab-616"})
+	eventually(t, 5*time.Second, "top to move", func() bool { return ts.Get(ids["top"]).Record.ProjectID == "ab-616" })
+	c.send(protocol.Message{Type: protocol.TypeMoveTab, ID: "m1", Tab: ids["harness"], Project: "ab-616"})
 	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "m1" || e.Text != "the harness stays at the top level" {
 		t.Fatalf("error %+v", e)
 	}
@@ -1224,11 +1224,11 @@ func TestProjectWindowMessages(t *testing.T) {
 		t.Fatalf("main agent %+v", r)
 	}
 
-	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "sd-700"})
-	eventually(t, 5*time.Second, "sd-700's tabs to close", func() bool {
+	c.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: "ab-700"})
+	eventually(t, 5*time.Second, "ab-700's tabs to close", func() bool {
 		return ts.Get(ids["b1"]) == nil && ts.Get(ids["b2"]) == nil
 	})
-	if p, _ := srv.work.Get("sd-700"); !p.Archived {
+	if p, _ := srv.work.Get("ab-700"); !p.Archived {
 		t.Fatalf("project %+v isn't archived", p)
 	}
 }
@@ -1237,34 +1237,34 @@ func TestProjectWindowMessages(t *testing.T) {
 // message, and a refused rename is an error and leaves the name.
 func TestRestoreAndRenameProject(t *testing.T) {
 	srv, _, _, c := projectWindow(t)
-	sd700 := func(what string, ok func(protocol.ProjectInfo) bool) {
+	ab700 := func(what string, ok func(protocol.ProjectInfo) bool) {
 		t.Helper()
 		c.next(what, func(m protocol.Message) bool {
 			if m.Type != protocol.TypeTabs {
 				return false
 			}
 			for _, p := range m.Projects {
-				if p.ID == "sd-700" {
+				if p.ID == "ab-700" {
 					return ok(p)
 				}
 			}
 			return false
 		})
 	}
-	if err := srv.work.Archive("sd-700"); err != nil {
+	if err := srv.work.Archive("ab-700"); err != nil {
 		t.Fatal(err)
 	}
 	srv.resendTabs()
-	sd700("sd-700 archived", func(p protocol.ProjectInfo) bool { return p.Archived })
-	c.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: "sd-700"})
-	sd700("sd-700 restored", func(p protocol.ProjectInfo) bool { return !p.Archived })
-	c.send(protocol.Message{Type: protocol.TypeRenameProject, Project: "sd-700", Name: "  Seven hundred "})
-	sd700("sd-700 renamed", func(p protocol.ProjectInfo) bool { return p.Name == "Seven hundred" })
-	c.send(protocol.Message{Type: protocol.TypeRenameProject, ID: "r1", Project: "sd-700", Name: "sd-616"})
+	ab700("ab-700 archived", func(p protocol.ProjectInfo) bool { return p.Archived })
+	c.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: "ab-700"})
+	ab700("ab-700 restored", func(p protocol.ProjectInfo) bool { return !p.Archived })
+	c.send(protocol.Message{Type: protocol.TypeRenameProject, Project: "ab-700", Name: "  Seven hundred "})
+	ab700("ab-700 renamed", func(p protocol.ProjectInfo) bool { return p.Name == "Seven hundred" })
+	c.send(protocol.Message{Type: protocol.TypeRenameProject, ID: "r1", Project: "ab-700", Name: "ab-616"})
 	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r1" {
 		t.Fatalf("error %+v", e)
 	}
-	if p, _ := srv.work.Get("sd-700"); p.Name != "Seven hundred" {
+	if p, _ := srv.work.Get("ab-700"); p.Name != "Seven hundred" {
 		t.Fatalf("a refused rename changed the name to %q", p.Name)
 	}
 }
@@ -1274,7 +1274,7 @@ func TestRestoreAndRenameProject(t *testing.T) {
 func TestHarnessWindowMessage(t *testing.T) {
 	_, _, ids, c := projectWindow(t)
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "h1"})
 	if m := c.next("the harness", isType(protocol.TypeHarness)); m.ID != "h1" || m.Tab != ids["harness"] {
 		t.Fatalf("harness reply %+v", m)
@@ -1291,7 +1291,7 @@ func TestHarnessWindowMessage(t *testing.T) {
 func TestHarnessAsATabIsAtTheTopLevel(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	if got, fail := opCall(t, srv, "goto", ids["a2"], map[string]string{"id": ids["harness"]}); got != "ok" {
 		t.Fatalf("goto the harness: %q %s", got, fail)
 	}
@@ -1299,23 +1299,23 @@ func TestHarnessAsATabIsAtTheTopLevel(t *testing.T) {
 	heardMove(t, srv)
 
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	c.show(ids["harness"], 80, 24, ids["harness"])
 	c.inProjectNow("")
 
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	c.show(ids["harness"], 80, 24, ids["a2"], ids["harness"])
 	eventually(t, 10*time.Second, "the window to be on the harness", func() bool { return c.srvFocus(srv) == ids["harness"] })
-	if got := srv.clientsNow()[0].projectNow(); got != "sd-616" {
+	if got := srv.clientsNow()[0].projectNow(); got != "ab-616" {
 		t.Fatalf("the dropped-down harness took the window to %q", got)
 	}
 	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "command", Argv: []string{"sleep", "60"}, Tab: ids["a2"]})
 	real := func(dir string) string { d, _ := filepath.EvalSymlinks(dir); return d }
-	if r := ts.Get(added).Record; r.ProjectID != "sd-616" || real(r.Cwd) != real(ts.Get(ids["a2"]).Record.Cwd) {
-		t.Fatalf("the new tab %+v, want it in sd-616 in a2's folder %s", r, ts.Get(ids["a2"]).Record.Cwd)
+	if r := ts.Get(added).Record; r.ProjectID != "ab-616" || real(r.Cwd) != real(ts.Get(ids["a2"]).Record.Cwd) {
+		t.Fatalf("the new tab %+v, want it in ab-616 in a2's folder %s", r, ts.Get(ids["a2"]).Record.Cwd)
 	}
-	if got := srv.clientsNow()[0].projectNow(); got != "sd-616" {
+	if got := srv.clientsNow()[0].projectNow(); got != "ab-616" {
 		t.Fatalf("the window is in %q after the new tab", got)
 	}
 }
@@ -1331,17 +1331,17 @@ func TestATabAOpensSitsUnderTheirTab(t *testing.T) {
 		c.inProjectNow(project)
 		return ts.Get(windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, Kind: "command", Argv: []string{"sleep", "60"}})).Record
 	}
-	if r := open(ids["a2"], "sd-616"); r.Parent != ids["a2"] || r.ProjectID != "sd-616" {
+	if r := open(ids["a2"], "ab-616"); r.Parent != ids["a2"] || r.ProjectID != "ab-616" {
 		t.Fatalf("a tab opened on a2: parent %q, project %q", r.Parent, r.ProjectID)
 	}
-	if r := open(ids["main"], "sd-616"); r.Parent != "" || r.ProjectID != "sd-616" {
+	if r := open(ids["main"], "ab-616"); r.Parent != "" || r.ProjectID != "ab-616" {
 		t.Fatalf("a tab opened on the main agent: parent %q, project %q", r.Parent, r.ProjectID)
 	}
 	if r := open(ids["top"], ""); r.Parent != "" || r.ProjectID != "" {
 		t.Fatalf("a tab opened on a top-level tab: parent %q, project %q", r.Parent, r.ProjectID)
 	}
 	ts.update(ids["a2"], func(r *store.TabRecord) bool { r.Kind = "forum"; return true })
-	if r := open(ids["a2"], "sd-616"); r.Parent != "" || r.ProjectID != "sd-616" {
+	if r := open(ids["a2"], "ab-616"); r.Parent != "" || r.ProjectID != "ab-616" {
 		t.Fatalf("a tab opened on the forum tab: parent %q, project %q", r.Parent, r.ProjectID)
 	}
 }
@@ -1388,13 +1388,13 @@ func TestHarnessCountsAsShownFromItsAnswer(t *testing.T) {
 func TestWindowFollowsItsMovedTab(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
-	c.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: ids["a2"], Project: "sd-700"})
-	c.inProjectNow("sd-700")
-	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a2"], "project": "sd-616"}); fail != "" {
+	c.inProjectNow("ab-616")
+	c.send(protocol.Message{Type: protocol.TypeMoveTab, Tab: ids["a2"], Project: "ab-700"})
+	c.inProjectNow("ab-700")
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a2"], "project": "ab-616"}); fail != "" {
 		t.Fatal(fail)
 	}
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 }
 
 // The harness closing while it is dropped down over a project hands the
@@ -1403,12 +1403,12 @@ func TestWindowFollowsItsMovedTab(t *testing.T) {
 func TestClosingTheDroppedDownHarnessStaysInProject(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	c.show(ids["harness"], 80, 24, ids["a2"], ids["harness"])
 	ts.Close(ids["harness"])
 	c.focusedOn(ids["a2"])
 	c.send(protocol.Message{Type: protocol.TypeNext})
-	c.focusedOn(ids["main"]) // still in sd-616
+	c.focusedOn(ids["main"]) // still in ab-616
 }
 
 // A tab opened to be first (an Ask) is first among its project's tabs, but
@@ -1420,23 +1420,23 @@ func TestProjectSwitchSkipsFirstTabs(t *testing.T) {
 	for _, id := range []string{ids["b2"], ids["top"]} {
 		ts.update(id, func(r *store.TabRecord) bool { r.First = true; return true })
 	}
-	if got := recordIDs(treeOrder(tabRecords(ts.List()), "sd-700")); !slices.Equal(got, []string{ids["b2"], ids["b1"]}) {
-		t.Fatalf("sd-700 = %v", got)
+	if got := recordIDs(treeOrder(tabRecords(ts.List()), "ab-700")); !slices.Equal(got, []string{ids["b2"], ids["b1"]}) {
+		t.Fatalf("ab-700 = %v", got)
 	}
 	if got := recordIDs(treeOrder(tabRecords(ts.List()), "")); !slices.Equal(got, []string{ids["harness"], ids["top"]}) {
 		t.Fatalf("the top level = %v", got)
 	}
 	c.show(ids["main"], 80, 24, ids["main"])
-	c.inProjectNow("sd-616")
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
-	c.movedTo(ids["b1"], "sd-700")
+	c.inProjectNow("ab-616")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-700"})
+	c.movedTo(ids["b1"], "ab-700")
 	c.send(protocol.Message{Type: protocol.TypeProject})
 	c.movedTo(ids["harness"], "")
 
 	// With only the first tab left, the switch lands on it.
-	ts.update(ids["b1"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
-	c.movedTo(ids["b2"], "sd-700")
+	ts.update(ids["b1"], func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-700"})
+	c.movedTo(ids["b2"], "ab-700")
 }
 
 // A project's waiting count is the tabs in the bar whose Claude needs A or
@@ -1466,20 +1466,20 @@ func TestProjectWaitingCountsLook(t *testing.T) {
 func TestSwitchProjectLandsOnLastTab(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
 	c.show(ids["b2"], 80, 24, ids["b2"])
-	c.inProjectNow("sd-700")
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
-	c.movedTo(ids["main"], "sd-616")
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
-	c.movedTo(ids["b2"], "sd-700")
-	eventually(t, 5*time.Second, "sd-700's last tab to be saved", srv.lastTabs.idle)
-	if p, _ := srv.work.Get("sd-700"); p.LastTab != ids["b2"] {
+	c.inProjectNow("ab-700")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-616"})
+	c.movedTo(ids["main"], "ab-616")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-700"})
+	c.movedTo(ids["b2"], "ab-700")
+	eventually(t, 5*time.Second, "ab-700's last tab to be saved", srv.lastTabs.idle)
+	if p, _ := srv.work.Get("ab-700"); p.LastTab != ids["b2"] {
 		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
 	}
 	reopened, err := work.Open(paths.ProjectsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := reopened.Get("sd-700"); p.LastTab != ids["b2"] {
+	if p, _ := reopened.Get("ab-700"); p.LastTab != ids["b2"] {
 		t.Fatalf("reopened LastTab = %q, want %q", p.LastTab, ids["b2"])
 	}
 }
@@ -1489,22 +1489,22 @@ func TestSwitchProjectLandsOnLastTab(t *testing.T) {
 // A switched to, rather than pulling it back to the tab's project.
 func TestFocusedTabChangeKeepsProject(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	c.show(ids["b2"], 80, 24, ids["b2"])
-	c.inProjectNow("sd-700")
-	// SD-800 has no tabs, so the window stays on b2.
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
-	c.inProjectNow("sd-800")
+	c.inProjectNow("ab-700")
+	// AB-800 has no tabs, so the window stays on b2.
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
+	c.inProjectNow("ab-800")
 	for _, name := range []string{"renamed", "renamed again"} {
 		ts.update(ids["b2"], func(r *store.TabRecord) bool { r.Name = name; return true })
 		c.next("the tab list with b2 named "+name, func(m protocol.Message) bool {
 			if m.Type != protocol.TypeTabs {
 				return false
 			}
-			if m.Project != "sd-800" {
-				t.Fatalf("the window moved to %q after b2 was renamed, want sd-800", m.Project)
+			if m.Project != "ab-800" {
+				t.Fatalf("the window moved to %q after b2 was renamed, want ab-800", m.Project)
 			}
 			return slices.ContainsFunc(m.Tabs, func(i protocol.TabInfo) bool { return i.ID == ids["b2"] && i.Name == name })
 		})
@@ -1517,13 +1517,13 @@ func TestFocusedTabChangeKeepsProject(t *testing.T) {
 func TestLastTabLatestWins(t *testing.T) {
 	srv, _, ids, _ := projectWindow(t)
 	for i := 0; i < 50; i++ {
-		srv.rememberLastTab("sd-700", ids["b1"])
-		srv.rememberLastTab("sd-616", ids["a2"])
-		srv.rememberLastTab("sd-700", ids["b2"])
+		srv.rememberLastTab("ab-700", ids["b1"])
+		srv.rememberLastTab("ab-616", ids["a2"])
+		srv.rememberLastTab("ab-700", ids["b2"])
 	}
-	srv.rememberLastTab("sd-700", ids["b1"])
+	srv.rememberLastTab("ab-700", ids["b1"])
 	eventually(t, 5*time.Second, "the last tabs to be saved", srv.lastTabs.idle)
-	for project, want := range map[string]string{"sd-700": ids["b1"], "sd-616": ids["a2"]} {
+	for project, want := range map[string]string{"ab-700": ids["b1"], "ab-616": ids["a2"]} {
 		if p, _ := srv.work.Get(project); p.LastTab != want {
 			t.Fatalf("%s LastTab = %q, want %q", project, p.LastTab, want)
 		}
@@ -1534,17 +1534,17 @@ func TestLastTabLatestWins(t *testing.T) {
 func TestLastTabNeverTheHarness(t *testing.T) {
 	srv, _, ids, c := projectWindow(t)
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
+	c.inProjectNow("ab-616")
 	c.show(ids["main"], 80, 24, ids["main"])
 	c.show(ids["a2"], 80, 24, ids["a2"])
 	c.show(ids["main"], 80, 24, ids["main"])
 	// The reader handles shows in order, so once b2's has moved the window
-	// to sd-700 the last show of main has been decided on; then wait for
+	// to ab-700 the last show of main has been decided on; then wait for
 	// anything it queued to be saved.
 	c.show(ids["b2"], 80, 24, ids["b2"])
-	c.inProjectNow("sd-700")
+	c.inProjectNow("ab-700")
 	eventually(t, 5*time.Second, "the last tabs to be saved", srv.lastTabs.idle)
-	if p, _ := srv.work.Get("sd-616"); p.LastTab != ids["a2"] {
+	if p, _ := srv.work.Get("ab-616"); p.LastTab != ids["a2"] {
 		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["a2"])
 	}
 }
@@ -1554,22 +1554,22 @@ func TestLastTabNeverTheHarness(t *testing.T) {
 func TestLastTabGoneFallsBack(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
 	c.show(ids["b2"], 80, 24, ids["b2"])
-	c.inProjectNow("sd-700")
-	eventually(t, 5*time.Second, "sd-700's last tab to be saved", srv.lastTabs.idle)
-	ts.update(ids["b2"], func(r *store.TabRecord) bool { r.ProjectID = "sd-616"; return true })
-	// The window follows b2 into sd-616; switching before it has would
+	c.inProjectNow("ab-700")
+	eventually(t, 5*time.Second, "ab-700's last tab to be saved", srv.lastTabs.idle)
+	ts.update(ids["b2"], func(r *store.TabRecord) bool { r.ProjectID = "ab-616"; return true })
+	// The window follows b2 into ab-616; switching before it has would
 	// have that follow land after the switches and undo them.
-	c.inProjectNow("sd-616")
-	p, _ := srv.work.Get("sd-700")
+	c.inProjectNow("ab-616")
+	p, _ := srv.work.Get("ab-700")
 	if p.LastTab != ids["b2"] {
 		t.Fatalf("LastTab = %q, want %q", p.LastTab, ids["b2"])
 	}
 	if got := projectInfos([]work.Project{p}, ts.List(), nil, nil)[0].LastTab; got != "" {
 		t.Fatalf("ProjectInfo.LastTab = %q, want empty", got)
 	}
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
-	c.movedTo(ids["b1"], "sd-700")
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-700"})
+	c.movedTo(ids["b1"], "ab-700")
 }
 
 // Peek asks a tab the window isn't showing how many lines it has, then for

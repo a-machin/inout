@@ -390,7 +390,7 @@ func TestAppNameShowsAtTheStripsRightEndOnlyWhenItFits(t *testing.T) {
 	for _, tc := range []struct {
 		w    int
 		want bool
-	}{{120, true}, {80, true}, {57, true}, {56, false}, {40, false}} {
+	}{{120, true}, {90, true}, {80, false}, {56, false}, {40, false}} {
 		h := start(t, testSettings(t), tc.w, 30, lookTabs)
 		h.press("ctrl+alt+p")
 		if !h.m.paletteUp() {

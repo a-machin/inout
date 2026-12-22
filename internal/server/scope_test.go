@@ -57,7 +57,7 @@ func TestMayTouchReadByProject(t *testing.T) {
 		return store.TabRecord{ID: id, Repo: repo, ProjectID: project, Role: role}
 	}
 	mainOf := func(p string) string {
-		if p == "sd-616" {
+		if p == "ab-616" {
 			return "main"
 		}
 		return ""
@@ -71,7 +71,7 @@ func TestMayTouchReadByProject(t *testing.T) {
 		{"same project, other repo", rec("me", "/r/a", "p1", ""), rec("t", "/r/b", "p1", ""), nil},
 		{"neither", rec("me", "/r/a", "p1", ""), rec("t", "/r/b", "p2", ""), errOtherProjectAndRepo},
 		{"harness reads anything", rec("h", "/r/h", "", "harness"), rec("t", "/r/b", "p2", ""), nil},
-		{"main agent reads its project's tab in another repo", rec("main", "/r/a", "sd-616", ""), rec("t", "/r/b", "sd-616", ""), nil},
+		{"main agent reads its project's tab in another repo", rec("main", "/r/a", "ab-616", ""), rec("t", "/r/b", "ab-616", ""), nil},
 		{"top-level tab, other repo", rec("me", "/r/a", "", ""), rec("t", "/r/b", "", ""), errOtherRepo},
 		{"two top-level tabs are not one project", rec("me", "/r/a", "", ""), rec("t", "/r/b", "", ""), errOtherRepo},
 		{"project tab reading a top-level tab elsewhere", rec("me", "/r/a", "p1", ""), rec("t", "/r/b", "", ""), errOtherProjectAndRepo},
@@ -88,7 +88,7 @@ func TestMayTouchReadByProject(t *testing.T) {
 func TestMayWake(t *testing.T) {
 	post := work.Post{ID: "p17", From: work.From{Tab: "writer", Key: "1C1"}, Kind: "contract", Affects: []string{"1B"}}
 	session := func(state claude.State) store.TabRecord {
-		return store.TabRecord{ID: "1b1", Kind: "claude", ProjectID: "sd-616", Key: "1B1", Claude: &claude.Session{ID: "s1", State: state}}
+		return store.TabRecord{ID: "1b1", Kind: "claude", ProjectID: "ab-616", Key: "1B1", Claude: &claude.Session{ID: "s1", State: state}}
 	}
 	shell := session(claude.Done)
 	shell.Kind = "shell"
@@ -103,17 +103,17 @@ func TestMayWake(t *testing.T) {
 		facts   wakeFacts
 		want    error
 	}{
-		{"done, named, same project, not shown, not woken", session(claude.Done), "sd-616", wakeFacts{}, nil},
-		{"needs you", session(claude.NeedsYou), "sd-616", wakeFacts{}, errWaitsOnA},
-		{"working", session(claude.Working), "sd-616", wakeFacts{}, errNotStopped},
-		{"shown in a window", session(claude.Done), "sd-616", wakeFacts{Shown: true}, errShown},
-		{"something A typed and didn't send", session(claude.Done), "sd-616", wakeFacts{Draft: true}, errDraft},
-		{"woken and not started yet", session(claude.Done), "sd-616", wakeFacts{Starting: true}, errStarting},
-		{"already woken for this post", session(claude.Done), "sd-616", wakeFacts{Woken: true}, errWokenAlready},
-		{"another project", session(claude.Done), "sd-700", wakeFacts{}, errOtherProject},
-		{"a shell tab", shell, "sd-616", wakeFacts{}, errNotClaude},
-		{"a Claude tab with no session yet", noClaude, "sd-616", wakeFacts{}, errNotClaude},
-		{"the post's own writer", own, "sd-616", wakeFacts{}, errOwnPost},
+		{"done, named, same project, not shown, not woken", session(claude.Done), "ab-616", wakeFacts{}, nil},
+		{"needs you", session(claude.NeedsYou), "ab-616", wakeFacts{}, errWaitsOnA},
+		{"working", session(claude.Working), "ab-616", wakeFacts{}, errNotStopped},
+		{"shown in a window", session(claude.Done), "ab-616", wakeFacts{Shown: true}, errShown},
+		{"something A typed and didn't send", session(claude.Done), "ab-616", wakeFacts{Draft: true}, errDraft},
+		{"woken and not started yet", session(claude.Done), "ab-616", wakeFacts{Starting: true}, errStarting},
+		{"already woken for this post", session(claude.Done), "ab-616", wakeFacts{Woken: true}, errWokenAlready},
+		{"another project", session(claude.Done), "ab-700", wakeFacts{}, errOtherProject},
+		{"a shell tab", shell, "ab-616", wakeFacts{}, errNotClaude},
+		{"a Claude tab with no session yet", noClaude, "ab-616", wakeFacts{}, errNotClaude},
+		{"the post's own writer", own, "ab-616", wakeFacts{}, errOwnPost},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := mayWake(tc.target, post, tc.project, tc.facts); got != tc.want {
@@ -121,7 +121,7 @@ func TestMayWake(t *testing.T) {
 			}
 		})
 	}
-	if err := mayWake(session(claude.Done), work.Post{}, "sd-616", wakeFacts{}); err == nil {
+	if err := mayWake(session(claude.Done), work.Post{}, "ab-616", wakeFacts{}); err == nil {
 		t.Fatal("waking with no post was allowed")
 	}
 }

@@ -10,7 +10,7 @@ import (
 // move is refused.
 func TestMoveTabRefusesAnArchivedProject(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t, "a")
-	p, err := srv.work.Create("SD-616", "", time.Now())
+	p, err := srv.work.Create("AB-616", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

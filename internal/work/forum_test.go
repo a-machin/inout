@@ -1,6 +1,7 @@
 package work
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -249,5 +250,63 @@ func TestReadFrom(t *testing.T) {
 		if got := ReadFrom(id); got != want {
 			t.Errorf("ReadFrom(%q) = %q, want %q", id, got, want)
 		}
+	}
+}
+
+// The server reads a forum for every poll of its tab and every tool Claude
+// runs, so an unchanged file isn't read and decoded again.
+func TestReadKeepsAnUnchangedForum(t *testing.T) {
+	dir := t.TempDir()
+	f, err := OpenForum(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 200 {
+		if _, err := f.Post(Post{Kind: "note", Text: fmt.Sprint("post ", i), Affects: []string{"main"}}, time.Unix(1, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.Read("", "")
+	if n := testing.AllocsPerRun(5, func() { f.Read("p199", "") }); n > 20 {
+		t.Errorf("reading an unchanged forum makes %.0f allocations", n)
+	}
+
+	// What a caller does to the posts it got is its own business.
+	got, _ := f.Read("", "")
+	got[0].Text = "changed by the caller"
+	if again, _ := f.Read("", ""); again[0].Text != "post 0" {
+		t.Errorf("the first post now reads %q", again[0].Text)
+	}
+
+	// A post, and a line another process adds, are both seen.
+	f.Post(Post{Kind: "note", Text: "mine"}, time.Unix(2, 0))
+	file, err := os.OpenFile(filepath.Join(dir, "forum.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(file, `{"id":"p202","kind":"note","text":"theirs"}`)
+	file.Close()
+	if got, _ := f.Read("p200", ""); len(got) != 2 || got[0].Text != "mine" || got[1].Text != "theirs" {
+		t.Errorf("read %v", got)
+	}
+	os.Remove(filepath.Join(dir, "forum.jsonl"))
+	if got, err := f.Read("", ""); len(got) != 0 || err != nil {
+		t.Errorf("with the file gone: %v, %v", got, err)
+	}
+}
+
+// What a caller does to the posts it is given doesn't reach the next.
+func TestReadGivesItsOwnPosts(t *testing.T) {
+	f, err := OpenForum(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Post(Post{From: From{Key: "1A1"}, Kind: "note", Text: "hi", Affects: []string{"1B"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := f.Read("", "")
+	first[0].Affects[0] = "changed"
+	if again, _ := f.Read("", ""); again[0].Affects[0] != "1B" {
+		t.Fatalf("the next read gave %v", again[0].Affects)
 	}
 }

@@ -22,7 +22,7 @@ var lifeBase = time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 
 // lifeServer is a server with a projects store, a clock at lifeBase plus
 // the returned minutes, tab "harness" in the harness's role and a tab for
-// each name, and project "SD-616" made. Its events aren't read: a test
+// each name, and project "AB-616" made. Its events aren't read: a test
 // hands noteActivity what it wants noticed.
 func lifeServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]string, string, *atomic.Int64, work.Project) {
 	t.Helper()
@@ -43,7 +43,7 @@ func lifeServer(t *testing.T, names ...string) (*Server, *Tabs, map[string]strin
 	}
 	inProject(ts, ids["harness"], "", roles.Harness, "", "")
 	withSession(ts, ids["harness"], "sess-harness")
-	p, err := ws.Create("SD-616", "", lifeBase.Add(-48*time.Hour))
+	p, err := ws.Create("AB-616", "", lifeBase.Add(-48*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,12 +169,12 @@ func TestRestoreOpAndMessage(t *testing.T) {
 // A window's restore-project brings an archived project back.
 func TestRestoreProjectMessage(t *testing.T) {
 	srv, _, _, c := projectWindow(t)
-	if err := srv.work.Archive("sd-700"); err != nil {
+	if err := srv.work.Archive("ab-700"); err != nil {
 		t.Fatal(err)
 	}
-	c.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: "sd-700"})
-	eventually(t, 5*time.Second, "sd-700 to come back", func() bool {
-		p, _ := srv.work.Get("sd-700")
+	c.send(protocol.Message{Type: protocol.TypeRestoreProject, Project: "ab-700"})
+	eventually(t, 5*time.Second, "ab-700 to come back", func() bool {
+		p, _ := srv.work.Get("ab-700")
 		return !p.Archived
 	})
 	c.send(protocol.Message{Type: protocol.TypeRestoreProject, ID: "r1", Project: "nope"})
@@ -223,13 +223,13 @@ func TestForumPostTouchesProject(t *testing.T) {
 func TestIsStanding(t *testing.T) {
 	srv, _, _, _, _, p := lifeServer(t)
 	if srv.isStanding(p) {
-		t.Fatal("SD-616 is standing with none set")
+		t.Fatal("AB-616 is standing with none set")
 	}
 	set := srv.tabs.cfg()
-	set.StandingProjects = []settings.StandingProject{{Name: "General"}, {Name: " sd-616 "}}
+	set.StandingProjects = []settings.StandingProject{{Name: "General"}, {Name: " ab-616 "}}
 	srv.tabs.setSettings(set)
 	if !srv.isStanding(p) {
-		t.Fatal("SD-616 isn't standing")
+		t.Fatal("AB-616 isn't standing")
 	}
 }
 
@@ -299,7 +299,7 @@ func TestAutoArchiveSkips(t *testing.T) {
 		{"standing", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
 			withState(ts, id, "s1", claude.Done)
 			set := srv.tabs.cfg()
-			set.StandingProjects = []settings.StandingProject{{Name: "sd-616"}}
+			set.StandingProjects = []settings.StandingProject{{Name: "ab-616"}}
 			srv.tabs.setSettings(set)
 		}},
 		{"blocked on a decision", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
@@ -308,7 +308,7 @@ func TestAutoArchiveSkips(t *testing.T) {
 		}},
 		{"marked standing, settings unread", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
 			withState(ts, id, "s1", claude.Done)
-			if err := srv.work.SetStanding([]string{"sd-616"}); err != nil {
+			if err := srv.work.SetStanding([]string{"ab-616"}); err != nil {
 				t.Fatal(err)
 			}
 			if err := srv.work.SetStanding(nil); err != nil {
@@ -538,7 +538,7 @@ func TestStandingProjectsNeverArchiveThemselves(t *testing.T) {
 // last session is moved out of it. It isn't in A's settings here.
 func TestARepoHomeNeverArchivesItself(t *testing.T) {
 	srv, ts, ids, _, at, other := lifeServer(t, "w")
-	home, err := srv.work.Create("control-plane", "", lifeBase.Add(-48*time.Hour))
+	home, err := srv.work.Create("kitchen-timer", "", lifeBase.Add(-48*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -639,7 +639,7 @@ func TestRestartKeepsTabsOfProjectThatArchivedItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := ws.Create("SD-616", "", time.Now())
+	p, err := ws.Create("AB-616", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -816,7 +816,7 @@ func TestGoingToATabRestoresProjectThatArchivedItself(t *testing.T) {
 // so the project hasn't two once it's back.
 func TestMoveUnderMainAgentOutOfReach(t *testing.T) {
 	srv, ts, ids, _, _, p := lifeServer(t, "m")
-	q, err := srv.work.Create("SD-700", "", srv.now())
+	q, err := srv.work.Create("AB-700", "", srv.now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -839,7 +839,7 @@ func TestRunStartsProjectClocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := ws.Create("SD-616", "", time.Now().Add(-90*24*time.Hour))
+	p, err := ws.Create("AB-616", "", time.Now().Add(-90*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
