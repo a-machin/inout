@@ -65,6 +65,7 @@ type (
 	noArgs   struct{}
 	flagArgs struct {
 		Text string `json:"text" jsonschema:"one short line saying what you're stuck on"`
+		ID   string `json:"id,omitempty" jsonschema:"another tab to flag, from list_tabs (the harness and main agents only; this tab when left out)"`
 	}
 	sessionNotesArgs struct {
 		Notes []string `json:"notes" jsonschema:"every note that's still true, at most 5 of up to 160 characters each; an empty list clears them"`
@@ -87,6 +88,10 @@ type (
 	tabArgs struct {
 		ID string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 	}
+	closeArgs struct {
+		ID        string `json:"id" jsonschema:"the tab's id, from list_tabs"`
+		Confirmed string `json:"confirmed,omitempty" jsonschema:"a short quote of what the user said to allow closing a tab that has something half typed or a question up, only once they have said it"`
+	}
 	updateArgs struct {
 		ID       string  `json:"id,omitempty" jsonschema:"the tab's id, from list_tabs (this tab by default)"`
 		Name     *string `json:"name,omitempty" jsonschema:"its new name"`
@@ -100,7 +105,7 @@ type (
 	sendArgs struct {
 		ID    string `json:"id" jsonschema:"the tab's id, from list_tabs"`
 		Text  string `json:"text" jsonschema:"the text to type"`
-		Enter bool   `json:"enter,omitempty" jsonschema:"press Enter after it"`
+		Enter bool   `json:"enter,omitempty" jsonschema:"press Enter after it, in the same call: in a tab this session didn't open, text left without it counts as half typed and the next call is refused"`
 	}
 	startArgs struct {
 		Role     string `json:"role" jsonschema:"the role to start it as, by name"`
@@ -181,7 +186,8 @@ type (
 		Project string `json:"project" jsonschema:"the archived project's id, from projects_list"`
 	}
 	projectCloseArgs struct {
-		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (the harness only: a main agent closes its own)"`
+		Project   string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (the harness only: a main agent closes its own)"`
+		Confirmed string `json:"confirmed,omitempty" jsonschema:"a short quote of what the user said to allow closing it with something half typed in a session, only once they have said it"`
 	}
 	historyArgs struct {
 		Query string `json:"query" jsonschema:"the words to look for, any case"`
@@ -208,8 +214,13 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "whoami", nil })
 	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
 		func(a listArgs) (string, any) { return "list", map[string]bool{"own": !a.All} })
-	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user.",
-		func(a flagArgs) (string, any) { return "look", a })
+	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user (the harness and main agents can light up another tab, with id).",
+		func(a flagArgs) (string, any) {
+			if a.ID != "" && a.ID != s.tab {
+				return "flag-tab", a
+			}
+			return "look", a
+		})
 	add(m, s, "session_notes", sessionNotesAbout,
 		func(a sessionNotesArgs) (string, any) {
 			if a.Notes == nil {
@@ -230,13 +241,13 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "goto_tab", "Switches the user's window to a tab, only when they asked to be taken there.",
 		func(a tabArgs) (string, any) { return "goto", a })
-	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar (this tab, or one this session opened).",
+	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
-	add(m, s, "close_tab", "Closes a tab this session opened (never one it didn't).",
-		func(a tabArgs) (string, any) { return "close-tab", a })
-	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project.",
+	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it, with confirmed needed when it has something half typed or a question up, and never this tab itself.",
+		func(a closeArgs) (string, any) { return "close-tab", a })
+	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
-	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab).",
+	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab), or for the harness and a project's main agent into any session or shell in any project (list_tabs with all true gives them), and types nothing while a permission prompt or question is up there or, in a tab this session didn't open, while something is half typed or a program is running in the shell.",
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",
 		func(noArgs) (string, any) { return "notes-path", nil })
@@ -287,7 +298,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-create", a
 		})
-	add(m, s, "move_tab", "The harness only: moves a tab, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
+	add(m, s, "move_tab", "The harness or a project's main agent only, when the user asks: moves any tab but its own, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
 		func(a moveTabArgs) (string, any) { return "move-tab", a })
 	add(m, s, "roles_list", "The harness only: every role with its description, model and plugins.",
 		func(noArgs) (string, any) { return "roles-list", nil })
@@ -297,7 +308,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a projectGrowArgs) (string, any) { return "project-grow", a })
 	add(m, s, "project_restore", "The harness only: brings an archived project back into the project switcher.",
 		func(a projectRestoreArgs) (string, any) { return "project-restore", a })
-	add(m, s, "project_close", "The harness (naming the project), or a project's main agent for its own: closes a finished project, archiving it and closing its forum and session tabs (your own last), and refuses while a session in it is working or waiting on the user.",
+	add(m, s, "project_close", "The harness (naming the project), or a project's main agent for its own: closes a finished project, archiving it and closing its forum and session tabs (your own last), and refuses while a session in it is working or waiting on the user, or without confirmed while one has something half typed.",
 		func(a projectCloseArgs) (string, any) { return "project-close", a })
 	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
 		func(a historyArgs) (string, any) { return "harness-history", a })
