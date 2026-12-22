@@ -182,30 +182,16 @@ func (s *Server) repoHomeFor(project string) (repoHomeCreated, error) {
 	if err != nil {
 		return repoHomeCreated{}, err
 	}
-	s.resendTabs() // its repo may be a different one now
-	tab, err := s.startMain(home.ID, "")
-	if err != nil {
-		return repoHomeCreated{}, fmt.Errorf("The main agent of %s couldn't be started: %w", home.Name, err)
-	}
-	return repoHomeCreated{Repo: repo, Project: home.ID, Tab: tab}, nil
+	return s.openHome(home, repo)
 }
 
-// openHome opens the main agent of p, the home of repo, when it has none.
+// openHome opens the main agent of p, the home of repo, when it has none: the
+// last one again, in its conversation, when there is one (see startMain).
 func (s *Server) openHome(p work.Project, repo string) (repoHomeCreated, error) {
 	s.resendTabs() // its repo may be a different one now
-	e, ok := s.standingEntry(p.Name)
-	if !ok {
-		e = settings.StandingProject{Name: p.Name}
-	}
-	if e.Cwd == "" || !isFolder(e.Cwd) {
-		e.Cwd = repo
-	}
-	tab, err := s.ensureMain(p, e)
+	tab, err := s.startMain(p.ID, "")
 	if err != nil {
 		return repoHomeCreated{}, fmt.Errorf("%s is the home of %s but its main agent couldn't be started: %w", p.ID, repo, err)
-	}
-	if tab == "" {
-		tab = s.tabs.mainID(p.ID)
 	}
 	return repoHomeCreated{Repo: repo, Project: p.ID, Tab: tab}, nil
 }

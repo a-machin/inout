@@ -240,7 +240,7 @@ func (s *Server) startMain(project, on string) (string, error) {
 	}
 	e, _ := s.standingEntry(p.Name)
 	if p.Home != "" && (e.Cwd == "" || !isFolder(e.Cwd)) {
-		e.Cwd = p.Home // as openHome has it
+		e.Cwd = p.Home // a repo's main agent is in the repo
 	}
 	for _, c := range s.tabs.ClosedTabs() {
 		if c.Record.ProjectID != project || c.Record.Key != "main" {
@@ -261,6 +261,9 @@ func (s *Server) startMain(project, on string) (string, error) {
 				return id, s.work.SetMain(project, id)
 			}
 			log.Printf("server: couldn't reopen %s's harness, so it starts afresh: %v", p.Name, err)
+		}
+		if p.Home != "" && c.Record.Role != repoRole {
+			break // from before it was the repo's home: the repo's starts now
 		}
 		if c.Record.Role != "" {
 			e.Role = c.Record.Role

@@ -261,6 +261,11 @@ func repoAgentServer(t *testing.T) (srv *Server, ts *Tabs, project, repo string,
 func TestAnExitedRepoAgentStartsAgainInItsConversation(t *testing.T) {
 	for how, start := range map[string]func(srv *Server, project string) error{
 		"its row": func(srv *Server, project string) error { _, err := srv.repoHomeFor(project); return err },
+		"repo-home-create": func(srv *Server, project string) error {
+			p, _ := srv.work.Get(project)
+			_, err := srv.openHome(p, p.Home)
+			return err
+		},
 		"its key": func(srv *Server, project string) error { _, err := srv.startMain(project, ""); return err },
 	} {
 		t.Run(how, func(t *testing.T) {
@@ -295,4 +300,47 @@ func TestStartMainInARepoHomeWithoutOne(t *testing.T) {
 	if r := ts.Get(id).Record; r.Cwd != repo || r.Role != "repo" {
 		t.Errorf("it started as %q in %s, want repo in %s", r.Role, r.Cwd, repo)
 	}
+}
+
+// A project whose harness left nothing to resume has a repo's main agent
+// started when it's made the repo's home, not one in the harness's old role.
+func TestAHomeWithNothingToResumeStartsARepoAgent(t *testing.T) {
+	srv, ts, p := restartServer(t)
+	must(t, roles.InstallBuiltins(paths.Roles()))
+	was := exitedHarness(t, srv, ts, p)
+	again, err := ts.Reopen(was.ID, 0, "")
+	must(t, err)
+	ts.update(again.Tab.Record.ID, func(r *store.TabRecord) bool {
+		r.Kind, r.ClaudeSession, r.Resume, r.Claude = "shell", "", "", nil
+		return true
+	})
+	ts.Close(again.Tab.Record.ID)
+	eventually(t, 10*time.Second, "it to go", func() bool { return harnessesOf(ts, p) == 0 })
+	repo := gitRepo(t, "app")
+	pr, _ := srv.work.Get(p)
+	pr, err = srv.makeHome(pr, repo)
+	must(t, err)
+	got, err := srv.openHome(pr, repo)
+	must(t, err)
+	if r := ts.Get(got.Tab).Record; r.Role != "repo" || r.Cwd != repo || r.ClaudeSession == was.ClaudeSession {
+		t.Errorf("it started as %q in %s, session %s (was %s)", r.Role, r.Cwd, r.ClaudeSession, was.ClaudeSession)
+	}
+}
+
+// Enter on the stopped repo agent's row starts it in its conversation and goes
+// there, both sides agreeing, with column 2 still on pa.
+func TestAnExitedRepoAgentFromItsRow(t *testing.T) {
+	j := joinPrograms(t)
+	agent := j.inOneRepo()
+	j.toAgent(agent)
+	j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) })
+	j.still(standing{tab: j.ids["a2"], project: "pa"})
+	j.ts.Close(agent)
+	j.listing("the agent closed", "pa", "app main agent", "stopped")
+	j.do(func() tea.Cmd { j.m.Focus(app.BlockList); return nil })
+	j.typed("ggj\r") // past the REPO heading
+	eventually(t, 15*time.Second, "the agent to start", func() bool { return j.srv.mainOf("pc") != "" })
+	j.still(standing{tab: j.srv.mainOf("pc"), project: "pc"})
+	j.listing("at the agent", "pa", "app main agent", "a2")
+	j.notePrograms()
 }

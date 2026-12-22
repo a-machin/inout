@@ -36,6 +36,9 @@ type placesState struct {
 	// asked is what column 2 listed as a tab that isn't here yet was asked
 	// for (askFixed).
 	asked Scope
+	// from is the project column 2 stays on when that tab comes, being the
+	// repo's main agent, "" for none.
+	from string
 	// session is each project's last open tab that isn't a fixed one.
 	session map[string]string
 }
@@ -220,6 +223,9 @@ func (m *Model) fixedCame(id, tab string) bool {
 		return false
 	}
 	m.settled()
+	if from := m.shell.places.from; from != "" {
+		m.view(from, m.forumOf)
+	}
 	m.goToNew(tab)
 	m.askCame(id, tab)
 	return true
