@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -163,5 +164,37 @@ func TestAClaudeEndedByHandIsNotTriedAgain(t *testing.T) {
 	closeAndWait(t, ts, "c1")
 	if c := ts.ClosedTabs(); len(c) != 1 || c[0].Retry {
 		t.Errorf("closed, it's kept as %+v", c)
+	}
+}
+
+// Two side by side, the first of them first in the bar, come back where they
+// were.
+func TestFailedResumesComeBackInOrder(t *testing.T) {
+	dir := setup(t)
+	mend := flakyClaude(t, dir)
+	tab := func(id, session string, argv ...string) store.TabRecord {
+		return store.TabRecord{ID: id, Name: id, Renamed: true, Kind: "claude", ClaudeSession: session, Cwd: dir, Argv: argv}
+	}
+	ts := newTabs(t)
+	transcripts(t, ts, "sess-1", "sess-2")
+	last := store.TabRecord{ID: "z", Name: "z", Renamed: true, Kind: "command", Cwd: dir, Argv: []string{"sleep", "60"}}
+	Start(ts, []store.TabRecord{tab("a", "sess-1", "claude"), tab("b", "sess-2", "claude"), last})
+	eventually(t, 10*time.Second, "both to fail", func() bool { return len(ts.ClosedTabs()) == 2 })
+	mend()
+	time.Sleep(100 * time.Millisecond)
+	ts.DetachAll()
+	saved, err := store.LoadTabs(paths.Tabs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := newTabs(t)
+	transcripts(t, next, "sess-1", "sess-2")
+	Start(next, saved)
+	var names []string
+	for _, x := range next.List() {
+		names = append(names, x.Record.Name)
+	}
+	if got := strings.Join(names, " "); got != "a b z" {
+		t.Errorf("came back as %s", got)
 	}
 }

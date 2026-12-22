@@ -23,7 +23,7 @@ The others looked at: the whole line (saves secrets), taking known secrets out o
 
 ## 2. A Claude whose resume exits straight away is tried once more
 
-Today it goes to the tab history and stays there. Now it also goes there marked to try again, and the next start reopens it by itself, the way `ctrl+shift+t` does. If that exits straight away too, it leaves the list as a failed reopen does today, and only `inout tab closed --all` has it. A toast says so each time. Only one that InOut brought back at a start counts, within 5 seconds, not one Ash ended. With `reopenTabs` off nothing is tried again. Reopening it by hand before then takes it off the list, so it can't open twice.
+Today it goes to the tab history and stays there. Now it also goes there marked to try again, and the next start reopens it by itself, the way `ctrl+shift+t` does. If that exits straight away too, it leaves the list as a failed reopen does today, and only `inout tab closed --all` has it. If it can't be started at all, it stays in the list and isn't tried again. A toast says so each time. Only one that InOut brought back at a start counts, within 5 seconds, not one Ash ended. With `reopenTabs` off nothing is tried again. Reopening it by hand before then takes it off the list, so it can't open twice.
 
 Keeping it out of sight in `tabs.json` was the other way. Then Ash couldn't reach it until the next start.
 
@@ -40,7 +40,7 @@ Nothing is typed, and the notes say why in their bottom row, when:
 
 The server decides, on the tab's own input queue, so a key can't slip in between the check and the line. It's a call only a notes tab can make, not a new plugin permission.
 
-What it can't see: text brought back with the up arrow counts as not typed, as it does for forum posts today.
+What it can't see: text brought back with the up arrow counts as not typed, and so does text still there after an enter that didn't send it (picking an `@file`, `\` then enter in Claude, the second line of a `for` in a shell). Forum posts have the same limit today. The line is then added after that text, still not sent.
 
 ## 4. Turning tab icons on
 

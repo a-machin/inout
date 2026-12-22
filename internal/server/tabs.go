@@ -114,6 +114,7 @@ type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	atStart        bool            // a start started its program again
+	typedIn        bool            // something has been typed in it since its program started or the server did
 	hungUp         bool            // the server asked its program to stop
 	why            string          // why the tab is closing, once something asked for it
 	claudeEnd      *claudeEnd      // how its last Claude ended, until another starts
@@ -660,6 +661,7 @@ func (ts *Tabs) addIn(rec store.TabRecord, after string, family bool) (*Tab, err
 		tm.Close() // nobody will save or show it
 		return nil, errStopping
 	}
+	rec.Emoji = ts.pending[rec.ID].Emoji // icons may have been turned on meanwhile
 	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, true) // its program was just started
 	e.tab.NewSession = isNewSession(rec)
@@ -1359,11 +1361,15 @@ func (ts *Tabs) update(id string, change func(*store.TabRecord) bool) {
 }
 
 // setDraft keeps in tab id's record whether it holds something A typed and
-// didn't send. Windows aren't sent it, so no event goes with it.
+// didn't send, or an agent left there. Either way something has been typed in
+// it. Windows aren't sent it, so no event goes with it.
 func (ts *Tabs) setDraft(id string, on bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	changed := e != nil && e.tab.Record.Draft != on
+	if e != nil {
+		e.typedIn = true
+	}
 	if changed {
 		e.tab.Record.Draft = on
 	}
@@ -1446,6 +1452,9 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	changed := false
+	if e != nil && !e.typedIn && (e.tab.Record.LastRan == "" || e.tab.Record.RanBefore != "") {
+		ran = "" // what a shell runs as it starts isn't Ash's
+	}
 	if e != nil && e.tab.Term == tm {
 		if args == nil {
 			args = e.tab.Record.Argv
@@ -1828,7 +1837,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
 		if launched {
-			e.claudeEnd = nil // that was the old program's
+			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
 		}
 		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 			e.resumedAt = time.Now()

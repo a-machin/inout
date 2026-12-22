@@ -58,6 +58,7 @@ func TestARestoredShellSaysWhatLastRan(t *testing.T) {
 	typeLine := func(ts *Tabs, line string) {
 		ts.Get(id).Term.Paste(line)
 		ts.Get(id).Term.SendKey(uv.Key{Code: uv.KeyEnter})
+		ts.setDraft(id, false) // as the server does for a key
 	}
 	typeLine(ts, "tail -f /dev/null hunter2")
 	eventually(t, 10*time.Second, "the command to be noted", func() bool { last, _ := ran(ts); return last == "tail …" })
@@ -113,5 +114,28 @@ func TestARestoredCommandTabSaysWhatItRan(t *testing.T) {
 	Start(ts, []store.TabRecord{{ID: "k1", Kind: "command", Cwd: dir, Argv: []string{filepath.Join("/bin", "sleep"), "60"}}})
 	if r := ts.Get("k1").Record; r.Kind != "shell" || r.RanBefore != "sleep …" {
 		t.Fatalf("back as %+v", r)
+	}
+}
+
+// What a shell runs by itself as it starts, from its own files, leaves what
+// ran before. The first thing Ash types there takes its place.
+func TestAShellsOwnStartIsntWhatRan(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	id := mustNew(t, ts, "shell", dir, "")
+	ts.update(id, func(r *store.TabRecord) bool { r.RanBefore = "npm run dev"; return true })
+	tm := ts.Get(id).Term
+	eventually(t, 10*time.Second, "the prompt", func() bool { return strings.TrimSpace(lastLines(tm, 24)) != "" })
+	tm.Paste("sleep 60")
+	tm.SendKey(uv.Key{Code: uv.KeyEnter})
+	eventually(t, 10*time.Second, "sleep to run", func() bool { pid, _, _ := tm.Info(); return pid != 0 && pid != tm.ProgramPID() })
+	ts.refreshInfo(id, tm)
+	if r := ts.Get(id).Record; r.RanBefore != "npm run dev" || r.LastRan != "" {
+		t.Errorf("before a key: %q, %q", r.LastRan, r.RanBefore)
+	}
+	ts.setDraft(id, false)
+	ts.refreshInfo(id, tm)
+	if r := ts.Get(id).Record; r.LastRan != "sleep …" || r.RanBefore != "" {
+		t.Errorf("after one: %q, %q", r.LastRan, r.RanBefore)
 	}
 }

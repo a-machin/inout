@@ -5,6 +5,7 @@ package server
 // next start reopens it.
 
 import (
+	"errors"
 	"log"
 	"slices"
 	"time"
@@ -45,7 +46,8 @@ func (ts *Tabs) sayFailed(r store.TabRecord, again bool) {
 }
 
 // takeRetries is the ids of the closed tabs an earlier start left to be tried
-// again, the last in the bar first.
+// again, the last to close first: each goes back after the tab it sat after, so
+// ones that sat together come back in the order they had.
 func (ts *Tabs) takeRetries() []string {
 	var ids []string
 	for _, c := range ts.ClosedTabs() {
@@ -53,7 +55,6 @@ func (ts *Tabs) takeRetries() []string {
 			ids = append(ids, c.Record.ID)
 		}
 	}
-	slices.Reverse(ids)
 	return ids
 }
 
@@ -64,11 +65,12 @@ func (ts *Tabs) takeRetries() []string {
 // closed, its project has another main agent, or reopenTabs is off.
 func (ts *Tabs) retryResumes(reopened func(Reopened)) {
 	for _, id := range ts.retries {
-		i := slices.IndexFunc(ts.ClosedTabs(), func(c closedTab) bool { return c.Record.ID == id && c.Retry })
+		closed := ts.ClosedTabs()
+		i := slices.IndexFunc(closed, func(c closedTab) bool { return c.Record.ID == id && c.Retry })
 		if i < 0 {
 			continue // reopened by hand
 		}
-		r := ts.ClosedTabs()[i].Record
+		r, first := closed[i].Record, closed[i].After == ""
 		if ts.isClosed() {
 			return
 		}
@@ -78,15 +80,25 @@ func (ts *Tabs) retryResumes(reopened func(Reopened)) {
 				return // the next start tries it
 			}
 		}
-		ts.closedTabs.change(func(c closedTab) bool { return c.Record.ID == id }, func(c *closedTab) { c.Retry = false })
+		mark := func(retry bool) {
+			ts.closedTabs.change(func(c closedTab) bool { return c.Record.ID == id }, func(c *closedTab) { c.Retry = retry })
+		}
+		mark(false)
 		if !ts.canRetry(r) {
 			continue
 		}
 		got, err := ts.reopen(id, 0, "", true)
+		if errors.Is(err, errStopping) || errors.Is(err, errStillComing) {
+			mark(true) // its Claude was never started, so the next start tries it
+			continue
+		}
 		if err != nil {
 			log.Printf("server: tab %s can't be tried again: %v", id, err)
 			ts.sayFailed(r, true)
 			continue
+		}
+		if first && !got.Existing {
+			ts.Move(got.Tab.Record.ID, 0)
 		}
 		if reopened != nil {
 			reopened(got)

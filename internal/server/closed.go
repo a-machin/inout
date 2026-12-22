@@ -306,7 +306,7 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 		}
 		if ts.comingIn(session) {
 			back = true
-			return Reopened{}, errors.New("that conversation is in a tab that's still to be brought back")
+			return Reopened{}, errStillComing
 		}
 	}
 	rec, _ := ts.restored(c.Record)
@@ -381,6 +381,9 @@ func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopen
 	got.Tab = tab
 	return got, nil
 }
+
+// errStillComing is Reopen of a conversation that a saved tab not back yet has.
+var errStillComing = errors.New("that conversation is in a tab that's still to be brought back")
 
 // orphan is a tab reopened before the tab it was under: of is that tab's id
 // as it was last open, and under what it was put under instead ("" for

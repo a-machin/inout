@@ -149,3 +149,18 @@ func TestALineOfTheNotesLooksAgainAtItsTurn(t *testing.T) {
 		t.Errorf("typed meanwhile: %v", err)
 	}
 }
+
+// A command an agent typed for Ash to run isn't added to.
+func TestALineOfTheNotesIsntAddedToAnAgentsCommand(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	shell := mustNew(t, ts, "shell", dir, "sh")
+	eventually(t, 10*time.Second, "the prompt", func() bool { return srv.takesLine(shell) == nil })
+	srv.typeInto(shell, "echo deploy", false)
+	drained(t, srv, shell)
+	if err := srv.takesLine(shell); err == nil || !strings.Contains(err.Error(), "typed and not sent") {
+		t.Errorf("got %v", err)
+	}
+	srv.typeInto(shell, "", true)
+	drained(t, srv, shell)
+	eventually(t, 5*time.Second, "the prompt again", func() bool { return srv.takesLine(shell) == nil })
+}
