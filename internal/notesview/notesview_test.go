@@ -284,7 +284,7 @@ func TestNotesReloadGoesByTheText(t *testing.T) {
 	press(m, "down", "end")
 	f.mtime["project"] = t0.Add(time.Minute)
 	m.Update(pollMsg{})
-	if n := m.tabs[0]; n.text() != "old\ntext" || n.row != 1 || n.col != 4 {
+	if n := m.tabs[0]; n.text() != "old\r\ntext" || n.row != 1 || n.col != 4 {
 		t.Fatalf("a newer time alone left %q with the cursor at %d,%d", n.text(), n.row, n.col)
 	}
 	f.text["project"], f.mtime["project"] = "older", t0.Add(-time.Hour)

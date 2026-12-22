@@ -71,10 +71,13 @@ type (
 type note struct {
 	name  string
 	lines [][]rune
-	row   int  // the cursor's line
-	col   int  // the cursor's place in that line
-	top   int  // the first row (as wrapped) shown
-	away  bool // the wheel has scrolled it, so the cursor may be off the screen
+	crlf  []bool // whether the break after each line is Windows', \r\n; the last has none
+	goal  int    // the column up and down keep to, with going
+	going bool   // the last key was one of those
+	row   int    // the cursor's line
+	col   int    // the cursor's place in that line
+	top   int    // the first row (as wrapped) shown
+	away  bool   // the wheel has scrolled it, so the cursor may be off the screen
 	dirty bool
 	// loaded is whether a read has worked (a file that isn't there counts);
 	// until then the tab can't be saved, so a file that couldn't be read is
@@ -96,15 +99,57 @@ type note struct {
 	wasKept bool
 }
 
+// text is the note as its file has it, with each line break as it was there.
 func (n *note) text() string {
-	parts := make([]string, len(n.lines))
-	for i, l := range n.lines {
-		parts[i] = string(l)
-	}
+	last := len(n.lines) - 1
 	if n.under {
-		parts = parts[:len(parts)-1]
+		last--
 	}
-	return strings.Join(parts, "\n")
+	var out strings.Builder
+	for i, l := range n.lines[:last+1] {
+		out.WriteString(string(l))
+		if i < last {
+			out.WriteString(n.breakAfter(i))
+		}
+	}
+	return out.String()
+}
+
+func (n *note) breakAfter(i int) string {
+	if n.crlf[i] {
+		return "\r\n"
+	}
+	return "\n"
+}
+
+// split breaks the cursor's line in two at the cursor, which goes to the
+// start of the second. The new break is like the one after the line, or
+// before it when it's the last.
+func (n *note) split() {
+	line, crlf := n.lines[n.row], n.crlf[n.row]
+	if n.row == len(n.lines)-1 {
+		crlf = n.row > 0 && n.crlf[n.row-1]
+	}
+	n.lines[n.row] = line[:n.col:n.col]
+	n.lines = slices.Insert(n.lines, n.row+1, slices.Clone(line[n.col:]))
+	n.crlf = slices.Insert(n.crlf, n.row, crlf)
+	n.row, n.col = n.row+1, 0
+}
+
+// join puts line i and the one after it together, without the break between.
+func (n *note) join(i int) {
+	n.lines[i] = slices.Concat(n.lines[i], n.lines[i+1])
+	n.lines = slices.Delete(n.lines, i+1, i+2)
+	n.crlf = slices.Delete(n.crlf, i, i+1)
+}
+
+// breaksOf gives n's lines the breaks text has, when it's the same but for
+// those.
+func (n *note) breaksOf(text string) {
+	parts := strings.Split(text, "\n")
+	for i := range parts[:len(parts)-1] {
+		n.crlf[i] = strings.HasSuffix(parts[i], "\r")
+	}
 }
 
 func (n *note) set(text string) {
@@ -116,9 +161,11 @@ func (n *note) set(text string) {
 	}
 	n.under = false
 	n.lines = nil
-	for _, l := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+	for _, l := range strings.Split(plainBreaks(text), "\n") {
 		n.lines = append(n.lines, []rune(l))
 	}
+	n.crlf = make([]bool, len(n.lines))
+	n.breaksOf(text)
 	n.row = min(n.row, len(n.lines)-1)
 	n.col, _ = glyphAt(n.lines[n.row], n.col)
 }
@@ -267,7 +314,7 @@ func (m *Model) click(x, y int) {
 	if !n.loaded || y > m.bodyRows() {
 		return
 	}
-	n.away = false
+	n.away, n.going = false, false
 	w := max(m.w, 1)
 	row := n.top + y - 1
 	for i := range n.lines {
@@ -337,7 +384,7 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 		n.held = append(n.held, msg)
 		return nil
 	}
-	m.tabs[m.cur].away = false
+	m.tabs[m.cur].away, m.tabs[m.cur].going = false, false
 	m.insert(msg.Content)
 	return m.changed()
 }
@@ -444,6 +491,11 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		n.away = false
 	}
 	line := n.lines[n.row]
+	switch msg.String() {
+	case "up", "down", "pgup", "pgdown":
+	default:
+		n.going = false
+	}
 	if !n.loaded {
 		// Nothing to edit until the file has been read. A types as soon as
 		// the notes open, so the keys wait for it.
@@ -518,11 +570,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		// An Enter typed before the program has the terminal comes as ctrl+j,
 		// and so does a line break pasted then.
 		n.useUnder()
-		rest := append([]rune(nil), line[n.col:]...)
-		n.lines[n.row] = line[:n.col:n.col]
-		n.lines = append(n.lines[:n.row+1], append([][]rune{rest}, n.lines[n.row+1:]...)...)
-		n.row++
-		n.col = 0
+		n.split()
 		return m.changed()
 	case "backspace":
 		n.useUnder() // it goes
@@ -532,11 +580,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			n.lines[n.row] = append(line[:from:from], line[n.col:]...)
 			n.col = from
 		case n.row > 0:
-			prev := n.lines[n.row-1]
-			n.col = len(prev)
-			n.lines[n.row-1] = append(prev[:len(prev):len(prev)], line...)
-			n.lines = append(n.lines[:n.row], n.lines[n.row+1:]...)
 			n.row--
+			n.col = len(n.lines[n.row])
+			n.join(n.row)
 		default:
 			return nil
 		}
@@ -548,8 +594,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			n.lines[n.row] = append(line[:n.col:n.col], line[to:]...)
 		case n.row < len(n.lines)-1:
 			n.under = n.under && n.row+1 < len(n.lines)-1
-			n.lines[n.row] = append(line[:len(line):len(line)], n.lines[n.row+1]...)
-			n.lines = append(n.lines[:n.row+1], n.lines[n.row+2:]...)
+			n.join(n.row)
 		default:
 			return nil
 		}
@@ -596,14 +641,46 @@ func wordEnd(line []rune, col int) int {
 	return col
 }
 
-// moveRows moves the cursor d lines, keeping its column on the screen (and
-// its row in a line that's wrapped) where the line is long enough.
+// moveRows moves the cursor d rows on the screen, going through each row of a
+// line that's wrapped. It keeps the column it had at the first of a run of
+// such moves, where the row is long enough.
 func (m *Model) moveRows(d int) {
 	n := m.tabs[m.cur]
 	w := max(m.w, 1)
-	row, x := placeOf(layout(n.lines[n.row], w), n.col, w)
-	n.row = max(0, min(n.row+d, len(n.lines)-1))
-	n.col = charAt(layout(n.lines[n.row], w), row, x)
+	gs := layout(n.lines[n.row], w)
+	row, x := placeOf(gs, n.col, w)
+	if !n.going {
+		n.goal, n.going = x, true
+	}
+	for ; d < 0; d++ {
+		if row > 0 {
+			row--
+		} else if n.row > 0 {
+			n.row--
+			gs = layout(n.lines[n.row], w)
+			row = lastRow(gs)
+		}
+	}
+	for ; d > 0; d-- {
+		// A cursor after a full row can be past the last: that row is only
+		// there for it.
+		if row < lastRow(gs) {
+			row++
+		} else if n.row < len(n.lines)-1 {
+			n.row++
+			gs = layout(n.lines[n.row], w)
+			row = 0
+		}
+	}
+	n.col = charAt(gs, row, n.goal)
+}
+
+// lastRow is the last row of a line laid out as gs.
+func lastRow(gs []glyph) int {
+	if len(gs) == 0 {
+		return 0
+	}
+	return gs[len(gs)-1].row
 }
 
 // insert puts text (which may have line breaks) at the cursor.
@@ -613,11 +690,7 @@ func (m *Model) insert(text string) {
 	for _, r := range strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n") {
 		line := n.lines[n.row]
 		if r == '\n' {
-			rest := append([]rune(nil), line[n.col:]...)
-			n.lines[n.row] = line[:n.col:n.col]
-			n.lines = append(n.lines[:n.row+1], append([][]rune{rest}, n.lines[n.row+1:]...)...)
-			n.row++
-			n.col = 0
+			n.split()
 			continue
 		}
 		n.lines[n.row] = append(line[:n.col:n.col], append([]rune{r}, line[n.col:]...)...)
