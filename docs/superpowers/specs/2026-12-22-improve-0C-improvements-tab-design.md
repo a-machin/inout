@@ -22,7 +22,7 @@ A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory a
       +- Em-dashes in commit messages, just use `-`
 ▎  2                @@ -40,6 +41,8 @@ ## Talking to me
 ▎    ...
- .claude/settings.json   look closely: hooks and permissions run on this machine
+ .claude/settings.json   look closely: this can run something on this machine
    1                @@ -3,2 +3,3 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────
  Write 1 change to your files and reject 1? 3 stay for later. y/n
@@ -42,7 +42,7 @@ A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory a
 | page up / page down, wheel | scroll without moving the cursor |
 | `a` / `r` | mark this change to accept or reject, and move to the next. The same key again takes the mark off |
 | `A` / `R` | the same for the rest of the file |
-| `E` | mark everything left to accept, except `~/.claude/settings.json` and changes to lines where Ash rejected one before (`A` leaves those out too, and they say so under their header) |
+| `E` | mark everything left to accept, except what can run something on this machine (below) and changes to lines where Ash rejected one before (`A` leaves those out too, and they say so under their header) |
 | enter | asks, then applies every mark in one go |
 | `s` | go to the session |
 | esc | cancels the question, else closes the float |
@@ -64,9 +64,9 @@ One call for the whole review:
 - Changes with a verdict say `accepted` or `rejected`. An accepted one can't be marked again.
 - A file with a `blocked` reason shows the reason, and its changes can't be marked or counted.
 
-### settings.json
+### Changes that can run something
 
-`~/.claude/settings.json` holds hooks and permissions, so a wrong line there runs a command or lets one run without asking. Its file line says "look closely: hooks and permissions run on this machine", `E` leaves it out and says so, and the question before applying names it.
+`~/.claude/settings.json` holds hooks and permissions, so a wrong line there runs a command or lets one run without asking. InOut's `settings.json` names programs to run, any file in a skill that isn't `.md` can be a script, and a `SKILL.md` can set hooks and allowed tools in its front matter. `inout improve diff --json` marks all of these `closerLook`. The file line says "look closely: this can run something on this machine", `E` leaves it out and says so, and the question before applying names it.
 
 ### Going to the session and back
 

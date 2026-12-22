@@ -470,9 +470,9 @@ func (m *Model) markAll() {
 	m.doc = nil
 	switch {
 	case look == 1:
-		m.say("1 change to hooks and permissions is left for you to look at.")
+		m.say("1 change that can run something on this machine is left for you to look at.")
 	case look > 1:
-		m.say(fmt.Sprintf("%d changes to hooks and permissions are left for you to look at.", look))
+		m.say(fmt.Sprintf("%d changes that can run something on this machine are left for you to look at.", look))
 	}
 	switch {
 	case unseen == 1:

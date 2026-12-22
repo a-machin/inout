@@ -31,7 +31,7 @@ type Diff struct {
 type DiffFile struct {
 	Path   string `json:"path"`
 	Status string `json:"status"` // added, modified or deleted
-	// CloserLook marks a file whose settings change what Claude may do.
+	// CloserLook marks a change that can make something run on this machine.
 	CloserLook bool `json:"closerLook,omitempty"`
 	// Blocked is why the file's changes can't be applied, when they can't.
 	Blocked string `json:"blocked,omitempty"`
@@ -72,9 +72,6 @@ const (
 	permissions             // whether it can be run
 )
 
-// claudeSettings is Claude Code's own settings: permissions and hooks.
-const claudeSettings = ".claude/settings.json"
-
 // diffArgs fix everything that changes how git splits and numbers changes.
 var diffArgs = []string{"diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--full-index",
 	"--diff-algorithm=histogram", "--indent-heuristic", "--unified=3", "--inter-hunk-context=0",
@@ -110,6 +107,9 @@ func (r *Repo) Diff(ctx context.Context, id string) (Diff, error) {
 	for i := 0; i+1 < len(fields); i += 2 {
 		f, err := r.diffFile(ctx, l, strings.Fields(strings.TrimPrefix(fields[i], ":")), fields[i+1])
 		if err != nil {
+			return Diff{}, err
+		}
+		if f.CloserLook, err = r.closerLook(ctx, f); err != nil {
 			return Diff{}, err
 		}
 		d.Files = append(d.Files, f)
@@ -188,7 +188,7 @@ func (r *Repo) diffFile(ctx context.Context, l list, f []string, name string) (D
 	if len(f) != 5 {
 		return DiffFile{}, fmt.Errorf("git's list of changes has a line InOut can't read for %s", name)
 	}
-	file := DiffFile{Path: name, Status: "modified", CloserLook: name == claudeSettings, Blocked: l.refuses(name),
+	file := DiffFile{Path: name, Status: "modified", Blocked: l.refuses(name),
 		was: entry{f[0], f[2]}, now: entry{f[1], f[3]}}
 	was, now := f[0], f[1]
 	switch f[4] {

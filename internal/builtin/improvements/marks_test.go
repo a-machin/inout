@@ -107,7 +107,7 @@ func TestRestOfTheFile(t *testing.T) {
 		t.Error("A leaves settings.json out")
 	}
 	x.press("enter")
-	x.shows(t, "This includes 1 to hooks and permissions.")
+	x.shows(t, "This includes 1 that can run something on this machine.")
 }
 
 func TestEverythingLeftLeavesSettingsOut(t *testing.T) {
@@ -117,7 +117,7 @@ func TestEverythingLeftLeavesSettingsOut(t *testing.T) {
 	if len(got) != 4 || got[settingsJSON+" s1"] != "" || got[claudeMD+" c1"] != rejected {
 		t.Errorf("marks %v", got)
 	}
-	x.shows(t, "1 change to hooks and permissions is left for you to look at.")
+	x.shows(t, "1 change that can run something on this machine is left for you to look at.")
 }
 
 func TestAcceptedStaysAccepted(t *testing.T) {

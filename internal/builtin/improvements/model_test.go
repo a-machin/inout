@@ -296,7 +296,7 @@ func TestCloserLookIsMarked(t *testing.T) {
 	x := open(t, 137, 40)
 	n := 0
 	for _, l := range strings.Split(x.plain(), "\n") {
-		if strings.Contains(l, "look closely: hooks and permissions run on this machine") {
+		if strings.Contains(l, "look closely: this can run something on this machine") {
 			n++
 			if !strings.Contains(l, ".claude/settings.json") {
 				t.Errorf("on the line %q", l)

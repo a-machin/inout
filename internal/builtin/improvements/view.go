@@ -64,7 +64,7 @@ func (m *Model) layout() *doc {
 			name += red.Render("  can be run as a program")
 		}
 		if file.CloserLook {
-			name += red.Render("  look closely: hooks and permissions run on this machine")
+			name += red.Render("  look closely: this can run something on this machine")
 		}
 		d.lines = append(d.lines, line{text: name, change: -1})
 		if file.Blocked != "" {
@@ -396,7 +396,7 @@ func (m *Model) question() string {
 		s = fmt.Sprintf("Write %s to your files and reject %d?", count(accept, "change"), reject)
 	}
 	if look > 0 {
-		s += fmt.Sprintf(" This includes %d to hooks and permissions.", look)
+		s += fmt.Sprintf(" This includes %d that can run something on this machine.", look)
 	}
 	if r := m.review.Newer; left > 0 && r != nil && r.done() {
 		s += fmt.Sprintf(" %d more won't be shown again, as %s takes over.", left, clean(r.ID))
