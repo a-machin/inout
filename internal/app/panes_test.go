@@ -65,6 +65,11 @@ func (h *harness) wantPanes(when string, want ...layout.Pane) {
 		if got := strings.Trim(h.inside(p.Rect), p.Tab+"\n"); got != "" {
 			h.t.Fatalf("%s: pane %s has more than its own screen: %q\n%s", when, p.Tab, got, h.plain())
 		}
+		for y, l := range h.view()[p.Y+1 : p.Y+p.H-1] {
+			if left, right := ansi.Strip(ansi.Cut(l, p.X, p.X+1)), ansi.Strip(ansi.Cut(l, p.X+p.W-1, p.X+p.W)); left != "│" || right != "│" {
+				h.t.Fatalf("%s: row %d of pane %s has sides %q and %q", when, y, p.Tab, left, right)
+			}
+		}
 	}
 	for y, l := range h.view() {
 		if w := ansi.StringWidth(l); w > h.m.w {
@@ -216,6 +221,13 @@ func TestAPaneCloses(t *testing.T) {
 		}
 		h.wantPanes("c closed", layout.Pane{Tab: "a", Rect: leftPane}, layout.Pane{Tab: "b", Rect: rightPane})
 	})
+	// c is the next tab after b, and a is the pane beside it.
+	t.Run("to a pane, not the next tab", func(t *testing.T) {
+		h := splitWindow(t)
+		h.m.SelectTab("b")
+		left(h, "a", "c")
+		h.wantAlone("b closed", "a")
+	})
 	t.Run("two at once", func(t *testing.T) {
 		h := three(t, "b")
 		left(h, "a")
@@ -275,6 +287,22 @@ func TestFloatOverPanes(t *testing.T) {
 	}
 	if first := h.view()[1]; !strings.Contains(ansi.Strip(ansi.Cut(first, 134, 200)), "bbb") || !strings.Contains(ansi.Strip(ansi.Cut(first, 69, 134)), "aaa") {
 		t.Fatalf("the panes aren't drawn under the float: %q", ansi.Strip(first))
+	}
+}
+
+// A tab that's a pane and in the open float too is in the show once, at the
+// float's size, or its program would be sized for a pane it isn't typed in.
+func TestAFloatOnATabThatsAPane(t *testing.T) {
+	h := listWindow(t, "a1")
+	if why := h.m.SplitBeside("fa", "a1", layout.SideRight); why != "" {
+		t.Fatal(why)
+	}
+	h.press(`ctrl+\`)
+	h.press(fixedKeys["forum"]...)
+	shown, focused := h.m.shown()
+	in := h.m.openTabFloat().Inner(h.m)
+	if focused != "fa" || len(shown) != 2 || shown[0].Tab != "a1" || shown[1] != (protocol.ShownTab{Tab: "fa", Cols: in.W, Rows: in.H}) {
+		t.Fatalf("shown %+v with %s focused, want a1 and then fa at %dx%d", shown, focused, in.W, in.H)
 	}
 }
 
