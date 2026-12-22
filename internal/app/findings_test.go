@@ -82,3 +82,32 @@ func TestABlockedSessionHasTheDecisionMark(t *testing.T) {
 		}
 	}
 }
+
+// What opens over a full-screen page closes back to it.
+func TestAPageStaysUnderWhatOpensOverIt(t *testing.T) {
+	pages := map[string]func(*testing.T) *harness{"changes": changesWindow, "catch up": catchupWindow}
+	for name, open := range pages {
+		for over, keys := range map[string][]string{
+			"help":          {"ctrl+b", "?"},
+			"palette":       {"ctrl+alt+p"},
+			"global float":  {"ctrl+|"},
+			"notifications": {"ctrl+b", "N"},
+			"help, palette": {"ctrl+b", "?", "esc", "ctrl+alt+p"},
+		} {
+			h := open(t)
+			page := h.m.OpenFloatNow()
+			h.press(keys...)
+			esc := "esc"
+			if over == "global float" {
+				esc = "ctrl+|" // its shell takes esc
+			}
+			h.press(esc)
+			if _, up := h.m.OpenFloatNow().(paletteFloat); up {
+				h.press(esc) // the first left vim's insert mode
+			}
+			if h.m.OpenFloatNow() != page {
+				t.Errorf("%s, %s: left on %T\n%s", name, over, h.m.OpenFloatNow(), h.plain())
+			}
+		}
+	}
+}
