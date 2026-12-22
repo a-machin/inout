@@ -108,6 +108,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
+	srv.startImprove() // before accept: it adds a call
 	srv.wg.Add(1)
 	go srv.accept(ln)
 
