@@ -658,6 +658,38 @@ func TestListAndWhoami(t *testing.T) {
 	}
 }
 
+// With own, list gives a session its own project's tabs, numbered as in the
+// whole list, and one at the top level every tab.
+func TestListOwnProject(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "top", "one", "two", "other")
+	for name, project := range map[string]string{"one": "sd-616", "two": "sd-616", "other": "sd-430"} {
+		ts.update(ids[name], func(r *store.TabRecord) bool { r.ProjectID = project; return true })
+	}
+	names := func(caller string, args any) (out []string) {
+		var all, list []listedTab
+		opAnswer(t, srv, "list", ids[caller], nil, &all)
+		opAnswer(t, srv, "list", ids[caller], args, &list)
+		for _, l := range list {
+			if i := slices.IndexFunc(all, func(a listedTab) bool { return a.ID == l.ID }); i < 0 || all[i].Number != l.Number {
+				t.Errorf("%s is numbered %d, not as in the whole list", l.Name, l.Number)
+			}
+			out = append(out, l.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	own := map[string]bool{"own": true}
+	if got := names("one", own); !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("a session in a project is given %v", got)
+	}
+	if got := names("top", own); len(got) != 4 {
+		t.Errorf("a tab at the top level is given %v, want all four", got)
+	}
+	if got := names("one", map[string]bool{"own": false}); len(got) != 4 {
+		t.Errorf("asking for all gives %v", got)
+	}
+}
+
 // list gives what a waiting Claude asked, and the path of a tab's notes
 // once it has a note, so the Claude tab can draw a tab's workstreams.
 func TestListGivesNeedsYouAndNotes(t *testing.T) {

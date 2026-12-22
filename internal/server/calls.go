@@ -185,12 +185,27 @@ func (s *Server) registerMCPCalls() {
 		}
 		return "ok", nil
 	}
-	s.calls["list"] = func(caller string, _ json.RawMessage) (any, error) {
+	// With own, only the tabs of the caller's project: what list_tabs asks
+	// for, as every tab there is comes to 25 KB of a session's context. At
+	// the top level it is still all of them.
+	s.calls["list"] = func(caller string, raw json.RawMessage) (any, error) {
 		from, err := s.callerRecord("list", caller)
 		if err != nil {
 			return nil, err
 		}
-		return s.listed(from, time.Now()), nil
+		var a struct {
+			Own bool `json:"own"`
+		}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, err
+			}
+		}
+		list := s.listed(from, time.Now())
+		if a.Own && from.ProjectID != "" {
+			list = slices.DeleteFunc(list, func(l listedTab) bool { return l.Project != from.ProjectID })
+		}
+		return list, nil
 	}
 	s.calls["update-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a updateTabArgs
