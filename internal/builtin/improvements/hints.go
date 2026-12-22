@@ -7,6 +7,9 @@ func (m *Model) Hints() []protocol.TabHint {
 	if m.confirm {
 		return []protocol.TabHint{{Key: "y", Label: "apply", Press: "y"}, {Key: "n", Label: "not yet", Press: "n"}}
 	}
+	if m.askOn {
+		return []protocol.TabHint{{Key: "y", Label: "turn on", Press: "y"}, {Key: "n", Label: "not yet", Press: "n"}}
+	}
 	session := m.open && m.review.session() != ""
 	var hints []protocol.TabHint
 	if len(m.list) == 0 {

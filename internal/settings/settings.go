@@ -176,19 +176,22 @@ func defaults() Settings {
 }
 
 // Load reads path over the defaults. A missing file gives the defaults. A
-// broken file gives the defaults and an error to show once.
+// broken file gives the defaults and an error to show once, but with the weekly
+// improvement run off: it may be one the user switched off.
 func Load(path string) (Settings, error) {
 	def := defaults()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return def, nil
 	}
+	broken := def
+	broken.Improvements.Enabled = false
 	if err != nil {
-		return def, err
+		return broken, err
 	}
 	s := defaults()
 	if err := json.Unmarshal(data, &s); err != nil {
-		return def, fmt.Errorf("settings %s: %w", path, err)
+		return broken, fmt.Errorf("settings %s: %w", path, err)
 	}
 	if s.Keys == nil {
 		s.Keys = map[string]string{}

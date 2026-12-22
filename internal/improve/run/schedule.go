@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claudewire"
+	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -98,6 +99,18 @@ func (l Last) next(now time.Time, set settings.Improvements) time.Time {
 // hasn't just been tried.
 func (l Last) due(now time.Time, set settings.Improvements) bool {
 	return l.owed(now, set) && (l.Tried.Before(Slot(now, set)) || now.Sub(l.Tried) >= tryAgain)
+}
+
+// Late is whether the weekly run, switched on now, would start one before the
+// next due time: this week's hasn't happened. It starts within a minute, or
+// once the last one's changes are answered, or a day after one that failed.
+func Late(now time.Time, set settings.Improvements) bool {
+	l, err := readLast()
+	if err != nil || !l.owed(now, set) {
+		return false
+	}
+	going := l.Current.State == improve.Digesting || l.Current.State == improve.Analysing
+	return !going || !l.Tried.After(Slot(now, set).Add(-tryAgain)) // one going now will be this week's
 }
 
 func lastFile() string { return filepath.Join(paths.Improvements(), "last-run.json") }
