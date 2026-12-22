@@ -191,7 +191,8 @@ func (s *Server) restoreMissed() {
 
 // isStanding is whether p is one of the standing projects InOut keeps: marked
 // as one at a start, or named in the settings since, ignoring case and spaces
-// at either end. The weekly runs' project is one without being in them.
+// at either end. The weekly runs' project is one without being in them, by its
+// name or by the id the runs keep.
 func (s *Server) isStanding(p work.Project) bool {
 	if p.Standing || strings.EqualFold(strings.TrimSpace(p.Name), weekly.ProjectName) {
 		return true
@@ -201,7 +202,8 @@ func (s *Server) isStanding(p work.Project) bool {
 			return true
 		}
 	}
-	return false
+	// It may have been renamed. Last, as it reads a file.
+	return p.ID != "" && p.ID == weekly.Project()
 }
 
 // staysOpen is whether p never archives itself: a standing project, or a

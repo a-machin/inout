@@ -2,6 +2,7 @@ package server
 
 import (
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -565,6 +566,32 @@ func TestARepoHomeNeverArchivesItself(t *testing.T) {
 	}
 	if storedProject(t, srv, home.ID).Archived {
 		t.Fatal("the repo's home was archived when its last session left")
+	}
+}
+
+// Under another name it's still the runs' project, by the id they keep.
+func TestTheWeeklyProjectRenamedNeverArchivesItself(t *testing.T) {
+	srv, ts, ids, _, at, other := lifeServer(t, "w")
+	weekly, err := srv.work.Create("Tidying up", "", lifeBase.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.Improvements(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	last := filepath.Join(paths.Improvements(), "last-run.json")
+	if err := os.WriteFile(last, []byte(`{"project": "`+weekly.ID+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["w"], weekly.ID, "builder", "run", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	quietFor(at, 25*time.Hour)
+	srv.autoArchive(srv.now())
+	if storedProject(t, srv, weekly.ID).Archived {
+		t.Fatal("the weekly project archived itself")
+	}
+	if !storedProject(t, srv, other.ID).Archived {
+		t.Fatal("the ordinary project didn't archive itself")
 	}
 }
 

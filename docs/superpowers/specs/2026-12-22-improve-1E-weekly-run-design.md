@@ -57,7 +57,7 @@ The sessions of earlier runs are closed when a new one starts, if their run is o
 
 ### The session
 
-- Project "Weekly improvements", found by the id in `last-run.json`, then by name, else made. Brought back if archived. No main agent.
+- Project "Weekly improvements", found by the id in `last-run.json`, then by name, else made. Brought back if archived. It never archives itself, renamed or not. No main agent.
 - Role `improver`, key `W52` (`W52b`, `W52c` for later runs that week), title `Weekly improvements <id>`.
 - Starts in `$INOUT_STATE_DIR/improvements`, not the run's `tree/`. In `tree/` the copy of Claude's `settings.json` would load as project settings and run every hook twice, and a new folder each week could ask Ash to trust it each week. It's still under the folder the digest leaves out.
 - Permission mode is whatever Ash's is. Nothing is overridden.
