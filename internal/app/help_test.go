@@ -205,13 +205,13 @@ func TestHelpVimAndSearch(t *testing.T) {
 	if p.top != 0 {
 		t.Fatalf("gg: top %d", p.top)
 	}
-	h.press("/", "n", "e", "x", "t", "-", "t", "a", "b", "enter")
+	h.press("/", "p", "r", "e", "v", "-", "t", "a", "b", "enter")
 	first := p.hit
-	if first < 0 || !strings.Contains(p.plain[first], "next-tab") {
-		t.Fatalf("/next-tab: hit %d", first)
+	if first < 0 || !strings.Contains(p.plain[first], "prev-tab") {
+		t.Fatalf("/prev-tab: hit %d", first)
 	}
 	h.press("n")
-	if p.hit == first && strings.Count(strings.Join(p.plain, "\n"), "next-tab") > 1 {
+	if p.hit == first && strings.Count(strings.Join(p.plain, "\n"), "prev-tab") > 1 {
 		t.Fatal("n stayed put")
 	}
 	if !h.m.helpUp() {
