@@ -154,6 +154,22 @@ func TestProjectNames(t *testing.T) {
 			t.Errorf("%q is %q, want %q", cwd, got, want)
 		}
 	}
+	for _, cwd := range []string{"/export/homes/zebedee", "/homes/zebedee", "/u/zebedee"} {
+		if got := projectName(cwd, home); got != "home folder" {
+			t.Errorf("%q is %q", cwd, got)
+		}
+	}
+	// Someone else's home that is a repo doesn't lend its name.
+	theirs := filepath.Join(home, "old", "home", "zebedee")
+	if out, err := exec.Command("git", "init", "-q", theirs).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if err := os.Mkdir(filepath.Join(theirs, "notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectName(filepath.Join(theirs, "notes"), home); got != "notes" {
+		t.Errorf("a folder in someone else's home that is a repo is %q", got)
+	}
 	// A home folder that is itself a repo doesn't lend its name either.
 	if out, err := exec.Command("git", "init", "-q", home).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)

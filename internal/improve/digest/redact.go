@@ -246,18 +246,21 @@ var (
 	riskyName = regexp.MustCompile(`(?:` + strings.Join([]string{
 		`[0-9]{1,3}([._ +-]+[0-9]{1,3}){3}`,                                 // an IP address, whatever is between
 		`[0-9]([._ +-]*[0-9]){6}`,                                           // a phone or account number
-		`(?i)[0-9a-f]{8}-[0-9a-f]{4}-`,                                      // a UUID
+		`(?i)[0-9a-f]{8}[_-][0-9a-f]{4}[_-]`,                                // a UUID
 		`(?i)([0-9a-f]{2}[_-]){5}[0-9a-f]{2}`,                               // a network card's address
 		`([A-Z0-9]{4,}-){2,}[A-Z0-9]{4,}`,                                   // a licence key
 		`(?i)(^|[_-])(pat|xox.|akia|asia|eyj|key|token)[_-]?[a-z0-9]*[0-9]`, // a key by how it starts
 		`(?i)^(sk|pk|rk|hf|glpat|gh[pousr]|whsec)[_-]`,
 		`(?i)password|passwd|secret`,
-		`(?i)_at_|[_-](com|net|org)$`, // an address or host with its signs swapped
-		`^(-?Users|-home)-`,           // a path with its slashes swapped
+		`AIza`, // a Google key
+		// An address or host with its signs swapped. A tool's server ends at __.
+		// Not -ai: projects are called that.
+		`(?i)[_-]at[_-]|[_-]co[_-]uk([_-]|$)|[_-](com|net|org|io|internal|local|corp|lan)($|__)`,
+		`^(-?Users|-home)-`, // a path with its slashes swapped
 	}, `)|(?:`) + `)`)
 	// A date in a name isn't a phone number.
 	datePart  = regexp.MustCompile(`20[0-9]{2}-[01][0-9]-[0-3][0-9]`)
-	namePiece = regexp.MustCompile(`[A-Za-z0-9]{12,}`)
+	namePiece = regexp.MustCompile(`[A-Za-z0-9]{8,}`)
 )
 
 // fileEndings are the endings a name with a dot in it can have: anything
@@ -273,9 +276,10 @@ func safeName(name, instead string) string {
 	if parts := strings.Split(name, "."); len(parts) > 2 || len(parts) == 2 && !fileEndings[parts[1]] {
 		return instead
 	}
-	// A long run of letters and digits together is a key or a hash.
+	// A long run of letters and digits together is a key or a hash, and so is
+	// a shorter one in both cases.
 	for _, p := range namePiece.FindAllString(name, -1) {
-		if strings.ContainsAny(p, "0123456789") {
+		if strings.ContainsAny(p, "0123456789") && (len(p) >= 12 || strings.ToLower(p) != p && strings.ToUpper(p) != p) {
 			return instead
 		}
 	}
@@ -283,8 +287,15 @@ func safeName(name, instead string) string {
 }
 
 // underUsers is whether folder is one person's home, so its name is theirs.
-// Linux has /var/home too, and a Mac's disk shows under /System/Volumes.
+// Linux has /var/home too, a Mac's disk shows under /System/Volumes, and
+// shared machines have /export/homes, /homes and /u.
 func underUsers(folder string) bool {
-	parent := strings.ToLower(path.Base(path.Dir(path.Clean(folder))))
-	return strings.HasPrefix(folder, "/") && (parent == "users" || parent == "home")
+	in := strings.ToLower(path.Dir(path.Clean(folder)))
+	switch parent := path.Base(in); {
+	case !strings.HasPrefix(folder, "/"):
+		return false
+	case parent == "users" || parent == "home":
+		return true
+	}
+	return in == "/export/homes" || in == "/homes" || in == "/u"
 }

@@ -92,7 +92,7 @@ Excerpts come only from Ash's words, at most three per pattern, 200 characters e
 
 Commands show only a known program and a subcommand made of listed words, a hyphenated one listed whole. Scripts and hook scripts show only when their name is listed words in lower case, and hooks only for events Claude Code has. Arguments, environment values, hosts and scripts with other names never show.
 
-Shown as they are: project folder names and tool names. The improver can't say "in inout" without them, and the file stays on this machine. One that looks like an address, a phone number, a host or a key shows as `[folder]` or `[tool]`, and anyone's home folder as `home folder`.
+Shown as they are: project folder names and tool names. The improver can't say "in inout" without them, and the file stays on this machine. One that looks like an address, a phone number, a host (`zebcorp-co-uk`, `db01-zebcorp-internal`) or a key shows as `[folder]` or `[tool]`, and anyone's home folder as `home folder`. One ending in `-ai` is shown, as projects are called that. An MCP server named after a customer is shown too.
 
 What this can't catch: a name made of ordinary words in lower case ("the blue river site").
 
