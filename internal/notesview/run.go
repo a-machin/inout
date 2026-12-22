@@ -31,24 +31,25 @@ const askAgainAfter = 20 * time.Millisecond
 // first.
 const notYetATab = "no tab has the id"
 
+// DirEnv is the variable the server gives the editor the folder of its notes
+// in: the project's, or the harness's for the top level's.
+const DirEnv = "INOUT_NOTES_DIR"
+
 // notInProject is the text of the server's answer when the tab's owner
 // isn't in a project (the top level); client.Call gives the text of an
 // error the server answers with, not a value to compare.
 const notInProject = "isn't in a project"
 
 // Run is `inout builtin notes notebook`, the program of a notes tab. The
-// server knows the project from the tab (INOUT_TAB_ID).
+// server gives it the project's folder (DirEnv).
 func Run(args []string, getenv func(string) string) error {
 	tab := getenv("INOUT_TAB_ID")
 	if tab == "" {
 		return errors.New("the notes editor runs in a notes tab, which InOut opens")
 	}
-	// The server is asked for the files once the editor is up, so it has the
-	// terminal, and all that's typed in it, from the start.
-	files := &foundFiles{find: func() (diskFiles, error) {
-		project, mine, err := locate(tab, socketPath)
-		return diskFiles{"project": project, "mine": mine}, err
-	}}
+	// The files are looked for once the editor is up, so it has the terminal,
+	// and all that's typed in it, from the start.
+	files := &foundFiles{find: func() (diskFiles, error) { return find(tab, getenv(DirEnv), socketPath) }}
 	m := New(files, "project", "mine")
 	p := tabprog.New(m)
 	// The tab closing hangs the program up. Bubble Tea doesn't listen for
@@ -61,14 +62,32 @@ func Run(args []string, getenv func(string) string) error {
 			p.Send(hangUpMsg{})
 		}
 	}()
-	return runProgram(p)
+	return runProgram(p, files.endSoon)
 }
 
-// runProgram runs p and then saves whatever the editor still holds
+// find is the files of the tab's notes: those of dir, the folder the server
+// gave the editor, or of the one it says when asked, for an editor started
+// without one by an older server.
+func find(tab, dir string, call func(op, caller string) (string, error)) (diskFiles, error) {
+	var project, mine string
+	var err error
+	switch dir {
+	case "":
+		project, mine, err = locate(tab, call)
+	case paths.Harness():
+		project, mine = topFiles()
+	default:
+		project, mine = projectFiles(dir)
+	}
+	return diskFiles{"project": project, "mine": mine}, err
+}
+
+// runProgram runs p, calls ending, and then saves whatever the editor still holds
 // unsaved, whether p ended by a key, a signal Bubble Tea handles itself
 // (SIGTERM, which gives it no chance to save from inside) or an error.
-func runProgram(p *tea.Program) error {
+func runProgram(p *tea.Program, ending func()) error {
 	final, err := p.Run()
+	ending()
 	if m, ok := final.(*Model); ok {
 		if ferr := m.FlushNow(); ferr != nil && err == nil {
 			err = ferr
@@ -90,16 +109,27 @@ func locate(tab string, call func(op, caller string) (string, error)) (project, 
 	}
 	switch {
 	case err == nil:
-		own := filepath.Base(dir)
-		if own == "top" {
-			own = "top_" // no folder of a project's has a _ in its name
-		}
-		return filepath.Join(dir, "notes.md"), filepath.Join(paths.StateDir(), "notes", own+".md"), nil
+		project, mine = projectFiles(dir)
+		return project, mine, nil
 	case strings.Contains(err.Error(), notInProject):
-		return filepath.Join(paths.Harness(), "notes.md"),
-			filepath.Join(paths.StateDir(), "notes", "top.md"), nil
+		project, mine = topFiles()
+		return project, mine, nil
 	}
 	return "", "", err
+}
+
+// projectFiles is the notes of the project whose folder is dir, and A's own.
+func projectFiles(dir string) (project, mine string) {
+	own := filepath.Base(dir)
+	if own == "top" {
+		own = "top_" // no folder of a project's has a _ in its name
+	}
+	return filepath.Join(dir, "notes.md"), filepath.Join(paths.StateDir(), "notes", own+".md")
+}
+
+// topFiles is the top level's.
+func topFiles() (project, mine string) {
+	return filepath.Join(paths.Harness(), "notes.md"), filepath.Join(paths.StateDir(), "notes", "top.md")
 }
 
 // socketPath asks the server for project-path as the tab caller.
@@ -116,19 +146,63 @@ func socketPath(op, caller string) (string, error) {
 type foundFiles struct {
 	find func() (diskFiles, error)
 
-	mu    sync.Mutex
-	files diskFiles // nil until they're found
+	mu     sync.Mutex
+	files  diskFiles     // nil until they're found
+	err    error         // why the last ask failed
+	asking chan struct{} // closed once the ask under way is answered, nil with none
+	until  time.Time     // when to stop waiting for one, zero while the editor runs
+}
+
+// endWait is how long the editor waits for its files as it ends, in all. With
+// hangUpMost before it, that leaves a second to save in before the tab's
+// program is killed.
+const endWait = 500 * time.Millisecond
+
+var errStillAsking = errors.New("InOut hasn't said where the notes are")
+
+// endSoon is the editor ending: from endWait on, files that haven't been
+// found aren't waited for.
+func (f *foundFiles) endSoon() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.until = time.Now().Add(endWait)
 }
 
 func (f *foundFiles) found() (diskFiles, error) {
 	f.mu.Lock()
+	if f.files != nil {
+		defer f.mu.Unlock()
+		return f.files, nil
+	}
+	if f.asking == nil {
+		asking := make(chan struct{})
+		f.asking = asking
+		go func() {
+			files, err := f.find()
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if err == nil {
+				f.files = files
+			}
+			f.err, f.asking = err, nil
+			close(asking)
+		}()
+	}
+	asking, until := f.asking, f.until
+	f.mu.Unlock()
+	if until.IsZero() {
+		<-asking
+	} else {
+		select {
+		case <-asking:
+		case <-time.After(time.Until(until)):
+			return nil, errStillAsking
+		}
+	}
+	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.files == nil {
-		files, err := f.find()
-		if err != nil {
-			return nil, err
-		}
-		f.files = files
+		return nil, f.err
 	}
 	return f.files, nil
 }

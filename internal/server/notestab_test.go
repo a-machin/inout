@@ -65,7 +65,8 @@ func TestNotesTabPerProject(t *testing.T) {
 	r := beta.Record
 	want := []string{os.Getenv("INOUT_BIN"), "builtin", "notes", "notebook"}
 	if r.Kind != "notes" || r.ProjectID != "beta" || r.Name != "Notes" || !r.InBar() || r.Parent != "" || !slices.Equal(r.Argv, want) ||
-		realDir(r.Cwd) != realDir(paths.ProjectDir("beta")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
+		realDir(r.Cwd) != realDir(paths.ProjectDir("beta")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") ||
+		!slices.Contains(r.Env, "INOUT_NOTES_DIR="+paths.ProjectDir("beta")) {
 		t.Fatalf("notes tab %+v", r)
 	}
 	if again, err := srv.ensureNotesTab("beta"); err != nil || again != r.ID || alpha.Record.ID == r.ID {
@@ -87,7 +88,8 @@ func TestTopLevelHasNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := openedNotes(t, srv, "")
-	if r := tab.Record; r.Kind != "notes" || r.ProjectID != "" || realDir(r.Cwd) != realDir(paths.Harness()) {
+	if r := tab.Record; r.Kind != "notes" || r.ProjectID != "" || realDir(r.Cwd) != realDir(paths.Harness()) ||
+		!slices.Contains(r.Env, "INOUT_NOTES_DIR="+paths.Harness()) {
 		t.Fatalf("the top level's notes %+v", r)
 	}
 	w := windowOn(t, srv, tab.Record.ID)
@@ -242,6 +244,7 @@ func oldSpace(t *testing.T, ts *Tabs, owner string) *Tab {
 	t.Helper()
 	rec := asNotes(store.TabRecord{ID: newID(), Cwd: os.TempDir()})
 	rec.Kind, rec.FloatOf = "command", owner
+	rec.Env = slices.DeleteFunc(rec.Env, func(v string) bool { return strings.HasPrefix(v, "INOUT_NOTES_DIR=") }) // they asked for it
 	rec.Env = append(rec.Env, "INOUT_SPACE_OWNER="+owner, "INOUT_SPACE_ID="+notesSpaceID)
 	tab, err := ts.add(rec, "", false)
 	if err != nil {
