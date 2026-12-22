@@ -7,16 +7,26 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// asksForAnAsk is the ways to pick an Ask: each picks the earlier one.
+// asksForAnAsk is the ways to pick an Ask or ask a question.
 var asksForAnAsk = map[string]func(*harness){
 	"the Asks list": func(h *harness) { h.press("ctrl+b", "A", "j", "enter") },
 	"the Overview":  func(h *harness) { h.press("ctrl+b", "w", "tab", "down", "enter") },
+	"the question box": func(h *harness) {
+		h.server(protocol.Message{Type: protocol.TypeInput, ID: "in1", Tab: "b1", Title: "Ask a question", Name: asksCommand, Plugin: "notes"})
+		typeText(h, "why is it red?")
+		h.press("enter")
+	},
+	"the palette": func(h *harness) {
+		h.press("ctrl+alt+p")
+		typeText(h, "why is it red?")
+		h.press(typedKey)
+	},
 }
 
 // asksOn gives h the Asks list, with someAsks, and panels.
 func asksOn(h *harness, panels ...protocol.PluginPanel) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{{ID: asksList, Title: "Asks", List: asksList, Plugin: "notes", PluginName: "Notes", Builtin: true}},
+		Commands: []protocol.PluginCommand{{ID: asksCommand, Title: "Ask a question", Typed: "✳ Ask Claude", Plugin: "notes", PluginName: "Notes", Builtin: true}, {ID: asksList, Title: "Asks", List: asksList, Plugin: "notes", PluginName: "Notes", Builtin: true}},
 		Keys:     []protocol.PluginKey{{Key: "prefix A", Command: asksList}},
 		Panels:   panels,
 		Lists:    []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
@@ -38,9 +48,25 @@ func TestAnAskGetsWhatsTypedForIt(t *testing.T) {
 			t.Run(name+" from "+blockNames[b], func(t *testing.T) {
 				h := asksWindow(t, b)
 				pick(h)
-				ask := h.srv.last(t, protocol.TypeListChosen)
-				if ask.Row != "earlier/k9" || ask.ListKey != "enter" || ask.ID == "" {
-					t.Fatalf("chose %+v", ask)
+				var ask string
+				for _, m := range h.srv.take() {
+					switch m.Type {
+					case protocol.TypeListChosen:
+						if ask = m.ID; m.Row != "earlier/k9" || m.ListKey != "enter" {
+							t.Fatalf("chose %+v", m)
+						}
+					case protocol.TypeInputAnswer:
+						if ask = m.Ask; m.ID != "in1" || m.Text != "why is it red?" {
+							t.Fatalf("answered %+v", m)
+						}
+					case protocol.TypeCommand:
+						if ask = m.ID; m.Name != asksCommand || m.Text != "why is it red?" {
+							t.Fatalf("ran %+v", m)
+						}
+					}
+				}
+				if ask == "" {
+					t.Fatal("nothing was asked")
 				}
 				typeText(h, "and")
 				// A word from InOut about something else doesn't end the wait.
@@ -50,7 +76,7 @@ func TestAnAskGetsWhatsTypedForIt(t *testing.T) {
 				if to := typedFor(h.srv.take()); len(to) != 0 {
 					t.Fatalf("before the Ask came, %v was sent", to)
 				}
-				h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "new"})
+				h.server(protocol.Message{Type: protocol.TypeNew, ID: ask, Tab: "new"})
 				named(h, "new")
 				if to := typedFor(h.srv.take()); len(to) != 1 || to["new"] != "and then?" {
 					t.Errorf("what was typed went to %v, want it all to new", to)
@@ -116,5 +142,25 @@ func TestAnAskFromAnEmptyProject(t *testing.T) {
 	h.press("ctrl+b", "A", "j", "enter")
 	if m := h.srv.last(t, protocol.TypeListChosen); m.Tab == "" {
 		t.Errorf("chose %+v", m)
+	}
+}
+
+// Another box, or a question cancelled, opens no tab, so nothing waits.
+func TestABoxThatOpensNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		command string
+		keys    []string
+	}{"a note": {"notes.line", []string{"x", "enter"}}, "blank": {asksCommand, []string{"enter"}}, "cancelled": {asksCommand, []string{"x", "esc", "esc"}}} {
+		h := asksWindow(t, BlockTerminal)
+		h.server(protocol.Message{Type: protocol.TypeInput, ID: "in1", Tab: "b1", Title: "A line", Name: c.command, Plugin: "notes"})
+		h.press(c.keys...)
+		if m := h.srv.last(t, protocol.TypeInputAnswer); m.Ask != "" {
+			t.Errorf("%s: %+v", name, m)
+		}
+		h.srv.take()
+		typeText(h, "ls")
+		if to := typedFor(h.srv.take()); to["b1"] != "ls" {
+			t.Errorf("%s: typed for %v", name, to)
+		}
 	}
 }

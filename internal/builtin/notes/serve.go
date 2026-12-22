@@ -233,9 +233,10 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 			Text      string `json:"text"`
 			Cancelled bool   `json:"cancelled"`
 			Tab       string `json:"tab"`
+			Ask       string `json:"ask"`
 		}
 		json.Unmarshal(params, &in)
-		p.answered(in.Input, in.Tab, in.Text, in.Cancelled)
+		p.answered(in.Input, in.Tab, in.Text, in.Ask, in.Cancelled)
 	case "list/chosen":
 		var in struct {
 			List string `json:"list"`
@@ -271,16 +272,18 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 			Tab     string `json:"tab"`
 			Text    string `json:"text"`
 			Source  string `json:"source"`
+			Ask     string `json:"ask"`
 		}
 		json.Unmarshal(params, &in)
-		p.command(in.Command, in.Tab, in.Text, in.Source)
+		p.command(in.Command, in.Tab, in.Text, in.Source, in.Ask)
 	}
 }
 
 // command runs one of the manifest's commands. notes.picker and notes.asks
 // never come here: the window opens their list itself. A selection key's command comes with the
-// selection as text and where it came from as source.
-func (p *plugin) command(id, tab, text, source string) {
+// selection as text and where it came from as source. pick is the window's,
+// when it waits for the Ask.
+func (p *plugin) command(id, tab, text, source, pick string) {
 	switch id {
 	case "notes.line":
 		p.askLine(tab)
@@ -297,7 +300,7 @@ func (p *plugin) command(id, tab, text, source string) {
 			return
 		}
 		if q != "" {
-			p.openAsk(tab, q)
+			p.openAsk(tab, q, pick)
 			return
 		}
 		p.askQuestion(tab)
@@ -452,11 +455,12 @@ func (p *plugin) askLine(id string) {
 }
 
 // answered takes a text field's answer: an Ask's question, or a line for
-// the tab's notes.
-func (p *plugin) answered(input, id, text string, cancelled bool) {
-	if p.questionAnswered(input, id, text, cancelled) {
+// the tab's notes. pick is the window's, when it waits for the Ask.
+func (p *plugin) answered(input, id, text, pick string, cancelled bool) {
+	if p.questionAnswered(input, id, text, pick, cancelled) {
 		return
 	}
+	p.wentNowhere(pick) // a question from before the plugin started again
 	p.waitMu.Lock()
 	line := p.lines[input]
 	delete(p.lines, input)

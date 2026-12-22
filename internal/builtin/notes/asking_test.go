@@ -70,7 +70,7 @@ func (h *fakeHost) ask(tab, question string) {
 	if in["title"] != "Ask a question" || in["text"] != "" || in["tab"] != tab || in["command"] != "notes.ask" {
 		h.t.Fatalf("the text field %v", in)
 	}
-	h.notify("input/answered", map[string]any{"input": h.lastInput(), "text": question, "cancelled": false, "tab": tab})
+	h.notify("input/answered", map[string]any{"input": h.lastInput(), "text": question, "cancelled": false, "tab": tab, "ask": "w1/q"})
 }
 
 // lastAskList is the params of the latest list/set of the Asks list.
@@ -131,7 +131,7 @@ func TestAskOpensClaudeTab(t *testing.T) {
 	}
 	id := "new2" // input1 was the text field
 	h.wait("first in the bar", "tab/update", func(p map[string]any) bool { return p["tab"] == id && p["position"] == float64(1) })
-	h.wait("the window to go there", "tab/goto", func(p map[string]any) bool { return p["tab"] == id })
+	h.wait("the window to go there", "tab/goto", func(p map[string]any) bool { return p["tab"] == id && p["ask"] == "w1/q" })
 	a, ok := stored(t, h.data, id)
 	if !ok || a.Question != question || a.Session != "session-2" || a.Cwd != project || a.AskedAt != testNow.Unix() || a.Kept || !a.Open {
 		t.Fatalf("stored %+v %v", a, ok)
@@ -147,6 +147,12 @@ func TestAskOpensClaudeTab(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if n := h.count("tab/open", nil); n != 1 {
 		t.Fatalf("a blank or cancelled question opened an Ask (%d)", n)
+	}
+	// A window that waits for the tab hears that there's none.
+	for i, m := range []struct{ method, input, tab string }{{"input/answered", h.lastInput(), "t2"}, {"command/run", "", "nope"}} {
+		ask := fmt.Sprintf("w1/none-%d", i)
+		h.notify(m.method, map[string]any{"input": m.input, "command": "notes.ask", "text": "why?", "cancelled": false, "tab": m.tab, "ask": ask})
+		h.wait("that no Ask comes", "tab/goto", func(p map[string]any) bool { return p["tab"] == "" && p["ask"] == ask })
 	}
 	h.ask("t2", "quick one")
 	eventually(t, "the second Ask", func() bool { return h.count("tab/open", nil) == 2 })
@@ -527,7 +533,8 @@ func TestAskThatCantOpenSaysSo(t *testing.T) {
 	h.mu.Unlock()
 	h.ask("t1", "Where is it?")
 	h.wait("the strip", "strip/say", func(p map[string]any) bool { return p["tab"] == "t1" && p["text"] == "Couldn't open the Ask" })
-	if h.count("tab/goto", nil) != 0 {
+	h.wait("the window to hear of it", "tab/goto", func(p map[string]any) bool { return p["tab"] == "" && p["ask"] == "w1/q" })
+	if h.count("tab/goto", nil) != 1 {
 		t.Fatal("went to an Ask that didn't open")
 	}
 }

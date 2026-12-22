@@ -105,13 +105,20 @@ func (m *Model) askReopenOf(msg protocol.Message) {
 }
 
 // pickAsk has the notes plugin go to the Ask of row of its list, or open an
-// earlier one again, on being the tab it's opened from. What A types until
-// it's there is for it, as for a closed tab: the plugin gives the ask back as
-// it goes there, and the server answers it. One of another build may not. With
-// on "", nothing open in the project, it's the tab the window was last on.
+// earlier one again, on being the tab it's opened from. With on "", nothing
+// open in the project, it's the tab the window was last on.
 func (m *Model) pickAsk(row, on string) {
-	on = cmp.Or(on, m.focused)
-	msg := protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: row, ListKey: "enter", Tab: on}
+	m.sendForAsk(protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: row, ListKey: "enter", Tab: cmp.Or(on, m.focused)})
+}
+
+// asksCommand is the notes plugin's command that asks a question.
+const asksCommand = "notes.ask"
+
+// sendForAsk sends msg, which has the notes plugin open an Ask or go to one.
+// What A types until it's there is for it, as for a closed tab: the plugin
+// gives the ask back as it goes there, and the server answers it. One of
+// another build may not.
+func (m *Model) sendForAsk(msg protocol.Message) {
 	if s, ok := m.srv.(interface{ AnswersNew() bool }); !ok || !s.AnswersNew() {
 		m.closeFloats()
 		m.send(msg)
@@ -120,7 +127,7 @@ func (m *Model) pickAsk(row, on string) {
 	m.sendReopen(askPrefix, msg)
 }
 
-// askPrefix starts the id of a message picking an Ask.
+// askPrefix starts the id of a message that an Ask comes of.
 const askPrefix = "ask-"
 
 // sendReopen sends msg, which has a tab open again or gone to, with an id
@@ -135,7 +142,11 @@ func (m *Model) sendReopen(prefix string, msg protocol.Message) {
 	for _, t := range m.allTabs {
 		m.reopenKnown[t.ID] = true
 	}
-	msg.ID = m.reopenAsked
+	if msg.Type == protocol.TypeInputAnswer {
+		msg.Ask = m.reopenAsked // its ID is the input's
+	} else {
+		msg.ID = m.reopenAsked
+	}
 	m.send(msg)
 	m.keysToTab(m.reopenAsked)
 }

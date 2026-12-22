@@ -173,7 +173,7 @@ func (p *plugin) askQuestion(id string) {
 
 // questionAnswered says whether input was a question's text field, and
 // opens the Ask when it was answered.
-func (p *plugin) questionAnswered(input, id, text string, cancelled bool) bool {
+func (p *plugin) questionAnswered(input, id, text, pick string, cancelled bool) bool {
 	p.waitMu.Lock()
 	question := p.questions[input]
 	delete(p.questions, input)
@@ -182,21 +182,26 @@ func (p *plugin) questionAnswered(input, id, text string, cancelled bool) bool {
 		return false
 	}
 	if text = strings.TrimSpace(text); !cancelled && text != "" {
-		p.openAsk(id, text)
+		p.openAsk(id, text, pick)
+	} else {
+		p.wentNowhere(pick)
 	}
 	return true
 }
 
 // openAsk opens an Ask for question from tab id: a Claude tab in the tab's
-// folder, first among its project's tabs, and takes the window there.
-func (p *plugin) openAsk(id, question string) {
+// folder, first among its project's tabs, and takes the window there. pick is
+// the window's, which waits for it: it's told when there's none.
+func (p *plugin) openAsk(id, question, pick string) {
 	from, ok := p.tab(id)
 	if !ok {
+		p.wentNowhere(pick)
 		return
 	}
 	now := clock().Unix()
 	tab, ok := p.openAskTab(from, question, map[string]any{"cwd": from.Cwd, "prompt": question})
 	if !ok {
+		p.wentNowhere(pick)
 		return
 	}
 	st := p.store()
@@ -206,7 +211,9 @@ func (p *plugin) openAsk(id, question string) {
 			p.log.Printf("keeping the Ask in tab %s: %v", tab.ID, err)
 		}
 	}
-	p.goTo(tab.ID)
+	if !p.goToFor(tab.ID, pick) {
+		p.wentNowhere(pick)
+	}
 	p.refresh()
 }
 
@@ -258,9 +265,9 @@ const couldntOpen = "Couldn't open the Ask"
 // goTo takes the window to tab id.
 func (p *plugin) goTo(id string) { p.goToFor(id, "") }
 
-// goToFor is goTo for a row picked in a list, pick being its list/chosen's
-// ask: what's typed there meanwhile is for the tab. It reports whether the
-// window went.
+// goToFor is goTo for a row picked in a list or a question asked, pick being
+// the ask that came with it: what's typed there meanwhile is for the tab. It
+// reports whether the window went.
 func (p *plugin) goToFor(id, pick string) bool {
 	params := map[string]string{"tab": id}
 	if pick != "" {

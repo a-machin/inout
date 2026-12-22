@@ -124,8 +124,13 @@ func (m *Model) answerInput(text string, cancelled bool) {
 	if cancelled {
 		text = ""
 	}
-	m.send(protocol.Message{Type: protocol.TypeInputAnswer, ID: p.id, Tab: p.tab, Text: text, Cancelled: cancelled})
 	m.closePluginInput()
+	msg := protocol.Message{Type: protocol.TypeInputAnswer, ID: p.id, Tab: p.tab, Text: text, Cancelled: cancelled}
+	if p.command == asksCommand && !cancelled {
+		m.sendForAsk(msg)
+		return
+	}
+	m.send(msg)
 }
 
 // pluginInputBox draws the input as the settings page draws its text box,

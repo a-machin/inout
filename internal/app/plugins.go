@@ -298,8 +298,13 @@ func (m *Model) runPluginTyped(id, text string) {
 	if _, ok := m.pluginCommand(id); !ok {
 		return
 	}
+	msg := protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused, Text: text}
+	if id == asksCommand {
+		m.sendForAsk(msg)
+		return
+	}
 	m.asksForJump()
-	m.send(protocol.Message{Type: protocol.TypeCommand, Name: id, Tab: m.focused, Text: text})
+	m.send(msg)
 }
 
 // manifestKey turns a key as the palette shows it ("ctrl+b T") back into the

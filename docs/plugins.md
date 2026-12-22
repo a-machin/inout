@@ -417,14 +417,14 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 
 | Method | Params | Needs |
 | --- | --- | --- |
-| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) | none |
+| `command/run` | `command`, `tab` (the tab the person was on), `window`, from a selection key `text` (the selection) and `source` (where it came from), and from the palette's typed row `text` (what was typed) and `ask` (as in `list/chosen`: today only for an Ask's question) | none |
 | `panel/opened` | `panel`, `tab` (the tab they are on in that window, under any float), `window` | none |
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
 | `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window`, `ask` (only when the window is waiting for a tab, which today it is for InOut's own Asks list: give it back in `tab/goto`) | none |
 | `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
-| `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
+| `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab`, `ask` (as in `list/chosen`: today only for an Ask's question) | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
 | `settings/changed` | `settings` (its whole `plugins.<id>` object from `settings.json`, as in `initialize`) | none |
@@ -448,7 +448,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `tab/links` | `tab` | `links`: a list of `{text, kind, line, row}` for every link in the tab's scrollback and screen, oldest first, each once at its last appearance (text links and OSC 8 hyperlink targets are placed by the row they were last seen on). Of the OSC 8 targets, `http` and `https` come as they are and a `file://` target on this machine (no host, or `localhost`) comes as its decoded path with `kind` `file`; any other target is left out. `kind` is `pull request`, `artifact`, `web` or `file`; `line` is the number after a file path (0 when none); `row` is the line it was found on, counting from the top of the scrollback, with wrapped rows joined | `tabs.read-screen` |
 | `tab/open` | `kind` (`shell`, `claude`, `command`), `cwd`, `name`, `argv` (for `command`), `prompt` (for `claude`), `resume` (for `claude`: a session id, letters, digits and `-`; the tab runs `claude --resume <id>`, then `-- <prompt>` when `prompt` is given too), `claude` (for `claude`: `appendSystemPrompt`, `addDirs`, absolute folders, and `model`, letters, digits, `-` and `.`; the tab runs `claude --append-system-prompt=<s> --add-dir <d>... --model <m> -- <prompt>`, and gets them again whenever its Claude is resumed after a reload or a restart), `group`, `after` (a tab id: the new tab goes right after it, in its project), `first` (`true` keeps the tab first among its project's tabs, at the root, after the project's forum; several such tabs go by their places in the bar, so `tab/update` `position` 1 puts one first of them) | `tab` (its id) | `tabs.write` |
 | `tab/update` | `tab`, and any of `name`, `group`, `position` (1-based in the bar), `note` (a note id, `YYYYMMDD-xxxx`, which another tab with it loses, or `""` for none) | `null` | `tabs.write` |
-| `tab/goto` | `tab`, `ask` (optional, from `list/chosen`) | `null` | `tabs.write` |
+| `tab/goto` | `tab`, `ask` (optional, from `list/chosen`, `input/answered` or `command/run`) | `null` | `tabs.write` |
 | `tab/notes` | `tab` | `path` (its notes file, made if it isn't there, as `notes_path` does) | `tabs.read` |
 | `tab/close` | `tab` (one this plugin opened) | `null` | `tabs.write` |
 | `tab/send` | `tab`, `text`, `enter` (press Enter after it), `call` (the id of the `mcp/call` it's answering), `as` (a built-in only: the name its popup shows) | `null`, or without `call` `popup` (the id of the popup asking the person) | `tabs.input`, or `tabs.type` without `call` |
@@ -481,7 +481,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `claude/deliver` takes a float's id to mean its tab. A shell in a float that belongs to no tab has none, so its id is refused. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
-`tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` a `list/chosen` gave, it takes the window the row was picked in, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of the row, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
+`tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` that a `list/chosen`, `input/answered` or `command/run` gave, it takes the window that came from, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of it, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
 
 A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `shown` and `spaces`.
 
