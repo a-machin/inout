@@ -84,7 +84,7 @@ Subagents count towards tool errors, rejections, hook errors and commands, under
 Excerpts come only from Ash's words, at most three per pattern, 200 characters each. In order:
 
 1. The message is cut at the first code fence (``` or ~~~) or pasted block.
-2. If `record.Redact` (the notes plugin's secret finder) would change it, or it has an `@` address, or it mentions a password, PIN or door code in any of the usual ways ("my pass is", "as the key", "log in with"), there's no excerpt. A message with a key in it isn't worth the risk.
+2. If `record.Redact` (the notes plugin's secret finder) would change it, or it has an `@` address, or it mentions a password, PIN or door code in any of the usual ways ("my pass is", "as the key"), or anything about logging in, there's no excerpt. A message with a key in it isn't worth the risk.
 3. Each word is kept only if it's on the list, in lower case. A word with a hyphen has to be on the list whole (read-only, follow-up), as `build-server` is a host. Numbers, paths, links and anything with a digit, slash, dot or underscore inside become `[...]`, and so do number words that are together or come three to a message.
 4. A capitalised word is kept only if it's one that often starts a sentence (No, Why, The) and does here, or it's on a short list of known names (Claude, Jira, GitHub). So "Target said" and "Blue River want" don't survive as customers made of ordinary words.
 5. Words that are also first names (mark, grace, bill) aren't on the list. A few that are needed (will, page, long) are hidden after a word like ask, tell or email, a title or a greeting ("hi will", but not "hey will you"), and so are Mac and English. A first word that is also a name (So, My, Do) is hidden before said, says or wants.
