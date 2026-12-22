@@ -2,9 +2,11 @@ package run
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -110,5 +112,18 @@ func TestTheProjectIsFoundAgainWithoutLastRun(t *testing.T) {
 	w.pass(time.Minute)
 	if got := Project(); got != want {
 		t.Fatalf("project %q, want %q", got, want)
+	}
+}
+
+// The newest run may have failed before it had a session.
+func TestTheProjectIsFoundInAnOlderRun(t *testing.T) {
+	newWorld(t)
+	put(t, filepath.Join(paths.ImprovementRun("2026-W51"), "run.json"),
+		`{"id": "2026-W51", "state": "failed", "started": "2026-12-14T09:00:00Z", "session": {"tab": "t", "project": "weekly", "key": "W51"}}`)
+	put(t, filepath.Join(paths.ImprovementRun("2026-W52"), "run.json"),
+		`{"id": "2026-W52", "state": "failed", "started": "2026-12-21T09:00:00Z", "error": "couldn't start its session"}`)
+	l, err := first(at(t, "UTC", "2026-12-22 09:00"))
+	if err != nil || l.Current.ID != "2026-W52" || l.Project != "weekly" {
+		t.Fatalf("%+v %v", l, err)
 	}
 }

@@ -6,7 +6,6 @@ package run
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -139,12 +138,18 @@ func Project() string {
 // next due time.
 func first(now time.Time) (Last, error) {
 	l := Last{At: now}
-	r, err := newest(now)
-	if err == nil {
-		l.Current = Seen{ID: r.ID, State: r.State, Begun: true}
-		l.Project = r.Session.Project
-	} else if !errors.Is(err, os.ErrNotExist) {
+	runs, err := list(now)
+	if err != nil {
 		return Last{}, err
+	}
+	if len(runs) > 0 {
+		l.Current = Seen{ID: runs[0].ID, State: runs[0].State, Begun: true}
+	}
+	for _, r := range runs { // one may have failed before it had a session
+		if r.Session.Project != "" {
+			l.Project = r.Session.Project
+			break
+		}
 	}
 	return l, nil
 }
