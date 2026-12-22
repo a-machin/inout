@@ -181,6 +181,9 @@ func TestNoKeyAfterThePrefixIsMissingFromTheMenu(t *testing.T) {
 	did := func(k string) string {
 		h.press("ctrl+b")
 		cmd := h.update(keyPress(k))
+		if h.m.notice == "Prefix then "+k+" does nothing" {
+			h.m.notice = "" // saying so isn't doing something
+		}
 		_, direct := h.m.keymap.Direct(k)
 		toProgram := direct || keys.CanonKey(k) == h.m.keymap.Prefix()
 		for _, msg := range h.srv.take() {

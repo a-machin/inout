@@ -200,6 +200,7 @@ func typeInShell(t *testing.T, ts *Tabs, id, line string) {
 	// and doesn't run the line. Enter is a key, as it is for a person.
 	ts.Get(id).Term.Paste(line)
 	ts.Get(id).Term.SendKey(uv.Key{Code: uv.KeyEnter})
+	ts.setDraft(id, false) // as the server does for a key
 }
 
 // A claude typed in a shell tab is taken; a second one started behind it
