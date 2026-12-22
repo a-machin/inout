@@ -254,20 +254,27 @@ func TestAThrowawayLeavesTheRealHomeAlone(t *testing.T) {
 
 func TestCommitTroubleIsSaidOnceItLasts(t *testing.T) {
 	a, b := errors.New("a"), errors.New("b")
+	day := make([]error, 24*60/5+3) // every five minutes, for a day
+	for i := range day {
+		day[i] = a
+	}
+	said := make([]bool, len(day))
+	said[2], said[len(day)-1] = true, true
 	for name, c := range map[string]struct {
 		looks []error
 		say   []bool
 	}{
-		"passing":                {[]error{a, nil, a, nil}, []bool{false, false, false, false}},
-		"lasting":                {[]error{a, a, a, a}, []bool{false, true, false, false}},
-		"a new error":            {[]error{a, a, b, b, b}, []bool{false, true, false, true, false}},
-		"one between":            {[]error{a, a, b, a, a}, []bool{false, true, false, false, false}},
-		"never the same":         {[]error{a, b, errors.New("c"), errors.New("d")}, []bool{false, true, false, false}},
-		"back after it had gone": {[]error{a, a, nil, a, a}, []bool{false, true, false, false, true}},
+		"passing":            {[]error{a, a, nil, a, a, nil}, []bool{false, false, false, false, false, false}},
+		"lasting":            {[]error{a, a, a, a}, []bool{false, false, true, false}},
+		"lasting a day":      {day, said},
+		"a new error":        {[]error{a, a, a, b, b, b, b}, []bool{false, false, true, false, false, true, false}},
+		"one between":        {[]error{a, a, a, b, a, a, a}, []bool{false, false, true, false, false, false, false}},
+		"never the same":     {[]error{a, b, errors.New("c"), errors.New("d")}, []bool{false, false, true, false}},
+		"back the same hour": {[]error{a, a, a, nil, a, a, a}, []bool{false, false, true, false, false, false, false}},
 	} {
 		var trouble commitTrouble
 		for i, err := range c.looks {
-			if got := trouble.look(err); got != c.say[i] {
+			if got := trouble.look(err, lifeBase.Add(time.Duration(i)*commitEvery)); got != c.say[i] {
 				t.Errorf("%s: look %d said %v", name, i+1, got)
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
@@ -56,12 +57,13 @@ func (s *Server) startImprove() {
 				return
 			}
 			log.Printf("server: committing hand edits: %v", err)
-			if trouble.look(err) {
-				s.tellImprove("InOut can't keep the history of your instruction files: " + err.Error())
+			if trouble.look(err, s.clock()) {
+				why, _, _ := strings.Cut(err.Error(), "\n") // git's can go on; the log has it all
+				s.tellImprove("InOut can't keep the history of your instruction files: " + why)
 			}
 			return
 		}
-		trouble.look(nil)
+		trouble.look(nil, s.clock())
 		// The same files are left out every time, so said when that changes.
 		if now := fmt.Sprint(c.Skipped); now != left {
 			left = now
@@ -72,27 +74,31 @@ func (s *Server) startImprove() {
 	})
 }
 
-// commitTrouble is what has gone wrong committing hand edits since a commit
-// last worked.
+// commitTrouble is what has gone wrong committing hand edits lately.
 type commitTrouble struct {
-	fails int    // in a row
-	last  string // the latest error
-	told  string // the one the user was told of, "" when none
+	fails int       // in a row
+	same  int       // of those, how many of the latest have the same error
+	last  string    // the latest error
+	told  string    // the one the user was last told of, "" when none
+	at    time.Time // when that was
 }
 
 // look takes in how a commit went, and says whether to tell the user: once it
-// has failed twice in a row, as a single failure may pass by itself, and again
-// for another error that comes twice in a row.
-func (t *commitTrouble) look(err error) bool {
+// has failed three times in a row, as git's own leftovers are cleared up within
+// two. It's said again for another error that lasts as long, and otherwise once
+// a day.
+func (t *commitTrouble) look(err error, now time.Time) bool {
 	if err == nil {
-		*t = commitTrouble{}
+		t.fails, t.same, t.last = 0, 0, ""
 		return false
 	}
 	t.fails++
-	again := err.Error() == t.last
-	t.last = err.Error()
-	if t.told == "" && t.fails > 1 || again && t.told != t.last {
-		t.told = t.last
+	if err.Error() != t.last {
+		t.same, t.last = 0, err.Error()
+	}
+	t.same++
+	if t.fails > 2 && (t.told == "" || now.Sub(t.at) >= 24*time.Hour) || t.same > 2 && t.told != t.last {
+		t.told, t.at = t.last, now
 		return true
 	}
 	return false
