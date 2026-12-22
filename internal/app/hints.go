@@ -28,6 +28,20 @@ const hintSep = " · "
 // focus. Those of the program A's keys go to come before the window's own,
 // and without them when keyHints is off.
 func (m *Model) barHints() []Hint {
+	hs := m.ownBarHints()
+	// The way back from going to what needs A comes first.
+	if _, moded := m.modeHints(); moded || m.shell.float != nil || m.reviewFrom == "" || m.reviewFrom == m.here() {
+		return hs
+	}
+	t, ok := m.toastTab(m.reviewFrom)
+	if !ok {
+		return hs
+	}
+	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(t)), 24, "…"), Action: keys.Return}
+	return append([]Hint{back}, hs...)
+}
+
+func (m *Model) ownBarHints() []Hint {
 	if hs, ok := m.modeHints(); ok {
 		return hs
 	}

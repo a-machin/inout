@@ -146,7 +146,7 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+shift+y"); !strings.Contains(l, "what needs you") || strings.Contains(l, "ctrl+shift+g") {
 		t.Errorf("what needs you doesn't show its new key: %q", l)
 	}
-	if l := helpLine(t, h, "g"); !strings.Contains(l, "what needs me") {
+	if l := helpLine(t, h, "g"); !strings.Contains(l, "needs me") {
 		t.Errorf("what needs you doesn't show its prefix key: %q", l)
 	}
 	// Joined with spaces, as the README's paragraphs are wrapped to the width.

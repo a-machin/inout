@@ -182,6 +182,8 @@ func (m *Model) dragTo(msg tea.MouseMsg) tea.Cmd {
 		cmds = append(cmds, blk.Mouse(m, m.blockMouse(id, msg, kind)))
 	}
 	if !released {
+		at := msg.Mouse()
+		m.shell.dragX, m.shell.dragY = at.X, at.Y
 		return tea.Batch(cmds...)
 	}
 	d := m.shell.dragged

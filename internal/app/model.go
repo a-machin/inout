@@ -286,6 +286,8 @@ type Model struct {
 
 	changes map[string]*changesState // each project's Changes page as A left it
 
+	reviewFrom string // where going to what needs A started, "" for nowhere
+
 	recent []string // the sessions last visited, newest first (recent.go)
 
 	// shell is the columns' blocks and where focus is (block.go).
@@ -363,6 +365,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
 		m.selectionMoved()
+		if m.reviewFrom != "" && m.here() == m.reviewFrom {
+			m.reviewFrom = "" // back by some other way
+		}
 		m.noteVisit()
 		m.notesOnFloat()
 	}()

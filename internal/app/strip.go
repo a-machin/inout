@@ -104,6 +104,15 @@ func (m *Model) barLead() (text, gap string) {
 		return plain.Render("/"+shown) + muted.Render(tag), "  "
 	}
 	var parts []string
+	if to, ok := m.dropTarget(); ok {
+		if t, has := m.tabInfo(m.shell.dragged.Tab); has {
+			name := m.projectName(to.Project)
+			if to.Kind == col1Top {
+				name = "Top level"
+			}
+			parts = append(parts, plain.Render("Move "+cleanWhole(sessionName(t))+" to "+cleanWhole(name)))
+		}
+	}
 	if notice := m.barNotice(); notice != "" {
 		parts = append(parts, plain.Render(notice))
 	}

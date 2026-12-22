@@ -309,11 +309,39 @@ func (m *Model) inFloat(id string) bool {
 // on: the one the open float shows, else the one the terminal shows. From a tab
 // that isn't waiting it's the one waiting longest. With no other it does
 // nothing.
+// The first hop of a run of them keeps where A was, for going back.
 func (m *Model) goToNeedsYou() tea.Cmd {
+	from := m.here()
+	cmd := m.nextNeedsYou()
+	if m.reviewFrom == "" && m.here() != from {
+		m.reviewFrom = from
+	}
+	return cmd
+}
+
+// here is the tab A is on: the one the open float shows, else the terminal's.
+func (m *Model) here() string {
 	here := m.Selection().Tab
 	if f := m.openScope(); f != nil {
 		here = cmp.Or(f.tab, f.found(m), here) // it may be still starting
 	}
+	return here
+}
+
+// goBack returns to where going to what needs A started.
+func (m *Model) goBackFromReview() tea.Cmd {
+	id := m.reviewFrom
+	m.reviewFrom = ""
+	if _, ok := m.toastTab(id); !ok {
+		m.notice = "Nowhere to go back to"
+		return nil
+	}
+	m.closeFloats()
+	return m.goToWaitingTab(id)
+}
+
+func (m *Model) nextNeedsYou() tea.Cmd {
+	here := m.here()
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)

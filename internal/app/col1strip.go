@@ -183,7 +183,7 @@ func (b *projectsBlock) viewStrip(m *Model, rows []col1Row, w, h int, focused bo
 			out = append(out, "")
 			continue
 		}
-		l := col1Line{open: r.Open, colour: r.Colour, selected: focused && r.key() == b.list.key, name: seg{text: stripName(r), fg: r.Colour}}
+		l := col1Line{open: r.Open, colour: r.Colour, selected: focused && r.key() == b.list.key, drop: m.isDropTarget(r), name: seg{text: stripName(r), fg: r.Colour}}
 		if r.Kind != col1Project {
 			l.name.fg = m.theme.Text
 		} else if r.Colour == nil {

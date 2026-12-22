@@ -11,7 +11,7 @@
 │ |      global float     e  notes             tab  previous session   arrows  focus a block │                         │
 │ N      notifications    f  forum             1-9  go to session      [       copy mode     │                         │
 │ w y    overview/recap   B  board             t    new shell          z       zoom          │                         │
-│ g      what needs me    V  changes           c    new Claude                               │                         │
+│ g G    needs me, back   V  changes           c    new Claude                               │                         │
 │ : /    palette          \  project float     x    close                                    │                         │
 │ J K    step projects                         r    rename                                   │                         │
 │ o      switch project                        X    clear notes                              │                         │

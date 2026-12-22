@@ -54,6 +54,8 @@ const (
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
+	// Return goes back to where going to what needs A started.
+	Return Action = "go-back"
 	// Notifications opens the list of past toasts and notes from every tab.
 	Notifications Action = "notifications"
 	// Pins drops the list of the focused tab's pins; PinCopied pins what
@@ -200,6 +202,7 @@ var labels = map[Action]string{
 	QuitAll:        "Quit InOut",
 	Help:           "Help",
 	GoToNeedsYou:   "Go to what needs me",
+	Return:         "Back to where I was",
 	Notifications:  "Notifications",
 	Pins:           "Pins",
 	PinCopied:      "Pin copied text",
@@ -254,7 +257,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -330,7 +333,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("|", "global float", GlobalFloat),
 		on("N", "notifications", Notifications),
 		on("w y", "overview/recap", Overview, CatchUp),
-		on("g", "what needs me", GoToNeedsYou),
+		on("g G", "needs me, back", GoToNeedsYou, Return),
 		on(": /", "palette", Palette),
 		on("J K", "step projects", NextPlace, PrevPlace),
 		on("o", "switch project", ProjectPicker),

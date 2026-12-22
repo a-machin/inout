@@ -13,6 +13,7 @@
 │         │ New Claude tab                                                                              ^b c │         │
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs me                                                                          ^⇧g │         │
+│         │ Back to where I was                                                                         ^b G │         │
 │         │ Switch project                                                                              ^b o │         │
 │         │ Move tab to project                                                                         ^b m │         │
 │         │ Forum                                                                                       ^b f │         │
@@ -22,7 +23,6 @@
 │         │ Main harness                                                                              ^space │         │
 │         │ Notifications                                                                               ^b N │         │
 │         │ Session overview                                                                            ^b w │         │
-│         │ Catch me up                                                                                 ^b y │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ not running                                                                                      │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

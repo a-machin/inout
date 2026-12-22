@@ -35,6 +35,7 @@ type col1Line struct {
 	open     bool
 	colour   color.Color // the open mark's, nil for the accent
 	selected bool
+	drop     bool // what is being dragged would go here
 	lead     []seg
 	name     seg
 	tail     []seg
@@ -73,6 +74,9 @@ func (l col1Line) draw(m *Model, w int) string {
 		}
 		if l.selected {
 			st = st.Background(m.theme.Selected)
+		}
+		if l.drop {
+			st = st.Background(m.theme.Highlight)
 		}
 		b.WriteString(st.Render(s.text))
 	}

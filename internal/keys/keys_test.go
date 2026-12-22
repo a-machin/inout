@@ -48,7 +48,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
 		}
 	}
-	for _, k := range []string{"G", "0", "q", "ctrl+j"} {
+	for _, k := range []string{"T", "0", "q", "ctrl+j"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}

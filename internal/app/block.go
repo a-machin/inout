@@ -170,8 +170,10 @@ type shellState struct {
 	drag       BlockID // the block a mouse press went to, until release
 	over       int     // the column that had slid out after the last Update (columnMoved)
 	focusWas   BlockID // the block that had focus after the last Update (columnMoved)
-	dragged    *Drag   // what that block started dragging (StartDrag), nil for nothing
-	fold       bool    // a z typed in a list block, waiting for the a of za
+	dragX      int     // where the mouse is while something is dragged
+	dragY      int
+	dragged    *Drag // what that block started dragging (StartDrag), nil for nothing
+	fold       bool  // a z typed in a list block, waiting for the a of za
 	// onSelect is who to tell when the selection changes (OnSelect), and
 	// told is the selection they were last told of.
 	onSelect []func(prev, now Selection)
