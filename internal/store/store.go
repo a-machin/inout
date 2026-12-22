@@ -103,6 +103,11 @@ type TabRecord struct {
 	Closing bool `json:"closing,omitempty"`
 	// ClosingWhy is why, for the tab history.
 	ClosingWhy string `json:"closingWhy,omitempty"`
+	// LastRan is what last ran in a shell, cut down so it holds no secret
+	// (ranCommand in the server), and RanBefore what had when its program was
+	// lost, until something runs in the shell it came back as.
+	LastRan   string `json:"lastRan,omitempty"`
+	RanBefore string `json:"ranBefore,omitempty"`
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
