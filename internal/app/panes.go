@@ -174,11 +174,7 @@ func (m *Model) SplitBeside(tab, at string, side layout.Side) string {
 	case tab == at:
 		return samePane
 	}
-	split := layout.OnePane(at)
-	if i := m.splitWith(at); i >= 0 {
-		split = m.splits[i].Without(tab)
-	}
-	split = split.Beside(at, tab, side)
+	split := m.besideIn(tab, at, side)
 	if !m.splitFits(split) {
 		return noPaneRoom
 	}
@@ -186,6 +182,16 @@ func (m *Model) SplitBeside(tab, at string, side layout.Side) string {
 	m.splits = append(slices.DeleteFunc(m.splits, func(p layout.Panes) bool { return p.Has(at) }), split)
 	m.syncShow()
 	return ""
+}
+
+// besideIn is at's split with tab on a side of it, as SplitBeside would leave
+// it.
+func (m *Model) besideIn(tab, at string, side layout.Side) layout.Panes {
+	split := layout.OnePane(at)
+	if i := m.splitWith(at); i >= 0 {
+		split = m.splits[i].Without(tab)
+	}
+	return split.Beside(at, tab, side)
 }
 
 // LeaveSplit takes tab out of its split, which gives its room to the rest. The
