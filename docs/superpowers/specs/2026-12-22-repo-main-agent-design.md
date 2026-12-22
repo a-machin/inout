@@ -1,6 +1,6 @@
 # A main agent for each repo, with its own memory
 
-Ash asks a repo's main agent "what's going on in control-plane?" or "should this project use the shared token helper?", and it answers from that repo's projects, sessions and memory. Sessions in any of the repo's projects can read that memory and tell the main agent things worth keeping.
+Ash asks a repo's main agent "what's going on in kitchen-timer?" or "should this project use the shared token helper?", and it answers from that repo's projects, sessions and memory. Sessions in any of the repo's projects can read that memory and tell the main agent things worth keeping.
 
 A repo's home is the project with `work.Project.Home` set to the repo's main checkout (already on this branch, with `SetHome`, `HomeOf` and `repoProjects`).
 

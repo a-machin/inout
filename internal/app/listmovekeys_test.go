@@ -11,7 +11,7 @@ import (
 // J and K on a row that isn't a session move nothing: not the open session,
 // which the cursor isn't on.
 func TestMoveKeysOnOtherListRowsMoveNothing(t *testing.T) {
-	h := treeWindow(t, Options{}, "sd-616", "1c1", treeTabs)
+	h := treeWindow(t, Options{}, "ab-616", "1c1", treeTabs)
 	h.m.zoomed = false // as a window this wide is
 	h.resize(200, 50)
 	h.m.Focus(BlockList)

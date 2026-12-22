@@ -256,7 +256,7 @@ id = "decisions"
 name = "Decisions"
 version = "0.1.0"               # the plugin's own version, semver
 description = "Claude's questions and decisions in a pane, answered by number"
-repository = "git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git"
+repository = "git@git.example.com:amachin/inout-term-plugin-agent-decisions.git"
 api = 1                         # lowest InOut plugin API level it needs
 
 [run]

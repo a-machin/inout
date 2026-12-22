@@ -70,13 +70,13 @@
   - `x r m f c K J H L - + za` and plugin bar keys do nothing while `barPick` is non-zero.
 
 - [ ] **Step 1: Failing tests** in `tabbar_test.go`, using `treeTabs`/`treeProjects`:
-  - `TestTabBarBackRowInProject`: `treeWindow(t, Options{}, "sd-616", "main", treeTabs)`; `bar[0] == " ‹ Back to top level"`, `bar[1] == " SD-616"`, the forum or first tab follows. `golden(t, h, "tree-back")`.
-  - `TestTabBarBackGoesToTopLevelWithoutMoving`: window in sd-616 on `main`; `h.press("ctrl+shift+b", "home", "enter")` (home selects the Back row); `barText(h)[0] == " Top level"`; `h.m.focused == "main"`; `h.srv.none(t, protocol.TypeProject)` and no show sent for another tab.
+  - `TestTabBarBackRowInProject`: `treeWindow(t, Options{}, "ab-616", "main", treeTabs)`; `bar[0] == " ‹ Back to top level"`, `bar[1] == " AB-616"`, the forum or first tab follows. `golden(t, h, "tree-back")`.
+  - `TestTabBarBackGoesToTopLevelWithoutMoving`: window in ab-616 on `main`; `h.press("ctrl+shift+b", "home", "enter")` (home selects the Back row); `barText(h)[0] == " Top level"`; `h.m.focused == "main"`; `h.srv.none(t, protocol.TypeProject)` and no show sent for another tab.
   - `TestTabBarEscEndsBrowse`: as above then `h.press("esc")`; `barText(h)[0] == " ‹ Back to top level"` again, `h.m.browsing == false`.
-  - `TestTabBarBrowsedTabGoesThere`: window at top level on `loose`; browse into sd-616 (after Task 3 lands this is via its row; in this task call `h.m.browseTo("sd-616")` with the bar open); select `1b1` with `j`s, `enter`; the server gets a show for `1b1` (assert the same message `focusAsInput` sends today, as `TestHomeEnterTab` or similar in `home_test.go` asserts).
-  - `TestTabBarDigitWhileBrowsing`: bar open, `browseTo("sd-616")`, press `2`; focus asked for the second sd-616 tab, and no `TypeGoToNumber` sent.
-  - `TestTabBarBrowseKeepsFocusWhenFocusedTabCloses` (Review Focus 2): top level on `loose`, browse sd-616, server sends tabs without `loose`; focus goes to `h` (the window's project), not an sd-616 tab.
-  - `TestTabBarBrowsedProjectArchived` (Review Focus 3): browsing sd-616, server sends projects with sd-616 archived; bar shows " Top level".
+  - `TestTabBarBrowsedTabGoesThere`: window at top level on `loose`; browse into ab-616 (after Task 3 lands this is via its row; in this task call `h.m.browseTo("ab-616")` with the bar open); select `1b1` with `j`s, `enter`; the server gets a show for `1b1` (assert the same message `focusAsInput` sends today, as `TestHomeEnterTab` or similar in `home_test.go` asserts).
+  - `TestTabBarDigitWhileBrowsing`: bar open, `browseTo("ab-616")`, press `2`; focus asked for the second ab-616 tab, and no `TypeGoToNumber` sent.
+  - `TestTabBarBrowseKeepsFocusWhenFocusedTabCloses` (Review Focus 2): top level on `loose`, browse ab-616, server sends tabs without `loose`; focus goes to `h` (the window's project), not an ab-616 tab.
+  - `TestTabBarBrowsedProjectArchived` (Review Focus 3): browsing ab-616, server sends projects with ab-616 archived; bar shows " Top level".
   - `TestTabBarLeavingAnyWayEndsBrowse` (Review Focus 5): table over `esc`, `q`, `ctrl+shift+b`, `1`; each leaves `browsing == false`.
 - [ ] **Step 2:** `go test ./internal/app -run 'TabBar'` fails on the new tests only.
 - [ ] **Step 3:** Implement as the Interfaces block says. The Back row draws like the heading row but selectable: `t.Selected` background when picked, `‹ Back to top level` in `t.Text`.
@@ -101,15 +101,15 @@
   - Enter or a click on a project row: `browseTo(id)`. A click on a project row while not in tab bar mode opens tab bar mode first (`modeTabBar`, `barSel` as on entry), then browses.
 
 - [ ] **Step 1: Failing tests:**
-  - `TestTabBarTopLevel` (update): `bar[1]` harness, `bar[3]` is the SD-616 row: no digit in the number column, `▸ SD-616` after it (assert with `strings.Contains(bar[3], "▸ SD-616")` and that `bar[3]` has no digit before the `▸`), and `strings.HasSuffix(bar[3], "● 1")` (treeTabs: `1c1` needs you), `bar[4]` contains `4 tabs` (main, 1b1, sh, 1c1), `bar[5]` `▸ SD-700`, `bar[6]` `1 tab`, then `bar[7]` starts `▎ 2  zsh`. `golden(t, h, "tree-top-level")` rewritten and read.
-  - `TestTabBarProjectRowPurple`: set `Look: "question"` on `sh`; the SD-616 name row renders with `LookBackground` (check ANSI in `h.view()` as `TestRailHighlightsTheFocusedTab` does) and shows `● 2`.
-  - `TestTabBarEnterProjectRow`: top level on `loose`; `h.press("ctrl+shift+b", "home", "j", "enter")` (home = harness, j = SD-616 row); `barText(h)[0] == " ‹ Back to top level"`, `[1] == " SD-616"`; `h.m.focused == "loose"`; nothing sent to the server.
-  - `TestTabBarStepCrossesProjectRows`: from harness, `j j j` lands on `loose` (harness, SD-616, SD-700, zsh); `k` goes back to SD-700.
-  - `TestTabBarNoProjectRowsInsideProject`: window in sd-616; no line contains `▸ SD-700`.
-  - `TestTabBarProjectRowIgnoresTabKeys`: select SD-616 row, press `x`, `r`, `m`; no close confirm, no rename, no picker.
-  - `TestTabBarClickProjectRow`: mouse click on the SD-616 row's y while in modeTab; mode is the tab bar and the bar shows SD-616.
+  - `TestTabBarTopLevel` (update): `bar[1]` harness, `bar[3]` is the AB-616 row: no digit in the number column, `▸ AB-616` after it (assert with `strings.Contains(bar[3], "▸ AB-616")` and that `bar[3]` has no digit before the `▸`), and `strings.HasSuffix(bar[3], "● 1")` (treeTabs: `1c1` needs you), `bar[4]` contains `4 tabs` (main, 1b1, sh, 1c1), `bar[5]` `▸ AB-700`, `bar[6]` `1 tab`, then `bar[7]` starts `▎ 2  zsh`. `golden(t, h, "tree-top-level")` rewritten and read.
+  - `TestTabBarProjectRowPurple`: set `Look: "question"` on `sh`; the AB-616 name row renders with `LookBackground` (check ANSI in `h.view()` as `TestRailHighlightsTheFocusedTab` does) and shows `● 2`.
+  - `TestTabBarEnterProjectRow`: top level on `loose`; `h.press("ctrl+shift+b", "home", "j", "enter")` (home = harness, j = AB-616 row); `barText(h)[0] == " ‹ Back to top level"`, `[1] == " AB-616"`; `h.m.focused == "loose"`; nothing sent to the server.
+  - `TestTabBarStepCrossesProjectRows`: from harness, `j j j` lands on `loose` (harness, AB-616, AB-700, zsh); `k` goes back to AB-700.
+  - `TestTabBarNoProjectRowsInsideProject`: window in ab-616; no line contains `▸ AB-700`.
+  - `TestTabBarProjectRowIgnoresTabKeys`: select AB-616 row, press `x`, `r`, `m`; no close confirm, no rename, no picker.
+  - `TestTabBarClickProjectRow`: mouse click on the AB-616 row's y while in modeTab; mode is the tab bar and the bar shows AB-616.
   - `TestTabBarScrollsToProjectRow` (Review Focus 4): window 120x8 with treeTabs plus five extra projects; stepping down keeps the selected row inside `barText(h)`.
-  - `TestTabBarBrowsedTabsChange` (Review Focus 1): browsing SD-616 with `1c1` selected, server sends tabs without `1c1`; selection on a real row and the bar still shows SD-616.
+  - `TestTabBarBrowsedTabsChange` (Review Focus 1): browsing AB-616 with `1c1` selected, server sends tabs without `1c1`; selection on a real row and the bar still shows AB-616.
   - Picker and home: `TestPickerWaitingCountsLook` / `TestHomeWaitingCountsLook` with `Waiting` taken from the server as today (they only display it; Task 1 changed the count). Only add these if the existing tests assume the old count.
 - [ ] **Step 2:** `go test ./internal/app -run 'TabBar'` fails on the new and changed tests.
 - [ ] **Step 3:** Implement as the Interfaces block says. Project rows reuse the tab row's layout: the number column is blank, the fold column holds `▸`, the name is `cleanLine(p.Name)` bold, truncated with `fitStyled`.
@@ -126,7 +126,7 @@
 - Consumes: Task 3's `barEntries`, `rowProject`, `projectWaiting`; Task 2's `rowBack`.
 - Produces: in the rail a project entry is one row: ` ▸`, the `▸` in `t.NeedsYou` when waiting > 0 and on `t.LookBackground` when any tab inside is purple; the Back row is ` ‹`, above the heading symbol.
 
-- [ ] **Step 1: Failing tests:** `TestRailProjectRows`: top level, `ctrl+b R`; `barText(h)[:5]` is `" ⌂", "<harness symbol row>", " ▸", " ▸", "<zsh row>"` (take the harness and zsh symbols from the current golden/test). `TestRailBackRow`: in sd-616, first row ` ‹`, then ` ◆`.
+- [ ] **Step 1: Failing tests:** `TestRailProjectRows`: top level, `ctrl+b R`; `barText(h)[:5]` is `" ⌂", "<harness symbol row>", " ▸", " ▸", "<zsh row>"` (take the harness and zsh symbols from the current golden/test). `TestRailBackRow`: in ab-616, first row ` ‹`, then ` ◆`.
 - [ ] **Step 2:** fails.
 - [ ] **Step 3:** Implement; `scrollRail`/`railSpan` count project rows as one.
 - [ ] **Step 4:** `go test ./internal/app` passes; `make test` and `make lint` pass.

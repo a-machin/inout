@@ -49,7 +49,7 @@ func askedHarness(t *testing.T, h *harness, keys ...string) protocol.Message {
 	return h.srv.last(t, protocol.TypeHarness)
 }
 
-// mainWindow is a window in project on the shell sh, with SD-616's main
+// mainWindow is a window in project on the shell sh, with AB-616's main
 // agent (tab main) named planner.
 func mainWindow(t *testing.T, project string) *harness {
 	t.Helper()
@@ -385,7 +385,7 @@ var mainScreen = []string{
 	"",
 	"⏺ Two sessions need you:",
 	"",
-	"  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.",
+	"  - R1 release.sh (book-clue-dev catch-up) can't find the release tag.",
 	"  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.",
 	"",
 	"  Eleven others are working and don't need anything.",

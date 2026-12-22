@@ -151,15 +151,15 @@ func TestInputPaste(t *testing.T) {
 // terminal names it; in normal mode they do nothing.
 func TestInputCmdAndOptionKeys(t *testing.T) {
 	for _, cmd := range []string{"super", "meta"} {
-		in := NewInput("one SD-616  end", false)
+		in := NewInput("one AB-616  end", false)
 		press(in, cmd+"+left")
-		check(t, in, "one SD-616  end", 0)
+		check(t, in, "one AB-616  end", 0)
 		press(in, "alt+right", "alt+right")
-		check(t, in, "one SD-616  end", 10)
+		check(t, in, "one AB-616  end", 10)
 		press(in, cmd+"+right")
-		check(t, in, "one SD-616  end", 15)
+		check(t, in, "one AB-616  end", 15)
 		press(in, "alt+left", "alt+left")
-		check(t, in, "one SD-616  end", 4)
+		check(t, in, "one AB-616  end", 4)
 		press(in, "alt+f", "alt+backspace")
 		check(t, in, "one   end", 4)
 		press(in, cmd+"+backspace")

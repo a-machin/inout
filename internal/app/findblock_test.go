@@ -19,7 +19,7 @@ import (
 func findProjectsNow() []protocol.ProjectInfo {
 	return []protocol.ProjectInfo{
 		{ID: "dec", Name: "Decisions revamp", Repo: "/src/inout", Main: "decm", Working: 1, NeedsYou: 1, Done: 1},
-		{ID: "sd", Name: "Session policy", Ticket: "SD-616", Repo: "/src/control-plane", Working: 1},
+		{ID: "sd", Name: "Session policy", Ticket: "AB-616", Repo: "/src/kitchen-timer", Working: 1},
 		{ID: "old", Name: "Old dashboard", Archived: true},
 	}
 }
@@ -35,7 +35,7 @@ func findTabsNow() []protocol.TabInfo {
 		{ID: "2f1", Name: "2F1 Dashboard", Key: "2F1", Title: "Dashboard", Kind: "claude", ProjectID: "dec", State: "done", Record: &protocol.SessionRecord{
 			Title: "Dashboard of decisions", Summary: "Every decision on one page", Now: "Writing up",
 			Plan: []protocol.PlanStep{{Text: "Draw the dashboard", Status: "done"}, {Text: "Wire the keys"}}}},
-		{ID: "sd1", Name: "1C Prompt", Key: "1C", Title: "Prompt", Kind: "claude", ProjectID: "sd", State: "working"},
+		{ID: "ab1", Name: "1C Prompt", Key: "1C", Title: "Prompt", Kind: "claude", ProjectID: "sd", State: "working"},
 		{ID: "old1", Name: "Old dashboard work", Kind: "claude", ProjectID: "old", Record: &protocol.SessionRecord{Title: "dashboard"}},
 	}
 }
@@ -123,7 +123,7 @@ func searchRows(h *harness) []string {
 func TestFindProjects(t *testing.T) {
 	h := findWindow(t, "5k1")
 	for q, want := range map[string]string{
-		"sd": "SD-616 Session policy", "sd616": "SD-616 Session policy", "policy": "SD-616 Session policy",
+		"ab": "AB-616 Session policy", "ab616": "AB-616 Session policy", "policy": "AB-616 Session policy",
 		"REVAMP": "Decisions revamp", "old": "",
 	} {
 		if got := found(h.m.findHits(q, nil), findProjects); got != want {
@@ -138,7 +138,7 @@ func TestFindSessions(t *testing.T) {
 	h := findWindow(t, "5k1")
 	for q, want := range map[string]string{
 		"dash": "2F1 Dashboard · Decisions revamp", "2f1": "2F1 Dashboard · Decisions revamp",
-		"builder": "5K1 Text box · Decisions revamp", "prompt": "1C Prompt · SD-616", "scratch": "scratch shell · Top level",
+		"builder": "5K1 Text box · Decisions revamp", "prompt": "1C Prompt · AB-616", "scratch": "scratch shell · Top level",
 	} {
 		if got := found(h.m.findHits(q, nil), findSessions); got != want {
 			t.Errorf("%q found sessions %q, want %q", q, got, want)
@@ -151,7 +151,7 @@ func TestFindForum(t *testing.T) {
 	for q, want := range map[string]string{
 		"dashboard": "The DASHBOARD reads the log · Decisions revamp",
 		"never":     "The DASHBOARD reads the log · Decisions revamp", // further down the post
-		"1c":        "Cookies last a day · SD-616",                    // who wrote it, by key
+		"1c":        "Cookies last a day · AB-616",                    // who wrote it, by key
 		"ckies":     "",                                               // scattered letters aren't a match in a post
 	} {
 		if got := found(h.m.findHits(q, findPosts(findPostsNow())), findForum); got != want {
@@ -410,7 +410,7 @@ func TestSearchFollows(t *testing.T) {
 	withPosts(h, findPostsNow())
 	searchFor(h, "prompt") // a session in another project
 	h.answer()
-	wantScreen(t, h, "typing prompt", Selection{Project: "sd", Tab: "sd1"})
+	wantScreen(t, h, "typing prompt", Selection{Project: "sd", Tab: "ab1"})
 	wantFocus(t, h, BlockProjects, "following")
 	h.press("super+backspace")
 	searchFor(h, "dash")
@@ -419,7 +419,7 @@ func TestSearchFollows(t *testing.T) {
 	h.press("super+backspace")
 	searchFor(h, "cookies") // a post
 	h.answer()
-	wantScreen(t, h, "landing on a post", Selection{Project: "sd", Tab: "sd1"})
+	wantScreen(t, h, "landing on a post", Selection{Project: "sd", Tab: "ab1"})
 	h.press("super+backspace")
 	searchFor(h, "revamp")
 	h.answer()
@@ -510,11 +510,11 @@ func TestSearchEnterSession(t *testing.T) {
 
 func TestSearchEnterProject(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
-	searchFor(h, "sd616")
+	searchFor(h, "ab616")
 	h.press("enter")
 	h.answer()
 	wantFocus(t, h, BlockList, "enter on a project")
-	wantScreen(t, h, "enter", Selection{Project: "sd", Tab: "sd1"})
+	wantScreen(t, h, "enter", Selection{Project: "sd", Tab: "ab1"})
 	if h.m.searching() != nil {
 		t.Error("search is still up")
 	}
@@ -541,7 +541,7 @@ func TestSearchEscRestores(t *testing.T) {
 		h := searchFrom(t, "5k1", from)
 		searchFor(h, "prompt")
 		h.answer()
-		wantScreen(t, h, "typing", Selection{Project: "sd", Tab: "sd1"})
+		wantScreen(t, h, "typing", Selection{Project: "sd", Tab: "ab1"})
 		h.press("esc")
 		wantFocus(t, h, from, "esc")
 		h.plain() // drawn before the server has answered
@@ -627,7 +627,7 @@ func TestSearchEscWithoutASession(t *testing.T) {
 	searchFor(h, "prompt")
 	h.answer()
 	tabs := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "5k1" })
-	h.tabs(findProjectsNow(), tabs, "sd1")
+	h.tabs(findProjectsNow(), tabs, "ab1")
 	h.press("esc")
 	h.answer()
 	if got := h.m.Selection().Project; got != "dec" {
@@ -645,13 +645,13 @@ func TestSearchClosesWhenFocusLeaves(t *testing.T) {
 		focus BlockID
 		tab   string
 	}{
-		{"ctrl+shift+l", func(h *harness) { h.press("ctrl+shift+l") }, BlockList, "sd1"},
-		{"ctrl+shift+b", func(h *harness) { h.press("ctrl+shift+b") }, BlockList, "sd1"},
-		{"a click in the Session block", list, BlockSession, "sd1"},
-		{"a click in the terminal", term, BlockTerminal, "sd1"},
+		{"ctrl+shift+l", func(h *harness) { h.press("ctrl+shift+l") }, BlockList, "ab1"},
+		{"ctrl+shift+b", func(h *harness) { h.press("ctrl+shift+b") }, BlockList, "ab1"},
+		{"a click in the Session block", list, BlockSession, "ab1"},
+		{"a click in the terminal", term, BlockTerminal, "ab1"},
 		{"ctrl+shift+g", func(h *harness) { h.press("ctrl+shift+g") }, BlockTerminal, "5j1"},
-		{"zoom", func(h *harness) { h.press("ctrl+b", "z") }, BlockTerminal, "sd1"},
-		{"a narrow window", func(h *harness) { h.update(tea.WindowSizeMsg{Width: 100, Height: 40}) }, BlockTerminal, "sd1"},
+		{"zoom", func(h *harness) { h.press("ctrl+b", "z") }, BlockTerminal, "ab1"},
+		{"a narrow window", func(h *harness) { h.update(tea.WindowSizeMsg{Width: 100, Height: 40}) }, BlockTerminal, "ab1"},
 	} {
 		h := searchFrom(t, "5k1", BlockProjects)
 		searchFor(h, "prompt")
@@ -700,7 +700,7 @@ func TestSearchClickEverything(t *testing.T) {
 		t.Error("a click on All projects left search up")
 	}
 	wantFocus(t, h, BlockList, "a click on All projects")
-	wantScreen(t, h, "the click", Selection{Scope: ScopeEverything, Project: "sd", Tab: "sd1"})
+	wantScreen(t, h, "the click", Selection{Scope: ScopeEverything, Project: "sd", Tab: "ab1"})
 
 	h = open()
 	x, y = at(t, h, "EVERYTHING")
@@ -709,7 +709,7 @@ func TestSearchClickEverything(t *testing.T) {
 		t.Error("a click on Everything's title left search up")
 	}
 	wantFocus(t, h, BlockEverything, "a click on its title")
-	wantScreen(t, h, "the click", Selection{Project: "sd", Tab: "sd1"})
+	wantScreen(t, h, "the click", Selection{Project: "sd", Tab: "ab1"})
 }
 
 // A float over search isn't leaving it.
@@ -749,7 +749,7 @@ func TestSearchStaysUnderAFloat(t *testing.T) {
 func TestSearchClosesForThePalettesForum(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
 	h.press("ctrl+alt+p")
-	typeText(h, "open sd-616's forum")
+	typeText(h, "open ab-616's forum")
 	h.press("enter")
 	h.srv.last(t, protocol.TypeForum)
 	if h.m.searching() != nil {
@@ -916,7 +916,7 @@ func TestSearchForumAllRefreshes(t *testing.T) {
 	if got := onHit(h); got != "Cookies last a day" {
 		t.Fatalf("the highlight is on %q", got)
 	}
-	if h.m.focused != "sd1" {
+	if h.m.focused != "ab1" {
 		t.Errorf("the screen is on %q, not the post's project", h.m.focused)
 	}
 	h.press("esc")
@@ -1114,7 +1114,7 @@ func TestSearchLettersFollowAfterAPause(t *testing.T) {
 		t.Fatal("a pause cut short by a space moved the screen")
 	}
 	h.paused()
-	if h.m.focused != "sd1" {
+	if h.m.focused != "ab1" {
 		t.Fatalf("after the pause the screen is on %q", h.m.focused)
 	}
 	h.srv.take()
@@ -1170,7 +1170,7 @@ func TestSearchEnterAndEscBeforeThePause(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
 	typeText(h, "prompt")
 	h.press("enter")
-	if h.m.focused != "sd1" || h.m.searching() != nil {
+	if h.m.focused != "ab1" || h.m.searching() != nil {
 		t.Errorf("enter before the pause: on %q", h.m.focused)
 	}
 
@@ -1206,7 +1206,7 @@ func TestSearchPauseUnderAFloat(t *testing.T) {
 		t.Fatalf("closing the palette went to %q", h.m.focused)
 	}
 	h.press("left")
-	if h.m.focused != "sd1" {
+	if h.m.focused != "ab1" {
 		t.Errorf("the next key left the screen on %q", h.m.focused)
 	}
 
@@ -1238,14 +1238,14 @@ func TestRenamedSessionRows(t *testing.T) {
 		if strings.Contains(c.search, "Expired") {
 			q = "expired"
 		}
-		if got, want := found(h.m.findHits(q, nil), findSessions), c.search+" · SD-616"; got != want {
+		if got, want := found(h.m.findHits(q, nil), findSessions), c.search+" · AB-616"; got != want {
 			t.Errorf("%+v: search has %q, want %q", c.tab, got, want)
 		}
 		var rows []string
 		for _, it := range h.m.paletteSessions(q) {
 			rows = append(rows, it.label)
 		}
-		if got, want := strings.Join(rows, "|"), c.palette+" · SD-616"; got != want {
+		if got, want := strings.Join(rows, "|"), c.palette+" · AB-616"; got != want {
 			t.Errorf("%+v: the palette has %q, want %q", c.tab, got, want)
 		}
 		if q == "cookies" && (found(h.m.findHits("expired", nil), findSessions) != "" || len(h.m.paletteSessions("expired")) > 0) {
@@ -1276,11 +1276,11 @@ func TestFindPlainText(t *testing.T) {
 }
 
 func TestFindBestFirst(t *testing.T) {
-	projects := append([]protocol.ProjectInfo{{ID: "wide", Name: "A wide session day"}}, findProjectsNow()...)
-	projects[0].Repo = "/src/control-plane"
+	projects := append([]protocol.ProjectInfo{{ID: "wide", Name: "A wide table day"}}, findProjectsNow()...)
+	projects[0].Repo = "/src/kitchen-timer"
 	tabs := append([]protocol.TabInfo{{ID: "hint", Name: "draft a short hint", Kind: "claude", ProjectID: "dec", State: "working"}}, findTabsNow()...)
 	h := col1Window(t, projects, tabs, "5k1")
-	if got, want := found(h.m.findHits("sd", nil), findProjects), "SD-616 Session policy|A wide session day"; got != want {
+	if got, want := found(h.m.findHits("ab", nil), findProjects), "AB-616 Session policy|A wide table day"; got != want {
 		t.Errorf("projects %q, want %q", got, want)
 	}
 	if got, want := found(h.m.findHits("dash", nil), findSessions), "2F1 Dashboard · Decisions revamp|draft a short hint · Decisions revamp"; got != want {
@@ -1293,7 +1293,7 @@ func TestSearchDrawsMarksAndTheHighlight(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockProjects)
 	searchFor(h, "e")
 	rows := strings.Join(searchRows(h), "\n")
-	for _, want := range []string{"Decisions revamp           ●1\n", "SD-616 Session policy      ◌1\n", "5J1 Esc back · Decisions r… ●\n"} {
+	for _, want := range []string{"Decisions revamp           ●1\n", "AB-616 Session policy      ◌1\n", "5J1 Esc back · Decisions r… ●\n"} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("no %q in\n%s", want, rows)
 		}
@@ -1308,7 +1308,7 @@ func TestSearchDrawsMarksAndTheHighlight(t *testing.T) {
 		t.Fatalf("%q isn't in the results", text)
 		return 0
 	}
-	on, off := row(onHit(h)), row("SD-616 Session policy")
+	on, off := row(onHit(h)), row("AB-616 Session policy")
 	buf := screenOfView(h)
 	wantCell(t, buf, "the highlighted row", r.X+2, on, th.Text, th.Selected)
 	wantCell(t, buf, "its mark", r.X+r.W-3, on, th.NeedsYou, th.Selected)
@@ -1393,7 +1393,7 @@ func TestSearchEscToEverythingWithoutItsSession(t *testing.T) {
 			return h
 		}
 		h := open()
-		h.tabs(findProjectsNow(), slices.Delete(findTabsNow(), 5, 6), "sd1")
+		h.tabs(findProjectsNow(), slices.Delete(findTabsNow(), 5, 6), "ab1")
 		h.press("esc")
 		h.answer()
 		wantFocus(t, h, from, "esc")
@@ -1402,11 +1402,11 @@ func TestSearchEscToEverythingWithoutItsSession(t *testing.T) {
 		h = open()
 		projects := findProjectsNow()
 		projects[0].Archived = true
-		h.tabs(projects, slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ProjectID == "dec" }), "sd1")
+		h.tabs(projects, slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ProjectID == "dec" }), "ab1")
 		h.press("esc")
 		h.answer()
 		wantFocus(t, h, from, "esc")
-		wantScreen(t, h, "esc with the project gone", Selection{Scope: ScopeEverything, Project: "sd", Tab: "sd1"})
+		wantScreen(t, h, "esc with the project gone", Selection{Scope: ScopeEverything, Project: "sd", Tab: "ab1"})
 	}
 }
 
@@ -1423,10 +1423,10 @@ func TestSearchEscAfterTheOnlySessionOnScreenEnds(t *testing.T) {
 			}
 			h.m.Focus(BlockList)
 			h.press("/")
-			searchFor(h, "prompt") // sd1, which is all there is in sd
+			searchFor(h, "prompt") // ab1, which is all there is in sd
 			h.answer()
-			wantScreen(t, h, "searching", Selection{Project: "sd", Tab: "sd1"})
-			left := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "sd1" })
+			wantScreen(t, h, "searching", Selection{Project: "sd", Tab: "ab1"})
+			left := slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "ab1" })
 			// The project with it has nothing left to show, so the server
 			// moves the window to another's session.
 			h.tabs(findProjectsNow(), left, "")
@@ -1447,7 +1447,7 @@ func TestSearchEscAfterAGotoPastAnEndedSession(t *testing.T) {
 	h := searchFrom(t, "5k1", BlockList)
 	searchFor(h, "prompt")
 	h.answer()
-	h.tabs(findProjectsNow(), slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "sd1" }), "")
+	h.tabs(findProjectsNow(), slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ID == "ab1" }), "")
 	for _, id := range []string{"2f1", "5j1"} { // the server's own move, then the goto
 		h.server(protocol.Message{Type: protocol.TypeScreen, Tab: id, Focused: id})
 	}
@@ -1483,13 +1483,13 @@ func TestSearchEscWithTheProjectGone(t *testing.T) {
 	h.answer()
 	projects := findProjectsNow()
 	projects[0].Archived = true
-	h.tabs(projects, slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ProjectID == "dec" }), "sd1")
+	h.tabs(projects, slices.DeleteFunc(findTabsNow(), func(t protocol.TabInfo) bool { return t.ProjectID == "dec" }), "ab1")
 	h.press("esc")
 	if sent := h.srv.take(); len(sent) > 0 || h.m.searching() != nil {
 		t.Errorf("esc sent %+v", sent)
 	}
 	wantFocus(t, h, BlockList, "esc")
-	wantScreen(t, h, "esc", Selection{Project: "sd", Tab: "sd1"})
+	wantScreen(t, h, "esc", Selection{Project: "sd", Tab: "ab1"})
 }
 
 // What search last asked for stands only until the window is there, or is
@@ -1501,7 +1501,7 @@ func TestSearchAsksAgainOnceMovedElsewhere(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "2f1", Focused: "2f1", Rows: 48})
 	h.srv.take()
 	h.press("down")
-	if msg := h.srv.last(t, protocol.TypeShow); msg.Focused != "sd1" {
+	if msg := h.srv.last(t, protocol.TypeShow); msg.Focused != "ab1" {
 		t.Errorf("asked for %q", msg.Focused)
 	}
 	// There, and then into a project with nothing open.
@@ -1514,7 +1514,7 @@ func TestSearchAsksAgainOnceMovedElsewhere(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: findTabsNow(), Projects: projects, Project: "empty"})
 	h.srv.take()
 	h.press("down")
-	if msg := h.srv.last(t, protocol.TypeShow); msg.Focused != "sd1" {
+	if msg := h.srv.last(t, protocol.TypeShow); msg.Focused != "ab1" {
 		t.Errorf("from the empty project asked for %q", msg.Focused)
 	}
 }
@@ -1613,14 +1613,14 @@ func TestSearchEscAfterPickingTheProjectOnScreen(t *testing.T) {
 			}
 			pick(h, "sd")
 			h.srv.take()
-			h.tabs(h.m.projects, h.m.allTabs, "sd1")
+			h.tabs(h.m.projects, h.m.allTabs, "ab1")
 			h.press("super+backspace")
 			searchFor(h, "dash")
 			h.answer()
 			wantScreen(t, h, "searching on", inDec("2f1"))
 			h.press("esc")
 			h.answer()
-			wantScreen(t, h, "esc", Selection{Scope: scope, Project: "sd", Tab: "sd1"})
+			wantScreen(t, h, "esc", Selection{Scope: scope, Project: "sd", Tab: "ab1"})
 		}
 	}
 }
@@ -1679,7 +1679,7 @@ func TestSearchFirstPostsWait(t *testing.T) {
 		t.Errorf("before the pause ran out: on %q, the screen on %q", onHit(h), h.m.focused)
 	}
 	h.paused()
-	if h.m.focused != "sd1" {
+	if h.m.focused != "ab1" {
 		t.Errorf("after the pause the screen is on %q", h.m.focused)
 	}
 

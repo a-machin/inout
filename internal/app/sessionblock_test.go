@@ -28,7 +28,7 @@ func sessionTabs() []protocol.TabInfo {
 	k.Decorations = []protocol.Decoration{{Plugin: "decisions", Slot: "tab.badge", Text: "◆ 1"}}
 	k.Record.Links = []protocol.SessionLink{
 		{URL: "https://example.test/pull/412", Label: "PR 412", Kind: "pr", State: "open"},
-		{URL: "https://example.test/browse/SD-1", Label: "SD-1", Kind: "ticket"},
+		{URL: "https://example.test/browse/AB-1", Label: "AB-1", Kind: "ticket"},
 	}
 	return []protocol.TabInfo{
 		{ID: "main", Name: "Decisions revamp", Key: "main", Kind: "claude", ProjectID: "p", Running: true, State: "working",

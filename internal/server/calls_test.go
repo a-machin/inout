@@ -887,7 +887,7 @@ func TestStartSessionUnderCaller(t *testing.T) {
 	role, argvFile := builderRole(t, dir)
 	caller := ids["caller"]
 	withSession(ts, caller, "sess-1")
-	inProject(ts, caller, "sd-616", "", "main", "SD-616")
+	inProject(ts, caller, "ab-616", "", "main", "AB-616")
 
 	id, fail := opCall(t, srv, "start-session", caller, map[string]any{"role": "builder", "prompt": "Build 1B.",
 		"key": "1B1", "title": "Expired sign-in", "projectId": "other", "parent": "x"})
@@ -899,7 +899,7 @@ func TestStartSessionUnderCaller(t *testing.T) {
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}
-	if rec.Kind != "claude" || rec.ClaudeSession == "" || rec.Parent != caller || rec.ProjectID != "sd-616" ||
+	if rec.Kind != "claude" || rec.ClaudeSession == "" || rec.Parent != caller || rec.ProjectID != "ab-616" ||
 		rec.Role != "builder" || rec.Key != "1B1" || rec.Title != "Expired sign-in" || rec.Name != "1B1 Expired sign-in" ||
 		rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: caller, Session: "sess-1"}) {
 		t.Fatalf("record %+v", rec)
@@ -1103,7 +1103,7 @@ func TestForumPostSaysWhoItNamedNobody(t *testing.T) {
 	if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["main"], forumProject, "planner", "main", "SD-616")
+	inProject(ts, ids["main"], forumProject, "planner", "main", "AB-616")
 	inProject(ts, ids["worker"], forumProject, "builder", "1B1", "Expired sign-in")
 	got, fail := opCall(t, srv, "forum-post", ids["worker"], map[string]any{"kind": "note", "text": "x", "affects": []string{"all", "main", "1B", "1B1"}})
 	if fail != "" || got != "p1" {
@@ -1179,7 +1179,7 @@ func TestForumToolsRefusedAtTopLevel(t *testing.T) {
 func TestWhoamiHasProjectAndRole(t *testing.T) {
 	srv, ts, ids, _ := callServer(t, "main", "worker")
 	projects := srv.work
-	p, err := projects.Create("SD-616 Sign-in", "SD-616", time.Now())
+	p, err := projects.Create("AB-616 Sign-in", "AB-616", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1197,7 +1197,7 @@ func TestWhoamiHasProjectAndRole(t *testing.T) {
 	repoKnown(t, ts, ids["worker"])
 	var me listedTab
 	opAnswer(t, srv, "whoami", ids["worker"], nil, &me)
-	if me.Project != p.ID || me.ProjectName != "SD-616 Sign-in" || me.Role != "builder" || me.Key != "1B1" ||
+	if me.Project != p.ID || me.ProjectName != "AB-616 Sign-in" || me.Role != "builder" || me.Key != "1B1" ||
 		me.Title != "Expired sign-in" || me.Main != ids["main"] || me.Repo != ts.Get(ids["worker"]).Record.Repo {
 		t.Fatalf("whoami gave %+v", me)
 	}
@@ -1267,7 +1267,7 @@ func TestListTabsNumbersMatchScreen(t *testing.T) {
 		t.Errorf("the top-level loose tab is %d, want 1", got[ids["top"]])
 	}
 	if got[ids["b2"]] != 2 {
-		t.Errorf("SD-700's second tab is %d, want 2", got[ids["b2"]])
+		t.Errorf("AB-700's second tab is %d, want 2", got[ids["b2"]])
 	}
 }
 

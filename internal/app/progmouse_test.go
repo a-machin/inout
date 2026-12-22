@@ -231,7 +231,7 @@ func TestClickOnATrackingProgramFocusesTheTerminal(t *testing.T) {
 // line numbers, always on, aren't part of the program's screen.
 func TestPressGoesToTheTerminalOnTop(t *testing.T) {
 	for _, numbers := range []string{"off", "always"} {
-		h := treeWindow(t, Options{}, "sd-616", "1b1", treeTabs)
+		h := treeWindow(t, Options{}, "ab-616", "1b1", treeTabs)
 		h.m.set.LineNumbers = numbers
 		openHarness(t, h, "h", "ctrl+space")
 		_, rows := h.m.termArea()

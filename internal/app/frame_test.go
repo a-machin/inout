@@ -112,12 +112,12 @@ func TestZoomResizesTheTab(t *testing.T) {
 // runs in such a folder and goes by its project's repo, as column 1 does.
 func TestFrameOfSessionOutsideGit(t *testing.T) {
 	tabs := []protocol.TabInfo{
-		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/work/paas-code-dev-catch-up", NotGit: true},
+		{ID: "a", Name: "Build", ProjectID: "p", Repo: "/work/book-clue-dev-catch-up", NotGit: true},
 		{ID: "m", Key: "main", Name: "Billing exports", ProjectID: "p", Repo: "/state/projects/billing-exports", NotGit: true},
 	}
 	for _, c := range []struct{ name, open, repo, title string }{
-		{"a session", "a", "/src/control-plane", "Billing exports › Build"},
-		{"the harness", "m", "/src/control-plane", "control-plane › Billing exports › Project harness"},
+		{"a session", "a", "/src/kitchen-timer", "Billing exports › Build"},
+		{"the harness", "m", "/src/kitchen-timer", "kitchen-timer › Billing exports › Project harness"},
 		{"the harness with no repo", "m", "", "Billing exports › Project harness"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

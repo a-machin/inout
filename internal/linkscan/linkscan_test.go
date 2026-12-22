@@ -13,7 +13,7 @@ func TestFind(t *testing.T) {
 		in   string
 		want []Link
 	}{
-		{"github pr", "open https://github.com/totara/inout/pull/41.", []Link{{"https://github.com/totara/inout/pull/41", PR, 0}}},
+		{"github pr", "open https://github.com/example/inout/pull/41.", []Link{{"https://github.com/example/inout/pull/41", PR, 0}}},
 		{"paren url", "(see https://x.y/a).", []Link{{"https://x.y/a", Web, 0}}},
 		{"angle url", "<https://x.y>", []Link{{"https://x.y", Web, 0}}},
 		{"markdown link", "[t](https://x.y/a)", []Link{{"https://x.y/a", Web, 0}}},
@@ -64,7 +64,7 @@ func TestShort(t *testing.T) {
 		l    Link
 		want string
 	}{
-		{Link{"https://github.com/totara/inout/pull/41", PR, 0}, "totara/inout #41"},
+		{Link{"https://github.com/example/inout/pull/41", PR, 0}, "example/inout #41"},
 		{Link{"https://gitlab.com/g/r/-/merge_requests/12", PR, 0}, "g/r !12"},
 		{Link{"https://claude.ai/artifact/" + id, Artifact, 0}, "claude.ai artifact 0f3a9c1e"},
 		{Link{"https://claude.ai/public/artifacts/" + id, Artifact, 0}, "claude.ai artifact 0f3a9c1e"},

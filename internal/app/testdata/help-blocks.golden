@@ -9,7 +9,7 @@
 │                              ││                                   ││                                                                                                                                 │
 │ Tell the harness what you're ││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
 │ working on ("I want to do    ││                                   ││              │ HELP · every key                                                                                 │               │
-│ SD-901") and it makes one.   ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
+│ AB-901") and it makes one.   ││                                   ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │                              ││                                   ││              │ MOVING BETWEEN BLOCKS                                                                            │               │
 │                              ││                                   ││              │ ctrl+shift+h j k l / arrows   the block in that direction                                        │               │
 │                              ││                                   ││              │ h j k l / arrows (in a list)  the same, without ctrl+shift                                       │               │

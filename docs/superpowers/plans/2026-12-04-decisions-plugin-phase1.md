@@ -14,7 +14,7 @@
 
 - Tests never touch A's live InOut: set `INOUT_CONFIG_DIR` and `INOUT_STATE_DIR` to temp folders and blank `INOUT_SOCKET` and `INOUT_TAB_ID`. No `make install`, no `inout restart`.
 - Host work happens in the worktree `~/inout-decisions` on branch `decisions-plugin`, rebased onto `plugins` as it moves and onto `main` once `plugins` lands. Never touch `~/inout-plugins` (another session builds there).
-- The plugin lives at `~/inout-term-plugin-agent-decisions`, a new repository with remote `origin` = `git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git`. Module path `github.com/AaronMachin/inout-term-plugin-agent-decisions`. Never push; A pushes.
+- The plugin lives at `~/inout-term-plugin-agent-decisions`, a new repository with remote `origin` = `git@git.example.com:amachin/inout-term-plugin-agent-decisions.git`. Module path `github.com/AaronMachin/inout-term-plugin-agent-decisions`. Never push; A pushes.
 - Commit after every task. Commit messages end with the `Co-Authored-By` line from the session's attribution rule.
 - `inout hook` must never hold Claude up: it keeps its one-second limit (`hookWait`), never waits on a plugin, and prints nothing but valid hook JSON.
 - The plugin never types into a tab (`tab/send` is not used; its manifest doesn't ask for `tabs.input`).
@@ -190,7 +190,7 @@ The design (d560, approved as d55) builds the InOut-wide version first. From the
 **Interfaces:**
 - Manifest: `id = "decisions"`, `name = "Decisions"`, `api = 1`, `activation = ["startup"]`; `permissions = ["tabs.read", "tabs.write", "tabs.decorate", "claude.events", "claude.tools", "claude.deliver", "ui.notify"]`; `instructions = "instructions.md"`; `[run] command = ["bin/decisions", "serve"]`; `[build] command = ["go", "build", "-o", "bin/decisions", "."]`; command `decisions.pane` titled `Decisions: show pane` with `panel = "decisions"`, key `prefix D`; panel `decisions`, title `Decisions`, `command = ["bin/decisions", "pane"]`, `perWindow = true`; decorations `tab.badge`, `strip`, `topbar`. No `[[mcpTools]]` yet: each tool's task adds its entry and schema.
 - `instructions.md`: the mod's `RULES_TEXT` (`~/claude-decisions/hooks/integrate.ts:181-198`) with `mcp__decisions__` read as `mcp__inout__`, without the parts naming tools on the later list, plus the design's threshold sentence ("Give every decision an honest impact. Under your project's step it's taken as your call and recorded; A can overrule it.").
-- [ ] **Step 1:** `git init` in `~/inout-term-plugin-agent-decisions`, `git remote add origin git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git`, copy the RPC code and its tests.
+- [ ] **Step 1:** `git init` in `~/inout-term-plugin-agent-decisions`, `git remote add origin git@git.example.com:amachin/inout-term-plugin-agent-decisions.git`, copy the RPC code and its tests.
 - [ ] **Step 2:** `TestManifest`: decode `inout-plugin.toml` with `github.com/BurntSushi/toml` and check the values above; every `[[mcpTools]]` schema file exists and is an object schema.
 - [ ] **Step 3:** `make test` passes. **Step 4:** commit `Plugin skeleton: RPC loop, manifest, instructions`.
 

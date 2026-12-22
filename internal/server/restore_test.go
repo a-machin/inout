@@ -155,7 +155,7 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 		{ID: "c2", Kind: "claude", ClaudeSession: "sess-2", Cwd: work,
 			Argv: []string{"claude", "--session-id", "sess-2"}, Order: 2},
 		// Opened as a command running an earlier Claude session, with a first prompt.
-		{ID: "c3", Kind: "command", Cwd: work, Name: "SD-616 · triage", Renamed: true,
+		{ID: "c3", Kind: "command", Cwd: work, Name: "AB-616 · triage", Renamed: true,
 			Argv: []string{"claude", "--resume", "sess-3", "resume"}, Order: 3},
 	}
 	ts := newTabs(t)
@@ -178,10 +178,10 @@ func TestStartRestoresAfterMacRestart(t *testing.T) {
 		t.Fatalf("c2 ran %q in %q", c2[0], c2[1])
 	}
 	c3 := claudeArgs(t, dir, "c3")
-	if c3[0] != "--resume sess-3 --name=SD-616 · triage" || c3[1] != realPath(t, work) {
+	if c3[0] != "--resume sess-3 --name=AB-616 · triage" || c3[1] != realPath(t, work) {
 		t.Fatalf("c3 ran %q in %q", c3[0], c3[1])
 	}
-	if r := ts.Get("c3").Record; r.Kind != "claude" || r.ClaudeSession != "sess-3" || r.Name != "SD-616 · triage" {
+	if r := ts.Get("c3").Record; r.Kind != "claude" || r.ClaudeSession != "sess-3" || r.Name != "AB-616 · triage" {
 		t.Fatalf("c3 record %+v", r)
 	}
 	// Once the program's folder is read back from the kernel the record holds

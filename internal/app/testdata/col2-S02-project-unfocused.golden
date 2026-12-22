@@ -1,12 +1,12 @@
-╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ control-plane › SD-616 Session policy › Session policy prompt 1C ───────────────────────────────────────────────────────────────╮
-│ All projects               ◌1││ SD-616 Session policy             ││                                                                                                                                 │
+╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ kitchen-timer › AB-616 Session policy › Session policy prompt 1C ───────────────────────────────────────────────────────────────╮
+│ All projects               ◌1││ AB-616 Session policy             ││                                                                                                                                 │
 │ Nothing waiting on you       ││ Harness: PR 65 review answered;   ││                                                                                                                                 │
 ╰──────────────────────────────╯│ waiting on the 1C prompt to finis…││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
 │ ⌂ Top level                  ││ REPO                              ││                                                                                                                                 │
-│ ▾ control-plane              ││ + No main agent · add one         ││                                                                                                                                 │
-│▎  2 SD-616 Session policy  ◌1││ ☐ Board                           ││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ + No main agent · add one         ││                                                                                                                                 │
+│▎  2 AB-616 Session policy  ◌1││ ☐ Board                           ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ PROJECT                           ││                                                                                                                                 │
 │                              ││ ✳ Project harness            ^⇧s ✓││                                                                                                                                 │
@@ -18,8 +18,8 @@
 │                              ││ 2 Expired sign-in prompt 1B      ✓││                                                                                                                                 │
 │                              ││ 3 PR 65 approach review          ✓││                                                                                                                                 │
 │                              ││ 4 1D-runbook.md                  ✓││                                                                                                                                 │
-│                              ││ 5 SD-887 forced reauth           ✓││                                                                                                                                 │
-│                              ││ 6 SD-494 integration prompt      ✓││                                                                                                                                 │
+│                              ││ 5 AB-887 forced reauth           ✓││                                                                                                                                 │
+│                              ││ 6 AB-494 integration prompt      ✓││                                                                                                                                 │
 │                              ││ 7 ADR notes                      ✓││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

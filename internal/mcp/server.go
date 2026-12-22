@@ -146,18 +146,18 @@ type (
 	}
 	projectSetRepoArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
-		Repo    string `json:"repo" jsonschema:"the repo's name, such as control-plane, or the full path of a folder in it; empty to go back to InOut's guess"`
+		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it; empty to go back to InOut's guess"`
 	}
 	repoHomeCreateArgs struct {
-		Repo    string `json:"repo" jsonschema:"the repo's name, such as control-plane, or the full path of a folder in it"`
+		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`
 		Project string `json:"project,omitempty" jsonschema:"an existing project to make its home, by id or name"`
 		Name    string `json:"name,omitempty" jsonschema:"a new project's name (the repo's folder name by default)"`
 	}
 	projectCreateArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"an existing project's id to carry on in instead of making a new one: its folder and forum carry over, it comes back if archived, and a main agent still open there goes under the new one"`
 		New     bool   `json:"new,omitempty" jsonschema:"true when the work is separate from a project that looks like the same work (the same ticket, or a name that starts the same), which project_create otherwise refuses"`
-		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as SD-901 Reply to Acme (not needed with project)"`
-		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
+		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as AB-901 Reply to Acme (not needed with project)"`
+		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as AB-901"`
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
 		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`

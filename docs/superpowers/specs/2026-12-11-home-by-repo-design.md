@@ -4,7 +4,7 @@ This is a short design for a "by repo" view on the home page, and a fix for the 
 
 ## Why
 
-A: "it makes it particularly hard to see what's going on when tabs from the same repo is across multiple projects". control-plane work is spread over six projects and ~/inout work over four places. The repo only shows as a dim, often cut-off folder label at the end of each tab row, so "what's running against control-plane?" means reading every row.
+A: "it makes it particularly hard to see what's going on when tabs from the same repo is across multiple projects". kitchen-timer work is spread over six projects and ~/inout work over four places. The repo only shows as a dim, often cut-off folder label at the end of each tab row, so "what's running against kitchen-timer?" means reading every row.
 
 The longer-term fix is projects belonging to repos (Repos in InOut, a separate planned project). This view doesn't change what a project is. It's a second way of looking at the same tabs, built so the later design can reuse or replace it.
 
@@ -21,12 +21,12 @@ Non-goals: projects getting a repo, a repo harness or memory, the tab bar on the
 Press `r` on the home page. Press it again to go back. The strip shows `r by repo` (or `r by project` while in the by-repo view).
 
 ```
- ▾ control-plane  ● 2
-   ▾ SD-616 Session policy
+ ▾ kitchen-timer  ● 2
+   ▾ AB-616 Session policy
        ◌ 1B1 Expired sign-in
    ▾ General
        · zsh
-       ● Cloud console stack rebase       cloud-console-rebase
+       ● Kitchen Timer stack rebase       cloud-console-rebase
  ▾ inout  ● 1
    ▾ InOut
        ✓ Builder
@@ -40,7 +40,7 @@ Press `r` on the home page. Press it again to go back. The strip shows `r by rep
        · zsh
 ```
 
-- A repo row is the repo folder's name (`control-plane`, `inout`), bold, with `● n` when tabs in it need A or flagged A, as project rows do.
+- A repo row is the repo folder's name (`kitchen-timer`, `inout`), bold, with `● n` when tabs in it need A or flagged A, as project rows do.
 - Under it, every project with at least one tab in that repo, in the order the project view uses (live projects, unlisted ones, then archived ones, muted). Tabs outside any project go under a "Top level" row, last in the repo.
 - Under each project, its tabs in that repo, in their usual order.
 - A project with tabs in two repos shows under both, each time with only that repo's tabs.

@@ -14,7 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// repoServer is a server with sd-616 and the projects one and home (the
+// repoServer is a server with ab-616 and the projects one and home (the
 // repo's home) in repo /r, gone archived in it with cards, and elsewhere in
 // another repo.
 func repoServer(t *testing.T) (*Server, *Tabs, string) {
@@ -26,12 +26,12 @@ func repoServer(t *testing.T) (*Server, *Tabs, string) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"SD-616", "One", "Gone", "Elsewhere", "Home"} {
+	for _, name := range []string{"AB-616", "One", "Gone", "Elsewhere", "Home"} {
 		p, err := srv.work.Create(name, "", time.Unix(1, 0))
 		must(err)
 		must(os.MkdirAll(paths.ProjectDir(p.ID), 0o700))
 	}
-	for _, id := range []string{"sd-616", "one", "gone"} {
+	for _, id := range []string{"ab-616", "one", "gone"} {
 		must(srv.work.SetRepo(id, "/r"))
 	}
 	must(srv.work.SetRepo("elsewhere", "/other"))
@@ -70,7 +70,7 @@ func TestBoardLanes(t *testing.T) {
 	addTo(t, srv, "gone", "left", board.Todo, 90)
 	addTo(t, srv, "gone", "finished", board.Done, 90)
 	addTo(t, srv, "elsewhere", "not here", board.Todo, 90)
-	tab, err := srv.ensureBoardTab("sd-616")
+	tab, err := srv.ensureBoardTab("ab-616")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,18 +82,18 @@ func TestBoardLanes(t *testing.T) {
 		}
 	}
 	lanes(nil)
-	if want := []string{"home", "one", "sd-616"}; !slices.Equal(laneIDs(got), want) || got.From != "sd-616" || got.Unfinished != 1 || got.Archived != 1 {
+	if want := []string{"home", "one", "ab-616"}; !slices.Equal(laneIDs(got), want) || got.From != "ab-616" || got.Unfinished != 1 || got.Archived != 1 {
 		t.Fatalf("lanes %v, want %v: %+v", laneIDs(got), want, got)
 	}
 	if !got.Lanes[0].Home || got.Lanes[0].Name != "Home" || len(got.Lanes[1].Cards) != 1 {
 		t.Fatalf("lanes %+v", got.Lanes)
 	}
-	addTo(t, srv, "sd-616", "newer", board.Todo, 60)
+	addTo(t, srv, "ab-616", "newer", board.Todo, 60)
 	if fail := boardCall(t, srv, "board-fold", tab, map[string]any{"project": "one", "folded": true}, nil); fail != "" {
 		t.Fatal(fail)
 	}
 	lanes(map[string]any{"archived": true})
-	if want := []string{"home", "sd-616", "one", "gone"}; !slices.Equal(laneIDs(got), want) || !got.Lanes[3].Archived || !got.Lanes[2].Folded {
+	if want := []string{"home", "ab-616", "one", "gone"}; !slices.Equal(laneIDs(got), want) || !got.Lanes[3].Archived || !got.Lanes[2].Folded {
 		t.Fatalf("with the archived: %+v", got)
 	}
 	// The fold is still there for a server started later.
@@ -123,7 +123,7 @@ func TestBoardCountsAreTheRepos(t *testing.T) {
 		srv.refreshBoardFacts(p.ID, true)
 	}
 	facts := srv.repoBoardFacts(srv.work.List())
-	for project, want := range map[string][2]int{"sd-616": {2, 1}, "one": {2, 1}, "home": {2, 1}, "elsewhere": {0, 1}} {
+	for project, want := range map[string][2]int{"ab-616": {2, 1}, "one": {2, 1}, "home": {2, 1}, "elsewhere": {0, 1}} {
 		if todo, doing := facts(project); todo != want[0] || doing != want[1] {
 			t.Errorf("%s counts %d, %d, want %v", project, todo, doing, want)
 		}
@@ -168,7 +168,7 @@ func TestBoardRemembersTheRepo(t *testing.T) {
 		}
 		return out
 	}
-	want := []string{"home", "sd-616", "one"}
+	want := []string{"home", "ab-616", "one"}
 	if got := ids(); !slices.Equal(got, want) {
 		t.Fatalf("with its tab open: %v", got)
 	}
@@ -228,7 +228,7 @@ func TestBoardForgetsAPassingRepo(t *testing.T) {
 func TestBoardOpsOnAnotherProject(t *testing.T) {
 	srv, ts, dir := repoServer(t)
 	tab, _ := sessionTab(t, ts, dir, "1B2", claude.Done)
-	addTo(t, srv, "sd-616", "own", board.Todo, 5)
+	addTo(t, srv, "ab-616", "own", board.Todo, 5)
 	addTo(t, srv, "elsewhere", "theirs", board.Todo, 5)
 	addTo(t, srv, "gone", "old", board.Todo, 5)
 	call := func(op string, args map[string]any, out any) {
@@ -239,11 +239,11 @@ func TestBoardOpsOnAnotherProject(t *testing.T) {
 	}
 	var c board.Card
 	call("board-add", map[string]any{"title": "for one", "project": "One"}, &c)
-	if c.ID != "b1" || c.By.Key != "sd-616/1B2" {
+	if c.ID != "b1" || c.By.Key != "ab-616/1B2" {
 		t.Fatalf("added %+v", c)
 	}
 	call("board-update", map[string]any{"id": "one/b1", "column": "doing"}, &c)
-	if c.Title != "for one" || c.On != "sd-616/1B2" {
+	if c.Title != "for one" || c.On != "ab-616/1B2" {
 		t.Fatalf("updated %+v", c)
 	}
 	call("board-update", map[string]any{"id": "b1", "project": "one", "title": "renamed"}, &c)
@@ -299,7 +299,7 @@ func TestBoardMovesCardsBetweenLanes(t *testing.T) {
 	srv, _, _ := repoServer(t)
 	addTo(t, srv, "one", "goes", board.Todo, 5)
 	addTo(t, srv, "gone", "saved", board.Todo, 5)
-	tab, err := srv.ensureBoardTab("sd-616")
+	tab, err := srv.ensureBoardTab("ab-616")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,10 +331,10 @@ func TestBoardSendsToTheLanesMain(t *testing.T) {
 	mine, mineOut := sessionTab(t, ts, dir, "main", claude.Done)
 	other, otherOut := sessionTab(t, ts, t.TempDir(), "main", claude.Done)
 	ts.update(other, func(r *store.TabRecord) bool { r.ProjectID = "one"; return true })
-	if srv.mainOf("sd-616") != mine || srv.mainOf("one") != other {
+	if srv.mainOf("ab-616") != mine || srv.mainOf("one") != other {
 		t.Fatal("not the main agents")
 	}
-	tab, err := srv.ensureBoardTab("sd-616")
+	tab, err := srv.ensureBoardTab("ab-616")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,14 +347,14 @@ func TestBoardSendsToTheLanesMain(t *testing.T) {
 	}
 	eventually(t, 10*time.Second, "the card in one's main agent", func() bool { return strings.Contains(typed(otherOut), "for one's main") })
 	if got := typed(mineOut); got != "" {
-		t.Fatalf("sd-616's main agent got %q", got)
+		t.Fatalf("ab-616's main agent got %q", got)
 	}
 }
 
 // The repo has one board tab: it moves to the project it is opened from.
 func TestOneBoardTabPerRepo(t *testing.T) {
 	srv, ts, _ := repoServer(t)
-	first, err := srv.ensureBoardTab("sd-616")
+	first, err := srv.ensureBoardTab("ab-616")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +379,7 @@ func TestOneBoardTabPerRepo(t *testing.T) {
 func TestExtraBoardTabsClose(t *testing.T) {
 	srv, ts, _ := repoServer(t)
 	var ids []string
-	for _, p := range []string{"sd-616", "one", "home", "elsewhere"} {
+	for _, p := range []string{"ab-616", "one", "home", "elsewhere"} {
 		tab, err := ts.OpenBoard(p)
 		if err != nil {
 			t.Fatal(err)
@@ -403,7 +403,7 @@ func TestExtraBoardTabsClose(t *testing.T) {
 // The window that opens the board from another project is moved to it there.
 func TestWindowTakesTheBoardAlong(t *testing.T) {
 	srv, ts, ids, c := projectWindow(t)
-	for _, p := range []string{"sd-616", "sd-700"} {
+	for _, p := range []string{"ab-616", "ab-700"} {
 		if err := srv.work.SetRepo(p, "/r"); err != nil {
 			t.Fatal(err)
 		}
@@ -412,14 +412,14 @@ func TestWindowTakesTheBoardAlong(t *testing.T) {
 		}
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
-	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "sd-616"})
-	board := c.movedTo("", "sd-616")
+	c.inProjectNow("ab-616")
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-616"})
+	board := c.movedTo("", "ab-616")
 	c.show(ids["b1"], 80, 24, ids["b1"])
-	c.inProjectNow("sd-700")
-	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "sd-700"})
-	c.movedTo(board, "sd-700")
-	if r := ts.Get(board).Record; r.ProjectID != "sd-700" {
+	c.inProjectNow("ab-700")
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-700"})
+	c.movedTo(board, "ab-700")
+	if r := ts.Get(board).Record; r.ProjectID != "ab-700" {
 		t.Fatalf("the board is in %q", r.ProjectID)
 	}
 }
