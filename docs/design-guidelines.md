@@ -19,8 +19,10 @@ The rules InOut's window follows, so that something new behaves like what's alre
 6. **Content goes in a float or the session panel.** The session panel is where a session's terminal shows. A page that isn't a session, such as Changes, fills that panel and no more: the columns and the bottom bar stay, and next and previous still step through it. Nothing is a page over the whole window. Only these go anywhere else:
    - the columns, for lists to pick from and the Session block
    - the side view, beside a session
-   - the bottom bar and notifications, for hints, counts and notices
-   - small pop-ups, for picking or answering one thing, such as the palette, help, a rename, a move or a yes/no. If it's something to stay and read, it isn't a pop-up.
+   - the bottom bar and toasts, for hints, counts and notices
+   - small pop-ups, for picking or answering one thing, such as the palette, a rename, a move or a yes/no, and for looking a key up in help
+
+   A float here is the project's or the global one (rule 2), or a view of one session, such as its timeline or record. Anything else to stay and read is a tab in a float or a page in the session panel.
 
 ## Size and frames
 

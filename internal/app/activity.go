@@ -160,12 +160,15 @@ func (f *activityFloat) refilter() {
 func (f *activityFloat) Name() string { return string(f.action) }
 
 // Changes is a page: the panel sessions are in, frame and all, with the
-// columns and the bottom bar left showing. The timeline is a float over the
-// session it's about.
+// columns and the bottom bar left showing. A column that has slid out stays
+// over the panel, so the page starts where it ends. The timeline is a float
+// over the session it's about.
 func (f *activityFloat) Rect(m *Model, _, term Rect) Rect {
 	if f.action == keys.Changes {
-		p := m.shellLayout().Term
-		return Rect{X: p.X, Y: p.Y, W: p.W, H: p.H}
+		sh := m.shellLayout()
+		p, col := sh.Term, overRect(sh)
+		x := max(p.X, col.X+col.W)
+		return Rect{X: x, Y: p.Y, W: p.X + p.W - x, H: p.H}
 	}
 	return FloatMedium(term)
 }
