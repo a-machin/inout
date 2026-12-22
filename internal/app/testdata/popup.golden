@@ -10,12 +10,12 @@
 │ space  main harness     S  project harness   n p  next, previous     b       column 2      │                         │
 │ |      global float     e  notes             tab  previous session   arrows  focus a block │                         │
 │ N      notifications    f  forum             1-9  go to session      [       copy mode     │                         │
-│ g      what needs me    B  board             t    new shell          z       zoom          │                         │
-│ : /    palette          V  changes           c    new Claude                               │                         │
-│ J K    step projects    \  project float     x    close                                    │                         │
-│ o      switch project                        r    rename                                   │                         │
-│ ?      help                                  X    clear notes                              │                         │
-│ ,      settings                              m    move to project                          │                         │
+│ w      overview         B  board             t    new shell          z       zoom          │                         │
+│ g      what needs me    V  changes           c    new Claude                               │                         │
+│ : /    palette          \  project float     x    close                                    │                         │
+│ J K    step projects                         r    rename                                   │                         │
+│ o      switch project                        X    clear notes                              │                         │
+│ ? ,    help, settings                        m    move to project                          │                         │
 │ d      detach                                < >  move up, down                            │                         │
 │ Q      quit                                  L    reload                                   │                         │
 │                                              H    closed tabs                              │                         │

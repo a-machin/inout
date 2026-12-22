@@ -282,6 +282,8 @@ type Model struct {
 
 	snaps snapshots // the last lines of sessions not shown (snapshot.go)
 
+	overviewFilter int // the overview's filter, kept while the window lives
+
 	recent []string // the sessions last visited, newest first (recent.go)
 
 	// shell is the columns' blocks and where focus is (block.go).
@@ -762,7 +764,8 @@ func (m *Model) sendShow() {
 // side view, covers the tab. The server then doesn't count the tab as one A
 // is looking at. A float's tab over a side view still is one.
 func (m *Model) covered() bool {
-	return m.mode == modeSettings || m.openTabFloat() == nil && m.sideCovers()
+	_, page := m.pageShowing()
+	return m.mode == modeSettings || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
 // syncCovered tells the server when a page has come over the tab or gone,

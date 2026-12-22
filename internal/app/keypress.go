@@ -334,6 +334,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.walk(1)
 	case keys.PrevTab:
 		return m.walk(-1)
+	case keys.Overview:
+		return m.togglePage(lrOverview)
 	case keys.PrevSession:
 		return m.previousSession()
 	case keys.NextPlace:

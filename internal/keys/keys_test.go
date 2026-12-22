@@ -674,7 +674,7 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 func notesKeys() []PluginKey {
 	return []PluginKey{
 		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab"},
-		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab"},
+		{Key: "prefix q", Command: "x.open", Label: "Notes for this tab"},
 		{Key: "ctrl+shift+r", Command: "x.record", Label: "Claude's record for this tab"},
 	}
 }

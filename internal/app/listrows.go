@@ -25,16 +25,17 @@ type listRowKind int
 // The kinds of row. (They carry an lr prefix: rowHeading is already the
 // settings page's.)
 const (
-	lrText    listRowKind = iota // plain text; selected only when Selectable (the Global float row)
-	lrHarness                    // ✳ Project harness, or a harness in Everything's lists
-	lrForum                      // # Forum
-	lrBoard                      // ☐ Board
-	lrChanges                    // ± Changes
-	lrNotes                      // ✎ Notes
-	lrHeading                    // SESSIONS, WAITING ON YOU: folds
-	lrSession                    // a session (or an Everything row)
-	lrNote                       // a dim sentence
-	lrCounts                     // how many are working, waiting and so on
+	lrText     listRowKind = iota // plain text; selected only when Selectable (the Global float row)
+	lrHarness                     // ✳ Project harness, or a harness in Everything's lists
+	lrForum                       // # Forum
+	lrBoard                       // ☐ Board
+	lrChanges                     // ± Changes
+	lrNotes                       // ✎ Notes
+	lrOverview                    // ▦ Overview, in Everything's lists
+	lrHeading                     // SESSIONS, WAITING ON YOU: folds
+	lrSession                     // a session (or an Everything row)
+	lrNote                        // a dim sentence
+	lrCounts                      // how many are working, waiting and so on
 )
 
 // listRow is one row of column 2.
@@ -665,6 +666,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	if left := countsLine(nw, nn, nf, nd, decisionCount(m, all)); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
+	rows = append(rows, pageRows(m)...)
 	for _, g := range []struct {
 		id, title string
 		tabs      []protocol.TabInfo

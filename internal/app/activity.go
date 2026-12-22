@@ -46,6 +46,9 @@ func (m *Model) openActivity(a keys.Action) tea.Cmd {
 		f.target = t.ClaudeSession
 		f.title = "Timeline · " + cleanWhole(sessionName(t))
 	}
+	if _, page := m.pageShowing(); page && a == keys.Changes {
+		return tea.Batch(m.OpenFloat(f), f.load(m)) // one page takes another's place
+	}
 	return tea.Batch(m.OpenFloatOver(f), f.load(m))
 }
 

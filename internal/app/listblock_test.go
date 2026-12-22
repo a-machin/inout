@@ -641,7 +641,7 @@ func TestNoProjectsListsTopLevel(t *testing.T) {
 			{ID: "d", Name: "ready", Kind: "claude", State: "done", Since: ago(4)},
 		}, projects, "")
 		h.m.SelectEverything()
-		want := []string{"Everything", "No projects yet.", "◌1 ●1", "WAITING ON YOU", "ask", "WORKING", "busy", "FINISHED SINCE YOU LOOKED", "ready"}
+		want := []string{"Everything", "No projects yet.", "◌1 ●1", "Overview", "WAITING ON YOU", "ask", "WORKING", "busy", "FINISHED SINCE YOU LOOKED", "ready"}
 		if got := colLefts(colRows(h)); !slices.Equal(got, want) {
 			t.Errorf("with %d archived: rows %q, want %q", len(projects), got, want)
 		}

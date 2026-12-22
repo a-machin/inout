@@ -3,12 +3,12 @@
 │ space  main harness      n p  next, previous     a       ask a question │    │
 │ |      global float      tab  previous session   A       asks           │    │
 │ N      notifications     1-9  go to session                             │    │
-│ g      what needs me     t    new shell          VIEW                   │    │
-│ : /    palette           c    new Claude         b       column 2       │    │
-│ J K    step projects     x    close              arrows  focus a block  │    │
-│ o      switch project    r    rename             [       copy mode      │    │
-│ ?      help              X    clear notes        z       zoom           │    │
-│ ,      settings          m    move to project                           │    │
+│ w      overview          t    new shell          VIEW                   │    │
+│ g      what needs me     c    new Claude         b       column 2       │    │
+│ : /    palette           x    close              arrows  focus a block  │    │
+│ J K    step projects     r    rename             [       copy mode      │    │
+│ o      switch project    X    clear notes        z       zoom           │    │
+│ ? ,    help, settings    m    move to project                           │    │
 │ d      detach            < >  move up, down                             │    │
 │ Q      quit              L    reload                                    │    │
 │ PROJECT                  H    closed tabs                               │    │

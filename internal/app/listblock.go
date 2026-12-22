@@ -128,10 +128,14 @@ func (b *listBlock) row(rows []listRow) (listRow, bool) {
 // are as near, or -1 when there is none.
 func nearest(rows []listRow, i int) int {
 	i = max(min(i, len(rows)-1), 0)
-	for d := range len(rows) {
-		for _, at := range []int{i + d, i - d} {
-			if at >= 0 && at < len(rows) && rows[at].Selectable {
-				return at
+	// A global page's row is taken only when there's nothing else: the cursor
+	// left by a row that has gone wants a session.
+	for _, pages := range []bool{false, true} {
+		for d := range len(rows) {
+			for _, at := range []int{i + d, i - d} {
+				if at >= 0 && at < len(rows) && rows[at].Selectable && rows[at].global() == pages {
+					return at
+				}
 			}
 		}
 	}
@@ -545,6 +549,8 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
 	case r.Kind == lrChanges:
 		return m.openActivity(keys.Changes)
+	case r.Kind == lrOverview:
+		return m.openPage(r.Kind)
 	case r.Kind == lrText:
 		return m.OpenScope(GlobalFloat, "")
 	}

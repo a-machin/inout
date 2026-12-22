@@ -109,6 +109,9 @@ const (
 	// PrevSession goes to the session A was in before this one.
 	PrevSession Action = "previous-session"
 
+	// Overview is the page of every session as a card.
+	Overview Action = "overview"
+
 	// SideView goes to the open session's side view, and from it back to the
 	// session.
 	SideView Action = "side-view"
@@ -231,6 +234,7 @@ var labels = map[Action]string{
 	Notes:          "Notes for this project",
 	SideView:       "Side view",
 	PrevSession:    "Previous session",
+	Overview:       "Session overview",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -246,7 +250,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -321,12 +325,12 @@ var afterPrefix = map[Group][]prefixItem{
 		on("space", "main harness", TopHarness),
 		on("|", "global float", GlobalFloat),
 		on("N", "notifications", Notifications),
+		on("w", "overview", Overview),
 		on("g", "what needs me", GoToNeedsYou),
 		on(": /", "palette", Palette),
 		on("J K", "step projects", NextPlace, PrevPlace),
 		on("o", "switch project", ProjectPicker),
-		on("?", "help", Help),
-		on(",", "settings", Settings),
+		on("? ,", "help, settings", Help, Settings),
 		on("d", "detach", Detach),
 		on("Q", "quit", QuitAll),
 	},
