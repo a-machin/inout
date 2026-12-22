@@ -45,4 +45,11 @@ func TestTimelineTrack(t *testing.T) {
 			t.Errorf("a click on the mark of %d goes to %d", f.pick, got)
 		}
 	}
+	f = &activityFloat{matches: make([]activityRow, 1000)}
+	for x := 4; x < 44; x++ {
+		f.pick = f.trackAt(x, w)
+		if at := columnOf(ansi.Strip(f.track(h.m, w)), "●") + 1; at != x {
+			t.Errorf("a click at %d puts the mark at %d", x, at)
+		}
+	}
 }

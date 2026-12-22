@@ -459,7 +459,8 @@ func (f *activityFloat) trackAt(x, w int) int {
 
 func (f *activityFloat) track(m *Model, w int) string {
 	cells := trackLen(w)
-	at := f.pick * (cells - 1) / (len(f.matches) - 1)
+	last := len(f.matches) - 1
+	at := (f.pick*(cells-1) + last/2) / last // the nearest, as trackAt has it
 	blue, line := lipgloss.NewStyle().Foreground(m.theme.Focus), lipgloss.NewStyle().Foreground(m.theme.Border)
 	return " " + blue.Render("←") + " " + blue.Render(strings.Repeat("━", at)+"●") + line.Render(strings.Repeat("─", cells-1-at)) + " " + blue.Render("→")
 }

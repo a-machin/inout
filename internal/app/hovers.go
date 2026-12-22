@@ -49,6 +49,9 @@ func (b *sessionBlock) HoverAt(m *Model, x, y int) hoverSpot {
 	if y < 0 || y >= len(lines) {
 		return hoverSpot{}
 	}
+	if lines[y].actAt(x-1) == actDecisions && m.Selection().Tab != b.tab {
+		return hoverSpot{}
+	}
 	return lines[y].hoverAt(x, y, 1)
 }
 
@@ -105,7 +108,7 @@ func (p *overviewPage) HoverAt(m *Model, x, y int) hoverSpot {
 		return m.pageCloseHover(p, x, y)
 	}
 	if y == 1 {
-		for _, s := range m.filterSpans() {
+		for _, s := range p.filterSpans(m) {
 			if x-1 >= s.from && x-1 < s.to {
 				return rowSpot(s.from+1, y, s.to-s.from)
 			}

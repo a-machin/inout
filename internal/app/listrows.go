@@ -430,7 +430,7 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 		sym, state := stateRight(t, now)
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
 			Left: tabLabel(t) + ranBefore(t), Right: sessionRight(m, t, state), Selectable: true,
-			Purple: sym == "●" || sym == "✦", Dim: sym == "✓"}
+			Purple: sym == "●" || sym == "✦" || sym == "◆", Dim: sym == "✓"}
 		if i < 9 {
 			r.Num = i + 1
 		}
@@ -756,7 +756,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		for _, t := range g.tabs {
 			sym, _ := stateRight(t, now)
 			r := listRow{Kind: lrSession, Tab: t.ID, Group: g.id, Symbol: sym, Selectable: true,
-				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: sym == "●" || sym == "✦"}
+				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: sym == "●" || sym == "✦" || sym == "◆"}
 			project := t.ProjectID
 			if r.Float = floats[t.ID]; r.Float {
 				_, project = m.floatOf(t)

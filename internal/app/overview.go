@@ -245,12 +245,12 @@ func (m *Model) filterNames() (out [len(overviewFilters)]string) {
 }
 
 // filterSpans is where each filter's button is in the page's first row,
-// inside the border.
-func (m *Model) filterSpans() (out [len(overviewFilters)]struct{ from, to int }) {
-	at := 1
+// inside the border: only as much of it as the page number leaves room for.
+func (p *overviewPage) filterSpans(m *Model) (out [len(overviewFilters)]struct{ from, to int }) {
+	at, room := 1, m.slotRect(p).W-2-len(p.pageNumber(m))
 	for i, name := range m.filterNames() {
-		out[i].from, out[i].to = at, at+len(name)+2
-		at = out[i].to + 1
+		out[i].from, out[i].to = min(at, room), min(at+len(name)+2, room)
+		at += len(name) + 3
 	}
 	return out
 }
@@ -264,7 +264,7 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	x, y := e.X-1, e.Y-1
 	if y == 0 {
-		for i, s := range m.filterSpans() {
+		for i, s := range p.filterSpans(m) {
 			if x >= s.from && x < s.to {
 				p.filter(m, i)
 			}
@@ -324,6 +324,12 @@ func (p *overviewPage) Wheel(m *Model, delta int) {
 	}
 }
 
+// pageNumber is "1 / 2 ", at the right of the page's first row.
+func (p *overviewPage) pageNumber(m *Model) string {
+	cards, per := p.cards(m), p.perPage(m)
+	return strconv.Itoa(p.index(cards)/per+1) + " / " + strconv.Itoa(max((len(cards)+per-1)/per, 1)) + " "
+}
+
 func (p *overviewPage) View(m *Model, w, h int) string {
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	var head strings.Builder
@@ -332,8 +338,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 		head.WriteString(m.chip(name, i == m.overviewFilter) + " ")
 	}
 	cards, shown := p.cards(m), p.visible(m)
-	per, cols := p.perPage(m), p.columns(m)
-	pages := strconv.Itoa(p.index(cards)/per+1) + " / " + strconv.Itoa(max((len(cards)+per-1)/per, 1)) + " "
+	cols, pages := p.columns(m), p.pageNumber(m)
 	inner := max(w-2, 1)
 	top := fitStyled(head.String(), max(inner-ansi.StringWidth(pages), 0), lipgloss.NewStyle()) + muted.Render(pages)
 	body := []string{top, ""}
@@ -348,7 +353,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 		}
 		body = append(body, strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, row...), "\n")...)
 	}
-	return m.frameBox("Global › Overview", pageClose, w, h, m.spin(strings.Join(body, "\n")), true)
+	return m.frameBox("Global › Overview", pageCloseAt(w), w, h, m.spin(strings.Join(body, "\n")), true)
 }
 
 // card is session id's card w cells wide, its border blue when highlighted.

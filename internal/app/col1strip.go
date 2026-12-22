@@ -40,6 +40,9 @@ func (m *Model) col1Shown() []col1Row {
 		return rows
 	}
 	rect, _ := m.blockRect(BlockProjects)
+	if m.shell.everything.cut(m) {
+		return rows
+	}
 	return parted(rows, rect.H-2-len(rows))
 }
 

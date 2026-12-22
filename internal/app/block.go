@@ -10,6 +10,7 @@ package app
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -291,7 +292,7 @@ func (m *Model) columnStack(r Rect, col column) (rects []Rect, gap int) {
 			rest = i
 		}
 	}
-	if rest >= 0 && m.oneFrame() {
+	if rest >= 0 && m.oneFrame() && !(slices.Contains(col, BlockEverything) && m.shell.everything.cut(m)) {
 		if b, ok := m.blockAt(col[rest]).(roomy); ok && fixed+shown+b.Wants(m)+3 <= r.H {
 			gap = 1
 			fixed = 0

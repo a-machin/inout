@@ -278,6 +278,10 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		line := ansi.Truncate(m.catchupLine(r.tab), lineW, "…")
 		gap := strings.Repeat(" ", max(lineW-ansi.StringWidth(line), 0))
 		base, nameStyle, lineStyle := lipgloss.NewStyle(), text, muted
+		if r.tab.NeedsAttention() {
+			base = base.Background(m.theme.Waits)
+			nameStyle, lineStyle = nameStyle.Background(m.theme.Waits), lineStyle.Background(m.theme.Waits)
+		}
 		if r.id == sel {
 			base = base.Background(m.theme.Selected)
 			nameStyle, lineStyle = text.Background(m.theme.Selected).Bold(true), text.Background(m.theme.Selected)
@@ -285,7 +289,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		body = append(body, base.Render("  ")+mark[r.mark].Background(base.GetBackground()).Render(r.mark)+base.Render(" ")+
 			nameStyle.Render(fit(name, nameW))+base.Render("  ")+lineStyle.Render(line+gap)+base.Render("  ")+muted.Background(base.GetBackground()).Render(age)+base.Render(" "))
 	}
-	return m.frameBox("Global › Catch me up", pageClose, w, h, strings.Join(body, "\n"), true)
+	return m.frameBox("Global › Catch me up", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
 }
 
 // catchupTwo is one of session row r's two lines, inner cells wide: its name

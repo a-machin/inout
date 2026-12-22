@@ -286,6 +286,9 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		if m.Mouse.Kind == protocol.MouseMotion && m.Mouse.Button == 0 && !c.srv.tabs.isReturning(m.Tab) {
 			// The pointer passing over isn't A using the tab or the window.
+			if c.srv.inputBehind(m.Tab) {
+				return true // the rest of the queue is for keys
+			}
 			c.srv.input(m.Tab, "the pointer", func(in *tabInput) {
 				in.withTerm(c.srv, func(tm *term.Term) { tm.Mouse(*m.Mouse) })
 			})

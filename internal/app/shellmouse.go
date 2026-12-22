@@ -7,6 +7,9 @@ package app
 // under it. The terminal's own clicks are copy mode's (selection.go).
 
 import (
+	"slices"
+	"strconv"
+
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -134,6 +137,7 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 	default:
 		return nil, true // a rename waits for its keys
 	}
+	pressed := m.rowPressed(id, ix, iy)
 	if id == BlockEverything {
 		m.closeSearch(true) // Everything can't take focus under it
 	}
@@ -156,7 +160,111 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	}
 	m.shell.drag = id
-	return blk.Mouse(m, m.blockMouse(id, c, MousePress)), true
+	e := m.blockMouse(id, c, MousePress)
+	if b, ok := blk.(rowKeeper); ok {
+		// The row that was under the pointer, wherever it is now.
+		e.Y = -1
+		if y, ok := b.RowAt(m, pressed, ix); ok && pressed != "" {
+			e.Y = y
+		}
+	}
+	return blk.Mouse(m, e), true
+}
+
+// rowKeeper is a block whose rows can move when it takes the focus: another
+// block shrinks as it loses it, or there's room for a blank row again. A press
+// is for the row that was drawn there.
+type rowKeeper interface {
+	// RowKey names the row at x, y inside the border, "" for one that does
+	// nothing.
+	RowKey(m *Model, x, y int) string
+	// RowAt is where the row of that name is now.
+	RowAt(m *Model, key string, x int) (y int, ok bool)
+}
+
+func (m *Model) rowPressed(id BlockID, x, y int) string {
+	if b, ok := m.blockAt(id).(rowKeeper); ok && m.insideBlock(id, x, y) {
+		return b.RowKey(m, x, y)
+	}
+	return ""
+}
+
+// The rows of the blocks in the columns, for a press.
+
+func (b *everythingBlock) RowKey(m *Model, _, y int) string {
+	if rows := b.rows(m); y >= 0 && y < len(rows) {
+		return rows[y].key()
+	}
+	return ""
+}
+
+func (b *everythingBlock) RowAt(m *Model, key string, _ int) (int, bool) {
+	y := slices.IndexFunc(b.rows(m), func(r evRow) bool { return r.key() == key })
+	return y, y >= 0
+}
+
+func (b *projectsBlock) RowKey(m *Model, _, y int) string {
+	rows := m.col1Shown()
+	if b.arrowAt(m, rows, y) != 0 {
+		return "arrow " + strconv.Itoa(b.arrowAt(m, rows, y))
+	}
+	if i := b.rowAt(m, rows, y); i >= 0 {
+		return rows[i].key()
+	}
+	return ""
+}
+
+func (b *projectsBlock) RowAt(m *Model, key string, _ int) (int, bool) {
+	rows := m.col1Shown()
+	r, _ := m.blockRect(BlockProjects)
+	for y := range max(r.H-2, 0) {
+		if way := b.arrowAt(m, rows, y); way != 0 && key == "arrow "+strconv.Itoa(way) {
+			return y, true
+		}
+		if i := b.rowAt(m, rows, y); i >= 0 && rows[i].key() == key {
+			return y, true
+		}
+	}
+	return 0, false
+}
+
+func (r listRow) pressKey() string {
+	if !r.Selectable {
+		return ""
+	}
+	if r.Tab != "" {
+		return strconv.Itoa(int(r.Kind)) + " " + r.Tab
+	}
+	return strconv.Itoa(int(r.Kind)) + " " + r.Group + " " + r.Left
+}
+
+func (b *listBlock) RowKey(m *Model, _, y int) string {
+	if rows, i := b.rows(m), b.top+y; y >= 0 && i < len(rows) {
+		return rows[i].pressKey()
+	}
+	return ""
+}
+
+func (b *listBlock) RowAt(m *Model, key string, _ int) (int, bool) {
+	i := slices.IndexFunc(b.rows(m), func(r listRow) bool { return r.pressKey() == key })
+	return i - b.top, i >= 0
+}
+
+// The Session block's lines are named by what a click on them does.
+func (b *sessionBlock) RowKey(m *Model, x, y int) string {
+	r, _ := m.blockRect(BlockSession)
+	if lines := b.lines(m, r.W-4, r.H-2); y >= 0 && y < len(lines) {
+		if act := lines[y].actAt(x - 1); act != actNone {
+			return strconv.Itoa(int(act))
+		}
+	}
+	return ""
+}
+
+func (b *sessionBlock) RowAt(m *Model, key string, x int) (int, bool) {
+	r, _ := m.blockRect(BlockSession)
+	y := slices.IndexFunc(b.lines(m, r.W-4, r.H-2), func(l styledLine) bool { return strconv.Itoa(int(l.actAt(x-1))) == key })
+	return y, y >= 0
 }
 
 // unpress gives the keys back to the block that had them before the press,

@@ -19,10 +19,20 @@ func pageRect(window Rect) Rect { return Rect{Y: window.Y, W: window.W, H: windo
 // closes the page, as esc does.
 const pageClose = "esc ×"
 
+// pageCloseAt is the button on a page w wide, "" for one too narrow to have
+// it beside its title.
+func pageCloseAt(w int) string {
+	if w < 36 {
+		return ""
+	}
+	return pageClose
+}
+
 // onPageClose reports whether x, y of page p is on its close button.
 func (m *Model) onPageClose(p Float, x, y int) bool {
-	from := m.slotRect(p).W - 2 - ansi.StringWidth(pageClose)
-	return y == 0 && x >= from && x < from+ansi.StringWidth(pageClose)
+	w := m.slotRect(p).W
+	from := w - 2 - ansi.StringWidth(pageClose)
+	return y == 0 && pageCloseAt(w) != "" && x >= from && x < from+ansi.StringWidth(pageClose)
 }
 
 // pageCloseHover is the close button of page p under x, y.
