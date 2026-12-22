@@ -39,7 +39,7 @@ A tab is held when some window shows it other than as a pane without the keys. A
 `Draft` is worked out from keys and never read off the screen. Being on screen hid two faults in it. Both could send words Ash hadn't sent, and both can already happen when Ash leaves a tab. Panes make them likelier.
 
 1. **A prompt that registers late.** Ash queues "also run the linter" while the builder works, then types half of another line. When the builder takes up the queued prompt, its hook says "a prompt was sent" and the mark is cleared, though the half line is still there. The next post would be pasted after it and sent. So the hook clears the mark only if nothing has been typed since the last enter. Enter with any modifier counts here, as Claude can be set to send with another one.
-2. **A key is queued before it's marked.** A wake queued straight after the key could run before the mark is set. So the mark is set in the queue, just before the key goes to the program.
+2. **A key is queued before it's marked.** A wake queued straight after the key could run before the mark is set. So the mark is set before the key is queued, as a line from the notes already does. It's still cleared after an enter is queued. Setting it inside the queue instead would be too late for a permission prompt: its answer, a "2" say, has moved the session on by then and would count as half typed.
 
 Left alone: text erased with backspace or ctrl+u still counts as half typed until enter or ctrl+c, so a post waits longer than it needs to. The other way round, text that arrives without being typed (up arrow for an old prompt, tab to accept a suggestion) isn't counted. A server that reads keys can't know what either did.
 
