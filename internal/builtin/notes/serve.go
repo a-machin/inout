@@ -242,13 +242,14 @@ func (p *plugin) handle(method string, params json.RawMessage) {
 			Row  string `json:"row"`
 			Key  string `json:"key"`
 			Tab  string `json:"tab"`
+			Ask  string `json:"ask"`
 		}
 		json.Unmarshal(params, &in)
 		switch in.List {
 		case pickerList:
 			p.picked(in.Row, in.Key, in.Tab)
 		case askList:
-			p.askChosen(in.Row, in.Key, in.Tab)
+			p.askChosen(in.Row, in.Key, in.Tab, in.Ask)
 		}
 	case "popup/answered":
 		var in struct {

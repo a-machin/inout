@@ -187,7 +187,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:
-		if msg.Name == "InOut" && m.reopenTab == "" {
+		if msg.Name == "InOut" && m.reopenTab == "" && !strings.HasPrefix(m.reopenAsked, askPrefix) {
 			m.reopenAsked = "" // how the server says there's nothing to open again
 		}
 		m.pluginToast(msg)

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -683,10 +684,24 @@ func (s *Server) registerTabCalls() {
 
 // goTo takes the window A last used to tab id (inout goto, a plugin's
 // tab/goto), or has it show id in its float when that's a float's own shell.
-func (s *Server) goTo(id string) error {
-	w := s.lastUsed()
+func (s *Server) goTo(id string) error { return s.goToFor(id, "") }
+
+// goToFor is goTo for the row a window picked in a plugin's list, ask being
+// what list/chosen gave the plugin: that window goes there, whichever was used
+// last, and hears which tab came of it. id "" is none.
+func (s *Server) goToFor(id, ask string) error {
+	w, picked := s.pickedIn(ask)
+	if w == nil {
+		w = s.lastUsed()
+	}
 	if w == nil {
 		return errors.New("no InOut window is open")
+	}
+	if id == "" {
+		if picked != "" {
+			w.fail(picked, "That didn't open")
+		}
+		return nil
 	}
 	if r, ok := s.tabs.listedRecord(id); ok && r.FloatShell {
 		w.showShell(r)
@@ -698,6 +713,7 @@ func (s *Server) goTo(id string) error {
 	id = s.lookTab(id)
 	// The window learns of a tab opened a moment ago before it goes there.
 	s.sendTabsTo([]*client{w})
+	w.answerNew(picked, id)
 	if w.under(id) {
 		// The window has no move to follow, and which float is up is its to say.
 		w.send(protocol.Message{Type: protocol.TypeUncover, Tab: id})
@@ -705,6 +721,23 @@ func (s *Server) goTo(id string) error {
 	}
 	w.goTo(id)
 	return nil
+}
+
+// pickedIn is the window list/chosen's ask came from, and its own id for it:
+// nil and "" when that window has gone.
+func (s *Server) pickedIn(ask string) (*client, string) {
+	s.mu.Lock()
+	byUse := slices.Clone(s.byUse)
+	s.mu.Unlock()
+	for _, c := range byUse {
+		c.mu.Lock()
+		closed := c.closed
+		c.mu.Unlock()
+		if id, ok := strings.CutPrefix(ask, c.name+"/"); ok && !closed {
+			return c, id
+		}
+	}
+	return nil, ""
 }
 
 // used marks window c as the one that last sent input, and notes the time

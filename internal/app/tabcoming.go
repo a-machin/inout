@@ -26,6 +26,8 @@ const (
 	newTabEnded   = "The new tab didn't stay open: its program ended at once"
 	reopenedLate  = "The closed tab didn't open again"
 	reopenedEnded = "The closed tab didn't stay open: its program ended at once"
+	askLate       = "The Ask didn't open"
+	askEnded      = "The Ask didn't stay open: its program ended at once"
 )
 
 // tabAsk is a new tab asked for with message id. The rest is what its record
@@ -61,6 +63,7 @@ type tabLateMsg struct{}
 // float, in that one's project.
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
+	m.dockLeave() // or the strip would have the keys until then
 	m.letFixedGo()
 	viewed := ""
 	if msg.Tab == "" && !msg.FloatShell {
@@ -97,15 +100,42 @@ func (m *Model) askReopen(id string) { m.askReopenOf(protocol.Message{Tab: id}) 
 
 // askReopenOf is askReopen for the closed tab or the conversation msg names.
 func (m *Model) askReopenOf(msg protocol.Message) {
+	msg.Type = protocol.TypeReopen
+	m.sendReopen("reopen-", msg)
+}
+
+// pickAsk has the notes plugin go to the Ask of row of its list, or open an
+// earlier one again, on being the tab it's opened from. What A types until
+// it's there is for it, as for a closed tab: the plugin gives the ask back as
+// it goes there, and the server answers it. One of another build may not. With
+// on "", nothing open in the project, it's the tab the window was last on.
+func (m *Model) pickAsk(row, on string) {
+	on = cmp.Or(on, m.focused)
+	msg := protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: row, ListKey: "enter", Tab: on}
+	if s, ok := m.srv.(interface{ AnswersNew() bool }); !ok || !s.AnswersNew() {
+		m.closeFloats()
+		m.send(msg)
+		return
+	}
+	m.sendReopen(askPrefix, msg)
+}
+
+// askPrefix starts the id of a message picking an Ask.
+const askPrefix = "ask-"
+
+// sendReopen sends msg, which has a tab open again or gone to, with an id
+// starting with prefix, and has the keys wait for that tab.
+func (m *Model) sendReopen(prefix string, msg protocol.Message) {
 	m.closeFloats()
+	m.dockLeave() // as askNewTab does
 	m.letFixedGo()
 	m.askSeq++
-	m.reopenAsked, m.reopenAt, m.reopenTab = "reopen-"+strconv.Itoa(m.askSeq), m.now(), ""
+	m.reopenAsked, m.reopenAt, m.reopenTab = prefix+strconv.Itoa(m.askSeq), m.now(), ""
 	m.reopenKnown = map[string]bool{}
 	for _, t := range m.allTabs {
 		m.reopenKnown[t.ID] = true
 	}
-	msg.Type, msg.ID = protocol.TypeReopen, m.reopenAsked
+	msg.ID = m.reopenAsked
 	m.send(msg)
 	m.keysToTab(m.reopenAsked)
 }
@@ -274,7 +304,11 @@ func (m *Model) reopenHere() {
 	switch {
 	case m.reopenAsked == "" || m.reopenTab == "":
 	case !m.isTab(m.reopenTab):
-		m.reopenAsked, m.notice = "", reopenedEnded
+		m.notice = reopenedEnded
+		if strings.HasPrefix(m.reopenAsked, askPrefix) {
+			m.notice = askEnded
+		}
+		m.reopenAsked = ""
 	case m.focused == m.reopenTab && !m.nothingOpen():
 		m.askCame(m.reopenAsked, m.reopenTab)
 		m.reopenAsked = ""
@@ -352,6 +386,8 @@ func (m *Model) askLost(came string) {
 	switch {
 	case strings.HasPrefix(last.id, "reopen-"):
 		late = reopenedLate
+	case strings.HasPrefix(last.id, askPrefix):
+		late = askLate
 	case strings.HasPrefix(last.id, protocol.TypeForum+"-"):
 		late = "The forum didn't open"
 	case strings.HasPrefix(last.id, protocol.TypeBoard+"-"):
@@ -407,10 +443,12 @@ func (m *Model) giveUpLate() {
 		return true
 	})
 	if m.reopenAsked != "" && late(m.reopenAt) {
-		m.reopenAsked = ""
-		if m.answersNew() {
+		if strings.HasPrefix(m.reopenAsked, askPrefix) {
+			m.notice = askLate
+		} else if m.answersNew() {
 			m.notice = reopenedLate
 		}
+		m.reopenAsked = ""
 	}
 	if m.forumAsked != "" && m.forumLate() {
 		m.forumAsked = "" // its answer, should it still come, moves nothing

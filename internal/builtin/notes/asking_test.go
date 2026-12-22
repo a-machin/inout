@@ -2,6 +2,7 @@ package notes
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -371,10 +372,10 @@ func TestAsksListRows(t *testing.T) {
 	}
 
 	chosen := func(row, key string) {
-		h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": row, "key": key, "tab": "a2", "window": "w1"})
+		h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": row, "key": key, "tab": "a2", "window": "w1", "ask": "w1/ask-2"})
 	}
 	chosen("open/a1", "enter")
-	h.wait("the window to go to the Ask", "tab/goto", func(p map[string]any) bool { return p["tab"] == "a1" })
+	h.wait("the window to go to the Ask", "tab/goto", func(p map[string]any) bool { return p["tab"] == "a1" && p["ask"] == "w1/ask-2" })
 	chosen("open/a1", "p")
 	eventually(t, "a1 kept", func() bool { a, _ := stored(t, data, "a1"); return a.Kept })
 	chosen("open/a1", "x")
@@ -394,7 +395,7 @@ func TestReopenEarlierAsk(t *testing.T) {
 	h := startHostIn(t, data, map[string]any{},
 		fakeTab{ID: "t1", Number: 1, Name: "here", Cwd: project, Project: project, Kind: "shell"})
 	eventually(t, "the earlier row", func() bool { return len(h.askRows()) == 1 })
-	h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": "earlier/3f2a9c1e-7b4d", "key": "enter", "tab": "t1", "window": "w1"})
+	h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": "earlier/3f2a9c1e-7b4d", "key": "enter", "tab": "t1", "window": "w1", "ask": "w1/ask-1"})
 	open := h.wait("the Ask's tab", "tab/open", nil)
 	prompt := asks.Prompt("Which branch had the fix for the sign-in?", &asks.Tab{ID: "t1", Number: 1, Name: "here", Cwd: project},
 		[]asks.Tab{{ID: "t1", Number: 1, Name: "here", Cwd: project}}, filepath.Join(home, ".claude", "projects"), "")
@@ -407,7 +408,7 @@ func TestReopenEarlierAsk(t *testing.T) {
 		t.Fatalf("tab/open\n%s\nwant\n%s", got, wantJSON)
 	}
 	h.wait("first in the bar", "tab/update", func(p map[string]any) bool { return p["tab"] == "new1" && p["position"] == float64(1) })
-	h.wait("the window to go there", "tab/goto", func(p map[string]any) bool { return p["tab"] == "new1" })
+	h.wait("the window to go there", "tab/goto", func(p map[string]any) bool { return p["tab"] == "new1" && p["ask"] == "w1/ask-1" })
 	a, ok := stored(t, data, "new1")
 	if !ok || a.Session != "3f2a9c1e-7b4d" || a.AnsweredAt != testNow.Unix() || a.AskedAt != 10 {
 		t.Fatalf("stored %+v %v", a, ok)
@@ -416,6 +417,18 @@ func TestReopenEarlierAsk(t *testing.T) {
 		rows := h.askRows()
 		return len(rows) == 1 && rows[0]["id"] == "open/new1"
 	})
+	// Picked again before the window had the new rows: it's that tab. One that
+	// can't open says so, as the window is waiting.
+	pick := func(row, on, ask string) {
+		h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": row, "key": "enter", "tab": on, "window": "w1", "ask": ask})
+	}
+	pick("earlier/3f2a9c1e-7b4d", "t1", "w1/ask-2")
+	h.wait("the tab it's in", "tab/goto", func(p map[string]any) bool { return p["tab"] == "new1" && p["ask"] == "w1/ask-2" })
+	for i, row := range []string{"earlier/nobody", "open/nobody"} {
+		ask := fmt.Sprintf("w1/none-%d", i)
+		pick(row, "t1", ask)
+		h.wait("that nothing came of "+row, "tab/goto", func(p map[string]any) bool { return p["tab"] == "" && p["ask"] == ask })
+	}
 }
 
 // A question picked in an Ask's record comes as notes.ask with the record as
