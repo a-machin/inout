@@ -57,7 +57,7 @@ var (
 	maybeNames   = wordSet(`will may long page said major mac english`)
 	beforePerson = wordSet(`both ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to mr mrs ms dr`)
 	greetings    = wordSet(`hi hey hello thanks`)
-	// "Hi will, " is to someone, "hey will you" isn't.
+	// "Hi will, the page" is to someone, "hey will the page" isn't.
 	afterWill = wordSet(`you we i it they this that these those the do be not have need try`)
 	afterCan  = wordSet(`you we i it this that the they`)
 	// openers that are also first names, taken for one before a word that says
@@ -171,7 +171,7 @@ func excerpt(text string) string {
 		}
 		low := strings.ToLower(core)
 		first, _, _ := strings.Cut(strings.TrimSuffix(low, "'s"), "-")
-		person = maybeNames[first] && (person || beforePerson[near(i, -1)] || greetings[near(i, -1)] && !afterWill[near(i, 1)])
+		person = maybeNames[first] && (person || beforePerson[near(i, -1)] || greetings[near(i, -1)] && (trail != "" || !afterWill[near(i, 1)]))
 		counting := numberWords[first] && (numbers > 2 || numberWords[near(i, -1)] || numberWords[near(i, 1)])
 		// "Can you" is a question, "Can said" is about someone.
 		named := core == "Can" && !afterCan[near(i, 1)] || nameOpeners[core] && afterName[near(i, 1)]
