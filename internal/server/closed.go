@@ -454,6 +454,9 @@ func (s *Server) projectClosed(id string) bool {
 // it was given or woken for) over to its new one, so the hook doesn't give
 // them again.
 func (s *Server) reopened(got Reopened) {
+	if got.Existing && got.Tab != nil {
+		s.bringBackKept(got.Tab.Record.ProjectID)
+	}
 	if !got.Existing && got.Tab != nil && got.Tab.Record.ProjectID != "" && s.work != nil {
 		if err := s.bringBackProject(got.Tab.Record.ProjectID); err != nil {
 			log.Printf("server: can't bring back %s for reopened tab %s: %v", got.Tab.Record.ProjectID, got.Tab.Record.ID, err)

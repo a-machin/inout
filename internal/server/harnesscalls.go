@@ -522,6 +522,9 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	// put under the new one until it is back.
 	mainID := s.tabs.mainID(p.ID)
 	old := s.tabs.Get(mainID)
+	if s.tabs.isHeldAside(mainID) {
+		return projectCreated{}, fmt.Errorf("%s's main agent can't be reached until InOut restarts", p.ID)
+	}
 	if mainID != "" && old == nil {
 		return projectCreated{}, fmt.Errorf("%s's main agent is still coming back; try again shortly", p.ID)
 	}
@@ -716,7 +719,13 @@ func (s *Server) moveTab(id, project string) (any, error) {
 	}
 	target := ""
 	if project != "" && len(mains) > 0 {
-		target = mainIn(list, project)
+		if target = mainIn(list, project); target == "" {
+			// One that can't be reached comes back at the next start, as its
+			// main agent still.
+			if held := s.tabs.mainID(project); s.tabs.isHeldAside(held) {
+				target = held
+			}
+		}
 	}
 	// The repo each was in, for one that is left empty.
 	repos := map[string]string{}
@@ -870,6 +879,7 @@ func (s *Server) closeBlocked(project, caller string) (why []string) {
 	}
 	all := s.tabs.allRecords()
 	slices.SortFunc(all, byOrder)
+	calledFor := s.calledFor()
 	floats := map[string][]store.TabRecord{}
 	for _, r := range all {
 		if r.FloatOf != "" {
@@ -894,6 +904,9 @@ func (s *Server) closeBlocked(project, caller string) (why []string) {
 		if r.ID != caller {
 			running = append([]store.TabRecord{r}, running...)
 		}
+		if calledFor[r.ID] && r.ID != caller {
+			why = append(why, name+waitingOnUser) // such as a decision it's blocked on
+		}
 		for _, c := range running {
 			if doing := claudeBusy(c); doing != "" && !slices.Contains(why, name+doing) {
 				why = append(why, name+doing)
@@ -902,6 +915,8 @@ func (s *Server) closeBlocked(project, caller string) (why []string) {
 	}
 	return why
 }
+
+const waitingOnUser = " is waiting on the user"
 
 // claudeBusy is what r's Claude is doing that closing its tab would cut
 // short, to follow the tab's name, or "".
@@ -914,8 +929,8 @@ func claudeBusy(r store.TabRecord) string {
 	case state == claude.Working:
 		return " is working"
 	case state == claude.NeedsYou:
-		return " is waiting on the user"
-	case state == "" && r.Kind == "claude" && r.Resume == "":
+		return waitingOnUser
+	case r.Claude == nil && r.Kind == "claude" && r.Resume == "":
 		return " is starting"
 	}
 	return ""

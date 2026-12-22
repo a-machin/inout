@@ -417,6 +417,10 @@ func TestMoveTab(t *testing.T) {
 	if got, _ := srv.work.Get(q.ID); got.Main != "" || srv.mainOf(q.ID) != "" {
 		t.Fatalf("SD-700 still has main %q / %q", got.Main, srv.mainOf(q.ID))
 	}
+	// Left with no tabs, SD-700 was archived.
+	if _, fail := opCall(t, srv, "project-restore", ids["harness"], map[string]any{"project": q.ID}); fail != "" {
+		t.Fatal(fail)
+	}
 	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["pmain"], "project": q.ID}); fail != "" {
 		t.Fatal(fail)
 	}

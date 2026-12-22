@@ -258,6 +258,11 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
+		if target.Archived && target.TabsKept && target.ID != r.ProjectID {
+			// It archived itself for being quiet, and its main agent is there.
+			s.bringBackKept(target.ID)
+			target.Archived = false
+		}
 		if target.Archived && target.ID != r.ProjectID {
 			return nil, fmt.Errorf("%s is archived, so nothing is posted to its forum", target.Name)
 		}

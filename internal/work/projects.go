@@ -34,6 +34,9 @@ type Project struct {
 	// tabs are still open, hidden with it, and stay so over a restart. One
 	// archived by hand had them closed.
 	TabsKept bool `json:"tabsKept,omitempty"`
+	// Standing is set on a project the settings have InOut keep (see
+	// SetStanding), so it's known as one when they can't be read.
+	Standing bool `json:"standing,omitempty"`
 	// Repo is the git root A chose for the project, "" until one is stored.
 	Repo string `json:"repo,omitempty"`
 	// LastRepo is the git root the project's tabs were in when it was last
@@ -217,6 +220,35 @@ func (s *Store) Touch(id string, now time.Time) error {
 			p.Active = now.Unix()
 		}
 	})
+}
+
+// SetStanding marks the projects called one of names, ignoring case and
+// spaces at either end, as standing, and no others. With no names it changes
+// nothing: settings that can't be read give none.
+func (s *Store) SetStanding(names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, changed := append([]Project(nil), s.list...), false
+	for i := range s.list {
+		p, standing := &s.list[i], false
+		for _, name := range names {
+			standing = standing || strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(name))
+		}
+		if p.Standing != standing {
+			p.Standing, changed = standing, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := s.save(); err != nil {
+		s.list = old
+		return err
+	}
+	return nil
 }
 
 // StartClocks counts every project that has no recorded activity, as in a

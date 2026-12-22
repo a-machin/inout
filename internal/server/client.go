@@ -1097,6 +1097,7 @@ func (c *client) follow(id string) {
 // a project.
 func (c *client) followTo(r store.TabRecord, still func() bool) {
 	project := r.ProjectID
+	c.srv.bringBackKept(project) // A went to a tab of one that archived itself
 	c.mu.Lock()
 	if !still() {
 		c.mu.Unlock()

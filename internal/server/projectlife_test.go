@@ -113,8 +113,8 @@ func TestWakeRestoresArchivedProject(t *testing.T) {
 }
 
 // Tabs brought back when the server starts are what was seen before: a
-// session that needed A when InOut stopped doesn't bring its archived
-// project back, nor count as activity.
+// session that needed A when InOut stopped doesn't bring a project archived
+// by hand back, nor count as activity.
 func TestRestartDoesNotRestore(t *testing.T) {
 	srv, ts, ids, _, at, p := lifeServer(t, "w")
 	id := ids["w"]
@@ -126,6 +126,7 @@ func TestRestartDoesNotRestore(t *testing.T) {
 	before := storedProject(t, srv, p.ID).Active
 	at.Store(60)
 	srv.seedSeen()
+	srv.restoreMissed()
 	srv.noteActivity(Event{Kind: EventAdded, Tab: id})
 	got := storedProject(t, srv, p.ID)
 	if !got.Archived || got.Active != before {
@@ -298,6 +299,19 @@ func TestAutoArchiveSkips(t *testing.T) {
 			set := srv.tabs.cfg()
 			set.StandingProjects = []settings.StandingProject{{Name: "sd-616"}}
 			srv.tabs.setSettings(set)
+		}},
+		{"blocked on a decision", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			withState(ts, id, "s1", claude.Done)
+			attend(srv, id)
+		}},
+		{"marked standing, settings unread", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
+			withState(ts, id, "s1", claude.Done)
+			if err := srv.work.SetStanding([]string{"sd-616"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := srv.work.SetStanding(nil); err != nil {
+				t.Fatal(err)
+			}
 		}},
 		{"working in a float", func(t *testing.T, srv *Server, ts *Tabs, id string, p work.Project) {
 			withState(ts, id, "s1", claude.Done)
@@ -579,7 +593,7 @@ func TestWakeRestoresProjectWhoseNameIsTaken(t *testing.T) {
 		t.Fatal("restoring it by hand wasn't refused")
 	}
 	withState(ts, ids["w"], "s1", claude.NeedsYou)
-	srv.noteActivity(Event{Kind: EventChanged, Tab: ids["w"]})
+	srv.handle(Event{Kind: EventChanged, Tab: ids["w"]})
 	if q := storedProject(t, srv, p.ID); q.Archived || q.Name != p.Name+" (2)" {
 		t.Fatalf("the project is %+v", q)
 	}
@@ -623,4 +637,138 @@ func TestTabStillComingBackLeavesProjectArchived(t *testing.T) {
 	if !storedProject(t, srv, p.ID).Archived {
 		t.Fatal("it brought its project back")
 	}
+}
+
+// attend has a plugin call for A on tab id.
+func attend(srv *Server, id string) {
+	srv.plugMu.Lock()
+	defer srv.plugMu.Unlock()
+	srv.setAttention(id, "decisions", "blocked on a decision", "")
+}
+
+// archivedItself is lifeServer with session w's project having archived
+// itself while w was done.
+func archivedItself(t *testing.T) (*Server, *Tabs, map[string]string, work.Project) {
+	srv, ts, ids, _, _, p := lifeServer(t, "w", "other")
+	inProject(ts, ids["w"], p.ID, "builder", "main", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	if ok, err := srv.work.ArchiveIfQuiet(p.ID, storedProject(t, srv, p.ID).Active, srv.now()); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	return srv, ts, ids, p
+}
+
+// A Claude brought back after the Mac restarts has no state until it's
+// prompted. It's idle: it holds up neither archiving nor closing.
+func TestResumedClaudeIsIdle(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	ts.update(ids["w"], func(r *store.TabRecord) bool {
+		r.Kind, r.Resume = "claude", ""
+		forgetClaudeProcess(r)
+		return true
+	})
+	if why := srv.closeBlocked(p.ID, ""); len(why) != 0 {
+		t.Fatalf("closing is held up: %v", why)
+	}
+	quietFor(at, 25*time.Hour)
+	if got := srv.autoArchive(srv.now()); len(got) != 1 {
+		t.Fatalf("archived %v, want the project", got)
+	}
+}
+
+// A session blocked on a decision holds up closing its project.
+func TestCloseWaitsForADecision(t *testing.T) {
+	srv, ts, ids, _, _, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	attend(srv, ids["w"])
+	if why := srv.closeBlocked(p.ID, ""); len(why) != 1 || why[0] != "w is waiting on the user" {
+		t.Fatalf("held up by %v", why)
+	}
+}
+
+// A session that woke as the last server stopped brings its project back at
+// the next start.
+func TestStartRestoresProjectWhoseWakeWasMissed(t *testing.T) {
+	srv, ts, ids, p := archivedItself(t)
+	withState(ts, ids["w"], "s1", claude.NeedsYou)
+	srv.seedSeen()
+	srv.restoreMissed()
+	if storedProject(t, srv, p.ID).Archived {
+		t.Fatal("the project stayed archived")
+	}
+}
+
+// A post from another project reaches one that archived itself, and brings
+// it back; one archived by hand still refuses it.
+func TestOutsidePostRestoresProjectThatArchivedItself(t *testing.T) {
+	srv, _, ids, p := archivedItself(t)
+	args := map[string]any{"project": p.ID, "kind": "question", "text": "Is the login route agreed?"}
+	if _, fail := opCall(t, srv, "forum-post", ids["other"], args); fail != "" {
+		t.Fatal(fail)
+	}
+	if storedProject(t, srv, p.ID).Archived {
+		t.Fatal("the project stayed archived")
+	}
+	if err := srv.work.ArchiveAt(p.ID, srv.now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := opCall(t, srv, "forum-post", ids["other"], args); fail != p.Name+" is archived, so nothing is posted to its forum" {
+		t.Fatalf("forum-post failed with %q", fail)
+	}
+}
+
+// Going to a tab of a project that archived itself brings it back.
+func TestGoingToATabRestoresProjectThatArchivedItself(t *testing.T) {
+	srv, _, ids, p := archivedItself(t)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(ids["w"], 80, 24, ids["w"])
+	eventually(t, 10*time.Second, "the project to be back", func() bool { return !storedProject(t, srv, p.ID).Archived })
+}
+
+// A main agent moved to a project whose own can't be reached joins under it,
+// so the project hasn't two once it's back.
+func TestMoveUnderMainAgentOutOfReach(t *testing.T) {
+	srv, ts, ids, _, _, p := lifeServer(t, "m")
+	q, err := srv.work.Create("SD-700", "", srv.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["m"], q.ID, "planner", "main", "")
+	ts.mu.Lock()
+	ts.heldAside["lost"] = store.TabRecord{ID: "lost", Kind: "claude", ProjectID: p.ID, Key: "main"}
+	ts.mu.Unlock()
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["m"], "project": p.ID}); fail != "" {
+		t.Fatal(fail)
+	}
+	if r := ts.Get(ids["m"]).Record; r.Key != "" || r.Parent != "lost" {
+		t.Fatalf("the moved main agent is %+v", r)
+	}
+}
+
+// The real server starts the clock of a project from before clocks were kept.
+func TestRunStartsProjectClocks(t *testing.T) {
+	dir := setup(t)
+	ws, err := loadProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ws.Create("SD-616", "", time.Now().Add(-90*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now().Unix()
+	runServer(t, dir)
+	stored := func() work.Project {
+		ws, err := work.Open(paths.ProjectsFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _ := ws.Get(p.ID)
+		return q
+	}
+	eventually(t, 10*time.Second, "the clock to start", func() bool { return stored().Active >= began })
 }

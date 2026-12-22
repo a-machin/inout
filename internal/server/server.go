@@ -105,6 +105,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}()
 	// The tabs there now and those still to be brought back aren't new.
 	srv.seedSeen()
+	srv.restoreMissed()
 	go srv.readEvents()
 	// Finished projects quiet for a day archive themselves.
 	if err := ws.StartClocks(srv.now()); err != nil {
@@ -458,7 +459,8 @@ type Server struct {
 	// session while holding it) from checking who is a project's main
 	// agent until they have changed it, so two calls at once can't both
 	// act on what the first changes. Never held with another server lock,
-	// but for closingMu, which project-close takes inside it, and
+	// but for closingMu and heldMu, which project-close takes inside it,
+	// s.mu, which sending the windows the tabs takes, and
 	// forumTabMu, which project-grow and project-create take inside it to
 	// open the forum tab (never the other way round).
 	mainMu sync.Mutex

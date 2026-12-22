@@ -116,15 +116,24 @@ func (s *Server) noteActivity(e Event) {
 			_ = s.work.Touch(project, at)
 		}
 	}
-	// A session starting work or needing A, or a tab new to it, brings an
-	// archived project back. (No tab can be moved into an archived one, but
-	// it may be archived as a move into it is made.) One being closed with
-	// its project doesn't, whatever it still does.
-	arrived := e.Kind == EventAdded && !seen || seen && was.project != now.project
-	if here && now.project != "" && !s.isClosing(e.Tab) && (arrived || now.state == claude.Working || now.state == claude.NeedsYou) {
+	// One being closed with its project brings nothing back, whatever it
+	// still does.
+	if !here || now.project == "" || s.isClosing(e.Tab) {
+		return
+	}
+	// A session starting work or needing A, or a tab opened in it, brings an
+	// archived project back.
+	opened := e.Kind == EventAdded && !seen
+	if opened || now.state == claude.Working || now.state == claude.NeedsYou {
 		if err := s.bringBackProject(now.project); err != nil {
 			log.Printf("server: can't bring back %s for tab %s: %v", now.project, e.Tab, err)
 		}
+		return
+	}
+	if was.project != now.project {
+		// No tab can be moved into an archived project, but one may archive
+		// itself as a move into it is made.
+		s.bringBackKept(now.project)
 	}
 }
 
@@ -154,9 +163,38 @@ func (s *Server) restoreWith(id string, restore func(id string, now time.Time) e
 	return nil
 }
 
-// isStanding is whether p is one of the standing projects InOut keeps,
-// known by name, ignoring case and spaces at either end.
+// bringBackKept brings back project id if it archived itself, its tabs
+// kept. One archived by hand is left: its tabs are on their way out.
+func (s *Server) bringBackKept(id string) {
+	if s.work == nil {
+		return
+	}
+	if p, ok := s.work.Get(id); !ok || !p.Archived || !p.TabsKept {
+		return
+	}
+	if err := s.bringBackProject(id); err != nil {
+		log.Printf("server: can't bring back %s: %v", id, err)
+	}
+}
+
+// restoreMissed brings back each project that archived itself and has a
+// session working or needing A as the server starts. All were done when it
+// archived, so one woke as the last server stopped, too late to be noticed.
+func (s *Server) restoreMissed() {
+	for _, r := range s.tabs.allRecords() {
+		if seen := s.seenOf(r); !r.Closing && seen.project != "" && (seen.state == claude.Working || seen.state == claude.NeedsYou) {
+			s.bringBackKept(seen.project)
+		}
+	}
+}
+
+// isStanding is whether p is one of the standing projects InOut keeps: marked
+// as one at a start, or named in the settings since, ignoring case and spaces
+// at either end.
 func (s *Server) isStanding(p work.Project) bool {
+	if p.Standing {
+		return true
+	}
 	for _, sp := range s.tabs.cfg().StandingProjects {
 		if strings.EqualFold(strings.TrimSpace(sp.Name), strings.TrimSpace(p.Name)) {
 			return true
@@ -238,7 +276,8 @@ func (s *Server) runAutoArchive() {
 
 // autoArchive archives every project that is finished and has been quiet
 // for autoArchiveAfter at now, and returns their ids. Finished means it
-// isn't standing, every Claude session in it is done and not flagged, none
+// isn't standing, every Claude session in it is done or idle and not flagged
+// (by itself or a plugin, as for a decision it's blocked on), none
 // is still starting, and no window is in it or shows any of its tabs (its
 // forum included). Quiet means its last activity, and the last output of its
 // tabs with no Claude running (shells and commands), are that long ago.
@@ -266,7 +305,9 @@ func (s *Server) autoArchive(now time.Time) []string {
 		}
 		switch {
 		case r.Claude != nil:
-			if r.Claude.State != claude.Done || r.Claude.Look != "" {
+			// One with no state is idle: brought back after its program had
+			// gone (forgetClaudeProcess), or never given a prompt.
+			if r.Claude.State != claude.Done && r.Claude.State != "" || r.Claude.Look != "" {
 				busy[r.ProjectID] = true
 			}
 		case r.Kind == "claude" && r.Resume == "":
@@ -291,6 +332,10 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if quietKind && r.Claude == nil && tab.LastOutput.After(latest[r.ProjectID]) {
 			latest[r.ProjectID] = tab.LastOutput
 		}
+	}
+	// A session blocked on a decision is done, but waits on A.
+	for tab := range s.calledFor() {
+		busy[projectOf[tab]] = true
 	}
 	for _, c := range s.windows() {
 		busy[c.projectNow()] = true // A is in it, if with nothing open
