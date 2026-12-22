@@ -509,3 +509,11 @@ func TestBlockNameWithoutRepeatedRole(t *testing.T) {
 		t.Errorf("name row %q, want Harness · planner", got)
 	}
 }
+
+// A shell with no program running is waiting at its prompt, not stopped.
+func TestStateLineOfAShell(t *testing.T) {
+	got := stateLine(theme.Default(), sessionFacts{Tab: protocol.TabInfo{Kind: "shell", Name: "zsh"}, Now: sessionNow}).text()
+	if got != "shell at its prompt" {
+		t.Errorf("%q", got)
+	}
+}

@@ -204,6 +204,9 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 			at = clockTime(t.Since, f.Now)
 		}
 		l = styledLine{style(after("✓ finished", at), lipgloss.NewStyle().Foreground(th.Done))}
+	case !t.Running && t.Kind == "shell":
+		// Running is a program in the shell, not the shell itself.
+		l = styledLine{style("shell at its prompt", muted)}
 	case !t.Running:
 		l = styledLine{style("not running", muted)}
 	}
