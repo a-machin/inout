@@ -742,9 +742,9 @@ func lastLines(tm *term.Term, n int) string {
 // spaceOpen is the space-open call: a program in a tab asks for plugin
 // Plugin's space Space to open over the tab. The window opens it, as if A
 // had asked there, so it shows; the server only checks the space is real and
-// that the plugin has it, and asks every window showing the tab. Arg is
-// accepted but nothing uses it: no plugin space takes an argument yet (the
-// decisions overlay opens as it is, not at the decision asked for). The
+// that the plugin has it, and asks every window showing the tab. Arg goes to
+// the plugin with the space/shown that follows, with where the caller is
+// (askedFrom), as a decision's id is only its own within a repository. The
 // notes are a tab now and not a space: asked for as one, the windows go to it.
 func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
@@ -769,13 +769,35 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 	if len(windows) == 0 {
 		return nil, errors.New("no window is showing that tab")
 	}
+	ask := spaceAsk{space: a.Plugin + "/" + a.Space, arg: a.Arg}
+	if a.Arg != "" {
+		ask.project, ask.repo = s.askedFrom(tab)
+	}
 	for _, w := range windows {
 		w.mu.Lock()
-		w.asked = spaceAsk{space: a.Plugin + "/" + a.Space, arg: a.Arg}
+		w.asked = ask
 		w.mu.Unlock()
 		w.send(protocol.Message{Type: protocol.TypeOpenSpace, Tab: tab, Space: a.Space})
 	}
 	return "ok", nil
+}
+
+// askedFrom is where tab is: its project's name and that project's repo, ""
+// for a project with none, or with no project the tab's own repo.
+func (s *Server) askedFrom(tab string) (project, repo string) {
+	r, ok := s.tabs.listedRecord(tab)
+	if !ok {
+		return "", ""
+	}
+	if r.ProjectID == "" {
+		return "", r.Repo
+	}
+	p, err := s.project(r.ProjectID)
+	if err != nil {
+		return "", r.Repo
+	}
+	repo, _, _ = projectRepo(p, s.tabs.List())
+	return p.Name, repo
 }
 
 // escUnused is the esc-unused call: A pressed esc in tab caller and its

@@ -298,7 +298,14 @@ func (s *Server) spaceShown(c *client, id string) {
 	params := map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID}
 	c.mu.Lock()
 	if c.asked.space == r.Space && c.asked.arg != "" {
-		params["arg"], c.asked = c.asked.arg, spaceAsk{}
+		params["arg"] = c.asked.arg
+		if c.asked.project != "" {
+			params["argProject"] = c.asked.project
+		}
+		if c.asked.repo != "" {
+			params["argRepo"] = c.asked.repo
+		}
+		c.asked = spaceAsk{}
 	}
 	c.mu.Unlock()
 	s.host.EventTo(of, "space/shown", params)

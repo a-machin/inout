@@ -29,7 +29,7 @@ const maxQueued = 1000
 // client is one app window connected to the server.
 // spaceAsk is what a program asked a space to be opened at (space-open's
 // arg), held until the window shows it.
-type spaceAsk struct{ space, arg string }
+type spaceAsk struct{ space, arg, project, repo string }
 
 type client struct {
 	asked spaceAsk // under mu
