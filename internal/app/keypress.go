@@ -90,6 +90,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
 		if !ok {
+			if k != "esc" { // esc is how you let go of the prefix
+				m.notice = "Prefix then " + k + " does nothing"
+			}
 			return nil
 		}
 		if a == keys.SendToTab {
