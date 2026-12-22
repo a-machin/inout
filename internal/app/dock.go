@@ -343,6 +343,15 @@ func (m *Model) dockLit() bool {
 // dockKeys reports whether A's keys go to the strip now.
 func (m *Model) dockKeys() bool { return m.shell.float == nil && m.dockLit() }
 
+// stripIn is the strip's tab while A is in it, else "". A float or a page over
+// it closes back to it, so it hasn't been left.
+func (m *Model) stripIn() string {
+	if m.dock.in && m.dockRows() > 0 {
+		return m.dock.tab
+	}
+	return ""
+}
+
 // dockShown is the strip's tab as the window shows it: the inside of its box.
 func (m *Model) dockShown() (protocol.ShownTab, bool) {
 	_, box := m.dockSplit(m.dockOver())
@@ -372,12 +381,12 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	return layers
 }
 
-// dockTitle is what the strip's top border says: its panel's title and how
+// dockTitle is what the strip's top border says: its plugin's name and how
 // many decisions wait on A here, by the session's badge as the bottom bar
 // counts them, and at the right the key that goes in or back.
 func (m *Model) dockTitle() (title, right string) {
 	p, _ := m.dockPanel()
-	title = "◆ " + cleanLine(cmp.Or(p.Title, "Decisions"))
+	title = "◆ " + cleanLine(cmp.Or(p.PluginName, p.Title))
 	if t, ok := m.tabInfo(m.focused); ok {
 		if n := decisionCount(m, []protocol.TabInfo{t}); n > 0 {
 			title += " · " + strconv.Itoa(n) + " waiting"

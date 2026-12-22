@@ -223,6 +223,7 @@ type Model struct {
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
+	sentStrip   string // the strip's tab, when the last show said A is in it
 	sentFrom    string // searchFrom as the last show had it
 	// searchStayed is set as search goes with the screen staying where it is
 	// (searchLeft), until a show says so. After esc the show that goes back does.
@@ -794,7 +795,7 @@ func (m *Model) syncShow() {
 		return
 	}
 	shown, focused := m.shown()
-	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused {
+	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip {
 		return
 	}
 	if len(shown) == 0 && len(m.sentShown) == 1 && m.sentShown[0].Tab == m.focused {
@@ -822,6 +823,7 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
+	m.sentStrip = m.stripIn()
 	m.leftTab, m.toldTab = "", ""
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
 		m.leftTab = m.focused
@@ -839,7 +841,7 @@ func (m *Model) sendShow() {
 		m.moves++
 		asked = m.moves
 	}
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
 	m.inputShow = false
 }
 

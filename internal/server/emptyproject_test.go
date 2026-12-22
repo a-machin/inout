@@ -103,7 +103,7 @@ func TestAWindowInAnEmptyProjectIsOnNoTab(t *testing.T) {
 		t.Fatalf("on %q, shows b1 %v, b1 shown %v, windows on it %d; want none", w.onNow(), w.shows(b1), srv.shownInWindow(b1), len(srv.windowsOn(b1)))
 	}
 	srv.focus.mu.Lock()
-	on := srv.focus.of[w]
+	on := srv.focus.of[focusSeat{c: w}]
 	srv.focus.mu.Unlock()
 	if on != "" {
 		t.Errorf("%q's program still has the focus", on)

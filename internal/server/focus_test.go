@@ -177,3 +177,32 @@ func TestClosedFloatGivesFocusBack(t *testing.T) {
 	w.show(id, 80, 24, id)
 	waitReports(t, ts, id, "^[[I^[[O^[[I")
 }
+
+// The strip under a session is told when A steps into it and out, while the session stays the focused tab.
+func TestStripIsToldOfTheKeys(t *testing.T) {
+	dir := setup(t)
+	srv, ts := pluginServer(t)
+	a, s := newEcho(t, ts, dir, focusEcho), newEcho(t, ts, dir, focusEcho)
+	waitAsked(t, ts, a)
+	waitAsked(t, ts, s)
+	w := pipeClient(t, srv)
+	w.hello()
+	shown := []protocol.ShownTab{{Tab: a, Cols: 80, Rows: 18}, {Tab: s, Cols: 80, Rows: 4}}
+	show := func(strip string, covered bool) {
+		w.send(protocol.Message{Type: protocol.TypeShow, Shown: shown, Focused: a, Strip: strip, Covered: covered})
+	}
+	show("", false)
+	waitReports(t, ts, a, "^[[I")
+	waitReports(t, ts, s, "")
+	show(s, false)
+	waitReports(t, ts, s, "^[[I")
+	waitReports(t, ts, a, "^[[I")
+	show("", false)
+	waitReports(t, ts, s, "^[[I^[[O")
+	show(s, false)
+	waitReports(t, ts, s, "^[[I^[[O^[[I")
+	show(s, true) // a page of the window's own is over both, and goes again
+	waitReports(t, ts, s, "^[[I^[[O^[[I")
+	w.conn.Close()
+	waitReports(t, ts, s, "^[[I^[[O^[[I^[[O")
+}
