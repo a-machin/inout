@@ -54,9 +54,16 @@ var numberWords = wordSet(`zero oh one two three four five six seven eight nine 
 // Words that are names too often to show straight after a word that is
 // followed by a person.
 var (
-	maybeNames   = wordSet(`will may long page said major`)
-	beforePerson = wordSet(`both ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to`)
-	afterCan     = wordSet(`you we i it this that the they`)
+	maybeNames   = wordSet(`will may long page said major mac english`)
+	beforePerson = wordSet(`both ask asked asking tell told telling email emailed message messaged ping pinged call called cc with from for by and or to mr mrs ms dr`)
+	greetings    = wordSet(`hi hey hello thanks`)
+	// "Hi will, " is to someone, "hey will you" isn't.
+	afterWill = wordSet(`you we i it they this that these those the do be not have need try`)
+	afterCan  = wordSet(`you we i it this that the they`)
+	// openers that are also first names, taken for one before a word that says
+	// what someone did. Not "I said" or "it said".
+	nameOpeners = wordSet(`So My Do Hang Even`)
+	afterName   = wordSet(`said says wants`)
 )
 
 // slashed are the only words with a slash in them that are shown: any other
@@ -133,12 +140,15 @@ func excerpt(text string) string {
 	for i, f := range fields {
 		_, cores[i], _ = peel(f)
 	}
-	// near is the word d away from i in lower case, "" past either end.
+	// near is the word before i (d is -1) or after it (1) in lower case, past
+	// any dash or sign on its own, and "" at either end.
 	near := func(i, d int) string {
-		if i+d < 0 || i+d >= len(cores) {
-			return ""
+		for i += d; i >= 0 && i < len(cores); i += d {
+			if cores[i] != "" {
+				return strings.ToLower(cores[i])
+			}
 		}
-		return strings.ToLower(cores[i+d])
+		return ""
 	}
 	numbers := 0
 	for _, c := range cores {
@@ -161,10 +171,10 @@ func excerpt(text string) string {
 		}
 		low := strings.ToLower(core)
 		first, _, _ := strings.Cut(strings.TrimSuffix(low, "'s"), "-")
-		person = maybeNames[first] && (person || beforePerson[near(i, -1)])
+		person = maybeNames[first] && (person || beforePerson[near(i, -1)] || greetings[near(i, -1)] && !afterWill[near(i, 1)])
 		counting := numberWords[first] && (numbers > 2 || numberWords[near(i, -1)] || numberWords[near(i, 1)])
 		// "Can you" is a question, "Can said" is about someone.
-		named := core == "Can" && !afterCan[near(i, 1)]
+		named := core == "Can" && !afterCan[near(i, 1)] || nameOpeners[core] && afterName[near(i, 1)]
 		piece := hidden
 		if !person && !counting && !named && mayShow(core, sentence) {
 			piece = lead + core + trail
