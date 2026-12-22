@@ -37,7 +37,7 @@ func (m *Model) barHints() []Hint {
 	if !ok {
 		return hs
 	}
-	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(t)), 24, "…"), Action: keys.Return}
+	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(t)), 24, "…"), Action: keys.Return, Spare: true}
 	return append([]Hint{back}, hs...)
 }
 
@@ -267,18 +267,29 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 	}
 	w := m.shellLayout().Bar.W
 	room := w // what's left for lead
-	if n := len(hints); n > 0 {
-		keep := hints[n-1:]
-		if fromProgram(hints) {
-			own := slices.DeleteFunc(slices.Clone(hints), func(h Hint) bool { return h.Anywhere })
+	// The way back gives way before anything does (Spare).
+	if firm := slices.DeleteFunc(slices.Clone(hints), func(h Hint) bool { return h.Spare }); len(firm) > 0 {
+		n := len(firm)
+		keep := firm[n-1:]
+		if fromProgram(firm) {
+			own := slices.DeleteFunc(slices.Clone(firm), func(h Hint) bool { return h.Anywhere })
 			keep = own[:1]
 			if len(own) > 1 {
 				keep = []Hint{own[0], own[len(own)-1]}
 			}
 		} else if n > 1 && (m.mode != modeTab || !m.terminalKeys() || m.popover() != nil) {
-			keep = []Hint{hints[0], hints[n-1]}
+			keep = []Hint{firm[0], firm[n-1]}
 		}
 		room = max(w-hintsWidth(keep)-ansi.StringWidth(gap), 0)
+		// The counts stay before all but the way out, where that is what
+		// makes room for them.
+		fits := func(room int) bool {
+			c := m.barCounts(room - ansi.StringWidth(lead) - 2)
+			return c.text == "" || ansi.StringWidth(lead) <= room-ansi.StringWidth(c.text)-2
+		}
+		if out := max(w-firm[len(firm)-1].width()-ansi.StringWidth(gap), 0); !fits(room) && fits(out) {
+			room = out
+		}
 	}
 	counts = m.barCounts(room - ansi.StringWidth(lead) - 2)
 	if n := ansi.StringWidth(counts.text) + 2; counts.text != "" && ansi.StringWidth(lead) <= room-n {

@@ -141,3 +141,21 @@ func TestTheFloatsTitleSaysGlobalOnce(t *testing.T) {
 		t.Fatalf("title %q", title)
 	}
 }
+
+// A short bar keeps InOut's own ◆ and its key, however long the hints are,
+// and the way back goes first.
+func TestAShortBarKeepsTheDecisionCount(t *testing.T) {
+	h := inStrip(t)
+	tabs := slices.Clone(h.m.allTabs)
+	tabs[tabIndex(tabs, "a1")].Decorations = []protocol.Decoration{{Plugin: decisionsPlugin, Slot: "tab.badge", Text: "◆ 1"}}
+	tabs[tabIndex(tabs, "b3")].Name = "release script change report"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: h.m.project})
+	h.m.panelTabs = []protocol.TabInfo{{ID: "dt", Kind: "panel", Hints: []protocol.TabHint{
+		{Key: "j/k", Label: "options"}, {Key: "1-2", Label: "pick"}, {Key: "t", Label: "talk"}, {Key: "esc", Label: "back to Claude"}}}}
+	h.m.reviewFrom = "b3"
+	h.update(windowSize(80, 24))
+	row := ansi.Strip(h.m.stripRow())
+	if !strings.Contains(row, "◆ 1 ^⇧d") || !strings.Contains(row, "esc back to Claude") {
+		t.Fatalf("bar %q", row)
+	}
+}
