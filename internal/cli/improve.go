@@ -29,6 +29,7 @@ var improveCommands = []improveCommand{
 	{"commit", improveCommitUsage, improveCommit},
 	{"diff", improveDiffUsage, improveDiff},
 	{"apply", improveApplyUsage, improveApply},
+	{"digest", improveDigestUsage, improveDigest},
 }
 
 // improveUsage is inout improve's own usage, made from improveCommands.

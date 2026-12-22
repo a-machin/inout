@@ -29,6 +29,7 @@ func TestLoadDefaults(t *testing.T) {
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
 		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", KeyHints: true, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 		Harness: Harness{FreshAfterMinutes: 30}, StandingProjects: []StandingProject{},
+		Improvements: Improvements{Excerpts: true},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -39,6 +40,17 @@ func TestLoadNotifyOff(t *testing.T) {
 	s, err := Load(write(t, `{"notify": false}`))
 	if err != nil || s.Notify {
 		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestLoadImprovementsExcerptsOff(t *testing.T) {
+	s, err := Load(write(t, `{"improvements": {"excerpts": false}}`))
+	if err != nil || s.Improvements.Excerpts {
+		t.Fatalf("%+v %v", s.Improvements, err)
+	}
+	// Another of its settings leaves the default.
+	if s, err = Load(write(t, `{"improvements": {"other": 1}}`)); err != nil || !s.Improvements.Excerpts {
+		t.Fatalf("%+v %v", s.Improvements, err)
 	}
 }
 
