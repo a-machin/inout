@@ -54,6 +54,36 @@ func TestConnectWaitsOutARefusingServer(t *testing.T) {
 	c.Close()
 }
 
+// The old server can also hang up on a hello as it goes, without a word.
+// After a refusal that is waited out too.
+func TestConnectWaitsOutAServerHangingUpAfterRefusing(t *testing.T) {
+	setup(t)
+	ln, err := net.Listen("unix", paths.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for n := 0; ; n++ {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if _, err := protocol.NewDecoder(nc).Next(); err == nil && n == 0 {
+				protocol.NewEncoder(nc).Send(protocol.Message{Type: protocol.TypeError, Text: "this server speaks protocol version 0, not 1"})
+			} else {
+				ln.Close()
+			}
+			nc.Close()
+		}
+	}()
+	c, err := Connect(ctx(t))
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	c.Close()
+}
+
 // A server that keeps refusing is given up on after refusedWait.
 func TestConnectGivesUpOnARefusingServer(t *testing.T) {
 	setup(t)

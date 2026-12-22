@@ -114,6 +114,8 @@ type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	hungUp         bool            // the server asked its program to stop
+	why            string          // why the tab is closing, once something asked for it
+	claudeEnd      *claudeEnd      // how its last Claude ended, until another starts
 	leaving        bool            // a notes tab, told to close: windows aren't sent it (see leaveLocked)
 	closes         int             // how often a notes tab was told to close
 	reloading      bool            // a reload of the tab is going
@@ -205,9 +207,22 @@ type Tabs struct {
 	// projectArchived is the server's answer to whether a project is there
 	// and archived, under mu; nil (no server) takes none as archived.
 	projectArchived func(id string) bool
-	// lostKept is how many tabs Start has put in the tab history because
-	// their programs were lost and reopenTabs is off; under mu.
-	lostKept int
+	// projectClosed is whether it was archived by hand, its tabs closed.
+	projectClosed func(id string) bool
+	// lostKept is how many tabs Start has put in the tab history, and
+	// startedAt when Start began (unix milliseconds); under mu.
+	lostKept  int
+	startedAt int64
+	// record is the permanent record of the tabs in the bar.
+	record *store.TabLog
+	// orphans is the tabs reopened while the tab they were under was still
+	// closed, by id: they go under it again if it's reopened too. Under mu.
+	orphans map[string]orphan
+	// fromHistory is the tabs Reopen opened, by id; under mu.
+	fromHistory map[string]bool
+	// reopening is the tabs being reopened from the permanent record, by
+	// old id; under mu.
+	reopening map[string]bool
 
 	// claudeHome is the folder whose .claude/projects holds Claude Code's
 	// transcripts; "" means $HOME. Tests set it before Start.
@@ -223,16 +238,20 @@ type Tabs struct {
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
 func NewTabs(s settings.Settings) *Tabs {
 	ts := &Tabs{
-		tabs:       map[string]*entry{},
-		pending:    map[string]store.TabRecord{},
-		heldAside:  map[string]store.TabRecord{},
-		returning:  map[string]bool{},
-		floatLocks: map[string]*floatLock{},
-		events:     newEventQueue(),
-		rootOf:     repos.Root,
-		roots:      map[string]string{},
-		finished:   make(chan struct{}),
-		closedTabs: loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
+		tabs:        map[string]*entry{},
+		pending:     map[string]store.TabRecord{},
+		heldAside:   map[string]store.TabRecord{},
+		returning:   map[string]bool{},
+		floatLocks:  map[string]*floatLock{},
+		events:      newEventQueue(),
+		rootOf:      repos.Root,
+		roots:       map[string]string{},
+		finished:    make(chan struct{}),
+		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
+		record:      store.OpenTabLog(paths.TabRecord()),
+		orphans:     map[string]orphan{},
+		reopening:   map[string]bool{},
+		fromHistory: map[string]bool{},
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
 	ts.setSettings(s)
@@ -472,7 +491,7 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
-	if project != "" && live != nil && !live(project) {
+	if project != "" && live != nil && !live(project) || ts.inArchived(project) {
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),
@@ -584,6 +603,17 @@ func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 // included) has it. A restart in that time keeps the tab for the next server;
 // a CloseAll ends its program.
 func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error) {
+	ts.mu.Lock()
+	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
+		rec.ProjectID = a.tab.Record.ProjectID
+	}
+	ts.mu.Unlock()
+	return ts.addIn(rec, after, family)
+}
+
+// addIn is add for a tab whose project is settled: one at the top level stays
+// there, whatever project tab after is in.
+func (ts *Tabs) addIn(rec store.TabRecord, after string, family bool) (*Tab, error) {
 	if !rec.Renamed {
 		rec.Name = filepath.Base(rec.Argv[0])
 	}
@@ -596,9 +626,6 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	rec.Hints, rec.Crumb, rec.Aside = nil, "", "" // a reopened tab's were the old program's
 	if rec.Created == 0 {
 		rec.Created = time.Now().Unix()
-	}
-	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
-		rec.ProjectID = a.tab.Record.ProjectID
 	}
 	if icons := ts.cfg().TabIcons; rec.InBar() && rec.Emoji == "" && icons != "off" {
 		if icons == "symbols" {
@@ -745,13 +772,28 @@ func (ts *Tabs) started(e *entry) {
 // Close hangs up the tab's program, and its float's. The tab goes once the
 // program exits. A notes editor that has only just started is first given
 // time to take what was typed at it (see hangUpNotes).
-func (ts *Tabs) Close(id string) {
+func (ts *Tabs) Close(id string) { ts.CloseFor(id, "") }
+
+// CloseFor is Close, with why for the tab history and the permanent record.
+// The first reason given stands.
+func (ts *Tabs) CloseFor(id, why string) {
 	ts.mu.Lock()
+	var unlisted []string
+	for rid := range ts.returning { // one still coming back is closed by restore
+		if r := ts.pending[rid]; !r.Closing && (rid == id || r.FloatOf == id) {
+			r.Closing, r.ClosingWhy = true, why
+			ts.pending[rid] = r
+			unlisted = append(unlisted, rid)
+		}
+	}
 	var terms []*term.Term
 	notes := map[*entry]*term.Term{}
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
+			if e.why == "" {
+				e.why = why
+			}
 			ts.leaveLocked(e)
 			if e.restart != nil {
 				e.restart.closed = true // A closed it: no restart when it exits
@@ -764,6 +806,12 @@ func (ts *Tabs) Close(id string) {
 		}
 	}
 	ts.mu.Unlock()
+	for _, rid := range unlisted {
+		ts.events.push(Event{EventRemoved, rid})
+	}
+	if len(unlisted) > 0 {
+		ts.markDirty()
+	}
 	for e, tm := range notes {
 		go ts.hangUpNotes(e, tm)
 	}
@@ -795,23 +843,50 @@ func (ts *Tabs) closeOrphanFloats() {
 
 // Rename names the tab. An empty name goes back to naming it after its program.
 func (ts *Tabs) Rename(id, name string) {
-	ts.update(id, func(r *store.TabRecord) bool {
+	rename := func(r *store.TabRecord) bool {
 		r.Name, r.Renamed = name, name != ""
 		return true
-	})
+	}
+	if ts.updateReturning(id, rename) {
+		return
+	}
+	ts.update(id, rename)
+}
+
+// updateReturning is update for a tab still to be brought back, whose
+// pending record restore takes the change from. It reports false when id
+// isn't one.
+func (ts *Tabs) updateReturning(id string, change func(*store.TabRecord) bool) bool {
+	ts.mu.Lock()
+	if !ts.returning[id] {
+		ts.mu.Unlock()
+		return false
+	}
+	r := ts.pending[id]
+	change(&r)
+	ts.pending[id] = r
+	ts.mu.Unlock()
+	ts.events.push(Event{EventChanged, id})
+	ts.markDirty()
+	return true
 }
 
 // Move puts the tab at position to in List's order, counting tabs in the bar
 // (floats and panels are never shown in a row of tabs, so never moved). The
 // listed tabs swap Order values among themselves, so records Start hasn't
-// reached, those held aside, floats and panels keep their places.
+// reached, those held aside, floats and panels keep their places. One still
+// to be brought back is placed among those too, as Listed gives them.
 func (ts *Tabs) Move(id string, to int) {
 	ts.mu.Lock()
-	if e := ts.tabs[id]; e == nil || !e.tab.Record.InBar() {
+	switch e := ts.tabs[id]; {
+	case ts.comingLocked(id) && ts.pending[id].InBar():
+		ts.moveReturningLocked(id, to)
+	case e != nil && e.tab.Record.InBar():
+		ts.moveLocked(id, to)
+	default:
 		ts.mu.Unlock()
 		return
 	}
-	ts.moveLocked(id, to)
 	ts.mu.Unlock()
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()
@@ -824,7 +899,7 @@ func (ts *Tabs) Move(id string, to int) {
 // treeOrder) and goes back under its parent if it returns.
 func (ts *Tabs) MoveToProject(id, project string) []string {
 	ts.mu.Lock()
-	if ts.tabs[id] == nil {
+	if ts.tabs[id] == nil && !ts.comingLocked(id) {
 		ts.mu.Unlock()
 		return nil
 	}
@@ -832,13 +907,25 @@ func (ts *Tabs) MoveToProject(id, project string) []string {
 	for _, e := range ts.tabs {
 		records = append(records, e.tab.Record)
 	}
+	for rid := range ts.returning {
+		if ts.comingLocked(rid) {
+			records = append(records, ts.pending[rid])
+		}
+	}
+	slices.SortFunc(records, byOrder)
 	moving := family(records, id)
 	var moved []string
-	for _, e := range ts.ordered() {
-		if r := &e.tab.Record; moving[r.ID] && r.ProjectID != project {
-			r.ProjectID = project
-			moved = append(moved, r.ID)
+	for _, r := range records {
+		if !moving[r.ID] || r.ProjectID == project {
+			continue
 		}
+		if e := ts.tabs[r.ID]; e != nil {
+			e.tab.Record.ProjectID = project
+		} else {
+			r.ProjectID = project
+			ts.pending[r.ID] = r
+		}
+		moved = append(moved, r.ID)
 	}
 	ts.mu.Unlock()
 	for _, m := range moved {
@@ -973,6 +1060,38 @@ func (ts *Tabs) moveLocked(id string, to int) {
 	}
 }
 
+// moveReturningLocked is Move for a tab in the bar still to be brought back.
+// ts.mu must be held.
+func (ts *Tabs) moveReturningLocked(id string, to int) {
+	var order []store.TabRecord
+	for _, e := range ts.barLocked() {
+		order = append(order, e.tab.Record)
+	}
+	for rid := range ts.returning {
+		if r := ts.pending[rid]; r.InBar() && !r.Closing {
+			order = append(order, r)
+		}
+	}
+	slices.SortFunc(order, byOrder)
+	values := make([]int, len(order))
+	for i, r := range order {
+		values[i] = r.Order
+	}
+	from := slices.IndexFunc(order, func(r store.TabRecord) bool { return r.ID == id })
+	moving := order[from]
+	order = slices.Delete(order, from, from+1)
+	order = slices.Insert(order, min(max(to, 0), len(order)), moving)
+	for i, r := range order {
+		if e := ts.tabs[r.ID]; e != nil {
+			e.tab.Record.Order = values[i]
+		} else {
+			p := ts.pending[r.ID]
+			p.Order = values[i]
+			ts.pending[r.ID] = p
+		}
+	}
+}
+
 // SetLastUser records who last used the tab.
 func (ts *Tabs) SetLastUser(id, user string) {
 	ts.mu.Lock()
@@ -996,7 +1115,8 @@ func (ts *Tabs) Get(id string) *Tab {
 
 // Listed is what a window is sent: every tab, and those still to be brought
 // back after a restart, which have only their Record. Without them a window
-// would take the tab it's on as gone. Panels come back with their plugin.
+// would take the tab it's on as gone. Panels come back with their plugin, and
+// one closed before it was back is left out.
 func (ts *Tabs) Listed() []*Tab {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -1006,7 +1126,9 @@ func (ts *Tabs) Listed() []*Tab {
 		out = append(out, &tab)
 	}
 	for id := range ts.returning {
-		out = append(out, &Tab{Record: ts.pending[id], Returning: true})
+		if ts.comingLocked(id) {
+			out = append(out, &Tab{Record: ts.pending[id], Returning: true})
+		}
 	}
 	slices.SortFunc(out, func(a, b *Tab) int { return byOrder(a.Record, b.Record) })
 	return out
@@ -1019,14 +1141,20 @@ func (ts *Tabs) listedRecord(id string) (store.TabRecord, bool) {
 	if e := ts.tabs[id]; e != nil {
 		return e.tab.Record, true
 	}
-	return ts.pending[id], ts.returning[id]
+	return ts.pending[id], ts.comingLocked(id)
+}
+
+// comingLocked is whether tab id is still to be brought back, and hasn't been
+// closed meanwhile. ts.mu must be held.
+func (ts *Tabs) comingLocked(id string) bool {
+	return ts.returning[id] && !ts.pending[id].Closing
 }
 
 // isReturning reports whether tab id is still to be brought back.
 func (ts *Tabs) isReturning(id string) bool {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
-	return ts.returning[id]
+	return ts.comingLocked(id)
 }
 
 // List returns copies of every tab, by Order.
@@ -1119,12 +1247,26 @@ func (ts *Tabs) CloseAll() {
 	if !ts.beginClosing() {
 		return
 	}
-	for _, tab := range ts.List() {
-		ts.Close(tab.Record.ID)
+	ts.mu.Lock()
+	entries := ts.ordered()
+	ts.mu.Unlock()
+	for _, e := range entries {
+		ts.CloseFor(e.tab.Record.ID, whyQuit)
 	}
 	deadline := time.Now().Add(closeAllWait)
 	for len(ts.List()) > 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
+	}
+	// A tab is unlisted before why it closed is written down.
+	written := time.After(closeAllWait)
+	for _, e := range entries {
+		if ts.Get(e.tab.Record.ID) != nil {
+			continue // its program didn't exit, so the next server has it
+		}
+		select {
+		case <-e.done:
+		case <-written:
+		}
 	}
 	ts.save()
 	ts.events.stop()
@@ -1170,6 +1312,21 @@ func (ts *Tabs) update(id string, change func(*store.TabRecord) bool) {
 	}
 }
 
+// setDraft keeps in tab id's record whether it holds something A typed and
+// didn't send. Windows aren't sent it, so no event goes with it.
+func (ts *Tabs) setDraft(id string, on bool) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	changed := e != nil && e.tab.Record.Draft != on
+	if changed {
+		e.tab.Record.Draft = on
+	}
+	ts.mu.Unlock()
+	if changed {
+		ts.markDirty()
+	}
+}
+
 // watch follows one tab's Term until stop is closed or the tab goes.
 func (ts *Tabs) watch(e *entry) {
 	defer close(e.done)
@@ -1185,12 +1342,12 @@ func (ts *Tabs) watch(e *entry) {
 			ts.outputAt(e, time.Now())
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
-		case <-tm.Exited():
+		case code := <-tm.Exited():
 			if next, ok := ts.restartAfterExit(id); ok {
 				tm = next // a reload ended the program to start it again
 				continue
 			}
-			ts.exited(id)
+			ts.exited(id, exitedWith(code))
 			return
 		case <-tm.Detached():
 			next, ok := ts.reconnect(id, tm)
@@ -1462,17 +1619,21 @@ func (ts *Tabs) repoRoot(dir string) (string, bool) {
 	return root, answered
 }
 
-// exited drops a tab whose program has exited, with its exit file and log.
-func (ts *Tabs) exited(id string) { ts.drop(id, false) }
+// exited drops a tab whose program has exited, as how says, with its exit
+// file and log.
+func (ts *Tabs) exited(id, how string) { ts.drop(id, false, how) }
 
 // drop unlists a tab and deletes its exit file, and its log unless keepLog
 // (a program that failed to start: the log says why, and the next Start
-// prunes it).
-func (ts *Tabs) drop(id string, keepLog bool) {
+// prunes it). how is what became of its program, which is why it closed
+// unless closeReason knows better.
+func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
+	var closed closedTab
 	if e != nil {
-		ts.keepClosedLocked(e, ts.barLocked())
+		closed = closedNow(e, ts.barLocked(), closeReason(e, how))
+		ts.keepClosedLocked(e, closed)
 	}
 	delete(ts.tabs, id)
 	if e != nil {
@@ -1489,6 +1650,7 @@ func (ts *Tabs) drop(id string, keepLog bool) {
 		return
 	}
 	removePinFile(e.tab.Record)
+	ts.recordClosed(closed)
 	ts.dropped(e)
 	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
 		log.Printf("server: claude --resume %s exited straight away; the session may never have been used", e.tab.Record.ClaudeSession)
@@ -1569,15 +1731,15 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)
 		return nil, false
-	case err == errGone: // its program exited while the connection was down
+	case onlyGone(err): // its program exited while the connection was down
 		if next, ok := ts.restartAfterExit(id); ok {
 			return next, true // a reload had ended it, to start it again
 		}
-		ts.exited(id)
+		ts.exited(id, goneHow(err))
 		return nil, false
 	case err != nil:
 		log.Printf("server: tab %s lost its holder and can't be restored: %v", id, err)
-		ts.drop(id, true)
+		ts.drop(id, true, "its holder was lost and it couldn't be started again: "+err.Error())
 		return nil, false
 	}
 	if !ts.swapTerm(id, tm, rec, launched) {
@@ -1600,10 +1762,14 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		r.Argv, r.Modes = rec.Argv, rec.Modes
 		if launched {
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
+			r.Draft = false // what was half typed went with the old program
 		}
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
+		if launched {
+			e.claudeEnd = nil // that was the old program's
+		}
 		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 			e.resumedAt = time.Now()
 		}
@@ -1643,18 +1809,24 @@ func (ts *Tabs) save() {
 	ts.saveMu.Lock()
 	defer ts.saveMu.Unlock()
 	ts.mu.Lock()
-	var recs []store.TabRecord
+	var recs, seen []store.TabRecord // seen is those but new tabs still starting, which may never open
 	for _, e := range ts.tabs {
 		recs = append(recs, e.tab.Record)
-	}
-	for _, r := range ts.pending {
-		recs = append(recs, r)
 	}
 	for _, r := range ts.heldAside {
 		recs = append(recs, r)
 	}
+	seen = slices.Clone(recs)
+	for id, r := range ts.pending {
+		recs = append(recs, r)
+		if ts.returning[id] {
+			seen = append(seen, r)
+		}
+	}
 	ts.mu.Unlock()
 	slices.SortFunc(recs, byOrder)
+	slices.SortFunc(seen, byOrder)
+	ts.record.Saw(forRecord(seen))
 	ts.saves.Add(1)
 	if err := store.Save(paths.Tabs(), recs); err != nil {
 		log.Printf("server: saving tabs: %v", err)

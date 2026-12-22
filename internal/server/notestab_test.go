@@ -11,7 +11,9 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 
+	notesbuiltin "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
@@ -65,7 +67,8 @@ func TestNotesTabPerProject(t *testing.T) {
 	r := beta.Record
 	want := []string{os.Getenv("INOUT_BIN"), "builtin", "notes", "notebook"}
 	if r.Kind != "notes" || r.ProjectID != "beta" || r.Name != "Notes" || !r.InBar() || r.Parent != "" || !slices.Equal(r.Argv, want) ||
-		realDir(r.Cwd) != realDir(paths.ProjectDir("beta")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
+		realDir(r.Cwd) != realDir(paths.ProjectDir("beta")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") ||
+		!slices.Contains(r.Env, "INOUT_NOTES_DIR="+paths.ProjectDir("beta")) {
 		t.Fatalf("notes tab %+v", r)
 	}
 	if again, err := srv.ensureNotesTab("beta"); err != nil || again != r.ID || alpha.Record.ID == r.ID {
@@ -87,7 +90,8 @@ func TestTopLevelHasNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tab := openedNotes(t, srv, "")
-	if r := tab.Record; r.Kind != "notes" || r.ProjectID != "" || realDir(r.Cwd) != realDir(paths.Harness()) {
+	if r := tab.Record; r.Kind != "notes" || r.ProjectID != "" || realDir(r.Cwd) != realDir(paths.Harness()) ||
+		!slices.Contains(r.Env, "INOUT_NOTES_DIR="+paths.Harness()) {
 		t.Fatalf("the top level's notes %+v", r)
 	}
 	w := windowOn(t, srv, tab.Record.ID)
@@ -186,6 +190,26 @@ func TestMovingASessionLeavesTheNotes(t *testing.T) {
 	}
 }
 
+// A project whose last session is moved out goes to the archive, but not
+// while a window shows its notes: they'd close as A types in them.
+func TestMovingTheLastSessionLeavesNotesOnScreen(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1 := shell("b1", "beta")
+	w := windowOn(t, srv, b1)
+	f := readyNotes(t, ts, w, "beta")
+	harness := shell("harness", "")
+	ts.update(harness, func(r *store.TabRecord) bool { r.Role = "harness"; return true })
+	if _, fail := opCall(t, srv, "move-tab", harness, map[string]any{"id": b1, "project": "alpha"}); fail != "" {
+		t.Fatal(fail)
+	}
+	if p, _ := srv.work.Get("beta"); p.Archived {
+		t.Fatal("the project was archived with its notes on screen")
+	}
+	if ts.Get(f.Record.ID) == nil {
+		t.Fatal("the notes closed")
+	}
+}
+
 func TestArchivingSavesTheNotes(t *testing.T) {
 	srv, ts, shell := notesProjects(t)
 	w := windowOn(t, srv, shell("b1", "beta"))
@@ -242,6 +266,7 @@ func oldSpace(t *testing.T, ts *Tabs, owner string) *Tab {
 	t.Helper()
 	rec := asNotes(store.TabRecord{ID: newID(), Cwd: os.TempDir()})
 	rec.Kind, rec.FloatOf = "command", owner
+	rec.Env = slices.DeleteFunc(rec.Env, func(v string) bool { return strings.HasPrefix(v, "INOUT_NOTES_DIR=") }) // they asked for it
 	rec.Env = append(rec.Env, "INOUT_SPACE_OWNER="+owner, "INOUT_SPACE_ID="+notesSpaceID)
 	tab, err := ts.add(rec, "", false)
 	if err != nil {
@@ -411,7 +436,7 @@ func TestSpaceOpenForNotesOpensTheTab(t *testing.T) {
 
 	// A Claude in a shell of Alpha's, over one of Beta's tabs, opens Alpha's.
 	its := floatShell(t, ts, "alpha")
-	w.show(its, 80, 24, b2, its)
+	w.pick(its, 80, 24, b2, its)
 	eventually(t, 5*time.Second, "the window to be in the shell", func() bool { return len(srv.windowsIn(its)) == 1 })
 	if _, errText := opCall(t, srv, "space-open", its, args); errText != "" {
 		t.Fatal(errText)
@@ -467,7 +492,7 @@ func TestWindowGoesToTheNotes(t *testing.T) {
 	if r := ts.Get(notes).Record; r.Kind != "notes" || r.ProjectID != "beta" {
 		t.Fatalf("moved to %+v", r)
 	}
-	w.show(b1, 80, 24, b1)
+	w.pick(b1, 80, 24, b1)
 	eventually(t, 5*time.Second, "the window to be on b1", func() bool { return len(srv.windowsOn(b1)) == 1 })
 	w.send(protocol.Message{Type: protocol.TypeNotes, Project: "beta"})
 	w.focusedOn(notes)
@@ -510,7 +535,7 @@ func TestNotesTabIsTreatedAsTheForumIs(t *testing.T) {
 	if _, err := srv.forumPoster(id, r); err == nil {
 		t.Error("the notes may post to the forum")
 	}
-	if _, err := boardActor(id, r); err == nil {
+	if _, err := boardActor(id, r, r.ProjectID); err == nil {
 		t.Error("the notes may act on the board")
 	}
 	opened, err := ts.NewFromWindow(id, "command", os.TempDir(), "x", []string{"sleep", "60"})
@@ -782,4 +807,28 @@ func TestSpaceOpenLeavesAWindowThatMovedOn(t *testing.T) {
 	leaves.none("being taken to the notes", 300*time.Millisecond, func(m protocol.Message) bool {
 		return m.Type == protocol.TypeScreen && m.Focused == on[0]
 	})
+}
+
+// A tab of the old notes, from before they were the project's, whose nvim has
+// gone as after a restart of the Mac, isn't brought back, as the program it ran
+// isn't in this build. One in the same space whose program is here is, so it's
+// the program and nothing before it that decides.
+func TestOldNoteInNvimIsNotBroughtBack(t *testing.T) {
+	dir := setup(t)
+	plugin.RegisterBuiltin(notesbuiltin.Builtin())
+	t.Cleanup(func() { plugin.ForgetBuiltin("notes") })
+	ts := newTabs(t)
+	Start(ts, []store.TabRecord{
+		{ID: "owner", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh"}},
+		{ID: "oldnote", Kind: "command", Cwd: dir, Argv: []string{inoutBin(), "builtin", "notes", "edit"},
+			Name: "Notes", FloatOf: "owner", Space: "notes/notes.notes", Order: 1},
+		{ID: "stillhere", Kind: "command", Cwd: dir, Argv: []string{"/bin/cat"},
+			Name: "Notes", FloatOf: "owner", Space: "notes/notes.notes", Order: 2},
+	})
+	eventually(t, 10*time.Second, "the old note's tab to go", func() bool { return ts.Get("oldnote") == nil })
+	for _, id := range []string{"owner", "stillhere"} {
+		if ts.Get(id) == nil {
+			t.Fatalf("%s wasn't brought back", id)
+		}
+	}
 }

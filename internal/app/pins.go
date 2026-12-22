@@ -4,6 +4,7 @@ package app
 // copy, kept on the server with the tab, and the list of a tab's pins.
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -60,6 +61,8 @@ func (m *Model) pinCopied() {
 // pinList is the pins list while it shows: the focused tab's pins dropped
 // from the top centre of the tab area, as the notification list is.
 type pinList struct {
+	tab      string // whose pins these are
+	on       string // the highlighted pin's id, "" for the offer to pin
 	sel, top int
 	nav      *keys.Nav
 	prefixed bool            // the prefix was pressed, so the next key may be P
@@ -81,8 +84,9 @@ func (m *Model) openPins() {
 	if m.focused == "" {
 		return
 	}
-	m.pins = &pinList{nav: keys.NewNav(m.set.Vim), gone: map[string]bool{}}
+	m.pins = &pinList{tab: m.focused, nav: keys.NewNav(m.set.Vim), gone: map[string]bool{}}
 	m.mode, m.popupShown = modePins, false
+	m.pinsClamp(m.pinRows())
 }
 
 // closePins takes the list down.
@@ -118,6 +122,27 @@ func (m *Model) pinsClamp(rows []pinRow) {
 	n := m.pinsShown(len(rows))
 	l.top = max(min(l.top, l.sel), l.sel-n+1)
 	l.top = max(min(l.top, len(rows)-n), 0)
+	if l.sel < len(rows) {
+		l.on = rows[l.sel].pin.ID
+	}
+}
+
+// followPins follows what changed under the list: it closes once the window
+// has left its tab, and the highlight stays on its pin as others come and go.
+func (m *Model) followPins() {
+	l := m.pins
+	if l == nil {
+		return
+	}
+	if m.focused != l.tab {
+		m.closePins()
+		return
+	}
+	rows := m.pinRows()
+	if at := slices.IndexFunc(rows, func(r pinRow) bool { return r.pin.ID == l.on }); at >= 0 {
+		l.sel = at
+	}
+	m.pinsClamp(rows)
 }
 
 // pinsShown is how many of n rows show at once: at most about half the
@@ -212,7 +237,7 @@ func (m *Model) pinsDelete(rows []pinRow) {
 	}
 	id := rows[l.sel].pin.ID
 	l.gone[id] = true
-	m.send(protocol.Message{Type: protocol.TypeUnpin, Tab: m.focused, Pin: id})
+	m.send(protocol.Message{Type: protocol.TypeUnpin, Tab: l.tab, Pin: id})
 }
 
 // pinsClick is a click while the list shows: a row opens as Enter would,

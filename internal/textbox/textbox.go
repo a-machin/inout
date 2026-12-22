@@ -82,7 +82,9 @@ func New(o Opts) *Box {
 	ta.DynamicHeight = true
 	ta.MinHeight = 1
 	ta.MaxHeight = o.MaxLines
-	ta.MaxContentHeight = 1000
+	// The rows of text it takes, wrapped. Anything past it is cut without a
+	// word, so it's above the textarea's own limit of 10,000 lines.
+	ta.MaxContentHeight = 100_000
 	ta.CharLimit = 0
 	ta.KeyMap = keymap(o.SingleLine)
 	plain := textarea.StyleState{

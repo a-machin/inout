@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/settings"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // harnessServer is callServer with the builtin roles and
@@ -267,6 +269,114 @@ func TestMoveTabLeavesOtherProjects(t *testing.T) {
 	}
 }
 
+// A main agent moved into a project that has one joins it as an ordinary
+// session under that project's main agent, with its own sessions still
+// under it. The project it left, now empty, is archived.
+func TestMoveMainIntoProjectWithMain(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "a1", "b")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	q, _ := srv.work.Create("SD-700", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["a1"], p.ID, "builder", "1", "one")
+	inProject(ts, ids["b"], q.ID, "planner", "main", "SD-700")
+	ts.update(ids["a1"], func(r *store.TabRecord) bool { r.Parent = ids["a"]; return true })
+	srv.work.SetMain(p.ID, ids["a"])
+	srv.work.SetMain(q.ID, ids["b"])
+	if got, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": q.ID}); fail != "" || got != "moved 2 tabs" {
+		t.Fatalf("move-tab gave %q, %q", got, fail)
+	}
+	a := ts.Get(ids["a"]).Record
+	if a.Key != "" || a.Parent != ids["b"] || a.ProjectID != q.ID {
+		t.Fatalf("the main agent moved in is %+v", a)
+	}
+	if a.OpenedBy == nil || a.OpenedBy.Tab != ids["b"] {
+		t.Fatalf("the main agent moved in was opened by %+v, want the project's main agent", a.OpenedBy)
+	}
+	if c := ts.Get(ids["a1"]).Record; c.Parent != ids["a"] || c.ProjectID != q.ID {
+		t.Fatalf("its session is %+v", c)
+	}
+	if srv.mainOf(q.ID) != ids["b"] {
+		t.Fatalf("SD-700's main agent is %q", srv.mainOf(q.ID))
+	}
+	if got, _ := srv.work.Get(q.ID); got.Main != ids["b"] {
+		t.Fatalf("SD-700 names %q as its main agent", got.Main)
+	}
+	if got, _ := srv.work.Get(p.ID); !got.Archived || got.Main != "" {
+		t.Fatalf("SD-616, left with no tabs, is %+v", got)
+	}
+	if ts.Get(ids["a"]) == nil {
+		t.Fatal("the tab was closed")
+	}
+}
+
+// A tab can't be moved into an archived project: it's restored first.
+func TestMoveIntoArchivedProjectRefused(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a")
+	q, _ := srv.work.Create("SD-700", "", time.Now())
+	if err := srv.work.Archive(q.ID); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"id": ids["a"], "project": q.ID}
+	_, fail := opCall(t, srv, "move-tab", ids["harness"], args)
+	if want := "project " + q.ID + " is archived, so no tab can be moved into it"; fail != want {
+		t.Fatalf("move-tab failed with %q, want %q", fail, want)
+	}
+	if got, _ := srv.work.Get(q.ID); !got.Archived || ts.Get(ids["a"]).Record.ProjectID != "" {
+		t.Fatal("a refused move changed something")
+	}
+	if _, fail := opCall(t, srv, "project-restore", ids["harness"], map[string]any{"project": q.ID}); fail != "" {
+		t.Fatal(fail)
+	}
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], args); fail != "" {
+		t.Fatal(fail)
+	}
+}
+
+// A main agent still coming back after a restart can be moved under another,
+// and a project whose only other tab is still coming back isn't archived.
+func TestMoveCountsTabsStillComingBack(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "bmain")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	q, _ := srv.work.Create("SD-700", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "builder", "1B1", "")
+	inProject(ts, ids["bmain"], q.ID, "planner", "main", "SD-700")
+	ts.mu.Lock()
+	ts.pending["back"] = store.TabRecord{ID: "back", Name: "back", Kind: "claude", ProjectID: p.ID, Key: "main", Order: 1000}
+	ts.returning["back"] = true
+	ts.mu.Unlock()
+	for _, step := range []struct {
+		id       string
+		archived bool
+	}{{ids["a"], false}, {"back", true}} {
+		if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": step.id, "project": q.ID}); fail != "" {
+			t.Fatal(fail)
+		}
+		if got, _ := srv.work.Get(p.ID); got.Archived != step.archived {
+			t.Fatalf("after moving %s, archived is %v", step.id, got.Archived)
+		}
+	}
+	r, _ := ts.listedRecord("back")
+	if r.ProjectID != q.ID || r.Key != "" || r.Parent != ids["bmain"] || r.OpenedBy == nil || r.OpenedBy.Tab != ids["bmain"] {
+		t.Fatalf("the main agent coming back is %+v", r)
+	}
+}
+
+// Moving a session out of a project that still has its main agent leaves
+// that project active.
+func TestMoveLeavesNonEmptyProjectAlone(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "pmain", "s")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["pmain"], p.ID, "planner", "main", "SD-616")
+	inProject(ts, ids["s"], p.ID, "builder", "1", "one")
+	srv.work.SetMain(p.ID, ids["pmain"])
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["s"], "project": ""}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got, _ := srv.work.Get(p.ID); got.Archived {
+		t.Fatal("SD-616 was archived with its main agent still in it")
+	}
+}
+
 // move-tab moves a tab and the tabs under it to a project or the top
 // level.
 func TestMoveTab(t *testing.T) {
@@ -288,8 +398,8 @@ func TestMoveTab(t *testing.T) {
 	if ts.Get(ids["child"]).Record.ProjectID != "" {
 		t.Fatal("the child didn't move to the top level")
 	}
-	// Main agents: one moves only to a project with none, and Project.Main
-	// follows; at the top level it loses key main.
+	// Main agents: one moves into a project with none and becomes its main
+	// agent, Project.Main following; at the top level it loses key main.
 	q, err := srv.work.Create("SD-700", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -298,12 +408,6 @@ func TestMoveTab(t *testing.T) {
 	inProject(ts, ids["qmain"], q.ID, "planner", "main", "SD-700")
 	srv.work.SetMain(p.ID, ids["pmain"])
 	srv.work.SetMain(q.ID, ids["qmain"])
-	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["pmain"], "project": q.ID}); fail != "project sd-700 already has a main agent" {
-		t.Fatalf("moving a main agent onto another failed with %q", fail)
-	}
-	if ts.Get(ids["pmain"]).Record.ProjectID != p.ID {
-		t.Fatal("a refused move moved the main agent")
-	}
 	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["qmain"], "project": ""}); fail != "" {
 		t.Fatal(fail)
 	}
@@ -312,6 +416,10 @@ func TestMoveTab(t *testing.T) {
 	}
 	if got, _ := srv.work.Get(q.ID); got.Main != "" || srv.mainOf(q.ID) != "" {
 		t.Fatalf("SD-700 still has main %q / %q", got.Main, srv.mainOf(q.ID))
+	}
+	// Left with no tabs, SD-700 was archived.
+	if _, fail := opCall(t, srv, "project-restore", ids["harness"], map[string]any{"project": q.ID}); fail != "" {
+		t.Fatal(fail)
 	}
 	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["pmain"], "project": q.ID}); fail != "" {
 		t.Fatal(fail)
@@ -324,7 +432,8 @@ func TestMoveTab(t *testing.T) {
 	}
 	var list []projectSummary
 	opAnswer(t, srv, "projects-list", ids["harness"], nil, &list)
-	if list[0].Main != "" || list[1].Main != ids["pmain"] {
+	// SD-616, left with no tabs, is archived and so listed last.
+	if len(list) != 2 || list[0].ID != q.ID || list[0].Main != ids["pmain"] || list[1].Main != "" || !list[1].Archived {
 		t.Fatalf("projects-list gave %+v", list)
 	}
 
@@ -469,6 +578,151 @@ func TestProjectGrowOnce(t *testing.T) {
 	}
 }
 
+// project-create with project carries on in that project rather than
+// making one: an archived project comes back, the new main agent goes above
+// the one still open there, which becomes its child with key 0, and a
+// planned project's forum opens.
+func TestProjectCreateCarriesOnInProject(t *testing.T) {
+	srv, ts, ids, _, argvFile := harnessServer(t)
+	var made projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"name": "InOut redesign", "shape": "single",
+		"role": "builder", "prompt": "Draw it."}, &made)
+	designer := made.Tab
+	withState(ts, designer, "sess-designer", claude.Done)
+	if err := srv.work.Archive(made.Project); err != nil {
+		t.Fatal(err)
+	}
+	fakeClaudeArgv(t, argvFile)
+	os.Remove(argvFile)
+
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": made.Project, "shape": "planned",
+		"prompt": "Build it."}, &got)
+	if got.Project != made.Project {
+		t.Fatalf("carried on in %q, want %q", got.Project, made.Project)
+	}
+	p, _ := srv.work.Get(made.Project)
+	if p.Archived || p.Name != "InOut redesign" || p.Main != got.Tab {
+		t.Fatalf("project %+v", p)
+	}
+	planner := ts.Get(got.Tab).Record
+	if planner.Role != "planner" || planner.Key != "main" || planner.ProjectID != made.Project || planner.Parent != "" ||
+		planner.Title != "InOut redesign" || planner.Cwd != paths.ProjectDir(made.Project) || srv.mainOf(made.Project) != got.Tab {
+		t.Fatalf("planner %+v, mainOf %q", planner, srv.mainOf(made.Project))
+	}
+	if argv := fakeClaudeArgv(t, argvFile); argv[len(argv)-1] != "Build it." {
+		t.Fatalf("claude got %q", argv)
+	}
+	old := ts.Get(designer).Record
+	if old.Key != "0" || old.Parent != got.Tab || old.ProjectID != made.Project ||
+		old.OpenedBy == nil || old.OpenedBy.Tab != got.Tab {
+		t.Fatalf("the designer %+v", old)
+	}
+	if f := forumTabs(ts, made.Project); len(f) != 1 {
+		t.Fatalf("forum tabs %v", f)
+	}
+	if list := srv.work.List(); len(list) != 1 {
+		t.Fatalf("projects %+v", list)
+	}
+}
+
+// Carrying on in a project whose main agent has closed starts one as for a
+// new project, with no other tabs.
+func TestProjectCreateCarriesOnWithNoMain(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t)
+	p, err := srv.work.Create("SD-616", "SD-616", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "single",
+		"role": "builder", "prompt": "Carry on."}, &got)
+	if got.Project != p.ID {
+		t.Fatalf("carried on in %q", got.Project)
+	}
+	var in []store.TabRecord
+	for _, r := range recordsOf(ts) {
+		if r.ProjectID == p.ID {
+			in = append(in, r)
+		}
+	}
+	if len(in) != 1 || in[0].ID != got.Tab || in[0].Key != "main" || in[0].Role != "builder" || in[0].Title != "SD-616" {
+		t.Fatalf("project's tabs %+v", in)
+	}
+	if q, _ := srv.work.Get(p.ID); q.Main != got.Tab {
+		t.Fatalf("project %+v", q)
+	}
+	if list := srv.work.List(); len(list) != 1 {
+		t.Fatalf("projects %+v", list)
+	}
+}
+
+// When a tab in the project already has key 0, the old main agent goes
+// under the new one with no key, so no two tabs share one.
+func TestProjectCreateCarryOnKeyZeroTaken(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a", "z")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "builder", "main", "SD-616")
+	inProject(ts, ids["z"], p.ID, "builder", "0", "earlier")
+	srv.work.SetMain(p.ID, ids["a"])
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "planned"}, &got)
+	if a := ts.Get(ids["a"]).Record; a.Key != "" || a.Parent != got.Tab {
+		t.Fatalf("the old main agent %+v", a)
+	}
+	if z := ts.Get(ids["z"]).Record; z.Key != "0" {
+		t.Fatalf("the tab with key 0 %+v", z)
+	}
+	if srv.mainOf(p.ID) != got.Tab {
+		t.Fatalf("mainOf %q, want %q", srv.mainOf(p.ID), got.Tab)
+	}
+}
+
+// A tab still being restored counts when looking for a tab with key 0.
+func TestProjectCreateCarryOnKeyZeroPending(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "builder", "main", "SD-616")
+	srv.work.SetMain(p.ID, ids["a"])
+	ts.mu.Lock()
+	ts.pending["zp"] = store.TabRecord{ID: "zp", Kind: "claude", ProjectID: p.ID, Key: "0"}
+	ts.mu.Unlock()
+	var got projectCreated
+	opAnswer(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "planned"}, &got)
+	if a := ts.Get(ids["a"]).Record; a.Key != "" || a.Parent != got.Tab {
+		t.Fatalf("the old main agent %+v", a)
+	}
+}
+
+// A main agent still being restored is the project's main agent: carrying
+// on is refused until it is back, and no tab opens.
+func TestProjectCreateCarryOnMainPending(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t)
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	ts.mu.Lock()
+	ts.pending["mp"] = store.TabRecord{ID: "mp", Kind: "claude", ProjectID: p.ID, Key: "main"}
+	ts.mu.Unlock()
+	before := len(ts.List())
+	_, fail := opCall(t, srv, "project-create", ids["harness"], map[string]any{"project": p.ID, "shape": "planned"})
+	if fail != p.ID+"'s main agent is still coming back; try again shortly" {
+		t.Fatalf("project-create failed with %q", fail)
+	}
+	if n := len(ts.List()); n != before {
+		t.Fatalf("%d tabs, want %d", n, before)
+	}
+}
+
+// Carrying on in a project that doesn't exist fails, naming it.
+func TestProjectCreateUnknownProject(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t)
+	if _, fail := opCall(t, srv, "project-create", ids["harness"], map[string]any{"project": "nope", "shape": "planned"}); fail != `no project "nope"` {
+		t.Fatalf("project-create failed with %q", fail)
+	}
+	if list := srv.work.List(); len(list) != 0 {
+		t.Fatalf("projects %+v", list)
+	}
+}
+
 // recordsOf is every tab's record.
 func recordsOf(ts *Tabs) []store.TabRecord {
 	var out []store.TabRecord
@@ -585,6 +839,10 @@ func TestHarnessToolsRefusedForOthers(t *testing.T) {
 		{"project-grow", ids["main"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
 		{"project-grow", ids["harness"], map[string]any{"brief": "x"}, "only a one-session project's session can grow it"},
 		{"project-grow", ids["othermain"], nil, "project-grow needs a brief"},
+		{"project-restore", ids["main"], map[string]any{"project": p.ID}, "only the harness can restore a project"},
+		{"project-restore", float.Record.ID, map[string]any{"project": p.ID}, "only the harness can restore a project"},
+		{"project-close", ids["builder"], nil, "only the harness or the project's main agent can close a project"},
+		{"project-close", ids["othermain"], map[string]any{"project": p.ID}, "only the harness or the project's main agent can close a project"},
 	} {
 		if _, fail := opCall(t, srv, tc.op, tc.caller, tc.args); fail != tc.fail {
 			t.Errorf("%s from %s failed with %q, want %q", tc.op, tc.caller, fail, tc.fail)
@@ -682,4 +940,338 @@ func TestProjectSetRepo(t *testing.T) {
 	if i := info(p.ID); i.RepoStored {
 		t.Errorf("a refused call stored %q", i.Repo)
 	}
+}
+
+// A standing project is never archived for being empty: its main agent
+// comes back on launch only while it is active.
+func TestMoveLeavesStandingProjectUnarchived(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a")
+	p, _ := srv.work.Create("SD-616", "", time.Now())
+	inProject(ts, ids["a"], p.ID, "planner", "main", "SD-616")
+	srv.work.SetMain(p.ID, ids["a"])
+	set := srv.tabs.cfg()
+	set.StandingProjects = []settings.StandingProject{{Name: "SD-616"}}
+	srv.tabs.setSettings(set)
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["a"], "project": ""}); fail != "" {
+		t.Fatal(fail)
+	}
+	if got, _ := srv.work.Get(p.ID); got.Archived {
+		t.Fatal("the standing project was archived")
+	}
+}
+
+// closingProject is a project made on srv with main agent m, its forum
+// tab open and session s done.
+func closingProject(t *testing.T, srv *Server, ts *Tabs, m, s string) (string, string) {
+	t.Helper()
+	p, err := srv.work.Create("SD-616", "SD-616", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.ProjectDir(p.ID), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, m, p.ID, "planner", "main", "SD-616")
+	withState(ts, m, "s-m", claude.Working)
+	inProject(ts, s, p.ID, "builder", "1B1", "Expired sign-in")
+	withState(ts, s, "s-s", claude.Done)
+	forum, err := srv.ensureForumTab(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.ID, forum
+}
+
+// projectTabs is the ids of project's tabs.
+func projectTabs(ts *Tabs, project string) []string {
+	var out []string
+	for _, tab := range ts.List() {
+		if tab.Record.ProjectID == project {
+			out = append(out, tab.Record.ID)
+		}
+	}
+	return out
+}
+
+// A main agent closes its own project: archived, the forum tab and the
+// session closed, its own tab last.
+func TestProjectCloseByMainAgent(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s")
+	p, forum := closingProject(t, srv, ts, ids["m"], ids["s"])
+	got, fail := opCall(t, srv, "project-close", ids["m"], nil)
+	if fail != "" || got != "closed "+p+": 3 tabs" {
+		t.Fatalf("project-close gave %q, %q", got, fail)
+	}
+	if q, _ := srv.work.Get(p); !q.Archived {
+		t.Fatal("the project wasn't archived")
+	}
+	eventually(t, 10*time.Second, "the project's tabs to close", func() bool { return len(projectTabs(ts, p)) == 0 })
+	if ts.Get(forum) != nil {
+		t.Fatal("the forum tab is still open")
+	}
+	closed := ts.ClosedTabs()
+	if len(closed) < 2 || closed[0].Record.ID != ids["m"] || closed[1].Record.ID != ids["s"] {
+		t.Fatalf("closed tabs %+v, want the main agent's last, after the session's", closed)
+	}
+	if ts.Get(ids["harness"]) == nil {
+		t.Fatal("a tab outside the project closed")
+	}
+}
+
+// Closing refuses while a session is working or waiting on A, naming them
+// in bar order, and changes nothing.
+func TestProjectCloseRefusesWhileWorking(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "a", "b", "s")
+	p, forum := closingProject(t, srv, ts, ids["m"], ids["s"])
+	inProject(ts, ids["a"], p, "builder", "1B2", "")
+	withState(ts, ids["a"], "s-a", claude.Working)
+	inProject(ts, ids["b"], p, "builder", "1B3", "")
+	withState(ts, ids["b"], "s-b", claude.NeedsYou)
+	_, fail := opCall(t, srv, "project-close", ids["m"], map[string]any{"project": p})
+	if want := "can't close " + p + " yet: a is working, b is waiting on the user"; fail != want {
+		t.Fatalf("project-close failed with %q, want %q", fail, want)
+	}
+	if q, _ := srv.work.Get(p); q.Archived {
+		t.Fatal("the project was archived")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := len(projectTabs(ts, p)); n != 5 || ts.Get(forum) == nil {
+		t.Fatalf("%d of the project's tabs left, want 5", n)
+	}
+}
+
+// The harness closes any project by id; a flagged but done session doesn't
+// hold it up.
+func TestProjectCloseByHarness(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	withState(ts, ids["m"], "s-m", claude.Done)
+	if _, fail := opCall(t, srv, "look", ids["s"], map[string]any{"text": "Done, have a look"}); fail != "" {
+		t.Fatal(fail)
+	}
+	if _, fail := opCall(t, srv, "project-close", ids["harness"], nil); fail != "project-close needs a project" {
+		t.Fatalf("project-close with no project failed with %q", fail)
+	}
+	got, fail := opCall(t, srv, "project-close", ids["harness"], map[string]any{"project": p})
+	if fail != "" || got != "closed "+p+": 3 tabs" {
+		t.Fatalf("project-close gave %q, %q", got, fail)
+	}
+	if q, _ := srv.work.Get(p); !q.Archived {
+		t.Fatal("the project wasn't archived")
+	}
+	eventually(t, 10*time.Second, "the project's tabs to close", func() bool { return len(projectTabs(ts, p)) == 0 })
+	if closed := ts.ClosedTabs(); len(closed) < 2 || closed[0].Record.ID != ids["m"] {
+		t.Fatalf("closed tabs %+v, want the main agent's last", closed)
+	}
+	if ts.Get(ids["harness"]) == nil {
+		t.Fatal("the harness closed")
+	}
+}
+
+// Anyone but the harness and the project's own main agent is refused.
+func TestProjectCloseRefusesOthers(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s", "other", "top")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	q, err := srv.work.Create("SD-700", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["other"], q.ID, "builder", "main", "SD-700")
+	inProject(ts, ids["top"], "", "builder", "", "")
+	const refused = "only the harness or the project's main agent can close a project"
+	for _, tc := range []struct {
+		caller string
+		args   map[string]any
+	}{
+		{ids["s"], nil},
+		{ids["s"], map[string]any{"project": p}},
+		{ids["other"], map[string]any{"project": p}},
+		{ids["m"], map[string]any{"project": q.ID}},
+		{ids["top"], map[string]any{"project": p}},
+	} {
+		if _, fail := opCall(t, srv, "project-close", tc.caller, tc.args); fail != refused {
+			t.Errorf("project-close from %s %v failed with %q", tc.caller, tc.args, fail)
+		}
+	}
+	for _, id := range []string{p, q.ID} {
+		if got, _ := srv.work.Get(id); got.Archived {
+			t.Fatalf("project %s was archived", id)
+		}
+	}
+}
+
+// A standing project can be closed on purpose, and the answer says it
+// won't come back on the next launch.
+func TestProjectCloseStanding(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	set := ts.cfg()
+	set.StandingProjects = []settings.StandingProject{{Name: "SD-616"}}
+	ts.setSettings(set)
+	got, fail := opCall(t, srv, "project-close", ids["harness"], map[string]any{"project": p})
+	if fail != "can't close "+p+" yet: m is working" {
+		t.Fatalf("project-close with the main agent working gave %q, %q", got, fail)
+	}
+	withState(ts, ids["m"], "s-m", claude.Done)
+	got, fail = opCall(t, srv, "project-close", ids["harness"], map[string]any{"project": p})
+	if want := "closed " + p + ": 3 tabs (a standing project, so it stays archived on the next launch)"; fail != "" || got != want {
+		t.Fatalf("project-close gave %q, %q, want %q", got, fail, want)
+	}
+	if q, _ := srv.work.Get(p); !q.Archived {
+		t.Fatal("the standing project wasn't archived")
+	}
+}
+
+// A tab whose program is still starting, or that can't be reached, can't be
+// closed, so closing is refused and names it.
+func TestProjectCloseRefusesUnlistedTabs(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	withState(ts, ids["s"], "s-s", claude.Working)
+	ts.mu.Lock()
+	ts.pending["zp"] = store.TabRecord{ID: "zp", Name: "late", Kind: "claude", ProjectID: p, Order: 1000}
+	ts.heldAside["zh"] = store.TabRecord{ID: "zh", Name: "lost", Kind: "claude", ProjectID: p, Order: 1001}
+	ts.mu.Unlock()
+	_, fail := opCall(t, srv, "project-close", ids["m"], nil)
+	want := "can't close " + p + " yet: s is working, late is starting, lost can't be reached, so it can't be closed"
+	if fail != want {
+		t.Fatalf("project-close failed with %q, want %q", fail, want)
+	}
+	if q, _ := srv.work.Get(p); q.Archived {
+		t.Fatal("the project was archived")
+	}
+}
+
+// A Claude that has only just started is busy, and so is one in a float
+// over a project's tab, the caller's own included, under that tab's name.
+func TestProjectCloseRefusesStartingAndFloats(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s", "new")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	inProject(ts, ids["new"], p, "builder", "1B2", "")
+	ts.update(ids["new"], func(r *store.TabRecord) bool { r.Kind, r.Claude, r.Resume = "claude", nil, ""; return true })
+	for owner, state := range map[string]claude.State{"m": claude.Working, "s": claude.NeedsYou} {
+		f := shellOf(t, ts, ids[owner])
+		withState(ts, f, "f-"+owner, state)
+	}
+	_, fail := opCall(t, srv, "project-close", ids["m"], nil)
+	if want := "can't close " + p + " yet: m is working, s is waiting on the user, new is starting"; fail != want {
+		t.Fatalf("project-close failed with %q, want %q", fail, want)
+	}
+	if q, _ := srv.work.Get(p); q.Archived {
+		t.Fatal("the project was archived")
+	}
+}
+
+// The caller's own tab outlives its call, so the answer gets out: here it
+// is the project's only tab, with nothing else to wait for.
+func TestProjectCloseAnswersBeforeCallerGoes(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m")
+	p, err := srv.work.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["m"], p.ID, "planner", "main", "SD-616")
+	if got, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "" || got != "closed "+p.ID+": 1 tabs" {
+		t.Fatalf("project-close gave %q, %q", got, fail)
+	}
+	time.Sleep(answerWait / 2)
+	if ts.Get(ids["m"]) == nil {
+		t.Fatal("the caller's tab went before its answer could reach it")
+	}
+	eventually(t, 10*time.Second, "the caller's tab to close", func() bool { return ts.Get(ids["m"]) == nil })
+}
+
+// A server stopping part-way through a close closes the main agent at
+// once, rather than leave it open in an archived project: both as the tabs
+// are about to be let go of, and when the server's work ends.
+func TestProjectCloseFinishedByStop(t *testing.T) {
+	for name, stop := range map[string]func(*Server){
+		"before the tabs go": (*Server).closeMains,
+		"server done":        (*Server).close,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := setup(t)
+			ts := newTabs(t)
+			srv := newServer(ts, "")
+			if name != "server done" {
+				t.Cleanup(srv.close)
+			}
+			ws, err := work.Open(paths.ProjectsFile())
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv.work = ws
+			p, err := ws.Create("SD-616", "", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := mustNew(t, ts, "shell", dir, "m")
+			inProject(ts, m, p.ID, "planner", "main", "SD-616")
+			// Its holder kills it 3 s after the hangup it ignores.
+			stuck, err := ts.New("command", dir, "stuck", []string{"sh", "-c", "trap '' HUP; echo ready; while :; do sleep 0.1; done"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitScreen(t, stuck, "ready")
+			inProject(ts, stuck.Record.ID, p.ID, "", "", "")
+			if err := srv.archiveProject(p.ID); err != nil {
+				t.Fatal(err)
+			}
+			stop(srv)
+			eventually(t, 10*time.Second, "the main agent to close", func() bool { return ts.Get(m) == nil })
+			if ts.Get(stuck.Record.ID) == nil {
+				t.Fatal("the main agent waited for the stuck tab")
+			}
+		})
+	}
+}
+
+// A tab still coming back after a restart is closed with its project, but
+// not while its Claude was working.
+func TestProjectCloseReachesTabsStillComingBack(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	back := func(state claude.State) {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		ts.pending["back"] = store.TabRecord{ID: "back", Name: "back", Kind: "claude", ProjectID: p, Order: 1000,
+			Claude: &claude.Session{ID: "s-back", State: state}}
+		ts.returning["back"] = true
+	}
+	back(claude.Working)
+	if _, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "can't close "+p+" yet: back is working" {
+		t.Fatalf("project-close failed with %q", fail)
+	}
+	back(claude.Done)
+	if got, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "" || got != "closed "+p+": 4 tabs" {
+		t.Fatalf("project-close gave %q, %q", got, fail)
+	}
+	ts.mu.Lock()
+	closing := ts.pending["back"].Closing
+	ts.mu.Unlock()
+	if !closing {
+		t.Fatal("the tab coming back wasn't told to close")
+	}
+}
+
+// A shell of the project's float closes with it, and holds the closing up
+// while a Claude in it is working.
+func TestProjectCloseTakesFloatShells(t *testing.T) {
+	srv, ts, ids, dir, _ := harnessServer(t, "m", "s")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	sh, err := ts.NewFloatShell(p, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sh.Record.ID
+	ts.Rename(id, "scratch")
+	withState(ts, id, "s-sh", claude.Working)
+	if _, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "can't close "+p+" yet: scratch is working" {
+		t.Fatalf("project-close failed with %q", fail)
+	}
+	withState(ts, id, "s-sh", claude.Done)
+	if got, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "" || got != "closed "+p+": 3 tabs" {
+		t.Fatalf("project-close gave %q, %q", got, fail)
+	}
+	eventually(t, 10*time.Second, "the shell to close", func() bool { return ts.Get(id) == nil })
 }

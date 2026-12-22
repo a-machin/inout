@@ -91,6 +91,15 @@ type TabRecord struct {
 	// are saved because it only sends them when they change, and it runs on
 	// through a server restart.
 	Hints []protocol.TabHint `json:"hints,omitempty"`
+	// Draft is A having typed into the tab's program something not sent yet.
+	// It is saved so a server swap doesn't forget it, and a card or a wake
+	// isn't pasted after it.
+	Draft bool `json:"draft,omitempty"`
+	// Closing is a close asked for while the tab was still to be brought
+	// back after a restart: it is closed as soon as it is.
+	Closing bool `json:"closing,omitempty"`
+	// ClosingWhy is why, for the tab history.
+	ClosingWhy string `json:"closingWhy,omitempty"`
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`

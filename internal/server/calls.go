@@ -58,6 +58,8 @@ type listedTab struct {
 	Notes       string `json:"notes,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	OpenedByMe  bool   `json:"openedByMe"`
+	// RepoHome is the repo's home; only whoami gives it.
+	RepoHome *repoHome `json:"repoHome,omitempty"`
 }
 
 // shellTab is a float's own shell as whoami describes it: a listedTab with no
@@ -121,7 +123,9 @@ func (s *Server) registerMCPCalls() {
 			if tab == nil {
 				return nil, fmt.Errorf("no tab has the id %s", caller)
 			}
-			return shellTab{listedTab: s.describe(tab, from, s.mainOf, time.Now())}, nil
+			l := s.describe(tab, from, s.mainOf, time.Now())
+			l.RepoHome = s.repoHomeOf(from)
+			return shellTab{listedTab: l}, nil
 		}
 		// A tab's float isn't in the bar: it is its tab.
 		own := s.lookTab(caller)
@@ -134,6 +138,7 @@ func (s *Server) registerMCPCalls() {
 						l.State = string(c.State)
 					}
 				}
+				l.RepoHome = s.repoHomeOf(store.TabRecord{ProjectID: l.Project, Repo: l.Repo})
 				return l, nil
 			}
 		}
@@ -195,7 +200,7 @@ func (s *Server) registerMCPCalls() {
 		if a.ID == "" {
 			a.ID = caller // a float is itself, not the tab it floats over
 		}
-		if _, err := s.touch("update-tab", caller, a.ID); err != nil {
+		if err := s.touchListed("update-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
 		if a.Name != nil {
@@ -203,11 +208,14 @@ func (s *Server) registerMCPCalls() {
 		}
 		if a.Group != nil {
 			group := claude.OneLine(*a.Group)
-			s.tabs.update(a.ID, func(r *store.TabRecord) bool {
+			set := func(r *store.TabRecord) bool {
 				changed := r.Group != group
 				r.Group = group
 				return changed
-			})
+			}
+			if !s.tabs.updateReturning(a.ID, set) {
+				s.tabs.update(a.ID, set)
+			}
 		}
 		if a.Position > 0 {
 			s.tabs.Move(a.ID, a.Position-1)
@@ -224,7 +232,7 @@ func (s *Server) registerMCPCalls() {
 		if _, err := s.touch("close-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
-		s.tabs.Close(a.ID)
+		s.tabs.CloseFor(a.ID, s.closedBy(caller))
 		return "ok", nil
 	}
 	s.calls["read-tab"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -254,6 +262,11 @@ func (s *Server) registerMCPCalls() {
 		r, target, err := s.forumTarget("forum-post", caller, a.Project)
 		if err != nil {
 			return nil, err
+		}
+		if target.Archived && target.TabsKept && target.ID != r.ProjectID {
+			// It archived itself for being quiet, and its main agent is there.
+			s.bringBackKept(target.ID)
+			target.Archived = false
 		}
 		if target.Archived && target.ID != r.ProjectID {
 			return nil, fmt.Errorf("%s is archived, so nothing is posted to its forum", target.Name)
@@ -657,6 +670,26 @@ func (s *Server) touch(op, caller, id string) (*Tab, error) {
 		return nil, fmt.Errorf("tab %s %w", s.numberOf(id), err)
 	}
 	return tab, nil
+}
+
+// touchListed is touch for an op that also reaches a tab still to be brought
+// back, which has only its record.
+func (s *Server) touchListed(op, caller, id string) error {
+	from, err := s.callerRecord(op, caller)
+	if err != nil {
+		return err
+	}
+	if id == "" {
+		return errors.New("no tab id given")
+	}
+	r, listed := s.tabs.listedRecord(id)
+	if !listed {
+		return fmt.Errorf("no tab has the id %s", id)
+	}
+	if err := mayTouch(op, from, r, s.mainOf); err != nil {
+		return fmt.Errorf("tab %s %w", s.numberOf(id), err)
+	}
+	return nil
 }
 
 // mainOf is the id of project's main agent tab (Key main), "" when it has

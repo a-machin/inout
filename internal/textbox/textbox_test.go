@@ -242,3 +242,12 @@ func TestClickPutsTheCursor(t *testing.T) {
 		t.Errorf("clicked past the cursor: %q", got)
 	}
 }
+
+func TestLongPasteKeepsItsEnd(t *testing.T) {
+	b := New(Opts{})
+	b.Lines(40)
+	b.Update(tea.PasteMsg{Content: strings.Repeat("line\n", 5000) + "END"})
+	if v := b.Value(); !strings.HasSuffix(v, "END") || strings.Count(v, "\n") != 5000 {
+		t.Fatalf("kept %d line breaks of 5000, ends %q", strings.Count(v, "\n"), v[max(len(v)-10, 0):])
+	}
+}

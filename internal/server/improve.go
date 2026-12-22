@@ -196,7 +196,7 @@ func (s *Server) openImprover(o weekly.Opening) (improve.Session, error) {
 	if !ok {
 		p, err = s.work.Create(weekly.ProjectName, "", s.clock())
 	} else if p.Archived {
-		err = s.work.Restore(p.ID)
+		err = s.bringBackProject(p.ID)
 	}
 	if err != nil {
 		return improve.Session{}, err

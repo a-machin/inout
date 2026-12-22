@@ -106,8 +106,12 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	}
 	s.recordNews(about, news, rec)
-	seen := slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
-	if !set.Notify || seen || len(s.windowsOn(tab)) > 0 {
+	seen := len(s.windowsOn(tab)) > 0 ||
+		slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
+	if news == newsStopped && rec.InBar() && startedAsClaude(rec.Argv) {
+		seen = false // the tab closes with its Claude, so there's nothing left to see
+	}
+	if !set.Notify || seen {
 		return
 	}
 	s.notify(notifyTitle, newsText(rec, news, set.TabIcons != "off"))
@@ -120,6 +124,10 @@ func (ts *Tabs) tell(id string, news claudeNews, rec store.TabRecord) {
 	e := ts.tabs[id]
 	listen := ts.news
 	quiet := ts.closed || e == nil || e.hungUp || listen == nil
+	if !quiet && news == newsStopped && e.claudeEnd != nil {
+		quiet = e.claudeEnd.told
+		e.claudeEnd.told = true
+	}
 	ts.mu.Unlock()
 	if !quiet {
 		listen(id, news, rec)
@@ -128,12 +136,19 @@ func (ts *Tabs) tell(id string, news claudeNews, rec store.TabRecord) {
 
 // dropped tells the listener that tab e's Claude stopped unexpectedly, when
 // the tab went because its program exited (not closed by A, not while every
-// tab is closing) with a Claude in it that A didn't end.
+// tab is closing) with a Claude in it that A didn't end. A Claude whose hook
+// said so first has gone from the record already: claudeEnd says how, and
+// whether tell got to say it before the tab went.
 func (ts *Tabs) dropped(e *entry) {
 	ts.mu.Lock()
 	rec := cloneRecord(e.tab.Record)
 	listen := ts.news
-	quiet := ts.closed || e.hungUp || rec.Claude == nil || listen == nil
+	end := e.claudeEnd
+	stopped := rec.Claude != nil || end != nil && !end.byUser && !end.told
+	quiet := ts.closed || e.hungUp || !stopped || listen == nil
+	if !quiet && end != nil {
+		end.told = true
+	}
 	ts.mu.Unlock()
 	if !quiet {
 		listen(rec.ID, newsStopped, rec)

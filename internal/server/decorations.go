@@ -192,6 +192,9 @@ func (s *Server) registerDecorationMethods() {
 		changed := s.setAttention(p.Tab, c.Plugin, text, markOf(p.Mark))
 		s.plugMu.Unlock()
 		if changed {
+			if r, ok := s.tabs.listedRecord(p.Tab); ok && text != "" {
+				s.bringBackKept(r.ProjectID) // A is needed there
+			}
 			s.resendTabs()
 		}
 		return nil, nil
@@ -486,6 +489,17 @@ func (s *Server) pluginAttention() map[string][]protocol.Attention {
 				out[tab] = append(out[tab], protocol.Attention{Source: id, Text: text, Mark: mark})
 			}
 		}
+	}
+	return out
+}
+
+// calledFor is the tabs a plugin is calling for A on.
+func (s *Server) calledFor() map[string]bool {
+	s.plugMu.Lock()
+	defer s.plugMu.Unlock()
+	out := map[string]bool{}
+	for tab := range s.attention {
+		out[tab] = true
 	}
 	return out
 }

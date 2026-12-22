@@ -100,11 +100,27 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.ensureHarness()
 		}
 		if standingAtStart {
+			// Once every tab is back or found ended: a main agent whose
+			// program ended meanwhile would count as there until then.
+			<-restored
+			if tabs.isClosed() {
+				return // the server stopped first
+			}
 			srv.ensureStanding(tabs.cfg().StandingProjects)
 		}
 	}()
+	// The tabs there now and those still to be brought back aren't new.
+	srv.seedSeen()
+	srv.restoreMissed()
 	go srv.readEvents()
+	// Finished projects quiet for a day archive themselves.
+	if err := ws.StartClocks(srv.now()); err != nil {
+		log.Printf("server: can't start the projects' activity clocks: %v", err)
+	}
+	srv.wg.Add(1)
+	go srv.runAutoArchive()
 	go srv.watchForums()
+	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
@@ -121,6 +137,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Every plugin is told to shut down, and has gone, before the tabs are
 	// let go of: a new server starts them afresh.
 	srv.host.Stop()
+	srv.closeMains()
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
@@ -218,13 +235,20 @@ func listen(socket string) (net.Listener, error) {
 // tabs, upgraded the first time from groups to projects and with any shells
 // that belonged to a tab made their float's (asFloatShells). The shells wait
 // for the upgrade, as until then their owners' projects aren't known. Only a
-// store that can't be read or moved aside stops the start: moving the old
+// store that can't be read or moved aside, or a copy of the old build's files
+// that can't be kept, stops the start: moving the old
 // colours file or the upgrade failing is logged, and both are tried again
 // next start.
 func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
+	copyTabsAtStart(now)
 	// Before anything opens repos.json.
 	if err := paths.MoveOldReposFile(); err != nil {
 		log.Printf("server: couldn't move the old repo colours file to %s, so it's tried again next start: %v", paths.ReposFile(), err)
+	}
+	// Before anything saves over or moves the old build's files.
+	first, err := keepOldState()
+	if err != nil {
+		return nil, nil, err
 	}
 	ws, err := loadProjects()
 	if err != nil {
@@ -234,12 +258,36 @@ func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if first {
+		readOldPosts(ws)
+		if err := os.MkdirAll(paths.StateDir(), 0o700); err != nil {
+			return nil, nil, err
+		}
+		if err := os.WriteFile(redesignMarker(), nil, 0o600); err != nil {
+			return nil, nil, err
+		}
+	}
 	upgraded, err := upgradeOnce(records, ws, now)
 	if err != nil {
 		log.Printf("server: couldn't make the tabs' groups into projects, so it's tried again next start: %v", err)
 		return ws, records, nil
 	}
 	return ws, asFloatShells(upgraded), nil
+}
+
+// moveAside renames the file at path, which can't be read, to
+// "<path>.unreadable", or to ".unreadable.2" and so on so that no earlier one
+// is replaced.
+func moveAside(path string) (string, error) {
+	aside := path + ".unreadable"
+	for n := 2; ; n++ {
+		// Only a file is a copy to keep; renaming onto anything else fails
+		// or replaces nothing of Ash's.
+		if fi, err := os.Lstat(aside); err != nil || !fi.Mode().IsRegular() {
+			return aside, os.Rename(path, aside)
+		}
+		aside = fmt.Sprintf("%s.unreadable.%d", path, n)
+	}
 }
 
 // loadProjects reads the projects store. One that can't be read is moved
@@ -250,8 +298,8 @@ func loadProjects() (*work.Store, error) {
 	if err == nil {
 		return ws, nil
 	}
-	aside := path + ".unreadable"
-	if rerr := os.Rename(path, aside); rerr != nil {
+	aside, rerr := moveAside(path)
+	if rerr != nil {
 		return nil, fmt.Errorf("%v (and couldn't move it aside: %v)", err, rerr)
 	}
 	log.Printf("server: %s can't be read, so it was moved to %s and there are no projects: %v", path, aside, err)
@@ -265,8 +313,8 @@ func loadRecords() ([]store.TabRecord, error) {
 	if err == nil {
 		return records, nil
 	}
-	aside := paths.Tabs() + ".unreadable"
-	if rerr := os.Rename(paths.Tabs(), aside); rerr != nil {
+	aside, rerr := moveAside(paths.Tabs())
+	if rerr != nil {
 		return nil, fmt.Errorf("reading %s: %v (and couldn't move it aside: %v)", paths.Tabs(), err, rerr)
 	}
 	log.Printf("server: %s can't be read, so it was moved to %s and no tabs were brought back: %v", paths.Tabs(), aside, err)
@@ -299,6 +347,9 @@ type Server struct {
 	// nil when this build doesn't update itself.
 	clock func() time.Time
 	upd   *updater
+	// beforeArchive, when a test sets it, runs between autoArchive reading
+	// a project and archiving it.
+	beforeArchive func(id string)
 	// updaterDone is closed when the updater goroutine returns; windowLeft is signalled when a window goes, so a swap
 	// waiting for no windows needn't wait for its next look.
 	updaterDone chan struct{}
@@ -385,9 +436,11 @@ type Server struct {
 	forumState map[string]forumState
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
-	boardMu    sync.Mutex
-	boards     map[string]*board.Board
+	boardMu sync.Mutex
+	boards  map[string]*board.Board
+	// boardRepo (under factsMu too) is the repo each project was last seen in.
 	boardState map[string]boardState
+	boardRepo  map[string]string
 	// held is the cards waiting for each project's main agent to stop,
 	// under heldMu. Memory only: a restart forgets them.
 	heldMu sync.Mutex
@@ -398,19 +451,36 @@ type Server struct {
 	// reasons, to try again on their next post; under forumTabMu.
 	forumTabMu     sync.Mutex
 	forumTabFailed map[string]bool
-	// boardTabMu is the same for a project's board tab (see ensureBoardTab).
+	// boardTabMu is the same for a repo's board tab (see ensureBoardTab).
 	boardTabMu sync.Mutex
+	// boardNotesMu guards boardNotes, nil until first read (changeBoardNotes).
+	boardNotesMu sync.Mutex
+	boardNotes   *boardNotes
 	// wakeState is what is known of each tab for waking it (see
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
-	// mainMu is held by project-grow, move-tab and ensureMain (which also
-	// opens a session while holding it) from checking who is a project's
-	// main agent until they have changed it, so two calls at once can't
-	// both act on what the first changes. Never held with
-	// another server lock, but for forumTabMu, which project-grow takes
-	// inside it to open the forum tab (never the other way round).
+	// lastSeen is each tab's project and Claude state as noteActivity
+	// last saw them, under seenMu.
+	seenMu   sync.Mutex
+	lastSeen map[string]tabSeen
+	// closing is the tabs being closed with their archived project,
+	// until their removal is noted; under closingMu.
+	closingMu sync.Mutex
+	closing   map[string]closingTab
+	// mainMu is held by project-grow, project-create carrying on in a
+	// project, project-close, move-tab and ensureMain (which also opens a
+	// session while holding it) from checking who is a project's main
+	// agent until they have changed it, so two calls at once can't both
+	// act on what the first changes. Never held with another server lock,
+	// but for closingMu and heldMu, which project-close takes inside it,
+	// s.mu, which sending the windows the tabs takes, and
+	// forumTabMu, which project-grow and project-create take inside it to
+	// open the forum tab (never the other way round).
 	mainMu sync.Mutex
+	// homeMu is held while a project is found or made and becomes a repo's
+	// home, so a repo never gets two. mainMu may be taken after it.
+	homeMu sync.Mutex
 	// harnessOpen is held while the harness tab is found and opened or
 	// started fresh, so there is never a second and never two fresh
 	// starts at once. harnessMu guards harnessStarted and harnessShown
@@ -489,6 +559,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		held:           map[string]*heldCards{},
 		boardState:     map[string]boardState{},
 		forumTabFailed: map[string]bool{},
+		closing:        map[string]closingTab{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
@@ -525,6 +596,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
 	tabs.onArchived(s.projectArchived)
+	tabs.onProjectClosed(s.projectClosed)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	tabs.onEnded(s.sideTabEnded)
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
@@ -538,6 +610,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerSessionNotesCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
+	s.registerRepoCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
 	return s
@@ -804,6 +877,9 @@ func (s *Server) handle(e Event) {
 		s.resendTabs()
 		return
 	}
+	// First, so the tab list this event sends shows a project it brought
+	// back.
+	s.noteActivity(e)
 	if e.Kind == EventAdded {
 		// A Claude session opening goes in the history only, not as a toast.
 		if tab := s.tabs.Get(e.Tab); tab != nil && tab.NewSession {
@@ -1109,7 +1185,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info.Attention = append(info.Attention, attention[r.ID]...)
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.boardFacts),
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects)),
 		Topbar: decorations[""]}
 }
 
@@ -1165,7 +1241,7 @@ func lastTabIn(p work.Project, list []*Tab) string {
 // main agent (as mainOf finds it, list being by Order) and how many of its
 // tabs in list have a Claude needing A or lit up purple (flagged A). forum
 // says a project's latest forum post and how many posts it has (nil for no
-// forums); boardCounts says how many cards a project's board has to do and doing
+// forums); boardCounts says how many cards a project's repo has to do and doing
 // (nil for none). Neither may do I/O.
 func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int), boardCounts func(string) (int, int)) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo

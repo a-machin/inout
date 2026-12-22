@@ -298,7 +298,7 @@ func (b *listBlock) Hints(m *Model) []Hint {
 		if t, ok := m.tabInfo(r.Tab); r.Kind == lrSession && ok && kindOf(t, false) != kindShell {
 			hints = append(hints, Hint{Key: "o", Label: "record", Action: keys.Record})
 		}
-		if r.Kind == lrSession {
+		if r.Kind == lrSession && !r.Float {
 			hints = append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
 				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
 		}
@@ -412,6 +412,12 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	rows := b.rows(m)
 	b.sync(m, rows)
 	r, ok := b.row(rows)
+	if ok && r.Float {
+		switch a {
+		case keys.CloseTab, keys.Record, keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
+			return true, nil
+		}
+	}
 	switch a {
 	case keys.CloseTab, keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
 		if b.behind(m) {
@@ -455,6 +461,11 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 			b.startRename(m, r.Tab)
 		}
 		return true, nil
+	case keys.MoveTabEarlier, keys.MoveTabLater:
+		// These move the open session, which the cursor is on only here.
+		if !ok || r.Kind != lrSession {
+			return true, nil
+		}
 	case keys.MoveTab:
 		if ok && r.Kind == lrSession {
 			b.reveal(m, rows)
@@ -537,6 +548,8 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return m.openActivity(keys.Changes)
 	case r.Kind == lrText:
 		return m.OpenScope(GlobalFloat, "")
+	case r.Float:
+		return m.goToWaitingTab(r.Tab)
 	}
 	cmd := b.land(m, rows)
 	m.Focus(BlockTerminal)
@@ -583,9 +596,15 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			b.put(rows, i)
 			return m.goToDecision(rows[i].Tab)
 		}
-		b.pressed = rows[i].Tab
+		if !rows[i].Float { // nothing to drag to another project
+			b.pressed = rows[i].Tab
+		}
 	}
 	b.put(rows, i)
+	// Global float, Changes and a float's shell open as floats.
+	if r := rows[i]; r.Kind == lrText || r.Kind == lrChanges || r.Float {
+		m.unpress()
+	}
 	return b.open(m, rows)
 }
 

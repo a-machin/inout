@@ -91,6 +91,11 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	if err != nil {
 		return work.Post{}, err
 	}
+	if s.work != nil {
+		// A post is activity in its project (a project that has gone has
+		// no clock to keep).
+		_ = s.work.Touch(project, s.now())
+	}
 	if s.refreshForumFacts(project) {
 		s.resendTabs()
 	}
@@ -232,8 +237,12 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 // whether A left something unsent in it, and whether a wake is on its way.
 func (s *Server) wakeFactsOf(tab string) wakeFacts {
 	s.wakeMu.Lock()
-	defer s.wakeMu.Unlock()
-	return s.wakeState[tab]
+	f := s.wakeState[tab]
+	s.wakeMu.Unlock()
+	if t := s.tabs.Get(tab); t != nil {
+		f.Draft = t.Record.Draft // kept there, over a server swap
+	}
+	return f
 }
 
 // setWakeFact changes what wakeFactsOf says about tab.
@@ -277,7 +286,7 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 
 // drafting says whether tab holds something A typed and didn't send.
 func (s *Server) drafting(tab string, on bool) {
-	s.setWakeFact(tab, func(f *wakeFacts) { f.Draft = on })
+	s.tabs.setDraft(tab, on)
 }
 
 // claudeMoved is told of every hook a tab's Claude sends, with its state
@@ -292,10 +301,10 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 	if e.Name != "UserPromptSubmit" && !stateChanged {
 		return
 	}
+	if e.Name == "UserPromptSubmit" {
+		s.drafting(tab, false)
+	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
-		if e.Name == "UserPromptSubmit" {
-			f.Draft = false
-		}
 		if stateChanged && now != claude.Done {
 			f.Starting = false
 		}
@@ -619,7 +628,9 @@ func (s *Server) refreshForumFacts(project string) bool {
 // watchForums checks every infoEvery that each open project's forum file
 // and board file haven't changed under it (it watches boards as well as
 // forums), and sends the windows the tab list when a project's latest post
-// or count, or its to do or doing count, has. It stops with the server.
+// or count, or its to do or doing count, has. It also notes each project's
+// repo for the boards, and sees that a repo has one board tab. It stops with
+// the server.
 func (s *Server) watchForums() {
 	if !s.begin() {
 		return
@@ -640,6 +651,8 @@ func (s *Server) watchForums() {
 		if changed {
 			s.resendTabs()
 		}
+		s.boardRepos(s.projects()) // while the tabs that say are open
+		s.tidyBoardTabs()
 		select {
 		case <-s.done:
 			return

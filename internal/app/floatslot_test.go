@@ -471,3 +471,16 @@ func TestFocusLeftFromFloatDropsItAndFocusesList(t *testing.T) {
 	}
 	wantFocus(t, h, BlockList, "ctrl+shift+h from a float")
 }
+
+// A press outside a panel over a float closes the panel and does no more: the
+// window behind the float underneath never gets it.
+func TestPressOutsideAStackedFloatStopsThere(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs)
+	h.m.OpenScope(GlobalFloat, notesTab)
+	h.m.OpenFloatOver(&testFloat{name: "top"})
+	focus := h.m.shell.focus
+	h.clicked(1, 10) // column 2 or 1, outside both floats
+	if len(h.m.shell.under) != 0 || h.m.openScope() == nil || h.m.shell.focus != focus {
+		t.Fatalf("float %v, focus %v to %v", h.m.OpenFloatNow(), focus, h.m.shell.focus)
+	}
+}

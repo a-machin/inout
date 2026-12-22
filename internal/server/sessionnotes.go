@@ -21,6 +21,10 @@ const maxAgentNotes, agentNoteLength = 5, 160
 // so the agent can't put them back.
 const maxClearedNotes = 20
 
+// maxNotesSent is the longest list looked through at all: finding the repeats
+// takes time that grows with its square, under the lock every tab shares.
+const maxNotesSent = 100
+
 func (s *Server) registerSessionNotesCalls() {
 	s.calls["session-notes"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -69,6 +73,9 @@ func applyAgentNotes(r store.TabRecord, notes []string, at int64) (*store.AgentN
 	cur := currentSession(r)
 	if !r.InBar() || r.Claude == nil && cur == "" {
 		return nil, "", errors.New("only a session with its own row in InOut has notes")
+	}
+	if len(notes) > maxNotesSent {
+		return nil, "", fmt.Errorf("at most %d notes: keep the ones the user most needs; nothing changed", maxAgentNotes)
 	}
 	session, old := cur, r.AgentNotes
 	var cleared []string

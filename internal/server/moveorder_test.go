@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // What's asked for after a move that's still going, and depends on it, comes
@@ -52,7 +53,8 @@ func TestWhatFollowsAMoveWaitsForIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			inProject(ts, a1.Record.ID, "alpha", "planner", "main", "Alpha") // it has a main agent already
+			inProject(ts, a1.Record.ID, "beta", "planner", "main", "Beta two") // two main agents can't move together
+			ts.update(a1.Record.ID, func(r *store.TabRecord) bool { r.Parent = b1; return true })
 		})
 		w.send(protocol.Message{Type: protocol.TypeArchiveProject, ID: "a1", Project: "beta"})
 		goOn()

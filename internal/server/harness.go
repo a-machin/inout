@@ -37,7 +37,7 @@ func (s *Server) ensureHarnessLocked() string {
 	if id := s.tabs.harnessID(); id != "" {
 		return id
 	}
-	dir, err := harnessFolder()
+	dir, err := s.harnessFolder()
 	if err != nil {
 		log.Printf("server: couldn't make the harness's folder: %v", err)
 		return ""
@@ -75,7 +75,8 @@ func (s *Server) ensureHarnessLocked() string {
 // and gives the harness tab's id. A harness that isn't open is opened. One
 // idle for longer than harness.freshAfterMinutes has its Claude ended and a
 // fresh one started in the same tab. A window that shows it now counts as
-// A being with it, so it is never started fresh while it is in view.
+// A being with it, so it is never started fresh while it is in view, nor while
+// it has something A typed and didn't send.
 func (s *Server) openHarness(window string, now time.Time) string {
 	s.harnessOpen.Lock()
 	defer s.harnessOpen.Unlock()
@@ -92,7 +93,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 	}
 	idle := now.Sub(s.harnessIdleSince(tab.Record))
 	fresh := time.Duration(s.tabs.cfg().Harness.FreshAfterMinutes) * time.Minute
-	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && idle >= fresh {
+	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && !s.wakeFactsOf(id).Draft && idle >= fresh {
 		if err := s.freshHarness(id); err != nil {
 			log.Printf("server: couldn't start the harness fresh: %v", err)
 		}
@@ -153,7 +154,7 @@ func (s *Server) harnessLeft(ids []string, base string) {
 // harnessPrompt. The role is read before the tab's lock is taken: reading
 // it can mean asking claude for its plugins.
 func (s *Server) freshHarness(id string) error {
-	dir, err := harnessFolder()
+	dir, err := s.harnessFolder()
 	if err != nil {
 		return err
 	}
@@ -195,8 +196,8 @@ func harnessArgv() (roles.Role, []string, error) {
 }
 
 // harnessFolder makes the harness's folder, with an empty memory.md when it
-// has none, and gives its path.
-func harnessFolder() (string, error) {
+// has none, tidies the memory.md that is there, and gives its path.
+func (s *Server) harnessFolder() (string, error) {
 	dir := paths.Harness()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -204,6 +205,9 @@ func harnessFolder() (string, error) {
 	f, err := os.OpenFile(filepath.Join(dir, "memory.md"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	switch {
 	case errors.Is(err, os.ErrExist):
+		if err := tidyMemoryIn(dir, s.clock(), s.projectOver); err != nil {
+			log.Printf("server: couldn't tidy the harness's memory: %v", err)
+		}
 		return dir, nil
 	case err != nil:
 		return "", err

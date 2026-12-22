@@ -51,8 +51,8 @@ func loadKept[T any](path, what string, kept int) *keptList[T] {
 	}
 	if err != nil {
 		l.entries = nil
-		aside := path + ".unreadable"
-		if rerr := os.Rename(path, aside); rerr != nil {
+		aside, rerr := moveAside(path)
+		if rerr != nil {
 			l.closed = true
 			log.Printf("server: the %s can't be read (%v) or moved aside (%v), so new entries aren't saved", what, err, rerr)
 			return l
@@ -80,6 +80,17 @@ func (l *keptList[T]) insert(i int, e T) {
 	next := slices.Insert(slices.Clone(l.entries), i, e)
 	l.entries = next[:min(len(next), l.kept)]
 	l.changedLocked()
+}
+
+// remove takes off every entry match says yes to.
+func (l *keptList[T]) remove(match func(e T) bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	next := slices.DeleteFunc(slices.Clone(l.entries), match)
+	if len(next) != len(l.entries) {
+		l.entries = next
+		l.changedLocked()
+	}
 }
 
 // loan is an entry taken off the list while something is done with it.
