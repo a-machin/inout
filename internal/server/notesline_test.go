@@ -19,7 +19,15 @@ func notesOver(t *testing.T, srv *Server, w *testClient, under, notes string) {
 	t.Helper()
 	w.send(protocol.Message{Type: protocol.TypeShow, Focused: notes, Input: true,
 		Shown: []protocol.ShownTab{{Tab: under, Cols: 120, Rows: 40}, {Tab: notes, Cols: 90, Rows: 30}}})
-	eventually(t, 5*time.Second, "the notes to show", func() bool { l := srv.lastUsed(); return l != nil && l.focusedNow() == notes })
+	eventually(t, busy, "the notes to show over the tab", func() bool {
+		l := srv.lastUsed()
+		if l == nil {
+			return false
+		}
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.focused == notes && l.base == under
+	})
 }
 
 // The real editor: ctrl+enter puts the line in the session's prompt without
