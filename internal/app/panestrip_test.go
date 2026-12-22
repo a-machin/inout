@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -250,5 +251,131 @@ func TestPanesAreToldApartWithoutFrames(t *testing.T) {
 			t.Fatal("a pane is framed with the keys in a column")
 		}
 		between("a column has the keys")
+	}
+}
+
+// a1's strip had the keys as help opened over it, and a1 closes. Whatever the
+// next session's strip says, its program doesn't have the keys.
+func TestAPaneClosingUnderAFloatLeavesTheStrip(t *testing.T) {
+	h, other := stripSplit(t, layout.SideRight)
+	if !h.m.dockEnter() {
+		t.Fatal("not in the strip")
+	}
+	h.m.openHelp()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: projectIn(other),
+		Tabs: slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "a1" })})
+	if s := h.srv.last(t, protocol.TypeShow); h.m.focused != other || s.Strip != "" {
+		t.Fatalf("on %s, and the show has the strip as %q", h.m.focused, s.Strip)
+	}
+	h.press("esc")
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: other})
+	h.m.stoppedAt = time.Time{}
+	h.srv.take()
+	h.press("y")
+	h.wantSent("typing after it", "key:"+other)
+}
+
+// Open or closed a strip of one row is the same size, but copy mode still ends.
+func TestSteppingIntoAStripOfOneRowEndsCopyMode(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 1, Focused: "a1"})
+	h.server(paneScreen("a1"))
+	h.press("ctrl+b", "[")
+	if h.m.mode != modeCopy {
+		t.Fatal("not in copy mode")
+	}
+	r, _ := h.m.dockArea()
+	h.clicked(r.X+2, r.Y)
+	if h.m.mode != modeTab || !h.m.dock.in {
+		t.Fatalf("mode %v, in the strip %v", h.m.mode, h.m.dock.in)
+	}
+}
+
+// Going to an empty project from a split with a strip sends no show, as it
+// doesn't from one session: the server knows.
+func TestAnEmptyProjectFromASplitWithAStrip(t *testing.T) {
+	h, _ := stripSplit(t, layout.SideRight)
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pc", Tabs: listTabs})
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeShow {
+			t.Fatalf("sent %+v", m.Shown)
+		}
+	}
+	if !h.m.nothingOpen() {
+		t.Fatal("something is open")
+	}
+}
+
+// An empty strip's program gets nothing from the mouse.
+func TestAnEmptyStripTakesNoMouse(t *testing.T) {
+	h, other := stripSplit(t, layout.SideRight)
+	h.m.SelectTab(other)
+	m := paneScreen("dt")
+	m.WantsMouse, m.WantsWheel, m.WantsMotion = true, true, true
+	h.server(m)
+	h.srv.take()
+	r, _ := h.m.dockArea()
+	h.clicked(r.X+2, r.Y)
+	h.update(tea.MouseWheelMsg{X: r.X + 2, Y: r.Y, Button: tea.MouseWheelUp})
+	h.point(r.X+3, r.Y)
+	h.wantSent("a click, a notch and a move over it")
+}
+
+// The pointer's moves go to the pane with the keys alone, and one the keys
+// leave is told the pointer has gone, or what it lit would stay lit.
+func TestPointerMovesReachOnlyThePaneWithTheKeys(t *testing.T) {
+	h := splitWindow(t)
+	for _, tab := range []string{"a", "b"} {
+		m := paneScreen(tab)
+		m.WantsMouse, m.WantsMotion = true, true
+		h.server(m)
+	}
+	h.srv.take()
+	h.point(rightPane.X+5, 8)
+	h.wantSent("a move over b")
+	h.point(leftPane.X+5, 8)
+	h.wantSent("a move over a", "mouse:a")
+	h.press("ctrl+shift+l")
+	sent := h.srv.take()
+	i := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeMouse })
+	if i < 0 || sent[i].Tab != "a" || sent[i].Mouse.X != -1 {
+		t.Fatalf("a wasn't told the pointer had gone: %q", sentIn(sent))
+	}
+}
+
+// The strip's program exits and is started again: the panes stay.
+func TestTheSplitStaysAsTheStripRestarts(t *testing.T) {
+	h := dockWindow(t)
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 2*layout.PaneMinH + 2})
+	if why := h.m.SplitBeside(h.otherTab("a1"), "a1", layout.SideDown); why != noPaneRoom {
+		t.Fatalf("said %q", why)
+	}
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
+	if h.m.dock.tab != "" {
+		t.Fatal("the strip is still there")
+	}
+	if why := h.m.SplitBeside(h.otherTab("a1"), "a1", layout.SideDown); why != noPaneRoom {
+		t.Fatalf("while it restarts: said %q", why)
+	}
+}
+
+// With the top bar on, the panes start under it and a click lands in its cell.
+func TestPanesUnderTheTopBar(t *testing.T) {
+	s := testSettings(t)
+	s.TopBar = true
+	h := start(t, s, 200, 50, threeTabs)
+	for _, tab := range []string{"a", "b", "c"} {
+		h.server(paneScreen(tab))
+	}
+	h.m.SplitBeside("b", "a", layout.SideRight)
+	r := h.m.paneRect("b")
+	if a := h.m.paneRect("a"); a.Y != 1 || r.Y != 1 || r.H != a.H || a.Y+a.H != h.m.shellLayout().Bar.Y {
+		t.Fatalf("a at %v and b at %v", a, r)
+	}
+	h.takesMouse("a", "b")
+	h.update(click(r.X+1+5, r.Y+1+7))
+	if m := h.srv.last(t, protocol.TypeMouse); m.Tab != "b" || m.Mouse.X != 5 || m.Mouse.Y != 7 {
+		t.Fatalf("%s was told %+v", m.Tab, *m.Mouse)
 	}
 }

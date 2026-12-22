@@ -364,7 +364,7 @@ func (m *Model) dockKeys() bool { return m.shell.float == nil && m.dockLit() }
 // stripIn is the strip's tab while A is in it, else "". A float or a page over
 // it closes back to it, so it hasn't been left.
 func (m *Model) stripIn() string {
-	if m.dock.in && m.dockRows() > 0 {
+	if m.dock.in && m.dockHas() && m.dockRows() > 0 {
 		return m.dock.tab
 	}
 	return ""
@@ -471,7 +471,7 @@ func (m *Model) dockWheel(msg tea.MouseWheelMsg) bool {
 	area, _ := m.dockArea()
 	s := m.screens[m.dock.tab]
 	up := msg.Button == tea.MouseWheelUp
-	if s != nil && s.wantsWheel && m.dockLines() != nil && within(area, msg.X, msg.Y) && (up || msg.Button == tea.MouseWheelDown) {
+	if s != nil && s.wantsWheel && m.dockHas() && m.dockLines() != nil && within(area, msg.X, msg.Y) && (up || msg.Button == tea.MouseWheelDown) {
 		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: m.dock.tab, Up: up, X: msg.X - area.X, Y: msg.Y - area.Y, Mod: int(msg.Mod)})
 	}
 	return true

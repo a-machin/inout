@@ -804,7 +804,7 @@ func (m *Model) syncShow() {
 	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip {
 		return
 	}
-	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && (len(m.sentShown) == 1 || m.sentShown[1].Pane) {
+	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && (len(m.sentShown) == 1 || m.sentSplit()) {
 		// The window has just gone to an empty project, or is about to. The
 		// server knows, and a show now would undo a move of its own already
 		// on the way. Nothing stays open when someone else opens a tab there.
@@ -818,7 +818,7 @@ func (m *Model) syncShow() {
 	}
 	// The program redraws at the new size, so a frozen or scrolled view is out
 	// of date. One that only has other panes beside it now isn't.
-	if focused != m.sentFocused || !slices.Equal(notPanes(shown), notPanes(m.sentShown)) {
+	if focused != m.sentFocused || m.stripIn() != m.sentStrip || !slices.Equal(notPanes(shown), notPanes(m.sentShown)) {
 		m.leaveCopy()
 	}
 	m.sendShow()
@@ -934,6 +934,9 @@ func (m *Model) setFocus(id string) {
 		return
 	}
 	m.focused = id
+	if p := m.overProg; p != nil && p.tab != id && slices.ContainsFunc(m.otherPanes(), func(o layout.Pane) bool { return o.Tab == p.tab }) {
+		m.leaveProgram() // it stays on screen, with what the pointer lit
+	}
 	m.dockOut() // a strip belongs to the session it was entered from
 	m.settled()
 	m.movedUnder(id)     // without going back to the tab under them
@@ -957,6 +960,7 @@ func (m *Model) fallTo(id string) {
 		return
 	}
 	m.focused, m.fellAway = id, ""
+	m.dock.in = false // a strip belongs to the session it was entered from
 	if m.projectOf(id) != m.project {
 		m.fellAway = id
 	}

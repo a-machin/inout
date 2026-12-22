@@ -325,7 +325,7 @@ func (m *Model) keysGone(was keysAt) {
 		return
 	}
 	if was.copying && m.mode == modeTab && !gone && m.focused == was.focused && m.shell.float == was.in {
-		stop("Copying stopped: the session changed size") // its keys would be the program's
+		stop("Copying stopped: the session has redrawn") // its keys would be the program's
 		return
 	}
 	if b := was.box.box; b != nil && b == m.textBoxNow().box || b == nil && !was.program {

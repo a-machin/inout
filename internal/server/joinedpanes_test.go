@@ -25,7 +25,7 @@ func joinSplit(t *testing.T) (j *joined, other string) {
 		}
 		return nil
 	})
-	j.wantSizes("split", map[string][2]int{"a2": {63, 47}, "b1": {64, 47}})
+	j.wantSizes("split", map[string][2]int{"a2": {63, 46}, "b1": {64, 46}})
 	return j, other
 }
 
@@ -52,7 +52,7 @@ func TestMovingBetweenPanesOfTwoProjects(t *testing.T) {
 	} {
 		j.give(tea.KeyPressMsg{Code: s.key, Mod: tea.ModCtrl | tea.ModShift})
 		j.wantOnBoth(s.want)
-		j.wantSizes("after a move", map[string][2]int{"a2": {63, 47}, "b1": {64, 47}})
+		j.wantSizes("after a move", map[string][2]int{"a2": {63, 46}, "b1": {64, 46}})
 	}
 }
 
@@ -60,7 +60,7 @@ func TestGotoAPaneOfTheSplit(t *testing.T) {
 	j, _ := joinSplit(t)
 	j.goTo(j.ids["b1"])
 	j.wantOnBoth(standing{tab: j.ids["b1"], project: "pb"})
-	j.wantSizes("after a goto", map[string][2]int{"a2": {63, 47}, "b1": {64, 47}})
+	j.wantSizes("after a goto", map[string][2]int{"a2": {63, 46}, "b1": {64, 46}})
 }
 
 // The window and the server each pick what's next, and pick the same: the other
@@ -69,7 +69,7 @@ func TestThePaneWithTheKeysClosesOnBothSides(t *testing.T) {
 	j, other := joinSplit(t)
 	j.ts.Close(j.ids["a2"])
 	j.wantOnBoth(standing{tab: j.ids["b1"], project: "pb"})
-	j.wantSizes("alone", map[string][2]int{"b1": {129, 47}})
+	j.wantSizes("alone", map[string][2]int{"b1": {129, 46}})
 	if j.srv.shownInWindow(other) {
 		t.Error("a tab that's in no split is on screen")
 	}
@@ -83,7 +83,7 @@ func TestAPaneShownInASecondWindow(t *testing.T) {
 	c := pipeClient(t, j.srv)
 	c.hello()
 	c.pick(b1, 150, 60, b1)
-	j.wantSizes("in the second window", map[string][2]int{"b1": {150, 60}, "a2": {63, 47}})
+	j.wantSizes("in the second window", map[string][2]int{"b1": {150, 60}, "a2": {63, 46}})
 	j.settle(100 * time.Millisecond)
 	for y, l := range strings.Split(j.drawn(), "\n") {
 		if w := ansi.StringWidth(l); w > 200 {
@@ -91,6 +91,6 @@ func TestAPaneShownInASecondWindow(t *testing.T) {
 		}
 	}
 	j.give(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl | tea.ModShift})
-	j.wantSizes("back in the split", map[string][2]int{"b1": {64, 47}, "a2": {63, 47}})
+	j.wantSizes("back in the split", map[string][2]int{"b1": {64, 46}, "a2": {63, 46}})
 	c.took() // still being served
 }

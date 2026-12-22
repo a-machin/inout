@@ -23,7 +23,7 @@ func TestGotoAPaneKeepsItsSize(t *testing.T) {
 	c.showPanes(ids["b1"], ids["a2"])
 	window(srv).goTo(ids["a2"])
 	c.focusedOn(ids["a2"])
-	wantOn(t, srv, "after a goto to the other pane", ids["a2"], 40, 10, "sd-616")
+	wantOn(t, srv, "after a goto to the other pane", ids["a2"], 40, 10, "ab-616")
 }
 
 func TestGotoOutsideThePanesTakesTheSizeOfTheOneWithTheKeys(t *testing.T) {
@@ -31,7 +31,7 @@ func TestGotoOutsideThePanesTakesTheSizeOfTheOneWithTheKeys(t *testing.T) {
 	c.showPanes(ids["b1"], ids["a2"])
 	window(srv).goTo(ids["b2"])
 	c.focusedOn(ids["b2"])
-	wantOn(t, srv, "after a goto outside", ids["b2"], 60, 20, "sd-700")
+	wantOn(t, srv, "after a goto outside", ids["b2"], 60, 20, "ab-700")
 }
 
 // b2 is the next of its project, and where the window would go with no panes.
@@ -40,8 +40,8 @@ func TestClosingThePaneWithTheKeysGoesToTheNextPane(t *testing.T) {
 	c.showPanes(ids["b1"], ids["a2"], ids["top"])
 	ts.Close(ids["b1"])
 	c.focusedOn(ids["a2"])
-	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "sd-616" })
-	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "sd-616")
+	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-616" })
+	wantOn(t, srv, "after its tab closed", ids["a2"], 40, 10, "ab-616")
 }
 
 func TestClosingAPanePassesOverOneThatHasGone(t *testing.T) {
@@ -119,4 +119,14 @@ func TestClosingATabAfterAGotoOutOfTheSplit(t *testing.T) {
 	c.focusedOn(ids["b2"])
 	ts.Close(ids["b2"])
 	c.focusedOn(ids["b1"])
+}
+
+// A goto to a pane which closes at once: the one Ash was on is still on screen.
+func TestClosingAPaneJustAfterAGotoToIt(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.showPanes(ids["a2"], ids["b1"])
+	window(srv).goTo(ids["b1"])
+	c.focusedOn(ids["b1"])
+	ts.Close(ids["b1"])
+	c.focusedOn(ids["a2"])
 }

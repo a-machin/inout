@@ -1061,10 +1061,15 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 	}
 	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
 	n.asked = c.took + 1
-	c.focused, c.base = id, id
-	if !slices.Contains(c.panes, id) {
-		c.panes = nil // out of the split, until the window says what it shows
+	// Until the window says what it shows, the one it was on is a pane in place
+	// of the one it goes to, and out of the split there are none.
+	if i := slices.Index(c.panes, id); i < 0 || c.base == "" {
+		c.panes = nil
+	} else if c.base != id {
+		c.panes = slices.Clone(c.panes)
+		c.panes[i] = c.base
 	}
+	c.focused, c.base = id, id
 	return n
 }
 

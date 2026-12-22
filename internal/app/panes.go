@@ -54,8 +54,15 @@ func (m *Model) splitArea() Rect {
 	return area
 }
 
+// splitFits is whether split has room, with the strip's box under it. While the
+// strip's program is being started again its room is still counted, or a split
+// would come and go with it.
 func (m *Model) splitFits(split layout.Panes) bool {
-	_, fits := split.Rects(m.splitArea())
+	area := m.splitArea()
+	if _, ok := m.dockPanel(); ok && m.dock.tab == "" && !m.dock.hidden && m.framed() {
+		area.H -= 1 + 2
+	}
+	_, fits := split.Rects(area)
 	return fits
 }
 
@@ -162,6 +169,19 @@ func (m *Model) nextPane(gone string) string {
 // notPanes is shown without the panes that haven't the keys.
 func notPanes(shown []protocol.ShownTab) []protocol.ShownTab {
 	return slices.DeleteFunc(slices.Clone(shown), func(s protocol.ShownTab) bool { return s.Pane })
+}
+
+// sentSplit reports whether the last show had panes beside the tab with the
+// keys, and nothing over them: no float, just the strip under them perhaps.
+func (m *Model) sentSplit() bool {
+	split := false
+	for _, s := range m.sentShown[1:] {
+		if !s.Pane && s.Tab != m.dock.tab {
+			return false
+		}
+		split = split || s.Pane
+	}
+	return split
 }
 
 // SplitBeside puts tab in a pane on a side of the one showing tab at, taking
