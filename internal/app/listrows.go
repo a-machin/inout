@@ -48,6 +48,7 @@ type listRow struct {
 	Left                          string // the text
 	Right                         string // time, context %, badges, key hint
 	Dim, Purple, Bold, Selectable bool
+	Float                         bool // a float's shell or pin: it opens there, and is no session
 }
 
 // staleMark is before the name of a tab that runs on an older build of
@@ -635,13 +636,23 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	isMain := func(t protocol.TabInfo) bool { return t.ProjectID != "" && (t.Key == "main" || mains[t.ID]) }
 	var waiting, working, finished, all []protocol.TabInfo
 	seen := m.everythingSeen
+	// As column 1 has it, so a float's shells are here too.
+	order := m.waitingOrder()
+	floats := map[string]bool{}
+	for _, t := range m.openSpaceTabs() {
+		if slices.Contains(order, t.ID) {
+			floats[t.ID] = true
+			all = append(all, t)
+			waiting = append(waiting, t)
+		}
+	}
 	for _, t := range m.allTabs {
 		if t.Kind == "forum" || t.Kind == "board" || t.Kind == "notes" {
 			continue
 		}
 		all = append(all, t)
 		switch {
-		case t.NeedsAttention() || t.NeedsYou != "":
+		case t.NeedsAttention() || t.NeedsYou != "" || slices.Contains(order, t.ID):
 			waiting = append(waiting, t)
 		case t.Role == "harness" && t.ProjectID == "":
 		case t.State == "working":
@@ -687,7 +698,12 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			sym, _ := stateRight(t, now)
 			r := listRow{Kind: lrSession, Tab: t.ID, Group: g.id, Symbol: sym, Selectable: true,
 				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: sym == "●" || sym == "✦"}
-			if t.ProjectID == "" {
+			project := t.ProjectID
+			if r.Float = floats[t.ID]; r.Float {
+				_, project = m.floatOf(t)
+				r.Left = tabLabel(t) + " · " + m.projectName(project)
+			}
+			if project == "" {
 				r.Left = tabLabel(t)
 			}
 			if isMain(t) || t.Role == "harness" {
