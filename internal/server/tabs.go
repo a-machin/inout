@@ -634,13 +634,7 @@ func (ts *Tabs) addIn(rec store.TabRecord, after string, family bool) (*Tab, err
 	if rec.Created == 0 {
 		rec.Created = time.Now().Unix()
 	}
-	if icons := ts.cfg().TabIcons; rec.InBar() && rec.Emoji == "" && icons != "off" {
-		if icons == "symbols" {
-			rec.Emoji = emoji.PickForSymbol(ts.emojiUsedLocked(), ts.rand())
-		} else {
-			rec.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
-		}
-	}
+	ts.giveEmojiLocked(&rec)
 	ts.pending[rec.ID] = rec
 	ts.mu.Unlock()
 	tm, err := ts.launch(rec, "")
@@ -724,6 +718,48 @@ func (ts *Tabs) nextOrderLocked() int {
 		next = max(next, r.Order+1)
 	}
 	return next
+}
+
+// giveEmojiLocked gives r, a tab in the bar with no emoji, one of its own, and
+// reports whether it did: not with tab icons off. ts.mu must be held.
+func (ts *Tabs) giveEmojiLocked(r *store.TabRecord) bool {
+	icons := ts.cfg().TabIcons
+	if !r.InBar() || r.Emoji != "" || icons == "off" {
+		return false
+	}
+	if icons == "symbols" {
+		r.Emoji = emoji.PickForSymbol(ts.emojiUsedLocked(), ts.rand())
+	} else {
+		r.Emoji = emoji.Pick(ts.emojiUsedLocked(), ts.rand())
+	}
+	return true
+}
+
+// giveEmoji gives every tab in the bar that has no emoji one, for tab icons
+// having been turned on since it opened.
+func (ts *Tabs) giveEmoji() {
+	var changed []string
+	ts.mu.Lock()
+	for _, e := range ts.barLocked() {
+		if ts.giveEmojiLocked(&e.tab.Record) {
+			changed = append(changed, e.tab.Record.ID)
+		}
+	}
+	for _, waiting := range []map[string]store.TabRecord{ts.pending, ts.heldAside} {
+		for id, r := range waiting {
+			if ts.giveEmojiLocked(&r) {
+				waiting[id] = r
+				changed = append(changed, id)
+			}
+		}
+	}
+	ts.mu.Unlock()
+	for _, id := range changed {
+		ts.events.push(Event{EventChanged, id})
+	}
+	if len(changed) > 0 {
+		ts.markDirty()
+	}
 }
 
 // emojiUsedLocked is the emoji every listed tab has, those Start hasn't

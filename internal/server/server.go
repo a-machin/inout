@@ -1469,6 +1469,7 @@ func (s *Server) settingsChanged(from *client) {
 		return
 	}
 	s.tabs.setSettings(set)
+	s.tabs.giveEmoji()
 	theme.Use(set.Theme)
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {
