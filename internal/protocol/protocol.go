@@ -64,7 +64,8 @@ const (
 	// (the tab A was on). From a copy mode selection key it also has Text
 	// (the selection) and Source (where it came from: the tab's running command,
 	// else its name). A command that shows a panel is never sent as one:
-	// the app sends a panel message for it.
+	// the app sends a panel message for it. With an ID the window waits for
+	// the tab the plugin goes to, as with a list-chosen's.
 	TypeCommand = "command"
 	// TypePanel, app to server, is the window's state for one plugin panel
 	// each time it changes: Name (the panel's id), Open (its float is up
@@ -290,7 +291,8 @@ const (
 	TypeInput = "input"
 	// TypeInputAnswer, from a window, is A's answer to input ID: Text, or
 	// Cancelled for Esc or a blank line. The first answer wins; the server
-	// closes the input in every other window.
+	// closes the input in every other window. With an Ask the window waits
+	// for the tab the plugin goes to, as with a list-chosen's ID.
 	TypeInputAnswer = "input-answer"
 	// TypeInputClose asks a window to drop input ID: answered elsewhere,
 	// replaced, or its plugin stopped.
@@ -478,6 +480,8 @@ type Message struct {
 	// An input's Name is the plugin command that asked for it, if any.
 	Title     string `json:"title,omitempty"`
 	Cancelled bool   `json:"cancelled,omitempty"`
+	// Ask, in input-answer, is what ID is in list-chosen: ID is the input's.
+	Ask string `json:"ask,omitempty"`
 
 	// tabs: the server's list of tabs, every project's included, in tree
 	// order: the top level's tabs in the bar, then each project's in the
@@ -722,6 +726,17 @@ type TabInfo struct {
 	// Crumb has the float's title and bottom bar to itself.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
+	// Acted is the last thing a main agent did to the tab without having
+	// opened it, nil for nothing.
+	Acted *Acted `json:"acted,omitempty"`
+}
+
+// Acted is something a main agent did to a tab: whose it is ("InOut", or
+// "Harness" for the main one), what ("typed") and when (unix seconds).
+type Acted struct {
+	By  string `json:"by"`
+	Did string `json:"did"`
+	At  int64  `json:"at"`
 }
 
 // TabHint is a key that works in a tab's program now, and what it does.
