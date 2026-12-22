@@ -601,6 +601,10 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		}
 	}
 	b.put(rows, i)
+	// Global float, Changes and a float's shell open as floats.
+	if r := rows[i]; r.Kind == lrText || r.Kind == lrChanges || r.Float {
+		m.unpress()
+	}
 	return b.open(m, rows)
 }
 

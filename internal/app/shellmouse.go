@@ -138,12 +138,22 @@ func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 		m.leaveCopy()
 	}
 	m.mode, m.popupShown = modeTab, false
+	m.shell.pressFrom = m.shell.focus
 	m.Focus(id)
 	if !m.insideBlock(id, ix, iy) {
 		return nil, true
 	}
 	m.shell.drag = id
 	return blk.Mouse(m, m.blockMouse(id, c, MousePress)), true
+}
+
+// unpress gives the keys back to the block that had them before the press,
+// for a click that opens a float or a plugin's window: closing that puts
+// them back where they were.
+func (m *Model) unpress() {
+	if m.shell.pressFrom != BlockNone {
+		m.Focus(m.shell.pressFrom)
+	}
 }
 
 // bottomPress is a left press on the bottom bar or column 1's foot: a hint
