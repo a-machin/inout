@@ -184,13 +184,15 @@ func TestAnotherProjectsHarnessGoesToThatProject(t *testing.T) {
 	}
 }
 
+// The key starts a project's harness that isn't running, and the window stays
+// where it is until it has.
 func TestProjectWithNoHarness(t *testing.T) {
 	h := listWindow(t, "b1") // listTabs has none for Beta
+	h.srv.take()
 	h.press(harnessKey)
-	if h.m.notice != "Beta has no harness" {
-		t.Errorf("notice %q", h.m.notice)
+	if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "pb" || ask.ID == "" {
+		t.Errorf("it sent %+v, want Beta's harness", ask)
 	}
-	h.srv.none(t, protocol.TypeHarness)
 	wantPlace(t, h, "S in Beta", ScopeProject, "pb", "b1", BlockTerminal)
 }
 
@@ -805,7 +807,7 @@ func TestFixedKeysOnTheWayToAnEmptyProject(t *testing.T) {
 		"the next place": func(h *harness) { h.press("ctrl+b", "J") },
 	}
 	for way, pick := range ways {
-		for key, asks := range map[string]string{harnessKey: "", forumKey: protocol.TypeForum, "ctrl+b B": protocol.TypeBoard} {
+		for key, asks := range map[string]string{harnessKey: protocol.TypeHarness, forumKey: protocol.TypeForum, "ctrl+b B": protocol.TypeBoard} {
 			t.Run(way+"/"+key, func(t *testing.T) {
 				h := placesWindow(t, "b1") // Beta, the project above Gamma
 				pick(h)
@@ -823,11 +825,7 @@ func TestFixedKeysOnTheWayToAnEmptyProject(t *testing.T) {
 						asked = append(asked, m.Type+" "+m.Project)
 					}
 				}
-				if asks == "" {
-					if len(asked) != 0 || h.m.notice != "Gamma has no harness" {
-						t.Fatalf("asked for %q and said %q", asked, h.m.notice)
-					}
-				} else if !slices.Equal(asked, []string{asks + " pc"}) {
+				if !slices.Equal(asked, []string{asks + " pc"}) {
 					t.Fatalf("asked for %q, want Gamma's %s", asked, asks)
 				}
 				if n := len(h.m.shell.places.left); n != 0 {

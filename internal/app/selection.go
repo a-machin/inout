@@ -179,7 +179,7 @@ const (
 type copyJob struct {
 	id     string
 	tab    string // the terminal the rows come from
-	owner  string // the tab a pin goes to: the focused tab, never its float
+	owner  string // the tab a pin goes to (pinsTab), else the focused tab
 	use    take
 	region region
 	screen []protocol.PlainLine // the region's rows on the frozen screen
@@ -191,7 +191,13 @@ type copyJob struct {
 
 // takeRegion copies or pins r and leaves copy mode.
 func (m *Model) takeRegion(r region, use take) {
-	m.takeJob(&copyJob{tab: m.scroll.tab, owner: m.focused, use: use, region: r})
+	owner := m.pinsTab()
+	if use == takePin && owner == "" {
+		m.leaveCopy()
+		m.notice = noPinsHere
+		return
+	}
+	m.takeJob(&copyJob{tab: m.scroll.tab, owner: owner, use: use, region: r})
 }
 
 // takeRegionFor sends r's text to plugin command id, as y copies it, and
@@ -270,7 +276,7 @@ func (m *Model) finishTake(job *copyJob, text string) {
 		m.send(protocol.Message{Type: protocol.TypeCommand, Name: job.command, Tab: job.owner, Text: text, Source: job.source})
 		return
 	}
-	if m.writeClipboard(text) && job.use == takeDrag {
+	if m.writeClipboard(text) && job.use == takeDrag && job.owner != "" {
 		m.lastCopy = &copied{tab: job.owner, text: text}
 		if k := m.keymap.KeyFor(keys.Pins); k != "" {
 			m.notice += " · " + shortPrefixKey(k) + " to pin"

@@ -254,7 +254,7 @@ func (m *Model) paletteResults() []palItem {
 					label += " · " + strconv.Itoa(n) + " on an older build"
 				}
 			}
-			right := shortKey(m.keymap.KeyFor(a))
+			right := shortPrefixKey(m.keymap.KeyFor(a))
 			if a == keys.Palette {
 				right = m.shortPaletteKeys()
 			}
@@ -584,7 +584,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 			if id != m.viewed() {
 				return ""
 			}
-			return shortKey(m.keymap.KeyFor(a))
+			return shortPrefixKey(m.keymap.KeyFor(a))
 		}
 		if p.Main != "" {
 			label := "Open " + possessive(short) + " harness"

@@ -11,13 +11,14 @@ func (m *Model) looksAt(tab string) bool {
 
 // openSpaceFromServer opens plugin space id over tab, which a program
 // running in the tab asked for (the space-open call), as if A had asked
-// here. It does nothing when the window isn't on that tab or no plugin has
+// here. It does nothing when the window isn't on that tab, on its way
+// there or to go back there from a search, or when no plugin has
 // the space. A space that already shows stays: unlike the command's key,
 // this never hides it. Another float goes, as only one is up at a time, but
 // while A is typing or on the way somewhere the space waits for that to be
 // done (pluginFloatWaits).
 func (m *Model) openSpaceFromServer(tab, id string) {
-	if !m.looksAt(tab) || m.spaceTitle(id) == "" {
+	if !m.looksAt(tab) && (tab == "" || tab != m.searchFrom() && !(tab == m.focused && m.goingTo(tab))) || m.spaceTitle(id) == "" {
 		return
 	}
 	scope, inScope := m.spaceScope(id)

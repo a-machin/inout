@@ -638,8 +638,12 @@ func TestRepoAgentNotRunning(t *testing.T) {
 		t.Errorf("the bar says %+v", hints[0])
 	}
 	h.press("enter")
-	if m := h.srv.last(t, protocol.TypeRepoHome); m.Project != "pb" {
-		t.Fatalf("enter asked for %+v", m)
+	ask := h.srv.last(t, protocol.TypeHarness)
+	if ask.Project != "in" {
+		t.Fatalf("enter asked for %+v", ask)
+	}
+	if r := rowWith(t, h.m.shell.list.rows(h.m), "inout main agent"); r.Right != "starting" {
+		t.Errorf("its row says %q", r.Right)
 	}
 	h.m.OpenScope(ProjectFloat, repoAgentTab)
 	if p := h.plain(); !strings.Contains(p, "inout main agent isn't running") {
@@ -731,5 +735,37 @@ func TestServerIsToldWhatIsViewed(t *testing.T) {
 	h.repoFollow()
 	if h.m.sentViewing != "" {
 		t.Errorf("on Beta's own tab it was told %q", h.m.sentViewing)
+	}
+}
+
+// Enter on the row of one that isn't running goes to it once it's there, with
+// column 2 still on the project A was viewing. Gone elsewhere meanwhile, A
+// stays there.
+func TestStartingTheRepoAgentGoesToIt(t *testing.T) {
+	stopped := slices.DeleteFunc(slices.Clone(repoTabs), func(t protocol.TabInfo) bool { return t.ID == "inm" })
+	for _, left := range []bool{false, true} {
+		h := repoWindow(t, "b1", 200, 60)
+		h.server(protocol.Message{Type: protocol.TypeTabs, Project: "pb", Projects: repoProjects, Tabs: stopped})
+		h.m.Focus(BlockList)
+		rows := h.m.shell.list.rows(h.m)
+		h.m.shell.list.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrRepoAgent }))
+		h.srv.take()
+		h.press("enter")
+		ask := h.srv.last(t, protocol.TypeHarness)
+		if left {
+			h.m.SelectTab("b1")
+		}
+		h.repoServer("pb")
+		h.server(protocol.Message{Type: protocol.TypeHarness, ID: ask.ID, Tab: "inm"})
+		if left {
+			if h.m.focused != "b1" || h.m.viewed() != "pb" {
+				t.Errorf("gone back to b1, it's on %q viewing %q", h.m.focused, h.m.viewed())
+			}
+			continue
+		}
+		h.repoServer("in")
+		if h.m.focused != "inm" || h.m.viewed() != "pb" || h.m.shell.focus != BlockTerminal {
+			t.Errorf("it's on %q viewing %q with the keys in %v", h.m.focused, h.m.viewed(), h.m.shell.focus)
+		}
 	}
 }

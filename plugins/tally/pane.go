@@ -142,7 +142,7 @@ func (m paneModel) View() tea.View {
 		}
 		count := fmt.Sprintf("%d", t.Count)
 		room := max(m.width-4-lipgloss.Width(count), 1)
-		name := lipgloss.NewStyle().MaxWidth(room).Render(fmt.Sprintf("%d %s", t.Number, t.Name))
+		name := lipgloss.NewStyle().MaxWidth(room).Render(numbered(t.Number, t.Name))
 		gap := strings.Repeat(" ", max(room-lipgloss.Width(name), 0))
 		// Each piece is styled on its own, so the selected background runs
 		// the whole row.
@@ -223,4 +223,13 @@ func keepConnected(sock string, send func(tea.Msg)) {
 		send(waitingMsg{})
 		time.Sleep(retryWait)
 	}
+}
+
+// numbered is a tab's name after its number, which InOut gives as 0 for one it
+// shows no number for, such as a harness.
+func numbered(number int, name string) string {
+	if number == 0 {
+		return name
+	}
+	return fmt.Sprintf("%d %s", number, name)
 }

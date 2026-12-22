@@ -66,6 +66,8 @@ func TestATerminalFloatOverAPageIsLookedAt(t *testing.T) {
 		}
 		if s := h.srv.last(t, protocol.TypeShow); h.m.covered() || s.Covered || s.Focused != "h" {
 			t.Errorf("%s: covered %v, show %+v", page, h.m.covered(), s)
+		} else if len(s.Shown) != 2 || !s.Shown[0].Hidden || s.Shown[1].Hidden {
+			t.Errorf("%s: only the session under the page is hidden, not %+v", page, s.Shown)
 		}
 		if got := h.m.looking(); slices.Contains(got, h.m.Selection().Tab) {
 			t.Errorf("%s: looking at %v", page, got)

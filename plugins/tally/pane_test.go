@@ -200,3 +200,13 @@ func TestPaneSelectedRowSpansTheWholeRow(t *testing.T) {
 		t.Errorf("%d pieces carry the selected background, want 3: %q", n, row)
 	}
 }
+
+// A harness has no number in InOut's window, so it has none here.
+func TestNumbered(t *testing.T) {
+	if got := numbered(0, "Harness"); got != "Harness" {
+		t.Errorf("a harness is %q", got)
+	}
+	if got := numbered(2, "web"); got != "2 web" {
+		t.Errorf("tab 2 is %q", got)
+	}
+}
