@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -230,6 +231,44 @@ func TestChangesGitCannotSplit(t *testing.T) {
 		h := d.find(t, p).Hunks
 		if len(h) != 1 || !h[0].Whole || h[0].Hunk != 1 || h[0].Header != header || h[0].Text != "" {
 			t.Errorf("%s: %+v", p, h)
+		}
+	}
+}
+
+// Accepting a new file writes its mode too, so the diff has to say when that
+// makes it something that can be run.
+func TestANewFileThatCanBeRunSaysSo(t *testing.T) {
+	const dir = ".claude/skills/x/"
+	f := newFixture(t)
+	f.write(dir+"old.sh", "one\n")
+	f.write(dir+"gone.sh", "one\n")
+	for _, name := range []string{"old.sh", "gone.sh"} {
+		if err := os.Chmod(f.path(dir+name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := f.start()
+	r.propose(dir+"new.sh", "#!/bin/sh\n")
+	r.propose(dir+"empty.sh", "")
+	r.propose(dir+"notes.md", "x\n")
+	r.propose(dir+"old.sh", "two\n")
+	for _, name := range []string{"new.sh", "empty.sh"} {
+		if err := os.Chmod(filepath.Join(r.Tree, dir+name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(filepath.Join(r.Tree, dir+"gone.sh")); err != nil {
+		t.Fatal(err)
+	}
+	r.save()
+	d := r.diff()
+	for name, want := range map[string]bool{"new.sh": true, "empty.sh": true, "notes.md": false, "old.sh": false, "gone.sh": false} {
+		out, err := json.Marshal(d.find(t, dir+name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(out), `"executable":true`); got != want {
+			t.Errorf("%s: %s", name, out)
 		}
 	}
 }
