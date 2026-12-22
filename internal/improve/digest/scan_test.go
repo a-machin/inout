@@ -51,6 +51,8 @@ func TestAshsWords(t *testing.T) {
 		// None of these are Ash's.
 		types("<ide_selection>The user selected zebedee</ide_selection>").
 		types("<ide_selection>The user selected zebedee").
+		types("<ide_opened_file>a</ide_opened_file>\n<ide_selection>The user selected zebedee").
+		types("<system-reminder>a</system-reminder><ide_selection>The user selected zebedee").
 		types("<some-tag>zebedee</some-tag>").
 		add(with(user("meta"), "isMeta", true)).
 		add(with(user("side"), "isSidechain", true)).

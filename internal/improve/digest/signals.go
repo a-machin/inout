@@ -8,13 +8,13 @@ import (
 
 // Text a user record holds that Ash didn't type.
 var (
-	reminders = regexp.MustCompile(`(?s)<system-reminder>.*?(</system-reminder>|$)|<ide_[a-z_]+>.*?</ide_[a-z_]+>|^\s*<ide_[a-z_]+>.*`)
+	reminders = regexp.MustCompile(`(?s)<system-reminder>.*?(</system-reminder>|$)|<ide_[a-z_]+>.*?</ide_[a-z_]+>`)
 	bashInput = regexp.MustCompile(`(?s)<bash-input>(.*?)</bash-input>`)
-	// A message that starts with a tag is Claude Code's, and the rest are
-	// typed by InOut: a session's first prompt under its key, the harness's,
-	// the prompt that wakes a session for a forum post, and a board card sent
-	// to a session.
-	notTyped = regexp.MustCompile("^(<[a-z][a-z-]*[\\s>]|\\[Request interrupted by user|Caveat: |You are `[^`\n]+`|New forum post for you from |The user sent you card |Read memory\\.md in this folder, then wait|This session is being continued from a previous conversation)")
+	// A message that starts with a tag is Claude Code's (an <ide_ one is only
+	// left when it was never closed), and the rest are typed by InOut: a
+	// session's first prompt under its key, the harness's, the prompt that wakes
+	// a session for a forum post, and a board card sent to a session.
+	notTyped = regexp.MustCompile("^(<[a-z][a-z-]*[\\s>]|<ide_|\\[Request interrupted by user|Caveat: |You are `[^`\n]+`|New forum post for you from |The user sent you card |Read memory\\.md in this folder, then wait|This session is being continued from a previous conversation)")
 )
 
 // pastedTag starts a block Ash pasted. A message that is only one is still
