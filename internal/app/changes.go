@@ -90,6 +90,16 @@ func (m *Model) openChanges(project string) tea.Cmd {
 	return tea.Batch(m.OpenFloat(f), f.load(m))
 }
 
+// goToChanges goes to project and shows its Changes page, so column 2 marks
+// that project's row. A already there stays on the session they're on.
+func (m *Model) goToChanges(project string) tea.Cmd {
+	var cmd tea.Cmd
+	if project != m.viewed() || m.shell.scope != ScopeProject {
+		cmd = m.SelectProject(project)
+	}
+	return tea.Batch(cmd, m.openChanges(project))
+}
+
 // state is what the page keeps for its project.
 func (f *changesFloat) state(m *Model) *changesState {
 	if m.changes == nil {

@@ -20,6 +20,8 @@ func (h Hunk) parts() []improve.Part {
 		return nil
 	}
 	var out []improve.Part
+	var texts [][]byte // each part's Text, which can be a million lines
+	add := func(p improve.Part) { out, texts = append(out, p), append(texts, nil) }
 	from, _ := h.was()
 	at := max(from, 1) // the next line of the file as it was
 	open := false
@@ -31,22 +33,26 @@ func (h Hunk) parts() []improve.Part {
 			at, open = at+1, false
 		case '-':
 			if !open {
-				out, open = append(out, improve.Part{From: at}), true
+				add(improve.Part{From: at})
+				open = true
 			}
 			out[len(out)-1].Count++
 			at++
 		case '+':
 			if !open {
-				out, open = append(out, improve.Part{From: at - 1}), true
+				add(improve.Part{From: at - 1})
+				open = true
 			}
-			out[len(out)-1].Text += line[1:]
+			texts[len(texts)-1] = append(texts[len(texts)-1], line[1:]...)
 		case '\\':
 			if last == '+' {
-				p := &out[len(out)-1]
-				p.Text = strings.TrimSuffix(p.Text, "\n")
+				texts[len(texts)-1] = bytes.TrimSuffix(texts[len(texts)-1], []byte("\n"))
 			}
 		}
 		last = line[0]
+	}
+	for i, text := range texts {
+		out[i].Text = string(text)
 	}
 	return out
 }

@@ -825,6 +825,9 @@ type Attention struct {
 	// Mark is the source's own glyph on the tab's row: ✦ for the agent, and
 	// whatever the plugin asked for.
 	Mark string `json:"mark,omitempty"`
+	// At is when a plugin first called for A here (unix seconds). The agent's
+	// is LookAt.
+	At int64 `json:"at,omitempty"`
 }
 
 // NeedsAttention reports whether the tab waits on A: its Claude needs them,

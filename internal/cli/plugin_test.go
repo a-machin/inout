@@ -1150,7 +1150,6 @@ func TestTellsRunningServer(t *testing.T) {
 
 var (
 	fakeOnce sync.Once
-	fakeDir  string
 	fakePath string
 	fakeErr  error
 )
@@ -1159,10 +1158,7 @@ var (
 func fakePlugin(t *testing.T) string {
 	t.Helper()
 	fakeOnce.Do(func() {
-		fakeDir, fakeErr = os.MkdirTemp("", "inout-cli-fake")
-		if fakeErr == nil {
-			fakePath, fakeErr = testprocs.BuildFakePlugin(fakeDir)
-		}
+		fakePath, fakeErr = testprocs.BuildFakePlugin(testRun.Dir)
 	})
 	if fakeErr != nil {
 		t.Fatal(fakeErr)
@@ -1170,12 +1166,12 @@ func fakePlugin(t *testing.T) string {
 	return fakePath
 }
 
+// testRun is this run of the tests, whose programs go when it ends.
+var testRun *testprocs.Run
+
 func TestMain(m *testing.M) {
-	code := m.Run()
-	if fakeDir != "" {
-		os.RemoveAll(fakeDir)
-	}
-	os.Exit(code)
+	testRun = testprocs.Guard()
+	testRun.Exit(m.Run())
 }
 
 // fakeFiles is a plugin whose program is the fake plugin, which follows the

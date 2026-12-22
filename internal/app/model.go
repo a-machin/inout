@@ -53,6 +53,8 @@ type Options struct {
 	// read again with each plugins message, as inout plugin install may have
 	// saved a key to it; nothing is read again when it is "".
 	SettingsFile string
+	// Now is the clock; time.Now when nil. Tests move it on instead of waiting.
+	Now func() time.Time
 }
 
 // reconnectFor is how long the app keeps trying to reach a server that went away.
@@ -338,11 +340,15 @@ func New(srv Server, o Options) *Model {
 	if clipboard == nil {
 		clipboard = systemCopy
 	}
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard,
-		now: time.Now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
+		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
 	}
