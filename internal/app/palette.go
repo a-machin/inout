@@ -36,6 +36,7 @@ const (
 	palForum                  // open a project's forum
 	palBoard                  // open a project's board
 	palNotes                  // open a project's notes
+	palChanges                // open a project's Changes page
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -544,7 +545,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	return line
 }
 
-// paletteProjectActions are "Open P's harness", forum, board and notes for each
+// paletteProjectActions are "Open P's harness", forum, board, notes and changes for each
 // project in projects (the project rows found) and for each project whose
 // row has the query whole in it: "forum" lists every project's, "pin" none
 // for the letters scattered in them. A project's name then the word finds
@@ -587,6 +588,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: keyHere(keys.Forum)}, "forum")
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
 		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
+		add(palItem{kind: palChanges, project: id, label: "Open " + possessive(short) + " changes", right: keyHere(keys.Changes)}, "changes")
 	}
 	return items
 }
@@ -839,6 +841,9 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.GoToFixed(it.project, "board")
 	case palNotes:
 		return m.GoToFixed(it.project, "notes")
+	case palChanges:
+		cmd := m.SelectProject(it.project)
+		return tea.Batch(cmd, m.openChanges(it.project))
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

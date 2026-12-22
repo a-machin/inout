@@ -284,6 +284,8 @@ type Model struct {
 
 	overviewFilter int // the overview's filter, kept while the window lives
 
+	changes map[string]*changesState // each project's Changes page as A left it
+
 	recent []string // the sessions last visited, newest first (recent.go)
 
 	// shell is the columns' blocks and where focus is (block.go).
@@ -434,6 +436,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.snapAgain()
 		return nil
 	case activityLoaded:
+		msg.apply()
+		return nil
+	case changesLoaded:
 		msg.apply()
 		return nil
 	case sideFormatted:

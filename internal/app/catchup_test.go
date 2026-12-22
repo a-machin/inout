@@ -116,8 +116,8 @@ func TestCatchUpTimelineAndChanges(t *testing.T) {
 		t.Fatal("esc from the timeline goes back")
 	}
 	h.press("j", "c")
-	f, ok = h.m.shell.float.(*activityFloat)
-	if !ok || f.action != keys.Changes || f.target != "q" {
+	c, ok := h.m.shell.float.(*changesFloat)
+	if !ok || c.project != "q" {
 		t.Fatalf("c did not open that project's changes: %+v", h.m.shell.float)
 	}
 }
