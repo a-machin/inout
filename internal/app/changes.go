@@ -83,13 +83,11 @@ func (msg changesLoaded) apply() {
 	f.moved = true
 }
 
-// openChanges shows the Changes page of project.
+// openChanges shows the Changes page of project, in place of any float or
+// page: stacked on a float, the session it hides would still seem to show.
 func (m *Model) openChanges(project string) tea.Cmd {
 	f := &changesFloat{project: project}
-	if _, page := m.pageShowing(); page {
-		return tea.Batch(m.OpenFloat(f), f.load(m)) // one page takes another's place
-	}
-	return tea.Batch(m.OpenFloatOver(f), f.load(m))
+	return tea.Batch(m.OpenFloat(f), f.load(m))
 }
 
 // state is what the page keeps for its project.

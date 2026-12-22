@@ -311,9 +311,10 @@ func (m *Model) inFloat(id string) bool {
 // nothing.
 // The first hop of a run of them keeps where A was, for going back.
 func (m *Model) goToNeedsYou() tea.Cmd {
-	from := m.here()
+	before := m.here()
+	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
 	cmd := m.nextNeedsYou()
-	if m.reviewFrom == "" && m.here() != from {
+	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
 		m.reviewFrom = from
 	}
 	return cmd

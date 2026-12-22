@@ -90,3 +90,46 @@ func TestAPageDoesNotHideTheWaitingCount(t *testing.T) {
 		t.Fatalf("after the key: float %T, tab %q", h.m.OpenFloatNow(), h.m.Selection().Tab)
 	}
 }
+
+// Changes takes the place of a float it's opened over: stacked on one, the
+// session it hides would still count as the one A is on.
+func TestChangesOpenedOverAFloatReplacesIt(t *testing.T) {
+	for _, under := range []string{"timeline", "peek", "global", "project"} {
+		h := activityWindow(t)
+		switch under {
+		case "timeline":
+			loadActivity(h, h.press("ctrl+b", "Y"))
+		case "peek":
+			h.m.openPeek([]string{"a"}, "a")
+		case "global":
+			h.m.OpenScope(GlobalFloat, "harness")
+		case "project":
+			h.press("ctrl+\\")
+		}
+		if h.m.shell.float == nil {
+			t.Fatalf("%s: nothing opened", under)
+		}
+		loadActivity(h, h.press("ctrl+b", "V"))
+		if !h.m.onChanges() || len(h.m.shell.under) != 0 {
+			t.Fatalf("%s: float %T over %d", under, h.m.shell.float, len(h.m.shell.under))
+		}
+		if !h.m.covered() || h.m.here() != "" || slices.Contains(h.m.looking(), "a") || h.m.shell.session.about(h.m) != "" {
+			t.Errorf("%s: covered %v, here %q, looking %v", under, h.m.covered(), h.m.here(), h.m.looking())
+		}
+	}
+}
+
+// Going to what needs A from a page keeps the session under it as the way
+// back.
+func TestTheWayBackFromAPage(t *testing.T) {
+	for _, page := range []string{"w", "y", "V"} {
+		h := decisionWindow(t, "a2")
+		from := h.m.Selection().Tab
+		h.press("ctrl+b")
+		loadActivity(h, h.press(page))
+		h.press("ctrl+shift+g")
+		if h.m.Selection().Tab != "a2" || h.m.reviewFrom != from || from == "a2" {
+			t.Errorf("%s: on %q, way back %q, want %q", page, h.m.Selection().Tab, h.m.reviewFrom, from)
+		}
+	}
+}
