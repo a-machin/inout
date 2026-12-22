@@ -308,8 +308,16 @@ type Model struct {
 
 	reviewFrom string // where going to what needs A started, "" for nowhere
 
-	spun        int  // frames the working mark has turned
-	spinTicking bool // its next one is on the way
+	spun int // frames the working mark has turned
+
+	// briefTab is the session a brief was last put in, and briefAt when (see
+	// secondEnter).
+	briefTab string
+	briefAt  time.Time
+	// takingID is the ask of the brief on its way to a box, "" for none, and
+	// takingTab whose: its float may go before it has landed.
+	takingID, takingTab string
+	spinTicking         bool // its next one is on the way
 
 	recent []string // the sessions last visited, newest first (recent.go)
 
@@ -621,6 +629,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.improveReconnected()
 		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
