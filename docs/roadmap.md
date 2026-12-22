@@ -34,12 +34,9 @@ Built since, and not in any stage below:
 - A main agent for each repo, with its own memory, and standing projects that never archive.
 - Weekly suggestions for the instruction files (prefix then `I`).
 - Going back to the last project (prefix then `shift+tab`).
+- Improving a prompt while you write it: a rough draft rewritten into a full brief (prefix then `W`).
 - Finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - Typing goes only where Ash is looking: keys typed as the window changes under them are held, not sent to the wrong program.
-
-Being built now, on branches not in main yet:
-
-- `improve-prompt`: rewriting a draft prompt into a full brief (prefix then `W`).
 
 Still to do:
 
