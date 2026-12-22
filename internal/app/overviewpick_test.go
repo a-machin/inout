@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -17,7 +18,7 @@ var closedRecently = []protocol.FoundSession{
 
 var someAsks = []protocol.ListRow{
 	{ID: "open/a1", Text: "How do I undo a merge?", Detail: "Use git reset", New: true},
-	{ID: "earlier/k9", Text: "Which port does the demo use?", Style: "muted"},
+	{ID: "earlier/k9", Text: "Which port does the demo use?", Style: "muted", When: time.Date(2025, 11, 9, 10, 0, 0, 0, time.UTC).UnixMilli()},
 }
 
 // pickWindow is the overview over n sessions, with what there is to pick up.
@@ -38,7 +39,7 @@ func pickWindow(t *testing.T, w, h, n int) *harness {
 
 func TestOverviewListsWhatToPickUp(t *testing.T) {
 	h := pickWindow(t, 160, 50, 6)
-	for _, want := range []string{"Recently closed", "Certs for the docs site · Plugins", "Price list · Top level", "Asks", "How do I undo a merge?", "Which port"} {
+	for _, want := range []string{"Recently closed", "Certs for the docs site · Plugins", "Price list · Top level", "Asks", "How do I undo a merge?", "Which port", "09 Nov", "closed and Asks"} {
 		if !strings.Contains(h.plain(), want) {
 			t.Errorf("no %q:\n%s", want, h.plain())
 		}
@@ -56,7 +57,7 @@ func TestOverviewListsWhatToPickUp(t *testing.T) {
 	}
 	// With no room for a card as well, the cards have the page.
 	h = pickWindow(t, 100, 17, 6)
-	if strings.Contains(h.plain(), "Recently closed") || !strings.Contains(h.plain(), "session 0") {
+	if strings.Contains(h.plain(), "Recently closed") || !strings.Contains(h.plain(), "session 0") || strings.Contains(h.plain(), "closed and Asks") {
 		t.Errorf("too small:\n%s", h.plain())
 	}
 }
@@ -130,6 +131,55 @@ func TestOverviewPickStaysOnItsRow(t *testing.T) {
 	h.press("enter")
 	if m := h.srv.last(t, protocol.TypeReopen); m.Tab != "c2" {
 		t.Fatalf("reopened %+v", m)
+	}
+}
+
+// One pushed past the rows there's room for stays, as the last, while it's
+// the one highlighted.
+func TestOverviewPickIsntPushedOff(t *testing.T) {
+	h := pickWindow(t, 80, 24, 6) // room for three
+	h.press("tab", "down")
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeClosedTabs})
+	h.finds(append([]protocol.FoundSession{{Session: "k5", Name: "Five"}, {Session: "k6", Name: "Six"}, {Session: "k7", Name: "Seven"}}, closedRecently...)...)
+	if !strings.Contains(h.plain(), "Price list") {
+		t.Fatalf("it went:\n%s", h.plain())
+	}
+	h.press("enter")
+	if m := h.srv.last(t, protocol.TypeReopen); m.Session != "k2" {
+		t.Fatalf("reopened %+v", m)
+	}
+}
+
+// An answer that comes while something is over the page isn't lost, and the
+// palette's search isn't replaced by the page's.
+func TestOverviewPickUnderAnotherFloat(t *testing.T) {
+	h := pickWindow(t, 160, 50, 6)
+	h.press("space")
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeClosedTabs})
+	h.finds(protocol.FoundSession{Session: "k0", Name: "Just closed"})
+	h.press("esc")
+	if !strings.Contains(h.plain(), "Just closed") {
+		t.Fatalf("lost under a peek:\n%s", h.plain())
+	}
+	h.press("ctrl+alt+p")
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypeClosedTabs})
+	h.srv.none(t, protocol.TypeFind)
+	h.press("esc", "esc") // the first leaves insert mode
+	if ask := h.srv.last(t, protocol.TypeFind); ask.Kind != "recent" {
+		t.Fatalf("asked %+v", ask)
+	}
+}
+
+// A server too old to say what closed: the page doesn't claim nothing has.
+func TestOverviewPickOlderServer(t *testing.T) {
+	h := col1Window(t, overviewProjects, overviewTabs(3), "s0")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Lists: []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
+	h.press("ctrl+b", "w")
+	if s := h.plain(); strings.Contains(s, "Recently closed") || strings.Contains(s, "Nothing closed") || !strings.Contains(s, "No Asks yet") {
+		t.Errorf("it says:\n%s", s)
 	}
 }
 

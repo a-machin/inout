@@ -6,6 +6,7 @@ package server
 // of tabs has, and no others.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -307,18 +308,38 @@ func (s *Server) recentSessions() []protocol.FoundSession {
 		open[tab.Record.Conversation()] = true
 	}
 	var closed []store.TabEntry
+	exited := map[string]store.TabEntry{} // by tab, the last conversation of one that closed out of it
 	for _, e := range s.tabs.record.Conversations() {
 		r := e.Record
 		ask := r.OpenedBy != nil && r.OpenedBy.Plugin == "notes"
-		if e.Event == store.TabClosed && !open[r.Conversation()] && r.Role != roles.Harness && !ask && !ownKind(r) {
+		if open[r.Conversation()] || r.Role == roles.Harness || ask || ownKind(r) {
+			continue
+		}
+		if e.Event == store.TabClosed {
 			closed = append(closed, e)
+			continue
+		}
+		// A ended Claude with /exit, so the tab closed in no conversation.
+		last, ok := s.tabs.record.Get(r.ID)
+		if ok && last.Event == store.TabClosed && last.Record.Conversation() == "" && e.At >= exited[r.ID].At {
+			exited[r.ID] = e
 		}
 	}
-	slices.SortStableFunc(closed, func(a, b store.TabEntry) int { return int(b.At - a.At) })
+	for id, e := range exited {
+		last, _ := s.tabs.record.Get(id)
+		e.At = last.At
+		closed = append(closed, e)
+	}
+	slices.SortFunc(closed, func(a, b store.TabEntry) int {
+		return cmp.Or(cmp.Compare(b.At, a.At), cmp.Compare(a.Record.Order, b.Record.Order), cmp.Compare(a.Record.ID, b.Record.ID))
+	})
 	var out []protocol.FoundSession
 	for _, e := range closed[:min(len(closed), recentMax)] {
 		r := e.Record
-		f := protocol.FoundSession{Closed: r.ID, Session: r.Conversation(), Name: r.Name, Key: r.Key, Title: r.Title, ProjectID: r.ProjectID, At: e.At}
+		f := protocol.FoundSession{Session: r.Conversation(), Name: r.Name, Key: r.Key, Title: r.Title, ProjectID: r.ProjectID, At: e.At}
+		if e.Event == store.TabClosed {
+			f.Closed = r.ID
+		}
 		if r.Role != "" {
 			f.RoleLabel = s.roleLabel(r.Role).label
 		}

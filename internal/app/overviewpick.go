@@ -35,17 +35,19 @@ const (
 
 // overviewPicks is the overview's hold on the two lists.
 type overviewPicks struct {
-	ask    string // the last ask for the closed sessions
-	closed []protocol.FoundSession
-	list   int                  // the list the highlight is in
-	on     [pickAsks + 1]string // the row highlighted in each
-	at     [pickAsks + 1]int    // its place, for when it goes
+	ask      string // the last ask for the closed sessions
+	answered bool   // an ask has been
+	closed   []protocol.FoundSession
+	list     int                  // the list the highlight is in
+	on       [pickAsks + 1]string // the row highlighted in each
+	at       [pickAsks + 1]int    // its place, for when it goes
 }
 
 // pickedRow is one row of either list.
 type pickedRow struct {
 	id, text, right string
 	bright          bool
+	closed          string // the tab a closed session was in
 }
 
 // askClosed asks the server which sessions closed last.
@@ -57,26 +59,42 @@ func (p *overviewPage) askClosed(m *Model) {
 	}
 }
 
+// overviewUp is the overview that's open, on top or under other floats; nil
+// for none.
+func (m *Model) overviewUp() *overviewPage {
+	for _, f := range append(slices.Clone(m.shell.under), m.shell.float) {
+		if p, ok := f.(*overviewPage); ok {
+			return p
+		}
+	}
+	return nil
+}
+
 // overviewAsks asks again for an open overview, as a tab has closed or the
-// server is a new one.
+// server is a new one. The server keeps one ask a window, so with the palette
+// up that waits until it closes.
 func (m *Model) overviewAsks() {
-	if p, ok := m.shell.float.(*overviewPage); ok {
+	if p := m.overviewUp(); p != nil && m.palette == nil {
 		p.askClosed(m)
 	}
 }
 
 // overviewFound takes the server's answer, if it's the overview's.
 func (m *Model) overviewFound(msg protocol.Message) {
-	if p, ok := m.shell.float.(*overviewPage); ok && msg.ID == p.picks.ask {
-		p.picks.closed = msg.Found
+	if p := m.overviewUp(); p != nil && msg.ID == p.picks.ask {
+		p.picks.closed, p.picks.answered = msg.Found, true
 	}
 }
+
+// listsClosed reports whether the page can list the closed sessions: an older
+// server can't say.
+func (p *overviewPage) listsClosed(m *Model) bool { return p.picks.answered || m.takesFind() }
 
 // pickRoom is how many rows each list has: none when a card wouldn't fit as
 // well, or there's nothing here to list. It goes by the page's height and not
 // by what's listed, so the cards never move.
 func (p *overviewPage) pickRoom(m *Model) int {
-	if _, asks := m.pluginListDef(asksList); !asks && !m.takesFind() {
+	if _, asks := m.pluginListDef(asksList); !asks && !p.listsClosed(m) {
 		return 0
 	}
 	cards := m.slotRect(p).H - 2 - overviewHead - pickHead - pickLeast
@@ -94,14 +112,15 @@ func (p *overviewPage) pickHeight(m *Model) int {
 	return 0
 }
 
-// pickRows is what list shows, at most what it has room for.
+// pickRows is what list shows, at most what it has room for: the first ones,
+// and the one highlighted when that has been pushed past them.
 func (p *overviewPage) pickRows(m *Model, list int) []pickedRow {
 	var out []pickedRow
 	switch list {
 	case pickClosed:
 		for _, f := range p.picks.closed {
 			label, project := m.foundLabel(f)
-			row := pickedRow{id: f.Closed, text: label + " · " + project, bright: true}
+			row := pickedRow{id: f.Session, closed: f.Closed, text: label + " · " + project, bright: true}
 			if f.At > 0 {
 				row.right = m.noteWhen(f.At)
 			}
@@ -114,12 +133,21 @@ func (p *overviewPage) pickRows(m *Model, list int) []pickedRow {
 				row.text += " · " + cleanLine(r.Detail)
 			}
 			if r.When > 0 {
-				row.right = m.noteWhen(r.When * 1000)
+				row.right = m.noteWhen(r.When)
 			}
 			out = append(out, row)
 		}
 	}
-	return out[:min(len(out), p.pickRoom(m))]
+	room := p.pickRoom(m)
+	if len(out) <= room {
+		return out
+	}
+	if room > 0 && list == p.picks.list {
+		if i := slices.IndexFunc(out, func(r pickedRow) bool { return r.id == p.picks.on[list] }); i >= room {
+			out[room-1] = out[i]
+		}
+	}
+	return out[:room]
 }
 
 // picked is the list and the row the highlight is on: the same row while it's
@@ -187,18 +215,21 @@ func (p *overviewPage) pickKey(m *Model, key string) (bool, tea.Cmd) {
 // pickUp resumes a closed session in its own project, or has the notes plugin
 // go to an Ask or reopen it.
 func (p *overviewPage) pickUp(m *Model, list, row int) tea.Cmd {
-	id := p.pickRows(m, list)[row].id
+	if m.link != linkUp {
+		return nil // nothing would hear it: the page stays until there's a server
+	}
+	r := p.pickRows(m, list)[row]
 	if list == pickClosed {
-		m.askReopenOf(protocol.Message{Tab: id, Session: p.picks.closed[row].Session})
+		m.askReopenOf(protocol.Message{Tab: r.closed, Session: r.id})
 		return nil
 	}
 	on := m.listTab()
 	if on == "" {
 		on = m.focused // in an empty project: the plugin opens an Ask from a tab
 	}
-	cmd := m.CloseFloat()
-	m.send(protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: id, ListKey: "enter", Tab: on})
-	return cmd
+	m.closeFloats()
+	m.send(protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: r.id, ListKey: "enter", Tab: on})
+	return nil
 }
 
 // pickRect is where list is on the page, its headings and rows, from the
@@ -238,6 +269,14 @@ func (p *overviewPage) pickHover(m *Model, x, y int) hoverSpot {
 	return rowSpot(r.X, y, r.W)
 }
 
+// pickHints is the key that goes to the lists, when it goes anywhere.
+func (p *overviewPage) pickHints(m *Model) []Hint {
+	if len(p.pickRows(m, pickClosed))+len(p.pickRows(m, pickAsks)) == 0 {
+		return nil
+	}
+	return []Hint{{Key: "⇥", Label: "closed and Asks", Press: "tab"}}
+}
+
 // withPicks is the page's body with the lists along its bottom, h rows in all.
 func (p *overviewPage) withPicks(m *Model, body []string, h int) []string {
 	room := p.pickRoom(m)
@@ -257,8 +296,14 @@ func (p *overviewPage) withPicks(m *Model, body []string, h int) []string {
 // pickLines draws list: its heading and then room rows.
 func (p *overviewPage) pickLines(m *Model, list, room int) []string {
 	w := p.pickRect(m, list).W
+	if _, asks := m.pluginListDef(asksList); list == pickAsks && !asks || list == pickClosed && !p.listsClosed(m) {
+		return slices.Repeat([]string{strings.Repeat(" ", w)}, room+1)
+	}
 	plain, muted := lipgloss.NewStyle(), lipgloss.NewStyle().Foreground(m.theme.Muted)
-	title, none := "Recently closed", "Nothing closed yet"
+	title, none := "Recently closed", ""
+	if p.picks.answered {
+		none = "Nothing closed yet"
+	}
 	if list == pickAsks {
 		title, none = "Asks", "No Asks yet"
 		if note := cleanLine(m.listNotes[asksList]); note != "" {

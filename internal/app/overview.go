@@ -224,9 +224,10 @@ func (p *overviewPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
-func (p *overviewPage) Hints(*Model) []Hint {
-	return []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
-		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "⇥", Label: "closed and Asks", Press: "tab"}, {Key: "esc", Label: "close", Press: "esc"}}
+func (p *overviewPage) Hints(m *Model) []Hint {
+	hints := []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
+		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "esc", Label: "close", Press: "esc"}}
+	return slices.Insert(hints, len(hints)-1, p.pickHints(m)...)
 }
 
 // filterSpans is where each filter's name is in the page's first row, inside
