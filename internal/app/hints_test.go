@@ -251,7 +251,7 @@ func TestBarGivesWayInOrder(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs,
 		Topbar: []protocol.Decoration{{Plugin: "weather", Slot: "topbar", Text: "rain 3pm", Style: "accent"}}})
 	h.press("ctrl+alt+p")
-	const hints = "⏎ go · tab next group · ^j/k move · esc close · ⌥t open only · ⌥s closed only"
+	const hints = "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close"
 	w := ansi.StringWidth(hints)
 	for _, c := range []struct {
 		room int // what the notice and its two spaces leave
@@ -260,7 +260,7 @@ func TestBarGivesWayInOrder(t *testing.T) {
 		{w + 2 + 8 + 2 + 10, hints + "  rain 3pm  InOut Term"},
 		{w + 2 + 10, hints + "  InOut Term"},
 		{w, hints},
-		{w - 1, "⏎ go · tab next group · esc close"},
+		{w - 1, "⏎ go · tab next group · ^j/k move · ⌥t open only · esc close"},
 		{20, "⏎ go · esc close"},
 	} {
 		h.m.notice = strings.Repeat("n", 120-2-c.room)
@@ -506,7 +506,7 @@ func TestKeyHintsOffKeepsAModesOwn(t *testing.T) {
 		want  string
 	}{
 		{[]string{"ctrl+b", "P"}, "esc close"},
-		{[]string{"ctrl+alt+p"}, "⏎ go · tab next group · ^j/k move · esc close · ⌥t open only · ⌥s closed only"},
+		{[]string{"ctrl+alt+p"}, "⏎ go · tab next group · ^j/k move · ⌥t open only · ⌥s closed only · esc close"},
 	} {
 		h.press(c.press...)
 		if got := barText(h); got != c.want {

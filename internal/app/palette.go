@@ -161,8 +161,9 @@ func (paletteFloat) Hints(m *Model) []Hint {
 		move = "j/k"
 	}
 	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
-		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"},
-		{Key: "⌥t", Label: "open only", Press: openOnlyKey}, {Key: "⌥s", Label: "closed only", Press: closedOnlyKey}}
+		{Key: move, Label: "move"},
+		{Key: "⌥t", Label: "open only", Press: openOnlyKey}, {Key: "⌥s", Label: "closed only", Press: closedOnlyKey},
+		{Key: "esc", Label: "close", Press: "esc"}} // last, as the bar keeps its last key when there's no room
 }
 
 func (paletteFloat) Closed(m *Model) { m.palette = nil }
