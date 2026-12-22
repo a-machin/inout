@@ -11,6 +11,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // seg is a piece of a row in one style.
@@ -73,6 +75,9 @@ func (l col1Line) draw(m *Model, w int) string {
 		switch {
 		case l.drop:
 			st = st.Background(m.theme.Hover)
+			if s.fg != nil {
+				st = st.Foreground(theme.Readable(s.fg, m.theme.Hover))
+			}
 		case l.selected:
 			st = st.Background(m.theme.Selected)
 		case l.open:

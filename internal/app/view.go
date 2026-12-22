@@ -112,7 +112,7 @@ func (m *Model) View() tea.View {
 	if over, dims := m.overDimmed(); dims {
 		// What needs an answer draws over the screen dimmed (the tab keeps
 		// updating underneath); the bottom bar stays as it is.
-		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme.Muted))}
+		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme))}
 		if over != nil {
 			layers = append(layers, over.Z(3))
 		}

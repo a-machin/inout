@@ -1,26 +1,28 @@
 package app
 
 import (
-	"image/color"
 	"strconv"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
-// Dim lowers the brightness of every foreground and background colour in a
-// rendered view by amount (0.3 takes 30% off), and gives plain cells
+// Dim takes every foreground and background colour in a rendered view towards
+// black by amount (0.3 takes 30% off), or towards white in the light theme, and gives plain cells
 // the theme's muted colour. It rewrites only colour parameters, so the text
 // and the width of every cell are unchanged. Offers, confirmations and the
 // palette draw over a dimmed screen; the key popup and toasts do not.
 func Dim(view string, amount float64) string {
-	return dimWith(view, amount, theme.Default().Muted)
+	return dimWith(view, amount, theme.Default())
 }
 
-func dimWith(view string, amount float64, muted color.Color) string {
-	r, g, b, _ := muted.RGBA()
+func dimWith(view string, amount float64, t theme.Theme) string {
+	r, g, b, _ := t.Muted.RGBA()
 	mutedFg := "\x1b[38;2;" + strconv.Itoa(int(r>>8)) + ";" + strconv.Itoa(int(g>>8)) + ";" + strconv.Itoa(int(b>>8)) + "m"
-	factor := 1 - min(max(amount, 0), 1)
+	factor := fade{factor: 1 - min(max(amount, 0), 1)}
+	if theme.IsLight(t) {
+		factor.to = 255
+	}
 	var out strings.Builder
 	out.WriteString(mutedFg)
 	for i := 0; i < len(view); {
@@ -74,7 +76,7 @@ func dimWith(view string, amount float64, muted color.Color) string {
 
 // dimSGR rewrites one SGR's parameters. reset is true when it leaves the
 // foreground at the terminal's default, so the muted colour goes back on.
-func dimSGR(params string, factor float64) (out string, reset bool) {
+func dimSGR(params string, factor fade) (out string, reset bool) {
 	if params == "" {
 		return "0", true
 	}
@@ -138,7 +140,7 @@ func dimSGR(params string, factor float64) (out string, reset bool) {
 }
 
 // dimColon rewrites a colon-form colour parameter.
-func dimColon(p string, factor float64) string {
+func dimColon(p string, factor fade) string {
 	f := strings.Split(p, ":")
 	if len(f) < 3 || (f[0] != "38" && f[0] != "48" && f[0] != "58") {
 		return p
@@ -155,8 +157,15 @@ func dimColon(p string, factor float64) string {
 	return p
 }
 
-func scale(v int, factor float64) int {
-	return int(float64(min(max(v, 0), 255))*factor + 0.5)
+// fade is how colours are dimmed: factor of the way they are from to, which
+// is black, or white for a light window.
+type fade struct {
+	factor float64
+	to     int
+}
+
+func scale(v int, f fade) int {
+	return int(float64(f.to) + float64(min(max(v, 0), 255)-f.to)*f.factor + 0.5)
 }
 
 // basicRGB is one of the 16 basic colours (0-7, then bright), as xterm draws them.

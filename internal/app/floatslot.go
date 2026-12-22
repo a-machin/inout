@@ -450,7 +450,7 @@ func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // it asks.
 func (m *Model) floatLayer(layers []*lipgloss.Layer, f Float) []*lipgloss.Layer {
 	if f.Dims() {
-		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme.Muted))}
+		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme))}
 	}
 	if r := m.slotRect(f); r.W > 0 && r.H > 0 {
 		layers = append(layers, lipgloss.NewLayer(boxed(f.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(1))
