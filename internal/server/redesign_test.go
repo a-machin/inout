@@ -166,3 +166,37 @@ func TestUnreadableCopiesAreAllKept(t *testing.T) {
 		}
 	}
 }
+
+// A build that kept the last tab also counted what was read, so its unread
+// posts are left unread.
+func TestFirstStartLeavesACountingBuildsPosts(t *testing.T) {
+	setup(t)
+	ws, err := loadProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Seen", "Never opened"} {
+		if _, err := ws.Create(name, "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ws.SetLastTab("seen", "abc"); err != nil {
+		t.Fatal(err)
+	}
+	dir := paths.ProjectDir("never-opened")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	forum, err := work.OpenForum(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forum.Post(work.Post{Kind: "note", Text: "new to Ash"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	readOldPosts(ws)
+	p, _ := ws.Get("never-opened")
+	if p.ForumSeen != 0 {
+		t.Fatalf("marked read: %d", p.ForumSeen)
+	}
+}
