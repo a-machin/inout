@@ -202,3 +202,19 @@ func TestASessionSeesItsNewFiles(t *testing.T) {
 		t.Errorf("git status over the home folder: %q", got)
 	}
 }
+
+// A change that ends the file without a line ending doesn't run into a line
+// added below it by hand.
+func TestAChangeWithoutALineEndingIsNotJoinedToTheNextLine(t *testing.T) {
+	for _, proposed := range []string{"a\nb\nnew rule", "a\nb"} {
+		f := newFixture(t)
+		f.write(claudeMD, "a\nb\n")
+		r := f.start()
+		r.propose(claudeMD, proposed)
+		r.save()
+		f.write(claudeMD, "a\nb\nmine\n")
+		if a := r.apply(Choice{All: true}); len(a.Skipped) != 1 || f.read(claudeMD) != "a\nb\nmine\n" {
+			t.Errorf("%q: %+v, the file is %q", proposed, a, f.read(claudeMD))
+		}
+	}
+}

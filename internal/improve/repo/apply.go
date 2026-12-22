@@ -392,7 +392,11 @@ func (r *Repo) merge(ctx context.Context, f DiffFile, accept []int, now entry) (
 			if !ok || at+len(before) > len(lines) || !slices.Equal(lines[at:at+len(before)], before) {
 				continue
 			}
-			lines = slices.Concat(lines[:at], after, lines[at+len(before):])
+			below := lines[at+len(before):]
+			if len(below) > 0 && len(after) > 0 && !strings.HasSuffix(after[len(after)-1], "\n") {
+				continue // it was to end the file, and there is more below it now
+			}
+			lines = slices.Concat(lines[:at], after, below)
 		}
 		fits = append(fits, n)
 	}
