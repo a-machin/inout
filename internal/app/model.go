@@ -280,6 +280,8 @@ type Model struct {
 
 	inputShow bool // the next show follows A's own input here (a click)
 
+	recent []string // the sessions last visited, newest first (recent.go)
+
 	// shell is the columns' blocks and where focus is (block.go).
 	shell shellState
 }
@@ -331,6 +333,7 @@ func New(srv Server, o Options) *Model {
 	}
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
+	m.recent = saved.Recent
 	// Leaving Everything for a project starts "finished since you looked"
 	// from now.
 	m.OnSelect(func(prev, now Selection) {
@@ -354,6 +357,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
 		m.selectionMoved()
+		m.noteVisit()
 		m.notesOnFloat()
 	}()
 	switch msg.(type) {

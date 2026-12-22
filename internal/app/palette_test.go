@@ -59,19 +59,22 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	}
 	rows := rowsOf(h)
 	zsh, claude, logs := indexOfRow(rows, "zsh"), indexOfRow(rows, "claude"), indexOfRow(rows, "logs")
-	newTab, closeTab := indexOfRow(rows, "New tab"), indexOfRow(rows, "Close tab")
-	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 || closeTab < 0 {
+	newTab := indexOfRow(rows, "New tab")
+	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 {
 		t.Fatalf("missing rows:\n%s", h.plain())
 	}
-	if !(zsh < claude && claude < logs && logs < newTab && newTab < closeTab) {
+	if !(zsh < claude && claude < logs && logs < newTab) {
 		t.Fatalf("tabs then actions, in order:\n%s", h.plain())
 	}
 	if !strings.Contains(rows[newTab], "^t") {
 		t.Fatalf("an action shows its key: %q", rows[newTab])
 	}
-	if !strings.Contains(rows[indexOfRow(rows, "Close tab")], "^b x") {
-		t.Fatalf("an action with no direct key shows the prefix form: %q", rows[indexOfRow(rows, "Close tab")])
+	h.m.paletteWheel(6) // further down than the box shows at first
+	below := rowsOf(h)
+	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New tab"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
+		t.Fatalf("an action with no direct key shows the prefix form, after New tab:\n%s", h.plain())
 	}
+	h.m.paletteWheel(-99)
 	if !strings.Contains(rows[zsh], "· Top level") {
 		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
@@ -698,7 +701,7 @@ func TestPaletteGroups(t *testing.T) {
 			heads = append(heads, it.group())
 		}
 	}
-	if len(heads) != 3 || heads[0] != paletteProjects || heads[1] != paletteSessions || heads[2] != paletteActions {
+	if len(heads) != 3 || heads[0] != paletteSessions || heads[1] != paletteProjects || heads[2] != paletteActions {
 		t.Fatalf("groups %v", heads)
 	}
 	got := palLabels(res, palProject)

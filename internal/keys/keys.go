@@ -106,6 +106,9 @@ const (
 	RecordFloat Action = "record-float"
 	Notes       Action = "notes"
 
+	// PrevSession goes to the session A was in before this one.
+	PrevSession Action = "previous-session"
+
 	// SideView goes to the open session's side view, and from it back to the
 	// session.
 	SideView Action = "side-view"
@@ -227,6 +230,7 @@ var labels = map[Action]string{
 	RecordFloat:    "Claude's record",
 	Notes:          "Notes for this project",
 	SideView:       "Side view",
+	PrevSession:    "Previous session",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -246,7 +250,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -336,6 +340,7 @@ var afterPrefix = map[Group][]prefixItem{
 	},
 	GroupSession: {
 		on("n p", "next, previous", NextTab, PrevTab),
+		on("tab", "previous session", PrevSession),
 		on("1 2 3 4 5 6 7 8 9", "go to session", GoToTab(1), GoToTab(2), GoToTab(3), GoToTab(4), GoToTab(5),
 			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9"),
 		on("t", "new shell", NewTab),

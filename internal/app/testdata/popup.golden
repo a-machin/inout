@@ -5,26 +5,26 @@
 │                                                                                                                      │
 │⏺ Read(docs/specs/inout-design.md)                                                                                    │
 │  ⎿ Read 171 lines                                                                                                    │
-│                                                                                                                      │
-╭───────────────────────────────────────────────────────────────────────────────────────────╮                          │
-│ GLOBAL                  PROJECT              SESSION                VIEW                  │                          │
-│ space  main harness     S  project harness   n p  next, previous    b       column 2      │                          │
-│ |      global float     e  notes             1-9  go to session     arrows  focus a block │                          │
-│ N      notifications    f  forum             t    new shell         [       copy mode     │                          │
-│ g      what needs me    B  board             c    new Claude        z       zoom          │                          │
-│ : /    palette          V  changes           x    close                                   │                          │
-│ J K    step projects    \  project float     r    rename                                  │                          │
-│ o      switch project                        X    clear notes                             │                          │
-│ ?      help                                  m    move to project                         │                          │
-│ ,      settings                              < >  move up, down                           │                          │
-│ d      detach                                L    reload                                  │                          │
-│ Q      quit                                  H    closed tabs                             │                          │
-│                                              u    reopen closed                           │                          │
-│                                              R    record                                  │                          │
-│                                              Y    timeline                                │                          │
-│                                              P    pins                                    │                          │
-│                                              v    side view                               │                          │
-│                                                                                           │                          │
-│ ctrl+b again, or a direct key, goes to the program                                        │                          │
-╰───────────────────────────────────────────────────────────────────────────────────────────╯──────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────────────────────╮                         │
+│ GLOBAL                  PROJECT              SESSION                 VIEW                  │                         │
+│ space  main harness     S  project harness   n p  next, previous     b       column 2      │                         │
+│ |      global float     e  notes             tab  previous session   arrows  focus a block │                         │
+│ N      notifications    f  forum             1-9  go to session      [       copy mode     │                         │
+│ g      what needs me    B  board             t    new shell          z       zoom          │                         │
+│ : /    palette          V  changes           c    new Claude                               │                         │
+│ J K    step projects    \  project float     x    close                                    │                         │
+│ o      switch project                        r    rename                                   │                         │
+│ ?      help                                  X    clear notes                              │                         │
+│ ,      settings                              m    move to project                          │                         │
+│ d      detach                                < >  move up, down                            │                         │
+│ Q      quit                                  L    reload                                   │                         │
+│                                              H    closed tabs                              │                         │
+│                                              u    reopen closed                            │                         │
+│                                              R    record                                   │                         │
+│                                              Y    timeline                                 │                         │
+│                                              P    pins                                     │                         │
+│                                              v    side view                                │                         │
+│                                                                                            │                         │
+│ ctrl+b again, or a direct key, goes to the program                                         │                         │
+╰────────────────────────────────────────────────────────────────────────────────────────────╯─────────────────────────╯
 prefix › waiting for a key · esc cancel                                                                       InOut Term
