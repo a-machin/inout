@@ -285,9 +285,9 @@ Type a rough prompt to a Claude, don't press enter, and press `ctrl+b` then `W` 
 - `esc` keeps your draft as it is, and stops it while it's still being written.
 - `y` copies the brief. The arrows and the wheel scroll.
 
-The brief is written by Claude (Sonnet) from your draft, the session's project, repo, branch, summary and last few messages, and your own `~/.claude/CLAUDE.md` for how you like things written. If it names a file, link, ticket or number that's in none of those, the float says which. A command such as `/loop` at the start stays as it is, and so do images and pasted logs.
+The brief is written by Claude (Sonnet) from your draft, the session's project, repo, branch, summary and last few messages, and your own `~/.claude/CLAUDE.md` for how you like things written. If it names a file, link, ticket or number that's in none of those, the float says which. A command such as `/loop` at the start stays as it is, and so do images and files you name. In a long draft, a pasted log or code is put back from your draft line for line rather than written out again. Check the crossed-out words for anything you want kept.
 
-InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your editor), so it only works in Claude tabs started with this version. Reload an older one with `ctrl+b` then `L`. Your own `ctrl+g` opens your usual editor as before. A Claude you started by typing `claude` in a shell isn't covered.
+InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your editor), so it only works in Claude tabs started with this version. An older one has to be closed and reopened (`ctrl+b` then `x`, then `ctrl+b` then `u`), which carries on its conversation but not what's in its box. Reloading the tab isn't enough, as that leaves Claude running. Your own `ctrl+g` opens your usual editor as before. A Claude you started by typing `claude` in a shell isn't covered.
 
 ## Session timeline and project changes
 

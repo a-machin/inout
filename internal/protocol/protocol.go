@@ -727,7 +727,7 @@ const (
 	ImproveDraft  = "draft"  // Draft was read, and is being rewritten
 	ImproveBrief  = "brief"  // Brief is ready
 	ImproveTaken  = "taken"  // Brief is in the box
-	ImproveFailed = "failed" // Error says why, and nothing was changed
+	ImproveFailed = "failed" // Error says why, and whether the box may have changed
 )
 
 // Improve is one step of improving a prompt.

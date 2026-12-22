@@ -99,7 +99,24 @@ func (m *Model) improveUp() *improveFloat {
 // float that's gone, or an earlier ask, is ignored.
 func (m *Model) improveArrived(msg protocol.Message) {
 	f, a := m.improveUp(), msg.Improve
-	if f == nil || a == nil || msg.ID != f.id {
+	if a == nil {
+		return
+	}
+	if msg.ID != "" && msg.ID == m.takingID {
+		tab := m.takingTab
+		m.takingID, m.takingTab = "", ""
+		if a.State == protocol.ImproveTaken {
+			m.briefTab, m.briefAt = tab, m.now()
+		}
+		if f == nil || f.id != msg.ID { // something closed it: say how it ended
+			m.notice = "The brief is in Claude's box, not sent"
+			if a.State != protocol.ImproveTaken {
+				m.notice = upperFirst(cleanWhole(a.Error))
+			}
+			return
+		}
+	}
+	if f == nil || msg.ID != f.id {
 		return
 	}
 	switch a.State {
@@ -110,7 +127,6 @@ func (m *Model) improveArrived(msg protocol.Message) {
 		f.step, f.draft, f.brief, f.strange, f.shown, f.scroll = improveReady, a.Draft, a.Brief, a.Strange, m.now(), 0
 		f.was, f.now = markChanges(a.Draft, a.Brief)
 	case protocol.ImproveTaken:
-		m.briefTab, m.briefAt = f.tab, m.now()
 		m.takeDownFloats(func(x Float) bool { return x == Float(f) })
 		if m.termID() != f.tab { // an agent moved the window meanwhile
 			m.stopTyping("The brief is in " + f.name + "'s box, not sent. The window is on another session")
@@ -147,6 +163,7 @@ func (m *Model) improveRefused(id string) bool {
 // improveReconnected is a new server, which knows nothing of what the last
 // one was asked.
 func (m *Model) improveReconnected() {
+	m.takingID, m.takingTab = "", ""
 	f := m.improveUp()
 	if f == nil {
 		return
@@ -214,6 +231,7 @@ func (f *improveFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 				return true, nil
 			}
 			f.step, f.why = improveTaking, ""
+			m.takingID, m.takingTab = f.id, f.tab
 			f.ask(m, protocol.Improve{Do: protocol.ImproveTake, Draft: f.draft, Brief: f.brief})
 		}
 		return true, nil

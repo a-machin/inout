@@ -13,6 +13,7 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/term"
 )
 
@@ -23,36 +24,50 @@ var (
 	// draftLate is how long after giving up an editor is still taken for
 	// the server's: it then changes nothing, rather than A's editor opening.
 	draftLate = 30 * time.Second
-	// draftSaves is how long the editor has to say it saved.
-	draftSaves = 5 * time.Second
-	// draftSettles is how long Claude has to load the file and take keys
-	// again once the editor has saved it.
-	draftSettles = 200 * time.Millisecond
+	// draftCloses is how long the editor has to say it's done, and then to
+	// end.
+	draftCloses = 5 * time.Second
+	// draftSettles is how long Claude has to load the file and draw its box
+	// again once the editor has ended, and draftQuiet how long its screen
+	// stays the same when it has.
+	draftSettles = 2 * time.Second
+	draftQuiet   = 150 * time.Millisecond
 )
 
+// draftMax is the longest draft that's read, in bytes.
+const draftMax = 500_000
+
 var (
-	errDraftOld     = errors.New("this Claude started before InOut could read its draft. Reload the tab (prefix then L) and try again")
-	errDraftBusy    = errors.New("InOut is already reading this draft")
+	errDraftOld     = errors.New("this Claude started before InOut could read its draft. Copy your draft, then close the session and reopen it (prefix x, then prefix u): it carries on where it was")
 	errDraftShell   = errors.New("that's a shell command, not a prompt")
 	errDraftNoBox   = errors.New("Claude's prompt box isn't open. Answer what it's asking first")
 	errDraftSilent  = errors.New("Claude didn't hand over its draft. It may be asking you something")
 	errDraftChanged = errors.New("the draft in Claude's box has changed since, so it was left alone")
 	errDraftUnsure  = errors.New("Claude hasn't said whether it took the brief. Look at its box before you type")
 	errDraftGone    = errors.New("that session isn't running")
+	errDraftLong    = errors.New("that draft is too long to improve")
 )
 
 // draftSwap is one press of ctrl+g by the server and what it's for.
 type draftSwap struct {
 	was, now *string // what to replace and with what, nil to only read
 	opened   chan draftOpened
-	saved    chan error
-	quitAt   time.Time // when the server gave up on it, zero while it waits
-	owed     int       // earlier presses given up on whose editor may still open
+	closed   chan draftClosed
+	over     chan struct{} // closed once Claude takes keys again
+	quitAt   time.Time     // when the server gave up on it, zero while it waits
+	owed     int           // earlier presses given up on whose editor may still open
 }
 
+// draftOpened is what the editor was opened on.
 type draftOpened struct {
 	text string
 	err  error
+}
+
+// draftClosed is the editor about to end, as process pid.
+type draftClosed struct {
+	pid int
+	err error
 }
 
 // readDraft is what's typed in tab's Claude, exactly.
@@ -67,72 +82,132 @@ func (s *Server) replaceDraft(ctx context.Context, tab, was, now string) error {
 	return err
 }
 
+// pressEditor presses ctrl+g for d. Until Claude takes keys again what's
+// typed into the tab, from any window, waits in its input queue.
 func (s *Server) pressEditor(ctx context.Context, tab string, d *draftSwap) (string, error) {
+	d.opened, d.closed, d.over = make(chan draftOpened, 1), make(chan draftClosed, 1), make(chan struct{})
+	if err := s.claimDraft(ctx, tab, d); err != nil {
+		return "", err
+	}
 	t := s.tabs.Get(tab)
+	var why error
 	switch {
 	case t == nil || s.tabs.isReturning(tab):
-		return "", errDraftGone
+		why = errDraftGone
 	case !t.Term.Drafts():
-		return "", errDraftOld
+		why = errDraftOld
 	case t.Record.Claude == nil: // starting, or asking whether to trust the folder
-		return "", errDraftNoBox
+		why = errDraftNoBox
 	case !claudeAtPrompt(t):
-		return "", errDraftGone
+		why = errDraftGone
 	case inShellMode(t.Term):
-		return "", errDraftShell
-	}
-	d.opened, d.saved = make(chan draftOpened, 1), make(chan error, 1)
-	s.draftMu.Lock()
-	if old := s.drafts[tab]; old != nil && old.quitAt.IsZero() {
-		s.draftMu.Unlock()
-		return "", errDraftBusy
-	} else if old != nil && s.clock().Sub(old.quitAt) < draftLate {
-		d.owed = old.owed + 1
-	}
-	s.drafts[tab] = d
-	s.draftMu.Unlock()
-
-	if !s.input(tab, "ctrl+g", func(in *tabInput) {
+		why = errDraftShell
+	case !s.input(tab, "ctrl+g", func(in *tabInput) {
 		in.withTerm(s, func(tm *term.Term) { tm.SendKey(uv.Key{Code: 'g', Mod: uv.ModCtrl}) })
-	}) {
-		s.draftDone(tab, d)
-		return "", errDraftGone
+		<-d.over
+	}):
+		why = errDraftGone
 	}
+	if why != nil {
+		s.draftDone(tab, d)
+		return "", why
+	}
+
 	wait := time.NewTimer(draftOpens)
 	defer wait.Stop()
 	var got draftOpened
 	select {
 	case got = <-d.opened:
 	case <-wait.C:
-		return "", s.giveUp(tab, d, errDraftSilent)
+		why = errDraftSilent
 	case <-ctx.Done():
-		return "", s.giveUp(tab, d, ctx.Err())
+		why = ctx.Err()
 	}
-	if got.err != nil || d.now == nil {
-		if s.draftDone(tab, d); got.err == nil && strings.TrimSpace(got.text) != "" {
-			s.drafting(tab, true) // nothing may be typed over it
+	if why != nil {
+		var opened bool
+		if got, opened = s.giveUp(tab, d); !opened {
+			return "", why
 		}
-		return got.text, got.err
 	}
-	// The editor has the brief. Whatever happens now, it's told of.
-	defer s.draftDone(tab, d)
-	s.drafting(tab, true)
+	// It has opened, so it's seen through to its end whatever happens now.
+	var end draftClosed
 	select {
-	case err := <-d.saved:
-		if err != nil {
-			return "", err
+	case end = <-d.closed:
+	case <-time.After(draftCloses):
+		end.err = errDraftUnsure
+		if d.now == nil {
+			end.err = errDraftSilent
 		}
-	case <-time.After(draftSaves):
-		return "", errDraftUnsure
 	}
-	time.Sleep(draftSettles)
-	return "", nil
+	if got.err == nil && strings.TrimSpace(got.text) != "" {
+		s.drafting(tab, true) // nothing may be typed over it
+	}
+	settled := func() {
+		s.draftSettled(t.Term, end.pid)
+		s.draftDone(tab, d)
+	}
+	if d.now == nil {
+		go settled() // the draft is here: no need to wait to rewrite it
+	} else {
+		settled()
+	}
+	if got.err != nil {
+		return "", got.err
+	}
+	return got.text, end.err
 }
 
-// draftDone forgets d, but for the editors still owed to earlier presses.
+// claimDraft makes d tab's one press, once any before it is over.
+func (s *Server) claimDraft(ctx context.Context, tab string, d *draftSwap) error {
+	for {
+		s.draftMu.Lock()
+		old := s.drafts[tab]
+		if old == nil || !old.quitAt.IsZero() {
+			if old != nil && s.clock().Sub(old.quitAt) < draftLate {
+				d.owed = old.owed + 1
+			}
+			s.drafts[tab] = d
+			s.draftMu.Unlock()
+			return nil
+		}
+		s.draftMu.Unlock()
+		select {
+		case <-old.over:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// draftSettled waits for the editor, process pid (0 when it never said), to
+// end and for Claude to have drawn its box again: until then what's typed
+// could go under what the editor saved.
+func (s *Server) draftSettled(tm *term.Term, pid int) {
+	until := time.Now().Add(draftCloses)
+	for pid > 0 && proc.Alive(pid) && time.Now().Before(until) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	screen := func() string {
+		lines, _, _ := tm.Screen()
+		return strings.Join(lines, "\n")
+	}
+	first := screen()
+	last, since, changed := first, time.Now(), false
+	for until = time.Now().Add(draftSettles); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		if now := screen(); now != last {
+			last, since, changed = now, time.Now(), true
+		} else if changed && time.Since(since) >= draftQuiet {
+			return
+		}
+	}
+}
+
+// draftDone lets the tab take keys again and forgets d, but for the editors
+// still owed to earlier presses.
 func (s *Server) draftDone(tab string, d *draftSwap) {
 	s.draftMu.Lock()
 	defer s.draftMu.Unlock()
+	close(d.over)
 	if s.drafts[tab] != d {
 		return
 	}
@@ -141,15 +216,28 @@ func (s *Server) draftDone(tab string, d *draftSwap) {
 	}
 }
 
-// giveUp stops waiting for d's editor, and returns why. d stays known for
-// draftLate, in case it opens after all.
-func (s *Server) giveUp(tab string, d *draftSwap, why error) error {
+// giveUp stops waiting for d's editor, unless it has opened after all, when
+// it gives what on. d stays known for draftLate, in case it opens later.
+func (s *Server) giveUp(tab string, d *draftSwap) (got draftOpened, opened bool) {
 	s.draftMu.Lock()
 	defer s.draftMu.Unlock()
-	if s.drafts[tab] == d {
-		d.quitAt = s.clock()
+	select {
+	case got = <-d.opened:
+		return got, true
+	default:
 	}
-	return why
+	d.quitAt = s.clock()
+	close(d.over)
+	return got, false
+}
+
+// ownEditorKey is A pressing ctrl+g in tab: the next editor is A's.
+func (s *Server) ownEditorKey(tab string) {
+	s.draftMu.Lock()
+	defer s.draftMu.Unlock()
+	if d := s.drafts[tab]; d != nil && !d.quitAt.IsZero() {
+		delete(s.drafts, tab)
+	}
 }
 
 // registerDraft adds the calls the editor makes.
@@ -157,34 +245,41 @@ func (s *Server) registerDraft() {
 	s.calls["draft-open"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			Box  bool   `json:"box"`
+			Long bool   `json:"long"`
 			Text string `json:"text"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		mine, text := s.draftOpen(caller, a.Box, a.Text)
+		got := draftOpened{text: a.Text}
+		if !a.Box {
+			got.err = errDraftNoBox
+		} else if a.Long || len(a.Text) > draftMax {
+			got.err = errDraftLong
+		}
+		mine, text := s.draftOpen(caller, got)
 		return struct {
 			Mine bool    `json:"mine"`
 			Text *string `json:"text,omitempty"`
 		}{mine, text}, nil
 	}
-	s.calls["draft-saved"] = func(caller string, raw json.RawMessage) (any, error) {
+	s.calls["draft-closed"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
+			PID   int    `json:"pid"`
 			Error string `json:"error"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
+		end := draftClosed{pid: a.PID}
+		if a.Error != "" {
+			end.err = errors.New("the brief couldn't be saved: " + a.Error)
+		}
 		s.draftMu.Lock()
-		d := s.drafts[caller]
-		s.draftMu.Unlock()
-		if d != nil && d.now != nil {
-			var err error
-			if a.Error != "" {
-				err = errors.New("the brief couldn't be saved: " + a.Error)
-			}
+		defer s.draftMu.Unlock()
+		if d := s.drafts[caller]; d != nil && d.quitAt.IsZero() {
 			select {
-			case d.saved <- err:
+			case d.closed <- end:
 			default:
 			}
 		}
@@ -192,10 +287,9 @@ func (s *Server) registerDraft() {
 	}
 }
 
-// draftOpen is tab's Claude having opened its editor, on its prompt box (box)
-// with text in it, or on something else. mine says the server pressed the
-// key; now is what to put in the box, nil to leave it.
-func (s *Server) draftOpen(tab string, box bool, text string) (mine bool, now *string) {
+// draftOpen is tab's Claude having opened its editor on got. mine says the
+// server pressed the key; now is what to put in the box, nil to leave it.
+func (s *Server) draftOpen(tab string, got draftOpened) (mine bool, now *string) {
 	s.draftMu.Lock()
 	defer s.draftMu.Unlock()
 	d := s.drafts[tab]
@@ -203,20 +297,24 @@ func (s *Server) draftOpen(tab string, box bool, text string) (mine bool, now *s
 	case d == nil:
 		return false, nil
 	case !d.quitAt.IsZero():
+		if s.clock().Sub(d.quitAt) >= draftLate {
+			delete(s.drafts, tab)
+			return false, nil
+		}
+		if got.err == errDraftNoBox {
+			return false, nil // some other program's editor
+		}
 		// Late: one press opens one editor, so once they've all opened the
 		// next is A's.
 		if d.owed--; d.owed < 0 {
 			delete(s.drafts, tab)
 		}
-		return s.clock().Sub(d.quitAt) < draftLate, nil
+		return true, nil
 	}
-	got := draftOpened{text: text}
-	switch {
-	case !box:
-		got.err = errDraftNoBox
-	case d.was != nil && *d.was != text:
+	if got.err == nil && d.was != nil && *d.was != got.text {
 		got.err = errDraftChanged
-	default:
+	}
+	if got.err == nil {
 		now = d.now
 	}
 	select {

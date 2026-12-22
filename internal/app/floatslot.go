@@ -474,6 +474,9 @@ func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 		}
 		return nil, true
 	}
+	if i, ok := f.(*improveFloat); ok && i.step == improveTaking {
+		return nil, true // it stays until Claude takes keys again
+	}
 	return m.CloseFloat(), false
 }
 

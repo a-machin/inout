@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/oneshot"
@@ -97,11 +100,17 @@ func Improve(ctx context.Context, j Job) (Brief, error) {
 	if err := json.Unmarshal(data, &out); err != nil {
 		return Brief{}, errors.New("claude's reply couldn't be read")
 	}
-	text := strings.TrimSpace(out.Brief)
+	// What's shown is what lands in the box: nothing in it that can't be seen.
+	text := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, ansi.Strip(out.Brief)))
 	if text == "" {
 		return Brief{}, errors.New("claude's reply was empty")
 	}
-	odd := strange(text, draft+"\n"+shown)
+	odd := strange(text, draft+"\n"+shown+"\n"+j.Style)
 	if numbered {
 		if text, err = fill(text, lines); err != nil {
 			return Brief{}, err

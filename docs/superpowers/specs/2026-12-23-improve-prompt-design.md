@@ -31,7 +31,8 @@ So a Claude tab starts with `VISUAL` naming a small script of InOut's. The scrip
 5. If Claude doesn't run the editor within 10 seconds (a permission question is up, say), the float says so. If the editor turns up late, it changes nothing.
 6. If the stand-in crashes at any point, Claude keeps the draft, as it only loads the file of an editor that ended well. If the server restarts between the key and the editor asking, Ash's own editor opens on the draft.
 7. An enter within a second of the brief landing is taken for a second press of the one that took it, and isn't passed on. After that, enter sends it as usual.
-8. A Claude started before this build has no script. The float says to reload the tab, and `ctrl+g` isn't pressed, as that would open Ash's editor.
+8. While a swap is under way, what's typed into the tab from any window waits in its input queue, until the stand-in has ended and Claude has drawn its box again.
+9. A Claude started before this build has no script. The float says to close and reopen it (reloading a tab leaves its Claude running), and `ctrl+g` isn't pressed, as that would open Ash's editor.
 
 ## The rewrite
 
@@ -44,7 +45,7 @@ Checked in code, not left to the model:
 - **A leading `/command`** stays first and only the rest is rewritten.
 - **`[Image #1]` and `@file` mentions** in the draft must be in the brief. If one is missing, it fails and says so.
 - **Long drafts** go with numbered lines, and the model writes `[[lines 3-62]]` for a part it keeps, which InOut fills in. A pasted log comes back exact, and quickly.
-- **File names, links and ticket numbers** in the brief that aren't in the draft or what the model was shown are listed in the float as "Not in your draft or this session".
+- **File names, links and ticket numbers** in the brief that aren't in anything the model was given are listed in the float as "Not in your draft or this session".
 
 ## The float
 

@@ -19,6 +19,10 @@ import (
 // the user's editor opens anyway.
 const draftWait = 3 * time.Second
 
+// draftMax is the longest draft given to the server, in bytes: far more than
+// it takes, and far less than a message to it can hold.
+const draftMax = 1 << 20
+
 // openEditor runs the user's editor in this program's place. Tests swap it.
 var openEditor = func(program string, args []string) error {
 	path, err := exec.LookPath(program)
@@ -65,7 +69,8 @@ func EditDraft(args []string, stderr io.Writer, env func(string) string) int {
 // it answers in its place. It reports whether the server had asked for it.
 func swapDraft(tab string, args []string) bool {
 	var ask struct {
-		Box  bool   `json:"box"` // false for anything that isn't the prompt box, such as a plan
+		Box  bool   `json:"box"`  // false for anything that isn't the prompt box, such as a plan
+		Long bool   `json:"long"` // too long to send, so Text is empty
 		Text string `json:"text"`
 	}
 	path := ""
@@ -76,7 +81,10 @@ func swapDraft(tab string, args []string) bool {
 	}
 	if path != "" {
 		if b, err := os.ReadFile(path); err == nil {
-			ask.Box, ask.Text = true, string(b)
+			ask.Box, ask.Long = true, len(b) > draftMax
+			if !ask.Long {
+				ask.Text = string(b)
+			}
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), draftWait)
@@ -85,18 +93,19 @@ func swapDraft(tab string, args []string) bool {
 	if err := call(ctx, "draft-open", tab, ask, &got); err != nil || !got.Mine {
 		return false
 	}
-	if got.Text == nil || !ask.Box {
-		return true
-	}
-	var done struct {
+	// The server waits for this process to end before it lets keys through.
+	done := struct {
+		PID   int    `json:"pid"`
 		Error string `json:"error"`
-	}
-	if err := replaceFile(path, *got.Text); err != nil {
-		done.Error = err.Error()
+	}{PID: os.Getpid()}
+	if got.Text != nil && ask.Box {
+		if err := replaceFile(path, *got.Text); err != nil {
+			done.Error = err.Error()
+		}
 	}
 	told, stop := context.WithTimeout(context.Background(), draftWait)
 	defer stop()
-	call(told, "draft-saved", tab, done, nil)
+	call(told, "draft-closed", tab, done, nil)
 	return true
 }
 

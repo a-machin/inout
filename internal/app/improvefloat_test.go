@@ -118,6 +118,32 @@ func TestImproveTakesTheBrief(t *testing.T) {
 	h.srv.last(t, protocol.TypeKey)
 }
 
+// Nothing but the brief landing closes the float while it's on its way, and
+// if something does, A still hears how it ended.
+func TestImproveStaysWhileTaking(t *testing.T) {
+	h, now, id := ready(t, 200, 50)
+	*now = now.Add(offerArm)
+	h.press("enter")
+	h.srv.take()
+	h.update(tea.MouseClickMsg{X: 150, Y: 1, Button: tea.MouseLeft})
+	if h.m.improveUp() == nil {
+		t.Fatal("a click outside closed it")
+	}
+	h.m.closeEveryFloat()
+	h.improved(id, protocol.Improve{State: protocol.ImproveTaken})
+	h.press("enter")
+	sentToTabs(t, h)
+
+	h, now, id = ready(t, 200, 50)
+	*now = now.Add(offerArm)
+	h.press("enter")
+	h.m.closeEveryFloat()
+	h.improved(id, protocol.Improve{State: protocol.ImproveFailed, Error: "look at its box"})
+	if h.m.notice != "Look at its box" {
+		t.Fatalf("the bar says %q", h.m.notice)
+	}
+}
+
 func TestImproveKeepsMine(t *testing.T) {
 	for _, step := range []protocol.Improve{{}, {State: protocol.ImproveDraft, Draft: roughDraft}} {
 		h, _, id := improving(t, 200, 50)

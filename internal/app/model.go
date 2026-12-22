@@ -305,9 +305,12 @@ type Model struct {
 
 	// briefTab is the session a brief was last put in, and briefAt when (see
 	// secondEnter).
-	briefTab    string
-	briefAt     time.Time
-	spinTicking bool // its next one is on the way
+	briefTab string
+	briefAt  time.Time
+	// takingID is the ask of the brief on its way to a box, "" for none, and
+	// takingTab whose: its float may go before it has landed.
+	takingID, takingTab string
+	spinTicking         bool // its next one is on the way
 
 	recent []string // the sessions last visited, newest first (recent.go)
 

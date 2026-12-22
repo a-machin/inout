@@ -66,7 +66,7 @@ func TestEditDraft(t *testing.T) {
 			if box := strings.HasPrefix(c.file, "claude-prompt"); asked.Box != box || box && asked.Text != "my draft" {
 				t.Errorf("asked %+v", asked)
 			}
-			if saved := len(ops) == 2 && ops[1] == "draft-saved t1"; saved != (c.after == text) {
+			if closed := len(ops) == 2 && ops[1] == "draft-closed t1"; closed == c.editor {
 				t.Errorf("calls %q", ops)
 			}
 			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".*")); len(left) > 0 {

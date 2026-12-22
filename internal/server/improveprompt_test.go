@@ -213,6 +213,31 @@ func TestImproveWithNoDraftToRead(t *testing.T) {
 	}
 }
 
+// What's typed while Claude's editor runs, in any window, reaches Claude once
+// the brief is in its box, in order and not before.
+func TestTypingWaitsForTheSwap(t *testing.T) {
+	b := boxed(t, "one", "x")
+	b.put("late", "")
+	b.improve("i1", protocol.Improve{Do: protocol.ImproveTake, Draft: "one", Brief: "brief"})
+	time.Sleep(300 * time.Millisecond)
+	b.typeText(b.tab, "ab")
+	time.Sleep(300 * time.Millisecond)
+	b.put("go", "")
+	if a := b.answer("i1"); a.State != protocol.ImproveTaken || b.get("box") != "brief" {
+		t.Fatalf("%+v, the box has %q", a, b.get("box"))
+	}
+	eventually(t, 10*time.Second, "the typing", func() bool { return b.get("keys") == "61\n62\n" })
+}
+
+func TestImproveRefusesAVeryLongDraft(t *testing.T) {
+	long := strings.Repeat("word ", draftMax/2)
+	b := boxed(t, long, "x")
+	b.improve("i1", protocol.Improve{Do: protocol.ImproveStart})
+	if a := b.answer("i1"); a.Error != errDraftLong.Error() || b.get("box") != long || b.get("opened") != "" {
+		t.Fatalf("%q", a.Error)
+	}
+}
+
 // Stopped before Claude has run its editor: nothing is answered, and the
 // editor, when it comes, neither changes the box nor opens A's.
 func TestImproveStoppedWhileReading(t *testing.T) {
@@ -264,27 +289,43 @@ func TestLateEditorsAreNeverAs(t *testing.T) {
 	now := time.Now()
 	s := &Server{drafts: map[string]*draftSwap{}, clock: func() time.Time { return now }}
 	text := "brief"
+	box := draftOpened{text: "brief"}
 	s.drafts["t"] = &draftSwap{quitAt: now, owed: 1}
+	if mine, _ := s.draftOpen("t", draftOpened{err: errDraftNoBox}); mine {
+		t.Error("another program's editor was taken")
+	}
 	for i, want := range []bool{true, true, false} {
-		if mine, put := s.draftOpen("t", true, "x"); mine != want || put != nil {
+		if mine, put := s.draftOpen("t", box); mine != want || put != nil {
 			t.Errorf("editor %d: %v, %v", i+1, mine, put)
 		}
 	}
-	d := &draftSwap{was: &text, now: &text, owed: 1, opened: make(chan draftOpened, 1)}
+	d := &draftSwap{was: &text, now: &text, owed: 1, opened: make(chan draftOpened, 1), over: make(chan struct{})}
 	s.drafts["t"] = d
-	if mine, put := s.draftOpen("t", true, "brief"); !mine || put == nil {
+	if mine, put := s.draftOpen("t", box); !mine || put == nil {
 		t.Error("the swap wasn't given its brief")
 	}
 	s.draftDone("t", d)
 	for i, want := range []bool{true, false} {
-		if mine, _ := s.draftOpen("t", true, "x"); mine != want {
+		if mine, _ := s.draftOpen("t", box); mine != want {
 			t.Errorf("after the swap, editor %d: %v", i+1, mine)
 		}
 	}
 	s.drafts["t"] = &draftSwap{quitAt: now}
 	now = now.Add(draftLate + time.Second)
-	if mine, _ := s.draftOpen("t", true, "x"); mine {
+	if mine, _ := s.draftOpen("t", box); mine {
 		t.Error("an editor long after is A's")
+	}
+	s.drafts["t"] = &draftSwap{quitAt: now, owed: 2}
+	s.ownEditorKey("t")
+	if mine, _ := s.draftOpen("t", box); mine {
+		t.Error("A pressed ctrl+g, and it wasn't given to A")
+	}
+	// The editor opens just as the server gives up.
+	d = &draftSwap{opened: make(chan draftOpened, 1), over: make(chan struct{})}
+	s.drafts["t"] = d
+	s.draftOpen("t", box)
+	if got, opened := s.giveUp("t", d); !opened || got.text != "brief" {
+		t.Errorf("it had opened: %+v, %v", got, opened)
 	}
 }
 
@@ -313,7 +354,7 @@ func TestShellBox(t *testing.T) {
 // box only takes the file of an editor that ended well.
 func TestDraftSurvivesTheEditorCrashing(t *testing.T) {
 	shorten(t, &draftOpens, 3*time.Second)
-	shorten(t, &draftSaves, time.Second)
+	shorten(t, &draftCloses, time.Second)
 	b := boxed(t, "my draft", "x")
 	script := filepath.Join(filepath.Dir(b.dir), "editor", "ed")
 	real, err := os.ReadFile(script)
