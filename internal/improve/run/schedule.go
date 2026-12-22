@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claudewire"
+	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -105,7 +106,11 @@ func (l Last) due(now time.Time, set settings.Improvements) bool {
 // once the last one's changes are answered, or a day after one that failed.
 func Late(now time.Time, set settings.Improvements) bool {
 	l, err := readLast()
-	return err == nil && l.owed(now, set)
+	if err != nil || !l.owed(now, set) {
+		return false
+	}
+	going := l.Current.State == improve.Digesting || l.Current.State == improve.Analysing
+	return !going || !l.Tried.After(Slot(now, set).Add(-tryAgain)) // one going now will be this week's
 }
 
 func lastFile() string { return filepath.Join(paths.Improvements(), "last-run.json") }

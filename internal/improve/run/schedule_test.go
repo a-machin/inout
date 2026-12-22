@@ -222,4 +222,10 @@ func TestLate(t *testing.T) {
 	if err := l.save(); err != nil || !Late(w.now, off) {
 		t.Error("not late once a try has failed", err)
 	}
+	if _, err := w.Start(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	if Late(w.now, off) {
+		t.Error("late while this week's is going")
+	}
 }

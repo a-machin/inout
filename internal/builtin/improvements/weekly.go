@@ -71,10 +71,10 @@ func (m *Model) turnOnQuestion() string {
 	if m.runs.Excerpts {
 		what = "counts from them, and short redacted lines of what you typed"
 	}
-	s := fmt.Sprintf("Start a run by itself every %s at %s? (y/n) InOut reads your transcripts since the last run, up to four weeks, on this machine and starts a Claude session that gets %s.",
+	s := fmt.Sprintf("Start a run by itself every %s at %s? (y/n) InOut reads your transcripts since the last run (at least a week, at most four) on this machine and starts a Claude session that gets %s.",
 		m.runs.Day, m.runs.Time, what)
 	if m.runs.Late {
-		s += " This week's hasn't happened, so one starts as soon as it can, not on " + m.runs.Day + "."
+		s += " This week's hasn't happened, so one starts as soon as it can, without waiting for next " + m.runs.Day + "."
 	}
 	return s
 }
