@@ -145,8 +145,8 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	return mark + fitStyled(left, room, base) + right
 }
 
-// decisionAt tests the visible right-hand marks only. A diamond in a
-// session title still opens the session normally and can start a drag.
+// decisionAt tests the visible right-hand marks and counts only. A diamond
+// in a session title still opens the session normally and can start a drag.
 func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 	if r.Group != "sessions" || !strings.Contains(r.Right, "◆") {
 		return false
@@ -161,7 +161,22 @@ func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 	}
 	right := ansi.Truncate(r.Right, max(w-listRightMin, 0), "…")
 	at := x - (w - ansi.StringWidth(right))
-	if at < 0 || ansi.Cut(right, at, at+1) != "◆" {
+	if at < 0 {
+		return false
+	}
+	// The plugin's badge is one button, its mark and count alike.
+	on := ansi.Cut(right, at, at+1) == "◆"
+	for _, d := range m.TabBadges(r.Tab) {
+		badge := cleanLine(d.Text)
+		if d.Plugin != decisionsPlugin || !strings.Contains(badge, "◆") {
+			continue
+		}
+		if i := strings.Index(right, badge); i >= 0 {
+			start := ansi.StringWidth(right[:i])
+			on = on || at >= start && at < start+ansi.StringWidth(badge)
+		}
+	}
+	if !on {
 		return false
 	}
 	t, _ := m.tabInfo(r.Tab)

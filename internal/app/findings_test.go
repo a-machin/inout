@@ -111,3 +111,16 @@ func TestAPageStaysUnderWhatOpensOverIt(t *testing.T) {
 		}
 	}
 }
+
+// A click anywhere on a session row's decision badge goes to its decision,
+// the count as much as the mark.
+func TestTheWholeDecisionBadgeTakesAClick(t *testing.T) {
+	h := decisionWindow(t)
+	tabs := slices.Clone(h.m.allTabs)
+	tabs[tabIndex(tabs, "b3")].Decorations = []protocol.Decoration{{Plugin: decisionsPlugin, Slot: "tab.badge", Text: "◆ 12"}}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: "pb"})
+	h.srv.take()
+	x, y := cellOf(t, h, "◆ 12")
+	h.clicked(x+3, y)
+	checkDecisionJump(t, h, "b3")
+}
