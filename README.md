@@ -468,11 +468,20 @@ It works in the `harness/` folder in the state folder. When you open it after it
 | Field | Meaning |
 | --- | --- |
 | `name` | The project's name. Required. |
-| `role` | The main agent's role. Optional, `standing` if left out. |
-| `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. |
+| `role` | The main agent's role. Optional, `standing` if left out, or `repo` when the project is a repo's home. |
+| `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. In a git repo, it makes the project that repo's home. |
 | `prompt` | The main agent's first prompt. Optional. |
+| `home` | `false` stops the project becoming the home of the repo its `cwd` is in. Optional. |
 
 If you close a standing project's main agent, a new one opens at the next launch. If you archive the project it stays archived and nothing is made for it; edit the setting to get it back or to stop it for good. A project is matched by name ignoring case, so an existing `general` is reused rather than a second `General` made. If several match, the oldest one that isn't archived wins, and an archived one counts only when it's the only match. An entry InOut can't use (no name, an unknown role, a `cwd` that isn't a folder) is logged and skipped.
+
+### A repo's main agent
+
+A repo can have a home: a project whose main agent knows that repo and keeps its memory. Ask it "what's going on in control-plane?" or "should this project use the shared token helper?", and it answers from the repo's projects, their sessions and what it remembers.
+
+A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give control-plane a main agent"), and it makes a project for it or uses one you name. A repo that has a home keeps it, even while that project is archived: when two standing projects work in one repo, the first listed is its home, and one with `"home": false` never is. InOut never makes a home by itself otherwise, as each is a running Claude.
+
+Its memory is `memory.md` in the project's folder, in InOut's state and not in the repo: `For good` for what stays true, `For now` for what ends, each with an `(until ...)`. You can edit it like any file. Sessions in any of the repo's projects can read it, and post to the home's forum to have something added, which the main agent decides on. `project_status` gives it every open project in its repo and no others, and it can't type into or close their tabs. A session finds it with `whoami`, which also says when there's something in the memory to read. A main agent that was already running when its project became a home keeps the role it had until it's closed and a new one opens. A standing project's opens again at the next launch; for any other home, ask the harness again.
 
 ### Roles
 
@@ -483,6 +492,7 @@ A role is what a session is started as: a Claude Code agent file (Markdown with 
 | `harness` | The harness |
 | `planner` | A planned project's main agent: splits the work with you, writes the plan and briefs, starts and coordinates the workstreams |
 | `builder` | Building one piece of work end to end |
+| `repo` | The main agent of a repo's home: answers about the repo and keeps its memory |
 | `reviewer` | Reviewing a change read-only and reporting findings |
 | `scout` | Answering one narrow question quickly, read-only |
 | `standing` | The main agent of a standing project: does small requests itself and starts sessions under it for bigger ones |
@@ -512,7 +522,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
-`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness reads any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). `whoami` and `list_tabs` give each tab's project, role and key, and `list_tabs` lists every tab, in every project and the top level.
+`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness reads any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). `whoami` and `list_tabs` give each tab's project, role and key, `whoami` also says which project is the repo's home and its main agent, and `list_tabs` lists every tab, in every project and the top level.
 
 | Tool | Who | What it does |
 | --- | --- | --- |
@@ -520,7 +530,9 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum; reads all of it, the posts after one, or those affecting a key |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
-| `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state |
+| `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
+| `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
+| `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project |
 | `project_create`, `move_tab` | harness | Makes a project and starts its first session, moves a tab to a project |
 | `roles_list`, `role_write` | harness | Lists roles, writes a new one |

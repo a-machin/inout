@@ -144,6 +144,11 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as control-plane, or the full path of a folder in it; empty to go back to InOut's guess"`
 	}
+	repoHomeCreateArgs struct {
+		Repo    string `json:"repo" jsonschema:"the repo's name, such as control-plane, or the full path of a folder in it"`
+		Project string `json:"project,omitempty" jsonschema:"an existing project to make its home, by id or name"`
+		Name    string `json:"name,omitempty" jsonschema:"a new project's name (the repo's folder name by default)"`
+	}
 	projectCreateArgs struct {
 		Name   string `json:"name" jsonschema:"the project's name, such as SD-901 Reply to Acme"`
 		Ticket string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
@@ -184,7 +189,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 	defer cancel()
 	m := sdk.NewServer(&sdk.Implementation{Name: "inout", Version: version.Version},
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
-	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state.",
+	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state, and the repo's home project with its main agent when it has one (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
 	add(m, s, "list_tabs", "Every tab, in every InOut project and the top level, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
 		func(noArgs) (string, any) { return "list", nil })
@@ -239,9 +244,9 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
-	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user and whether it is archived.",
+	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
 		func(noArgs) (string, any) { return "projects-list", nil })
-	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line.",
+	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
 	add(m, s, "project_set_repo", "The harness, or a project's main agent for its own: sets which git repo a project belongs in, when the user says which, and gives the repo's folder.",
 		func(a projectSetRepoArgs) (string, any) {
@@ -251,6 +256,15 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-set-repo", a
 		})
+	add(m, s, "repo_home_create", "The harness only, when the user asks for a repo to have a main agent: makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
+		func(a repoHomeCreateArgs) (string, any) {
+			if strings.Contains(a.Repo, "/") {
+				a.Repo = absolute(a.Repo)
+			}
+			return "repo-home-create", a
+		})
+	add(m, s, "repo_memory", "What the main agent of this project's repo keeps about the repo (rules, decisions and why, lessons), to read before a choice that could go against it, and to add to it post to its project with forum_post (whoami's repoHome names it).",
+		func(noArgs) (string, any) { return "repo-memory", nil })
 	add(m, s, "project_create", "The harness only: makes a project and starts its first session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {

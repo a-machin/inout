@@ -442,6 +442,9 @@ type Server struct {
 	// another server lock, but for forumTabMu, which project-grow takes
 	// inside it to open the forum tab (never the other way round).
 	mainMu sync.Mutex
+	// homeMu is held while a project is found or made and becomes a repo's
+	// home, so a repo never gets two. mainMu may be taken after it.
+	homeMu sync.Mutex
 	// harnessOpen is held while the harness tab is found and opened or
 	// started fresh, so there is never a second and never two fresh
 	// starts at once. harnessMu guards harnessStarted and harnessShown
@@ -569,6 +572,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerSessionNotesCalls()
 	s.registerHintCalls()
 	s.registerHarnessCalls()
+	s.registerRepoCalls()
 	s.registerPluginMethods()
 	s.registerPluginCalls()
 	return s
