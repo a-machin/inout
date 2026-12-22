@@ -46,9 +46,12 @@ func TestAshsWords(t *testing.T) {
 		attachment(obj{"type": "queued_command", "prompt": []obj{{"type": "text", "text": "fifth typed"}}}).
 		types("<ide_opened_file>The user opened the file /Users/zebedee/x.md in the IDE.</ide_opened_file>\nsixth typed").
 		types("<pasted_content id=\"1\">zebedee</pasted_content>").
+		types("why does <ide_selection> count as typed").
+		types("<my_widget> is broken").
 		// None of these are Ash's.
 		types("<ide_selection>The user selected zebedee</ide_selection>").
-		types("<some_tag>zebedee</some_tag>").
+		types("<ide_selection>The user selected zebedee").
+		types("<some-tag>zebedee</some-tag>").
 		add(with(user("meta"), "isMeta", true)).
 		add(with(user("side"), "isSidechain", true)).
 		add(with(user("synthetic"), "isSynthetic", true)).
@@ -74,7 +77,8 @@ func TestAshsWords(t *testing.T) {
 	for _, e := range events(t, b, typed) {
 		got = append(got, e.text)
 	}
-	want := []string{"first typed", "second typed", "third typed", "fourth typed", "fifth typed", "sixth typed", "<pasted_content id=\"1\">zebedee</pasted_content>"}
+	want := []string{"first typed", "second typed", "third typed", "fourth typed", "fifth typed", "sixth typed", "<pasted_content id=\"1\">zebedee</pasted_content>",
+		"why does <ide_selection> count as typed", "<my_widget> is broken"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q", got)
 	}

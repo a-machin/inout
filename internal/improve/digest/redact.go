@@ -115,8 +115,6 @@ var (
 		`as (the|my|your|our) (secret|token|key|login)`,
 		`(log|sign)(ged|ging|ed|ing)? ?in (with|as)|use [^.?!]{1,40} to (log|sign) ?in`,
 	}, "|") + `)\b`)
-	// "Log in with a test user" says nothing secret.
-	plainLogin = regexp.MustCompile(`(?i)\b(log|sign)(ged|ging|ed|ing)? ?in (with|as) (an?|the|another|this|that)\b`)
 )
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
@@ -131,7 +129,7 @@ func excerpt(text string) string {
 		}
 		return r
 	}, text)
-	if address.MatchString(text) || saidSecret.MatchString(plainLogin.ReplaceAllString(text, "")) || record.Redact(text) != text {
+	if address.MatchString(text) || saidSecret.MatchString(text) || record.Redact(text) != text {
 		return ""
 	}
 	for _, paste := range []string{"```", "~~~", pastedTag} {
