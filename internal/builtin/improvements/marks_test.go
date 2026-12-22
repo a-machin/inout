@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	claudeMD = ".claude/CLAUDE.md"
-	builder  = ".config/inout/roles/builder.md"
-	settings = ".claude/settings.json"
+	claudeMD     = ".claude/CLAUDE.md"
+	builder      = ".config/inout/roles/builder.md"
+	settingsJSON = ".claude/settings.json"
 )
 
 func TestAcceptAndRejectApplyOnce(t *testing.T) {
@@ -103,7 +103,7 @@ func TestRestOfTheFile(t *testing.T) {
 	x.shows(t, "Nothing left to mark in this file.")
 	// On the file itself, A takes settings.json too: it's what's being read.
 	x.press("J", "J", "A")
-	if x.marked()[settings+" s1"] != accepted {
+	if x.marked()[settingsJSON+" s1"] != accepted {
 		t.Error("A leaves settings.json out")
 	}
 	x.press("enter")
@@ -114,7 +114,7 @@ func TestEverythingLeftLeavesSettingsOut(t *testing.T) {
 	x := open(t, 137, 40)
 	x.press("r", "E")
 	got := x.marked()
-	if len(got) != 4 || got[settings+" s1"] != "" || got[claudeMD+" c1"] != rejected {
+	if len(got) != 4 || got[settingsJSON+" s1"] != "" || got[claudeMD+" c1"] != rejected {
 		t.Errorf("marks %v", got)
 	}
 	x.shows(t, "1 change to hooks and permissions is left for you to look at.")
@@ -260,4 +260,28 @@ func TestNoMarksDuringAnApply(t *testing.T) {
 	if len(x.im.applied) != 1 {
 		t.Errorf("applied %v", x.im.applied)
 	}
+}
+
+// A mark on a change the session has since rewritten or dropped comes off, and
+// the tab says so: it was given to different words.
+func TestRewrittenChangeLosesItsMark(t *testing.T) {
+	rewrite := func(x *tab) {
+		d := sampleDiff(week)
+		d.Head = "def"
+		d.Files[0].Hunks[0].ID = "c1-again"
+		x.im.diffs[week] = d
+		x.send(tickMsg{})
+	}
+	x := open(t, 137, 40)
+	x.press("a", "r")
+	rewrite(x)
+	x.shows(t, "1 change you'd marked has been rewritten or dropped, so its mark is off.")
+	if got := x.marked(); !reflect.DeepEqual(got, map[string]string{claudeMD + " c2": rejected}) {
+		t.Errorf("marks %v", got)
+	}
+	x = open(t, 137, 40)
+	x.press("a", "enter")
+	rewrite(x)
+	x.hides(t, "y/n")
+	x.shows(t, "1 change you'd marked has been rewritten or dropped, so its mark is off.")
 }

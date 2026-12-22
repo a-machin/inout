@@ -209,12 +209,16 @@ func (m *Model) take(msg readMsg) {
 		return
 	}
 	marks := map[string]string{}
+	gone := len(m.marks) // the marks whose change isn't there any more
 	for i, c := range m.list {
 		if c.key == at {
 			m.cur = i
 		}
-		if v := m.marks[c.key]; v != "" && c.cant(v) == "" {
-			marks[c.key] = v
+		if v := m.marks[c.key]; v != "" {
+			gone--
+			if c.cant(v) == "" {
+				marks[c.key] = v
+			}
 		}
 	}
 	m.marks = marks
@@ -222,6 +226,13 @@ func (m *Model) take(msg readMsg) {
 	if m.confirm && old.Diff.Head != m.review.Diff.Head {
 		m.confirm = false
 		m.status = "The session has changed the diff. Check it and press enter again."
+	}
+	if gone > 0 {
+		what := "1 change you'd marked has been rewritten or dropped, so its mark is off."
+		if gone > 1 {
+			what = fmt.Sprintf("%d changes you'd marked have been rewritten or dropped, so their marks are off.", gone)
+		}
+		m.status = strings.TrimSpace(m.status + " " + what)
 	}
 }
 

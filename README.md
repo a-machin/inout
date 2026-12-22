@@ -179,7 +179,6 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `space` | The top-level harness as a float, inside a project too (again to put it away) |
 | `\|` | Global float |
 | `N` | Notifications: today's, in the global float |
-| `i` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
 | `g` | Go to what needs me |
 | `:` or `/` | Command palette |
 | `J` / `K` | Step projects: next / previous in column 1 |
@@ -234,6 +233,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `z` | Zoom |
+| `i` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
 
 #### Plugins
 
@@ -383,7 +383,7 @@ To go back to one you missed, the prefix then `N` (or "Notifications" in the pal
 
 With the decisions plugin installed, the float has a Decisions tab after it: the ◆ row in the Everything block and the prefix then `D` open it, and `D` does from the strip that `ctrl+shift+d` opens. It's where you read and answer what your sessions have asked, and its row says how many are waiting. An answer you've half typed is still there when you come back. A decisions plugin from before this keeps its overlay and its big picture on the same keys.
 
-The prefix then `i` (or "Improvements" in the palette) opens the global float on what the latest weekly run suggests changing in your instruction files (CLAUDE.md, skills, memory, roles and settings): a short summary, then a diff. The arrows or `j`/`k` move between changes and `J`/`K` between files. `a` accepts a change and `r` rejects it, `A` and `R` do the rest of the file, and `E` accepts everything left except changes to `~/.claude/settings.json`, which holds hooks and permissions. These only mark: `enter` then `y` writes the accepted ones to your files as one commit. `s` goes to the session that made the changes, which knows the one you were on, and `ctrl+|` comes back.
+The prefix then `i` (or "Improvements" in the palette) opens the global float on what the latest weekly run suggests changing in your instruction files (CLAUDE.md, skills, memory, roles and settings): a short summary, then a diff. The up and down arrows move between changes, and with shift between files (with vim keys on, `j` and `k`, and `J` and `K`, do too). `a` accepts a change and `r` rejects it, `A` and `R` do the rest of the file, and `E` accepts everything left except changes to `~/.claude/settings.json`, which holds hooks and permissions. These only mark: `enter` then `y` writes the accepted ones to your files as one commit. `s` goes to the session that made the changes, which knows the one you were on, and `ctrl+|` comes back.
 
 The prefix then `H` (or "Tab history" in the palette) drops the recently closed tabs from the top centre the same way, newest first: when it closed (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name, and its folder. The same keys move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs".
 
