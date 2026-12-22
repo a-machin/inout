@@ -11,32 +11,36 @@ var (
 	reminders = regexp.MustCompile(`(?s)<system-reminder>.*?(</system-reminder>|$)`)
 	bashInput = regexp.MustCompile(`(?s)<bash-input>(.*?)</bash-input>`)
 	// A message that starts with a tag is Claude Code's, and the rest are
-	// typed by InOut: a session's first prompt under its key, and the prompt
-	// that wakes a session for a forum post.
-	notTyped = regexp.MustCompile("^(<[a-z][a-z-]*[\\s>]|\\[Request interrupted by user|Caveat: |You are `[^`\n]+`|New forum post for you from |This session is being continued from a previous conversation)")
+	// typed by InOut: a session's first prompt under its key, the harness's,
+	// the prompt that wakes a session for a forum post, and a board card sent
+	// to a session.
+	notTyped = regexp.MustCompile("^(<[a-z][a-z-]*[\\s>]|\\[Request interrupted by user|Caveat: |You are `[^`\n]+`|New forum post for you from |The user sent you card |Read memory\\.md in this folder, then wait|This session is being continued from a previous conversation)")
 )
 
 const interruptedText = "[Request interrupted by user"
 
 // Ash's push back on what Claude just did.
 var (
-	notPushback = regexp.MustCompile(`\b(no (problem|problems|worries|need|rush|thanks|thank you|idea|preference)|don'?t (worry|mind|bother)|not sure|why not)\b`)
+	notPushback = regexp.MustCompile(`\b(no (problem|problems|worries|need|rush|thanks|thank you|idea|preference)|(don'?t|do not) (worry|mind|bother|forget)|(don'?t|do not) [a-z' ]{1,40}\byet|never mind|stop (here|there) for|not sure|why not)\b`)
 	pushback    = regexp.MustCompile(strings.Join([]string{
-		`^(no|nope|nah|wrong|stop|ugh|wtf|huh|undo|revert)\b`,
+		`^(hmm+|ok|okay|yeah|but|oh|sorry|ah|er|um)?[,. ]*(no|nope|nah|wrong|stop|ugh|wtf|huh|undo|revert|not quite|i meant)\b`,
 		`^(wait|hang on)[, ]+(no|why|what|that|you)\b`,
-		`\b(that'?s|that is|this is|this isn'?t|that isn'?t|it'?s|you'?re|which is) (still |just |completely |totally )?(not right|right\?|wrong|not what|not how|what i|incorrect|not true|true|rubbish|nonsense|annoying)`,
-		`\bwhy (did|are|would|have|is|do) (you|it|this|that|there)\b`,
+		`\b(that'?s|that is|this is|it'?s|it is|you'?re|which is|still) (still |just |completely |totally |all )?(not (right|it|true|correct|how|what|quite)|wrong|broken|incorrect|rubbish|nonsense|annoying|confusing|unclear|made.?up)\b`,
+		`\b(that|this|it|which) (isn'?t|is not|wasn'?t) (right|correct|true|it|what|how|quite)\b`,
+		`\bwhy (did|are|would|have|do) you\b|\bwhy did (it|this|that)\b`,
 		`\bi (already |just |literally )?(said|told you|asked (you|for))\b`,
 		`\bi (didn'?t|did not|never) (ask|say|tell|want|mean)\b`,
+		`\bwho (said|told|asked)\b|\bwhere did you get\b|\bwithout asking\b`,
 		`(^|[.!?,;] *)(please )?(don'?t|do not|never|stop) `,
-		`\b(doesn'?t|does not|don'?t) sound like\b|\bsounds? (like ai|robotic)\b`,
-		`\bstill (broken|not|doesn'?t|isn'?t|fails|failing|wrong|the same)\b`,
+		`\b(doesn'?t|does not|don'?t) (sound|read) like\b|\b(sounds?|reads?) (like ai|robotic)\b`,
+		`\bstill (not|doesn'?t|isn'?t|fails|failing|the same)\b`,
 		`\b(doesn'?t|didn'?t|does not|did not|isn'?t|not) work(ing)?\b`,
 		`\bnot what i\b|\bmakes? no sense\b|\b(doesn'?t|don'?t) make (any )?sense\b`,
 		`\b(don'?t|do not) understand\b|\bwhat do you mean\b`,
 		`\byou (forgot|missed|ignored|didn'?t|haven'?t|were supposed|should have|shouldn'?t|keep)\b`,
-		`\b(too|so) (long|wordy|much|verbose|complicated|many)\b`,
-		`\b(reword|rephrase)\b`,
+		`\byou'?(ve| have) (missed|forgotten|ignored|broken|made (that|this|it) up|changed)\b`,
+		`\btoo (long|wordy|much|verbose|complicated|many)\b|\bso (long|wordy|verbose|complicated)\b`,
+		`\b(reword|rephrase)\b|\bmake (it|this|that) (shorter|simpler|plainer|less)\b`,
 	}, "|"))
 )
 
@@ -50,13 +54,13 @@ var topics = []struct {
 	re   *regexp.Regexp
 }{
 	{"wording", regexp.MustCompile(`sounds? like|robotic|\b(re)?word(ed|ing|s)?\b|\bre?phras|\bphrase|\btone\b|jargon|em.?dash|spelling|grammar|reads? like`)},
-	{"too long", regexp.MustCompile(`\b(too|so) (long|wordy|verbose)|too (much|many) (text|words|detail)|shorter|concise|verbose|waffle`)},
+	{"too long", regexp.MustCompile(`\b(too|so) (long|wordy|verbose)\b|too (much|many) (text|words|detail)|shorter|concise|verbose|waffle`)},
 	{"acted without asking", regexp.MustCompile(`without asking|\bi (didn'?t|did not|never) (ask|say|tell)|who (said|told|asked)|why did you (just )?(push|delete|commit|merge|send|post|remove|change|close|start)`)},
 	{"ignored an instruction", regexp.MustCompile(`\bi (already |just |literally )?(said|told|asked you)|\bagain\b|\byou (forgot|ignored|keep)|supposed to|claude\.md|\brules?\b|instructions?`)},
 	{"unclear", regexp.MustCompile(`understand|what do you mean|sense|confus|unclear`)},
 	{"not what was asked", regexp.MustCompile(`not what i|asked for|\bi (want|wanted|meant|mean)\b|\binstead\b|out of scope|too (much|complicated)|not how`)},
 	{"doesn't work", regexp.MustCompile(`\bwork(s|ing)?\b|broken|\bfail|crash|\berrors?\b|\bbugs?\b|the same`)},
-	{"wrong facts", regexp.MustCompile(`wrong|incorrect|not (true|right)|made.?up|invent|hallucinat|where did you get|isn'?t true`)},
+	{"wrong facts", regexp.MustCompile(`wrong|incorrect|not (true|right|correct)|isn'?t (right|correct)|made (that |this |it )?up|invent|hallucinat|where did you get|isn'?t true`)},
 }
 
 // correctionTopic is what a message Ash typed after a reply pushes back on,
@@ -86,16 +90,18 @@ var toolErrors = []struct {
 	re    *regexp.Regexp
 }{
 	{"", regexp.MustCompile(`cancelled: parallel tool call|sibling tool call errored|the turn (was )?ended to deliver`)},
-	{"stopped by a hook", regexp.MustCompile(`^(pretooluse|posttooluse)\S* |hook (blocking )?error|blocked by hook`)},
+	{"stopped by a hook", regexp.MustCompile(`^(pretooluse|posttooluse)\S* `)},
 	{"refused by the permission rules", regexp.MustCompile(`^permission (for|to) .*(has been|was) denied|requires approval|denied by your permission settings`)},
+	// Before the rest: what follows an exit code is the command's own output.
+	{"command not found", regexp.MustCompile(`^exit code 127\b`)},
+	{"timed out", regexp.MustCompile(`^(exit code \d+\s+)?command timed out`)},
+	{"command failed", regexp.MustCompile(`^exit code \d+`)},
 	{"file not read first", regexp.MustCompile(`has not been read yet`)},
 	{"file changed since it was read", regexp.MustCompile(`modified since read`)},
 	{"text to replace not found", regexp.MustCompile(`string to replace not found`)},
 	{"text to replace not unique", regexp.MustCompile(`matches of the string to replace`)},
 	{"bad input", regexp.MustCompile(`inputvalidationerror|invalid (input|arguments|parameters)`)},
 	{"too large", regexp.MustCompile(`exceeds maximum|too large`)},
-	{"command not found", regexp.MustCompile(`^exit code 127\b`)},
-	{"command failed", regexp.MustCompile(`^exit code \d+`)},
 	{"no such file", regexp.MustCompile(`does not exist|no such file|enoent`)},
 	{"timed out", regexp.MustCompile(`timed out|timeout`)},
 }

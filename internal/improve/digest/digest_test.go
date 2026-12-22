@@ -169,8 +169,13 @@ func TestSkipped(t *testing.T) {
 	newTranscript(t, "b", "/state/improvements-of-mine").types("something else").save(root, "")
 	o := options(root)
 	o.Skip = "/state/improvements"
+	helper := newTranscript(t, "x", "/work/inout")
+	helper.side = true
+	helper.calls("Edit", obj{}).result("zebedee exploded", true).save(root, "a")
 	if md := markdown(t, o); !strings.Contains(md, "Sessions: 1.") {
 		t.Errorf("the improver's own session counts:\n%s", md[:600])
+	} else if strings.Contains(md, "inout") && strings.Contains(section(md, "Projects"), "| inout") {
+		t.Errorf("the improver's subagent counts:\n%s", section(md, "Projects"))
 	}
 }
 
@@ -293,5 +298,73 @@ func TestStopped(t *testing.T) {
 	stop()
 	if _, err := Build(ctx, options(fixtureWeek(t))); err == nil {
 		t.Error("a stopped digest gives one")
+	}
+}
+
+func TestThresholds(t *testing.T) {
+	root := t.TempDir()
+	for i, cwd := range []string{"/work/a", "/work/b", "/work/c", "/work/d", "/work/e"} {
+		b := newTranscript(t, fmt.Sprint(i), cwd).bash("git push").types("<bash-input>make lint</bash-input>").
+			types("no, that is not the wording I use for this heading")
+		if i == 0 {
+			for range 9 {
+				b.bash("make build") // one session only
+			}
+			b.types("<bash-input>make test</bash-input>").compacts().compacts()
+		}
+		if i < 4 {
+			b.bash("go vet ./...") // four times in all
+		}
+		b.says("ok").types(fmt.Sprintf("no, reword heading %c, that is not how I would say it", 'a'+i)).save(root, "")
+	}
+	old := newTranscript(t, "old", "/work/old")
+	old.at = week.Add(-time.Hour)
+	old.types("from before").save(root, "")
+	md := markdown(t, options(root))
+	wants(t, md, "Repeated commands (Claude)", "- 5 x git push, a, b, c, d, 1 more (5 sessions)")
+	wants(t, md, "Ash's own ! commands", "- 5 x make lint, a, b, c, d, 1 more (5 sessions)")
+	for _, s := range []string{"Repeated commands (Claude)", "Ash's own ! commands"} {
+		if n := strings.Count(section(md, s), " x "); n != 1 {
+			t.Errorf("%s has %d patterns:\n%s", s, n, section(md, s))
+		}
+	}
+	if !strings.Contains(section(md, "Sessions that compacted more than twice"), "None.") {
+		t.Error("two compactions are listed")
+	}
+	if !strings.Contains(md, "Sessions: 5.") {
+		t.Error("a file with nothing from the week counts as a session")
+	}
+	// Push back has its own section.
+	if body := section(md, "Repeated requests"); strings.Contains(body, "reword") {
+		t.Errorf("corrections are repeated requests too:\n%s", body)
+	}
+}
+
+func TestSimilar(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{"run the tests again", "can you run the tests", true},
+		{"commit and push", "now commit and push it please", true},
+		{"yes go ahead", "yes go ahead", false},
+		{"looks good", "looks good", false},
+		{"fix the login page header colour", "fix the login page footer spacing", false},
+		{"check the branch merges cleanly into main", "can you check this branch merges cleanly into main please", true},
+	} {
+		groups := similar([]string{c.a, c.b})
+		if same := len(groups) == 1 && len(groups[0]) == 2; same != c.same {
+			t.Errorf("%q and %q: same %v", c.a, c.b, same)
+		}
+	}
+}
+
+func TestExcerptsAreFew(t *testing.T) {
+	var texts []string
+	for _, w := range []string{"page", "table", "button", "heading", "menu"} {
+		texts = append(texts, "no, that is not the "+w+" I asked for")
+	}
+	if got := excerpts(append(texts[:1:1], texts...)); len(got) != 3 || got[0] == got[1] {
+		t.Errorf("got %q", got)
 	}
 }

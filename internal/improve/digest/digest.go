@@ -7,6 +7,8 @@ package digest
 import (
 	"cmp"
 	"context"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -102,9 +104,13 @@ func Build(ctx context.Context, o Options) (*Digest, error) {
 	sessions := map[string]string{} // each session's first folder
 	skipped := map[string]bool{}
 	for i, r := range results {
-		f := files.files[i]
 		if o.Skip != "" && (r.cwd == o.Skip || strings.HasPrefix(r.cwd, o.Skip+string(filepath.Separator))) {
-			skipped[f.session] = true
+			skipped[files.files[i].session] = true
+		}
+	}
+	for i, r := range results {
+		f := files.files[i]
+		if skipped[f.session] {
 			continue
 		}
 		if failed[i] {
@@ -196,7 +202,7 @@ func (t *tally) rows(minCount, minSessions int, quote bool) []row {
 		if p.count < minCount || len(p.sessions) < minSessions {
 			continue
 		}
-		r := row{count: p.count, what: p.label + ", " + strings.Join(sorted(p.projects), ", ") + " (" + plural(len(p.sessions), "session") + ")"}
+		r := row{count: p.count, what: p.label + ", " + listed(p.projects) + " (" + plural(len(p.sessions), "session") + ")"}
 		if quote {
 			r.excerpts = excerpts(p.texts)
 		}
@@ -212,13 +218,14 @@ func sortRows(rows []row) {
 	})
 }
 
-func sorted(set map[string]bool) []string {
-	var out []string
-	for s := range set {
-		out = append(out, s)
+// listed is the names in set in order, the first few of a long list.
+func listed(set map[string]bool) string {
+	const most = 4
+	names := slices.Sorted(maps.Keys(set))
+	if more := len(names) - most; more > 0 {
+		names = append(names[:most], fmt.Sprintf("%d more", more))
 	}
-	slices.Sort(out)
-	return out
+	return strings.Join(names, ", ")
 }
 
 // excerpts is the first few different excerpts that can be shown of texts.
@@ -266,7 +273,11 @@ func (d *Digest) count(events []event, sessions map[string]string) {
 			if e.kind == correction {
 				pushback[e.text] = true
 			}
-			tallies[e.kind].add(e.label+"\x00"+name, e.label, name, e)
+			key := e.label + "\x00" + name
+			if e.kind == command || e.kind == ownCommand {
+				key = e.label // the same work by hand, wherever it is
+			}
+			tallies[e.kind].add(key, e.label, name, e)
 		}
 	}
 

@@ -7,8 +7,8 @@ import (
 
 const (
 	// minContentWords is the fewest words that carry meaning a message needs
-	// to be compared: "yes go ahead" says nothing by itself.
-	minContentWords = 3
+	// to be compared: "yes go ahead" has none.
+	minContentWords = 2
 	// maxContentWords is how many are compared, so a long brief is matched
 	// on how it starts.
 	maxContentWords = 60
@@ -23,6 +23,7 @@ var fillers = wordSet(`a an the this that these those it its i you we they he sh
 	and or but so if then than as at by for from in into of off on onto out to up with about over
 	please thanks thank hi hey hello ok okay yes yeah no not now just also too again still really very quite
 	there here what which who when where how all any some one more go ahead want need let lets make get
+	looks look good great perfect fine nice sounds right sure do carry continue keep going next thing one two option
 	i'd i'm i've i'll you're it's that's let's don't can't`)
 
 // contentWords is the distinct words of text that carry meaning, in order,

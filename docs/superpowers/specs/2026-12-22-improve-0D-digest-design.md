@@ -45,7 +45,7 @@ inout improve digest [--since 7d] [--out <file>] [--no-excerpts]
 - A line that doesn't parse, or a file that can't be read, is skipped and counted at the top of the digest.
 - Sessions working under `$INOUT_STATE_DIR/improvements` are the improver's own and are left out.
 
-**Ash's words** are main-chain `user` records (a string, or `text` blocks with no tool result) and `queued_command` attachments. Not Ash's: `isMeta`, `isSidechain`, `isSynthetic`, `isCompactSummary`; `origin.kind` of `peer` or `task-notification`; a queued command whose `commandMode` isn't `prompt`; text starting with a harness tag (`<command-name>`, `<bash-stdout>`, `<task-notification>` and so on); and what InOut types for itself (``You are `0D1 ...` `` and `New forum post for you from`). `<system-reminder>` spans are cut out first.
+**Ash's words** are main-chain `user` records (a string, or `text` blocks with no tool result) and `queued_command` attachments. Not Ash's: `isMeta`, `isSidechain`, `isSynthetic`, `isCompactSummary`; `origin.kind` of `peer` or `task-notification`; a queued command whose `commandMode` isn't `prompt`; text starting with a harness tag (`<command-name>`, `<bash-stdout>`, `<task-notification>` and so on); and what InOut types for itself (a session's or the harness's first prompt, a forum wake-up, a board card). `<system-reminder>` spans are cut out first.
 
 **Projects** are named by the git repo's main folder (`repos.Root`, so worktrees count with their repo), else the folder's own name. The home folder shows as `home folder`, since its name is a person's, and temporary folders as `temporary folder`.
 
@@ -53,15 +53,15 @@ inout improve digest [--since 7d] [--out <file>] [--no-excerpts]
 
 | Signal | Counted by |
 |---|---|
-| Corrections: Ash's message of at most 600 characters, after a Claude reply, that pushes back | project and topic (wording, too long, wrong facts, not what was asked, ignored an instruction, acted without asking, doesn't work, unclear, other) |
+| Corrections: Ash's message of at most 600 characters, once Claude has replied in the session, that pushes back | project and topic (wording, too long, wrong facts, not what was asked, ignored an instruction, acted without asking, doesn't work, unclear, other) |
 | Interruptions | project and what Claude was doing (a tool, or writing a reply) |
 | Rejected tool calls | project and tool |
 | Tool errors | project, tool and a fixed label (`file not read first`, `text to replace not found`, `command failed`...) |
 | Hook errors, blocking or not | project, hook and script |
 | Repeated requests | a group of similar messages in two or more sessions |
-| Repeated commands, Claude's | command and subcommand, five or more times in two or more sessions |
+| Repeated commands, Claude's | command and subcommand, five or more times in two or more sessions, across every project |
 | Ash's own `!` commands | the same, two or more times |
-| Compactions | sessions that compacted more than twice, by project; totals in the project table |
+| Compactions, not subagents' | sessions that compacted more than twice, by project; totals in the project table |
 
 Subagents count towards tool errors, rejections, hook errors and commands, under the session that started them, never as Ash's words. An interruption straight after a rejection is the same act and counts once, as the rejection. A call stopped while running is an interruption.
 
@@ -76,7 +76,7 @@ Subagents count towards tool errors, rejections, hook errors and commands, under
 **Grouping repeated requests**
 
 1. Exact text after tidying. Misses "run the tests again" against "can you run the tests".
-2. Overlap of the words that carry meaning. **Picked.** Two messages match when they share 60% of their distinct content words (at least three each).
+2. Overlap of the words that carry meaning. **Picked.** Two messages match when they share 60% of their distinct content words (at least two each).
 3. Edit distance or hashing tricks. Slower or harder to follow, and no better on a few thousand short messages.
 
 ## What may be shown
@@ -84,19 +84,21 @@ Subagents count towards tool errors, rejections, hook errors and commands, under
 Excerpts come only from Ash's words, at most three per pattern, 200 characters each. In order:
 
 1. The message is cut at the first code fence or pasted block.
-2. If `record.Redact` (the notes plugin's secret finder) would change it, or it has an `@` address, there's no excerpt. A message with a key in it isn't worth the risk.
-3. Each word is kept only if every part is on the list. Numbers, paths, links and anything with a digit, dot or underscore inside become `[...]`.
-4. A capitalised word is kept only at a sentence start with no capitalised word after it, or if it's on a short list of known names (Claude, Jira, GitHub). So "Blue River want" doesn't survive as a customer made of ordinary words.
-5. Words that are also first names (mark, grace, bill) aren't on the list.
+2. If `record.Redact` (the notes plugin's secret finder) would change it, or it has an `@` address, or it says what a password, PIN or key is in words, there's no excerpt. A message with a key in it isn't worth the risk.
+3. Each word is kept only if it's on the list, in lower case. Numbers, paths, links and anything with a digit, slash, dot or underscore inside become `[...]`, and so do two or more number words in a row.
+4. A capitalised word is kept only if it's one that often starts a sentence (No, Why, The) and does here, or it's on a short list of known names (Claude, Jira, GitHub). So "Target said" and "Blue River want" don't survive as customers made of ordinary words.
+5. Words that are also first names (mark, grace, bill) aren't on the list. A few that are needed (will, page, long) are hidden after a word like ask, tell or email.
 6. If over a third was replaced, or fewer than four words are left, there's no excerpt. The message still counts.
 
-Commands show only a known program and a subcommand made of listed words. Arguments, environment values, hosts and scripts with other names never show.
+Commands show only a known program and a subcommand made of listed words. Scripts and hook scripts show only when their name is listed words in lower case, and hooks only for events Claude Code has. Arguments, environment values, hosts and scripts with other names never show.
 
-Shown as they are: project folder names and tool names. The improver can't say "in inout" without them, and the file stays on this machine. One that looks like an address, a host or a key shows as `[folder]` or `[tool]`.
+Shown as they are: project folder names and tool names. The improver can't say "in inout" without them, and the file stays on this machine. One that looks like an address, a phone number, a host or a key shows as `[folder]` or `[tool]`, and anyone's home folder as `home folder`.
 
 What this can't catch: a name made of ordinary words in lower case ("the blue river site").
 
 With excerpts off, there's no message text at all: repeated requests show as counts only.
+
+Not counted yet: what Ash types when turning a call down (it's inside a tool result, which is never read for Ash's words), and `stop_hook_summary` records, until a real week shows whether they hold errors the hook attachments don't.
 
 ## Layout
 

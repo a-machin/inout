@@ -57,6 +57,8 @@ func TestAshsWords(t *testing.T) {
 		types("<local-command-stdout>x</local-command-stdout>").
 		types("You are `0D1 Weekly digest`. Read the brief").
 		types("New forum post for you from main, status: x").
+		types("The user sent you card b3 from the project board. It's now in doing.\n\nDon't use tabs").
+		types("Read memory.md in this folder, then wait for A.").
 		types("<system-reminder>only this</system-reminder>").
 		queued("x", "task-notification").
 		attachment(obj{"type": "queued_command", "prompt": "peer", "commandMode": "prompt", "origin": obj{"kind": "peer"}}).
@@ -88,6 +90,28 @@ func TestCorrections(t *testing.T) {
 		"no problem, carry on":                           "",
 		"don't worry about that one":                     "",
 		"great, now add the tests":                       "",
+		"that isn't right":                               "wrong facts",
+		"this isn't correct":                             "wrong facts",
+		"it's broken":                                    "doesn't work",
+		"not quite":                                      "other",
+		"that's not it":                                  "other",
+		"you've missed the second file":                  "other",
+		"you've made that up":                            "wrong facts",
+		"make it shorter":                                "too long",
+		"this doesn't read like me":                      "wording",
+		"this reads like AI wrote it":                    "wording",
+		"this is confusing":                              "unclear",
+		"who told you to push?":                          "acted without asking",
+		"where did you get that from?":                   "wrong facts",
+		"I meant the other file":                         "not what was asked",
+		"hmm no, use tabs":                               "other",
+		"that's true, go with option 2":                  "",
+		"this is what I wanted, thanks":                  "",
+		"thanks so much, that works":                     "",
+		"looks good. don't push yet":                     "",
+		"please don't forget the changelog":              "",
+		"why is there a second table?":                   "",
+		"stop here for today, thanks":                    "",
 		"not sure, what do you think?":                   "",
 		"now commit it":                                  "",
 		"no, " + strings.Repeat("a long new brief ", 60): "",
@@ -97,6 +121,15 @@ func TestCorrections(t *testing.T) {
 		if want == "" && len(got) != 0 || want != "" && !slices.Equal(got, []string{want}) {
 			t.Errorf("%.60q: got %q, want %q", text, got, want)
 		}
+	}
+	// A second message before a reply can still push back on the last one.
+	if got := events(t, newTranscript(t, "s", "/w").types("do it").says("ok").types("hmm").types("no, use tabs"), correction); len(got) != 1 {
+		t.Errorf("a second message: %v", got)
+	}
+	// A reply Claude Code made up isn't Claude's.
+	b := newTranscript(t, "s", "/w").add(obj{"type": "assistant", "message": obj{"model": "<synthetic>", "content": "API error"}}).types("no, use tabs")
+	if got := events(t, b, correction); len(got) != 0 {
+		t.Errorf("after a synthetic reply: %v", got)
 	}
 	// Nothing to push back on yet.
 	if got := events(t, newTranscript(t, "s", "/w").types("no, don't use tabs"), correction); len(got) != 0 {
@@ -110,11 +143,12 @@ func TestInterruptions(t *testing.T) {
 		bash("make test").interrupted(true).
 		calls("Edit", obj{}).rejected().interrupted(true).
 		calls("Write", obj{}).result(rejectedText+" Correction to the text above: this call was stopped while running, not refused before it ran.", true).interrupted(true)
-	want := []string{"writing a reply", "Bash (make test)", "Write"}
+	b.calls("Edit", obj{}).rejected().interrupted(true).types("try the other one").interrupted(false)
+	want := []string{"writing a reply", "Bash (make test)", "Write", "starting"}
 	if got := labels(events(t, b, interruption)); !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	if got := labels(events(t, b, rejection)); !slices.Equal(got, []string{"Edit"}) {
+	if got := labels(events(t, b, rejection)); !slices.Equal(got, []string{"Edit", "Edit"}) {
 		t.Fatalf("rejections %q", got)
 	}
 }
@@ -153,12 +187,15 @@ func TestToolErrors(t *testing.T) {
 	}
 	b.bash("make test").result("Exit code 2\nzebedee", true)
 	b.bash("zebedee").result("Exit code 127\ncommand not found: zebedee", true)
+	b.bash("make test").result("Exit code 1\nupload too large, pre-commit hook error", true)
+	b.bash("make test").result("Exit code 143\nCommand timed out after 2m", true)
 	b.bash("make test").result("fine", false)
 	want := []string{
 		"Edit: file not read first", "Edit: file changed since it was read", "Edit: text to replace not found", "Edit: text to replace not unique",
 		"Read: no such file", "Read: too large", "Read: bad input", "WebFetch: refused by the permission rules", "WebFetch: stopped by a hook",
 		"WebFetch: timed out", "WebFetch: other error",
 		"Bash (make test): command failed", "Bash: command not found",
+		"Bash (make test): command failed", "Bash (make test): timed out",
 	}
 	if got := labels(events(t, b, toolError)); !slices.Equal(got, want) {
 		t.Fatalf("got %q\nwant %q", got, want)
@@ -183,11 +220,12 @@ func TestCommands(t *testing.T) {
 	b := newTranscript(t, "s", "/work/inout").
 		bash("cd /zebedee && make test && git push").
 		types("<bash-input>make lint</bash-input><bash-stdout>zebedee</bash-stdout><bash-stderr></bash-stderr>").
-		add(obj{"type": "system", "subtype": "local_command", "content": "<bash-input>git status</bash-input>"})
+		add(obj{"type": "system", "subtype": "local_command", "content": "<bash-input>git status</bash-input>"}).
+		queued("make build", "bash")
 	if got := labels(events(t, b, command)); !slices.Equal(got, []string{"make test", "git push"}) {
 		t.Fatalf("Claude's %q", got)
 	}
-	if got := labels(events(t, b, ownCommand)); !slices.Equal(got, []string{"make lint", "git status"}) {
+	if got := labels(events(t, b, ownCommand)); !slices.Equal(got, []string{"make lint", "git status", "make build"}) {
 		t.Fatalf("Ash's %q", got)
 	}
 }
@@ -202,9 +240,11 @@ func TestSubagents(t *testing.T) {
 	b := newTranscript(t, "s", "/work/inout")
 	b.side = true
 	b.types("a helper's prompt").says("ok").types("no, that's wrong").
+		calls("Edit", obj{}).interrupted(true).
 		calls("Edit", obj{}).rejected().interrupted(true).
+		compacts().
 		bash("make test").result("Exit code 1", true)
-	for k, want := range map[kind]int{typed: 0, correction: 0, interruption: 0, rejection: 1, toolError: 1, command: 1} {
+	for k, want := range map[kind]int{typed: 0, correction: 0, interruption: 0, rejection: 1, toolError: 1, command: 1, compaction: 0} {
 		if got := events(t, b, k); len(got) != want {
 			t.Errorf("kind %d: %v, want %d", k, got, want)
 		}
@@ -282,6 +322,13 @@ func TestFindFiles(t *testing.T) {
 	}
 	if got.toolResults["main1"] != 1 {
 		t.Fatalf("tool results %v", got.toolResults)
+	}
+	link := filepath.Join(t.TempDir(), "projects")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := findFiles(link, week); err != nil || len(got.files) != 2 {
+		t.Fatalf("through a link: %v %v", got, err)
 	}
 	if got, err := findFiles(filepath.Join(root, "none"), week); err != nil || len(got.files) != 0 {
 		t.Fatalf("a missing folder: %v %v", got, err)

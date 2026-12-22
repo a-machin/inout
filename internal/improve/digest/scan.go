@@ -59,6 +59,10 @@ type found struct {
 // outputs are counted and never opened, and links aren't followed.
 func findFiles(root string, since time.Time) (found, error) {
 	out := found{toolResults: map[string]int{}}
+	// The folder itself may be a link (a dotfiles setup).
+	if to, err := filepath.EvalSymlinks(root); err == nil {
+		root = to
+	}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == root {
@@ -226,7 +230,7 @@ type scanner struct {
 	n        int               // its line
 	tools    map[string]string // each call's tool, for its result
 	doing    string            // what Claude last did
-	replied  bool              // whether Claude has done anything since Ash's last message
+	replied  bool              // whether Claude has done anything yet to push back on
 	rejected bool              // whether Ash turned a call down since Claude last did anything
 }
 
@@ -279,7 +283,10 @@ func (s *scanner) record() {
 	case "system":
 		switch s.rec.Subtype {
 		case "compact_boundary":
-			s.emit(compaction, "", "", "")
+			// A subagent's isn't the session running out of room.
+			if !s.subagent && !bool(s.rec.IsSidechain) {
+				s.emit(compaction, "", "", "")
+			}
 		case "local_command":
 			s.own(textOf(s.rec.Content))
 		}
@@ -407,7 +414,8 @@ func (s *scanner) typed(text string) {
 			s.emit(correction, "correction", topic, text)
 		}
 	}
-	s.replied = false
+	// What Claude did before this message isn't what Ash stops next.
+	s.rejected, s.doing = false, ""
 }
 
 // own is the shell commands Ash ran with !, which show in a record as
@@ -427,11 +435,17 @@ func (s *scanner) attachment() {
 	a := s.rec.Attachment
 	switch a.Type {
 	case "queued_command":
-		if s.subagent || bool(s.rec.IsSidechain || s.rec.IsMeta || a.IsMeta) || fromElsewhere(a.Origin) || fromElsewhere(s.rec.Origin) ||
-			a.CommandMode != "" && a.CommandMode != "prompt" {
+		if s.subagent || bool(s.rec.IsSidechain || s.rec.IsMeta || a.IsMeta) || fromElsewhere(a.Origin) || fromElsewhere(s.rec.Origin) {
 			return
 		}
-		s.typed(textOf(a.Prompt))
+		switch a.CommandMode {
+		case "", "prompt":
+			s.typed(textOf(a.Prompt))
+		case "bash":
+			for i, c := range commandLabels(textOf(a.Prompt)) {
+				s.emit(ownCommand, fmt.Sprintf("own%d", i), c, "")
+			}
+		}
 	case "hook_blocking_error", "hook_non_blocking_error":
 		did, run := "failed", a.Command
 		if a.Type == "hook_blocking_error" {

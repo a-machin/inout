@@ -126,6 +126,29 @@ func isSubcommand(w string) bool {
 	return true
 }
 
+var heredoc = regexp.MustCompile(`^<<-?[ \t]*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+
+// heredocLen is how far the heredoc s starts with goes, up to the end of its
+// closing tag, or 0 when it isn't one.
+func heredocLen(s string) int {
+	m := heredoc.FindStringSubmatch(s)
+	if m == nil {
+		return 0
+	}
+	at := 0
+	for {
+		n := strings.IndexByte(s[at:], '\n')
+		if n < 0 {
+			return 0
+		}
+		at += n + 1
+		line, _, _ := strings.Cut(s[at:], "\n")
+		if strings.TrimSpace(line) == m[1] {
+			return at + len(line) - 1
+		}
+	}
+}
+
 // splitCommands cuts a script into its commands' words. It knows quotes,
 // comments and heredocs well enough not to take what's in them for a
 // command; a quoted word is kept as "", as its text is never wanted.
@@ -169,7 +192,16 @@ func splitCommands(script string) [][]string {
 			for i++; i < len(script) && script[i] != c; i++ {
 				if script[i] == '\\' && c != '\'' {
 					i++
+				} else if c == '"' && strings.HasPrefix(script[i:], "<<") {
+					// "$(cat <<'EOF' ...)": the text can hold quotes of its own.
+					i += heredocLen(script[i:])
 				}
+			}
+		case strings.HasPrefix(script[i:], "(("):
+			// Sums, where << is a shift.
+			inWord, quoted = true, true
+			if end := strings.Index(script[i:], "))"); end >= 0 {
+				i += end + 1
 			}
 		case c == '#' && !inWord:
 			for i+1 < len(script) && script[i+1] != '\n' {
