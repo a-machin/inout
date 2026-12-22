@@ -78,3 +78,25 @@ func TestPanelSurvivesASecondDrop(t *testing.T) {
 		}
 	}
 }
+
+// One the palette covers as the connection drops again isn't asked for, so it
+// goes rather than staying up with nothing in it.
+func TestPanelUnderThePaletteAtASecondDrop(t *testing.T) {
+	h := panelWindow(t)
+	h.press("ctrl+shift+y")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "decisions", Open: true, Focus: true, Tab: "dt"})
+	bring(h, decPanelTab)
+	for _, over := range []bool{false, true} {
+		if over {
+			h.m.openPalette(true)
+		}
+		h.update(serverGoneMsg{gen: h.m.gen})
+		srv := newFake()
+		h.update(reconnectedMsg{srv: srv})
+		h.srv = srv
+	}
+	h.m.CloseFloat()
+	if f := h.m.openPanelFloat(); f != nil {
+		t.Errorf("the panel is up with tab %q and was asked for: %+v", f.Tab(), panelSent(h.srv.take(), "decisions"))
+	}
+}

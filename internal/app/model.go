@@ -591,8 +591,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
 			}
-			if p, is := f.(*spaceFloat); is && p.was {
-				return false // it's asked for again below
+			if p, is := f.(*spaceFloat); is && p.was && p == m.shell.float {
+				return false // it's asked for again below, as only one with nothing over it is
 			}
 			tf, is := f.(TabFloat)
 			return is && tf.Tab() == ""
