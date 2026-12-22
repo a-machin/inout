@@ -69,6 +69,9 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 	}
 	m.awaiting = false
 	if asked {
+		if m.leftBehind() && m.projectOf(m.focused) == m.project {
+			m.settled() // an older list, of a project A picked and left, had the window with nothing open
+		}
 		return // A went to a tab there, and may have opened a float since
 	}
 	if f := m.openTabFloat(); (f == nil || !m.isTab(f.Tab())) && m.leftTab == "" && m.projectOf(m.focused) == m.project {
