@@ -549,7 +549,7 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
 	case r.Kind == lrChanges:
 		return m.openActivity(keys.Changes)
-	case r.Kind == lrOverview:
+	case r.global():
 		return m.openPage(r.Kind)
 	case r.Kind == lrText:
 		return m.OpenScope(GlobalFloat, "")

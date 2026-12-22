@@ -26,7 +26,7 @@
 │ space  main harness      n p  next, previous     b       column 2      │                                                                                                                             │
 │ |      global float      tab  previous session   arrows  focus a block │                                                                                                                             │
 │ N      notifications     1-9  go to session      [       copy mode     │                                                                                                                             │
-│ w      overview          t    new shell          z       zoom          │                                                                                                                             │
+│ w y    overview/recap    t    new shell          z       zoom          │                                                                                                                             │
 │ g      what needs me     c    new Claude                               │                                                                                                                             │
 │ : /    palette           x    close                                    │                                                                                                                             │
 │ J K    step projects     r    rename                                   │                                                                                                                             │

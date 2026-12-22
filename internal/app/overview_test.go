@@ -170,7 +170,7 @@ func TestOverviewIsARowOfEverything(t *testing.T) {
 	x, y := cellOf(t, h, "Overview")
 	h.clicked(x, y)
 	overview(h)
-	h.press("ctrl+shift+n")
+	h.press("ctrl+shift+n", "ctrl+shift+n")
 	if h.m.shell.float != nil {
 		t.Fatalf("next leaves the page, got %v", h.m.shell.float.Name())
 	}

@@ -3,7 +3,7 @@
 │ space  main harness      n p  next, previous     a       ask a question │    │
 │ |      global float      tab  previous session   A       asks           │    │
 │ N      notifications     1-9  go to session                             │    │
-│ w      overview          t    new shell          VIEW                   │    │
+│ w y    overview/recap    t    new shell          VIEW                   │    │
 │ g      what needs me     c    new Claude         b       column 2       │    │
 │ : /    palette           x    close              arrows  focus a block  │    │
 │ J K    step projects     r    rename             [       copy mode      │    │

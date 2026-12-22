@@ -16,12 +16,14 @@ func pageRect(window Rect) Rect { return Rect{W: window.W, H: window.H - 1} }
 
 // pageShowing is the column 2 row of the page that's up.
 func (m *Model) pageShowing() (listRowKind, bool) {
-	switch {
-	case m.onChanges():
+	if m.onChanges() {
 		return lrChanges, true
 	}
-	if _, ok := m.shell.float.(*overviewPage); ok {
+	switch m.shell.float.(type) {
+	case *overviewPage:
 		return lrOverview, true
+	case *catchupPage:
+		return lrCatchUp, true
 	}
 	return 0, false
 }
@@ -35,6 +37,8 @@ func (m *Model) openPage(kind listRowKind) tea.Cmd {
 	switch kind {
 	case lrOverview:
 		return m.openOverview()
+	case lrCatchUp:
+		return m.openCatchUp()
 	}
 	return nil
 }
@@ -49,7 +53,7 @@ func (m *Model) togglePage(kind listRowKind) tea.Cmd {
 
 // global reports whether the row opens one of the global pages. Moving the
 // cursor onto it opens nothing: enter or a click does.
-func (r listRow) global() bool { return r.Kind == lrOverview }
+func (r listRow) global() bool { return r.Kind == lrOverview || r.Kind == lrCatchUp }
 
 // pageRows are the rows of Everything's lists that open the global pages.
 func pageRows(m *Model) []listRow {
@@ -58,5 +62,6 @@ func pageRows(m *Model) []listRow {
 	}
 	return []listRow{
 		{Kind: lrOverview, Symbol: "▦", Left: "Overview", Right: m.rowKey(keys.Overview), Selectable: true},
+		{Kind: lrCatchUp, Symbol: "◎", Left: "Catch me up", Right: m.rowKey(keys.CatchUp), Selectable: true},
 	}
 }

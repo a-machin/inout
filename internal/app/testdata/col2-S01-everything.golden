@@ -4,20 +4,20 @@
 │ ● Esc back · Decisions     2m││ Harness: idle, last spoke 11:42.  ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌5 ●1 ✦1 ◆3                       ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ▦ Overview                    ^b w││                                                                                                                                 │
-│ 1 ✳ Main harness     ^space ✓││ WAITING ON YOU                    ││                                                                                                                                 │
-│ ⌂ Top level                  ││ ● 5J1 Esc back · Decisions      2m││                                                                                                                                 │
-│ ▾ inout                      ││ ✦ R1 release.sh · paas-code     9m││                                                                                                                                 │
-│   2 InOut                    ││ WORKING                           ││                                                                                                                                 │
-│   3 Decisions                ││ ◌ 5K1 Text box · Decisions      2m││                                                                                                                                 │
-│   4 InOut plugins            ││ ◌ 1A1 Sending · Decisions       7m││                                                                                                                                 │
-│   5 InOut redesign           ││ ◌ 1C1 Popover · Decisions         ││                                                                                                                                 │
-│ ▾ control-plane              ││ ◌ 6.1 Panels · Factory          1h││                                                                                                                                 │
-│   6 SD-616                   ││ ◌ Project harness · ADR-117    30m││                                                                                                                                 │
-│   7 ADR-117                  ││ FINISHED SINCE YOU LOOKED         ││                                                                                                                                 │
-│   8 SD-478                   ││ ✓ 2F1 Dashboard · Decisions  10:58││                                                                                                                                 │
-│   9 Dev Env                  ││ ✓ Home by repo · InOut       10:31││                                                                                                                                 │
-│ ▾ factory-game               ││ ✓ Project harness · General  10:12││                                                                                                                                 │
-│   Factory                    ││                                   ││                                                                                                                                 │
+│ 1 ✳ Main harness     ^space ✓││ ◎ Catch me up                 ^b y││                                                                                                                                 │
+│ ⌂ Top level                  ││ WAITING ON YOU                    ││                                                                                                                                 │
+│ ▾ inout                      ││ ● 5J1 Esc back · Decisions      2m││                                                                                                                                 │
+│   2 InOut                    ││ ✦ R1 release.sh · paas-code     9m││                                                                                                                                 │
+│   3 Decisions                ││ WORKING                           ││                                                                                                                                 │
+│   4 InOut plugins            ││ ◌ 5K1 Text box · Decisions      2m││                                                                                                                                 │
+│   5 InOut redesign           ││ ◌ 1A1 Sending · Decisions       7m││                                                                                                                                 │
+│ ▾ control-plane              ││ ◌ 1C1 Popover · Decisions         ││                                                                                                                                 │
+│   6 SD-616                   ││ ◌ 6.1 Panels · Factory          1h││                                                                                                                                 │
+│   7 ADR-117                  ││ ◌ Project harness · ADR-117    30m││                                                                                                                                 │
+│   8 SD-478                   ││ FINISHED SINCE YOU LOOKED         ││                                                                                                                                 │
+│   9 Dev Env                  ││ ✓ 2F1 Dashboard · Decisions  10:58││                                                                                                                                 │
+│ ▾ factory-game               ││ ✓ Home by repo · InOut       10:31││                                                                                                                                 │
+│   Factory                    ││ ✓ Project harness · General  10:12││                                                                                                                                 │
 │ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   General                    ││                                   ││                                                                                                                                 │
 │   paas-code                  ││                                   ││                                                                                                                                 │

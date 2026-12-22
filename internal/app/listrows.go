@@ -32,6 +32,7 @@ const (
 	lrChanges                     // ± Changes
 	lrNotes                       // ✎ Notes
 	lrOverview                    // ▦ Overview, in Everything's lists
+	lrCatchUp                     // ◎ Catch me up, with it
 	lrHeading                     // SESSIONS, WAITING ON YOU: folds
 	lrSession                     // a session (or an Everything row)
 	lrNote                        // a dim sentence

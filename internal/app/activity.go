@@ -32,21 +32,33 @@ type activityFloat struct {
 	filter            *Input
 }
 
+// openActivity is the timeline's and the changes' keys: of the open session
+// and of its project.
 func (m *Model) openActivity(a keys.Action) tea.Cmd {
 	if prev, ok := m.shell.float.(*activityFloat); ok && prev.action == a {
 		return m.CloseFloat()
 	}
-	f := &activityFloat{action: a, target: m.project, title: "Changes · " + cleanWhole(m.projectName(m.project))}
-	if a == keys.Timeline {
-		id := m.aboutTab()
-		if m.openTabFloat() != nil {
-			id = m.termID()
-		}
-		t, _ := m.tabInfo(id)
-		f.target = t.ClaudeSession
-		f.title = "Timeline · " + cleanWhole(sessionName(t))
+	if a == keys.Changes {
+		return m.openChanges(m.project)
 	}
-	if _, page := m.pageShowing(); page && a == keys.Changes {
+	id := m.aboutTab()
+	if m.openTabFloat() != nil {
+		id = m.termID()
+	}
+	return m.openTimeline(id)
+}
+
+// openTimeline shows what has happened in session tab id.
+func (m *Model) openTimeline(id string) tea.Cmd {
+	t, _ := m.tabInfo(id)
+	f := &activityFloat{action: keys.Timeline, target: t.ClaudeSession, title: "Timeline · " + cleanWhole(sessionName(t))}
+	return tea.Batch(m.OpenFloatOver(f), f.load(m))
+}
+
+// openChanges shows the Changes page of project.
+func (m *Model) openChanges(project string) tea.Cmd {
+	f := &activityFloat{action: keys.Changes, target: project, title: "Changes · " + cleanWhole(m.projectName(project))}
+	if _, page := m.pageShowing(); page {
 		return tea.Batch(m.OpenFloat(f), f.load(m)) // one page takes another's place
 	}
 	return tea.Batch(m.OpenFloatOver(f), f.load(m))
