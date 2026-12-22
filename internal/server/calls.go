@@ -352,6 +352,7 @@ func (s *Server) registerMCPCalls() {
 		}
 		return paths.ProjectDir(r.ProjectID), nil
 	}
+	s.calls["notes-line"] = s.notesLine
 	s.calls["space-open"] = s.spaceOpen
 	s.calls["esc-unused"] = s.escUnused
 	s.calls["esc-used"] = s.escUsed

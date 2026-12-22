@@ -212,10 +212,11 @@ func TestNotesDrawnAsMeasured(t *testing.T) {
 	go io.Copy(typed, s.Emulator) // its answers to what the program asks
 	f := newFakeFiles()
 	f.text["project"] = family + heart + flag + acute + "ab\nzz\tb\n" + strings.Repeat(family, 10)
-	p := tea.NewProgram(New(f, "project", "mine"), tea.WithInput(in), tea.WithOutput(s),
+	m := New(f, "project", "mine")
+	p := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(s),
 		tea.WithWindowSize(20, 8), tea.WithEnvironment([]string{"TERM=xterm-256color"}), tea.WithoutSignals())
 	done := make(chan error, 1)
-	go func() { done <- runProgram(p) }()
+	go func() { done <- runProgram(p, m) }()
 	defer func() { p.Quit(); <-done }()
 	wait := func(step, rows string, at [2]int) {
 		t.Helper()
