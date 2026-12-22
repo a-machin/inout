@@ -1461,8 +1461,7 @@ func (c *client) keptIn(project string) bool {
 // harness opens the harness for the window's float (see openHarness)
 // and only then tells the window which tab it is, so the window never
 // shows it before it is ready. With m.Project set it is that project's
-// main agent instead, already running, so none of the harness's
-// fresh-start rules apply; a project with no main agent gets the harness.
+// main agent instead, started again if it has exited (see startMain).
 func (c *client) harness(m protocol.Message) {
 	id := ""
 	if m.Project != "" {

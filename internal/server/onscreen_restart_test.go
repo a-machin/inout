@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -345,4 +347,43 @@ func TestAnExitedRepoAgentFromItsRow(t *testing.T) {
 	j.still(standing{tab: j.srv.mainOf("pc"), project: "pc"})
 	j.listing("at the agent", "pa", "app main agent", "a2")
 	j.notePrograms()
+}
+
+// One whose folder has gone, a worktree that was removed say, starts afresh in
+// the repo. Resumed it would be in A's home folder.
+func TestARepoAgentWhoseFolderHasGoneStartsInTheRepo(t *testing.T) {
+	srv, ts, project := restartServer(t)
+	must(t, roles.InstallBuiltins(paths.Roles()))
+	repo, gone := gitRepo(t, "app"), filepath.Join(t.TempDir(), "worktree")
+	must(t, os.Mkdir(gone, 0o700))
+	p, _ := srv.work.Get(project)
+	p, err := srv.makeHome(p, repo)
+	must(t, err)
+	id, err := srv.ensureMain(p, settings.StandingProject{Cwd: gone})
+	must(t, err)
+	transcripts(t, ts, ts.Get(id).Record.ClaudeSession)
+	ts.Close(id)
+	eventually(t, 10*time.Second, "it to go", func() bool { return harnessesOf(ts, project) == 0 })
+	must(t, os.RemoveAll(gone))
+	got, err := srv.openHome(p, repo)
+	must(t, err)
+	if r := ts.Get(got.Tab).Record; r.Cwd != repo || r.Role != "repo" {
+		t.Errorf("it started as %q in %s, want repo in %s", r.Role, r.Cwd, repo)
+	}
+}
+
+// What's over in a repo's memory is tidied away when its agent is resumed, as
+// when one starts.
+func TestAResumedRepoAgentsMemoryIsTidied(t *testing.T) {
+	srv, _, p, _, _ := repoAgentServer(t)
+	must(t, os.MkdirAll(paths.ProjectDir(p), 0o700))
+	must(t, os.WriteFile(repoMemoryFile(p), []byte("# Memory\n\n## For good\n\n- keep\n\n## For now\n\n- old (until 2020-01-01)\n"), 0o600))
+	if _, err := srv.startMain(p, ""); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(repoMemoryFile(p))
+	must(t, err)
+	if got := string(b); strings.Contains(got, "old") || !strings.Contains(got, "keep") {
+		t.Errorf("its memory is\n%s", got)
+	}
 }

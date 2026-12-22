@@ -247,13 +247,15 @@ func (s *Server) startMain(project, on string) (string, error) {
 			continue
 		}
 		if p.Home != "" && c.Record.Role != mainRole(e.Role, p.Home) {
-			break // from before it was the repo's home: the repo's own starts
+			break // the project's own, from before it was the repo's home say: the repo's starts
 		}
-		if session := resumes(c.Record); session != "" {
+		// A repo's agent whose folder has gone would resume in A's home folder.
+		if session := resumes(c.Record); session != "" && (p.Home == "" || isFolder(c.Record.Cwd)) {
 			if tab := s.tabs.inSession(session); tab != nil {
 				// Reopen would give that tab, which isn't the harness.
 				return "", fmt.Errorf("its conversation is open in %s: close that first", claude.OneLine(tab.Record.Name))
 			}
+			s.tidyRepoMemory(p)
 			got, err := s.tabs.Reopen(c.Record.ID, 0, on)
 			if err == nil {
 				s.reopened(got)
@@ -268,7 +270,7 @@ func (s *Server) startMain(project, on string) (string, error) {
 		if c.Record.Role != "" {
 			e.Role = c.Record.Role
 		}
-		if fi, err := os.Stat(c.Record.Cwd); err == nil && fi.IsDir() {
+		if isFolder(c.Record.Cwd) {
 			e.Cwd = c.Record.Cwd
 		}
 		break
