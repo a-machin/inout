@@ -167,13 +167,17 @@ func (m *Model) bottomPress(c tea.MouseClickMsg) tea.Cmd {
 		return m.barPress(c.X)
 	}
 	if within(sh.Foot, c.X, c.Y) && m.mode == modeTab {
-		// The foot reads " ^⇧? help": the key and the word are the button.
-		w := ansi.StringWidth(shortKey(m.keymap.KeyFor(keys.Help)) + " help")
-		if x := c.X - sh.Foot.X; x >= 1 && x < 1+w {
+		if x := c.X - sh.Foot.X; x >= 1 && x < 1+m.footButton() {
 			return m.do(keys.Help)
 		}
 	}
 	return nil
+}
+
+// footButton is how wide the foot's button is, from its second cell: it
+// reads " ^⇧? help", and the key and the word are the button.
+func (m *Model) footButton() int {
+	return ansi.StringWidth(shortKey(m.keymap.KeyFor(keys.Help)) + " help")
 }
 
 // dragTo gives motion or a release to the block the press went to, X/Y

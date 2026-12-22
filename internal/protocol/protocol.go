@@ -513,6 +513,9 @@ type Message struct {
 	// WantsMouse says the program tracks the mouse (DECSET 1000, 1002 or
 	// 1003), so the window sends it presses.
 	WantsMouse bool `json:"wantsMouse,omitempty"`
+	// WantsMotion says it asked for all of the pointer's moves (1003), so
+	// the window sends it those with no button held too.
+	WantsMotion bool `json:"wantsMotion,omitempty"`
 	// History is the lines of history held above the screen and Dropped
 	// the lines that have left the top of it, read with the screen, so the
 	// screen's first row is line Dropped+History. Dropped is also in a
@@ -1093,7 +1096,8 @@ const (
 )
 
 // MouseEvent is a press, motion or release for a tab's program. X and Y are
-// the cell in the program's screen, 0-based from its top left.
+// the cell in the program's screen, 0-based from its top left. Motion with no
+// button outside the screen says the pointer has left it.
 type MouseEvent struct {
 	X      int    `json:"x"`
 	Y      int    `json:"y"`
