@@ -6,6 +6,7 @@ package digest
 
 import (
 	"cmp"
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -72,8 +73,8 @@ type project struct {
 
 // Build reads the week's transcripts and counts what is in them. A
 // transcript that can't be read is counted as such and left out; only a
-// projects folder that can't be read is an error.
-func Build(o Options) (*Digest, error) {
+// projects folder that can't be read, or ctx ending, is an error.
+func Build(ctx context.Context, o Options) (*Digest, error) {
 	files, err := findFiles(o.Root, o.Since)
 	if err != nil {
 		return nil, err
@@ -85,10 +86,16 @@ func Build(o Options) (*Digest, error) {
 	results := make([]scanned, len(files.files))
 	failed := make([]bool, len(files.files))
 	each(len(files.files), func(i int) {
+		if ctx.Err() != nil {
+			return
+		}
 		var err error
 		results[i], err = scan(files.files[i], o.Since)
 		failed[i] = err != nil
 	})
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	var events []event
 	seen := map[string]bool{}

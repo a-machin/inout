@@ -1,6 +1,7 @@
 package digest
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,7 +17,7 @@ func options(root string) Options {
 
 func markdown(t *testing.T, o Options) string {
 	t.Helper()
-	d, err := Build(o)
+	d, err := Build(t.Context(), o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,5 +285,13 @@ func TestNoTranscripts(t *testing.T) {
 	}
 	if md := markdown(t, options(root)); !strings.Contains(md, "Sessions: 0.") {
 		t.Errorf("got:\n%s", md)
+	}
+}
+
+func TestStopped(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err := Build(ctx, options(fixtureWeek(t))); err == nil {
+		t.Error("a stopped digest gives one")
 	}
 }

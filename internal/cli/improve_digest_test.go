@@ -36,7 +36,7 @@ func digestHome(t *testing.T) (config string) {
 func runDigest(t *testing.T, want int, args ...string) (stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	if code := improveDigest(args, &out, &errOut); code != want {
+	if code := improveDigest(t.Context(), args, &out, &errOut); code != want {
 		t.Fatalf("%v: exit %d, want %d: %s", args, code, want, errOut.String())
 	}
 	return out.String(), errOut.String()
@@ -88,9 +88,6 @@ func TestImproveDigestSince(t *testing.T) {
 		if _, errOut := runDigest(t, 2, bad...); !strings.Contains(errOut, "usage: inout improve digest") {
 			t.Errorf("%v said %q", bad, errOut)
 		}
-	}
-	if out, _ := runDigest(t, 0, "--help"); !strings.Contains(out, "--no-excerpts") {
-		t.Errorf("help is %q", out)
 	}
 }
 

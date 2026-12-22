@@ -61,7 +61,7 @@ func BenchmarkBuild(b *testing.B) {
 	b.SetBytes(int64(total))
 	b.ResetTimer()
 	for b.Loop() {
-		d, err := Build(options(root))
+		d, err := Build(b.Context(), options(root))
 		if err != nil {
 			b.Fatal(err)
 		}

@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -53,36 +55,29 @@ func sinceDuration(s string) (time.Duration, bool) {
 // improveDigest is `inout improve digest`: the week's transcripts under
 // ~/.claude/projects as one short redacted markdown file, on stdout or in
 // --out. It returns 1 when it can't read or write, 2 for a usage mistake.
-func improveDigest(args []string, stdout, stderr io.Writer) int {
+func improveDigest(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	const name = "improve digest"
 	fail := failer(name, stderr)
-	if hasHelp(args) {
-		return showHelp(stdout, improveDigestUsage)
+	given, rest, err := improveArgs(args, improveDigestFlags)
+	if err == nil && len(rest) > 0 {
+		err = fmt.Errorf("takes no arguments but its flags, not %s", rest[0])
 	}
-	since, out, quote := 7*24*time.Hour, "", true
-	for i := 0; i < len(args); i++ {
-		flag, ok := findFlag(improveDigestFlags, args[i])
-		if !ok {
-			return refuse(stderr, name, "don't know "+args[i], improveDigestUsage)
-		}
-		value := ""
-		if flag.value != "" {
-			if i++; i >= len(args) || args[i] == "" {
-				return refuse(stderr, name, flag.name+" needs a value: "+flag.label(), improveDigestUsage)
-			}
-			value = args[i]
-		}
-		switch flag.name {
-		case "--since":
-			if since, ok = sinceDuration(value); !ok {
-				return refuse(stderr, name, "--since takes days (7d) or hours (36h), not "+value, improveDigestUsage)
-			}
-		case "--out":
-			out = value
-		case "--no-excerpts":
-			quote = false
+	since, out := 7*24*time.Hour, ""
+	for _, value := range given["--since"] {
+		var ok bool
+		if since, ok = sinceDuration(value); !ok && err == nil {
+			err = fmt.Errorf("--since takes days (7d) or hours (36h), not %q", value)
 		}
 	}
+	for _, value := range given["--out"] {
+		if out = value; out == "" && err == nil {
+			err = errors.New("--out needs <file>")
+		}
+	}
+	if err != nil {
+		return refuse(stderr, name, err.Error(), improveDigestUsage)
+	}
+	quote := len(given["--no-excerpts"]) == 0
 	// A settings file that can't be read may be one that switches quotes off.
 	if s, err := settings.Load(paths.Settings()); err != nil || !s.Improvements.Excerpts {
 		quote = false
@@ -92,12 +87,12 @@ func improveDigest(args []string, stdout, stderr io.Writer) int {
 		return fail(err.Error())
 	}
 	now := time.Now()
-	d, err := digest.Build(digest.Options{
+	d, err := digest.Build(ctx, digest.Options{
 		Root:     filepath.Join(home, ".claude", "projects"),
 		Since:    now.Add(-since),
 		Now:      now,
 		Excerpts: quote,
-		Skip:     filepath.Join(paths.StateDir(), "improvements"),
+		Skip:     paths.Improvements(),
 	})
 	if err != nil {
 		return fail(err.Error())
