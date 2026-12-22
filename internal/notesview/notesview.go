@@ -14,6 +14,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/clipboard"
 )
 
 const (
@@ -97,6 +99,7 @@ type note struct {
 	placed  bool  // the cursor has been put where it belongs, so it's worth keeping
 	kept    Place // where the cursor was last kept as being, once wasKept
 	wasKept bool
+	sel     *selection // nil since the last key, or change of the text
 }
 
 // text is the note as its file has it, with each line break as it was there.
@@ -159,7 +162,7 @@ func (n *note) set(text string) {
 		p := n.place()
 		defer n.goTo(&p)
 	}
-	n.under = false
+	n.under, n.sel = false, nil
 	n.lines = nil
 	for _, l := range strings.Split(plainBreaks(text), "\n") {
 		n.lines = append(n.lines, []rune(l))
@@ -172,22 +175,27 @@ func (n *note) set(text string) {
 
 // Model is the notes editor.
 type Model struct {
-	files Files
-	tabs  [2]*note
-	cur   int // the tab shown
-	w, h  int
-	gen   int  // the last change's number; a save tick for an older one is stale
-	asked bool // the first read has come back
-	now   func() time.Time
-	hung  time.Time // when the tab began to close, zero while it's open
-	typed time.Time // when a key or a paste last came
-	chose bool      // the tab to show is settled: the last editor's, or one A has gone to
+	files  Files
+	tabs   [2]*note
+	cur    int // the tab shown
+	w, h   int
+	gen    int  // the last change's number; a save tick for an older one is stale
+	asked  bool // the first read has come back
+	now    func() time.Time
+	hung   time.Time          // when the tab began to close, zero while it's open
+	typed  time.Time          // when a key or a paste last came
+	copy   func(string) error // puts text on the clipboard
+	notice string             // what came of the last copy, for the footer
+	edge   int                // which way a drag scrolls, 0 for not
+	edgeX  int                // the pointer's column then
+	edging bool               // there's an edgeMsg to come
+	chose  bool               // the tab to show is settled: the last editor's, or one A has gone to
 }
 
 // New is an editor of the project's notes and A's own, read through f.
 // project and mine are the names f knows them by.
 func New(f Files, project, mine string) *Model {
-	m := &Model{files: f, w: 80, h: 24, now: time.Now}
+	m := &Model{files: f, w: 80, h: 24, now: time.Now, copy: clipboard.Copy}
 	for i, name := range []string{project, mine} {
 		m.tabs[i] = &note{name: name}
 		m.tabs[i].set("")
@@ -282,6 +290,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Button == tea.MouseLeft {
 			m.click(msg.X, msg.Y)
 		}
+	case tea.MouseMotionMsg:
+		if msg.Button == tea.MouseLeft {
+			cmd = m.drag(msg.X, msg.Y)
+		}
+	case tea.MouseReleaseMsg:
+		cmd = m.letGo()
+	case edgeMsg:
+		cmd = m.scrollEdge()
+	case copiedMsg:
+		m.copied(msg)
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
@@ -300,6 +318,7 @@ const wheelRows = 3
 // click puts the cursor at column x of screen row y, or shows the tab whose
 // name is there.
 func (m *Model) click(x, y int) {
+	m.notice, m.tabs[m.cur].sel = "", nil
 	if y == 0 {
 		for i, t := range m.tabs {
 			w := ansi.StringWidth(tabLabel(t))
@@ -315,19 +334,9 @@ func (m *Model) click(x, y int) {
 		return
 	}
 	n.away, n.going = false, false
-	w := max(m.w, 1)
-	row := n.top + y - 1
-	for i := range n.lines {
-		gs := layout(n.lines[i], w)
-		count := n.rowsOf(i, gs, w)
-		if row < count {
-			n.row, n.col = i, charAt(gs, row, x)
-			return
-		}
-		row -= count
-	}
-	n.row = len(n.lines) - 1 // under the text: its end
-	n.col = len(n.lines[n.row])
+	at := m.spotAt(x, n.top+y-1)
+	n.row, n.col = at.from.row, at.from.col
+	n.sel = &selection{x: x, y: y, held: true, from: at, to: at}
 }
 
 // scroll moves the notes by rows under the window, and not the cursor.
@@ -384,7 +393,9 @@ func (m *Model) paste(msg tea.PasteMsg) tea.Cmd {
 		n.held = append(n.held, msg)
 		return nil
 	}
-	m.tabs[m.cur].away, m.tabs[m.cur].going = false, false
+	n := m.tabs[m.cur]
+	n.away, n.going, n.sel = false, false, nil
+	m.notice = ""
 	m.insert(msg.Content)
 	return m.changed()
 }
@@ -509,6 +520,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	m.notice = ""
+	switch msg.String() {
+	case "ctrl+c":
+		if cmd := m.copySelected(); cmd != nil {
+			return cmd
+		}
+	case "backspace", "delete":
+		if n.cutSelected() {
+			return m.changed()
+		}
+	}
+	n.sel = nil
 	switch msg.String() {
 	case "ctrl+c":
 		m.save()
@@ -723,12 +746,7 @@ func (n *note) wrapped(w int) (rows []string, cy, cx int) {
 			cy, cx = len(rows)+row, x
 		}
 		for k := range n.rowsOf(i, gs, w) {
-			var text strings.Builder
-			for len(gs) > 0 && gs[0].row == k {
-				text.WriteString(gs[0].text)
-				gs = gs[1:]
-			}
-			rows = append(rows, text.String())
+			rows = append(rows, n.rowText(i, k, gs, w))
 		}
 	}
 	return rows, cy, cx
@@ -800,6 +818,9 @@ func (m *Model) View() tea.View {
 		if t.said != "" {
 			foot = t.said + " · " + foot
 		}
+	}
+	if m.notice != "" {
+		foot = m.notice + " · " + foot
 	}
 	v := tea.NewView(strings.Join(append(append([]string{tabs.String()}, body...), foot), "\n"))
 	v.AltScreen = true
