@@ -7,13 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/improve"
 )
 
 // highlightsMost is how many of the summary's highlights are shown.
@@ -140,45 +141,16 @@ func readRun(path string) (Run, error) {
 	return r, json.Unmarshal(b, &r)
 }
 
-// whyLine is a line of the summary's Changes: `path` hunk 2: the reason.
-var whyLine = regexp.MustCompile("^`([^`]+)`,? hunk (\\d+): *(.+)$")
-
 // parseSummary takes the highlights and the reason for each change out of a
 // summary.md.
-func parseSummary(s string) (highlights []string, why map[Ref]string) {
-	sections := map[string][]string{}
-	section := ""
-	open := false // the last line was a bullet or carried one on
-	for _, line := range strings.Split(s, "\n") {
-		text := strings.TrimSpace(clean(line))
-		bullet, isBullet := strings.CutPrefix(text, "- ")
-		if !isBullet {
-			bullet, isBullet = strings.CutPrefix(text, "* ")
-		}
-		items := sections[section]
-		switch {
-		case strings.HasPrefix(text, "#"):
-			section = strings.ToLower(strings.TrimSpace(strings.TrimLeft(text, "#")))
-			open = false
-		case text == "":
-			open = false
-		case isBullet:
-			sections[section] = append(items, strings.TrimSpace(bullet))
-			open = true
-		case open:
-			items[len(items)-1] += " " + text
-		}
-	}
-	highlights = sections["highlights"]
-	if len(highlights) > highlightsMost {
-		highlights = highlights[:highlightsMost]
+func parseSummary(text string) (highlights []string, why map[Ref]string) {
+	s := improve.ParseSummary(text)
+	for _, h := range s.Highlights[:min(len(s.Highlights), highlightsMost)] {
+		highlights = append(highlights, clean(h))
 	}
 	why = map[Ref]string{}
-	for _, item := range sections["changes"] {
-		if m := whyLine.FindStringSubmatch(item); m != nil {
-			n, _ := strconv.Atoi(m[2])
-			why[Ref{m[1], n}] = m[3]
-		}
+	for _, r := range s.Changes {
+		why[Ref{r.Path, r.Hunk}] = clean(r.Why)
 	}
 	return highlights, why
 }

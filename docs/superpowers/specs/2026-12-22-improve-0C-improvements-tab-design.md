@@ -30,7 +30,7 @@ A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory a
 
 - Summary: `summary.md`'s "Highlights", five bullets at most and never more than a third of the height.
 - Diff: every file in one scroll, added lines green, removed lines red, each with its `+` or `-`. Long lines wrap. The change the cursor is on has the selected background on its header and a bar down its side.
-- Under a change's header, the reason for it from `summary.md`'s "Changes", when there is one.
+- Under a change's header, the reason for it from `summary.md`'s "Changes", when there is one. `inout improve ready` reads the file with the same code (`improve.ParseSummary`), so a summary that passes shows here in full.
 - The keys are in InOut's bottom bar, as in the board.
 
 ### Keys

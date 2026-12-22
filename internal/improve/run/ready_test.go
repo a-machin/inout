@@ -51,3 +51,25 @@ func TestReadyRefusesFilesThatAreNeverTracked(t *testing.T) {
 		t.Errorf("%s, %v", out, err)
 	}
 }
+
+// The tab reads summary.md by the same rules, so what passes here shows there.
+func TestReadyReadsASummaryAsTheTabDoes(t *testing.T) {
+	const id = "2026-W52"
+	for name, c := range map[string]struct{ summary, want string }{
+		"sub-headings":  {"## Highlights\n- one\n\n## Changes\n\n### CLAUDE.md\n* `.claude/CLAUDE.md`, hunk 1: says to run the tests\n", ""},
+		"six, some *":   {"## Highlights\n- 1\n- 2\n- 3\n* 4\n* 5\n* 6\n\n## Changes\n- `.claude/CLAUDE.md` hunk 1: x\n", "it has 6"},
+		"no path":       {"## Highlights\n- one\n\n## Changes\n- Run the tests\n", "Run the tests"},
+		"only a title":  {"# Highlights\n- one\n\n## Changes\n- `.claude/CLAUDE.md` hunk 1: x\n", "Highlights"},
+		"no such files": {"## Highlights\n- one\n\n## Changes\n- `.claude/CLAUDE.md` hunk 1: x\n- `b.md` hunk 1: x\n", "`b.md` hunk 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := started(t)
+			propose(t, id)
+			put(t, filepath.Join(paths.ImprovementRun(id), "summary.md"), c.summary)
+			_, err := Ready(context.Background(), id, w.now)
+			if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+				t.Errorf("%v, want %q", err, c.want)
+			}
+		})
+	}
+}

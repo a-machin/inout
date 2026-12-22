@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -135,35 +134,21 @@ func committed(ctx context.Context, tree string) error {
 	return nil
 }
 
-// changeLine is a line of summary.md's Changes section, which the
-// Improvements tab shows under its change.
-var changeLine = regexp.MustCompile("^- (`.+` hunk \\d+): \\S")
-
 // checkSummary refuses a summary.md that wouldn't read right beside d.
 func checkSummary(text string, d repo.Diff) error {
-	sections := map[string][]string{}
-	head := ""
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		if title, ok := strings.CutPrefix(line, "## "); ok {
-			head = strings.TrimSpace(title)
-			sections[head] = []string{}
-		} else if strings.HasPrefix(line, "- ") {
-			sections[head] = append(sections[head], line)
-		}
-	}
-	if n := len(sections["Highlights"]); n == 0 || n > 5 {
+	s := improve.ParseSummary(text)
+	if n := len(s.Highlights); n == 0 || n > 5 {
 		return fmt.Errorf("summary.md needs a \"## Highlights\" section of one to five \"- \" lines (it has %d)", n)
 	}
-	if sections["Changes"] == nil {
+	if !s.HasChanges {
 		return errors.New("summary.md needs a \"## Changes\" section, empty if there are none")
 	}
+	if len(s.Unread) > 0 {
+		return fmt.Errorf("summary.md: write this line of Changes as - `<path>` hunk <n>: <reason>\n%s", s.Unread[0])
+	}
 	given := map[string]bool{}
-	for _, line := range sections["Changes"] {
-		m := changeLine.FindStringSubmatch(line)
-		if m == nil {
-			return fmt.Errorf("summary.md: write this line of Changes as - `<path>` hunk <n>: <reason>\n%s", line)
-		}
-		given[m[1]] = true
+	for _, r := range s.Changes {
+		given[fmt.Sprintf("`%s` hunk %d", r.Path, r.Hunk)] = true
 	}
 	var wrong []string
 	for _, f := range d.Files {

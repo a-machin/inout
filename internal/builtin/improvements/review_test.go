@@ -262,3 +262,12 @@ func readFocus(t *testing.T, dir, id string) Focus {
 	}
 	return f
 }
+
+// A heading inside a section doesn't end it: inout improve ready lets one
+// through, so the reasons under it have to show.
+func TestSubHeadingsKeepTheReasons(t *testing.T) {
+	_, why := parseSummary("## Highlights\n- one\n\n## Changes\n\n### CLAUDE.md\n- `.claude/CLAUDE.md` hunk 1: \x1b[31mruns\x1b[0m the tests\n")
+	if want := map[Ref]string{{".claude/CLAUDE.md", 1}: "runs the tests"}; !reflect.DeepEqual(why, want) {
+		t.Errorf("why %v", why)
+	}
+}
