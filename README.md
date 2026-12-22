@@ -131,13 +131,13 @@ A session you've scrolled back stays where it is while you use the view beside i
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, notes, forum and board, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
-| `ctrl+shift+d` | Decisions, in the global float |
+| `ctrl+shift+d` | This session's decisions, in the strip under it |
 | `ctrl+t` | New shell in this project |
 | `ctrl+shift+t` | Reopen the session that closed last |
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
-The prefix then `c` opens a new Claude session, and the prefix then `D` opens Decisions in the global float, as `ctrl+shift+d` does.
+The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the strip under it.
 
 ### Everything else
 
@@ -380,7 +380,7 @@ When another session needs you, flags itself or finishes, a toast shows at the t
 
 To go back to one you missed, the prefix then `N` (or "Notifications" in the palette, or the 🔔 row in the Everything block) opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum. The arrows move, `enter` or a click goes to the row's session, and `esc` closes the float. `ctrl+shift+g` while it shows goes to the top unread one that needs you. An entry counts as read once you've been to its session, and the 🔔 row counts the unread ones. The prefix then `N` again closes it too. A session that has closed says so.
 
-With the decisions plugin installed, the float has a Decisions tab after it: the ◆ row in the Everything block, `ctrl+shift+d` and the prefix then `D` all open it. It's where you read and answer what your sessions have asked, and its row says how many are waiting. An answer you've half typed is still there when you come back. A decisions plugin from before this keeps its overlay and its big picture on the same keys.
+With the decisions plugin installed, the float has a Decisions tab after it: the ◆ row in the Everything block and the prefix then `D` open it, and `D` does from the strip that `ctrl+shift+d` opens. It's where you read and answer what your sessions have asked, and its row says how many are waiting. An answer you've half typed is still there when you come back. A decisions plugin from before this keeps its overlay and its big picture on the same keys.
 
 The prefix then `H` (or "Tab history" in the palette) drops the recently closed tabs from the top centre the same way, newest first: when it closed (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name, and its folder. The same keys move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs".
 

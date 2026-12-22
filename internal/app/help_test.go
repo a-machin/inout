@@ -661,3 +661,17 @@ func TestHelpReadmeNamesVimKeysOnlyAsVims(t *testing.T) {
 		}
 	}
 }
+
+// With the plugin that has a strip, help names what each key opens now.
+func TestHelpNamesTheStripsKeys(t *testing.T) {
+	km, cmds := decisionsHelpKeymap(t, testSettings(t))
+	cmds = append(cmds, protocol.PluginCommand{ID: "decisions.session", Title: "Decisions: this session", Plugin: "decisions", PluginName: "Decisions"})
+	var got []string
+	for _, r := range helpKeyLines(km, cmds, true) {
+		got = append(got, r.What)
+	}
+	all := strings.Join(got, "|")
+	if !strings.Contains(all, "this session's decisions") || !strings.Contains(all, "all decisions") || strings.Contains(all, "big picture") {
+		t.Fatalf("help rows %s", all)
+	}
+}

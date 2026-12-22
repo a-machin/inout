@@ -515,7 +515,7 @@ func TestHints(t *testing.T) {
 	for _, hint := range newListBlock().Hints(keysWindow(t, "b").m) {
 		got = append(got, hint.Key+" "+hint.Label)
 	}
-	want := "[⏎ open x close r rename m move j/k switch esc back]"
+	want := "[⏎ open o record x close r rename m move j/k switch esc back]"
 	if fmt.Sprint(got) != want {
 		t.Errorf("hints %v, want %s", got, want)
 	}
@@ -1332,4 +1332,12 @@ func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
 func listHeight(h *harness) int {
 	n, _ := h.m.shell.list.height(h.m)
 	return n
+}
+
+// o opens the record from a session's row in column 2, so the bar says so.
+func TestColumnTwoSaysTheRecordKey(t *testing.T) {
+	h := keysWindow(t, "b")
+	if got := shellBarText(h); !strings.HasPrefix(got, "⏎ open · o record · x close") {
+		t.Fatalf("bar %q", got)
+	}
 }
