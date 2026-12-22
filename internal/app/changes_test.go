@@ -192,6 +192,16 @@ func TestChangesListsWhatTheCheckoutHasUnrecorded(t *testing.T) {
 	if strings.Count(got, "recorded.go") != 1 {
 		t.Fatalf("a recorded file is listed once:\n%s", got)
 	}
+	// The timeline's edit is the same one, though the page draws its path
+	// from the checkout.
+	h.press("esc")
+	h.m.SelectTab("a")
+	loadActivity(h, h.press("ctrl+b", "Y"))
+	h.press("enter")
+	loadActivity(h, h.press("c"))
+	if got := h.plain(); !strings.Contains(got, "old0") {
+		t.Fatalf("c didn't open the edit:\n%s", got)
+	}
 }
 
 func TestPaletteOpensAProjectsChanges(t *testing.T) {

@@ -35,7 +35,8 @@ const (
 // changeEntry is one recorded edit.
 type changeEntry struct {
 	activity.Event
-	session, tab, who, branch, root string
+	session, tab, who, branch string
+	short                     string // Path from the checkout it's in
 }
 
 // editKey says which edit an event is, the same from the timeline's shorter
@@ -127,7 +128,7 @@ func (f *changesFloat) load(m *Model) tea.Cmd {
 		if t.ClaudeSession != "" && !seen[t.ClaudeSession] {
 			seen[t.ClaudeSession] = true
 			sources = append(sources, changeEntry{session: t.ClaudeSession, tab: t.ID,
-				who: cleanWhole(sessionName(t)), branch: cleanWhole(t.Branch), root: dir})
+				who: cleanWhole(sessionName(t)), branch: cleanWhole(t.Branch)})
 		}
 	}
 	home := m.home
@@ -160,9 +161,10 @@ func (f *changesFloat) load(m *Model) tea.Cmd {
 		// An entry's path is drawn from the checkout it's in.
 		for i := range msg.entries {
 			e := &msg.entries[i]
+			e.short = e.Path
 			for _, root := range roots {
 				if rel, ok := relTo(e.Path, root); ok {
-					e.root, e.Path = root, rel
+					e.short = rel
 					break
 				}
 			}
@@ -249,7 +251,7 @@ func (f *changesFloat) shown(m *Model) []changeEntry {
 	var order []string
 	bySession := map[string][]changeEntry{}
 	for _, e := range f.entries {
-		if !strings.Contains(strings.ToLower(e.Path+" "+e.who+" "+e.branch), q) {
+		if !strings.Contains(strings.ToLower(e.short+" "+e.who+" "+e.branch), q) {
 			continue
 		}
 		if bySession[e.session] == nil {
@@ -330,7 +332,7 @@ func (f *changesFloat) list(m *Model, w int) []changeLine {
 		if note != "" {
 			note += "   "
 		}
-		path := ansi.Truncate(e.Path, max(w-ansi.StringWidth(note+counts)-7, 8), "…")
+		path := ansi.Truncate(e.short, max(w-ansi.StringWidth(note+counts)-7, 8), "…")
 		gap := strings.Repeat(" ", max(w-5-ansi.StringWidth(path)-ansi.StringWidth(note+counts), 1))
 		base, text := lipgloss.NewStyle(), lipgloss.NewStyle().Foreground(m.theme.Text)
 		if i == at {
