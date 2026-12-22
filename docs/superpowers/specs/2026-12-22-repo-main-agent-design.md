@@ -6,7 +6,7 @@ A repo's home is the project with `work.Project.Home` set to the repo's main che
 
 ## Which project is a repo's home
 
-- At launch, a `standingProjects` entry whose `cwd` is in a git repo becomes that repo's home, if the repo has none and the project isn't already another repo's. A worktree counts as its main checkout. If git doesn't answer in time, it's logged and tried again next launch.
+- At launch, a `standingProjects` entry whose `cwd` is in a git repo becomes that repo's home, if the repo has none and the project isn't already another repo's. A worktree counts as its main checkout. A repo that has a home keeps it, even while that project is archived, and an entry with `"home": false` never becomes one (Weekly improvements uses this). If git doesn't answer in time, it's logged and tried again next launch.
 - `repo_home_create {repo, project?, name?}`, for the harness only, when Ash asks. It marks the project named, or makes one called after the repo's folder (or `name`), and opens its main agent in the repo if it has none. Calling it again gives the same home, and reopens its main agent if that was closed.
   - It refuses a different project when the repo has a home, an archived project, a project that is another repo's home, and a new name an open project already has.
 - Nothing else makes a home, so no repo gets a running Claude by itself.
@@ -32,3 +32,7 @@ Which repo a project is in is `repoOfProject`: a home's repo can't be changed wi
 ## Not doing
 
 Projects inside projects, moving existing projects, memory in the repo itself, or new reach into tabs.
+
+## The project column (last, once main says internal/app is free)
+
+Column 2 and the project float get three sections, REPO, PROJECT and SESSIONS, as set out at the end of the brief repo-main-agent.md. REPO has the home's main agent and the repo's board, and with no home one row that offers to make one, on Ash's key press.

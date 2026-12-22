@@ -467,6 +467,7 @@ It works in the `harness/` folder in the state folder. When you open it after it
 | `role` | The main agent's role. Optional, `standing` if left out, or `repo` when the project is a repo's home. |
 | `cwd` | Where the main agent works. Optional, `~` is expanded, and it's the project's own folder if left out. In a git repo, it makes the project that repo's home. |
 | `prompt` | The main agent's first prompt. Optional. |
+| `home` | `false` stops the project becoming the home of the repo its `cwd` is in. Optional. |
 
 If you close a standing project's main agent, a new one opens at the next launch. If you archive the project it stays archived and nothing is made for it; edit the setting to get it back or to stop it for good. A project is matched by name ignoring case, so an existing `general` is reused rather than a second `General` made. If several match, the oldest one that isn't archived wins, and an archived one counts only when it's the only match. An entry InOut can't use (no name, an unknown role, a `cwd` that isn't a folder) is logged and skipped.
 
@@ -474,7 +475,7 @@ If you close a standing project's main agent, a new one opens at the next launch
 
 A repo can have a home: a project whose main agent knows that repo and keeps its memory. Ask it "what's going on in control-plane?" or "should this project use the shared token helper?", and it answers from the repo's projects, their sessions and what it remembers.
 
-A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give control-plane a main agent"), and it makes a project for it or uses one you name. A repo has one home, and InOut never makes one by itself otherwise, as each is a running Claude.
+A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give control-plane a main agent"), and it makes a project for it or uses one you name. A repo that has a home keeps it, even while that project is archived: when two standing projects work in one repo, the first listed is its home, and one with `"home": false` never is. InOut never makes a home by itself otherwise, as each is a running Claude.
 
 Its memory is `memory.md` in the project's folder, in InOut's state and not in the repo: `For good` for what stays true, `For now` for what ends, each with an `(until ...)`. You can edit it like any file. Sessions in any of the repo's projects can read it, and post to the home's forum to have something added, which the main agent decides on. It sees every open project in its repo and no others, and can't type into or close their tabs. A main agent that was already running when its project became a home keeps the role it had until it's closed and a new one opens.
 

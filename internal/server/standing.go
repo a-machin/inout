@@ -51,7 +51,7 @@ func (s *Server) ensureStanding(list []settings.StandingProject) {
 		}
 		home := p.Home
 		if home == "" {
-			home = s.homeFor(e.Cwd)
+			home = s.homeFor(e)
 		}
 		// The role is checked before anything is made, so a bad one never
 		// leaves an empty project behind.

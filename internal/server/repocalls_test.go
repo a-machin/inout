@@ -258,7 +258,7 @@ func TestWhoamiGivesTheRepoHome(t *testing.T) {
 			t.Errorf("%s's repo home is %+v, want %+v", who, me.RepoHome, want)
 		}
 	}
-	raw, fail := opCallAny(t, srv, "list-tabs", ids["onework"], nil)
+	raw, fail := opCallAny(t, srv, "list", ids["onework"], nil)
 	if fail != "" || strings.Contains(string(raw), "repoHome") {
 		t.Errorf("list-tabs gave %s, %q", raw, fail)
 	}

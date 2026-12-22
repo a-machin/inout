@@ -46,20 +46,22 @@ type repoHomeCreated struct {
 	Tab     string `json:"tab"`
 }
 
-// homeFor is the repo a standing project working in cwd should be the home
-// of: the one cwd is in, or "" when it is in none or that has a home.
-func (s *Server) homeFor(cwd string) string {
-	if cwd == "" {
+// homeFor is the repo that standing project e, whose folder is e.Cwd in
+// full, should become the home of: the one that folder is in, or "" when
+// it is in none or e says no (Home false). A repo that has a home keeps it,
+// even while that project is archived.
+func (s *Server) homeFor(e settings.StandingProject) string {
+	if e.Cwd == "" || e.Home != nil && !*e.Home {
 		return ""
 	}
-	repo, answered := repos.Root(cwd)
+	repo, answered := repos.Root(e.Cwd)
 	if repo == "" {
 		if !answered {
-			log.Printf("server: git didn't say whether %s is in a repo, so no project is made its home this time", cwd)
+			log.Printf("server: git didn't say whether %s is in a repo, so no project is made its home this time", e.Cwd)
 		}
 		return ""
 	}
-	if _, ok := s.work.HomeOf(repo); ok {
+	if slices.ContainsFunc(s.work.List(), func(p work.Project) bool { return p.Home == repo }) {
 		return ""
 	}
 	return repo

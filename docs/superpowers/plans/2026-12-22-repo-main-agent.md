@@ -48,3 +48,11 @@ Files: internal/mcp/server.go and tests, internal/plugin/catalogue.go, internal/
 
 - [ ] Tests: tool list, args sent (`repo` made absolute when it has a slash).
 - [ ] Fail, implement, pass, commit. Then the full suite, and a fresh review of the diff.
+
+### Task 5: REPO, PROJECT and SESSIONS in column 2 and the project float
+
+Not to be started until main says so (rd-onscreen may be changing the same rows). Merge main first. Rules: the last section of the brief.
+Files: a new file in internal/app; a protocol message so Ash's window can make a home; docs/design-guidelines.md; README.md.
+
+- [ ] Tests: rows and their order in column 2 and the float; the home project shows its main agent once; the offer row when there's no home; no REPO without a repo; next/previous, numbers, clicks, folding, narrow window.
+- [ ] Fail, implement, pass, commit. Three screens as text in the final post.

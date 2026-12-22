@@ -139,3 +139,44 @@ func TestEnsureStandingLeavesWhatIsThere(t *testing.T) {
 		t.Fatalf("memory.md is now %q", got)
 	}
 }
+
+// A repo that has a home keeps it, even while that project is archived, and
+// an entry with home false never becomes one: "Weekly improvements" isn't
+// ~/inout's home whether it is listed first, or InOut is archived.
+func TestEnsureStandingNeverTakesAHome(t *testing.T) {
+	repo := gitRepo(t, "inout")
+	no := false
+	weekly := settings.StandingProject{Name: "Weekly improvements", Cwd: repo, Home: &no}
+	later := settings.StandingProject{Name: "Later", Cwd: repo}
+	inout := settings.StandingProject{Name: "InOut", Cwd: repo}
+	srv, ts, _ := standingServer(t)
+	homes := func(when string) {
+		t.Helper()
+		for _, p := range srv.work.List() {
+			if want := map[string]string{"InOut": repo}[p.Name]; p.Home != want {
+				t.Fatalf("%s: %s is the home of %q, want %q", when, p.Name, p.Home, want)
+			}
+		}
+	}
+	srv.ensureStanding([]settings.StandingProject{weekly})
+	homes("weekly alone")
+	srv.ensureStanding([]settings.StandingProject{weekly, inout, later})
+	homes("weekly first")
+	if _, ok := srv.work.HomeOf(repo); !ok {
+		t.Fatal("InOut isn't the repo's home")
+	}
+	w, _ := srv.work.FindByName("Weekly improvements")
+	if tabs := mainTabs(ts, w.ID); len(tabs) != 1 || tabs[0].Record.Role != "standing" {
+		t.Fatalf("weekly's main tabs %+v, want one standing", tabs)
+	}
+	p, _ := srv.work.FindByName("InOut")
+	if err := srv.work.Archive(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	srv.ensureStanding([]settings.StandingProject{weekly, inout, later})
+	homes("InOut archived")
+	if err := srv.work.Restore(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	homes("InOut restored")
+}
