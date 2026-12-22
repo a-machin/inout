@@ -142,13 +142,14 @@ func TestTowards(t *testing.T) {
 	p := OnePane("a").Beside("a", "b", SideRight).Beside("b", "c", SideDown)
 	panes, _ := p.Rects(Rect{0, 0, 100, 40})
 	uneven := []Pane{{"a", Rect{0, 0, 50, 40}}, {"b", Rect{50, 0, 50, 10}}, {"c", Rect{50, 10, 50, 30}}}
+	odd, _ := p.Rects(Rect{0, 0, 100, 49}) // 24 rows and 25: as good as the same
 	for _, c := range []struct {
 		panes []Pane
 		from  string
 		side  Side
 		want  string
 	}{
-		{panes, "a", SideRight, "b"}, {uneven, "a", SideRight, "c"},
+		{panes, "a", SideRight, "b"}, {uneven, "a", SideRight, "c"}, {odd, "a", SideRight, "b"},
 		{panes, "b", SideLeft, "a"}, {panes, "c", SideLeft, "a"},
 		{panes, "c", SideUp, "b"}, {panes, "b", SideDown, "c"},
 		{panes, "a", SideLeft, ""}, {panes, "a", SideUp, ""}, {panes, "a", SideDown, ""}, {panes, "c", SideRight, ""},

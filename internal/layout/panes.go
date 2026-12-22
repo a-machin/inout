@@ -246,7 +246,8 @@ func shareOut(room int, shares, mins []int) []int {
 }
 
 // Towards is the pane next to from on a side: the one sharing most of that
-// edge, the first of those that share as much. "" for none.
+// edge, the first of those that share as much. A cell more doesn't count, as
+// that's only how an odd size was halved. "" for none.
 func Towards(panes []Pane, from string, side Side) string {
 	i := slices.IndexFunc(panes, func(p Pane) bool { return p.Tab == from })
 	if i < 0 {
@@ -271,7 +272,7 @@ func Towards(panes []Pane, from string, side Side) string {
 		} else {
 			along = min(f.X+f.W, p.X+p.W) - max(f.X, p.X)
 		}
-		if next && along > best {
+		if next && along > 0 && (tab == "" || along > best+1) {
 			best, tab = along, p.Tab
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -69,6 +70,47 @@ func (m *Model) paneAt(x, y int) string {
 		}
 	}
 	return ""
+}
+
+// paneTowards is the tab in the pane d of the one with the keys, "" for none or
+// with the keys in another block.
+func (m *Model) paneTowards(d dir) string {
+	if m.shell.focus != BlockTerminal {
+		return ""
+	}
+	return layout.Towards(m.panes(), m.focused, layout.Side(d))
+}
+
+// leavesStripFor reports whether action a, pressed in the strip, goes to a pane
+// rather than to the strip's program: left, right or down, with a pane there.
+func (m *Model) leavesStripFor(a keys.Action) bool {
+	switch a {
+	case keys.FocusLeft:
+		return m.paneTowards(dirLeft) != ""
+	case keys.FocusRight:
+		return m.paneTowards(dirRight) != ""
+	case keys.FocusDown:
+		return m.paneTowards(dirDown) != ""
+	}
+	return false
+}
+
+// pressPane is a press at window cell x, y in a pane without the keys: it
+// gives that pane the keys, so the press goes on to its program. A rename and
+// anything else that waits for its own keys keeps them, and it reports false.
+func (m *Model) pressPane(x, y int) bool {
+	tab := m.paneAt(x, y)
+	if tab == "" || tab == m.focused {
+		return false
+	}
+	switch m.mode {
+	case modeTab, modeCopy, modePrefix:
+	default:
+		return false
+	}
+	m.goToTab(tab)
+	m.gutter = m.gutterWidth() // the press is to land in this pane's cells
+	return true
 }
 
 // otherPanes is the panes on screen without the keys, in the order they'd take

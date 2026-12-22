@@ -120,6 +120,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.dockKeys() {
 		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
+		} else if ok && m.leavesStripFor(a) {
+			return m.do(a)
 		} else if k == m.keymap.Prefix() {
 			// The prefix and the palette are the window's here too.
 			return m.startPrefix()
