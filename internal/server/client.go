@@ -72,7 +72,10 @@ type client struct {
 	ignored *protocol.Message
 	// ignoredTimer has it count once the move is given up (see showLate).
 	ignoredTimer *time.Timer
-	project      string // the project the window is in ("" the top level)
+	// early is the float shown for a show ignored during the move, ahead of
+	// that show counting (see showEarly).
+	early   *view
+	project string // the project the window is in ("" the top level)
 	// followed is the project of the tab the window last followed, so a
 	// change to that tab moves the window only when the tab itself has
 	// moved to another project.
@@ -493,11 +496,16 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	if !input && c.stale(base) {
 		if late == nil { // else another move has begun, with a wait of its own
 			c.ignoreLocked(&protocol.Message{Shown: shown, Focused: focused, Covered: covered})
+			then := c.showEarly(want, focused, base, covered)
+			c.mu.Unlock()
+			then()
+			return
 		}
 		c.mu.Unlock()
 		return
 	}
 	c.ignoreLocked(nil)
+	c.early = nil // from here it's shown or not as this show says
 	if input || base != c.moving {
 		c.stayLocked()
 	}
@@ -566,6 +574,41 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 				v.redraw()
 			}
 		})
+	}
+}
+
+// showEarly starts sending the float an ignored show has open: Ash is typing
+// in it, whichever tab the window ends up on, and a tab that's stuck can hold
+// the move up for moveWait. Where the window is doesn't change. A float shown
+// early for a show before, and not in this one, is stopped. c.mu must be
+// held; call what it returns once it is released.
+func (c *client) showEarly(want map[string]protocol.ShownTab, focused, base string, covered bool) (then func()) {
+	st, up := want[focused]
+	up = up && focused != base && !covered
+	var left []string
+	if v := c.early; v != nil && !(up && v.tab == focused) {
+		c.early = nil
+		if c.views[v.tab] == v && v.tab != c.base {
+			close(v.stop)
+			delete(c.views, v.tab)
+			left = append(left, v.tab)
+		}
+	}
+	on := c.base
+	v := c.views[focused]
+	if up && v == nil {
+		v = c.startView(focused)
+		c.early = v
+	} else if !up || focused == on || v.cols == st.Cols && v.rows == st.Rows {
+		return func() { c.srv.stoppedShowing(left, on) }
+	}
+	v.cols, v.rows, v.full = st.Cols, st.Rows, true
+	return func() {
+		c.srv.stoppedShowing(left, on)
+		if c.srv.tabs.Get(focused) != nil {
+			c.srv.tabs.SetLastUser(focused, c.name)
+		}
+		c.srv.resize(focused, st.Cols, st.Rows, v.redraw)
 	}
 }
 

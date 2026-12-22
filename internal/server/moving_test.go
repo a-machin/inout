@@ -2,6 +2,7 @@ package server
 
 import (
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -283,6 +284,71 @@ func TestTheLastShowIgnoredCountsOnceTheMoveIsGivenUp(t *testing.T) {
 	c.none("a screen naming a2", 200*time.Millisecond, func(m protocol.Message) bool { return m.Focused == ids["a2"] })
 	if m, timer := w.kept(); m != nil || timer != nil {
 		t.Error("the show is still kept")
+	}
+}
+
+// The harness dropped down over the tab the window is leaving is sent to it
+// straight away, at its own size, and shows what Ash types there, though the
+// tab the window is moved to is stuck. The move goes on.
+func TestAFloatOpenedDuringAMoveIsSentAtOnce(t *testing.T) {
+	srv, _, ids, c, release := movingWindow(t)
+	w := window(srv)
+	still := func(when string) {
+		t.Helper()
+		if w.focusedNow() != ids["a2"] || w.onNow() != ids["a2"] || w.movingTo() != ids["a2"] {
+			t.Fatalf("%s it's on %q over %q, moving to %q, want a2", when, w.focusedNow(), w.onNow(), w.movingTo())
+		}
+	}
+	start := time.Now()
+	c.show(ids["harness"], 60, 15, ids["b1"], ids["harness"])
+	c.next("the harness's screen", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeScreen && m.Tab == ids["harness"] && m.Full && m.Rows == 15
+	})
+	c.typeText(ids["harness"], "hello")
+	c.waitScreen(ids["harness"], "what's typed", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "hello") })
+	if took := time.Since(start); took >= moveWait {
+		t.Fatalf("it took %v, so only once the move was given up", took)
+	}
+	still("with the harness up")
+
+	// The same again, and at another size.
+	c.show(ids["harness"], 60, 15, ids["b1"], ids["harness"])
+	c.show(ids["harness"], 70, 12, ids["b1"], ids["harness"])
+	c.next("the harness at its new size", func(m protocol.Message) bool {
+		return m.Type == protocol.TypeScreen && m.Tab == ids["harness"] && m.Full && m.Rows == 12
+	})
+	still("with the harness sized again")
+
+	// Closed again before the window has heard, it's no longer shown.
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	c.took()
+	if w.shows(ids["harness"]) {
+		t.Error("the harness still counts as shown once it's closed")
+	}
+	still("with the harness closed")
+
+	// Up again as the window hears: it's shown over a2 from then on.
+	c.show(ids["harness"], 60, 15, ids["b1"], ids["harness"])
+	c.took()
+	release()
+	c.focusedOn(ids["a2"])
+	eventually(t, 5*time.Second, "the move to be over", func() bool { return w.movingTo() == "" })
+	c.show(ids["harness"], 60, 15, ids["a2"], ids["harness"])
+	c.took()
+	if at := w.at(); !w.shows(ids["harness"]) || at.float != ids["harness"] || at.tab != ids["a2"] {
+		t.Errorf("shows the harness %v, at %+v; want the harness over a2", w.shows(ids["harness"]), at)
+	}
+}
+
+// With a page of the window's own over the float, nobody is looking at it,
+// so it doesn't count as shown.
+func TestAFloatCoveredDuringAMoveIsNotShown(t *testing.T) {
+	srv, _, ids, c, _ := movingWindow(t)
+	c.send(protocol.Message{Type: protocol.TypeShow, Focused: ids["harness"], Covered: true,
+		Shown: []protocol.ShownTab{{Tab: ids["b1"], Cols: 80, Rows: 24}, {Tab: ids["harness"], Cols: 60, Rows: 15}}})
+	c.took()
+	if window(srv).shows(ids["harness"]) {
+		t.Error("the harness counts as shown")
 	}
 }
 
