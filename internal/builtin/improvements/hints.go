@@ -21,10 +21,11 @@ func (m *Model) Hints() []protocol.TabHint {
 	if c := m.list[m.cur]; c.cant("") == "" {
 		hints = append(hints, protocol.TabHint{Key: "a", Label: "accept", Press: "a"}, protocol.TabHint{Key: "r", Label: "reject", Press: "r"})
 	}
-	hints = append(hints, protocol.TabHint{Key: "A/R", Label: "rest of the file"}, protocol.TabHint{Key: "E", Label: "accept all left", Press: "E"})
+	// A narrow window drops them from the right.
 	if session {
 		hints = append(hints, protocol.TabHint{Key: "s", Label: "ask the session", Press: "s"})
 	}
+	hints = append(hints, protocol.TabHint{Key: "A/R", Label: "rest of the file"}, protocol.TabHint{Key: "E", Label: "accept all left", Press: "E"})
 	change, file := "j/k", "J/K"
 	if m.Vim != nil && !m.Vim() {
 		change, file = "↑/↓", "⇧↑/↓"

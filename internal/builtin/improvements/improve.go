@@ -17,8 +17,9 @@ const (
 	rejected = "rejected"
 )
 
-// commandWait is the longest one `inout improve` command may take.
-const commandWait = 30 * time.Second
+// diffWait is the longest reading a diff may take. An apply has no limit:
+// stopping one part way could leave files written and nothing recorded.
+var diffWait = 30 * time.Second
 
 // movedExit is what `inout improve apply` exits with when the session has
 // committed since the diff was read.
@@ -98,14 +99,16 @@ type Skip struct {
 type command struct{ bin string }
 
 func (c command) Diff(id string) (Diff, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), diffWait)
+	defer cancel()
 	var d Diff
-	err := c.run(&d, "improve", "diff", id, "--json")
+	err := c.run(ctx, &d, "improve", "diff", id, "--json")
 	return d, err
 }
 
 func (c command) Apply(id string, ch Choice) (Applied, error) {
 	var a Applied
-	err := c.run(&a, applyArgs(id, ch)...)
+	err := c.run(context.Background(), &a, applyArgs(id, ch)...)
 	return a, err
 }
 
@@ -131,9 +134,7 @@ func refs(rs []Ref) string {
 
 // run runs inout with args and decodes what it prints into out. A failure is
 // the last line it wrote to stderr.
-func (c command) run(out any, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), commandWait)
-	defer cancel()
+func (c command) run(ctx context.Context, out any, args ...string) error {
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

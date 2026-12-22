@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestApplyArgs(t *testing.T) {
@@ -72,5 +73,21 @@ func TestCommandSaysWhatWentWrong(t *testing.T) {
 	c, _ = script(t, `echo "the session has committed since" >&2; exit 3`)
 	if _, err := c.Apply("2026-W52", Choice{}); !errors.Is(err, errMoved) {
 		t.Errorf("error %v", err)
+	}
+}
+
+// A diff that hangs is given up on, and an apply never is: it may have
+// written files already.
+func TestOnlyADiffIsCutOff(t *testing.T) {
+	was := diffWait
+	diffWait = 300 * time.Millisecond
+	t.Cleanup(func() { diffWait = was })
+	c, _ := script(t, "exec sleep 5")
+	if _, err := c.Diff("2026-W52"); err == nil || err.Error() != "inout improve took too long" {
+		t.Errorf("diff: %v", err)
+	}
+	c, _ = script(t, `sleep 1; printf '{"commit":"f00"}'`)
+	if a, err := c.Apply("2026-W52", Choice{}); err != nil || a.Commit != "f00" {
+		t.Errorf("apply: %+v, %v", a, err)
 	}
 }

@@ -400,7 +400,7 @@ func TestReadsOnlyWhileShown(t *testing.T) {
 
 func TestHints(t *testing.T) {
 	x := open(t, 137, 40)
-	if h := x.hints(); h != "a accept, r reject, A/R rest of the file, E accept all left, s ask the session, j/k change, J/K file" {
+	if h := x.hints(); h != "a accept, r reject, s ask the session, A/R rest of the file, E accept all left, j/k change, J/K file" {
 		t.Errorf("hints %s", h)
 	}
 	x.press("a")
