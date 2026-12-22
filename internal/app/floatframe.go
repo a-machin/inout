@@ -19,7 +19,7 @@ func (m *Model) frameBox(title, right string, w, h int, body string, focused boo
 	e := m.theme.Edge
 	line := lipgloss.NewStyle().Foreground(m.theme.Border)
 	if focused {
-		line = line.Foreground(focusBorder)
+		line = line.Foreground(m.theme.Focus)
 	}
 	inner := w - 2
 	rows := []string{line.Render(e.TopLeft) + m.edgeTitle(title, right, inner, line) + line.Render(e.TopRight)}

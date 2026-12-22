@@ -85,8 +85,9 @@ func (s Shell) SlideOut(col int) Shell {
 // RailFrom the rail stands in for both, and under that, or when zoom is
 // set, the terminal has the window. Whole, column 1 stops a row short of
 // column 2 to leave its foot. The bottom bar runs the window's full width, under the
-// columns and the terminal, so column 2 reaches down to it.
-func ShellFor(cols, rows int, zoom bool) Shell {
+// columns and the terminal, so column 2 reaches down to it. compact keeps
+// column 1 to the strip from StripFrom up.
+func ShellFor(cols, rows int, zoom, compact bool) Shell {
 	switch {
 	case zoom || cols < RailFrom:
 		return Shell{
@@ -105,7 +106,7 @@ func ShellFor(cols, rows int, zoom bool) Shell {
 	s := Shell{Mode: ShellFull}
 	c1, c2 := Col1Max, Col2Max
 	avail := cols - TermMin
-	if cols < FullFrom {
+	if cols < FullFrom || compact {
 		s.Mode = ShellStrip
 		c1, c2 = StripCols, min(avail-StripCols, Col2Max)
 		s.Col1 = Rect{0, 0, c1, rows - 1}

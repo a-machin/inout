@@ -36,18 +36,20 @@ const (
 	palForum                  // open a project's forum
 	palBoard                  // open a project's board
 	palNotes                  // open a project's notes
+	palChanges                // open a project's Changes page
 )
 
 // The groups the rows are listed in, each under its heading.
 const (
-	paletteProjects = iota
+	paletteRecent = iota // the last visited, while the query is empty
+	paletteProjects
 	paletteSessions
 	paletteActions
 	paletteGroups
 )
 
 // paletteHeadings are the groups' headings.
-var paletteHeadings = [paletteGroups]string{"PROJECTS", "SESSIONS", "ACTIONS"}
+var paletteHeadings = [paletteGroups]string{"RECENT", "PROJECTS", "SESSIONS", "ACTIONS"}
 
 // palette is the open palette's state.
 type palette struct {
@@ -74,13 +76,17 @@ type palItem struct {
 	right   string // the state for a project or session, the key for an action
 	// mark is how right is coloured, for a project's or session's state;
 	// nil for the dim text of a key.
-	mark  *lipgloss.Style
-	arg   string // what was typed after the action's name, or a typed row's whole query
-	score int
+	mark   *lipgloss.Style
+	arg    string // what was typed after the action's name, or a typed row's whole query
+	score  int
+	recent bool // listed under RECENT
 }
 
 // group is the heading the row is listed under.
 func (it palItem) group() int {
+	if it.recent {
+		return paletteRecent
+	}
 	switch it.kind {
 	case palProject:
 		return paletteProjects
@@ -259,6 +265,11 @@ func (m *Model) paletteResults() []palItem {
 	others = append(others, m.pluginPaletteItems(q)...)
 	sortByScore(others)
 	actions = append(actions, others...)
+	if q == "" {
+		// Where A was comes first, so the palette and enter go back there.
+		recent, rest := m.paletteRecentRows(sessions)
+		return append(append(append(append(recent, rest...), projects...), actions...), m.typedPaletteItems(q)...)
+	}
 	// The typed rows come last whatever else matches, as a button would.
 	return append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
 }
@@ -402,10 +413,7 @@ func (m *Model) paletteSessions(q string) []palItem {
 			if !ok {
 				continue
 			}
-			s := bestMatch(q, t.Name, tabTitle(t), t.Key)
-			if ps := bestMatch(q, ptexts...); ps >= 0 {
-				s = max(s, max(ps-300, 0)) // its project's name ranks below its own, never out
-			}
+			s := sessionScore(q, t, ptexts)
 			if project == m.project && number > 0 && m.tabNumber(t.ID) == number {
 				s = max(s, tabNumberScore)
 			}
@@ -428,7 +436,120 @@ func (m *Model) paletteSessions(q string) []palItem {
 	return items
 }
 
-// paletteProjectActions are "Open P's harness", forum, board and notes for each
+// paletteRecentRows splits sessions into the last visited, newest first, and
+// the rest. A project's harness can be among the visited though it has no
+// session row.
+func (m *Model) paletteRecentRows(sessions []palItem) (recent, rest []palItem) {
+	shown := map[string]bool{}
+	for _, id := range m.recentTabs() {
+		if len(recent) == recentShown {
+			break
+		}
+		var it palItem
+		if i := slices.IndexFunc(sessions, func(it palItem) bool { return it.tabID == id }); i >= 0 {
+			it = sessions[i]
+		} else {
+			t, ok := m.tabInfo(id)
+			if !ok || !m.isHarness(t) {
+				continue
+			}
+			it = palItem{kind: palSession, project: t.ProjectID, tabID: id, label: m.harnessName(t)}
+			if mark, style := m.stateMark(t, m.now()); mark != "" {
+				it.right, it.mark = mark, &style
+			}
+		}
+		it.recent, shown[id] = true, true
+		recent = append(recent, it)
+	}
+	for _, it := range sessions {
+		if !shown[it.tabID] {
+			rest = append(rest, it)
+		}
+	}
+	return recent, rest
+}
+
+// stateWord is what a session can be searched by besides its name.
+func stateWord(t protocol.TabInfo) string {
+	switch {
+	case t.NeedsAttention() || t.NeedsYou != "" || t.Look != "":
+		return "waiting"
+	case t.State == "working", t.State == "done":
+		return t.State
+	}
+	return ""
+}
+
+// stateScore ranks a session found by its state below one found by name.
+const stateScore = 500
+
+// sessionScore is how well q matches a session by its name, its project's
+// name (which ranks below its own, never out) or its state; with several
+// words, each has to match one of them. -1 is no match.
+func sessionScore(q string, t protocol.TabInfo, project []string) int {
+	one := func(q string) int {
+		s := bestMatch(q, t.Name, tabTitle(t), t.Key)
+		if ps := bestMatch(q, project...); ps >= 0 {
+			s = max(s, max(ps-300, 0))
+		}
+		if len(q) >= 3 && strings.HasPrefix(stateWord(t), strings.ToLower(q)) {
+			s = max(s, stateScore)
+		}
+		return s
+	}
+	s := one(q)
+	if words := strings.Fields(q); len(words) > 1 {
+		worst := -1
+		for _, w := range words {
+			ws := one(w)
+			if ws < 0 {
+				return s
+			}
+			if worst < 0 || ws < worst {
+				worst = ws
+			}
+		}
+		s = max(s, worst)
+	}
+	return s
+}
+
+// palettePreview is the line under the list about the highlighted row: what
+// its session, or its project's harness, is doing or asking.
+func (m *Model) palettePreview(res []palItem) styledLine {
+	if m.palette.sel < 0 || m.palette.sel >= len(res) {
+		return nil
+	}
+	it := res[m.palette.sel]
+	id := it.tabID
+	if it.kind == palProject {
+		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == it.project }); i >= 0 {
+			id = m.projects[i].Main
+		}
+	}
+	t, ok := m.tabInfo(id)
+	if !ok {
+		return nil
+	}
+	now := m.now()
+	line := stateLine(m.theme, sessionFacts{Tab: t, Now: now})
+	what := cleanWhole(t.NeedsYou)
+	if what == "" {
+		what = cleanWhole(t.Look)
+	}
+	if a := accountOf(t); what == "" && a.Now != "" {
+		what = nowLabel(a, now) + a.Now
+	}
+	if what != "" {
+		if len(line) > 0 {
+			what = " · " + what
+		}
+		line = append(line, lineSeg{text: what, style: lipgloss.NewStyle().Foreground(m.theme.Text)})
+	}
+	return line
+}
+
+// paletteProjectActions are "Open P's harness", forum, board, notes and changes for each
 // project in projects (the project rows found) and for each project whose
 // row has the query whole in it: "forum" lists every project's, "pin" none
 // for the letters scattered in them. A project's name then the word finds
@@ -471,6 +592,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		add(palItem{kind: palForum, project: id, label: "Open " + possessive(short) + " forum", right: keyHere(keys.Forum)}, "forum")
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
 		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
+		add(palItem{kind: palChanges, project: id, label: "Open " + possessive(short) + " changes", right: keyHere(keys.Changes)}, "changes")
 	}
 	return items
 }
@@ -713,19 +835,21 @@ func (m *Model) paletteMove(res []palItem, move keys.Move) {
 }
 
 // paletteSection jumps to the first row of the next (or previous) group
-// that has rows, wrapping round.
+// as they're listed, wrapping round.
 func (m *Model) paletteSection(res []palItem, step int) {
 	p := m.palette
-	if len(res) == 0 {
-		return
-	}
-	cur := res[min(p.sel, len(res)-1)].group()
-	for range paletteGroups {
-		cur = (cur + step + paletteGroups) % paletteGroups
-		if at := slices.IndexFunc(res, func(it palItem) bool { return it.group() == cur }); at >= 0 {
-			p.sel = at
-			return
+	var starts []int
+	cur := 0
+	for i, it := range res {
+		if i == 0 || res[i-1].group() != it.group() {
+			starts = append(starts, i)
 		}
+		if i == p.sel {
+			cur = len(starts) - 1
+		}
+	}
+	if len(starts) > 0 {
+		p.sel = starts[(cur+step+len(starts))%len(starts)]
 	}
 }
 
@@ -760,6 +884,9 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.GoToFixed(it.project, "board")
 	case palNotes:
 		return m.GoToFixed(it.project, "notes")
+	case palChanges:
+		cmd := m.SelectProject(it.project)
+		return tea.Batch(cmd, m.openChanges(it.project))
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:
@@ -793,10 +920,11 @@ func (m *Model) paletteRect() (x, y, w, h int) {
 	return r.X, r.Y, r.W, r.H
 }
 
-// paletteRows is how many lines of results the box has.
+// paletteRows is how many lines of results the box has, leaving two for the
+// rule and the preview line under them.
 func (m *Model) paletteRows() int {
 	_, _, _, h := m.paletteRect()
-	return headedRows(h)
+	return max(headedRows(h)-2, 1)
 }
 
 type palLine struct {
@@ -911,7 +1039,7 @@ func (m *Model) paletteBox() string {
 
 	right, room := m.paletteHead(inner)
 	_, shown := queryView(p.input, room)
-	left := base.Foreground(focusBorder).Render(":") + base.Render(" ") + text.Render(shown)
+	left := base.Foreground(m.theme.Focus).Render(":") + base.Render(" ") + text.Render(shown)
 
 	var rows []string
 	res := m.paletteResults()
@@ -940,6 +1068,14 @@ func (m *Model) paletteBox() string {
 	if len(res) == 0 {
 		rows = append(rows, base.Render(" ")+muted.Render("No matches"))
 	}
+	for len(rows) < m.paletteRows() {
+		rows = append(rows, "")
+	}
+	preview := base.Render(" ")
+	for _, seg := range m.palettePreview(res).fit(max(w-4, 1)) {
+		preview += seg.style.Background(t.Raised).Render(seg.text)
+	}
+	rows = append(rows, base.Foreground(t.Border).Render(strings.Repeat("─", max(w-2, 1))), preview)
 	return m.headedBox(left, right, rows, w, h)
 }
 
@@ -988,7 +1124,7 @@ func (m *Model) headedBox(left, right string, rows []string, w, h int) string {
 		out = append(out, base.Render(strings.Repeat(" ", inner)))
 	}
 	out = out[:max(min(len(out), h-2), 1)]
-	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(focusBorder).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
+	return lipgloss.NewStyle().Border(t.Edge).BorderForeground(m.theme.Focus).BorderBackground(t.Raised).Render(strings.Join(out, "\n"))
 }
 
 // queryView is the part of a query that fits in room cells, and where the

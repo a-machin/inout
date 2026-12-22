@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -128,10 +129,14 @@ func (b *listBlock) row(rows []listRow) (listRow, bool) {
 // are as near, or -1 when there is none.
 func nearest(rows []listRow, i int) int {
 	i = max(min(i, len(rows)-1), 0)
-	for d := range len(rows) {
-		for _, at := range []int{i + d, i - d} {
-			if at >= 0 && at < len(rows) && rows[at].Selectable {
-				return at
+	// A global page's row is taken only when there's nothing else: the cursor
+	// left by a row that has gone wants a session.
+	for _, pages := range []bool{false, true} {
+		for d := range len(rows) {
+			for _, at := range []int{i + d, i - d} {
+				if at >= 0 && at < len(rows) && rows[at].Selectable && rows[at].global() == pages {
+					return at
+				}
 			}
 		}
 	}
@@ -299,7 +304,7 @@ func (b *listBlock) Hints(m *Model) []Hint {
 			hints = append(hints, Hint{Key: "o", Label: "record", Action: keys.Record})
 		}
 		if r.Kind == lrSession && !r.Float {
-			hints = append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
+			hints = append(hints, peekHint, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
 				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
 		}
 	}
@@ -437,8 +442,18 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	case keys.ListOpen:
 		return true, b.open(m, rows)
 	case keys.ListFold:
-		if ok && r.Kind == lrHeading {
+		switch {
+		case ok && r.Kind == lrHeading:
 			b.fold(m, r.Group)
+		case ok && r.Kind == lrSession:
+			b.reveal(m, rows)
+			var ids []string
+			for _, row := range rows {
+				if row.Kind == lrSession {
+					ids = append(ids, row.Tab)
+				}
+			}
+			return true, m.openPeek(ids, r.Tab)
 		}
 		return true, nil
 	case keys.CloseTab:
@@ -546,6 +561,8 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
 	case r.Kind == lrChanges:
 		return m.openActivity(keys.Changes)
+	case r.global():
+		return m.openPage(r.Kind)
 	case r.Kind == lrText:
 		return m.OpenScope(GlobalFloat, "")
 	case r.Float:
@@ -600,12 +617,34 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			b.pressed = rows[i].Tab
 		}
 	}
+	if b.newAt(m, rows[i], len(rows), e.X) {
+		m.askNewTab(protocol.Message{Kind: "shell"})
+		return nil
+	}
 	b.put(rows, i)
 	// Global float, Changes and a float's shell open as floats.
 	if r := rows[i]; r.Kind == lrText || r.Kind == lrChanges || r.Float {
 		m.unpress()
 	}
 	return b.open(m, rows)
+}
+
+// newAt reports whether cell x is on the +new at the right of the SESSIONS
+// heading r.
+func (b *listBlock) newAt(m *Model, r listRow, rows, x int) bool {
+	if r.Kind != lrHeading || !strings.HasSuffix(r.Right, newShellClick) {
+		return false
+	}
+	rect, ok := m.blockRect(BlockList)
+	if !ok {
+		return false
+	}
+	w := rect.W - 2
+	if rows > rect.H-2 {
+		w-- // scrollbar
+	}
+	// The key is part of the button, as it's read with it.
+	return x >= w-ansi.StringWidth(r.Right) && x < w
 }
 
 // Wheel scrolls the list, the cursor staying where it is. It does nothing

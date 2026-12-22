@@ -18,9 +18,6 @@ import (
 	"github.com/AaronMachin/inout/internal/layout"
 )
 
-// focusBorder is the canvas's focus blue; theme.Accent is purple, which means "you".
-var focusBorder = lipgloss.Color("#6cb6ff")
-
 // Rect is a rectangle of the window in cells, from its top-left corner.
 type Rect = layout.Rect
 
@@ -171,8 +168,10 @@ type shellState struct {
 	pressFrom  BlockID // the block that had the keys before that press
 	over       int     // the column that had slid out after the last Update (columnMoved)
 	focusWas   BlockID // the block that had focus after the last Update (columnMoved)
-	dragged    *Drag   // what that block started dragging (StartDrag), nil for nothing
-	fold       bool    // a z typed in a list block, waiting for the a of za
+	dragX      int     // where the mouse is while something is dragged
+	dragY      int
+	dragged    *Drag // what that block started dragging (StartDrag), nil for nothing
+	fold       bool  // a z typed in a list block, waiting for the a of za
 	// onSelect is who to tell when the selection changes (OnSelect), and
 	// told is the selection they were last told of.
 	onSelect []func(prev, now Selection)
@@ -199,7 +198,7 @@ func newShellState() shellState {
 // shellLayout is where each part of the window goes now: the columns go
 // while zoomed, and one may have slid out over the rest (slidOut).
 func (m *Model) shellLayout() layout.Shell {
-	sh := layout.ShellFor(m.w, m.h, m.zoomed)
+	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact")
 	if col := m.slidOut(sh); col > 0 {
 		return sh.SlideOut(col)
 	}
@@ -363,7 +362,7 @@ func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
 	}
 	colour := m.theme.Border
 	if focused {
-		colour = focusBorder
+		colour = m.theme.Focus
 	}
 	line := lipgloss.NewStyle().Foreground(colour)
 	left, right := b.Title(m)

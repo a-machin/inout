@@ -88,6 +88,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if a == keys.SendToTab {
+			if m.dockKeys() {
+				m.sendKeyTo(m.dock.tab, msg) // the strip has the keys
+				return nil
+			}
 			if f := m.shell.float; f != nil && m.openTabFloat() == nil {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
@@ -114,7 +118,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		} else if k == m.keymap.Prefix() {
 			// The prefix and the palette are the window's here too.
 			return m.startPrefix()
-		} else if ok && a == keys.Palette {
+		} else if ok && (a == keys.Palette || a == keys.Help) {
 			return m.do(a)
 		} else if ok && a == keys.GoToNeedsYou {
 			m.dockLeave()
@@ -334,6 +338,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.walk(1)
 	case keys.PrevTab:
 		return m.walk(-1)
+	case keys.Overview:
+		return m.togglePage(lrOverview)
+	case keys.CatchUp:
+		return m.togglePage(lrCatchUp)
+	case keys.PrevSession:
+		return m.previousSession()
 	case keys.NextPlace:
 		return m.walkPlaces(1)
 	case keys.PrevPlace:
@@ -426,6 +436,23 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openSearch()
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
+	case keys.SessionDecisions:
+		m.dropFloats()
+		if m.dockRows() > 0 {
+			m.Focus(BlockTerminal)
+		}
+		if !m.dockEnter() && !m.dock.in {
+			m.notice = "No decisions for this session"
+		}
+		return nil
+	case keys.ToggleMotion:
+		return m.toggleMotion()
+	case keys.ToggleTheme:
+		return m.toggleTheme()
+	case keys.ChangeLayout:
+		return m.changeLayout()
+	case keys.Return:
+		return m.goBackFromReview()
 	case keys.Notifications:
 		return m.ToggleScope(GlobalFloat, notesTab)
 	case keys.TabHistory:

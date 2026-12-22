@@ -1,24 +1,24 @@
-╭───────────────────────────────────────────────────────────────────────╮ogram ╮
-│ GLOBAL                   SESSION                SESSION               │      │
-│ space  main harness      n p  next, previous    A       asks          │      │
-│ |      global float      1-9  go to session                           │      │
-│ N      notifications     t    new shell         VIEW                  │      │
-│ g      what needs me     c    new Claude        b       column 2      │      │
-│ : /    palette           x    close             arrows  focus a block │      │
-│ J K    step projects     r    rename            [       copy mode     │      │
-│ o      switch project    X    clear notes       z       zoom          │      │
-│ ?      help              m    move to project                         │      │
-│ ,      settings          < >  move up, down                           │      │
-│ d      detach            L    reload                                  │      │
-│ Q      quit              H    closed tabs                             │      │
-│ PROJECT                  u    reopen closed                           │      │
-│ S      project harness   R    record                                  │      │
-│ e      notes             Y    timeline                                │      │
-│ f      forum             P    pins                                    │      │
-│ B      board             v    side view                               │      │
-│ V      changes           l    links                                   │      │
-│ \      project float     E    add a note                              │      │
-│ O      all notes         a    ask a question                          │      │
-│ ctrl+b again, or a direct key, goes to the program                    │      │
-╰───────────────────────────────────────────────────────────────────────╯──────╯
+╭─────────────────────────────────────────────────────────────────────────╮ram ╮
+│ GLOBAL                   SESSION                 SESSION                │    │
+│ space  main harness      n p  next, previous     a       ask a question │    │
+│ |      global float      tab  previous session   A       asks           │    │
+│ N      notifications     1-9  go to session                             │    │
+│ w y    overview/recap    t    new shell          VIEW                   │    │
+│ g G    needs me, back    c    new Claude         b       column 2       │    │
+│ : /    palette           x    close              arrows  focus a block  │    │
+│ J K    step projects     r    rename             [       copy mode      │    │
+│ o      switch project    X    clear notes        z       zoom           │    │
+│ ? ,    help, settings    m    move to project                           │    │
+│ d      detach            < >  move up, down                             │    │
+│ Q      quit              L    reload                                    │    │
+│ PROJECT                  H    closed tabs                               │    │
+│ S      project harness   u    reopen closed                             │    │
+│ e      notes             R    record                                    │    │
+│ f      forum             Y i  log, decisions                            │    │
+│ B      board             P    pins                                      │    │
+│ V      changes           v    side view                                 │    │
+│ \      project float     l    links                                     │    │
+│ O      all notes         E    add a note                                │    │
+│ ctrl+b again, or a direct key, goes to the program                      │    │
+╰─────────────────────────────────────────────────────────────────────────╯────╯
 prefix › waiting for a key · esc cancel                               InOut Term

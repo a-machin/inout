@@ -188,7 +188,7 @@ func TestProjectHarnessNeverInGlobal(t *testing.T) {
 		h := listWindow(t, on)
 		openHarness(t, h, "h", "ctrl+|")
 		wantKeyTo(t, h, "on "+on, "h")
-		if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global › Main harness ─") {
+		if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global › Main harness ") {
 			t.Errorf("on %s the title is %q", on, title)
 		}
 		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: h.m.project})
@@ -838,21 +838,24 @@ func TestScopeFloatDrawn(t *testing.T) {
 	fillScreen(h, "am", 40, []string{"planner's first"})
 	r := h.m.slotRect(f)
 	row := cutCells(strings.Split(h.plain(), "\n")[r.Y+1], r.X, r.W)
-	if !strings.HasPrefix(row, "│ 1 ✳ Project harness    ^⇧s │planner's first") {
-		t.Errorf("the first row is %q", row)
+	if !strings.HasPrefix(row, "│                            │planner's first") {
+		t.Errorf("the first row is %q, want the column blank", row)
 	}
-	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Alpha › Project harness ─") || !strings.HasSuffix(title, "──╮") {
+	if next := cutCells(strings.Split(h.plain(), "\n")[r.Y+2], r.X, r.W); !strings.HasPrefix(next, "│ 1 ✳ Project harness    ^⇧s │") {
+		t.Errorf("the second row is %q", next)
+	}
+	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global │ Alpha › Project harness ─") || !strings.HasSuffix(title, "× ╮") {
 		t.Errorf("title %q", title)
 	}
 	h.update(tea.WindowSizeMsg{Width: 90, Height: 30})
 	if in := f.Inner(h.m); in.W != 76 {
 		t.Errorf("at 90 wide the tab is %+v, want 76 wide", in)
 	}
-	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Alpha › Project harness  ^⇧s ─") {
+	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global │ Alpha › Project harness  ^⇧s ─") {
 		t.Errorf("narrow title %q", title)
 	}
 	openHarness(t, h, "h", "ctrl+|")
-	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global › Main harness  ^space ─") {
+	if title := scopeTitle(h); !strings.HasPrefix(title, "╭ Global › Main harness  ^space │ Alpha ─") {
 		t.Errorf("narrow title %q", title)
 	}
 }

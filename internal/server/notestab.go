@@ -64,7 +64,7 @@ var (
 func asNotes(rec store.TabRecord) store.TabRecord {
 	rec.Kind, rec.Space, rec.FloatOf = "notes", projectNotesSpace, ""
 	rec.Argv = []string{inoutBin(), "builtin", "notes", "notebook"}
-	rec.Env = append(theme.Env(theme.Default()), notesview.DirEnv+"="+notesDir(rec.ProjectID))
+	rec.Env = append(theme.Env(theme.Current()), notesview.DirEnv+"="+notesDir(rec.ProjectID))
 	rec.Name, rec.Renamed = notesTabName, true
 	return rec
 }

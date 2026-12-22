@@ -247,6 +247,11 @@ func TestBlockLines(t *testing.T) {
 		"decisions pane, with vim keys.",
 		"Now: wiring vim keys into the box",
 		"Plan ▰▰▰▱▱ 3 of 5",
+		"✓ 1 Box renders in the pane",
+		"✓ 2 Enter sends, esc cancels",
+		"✓ 3 Grows to 5 lines",
+		"◌ 4 Vim keys",
+		"  5 Tests and handover",
 		"Claude's notes · 14:02",
 		"- Left paste out, it needs a",
 		"  server change",
@@ -464,6 +469,7 @@ func TestBlockNotesWholeWhenThereIsRoom(t *testing.T) {
 	f := drawing()
 	long := strings.Repeat("a note that runs on ", 8)[:159] + "!"
 	f.Tab.AgentNotes = []string{long, "short"}
+	f.Tab.Record.Plan = nil // the steps are indented as a note's rows are
 	rows := func(h int) int {
 		n := 0
 		for _, l := range blockLines(theme.Default(), f, 33, h) {
@@ -501,5 +507,13 @@ func TestBlockNameWithoutRepeatedRole(t *testing.T) {
 	tab.RoleLabel = "planner"
 	if got := lineTexts(sessionFacts{Tab: tab, Main: true, Now: sessionNow}, 33)[0]; got != "Harness · planner" {
 		t.Errorf("name row %q, want Harness · planner", got)
+	}
+}
+
+// A shell with no program running is waiting at its prompt, not stopped.
+func TestStateLineOfAShell(t *testing.T) {
+	got := stateLine(theme.Default(), sessionFacts{Tab: protocol.TabInfo{Kind: "shell", Name: "zsh"}, Now: sessionNow}).text()
+	if got != "shell at its prompt" {
+		t.Errorf("%q", got)
 	}
 }

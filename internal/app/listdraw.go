@@ -57,7 +57,7 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 		}
 		out = append(out, line)
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // scroll moves the first row drawn so the cursor is among the h drawn,
@@ -145,8 +145,8 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	return mark + fitStyled(left, room, base) + right
 }
 
-// decisionAt tests the visible right-hand marks only. A diamond in a
-// session title still opens the session normally and can start a drag.
+// decisionAt tests the visible right-hand marks and counts only. A diamond
+// in a session title still opens the session normally and can start a drag.
 func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 	if r.Group != "sessions" || !strings.Contains(r.Right, "◆") {
 		return false
@@ -161,7 +161,22 @@ func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 	}
 	right := ansi.Truncate(r.Right, max(w-listRightMin, 0), "…")
 	at := x - (w - ansi.StringWidth(right))
-	if at < 0 || ansi.Cut(right, at, at+1) != "◆" {
+	if at < 0 {
+		return false
+	}
+	// The plugin's badge is one button, its mark and count alike.
+	on := ansi.Cut(right, at, at+1) == "◆"
+	for _, d := range m.TabBadges(r.Tab) {
+		badge := cleanLine(d.Text)
+		if d.Plugin != decisionsPlugin || !strings.Contains(badge, "◆") {
+			continue
+		}
+		if i := strings.Index(right, badge); i >= 0 {
+			start := ansi.StringWidth(right[:i])
+			on = on || at >= start && at < start+ansi.StringWidth(badge)
+		}
+	}
+	if !on {
 		return false
 	}
 	t, _ := m.tabInfo(r.Tab)
@@ -217,7 +232,9 @@ func (m *Model) drawRenameRow(r listRow, box *textbox.Box, w int, numbered, open
 // listText is row r's text in its colour.
 func (m *Model) listText(r listRow, base lipgloss.Style) string {
 	switch {
-	case r.Kind == lrHeading || r.Dim:
+	case r.Kind == lrHeading:
+		return base.Bold(true).Foreground(m.theme.Muted).Render(r.Left)
+	case r.Dim:
 		return base.Foreground(m.theme.Muted).Render(r.Left)
 	case r.Bold:
 		return base.Bold(true).Foreground(m.listNameColour()).Render(r.Left)

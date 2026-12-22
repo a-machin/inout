@@ -2,16 +2,16 @@
 │ All projects            ◌2 ●1││ Decisions revamp                  ││                                                                                                                                 │
 │ ● 5J1 Esc back · Decisions 2m││ Harness: idle                     ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌1 ●1                             ││                                                                                                                                 │
-╭ SEARCH ──────────────────────╮│ ✳ Project harness              ^⇧s││                                                                                                                                 │
-│ / dash▏                      ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ PROJECTS                     ││ # Forum                       ^b f││                                                                                                                                 │
-│ no matches                   ││ ☐ Board                       ^b B││                                                                                                                                 │
-│ SESSIONS                     ││ SESSIONS 3                  ^t new││                                                                                                                                 │
-│ 2F1 Dashboard · Decisions … ✓││ 1 5J1 Esc back                   ●││                                                                                                                                 │
-│ FORUM                        ││ 2 5K1 Text box                   ◌││                                                                                                                                 │
-│ The DASHBOARD rea… · Decisio…││▎3 2F1 Dashboard                  ✓││                                                                                                                                 │
-│ RECORDS                      ││                                   ││                                                                                                                                 │
-│ Dashboard of decisions · 2F1 ││                                   ││                                                                                                                                 │
+╭ SEARCH ──────────────────────╮│                                   ││                                                                                                                                 │
+│ / dash▏                      ││ ✳ Project harness              ^⇧s││                                                                                                                                 │
+│ PROJECTS                     ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ no matches                   ││ # Forum                       ^b f││                                                                                                                                 │
+│ SESSIONS                     ││ ☐ Board                       ^b B││                                                                                                                                 │
+│ 2F1 Dashboard · Decisions … ✓││                                   ││                                                                                                                                 │
+│ FORUM                        ││ SESSIONS 3                 ^t +new││                                                                                                                                 │
+│ The DASHBOARD rea… · Decisio…││ 1 5J1 Esc back                   ●││                                                                                                                                 │
+│ RECORDS                      ││ 2 5K1 Text box                   ◌││                                                                                                                                 │
+│ Dashboard of decisions · 2F1 ││▎3 2F1 Dashboard                  ✓││                                                                                                                                 │
 │ Draw the dashboard · 2F1     ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││ Now: Writing up                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ go · tab next group · esc clear  ● 1 waiting ^⇧g next
+⏎ go · tab next group · esc clear                                                                                                                                                   ● 1 waiting ^⇧g next

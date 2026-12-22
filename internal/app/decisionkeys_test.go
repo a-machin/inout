@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,7 +67,8 @@ func TestDecisionsKeyFromTheGlobalTab(t *testing.T) {
 	wantSession(t, h)
 }
 
-// The bar names the key with nothing waiting, and both counts are buttons.
+// The bar's ◆ counts what the key opens, this session's strip: the other
+// sessions' decisions are on their own tabs and column 1.
 func TestDecisionsBarCounts(t *testing.T) {
 	h := stripKeys(t)
 	bar := func() string { return ansi.Strip(h.m.stripRow()) }
@@ -74,10 +76,19 @@ func TestDecisionsBarCounts(t *testing.T) {
 		t.Fatalf("with nothing waiting: %q", got)
 	}
 	h.m.topbar = decisionsTopbar
-	if got := bar(); !strings.Contains(got, "◆ 3 ^⇧d") || strings.Contains(got, "^⇧d decisions") {
-		t.Fatalf("with three waiting: %q", got)
+	if got := bar(); !strings.Contains(got, "^⇧d decisions") || strings.Contains(got, "◆") {
+		t.Fatalf("with three waiting elsewhere: %q", got)
 	}
-	h.clickHint("◆ 3")
+	badge := func(id, text string) {
+		tabs := slices.Clone(h.m.allTabs)
+		tabs[tabIndex(tabs, id)].Decorations = []protocol.Decoration{{Plugin: decisionsPlugin, Slot: "tab.badge", Text: text}}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: listProjects, Project: h.m.project})
+	}
+	badge("a1", "◆ 2")
+	if got := bar(); !strings.Contains(got, "◆ 2 ^⇧d") || strings.Contains(got, "^⇧d decisions") {
+		t.Fatalf("with two waiting here: %q", got)
+	}
+	h.clickHint("◆ 2")
 	wantSession(t, h)
 
 	h = stripKeys(t)

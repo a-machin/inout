@@ -280,6 +280,19 @@ type Model struct {
 
 	inputShow bool // the next show follows A's own input here (a click)
 
+	snaps snapshots // the last lines of sessions not shown (snapshot.go)
+
+	overviewFilter int // the overview's filter, kept while the window lives
+
+	changes map[string]*changesState // each project's Changes page as A left it
+
+	reviewFrom string // where going to what needs A started, "" for nowhere
+
+	spun        int  // frames the working mark has turned
+	spinTicking bool // its next one is on the way
+
+	recent []string // the sessions last visited, newest first (recent.go)
+
 	// shell is the columns' blocks and where focus is (block.go).
 	shell shellState
 }
@@ -331,6 +344,7 @@ func New(srv Server, o Options) *Model {
 	}
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
+	m.recent = saved.Recent
 	// Leaving Everything for a project starts "finished since you looked"
 	// from now.
 	m.OnSelect(func(prev, now Selection) {
@@ -354,6 +368,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
 		m.selectionMoved()
+		if m.reviewFrom != "" && m.here() == m.reviewFrom {
+			m.reviewFrom = "" // back by some other way
+		}
+		m.noteVisit()
 		m.notesOnFloat()
 	}()
 	switch msg.(type) {
@@ -397,7 +415,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.followPins()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick(), m.spinTick())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -425,7 +443,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case spinTickMsg:
+		m.spinTicking = false
+		m.spun++
+		return nil
+	case snapTickMsg:
+		m.snapAgain()
+		return nil
 	case activityLoaded:
+		msg.apply()
+		return nil
+	case changesLoaded:
 		msg.apply()
 		return nil
 	case sideFormatted:
@@ -761,7 +789,9 @@ func (m *Model) sendShow() {
 // side view, covers the tab. The server then doesn't count the tab as one A
 // is looking at. A float's tab over a side view still is one.
 func (m *Model) covered() bool {
-	return m.mode == modeSettings || m.openTabFloat() == nil && m.sideCovers()
+	// A page hides the tab from under a float over it too.
+	page := isPage(m.shell.float) || slices.ContainsFunc(m.shell.under, isPage)
+	return m.mode == modeSettings || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
 // syncCovered tells the server when a page has come over the tab or gone,
