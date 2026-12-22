@@ -97,7 +97,9 @@ func TestPinTooBig(t *testing.T) {
 
 // Text pinned from a shell in a float goes to the session under it, whose
 // pins list A then sees.
-func TestPinFromFloatGoesToTheSession(t *testing.T) {
+// A shell in a float belongs to no tab, so nothing is pinned from it, least of
+// all to the session behind it.
+func TestNothingIsPinnedFromAFloatsShell(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 32)
 	openFloat(t, h)
 	h.server(screenOf("a", 29, map[int]string{0: "main-line"}))
@@ -105,7 +107,10 @@ func TestPinFromFloatGoesToTheSession(t *testing.T) {
 	h.press("ctrl+x")
 	h.srv.take()
 	h.press("p", "p")
-	h.wantPin("a", "float-line")
+	h.srv.none(t, protocol.TypePin)
+	if h.m.notice != noPinsHere {
+		t.Errorf("it says %q", h.m.notice)
+	}
 }
 
 func TestMouseCopyOffersPin(t *testing.T) {

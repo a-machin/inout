@@ -1302,7 +1302,7 @@ func TestFloatsFromColumn2TakeTheKeys(t *testing.T) {
 	}{
 		"plugin space": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.m.toggleSpace("decisions.overlay") }},
 		"plugin's own": {"ov", []protocol.TabInfo{overlayOf("ov", "c")}, func(h *harness) { h.server(protocol.Message{Type: protocol.TypeSpace, Tab: "ov"}) }},
-		"pin":          {"p1", []protocol.TabInfo{pin}, func(h *harness) { h.m.openPin("pin1") }},
+		"pin":          {"p1", []protocol.TabInfo{pin}, func(h *harness) { h.m.openPin("c", "pin1") }},
 		"floating":     {"s1", []protocol.TabInfo{shell}, func(h *harness) { h.shells() }},
 	} {
 		t.Run(name, func(t *testing.T) {
