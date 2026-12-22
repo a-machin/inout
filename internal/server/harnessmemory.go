@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -146,13 +147,18 @@ func memoryOver(entry []string, now time.Time, archived func(id string) bool) (o
 	return false, false
 }
 
-// projectOver is whether the project with id is archived. One that isn't
-// there counts, as it never will be archived. With no projects open to ask,
-// none is.
+// projectOver is whether the project with id is archived. One that never was
+// counts, as it never will be archived. One missing from the list but with
+// its folder still there doesn't: the list was lost (see loadProjects). With
+// no list open to ask, none is.
 func (s *Server) projectOver(id string) bool {
 	if s.work == nil {
 		return false
 	}
 	p, ok := s.work.Get(id)
-	return !ok || p.Archived
+	if ok {
+		return p.Archived
+	}
+	_, err := os.Stat(paths.ProjectDir(id))
+	return errors.Is(err, os.ErrNotExist)
 }

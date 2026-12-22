@@ -249,3 +249,22 @@ func TestHarnessStartsWhenItsMemoryCantBeTidied(t *testing.T) {
 	}
 	wantMemoryFile(t, memory, "## For now\n- a (until 2020-01-01)\n")
 }
+
+// When the project list couldn't be read, InOut starts with an empty one. A
+// project that still has its folder isn't taken for one that never was.
+func TestProjectOverWithTheProjectListLost(t *testing.T) {
+	srv, _, _ := standingServer(t)
+	if err := os.MkdirAll(paths.ProjectDir("still-going"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if srv.projectOver("still-going") {
+		t.Error("a project with a folder counts as over")
+	}
+	if !srv.projectOver("never-was") {
+		t.Error("a project with no folder doesn't count as over")
+	}
+	srv.work = nil
+	if srv.projectOver("never-was") {
+		t.Error("a project counts as over with no project list open")
+	}
+}

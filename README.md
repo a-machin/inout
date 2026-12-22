@@ -446,7 +446,7 @@ Tell it what you want to work on ("I want to do SD-901") and it sizes the work, 
 
 It works in the `harness/` folder in the state folder. When you open it after it has sat idle for `harness.freshAfterMinutes` (30 by default), or after it was closed, InOut starts a fresh Claude in its tab, which reads `memory.md` there first. It saves only what the next one would need and couldn't find in InOut, and can search its earlier conversations when the memory doesn't have the detail.
 
-`memory.md` is a plain file you can edit. Entries under `## For good` stay until someone removes them. Entries under `## For now` say when they end, as `(until 2026-12-31)` (the last day it's kept) or `(until project some-id is archived)`. Before each fresh Claude, InOut moves the ones that are over to `memory-ended.md` beside it, and gives any with no end two weeks. An entry naming a project that doesn't exist counts as over. The rest of the file is left as it is.
+`memory.md` is a plain file you can edit. An entry is one line starting with `- `, and any more lines of it are indented. Entries under `## For good` stay until someone removes them. Entries under `## For now` say when they end, as `(until 2026-12-31)` (the last day it's kept) or `(until project some-id is archived)`. Before each fresh Claude, InOut moves the ones that are over to `memory-ended.md` beside it, and gives any with no end two weeks. An entry naming a project that doesn't exist counts as over. The rest of the file is left as it is.
 
 ### Standing projects
 
