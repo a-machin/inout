@@ -304,6 +304,17 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 		if err == nil && c.changes > 0 && c.accepted+c.rejected == 0 && run.State == improve.Applied {
 			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + set.Prefix + " I shows them"
 		}
+		if !set.Improvements.Enabled {
+			// In one notice, and short: a second would take the first one's
+			// place on the screen, and a long one is cut.
+			day, _, _ := set.Improvements.When()
+			there := set.Prefix + " I, then M,"
+			if run.State == improve.Ready && err == nil {
+				text = fmt.Sprintf("Weekly improvements: %s to review, with %s I", plural(left(d, run.Verdicts), "change"), set.Prefix)
+				there = "M there"
+			}
+			text += ". " + day.String() + " runs are off: " + there + " turns them on"
+		}
 		if was == improve.Ready {
 			text = "" // the user has just reviewed it
 		}

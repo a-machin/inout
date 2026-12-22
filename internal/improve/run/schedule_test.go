@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -125,5 +126,44 @@ func TestTheProjectIsFoundInAnOlderRun(t *testing.T) {
 	l, err := first(at(t, "UTC", "2026-12-22 09:00"))
 	if err != nil || l.Current.ID != "2026-W52" || l.Project != "weekly" {
 		t.Fatalf("%+v %v", l, err)
+	}
+}
+
+// With the weekly run off, the user hears so as a run finishes, once.
+func TestAFinishedRunSaysTheWeeklyRunIsOff(t *testing.T) {
+	const off = ". Monday runs are off: "
+	w := newWorld(t)
+	w.set.Improvements.Enabled = false
+	w.tick()
+	id, err := w.Start(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	propose(t, id)
+	if _, err := Ready(context.Background(), id, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(5 * time.Minute)
+	if got := w.lastSaid(2); got != "Weekly improvements: 1 change to review, with ctrl+b I"+off+"M there turns them on" {
+		t.Fatal(got)
+	}
+	w.now = w.now.Add(20 * 24 * time.Hour)
+	w.pass(5 * time.Minute)
+	w.lastSaid(2)
+}
+
+func TestLate(t *testing.T) {
+	w := newWorld(t) // Wednesday
+	off := w.set.Improvements
+	off.Enabled = false
+	if Late(w.now, off) {
+		t.Error("late before InOut first looked")
+	}
+	w.tick()
+	if Late(w.now, off) {
+		t.Error("late in the week it was installed")
+	}
+	if now := at(t, "UTC", "2026-12-22 12:00"); !Late(now, off) {
+		t.Error("not late a day after the first due time")
 	}
 }
