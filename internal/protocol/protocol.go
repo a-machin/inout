@@ -616,6 +616,10 @@ type TabInfo struct {
 	// arguments joined with spaces: the command a shell is running, or the
 	// tab's own program.
 	Command string `json:"command,omitempty"`
+	// RanBefore is what last ran in a shell before its program was lost and
+	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
+	// out), until something else runs in it.
+	RanBefore string `json:"ranBefore,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
@@ -857,6 +861,8 @@ type ClosedTab struct {
 	At    int64  `json:"at"`
 
 	Reason string `json:"reason,omitempty"`
+	// LastRan is what last ran in it, for a shell, as TabInfo.RanBefore is.
+	LastRan string `json:"lastRan,omitempty"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the

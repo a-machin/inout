@@ -4,6 +4,7 @@ package server
 // can be reopened: the newest with ctrl+shift+t, any from the tab history.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,7 +140,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
-		ClaudeArgs: r.ClaudeArgs, First: r.First,
+		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore,
 	}
 }
 
@@ -449,7 +450,8 @@ func (ts *Tabs) closedInfo() []protocol.ClosedTab {
 
 func (c closedTab) info() protocol.ClosedTab {
 	return protocol.ClosedTab{ID: c.Record.ID, Name: c.Record.Name, Emoji: c.Record.Emoji,
-		Kind: c.Record.Kind, Cwd: c.Record.Cwd, At: c.At, Reason: c.Reason}
+		Kind: c.Record.Kind, Cwd: c.Record.Cwd, At: c.At, Reason: c.Reason,
+		LastRan: cmp.Or(c.Record.LastRan, c.Record.RanBefore)}
 }
 
 // closedTabsChanged sends every window the closed tabs.

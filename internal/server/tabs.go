@@ -1396,6 +1396,10 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	// A process that has gone since Info answered has no arguments to read,
 	// so the tab shows its own program rather than nothing.
 	args := proc.Args(pid)
+	ran := ""
+	if busy {
+		ran = ranCommand(args)
+	}
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	changed := false
@@ -1418,6 +1422,9 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 		}
 		if cwd != "" && r.Cwd != cwd {
 			r.Cwd, changed = cwd, true
+		}
+		if ran != "" && r.Kind == "shell" && (r.LastRan != ran || r.RanBefore != "") {
+			r.LastRan, r.RanBefore, changed = ran, "", true
 		}
 		return changed
 	})
@@ -1765,6 +1772,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		r.Argv, r.Modes = rec.Argv, rec.Modes
 		if launched {
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
+			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Draft = false // what was half typed went with the old program
 		}
 		e.tab.Term = tm

@@ -619,7 +619,8 @@ func forgetPrompts(r *store.TabRecord) {
 // resume their session (as their role again, for one started as a role),
 // as do shell tabs whose Claude stopped without being ended, a forum tab
 // runs this build's forum program, a board tab its board program and a notes
-// tab its notes editor, every other tab is a shell, and a folder that no
+// tab its notes editor, every other tab is a shell (which says what last ran
+// in it, and doesn't run it), and a folder that no
 // longer exists becomes $HOME. What was known of the old program's Claude (its process,
 // what it was doing) goes; what it was about stays. A Claude whose
 // conversation has gone (no transcript is left to resume) starts fresh
@@ -661,6 +662,12 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		}
 		rec.Argv = append(rec.Argv, rec.ClaudeArgs...)
 	default:
+		if rec.Kind == "command" {
+			rec.LastRan = ranCommand(rec.Argv)
+		}
+		if rec.LastRan != "" {
+			rec.LastRan, rec.RanBefore = "", rec.LastRan
+		}
 		rec.Kind = "shell"
 		rec.Argv = ts.shellArgv()
 	}
