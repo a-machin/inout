@@ -1,0 +1,44 @@
+package digest
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestCommandLabels(t *testing.T) {
+	for script, want := range map[string][]string{
+		"make test": {"make test"},
+		"cd /a/zebedee && git -C /a/b rebase main":        {"git rebase"},
+		"TOKEN=abc gh pr view 3":                          {"gh pr view"},
+		"ssh box.example.com":                             {"ssh"},
+		"docker compose up -d":                            {"docker compose up"},
+		"docker compose -f zeb.yml up":                    {"docker compose up"},
+		"docker exec zebedee-db ls":                       {"docker exec"},
+		"npm run zebedee":                                 {"npm run"},
+		"npm run test:unit":                               {"npm run test:unit"},
+		"./scripts/zebedee.sh":                            nil,
+		"scripts/build":                                   {"build (script)"},
+		"cat <<'EOF' > x\ngit push\nEOF\nmake lint":       {"make lint"},
+		"cat <<-EOF | make lint\ngit push\n\tEOF\ngo vet": {"make lint", "go vet"},
+		`echo "git push && make x"`:                       nil,
+		`git commit -m "make test; git push"`:             {"git commit"},
+		"ls | grep x":                                     nil,
+		"go test ./... 2>&1 | tail -5":                    {"go test"},
+		"for f in a b; do go vet $f; done":                {"go vet"},
+		"sudo /usr/local/bin/docker ps":                   {"docker ps"},
+		"timeout 30 make test":                            {"make test"},
+		"make test # git push":                            {"make test"},
+		"make test && make test":                          {"make test"},
+		"make deploy-zebcorp":                             {"make"},
+		"git push \\\n  origin main":                      {"git push"},
+		"sail artisan migrate":                            {"sail artisan migrate"},
+		"git 'zebedee":                                    {"git"},
+		"":                                                nil,
+		"php artisan make:migration add_zebedee_to_users": {"php artisan make:migration"},
+		"kubectl -n zebcorp get pods":                     {"kubectl get"},
+	} {
+		if got := commandLabels(script); !slices.Equal(got, want) {
+			t.Errorf("%q\n got %q\nwant %q", script, got, want)
+		}
+	}
+}
