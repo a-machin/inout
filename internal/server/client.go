@@ -1030,6 +1030,9 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
 	n.asked = c.took + 1
 	c.focused, c.base = id, id
+	if !slices.Contains(c.panes, id) {
+		c.panes = nil // out of the split, until the window says what it shows
+	}
 	return n
 }
 

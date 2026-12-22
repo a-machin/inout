@@ -161,13 +161,13 @@ func divisor(a, b int) int {
 	return a
 }
 
-// least is the smallest p fits in.
-func (p Panes) least() (w, h int) {
+// Least is the smallest p fits in.
+func (p Panes) Least() (w, h int) {
 	if len(p.Kids) == 0 {
 		return PaneMinW, PaneMinH
 	}
 	for _, k := range p.Kids {
-		kw, kh := k.least()
+		kw, kh := k.Least()
 		if p.Stacked {
 			w, h = max(w, kw), h+kh
 		} else {
@@ -180,7 +180,7 @@ func (p Panes) least() (w, h int) {
 // Rects is where each pane goes in area, in Tabs' order, by their shares but
 // none under the minimum. fits is false when there's no room for that.
 func (p Panes) Rects(area Rect) (panes []Pane, fits bool) {
-	if w, h := p.least(); area.W < w || area.H < h {
+	if w, h := p.Least(); area.W < w || area.H < h {
 		return nil, false
 	}
 	if len(p.Kids) == 0 {
@@ -188,7 +188,7 @@ func (p Panes) Rects(area Rect) (panes []Pane, fits bool) {
 	}
 	shares, mins := make([]int, len(p.Kids)), make([]int, len(p.Kids))
 	for i, k := range p.Kids {
-		w, h := k.least()
+		w, h := k.Least()
 		if shares[i], mins[i] = share(k), w; p.Stacked {
 			mins[i] = h
 		}

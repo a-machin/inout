@@ -70,6 +70,7 @@ func TestSwitchingPanesSendsNoFullScreen(t *testing.T) {
 	})
 	c.took()
 	show(ids["b2"], ids["b1"])
+	time.Sleep(100 * time.Millisecond) // answers go ahead of screens, which wait their turn
 	c.send(protocol.Message{Type: protocol.TypeNotifications, ID: "after"})
 	c.next("an answer", func(m protocol.Message) bool {
 		if m.Type == protocol.TypeScreen && m.Full {
@@ -107,4 +108,15 @@ func TestLeavingForAnEmptyProjectLeavesThePanes(t *testing.T) {
 			t.Errorf("%s still counts as in view", id)
 		}
 	}
+}
+
+// The window went on to a tab outside its split, which closes before the window
+// has said what it shows now: the next tab is that one's neighbour, not a pane.
+func TestClosingATabAfterAGotoOutOfTheSplit(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.showPanes(ids["a2"], ids["top"])
+	window(srv).goTo(ids["b2"])
+	c.focusedOn(ids["b2"])
+	ts.Close(ids["b2"])
+	c.focusedOn(ids["b1"])
 }

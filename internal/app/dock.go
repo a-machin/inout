@@ -1,14 +1,18 @@
 package app
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -41,7 +45,7 @@ func (m *Model) isPluginProgram(id string) bool {
 	return false
 }
 
-// dockState is the plugin strip under the open session's terminal: tab is
+// dockState is the plugin strip in a box under the open session's: tab is
 // the panel tab it draws, and want the rows it asked for (dock/size). The
 // rows and the card are each for one session, of and cardOf, and show only
 // while it is the one on screen: the strip is one program, told of a switch
@@ -55,7 +59,6 @@ type dockState struct {
 	hidden  bool     // its plugin hid it
 	pending string   // session whose strip should receive the keys after a jump
 	in      bool     // A's keys go to the strip
-	full    bool     // it has the whole session box, drawn over the chat
 	card    []string // the details card's lines, drawn over the bottom of the chat
 }
 
@@ -105,6 +108,14 @@ func (m *Model) stepToStrip(c protocol.PluginCommand) {
 	m.sendCommand(c.ID, m.focused)
 }
 
+// stripKeyLeaves steps out of the strip when a, a key pressed in it, is the
+// one that goes to it, and reports whether it did. The plugin isn't asked, so
+// a hung one can't hold the keys.
+func (m *Model) stripKeyLeaves(a keys.Action) bool {
+	c, ok := m.stripCommand()
+	return ok && string(a) == c.ID && m.dockKeys() && m.dockLeave()
+}
+
 // stripCommand is the decisions plugin's command for its strip.
 func (m *Model) stripCommand() (protocol.PluginCommand, bool) {
 	p, ok := m.dockPanel()
@@ -118,7 +129,7 @@ func (m *Model) stripCommand() (protocol.PluginCommand, bool) {
 // dockRestarts is how often a minute the strip's program is started again.
 const dockRestarts = 3
 
-// dockChatMin is the rows of chat the terminal always keeps beside a strip.
+// dockChatMin is the rows of chat the terminal always keeps above a strip.
 const dockChatMin = 4
 
 // dockPanel is the plugin panel docked below the terminal, if one is installed.
@@ -234,7 +245,7 @@ func (m *Model) finishDockJump() {
 		return
 	}
 	m.dock.pending = ""
-	if m.dockCapacity() > 0 {
+	if m.dockHas() && m.dockCapacity() > 0 {
 		m.Focus(BlockTerminal)
 		m.dock.in = true
 		m.syncShow()
@@ -246,45 +257,86 @@ func (m *Model) setDock(tab string, want int) {
 	m.dock = dockState{tab: tab, want: want, of: m.focused}
 }
 
-// dockRows leaves the strip at one line until entered. A full-screen
-// strip covers the chat without resizing the shell underneath.
+// dockRows is how many rows the strip's program has: one until A steps in.
 func (m *Model) dockRows() int {
 	n := m.dockCapacity()
-	if !m.dock.in || m.dock.full {
+	if !m.dock.in {
 		return min(n, 1)
 	}
 	return n
 }
 
-// dockCapacity is how many rows the strip has: what it asked for, up to 70% of
-// the session's box and never so many that less than dockChatMin rows of
-// chat are left once the line between them is drawn. 0 for no strip, or no
-// room for one.
+// dockCapacity is how many rows the strip can have: what it asked for, up to
+// 70% of the inside of the area it's in, less what dockAboveMin keeps above
+// its box. 0 for no strip, or no room for one.
+//
+// This, dockOver and dockSplit work only from the area, never from where the
+// session is (mainSplit, sessionArea), which comes from them.
 func (m *Model) dockCapacity() int {
-	if m.dock.tab == "" || m.dock.want <= 0 || m.dock.of != m.focused || !m.framed() {
+	if m.dock.tab == "" || m.nothingOpen() || !m.dockKept() || !m.framed() {
 		return 0
 	}
-	_, inner := m.inFrame(m.paneRect(m.focused))
-	most := min(inner*70/100, inner-1-dockChatMin)
+	area, want := m.dockOver(), 0
+	if m.dockHas() {
+		want = m.dock.want
+	}
+	most := min((area.H-2)*70/100, area.H-2-m.dockAboveMin())
 	if most < 1 {
 		return 0
 	}
-	return min(m.dock.want, most)
+	return max(min(want, most), 1)
 }
 
-// dockTaken is the rows the strip takes from the session's box: its own and
-// the line between it and the chat.
-func (m *Model) dockTaken() int {
-	if n := m.dockRows(); n > 0 {
-		return n + 1
+// dockHas is whether the open session has decisions for the strip to show.
+func (m *Model) dockHas() bool { return m.dock.of == m.focused && m.dock.want > 0 }
+
+// dockKept is whether the strip's box shows: the open session has decisions,
+// or a split is on screen. A split keeps the closed box whoever has any: the
+// plugin only says once a session has the keys, and the box coming and going
+// as they move would resize every pane.
+func (m *Model) dockKept() bool {
+	_, split := m.shownSplit()
+	return split || m.dockHas()
+}
+
+// dockAboveMin is the rows always kept above the strip's box, borders
+// included.
+func (m *Model) dockAboveMin() int {
+	if split, ok := m.shownSplit(); ok {
+		_, h := split.Least()
+		return h
 	}
-	return 0
+	return dockChatMin + 2
+}
+
+// dockOver is the area the strip's box is along the bottom of: the session's,
+// less the side view beside it, or the whole of a split.
+func (m *Model) dockOver() Rect {
+	main := m.shellLayout().Term
+	if _, split := m.shownSplit(); split || m.openSide() == nil {
+		return main
+	}
+	return layout.SplitMain(main, false).Term
+}
+
+// dockSplit shares area between what is above the strip and the strip's box,
+// border included, along its bottom. With no strip, above is all of it.
+func (m *Model) dockSplit(area Rect) (above, box Rect) {
+	rows := m.dockRows()
+	if rows == 0 {
+		return area, Rect{}
+	}
+	above, box = area, area
+	box.H = rows + 2
+	above.H -= box.H
+	box.Y += above.H
+	return above, box
 }
 
 // dockEnter steps into the strip from the terminal: keys then go to its
 // program. False when there is no strip to step into.
 func (m *Model) dockEnter() bool {
-	if m.dockRows() == 0 || m.shell.focus != BlockTerminal || m.dock.in {
+	if m.dockRows() == 0 || !m.dockHas() || m.shell.focus != BlockTerminal || m.dock.in {
 		return false
 	}
 	m.dock.in = true
@@ -300,63 +352,78 @@ func (m *Model) dockLeave() bool {
 	return was
 }
 
-// dockKeys reports whether A's keys go to the strip now.
-func (m *Model) dockKeys() bool {
-	// A float over the strip has them, and gives them back as it closes.
-	return m.dock.in && m.shell.float == nil && m.dockRows() > 0 && m.shell.focus == BlockTerminal
+// dockLit reports whether A is in the strip, so its box is the lit one. A
+// float over it has the keys, and gives them back as it closes.
+func (m *Model) dockLit() bool {
+	return m.dock.in && m.dockHas() && m.dockRows() > 0 && m.shell.focus == BlockTerminal
 }
 
-// dockShown is the strip's tab as the window shows it: as wide as the
-// session and as tall as it has rows.
+// dockKeys reports whether A's keys go to the strip now.
+func (m *Model) dockKeys() bool { return m.shell.float == nil && m.dockLit() }
+
+// dockShown is the strip's tab as the window shows it: the inside of its box.
 func (m *Model) dockShown() (protocol.ShownTab, bool) {
-	rows := m.dockRows()
-	if rows == 0 || m.nothingOpen() {
+	_, box := m.dockSplit(m.dockOver())
+	if box.H == 0 || m.nothingOpen() {
 		return protocol.ShownTab{}, false
 	}
-	w, inner := m.inFrame(m.paneRect(m.focused))
-	if m.dock.full {
-		rows = inner
-	}
-	return protocol.ShownTab{Tab: m.dock.tab, Cols: w, Rows: rows}, true
+	w, h := m.inFrame(box)
+	return protocol.ShownTab{Tab: m.dock.tab, Cols: w, Rows: h}, true
 }
 
-// dockLayers draws the line between the chat and the strip, and the strip's
-// screen under it, inside the terminal block. The line is the block's
-// colour, so it shows when A is in the strip.
+// dockLayers draws the strip's box with its screen inside, and its details
+// card over the bottom of the chat.
 func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
-	rows := m.dockRows()
-	if rows == 0 || m.sideCovers() {
+	_, box := m.dockSplit(m.dockOver())
+	if box.H == 0 || m.sideCovers() {
 		return layers
 	}
-	w, h := m.sessionArea()
-	ox, oy := m.sessionOrigin()
-	if m.dock.full {
-		var body []string
-		if lines := m.dockLines(); lines != nil {
-			_, inner := m.inFrame(m.paneRect(m.focused))
-			body = append(body, lines[:min(inner, len(lines))]...)
-		}
-		_, inner := m.inFrame(m.paneRect(m.focused))
-		for len(body) < inner {
-			body = append(body, "")
-		}
-		return append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, inner)).X(ox).Y(oy).Z(1))
-	}
-	line := lipgloss.NewStyle().Foreground(m.frameColour()).Render(strings.Repeat("─", w))
-	layers = append(layers, lipgloss.NewLayer(line).X(ox).Y(oy+h))
-	var body []string
-	if lines := m.dockLines(); lines != nil {
-		body = append(body, lines[:min(rows, len(lines))]...)
-	}
-	for len(body) < rows {
-		body = append(body, "")
-	}
-	layers = append(layers, lipgloss.NewLayer(boxed(strings.Join(body, "\n"), w, rows)).X(ox).Y(oy+h+1))
+	title, right := m.dockTitle()
+	body := strings.Join(m.dockLines(), "\n")
+	layers = append(layers, lipgloss.NewLayer(m.frameBox(title, right, box.W, box.H, body, m.dockLit())).X(box.X).Y(box.Y))
 	if n := m.dockCardRows(); n > 0 {
+		w, h := m.sessionArea()
+		ox, oy := m.sessionOrigin()
 		card := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(boxed(strings.Join(m.dock.card[:n], "\n"), w, n))
 		layers = append(layers, lipgloss.NewLayer(card).X(ox).Y(oy+h-n))
 	}
 	return layers
+}
+
+// dockTitle is what the strip's top border says: its panel's title and how
+// many decisions wait on A here, by the session's badge as the bottom bar
+// counts them, and at the right the key that goes in or back.
+func (m *Model) dockTitle() (title, right string) {
+	p, _ := m.dockPanel()
+	title = "◆ " + cleanLine(cmp.Or(p.Title, "Decisions"))
+	if t, ok := m.tabInfo(m.focused); ok {
+		if _, split := m.shownSplit(); split {
+			title += " · " + cmp.Or(t.Key, tabTitle(t))
+		}
+		if n := decisionCount(m, []protocol.TabInfo{t}); n > 0 {
+			title += " · " + strconv.Itoa(n) + " waiting"
+		}
+	}
+	if !m.dockHas() {
+		return title, "" // a split's, with nothing to answer
+	}
+	key := ""
+	if c, ok := m.stripCommand(); ok {
+		key = m.shortKeys(m.keymap.KeyFor(keys.Action(c.ID)))
+	}
+	if m.dockKeys() {
+		if key != "" {
+			key += " or "
+		}
+		return title, key + "esc back to Claude"
+	}
+	if key == "" {
+		key = m.shortKeys(m.keymap.KeyFor(keys.FocusDown))
+	}
+	if key == "" {
+		return title, ""
+	}
+	return title, key + " to answer"
 }
 
 // dockCardMinChat is the rows of chat the details card leaves.
@@ -377,27 +444,46 @@ func (m *Model) dockCardRows() int {
 	return min(len(m.dock.card), room)
 }
 
-// dockOut takes A's keys, and the whole box if it had it, out of the strip.
+// onDockCard reports whether window cell x, y is on the details card.
+func (m *Model) onDockCard(x, y int) bool {
+	n := m.dockCardRows()
+	w, h := m.sessionArea()
+	ox, oy := m.sessionOrigin()
+	return within(Rect{X: ox, Y: oy + h - n, W: w, H: n}, x, y)
+}
+
+// dockWheel gives a wheel notch over the strip's box to its program, if it
+// takes the wheel, and reports whether the notch was over the box.
+func (m *Model) dockWheel(msg tea.MouseWheelMsg) bool {
+	_, box := m.dockSplit(m.dockOver())
+	if m.sideCovers() || !within(box, msg.X, msg.Y) {
+		return false
+	}
+	area, _ := m.dockArea()
+	s := m.screens[m.dock.tab]
+	up := msg.Button == tea.MouseWheelUp
+	if s != nil && s.wantsWheel && m.dockLines() != nil && within(area, msg.X, msg.Y) && (up || msg.Button == tea.MouseWheelDown) {
+		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: m.dock.tab, Up: up, X: msg.X - area.X, Y: msg.Y - area.Y, Mod: int(msg.Mod)})
+	}
+	return true
+}
+
+// dockOut takes A's keys out of the strip.
 func (m *Model) dockOut() {
 	if m.dock.in {
-		m.dock.in, m.dock.full = false, false
+		m.dock.in = false
 		m.syncShow()
 	}
 }
 
 // dockArea is where the strip's program draws in the window.
 func (m *Model) dockArea() (Rect, bool) {
-	rows := m.dockRows()
-	if rows == 0 || m.sideCovers() {
+	_, box := m.dockSplit(m.dockOver())
+	if box.H == 0 || m.sideCovers() {
 		return Rect{}, false
 	}
-	ox, oy := m.sessionOrigin()
-	w, h := m.sessionArea()
-	if m.dock.full {
-		_, inner := m.inFrame(m.paneRect(m.focused))
-		return Rect{X: ox, Y: oy, W: w, H: inner}, true
-	}
-	return Rect{X: ox, Y: oy + h + 1, W: w, H: rows}, true
+	w, h := m.inFrame(box)
+	return Rect{X: box.X + 1, Y: box.Y + 1, W: w, H: h}, true
 }
 
 // pressDock gives press c to the strip's program when it tracks the mouse
@@ -405,7 +491,7 @@ func (m *Model) dockArea() (Rect, bool) {
 func (m *Model) pressDock(c tea.MouseClickMsg) bool {
 	area, ok := m.dockArea()
 	s := m.screens[m.dock.tab]
-	if !ok || s == nil || m.dockLines() == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
+	if !ok || !m.dockHas() || s == nil || m.dockLines() == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
 		return false
 	}
 	m.progPress = &progPress{tab: m.dock.tab, area: area, last: protocol.MouseEvent{Button: int(c.Button)}}

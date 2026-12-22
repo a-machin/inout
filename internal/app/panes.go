@@ -33,11 +33,43 @@ func (m *Model) splitWith(tab string) int {
 // none or the session panel has no room for them all.
 func (m *Model) panesWith(tab string) []layout.Pane {
 	i := m.splitWith(tab)
-	if i < 0 {
+	if i < 0 || !m.splitFits(m.splits[i]) {
 		return nil
 	}
-	panes, _ := m.splits[i].Rects(m.shellLayout().Term)
+	area := m.splitArea()
+	if shown, ok := m.shownSplit(); ok && shown.Has(tab) {
+		area, _ = m.dockSplit(m.shellLayout().Term) // Ash may be in the strip
+	}
+	panes, _ := m.splits[i].Rects(area)
 	return panes
+}
+
+// splitArea is what the panes of a split share: the session panel, less the
+// strip's closed box along the bottom while its program is there.
+func (m *Model) splitArea() Rect {
+	area := m.shellLayout().Term
+	if m.dock.tab != "" && m.framed() {
+		area.H -= 1 + 2
+	}
+	return area
+}
+
+func (m *Model) splitFits(split layout.Panes) bool {
+	_, fits := split.Rects(m.splitArea())
+	return fits
+}
+
+// shownSplit is the split on screen. The strip's size depends on it, so it
+// doesn't go by where the panes are.
+func (m *Model) shownSplit() (layout.Panes, bool) {
+	if len(m.splits) == 0 || m.nothingOpen() {
+		return layout.Panes{}, false
+	}
+	i := m.splitWith(m.focused)
+	if i < 0 || !m.splitFits(m.splits[i]) {
+		return layout.Panes{}, false
+	}
+	return m.splits[i], true
 }
 
 // panes is the panes on screen, nil when the open tab has the session panel to
@@ -82,7 +114,9 @@ func (m *Model) paneTowards(d dir) string {
 
 // pressPane is a press at window cell x, y in a pane without the keys: it
 // gives that pane the keys, so the press goes on to its program. A rename and
-// anything else that waits for its own keys keeps them, and it reports false.
+// anything else that waits for its own keys keeps them, and so does a pane the
+// press only takes the keys to: from the strip, as stepping out of that moves
+// the cells under the press. It reports whether the press goes on.
 func (m *Model) pressPane(x, y int) bool {
 	tab := m.paneAt(x, y)
 	if tab == "" || tab == m.focused {
@@ -93,9 +127,10 @@ func (m *Model) pressPane(x, y int) bool {
 	default:
 		return false
 	}
+	strip := m.dockLit()
 	m.goToTab(tab)
 	m.gutter = m.gutterWidth() // the press is to land in this pane's cells
-	return true
+	return !strip
 }
 
 // otherPanes is the panes on screen without the keys, in the order they'd take
@@ -124,6 +159,11 @@ func (m *Model) nextPane(gone string) string {
 	return m.sentShown[i].Tab
 }
 
+// notPanes is shown without the panes that haven't the keys.
+func notPanes(shown []protocol.ShownTab) []protocol.ShownTab {
+	return slices.DeleteFunc(slices.Clone(shown), func(s protocol.ShownTab) bool { return s.Pane })
+}
+
 // SplitBeside puts tab in a pane on a side of the one showing tab at, taking
 // half of its room and leaving any split it was in. The keys stay where they
 // are. It's "" once done, else why it can't be, to show in the bottom bar.
@@ -139,7 +179,7 @@ func (m *Model) SplitBeside(tab, at string, side layout.Side) string {
 		split = m.splits[i].Without(tab)
 	}
 	split = split.Beside(at, tab, side)
-	if _, fits := split.Rects(m.shellLayout().Term); !fits {
+	if !m.splitFits(split) {
 		return noPaneRoom
 	}
 	m.takeFromSplits(tab)

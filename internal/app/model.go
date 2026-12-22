@@ -738,11 +738,10 @@ func (m *Model) send(msg protocol.Message) {
 	}
 }
 
-// tabArea is the focused tab's size in the window: the terminal block's
-// inside, within its border when it has one.
+// tabArea is the main area's inside, within its border when it has one: what
+// pop-ups and floats go over. The session's own share of it is sessionArea.
 func (m *Model) tabArea() (w, h int) {
-	w, h = m.inFrame(m.shellLayout().Term)
-	return w, max(h-m.dockTaken(), 1)
+	return m.inFrame(m.shellLayout().Term)
 }
 
 // framed reports whether the terminal block has its border: not when it is
@@ -771,7 +770,6 @@ func (m *Model) syncShow() {
 	if f := m.openScope(); f != nil && f.leaving != "" && f.leaving != m.focused {
 		return
 	}
-	m.dock.full = m.dock.in && m.dock.want > m.dockCapacity()
 	if m.w == 0 || m.h == 0 {
 		return
 	}
@@ -791,8 +789,11 @@ func (m *Model) syncShow() {
 		}
 		return
 	}
-	// The program redraws at the new size, so a frozen or scrolled view is out of date.
-	m.leaveCopy()
+	// The program redraws at the new size, so a frozen or scrolled view is out
+	// of date. One that only has other panes beside it now isn't.
+	if focused != m.sentFocused || !slices.Equal(notPanes(shown), notPanes(m.sentShown)) {
+		m.leaveCopy()
+	}
 	m.sendShow()
 }
 

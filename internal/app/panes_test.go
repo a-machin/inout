@@ -326,27 +326,6 @@ func TestNothingOpenShowsNoPanes(t *testing.T) {
 	}
 }
 
-func TestStripOnlyInThePaneWithTheKeys(t *testing.T) {
-	h := dockWindow(t)
-	h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
-	other := h.otherTab("a1")
-	if why := h.m.SplitBeside(other, "a1", layout.SideRight); why != "" {
-		t.Fatal(why)
-	}
-	r, _ := h.m.dockArea()
-	if in := h.m.paneRect("a1"); r.X != in.X+1 || r.W != in.W-2 || r.Y+r.H != in.Y+in.H-1 {
-		t.Fatalf("the strip is at %v, want it at the bottom of %v", r, in)
-	}
-	shown, _ := h.m.shown()
-	if len(shown) != 3 || shown[0].Rows != 45 || shown[1] != (protocol.ShownTab{Tab: "dt", Cols: r.W, Rows: 1}) || shown[2].Tab != other || shown[2].Rows != 47 {
-		t.Fatalf("shown %+v, want the strip after a1 and %s at its full height", shown, other)
-	}
-	h.m.SelectTab(other)
-	if h.m.dockRows() != 0 {
-		t.Fatal("a1's strip shows in another pane")
-	}
-}
-
 // otherTab is a tab the window has that isn't id.
 func (h *harness) otherTab(id string) string {
 	h.t.Helper()
@@ -357,14 +336,21 @@ func (h *harness) otherTab(id string) string {
 	return h.m.allTabs[i].ID
 }
 
-// A session's side view never takes room beside it in a split. Going to it
-// covers the panel, and leaving it shows the panes again.
-func TestSideViewCoversASplit(t *testing.T) {
+// splitWithView is splitWindow with a side view on a.
+func splitWithView(t *testing.T) *harness {
+	t.Helper()
 	h := splitWindow(t)
 	tabs := slices.Clone(threeTabs)
 	tabs[0].Side = &protocol.SideInfo{Title: "Plan", Rev: 1}
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 	h.server(protocol.Message{Type: protocol.TypeSide, Tab: "a", Side: &side.View{Title: "Plan", Text: "the whole plan", Format: side.Markdown, Rev: 1, At: sideAt}})
+	return h
+}
+
+// A session's side view never takes room beside it in a split. Going to it
+// covers the panel, and leaving it shows the panes again.
+func TestSideViewCoversASplit(t *testing.T) {
+	h := splitWithView(t)
 	h.wantPanes("with a view", layout.Pane{Tab: "a", Rect: leftPane}, layout.Pane{Tab: "b", Rect: rightPane})
 	if !strings.Contains(ansi.Strip(h.view()[0]), "Plan") {
 		t.Fatalf("a's title doesn't say it has a view: %q", ansi.Strip(h.view()[0]))

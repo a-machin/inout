@@ -92,6 +92,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if !ok {
 			return nil
 		}
+		if m.stripKeyLeaves(a) {
+			return nil
+		}
 		if a == keys.SendToTab {
 			if m.dockKeys() {
 				m.sendKeyTo(m.dock.tab, msg) // the strip has the keys
@@ -120,6 +123,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.dockKeys() {
 		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
+		} else if ok && m.stripKeyLeaves(a) {
+			return nil
 		} else if ok && a == keys.FocusDown && m.paneTowards(dirDown) != "" {
 			return m.do(a)
 		} else if k == m.keymap.Prefix() {
@@ -459,7 +464,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.goToNeedsYou()
 	case keys.SessionDecisions:
 		m.dropFloats()
-		if m.dockRows() > 0 {
+		if m.dockRows() > 0 && m.dockHas() {
 			m.Focus(BlockTerminal)
 		}
 		if !m.dockEnter() && !m.dock.in {
