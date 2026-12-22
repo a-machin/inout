@@ -10,6 +10,7 @@ package app
 import (
 	"slices"
 	"strconv"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -255,6 +256,9 @@ func (m *Model) askMissing(lo, hi int, plain bool) {
 // historyReply takes the server's answer to a history request.
 func (m *Model) historyReply(msg protocol.Message) {
 	switch {
+	case strings.HasPrefix(msg.ID, snapAsk):
+		m.snapReply(msg)
+		return
 	case m.pendingCopy != nil && msg.ID == m.pendingCopy.id:
 		m.finishCopy(msg)
 		return

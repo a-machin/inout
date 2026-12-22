@@ -280,6 +280,8 @@ type Model struct {
 
 	inputShow bool // the next show follows A's own input here (a click)
 
+	snaps snapshots // the last lines of sessions not shown (snapshot.go)
+
 	recent []string // the sessions last visited, newest first (recent.go)
 
 	// shell is the columns' blocks and where focus is (block.go).
@@ -398,7 +400,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncCovered()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -426,6 +428,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case snapTickMsg:
+		m.snapAgain()
+		return nil
 	case activityLoaded:
 		msg.apply()
 		return nil

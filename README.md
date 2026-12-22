@@ -97,7 +97,7 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 | --- | --- |
 | `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a heading, fold it (a click does the same) |
 | `1`-`9` | Jump to that numbered project (column 1) or session (column 2) |
-| `space` | Fold or unfold a group heading (also `za`, with vim on) |
+| `space` | Fold or unfold a group heading (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
 | `/` | Search (see Moving around) |
 | `n` | New project (column 1) |
 | `m` / `a` / `x` / `r` | Move, archive (a project) or close (a session), rename |

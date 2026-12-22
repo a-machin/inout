@@ -326,7 +326,15 @@ func (b *everythingBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	case a == keys.ListOpen:
 		return true, b.open(m, b.cursor(rows))
 	case a == keys.ListFold:
-		return true, nil // nothing here folds
+		// Nothing here folds: on a waiting session it peeks.
+		if r := b.cursor(rows); r.kind == evWaiting {
+			var ids []string
+			for _, s := range m.waitingSessions() {
+				ids = append(ids, s.tab.ID)
+			}
+			return true, m.openPeek(ids, r.id)
+		}
+		return true, nil
 	case a == keys.RenameTab, a == keys.Archive, a == keys.CloseTab, a == keys.MoveTabEarlier, a == keys.MoveTabLater:
 		return true, nil // these are a project's or the open session's, and neither is highlighted
 	case a.TabNumber() > 1 && !slices.ContainsFunc(m.col1AllRows(), func(r col1Row) bool { return r.Num == a.TabNumber() }):
@@ -386,9 +394,10 @@ func (b *everythingBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 }
 
 // Hints are the bottom bar's buttons.
-func (*everythingBlock) Hints(m *Model) []Hint {
-	return []Hint{
-		{Key: "⏎", Label: "open", Action: keys.ListOpen}, {Key: m.dropMoves(), Label: "move"},
-		m.backHint(),
+func (b *everythingBlock) Hints(m *Model) []Hint {
+	hints := []Hint{{Key: "⏎", Label: "open", Action: keys.ListOpen}}
+	if b.cursor(b.rows(m)).kind == evWaiting {
+		hints = append(hints, peekHint)
 	}
+	return append(hints, Hint{Key: m.dropMoves(), Label: "move"}, m.backHint())
 }

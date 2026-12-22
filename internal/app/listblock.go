@@ -299,7 +299,7 @@ func (b *listBlock) Hints(m *Model) []Hint {
 			hints = append(hints, Hint{Key: "o", Label: "record", Action: keys.Record})
 		}
 		if r.Kind == lrSession {
-			hints = append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
+			hints = append(hints, peekHint, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
 				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
 		}
 	}
@@ -431,8 +431,18 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	case keys.ListOpen:
 		return true, b.open(m, rows)
 	case keys.ListFold:
-		if ok && r.Kind == lrHeading {
+		switch {
+		case ok && r.Kind == lrHeading:
 			b.fold(m, r.Group)
+		case ok && r.Kind == lrSession:
+			b.reveal(m, rows)
+			var ids []string
+			for _, row := range rows {
+				if row.Kind == lrSession {
+					ids = append(ids, row.Tab)
+				}
+			}
+			return true, m.openPeek(ids, r.Tab)
 		}
 		return true, nil
 	case keys.CloseTab:
