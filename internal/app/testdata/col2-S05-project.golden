@@ -5,10 +5,14 @@
 ╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
 │ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ inout                    ●1││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ inout                    ●1││ REPO                              ││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
+│                              ││ ☐ Board                           ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││ PROJECT                           ││                                                                                                                                 │
+│                              ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
 │                              ││ # Forum · 5K1: text box con… 3 new││                                                                                                                                 │
-│                              ││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 10                ^t +new││                                                                                                                                 │
 │                              ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
@@ -21,10 +25,6 @@
 │                              ││ 8 2F1 Dashboard                  ✓││                                                                                                                                 │
 │                              ││ 9 3G1 Floating panel             ✓││                                                                                                                                 │
 │                              ││   4H1 Integration                ✓││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

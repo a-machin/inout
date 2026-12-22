@@ -536,7 +536,7 @@ func (f *recordFloat) View(m *Model, w, h int) string {
 	e := m.theme.Edge
 	name := "Claude"
 	if t, ok := m.tabInfo(f.tab); ok {
-		name = sessionName(t)
+		name = sessionName(m.projects, t)
 	}
 	side := func(s string) string { return line.Render(e.Left) + fit(s, w-2) + line.Render(e.Right) }
 	out := []string{line.Render(e.TopLeft) + m.edgeTitle(name+" · record", "", w-2, line) + line.Render(e.TopRight)}

@@ -5,16 +5,20 @@
 ╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
 │ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ inout                    ●1││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│   3 InOut                    ││ # Forum                       ^b f││                                                                                                                                 │
-│ ▾ control-plane              ││ ☐ Board                       ^b B││                                                                                                                                 │
-│   4 SD-616 Session policy    ││                                   ││                                                                                                                                 │
-│   5 ADR-117 Platform API     ││ SESSIONS 10                ^t +new││                                                                                                                                 │
-│   6 SD-478 PR 65 review      ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
-│ ▾ No repo                    ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
-│   7 SD-478/SD-887 tickets    ││ 3 5J1 Esc back to Claude      ◆1 ●│╭ Move 5J1 Esc back to Claude… ╮                                                                                                  │
-│ ▸ Archived (1)               ││▎4 5K1 Text box          ◆1 ◌2m 38%││ / ▏                          │                                                                                                  │
+│ ▾ inout                    ●1││ REPO                              ││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
+│   3 InOut                    ││ ☐ Board                           ││                                                                                                                                 │
+│ ▾ control-plane              ││                                   ││                                                                                                                                 │
+│   4 SD-616 Session policy    ││ PROJECT                           ││                                                                                                                                 │
+│   5 ADR-117 Platform API     ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│   6 SD-478 PR 65 review      ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
+│   7 SD-478/SD-887 tickets    ││                                   ││                                                                                                                                 │
+│ ▸ Archived (1)               ││ SESSIONS 10                ^t +new││                                                                                                                                 │
+│                              ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
+│                              ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
+│                              ││ 3 5J1 Esc back to Claude      ◆1 ●│╭ Move 5J1 Esc back to Claude… ╮                                                                                                  │
+│                              ││▎4 5K1 Text box          ◆1 ◌2m 38%││ / ▏                          │                                                                                                  │
 │                              ││ 5 1B1 Session records            ✓││ ⌂ Top level                  │                                                                                                  │
 │                              ││ 6 2D1 Overlay                    ✓││ inout                        │                                                                                                  │
 │                              ││ 7 2E1 Clarity check              ✓││ InOut                        │                                                                                                  │
@@ -27,10 +31,6 @@
 │                              ││                                   ││                              │                                                                                                  │
 │                              ││                                   ││ + New project…               │                                                                                                  │
 │                              ││                                   │╰──────────────────────────────╯                                                                                                  │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

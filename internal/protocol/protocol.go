@@ -136,6 +136,11 @@ const (
 	// TypeRestoreProject clears project Project's archived mark. Its
 	// sessions aren't reopened.
 	TypeRestoreProject = "restore-project"
+	// TypeRepoHome gives the repo project Project is in a home of its own, a
+	// new project called after the repo with a main agent, when A asks for
+	// one. The window stays where it is. The answer, to that window only, has
+	// the same type and ID; an error says why there's none.
+	TypeRepoHome = "repo-home"
 	// TypeRenameProject gives project Project the name Name: trimmed,
 	// not empty, and refused when another project that isn't archived has
 	// that name.
@@ -722,6 +727,9 @@ type ProjectInfo struct {
 	RepoStored bool     `json:"repoStored,omitempty"`
 	RepoUnsure bool     `json:"repoUnsure,omitempty"`
 	RepoSeen   []string `json:"repoSeen,omitempty"`
+	// Home is the git root of the repo the project is the home of, "" for
+	// none: its main agent is the repo's.
+	Home string `json:"home,omitempty"`
 	// Working, NeedsYou and Done count the project's tabs by what their
 	// Claude is doing; Flagged counts the tabs that flagged A.
 	Working  int `json:"working,omitempty"`

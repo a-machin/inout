@@ -103,7 +103,7 @@ func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 // factsOf is what the window knows of tab t, as the block and the record
 // draw it.
 func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
-	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now()}
+	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects}
 	f.Main = t.Role == "harness" || slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID })
 	for _, d := range m.TabBadges(t.ID) {
 		if d.Plugin == decisionsPlugin {
@@ -325,7 +325,7 @@ func closeBody(f sessionFacts) string {
 func closeLines(m *Model, f sessionFacts, w int) []styledLine {
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	lines := []styledLine{styledLine{{text: "Close " + sessionName(f.Tab) + "?", style: text.Bold(true)}}.fit(w)}
+	lines := []styledLine{styledLine{{text: "Close " + sessionName(m.projects, f.Tab) + "?", style: text.Bold(true)}}.fit(w)}
 	for _, l := range strings.Split(ansi.Wrap(closeBody(f), w, ""), "\n") {
 		lines = append(lines, styledLine{{text: l, style: text}})
 	}
@@ -354,7 +354,7 @@ func (b *sessionBlock) AskClose(m *Model, tab string) tea.Cmd {
 		return b.closeNow(m, tab)
 	}
 	if !b.Focusable(m) || m.Selection().Tab != tab {
-		m.ask("Close "+sessionName(t)+"?", closeBody(f), "close", "keep it", func() tea.Cmd { return b.closeNow(m, tab) })
+		m.ask("Close "+sessionName(m.projects, t)+"?", closeBody(f), "close", "keep it", func() tea.Cmd { return b.closeNow(m, tab) })
 		return nil
 	}
 	back := m.FocusedBlock()

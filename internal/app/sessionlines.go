@@ -23,13 +23,14 @@ import (
 
 // sessionFacts is what the block and the record say a session by.
 type sessionFacts struct {
-	Tab   protocol.TabInfo
-	Badge string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
-	Label lineSeg // a plugin's word for it (tab.label: "review"), empty for none
-	Num   int     // its number in column 2, 0 for none
-	Main  bool    // it's its project's main agent, or the top harness
-	Home  string  // A's home folder, drawn as ~
-	Now   time.Time
+	Tab      protocol.TabInfo
+	Badge    string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
+	Label    lineSeg // a plugin's word for it (tab.label: "review"), empty for none
+	Num      int     // its number in column 2, 0 for none
+	Main     bool    // it's its project's main agent, or the top harness
+	Home     string  // A's home folder, drawn as ~
+	Now      time.Time
+	Projects []protocol.ProjectInfo // what a harness is called goes by its project
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -149,8 +150,8 @@ func wrapTo(s string, w, n int) []string {
 // sessionName is what the Session block calls a session: tabLabel uncut, a
 // harness by what it is, and a main agent outside a project by its tab's
 // name alone.
-func sessionName(t protocol.TabInfo) string {
-	if h := harnessWord(t); h != "" {
+func sessionName(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
+	if h := harnessWord(projects, t); h != "" {
 		return h
 	}
 	if cleanWhole(t.Key) == "main" {
@@ -417,7 +418,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 
 	kind := kindOf(t, f.Main)
-	name := styledLine{{text: sessionName(t), style: text.Bold(true)}}
+	name := styledLine{{text: sessionName(f.Projects, t), style: text.Bold(true)}}
 	role := cleanWhole(t.RoleLabel)
 	if kind == kindShell {
 		role = cleanWhole(t.Kind)
@@ -425,7 +426,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			name = append(styledLine{{text: strconv.Itoa(f.Num) + " ", style: muted}}, name...)
 		}
 	}
-	if role != "" && !strings.EqualFold(role, sessionName(t)) {
+	if role != "" && !strings.EqualFold(role, sessionName(f.Projects, t)) {
 		name = append(name, lineSeg{text: " · " + role, style: muted})
 	}
 	head := []styledLine{name}

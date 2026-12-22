@@ -15,7 +15,8 @@ import (
 // something in the terminal. Headings, the global float's row and a harness
 // with no tab are stepped over, as is a float's shell.
 func (r listRow) stop() bool {
-	return r.Selectable && !r.Float && r.Kind != lrHeading && r.Kind != lrText && (r.Kind != lrHarness || r.Tab != "")
+	return r.Selectable && !r.Float && r.Kind != lrHeading && r.Kind != lrText && r.Kind != lrRepoOffer &&
+		(r.Kind != lrHarness && r.Kind != lrRepoAgent || r.Tab != "")
 }
 
 // stops is the rows of column 2 next and previous go through, less
@@ -91,7 +92,7 @@ func (m *Model) walk(delta int) tea.Cmd {
 	if onPage && page != lrChanges && m.shell.scope != ScopeEverything {
 		m.SelectEverything() // the global pages are rows of Everything's lists
 	}
-	if m.shell.scope == ScopeProject && m.headedFor() != m.project {
+	if m.shell.scope == ScopeProject && m.headedFor() != m.viewed() {
 		return nil // column 2 still lists the project A has left
 	}
 	b := m.shell.list
@@ -157,6 +158,8 @@ func (m *Model) headedFor() string {
 		return project
 	case m.picked:
 		return m.pickedTo
+	case m.viewing() != "":
+		return m.viewing()
 	case m.goingTo(m.focused):
 		return m.projectOf(m.focused)
 	}

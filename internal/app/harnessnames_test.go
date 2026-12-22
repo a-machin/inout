@@ -31,7 +31,7 @@ func TestHarnessIsCalledByWhatItIs(t *testing.T) {
 			t.Errorf("title %q, want %q", got, c.title)
 		}
 		tab, _ := h.m.tabInfo(c.tab)
-		if got := sessionName(tab); got != c.block {
+		if got := sessionName(nil, tab); got != c.block {
 			t.Errorf("Session block and close prompt say %q, want %q", got, c.block)
 		}
 	}

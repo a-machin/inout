@@ -92,6 +92,10 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[i]; r.Left != "◌1 ●1" {
 		t.Errorf("counts row %+v, want ◌1 ●1", r)
 	}
+	i++
+	if r := rows[i]; r.Kind != lrHeading || r.Left != "PROJECT" || !r.Selectable {
+		t.Errorf("project heading %+v", r)
+	}
 	if r := rows[i+1]; r.Kind != lrHarness || r.Symbol != "✳" || r.Left != "Project harness" || !strings.HasPrefix(r.Right, "^⇧s") || r.Tab != "m" || !r.Selectable {
 		t.Errorf("harness row %+v", r)
 	}

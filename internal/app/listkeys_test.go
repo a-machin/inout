@@ -1203,9 +1203,9 @@ func TestRenamedSessionShowsItsName(t *testing.T) {
 func onHarness(t *testing.T) *harness {
 	t.Helper()
 	h := keysWindow(t, "a")
-	h.press("g", "g")
+	cursorTo(t, h, "Project harness")
 	if r := onRow(t, h); r.Kind != lrHarness {
-		t.Fatalf("gg is on %+v", r)
+		t.Fatalf("on %+v", r)
 	}
 	h.srv.take()
 	return h

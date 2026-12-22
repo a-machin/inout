@@ -37,7 +37,7 @@ func (m *Model) barHints() []Hint {
 	if !ok {
 		return hs
 	}
-	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(t)), 24, "…"), Action: keys.Return, Spare: true}
+	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 24, "…"), Action: keys.Return, Spare: true}
 	return append([]Hint{back}, hs...)
 }
 

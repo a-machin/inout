@@ -1231,6 +1231,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 		}
 		info.Repo, info.RepoUnsure, info.RepoSeen = projectRepo(p, list)
 		info.RepoStored = p.Repo != ""
+		info.Home = p.Home
 		if forum != nil {
 			var count int
 			info.ForumLatest, count = forum(p.ID)

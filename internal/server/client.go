@@ -295,6 +295,9 @@ func (c *client) handle(m protocol.Message) bool {
 		from, on := c.focusedNow(), c.onNow()
 		if m.Tab != "" && c.srv.tabs.Get(m.Tab) != nil {
 			from, on = m.Tab, c.srv.lookTab(m.Tab)
+		} else if p, err := c.srv.project(m.Project); m.Project != "" && err == nil && !p.Archived {
+			c.newTabIn(p, m) // one with no tabs, whose repo's main agent the window is on
+			return true
 		} else if p, ok := c.nothingOpenIn(on); ok {
 			c.newTabIn(p, m)
 			return true
@@ -373,6 +376,16 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.used(c)
 		// Starting the main agent takes a moment: never on the reader.
 		go c.newProject(m)
+	case protocol.TypeRepoHome:
+		c.srv.used(c)
+		go func() {
+			if _, err := c.srv.repoHomeFor(m.Project); err != nil {
+				c.fail(m.ID, err.Error())
+				return
+			}
+			c.srv.resendTabs()
+			c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: m.ID, Project: m.Project})
+		}()
 	case protocol.TypeArchiveProject:
 		c.srv.used(c)
 		// After a move that's still going: the tab may be leaving the project.

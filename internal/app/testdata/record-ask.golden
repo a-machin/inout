@@ -4,17 +4,17 @@
 ╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ▾ No repo                    ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ # Forum                       ^b f││                                                                                                                                 │
-│                              ││ ☐ Board                       ^b B││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
-│                              ││                                   ││              │ QUESTION                                                                                         │               │
-│                              ││ SESSIONS 4                 ^t +new││              │ Why does the summary use the small model?                                                        │               │
-│                              ││ 1 1A1 Sending                  ◌7m││              │ ANSWER                                                                                           │               │
-│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ Because the small model is cheaper per turn.                                                     │               │
-│                              ││ 3 2F1 Dashboard                  ✓││              │ ASK NEXT                                                                                         │               │
-│                              ││ 4 zsh                             ││              │ What does it cost?                                                                               │               │
-│                              ││                                   ││              │ Can I turn it off?                                                                               │               │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ # Forum                       ^b f││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
+│                              ││ ☐ Board                       ^b B││              │ QUESTION                                                                                         │               │
+│                              ││                                   ││              │ Why does the summary use the small model?                                                        │               │
+│                              ││ SESSIONS 4                 ^t +new││              │ ANSWER                                                                                           │               │
+│                              ││ 1 1A1 Sending                  ◌7m││              │ Because the small model is cheaper per turn.                                                     │               │
+│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ ASK NEXT                                                                                         │               │
+│                              ││ 3 2F1 Dashboard                  ✓││              │ What does it cost?                                                                               │               │
+│                              ││ 4 zsh                             ││              │ Can I turn it off?                                                                               │               │
 │                              ││                                   ││              │ DECISIONS                                                                                        │               │
 │                              ││                                   ││              │ ◆ 1 waiting                                                                                      │               │
 │                              ││                                   ││              │ LINKS                                                                                            │               │

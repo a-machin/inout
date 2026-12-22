@@ -132,7 +132,7 @@ func TestWalkTopLevel(t *testing.T) {
 
 // A project with no tabs still has a forum, a board and notes to go to.
 func TestWalkEmptyProject(t *testing.T) {
-	for key, want := range map[string]string{"ctrl+shift+n": protocol.TypeNotes, "ctrl+shift+p": protocol.TypeBoard} {
+	for key, want := range map[string]string{"ctrl+shift+n": protocol.TypeBoard, "ctrl+shift+p": protocol.TypeForum} {
 		h := stepWindow(t, "a1")
 		h.m.SelectProject("pc")
 		h.answerAll()
@@ -436,11 +436,11 @@ func TestNextStepsThroughTheWholeProject(t *testing.T) {
 		for _, from := range []BlockID{BlockTerminal, BlockList, BlockProjects} {
 			h := stepWindow(t, "a1")
 			h.m.Focus(from)
-			wantSteps(t, keys[0], steps(h, keys[0], 7, openTab), "am", "na", "fa", "ba", "a2", "a1", "am")
+			wantSteps(t, keys[0], steps(h, keys[0], 7, openTab), "ba", "am", "na", "fa", "a2", "a1", "ba")
 			wantFocus(t, h, from, keys[0])
-			wantSteps(t, keys[1], steps(h, keys[1], 7, openTab), "a1", "a2", "ba", "fa", "na", "am", "a1")
+			wantSteps(t, keys[1], steps(h, keys[1], 7, openTab), "a1", "a2", "fa", "na", "am", "ba", "a1")
 			wantFocus(t, h, from, keys[1])
-			steps(h, keys[0], 2, openTab)
+			steps(h, keys[0], 3, openTab)
 			if r := onRow(t, h); r.Tab != "na" {
 				t.Errorf("column 2 highlights %q, want the notes shown", r.Left)
 			}
@@ -456,32 +456,32 @@ func TestNextFromTheSessionBlock(t *testing.T) {
 	for _, c := range []struct {
 		tab   string
 		focus BlockID
-	}{{"a1", BlockSession}, {"am", BlockSession}, {"na", BlockList}} {
+	}{{"a1", BlockSession}, {"ba", BlockList}} {
 		steps(h, "ctrl+shift+n", 1, openTab)
 		wantPlace(t, h, "next", ScopeProject, "pa", c.tab, c.focus)
 	}
 }
 
-// The forum isn't waited for: next again goes on from its row to the board.
+// The notes aren't waited for: next again goes on from their row to the forum.
 // The server opens the two at once and may answer either first, and the window
-// ends on the board, with what was typed, whichever it is.
-func TestNextTwiceWhileTheForumOpens(t *testing.T) {
-	for _, boardFirst := range []bool{false, true} {
-		h := stepWindow(t, "na", "fa", "ba")
+// ends on the forum, with what was typed, whichever it is.
+func TestNextTwiceWhileTheNotesOpen(t *testing.T) {
+	for _, forumFirst := range []bool{false, true} {
+		h := stepWindow(t, "am", "na", "fa")
 		h.press("ctrl+shift+n")
-		if r := onRow(t, h); r.Kind != lrForum {
-			t.Fatalf("column 2 highlights %q while the forum opens", r.Left)
+		if r := onRow(t, h); r.Kind != lrNotes {
+			t.Fatalf("column 2 highlights %q while the notes open", r.Left)
 		}
 		h.press("ctrl+shift+n")
 		asks := fixedAsks(h.srv.take())
-		if len(asks) != 2 || asks[0].Type != protocol.TypeForum || asks[1].Type != protocol.TypeBoard {
-			t.Fatalf("asked for %+v, want the forum then the board", asks)
+		if len(asks) != 2 || asks[0].Type != protocol.TypeNotes || asks[1].Type != protocol.TypeForum {
+			t.Fatalf("asked for %+v, want the notes then the forum", asks)
 		}
 		h.press("x")
-		if r := onRow(t, h); r.Kind != lrBoard {
-			t.Fatalf("column 2 highlights %q as they open, want the board", r.Left)
+		if r := onRow(t, h); r.Kind != lrForum {
+			t.Fatalf("column 2 highlights %q as they open, want the forum", r.Left)
 		}
-		if boardFirst {
+		if forumFirst {
 			slices.Reverse(asks)
 		}
 		var keys []string
@@ -489,25 +489,25 @@ func TestNextTwiceWhileTheForumOpens(t *testing.T) {
 			h.answerFixed(ask)
 			keys = append(keys, keysTo(h.srv.take())...)
 		}
-		if !slices.Equal(keys, []string{"new-board"}) {
-			t.Errorf("x went to %q, want the board", keys)
+		if !slices.Equal(keys, []string{"new-forum"}) {
+			t.Errorf("x went to %q, want the forum", keys)
 		}
 		h.answerAll()
-		wantPlace(t, h, "both answers", ScopeProject, "pa", "new-board", BlockTerminal)
+		wantPlace(t, h, "both answers", ScopeProject, "pa", "new-forum", BlockTerminal)
 
-		// From the harness four go on past all three to the first session, and
+		// From the harness three go on past both to the first session, and
 		// stay there.
-		h = stepWindow(t, "am", "fa", "ba", "na")
-		h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
+		h = stepWindow(t, "am", "fa", "na")
+		h.press("ctrl+shift+n", "ctrl+shift+n", "ctrl+shift+n")
 		asks = fixedAsks(h.srv.take())
-		if boardFirst {
+		if forumFirst {
 			slices.Reverse(asks)
 		}
 		for _, ask := range asks {
 			h.answerFixed(ask)
 		}
 		h.answerAll()
-		wantPlace(t, h, "n n n n", ScopeProject, "pa", "a2", BlockTerminal)
+		wantPlace(t, h, "n n n", ScopeProject, "pa", "a2", BlockTerminal)
 	}
 }
 
@@ -521,15 +521,15 @@ func fixedAsks(sent []protocol.Message) []protocol.Message {
 func TestNextSkipsFoldedSessions(t *testing.T) {
 	h := stepWindow(t, "a1")
 	h.m.shell.list.fold(h.m, "sessions")
-	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "am", "na", "fa", "ba", "am")
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "ba", "am", "na", "fa", "ba")
 	h = stepWindow(t, "a1")
 	h.m.shell.list.fold(h.m, "sessions")
-	wantSteps(t, "previous", steps(h, "ctrl+shift+p", 3, openTab), "ba", "fa", "na")
+	wantSteps(t, "previous", steps(h, "ctrl+shift+p", 3, openTab), "fa", "na", "am")
 }
 
 func TestNextSkipsAHarnessWithNoTab(t *testing.T) {
 	h := stepWindow(t, "a1", "am")
-	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "na", "fa", "ba", "a2", "a1")
+	wantSteps(t, "next", steps(h, "ctrl+shift+n", 5, openTab), "ba", "na", "fa", "a2", "a1")
 	if h.m.notice != "" {
 		t.Errorf("notice %q", h.m.notice)
 	}

@@ -584,6 +584,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
+		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server

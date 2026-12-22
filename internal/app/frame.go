@@ -87,7 +87,7 @@ func (m *Model) openTab() (protocol.TabInfo, bool) {
 // Any other tab outside git has no repo, and one in git is as it is.
 func (m *Model) inProjectRepo(tab protocol.TabInfo) protocol.TabInfo {
 	own := tab.Kind == "forum" || tab.Kind == "board" || tab.Kind == "notes"
-	if !own && !(tab.NotGit && harnessWord(tab) == projectHarnessName) {
+	if !own && !(tab.NotGit && tab.ProjectID != "" && harnessWord(m.projects, tab) != "") {
 		if tab.NotGit {
 			tab.Repo, tab.Colour = "", ""
 		}
@@ -124,7 +124,7 @@ func (m *Model) frameTitle() string {
 	if tab.Key == "" {
 		name = tabTitle(tab) // the server names it after its role (openSession)
 	}
-	if h := harnessWord(tab); h != "" {
+	if h := harnessWord(m.projects, tab); h != "" {
 		name = h
 	}
 	if tab.ProjectID == "" {
