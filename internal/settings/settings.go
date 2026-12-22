@@ -96,6 +96,10 @@ type Settings struct {
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
 	Motion string `json:"motion"`
+	// Theme is the window's colours: "dark" or "light".
+	Theme string `json:"theme"`
+	// Layout is how column 1 shows: "full", or "compact" for its narrow strip.
+	Layout string `json:"layout"`
 	// Harness is the harness tab's settings.
 	Harness Harness `json:"harness"`
 	// KeyHints is whether the strip along the bottom shows the keys you can
@@ -132,6 +136,10 @@ var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
 var tabIcons = map[string]bool{"emoji": true, "symbols": true, "off": true}
 
+var themes = map[string]bool{"dark": true, "light": true}
+
+var layouts = map[string]bool{"full": true, "compact": true}
+
 var motions = map[string]bool{"auto": true, "on": true, "off": true}
 
 var corners = map[string]bool{"bottom-right": true, "top-right": true, "bottom-left": true, "top-left": true}
@@ -154,6 +162,8 @@ func defaults() Settings {
 		TabIcons:    "emoji",
 		Notify:      true,
 		Motion:      "auto",
+		Theme:       "dark",
+		Layout:      "full",
 		Harness:     Harness{FreshAfterMinutes: 30},
 		KeyHints:    true,
 		ReopenTabs:  true,
@@ -213,6 +223,12 @@ func Load(path string) (Settings, error) {
 	}
 	if !motions[s.Motion] {
 		s.Motion = def.Motion
+	}
+	if !themes[s.Theme] {
+		s.Theme = def.Theme
+	}
+	if !layouts[s.Layout] {
+		s.Layout = def.Layout
 	}
 	return s, nil
 }

@@ -193,8 +193,14 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.fixedCame(msg.ID, msg.Tab)
 	case protocol.TypeInfo:
 		m.notice = msg.Text
+	case protocol.TypeRepoHome:
+		m.repoAnswered(msg.ID)
 	case protocol.TypeError:
+		m.repoAnswered(msg.ID)
 		log.Printf("app: the server says: %s", msg.Text)
+		if strings.HasPrefix(msg.ID, snapAsk) {
+			return // a peek or a card shows what it has
+		}
 		m.historyFailed(msg.ID)
 		m.shell.list.projectRefused(msg.ID)
 		if msg.ID != "" || m.stoppedAt.IsZero() {

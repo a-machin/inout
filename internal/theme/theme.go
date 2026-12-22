@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image/color"
 	"strings"
+	"sync/atomic"
 
 	"charm.land/lipgloss/v2"
 )
@@ -29,7 +30,9 @@ type Theme struct {
 	Look       color.Color // the border and title of the note with Claude's look line, and a flagged tab's rail symbol
 	// Red is something gone wrong or stuck: a blocked plan in Claude's
 	// record.
-	Red color.Color
+	Red   color.Color
+	Focus color.Color // the border of what has focus; not Accent, which is purple, which means you
+	Plan  color.Color // a plan's bar
 	// Symbols are the 8 colours of the tab symbols under tabIcons "symbols".
 	Symbols [8]color.Color
 	Edge    lipgloss.Border
@@ -55,12 +58,63 @@ func Default() Theme {
 		Done:       lipgloss.Color("#9ece6a"),
 		Look:       lipgloss.Color("#c79bff"),
 		Red:        lipgloss.Color("#f7768e"),
+		Focus:      lipgloss.Color("#6cb6ff"),
+		Plan:       lipgloss.Color("#4fc1c9"),
 		Symbols: [8]color.Color{
 			lipgloss.Color("#a98bff"), lipgloss.Color("#e0af68"), lipgloss.Color("#ff9e64"), lipgloss.Color("#7aa2f7"),
 			lipgloss.Color("#9ece6a"), lipgloss.Color("#f7768e"), lipgloss.Color("#7dcfff"), lipgloss.Color("#ff7eb6"),
 		},
 		Edge: lipgloss.RoundedBorder(),
 	}
+}
+
+// Light is the look on a light background. The window paints that background
+// itself, over whatever the terminal's own is.
+func Light() Theme {
+	return Theme{
+		Background: lipgloss.Color("#fbfbfd"),
+		Surface:    lipgloss.Color("#f3f4f8"),
+		Raised:     lipgloss.Color("#eceef5"),
+		Border:     lipgloss.Color("#c5c9d9"),
+		Muted:      lipgloss.Color("#5c6178"),
+		Text:       lipgloss.Color("#1f2233"),
+		Accent:     lipgloss.Color("#6b3fd4"),
+		Selected:   lipgloss.Color("#d5d9ea"),
+		Highlight:  lipgloss.Color("#e6dcfb"),
+		CopyBadge:  lipgloss.Color("#8a5a00"),
+		Running:    lipgloss.Color("#8a5a00"),
+		NeedsYou:   lipgloss.Color("#7a2fd0"),
+		Working:    lipgloss.Color("#8f6200"),
+		Done:       lipgloss.Color("#3f7a1c"),
+		Look:       lipgloss.Color("#7a2fd0"),
+		Red:        lipgloss.Color("#c0264a"),
+		Focus:      lipgloss.Color("#1c6fd6"),
+		Plan:       lipgloss.Color("#0f7c86"),
+		Symbols: [8]color.Color{
+			lipgloss.Color("#6b3fd4"), lipgloss.Color("#8a5a00"), lipgloss.Color("#b54e0f"), lipgloss.Color("#2a5fc4"),
+			lipgloss.Color("#3f7a1c"), lipgloss.Color("#c0264a"), lipgloss.Color("#0b6e99"), lipgloss.Color("#b8246f"),
+		},
+		Edge: lipgloss.RoundedBorder(),
+	}
+}
+
+// For is the theme the theme setting names: "light", else the default.
+func For(name string) Theme {
+	if name == "light" {
+		return Light()
+	}
+	return Default()
+}
+
+var current atomic.Value // the name Use was last given
+
+// Use sets the theme Current is, for the process that starts programs.
+func Use(name string) { current.Store(name) }
+
+// Current is the theme Use last set, the default before it has.
+func Current() Theme {
+	name, _ := current.Load().(string)
+	return For(name)
 }
 
 // RepoColours are the colours a repo can take, in the order they are

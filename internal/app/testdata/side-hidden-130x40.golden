@@ -1,10 +1,10 @@
 ╭────────╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ◫ How sign-in works ^b v ─────────────── keys go to the program ╮
 │ All    ││ ✎ Notes                        ^⇧e││> draw me how sign-in works                                                      │
-╰────────╯│▎1 zsh                            ◫││⏺ I've put a flowchart beside this.                                              │
-╭────────╮│ 2 stage 1 plan                    ││                                                                                 │
-│ ✳ Hns  ││ 3 日本語のメモ                    ││================================================================================ │
-│▎⌂ Top  ││ 4 make test                       ││                                                                                 │
-│        ││                                   ││                                                                                 │
+╰────────╯│                                   ││⏺ I've put a flowchart beside this.                                              │
+╭────────╮│▎1 zsh                            ◫││                                                                                 │
+│ ✳ Hns  ││ 2 stage 1 plan                    ││================================================================================ │
+│▎⌂ Top  ││ 3 日本語のメモ                    ││                                                                                 │
+│        ││ 4 make test                       ││                                                                                 │
 │        ││                                   ││                                                                                 │
 │        ││                                   ││                                                                                 │
 │        ││                                   ││                                                                                 │

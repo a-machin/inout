@@ -4,17 +4,23 @@
 ╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ▾ inout                    ●1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ # Forum                       ^b f││                                                                                                                                 │
-│   3 InOut                    ││ ☐ Board                       ^b B││                                                                                                                                 │
-│ ▾ control-plane              ││ SESSIONS 10                 ^t new││                                                                                                                                 │
-│   4 SD-616 Session policy    ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
-│   5 ADR-117 Platform API     ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
-│   6 SD-478 PR 65 review      ││ 3 5J1 Esc back to Claude      ◆1 ●│╭ Move 5J1 Esc back to Claude… ╮                                                                                                  │
-│ ▾ No repo                    ││▎4 5K1 Text box          ◆1 ◌2m 38%││ / ▏                          │                                                                                                  │
-│   7 SD-478/SD-887 tickets    ││ 5 1B1 Session records            ✓││ ⌂ Top level                  │                                                                                                  │
-│ ▸ Archived (1)               ││ 6 2D1 Overlay                    ✓││ inout                        │                                                                                                  │
+│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
+│ ▾ inout                    ●1││ REPO                              ││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
+│   3 InOut                    ││ ☐ Board                           ││                                                                                                                                 │
+│ ▾ control-plane              ││                                   ││                                                                                                                                 │
+│   4 SD-616 Session policy    ││ PROJECT                           ││                                                                                                                                 │
+│   5 ADR-117 Platform API     ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│   6 SD-478 PR 65 review      ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
+│   7 SD-478/SD-887 tickets    ││                                   ││                                                                                                                                 │
+│ ▸ Archived (1)               ││ SESSIONS 10                ^t +new││                                                                                                                                 │
+│                              ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
+│                              ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
+│                              ││ 3 5J1 Esc back to Claude      ◆1 ●│╭ Move 5J1 Esc back to Claude… ╮                                                                                                  │
+│                              ││▎4 5K1 Text box          ◆1 ◌2m 38%││ / ▏                          │                                                                                                  │
+│                              ││ 5 1B1 Session records            ✓││ ⌂ Top level                  │                                                                                                  │
+│                              ││ 6 2D1 Overlay                    ✓││ inout                        │                                                                                                  │
 │                              ││ 7 2E1 Clarity check              ✓││ InOut                        │                                                                                                  │
 │                              ││ 8 2F1 Dashboard                  ✓││ control-plane                │                                                                                                  │
 │                              ││ 9 3G1 Floating panel             ✓││ SD-616 Session policy        │                                                                                                  │
@@ -33,12 +39,6 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 5K1 Text box                      ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ move · ↑/↓ choose · esc cancel  ● 1 waiting ^⇧g next
+⏎ move · ↑/↓ choose · esc cancel                                                                                                                                                    ● 1 waiting ^⇧g next

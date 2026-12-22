@@ -359,7 +359,7 @@ func (f *recordFloat) rows(m *Model, w int) []recordRow {
 			// are under its text.
 			style, first, rest := text, "", ""
 			if i+1 == picked {
-				style, first, rest = lipgloss.NewStyle().Foreground(focusBorder), "› ", "  "
+				style, first, rest = lipgloss.NewStyle().Foreground(m.theme.Focus), "› ", "  "
 			}
 			for j, row := range wrapSegs([]lineSeg{{text: linkLabel(l), style: style}}, max(w-2, 1)) {
 				lead := rest
@@ -532,11 +532,11 @@ func (f *recordFloat) View(m *Model, w, h int) string {
 	rows := f.rows(m, in)
 	f.relocate(rows)
 	f.settle(rows, page)
-	line := lipgloss.NewStyle().Foreground(focusBorder)
+	line := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	e := m.theme.Edge
 	name := "Claude"
 	if t, ok := m.tabInfo(f.tab); ok {
-		name = sessionName(t)
+		name = sessionName(m.projects, t)
 	}
 	side := func(s string) string { return line.Render(e.Left) + fit(s, w-2) + line.Render(e.Right) }
 	out := []string{line.Render(e.TopLeft) + m.edgeTitle(name+" · record", "", w-2, line) + line.Render(e.TopRight)}

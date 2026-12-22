@@ -3,23 +3,18 @@
 │ Nothing waiting on you       ││ Harness: 9 of 12 workstreams done.││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ ☐ Board                       ^b B││                                                                                                                                 │
-│                              ││ SESSIONS 4                  ^t new││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ # Forum                       ^b f││                                                                                                                                 │
+│                              ││ ☐ Board                       ^b B││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││ SESSIONS 4                 ^t +new││                                                                                                                                 │
 │                              ││ 1 1A1 Sending                  ◌7m││                                                                                                                                 │
 │                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││                                                                                                                                 │
 │                              ││ 3 2F1 Dashboard                  ✓││                                                                                                                                 │
 │                              ││ 4 zsh                             ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -41,6 +36,11 @@
 │                              ││ decisions pane, with vim keys.    ││                                                                                                                                 │
 │                              ││ Now: wiring vim keys into the box ││                                                                                                                                 │
 │                              ││ Plan ▰▰▰▱▱ 3 of 5                 ││                                                                                                                                 │
+│                              ││ ✓ 1 Box renders in the pane       ││                                                                                                                                 │
+│                              ││ ✓ 2 Enter sends, esc cancels      ││                                                                                                                                 │
+│                              ││ ✓ 3 Grows to 5 lines              ││                                                                                                                                 │
+│                              ││ ◌ 4 Vim keys                      ││                                                                                                                                 │
+│                              ││   5 Tests and handover            ││                                                                                                                                 │
 │                              ││ Claude's notes · 14:02            ││                                                                                                                                 │
 │                              ││ - Left paste out, it needs a      ││                                                                                                                                 │
 │                              ││   server change                   ││                                                                                                                                 │

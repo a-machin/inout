@@ -123,7 +123,7 @@ func TestMainHarnessOpens(t *testing.T) {
 		t.Error("the harness doesn't dim what's under it")
 	}
 	title := harnessTitle(h)
-	if !strings.Contains(title, "╭ Global › Main harness ──") {
+	if !strings.Contains(title, "╭ Global › Main harness │") {
 		t.Errorf("title row %q", title)
 	}
 	h.server(screenOf("h", 46, map[int]string{0: "harness first"}))

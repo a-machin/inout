@@ -216,6 +216,9 @@ func (m *Model) waitingSessions() []waitingSession {
 				s.since = at
 			}
 		}
+		if s.glyph == "✦" && decisionBlocked(s.tab) && s.tab.Look == "" {
+			s.glyph = "◆"
+		}
 		out = append(out, s)
 	}
 	return out
@@ -230,6 +233,9 @@ func (m *Model) waitingText(t protocol.TabInfo, w int) string {
 		return nameAndProject(cleanLine(t.Name), m.projectName(t.ProjectID), w, 8)
 	case t.ProjectID == "":
 		return mainHarnessName
+	}
+	if p := m.projectInfo(t.ProjectID); isHome(p) {
+		return ansi.Truncate(repoAgentName(p.Home), w, "…")
 	}
 	return nameAndProject(projectHarnessName, m.projectName(t.ProjectID), w, 1)
 }
@@ -266,7 +272,7 @@ func (b *everythingBlock) View(m *Model, w, h int, focused bool) string {
 		}
 		out = append(out, l.draw(m, w))
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // cursorRows is rows as the cursor sees them: the ones it can land on.
@@ -326,7 +332,15 @@ func (b *everythingBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	case a == keys.ListOpen:
 		return true, b.open(m, b.cursor(rows))
 	case a == keys.ListFold:
-		return true, nil // nothing here folds
+		// Nothing here folds: on a waiting session it peeks.
+		if r := b.cursor(rows); r.kind == evWaiting {
+			var ids []string
+			for _, s := range m.waitingSessions() {
+				ids = append(ids, s.tab.ID)
+			}
+			return true, m.openPeek(ids, r.id)
+		}
+		return true, nil
 	case a == keys.RenameTab, a == keys.Archive, a == keys.CloseTab, a == keys.MoveTab, a == keys.MoveTabEarlier, a == keys.MoveTabLater:
 		return true, nil // these are a project's or the open session's, and neither is highlighted
 	case a.TabNumber() > 1 && !slices.ContainsFunc(m.col1AllRows(), func(r col1Row) bool { return r.Num == a.TabNumber() }):
@@ -369,6 +383,7 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 		return nil
 	}
 	if m.isHarness(t) {
+		m.view("", t.ProjectID)
 		return m.GoToFixed(t.ProjectID, "harness")
 	}
 	m.shell.scope = ScopeProject
@@ -390,9 +405,10 @@ func (b *everythingBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 }
 
 // Hints are the bottom bar's buttons.
-func (*everythingBlock) Hints(m *Model) []Hint {
-	return []Hint{
-		{Key: "⏎", Label: "open", Action: keys.ListOpen}, {Key: m.dropMoves(), Label: "move"},
-		m.backHint(),
+func (b *everythingBlock) Hints(m *Model) []Hint {
+	hints := []Hint{{Key: "⏎", Label: "open", Action: keys.ListOpen}}
+	if b.cursor(b.rows(m)).kind == evWaiting {
+		hints = append(hints, peekHint)
 	}
+	return append(hints, Hint{Key: m.dropMoves(), Label: "move"}, m.backHint())
 }

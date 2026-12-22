@@ -145,11 +145,15 @@ func (m *Model) notesOnSelect(prev, now Selection) {
 	m.saveReads()
 }
 
-// looking is what A is looking at: the open session, and the harness or
-// scratch shell in the open float.
+// looking is what A is looking at: the open session, unless a page hides it,
+// and the harness or scratch shell in the open float.
 func (m *Model) looking() []string {
 	var out []string
-	for _, id := range []string{m.Selection().Tab, m.floatSeen(m.shell.float)} {
+	open := m.Selection().Tab
+	if isPage(m.bottomFloat()) {
+		open = ""
+	}
+	for _, id := range []string{open, m.floatSeen(m.shell.float)} {
 		if id != "" && !slices.Contains(out, id) {
 			out = append(out, id)
 		}
@@ -191,7 +195,13 @@ func (m *Model) notesOnFloat() {
 // everyTab is every tab, the floats' shells and plugins' spaces
 // included, less the shells being closed.
 func (m *Model) everyTab() []protocol.TabInfo {
-	out := slices.Clone(m.allTabs)
+	return append(slices.Clone(m.allTabs), m.openFloats()...)
+}
+
+// openFloats is the floats' shells and plugins' spaces, less the shells
+// being closed.
+func (m *Model) openFloats() []protocol.TabInfo {
+	var out []protocol.TabInfo
 	open := m.openSpaceTabs()
 	for _, t := range m.floats {
 		if t.Space != "" || tabIndex(open, t.ID) >= 0 {

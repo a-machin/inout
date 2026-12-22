@@ -8,7 +8,7 @@ A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory a
 
 ## What Ash sees
 
-`ctrl+b i` opens the global float on the Improvements tab. `ctrl+|` opens the float on whichever tab it was last on.
+`ctrl+b I` opens the global float on the Improvements tab. `ctrl+|` opens the float on whichever tab it was last on.
 
 ```
  Weekly improvements 2026-W52 · ready 22 Dec 09:41        5 changes · 1 to accept · 1 to reject · 3 left

@@ -167,9 +167,9 @@ func TestDockHintsShowInTheBar(t *testing.T) {
 	if got := h.bar(); !strings.Contains(got, "j/k options") || !strings.Contains(got, "⏎ send") {
 		t.Errorf("the bar is %q, want the strip's keys", got)
 	}
-	// Only its keys: InOut's own would go to the strip, not to InOut.
-	if got := h.bar(); strings.Contains(got, "^b prefix") || strings.Contains(got, "palette") {
-		t.Errorf("the bar offers InOut's keys too: %q", got)
+	// Then the keys that work anywhere, as everywhere else.
+	if got := h.bar(); !strings.Contains(got, "⏎ send · ^b prefix") || !strings.Contains(got, "help") {
+		t.Errorf("the bar is %q, want it to end with the prefix and help", got)
 	}
 }
 
@@ -534,7 +534,7 @@ func TestTheStripsOwnBoxDoesntWait(t *testing.T) {
 	h.m.dock.in = true
 	h.m.Focus(BlockTerminal)
 	typeText(h, "d")
-	h.server(protocol.Message{Type: protocol.TypeInput, Tab: h.m.focused, ID: "i1", Title: "Name"})
+	h.server(protocol.Message{Type: protocol.TypeInput, Tab: h.m.focused, ID: "i1", Title: "Name", Plugin: "decisions"})
 	if h.m.mode != modePluginInput {
 		t.Fatalf("mode %v", h.m.mode)
 	}

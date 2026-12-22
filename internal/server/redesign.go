@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/work"
@@ -81,10 +82,15 @@ func writeNew(path string, b []byte) error {
 }
 
 // readOldPosts marks as read the forum posts that are there on the first
-// start: the old build didn't count what Ash had read, so all of them would
-// show as new. A forum that can't be read, or a count that can't be saved, is
-// logged and left.
+// start, when the build before didn't count what Ash had read, so all of them
+// would show as new. A build that kept a read count or a last tab did, and its
+// unread posts stay unread. A forum that can't be read, or a count that can't
+// be saved, is logged and left.
 func readOldPosts(ws *work.Store) {
+	counted := func(p work.Project) bool { return p.ForumSeen != 0 || p.LastTab != "" }
+	if slices.ContainsFunc(ws.List(), counted) {
+		return
+	}
 	for _, p := range ws.List() {
 		if p.ForumSeen != 0 {
 			continue

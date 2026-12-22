@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
@@ -126,6 +127,7 @@ type Model struct {
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
 	keptNotes  []keptNotes        // what A typed for notes that weren't there yet (keepNote)
 	backHeld   []protocol.Message // keys and pastes for tabs still being brought back (toTab)
+	backOver   map[string]bool    // the tabs too much was typed for, which get none of it
 	unlisted   bool               // a new connection hasn't sent its list of tabs
 	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
@@ -216,7 +218,8 @@ type Model struct {
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
-	sentCovered bool // what the last show said of a page covering the tab
+	sentCovered bool   // what the last show said of a page covering the tab
+	sentViewing string // and of the project A is viewing (see viewing)
 
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
@@ -239,6 +242,7 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
 	everythingSeen int64                         // when Everything's list last stopped showing (unix ms), 0 for never
@@ -256,6 +260,10 @@ type Model struct {
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
+	stopTicking   bool                // stopOverMsg is on its way
+	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
+	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
+	typingDue     time.Time           // when the next typingOverMsg comes
 	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
 	closing       map[string]bool     // the tabs A has asked to have closed
 
@@ -279,6 +287,19 @@ type Model struct {
 	movedDue      bool        // its redraw isn't scheduled yet
 
 	inputShow bool // the next show follows A's own input here (a click)
+
+	snaps snapshots // the last lines of sessions not shown (snapshot.go)
+
+	overviewFilter int // the overview's filter, kept while the window lives
+
+	changes map[string]*changesState // each project's Changes page as A left it
+
+	reviewFrom string // where going to what needs A started, "" for nowhere
+
+	spun        int  // frames the working mark has turned
+	spinTicking bool // its next one is on the way
+
+	recent []string // the sessions last visited, newest first (recent.go)
 
 	// shell is the columns' blocks and where focus is (block.go).
 	shell shellState
@@ -331,6 +352,7 @@ func New(srv Server, o Options) *Model {
 	}
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
+	m.recent = saved.Recent
 	// Leaving Everything for a project starts "finished since you looked"
 	// from now.
 	m.OnSelect(func(prev, now Selection) {
@@ -354,6 +376,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// OnSelect listeners if the open session or project is now another.
 	defer func() {
 		m.selectionMoved()
+		if m.reviewFrom != "" && m.here() == m.reviewFrom {
+			m.reviewFrom = "" // back by some other way
+		}
+		m.noteVisit()
 		m.notesOnFloat()
 	}()
 	switch msg.(type) {
@@ -387,7 +413,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
-	typed := m.typingTick()
+	typed := tea.Batch(m.typingTick(), m.stopTick())
 	m.settleSide() // before what follows focus and the show
 	format := m.formatSide()
 	m.sideGone(was)
@@ -397,7 +423,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.followPins()
 	m.scrollPalette()
 	m.syncGutter()
-	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause())
+	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick(), m.spinTick())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -425,7 +451,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		return m.key(msg)
+	case spinTickMsg:
+		m.spinTicking = false
+		m.spun++
+		return nil
+	case snapTickMsg:
+		m.snapAgain()
+		return nil
 	case activityLoaded:
+		msg.apply()
+		return nil
+	case changesLoaded:
 		msg.apply()
 		return nil
 	case sideFormatted:
@@ -462,7 +498,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:
-		case m.typingStopped():
+			m.typedOffline(msg)
+		case m.typingStopped(msg):
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
@@ -547,6 +584,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		log.Printf("app: lost the server; reconnecting")
 		m.link = linkReconnecting
+		m.keepFloatHeld()
 		return m.reconnect()
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
@@ -556,6 +594,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
 		m.newFrom, m.closing = nil, nil                // the new server knows nothing of them
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
+		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
@@ -634,6 +673,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
+	case stopOverMsg:
+		m.stopOver()
 	case searchFollowMsg:
 		return m.searchFollow(msg)
 	case popupMsg:
@@ -673,6 +714,9 @@ func (m *Model) send(msg protocol.Message) {
 	if err := m.srv.Send(msg); err != nil {
 		// The connection is going; Messages closing brings the reconnect.
 		log.Printf("app: sending %s: %v", msg.Type, err)
+		if (msg.Type == protocol.TypeKey || msg.Type == protocol.TypePaste) && m.listed(msg.Tab) && tabIndex(m.panelTabs, msg.Tab) < 0 {
+			m.holdBack(msg) // for the next server
+		}
 	}
 }
 
@@ -751,9 +795,9 @@ func (m *Model) sendShow() {
 	if m.inputShow {
 		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
 	}
-	m.sentCovered = m.covered()
+	m.sentCovered, m.sentViewing = m.covered(), m.viewing()
 	m.showMoves()
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, Viewing: m.sentViewing})
 	m.inputShow = false
 }
 
@@ -761,13 +805,17 @@ func (m *Model) sendShow() {
 // side view, covers the tab. The server then doesn't count the tab as one A
 // is looking at. A float's tab over a side view still is one.
 func (m *Model) covered() bool {
-	return m.mode == modeSettings || m.openTabFloat() == nil && m.sideCovers()
+	// A page hides the tab from under a float over it too, unless that float
+	// shows a terminal, which is what A is looking at then.
+	page := isPage(m.bottomFloat()) && (m.openTabFloat() == nil || m.termID() == "")
+	return m.mode == modeSettings || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
-// syncCovered tells the server when a page has come over the tab or gone,
-// with the same show otherwise.
+// syncCovered tells the server when a page has come over the tab or gone, or
+// A has begun or stopped viewing a project from there, with the same show
+// otherwise.
 func (m *Model) syncCovered() {
-	if m.w > 0 && m.h > 0 && m.focused != "" && m.covered() != m.sentCovered {
+	if m.w > 0 && m.h > 0 && m.focused != "" && (m.covered() != m.sentCovered || m.viewing() != m.sentViewing) {
 		m.sendShow()
 	}
 }

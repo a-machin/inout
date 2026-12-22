@@ -29,7 +29,7 @@ func TestTabDeclared(t *testing.T) {
 	if c := m.Commands[0]; c.ID != "improvements.show" || c.Space != sp.ID {
 		t.Errorf("command %+v", c)
 	}
-	if k := m.Keys[0]; k.Key != "prefix i" || k.Command != "improvements.show" {
+	if k := m.Keys[0]; k.Key != "prefix I" || k.Command != "improvements.show" {
 		t.Errorf("key %+v", k)
 	}
 }

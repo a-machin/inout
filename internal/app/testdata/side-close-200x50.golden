@@ -1,10 +1,10 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ───────────────────────────────────────────────────────────────╮╭ ◫ How sign-in works ─── from the agent, 14:02 ╮
 │ All projects                 ││ ✎ Notes                        ^⇧e││> draw me how sign-in works                                                     ││ Sign-in                                       │
-│ Nothing waiting on you       ││▎1 zsh                             ││⏺ I've put a flowchart beside this.                                             ││                                               │
-╰──────────────────────────────╯│ 2 stage 1 plan                    ││                                                                                ││ The browser asks the console for a session,   │
-╭ PROJECTS ────────────────────╮│ 3 日本語のメモ                    ││================================================================================││ and the console asks the provider.            │
-│ 1 ✳ Main harness       ^space││ 4 make test                       ││                                                                                ││                                               │
-│▎⌂ Top level                  ││                                   ││                                                                                ││ ┌─────────┐    ┌─────────┐    ┌──────────┐  … │
+│ Nothing waiting on you       ││                                   ││⏺ I've put a flowchart beside this.                                             ││                                               │
+╰──────────────────────────────╯│▎1 zsh                             ││                                                                                ││ The browser asks the console for a session,   │
+╭ PROJECTS ────────────────────╮│ 2 stage 1 plan                    ││================================================================================││ and the console asks the provider.            │
+│ 1 ✳ Main harness       ^space││ 3 日本語のメモ                    ││                                                                                ││                                               │
+│▎⌂ Top level                  ││ 4 make test                       ││                                                                                ││ ┌─────────┐    ┌─────────┐    ┌──────────┐  … │
 │ No projects yet.             ││                                   ││                                                                                ││ │ browser │───▶│ console │───▶│ provider │──… │
 │                              ││                                   ││                                                                                ││ └─────────┘    └─────────┘    └──────────┘  … │
 │ Tell the harness what you're ││                                   ││                                                                                ││                                               │

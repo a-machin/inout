@@ -15,7 +15,8 @@ import (
 // something in the terminal. Headings, the global float's row and a harness
 // with no tab are stepped over, as is a float's shell.
 func (r listRow) stop() bool {
-	return r.Selectable && !r.Float && r.Kind != lrHeading && r.Kind != lrText && (r.Kind != lrHarness || r.Tab != "")
+	return r.Selectable && !r.Float && r.Kind != lrHeading && r.Kind != lrText && r.Kind != lrRepoOffer &&
+		(r.Kind != lrHarness && r.Kind != lrRepoAgent || r.Tab != "")
 }
 
 // stops is the rows of column 2 next and previous go through, less
@@ -86,13 +87,21 @@ func (b *listBlock) fromStep(m *Model, stops []listRow, at, delta int) (to int, 
 // no row in the list next goes to the first and previous to the last. An open
 // float closes.
 func (m *Model) walk(delta int) tea.Cmd {
-	onChanges := m.onChanges()
+	page, onPage := m.pageShowing()
 	m.closeFloats()
-	if m.shell.scope == ScopeProject && m.headedFor() != m.project {
+	if onPage && page != lrChanges && m.shell.scope != ScopeEverything {
+		m.SelectEverything() // the global pages are rows of Everything's lists
+	}
+	if m.shell.scope == ScopeProject && m.headedFor() != m.viewed() {
 		return nil // column 2 still lists the project A has left
 	}
 	b := m.shell.list
 	stops := b.stops(m)
+	if !onPage {
+		// The global pages' rows are walked from one of them, not on the way
+		// past: a step between sessions never opens a page.
+		stops = slices.DeleteFunc(stops, func(r listRow) bool { return r.global() })
+	}
 	if len(stops) == 0 {
 		return nil
 	}
@@ -100,8 +109,8 @@ func (m *Model) walk(delta int) tea.Cmd {
 	rows := b.rows(m)
 	b.sync(m, rows)
 	at := openRow(m, stops)
-	if onChanges {
-		at = slices.IndexFunc(stops, func(r listRow) bool { return r.Kind == lrChanges })
+	if onPage {
+		at = slices.IndexFunc(stops, func(r listRow) bool { return r.Kind == page })
 	}
 	next, ok := b.fromStep(m, stops, at, delta)
 	if !ok {
@@ -109,7 +118,12 @@ func (m *Model) walk(delta int) tea.Cmd {
 	}
 	b.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return idOf(r) == idOf(stops[next]) }))
 	b.wheeled = false
-	cmd := b.land(m, rows)
+	var cmd tea.Cmd
+	if stops[next].global() {
+		cmd = m.openPage(stops[next].Kind)
+	} else {
+		cmd = b.land(m, rows)
+	}
 	if m.shell.scope == ScopeEverything {
 		b.steppedTo(stops, next) // now that the selection has moved, which forgets the last one
 	}
@@ -144,6 +158,8 @@ func (m *Model) headedFor() string {
 		return project
 	case m.picked:
 		return m.pickedTo
+	case m.viewing() != "":
+		return m.viewing()
 	case m.goingTo(m.focused):
 		return m.projectOf(m.focused)
 	}

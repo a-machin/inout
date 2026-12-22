@@ -82,11 +82,11 @@ inout improve status [--json]   {"id","state","started","finished","error","file
 A toast, an entry in Notifications, and a desktop notification when `notify` is on. The key shown uses Ash's own prefix.
 
 - Start: `Weekly improvements: reading your week. You'll hear when there's something to review`
-- Ready: `Weekly improvements: 5 changes to review. ctrl+b i, or Improvements in the global float (ctrl+|)`
+- Ready: `Weekly improvements: 5 changes to review. ctrl+b I, or Improvements in the global float (ctrl+|)`
 - Nothing: `Weekly improvements: nothing to change this week`
 - Not begun: `Weekly improvements: its session hasn't begun. It may be asking you to trust its folder, so look at W52 in the Weekly improvements project`
 - Failed: `Weekly improvements didn't finish: <reason>. It tries again tomorrow` (or `on Monday at 09:00`, when a run is due before then)
-- Waiting: `Weekly improvements: last week's changes are still waiting, so no new run. ctrl+b i`
+- Waiting: `Weekly improvements: last week's changes are still waiting, so no new run. ctrl+b I`
 
 ### Throwaways
 

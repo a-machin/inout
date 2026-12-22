@@ -9,6 +9,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -82,6 +83,9 @@ func (m *Model) staysPut(tab string) bool {
 
 // alwaysThere is what staysPut says, for a row whose tab may not be open.
 func (m *Model) alwaysThere(which string) {
+	if which == repoAgentTab {
+		which = "repo's main agent"
+	}
 	is := " is"
 	if which == "notes" {
 		is = " are"
@@ -92,6 +96,8 @@ func (m *Model) alwaysThere(which string) {
 // fixedRow is which fixed tab a row of column 2 is for, "" for any other row.
 func fixedRow(kind listRowKind) string {
 	switch kind {
+	case lrRepoAgent:
+		return repoAgentTab
 	case lrHarness:
 		return "harness"
 	case lrForum:
@@ -227,6 +233,9 @@ func (m *Model) fixedKey(which string) tea.Cmd {
 	if s.Tab != "" {
 		project = m.projectOf(s.Tab)
 	}
+	if v := m.viewing(); v != "" {
+		project = v
+	}
 	switch {
 	case project == "" && which == "harness":
 		m.notice = "The top level has no project harness"
@@ -280,6 +289,9 @@ func (m *Model) goBack(project string) tea.Cmd {
 // goToPlace puts the window back at to, with the keys where they were.
 func (m *Model) goToPlace(to place) tea.Cmd {
 	m.shell.places.now, m.shell.places.fixed = to, ""
+	if to.tab == m.mainAgentOf(m.projectOf(to.tab)) {
+		m.view(to.project, m.projectOf(to.tab))
+	}
 	m.leaveSearch()
 	m.shell.scope = to.scope
 	cmd := m.SelectTab(to.tab)
@@ -359,10 +371,19 @@ func (m *Model) slowTick() tea.Cmd {
 }
 
 // barNotice is what the bottom bar says before its hints: the notice, else
-// that the main harness is starting while what A types is kept for it.
+// that the main harness is starting while what A types is kept for it, or how
+// much is kept for a tab that's still to come back.
 func (m *Model) barNotice() string {
 	if m.notice == "" && m.shell.float == nil && m.harnessComing() && m.forTab() && m.comingAsk() == m.forumAsked && m.now().Sub(m.forumAt) >= harnessSlow {
 		return harnessStarting
+	}
+	if !m.stoppedAt.IsZero() && strings.HasSuffix(m.notice, typeAgain) {
+		return m.stopNotice()
+	}
+	if id := m.termID(); m.notice == "" && id != "" && m.isReturning(id) {
+		if n := m.backCount(id); n != "" {
+			return n + " kept, sent when it's back"
+		}
 	}
 	return m.notice
 }

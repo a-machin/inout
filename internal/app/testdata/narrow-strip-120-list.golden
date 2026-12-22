@@ -2,19 +2,19 @@
 │ All   ●││ Decisions revamp         ││                                                                                │
 ╰────────╯│ Idle                     ││                                                                                │
 ╭────────╮│ ◌3 ●1                    ││                                                                                │
-│ ✳ Hns ✓││ ✳ Project harness     ^⇧s││                                                                                │
-│ ⌂ Top ◌││ ✎ Notes               ^⇧e││                                                                                │
-│        ││ # Forum              ^b f││                                                                                │
-│ InOu  ◌││ ☐ Board              ^b B││                                                                                │
-│▎DecR  ●││ SESSIONS 2         ^t new││                                                                                │
-│ InOP  ◌││ 1 5J1 Esc back to Clau… ●││                                                                                │
-│ InOR  ◌││▎2 1A1 Sending           ◌││                                                                                │
-│        ││                          ││                                                                                │
-│ S616  ◌││                          ││                                                                                │
+│ ✳ Hns ✓││                          ││                                                                                │
+│ ⌂ Top ◌││ REPO                     ││                                                                                │
+│        ││ + No main agent · add one││                                                                                │
+│ InOu  ◌││ ☐ Board                  ││                                                                                │
+│▎DecR  ●││                          ││                                                                                │
+│ InOP  ◌││ PROJECT                  ││                                                                                │
+│ InOR  ◌││ ✳ Project harness     ^⇧s││                                                                                │
+│        ││ ✎ Notes               ^⇧e││                                                                                │
+│ S616  ◌││ # Forum              ^b f││                                                                                │
 │ A117  ◌││                          ││                                                                                │
-│ S478  ◌││                          ││                                                                                │
-│ DevE  ✓││                          ││                                                                                │
-│        ││                          ││                                                                                │
+│ S478  ◌││ SESSIONS 2        ^t +new││                                                                                │
+│ DevE  ✓││ 1 5J1 Esc back to Clau… ●││                                                                                │
+│        ││▎2 1A1 Sending           ◌││                                                                                │
 │ FacG  ◌││                          ││                                                                                │
 │        ││                          ││                                                                                │
 │ Gene  ✓││                          ││                                                                                │
@@ -47,4 +47,4 @@
 │        ││                          ││                                                                                │
 │        ││                          ││                                                                                │
 ╰────────╯╰──────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
-⏎ open · o record · x close · r rename · m move · h strip · j/k switch · esc back  ● 2 waiting ^⇧g next
+⏎ open · o record · space peek · x close · r rename · m move · h strip · j/k switch · esc back      ● 2 waiting ^⇧g next

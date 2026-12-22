@@ -141,6 +141,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
+		srv.takeLastKeys()
 		tabs.DetachAll()
 	}
 	<-restored
@@ -578,12 +579,13 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	// The host is given the settings again on settings-changed; plugin-reload
 	// works out what InOut holds again when it needs to.
 	set := tabs.cfg()
+	theme.Use(set.Theme)
 	s.host = plugin.NewHost(plugin.Options{
 		Version:  build,
 		Settings: set,
 		Reserved: plugin.ReservedFor(set),
 		Methods:  s.pluginMethods,
-		Theme:    theme.Names(theme.Default()),
+		Theme:    theme.Names(theme.Current()),
 		Env:      os.Environ(),
 		Logf:     func(format string, args ...any) { log.Printf("server: "+format, args...) },
 		Changed:  s.pluginsChanged,
@@ -970,6 +972,9 @@ func (s *Server) handle(e Event) {
 			// one outside it, such as a float whose tab has gone too, it's
 			// the project's tab the window still shows, else its first.
 			to, p := next, c.projectNow()
+			if v := c.viewingFrom(e.Tab); v != "" && len(trees[v]) > 0 {
+				p = v // the repo's main agent has gone: back to where A went to it from
+			}
 			switch {
 			case slices.Contains(treesBefore[p], e.Tab):
 				if n := neighbour(treesBefore[p], trees[p], e.Tab); n != "" {
@@ -1273,6 +1278,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 		}
 		info.Repo, info.RepoUnsure, info.RepoSeen = projectRepo(p, list)
 		info.RepoStored = p.Repo != ""
+		info.Home = p.Home
 		if forum != nil {
 			var count int
 			info.ForumLatest, count = forum(p.ID)
@@ -1451,6 +1457,7 @@ func (s *Server) settingsChanged(from *client) {
 		return
 	}
 	s.tabs.setSettings(set)
+	theme.Use(set.Theme)
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {
 		if w != from {

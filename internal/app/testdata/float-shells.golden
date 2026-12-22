@@ -1,18 +1,18 @@
 ╭────────╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────╮
 │ All   ●││ Decisions revamp                  ││                                                                                 │
 ╰────────╯│ Idle                              ││                                                                                 │
-╭────────╮╭ Decisions revamp › zsh ────────────────────────────────────────────────────────────────────────────────────╮         │
-│ ✳ Hns ✓││ 1 ✳ Project harness    ^⇧s │~/code/decisions $ go test ./pane                                              │         │
-│ ⌂ Top ◌││ 2 ✎ Notes              ^⇧e │ok      github.com/AaronMachin/decisions/pane   0.412s                         │         │
-│        ││ 3 # Forum             ^b f │~/code/decisions $ git status --short                                          │         │
-│ InOu  ◌││ 4 ☐ Board             ^b B │ M pane/send.go                                                                │         │
-│▎DecR  ●││                            │ M pane/send_test.go                                                           │         │
-│ InOP  ◌││ SHELLS                     │~/code/decisions $                                                             │         │
-│ InOR  ◌││ 5 ⌗ zsh                    │                                                                               │         │
-│        ││ 6 ⌗ npm run dev            │                                                                               │         │
-│ S616  ◌││ 7 📌 panic: runtime error  │                                                                               │         │
-│ A117  ◌││ + New shell                │                                                                               │         │
-│ S478  ◌││                            │                                                                               │         │
+╭────────╮╭ Global │ Decisions revamp › zsh ──────────────────────────────────────────────────────────────────────── × ╮         │
+│ ✳ Hns ✓││                            │~/code/decisions $ go test ./pane                                              │         │
+│ ⌂ Top ◌││ 1 ☐ Board             ^b B │ok      github.com/AaronMachin/decisions/pane   0.412s                         │         │
+│        ││ 2 ✳ Project harness    ^⇧s │~/code/decisions $ git status --short                                          │         │
+│ InOu  ◌││ 3 ✎ Notes              ^⇧e │ M pane/send.go                                                                │         │
+│▎DecR  ●││ 4 # Forum             ^b f │ M pane/send_test.go                                                           │         │
+│ InOP  ◌││                            │~/code/decisions $                                                             │         │
+│ InOR  ◌││ SHELLS                     │                                                                               │         │
+│        ││ 5 ⌗ zsh                    │                                                                               │         │
+│ S616  ◌││ 6 ⌗ npm run dev            │                                                                               │         │
+│ A117  ◌││ 7 📌 panic: runtime error  │                                                                               │         │
+│ S478  ◌││ + New shell                │                                                                               │         │
 │ DevE  ✓││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │ FacG  ◌││                            │                                                                               │         │
@@ -37,4 +37,4 @@
 │        │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 │        ││                                   ││                                                                                 │
 ╰────────╯╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────╯
-^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^\ close  ● 2 waiting ^⇧g next
+^t new shell · ^b x close shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^\ close           ● 2 waiting ^⇧g next

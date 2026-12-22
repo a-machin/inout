@@ -49,7 +49,7 @@ func inoutBin() string {
 func asForum(rec store.TabRecord) store.TabRecord {
 	rec.Kind = "forum"
 	rec.Argv = forumArgv(rec.ProjectID)
-	rec.Env = theme.Env(theme.Default())
+	rec.Env = theme.Env(theme.Current())
 	rec.Name, rec.Renamed = forumTabName, true
 	return rec
 }

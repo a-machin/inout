@@ -146,7 +146,7 @@ func TestHelpListsGoToNeedsYou(t *testing.T) {
 	if l := helpLine(t, h, "ctrl+shift+y"); !strings.Contains(l, "what needs you") || strings.Contains(l, "ctrl+shift+g") {
 		t.Errorf("what needs you doesn't show its new key: %q", l)
 	}
-	if l := helpLine(t, h, "g"); !strings.Contains(l, "what needs me") {
+	if l := helpLine(t, h, "g"); !strings.Contains(l, "needs me") {
 		t.Errorf("what needs you doesn't show its prefix key: %q", l)
 	}
 	// Joined with spaces, as the README's paragraphs are wrapped to the width.
@@ -205,13 +205,13 @@ func TestHelpVimAndSearch(t *testing.T) {
 	if p.top != 0 {
 		t.Fatalf("gg: top %d", p.top)
 	}
-	h.press("/", "n", "e", "x", "t", "-", "t", "a", "b", "enter")
+	h.press("/", "p", "r", "e", "v", "-", "t", "a", "b", "enter")
 	first := p.hit
-	if first < 0 || !strings.Contains(p.plain[first], "next-tab") {
-		t.Fatalf("/next-tab: hit %d", first)
+	if first < 0 || !strings.Contains(p.plain[first], "prev-tab") {
+		t.Fatalf("/prev-tab: hit %d", first)
 	}
 	h.press("n")
-	if p.hit == first && strings.Count(strings.Join(p.plain, "\n"), "next-tab") > 1 {
+	if p.hit == first && strings.Count(strings.Join(p.plain, "\n"), "prev-tab") > 1 {
 		t.Fatal("n stayed put")
 	}
 	if !h.m.helpUp() {
@@ -254,7 +254,7 @@ func decisionsHelpKeymap(t *testing.T, s settings.Settings) (keys.Keymap, []prot
 	pk := []keys.PluginKey{
 		{Key: "ctrl+shift+d", Command: "decisions.overlay", Label: "overlay"},
 		{Key: "prefix D", Command: "decisions.open", Label: "open"},
-		{Key: "prefix w", Command: "tally.reset", Label: "reset"},
+		{Key: "prefix q", Command: "tally.reset", Label: "reset"},
 	}
 	return keys.Resolve(s).WithPlugins(pk,
 		keys.PluginCommand{ID: "decisions.overlay", Label: "overlay", Plugin: "decisions"},
@@ -336,7 +336,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+alt+p / cmd+k", What: "palette"},
 			{Keys: "ctrl+shift+?", What: "help"},
 		},
-		"PLUGIN KEYS": {{Keys: "ctrl+b w", What: "reset"}},
+		"PLUGIN KEYS": {{Keys: "ctrl+b q", What: "reset"}},
 		"AFTER ctrl+b · PROJECT": {
 			{Keys: "S", What: "project harness"},
 			{Keys: "e", What: "notes"},
@@ -351,7 +351,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "[", What: "copy mode"},
 			{Keys: "z", What: "zoom"},
 		},
-		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "w", What: "reset"}},
+		"AFTER ctrl+b · PLUGINS": {{Keys: "D", What: "open"}, {Keys: "q", What: "reset"}},
 	}
 	for heading, w := range rows {
 		got := by[heading]

@@ -25,23 +25,27 @@ type listRowKind int
 // The kinds of row. (They carry an lr prefix: rowHeading is already the
 // settings page's.)
 const (
-	lrText    listRowKind = iota // plain text; selected only when Selectable (the Global float row)
-	lrHarness                    // ✳ Project harness, or a harness in Everything's lists
-	lrForum                      // # Forum
-	lrBoard                      // ☐ Board
-	lrChanges                    // ± Changes
-	lrNotes                      // ✎ Notes
-	lrHeading                    // SESSIONS, WAITING ON YOU: folds
-	lrSession                    // a session (or an Everything row)
-	lrNote                       // a dim sentence
-	lrCounts                     // how many are working, waiting and so on
+	lrText      listRowKind = iota // plain text; selected only when Selectable (the Global float row)
+	lrHarness                      // ✳ Project harness, or a harness in Everything's lists
+	lrForum                        // # Forum
+	lrBoard                        // ☐ Board
+	lrChanges                      // ± Changes
+	lrNotes                        // ✎ Notes
+	lrOverview                     // ▦ Overview, in Everything's lists
+	lrCatchUp                      // ◎ Catch me up, with it
+	lrHeading                      // SESSIONS, WAITING ON YOU: folds
+	lrRepoAgent                    // ✳ <repo> main agent
+	lrRepoOffer                    // + No main agent yet
+	lrSession                      // a session (or an Everything row)
+	lrNote                         // a dim sentence
+	lrCounts                       // how many are working, waiting and so on
 )
 
 // listRow is one row of column 2.
 type listRow struct {
 	Kind                          listRowKind
 	Tab                           string // session / harness / forum / board / notes tab id; "" for text and headings
-	Group                         string // heading id for folding: "sessions", "waiting", "working", "finished"
+	Group                         string // heading id for folding: "repo", "project", "sessions", "waiting", "working", "finished"
 	Num                           int    // 1-9 when numbered, else 0
 	Depth                         int    // nesting under a parent session
 	Symbol                        string // ◌ ● ✦ ✓ ✳ ☐ ✎, ▸ on a folded heading, or ""
@@ -50,6 +54,9 @@ type listRow struct {
 	Dim, Purple, Bold, Selectable bool
 	Float                         bool // a float's shell or pin: it opens there, and is no session
 }
+
+// spacer reports whether the row is a blank one between the parts of the list.
+func (r listRow) spacer() bool { return r.Kind == lrText && r.Left == "" && !r.Selectable }
 
 // staleMark is before the name of a tab that runs on an older build of
 // InOut, which reloading it would move onto this one.
@@ -75,7 +82,10 @@ func (b *listBlock) rows(m *Model) []listRow {
 	w := m.listWidth()
 	rows := b.foldRows(m, b.rowsAt(m, w))
 	if h, ok := b.height(m); ok && len(rows) > h {
-		rows = b.foldRows(m, b.rowsAt(m, w-1))
+		// The blank rows go before anything has to scroll.
+		if rows = slices.DeleteFunc(rows, listRow.spacer); len(rows) > h {
+			rows = slices.DeleteFunc(b.foldRows(m, b.rowsAt(m, w-1)), listRow.spacer)
+		}
 	}
 	return rows
 }
@@ -85,7 +95,7 @@ func (b *listBlock) rowsAt(m *Model, w int) []listRow {
 	switch {
 	case m.shell.scope == ScopeEverything:
 		return b.everythingRows(m, w)
-	case m.project == "":
+	case m.viewed() == "":
 		return b.topLevelRows(m)
 	}
 	return b.projectRows(m, w)
@@ -102,7 +112,7 @@ func listing(m *Model) string {
 	if m.shell.scope == ScopeEverything {
 		return "everything"
 	}
-	return "project:" + m.project
+	return "project:" + m.viewed()
 }
 
 // foldKey is the key in folded of heading group in what column 2 lists now.
@@ -127,12 +137,12 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 }
 
 // projectRows is the project view: its name, where the harness is up to,
-// the counts, the Project harness, Notes, Forum, Board and Changes, then
-// SESSIONS. Text is wrapped to w cells.
+// the counts, REPO when it's in one (repocolumn.go), PROJECT with the Project
+// harness, Notes, Forum and Changes, then SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
 	var proj protocol.ProjectInfo
-	if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.project }); i >= 0 {
+	if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.viewed() }); i >= 0 {
 		proj = m.projects[i]
 	}
 	var harness *protocol.TabInfo
@@ -141,9 +151,9 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 			harness = &t
 		}
 	}
-	list := listSessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.project))
+	list := listSessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.viewed()))
 
-	rows := []listRow{{Kind: lrText, Left: m.projectName(m.project), Bold: true}}
+	rows := []listRow{{Kind: lrText, Left: m.projectName(m.viewed()), Bold: true}}
 	if harness != nil && len(list) == 0 && !hasRecordText(harness.Record) {
 		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
 	} else {
@@ -160,6 +170,9 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
 
+	rows = append(rows, repoRows(m, proj, now)...)
+	rows = append(rows, listRow{Kind: lrText}, listRow{Kind: lrHeading, Group: "project", Left: "PROJECT", Selectable: true})
+
 	hr := listRow{Kind: lrHarness, Symbol: "✳", Left: projectHarnessName, Selectable: true,
 		Right: m.rowKey(keys.Harness)}
 	if harness != nil {
@@ -168,16 +181,23 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		badges, state := badgesAndState(m, *harness, state)
 		hr.Right = strings.Join(strings.Fields(hr.Right+" "+strings.Join(badges, " ")+" "+state), " ")
 	}
-	rows = append(rows, hr, notesRowOf(m, proj.ID), forumRowOf(m, proj), boardRowOf(m, proj))
+	if !isHome(proj) {
+		rows = append(rows, hr) // in a repo's home it's the repo's, over PROJECT
+	}
+	rows = append(rows, notesRowOf(m, proj.ID), forumRowOf(m, proj))
+	if repoOf(proj) == "" {
+		rows = append(rows, boardRowOf(m, proj))
+	}
 	if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool {
-		return t.ProjectID == m.project && t.ClaudeSession != ""
+		return t.ProjectID == m.viewed() && t.ClaudeSession != ""
 	}) {
 		rows = append(rows, listRow{Kind: lrChanges, Symbol: "±", Left: "Changes", Right: m.rowKey(keys.Changes), Selectable: true})
 	}
 
+	rows = append(rows, listRow{Kind: lrText})
 	heading := listRow{Kind: lrHeading, Group: "sessions", Left: "SESSIONS " + strconv.Itoa(len(list)), Selectable: true}
 	if k := m.rowKey(keys.NewTab); k != "" {
-		heading.Right = k + " new"
+		heading.Right = k + " " + newShellClick
 	}
 	rows = append(rows, heading)
 	if len(list) == 0 {
@@ -193,22 +213,29 @@ const (
 )
 
 // harnessWord is what a harness is called on its own, where its project is
-// already on show, "" for a tab that isn't one.
-func harnessWord(t protocol.TabInfo) string {
+// already on show, "" for a tab that isn't one. A repo's home's is the repo's.
+func harnessWord(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
 	switch {
 	case t.ProjectID == "" && t.Role == "harness":
 		return mainHarnessName
 	case t.ProjectID != "" && t.Key == "main":
+		if p := projectNamed(projects, t.ProjectID); isHome(p) {
+			return repoAgentName(p.Home)
+		}
 		return projectHarnessName
 	}
 	return ""
 }
 
 // harnessName is what harness t is called in a list of every project's
-// tabs: the main one, or a project's with the project after it.
+// tabs: the main one, a repo's by its repo, or a project's with the project
+// after it.
 func (m *Model) harnessName(t protocol.TabInfo) string {
 	if t.ProjectID == "" {
 		return mainHarnessName
+	}
+	if p := m.projectInfo(t.ProjectID); isHome(p) {
+		return repoAgentName(p.Home)
 	}
 	return projectHarnessName + " · " + m.projectName(t.ProjectID)
 }
@@ -327,7 +354,7 @@ func countsLine(working, waiting, flagged, done, decisions int) string {
 func projectCounts(m *Model, p protocol.ProjectInfo) string {
 	var tabs []protocol.TabInfo
 	for _, t := range m.allTabs {
-		if t.ProjectID == m.project {
+		if t.ProjectID == m.viewed() {
 			tabs = append(tabs, t)
 		}
 	}
@@ -369,7 +396,7 @@ func boardRowOf(m *Model, p protocol.ProjectInfo) listRow {
 		r.Right = strconv.Itoa(p.BoardTodo) + " · " + strconv.Itoa(p.BoardDoing)
 	}
 	for _, t := range m.allTabs {
-		if t.ProjectID == m.project && t.Kind == "board" {
+		if t.ProjectID == m.viewed() && t.Kind == "board" {
 			r.Tab = t.ID
 			break
 		}
@@ -526,8 +553,12 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	// Each plugin with attention on the tab adds its own mark, after the
 	// state: a tab with the agent's flag and a blocked decision shows ✦◆.
 	if marks := pluginMarks(t); marks != "" {
-		if symbol != "●" {
+		switch {
+		case symbol == "●":
+		case t.Look != "":
 			symbol = "✦"
+		default:
+			symbol = "◆"
 		}
 		if right == "✓" { // blocked is not finished
 			right = ""
@@ -565,6 +596,9 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	return "", ""
 }
 
+// newShellClick ends the SESSIONS heading; a click on it opens a new shell.
+const newShellClick = "+new"
+
 // globalFloatRow is Top level's row that opens the global float, with its key
 // after the prefix.
 const globalFloatRow = "| Global float"
@@ -578,7 +612,11 @@ func (b *listBlock) topLevelRows(m *Model) []listRow {
 			tabs = append(tabs, t)
 		}
 	}
-	rows := append([]listRow{notesRowOf(m, "")}, listSessionRows(m, tabs, m.now())...)
+	rows := []listRow{notesRowOf(m, "")}
+	if len(tabs) > 0 {
+		rows = append(rows, listRow{Kind: lrText})
+	}
+	rows = append(rows, listSessionRows(m, tabs, m.now())...)
 	if shells := shellTabs(m, GlobalFloat, ""); len(shells) > 0 {
 		r := listRow{Kind: lrText, Left: globalFloatRow, Selectable: true}
 		for _, t := range shells {
@@ -685,6 +723,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	if left := countsLine(nw, nn, nf, nd, decisionCount(m, all)); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
 	}
+	rows = append(rows, pageRows(m)...)
 	for _, g := range []struct {
 		id, title string
 		tabs      []protocol.TabInfo

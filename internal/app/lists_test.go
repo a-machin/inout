@@ -282,7 +282,9 @@ func TestEnterOnHarnessRows(t *testing.T) {
 
 	// Column 2's is the project's.
 	h = listWindow(t, "a1")
-	h.press("ctrl+shift+b", "g", "g", "enter")
+	h.press("ctrl+shift+b")
+	cursorTo(t, h, "Project harness")
+	h.press("enter")
 	h.srv.none(t, protocol.TypeHarness)
 	wantOn(t, h, "pa", "am", "enter on column 2's ✳ Harness")
 	wantFocus(t, h, BlockTerminal, "enter on column 2's ✳ Harness")

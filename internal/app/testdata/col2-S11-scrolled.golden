@@ -2,11 +2,14 @@
 │ All projects            ◌4 ●1││ Now: esc back to Claude (5J1) and│││                                                                                                                                 │
 │ ● Esc back to Cl… · Decision ││ the text box (5K1).              │││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌3 ●1 ◆2                         ┃││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ✳ Project harness         ^⇧s ◌4m┃││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
-│ ⌂ Top level                  ││ # Forum · 5K1: text box co… 3 new┃││                                                                                                                                 │
-│ ▾ inout                    ●1││ ☐ Board                      ^b B┃││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ SESSIONS 36                ^t new┃││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ REPO                             ┃││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ + No main agent · add one        ┃││                                                                                                                                 │
+│ ⌂ Top level                  ││ ☐ Board                          ┃││                                                                                                                                 │
+│ ▾ inout                    ●1││ PROJECT                          ┃││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ ✳ Project harness         ^⇧s ◌4m┃││                                                                                                                                 │
+│                              ││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
+│                              ││ # Forum · 5K1: text box co… 3 new┃││                                                                                                                                 │
+│                              ││ SESSIONS 36               ^t +new┃││                                                                                                                                 │
 │                              ││ 1 1A1 Sending you can see ◌7m 41%┃││                                                                                                                                 │
 │                              ││ 2 1C1 Popover float             ◌┃││                                                                                                                                 │
 │                              ││ 3 5J1 Esc back to Claude     ◆1 ●┃││                                                                                                                                 │
@@ -30,15 +33,12 @@
 │                              ││   6L11 Follow-up 11             ✓┃││                                                                                                                                 │
 │                              ││   6L12 Follow-up 12             ✓┃││                                                                                                                                 │
 │                              ││   6L13 Follow-up 13             ✓┃││                                                                                                                                 │
-│                              ││   6L14 Follow-up 14             ✓┃││                                                                                                                                 │
-│                              ││   6L15 Follow-up 15             ✓┃││                                                                                                                                 │
-│                              ││   6L16 Follow-up 16             ✓┃││                                                                                                                                 │
-│                              ││   6L17 Follow-up 17             ✓┃││                                                                                                                                 │
-│                              ││   6L18 Follow-up 18             ✓┃││                                                                                                                                 │
+│                              ││   6L14 Follow-up 14             ✓│││                                                                                                                                 │
+│                              ││   6L15 Follow-up 15             ✓│││                                                                                                                                 │
+│                              ││   6L16 Follow-up 16             ✓│││                                                                                                                                 │
+│                              ││   6L17 Follow-up 17             ✓│││                                                                                                                                 │
+│                              ││   6L18 Follow-up 18             ✓│││                                                                                                                                 │
 │                              ││   6L19 Follow-up 19             ✓│││                                                                                                                                 │
-│                              ││   6L20 Follow-up 20             ✓│││                                                                                                                                 │
-│                              ││   6L21 Follow-up 21             ✓│││                                                                                                                                 │
-│                              ││   6L22 Follow-up 22             ✓│││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 2E1 Clarity check                 ││                                                                                                                                 │
@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ open · o record · x close · k back to list · esc terminal  ● 1 waiting ^⇧g next
+⏎ open · o record · x close · k back to list · esc terminal                                                                                                                         ● 1 waiting ^⇧g next

@@ -2,16 +2,16 @@
 │ All projects               ◌1││ Billing exports                   ││                                                                                                                                 │
 │ Nothing waiting on you       ││ No plan yet                       ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌1                                ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│▎✳ Project harness            ^⇧s ◌││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ⌂ Top level                  ││ # Forum                       ^b f││                                                                                                                                 │
-│ ▾ No repo                    ││ ☐ Board                       ^b B││                                                                                                                                 │
-│▎  2 Billing exports        ◌1││ SESSIONS 0                  ^t new││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│                                   ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ PROJECT                           ││                                                                                                                                 │
+│ ⌂ Top level                  ││▎✳ Project harness            ^⇧s ◌││                                                                                                                                 │
+│ ▾ No repo                    ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│▎  2 Billing exports        ◌1││ # Forum                       ^b f││                                                                                                                                 │
+│                              ││ ☐ Board                       ^b B││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││ SESSIONS 0                 ^t +new││                                                                                                                                 │
 │                              ││ Nothing yet. The harness starts   ││                                                                                                                                 │
 │                              ││ the first ones.                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

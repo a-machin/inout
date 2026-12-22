@@ -101,7 +101,7 @@ func TestNewShellGoesToTheOpenFloat(t *testing.T) {
 			wantShell(t, h, name+", it came", c.scope, "s1")
 			wantKeyTo(t, h, name, "s1")
 			wantOn(t, h, "pa", "a1", name)
-			if title := scopeTitle(h); !strings.Contains(title, " › zsh ─") {
+			if title := scopeTitle(h); !strings.Contains(title, " › zsh ") {
 				t.Errorf("%s, %s: the title is %q", name, c.key, title)
 			}
 		}
@@ -734,7 +734,7 @@ func TestShellMessageWaitsForTyping(t *testing.T) {
 		tab        string
 	}{
 		"a session":   {func(h *harness) {}, func(h *harness) {}, "a1"},
-		"a float":     {func(h *harness) { h.press(`ctrl+\`) }, func(h *harness) {}, "am"},
+		"a float":     {func(h *harness) { h.press(`ctrl+\`) }, func(h *harness) { h.press("enter") }, "am"},
 		"the palette": {func(h *harness) { h.press("ctrl+alt+p") }, func(h *harness) { h.press("esc", "esc") }, ""},
 	} {
 		for _, to := range []struct{ id, project string }{{"sa", "pa"}, {"sb", "pb"}} {
@@ -866,6 +866,7 @@ func TestShellMessageWaitsForANewShell(t *testing.T) {
 						if slices.ContainsFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeProject }) {
 							t.Fatal("the window set off as A typed")
 						}
+						h.press("enter") // or it's half typed
 						step(typingFor)
 						h.update(typingOverMsg{})
 						if to.id == "sb" {

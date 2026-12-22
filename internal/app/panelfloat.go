@@ -147,7 +147,9 @@ func (m *Model) panelFromServer(msg protocol.Message) {
 	case m.pluginFloatWaits(protocol.Message{Type: protocol.TypePanel, Name: id}):
 		m.floatWaits(protocol.Message{Type: protocol.TypePanel, Name: id})
 	default:
+		had := m.asking()
 		m.openPanel(id, msg.Tab)
+		m.floatItself(msg, had)
 	}
 }
 

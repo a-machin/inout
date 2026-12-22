@@ -7,6 +7,7 @@ package app
 // another thing.)
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -213,6 +214,9 @@ func (m *Model) searchBackTo(project, tab string) {
 		b.projects.key = projectRow(project)
 	}
 	b.was = Selection{Scope: b.was.Scope, Project: project, Tab: tab}
+	if v := m.viewing(); tab == m.focused && v == project {
+		b.was.Project, b.was.Viewing = m.projectOf(tab), v
+	}
 	b.near = tabsOf(m.allTabs, project)
 	b.sent = nil
 }
@@ -249,6 +253,9 @@ func (b *findBlock) restore(m *Model) tea.Cmd {
 	live := b.was.Project == "" || slices.Contains(barorder.ProjectRows(m.projects), b.was.Project)
 	switch {
 	case m.isTab(b.was.Tab):
+		if b.was.Viewing != "" {
+			m.view(b.was.Viewing, m.projectOf(b.was.Tab))
+		}
 		return m.SelectTab(b.was.Tab)
 	case b.was.Scope == ScopeEverything && b.was.Tab != "" && live:
 		if next := m.neighbourOf(b.was.Tab, b.near, b.was.Project); next != "" {
@@ -258,7 +265,7 @@ func (b *findBlock) restore(m *Model) tea.Cmd {
 	case b.was.Scope == ScopeEverything:
 		return m.SelectEverything()
 	case live:
-		return m.SelectProject(b.was.Project)
+		return m.SelectProject(cmp.Or(b.was.Viewing, b.was.Project))
 	}
 	return nil
 }
@@ -505,6 +512,9 @@ func (b *findBlock) open(m *Model, h findHit) bool {
 	at := m.Selection()
 	if b.sent != nil && b.sentOn == m.focused {
 		at = *b.sent
+	}
+	if h.Tab == "" {
+		at.Project = cmp.Or(at.Viewing, at.Project)
 	}
 	return at.Project == h.Project && (h.Tab == "" || at.Tab == h.Tab)
 }

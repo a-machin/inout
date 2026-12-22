@@ -111,8 +111,8 @@ func (m *Model) toTerm(msg protocol.Message) {
 	m.hold(starting, msg)
 }
 
-// stillStarting is the end of the notice that no more is held.
-const stillStarting = " is still starting, so typing past 4 KB was dropped"
+// stillStarting is the end of the notice that nothing is held any more.
+const stillStarting = " is still starting, and too much was typed to keep, so none is sent"
 
 // heldSize is how much of heldMax msg, a key or a paste, takes.
 func heldSize(msg protocol.Message) int {
@@ -129,6 +129,7 @@ func (m *Model) hold(starting string, msg protocol.Message) {
 	n := heldSize(msg)
 	if m.heldBytes+n > heldMax {
 		m.notice = starting + stillStarting
+		m.floatHeld, m.heldBytes = nil, heldMax // nor any more: part of it is no use
 		return
 	}
 	m.floatHeld = append(m.floatHeld, msg)
@@ -139,7 +140,7 @@ func (m *Model) hold(starting string, msg protocol.Message) {
 // brought back, in order, once it's there. Nothing is held once it has gone.
 func (m *Model) sendHeld() {
 	id := m.termID()
-	if id == "" || m.isReturning(id) || len(m.floatHeld) == 0 {
+	if id == "" || m.isReturning(id) {
 		return
 	}
 	for _, msg := range m.floatHeld {

@@ -48,7 +48,7 @@ func TestResolveDefaultsAndOverride(t *testing.T) {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", k, got, ok, want)
 		}
 	}
-	for _, k := range []string{"G", "0", "q", "ctrl+j"} {
+	for _, k := range []string{"T", "0", "q", "ctrl+j"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}
@@ -674,7 +674,7 @@ func TestRebindingReplacesEveryDefaultKey(t *testing.T) {
 func notesKeys() []PluginKey {
 	return []PluginKey{
 		{Key: "ctrl+shift+w", Command: "x.open", Label: "Notes for this tab"},
-		{Key: "prefix w", Command: "x.open", Label: "Notes for this tab"},
+		{Key: "prefix q", Command: "x.open", Label: "Notes for this tab"},
 		{Key: "ctrl+shift+r", Command: "x.record", Label: "Claude's record for this tab"},
 	}
 }
@@ -764,7 +764,7 @@ func TestKeysPageBindings(t *testing.T) {
 		}
 	}
 	// No prefix route to the blocks but b (column 2), no Home and no dock.
-	for _, k := range []string{"h", "tab"} {
+	for _, k := range []string{"h"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}
@@ -914,7 +914,7 @@ func TestKeysPageMap(t *testing.T) {
 			t.Errorf("AfterPrefix(%q) = %q, %v; want %q", r.key, got, ok, r.want)
 		}
 	}
-	for _, k := range []string{"h", "tab"} {
+	for _, k := range []string{"h"} {
 		if a, ok := km.AfterPrefix(k); ok {
 			t.Errorf("AfterPrefix(%q) = %q; want nothing", k, a)
 		}

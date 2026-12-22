@@ -3,18 +3,18 @@
 │ Nothing waiting on you       ││ Harness: 9 of 12 workstreams done.││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ ☐ Board                       ^b B││                                                                                                                                 │
-│                              ││ SESSIONS 4                  ^t new││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
-│                              ││ 1 1A1 Sending                  ◌7m││              │ PURPOSE                                                                                          │               │
-│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ InOut's view of the box work.                                                                    │               │
-│                              ││ 3 2F1 Dashboard                  ✓││              │ NOW                                                                                              │               │
-│                              ││ 4 zsh                             ││              │ reading the tests                                                                                │               │
-│                              ││                                   ││              │ PLAN · 1 of 3                                                                                    │               │
-│                              ││                                   ││              │ ✓ 1 Read the code · found the box                                                                │               │
-│                              ││                                   ││              │ ◌ 2 Change it (now) · half way                                                                   │               │
+│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ # Forum                       ^b f││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
+│                              ││ ☐ Board                       ^b B││              │ PURPOSE                                                                                          │               │
+│                              ││                                   ││              │ InOut's view of the box work.                                                                    │               │
+│                              ││ SESSIONS 4                 ^t +new││              │ NOW                                                                                              │               │
+│                              ││ 1 1A1 Sending                  ◌7m││              │ reading the tests                                                                                │               │
+│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ PLAN · 1 of 3                                                                                    │               │
+│                              ││ 3 2F1 Dashboard                  ✓││              │ ✓ 1 Read the code · found the box                                                                │               │
+│                              ││ 4 zsh                             ││              │ ◌ 2 Change it (now) · half way                                                                   │               │
 │                              ││                                   ││              │ ! 3 Ship it · waiting on a key                                                                   │               │
 │                              ││                                   ││              │ DECISIONS                                                                                        │               │
 │                              ││                                   ││              │ ◆ 1 waiting                                                                                      │               │

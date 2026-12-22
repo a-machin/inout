@@ -104,12 +104,15 @@ func (m *Model) notesFirst() {
 
 // notesRowsNow are the list's rows: with entries that have no session read
 // only as of when the list came up.
-func (m *Model) notesRowsNow() []noteRow {
+func (m *Model) notesRowsNow() []noteRow { return noteRows(m.notesInputNow()) }
+
+// notesInputNow is what notesRowsNow builds them from.
+func (m *Model) notesInputNow() noteInput {
 	in := m.noteInput()
 	if m.notesShowing() {
 		in.Reads.Shown = m.notes.shown
 	}
-	return noteRows(in)
+	return in
 }
 
 // notesLines are the rows the list draws: SINCE YOU LOOKED only when there

@@ -171,7 +171,7 @@ func TestARunFromStartToReady(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	w.pass(3 * time.Minute)
-	if got := w.lastSaid(2); got != "Weekly improvements: 1 change to review. ctrl+b i, or Improvements in the global float (ctrl+|)" {
+	if got := w.lastSaid(2); got != "Weekly improvements: 1 change to review. ctrl+b I, or Improvements in the global float (ctrl+|)" {
 		t.Fatal(got)
 	}
 	// The rest of the week, nothing.

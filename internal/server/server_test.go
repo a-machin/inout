@@ -1284,8 +1284,7 @@ func TestHarnessAsATabIsAtTheTopLevel(t *testing.T) {
 		t.Fatalf("goto the harness: %q %s", got, fail)
 	}
 	c.inProjectNow("")
-	// Until the window has heard, a show that isn't A's input doesn't count.
-	eventually(t, 5*time.Second, "the window to hear of it", func() bool { return window(srv).movingTo() == "" })
+	heardMove(t, srv)
 
 	c.show(ids["a2"], 80, 24, ids["a2"])
 	c.inProjectNow("sd-616")
@@ -1559,4 +1558,21 @@ func TestLastTabGoneFallsBack(t *testing.T) {
 	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
 	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
 	c.movedTo(ids["b1"], "sd-700")
+}
+
+// Peek asks a tab the window isn't showing how many lines it has, then for
+// the last of them.
+func TestHistoryOfATabNotShown(t *testing.T) {
+	_, _, ids, c := projectWindow(t)
+	ask := func(id string, from, count int) protocol.Message {
+		c.send(protocol.Message{Type: protocol.TypeHistory, ID: id, Tab: ids["b2"], From: from, Count: count, Plain: true})
+		return c.next("the history answer", func(m protocol.Message) bool { return m.Type == protocol.TypeHistory && m.ID == id })
+	}
+	total := ask("size", 0, 0)
+	if total.Total == 0 || len(total.PlainLines) != 0 {
+		t.Fatalf("a zero-count ask: total %d, %d lines", total.Total, len(total.PlainLines))
+	}
+	if last := ask("tail", total.From+total.Total-3, 3); len(last.PlainLines) != 3 {
+		t.Fatalf("the last three: %d lines", len(last.PlainLines))
+	}
 }

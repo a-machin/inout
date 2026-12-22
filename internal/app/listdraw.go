@@ -46,6 +46,9 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 	for i := b.top; i < len(rows) && i < b.top+h; i++ {
 		r := rows[i]
 		isOpen := open != "" && r.Tab == open
+		if m.changesUp() {
+			isOpen = r.Kind == lrChanges // the panel shows that, not the session
+		}
 		line := ""
 		if renaming && r.Kind == lrSession && r.Tab == b.editing {
 			line = m.drawRenameRow(r, b.edit, rowW, numbered, isOpen)
@@ -57,7 +60,7 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 		}
 		out = append(out, line)
 	}
-	return strings.Join(out, "\n")
+	return m.spin(strings.Join(out, "\n"))
 }
 
 // scroll moves the first row drawn so the cursor is among the h drawn,
@@ -122,7 +125,7 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	// a project's own harness row before its name is, which says which it is.
 	taken := ansi.StringWidth(right) + ansi.StringWidth(staleMark) + 1
 	fits := taken <= most
-	if r.Kind == lrHarness && r.Group == "" {
+	if r.Kind == lrRepoAgent || r.Kind == lrHarness && r.Group == "" {
 		fits = fits && 1+ansi.StringWidth(left)+ansi.StringWidth(r.Left)+1+taken <= w
 	}
 	if t, _ := m.tabInfo(r.Tab); t.Stale && fits {
@@ -145,8 +148,8 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	return mark + fitStyled(left, room, base) + right
 }
 
-// decisionAt tests the visible right-hand marks only. A diamond in a
-// session title still opens the session normally and can start a drag.
+// decisionAt tests the visible right-hand marks and counts only. A diamond
+// in a session title still opens the session normally and can start a drag.
 func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 	if r.Group != "sessions" || !strings.Contains(r.Right, "◆") {
 		return false
@@ -161,7 +164,22 @@ func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
 	}
 	right := ansi.Truncate(r.Right, max(w-listRightMin, 0), "…")
 	at := x - (w - ansi.StringWidth(right))
-	if at < 0 || ansi.Cut(right, at, at+1) != "◆" {
+	if at < 0 {
+		return false
+	}
+	// The plugin's badge is one button, its mark and count alike.
+	on := ansi.Cut(right, at, at+1) == "◆"
+	for _, d := range m.TabBadges(r.Tab) {
+		badge := cleanLine(d.Text)
+		if d.Plugin != decisionsPlugin || !strings.Contains(badge, "◆") {
+			continue
+		}
+		if i := strings.Index(right, badge); i >= 0 {
+			start := ansi.StringWidth(right[:i])
+			on = on || at >= start && at < start+ansi.StringWidth(badge)
+		}
+	}
+	if !on {
 		return false
 	}
 	t, _ := m.tabInfo(r.Tab)
@@ -217,7 +235,9 @@ func (m *Model) drawRenameRow(r listRow, box *textbox.Box, w int, numbered, open
 // listText is row r's text in its colour.
 func (m *Model) listText(r listRow, base lipgloss.Style) string {
 	switch {
-	case r.Kind == lrHeading || r.Dim:
+	case r.Kind == lrHeading:
+		return base.Bold(true).Foreground(m.theme.Muted).Render(r.Left)
+	case r.Dim:
 		return base.Foreground(m.theme.Muted).Render(r.Left)
 	case r.Bold:
 		return base.Bold(true).Foreground(m.listNameColour()).Render(r.Left)
@@ -234,7 +254,7 @@ func (m *Model) listNameColour() color.Color {
 	if m.shell.scope == ScopeEverything {
 		return m.theme.Text
 	}
-	i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.project })
+	i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.viewed() })
 	if i < 0 || m.projects[i].Repo == "" {
 		return m.theme.Text
 	}

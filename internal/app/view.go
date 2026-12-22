@@ -12,6 +12,10 @@ func (m *Model) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.ReportFocus = true // so a drag whose release went to another app ends
+	if m.set.Theme == "light" {
+		// The dark theme leaves the terminal's own background.
+		v.BackgroundColor, v.ForegroundColor = m.theme.Background, m.theme.Text
+	}
 	if m.w <= 0 || m.h <= 0 {
 		return v
 	}
@@ -108,9 +112,7 @@ func (m *Model) View() tea.View {
 	if over, dims := m.overDimmed(); dims {
 		// What needs an answer draws over the screen dimmed (the tab keeps
 		// updating underneath); the bottom bar stays as it is.
-		under := lipgloss.NewCanvas(m.w, m.h)
-		under.Compose(lipgloss.NewCompositor(layers...))
-		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
+		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme.Muted))}
 		if over != nil {
 			layers = append(layers, over.Z(3))
 		}
@@ -121,11 +123,22 @@ func (m *Model) View() tea.View {
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
 		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
-	canvas := lipgloss.NewCanvas(m.w, m.h)
-	canvas.Compose(lipgloss.NewCompositor(layers...))
-	v.Content = canvas.Render()
+	v.Content = m.compose(layers)
 	v.Cursor = m.cursor()
 	return v
+}
+
+// compose is layers drawn over one another on an empty window. It keeps one
+// canvas for every drawing: a new one is over 1MB, and the window is drawn
+// after every message.
+func (m *Model) compose(layers []*lipgloss.Layer) string {
+	if m.canvas == nil || m.canvas.Width() != m.w || m.canvas.Height() != m.h {
+		m.canvas = lipgloss.NewCanvas(m.w, m.h)
+	} else {
+		m.canvas.Clear()
+	}
+	m.canvas.Compose(lipgloss.NewCompositor(layers...))
+	return m.canvas.Render()
 }
 
 // cursor is where the terminal's cursor goes: in the rename field or the

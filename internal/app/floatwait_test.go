@@ -697,11 +697,10 @@ func TestPluginFloatWaitsWhileATypesInASession(t *testing.T) {
 }
 
 // What A asked for opens at once, however lately they typed in the session:
-// by a program they started there with enter, a plugin's key, its command in
-// the palette, or a click.
+// by a plugin's key, its command in the palette, or a click. After enter it
+// waits a second (TestWhatComesAfterEnterWaitsASecond).
 func TestPluginFloatAAskedForOpensOverASession(t *testing.T) {
 	for how, ask := range map[string]func(h *harness){
-		"enter":     func(h *harness) { h.press("enter") },
 		"a command": func(h *harness) { h.m.runPlugin("decisions.go") },
 		"the palette": func(h *harness) {
 			h.press("ctrl+alt+p")

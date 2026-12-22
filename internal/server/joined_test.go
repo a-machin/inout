@@ -101,6 +101,7 @@ func (j *joined) connect(ctx context.Context) (app.Server, error) {
 	}
 	go func() {
 		defer close(c.in)
+		defer ours.Close() // as the real connection does
 		for {
 			m, err := dec.Next()
 			if err != nil {

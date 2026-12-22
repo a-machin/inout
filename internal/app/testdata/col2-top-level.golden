@@ -1,9 +1,9 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ──────────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ Nothing waiting on you       ││ 1 look at the logs             ◌3m││                                                                                                                                 │
-╰──────────────────────────────╯│▎2 zsh                             ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│   | Global float                 ◌││                                                                                                                                 │
-│ 1 ✳ Main harness     ^space ✓││                                   ││                                                                                                                                 │
+│ Nothing waiting on you       ││                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│ 1 look at the logs             ◌3m││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│▎2 zsh                             ││                                                                                                                                 │
+│ 1 ✳ Main harness     ^space ✓││   | Global float                 ◌││                                                                                                                                 │
 │▎⌂ Top level                ◌1││                                   ││                                                                                                                                 │
 │ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   2 InOut                    ││                                   ││                                                                                                                                 │

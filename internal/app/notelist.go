@@ -4,7 +4,6 @@ package app
 // in what order, with what symbol, and whether each is read. It draws nothing.
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -27,11 +26,17 @@ type noteRow struct {
 // noteInput is what the rows are built from.
 type noteInput struct {
 	History  []protocol.Notification
-	Tabs     []protocol.TabInfo // every tab, with the shells and plugins' spaces
+	Tabs     []protocol.TabInfo
+	Floats   []protocol.TabInfo // the shells and plugins' spaces, when Tabs hasn't them
 	Projects []protocol.ProjectInfo
 	Reads    noteReads
 	Open     []string // the sessions A is looking at, which count as visited at Now
 	Now      time.Time
+	// Count is set when the rows are only for noteUnread to count: entries
+	// that are read are left out, and those that aren't have no words and
+	// are in no order. The count is drawn after every message, and the words
+	// of a day's entries take most of the time.
+	Count bool
 }
 
 // noteGlyph is the symbol for an entry.
@@ -58,8 +63,8 @@ func noteGlyph(n protocol.Notification) string {
 
 // tabWho is who a session is in the list: its key and name, the key not
 // said twice when the name already starts with it, or what a harness is.
-func tabWho(t protocol.TabInfo) string {
-	if h := harnessWord(t); h != "" {
+func tabWho(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
+	if h := harnessWord(projects, t); h != "" {
 		return h
 	}
 	key, name := cleanLine(t.Key), cleanLine(t.Name)
@@ -76,11 +81,11 @@ func tabWho(t protocol.TabInfo) string {
 
 // tabShort is who a session is where the row says what it wants or that it
 // started: its key alone, or its name when it has none.
-func tabShort(t protocol.TabInfo) string {
-	if key := cleanLine(t.Key); key != "" && harnessWord(t) == "" {
+func tabShort(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
+	if key := cleanLine(t.Key); key != "" && harnessWord(projects, t) == "" {
 		return key
 	}
-	return tabWho(t)
+	return tabWho(projects, t)
 }
 
 // noteRows builds the list: tabs waiting on A pinned oldest first, then
@@ -96,8 +101,9 @@ func noteRows(in noteInput) []noteRow {
 			reads.visit(id, in.Now.UnixMilli())
 		}
 	}
-	byID := map[string]protocol.TabInfo{}
-	for _, t := range in.Tabs {
+	every := tabRefs(in.Tabs, in.Floats)
+	byID := make(map[string]*protocol.TabInfo, len(every))
+	for _, t := range every {
 		byID[t.ID] = t
 	}
 	projectName := func(id string) string {
@@ -112,7 +118,7 @@ func noteRows(in noteInput) []noteRow {
 	// tab, and a scratch shell is its own.
 	session := func(n protocol.Notification) string {
 		if t, ok := byID[n.Tab]; ok {
-			return standsFor(t)
+			return standsFor(*t)
 		}
 		return n.Tab
 	}
@@ -120,7 +126,13 @@ func noteRows(in noteInput) []noteRow {
 	// such as a pin's, has its owner's.
 	tabProject := func(id string) string {
 		t := byID[id]
-		return cmp.Or(t.ProjectID, byID[t.FloatOf].ProjectID)
+		if t == nil {
+			return ""
+		}
+		if owner := byID[t.FloatOf]; t.ProjectID == "" && owner != nil {
+			return owner.ProjectID
+		}
+		return t.ProjectID
 	}
 	// projectOf is the project an entry is about: its own Project, or for
 	// entries written before that field existed, its session's project.
@@ -134,7 +146,7 @@ func noteRows(in noteInput) []noteRow {
 	// hasn't arrived yet) none is taken to have closed.
 	closed := func(tab string) bool {
 		_, open := byID[tab]
-		return tab != "" && len(in.Tabs) > 0 && !open
+		return tab != "" && len(every) > 0 && !open
 	}
 	forumNew := func(id string) int {
 		for _, p := range in.Projects {
@@ -145,9 +157,10 @@ func noteRows(in noteInput) []noteRow {
 		return 0
 	}
 
-	var tabs, spaces []protocol.TabInfo
-	for _, t := range in.Tabs {
-		if standsFor(t) != t.ID {
+	var spaces []*protocol.TabInfo
+	tabs := make([]*protocol.TabInfo, 0, len(every))
+	for _, t := range every {
+		if standsFor(*t) != t.ID {
 			spaces = append(spaces, t)
 		} else {
 			tabs = append(tabs, t)
@@ -167,7 +180,7 @@ func noteRows(in noteInput) []noteRow {
 				t = f
 			}
 		}
-		row := noteRow{Who: tabShort(byID[id]), Project: projectName(tabProject(id)), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		row := noteRow{Who: tabShort(in.Projects, *byID[id]), Project: projectName(tabProject(id)), At: waitingSince(*t) * 1000, Relative: true, Tab: id}
 		if t.State == "needs_you" {
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
 		} else {
@@ -209,6 +222,9 @@ func noteRows(in noteInput) []noteRow {
 			if p == "" {
 				continue
 			}
+			if in.Count && n.At <= reads.Seen {
+				continue
+			}
 			f := forum[p]
 			if f == nil {
 				f = &fold{}
@@ -218,20 +234,30 @@ func noteRows(in noteInput) []noteRow {
 			f.read = append(f.read, n) // split below, newest first
 			continue
 		}
+		unread := !reads.read(n, tab)
+		if in.Count {
+			if unread && closed(tab) {
+				unread = !reads.read(n, "")
+			}
+			if unread {
+				body = append(body, noteRow{Kind: n.Kind, At: n.At, Tab: tab, Unread: true})
+			}
+			continue
+		}
 		who := n.Name
 		if who == "" {
 			who = n.Plugin
 		}
 		if t, ok := byID[tab]; ok {
-			who = tabWho(t)
+			who = tabWho(in.Projects, *t)
 			if n.Kind == protocol.NotifyStarted {
-				who = tabShort(t)
+				who = tabShort(in.Projects, *t)
 			}
 		}
 		row := noteRow{
 			Glyph: noteGlyph(n), Kind: n.Kind, Who: who, What: n.Text,
 			Project: projectName(projectOf(n)), At: n.At, Tab: tab,
-			Unread: !reads.read(n, tab),
+			Unread: unread,
 		}
 		if closed(tab) {
 			// Nothing will visit it now: without a visit from before it
@@ -266,6 +292,9 @@ func noteRows(in noteInput) []noteRow {
 			})
 		}
 	}
+	if in.Count {
+		return append(rows, body...)
+	}
 	slices.SortStableFunc(body, func(a, b noteRow) int { return int(b.At - a.At) })
 	return append(rows, body...)
 }
@@ -284,7 +313,8 @@ func noteUnread(rows []noteRow) int {
 func (m *Model) noteInput() noteInput {
 	return noteInput{
 		History:  m.notesAll,
-		Tabs:     m.everyTab(),
+		Tabs:     m.allTabs,
+		Floats:   m.openFloats(),
 		Projects: m.projects,
 		Reads:    m.reads,
 		Open:     m.looking(),
@@ -294,13 +324,17 @@ func (m *Model) noteInput() noteInput {
 
 // notesUnread is how many unread rows the list would show.
 // While the list is up it counts as the list's title does.
-func (m *Model) notesUnread() int { return noteUnread(m.notesRowsNow()) }
+func (m *Model) notesUnread() int {
+	in := m.notesInputNow()
+	in.Count = true
+	return noteUnread(noteRows(in))
+}
 
 // whoOf is who a session is in a list of every project's tabs: tabWho, and a
 // harness by what it is and whose.
 func (m *Model) whoOf(t protocol.TabInfo) string {
-	if harnessWord(t) != "" {
+	if harnessWord(m.projects, t) != "" {
 		return m.harnessName(t)
 	}
-	return tabWho(t)
+	return tabWho(m.projects, t)
 }

@@ -309,11 +309,45 @@ func (m *Model) inFloat(id string) bool {
 // on: the one the open float shows, else the one the terminal shows. From a tab
 // that isn't waiting it's the one waiting longest. With no other it does
 // nothing.
+// The first hop of a run of them keeps where A was, for going back.
 func (m *Model) goToNeedsYou() tea.Cmd {
+	before := m.here()
+	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
+	cmd := m.nextNeedsYou()
+	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
+		m.reviewFrom = from
+	}
+	return cmd
+}
+
+// here is the tab A is on: the one the open float shows, else the terminal's,
+// and none while a page hides that.
+func (m *Model) here() string {
 	here := m.Selection().Tab
+	if isPage(m.bottomFloat()) {
+		here = ""
+	}
 	if f := m.openScope(); f != nil {
 		here = cmp.Or(f.tab, f.found(m), here) // it may be still starting
 	}
+	return here
+}
+
+// goBack returns to where going to what needs A started.
+func (m *Model) goBackFromReview() tea.Cmd {
+	id := m.reviewFrom
+	m.reviewFrom = ""
+	if _, ok := m.toastTab(id); !ok {
+		m.notice = "Nowhere to go back to"
+		return nil
+	}
+	m.closeFloats()
+	m.viewAgain(id)
+	return m.goToWaitingTab(id)
+}
+
+func (m *Model) nextNeedsYou() tea.Cmd {
+	here := m.here()
 	if t := m.shownToast(); t != nil && !m.notesShowing() && t.tab != "" && t.tab != here && t.kind != toastNote {
 		m.clearToast()
 		return m.goToWaitingTab(t.tab)
@@ -329,6 +363,17 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 		}
 	}
 	order := m.waitingOrder()
+	// A blocked decision the bar names is where the key goes, from any tab.
+	// With more than one, from one of them it's the next, so all are reached.
+	var blocked []string
+	for _, id := range order {
+		if t, ok := m.tabInfo(id); ok && id != here && decisionBlocked(t) {
+			blocked = append(blocked, id)
+		}
+	}
+	if t, ok := m.tabInfo(here); len(blocked) == 1 || len(blocked) > 1 && !(ok && decisionBlocked(t)) {
+		return m.goToWaitingTab(blocked[0])
+	}
 	at := slices.Index(order, here) // -1 starts from the first
 	for i := range order {
 		if id := order[(at+1+i)%len(order)]; id != here {
@@ -377,6 +422,9 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 			return nil
 		}
 	default:
+		if isPage(m.bottomFloat()) {
+			m.closeFloats() // it would stay over the session A is going to
+		}
 		cmd = m.goToAttention(id)
 	}
 	return cmd
@@ -419,7 +467,7 @@ func (m *Model) goTo(tab string) tea.Cmd {
 // flagged the tab, blocked decisions then the rest, each oldest first: the floats' shells and pins too, by their own
 // ids. A plugin's space stands for its tab.
 func (m *Model) waitingOrder() []string {
-	ids := waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+	ids := waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats), standsFor)
 	// A Claude blocked on a decision is the one to go to first.
 	last := func(id string) int {
 		if i := tabIndex(m.allTabs, id); i >= 0 && decisionBlocked(m.allTabs[i]) {
@@ -431,25 +479,48 @@ func (m *Model) waitingOrder() []string {
 	return ids
 }
 
+// tabRefs is every tab of lists, one list after another, to read and not to
+// change. Tabs are big, and the window goes through them several times at
+// every drawing.
+func tabRefs(lists ...[]protocol.TabInfo) []*protocol.TabInfo {
+	n := 0
+	for _, l := range lists {
+		n += len(l)
+	}
+	out := make([]*protocol.TabInfo, 0, n)
+	for _, l := range lists {
+		for i := range l {
+			out = append(out, &l[i])
+		}
+	}
+	return out
+}
+
 // waitingIDs is waitingOrder over tabs, the ones A can be sent to, and
 // floats, each waiting as the tab stands gives for it.
-func waitingIDs(tabs, floats []protocol.TabInfo, stands func(protocol.TabInfo) string) []string {
+func waitingIDs(tabs, floats []*protocol.TabInfo, stands func(protocol.TabInfo) string) []string {
 	type waiting struct {
 		id    string
 		since int64
 		at    int
 	}
 	var all []waiting
-	for _, t := range append(slices.Clone(tabs), floats...) {
+	for i := range len(tabs) + len(floats) {
+		var t *protocol.TabInfo
+		if i < len(tabs) {
+			t = tabs[i]
+		} else {
+			t = floats[i-len(tabs)]
+		}
 		if !t.NeedsAttention() {
 			continue
 		}
-		id := stands(t)
-		at := tabIndex(tabs, id)
+		id := stands(*t)
+		at := slices.IndexFunc(tabs, func(t *protocol.TabInfo) bool { return t.ID == id })
 		if at < 0 {
 			continue // it has gone, or is being closed
 		}
-		all = append(all, waiting{id, waitingSince(t), at})
+		all = append(all, waiting{id, waitingSince(*t), at})
 	}
 	slices.SortStableFunc(all, func(a, b waiting) int {
 		if a.since != b.since {

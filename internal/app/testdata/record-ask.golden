@@ -3,18 +3,18 @@
 │ Nothing waiting on you       ││ Harness: 9 of 12 workstreams done.││                                                                                                                                 │
 ╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│ ⌂ Top level                  ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ ☐ Board                       ^b B││                                                                                                                                 │
-│                              ││ SESSIONS 4                  ^t new││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
-│                              ││ 1 1A1 Sending                  ◌7m││              │ QUESTION                                                                                         │               │
-│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ Why does the summary use the small model?                                                        │               │
-│                              ││ 3 2F1 Dashboard                  ✓││              │ ANSWER                                                                                           │               │
-│                              ││ 4 zsh                             ││              │ Because the small model is cheaper per turn.                                                     │               │
-│                              ││                                   ││              │ ASK NEXT                                                                                         │               │
-│                              ││                                   ││              │ What does it cost?                                                                               │               │
-│                              ││                                   ││              │ Can I turn it off?                                                                               │               │
+│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│                              ││ # Forum                       ^b f││              ╭ 5K1 Text box · record ───────────────────────────────────────────────────────────────────────────╮               │
+│                              ││ ☐ Board                       ^b B││              │ QUESTION                                                                                         │               │
+│                              ││                                   ││              │ Why does the summary use the small model?                                                        │               │
+│                              ││ SESSIONS 4                 ^t +new││              │ ANSWER                                                                                           │               │
+│                              ││ 1 1A1 Sending                  ◌7m││              │ Because the small model is cheaper per turn.                                                     │               │
+│                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││              │ ASK NEXT                                                                                         │               │
+│                              ││ 3 2F1 Dashboard                  ✓││              │ What does it cost?                                                                               │               │
+│                              ││ 4 zsh                             ││              │ Can I turn it off?                                                                               │               │
 │                              ││                                   ││              │ DECISIONS                                                                                        │               │
 │                              ││                                   ││              │ ◆ 1 waiting                                                                                      │               │
 │                              ││                                   ││              │ LINKS                                                                                            │               │

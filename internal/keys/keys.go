@@ -54,6 +54,14 @@ const (
 	// GoToNeedsYou goes to the tab a toast is about while one shows, else
 	// to the tab waiting longest on A.
 	GoToNeedsYou Action = "go-to-needs-you"
+	// Return goes back to where going to what needs A started.
+	Return Action = "go-back"
+	// SessionDecisions steps into the open session's decisions strip.
+	SessionDecisions Action = "session-decisions"
+	// The window's looks, which the palette changes.
+	ToggleMotion Action = "toggle-motion"
+	ToggleTheme  Action = "toggle-theme"
+	ChangeLayout Action = "change-layout"
 	// Notifications opens the list of past toasts and notes from every tab.
 	Notifications Action = "notifications"
 	// Pins drops the list of the focused tab's pins; PinCopied pins what
@@ -105,6 +113,15 @@ const (
 	// the notes of its project.
 	RecordFloat Action = "record-float"
 	Notes       Action = "notes"
+
+	// PrevSession goes to the session A was in before this one.
+	PrevSession Action = "previous-session"
+
+	// Overview is the page of every session as a card.
+	Overview Action = "overview"
+
+	// CatchUp is the page of what waits, finished and is in progress.
+	CatchUp Action = "catch-up"
 
 	// SideView goes to the open session's side view, and from it back to the
 	// session.
@@ -168,65 +185,73 @@ func (a Action) TabNumber() int {
 var labels = map[Action]string{
 	ClearAgentNotes: "Clear Claude's notes on this session",
 
-	NewTab:         "New tab",
-	NewClaudeTab:   "New Claude tab",
-	ReopenTab:      "Reopen closed tab",
-	TabHistory:     "Tab history",
-	NextTab:        "Next tab",
-	PrevTab:        "Previous tab",
-	NextPlace:      "Next in column 1",
-	PrevPlace:      "Previous in column 1",
-	MoveTabEarlier: "Move tab up",
-	MoveTabLater:   "Move tab down",
-	CloseTab:       "Close tab",
-	RenameTab:      "Rename tab",
-	ReloadTab:      "Reload tab",
-	ReloadAllTabs:  "Reload all tabs",
-	CopyMode:       "Copy mode",
-	Palette:        "Command palette",
-	Zoom:           "Zoom",
-	Float:          "Project float",
-	GlobalFloat:    "Global float",
-	Detach:         "Detach",
-	QuitAll:        "Quit InOut",
-	Help:           "Help",
-	GoToNeedsYou:   "Go to what needs me",
-	Notifications:  "Notifications",
-	Pins:           "Pins",
-	PinCopied:      "Pin copied text",
-	SendToTab:      "Send the key to the tab",
-	ReloadSettings: "Reload settings",
-	Settings:       "Settings",
-	Harness:        "Project harness",
-	TopHarness:     "Main harness",
-	ProjectPicker:  "Switch project",
-	MoveTab:        "Move tab to project",
-	Forum:          "Forum",
-	Board:          "Board",
-	Changes:        "Project changes",
-	Timeline:       "Session timeline",
-	FocusLeft:      "Focus the block left",
-	FocusDown:      "Focus the block below",
-	FocusUp:        "Focus the block above",
-	FocusRight:     "Focus the block right",
-	FocusList:      "Focus column 2",
-	ListDown:       "Down",
-	ListUp:         "Up",
-	ListTop:        "Top",
-	ListBottom:     "Bottom",
-	ListOpen:       "Open",
-	ListFold:       "Fold",
-	ListBack:       "Back to the terminal",
-	Search:         "Search",
-	NewProject:     "New project",
-	Archive:        "Archive",
-	Restore:        "Restore",
-	Record:         "Claude's record",
-	NextLink:       "Next link",
-	PrevLink:       "Previous link",
-	RecordFloat:    "Claude's record",
-	Notes:          "Notes for this project",
-	SideView:       "Side view",
+	NewTab:           "New tab",
+	NewClaudeTab:     "New Claude tab",
+	ReopenTab:        "Reopen closed tab",
+	TabHistory:       "Tab history",
+	NextTab:          "Next tab",
+	PrevTab:          "Previous tab",
+	NextPlace:        "Next in column 1",
+	PrevPlace:        "Previous in column 1",
+	MoveTabEarlier:   "Move tab up",
+	MoveTabLater:     "Move tab down",
+	CloseTab:         "Close tab",
+	RenameTab:        "Rename tab",
+	ReloadTab:        "Reload tab",
+	ReloadAllTabs:    "Reload all tabs",
+	CopyMode:         "Copy mode",
+	Palette:          "Command palette",
+	Zoom:             "Zoom",
+	Float:            "Project float",
+	GlobalFloat:      "Global float",
+	Detach:           "Detach",
+	QuitAll:          "Quit InOut",
+	Help:             "Help",
+	GoToNeedsYou:     "Go to what needs me",
+	Return:           "Back to where I was",
+	SessionDecisions: "Session decisions",
+	ToggleMotion:     "Toggle motion",
+	ToggleTheme:      "Toggle light and dark",
+	ChangeLayout:     "Change layout",
+	Notifications:    "Notifications",
+	Pins:             "Pins",
+	PinCopied:        "Pin copied text",
+	SendToTab:        "Send the key to the tab",
+	ReloadSettings:   "Reload settings",
+	Settings:         "Settings",
+	Harness:          "Project harness",
+	TopHarness:       "Main harness",
+	ProjectPicker:    "Switch project",
+	MoveTab:          "Move tab to project",
+	Forum:            "Forum",
+	Board:            "Board",
+	Changes:          "Project changes",
+	Timeline:         "Session timeline",
+	FocusLeft:        "Focus the block left",
+	FocusDown:        "Focus the block below",
+	FocusUp:          "Focus the block above",
+	FocusRight:       "Focus the block right",
+	FocusList:        "Focus column 2",
+	ListDown:         "Down",
+	ListUp:           "Up",
+	ListTop:          "Top",
+	ListBottom:       "Bottom",
+	ListOpen:         "Open",
+	ListFold:         "Fold",
+	ListBack:         "Back to the terminal",
+	Search:           "Search",
+	NewProject:       "New project",
+	Archive:          "Archive",
+	Restore:          "Restore",
+	Record:           "Claude's record",
+	NextLink:         "Next link",
+	PrevLink:         "Previous link",
+	RecordFloat:      "Claude's record",
+	Notes:            "Notes for this project",
+	SideView:         "Side view",
+	PrevSession:      "Previous session",
+	Overview:         "Session overview",
+	CatchUp:          "Catch me up",
 }
 
 // Label is the action's name as the popup and the palette show it.
@@ -242,11 +267,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -317,12 +342,12 @@ var afterPrefix = map[Group][]prefixItem{
 		on("space", "main harness", TopHarness),
 		on("|", "global float", GlobalFloat),
 		on("N", "notifications", Notifications),
-		on("g", "what needs me", GoToNeedsYou),
+		on("w y", "overview/recap", Overview, CatchUp),
+		on("g G", "needs me, back", GoToNeedsYou, Return),
 		on(": /", "palette", Palette),
 		on("J K", "step projects", NextPlace, PrevPlace),
 		on("o", "switch project", ProjectPicker),
-		on("?", "help", Help),
-		on(",", "settings", Settings),
+		on("? ,", "help, settings", Help, Settings),
 		on("d", "detach", Detach),
 		on("Q", "quit", QuitAll),
 	},
@@ -336,6 +361,7 @@ var afterPrefix = map[Group][]prefixItem{
 	},
 	GroupSession: {
 		on("n p", "next, previous", NextTab, PrevTab),
+		on("tab", "previous session", PrevSession),
 		on("1 2 3 4 5 6 7 8 9", "go to session", GoToTab(1), GoToTab(2), GoToTab(3), GoToTab(4), GoToTab(5),
 			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9"),
 		on("t", "new shell", NewTab),
@@ -349,7 +375,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("H", "closed tabs", TabHistory),
 		on("u", "reopen closed", ReopenTab),
 		on("R", "record", RecordFloat),
-		on("Y", "timeline", Timeline),
+		on("Y i", "log, decisions", Timeline, SessionDecisions),
 		on("P", "pins", Pins),
 		on("v", "side view", SideView),
 	},

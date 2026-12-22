@@ -1,13 +1,13 @@
 ╭────────╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────╮
 │ All   ●││ Decisions revamp                  ││> send the ready answers with s                                                  │
 ╰────────╯│ Idle                              ││                                                                                 │
-╭────────╮╭ Global › Main harness ─────────────────────────────────────────────────────────────────────────────────────╮         │
-│▎✳ Hns ✓││ 1 ✳ Main harness    ^space │> what's everyone waiting on?                                                  │         │
-│ ⌂ Top ◌││ 2 🔔 Notifications    ^b N │                                                                               │         │
-│        ││                            │⏺ Two sessions need you:                                                       │         │
-│ InOu  ◌││ SHELLS                     │                                                                               │         │
-│▎DecR  ●││ + New shell                │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.         │         │
-│ InOP  ◌││                            │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.          │         │
+╭────────╮╭ Global › Main harness │ Decisions revamp ─────────────────────────────────────────────────────────────── × ╮         │
+│▎✳ Hns ✓││                            │> what's everyone waiting on?                                                  │         │
+│ ⌂ Top ◌││ 1 ✳ Main harness    ^space │                                                                               │         │
+│        ││ 2 🔔 Notifications    ^b N │⏺ Two sessions need you:                                                       │         │
+│ InOu  ◌││                            │                                                                               │         │
+│▎DecR  ●││ SHELLS                     │  - R1 release.sh (paas-code-dev catch-up) can't find the release tag.         │         │
+│ InOP  ◌││ + New shell                │  - 5J1 Esc back to Claude (Decisions revamp) wants to run make test.          │         │
 │ InOR  ◌││                            │                                                                               │         │
 │        ││                            │  Eleven others are working and don't need anything.                           │         │
 │ S616  ◌││                            │                                                                               │         │
@@ -37,4 +37,4 @@
 │        │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 │        ││                                   ││                                                                                 │
 ╰────────╯╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────╯
-^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^| close  ● 2 waiting ^⇧g next
+^t new shell · ^⇧n next tab · ^⇧p previous · ^x copy mode · ^b prefix · ^⌥p palette · ^⇧? help · ^| close     ● 2 waiting ^⇧g next

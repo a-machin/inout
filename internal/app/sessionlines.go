@@ -23,13 +23,14 @@ import (
 
 // sessionFacts is what the block and the record say a session by.
 type sessionFacts struct {
-	Tab   protocol.TabInfo
-	Badge string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
-	Label lineSeg // a plugin's word for it (tab.label: "review"), empty for none
-	Num   int     // its number in column 2, 0 for none
-	Main  bool    // it's its project's main agent, or the top harness
-	Home  string  // A's home folder, drawn as ~
-	Now   time.Time
+	Tab      protocol.TabInfo
+	Badge    string  // the decisions plugin's badge on the tab ("◆ 1"), "" for none
+	Label    lineSeg // a plugin's word for it (tab.label: "review"), empty for none
+	Num      int     // its number in column 2, 0 for none
+	Main     bool    // it's its project's main agent, or the top harness
+	Home     string  // A's home folder, drawn as ~
+	Now      time.Time
+	Projects []protocol.ProjectInfo // what a harness is called goes by its project
 }
 
 // sessionKind is what sort of session a tab is, for what its block shows.
@@ -149,8 +150,8 @@ func wrapTo(s string, w, n int) []string {
 // sessionName is what the Session block calls a session: tabLabel uncut, a
 // harness by what it is, and a main agent outside a project by its tab's
 // name alone.
-func sessionName(t protocol.TabInfo) string {
-	if h := harnessWord(t); h != "" {
+func sessionName(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
+	if h := harnessWord(projects, t); h != "" {
 		return h
 	}
 	if cleanWhole(t.Key) == "main" {
@@ -204,6 +205,9 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 			at = clockTime(t.Since, f.Now)
 		}
 		l = styledLine{style(after("✓ finished", at), lipgloss.NewStyle().Foreground(th.Done))}
+	case !t.Running && t.Kind == "shell":
+		// Running is a program in the shell, not the shell itself.
+		l = styledLine{style("shell at its prompt", muted)}
 	case !t.Running:
 		l = styledLine{style("not running", muted)}
 	}
@@ -414,7 +418,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	}
 
 	kind := kindOf(t, f.Main)
-	name := styledLine{{text: sessionName(t), style: text.Bold(true)}}
+	name := styledLine{{text: sessionName(f.Projects, t), style: text.Bold(true)}}
 	role := cleanWhole(t.RoleLabel)
 	if kind == kindShell {
 		role = cleanWhole(t.Kind)
@@ -422,7 +426,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			name = append(styledLine{{text: strconv.Itoa(f.Num) + " ", style: muted}}, name...)
 		}
 	}
-	if role != "" && !strings.EqualFold(role, sessionName(t)) {
+	if role != "" && !strings.EqualFold(role, sessionName(f.Projects, t)) {
 		name = append(name, lineSeg{text: " · " + role, style: muted})
 	}
 	head := []styledLine{name}
@@ -504,7 +508,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	if a.PlanTotal > 0 {
 		plan = []styledLine{{
 			{text: "Plan ", style: muted},
-			{text: planBar(a.PlanDone, a.PlanTotal), style: lipgloss.NewStyle().Foreground(planColour)},
+			{text: planBar(a.PlanDone, a.PlanTotal), style: lipgloss.NewStyle().Foreground(th.Plan)},
 			{text: " " + strconv.Itoa(min(a.PlanDone, a.PlanTotal)) + " of " + strconv.Itoa(a.PlanTotal), style: text},
 		}}
 	}
@@ -561,6 +565,54 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		return []styledLine{{{text: strconv.Itoa(len(notes)) + " " + word + " from Claude", style: muted}}}
 	}
 
+	// stepRows is the plan's steps in at most n rows: round the one being
+	// done, the rest counted.
+	var steps []protocol.PlanStep
+	if t.Record != nil && len(t.Record.Plan) > 0 && a.PlanTotal > 0 {
+		steps = t.Record.Plan
+	}
+	stepRows := func(n int) []styledLine {
+		if len(steps) == 0 || n < 1 {
+			return nil
+		}
+		total := max(a.PlanTotal, len(steps))
+		if n >= total {
+			n = total
+		}
+		shown, from := n, 0
+		if n < total {
+			shown = min(n-1, len(steps)) // the last row counts the rest
+		}
+		if shown < 1 {
+			return nil
+		}
+		active := max(slices.IndexFunc(steps, func(s protocol.PlanStep) bool { return s.Status == "active" }), 0)
+		from = max(min(active-(shown-1)/2, len(steps)-shown), 0)
+		var out []styledLine
+		for i := from; i < from+shown && i < len(steps); i++ {
+			s := steps[i]
+			mark, style := lineSeg{text: "  "}, muted
+			switch s.Status {
+			case "done":
+				mark, style = lineSeg{text: "✓ ", style: lipgloss.NewStyle().Foreground(th.Done)}, text
+			case "active":
+				mark, style = lineSeg{text: "◌ ", style: lipgloss.NewStyle().Foreground(th.Working)}, text
+			case "blocked":
+				mark, style = lineSeg{text: "! ", style: lipgloss.NewStyle().Foreground(th.Running)}, text
+			}
+			line := styledLine{mark, {text: strconv.Itoa(i+1) + " " + cleanWhole(s.Text), style: style}}
+			if note := cleanWhole(s.Note); note != "" && s.Status == "blocked" {
+				line = append(line, lineSeg{text: " · " + note, style: muted})
+			}
+			out = append(out, line)
+		}
+		if more := total - len(out); more > 0 {
+			out = append(out, styledLine{{text: "  +" + strconv.Itoa(more) + " more", style: muted}})
+		}
+		return out
+	}
+	stepCount := 0 // rows of steps build puts under the plan's bar
+
 	// build is the block with sum rows of summary, now of Now or the
 	// question, and keep notes, or with none the row that counts them;
 	// body, when not negative, cuts what's between the head and the context.
@@ -569,6 +621,7 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		mid = append(mid, summary[:min(sum, len(summary))]...)
 		mid = append(mid, doing[:min(now, len(doing))]...)
 		mid = append(mid, plan...)
+		mid = append(mid, stepRows(stepCount)...)
 		mid = append(mid, notesAt(keep)...)
 		if keep <= 0 && count {
 			mid = append(mid, countRow()...)
@@ -578,11 +631,14 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		}
 		return append(append(slices.Clone(head), mid...), tail...)
 	}
-	// With room for everything the notes show whole. Without, each is cut to
-	// noteTextRows.
-	if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
-		return fit(out)
+	// With room for everything the notes show whole. The plan's steps give way
+	// first, from the ends; then each note is cut to noteTextRows.
+	for stepCount = max(a.PlanTotal, len(steps)); stepCount >= 0; stepCount-- {
+		if out := build(summaryRows, len(doing), len(notes), false, -1); len(out) <= h {
+			return fit(out)
+		}
 	}
+	stepCount = 0
 	notes = noteRows(noteTextRows)
 	// The block gives rows up in this order until it fits: notes from the
 	// end down to the row that counts them, the summary, Now or the question,
@@ -610,9 +666,6 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 func cutTo(rows []styledLine, h int) []styledLine {
 	return rows[:max(min(len(rows), h), 0)]
 }
-
-// planColour is the canvas's cyan for a plan's bar.
-var planColour = lipgloss.Color("#4fc1c9")
 
 // planCount is how far through its plan a record says the session is: "3 of 5".
 func planCount(r *protocol.SessionRecord) string {

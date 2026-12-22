@@ -49,6 +49,9 @@ type repoHomeCreated struct {
 	Tab     string `json:"tab"`
 }
 
+// errNameTaken is chooseHome refusing to call a new project what an open one is.
+var errNameTaken = errors.New("a project is already called")
+
 // homeFor is the repo that standing project e, whose folder is e.Cwd in
 // full, should become the home of: the one that folder is in, or "" when
 // it is in none or e says no (Home false). A repo that has a home keeps it,
@@ -157,6 +160,32 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	return s.openHome(p, repo)
+}
+
+// repoHomeFor makes a home for the repo project is in, a new project called
+// after it, when A asks for one from a window.
+func (s *Server) repoHomeFor(project string) (repoHomeCreated, error) {
+	p, err := s.project(project)
+	if err != nil {
+		return repoHomeCreated{}, err
+	}
+	repo := repoOfProject(p, s.tabs.List())
+	if repo == "" {
+		return repoHomeCreated{}, fmt.Errorf("%s isn't in a repo", p.Name)
+	}
+	home, err := s.chooseHome(repo, "", "")
+	if errors.Is(err, errNameTaken) {
+		return repoHomeCreated{}, fmt.Errorf("A project is already called %q. Ask the main harness to make it the repo's home, or for one by another name", filepath.Base(repo))
+	}
+	if err != nil {
+		return repoHomeCreated{}, err
+	}
+	return s.openHome(home, repo)
+}
+
+// openHome opens the main agent of p, the home of repo, when it has none.
+func (s *Server) openHome(p work.Project, repo string) (repoHomeCreated, error) {
 	s.resendTabs() // its repo may be a different one now
 	e, ok := s.standingEntry(p.Name)
 	if !ok {
@@ -167,7 +196,7 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 	}
 	tab, err := s.ensureMain(p, e)
 	if err != nil {
-		return nil, fmt.Errorf("%s is the home of %s but its main agent couldn't be started: %w", p.ID, repo, err)
+		return repoHomeCreated{}, fmt.Errorf("%s is the home of %s but its main agent couldn't be started: %w", p.ID, repo, err)
 	}
 	if tab == "" {
 		tab = s.tabs.mainID(p.ID)
@@ -214,7 +243,7 @@ func (s *Server) chooseHome(repo, named, name string) (work.Project, error) {
 			name = filepath.Base(repo)
 		}
 		if other, ok := s.work.FindByName(name); ok && !other.Archived {
-			return none, fmt.Errorf("a project is already called %q: name it in project to make it the home, or give the new one another name", other.Name)
+			return none, fmt.Errorf("%w %q: name it in project to make it the home, or give the new one another name", errNameTaken, other.Name)
 		}
 		var err error
 		if p, err = s.work.Create(name, "", time.Now()); err != nil {

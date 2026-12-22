@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -56,7 +57,7 @@ func (*listBlock) Title(m *Model) (left, right string) {
 	switch {
 	case m.shell.scope == ScopeEverything:
 		return "EVERYTHING", ""
-	case m.project == "":
+	case m.viewed() == "":
 		return "TOP LEVEL", ""
 	}
 	return "PROJECT", ""
@@ -77,7 +78,7 @@ func (m *Model) tabInfo(id string) (protocol.TabInfo, bool) {
 
 // forumTab is the window's project's forum tab, "" when it has none open.
 func (m *Model) forumTab() string {
-	return m.fixedTab(m.project, "forum")
+	return m.fixedTab(m.viewed(), "forum")
 }
 
 // rowID is what a row stands for, whatever its place in the list.
@@ -128,10 +129,14 @@ func (b *listBlock) row(rows []listRow) (listRow, bool) {
 // are as near, or -1 when there is none.
 func nearest(rows []listRow, i int) int {
 	i = max(min(i, len(rows)-1), 0)
-	for d := range len(rows) {
-		for _, at := range []int{i + d, i - d} {
-			if at >= 0 && at < len(rows) && rows[at].Selectable {
-				return at
+	// A global page's row is taken only when there's nothing else: the cursor
+	// left by a row that has gone wants a session.
+	for _, pages := range []bool{false, true} {
+		for d := range len(rows) {
+			for _, at := range []int{i + d, i - d} {
+				if at >= 0 && at < len(rows) && rows[at].Selectable && rows[at].global() == pages {
+					return at
+				}
 			}
 		}
 	}
@@ -139,12 +144,20 @@ func nearest(rows []listRow, i int) int {
 }
 
 // openRow is the place of the open session's row (the forum's, the board's
-// and the notes' too), -1 for none. A harness, forum, board or notes A has
-// asked for that isn't here yet counts as open, so its row is highlighted at once.
+// and the notes' too), or Changes' while its page is in the panel, -1 for none. A
+// harness, forum, board or notes A has asked for that isn't here yet counts
+// as open, so its row is highlighted at once.
 func openRow(m *Model, rows []listRow) int {
+	if m.changesUp() {
+		return slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrChanges })
+	}
 	if project, which, ok := m.fixedComing(); ok {
 		i := slices.IndexFunc(rows, func(r listRow) bool {
-			return fixedRow(r.Kind) == which && m.shell.list.harnessProject(m, r) == project
+			kind := fixedRow(r.Kind)
+			if kind == repoAgentTab {
+				kind = "harness" // it's its project's
+			}
+			return kind == which && m.shell.list.harnessProject(m, r) == project
 		})
 		if i >= 0 {
 			return i
@@ -161,7 +174,7 @@ func openRow(m *Model, rows []listRow) int {
 // else ✳ Project harness, else the first row it can be on.
 func (b *listBlock) home(m *Model, rows []listRow) {
 	i := openRow(m, rows)
-	for _, kind := range []listRowKind{lrSession, lrHarness} {
+	for _, kind := range []listRowKind{lrSession, lrHarness, lrRepoAgent} {
 		if i < 0 {
 			i = slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == kind })
 		}
@@ -257,7 +270,7 @@ func (b *listBlock) Highlighted(m *Model) (tab string, harness bool) {
 	if !ok {
 		return "", false
 	}
-	return r.Tab, r.Kind == lrHarness
+	return r.Tab, r.Kind == lrHarness || r.Kind == lrRepoAgent
 }
 
 // reveal scrolls the cursor's row into view, which the wheel may have
@@ -288,6 +301,12 @@ func (b *listBlock) Hints(m *Model) []Hint {
 	var hints []Hint
 	if r, ok := b.row(rows); ok {
 		act := Hint{Key: "⏎", Label: "open", Action: keys.ListOpen}
+		if r.Kind == lrRepoOffer {
+			act.Label = "add one"
+		}
+		if r.Kind == lrRepoAgent && r.Tab == "" {
+			act.Label = "start"
+		}
 		if r.Kind == lrHeading {
 			act.Label = "fold"
 			if b.folded[foldKey(m, r.Group)] {
@@ -299,7 +318,7 @@ func (b *listBlock) Hints(m *Model) []Hint {
 			hints = append(hints, Hint{Key: "o", Label: "record", Action: keys.Record})
 		}
 		if r.Kind == lrSession && !r.Float {
-			hints = append(hints, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
+			hints = append(hints, peekHint, Hint{Key: "x", Label: "close", Action: keys.CloseTab},
 				Hint{Key: "r", Label: "rename", Action: keys.RenameTab}, Hint{Key: "m", Label: "move", Action: keys.MoveTab})
 		}
 	}
@@ -437,8 +456,18 @@ func (b *listBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	case keys.ListOpen:
 		return true, b.open(m, rows)
 	case keys.ListFold:
-		if ok && r.Kind == lrHeading {
+		switch {
+		case ok && r.Kind == lrHeading:
 			b.fold(m, r.Group)
+		case ok && r.Kind == lrSession:
+			b.reveal(m, rows)
+			var ids []string
+			for _, row := range rows {
+				if row.Kind == lrSession {
+					ids = append(ids, row.Tab)
+				}
+			}
+			return true, m.openPeek(ids, r.Tab)
 		}
 		return true, nil
 	case keys.CloseTab:
@@ -505,14 +534,16 @@ func (b *listBlock) behind(m *Model) bool {
 func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 	r, _ := b.row(rows)
 	switch r.Kind {
+	case lrRepoAgent:
+		return m.landOnRepoAgent(b.harnessProject(m, r))
 	case lrHarness:
 		return m.showFixed(b.harnessProject(m, r), "harness")
 	case lrForum:
-		return m.showFixed(m.project, "forum")
+		return m.showFixed(m.viewed(), "forum")
 	case lrBoard:
-		return m.showFixed(m.project, "board")
+		return m.showFixed(m.viewed(), "board")
 	case lrNotes:
-		return m.showFixed(m.project, "notes")
+		return m.showFixed(m.viewed(), "notes")
 	case lrChanges:
 		return m.openActivity(keys.Changes)
 	case lrSession:
@@ -522,12 +553,17 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 }
 
 // harnessProject is the project harness row r is of, "" for the main one: the
-// window's, or with Everything picked the tab's.
+// window's, or with Everything picked the tab's. The repo's agent's is the
+// repo's home.
 func (b *listBlock) harnessProject(m *Model, r listRow) string {
+	if r.Kind == lrRepoAgent {
+		home, _ := m.homeOf(repoOf(m.projectInfo(m.viewed())))
+		return home.ID
+	}
 	if t, known := m.tabInfo(r.Tab); known {
 		return t.ProjectID
 	}
-	return m.project
+	return m.viewed()
 }
 
 // open is enter on the cursor's row: a heading folds, Global float or Changes opens
@@ -542,10 +578,17 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 	case r.Kind == lrHeading:
 		b.fold(m, r.Group)
 		return nil
+	case r.Kind == lrRepoAgent:
+		return m.goToRepoAgent(b.harnessProject(m, r))
+	case r.Kind == lrRepoOffer:
+		m.makeRepoAgent()
+		return nil
 	case r.Kind == lrHarness:
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
 	case r.Kind == lrChanges:
 		return m.openActivity(keys.Changes)
+	case r.global():
+		return m.openPage(r.Kind)
 	case r.Kind == lrText:
 		return m.OpenScope(GlobalFloat, "")
 	case r.Float:
@@ -600,12 +643,34 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 			b.pressed = rows[i].Tab
 		}
 	}
+	if b.newAt(m, rows[i], len(rows), e.X) {
+		m.askNewTab(protocol.Message{Kind: "shell"})
+		return nil
+	}
 	b.put(rows, i)
 	// Global float, Changes and a float's shell open as floats.
 	if r := rows[i]; r.Kind == lrText || r.Kind == lrChanges || r.Float {
 		m.unpress()
 	}
 	return b.open(m, rows)
+}
+
+// newAt reports whether cell x is on the +new at the right of the SESSIONS
+// heading r.
+func (b *listBlock) newAt(m *Model, r listRow, rows, x int) bool {
+	if r.Kind != lrHeading || !strings.HasSuffix(r.Right, newShellClick) {
+		return false
+	}
+	rect, ok := m.blockRect(BlockList)
+	if !ok {
+		return false
+	}
+	w := rect.W - 2
+	if rows > rect.H-2 {
+		w-- // scrollbar
+	}
+	// The key is part of the button, as it's read with it.
+	return x >= w-ansi.StringWidth(r.Right) && x < w
 }
 
 // Wheel scrolls the list, the cursor staying where it is. It does nothing

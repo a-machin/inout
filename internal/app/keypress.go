@@ -20,18 +20,23 @@ import (
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
 	if m.link != linkUp {
-		if m.link == linkUnreachable && k == "q" {
-			return tea.Quit
+		if m.link == linkUnreachable {
+			mid := m.now().Sub(m.lastTyped.at) < typingPause
+			if m.nowTyping(k); k == "q" && !mid { // else it's a word Ash is in the middle of
+				return tea.Quit
+			}
+			return nil
 		}
+		m.typedOffline(msg)
 		return nil
 	}
-	if !m.opensAnew(k) && m.typingStopped() {
+	if !m.opensAnew(k) && m.typingStopped(msg) {
 		return nil
 	}
-	m.stoppedAt = time.Time{}
-	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	m.notice = ""
-	m.typedAway() // until the key turns out to be typing
+	m.dropStopped()
+	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	m.typedAway()              // until the key turns out to be typing
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
 		// there, except copy mode's keys: copy mode starts where you are. A
@@ -88,6 +93,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if a == keys.SendToTab {
+			if m.dockKeys() {
+				m.sendKeyTo(m.dock.tab, msg) // the strip has the keys
+				return nil
+			}
 			if f := m.shell.float; f != nil && m.openTabFloat() == nil {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
@@ -114,7 +123,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		} else if k == m.keymap.Prefix() {
 			// The prefix and the palette are the window's here too.
 			return m.startPrefix()
-		} else if ok && a == keys.Palette {
+		} else if ok && (a == keys.Palette || a == keys.Help) {
 			return m.do(a)
 		} else if ok && a == keys.GoToNeedsYou {
 			m.dockLeave()
@@ -308,7 +317,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).
-		if rows := barorder.Rows(m.allTabs, m.projects, m.project); n <= len(rows) {
+		if rows := barorder.Rows(m.allTabs, m.projects, m.viewed()); n <= len(rows) {
 			m.goToTab(rows[n-1].Tab)
 		}
 		return nil
@@ -334,6 +343,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.walk(1)
 	case keys.PrevTab:
 		return m.walk(-1)
+	case keys.Overview:
+		return m.togglePage(lrOverview)
+	case keys.CatchUp:
+		return m.togglePage(lrCatchUp)
+	case keys.PrevSession:
+		return m.previousSession()
 	case keys.NextPlace:
 		return m.walkPlaces(1)
 	case keys.PrevPlace:
@@ -426,6 +441,23 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openSearch()
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
+	case keys.SessionDecisions:
+		m.dropFloats()
+		if m.dockRows() > 0 {
+			m.Focus(BlockTerminal)
+		}
+		if !m.dockEnter() && !m.dock.in {
+			m.notice = "No decisions for this session"
+		}
+		return nil
+	case keys.ToggleMotion:
+		return m.toggleMotion()
+	case keys.ToggleTheme:
+		return m.toggleTheme()
+	case keys.ChangeLayout:
+		return m.changeLayout()
+	case keys.Return:
+		return m.goBackFromReview()
 	case keys.Notifications:
 		return m.ToggleScope(GlobalFloat, notesTab)
 	case keys.TabHistory:

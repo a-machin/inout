@@ -112,7 +112,7 @@ func (r *Runner) Tick(ctx context.Context) {
 		waits = "Weekly improvements: run " + l.Current.ID + " is still going, so no new run. Look at " + sessionKey(l.Current.ID) +
 			" in the " + ProjectName + " project: it may be waiting for you. Closing its tab gives up on it, ten minutes later"
 	case improve.Ready:
-		waits = "Weekly improvements: last week's changes are still waiting, so no new run. " + set.Prefix + " i"
+		waits = "Weekly improvements: last week's changes are still waiting, so no new run. " + set.Prefix + " I"
 	}
 	if waits != "" {
 		if slot := Slot(now, set.Improvements); !l.Told.Equal(slot) {
@@ -294,15 +294,15 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 			text = "Weekly improvements: it finished with nothing for you to answer, but InOut couldn't read what it changed"
 		case err != nil:
 			log.Printf("improve: %v", err)
-			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + set.Prefix + " i"
+			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + set.Prefix + " I"
 		case c.changes == 0:
 			text = "Weekly improvements: nothing to change this week"
 		case run.State == improve.Ready:
-			text = fmt.Sprintf("Weekly improvements: %s to review. %s i, or Improvements in the global float (ctrl+|)",
+			text = fmt.Sprintf("Weekly improvements: %s to review. %s I, or Improvements in the global float (ctrl+|)",
 				plural(left(d, run.Verdicts), "change"), set.Prefix)
 		}
 		if err == nil && c.changes > 0 && c.accepted+c.rejected == 0 && run.State == improve.Applied {
-			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + set.Prefix + " i shows them"
+			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + set.Prefix + " I shows them"
 		}
 		if was == improve.Ready {
 			text = "" // the user has just reviewed it

@@ -19,7 +19,7 @@ title = "Improvements"
 space = "improvements.tab"
 
 [[keys]]
-key = "prefix i"
+key = "prefix I"
 command = "improvements.show"
 group = "View"
 label = "improvements"

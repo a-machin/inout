@@ -1,10 +1,10 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ TOP LEVEL ────────────────────────╮╭ Top level › zsh ──────────────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects                 ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ Nothing waiting on you       ││▎1 zsh                             ││                                                                                                                                 │
-╰──────────────────────────────╯│ 2 stage 1 plan                    ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ 3 日本語のメモ                    ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ 4 make test                       ││                                                                                                                                 │
-│▎⌂ Top level                  ││                                   ││                                                                                                                                 │
+│ Nothing waiting on you       ││                                   ││                                                                                                                                 │
+╰──────────────────────────────╯│▎1 zsh                             ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ 2 stage 1 plan                    ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ 3 日本語のメモ                    ││                                                                                                                                 │
+│▎⌂ Top level                  ││ 4 make test                       ││                                                                                                                                 │
 │ No projects yet.             ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │ Tell the harness what you're ││                                   ││                                                                                                                                 │
@@ -21,30 +21,30 @@
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-╭───────────────────────────────────────────────────────────────────────╮                                                                                                                              │
-│ GLOBAL                   SESSION                VIEW                  │                                                                                                                              │
-│ space  main harness      n p  next, previous    b       column 2      │                                                                                                                              │
-│ |      global float      1-9  go to session     arrows  focus a block │                                                                                                                              │
-│ N      notifications     t    new shell         [       copy mode     │                                                                                                                              │
-│ g      what needs me     c    new Claude        z       zoom          │                                                                                                                              │
-│ : /    palette           x    close             i       improvements  │                                                                                                                              │
-│ J K    step projects     r    rename                                  │                                                                                                                              │
-│ o      switch project    X    clear notes                             │                                                                                                                              │
-│ ?      help              m    move to project                         │                                                                                                                              │
-│ ,      settings          < >  move up, down                           │                                                                                                                              │
-│ d      detach            L    reload                                  │                                                                                                                              │
-│ Q      quit              H    closed tabs                             │                                                                                                                              │
-│                          u    reopen closed                           │                                                                                                                              │
-│ PROJECT                  R    record                                  │                                                                                                                              │
-│ S      project harness   Y    timeline                                │                                                                                                                              │
-│ e      notes             P    pins                                    │                                                                                                                              │
-│ f      forum             v    side view                               │                                                                                                                              │
-│ B      board             l    links                                   │                                                                                                                              │
-│ V      changes           E    add a note                              │                                                                                                                              │
-│ \      project float     a    ask a question                          │                                                                                                                              │
-│ O      all notes         A    asks                                    │                                                                                                                              │
-│                                                                       │                                                                                                                              │
-│ ctrl+b again, or a direct key, goes to the program                    │                                                                                                                              │
-╰───────────────────────────────────────────────────────────────────────╯──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────╮                                                                                                                             │
+│ GLOBAL                   SESSION                 VIEW                  │                                                                                                                             │
+│ space  main harness      n p  next, previous     b       column 2      │                                                                                                                             │
+│ |      global float      tab  previous session   arrows  focus a block │                                                                                                                             │
+│ N      notifications     1-9  go to session      [       copy mode     │                                                                                                                             │
+│ w y    overview/recap    t    new shell          z       zoom          │                                                                                                                             │
+│ g G    needs me, back    c    new Claude         I       improvements  │                                                                                                                             │
+│ : /    palette           x    close                                    │                                                                                                                             │
+│ J K    step projects     r    rename                                   │                                                                                                                             │
+│ o      switch project    X    clear notes                              │                                                                                                                             │
+│ ? ,    help, settings    m    move to project                          │                                                                                                                             │
+│ d      detach            < >  move up, down                            │                                                                                                                             │
+│ Q      quit              L    reload                                   │                                                                                                                             │
+│                          H    closed tabs                              │                                                                                                                             │
+│ PROJECT                  u    reopen closed                            │                                                                                                                             │
+│ S      project harness   R    record                                   │                                                                                                                             │
+│ e      notes             Y i  log, decisions                           │                                                                                                                             │
+│ f      forum             P    pins                                     │                                                                                                                             │
+│ B      board             v    side view                                │                                                                                                                             │
+│ V      changes           l    links                                    │                                                                                                                             │
+│ \      project float     E    add a note                               │                                                                                                                             │
+│ O      all notes         a    ask a question                           │                                                                                                                             │
+│                          A    asks                                     │                                                                                                                             │
+│                                                                        │                                                                                                                             │
+│ ctrl+b again, or a direct key, goes to the program                     │                                                                                                                             │
+╰────────────────────────────────────────────────────────────────────────╯─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 prefix › waiting for a key · esc cancel

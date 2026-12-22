@@ -62,9 +62,15 @@ type tabLateMsg struct{}
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
 	m.letFixedGo()
+	viewed := ""
+	if msg.Tab == "" && !msg.FloatShell {
+		viewed, msg.Project = m.viewingTab() // so it opens in the project A is looking at
+		msg.Tab = viewed
+	}
+	from := cmp.Or(viewed, m.focused)
 	m.newSeq++
 	msg.Type, msg.ID = protocol.TypeNew, "new-"+strconv.Itoa(m.newSeq)
-	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.project, from: m.focused, empty: m.nothingOpen(), at: m.now()})
+	m.newAsks = append(m.newAsks, tabAsk{id: msg.ID, kind: msg.Kind, project: m.viewed(), from: from, empty: m.nothingOpen() || msg.Project != "" && !msg.FloatShell, at: m.now()})
 	m.send(msg)
 	m.keysToTab(msg.ID)
 }
@@ -178,7 +184,10 @@ func (m *Model) keepForTab(msg tea.Msg) bool {
 		held += t.n
 	}
 	if held > heldMax {
-		m.notice = "The tab is still starting, so typing past 4 KB was dropped"
+		ask := m.comingAsk()
+		m.tabTyped = slices.DeleteFunc(m.tabTyped, func(t typedForTab) bool { return t.ask == ask })
+		m.tabTyped = append(m.tabTyped, typedForTab{ask: ask, n: heldMax}) // nor any more: part of it is no use
+		m.notice = "The tab" + stillStarting
 		return true
 	}
 	m.tabTyped = append(m.tabTyped, typedForTab{m.comingAsk(), msg, n})

@@ -71,9 +71,37 @@ type Overlay interface {
 	Mouse(m *Model, e BlockMouse) tea.Cmd // a click on it; keys never come
 }
 
+// bottomFloat is the float the others are over, nil when none is open. A
+// page is only ever there.
+func (m *Model) bottomFloat() Float {
+	if len(m.shell.under) > 0 {
+		return m.shell.under[0]
+	}
+	return m.shell.float
+}
+
+// isPage reports whether f is a page rather than a float.
+func isPage(f Float) bool {
+	switch f.(type) {
+	case *changesFloat, *overviewPage, *catchupPage:
+		return true
+	}
+	return false
+}
+
 // OpenFloat closes the open float (and any it was over) and puts f up,
-// remembering the focused block to go back to.
+// remembering the focused block to go back to. A page stays under a float
+// put up while it shows, and only another page takes its place.
 func (m *Model) OpenFloat(f Float) tea.Cmd {
+	bottom := m.bottomFloat()
+	if isPage(bottom) && !isPage(f) {
+		for m.shell.float != bottom {
+			top := m.shell.float
+			m.shell.float = m.popUnder()
+			top.Closed(m)
+		}
+		return m.OpenFloatOver(f)
+	}
 	if m.shell.float == nil {
 		m.rememberFocus()
 	} else {
@@ -196,7 +224,8 @@ func (m *Model) dropFloats() {
 
 // staysUp reports whether the open float stays up when the window moves to
 // another tab or project under it: the palette and help, which are about the
-// whole of InOut, and any float A is in the middle of typing in. Closing it
+// whole of InOut, and any float A is in the middle of typing in, or has a line
+// half typed in, however long ago (midLine). Closing it
 // would send the rest of what they type to that tab. A's own moves end their
 // typing first (focusAsInput), so those always close the float.
 func (m *Model) staysUp() bool {
@@ -206,18 +235,23 @@ func (m *Model) staysUp() bool {
 	case paletteFloat, helpFloat:
 		return true
 	}
-	return m.midTyping()
+	return m.midTyping() || m.midLine() && !m.inputShow // which is A going elsewhere
 }
 
 // movedUnder is the floats' part as the window goes to tab id: they close,
 // but for one that stays up (staysUp), which then closes onto id. The
 // caller's show tells the server.
 func (m *Model) movedUnder(id string) {
+	leaves := false
 	if f := m.openScope(); f != nil && f.leaving == id {
 		m.typedAway() // A asked for this from the float
+		leaves = true
 	}
-	if m.staysUp() {
+	if !leaves && m.staysUp() {
 		m.shell.backTab = id
+		if m.openScope() != nil && id == m.focused && m.isTab(id) {
+			m.notice = m.wentOn() + ", under this"
+		}
 		return
 	}
 	m.leaveFloats()
@@ -354,16 +388,20 @@ func boxed(view string, w, h int) string {
 }
 
 // floatLayers is layers with the open float drawn over them, then the
-// overlays over that. The palette has the float it was opened over drawn under
-// it, so A can see what its actions would act on.
+// overlays over that. The Changes page stays drawn under any float over it, as
+// it's what the session panel holds. The palette has the float it was opened
+// over drawn under it too, so A can see what its actions would act on.
 func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	if f := m.shell.float; f != nil {
-		if n := len(m.shell.under); n > 0 && m.paletteUp() {
-			// Drawn as the open float, which is how it finds its tab's screen.
-			under := m.shell.under
-			m.shell.float, m.shell.under = under[n-1], under[:n-1]
-			layers = m.floatLayer(layers, under[n-1])
-			m.shell.float, m.shell.under = f, under
+		under := m.shell.under
+		for i, u := range under {
+			_, page := u.(*changesFloat)
+			if page || i == len(under)-1 && m.paletteUp() {
+				// Drawn as the open float, which is how it finds its tab's screen.
+				m.shell.float, m.shell.under = u, under[:i]
+				layers = m.floatLayer(layers, u)
+				m.shell.float, m.shell.under = f, under
+			}
 		}
 		layers = m.floatLayer(layers, f)
 	}
@@ -379,9 +417,7 @@ func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // it asks.
 func (m *Model) floatLayer(layers []*lipgloss.Layer, f Float) []*lipgloss.Layer {
 	if f.Dims() {
-		under := lipgloss.NewCanvas(m.w, m.h)
-		under.Compose(lipgloss.NewCompositor(layers...))
-		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(under.Render(), behindDim, m.theme.Muted))}
+		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme.Muted))}
 	}
 	if r := m.slotRect(f); r.W > 0 && r.H > 0 {
 		layers = append(layers, lipgloss.NewLayer(boxed(f.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(1))
@@ -469,6 +505,9 @@ func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 		return true
 	}
 	if fw, ok := m.shell.float.(FloatWheel); ok {
+		if m.onChanges() && !within(m.slotRect(m.shell.float), msg.X, msg.Y) {
+			return false // a page has no say over the columns beside it
+		}
 		if within(m.slotRect(m.shell.float), msg.X, msg.Y) {
 			switch msg.Button {
 			case tea.MouseWheelDown:
@@ -515,6 +554,7 @@ func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 	if m.openTabFloat() != nil {
 		m.toLive()
 		m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
+		m.drafts(tea.PasteMsg{Content: text})
 	}
 	return true, nil
 }
@@ -525,6 +565,9 @@ func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 func (m *Model) floatKey(f Float, msg tea.KeyPressMsg) tea.Cmd {
 	m.nowTyping(msg.String())
 	if took, cmd := f.Key(m, msg); took {
+		if m.shell.float == f {
+			m.drafts(msg)
+		}
 		return cmd
 	}
 	m.typedAway()

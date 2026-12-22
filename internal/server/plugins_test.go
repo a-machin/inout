@@ -1266,7 +1266,7 @@ func TestPopupFirstAnswerWins(t *testing.T) {
 	later := windowOn(t, srv, y)
 
 	id := showPopup(t, srv, "fake", x)
-	want := protocol.Message{Type: protocol.TypePopup, ID: id, Tab: x, Name: "Reset?", Text: "Start\ncounting again", Open: true,
+	want := protocol.Message{Type: protocol.TypePopup, ID: id, Tab: x, Name: "Reset?", Text: "Start\ncounting again", Open: true, Plugin: "fake",
 		Choices: []protocol.Choice{{Key: "y", Label: "Yes"}, {Key: "n", Label: "No !"}}}
 	for _, w := range []*testClient{one, two} {
 		if m := w.next("the popup", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {
@@ -1500,7 +1500,7 @@ id = "fake.add"
 title = "Add selection"
 
 [[keys]]
-key = "prefix w"
+key = "prefix q"
 command = "fake.open"
 label = "notes"
 group = "View"
@@ -1567,7 +1567,7 @@ default = "haiku"
 			{ID: "fake.pick", Title: "Notes picker", List: "fake.picker", Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:   []protocol.PluginKey{{Key: "prefix w", Command: "fake.open", Group: "View", Label: "notes"}},
+		Keys:   []protocol.PluginKey{{Key: "prefix q", Command: "fake.open", Group: "View", Label: "notes"}},
 		Spaces: []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
 		Lists: []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}},
 			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},
@@ -2816,7 +2816,7 @@ func TestTabSendAsksFirst(t *testing.T) {
 		return p.Popup
 	}
 	pop := popupOf(callGranted(t, srv, "fake", typer, "tab/send", map[string]any{"tab": id, "text": "said-yes\x1b[2J", "enter": true}))
-	want := protocol.Message{Type: protocol.TypePopup, ID: pop, Tab: id, Name: "The Fake plugin wants to type here",
+	want := protocol.Message{Type: protocol.TypePopup, ID: pop, Tab: id, Name: "The Fake plugin wants to type here", Plugin: "fake",
 		Text: "said-yes\u241b[2J", Open: true, Typing: true,
 		Choices: []protocol.Choice{{Key: "n", Label: "Don't type it"}, {Key: "y", Label: "Type it, then press Enter"}}}
 	if m := w.next("the popup", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {

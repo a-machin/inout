@@ -1,0 +1,67 @@
+package app
+
+// This file is what the pages share: the overview, Catch me up and the
+// project's changes. Each takes every key but the window's own, and each is a
+// row that next and previous walk through. The overview and Catch me up take
+// the whole window above the bottom bar; Changes takes the session panel.
+
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/keys"
+)
+
+// pageRect is where a full-screen page goes.
+func pageRect(window Rect) Rect { return Rect{W: window.W, H: window.H - 1} }
+
+// pageShowing is the column 2 row of the page that's up.
+func (m *Model) pageShowing() (listRowKind, bool) {
+	if m.onChanges() {
+		return lrChanges, true
+	}
+	switch m.shell.float.(type) {
+	case *overviewPage:
+		return lrOverview, true
+	case *catchupPage:
+		return lrCatchUp, true
+	}
+	return 0, false
+}
+
+// openPage shows the global page of column 2 row kind, in place of any other
+// float; one already up stays.
+func (m *Model) openPage(kind listRowKind) tea.Cmd {
+	if at, ok := m.pageShowing(); ok && at == kind {
+		return nil
+	}
+	switch kind {
+	case lrOverview:
+		return m.openOverview()
+	case lrCatchUp:
+		return m.openCatchUp()
+	}
+	return nil
+}
+
+// togglePage is the page's key: it opens it, and closes it once it shows.
+func (m *Model) togglePage(kind listRowKind) tea.Cmd {
+	if at, ok := m.pageShowing(); ok && at == kind {
+		return m.CloseFloat()
+	}
+	return m.openPage(kind)
+}
+
+// global reports whether the row opens one of the global pages. Moving the
+// cursor onto it opens nothing: enter or a click does.
+func (r listRow) global() bool { return r.Kind == lrOverview || r.Kind == lrCatchUp }
+
+// pageRows are the rows of Everything's lists that open the global pages.
+func pageRows(m *Model) []listRow {
+	if len(m.sessionIDs()) == 0 {
+		return nil
+	}
+	return []listRow{
+		{Kind: lrOverview, Symbol: "▦", Left: "Overview", Right: m.rowKey(keys.Overview), Selectable: true},
+		{Kind: lrCatchUp, Symbol: "◎", Left: "Catch me up", Right: m.rowKey(keys.CatchUp), Selectable: true},
+	}
+}

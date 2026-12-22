@@ -5,10 +5,12 @@ package app
 
 import (
 	"cmp"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -20,7 +22,17 @@ func (f *scopeFloat) Rect(m *Model, window, term Rect) Rect { return FloatFrame(
 func (f *scopeFloat) column(m *Model) Rect {
 	window, _ := m.floatAreas()
 	r := FloatFrame(window)
-	return Rect{X: r.X + 1, Y: r.Y + 1, W: floatColumn(r.W - 2), H: max(r.H-2, 1)}
+	// A blank row parts the tabs from the title.
+	gap := columnGap(r)
+	return Rect{X: r.X + 1, Y: r.Y + 1 + gap, W: floatColumn(r.W - 2), H: max(r.H-2-gap, 1)}
+}
+
+// columnGap is the rows left blank over the tab column of a float at r.
+func columnGap(r Rect) int {
+	if r.H < 8 {
+		return 0
+	}
+	return 1
 }
 
 // Inner is the tab: what's right of the column and its line.
@@ -28,7 +40,7 @@ func (f *scopeFloat) Inner(m *Model) Rect {
 	window, _ := m.floatAreas()
 	r, col := FloatFrame(window), f.column(m)
 	x := col.X + col.W + 1
-	return Rect{X: x, Y: col.Y, W: max(r.X+r.W-1-x, 1), H: col.H}
+	return Rect{X: x, Y: r.Y + 1, W: max(r.X+r.W-1-x, 1), H: max(r.H-2, 1)}
 }
 
 // rows is the tab column's rows: the permanent tabs, then the shells and
@@ -39,7 +51,7 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		r := floatRow{Key: t.Name, N: i + 1, Mark: t.Mark, Title: t.Title, Hint: m.rowKey(t.Key)}
 		if t.Find != nil {
 			if tab, ok := m.tabInfo(t.Find(m, f.project)); ok {
-				if mark, _ := stateRight(tab, m.now()); mark == "●" || mark == "✦" {
+				if mark, _ := stateRight(tab, m.now()); mark == "●" || mark == "✦" || mark == "◆" {
 					r.Mark, r.Waiting = mark, true
 				}
 			}
@@ -61,7 +73,7 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		} else if isOldNotes(t) {
 			r.Mark, r.Title = "✎", t.Name+" (old)"
 		}
-		if mark, _ := stateRight(t, m.now()); mark == "●" || mark == "✦" {
+		if mark, _ := stateRight(t, m.now()); mark == "●" || mark == "✦" || mark == "◆" {
 			r.Mark, r.Waiting = mark, true
 		}
 		rows = append(rows, r)
@@ -83,25 +95,139 @@ func (f *scopeFloat) tabTitle(m *Model) string {
 	return cmp.Or(cleanLine(t.Name), f.coming)
 }
 
-// title is "<project> › Project harness" or "Global › Main harness". With the
-// narrow column, which has no names, a permanent tab's key follows. A harness
-// with a side view has that and its key last. The float is w cells wide.
-func (f *scopeFloat) title(m *Model, w int) string {
+// titlePart is a run of the float's title: a scope's name, which a click
+// opens, or what's between and after them.
+type titlePart struct {
+	text  string
+	other bool       // opens scope
+	scope FloatScope // when other
+}
+
+// title is the float's top edge: both scopes, "Global │ InOut", the open one
+// in the accent with the tab showing after it, "InOut › Notes". At the top
+// level and in an archived project there's only Global. With the narrow
+// column, which has no names, a permanent tab's key follows. A harness with a
+// side view has that and its key. The float is w cells wide.
+func (f *scopeFloat) title(m *Model, w int) []titlePart {
 	t, _ := f.named(m, f.on)
-	of := "Global"
-	if f.scope == ProjectFloat {
-		of = m.projectName(f.project)
+	tab := " › " + f.tabTitle(m)
+	if program, ok := f.programTitle(m); ok {
+		crumb := cleanLine(program.Crumb)
+		if f.scope == GlobalFloat {
+			crumb = strings.TrimPrefix(crumb, "Global › ") // the edge says it
+		}
+		tab = " › " + crumb
+	} else if k := m.rowKey(t.Key); k != "" && f.column(m).W == floatColNarrow {
+		tab += "  " + k
 	}
-	title := of + " › " + f.tabTitle(m)
-	if k := m.rowKey(t.Key); k != "" && f.column(m).W == floatColNarrow {
-		title += "  " + k
+	project := f.project
+	if f.scope == GlobalFloat {
+		if project = m.projectHere(); m.isArchived(project) {
+			project = ""
+		}
 	}
-	if f.on == "harness" && m.sideViewHidden(f.tab) {
-		// Less the corners and the spaces by the title.
-		head, mark := withSideMark(title, cleanWhole(m.sideInfo(f.tab).Title), m.sideKey(), w-4)
-		title = head + " " + mark
+	var parts []titlePart
+	for _, scope := range []FloatScope{GlobalFloat, ProjectFloat} {
+		name := "Global"
+		if scope == ProjectFloat {
+			if project == "" {
+				continue
+			}
+			name = cleanWhole(m.projectName(project))
+		}
+		if len(parts) > 0 {
+			parts = append(parts, titlePart{text: " │ "})
+		}
+		if scope != f.scope {
+			// What waits there is counted beside it.
+			there := &scopeFloat{scope: scope}
+			if scope == ProjectFloat {
+				there.project = project
+			}
+			n := 0
+			for _, r := range there.rows(m) {
+				if r.Waiting {
+					n++
+				}
+			}
+			if n > 0 {
+				name += " ●" + strconv.Itoa(n)
+			}
+			parts = append(parts, titlePart{text: name, other: true, scope: scope})
+			continue
+		}
+		open := scope
+		parts = append(parts, titlePart{text: name, scope: open}, titlePart{text: tab})
 	}
-	return title
+	if f.onHarness() && m.sideViewHidden(f.tab) {
+		// Less the corners, the spaces by the title and the ×.
+		_, mark := withSideMark(partsText(parts), cleanWhole(m.sideInfo(f.tab).Title), m.sideKey(), w-4-closeWidth)
+		parts = append(parts, titlePart{text: " " + mark})
+	}
+	return parts
+}
+
+func partsText(parts []titlePart) string {
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(p.text)
+	}
+	return b.String()
+}
+
+// closeWidth is the cells " × " takes at the right of the top edge.
+const closeWidth = 3
+
+// topEdge is the float's top border, w cells wide.
+func (f *scopeFloat) topEdge(m *Model, w int) string {
+	e := m.theme.Edge
+	line := lipgloss.NewStyle().Foreground(m.theme.Focus)
+	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	open := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true)
+	text := lipgloss.NewStyle().Foreground(m.theme.Text).Bold(true)
+	room := max(w-2-closeWidth, 0)
+	title := " "
+	for _, p := range f.title(m, w) {
+		style := text
+		switch {
+		case p.other || p.text == " │ ":
+			style = muted
+		case strings.HasPrefix(p.text, " "):
+		default:
+			style = open
+		}
+		title += style.Render(p.text)
+	}
+	title = ansi.Truncate(title+" ", room, "…")
+	aside := ""
+	if t, ok := f.programTitle(m); ok {
+		aside = cleanLine(t.Aside)
+	}
+	if aside != "" && ansi.StringWidth(title)+ansi.StringWidth(aside)+3 <= room {
+		aside = " " + aside + " "
+	} else {
+		aside = ""
+	}
+	fill := max(room-ansi.StringWidth(title)-ansi.StringWidth(aside), 0)
+	return line.Render(e.TopLeft) + title + line.Render(strings.Repeat(e.Top, fill)) + muted.Render(aside) +
+		" " + muted.Render("×") + " " + line.Render(e.TopRight)
+}
+
+// topPress is a press on the top edge, x cells along it: on × it closes the
+// float, and on the other scope's name it opens that one.
+func (f *scopeFloat) topPress(m *Model, x, w int) tea.Cmd {
+	if x >= w-1-closeWidth && x < w-1 {
+		return m.CloseFloat()
+	}
+	at := 2 // the corner and the space
+	for _, p := range f.title(m, w) {
+		n := ansi.StringWidth(p.text)
+		if p.other && x >= at && x < at+n && at+n <= w-1-closeWidth {
+			return m.OpenScope(p.scope, "")
+		}
+		at += n
+	}
+	return nil
 }
 
 func (f *scopeFloat) View(m *Model, w, h int) string {
@@ -114,7 +240,7 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 		body = m.startingBody(why+".", in.W, in.H)
 	case f.tab != "" && !m.comesBack(f.tab):
 		body = m.termBody(in.W, in.H)
-	case f.on == "harness":
+	case f.onHarness():
 		body = m.startingBody(harnessStarting, in.W, in.H)
 	case f.coming == newShellTitle:
 		body = m.startingBody(shellStarting, in.W, in.H)
@@ -122,14 +248,18 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 		body = m.startingBody(spaceStarting, in.W, in.H)
 	}
 	line := lipgloss.NewStyle().Foreground(m.theme.Border).Render(m.theme.Edge.Left)
-	for y, row := range m.drawFloatRows(f.rows(m), f.on, f.top, col.W, col.H) {
+	gap := col.Y - in.Y
+	rows := m.drawFloatRows(f.rows(m), f.on, f.top, col.W, col.H)
+	for y := range body {
+		row := strings.Repeat(" ", col.W)
+		if i := y - gap; i >= 0 && i < len(rows) {
+			row = rows[i]
+		}
 		body[y] = row + line + body[y]
 	}
-	title, aside := f.title(m, w), ""
-	if t, ok := f.programTitle(m); ok {
-		title, aside = cleanLine(t.Crumb), cleanLine(t.Aside)
-	}
-	return m.frameBox(title, aside, w, h, strings.Join(body, "\n"), true)
+	out := m.frameBox("", "", w, h, strings.Join(body, "\n"), true)
+	_, rest, _ := strings.Cut(out, "\n")
+	return f.topEdge(m, w) + "\n" + rest
 }
 
 // Mouse is a press on a tab in the column, which shows it, or on + New shell,
@@ -139,6 +269,14 @@ func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	col, in := f.column(m), f.Inner(m)
 	if e.Kind == MousePress {
 		f.esc = false
+	}
+	if e.Kind == MousePress && e.WinY == in.Y-1 {
+		if e.Button != tea.MouseLeft {
+			return nil
+		}
+		window, _ := m.floatAreas()
+		r := FloatFrame(window)
+		return f.topPress(m, e.WinX-r.X, r.W)
 	}
 	if e.Kind == MousePress && e.WinX < in.X {
 		r, ok := floatRowAt(f.rows(m), f.top, e.WinY-col.Y, col.H)
@@ -207,7 +345,7 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 		}
 	}
 	add(keys.NewTab, "new shell")
-	if f.on == "harness" && m.sideInfo(f.tab) != nil {
+	if f.onHarness() && m.sideInfo(f.tab) != nil {
 		add(keys.SideView, "side view")
 	}
 	t, shell := f.shellTab(m, f.on)
