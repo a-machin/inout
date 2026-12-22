@@ -5,8 +5,15 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 )
+
+func askPlugin() *protocol.PluginsInfo {
+	return &protocol.PluginsInfo{Commands: []protocol.PluginCommand{
+		{ID: "notes.ask", Title: "Ask a question", Typed: "✳ Ask Claude", Plugin: "notes", PluginName: "Notes", Builtin: true}}}
+}
 
 var certs = protocol.FoundSession{Closed: "c1", Session: "s1", Name: "Certs for the docs site", ProjectID: "p1", Claude: true,
 	Line: "…so the CloudFront certificate has to be in us-east-1, which is why…"}
@@ -151,4 +158,63 @@ func TestPaletteWithAnOlderServer(t *testing.T) {
 	h := start(t, testSettings(t), 120, 60, threeTabs)
 	h.press("ctrl+alt+p", "x")
 	h.srv.none(t, protocol.TypeFind)
+}
+
+func TestPastingInThePaletteSearches(t *testing.T) {
+	h := withFinds(t)
+	h.srv.take()
+	h.update(tea.PasteMsg{Content: "cloudfront certificate"})
+	if ask := h.finds(certs); ask.Text != "cloudfront certificate" {
+		t.Fatalf("asked %+v", ask)
+	}
+	if indexOfRow(rowsOf(h), "Certs for the docs site") < 0 {
+		t.Fatalf("no row:\n%s", h.plain())
+	}
+}
+
+// The server answers the same ask again once it has read more: what's
+// highlighted by then stays, unless it's only "Ask Claude".
+func TestPaletteSecondAnswerKeepsTheHighlight(t *testing.T) {
+	h := withFinds(t)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: askPlugin()})
+	typeText(h, "certificate")
+	ask := h.finds()
+	on := func() palItem { return h.m.paletteResults()[h.m.palette.sel] }
+	if on().kind != palTyped {
+		t.Fatalf("with nothing found it's on %+v", on())
+	}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: []protocol.FoundSession{certs}})
+	if on().session != "s1" {
+		t.Fatalf("the first row found is picked over Ask Claude: %+v", on())
+	}
+	newer := protocol.FoundSession{Closed: "c2", Session: "s2", Name: "Newer", Line: "certificate"}
+	h.server(protocol.Message{Type: protocol.TypeFind, ID: ask.ID, Found: []protocol.FoundSession{newer, certs}})
+	if on().session != "s1" {
+		t.Fatalf("a second answer moved it to %+v", on())
+	}
+}
+
+// Rows for what was typed before stay on screen until the answer comes, but
+// enter doesn't take one.
+func TestPaletteEnterSkipsRowsOfAnOlderQuery(t *testing.T) {
+	h := withFinds(t)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: askPlugin()})
+	typeText(h, "certificate")
+	h.finds(certs)
+	typeText(h, "s")
+	if indexOfRow(rowsOf(h), "Certs for the docs site") < 0 {
+		t.Fatalf("the rows went before the answer:\n%s", h.plain())
+	}
+	h.press("enter")
+	h.srv.none(t, protocol.TypeReopen)
+
+	h = withFinds(t)
+	h.press("alt+s")
+	h.finds(certs)
+	typeText(h, "x")
+	h.press("enter")
+	h.srv.none(t, protocol.TypeReopen)
+	if !h.m.paletteUp() {
+		t.Fatal("enter closed it with nothing taken")
+	}
 }

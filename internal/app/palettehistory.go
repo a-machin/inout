@@ -34,6 +34,9 @@ type paletteHistory struct {
 	ask     string // that ask's id
 	found   []protocol.FoundSession
 	reading bool // the server hasn't read every conversation yet
+	// answered is the last ask having been: until then found is for the
+	// query before. The server answers again when it has read more.
+	answered bool
 	// moved is A having moved the highlight since they last typed: rows that
 	// come later then leave it where it is.
 	moved bool
@@ -68,10 +71,11 @@ func (m *Model) askHistory() {
 	} else {
 		h.asked = asked
 	}
+	h.answered = false
 	m.askSeq++
 	h.ask = "find-" + strconv.Itoa(m.askSeq)
 	if q == "" && h.only != closedOnly {
-		h.found, h.reading = nil, false // nothing to look for
+		h.found, h.reading, h.answered = nil, false, true // nothing to look for
 		return
 	}
 	m.send(protocol.Message{Type: protocol.TypeFind, ID: h.ask, Text: q, Kind: h.only})
@@ -82,11 +86,43 @@ func (m *Model) historyFound(msg protocol.Message) {
 	if m.palette == nil || msg.ID != m.palette.history.ask {
 		return
 	}
-	h := &m.palette.history
-	h.found, h.reading = msg.Found, msg.Reading
-	if !h.moved {
+	h, repick := &m.palette.history, m.repicks(msg)
+	h.found, h.reading, h.answered = msg.Found, msg.Reading, true
+	if repick {
 		m.palette.sel = m.paletteBest(m.paletteResults())
 	}
+}
+
+// repicks reports whether find's answer msg moves the highlight to the best
+// row: the first answer for what's typed does, unless A has moved it. A later
+// one only does when it's on no more than "Ask Claude", as A may be about to
+// press enter.
+func (m *Model) repicks(msg protocol.Message) bool {
+	h := &m.palette.history
+	if h.moved || msg.ID != h.ask {
+		return false
+	}
+	res := m.paletteResults()
+	sel := m.palette.sel
+	return !h.answered || sel < 0 || sel >= len(res) || res[sel].kind == palTyped
+}
+
+// paletteTyped has the palette follow what's typed in it, now that it has
+// changed.
+func (m *Model) paletteTyped() {
+	m.palette.history.moved = false
+	m.askHistory()
+	m.palette.sel = m.paletteBest(m.paletteResults())
+}
+
+// historyReconnected asks a new server what an open palette asked the last.
+func (m *Model) historyReconnected() {
+	if m.palette == nil {
+		return
+	}
+	m.palette.history.asked, m.palette.history.reading = "", false
+	m.readHistory()
+	m.askHistory()
 }
 
 // paletteFilter puts filter only on, or takes it off.
@@ -120,6 +156,9 @@ func (m *Model) paletteFound() []palItem {
 		}
 		it := palItem{kind: palFound, project: f.ProjectID, tabID: f.Tab, closed: f.Closed, session: f.Session,
 			label: label + " · " + project, right: state, score: historyScore - i}
+		if !m.palette.history.answered {
+			it.stale, it.score = true, -2 // under "Ask Claude", so it's never picked
+		}
 		if f.Line != "" {
 			it.said = "you: "
 			if f.Claude {

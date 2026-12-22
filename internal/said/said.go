@@ -49,7 +49,8 @@ const (
 type state struct {
 	Text  string           `json:"text"`
 	Size  int64            `json:"size"`
-	Next  int              `json:"next"` // the next conversation's number
+	Next  int              `json:"next"`            // the next conversation's number
+	Stale bool             `json:"stale,omitempty"` // the text has something that's nobody's, to rewrite without
 	Convs map[string]place `json:"convs"`
 }
 
@@ -161,14 +162,16 @@ func (x *Index) Update(ctx context.Context, sessions []string) (changed bool, er
 		return changed, err
 	}
 	p := &pace{ctx: ctx, rest: x.rest, since: time.Now()}
+	var unread error // one that can't be read doesn't hold up the rest
 	for _, s := range todo {
-		more, err := x.catchUp(p, f, s)
+		more, rerr, err := x.catchUp(p, f, s)
 		changed = changed || more
 		if err != nil {
 			return changed, err
 		}
+		unread = errors.Join(unread, rerr)
 	}
-	return changed, nil
+	return changed, unread
 }
 
 // transcripts is the transcript of each of sessions that has one.
@@ -205,7 +208,7 @@ func (x *Index) compare(paths map[string]string) (todo []string, gone bool) {
 	for s := range x.st.Convs {
 		if paths[s] == "" {
 			delete(x.st.Convs, s)
-			gone, x.unsaved = true, true
+			x.st.Stale, x.unsaved = true, true
 		}
 	}
 	for s, path := range paths {
@@ -219,7 +222,7 @@ func (x *Index) compare(paths map[string]string) (todo []string, gone bool) {
 			continue
 		case known && at.Path == path && at.Read < info.Size():
 		default: // new, or written again from the start
-			gone = gone || known
+			x.st.Stale = x.st.Stale || known
 			x.st.Convs[s] = place{N: x.st.Next, Path: path}
 			x.st.Next++
 			x.unsaved = true
@@ -227,7 +230,7 @@ func (x *Index) compare(paths map[string]string) (todo []string, gone bool) {
 		todo = append(todo, s)
 	}
 	slices.Sort(todo)
-	return todo, gone
+	return todo, x.st.Stale
 }
 
 // rewrite writes the text again without what's nobody's, in a file of another
@@ -261,7 +264,7 @@ func (x *Index) rewrite() error {
 		return err
 	}
 	x.mu.Lock()
-	x.st.Text, x.st.Size, x.unsaved = name, size, true
+	x.st.Text, x.st.Size, x.st.Stale, x.unsaved = name, size, false, true
 	x.mu.Unlock()
 	return x.save()
 }
@@ -298,8 +301,9 @@ func (x *Index) save() error {
 	return err
 }
 
-// catchUp adds what session's transcript has gained to the text, f.
-func (x *Index) catchUp(p *pace, f *os.File, session string) (changed bool, err error) {
+// catchUp adds what session's transcript has gained to the text, f. unread is
+// why the transcript couldn't be read, and err why Update has to stop.
+func (x *Index) catchUp(p *pace, f *os.File, session string) (changed bool, unread, err error) {
 	x.mu.Lock()
 	at := x.st.Convs[session]
 	x.mu.Unlock()
@@ -318,17 +322,17 @@ func (x *Index) catchUp(p *pace, f *os.File, session string) (changed bool, err 
 		})
 		x.read += n
 		if errors.Is(err, fs.ErrNotExist) {
-			return changed, nil // the next Update forgets it
+			return changed, nil, nil // the next Update forgets it
 		}
 		if err != nil {
-			return changed, err
+			return changed, err, nil
 		}
 		if end == at.Read {
-			return changed, nil // only a line still being written
+			return changed, nil, nil // only a line still being written
 		}
 		if _, err := f.Write(text); err != nil {
 			// What got in is cut off by the next Update.
-			return changed, err
+			return changed, nil, err
 		}
 		at.Read = end
 		x.mu.Lock()
@@ -338,10 +342,10 @@ func (x *Index) catchUp(p *pace, f *os.File, session string) (changed bool, err 
 		x.mu.Unlock()
 		changed = changed || len(text) > 0
 		if err := p.take(); err != nil {
-			return changed, err
+			return changed, nil, err
 		}
 		if !more {
-			return changed, nil
+			return changed, nil, nil
 		}
 	}
 }
@@ -447,7 +451,7 @@ type Query struct {
 
 // Words is text as a query.
 func Words(text string) Query {
-	words := strings.Fields(strings.ToLower(text))
+	words := strings.Fields(lowerText(text))
 	return Query{phrase: strings.Join(words, " "), words: words}
 }
 
@@ -461,7 +465,7 @@ func (q Query) In(about string) bool {
 
 // without is the words that aren't in about.
 func (q Query) without(about string) []string {
-	about = strings.ToLower(about)
+	about = lowerText(about)
 	var out []string
 	for _, w := range q.words {
 		if !strings.Contains(about, w) {
@@ -502,6 +506,18 @@ func (x *Index) Known() map[string]time.Time {
 // project: the newest message with the words as typed, else the newest with
 // every word. A word in about needn't be in the message.
 func (x *Index) Search(q Query, about map[string]string) (map[string]Hit, error) {
+	for range 3 {
+		hits, err := x.search(q, about)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return hits, err
+		}
+		// Written again under another name since it was looked up, or
+		// nothing has been read yet.
+	}
+	return map[string]Hit{}, nil
+}
+
+func (x *Index) search(q Query, about map[string]string) (map[string]Hit, error) {
 	x.mu.Lock()
 	if err := x.loadLocked(); err != nil {
 		x.mu.Unlock()
@@ -572,10 +588,14 @@ func (x *Index) Search(q Query, about map[string]string) (map[string]Hit, error)
 		}
 		hits[w.session] = hit
 	})
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil // nothing read yet
-	}
 	return hits, err
+}
+
+// lowerText is lower for a string.
+func lowerText(text string) string {
+	out := make([]byte, len(text))
+	lower(out, []byte(text))
+	return string(out)
 }
 
 // lower puts text in out with its ASCII letters in lower case, so every byte

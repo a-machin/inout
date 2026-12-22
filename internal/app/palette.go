@@ -86,6 +86,7 @@ type palItem struct {
 	// For a found session: the id its tab had if it's closed, its Claude
 	// conversation, and what was said, on a line of its own ("" for none).
 	closed, session, said string
+	stale                 bool // it was found for an older query
 }
 
 // group is the heading the row is listed under.
@@ -696,7 +697,7 @@ type heldRow struct {
 func (m *Model) paletteHeld(msg tea.Msg) heldRow {
 	switch msg := msg.(type) {
 	case serverMsg:
-		if msg.msg.Type == protocol.TypeFind && m.palette != nil && !m.palette.history.moved {
+		if msg.msg.Type == protocol.TypeFind && m.palette != nil && m.repicks(msg.msg) {
 			return heldRow{} // historyFound picks the best of what came
 		}
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
@@ -818,9 +819,7 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	}
 	if p.input.Value() != before {
-		p.history.moved = false
-		m.askHistory()
-		p.sel = m.paletteBest(m.paletteResults())
+		m.paletteTyped()
 	}
 	return true, nil
 }
@@ -906,6 +905,9 @@ func (m *Model) paletteSection(res []palItem, step int) {
 // the row went.
 func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	sel := m.palette.sel
+	if sel >= 0 && sel < len(res) && res[sel].stale && !m.palette.history.moved {
+		return nil // only there until the server answers for what's typed now
+	}
 	m.CloseFloat()
 	if sel < 0 || sel >= len(res) {
 		return nil

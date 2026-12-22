@@ -11,7 +11,7 @@ This document outlines how the palette finds a session by what was said in it, o
 
 Conversations started in a plain terminal aren't searched, nor are closed shells of the floats, which the record doesn't have.
 
-A session matches when every word typed is in one message, or in its name, title or project. "saas cloudfront" finds a session of the SaaS project that mentions CloudFront. The whole phrase ranks above the words apart, then the newest first. Text needs at least 3 letters typed.
+A session matches when every word typed is in one message, or in its name, title or project. "saas cloudfront" finds a session of the SaaS project that mentions CloudFront. The whole phrase ranks above the words apart, then the newest first. Text needs at least 3 letters typed. Capitals only matter in accented letters.
 
 ## Approaches
 
@@ -38,7 +38,8 @@ A HISTORY group after SESSIONS, two lines a row:
 ```
 
 - Drawing never waits: the window sends the query to the server, and rows arrive in a message. Only the newest query of a window is searched.
-- Rows that arrive don't move the highlight Ash has put somewhere. If the highlight is only on "Ask Claude" because nothing else matched, it moves to the first row found.
+- Rows that arrive don't move the highlight Ash has put somewhere. The first answer for what's typed picks the best row. A later answer, once more has been read, only moves the highlight if it's on "Ask Claude" because nothing else matched.
+- Rows for what was typed before stay until the answer comes, but Enter doesn't take one.
 - `alt+t` shows open tabs only and `alt+s` closed sessions only. Pressing it again shows everything. With nothing typed `alt+s` lists the closed ones, newest first. Both work only while the palette is up, and the bottom bar shows them.
 
 ## Enter

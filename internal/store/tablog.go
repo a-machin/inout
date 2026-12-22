@@ -381,7 +381,8 @@ func (l *TabLog) compactLocked() error {
 		}
 	}
 	for _, e := range l.earlier {
-		if e.At >= oldest {
+		// Never without its tab's own last line, or it would look open.
+		if last := l.last[e.Record.ID]; e.At >= oldest && (!last.gone() || last.At >= oldest) {
 			before = append(before, e)
 		}
 	}

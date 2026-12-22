@@ -78,7 +78,15 @@ func (s *Server) readSaid() {
 	f.mu.Unlock()
 	go func() {
 		defer s.wg.Done()
-		ctx := s.untilClosed()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			select {
+			case <-s.done:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
 		for {
 			f.mu.Lock()
 			if !f.again || ctx.Err() != nil {
@@ -94,7 +102,7 @@ func (s *Server) readSaid() {
 			}
 			f.mu.Lock()
 			first := !f.ready
-			f.ready = true
+			f.ready = f.ready || err == nil
 			f.mu.Unlock()
 			if changed || first {
 				for _, w := range s.windows() {
@@ -112,7 +120,7 @@ func (ts *Tabs) everConversation() []string {
 	for _, e := range ts.record.Conversations() {
 		out = append(out, e.Record.Conversation())
 	}
-	for _, tab := range ts.List() {
+	for _, tab := range ts.Listed() {
 		if c := tab.Record.Conversation(); c != "" && tab.Record.PanelOf == "" {
 			out = append(out, c)
 		}
@@ -130,13 +138,14 @@ func (c *client) find(m protocol.Message) {
 	}
 	c.findMu.Lock()
 	c.findNext, c.findLast = &m, &m
-	if c.findBusy {
+	if c.findBusy || !c.srv.begin() {
 		c.findMu.Unlock()
 		return
 	}
 	c.findBusy = true
 	c.findMu.Unlock()
 	go func() {
+		defer c.srv.wg.Done()
 		for {
 			c.findMu.Lock()
 			ask := c.findNext
@@ -216,7 +225,7 @@ func (s *Server) findSessions(text, kind string) []protocol.FoundSession {
 		all = append(all, c)
 	}
 	open := map[string]bool{}
-	for _, tab := range s.tabs.List() {
+	for _, tab := range s.tabs.Listed() { // with those still to be brought back
 		r := tab.Record
 		if session := r.Conversation(); session != "" && r.PanelOf == "" && !open[session] {
 			open[session] = true
@@ -292,9 +301,6 @@ func (ts *Tabs) ReopenConversation(session, focused string) (Reopened, error) {
 	if tab := ts.inSession(session); tab != nil {
 		return Reopened{Tab: tab, Existing: true}, nil
 	}
-	if ts.comingIn(session) {
-		return Reopened{}, errors.New("that conversation is in a tab that's still to be brought back")
-	}
 	list := ts.record.Conversations()
 	i := slices.IndexFunc(list, func(e store.TabEntry) bool { return e.Record.Conversation() == session })
 	if session == "" || i < 0 {
@@ -309,6 +315,13 @@ func (ts *Tabs) ReopenConversation(session, focused string) (Reopened, error) {
 		return Reopened{}, errReopening
 	}
 	defer ts.release(claim)
+	// Once it's claimed, as another window may just have opened it.
+	if tab := ts.inSession(session); tab != nil {
+		return Reopened{Tab: tab, Existing: true}, nil
+	}
+	if ts.comingIn(session) {
+		return Reopened{}, errors.New("that conversation is in a tab that's still to be brought back")
+	}
 	was := e.Record
 	rec := store.TabRecord{
 		Name: was.Name, Renamed: was.Renamed, Kind: "claude", ClaudeSession: session, Cwd: was.Cwd, Repo: was.Repo,

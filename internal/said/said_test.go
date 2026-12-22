@@ -228,3 +228,19 @@ func TestStopsWhenAsked(t *testing.T) {
 		t.Fatal("it carries on the next time")
 	}
 }
+
+// One transcript that can't be read doesn't keep the rest from being read.
+func TestCarriesOnPastOneItCantRead(t *testing.T) {
+	f := newFixture(t)
+	f.add("s1", user(start, "one thing"))
+	f.add("s2", user(start, "two things"))
+	if err := os.Chmod(f.path("s1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.x.Update(context.Background(), []string{"s1", "s2"}); err == nil {
+		t.Error("it says nothing of the one it can't read")
+	}
+	if _, ok := f.find("two things", "", "s2"); !ok {
+		t.Error("the one after it isn't read")
+	}
+}
