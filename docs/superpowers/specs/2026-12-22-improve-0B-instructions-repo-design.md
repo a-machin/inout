@@ -53,6 +53,7 @@ This goes by name, not content. A token pasted into `~/.claude/settings.json` is
 
 A diff is always base to the tip of the run branch, with every option that affects numbering fixed. Ash can ask the session to change something mid-review, so numbers can move. Two things cover that:
 - each change has an `id` made from its content and where it starts in the original file. A verdict carries it, so it follows the change to a new number.
+- each verdict also keeps the change's edits (`parts`: the lines they are on in the file as the run found it, and what those become). Git makes edits within a few lines of each other one change, so a later edit by the session can join one already answered and come back with no answer. If the answered one was rejected, the joined change has `rejectedBefore` and `--all` and `--file` leave it out: only its number takes it. If it was accepted, `apply` writes what the joined change adds to it.
 - `apply --head <commit>` refuses if the branch has moved since the diff was read.
 
 A change with no lines to show (a binary or empty file, or a file's permissions) is a numbered change with `"whole": true`. A file whose text and permissions both change has one for each.

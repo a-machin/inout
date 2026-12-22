@@ -39,6 +39,8 @@ type DiffFile struct {
 	Hunks      []Hunk `json:"hunks"`
 
 	was, now entry // before and after; the zero entry is no file
+
+	accepted []improve.Part // accepted in changes that aren't in Hunks any more
 }
 
 // Hunk is one change that can be accepted or rejected.
@@ -51,6 +53,9 @@ type Hunk struct {
 	// a file's permissions. Its Header says what it is and it has no Text.
 	Whole   bool   `json:"whole,omitempty"`
 	Verdict string `json:"verdict,omitempty"`
+	// RejectedBefore marks a change with no verdict on lines where the user
+	// rejected one before.
+	RejectedBefore bool `json:"rejectedBefore,omitempty"`
 
 	kind kind
 	raw  []byte // the hunk's part of the patch, when it is lines
@@ -262,6 +267,7 @@ func (d *Diff) judge(verdicts []improve.Verdict) {
 			h.Verdict = v.Verdict
 		}
 	}
+	d.judgeParts(verdicts)
 }
 
 // verdictOn is the change v is about: by its id when it has one, else by its

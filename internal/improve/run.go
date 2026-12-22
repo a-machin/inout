@@ -61,6 +61,18 @@ type Verdict struct {
 	// ID is the change's own id, made from its content, so the verdict stays
 	// with it when a later commit on the branch renumbers the file's changes.
 	ID string `json:"id,omitempty"`
+	// Parts are the change's edits, by the lines they are on in the file as
+	// the run found it, so they are known again when a later commit makes the
+	// change part of another. A run.json from before them has none.
+	Parts []Part `json:"parts,omitempty"`
+}
+
+// Part is one edit in a change: Count lines from line From become Text. With
+// Count 0, Text is added below line From.
+type Part struct {
+	From  int    `json:"from"`
+	Count int    `json:"count"`
+	Text  string `json:"text,omitempty"`
 }
 
 var idPattern = regexp.MustCompile(`^\d{4}-W\d{2}(-\d+)?$`)

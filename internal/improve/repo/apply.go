@@ -62,6 +62,7 @@ const (
 	justChanged  = "the file changed on disk just now"
 	behindLink   = "it is in a folder that is a symlink"
 	alreadyIn    = "it was accepted before"
+	rejectedHere = "you rejected a change to these lines before, so it has to be accepted by its number"
 )
 
 // Apply writes the changes c accepts to the real files and commits them as
@@ -186,6 +187,8 @@ func (d *Diff) choose(c Choice, a *Applied) (map[string][]int, error) {
 				a.Skipped = append(a.Skipped, SkippedPick{p, f.Blocked})
 			case h.Verdict == improve.Accepted:
 				a.Skipped = append(a.Skipped, SkippedPick{p, alreadyIn})
+			case h.RejectedBefore && !named:
+				a.Skipped = append(a.Skipped, SkippedPick{p, rejectedHere})
 			default:
 				accept[f.Path] = append(accept[f.Path], h.Hunk)
 			}
@@ -219,18 +222,22 @@ func (d *Diff) total() int {
 }
 
 // verdicts is every verdict on d's changes, by their numbers now, after the
-// old ones on changes the branch no longer proposes.
+// old ones on changes the branch no longer proposes, less what has been
+// accepted since.
 func (d *Diff) verdicts(old []improve.Verdict) []improve.Verdict {
 	var out []improve.Verdict
 	for _, v := range old {
-		if d.verdictOn(v) == nil {
+		if d.verdictOn(v) != nil {
+			continue
+		}
+		if v, left := d.answeredSince(v); left {
 			out = append(out, v)
 		}
 	}
 	for _, f := range d.Files {
 		for _, h := range f.Hunks {
 			if h.Verdict != "" {
-				out = append(out, improve.Verdict{Path: f.Path, Hunk: h.Hunk, Verdict: h.Verdict, ID: h.ID})
+				out = append(out, improve.Verdict{Path: f.Path, Hunk: h.Hunk, Verdict: h.Verdict, ID: h.ID, Parts: h.parts()})
 			}
 		}
 	}
@@ -349,7 +356,7 @@ func (r *Repo) merge(ctx context.Context, f DiffFile, accept []int, now entry) (
 	want = &file{now.mode, data}
 	if f.Status != "modified" {
 		// Made or removed as one, and only if nobody has touched it since.
-		if now != f.was {
+		if now != f.was && !f.addsTo(data) {
 			return nil, nil, nil
 		}
 		if f.now == (entry{}) {
@@ -389,6 +396,12 @@ func (r *Repo) merge(ctx context.Context, f DiffFile, accept []int, now entry) (
 			from, count := h.was()
 			at, ok := place(from, count, since)
 			before, after := h.sides()
+			if in, fits := f.acceptedIn(h); !fits {
+				continue
+			} else if len(in) > 0 {
+				at, ok = placeOver(from, count, since, in)
+				before = withParts(before, from, in)
+			}
 			if !ok || at+len(before) > len(lines) || !slices.Equal(lines[at:at+len(before)], before) {
 				continue
 			}
@@ -403,6 +416,16 @@ func (r *Repo) merge(ctx context.Context, f DiffFile, accept []int, now entry) (
 	want.data = []byte(strings.Join(lines, ""))
 	slices.Sort(fits)
 	return want, fits, nil
+}
+
+// addsTo is whether f is a new file that was accepted before as data, and the
+// run has only added to it since.
+func (f DiffFile) addsTo(data []byte) bool {
+	if f.Status != "added" || len(f.Hunks) != 1 {
+		return false
+	}
+	in, ok := f.acceptedIn(f.Hunks[0])
+	return ok && len(in) == 1 && in[0].Text == string(data)
 }
 
 // splitLines cuts data into lines, each with its line ending.

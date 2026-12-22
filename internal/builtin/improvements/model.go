@@ -417,26 +417,42 @@ func (m *Model) mark(v string) {
 	m.moveTo(m.cur + 1)
 }
 
-// markFile marks what's left of the file under the cursor v.
+// markFile marks what's left of the file under the cursor v. Accepting leaves
+// out what is on lines where the user rejected a change before.
 func (m *Model) markFile(v string) {
-	n := 0
+	n, before := 0, 0
 	for _, c := range m.list {
-		if c.file == m.list[m.cur].file && m.left(c) {
+		switch {
+		case c.file != m.list[m.cur].file || !m.left(c):
+		case v == accepted && c.hunk.RejectedBefore:
+			before++
+		default:
 			m.marks[c.key] = v
 			n++
 		}
 	}
 	m.doc = nil
-	if n == 0 {
+	m.sayBefore(before)
+	if n+before == 0 {
 		m.status = "Nothing left to mark in this file."
 	}
 }
 
+// sayBefore says n changes were left out for a change rejected before.
+func (m *Model) sayBefore(n int) {
+	switch {
+	case n == 1:
+		m.say("1 change is to lines where you rejected one before, so it's left for you to mark.")
+	case n > 1:
+		m.say(fmt.Sprintf("%d changes are to lines where you rejected one before, so they're left for you to mark.", n))
+	}
+}
+
 // markAll marks everything left to accept, but for the files that need a
-// closer look and those whose content can't be shown: they are marked one by
-// one.
+// closer look, content that can't be shown, and lines where the user rejected
+// a change before: they are marked one by one.
 func (m *Model) markAll() {
-	n, look, unseen := 0, 0, 0
+	n, look, unseen, before := 0, 0, 0, 0
 	for _, c := range m.list {
 		switch {
 		case !m.left(c):
@@ -444,6 +460,8 @@ func (m *Model) markAll() {
 			look++
 		case c.hunk.unseen():
 			unseen++
+		case c.hunk.RejectedBefore:
+			before++
 		default:
 			m.marks[c.key] = accepted
 			n++
@@ -462,7 +480,8 @@ func (m *Model) markAll() {
 	case unseen > 1:
 		m.say(fmt.Sprintf("%d changes can't be shown here, so they're left for you to mark.", unseen))
 	}
-	if n+look+unseen == 0 {
+	m.sayBefore(before)
+	if n+look+unseen+before == 0 {
 		m.say("Nothing left to mark.")
 	}
 }

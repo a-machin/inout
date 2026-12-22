@@ -187,8 +187,8 @@ func printJSON(stdout io.Writer, v any) int {
 const applyExitMoved = 3
 
 var improveApplyFlags = []flagDoc{
-	{"--all", "", "Accept every change that has no verdict yet"},
-	{"--file", "<path>", "Accept every change to this file that has no verdict yet"},
+	{"--all", "", "Accept every change that has no verdict yet, except on lines where you rejected one before"},
+	{"--file", "<path>", "The same, for this file only"},
 	{"--hunks", "<path>:<n>,...", "Accept these changes, numbered as in the diff"},
 	{"--reject", "<path>:<n>,...", "Turn these changes down"},
 	{"--head", "<commit>", "Do nothing if the run has moved on from this commit"},

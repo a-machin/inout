@@ -69,13 +69,13 @@ func Ready(ctx context.Context, id string, now time.Time) (int, error) {
 	return n, err
 }
 
-// left is how many of d's changes are still to be answered, going by
-// verdicts. One that can't be applied has no answer to give, as in repo.
+// left is how many of d's changes are still to be answered, going by d and by
+// verdicts, which can be newer. One that can't be applied has no answer to give, as in repo.
 func left(d repo.Diff, verdicts []improve.Verdict) int {
 	n := 0
 	for _, f := range d.Files {
 		for _, h := range f.Hunks {
-			if f.Blocked == "" && !slices.ContainsFunc(verdicts, func(v improve.Verdict) bool { return v.Path == f.Path && v.ID == h.ID }) {
+			if f.Blocked == "" && h.Verdict == "" && !slices.ContainsFunc(verdicts, func(v improve.Verdict) bool { return v.Path == f.Path && v.ID == h.ID }) {
 				n++
 			}
 		}

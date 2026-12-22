@@ -62,14 +62,16 @@ type File struct {
 
 // Hunk is one change. ID is made from its content, so it stays the same when
 // its number moves. Whole is a change git can't split into lines: Header
-// describes it and Text is empty.
+// describes it and Text is empty. RejectedBefore is one with no verdict on
+// lines where the user rejected a change before.
 type Hunk struct {
-	Hunk    int    `json:"hunk"`
-	ID      string `json:"id"`
-	Header  string `json:"header"`
-	Text    string `json:"text"`
-	Whole   bool   `json:"whole,omitempty"`
-	Verdict string `json:"verdict,omitempty"`
+	Hunk           int    `json:"hunk"`
+	ID             string `json:"id"`
+	Header         string `json:"header"`
+	Text           string `json:"text"`
+	Whole          bool   `json:"whole,omitempty"`
+	Verdict        string `json:"verdict,omitempty"`
+	RejectedBefore bool   `json:"rejectedBefore,omitempty"`
 }
 
 // unseen says the change is to content that isn't lines, so it can't be shown.

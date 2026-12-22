@@ -90,6 +90,11 @@ func (m *Model) layout() *doc {
 					under(l, red)
 				}
 			}
+			if c.hunk.RejectedBefore {
+				for _, l := range wrap("You rejected a change to these lines before.", wide) {
+					under(l, red)
+				}
+			}
 			if why := m.review.Why[c.ref()]; why != "" {
 				for _, l := range wrap(why, wide) {
 					under(l, muted)

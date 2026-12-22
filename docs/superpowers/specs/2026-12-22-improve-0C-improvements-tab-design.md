@@ -42,7 +42,7 @@ A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory a
 | page up / page down, wheel | scroll without moving the cursor |
 | `a` / `r` | mark this change to accept or reject, and move to the next. The same key again takes the mark off |
 | `A` / `R` | the same for the rest of the file |
-| `E` | mark everything left to accept, except `~/.claude/settings.json` |
+| `E` | mark everything left to accept, except `~/.claude/settings.json` and changes to lines where Ash rejected one before (`A` leaves those out too, and they say so under their header) |
 | enter | asks, then applies every mark in one go |
 | `s` | go to the session |
 | esc | cancels the question, else closes the float |
