@@ -47,4 +47,4 @@
 │                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-⏎ go · j/k move · esc close · ^t new shell · ^⇧n next tab · ^⇧p previous · ^b prefix · ^⌥p palette · ^⇧? help · ^| close  ● 2 waiting ^⇧g next
+⏎ go · j/k move · esc close · ^t new shell · ^⇧n next tab · ^⇧p previous · ^b prefix · ^⌥p palette · ^⇧? help · ^| close                                                            ● 2 waiting ^⇧g next

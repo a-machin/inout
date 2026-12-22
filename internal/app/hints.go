@@ -50,8 +50,7 @@ func (m *Model) ownBarHints() []Hint {
 		return append(program, m.spaceHints(f)...)
 	}
 	if len(program) > 0 {
-		// In the strip nearly every key is the program's, the prefix too.
-		if !m.set.KeyHints || m.shell.float == nil && m.dockKeys() {
+		if !m.set.KeyHints {
 			return program
 		}
 		if f := m.shell.float; f != nil {

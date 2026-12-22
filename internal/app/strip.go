@@ -212,6 +212,7 @@ func (m *Model) barCounts(room int) barCount {
 		out.add(count, barSpan{jump: true})
 	}
 	out.add(decisions, barSpan{cmd: command})
+	out.atRight = out.text != ""
 	return out
 }
 
@@ -351,6 +352,10 @@ func (m *Model) barRow() (string, []barSpan) {
 		pw := ansi.StringWidth(counts.text)
 		at(w - pw)
 		label, room = counts.text, room-pw-2
+		if aw := ansi.StringWidth(appLabel) + 2; !sh.Columns() && aw <= room && !cut {
+			label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel) + "  " + label
+			room -= aw
+		}
 	} else if !sh.Columns() && ansi.StringWidth(appLabel) <= room && !cut {
 		label = lipgloss.NewStyle().Foreground(m.theme.Muted).Render(appLabel)
 		room -= ansi.StringWidth(appLabel) + 2

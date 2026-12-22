@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/layout"
 )
 
@@ -242,7 +243,8 @@ func (m *Model) focusList() {
 }
 
 // decisionsWaiting is the bottom bar's count of the decisions that wait on
-// A, with the key to them; with none, the strip's key is named all the same.
+// A in what the key opens (this session's strip, or with no strip every
+// session), with that key; with none, the strip's key is named all the same.
 // command is what a click on it runs.
 func (m *Model) decisionsWaiting(keyStyle lipgloss.Style, withKey bool) (text, command string) {
 	strip, hasStrip := m.stripCommand()
@@ -256,7 +258,15 @@ func (m *Model) decisionsWaiting(keyStyle lipgloss.Style, withKey bool) (text, c
 			key = keyStyle.Render(m.shortKeys(k))
 		}
 	}
-	if _, _, _, n := m.everythingCounts(); n > 0 {
+	_, _, _, n := m.everythingCounts()
+	if hasStrip {
+		// The key opens this session's strip, so the count is its own.
+		n = 0
+		if t, ok := m.tabInfo(m.Selection().Tab); ok {
+			n = decisionCount(m, []protocol.TabInfo{t})
+		}
+	}
+	if n > 0 {
 		text = lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("◆ " + strconv.Itoa(n))
 		if key != "" {
 			text += " " + key

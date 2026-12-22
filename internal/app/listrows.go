@@ -527,8 +527,12 @@ func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	// Each plugin with attention on the tab adds its own mark, after the
 	// state: a tab with the agent's flag and a blocked decision shows ✦◆.
 	if marks := pluginMarks(t); marks != "" {
-		if symbol != "●" {
+		switch {
+		case symbol == "●":
+		case t.Look != "":
 			symbol = "✦"
+		default:
+			symbol = "◆"
 		}
 		if right == "✓" { // blocked is not finished
 			right = ""

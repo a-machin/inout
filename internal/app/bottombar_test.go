@@ -101,8 +101,8 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 	if !strings.HasPrefix(got, "^b prefix · ^⌥p palette · ^⇧? help") {
 		t.Errorf("the hints don't lead the bar: %q", got)
 	}
-	if !strings.HasSuffix(got, "4 turns · rain 3pm") {
-		t.Errorf("the plugin badges aren't at the bar's right: %q", got)
+	if !strings.Contains(got, "4 turns · rain 3pm  ● 1 waiting") {
+		t.Errorf("the plugin badges aren't at the bar's right, before the counts: %q", got)
 	}
 	if strings.Contains(got, "◆3") {
 		t.Errorf("the decisions plugin's topbar text is in the bar: %q", got)
@@ -119,22 +119,23 @@ func TestBarShowsPluginBadgesNotDecisionsTopbar(t *testing.T) {
 	// The notice and its two spaces, the hints, two spaces, then 10 columns
 	// for the badges: rain 3pm fits, 4 turns · rain 3pm doesn't.
 	count := "● 1 waiting ^⇧g next  ◆ 3"
+	const before = "  ● 1 waiting"
 	room := 200 - ansi.StringWidth(hints) - 2 - 2 - 2 - ansi.StringWidth(count)
 	h.m.notice = strings.Repeat("n", room-10)
 	got = shellBarText(h)
 	if !strings.Contains(got, "^b prefix · ^⌥p palette · ^⇧? help") {
 		t.Errorf("the hints lost their room to the badges: %q", got)
 	}
-	if !strings.HasSuffix(got, "rain 3pm") || strings.Contains(got, "4 turns") {
+	if !strings.Contains(got, "rain 3pm"+before) || strings.Contains(got, "4 turns") {
 		t.Errorf("the badges weren't cut from the left: %q", got)
 	}
 	if w := ansi.StringWidth(got); w != 200 {
 		t.Errorf("the bar is %d wide, want 200", w)
 	}
-	// Five columns: the last badge loses its left end.
+	// Five columns: the last badge goes whole, and InOut's counts stay.
 	h.m.notice = strings.Repeat("n", room-5)
-	if got := shellBarText(h); !strings.HasSuffix(got, "  … 3pm") {
-		t.Errorf("the last badge wasn't cut from its left: %q", got)
+	if got := shellBarText(h); strings.Contains(got, "3pm") || strings.Contains(got, "…") || !strings.Contains(got, count) {
+		t.Errorf("a plugin's text was cut, or the counts went: %q", got)
 	}
 }
 

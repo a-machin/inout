@@ -216,6 +216,9 @@ func (m *Model) waitingSessions() []waitingSession {
 				s.since = at
 			}
 		}
+		if s.glyph == "✦" && decisionBlocked(s.tab) && s.tab.Look == "" {
+			s.glyph = "◆"
+		}
 		out = append(out, s)
 	}
 	return out

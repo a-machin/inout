@@ -88,6 +88,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		if a == keys.SendToTab {
+			if m.dockKeys() {
+				m.sendKeyTo(m.dock.tab, msg) // the strip has the keys
+				return nil
+			}
 			if f := m.shell.float; f != nil && m.openTabFloat() == nil {
 				_, cmd := f.Key(m, msg) // a float's own: never the terminal under it
 				return cmd
@@ -114,7 +118,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		} else if k == m.keymap.Prefix() {
 			// The prefix and the palette are the window's here too.
 			return m.startPrefix()
-		} else if ok && a == keys.Palette {
+		} else if ok && (a == keys.Palette || a == keys.Help) {
 			return m.do(a)
 		} else if ok && a == keys.GoToNeedsYou {
 			m.dockLeave()

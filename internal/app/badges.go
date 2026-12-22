@@ -80,9 +80,8 @@ func (m *Model) barBadges() []barBadge {
 }
 
 // badgesFitting is the bar's badges that fit in w columns joined with
-// " · ", and those badges as drawn: when they don't all fit, badges go
-// from the left, so the rightmost stay, and a last badge too wide on its
-// own loses its left end to "…".
+// " · ", and those badges as drawn: when they don't all fit, whole badges go
+// from the left, so the rightmost stay. A plugin's text is never cut.
 func (m *Model) badgesFitting(w int) (string, []barBadge) {
 	if w <= 0 {
 		return "", nil
@@ -94,16 +93,8 @@ func (m *Model) badgesFitting(w int) (string, []barBadge) {
 		for i, b := range badges {
 			texts[i] = b.text
 		}
-		s := strings.Join(texts, sep)
-		if sw := ansi.StringWidth(s); sw <= w {
+		if s := strings.Join(texts, sep); ansi.StringWidth(s) <= w {
 			return s, badges
-		} else if len(badges) == 1 {
-			if w < 2 {
-				return "", nil
-			}
-			b := badges[0]
-			b.text = ansi.TruncateLeft(s, sw-w+1, "…")
-			return b.text, []barBadge{b}
 		}
 		badges = badges[1:]
 	}

@@ -357,6 +357,17 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 		}
 	}
 	order := m.waitingOrder()
+	// A blocked decision the bar names is where the key goes, from any tab.
+	// With more than one, from one of them it's the next, so all are reached.
+	var blocked []string
+	for _, id := range order {
+		if t, ok := m.tabInfo(id); ok && id != here && decisionBlocked(t) {
+			blocked = append(blocked, id)
+		}
+	}
+	if t, ok := m.tabInfo(here); len(blocked) == 1 || len(blocked) > 1 && !(ok && decisionBlocked(t)) {
+		return m.goToWaitingTab(blocked[0])
+	}
 	at := slices.Index(order, here) // -1 starts from the first
 	for i := range order {
 		if id := order[(at+1+i)%len(order)]; id != here {
