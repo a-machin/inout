@@ -392,7 +392,8 @@ func (s *seeder) project(p demoProject) (string, error) {
 		Project string `json:"project"`
 		Tab     string `json:"tab"`
 	}
-	args := map[string]string{"name": p.Name, "ticket": p.Ticket, "shape": p.Shape, "role": role, "prompt": p.Main, "cwd": cwd}
+	// new, as two of the example's projects share a ticket.
+	args := map[string]any{"name": p.Name, "ticket": p.Ticket, "shape": p.Shape, "role": role, "prompt": p.Main, "cwd": cwd, "new": true}
 	if err := call("project-create", s.harness, args, &made); err != nil {
 		return "", fmt.Errorf("%s: %w", p.Name, err)
 	}
