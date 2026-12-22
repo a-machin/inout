@@ -58,8 +58,10 @@ func (p patch) lines(m *Model, w int, split bool) []string {
 	if !split {
 		add := func(sign string, lines []string, style lipgloss.Style) {
 			for _, l := range lines {
+				sign := sign // on the first row of a line that wraps
 				for _, part := range wrap(l, w-4) {
 					out = append(out, "  "+filled(sign+part, w-2, style))
+					sign = "  "
 				}
 			}
 		}

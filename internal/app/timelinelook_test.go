@@ -30,7 +30,7 @@ func TestPatchLinesAreFilled(t *testing.T) {
 func TestTimelineTrack(t *testing.T) {
 	f := &activityFloat{matches: make([]activityRow, 9)}
 	const w = 48 // forty cells of track, from column 4
-	for x, want := range map[int]int{4: 0, 43: 8, 24: 4, 1: -1, 3: -1, 45: 1, 47: -1} {
+	for x, want := range map[int]int{4: 8, 43: 0, 23: 4, 1: -1, 3: -1, 2: 1, 45: 0, 47: -1} {
 		if got := f.trackAt(x, w); got != want {
 			t.Errorf("column %d: %d, want %d", x, got, want)
 		}
@@ -51,5 +51,14 @@ func TestTimelineTrack(t *testing.T) {
 		if at := columnOf(ansi.Strip(f.track(h.m, w)), "●") + 1; at != x {
 			t.Errorf("a click at %d puts the mark at %d", x, at)
 		}
+	}
+}
+
+// A line that wraps has its sign once, so it doesn't read as two.
+func TestAWrappedPatchLineHasOneSign(t *testing.T) {
+	h := topWindow(t, 160, 44)
+	lines := patchOf("", strings.Repeat("a long line ", 12)).lines(h.m, 60, false)
+	if all := ansi.Strip(strings.Join(lines, "\n")); len(lines) < 3 || strings.Count(all, "+") != 1 {
+		t.Errorf("%d lines:\n%s", len(lines), all)
 	}
 }
