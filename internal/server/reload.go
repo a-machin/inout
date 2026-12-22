@@ -16,9 +16,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 )
@@ -206,9 +208,15 @@ func (ts *Tabs) restart(e *entry, tm *term.Term, program int, next func(store.Ta
 		return "", errors.New("the tab was used meanwhile")
 	}
 	e.restart, e.hungUp = p, true
-	e.tab.Record.Replacing = true
+	switch r := &e.tab.Record; {
+	case r.Role == roles.Harness: // a new one is opened, not this resumed
+	case claudeState(*r) == claude.Done && (r.Asleep || p.rec.Asleep):
+		r.Replacing = store.ReplacingDone
+	default:
+		r.Replacing = store.ReplacingAny
+	}
 	ts.mu.Unlock()
-	ts.markDirty()
+	ts.save() // before it ends, so a server that dies now leaves word of it
 	tm.Close()
 	killAfter := restartKillAfter
 	go func() {
@@ -291,10 +299,10 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	errClosed := errors.New("the tab was closed while it was being restarted")
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	if e != nil && e.restart == nil && e.tab.Record.Replacing {
+	if e != nil && e.restart == nil && e.tab.Record.Replacing != "" {
 		// The server that hung it up stopped before it exited.
 		e.hungUp = true
-		e.restart = &pendingRestart{exited: make(chan struct{}), done: make(chan error, 1), rec: restartRecord(cloneRecord(e.tab.Record))}
+		e.restart = &pendingRestart{exited: make(chan struct{}), done: make(chan error, 1), rec: replaced(cloneRecord(e.tab.Record), restartRecord)}
 	}
 	if e == nil || e.restart == nil || e.restart.taken {
 		ts.mu.Unlock()
@@ -337,7 +345,11 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	case "notes":
 		rec = asNotes(rec)
 	}
-	tm, err := ts.launch(rec, "reload")
+	how := "reload"
+	if rec.Waking {
+		how = "wake"
+	}
+	tm, err := ts.launch(rec, how)
 	if err != nil {
 		log.Printf("server: tab %s couldn't be started again after a reload: %v", id, err)
 		ts.mu.Lock()
@@ -368,6 +380,25 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	e.endRestartLocked(nil)
 	ts.mu.Unlock()
 	return tm, true
+}
+
+// replaced is next's record for rec, whose program an earlier server ended to
+// start it again. A Claude that was done is done still, and waking, so a
+// post that came meanwhile is typed into it.
+func replaced(rec store.TabRecord, next func(store.TabRecord) store.TabRecord) store.TabRecord {
+	was := rec.Replacing
+	rec = next(rec)
+	rec.Replacing = ""
+	if was != store.ReplacingDone || rec.Kind != "claude" || rec.Asleep {
+		return rec
+	}
+	c := claude.Session{ID: rec.ClaudeSession}
+	if rec.Claude != nil {
+		c = *rec.Claude
+	}
+	c.State = claude.Done
+	rec.Claude, rec.Waking = &c, true
+	return rec
 }
 
 // withRole is rec resuming its Claude session as its role again, for a tab
@@ -408,7 +439,7 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 	case rec.Resume != "":
 		session = rec.Resume
 	}
-	rec.Resume, rec.Asleep, rec.Waking, rec.Replacing = "", false, false, false
+	rec.Resume, rec.Asleep, rec.Waking, rec.Replacing = "", false, false, ""
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session

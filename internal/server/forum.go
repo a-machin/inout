@@ -219,7 +219,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
-		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) || s.asksHowToResume(r.ID) {
+		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
 			release()
 			return
 		}
@@ -314,9 +314,9 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 	if e.Name == "UserPromptSubmit" {
 		s.drafting(tab, false)
 		s.tabs.update(tab, func(r *store.TabRecord) bool {
-			was := r.Replacing // it outlived a hangup, and is in use
-			r.Replacing = false
-			return was
+			changed := r.Replacing != "" || r.Waking // it is up, and in use
+			r.Replacing, r.Waking = "", false
+			return changed
 		})
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {

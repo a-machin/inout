@@ -116,6 +116,8 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
+	listed         time.Time       // when this server listed it
+	leftHalf       bool            // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	atStart        bool            // a start started its program again
 	typedIn        bool            // something has been typed in it since its program started or the server did
@@ -797,7 +799,7 @@ func (ts *Tabs) rand() *mrand.Rand {
 
 // insertLocked lists a tab. ts.mu must be held; call started after unlocking.
 func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) *entry {
-	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, stop: make(chan struct{}), done: make(chan struct{})}
+	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, listed: time.Now(), leftHalf: rec.Replacing != "", stop: make(chan struct{}), done: make(chan struct{})}
 	if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 		e.resumedAt = time.Now()
 	}
@@ -835,11 +837,14 @@ func (ts *Tabs) CloseFor(id, why string) {
 			unlisted = append(unlisted, rid)
 		}
 	}
+	replacing := false
 	var terms []*term.Term
 	notes := map[*entry]*term.Term{}
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
+			replacing = replacing || e.tab.Record.Replacing != ""
+			e.tab.Record.Replacing = "" // closed, so not to be started again
 			if e.why == "" {
 				e.why = why
 			}
@@ -858,7 +863,7 @@ func (ts *Tabs) CloseFor(id, why string) {
 	for _, rid := range unlisted {
 		ts.events.push(Event{EventRemoved, rid})
 	}
-	if len(unlisted) > 0 {
+	if len(unlisted) > 0 || replacing {
 		ts.markDirty()
 	}
 	for e, tm := range notes {
@@ -1417,10 +1422,40 @@ func (ts *Tabs) watch(e *entry) {
 	}
 }
 
+// wasLeftHalf is whether an earlier server ended tab id's program and this
+// one hasn't seen to it yet.
+func (ts *Tabs) wasLeftHalf(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && e.leftHalf
+}
+
+// replayed is how long after a server lists a tab its output may be what was
+// there already, or the program drawing itself again.
+const replayed = 15 * time.Second
+
+// lastUse is when tab id's program last wrote anything of its own.
+func (ts *Tabs) lastUse(id string) time.Time {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	if e == nil {
+		return time.Now()
+	}
+	if at := e.tab.Record.OutputAt; at != 0 && e.tab.LastOutput.Sub(e.listed) <= replayed {
+		return time.Unix(at, 0)
+	}
+	return e.tab.LastOutput
+}
+
 // outputAt records that e's screen changed at t, for list's idle time.
 func (ts *Tabs) outputAt(e *entry, t time.Time) {
 	ts.mu.Lock()
 	e.tab.LastOutput = t
+	if t.Sub(e.listed) > replayed {
+		e.tab.Record.OutputAt = t.Unix() // saved with the next change
+	}
 	ts.mu.Unlock()
 }
 
@@ -1844,8 +1879,9 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Draft = false // what was half typed went with the old program
-			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, false
+			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 		}
+		e.leftHalf = false
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)

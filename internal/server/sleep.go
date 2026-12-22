@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/charmbracelet/x/ansi"
@@ -36,6 +37,9 @@ const (
 // asleepArgv is the program a sleeping session's tab runs: it only waits,
 // whatever is typed.
 var asleepArgv = []string{"/bin/sh", "-c", `trap '' INT QUIT TSTP; stty -echo; printf 'Asleep since it sat idle. It starts again when you open it.\r\n'; exec tail -f /dev/null`}
+
+// waitingArgs is what that shell becomes.
+var waitingArgs = []string{"tail", "-f", "/dev/null"}
 
 // awakeArgv is the program a session waking up runs. A var so tests can run
 // one that isn't Claude.
@@ -81,12 +85,25 @@ func (s *Server) sleepIdle(now time.Time) []string {
 	var slept []string
 	for _, t := range idle {
 		id, c := t.Record.ID, t.Record.Claude
+		select {
+		case <-s.done:
+			return slept
+		default:
+		}
 		if startedBySession(procs, c.PID) || s.setsTimers(c.Transcript) {
 			continue
 		}
 		// Those before it can have taken minutes, so look again.
 		t = s.tabs.Get(id)
 		if t == nil || !s.maySleep(t, now, after) || !s.claimSleep(id) {
+			continue
+		}
+		// What was already on its way into it has been typed by the time this
+		// is over, and shows.
+		s.typedOut(id)
+		if t = s.tabs.Get(id); t == nil || !s.maySleep(t, now, after) {
+			s.setWakeFact(id, func(f *wakeFacts) { f.Sleeping = false })
+			s.wakeWaiting(id)
 			continue
 		}
 		c = t.Record.Claude
@@ -115,6 +132,20 @@ func (s *Server) sleepIdle(now time.Time) []string {
 	return slept
 }
 
+// typedOut waits a moment for what is queued to be typed into tab id.
+func (s *Server) typedOut(id string) {
+	done := make(chan struct{})
+	if !s.input(id, "going to sleep", func(*tabInput) { close(done) }) {
+		return
+	}
+	select {
+	case <-done:
+		time.Sleep(200 * time.Millisecond) // for Claude to draw it
+	case <-time.After(2 * time.Second):
+	case <-s.done:
+	}
+}
+
 // claimSleep keeps anything from being typed into tab id while its Claude
 // is ended, and reports false when something already is on its way.
 func (s *Server) claimSleep(id string) bool {
@@ -130,7 +161,7 @@ func (s *Server) claimSleep(id string) bool {
 // nothing that keeps it awake but what it may be running (see sleepIdle).
 func (s *Server) maySleep(t *Tab, now time.Time, after time.Duration) bool {
 	id := t.Record.ID
-	if !sleepable(t, now, after) || s.mainOf(t.Record.ProjectID) == id || s.calledFor()[id] || s.shownInWindow(id) || s.asksHowToResume(id) || menuKeys.MatchString(s.lowest(id)) {
+	if now.Sub(s.tabs.lastUse(id)) < after || !sleepable(t, now, after) || s.mainOf(t.Record.ProjectID) == id || s.calledFor()[id] || s.shownInWindow(id) || !atEmptyPrompt(s.screen(id)) {
 		return false
 	}
 	return !slices.ContainsFunc(s.tabs.List(), func(o *Tab) bool { return o.Record.FloatOf == id || o.Record.PanelOf == id })
@@ -145,13 +176,13 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 		return false
 	case !r.InBar() || r.Role == roles.Harness || r.Key == "main":
 		return false
-	case c.Switched || !firstConversation(r):
+	case r.SwitchedPID == c.PID || !firstConversation(r):
 		return false
 	case c.State != claude.Done && c.State != "" || c.Look != "" || c.LookFlagged || r.Draft:
 		return false
 	case c.ID == "" || c.PID == 0 || c.PID != t.Term.ProgramPID():
 		return false // none, or one started by hand in a shell
-	case now.Sub(c.Since) < after || now.Sub(t.LastOutput) < after:
+	case now.Sub(c.Since) < after:
 		return false
 	}
 	info, err := os.Stat(c.Transcript)
@@ -178,7 +209,7 @@ func asleepRecord(r store.TabRecord) store.TabRecord {
 	c := *r.Claude
 	c.PID = 0
 	r.Claude, r.ClaudeSession = &c, c.ID
-	r.Argv, r.Cwd, r.Modes, r.Asleep, r.Replacing = asleepArgv, usableDir(r.Cwd), store.Modes{}, true, false
+	r.Argv, r.Cwd, r.Modes, r.Asleep = asleepArgv, usableDir(r.Cwd), store.Modes{}, true
 	return r
 }
 
@@ -200,7 +231,8 @@ func (s *Server) up(id string) bool {
 }
 
 // wakeAsleep starts the Claude of tab id again if it is asleep, away from
-// the caller's goroutine. Nothing is typed into it until awoken says so.
+// the caller's goroutine. Nothing is typed into it until watchWaking
+// says it is up.
 func (s *Server) wakeAsleep(id string) {
 	if t := s.tabs.Get(id); t == nil || !t.Record.Asleep {
 		return
@@ -218,7 +250,7 @@ func (s *Server) wakeAsleep(id string) {
 				return
 			}
 			if err = s.tabs.Renew(id, awakeRecord); err == nil {
-				go s.flagResumeQuestion(id)
+				s.watchWaking(id)
 				return
 			}
 			select {
@@ -244,85 +276,172 @@ func (s *Server) wakeIfShown(id string) {
 	})
 }
 
-// lowest is the last lines on tab id's screen that aren't blank, where
-// Claude puts its questions and menus.
-func (s *Server) lowest(id string) string {
+// screen is what tab id shows, as plain lines.
+func (s *Server) screen(id string) []string {
 	t := s.tabs.Get(id)
 	if t == nil {
-		return ""
+		return nil
 	}
 	lines, _, _ := t.Term.Screen()
-	for i := range lines {
-		lines[i] = ansi.Strip(lines[i])
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = strings.TrimSpace(ansi.Strip(l))
 	}
-	lines = slices.DeleteFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "" })
-	return strings.Join(lines[max(len(lines)-15, 0):], "\n")
+	return slices.DeleteFunc(out, func(l string) bool { return l == "" })
 }
 
-// asksHowToResume reports whether tab id shows Claude's own question about
-// resuming an old, long conversation. Text typed then would answer it.
-func (s *Server) asksHowToResume(id string) bool {
-	text := s.lowest(id)
+// busyFooter is what Claude writes under its input box while something is
+// going on, or a message is put aside.
+var busyFooter = regexp.MustCompile(`(?i)interrupt|/tasks|\bshells?\b|\bmonitors?\b|\bbackground|stash|\besc to\b|\benter to\b`)
+
+// option is a choice in one of Claude's menus.
+var option = regexp.MustCompile(`^(❯ *)?[0-9]+\. `)
+
+// atEmptyPrompt reports whether lines, a screen's without the blank ones,
+// have Claude's input box lowest with nothing in it:
+//
+//	──────────────── Name ─
+//	❯
+//	───────────────────────
+//	  ⏵⏵ auto mode on
+//
+// Anything typed there, a menu or a question looks different, and so would
+// a Claude that drew its box another way: this then says no, and nothing
+// sleeps or is typed on the strength of it.
+func atEmptyPrompt(lines []string) bool {
+	rule := -1
+	for i, l := range lines {
+		if len(l) >= 3*10 && strings.Trim(l, "─") == "" {
+			rule = i
+		}
+	}
+	if rule < 2 || lines[rule-1] != "❯" || !strings.HasPrefix(lines[rule-2], "──") || len(lines)-rule > 6 {
+		return false
+	}
+	below := lines[rule+1:]
+	return !busyFooter.MatchString(strings.Join(below, "\n")) && !slices.ContainsFunc(below, option.MatchString)
+}
+
+// asksHowToResume reports whether lines, a screen's, show Claude's own
+// question about resuming an old, long conversation.
+func asksHowToResume(lines []string) bool {
+	text := strings.Join(lines[max(len(lines)-15, 0):], "\n")
 	return strings.Contains(text, "Resume from summary") && strings.Contains(text, "Resume full session") ||
 		strings.Contains(text, "Resume this conversation?")
 }
 
-// menuKeys is how Claude's menus and questions say which keys they take. No
-// hook tells of one Ash opened himself (/model, say).
-var menuKeys = regexp.MustCompile(`(?i)\b(esc|escape) to (cancel|exit|close|go back|dismiss)|\benter to (confirm|select|submit|continue)`)
+// cameBackAsleep sees to tab id, just listed, if an earlier server left it
+// asleep, waking, or part way to either.
+func (s *Server) cameBackAsleep(id string) {
+	t := s.tabs.Get(id)
+	if t == nil {
+		return
+	}
+	switch r := t.Record; {
+	case s.tabs.wasLeftHalf(id):
+		go s.finishReplacing(id)
+	case r.Asleep:
+		s.wakeIfShown(id)
+		go s.wakeWaiting(id)
+	case r.Waking:
+		s.watchWaking(id)
+	}
+}
 
-// flagResumeQuestion watches tab id, just woken, for that question and flags
-// the tab if it comes up, as only Ash can answer it.
-func (s *Server) flagResumeQuestion(id string) {
-	for range 120 {
+// finishReplacing sees to tab id, which an earlier server was about to start
+// a new program in. If its old one goes, the tab gets the new one as it does
+// (see restartAfterExit). If the waiting program is there already, with no
+// word that the tab is asleep, its Claude is started again. If the old one
+// is still there after longer than it could take to go, it was never told to.
+func (s *Server) finishReplacing(id string) {
+	began := time.Now()
+	for {
 		select {
 		case <-s.done:
 			return
 		case <-time.After(500 * time.Millisecond):
 		}
-		if s.asksHowToResume(id) {
-			if _, err := s.look(id, "Claude is asking how to resume this session"); err != nil {
-				log.Printf("server: can't flag tab %s: %v", id, err)
+		t := s.tabs.Get(id)
+		if t == nil {
+			return
+		}
+		if !s.tabs.wasLeftHalf(id) {
+			if t = s.tabs.Get(id); t != nil && t.Record.Asleep {
+				s.wakeWaiting(id)
+			} else if t != nil && t.Record.Waking {
+				s.watchWaking(id)
 			}
 			return
 		}
-		if s.up(id) {
-			return
+		if slices.Equal(proc.Args(t.Term.ProgramPID()), waitingArgs) {
+			err := s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord { return replaced(r, restartRecord) })
+			if err != nil {
+				log.Printf("server: couldn't start tab %s again: %v", id, err)
+				return
+			}
+			continue
+		}
+		if time.Since(began) > 3*restartKillAfter {
+			s.tabs.update(id, func(r *store.TabRecord) bool {
+				e := s.tabs.tabs[id] // update holds ts.mu
+				if e.restart != nil {
+					return false // it went, and its turn to start is coming
+				}
+				e.leftHalf, r.Replacing = false, ""
+				return true
+			})
 		}
 	}
 }
 
-// awoken is told of every hook a tab's Claude sends. The first from one that
-// was woken says it is up. Once its screen has settled, it is given the post
-// that woke it.
-func (s *Server) awoken(tab string) {
-	if t := s.tabs.Get(tab); t == nil || !t.Record.Waking {
-		return
-	}
+// watchWaking follows tab id, whose Claude has been started again, until it
+// is at its prompt, and then gives it the post that woke it. If Claude asks
+// how to resume first, the tab is flagged, as only Ash can answer that.
+func (s *Server) watchWaking(id string) {
 	claimed := false
-	s.setWakeFact(tab, func(f *wakeFacts) { claimed, f.Settling = !f.Settling, true })
+	s.setWakeFact(id, func(f *wakeFacts) { claimed, f.Settling = !f.Settling, true })
 	if !claimed {
 		return
 	}
 	go func() {
-		defer s.setWakeFact(tab, func(f *wakeFacts) { f.Settling = false })
-		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) || s.asksHowToResume(tab); {
+		defer s.setWakeFact(id, func(f *wakeFacts) { f.Settling = false })
+		flagged := false
+		began := time.Now()
+		for {
+			wait := 200 * time.Millisecond
+			if time.Since(began) > time.Minute {
+				wait = 2 * time.Second // it is waiting on Ash
+			}
 			select {
 			case <-s.done:
 				return
-			case <-time.After(200 * time.Millisecond):
+			case <-time.After(wait):
 			}
-			if t := s.tabs.Get(tab); t == nil || time.Since(t.LastOutput) >= time.Second && !s.asksHowToResume(tab) {
+			t := s.tabs.Get(id)
+			if t == nil || !t.Record.Waking {
+				return
+			}
+			lines := s.screen(id)
+			if !flagged && asksHowToResume(lines) {
+				flagged = true
+				if _, err := s.look(id, "Claude is asking how to resume this session"); err != nil {
+					log.Printf("server: can't flag tab %s: %v", id, err)
+				}
+			}
+			// Its first hook says which process it is, which typing needs. One
+			// lost to a server swap isn't waited for for ever.
+			hooked := t.Record.Claude != nil && t.Record.Claude.PID != 0
+			if atEmptyPrompt(lines) && (hooked || time.Since(began) > 30*time.Second) {
 				break
 			}
 		}
-		s.tabs.update(tab, func(r *store.TabRecord) bool {
+		s.tabs.update(id, func(r *store.TabRecord) bool {
 			was := r.Waking
 			r.Waking = false
 			return was
 		})
-		if !s.shownInWindow(tab) {
-			s.wakeWaiting(tab)
+		if !s.shownInWindow(id) {
+			s.wakeWaiting(id)
 		}
 	}()
 }
@@ -420,6 +539,13 @@ type timerCheck struct {
 // watch, which end with its process. A transcript is read again only once
 // it has changed. One that can't be read is taken to have.
 func (s *Server) setsTimers(transcript string) bool {
+	files := []string{transcript}
+	theirs, _ := filepath.Glob(filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents", "*.jsonl"))
+	return slices.ContainsFunc(append(files, theirs...), s.hasTimers)
+}
+
+// hasTimers is setsTimers for one transcript, the session's or a subagent's.
+func (s *Server) hasTimers(transcript string) bool {
 	info, err := os.Stat(transcript)
 	if err != nil {
 		return true

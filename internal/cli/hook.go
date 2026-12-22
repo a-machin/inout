@@ -40,6 +40,8 @@ func sessionStartNote(inout, restarted string) string {
 	switch restarted {
 	case "reload":
 		note += "\n\nInOut has just restarted this session to move it onto a newer InOut build (the user reloaded the tab). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
+	case "wake":
+		note += "\n\nThis session sat idle, so InOut ended it to free its memory and has just resumed it, as it is needed again. Nothing about the work changed: carry on from where it was, and don't redo finished steps."
 	case "reopen":
 		note += "\n\nInOut has just reopened this session because InOut itself started again (after a restart or a crash). Nothing about the work changed: carry on with what you were doing when the user next writes, and don't redo finished steps."
 	}

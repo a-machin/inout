@@ -561,7 +561,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	if _, err := os.Stat(exit); err == nil {
 		gone := readExit(exit)
 		os.Remove(exit)
-		if !rec.Replacing {
+		if rec.Replacing == "" {
 			return nil, rec, false, false, gone
 		}
 		reopen = true // InOut ended it, to start its program again
@@ -600,7 +600,10 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
-	rec, fresh = ts.restored(rec)
+	rec = replaced(rec, func(r store.TabRecord) store.TabRecord {
+		r, fresh = ts.restored(r)
+		return r
+	})
 	forgetPrompts(&rec)
 	rec.Draft = false // what was half typed went with the old program
 	if rec.Kind == "claude" {
@@ -665,7 +668,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	if rec.Asleep && rec.Claude != nil && ts.hasConversation(rec) {
 		return asleepRecord(rec), false
 	}
-	rec.Asleep, rec.Waking, rec.Replacing = false, false, false
+	rec.Asleep, rec.Waking = false, false
 	if rec.Kind == "shell" && rec.Resume != "" {
 		rec.Kind, rec.ClaudeSession = "claude", rec.Resume
 	}

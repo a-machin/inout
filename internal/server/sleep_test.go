@@ -10,11 +10,43 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 	uv "github.com/charmbracelet/ultraviolet"
 )
+
+// emptyBox is Claude's input box with nothing in it, as its screen ends, and
+// drawBox a shell command that draws it.
+var (
+	rule     = strings.Repeat("─", 40)
+	emptyBox = rule + " Builder ─\n❯ \n" + rule + "\n  ⏵⏵ auto mode on\n"
+	drawBox  = "printf '%s' '" + emptyBox + "'"
+)
+
+// paint puts text on tab id's screen and waits for it.
+func paint(t *testing.T, srv *Server, id, text string) {
+	t.Helper()
+	srv.tabs.Get(id).Term.Paste(text)
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	last := strings.TrimSpace(lines[len(lines)-1])
+	eventually(t, 5*time.Second, "the screen", func() bool {
+		on := srv.screen(id)
+		return len(on) > 0 && on[len(on)-1] == last
+	})
+}
+
+// wakesInto has a session that wakes run script, once it has drawn the box,
+// in place of Claude.
+func wakesInto(t *testing.T, script string) {
+	was := awakeArgv
+	awakeArgv = func(store.TabRecord) []string { return []string{"/bin/sh", "-c", script} }
+	t.Cleanup(func() { awakeArgv = was })
+}
+
+// wokenCat keeps what is typed into a woken session for waitWoken.
+func wokenCat() string { return "exec cat > " + filepath.Join(os.Getenv("INOUT_STATE_DIR"), "woken") }
 
 // sleeper is a server that puts sessions to sleep after an hour, and a
 // session (its Claude is cat) that finished two hours ago.
@@ -36,6 +68,7 @@ func sleeper(t *testing.T) (srv *Server, ts *Tabs, id, transcript string) {
 		r.Argv = []string{"claude", "--session-id", c.ID}
 		return true
 	})
+	paint(t, srv, id, emptyBox)
 	return srv, ts, id, transcript
 }
 
@@ -133,19 +166,43 @@ func TestWhatNeverSleeps(t *testing.T) {
 			r.Claude.State, r.Claude.Since, r.Argv = "", time.Time{}, []string{"claude", "--resume", "the-one-before"}
 		}),
 		"cleared and used since": record(func(r *store.TabRecord) { r.Argv = []string{"claude", "--resume", "the-one-before"} }),
-		"cleared and gone back": func(t *testing.T, srv *Server, ts *Tabs, id, _ string) {
+		"cleared and gone back": func(t *testing.T, srv *Server, ts *Tabs, id, transcript string) {
 			pid := ts.Get(id).Term.ProgramPID()
-			for _, e := range []claude.Event{{Name: "SessionStart", Source: "clear", SessionID: "other"}, {Name: "SessionStart", Source: "resume", SessionID: "s-1B1"}} {
+			for _, e := range []claude.Event{
+				{Name: "SessionEnd", Reason: "clear", SessionID: "s-1B1"}, {Name: "SessionStart", Source: "clear", SessionID: "other"},
+				{Name: "SessionEnd", Reason: "resume", SessionID: "other"}, {Name: "SessionStart", Source: "resume", SessionID: "s-1B1", TranscriptPath: transcript},
+				{Name: "UserPromptSubmit", SessionID: "s-1B1", Prompt: "hi"}, {Name: "Stop", SessionID: "s-1B1"},
+			} {
 				hookVia(t, srv, id, pid, e)
 			}
+			ts.update(id, func(r *store.TabRecord) bool {
+				c := *r.Claude
+				c.Since = time.Now().Add(-2 * time.Hour)
+				r.Claude = &c
+				return true
+			})
 		},
-		"a menu open": func(t *testing.T, _ *Server, ts *Tabs, id, _ string) {
-			ts.Get(id).Term.Paste("Select model\nEnter to confirm · Esc to exit\n")
-			eventually(t, 5*time.Second, "the menu", func() bool { return strings.Contains(lastLines(ts.Get(id).Term, 50), "Esc to exit") })
+		// Claude started a turn itself, or Enter only added a line: what Ash
+		// typed is still there, though InOut's own note of it has gone.
+		"half typed, on screen": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			paint(t, srv, id, rule+"\n❯ and then\n"+rule+"\n  ⏵⏵ auto mode on\n")
 		},
-		"asked how to resume": func(t *testing.T, _ *Server, ts *Tabs, id, _ string) {
-			ts.Get(id).Term.Paste("1. Resume from summary\n2. Resume full session as-is\n")
-			eventually(t, 5*time.Second, "the question", func() bool { return strings.Contains(lastLines(ts.Get(id).Term, 50), "full session") })
+		"half typed on a second line": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			paint(t, srv, id, rule+"\n❯ \n  more\n"+rule+"\n  ⏵⏵ auto mode on\n")
+		},
+		"a background task in its footer": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			paint(t, srv, id, rule+"\n❯ \n"+rule+"\n  ⏵⏵ auto mode on · 1 shell\n")
+		},
+		"a subagent set a timer": func(t *testing.T, _ *Server, _ *Tabs, _, transcript string) {
+			dir := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
+			os.MkdirAll(dir, 0o700)
+			os.WriteFile(filepath.Join(dir, "agent-1.jsonl"), []byte(line("Monitor")), 0o600)
+		},
+		"a menu open": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			paint(t, srv, id, "Select model\nEnter to confirm · Esc to exit\n")
+		},
+		"asked how to resume": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			paint(t, srv, id, "1. Resume from summary\n2. Resume full session as-is\n")
 		},
 		"finished lately":     record(func(r *store.TabRecord) { r.Claude.Since = later2h().Add(-time.Minute) }),
 		"a main agent":        record(func(r *store.TabRecord) { r.Key = "main" }),
@@ -209,11 +266,7 @@ func waitWoken(t *testing.T, text string) {
 func wakes(t *testing.T, act func(t *testing.T, srv *Server, ts *Tabs, id string)) {
 	t.Helper()
 	srv, ts, id, _ := sleeper(t)
-	was := awakeArgv
-	awakeArgv = func(store.TabRecord) []string {
-		return []string{"/bin/sh", "-c", "exec cat > " + filepath.Join(os.Getenv("INOUT_STATE_DIR"), "woken")}
-	}
-	t.Cleanup(func() { awakeArgv = was })
+	wakesInto(t, drawBox+"; "+wokenCat())
 	if len(srv.sleepIdle(later2h())) != 1 {
 		t.Fatal("it didn't go to sleep")
 	}
@@ -286,11 +339,8 @@ func TestAVisibleDeliveryWakes(t *testing.T) {
 // post isn't typed into it.
 func TestAWakeIsntTypedIntoTheResumeQuestion(t *testing.T) {
 	srv, ts, id, _ := sleeper(t)
-	was := awakeArgv
-	awakeArgv = func(store.TabRecord) []string {
-		return []string{"/bin/sh", "-c", "echo '1. Resume from summary (recommended)'; echo '2. Resume full session as-is'; read x; printf '\\033[2J\\033[H'; exec cat > " + filepath.Join(os.Getenv("INOUT_STATE_DIR"), "woken")}
-	}
-	t.Cleanup(func() { awakeArgv = was })
+	// It is quiet for a while before it asks, as a Claude that is loading is.
+	wakesInto(t, "sleep 2; echo '1. Resume from summary (recommended)'; echo '2. Resume full session as-is'; read x; "+drawBox+"; "+wokenCat())
 	srv.sleepIdle(later2h())
 	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
 	if err != nil {
@@ -319,12 +369,12 @@ func slowSleeper(t *testing.T, takes string) (srv *Server, ts *Tabs, id string, 
 	srv, ts, old, transcript := sleeper(t)
 	from := ts.Get(old).Record
 	ts.Close(old)
-	tab, err := ts.New("command", from.Cwd, "1B1", []string{"/bin/sh", "-c", "trap 'sleep " + takes + "; exit' HUP; while :; do sleep 0.05; done"})
+	tab, err := ts.New("command", from.Cwd, "1B1", []string{"/bin/sh", "-c", "trap 'sleep " + takes + "; exit' HUP; " + drawBox + "; while :; do sleep 0.05; done"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	id = tab.Record.ID
-	time.Sleep(300 * time.Millisecond) // its trap
+	eventually(t, 10*time.Second, "its screen", func() bool { return atEmptyPrompt(srv.screen(id)) })
 	ts.update(id, func(r *store.TabRecord) bool {
 		r.Kind, r.ProjectID, r.Key, r.Title, r.ClaudeSession, r.Argv = "claude", from.ProjectID, from.Key, from.Title, "s-1B1", from.Argv
 		r.Claude = &claude.Session{ID: "s-1B1", PID: tab.Term.ProgramPID(), State: claude.Done, Transcript: transcript, Since: time.Now().Add(-2 * time.Hour)}
@@ -335,7 +385,7 @@ func slowSleeper(t *testing.T, takes string) (srv *Server, ts *Tabs, id string, 
 		srv.sleepIdle(later2h())
 		close(slept)
 	}()
-	eventually(t, 10*time.Second, "its Claude to be told to end", func() bool { return ts.Get(id).Record.Replacing })
+	eventually(t, 10*time.Second, "its Claude to be told to end", func() bool { return ts.Get(id).Record.Replacing != "" })
 	return srv, ts, id, slept
 }
 
@@ -355,7 +405,7 @@ func TestStoppingWhileGoingToSleepKeepsTheTab(t *testing.T) {
 			_, second := startAgain(t)
 			eventually(t, 20*time.Second, "the session to be resumed", func() bool {
 				tab := second.Get(id)
-				return tab != nil && !tab.Record.Replacing && tab.Record.Kind == "claude" && slices.Contains(tab.Record.Argv, "s-1B1")
+				return tab != nil && tab.Record.Replacing == "" && tab.Record.Kind == "claude" && slices.Contains(tab.Record.Argv, "s-1B1")
 			})
 		})
 	}
@@ -363,12 +413,8 @@ func TestStoppingWhileGoingToSleepKeepsTheTab(t *testing.T) {
 
 // A post that comes while the Claude is ending wakes the session after.
 func TestAPostWhileGoingToSleepWakesIt(t *testing.T) {
-	was := awakeArgv
-	awakeArgv = func(store.TabRecord) []string {
-		return []string{"/bin/sh", "-c", "exec cat > " + filepath.Join(os.Getenv("INOUT_STATE_DIR"), "woken")}
-	}
-	t.Cleanup(func() { awakeArgv = was })
 	srv, ts, id, slept := slowSleeper(t, "1")
+	wakesInto(t, drawBox+"; "+wokenCat())
 	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
 	if err != nil {
 		t.Fatal(err)
@@ -386,11 +432,7 @@ func TestAPostWhileGoingToSleepWakesIt(t *testing.T) {
 // types what waits once it is up.
 func TestASwapWhileWakingKeepsWaking(t *testing.T) {
 	srv, ts, id, _ := sleeper(t)
-	was := awakeArgv
-	awakeArgv = func(store.TabRecord) []string {
-		return []string{"/bin/sh", "-c", "exec cat > " + filepath.Join(os.Getenv("INOUT_STATE_DIR"), "woken")}
-	}
-	t.Cleanup(func() { awakeArgv = was })
+	wakesInto(t, drawBox+"; "+wokenCat())
 	srv.sleepIdle(later2h())
 	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
 	if err != nil {
@@ -411,9 +453,7 @@ func TestASwapWhileWakingKeepsWaking(t *testing.T) {
 // A window already on a sleeping tab when it is brought back wakes it.
 func TestAWindowThereFirstWakes(t *testing.T) {
 	srv, ts, id, _ := sleeper(t)
-	was := awakeArgv
-	awakeArgv = func(store.TabRecord) []string { return []string{"/bin/sh", "-c", "exec cat"} }
-	t.Cleanup(func() { awakeArgv = was })
+	wakesInto(t, drawBox+"; exec cat")
 	srv.sleepIdle(later2h())
 	ts.DetachAll()
 	ws, records, err := loadState(time.Now())
@@ -446,4 +486,151 @@ func TestAsleepItKeepsItsNameAndTakesNoText(t *testing.T) {
 			t.Fatalf("typing gave %v", err)
 		}
 	})
+}
+
+// A session closed while it goes to sleep stays closed when InOut stops
+// meanwhile, before the close or after it.
+func TestCloseAfterSwapMidSleep(t *testing.T) {
+	_, ts, id, slept := slowSleeper(t, "2")
+	exactClaude(t, t.TempDir())
+	ts.DetachAll()
+	<-slept
+	_, second := startAgain(t)
+	if second.Get(id) == nil {
+		t.Fatal("not back")
+	}
+	second.Close(id)
+	time.Sleep(6 * time.Second)
+	if tab := second.Get(id); tab != nil {
+		t.Fatalf("closed, but it's there again running %v", tab.Record.Argv)
+	}
+}
+
+func TestCloseThenSwapMidSleep(t *testing.T) {
+	_, ts, id, slept := slowSleeper(t, "1")
+	exactClaude(t, t.TempDir())
+	ts.Close(id)
+	ts.DetachAll()
+	<-slept
+	time.Sleep(3 * time.Second)
+	_, second := startAgain(t)
+	time.Sleep(2 * time.Second)
+	if tab := second.Get(id); tab != nil {
+		t.Fatalf("closed, but the next server has it running %v", tab.Record.Argv)
+	}
+}
+
+// A server that dies once the waiting program is there, before that is saved,
+// leaves the tab to be started again.
+func TestCrashBeforeAsleepIsSaved(t *testing.T) {
+	_, ts, id, slept := slowSleeper(t, "1")
+	time.Sleep(400 * time.Millisecond)
+	was, err := os.ReadFile(paths.Tabs())
+	if err != nil || !strings.Contains(string(was), "replacing") {
+		t.Fatal("no mark saved", err)
+	}
+	<-slept
+	if !asleep(ts, id) {
+		t.Fatal("not asleep")
+	}
+	ts.DetachAll()
+	os.WriteFile(paths.Tabs(), was, 0o600)
+	srv2, second := startAgain(t)
+	go srv2.readEvents()
+	exactClaude(t, t.TempDir())
+	c := pipeClient(t, srv2)
+	c.hello()
+	c.show(id, 80, 24, id)
+	time.Sleep(8 * time.Second)
+	tab := second.Get(id)
+	if tab == nil {
+		t.Fatal("gone")
+	}
+	r := tab.Record
+	t.Logf("kind=%s asleep=%v replacing=%v waking=%v resume=%q argv=%v screen=%q", r.Kind, r.Asleep, r.Replacing, r.Waking, r.Resume, r.Argv, lastLines(tab.Term, 3))
+	if strings.Contains(lastLines(tab.Term, 24), "Asleep since") {
+		t.Fatal("shown for 8s and it never woke")
+	}
+}
+
+// The mark is saved before the Claude is told to end.
+func TestTheMarkIsSavedBeforeItEnds(t *testing.T) {
+	slowSleeper(t, "1")
+	eventually(t, 150*time.Millisecond, "the mark", func() bool {
+		b, _ := os.ReadFile(paths.Tabs())
+		return strings.Contains(string(b), `"replacing"`)
+	})
+}
+
+// A plugin's text for a session going to sleep isn't given to the Claude that
+// is ending, and wakes the session after.
+func TestADeliveryWhileGoingToSleepWakesIt(t *testing.T) {
+	wakesInto(t, drawBox+"; exec cat")
+	srv, ts, id, slept := slowSleeper(t, "1")
+	watching(t, srv, id, "s-1B1")
+	if _, err := callAs(t, srv, "fake", "claude/deliver", json.RawMessage(`{"tab":"`+id+`","id":"d1","text":"Answered","visible":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !srv.deliveries.hasVisible(id) {
+		t.Fatal("given to the watcher of a Claude that is ending")
+	}
+	<-slept
+	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id).Record.Waking })
+	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	if !srv.deliveries.hasVisible(id) {
+		t.Fatal("its first hook took it, which starts nothing")
+	}
+}
+
+// A post that comes as a session goes to sleep is typed by the next server
+// when InOut stops before that is done.
+func TestPostThenStopMidSleep(t *testing.T) {
+	srv, ts, id, slept := slowSleeper(t, "2")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"+drawBox+"\nexec cat\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}}); err != nil {
+		t.Fatal(err)
+	}
+	ts.DetachAll()
+	<-slept
+	srv2, second := startAgain(t)
+	go srv2.readEvents()
+	eventually(t, 20*time.Second, "resumed", func() bool { tab := second.Get(id); return tab != nil && tab.Record.Replacing == "" })
+	hookVia(t, srv2, id, second.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	eventually(t, 10*time.Second, "the post to be typed", func() bool { return len(notes(t)) > 0 })
+}
+
+// With the setting off, words on a session's screen stop nothing.
+func TestScreenTextDoesntStopAWake(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	cfg := ts.cfg()
+	cfg.SleepAfterHours = 0
+	ts.setSettings(cfg)
+	ts.Get(id).Term.Paste("I fixed it: \"Resume from summary\" and \"Resume full session\" are matched.\n")
+	time.Sleep(500 * time.Millisecond)
+	if _, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	if len(notes(t)) == 0 {
+		t.Fatal("not woken")
+	}
+}
+
+// A restart of InOut doesn't make an idle session look used.
+func TestARestartKeepsHowLongItWasIdle(t *testing.T) {
+	_, ts, id, _ := sleeper(t)
+	ts.update(id, func(r *store.TabRecord) bool { r.OutputAt = time.Now().Add(-3 * time.Hour).Unix(); return true })
+	ts.DetachAll()
+	srv2, second := startAgain(t)
+	eventually(t, 10*time.Second, "the tab", func() bool { return second.Get(id) != nil && atEmptyPrompt(srv2.screen(id)) })
+	cfg := second.cfg()
+	cfg.SleepAfterHours = 1
+	second.setSettings(cfg)
+	if got := srv2.sleepIdle(time.Now()); !slices.Equal(got, []string{id}) {
+		t.Fatalf("put to sleep %v", got)
+	}
 }
