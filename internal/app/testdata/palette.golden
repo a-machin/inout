@@ -19,10 +19,10 @@
 │         │ Toggle light and dark                                                                            │         │
 │         │ Change layout                                                                                    │         │
 │         │ Switch project                                                                              ^b o │         │
+│         │ Last project                                                                             ^b ⇧tab │         │
 │         │ Move tab to project                                                                         ^b m │         │
 │         │ Forum                                                                                       ^b f │         │
 │         │ Board                                                                                       ^b B │         │
-│         │ Project changes                                                                             ^b V │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
