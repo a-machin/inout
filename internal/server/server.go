@@ -100,6 +100,12 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.ensureHarness()
 		}
 		if standingAtStart {
+			// Once every tab is back or found ended: a main agent whose
+			// program ended meanwhile would count as there until then.
+			<-restored
+			if tabs.isClosed() {
+				return // the server stopped first
+			}
 			srv.ensureStanding(tabs.cfg().StandingProjects)
 		}
 	}()
