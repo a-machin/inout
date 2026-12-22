@@ -302,28 +302,30 @@ func TestStartMainInARepoHomeWithoutOne(t *testing.T) {
 	}
 }
 
-// A project whose harness left nothing to resume has a repo's main agent
-// started when it's made the repo's home, not one in the harness's old role.
-func TestAHomeWithNothingToResumeStartsARepoAgent(t *testing.T) {
-	srv, ts, p := restartServer(t)
-	must(t, roles.InstallBuiltins(paths.Roles()))
-	was := exitedHarness(t, srv, ts, p)
-	again, err := ts.Reopen(was.ID, 0, "")
-	must(t, err)
-	ts.update(again.Tab.Record.ID, func(r *store.TabRecord) bool {
-		r.Kind, r.ClaudeSession, r.Resume, r.Claude = "shell", "", "", nil
-		return true
-	})
-	ts.Close(again.Tab.Record.ID)
-	eventually(t, 10*time.Second, "it to go", func() bool { return harnessesOf(ts, p) == 0 })
-	repo := gitRepo(t, "app")
-	pr, _ := srv.work.Get(p)
-	pr, err = srv.makeHome(pr, repo)
-	must(t, err)
-	got, err := srv.openHome(pr, repo)
-	must(t, err)
-	if r := ts.Get(got.Tab).Record; r.Role != "repo" || r.Cwd != repo || r.ClaudeSession == was.ClaudeSession {
-		t.Errorf("it started as %q in %s, session %s (was %s)", r.Role, r.Cwd, r.ClaudeSession, was.ClaudeSession)
+// A harness from before its project was a repo's home isn't the repo's main
+// agent: closed, the repo's starts in its place, by either way of asking.
+func TestAHomesOldHarnessGivesWayToTheRepoAgent(t *testing.T) {
+	for how, start := range map[string]func(srv *Server, p work.Project) (string, error){
+		"repo-home-create": func(srv *Server, p work.Project) (string, error) {
+			got, err := srv.openHome(p, p.Home)
+			return got.Tab, err
+		},
+		"its key": func(srv *Server, p work.Project) (string, error) { return srv.startMain(p.ID, "") },
+	} {
+		t.Run(how, func(t *testing.T) {
+			srv, ts, project := restartServer(t)
+			must(t, roles.InstallBuiltins(paths.Roles()))
+			was := exitedHarness(t, srv, ts, project)
+			repo := gitRepo(t, "app")
+			p, _ := srv.work.Get(project)
+			p, err := srv.makeHome(p, repo)
+			must(t, err)
+			id, err := start(srv, p)
+			must(t, err)
+			if r := ts.Get(id).Record; r.Role != "repo" || r.Cwd != repo || r.ClaudeSession == was.ClaudeSession {
+				t.Errorf("it started as %q in %s, session %s (was %s)", r.Role, r.Cwd, r.ClaudeSession, was.ClaudeSession)
+			}
+		})
 	}
 }
 

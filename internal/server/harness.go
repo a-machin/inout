@@ -246,6 +246,9 @@ func (s *Server) startMain(project, on string) (string, error) {
 		if c.Record.ProjectID != project || c.Record.Key != "main" {
 			continue
 		}
+		if p.Home != "" && c.Record.Role != mainRole(e.Role, p.Home) {
+			break // from before it was the repo's home: the repo's own starts
+		}
 		if session := resumes(c.Record); session != "" {
 			if tab := s.tabs.inSession(session); tab != nil {
 				// Reopen would give that tab, which isn't the harness.
@@ -261,9 +264,6 @@ func (s *Server) startMain(project, on string) (string, error) {
 				return id, s.work.SetMain(project, id)
 			}
 			log.Printf("server: couldn't reopen %s's harness, so it starts afresh: %v", p.Name, err)
-		}
-		if p.Home != "" && c.Record.Role != repoRole {
-			break // from before it was the repo's home: the repo's starts now
 		}
 		if c.Record.Role != "" {
 			e.Role = c.Record.Role
