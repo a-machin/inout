@@ -1,0 +1,138 @@
+// Package run is the weekly improvement run: when one is due, the steps it
+// goes through, and what the user hears about it. It knows nothing of tabs or
+// windows: the server gives a Runner a way to open a session, look at it and
+// notify, and calls Tick every minute.
+package run
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claudewire"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+// Slot is the latest time at or before now that a week's run was due.
+func Slot(now time.Time, set settings.Improvements) time.Time {
+	day, hour, minute := set.When()
+	// A date made afresh each time, so it's the same time by the clock
+	// whether or not the clocks have changed since.
+	back := (int(now.Weekday()) - int(day) + 7) % 7
+	slot := time.Date(now.Year(), now.Month(), now.Day()-back, hour, minute, 0, 0, now.Location())
+	if slot.After(now) {
+		slot = time.Date(now.Year(), now.Month(), now.Day()-back-7, hour, minute, 0, 0, now.Location())
+	}
+	return slot
+}
+
+// Next is the first time after now that a week's run is due.
+func Next(now time.Time, set settings.Improvements) time.Time {
+	_, hour, minute := set.When()
+	s := Slot(now, set)
+	return time.Date(s.Year(), s.Month(), s.Day()+7, hour, minute, 0, 0, s.Location())
+}
+
+// Last is last-run.json: what the server has to remember between checks and
+// restarts. Only the server uses it.
+type Last struct {
+	// ID and At are the last run that finished, At being when it started.
+	// With no ID, At is when InOut first looked, so installing it never
+	// sets off a run.
+	ID string    `json:"id,omitempty"`
+	At time.Time `json:"at,omitzero"`
+	// Current is the newest run, and the state the user last heard about.
+	Current Seen `json:"current,omitzero"`
+	// Tried is when a run was last started, whether or not it went well.
+	Tried time.Time `json:"tried,omitzero"`
+	// Told is the due time the user was last told a run waits on them for.
+	Told time.Time `json:"told,omitzero"`
+	// Project is the id of the project the sessions are in.
+	Project string `json:"project,omitempty"`
+}
+
+// Seen is a run and the state it was last seen in.
+type Seen struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+// tryAgain is how long after a run that failed the next try comes.
+const tryAgain = 24 * time.Hour
+
+// owed is whether this week's run hasn't happened yet.
+func (l Last) owed(now time.Time, set settings.Improvements) bool { return l.At.Before(Slot(now, set)) }
+
+// due is whether a run should start now: this week's hasn't happened, and it
+// hasn't just been tried.
+func (l Last) due(now time.Time, set settings.Improvements) bool {
+	return l.owed(now, set) && (l.Tried.Before(Slot(now, set)) || now.Sub(l.Tried) >= tryAgain)
+}
+
+func lastFile() string { return filepath.Join(paths.Improvements(), "last-run.json") }
+
+// readLast reads last-run.json. The error is os.ErrNotExist's kind when there
+// is none yet.
+func readLast() (Last, error) {
+	data, err := os.ReadFile(lastFile())
+	if err != nil {
+		return Last{}, err
+	}
+	var l Last
+	if err := json.Unmarshal(data, &l); err != nil {
+		return Last{}, fmt.Errorf("%s: %w", lastFile(), err)
+	}
+	return l, nil
+}
+
+func (l Last) save() error {
+	data, err := json.MarshalIndent(l, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(paths.Improvements(), 0o700); err != nil {
+		return err
+	}
+	return claudewire.WriteFileAtomically(lastFile(), append(data, '\n'), 0o600)
+}
+
+// Project is the id of the project the runs' sessions were last in, or "".
+func Project() string {
+	l, _ := readLast()
+	return l.Project
+}
+
+// first is what is remembered when there is no last-run.json, or none that
+// can be read: the newest run there is, and that nothing is due until the
+// next due time.
+func first(now time.Time) (Last, error) {
+	l := Last{At: now}
+	r, err := newest()
+	if err == nil {
+		l.Current = Seen{r.ID, r.State}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Last{}, err
+	}
+	return l, nil
+}
+
+// sessionKey is a run's session's key: W52 for 2026-W52, and W52b for the
+// week's second run.
+func sessionKey(id string) string {
+	_, week, _ := strings.Cut(id, "-")
+	week, nth, again := strings.Cut(week, "-")
+	n, err := strconv.Atoi(nth)
+	switch {
+	case !again:
+		return week
+	case err != nil || n < 2 || n > 26:
+		return week + "-" + nth
+	}
+	return week + string(rune('a'+n-1))
+}

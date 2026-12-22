@@ -1,0 +1,416 @@
+package run
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claudewire"
+	"github.com/AaronMachin/inout/internal/improve"
+	"github.com/AaronMachin/inout/internal/improve/digest"
+	"github.com/AaronMachin/inout/internal/improve/repo"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+// ProjectName is the project every run's session is in.
+const ProjectName = "Weekly improvements"
+
+const (
+	// quietLimit is how long a session can do nothing before its run fails.
+	quietLimit = 2 * time.Hour
+	// Every is how often the server calls Tick. A longer gap means the
+	// machine slept, which isn't the session being quiet.
+	Every = time.Minute
+	// digestsKept is how many runs keep their digest, which quotes the user.
+	digestsKept = 8
+	week        = 7 * 24 * time.Hour
+)
+
+// Opening is the session a run asks for.
+type Opening struct{ Key, Title, Cwd, Prompt string }
+
+// Tab is what a run's session is doing.
+type Tab struct {
+	Open    bool
+	Working bool
+	Waiting bool      // on the user: a question or a permission prompt
+	Changed time.Time // when its screen last changed
+}
+
+// Runner starts the weekly runs and follows them. Its functions are the
+// server's, or a test's.
+type Runner struct {
+	Now      func() time.Time
+	Settings func() (settings.Settings, error)
+	Open     func(Opening) (improve.Session, error)
+	Look     func(tab string) Tab
+	Close    func(tab string) // closes a finished run's session, if it's idle
+	Notify   func(text string)
+
+	mu sync.Mutex // held for a whole Tick or Start, so there is one run at a time
+
+	// How long the session has been quiet, counted while watching it.
+	quietTab string
+	quiet    time.Duration
+	changed  time.Time
+	ticked   time.Time
+}
+
+// Tick looks at the newest run, tells the user when it has finished or
+// failed, and starts this week's when it's due.
+func (r *Runner) Tick(ctx context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.Now()
+	l, err := r.last(now)
+	if err != nil {
+		log.Printf("improve: %v", err)
+		return
+	}
+	set, setErr := r.Settings()
+	if err := r.follow(ctx, &l, now, set); err != nil {
+		if ctx.Err() == nil {
+			log.Printf("improve: run %s: %v", l.Current.ID, err)
+		}
+		return
+	}
+	// Settings that can't be read may be ones that switch the run off.
+	if setErr != nil || !set.Improvements.Enabled || !l.due(now, set.Improvements) {
+		return
+	}
+	switch l.Current.State {
+	case improve.Digesting, improve.Analysing:
+		return
+	case improve.Ready:
+		if slot := Slot(now, set.Improvements); !l.Told.Equal(slot) {
+			l.Told = slot
+			if err := l.save(); err != nil {
+				log.Printf("improve: %v", err)
+				return
+			}
+			r.Notify("Weekly improvements: last week's changes are still waiting, so no new run. " + set.Prefix + " i")
+		}
+		return
+	}
+	if _, err := r.start(ctx, &l, now, set, setErr); err != nil {
+		log.Printf("improve: %v", err)
+	}
+}
+
+// Start starts a run now and gives its id. Without force it is refused when
+// none is due or the last one waits for the user; with it, only while a run
+// is still going.
+func (r *Runner) Start(ctx context.Context, force bool) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.Now()
+	l, err := r.last(now)
+	if err != nil {
+		return "", err
+	}
+	set, setErr := r.Settings()
+	if err := r.follow(ctx, &l, now, set); err != nil {
+		return "", err
+	}
+	switch state := l.Current.State; {
+	case state == improve.Digesting || state == improve.Analysing:
+		return "", fmt.Errorf("run %s is still going", l.Current.ID)
+	case force:
+	case state == improve.Ready:
+		return "", fmt.Errorf("run %s is still waiting for you to review it (--force starts another anyway)", l.Current.ID)
+	case !l.owed(now, set.Improvements):
+		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", Next(now, set.Improvements).Format("Monday 2 January at 15:04"))
+	}
+	return r.start(ctx, &l, now, set, setErr)
+}
+
+// last is last-run.json, made when it isn't there. One that can't be read is
+// started afresh rather than taken to mean a run is due.
+func (r *Runner) last(now time.Time) (Last, error) {
+	l, err := readLast()
+	if err == nil {
+		return l, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		log.Printf("improve: starting last-run.json afresh: %v", err)
+	}
+	if l, err = first(now); err != nil {
+		return Last{}, err
+	}
+	return l, l.save()
+}
+
+// follow brings l up to date with the newest run, failing one that has
+// stopped, and tells the user what became of it.
+func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set settings.Settings) error {
+	if l.Current.ID == "" {
+		return nil
+	}
+	run, err := improve.ReadRun(l.Current.ID)
+	if errors.Is(err, os.ErrNotExist) {
+		// Its folder was deleted, so there's nothing to follow or wait for.
+		l.Current = Seen{}
+		return l.save()
+	}
+	if err != nil {
+		return err
+	}
+	why := ""
+	switch run.State {
+	case improve.Digesting:
+		// start holds the lock while it digests, so nobody is.
+		why = "InOut stopped while it was reading the week's transcripts"
+	case improve.Analysing:
+		if r.quietFor(run.Session.Tab, now) >= quietLimit {
+			why = "its session did nothing for two hours"
+		}
+	}
+	if why != "" {
+		if run, err = fail(ctx, run.ID, run.State, why, now); err != nil {
+			return err
+		}
+	}
+	was := l.Current.State
+	if run.State == was {
+		return nil
+	}
+	text := ""
+	switch run.State {
+	case improve.Failed:
+		text = "Weekly improvements didn't finish: " + run.Error + r.again(*l, now, set)
+	case improve.Ready, improve.Applied:
+		d, err := repo.Open().Diff(ctx, run.ID)
+		if err != nil {
+			return err
+		}
+		c := count(d)
+		switch {
+		case c.changes == 0:
+			text = "Weekly improvements: nothing to change this week"
+		case run.State == improve.Ready:
+			text = fmt.Sprintf("Weekly improvements: %s to review. %s i, or Improvements in the global float (ctrl+|)",
+				plural(c.changes-c.accepted-c.rejected, "change"), set.Prefix)
+		}
+		if was == improve.Ready {
+			text = "" // the user has just reviewed it
+		}
+	}
+	l.Current.State = run.State
+	switch run.State {
+	case improve.Ready, improve.Applied, improve.Discarded:
+		if run.ID != l.ID {
+			l.ID = run.ID
+			if run.Started != nil {
+				l.At = *run.Started
+			}
+		}
+	}
+	// Saved first, so it's never said twice.
+	if err := l.save(); err != nil {
+		return err
+	}
+	if text != "" {
+		r.Notify(text)
+	}
+	return nil
+}
+
+// again is what a notification of a run that failed says comes next.
+func (r *Runner) again(l Last, now time.Time, set settings.Settings) string {
+	if set.Improvements.Enabled && l.owed(now, set.Improvements) {
+		return ". It tries again tomorrow"
+	}
+	return ""
+}
+
+// quietFor is how long session tab has done nothing while this server was
+// watching. Time the machine was asleep, or InOut wasn't running, isn't
+// counted, and a session waiting on the user isn't quiet.
+func (r *Runner) quietFor(tab string, now time.Time) time.Duration {
+	t := r.Look(tab)
+	passed := min(max(now.Sub(r.ticked), 0), 2*Every)
+	switch {
+	case tab != r.quietTab || t.Waiting || t.Working && !t.Changed.Equal(r.changed):
+		r.quiet = 0
+	default:
+		r.quiet += passed
+	}
+	r.quietTab, r.changed, r.ticked = tab, t.Changed, now
+	return r.quiet
+}
+
+// fail makes run id failed, unless it has moved on from state meanwhile, and
+// gives the run as it now is.
+func fail(ctx context.Context, id, state, why string, now time.Time) (improve.Run, error) {
+	var out improve.Run
+	err := improve.UpdateRun(ctx, id, func(run *improve.Run) error {
+		if run.State == state {
+			run.State, run.Error, run.Finished = improve.Failed, why, &now
+		}
+		out = *run
+		return nil
+	})
+	return out, err
+}
+
+// start does a run's steps up to its session starting. Whatever goes wrong
+// is told to the user as well as returned.
+func (r *Runner) start(ctx context.Context, l *Last, now time.Time, set settings.Settings, setErr error) (string, error) {
+	before := l.Current
+	l.Tried = now
+	if err := l.save(); err != nil {
+		return "", err
+	}
+	s, err := repo.Open().StartRun(ctx, now)
+	if err != nil {
+		r.Notify("Weekly improvements didn't start: " + err.Error() + r.again(*l, now, set))
+		return "", err
+	}
+	err = improve.UpdateRun(ctx, s.ID, func(run *improve.Run) error {
+		run.State, run.Started, run.Base, run.Head = improve.Digesting, &now, s.Base, s.Base
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	// From here follow says what becomes of it, in this server or the next.
+	l.Current = Seen{s.ID, improve.Digesting}
+	if err := l.save(); err != nil {
+		return "", err
+	}
+	if err := r.begin(ctx, l, s.ID, now, set, setErr); err != nil {
+		if ctx.Err() != nil {
+			return "", err // the server is stopping: the next one fails it
+		}
+		if _, ferr := fail(ctx, s.ID, improve.Digesting, err.Error(), now); ferr != nil {
+			return "", errors.Join(err, ferr)
+		}
+		return "", errors.Join(err, r.follow(ctx, l, now, set))
+	}
+	r.Notify("Weekly improvements: reading your week. You'll hear when there's something to review")
+	r.tidy(before)
+	return s.ID, nil
+}
+
+// begin writes run id's digest and starts its session.
+func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, set settings.Settings, setErr error) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	d, err := digest.Build(ctx, digest.Options{
+		Root:  filepath.Join(home, ".claude", "projects"),
+		Since: digestFrom(now, *l),
+		Now:   now,
+		// Settings that can't be read may be ones that switch quotes off.
+		Excerpts: setErr == nil && set.Improvements.Excerpts,
+		Skip:     paths.Improvements(),
+	})
+	if err != nil {
+		return fmt.Errorf("couldn't read the week's transcripts: %w", err)
+	}
+	dir := paths.ImprovementRun(id)
+	if err := claudewire.WriteFileAtomically(filepath.Join(dir, "digest.md"), d.Markdown(), 0o600); err != nil {
+		return err
+	}
+	session, err := r.Open(Opening{Key: sessionKey(id), Title: ProjectName + " " + id, Cwd: paths.Improvements(), Prompt: prompt(id, dir)})
+	if err != nil {
+		return fmt.Errorf("couldn't start its session: %w", err)
+	}
+	err = improve.UpdateRun(ctx, id, func(run *improve.Run) error {
+		run.State, run.Session = improve.Analysing, session
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	l.Current.State, l.Project = improve.Analysing, session.Project
+	return l.save()
+}
+
+// prompt is a session's first message. How to work is in the improver role.
+func prompt(id, dir string) string {
+	return fmt.Sprintf("This is weekly improvement run %s. Its folder is %s: read digest.md there, propose changes in tree/, "+
+		"write summary.md, and finish with `inout improve ready %s`. Ash isn't watching, so don't stop to ask.", id, dir, id)
+}
+
+// digestFrom is how far back the digest goes: to the last run, so a week that
+// was skipped is read too, but always a week and never more than four.
+func digestFrom(now time.Time, l Last) time.Time {
+	back := week
+	if l.ID != "" {
+		back = min(max(now.Sub(l.At), week), 4*week)
+	}
+	return now.Add(-back)
+}
+
+// tidy closes the session of the run before, if that run is over, and deletes
+// the digests of old runs. The rest of a run is kept.
+func (r *Runner) tidy(before Seen) {
+	switch before.State {
+	case improve.Applied, improve.Discarded, improve.Failed:
+		if run, err := improve.ReadRun(before.ID); err == nil && run.Session.Tab != "" {
+			r.Close(run.Session.Tab)
+		}
+	}
+	runs, err := list()
+	if err != nil {
+		log.Printf("improve: %v", err)
+		return
+	}
+	for _, run := range runs[min(digestsKept, len(runs)):] {
+		if err := os.Remove(filepath.Join(paths.ImprovementRun(run.ID), "digest.md")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("improve: %v", err)
+		}
+	}
+}
+
+// list is every run with a run.json that can be read, newest first.
+func list() ([]improve.Run, error) {
+	entries, err := os.ReadDir(filepath.Join(paths.Improvements(), "runs"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var runs []improve.Run
+	for _, e := range entries {
+		if run, err := improve.ReadRun(e.Name()); err == nil {
+			runs = append(runs, run)
+		}
+	}
+	started := func(r improve.Run) int64 {
+		if r.Started == nil {
+			return 0
+		}
+		return r.Started.UnixNano()
+	}
+	slices.SortStableFunc(runs, func(a, b improve.Run) int { return cmp.Compare(started(b), started(a)) })
+	return runs, nil
+}
+
+// newest is the run started last. The error is os.ErrNotExist's kind when
+// there are none.
+func newest() (improve.Run, error) {
+	runs, err := list()
+	if err != nil {
+		return improve.Run{}, err
+	}
+	if len(runs) == 0 {
+		return improve.Run{}, os.ErrNotExist
+	}
+	return runs[0], nil
+}
+
+func plural(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
