@@ -504,6 +504,10 @@ type Server struct {
 	labelMu sync.Mutex
 	labels  map[string]roleLabel
 
+	// drafts is the server's presses of ctrl+g, by tab (see draft.go).
+	draftMu sync.Mutex
+	drafts  map[string]*draftSwap
+
 	finds finds // what was said in every session (see find.go)
 }
 
@@ -570,6 +574,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
+		drafts:         map[string]*draftSwap{},
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -610,6 +615,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.registerClaudeCalls()
 	s.registerSideCalls()
+	s.registerDraft()
 	s.registerTabCalls()
 	s.registerClosedCalls()
 	s.registerNotesCalls()

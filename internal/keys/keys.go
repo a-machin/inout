@@ -98,6 +98,8 @@ const (
 	// Timeline and Changes read recent events from local Claude transcripts.
 	Timeline Action = "session-timeline"
 	Changes  Action = "project-changes"
+	// ImprovePrompt rewrites what's typed in the session's Claude as a brief.
+	ImprovePrompt Action = "improve-prompt"
 
 	// SendToTab sends the key to the tab: the prefix pressed twice, or a
 	// direct key pressed after the prefix.
@@ -231,6 +233,7 @@ var labels = map[Action]string{
 	Board:            "Board",
 	Changes:          "Project changes",
 	Timeline:         "Session timeline",
+	ImprovePrompt:    "Improve prompt",
 	FocusLeft:        "Focus the block left",
 	FocusDown:        "Focus the block below",
 	FocusUp:          "Focus the block above",
@@ -275,7 +278,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -379,6 +382,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("u", "reopen closed", ReopenTab),
 		on("R", "record", RecordFloat),
 		on("Y i", "log, decisions", Timeline, SessionDecisions),
+		on("W", "improve prompt", ImprovePrompt),
 		on("P", "pins", Pins),
 		on("v", "side view", SideView),
 	},

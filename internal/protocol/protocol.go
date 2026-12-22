@@ -94,6 +94,12 @@ const (
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
+	// window sends it with an ID that stays the same throughout, and Improve
+	// saying what to Do. The server answers that window alone, with the ID
+	// and how it went as State: to start, ImproveDraft with what's typed, then
+	// ImproveBrief; to take, ImproveTaken; and to either ImproveFailed.
+	TypeImprove = "improve"
 	// TypeActive says A is using the window: a key, click, wheel notch or
 	// paste the window handled itself (scrolling back, copy mode, a menu),
 	// which the server wouldn't otherwise see. Sent at most every few
@@ -506,6 +512,9 @@ type Message struct {
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
 
+	// improve: what to do, or how it went.
+	Improve *Improve `json:"improve,omitempty"`
+
 	// screen
 	Rows       int            `json:"rows,omitempty"`
 	Lines      map[int]string `json:"lines,omitempty"` // row -> styled string (also history reply)
@@ -737,6 +746,30 @@ type PlanStep struct {
 	// Note is what the step is doing, or what blocks it, which Status
 	// "blocked" says.
 	Note string `json:"note,omitempty"`
+}
+
+// What an improve message asks for and how it went.
+const (
+	ImproveStart = "start" // read the draft and rewrite it
+	ImproveTake  = "take"  // put Brief in the box in place of Draft
+	ImproveStop  = "stop"  // stop starting: nothing is answered
+
+	ImproveDraft  = "draft"  // Draft was read, and is being rewritten
+	ImproveBrief  = "brief"  // Brief is ready
+	ImproveTaken  = "taken"  // Brief is in the box
+	ImproveFailed = "failed" // Error says why, and whether the box may have changed
+)
+
+// Improve is one step of improving a prompt.
+type Improve struct {
+	Do    string `json:"do,omitempty"`
+	State string `json:"state,omitempty"`
+	Draft string `json:"draft,omitempty"`
+	Brief string `json:"brief,omitempty"`
+	// Strange is what the brief names that's in neither the draft nor what
+	// the session shows.
+	Strange []string `json:"strange,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 // FoundSession is a session that find found: Tab is its tab while it's open,
