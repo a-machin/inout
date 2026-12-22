@@ -74,3 +74,10 @@ The redesign (branch rd-final) had grown its own restore and archive rules. Wher
 - **A float counts as part of its tab's project**, so a Claude working in one keeps the project from archiving itself. So does a window that is in the project with nothing open.
 - **The project's own float shells** close with it, and a Claude working in one holds up `project_close`.
 - **Projects from before this change** start their 24 hours at the first start of the new build, not when they were made. Otherwise every finished project would archive itself a minute after the upgrade, even one used that day. This replaces "fall back to `Created`" for them.
+
+Added after the review of the whole branch:
+
+- **A Claude with no state is idle.** After the Mac restarts, a resumed Claude has no state until it's prompted. Counting that as "unknown" would have kept most projects from ever archiving or closing.
+- **A session blocked on a decision is waiting on Ash**, though its own state is done. It keeps its project from archiving itself and holds up `project_close`. A flag on its own still doesn't hold up closing.
+- **Standing is saved on the project** (`standing` in work.json) at each start, so a settings file that can't be read doesn't let one archive itself.
+- **A project that archived itself also comes back** when a window goes to one of its tabs, another project posts to its forum, or a session in it woke just as the last server stopped. One archived by hand doesn't.
