@@ -362,6 +362,10 @@ func TestAWakeIsntTypedIntoTheResumeQuestion(t *testing.T) {
 	waitWoken(t, wakeText(p))
 }
 
+// toldFile is where slowSleeper's Claude writes, as it is told to end, how
+// many lines of the saved tabs say a program is being replaced.
+func toldFile() string { return filepath.Join(os.Getenv("INOUT_STATE_DIR"), "told") }
+
 // slowSleeper is a sleeper whose Claude takes a moment to end, being put to
 // sleep now. slept is closed once sleepIdle is done.
 func slowSleeper(t *testing.T, takes string) (srv *Server, ts *Tabs, id string, slept chan struct{}) {
@@ -369,7 +373,8 @@ func slowSleeper(t *testing.T, takes string) (srv *Server, ts *Tabs, id string, 
 	srv, ts, old, transcript := sleeper(t)
 	from := ts.Get(old).Record
 	ts.Close(old)
-	tab, err := ts.New("command", from.Cwd, "1B1", []string{"/bin/sh", "-c", "trap 'sleep " + takes + "; exit' HUP; " + drawBox + "; while :; do sleep 0.05; done"})
+	told := toldFile()
+	tab, err := ts.New("command", from.Cwd, "1B1", []string{"/bin/sh", "-c", "trap 'grep -c replacing " + paths.Tabs() + " > " + told + "; sleep " + takes + "; exit' HUP; " + drawBox + "; while :; do sleep 0.05; done"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +390,7 @@ func slowSleeper(t *testing.T, takes string) (srv *Server, ts *Tabs, id string, 
 		srv.sleepIdle(later2h())
 		close(slept)
 	}()
-	eventually(t, 10*time.Second, "its Claude to be told to end", func() bool { return ts.Get(id).Record.Replacing != "" })
+	eventually(t, 10*time.Second, "its Claude to be told to end", func() bool { b, _ := os.ReadFile(told); return len(b) > 0 })
 	return srv, ts, id, slept
 }
 
@@ -555,11 +560,28 @@ func TestCrashBeforeAsleepIsSaved(t *testing.T) {
 
 // The mark is saved before the Claude is told to end.
 func TestTheMarkIsSavedBeforeItEnds(t *testing.T) {
-	slowSleeper(t, "1")
-	eventually(t, 150*time.Millisecond, "the mark", func() bool {
-		b, _ := os.ReadFile(paths.Tabs())
-		return strings.Contains(string(b), `"replacing"`)
-	})
+	slowSleeper(t, "0.2")
+	if b, _ := os.ReadFile(toldFile()); strings.TrimSpace(string(b)) == "0" {
+		t.Fatal("told to end with no mark saved")
+	}
+}
+
+// A server that stops after saving the mark and before telling the Claude to
+// end leaves it running, and the next one leaves it be.
+func TestAMarkOnAClaudeNeverToldToEndGoes(t *testing.T) {
+	was := restartKillAfter
+	restartKillAfter = 300 * time.Millisecond
+	t.Cleanup(func() { restartKillAfter = was })
+	_, ts, id, _ := sleeper(t)
+	pid := ts.Get(id).Term.ProgramPID()
+	ts.update(id, func(r *store.TabRecord) bool { r.Replacing = store.ReplacingDone; return true })
+	ts.DetachAll()
+	srv2, second := startAgain(t)
+	go srv2.readEvents()
+	eventually(t, 15*time.Second, "the mark to go", func() bool { tab := second.Get(id); return tab != nil && tab.Record.Replacing == "" })
+	if tab := second.Get(id); tab.Term.ProgramPID() != pid || !proc.Alive(pid) || tab.Record.Asleep {
+		t.Fatalf("its Claude was changed: %+v", tab.Record)
+	}
 }
 
 // A plugin's text for a session going to sleep isn't given to the Claude that
