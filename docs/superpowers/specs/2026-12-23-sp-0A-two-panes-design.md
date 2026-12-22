@@ -45,7 +45,7 @@ Moving to another pane is going to its tab, with everything that already does: c
 
 **Copy mode** in the pane with the keys stays on when another pane goes and this one keeps its size. When the size does change it ends, as with any resize, and the next keys are held as they are when a tab closes, so a `y` meant for copying doesn't answer the program.
 
-**Down** goes to the strip first, as today, then to the pane below. From inside the strip, down goes to the pane below when there is one, and otherwise to the strip's program as today. Left and right go to a pane that way, and otherwise to the blocks as today.
+**Down** goes to the pane below, and from the bottom pane to the strip, as that's the order they're in on screen. The strip's own key goes to it from any pane. From inside the strip, down is the strip's program's, as today. Left and right go to a pane that way, and otherwise to the blocks as today.
 
 **Two panes that way** (one pane beside a stack of two): the keys go to the one sharing most of the edge, or the first when it's within a row, so that halving an odd height doesn't decide it.
 
@@ -76,7 +76,7 @@ A tab has one size: that of the window that last showed it or typed in it. The o
 
 ## A pane without the keys
 
-Its border is grey and its title muted, where the pane with the keys has the blue border, and it has no "keys go to the program". The cursor is only in the pane with the keys.
+Its border is grey and its title muted, where the pane with the keys has the blue border. With `frames` set to the default, a pane without the keys is drawn as every other block is: its title on a thin line, one line down its right, and blank cells where the rest of its border would be, so nothing changes size and there's a line between any two panes. It doesn't say "keys go to the program". The cursor is only in the pane with the keys.
 
 ## Adding one
 

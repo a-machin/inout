@@ -131,8 +131,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.dockLeave()
 		} else if ok && m.stripKeyLeaves(a) {
 			return nil
-		} else if ok && a == keys.FocusDown && m.paneTowards(dirDown) != "" {
-			return m.do(a)
 		} else if k == m.keymap.Prefix() {
 			return m.startPrefix()
 		} else if ok && a == keys.GoToNeedsYou {
@@ -405,7 +403,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.dropFloats()
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
-		if m.dockEnter() {
+		if m.paneTowards(dirDown) == "" && m.dockEnter() {
 			return nil
 		}
 		m.dropFloats()

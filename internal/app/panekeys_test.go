@@ -250,9 +250,10 @@ func TestTheNextKeysAreHeldWhenAGotoMovesThem(t *testing.T) {
 	h.wantSent("typing as the keys move")
 }
 
-// ctrl+shift+j goes to the strip and then on to the pane below, or to the
-// strip's program with none there. Left and right go to a pane that way.
-func TestStripGoesOnToAPane(t *testing.T) {
+// The strip is under every pane: ctrl+shift+j goes to a pane below first, and
+// to the strip from the bottom one. In the strip it's the program's, as with no
+// split, while left and right go to a pane that way.
+func TestTheStripIsBelowEveryPane(t *testing.T) {
 	split := func(t *testing.T, side layout.Side) (*harness, string) {
 		h := dockWindow(t)
 		h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
@@ -260,22 +261,31 @@ func TestStripGoesOnToAPane(t *testing.T) {
 		if why := h.m.SplitBeside(other, "a1", side); why != "" {
 			t.Fatal(why)
 		}
+		return h, other
+	}
+	h, other := split(t, layout.SideDown)
+	h.press("ctrl+shift+j")
+	if h.m.focused != other || h.m.dock.in {
+		t.Fatalf("down from the top pane: on %s, in the strip %v, want %s", h.m.focused, h.m.dock.in, other)
+	}
+	h.press("ctrl+shift+k")
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a1"})
+	h.m.dockEnter() // as its own key does
+	h.srv.take()
+	h.press("ctrl+shift+j")
+	h.wantSent("down in the strip", "key:dt")
+
+	for key, side := range map[string]layout.Side{"ctrl+shift+l": layout.SideRight, "ctrl+shift+h": layout.SideLeft} {
+		h, other := split(t, side)
 		h.press("ctrl+shift+j")
 		if !h.m.dock.in {
 			t.Fatal("ctrl+shift+j didn't step into the strip")
 		}
 		h.srv.take()
-		return h, other
-	}
-	for key, side := range map[string]layout.Side{"ctrl+shift+j": layout.SideDown, "ctrl+shift+l": layout.SideRight, "ctrl+shift+h": layout.SideLeft} {
-		h, other := split(t, side)
 		h.press(key)
 		if h.m.focused != other || h.m.dock.in {
 			t.Errorf("%s from the strip: on %s, in the strip %v, want %s", key, h.m.focused, h.m.dock.in, other)
 		}
 		h.wantSent(key)
 	}
-	h, _ := split(t, layout.SideLeft)
-	h.press("ctrl+shift+j") // nothing below: the program's, as with no split
-	h.wantSent("with no pane below", "key:dt")
 }

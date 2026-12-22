@@ -72,7 +72,7 @@ func TestTheStripRunsUnderTheWholeSplit(t *testing.T) {
 func TestTheOpenStripLeavesThePanesTheirLeast(t *testing.T) {
 	h, other := stripSplit(t, layout.SideDown)
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 60, Focused: "a1"})
-	h.press("ctrl+shift+j")
+	h.m.dockEnter() // as its own key does
 	if !h.m.dock.in {
 		t.Fatal("not in the strip")
 	}
@@ -90,7 +90,9 @@ func TestTheOpenStripLeavesThePanesTheirLeast(t *testing.T) {
 func TestAClickOnAPaneFromTheStripOnlyMovesTheKeys(t *testing.T) {
 	h, other := stripSplit(t, layout.SideDown)
 	h.takesMouse("a1", other)
-	h.press("ctrl+shift+j")
+	if !h.m.dockEnter() {
+		t.Fatal("not in the strip")
+	}
 	h.srv.take()
 	r := h.m.paneRect(other)
 	h.clicked(r.X+5, r.Y+r.H-2)
