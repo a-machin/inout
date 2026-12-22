@@ -32,10 +32,10 @@ type noteInput struct {
 	Reads    noteReads
 	Open     []string // the sessions A is looking at, which count as visited at Now
 	Now      time.Time
-	// Count is set when only how many rows are unread is wanted: the rows
-	// that come back are the unread ones, with no words in them and in no
-	// order. The count is drawn after every message, and the words of a
-	// day's entries take most of the time.
+	// Count is set when the rows are only for noteUnread to count: entries
+	// that are read are left out, and those that aren't have no words and
+	// are in no order. The count is drawn after every message, and the words
+	// of a day's entries take most of the time.
 	Count bool
 }
 

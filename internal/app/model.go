@@ -241,7 +241,7 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
-	canvas         *lipgloss.Canvas              // what View draws on, kept from one drawing to the next
+	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
 	everythingSeen int64                         // when Everything's list last stopped showing (unix ms), 0 for never

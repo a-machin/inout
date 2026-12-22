@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -49,32 +50,31 @@ func TestDrawingDoesntCopyTheTabs(t *testing.T) {
 }
 
 // The canvas is kept from one drawing to the next, and nothing of an earlier
-// drawing shows in a later one.
+// drawing shows in a later one. A window this narrow has cells nothing draws
+// on, where it would.
 func TestDrawingLeavesNothingBehind(t *testing.T) {
-	m := busyWindow(t, 20)
-	first := m.View().Content
-	m.Update(key("ctrl+b"))
-	m.Update(key("?"))
-	if m.View().Content == first {
-		t.Fatal("the help didn't show, so there is nothing to leave behind")
-	}
-	m.Update(key("esc"))
-	m.canvas = nil
+	m := busyWindow(t, 0)
+	m.Update(tea.WindowSizeMsg{Width: 1, Height: 5})
 	fresh := m.View().Content
-	m.Update(tea.WindowSizeMsg{Width: 180, Height: 50})
-	m.View()
+	used := m.canvas
+	for y := range 5 {
+		used.SetCell(0, y, &uv.Cell{Content: "X", Width: 1})
+	}
+	if got := m.View().Content; got != fresh {
+		t.Fatalf("drawn over a used canvas %q, on a new one %q", got, fresh)
+	}
+	if m.canvas != used {
+		t.Fatal("the second drawing made a new canvas")
+	}
 	m.Update(tea.WindowSizeMsg{Width: 220, Height: 60})
-	m.Update(key("ctrl+b"))
-	m.Update(key("?"))
 	m.View()
-	m.Update(key("esc"))
-	if m.View().Content != fresh {
-		t.Fatal("a drawing on a used canvas differs from one on a new canvas")
+	if m.canvas.Width() != 220 || m.canvas.Height() != 60 {
+		t.Fatalf("the canvas is %dx%d after the window became 220x60", m.canvas.Width(), m.canvas.Height())
 	}
 }
 
 // The count is what counting the list's own unread rows gives, whatever has
-// been read and whether or not the list is up.
+// been read.
 func TestUnreadCountIsTheListsOwn(t *testing.T) {
 	m := busyWindow(t, 500)
 	now := m.now().UnixMilli()
