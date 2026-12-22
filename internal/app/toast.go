@@ -311,17 +311,22 @@ func (m *Model) inFloat(id string) bool {
 // nothing.
 // The first hop of a run of them keeps where A was, for going back.
 func (m *Model) goToNeedsYou() tea.Cmd {
-	from := m.here()
+	before := m.here()
+	from := cmp.Or(before, m.Selection().Tab) // under a page, the session it was opened from
 	cmd := m.nextNeedsYou()
-	if m.reviewFrom == "" && m.here() != from {
+	if after := m.here(); m.reviewFrom == "" && after != before && after != from {
 		m.reviewFrom = from
 	}
 	return cmd
 }
 
-// here is the tab A is on: the one the open float shows, else the terminal's.
+// here is the tab A is on: the one the open float shows, else the terminal's,
+// and none while a page hides that.
 func (m *Model) here() string {
 	here := m.Selection().Tab
+	if isPage(m.bottomFloat()) {
+		here = ""
+	}
 	if f := m.openScope(); f != nil {
 		here = cmp.Or(f.tab, f.found(m), here) // it may be still starting
 	}
@@ -417,6 +422,9 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 			return nil
 		}
 	default:
+		if isPage(m.bottomFloat()) {
+			m.closeFloats() // it would stay over the session A is going to
+		}
 		cmd = m.goToAttention(id)
 	}
 	return cmd

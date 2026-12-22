@@ -83,13 +83,11 @@ func (msg changesLoaded) apply() {
 	f.moved = true
 }
 
-// openChanges shows the Changes page of project.
+// openChanges shows the Changes page of project, in place of any float or
+// page: stacked on a float, the session it hides would still seem to show.
 func (m *Model) openChanges(project string) tea.Cmd {
 	f := &changesFloat{project: project}
-	if _, page := m.pageShowing(); page {
-		return tea.Batch(m.OpenFloat(f), f.load(m)) // one page takes another's place
-	}
-	return tea.Batch(m.OpenFloatOver(f), f.load(m))
+	return tea.Batch(m.OpenFloat(f), f.load(m))
 }
 
 // state is what the page keeps for its project.
@@ -373,9 +371,18 @@ func (f *changesFloat) size(m *Model) (w, page int) {
 	return max(r.W-2, 1), max(r.H-3, 1)
 }
 
-func (f *changesFloat) Name() string                       { return string(keys.Changes) }
-func (f *changesFloat) Dims() bool                         { return false }
-func (f *changesFloat) Rect(_ *Model, window, _ Rect) Rect { return pageRect(window) }
+func (f *changesFloat) Name() string { return string(keys.Changes) }
+func (f *changesFloat) Dims() bool   { return false }
+
+// Rect is the panel sessions are in, frame and all, with the columns and the
+// bottom bar left showing. A column that has slid out stays over the panel, so
+// the page starts where it ends.
+func (f *changesFloat) Rect(m *Model, _, _ Rect) Rect {
+	sh := m.shellLayout()
+	p, col := sh.Term, overRect(sh)
+	x := max(p.X, col.X+col.W)
+	return Rect{X: x, Y: p.Y, W: p.X + p.W - x, H: p.H}
+}
 
 func (f *changesFloat) Closed(*Model) {
 	if f.cancel != nil {

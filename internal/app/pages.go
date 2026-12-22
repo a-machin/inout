@@ -1,9 +1,9 @@
 package app
 
-// This file is what the full-screen pages share: the overview, Catch me up
-// and the project's changes. Each takes the whole window above the bottom
-// bar and every key but the window's own, and each is a row of column 2 that
-// next and previous walk through.
+// This file is what the pages share: the overview, Catch me up and the
+// project's changes. Each takes every key but the window's own, and each is a
+// row that next and previous walk through. The overview and Catch me up take
+// the whole window above the bottom bar; Changes takes the session panel.
 
 import (
 	tea "charm.land/bubbletea/v2"
