@@ -17,6 +17,9 @@ var run *Run
 
 func TestMain(m *testing.M) {
 	run = Guard()
+	if os.Getenv(splitEnv) != "" {
+		run.Exit(run.Tests(m, 2))
+	}
 	run.Exit(m.Run())
 }
 

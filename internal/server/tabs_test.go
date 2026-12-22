@@ -69,7 +69,7 @@ func TestMain(m *testing.M) {
 	claudeGap = shortGap    // realClaudeGap puts it back
 	harnessAtStart = false  // TestRunOpensTheHarness turns it on
 	standingAtStart = false // the TestRunStanding tests turn it on
-	run.Exit(m.Run())
+	run.Exit(run.Tests(m, 3))
 }
 
 // shortGap is claudeGap in the tests, but for those that call realClaudeGap.
