@@ -362,7 +362,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	listed := ts.returning[saved.ID] && !saved.Closing // Close said it was removed
 	gone := func() {                                   // windows had it listed
 		if listed {
-			ts.events.push(Event{EventRemoved, saved.ID})
+			ts.removed(saved)
 		}
 	}
 	switch {

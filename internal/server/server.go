@@ -408,12 +408,10 @@ type Server struct {
 
 	// docked is each window's open plugin panels, as it last said (by panel id),
 	// and closingPanels the panel tabs the server is closing itself; both
-	// under mu. panelTabs is each panel tab's PanelOf as the last event
-	// left them, touched only by the event reader. panelMu is held while a
-	// panel's tab is found or started, so there is never a second.
+	// under mu. panelMu is held while a panel's tab is found or started, so
+	// there is never a second.
 	docked        map[*client]map[string]panelState
 	closingPanels map[string]bool
-	panelTabs     map[string]string
 	panelMu       sync.Mutex
 	// pluginsLoaded is set once plugins.json has been read: before that
 	// the catalogue is empty, which says nothing about a panel's plugin.
@@ -555,7 +553,6 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		notices:        map[string]*noticeBucket{},
 		docked:         map[*client]map[string]panelState{},
 		closingPanels:  map[string]bool{},
-		panelTabs:      map[string]string{},
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
 		boards:         map[string]*board.Board{},
@@ -885,6 +882,11 @@ func (s *Server) handle(e Event) {
 	}
 	if e.Kind == EventClosing {
 		s.resendTabs()
+		return
+	}
+	if e.Kind == EventPanelGone {
+		s.panelGone(e.Tab)
+		s.sendPluginsTo(s.clientsNow())
 		return
 	}
 	// First, so the tab list this event sends shows a project it brought
