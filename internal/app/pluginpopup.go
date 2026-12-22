@@ -337,7 +337,7 @@ func (m *Model) confirmBox() string {
 	for _, row := range answers {
 		var parts []string
 		for _, a := range row {
-			parts = append(parts, keyStyle.Render(a.shown)+muted.Render(" "+a.label))
+			parts = append(parts, keyStyle.Background(t.KeyCap).Render(a.shown)+text.Background(t.Button).Render(" "+a.label))
 		}
 		rows = append(rows, strings.Join(parts, muted.Render(answerGap)))
 	}

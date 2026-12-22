@@ -78,8 +78,8 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	if !strings.Contains(rows[zsh], "· Top level") {
 		t.Fatalf("a loose tab is under Top level: %q", rows[zsh])
 	}
-	if !strings.HasPrefix(rows[1], "│ : ") {
-		t.Fatalf("the title row isn't the query after a :: %q", rows[1])
+	if !strings.HasPrefix(rows[1], "│ ⌕ ") {
+		t.Fatalf("the title row isn't the query after its mark: %q", rows[1])
 	}
 }
 
@@ -464,7 +464,7 @@ func TestPaletteFitsSmallWindows(t *testing.T) {
 			t.Fatalf("row %d is %d wide: %q", i, w, r)
 		}
 	}
-	if !strings.Contains(h.plain(), "│ : ") {
+	if !strings.Contains(h.plain(), "│ ⌕ ") {
 		t.Fatal("still shows the query")
 	}
 	// Tall and wide: 100 by 30, centred on the terminal area.

@@ -1007,6 +1007,23 @@ func paletteLines(res []palItem) []palLine {
 	return out
 }
 
+// paletteList is paletteLines with a blank row between sections while the
+// palette has room for them.
+func (m *Model) paletteList(res []palItem) []palLine {
+	lines := paletteLines(res)
+	var out []palLine
+	for i, l := range lines {
+		if i > 0 && l.header != "" {
+			out = append(out, palLine{item: -1})
+		}
+		out = append(out, l)
+	}
+	if len(out) > m.paletteRows() {
+		return lines
+	}
+	return out
+}
+
 // scrollPalette keeps the highlighted row in view.
 func (m *Model) scrollPalette() {
 	p := m.palette
@@ -1015,7 +1032,7 @@ func (m *Model) scrollPalette() {
 	}
 	res := m.paletteResults()
 	p.sel = max(min(p.sel, len(res)-1), 0)
-	lines := paletteLines(res)
+	lines := m.paletteList(res)
 	at := slices.IndexFunc(lines, func(l palLine) bool { return l.item == p.sel })
 	if at < 0 {
 		p.top = 0
@@ -1050,9 +1067,9 @@ func (m *Model) paletteClick(x, y int) tea.Cmd {
 		return nil
 	}
 	res := m.paletteResults()
-	lines := paletteLines(res)
+	lines := m.paletteList(res)
 	at := m.palette.top + row
-	if at >= len(lines) || lines[at].header != "" {
+	if at >= len(lines) || lines[at].item < 0 {
 		return nil
 	}
 	m.palette.sel = lines[at].item
@@ -1064,15 +1081,15 @@ func (m *Model) paletteClick(x, y int) tea.Cmd {
 func (m *Model) paletteWheel(delta int) {
 	p := m.palette
 	p.history.moved = true
-	lines := paletteLines(m.paletteResults())
+	lines := m.paletteList(m.paletteResults())
 	rows := m.paletteRows()
 	p.top = max(min(p.top+delta, len(lines)-rows), 0)
 	// A row in view with its section title in view too, so the palette's
 	// own scrolling leaves the list where the wheel put it.
 	shown := func(i int) bool {
-		return i >= p.top && i < p.top+rows && lines[i].header == "" && (i == 0 || lines[i-1].header == "" || i-1 >= p.top)
+		return i >= p.top && i < p.top+rows && lines[i].item >= 0 && (i == 0 || lines[i-1].header == "" || i-1 >= p.top)
 	}
-	if at := slices.IndexFunc(lines, func(l palLine) bool { return l.header == "" && l.item == p.sel }); at >= 0 && shown(at) {
+	if at := slices.IndexFunc(lines, func(l palLine) bool { return l.item == p.sel }); at >= 0 && shown(at) {
 		return
 	}
 	for i := range lines {
@@ -1102,6 +1119,9 @@ func (m *Model) paletteHead(inner int) (right string, room int) {
 	return headRoom(inner, strings.Join(parts, " · "))
 }
 
+// paletteAsks is in the palette's query while it's empty.
+const paletteAsks = "Search sessions, projects and commands"
+
 // paletteBox draws the palette at its full size.
 func (m *Model) paletteBox() string {
 	p := m.palette
@@ -1113,15 +1133,23 @@ func (m *Model) paletteBox() string {
 
 	right, room := m.paletteHead(inner)
 	_, shown := queryView(p.input, room)
-	left := base.Foreground(m.theme.Focus).Render(":") + base.Render(" ") + text.Render(shown)
+	left := base.Foreground(m.theme.Focus).Render("⌕") + base.Render(" ") + text.Render(shown)
+	if p.input.Value() == "" {
+		// The cursor is on its first cell.
+		left += muted.Render(ansi.Truncate(paletteAsks, max(room, 0), "…"))
+	}
 
 	var rows []string
 	res := m.paletteResults()
-	lines := paletteLines(res)
+	lines := m.paletteList(res)
 	for i := p.top; i < len(lines) && len(rows) < m.paletteRows(); i++ {
 		l := lines[i]
 		if l.header != "" {
-			rows = append(rows, base.Render(" ")+muted.Render(l.header))
+			rows = append(rows, base.Render(" ")+muted.Bold(true).Render(l.header))
+			continue
+		}
+		if l.item < 0 {
+			rows = append(rows, "")
 			continue
 		}
 		it := res[l.item]
