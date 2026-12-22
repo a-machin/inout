@@ -29,7 +29,7 @@ import (
 // How fast the busy tabs print. streaming is an estimate of a Claude writing
 // a long answer: 30 updates a second, a new line at every fourth. flatOut
 // scrolls a line 200 times a second, more than the server passes on
-// (screenEvery), so it's the most any program can ask of the window.
+// (screenEvery), so no program can send the window more screens.
 const (
 	streaming = `$|=1; my $i=0; while(1){ $i++; print "\e[38;5;", 100+$i%50, "mword$i \e[mand more "; print "\r\n" if $i%4==0; select(undef,undef,undef,1/30) }`
 	flatOut   = `$|=1; my $i=0; while(1){ $i++; print "\e[38;5;", 100+$i%50, "mline $i\e[m with some \e[1mbold\e[m words in it and a few more\r\n"; select(undef,undef,undef,1/200) }`
@@ -40,7 +40,7 @@ const (
 // tabs, while other tabs on screen print. ns/op is only the pace it types at:
 // read p50-ms and p95-ms. Run it with
 //
-//	go test ./internal/server -run '^$' -bench Typing -benchtime 200x -count 3
+//	go test ./internal/server -run '^$' -bench 'Typing$' -benchtime 40x -count 3
 func BenchmarkTyping(b *testing.B) {
 	for _, load := range []struct {
 		name, script string
@@ -49,16 +49,46 @@ func BenchmarkTyping(b *testing.B) {
 			if busy == 0 && load.script == flatOut {
 				continue // the same as with streaming
 			}
-			b.Run(fmt.Sprintf("%s/busy=%d", load.name, busy), func(b *testing.B) { benchTyping(b, busy, load.script) })
+			b.Run(fmt.Sprintf("%s/busy=%d", load.name, busy), func(b *testing.B) {
+				benchTyping(b, scene{shown: busy, script: load.script})
+			})
 		}
 	}
 }
 
-func benchTyping(b *testing.B, busy int, script string) {
+// BenchmarkTypingNoSplit is BenchmarkTyping with what a window with no split
+// can have busy, each flat out: sessions that aren't on screen, the session
+// typed into, the one under the float typed into, and both of those.
+func BenchmarkTypingNoSplit(b *testing.B) {
+	for _, s := range []struct {
+		name string
+		scene
+	}{
+		{"alone", scene{}},
+		{"offscreen=4", scene{away: 4}},
+		{"itself", scene{itself: true}},
+		{"underfloat", scene{float: true}},
+		{"floatandunder", scene{float: true, itself: true}},
+	} {
+		s.script = flatOut
+		b.Run(s.name, func(b *testing.B) { benchTyping(b, s.scene) })
+	}
+}
+
+// scene is what is busy, running script, while a key is timed.
+type scene struct {
+	script string
+	shown  int  // tabs on screen beside the one typed into, as panes would be
+	away   int  // tabs not on screen
+	itself bool // the program typed into
+	float  bool // keys go to a shell in a float, over a busy session
+}
+
+func benchTyping(b *testing.B, s scene) {
 	if b.N > maxKeys {
 		b.Fatalf("%d keys, and there are %d that differ: use -benchtime %dx", b.N, maxKeys, maxKeys)
 	}
-	w := typingWindow(b, busy, script)
+	w := typingWindow(b, s)
 	time.Sleep(500 * time.Millisecond) // the busy tabs are under way
 	took := make([]time.Duration, 0, b.N)
 	b.ResetTimer()
@@ -81,7 +111,8 @@ func benchTyping(b *testing.B, busy int, script string) {
 // Each key is another letter, of an alphabet nothing else on screen uses, so
 // it's known when it's drawn. Hangul would be two columns wide; these are
 // Canadian syllabics, one column each and with no case.
-const firstKey, maxKeys = 0x1401, 600
+// A terminal stops echoing at about 1024 bytes with no Enter, three a letter.
+const firstKey, maxKeys = 0x1401, 300
 
 // typingBench is a window on a real server, on a tab that shows what is
 // typed.
@@ -156,6 +187,7 @@ type benchConn struct {
 	nc   net.Conn
 	enc  *protocol.Encoder
 	in   chan protocol.Message
+	done chan struct{} // closed when the benchmark ends
 	busy []string
 }
 
@@ -184,11 +216,15 @@ func (c *benchConn) read(dec *protocol.Decoder) {
 					Kind: "claude", Order: 100 + i, Emoji: "🦢", State: "done"})
 			}
 		}
-		c.in <- m
+		select {
+		case c.in <- m:
+		case <-c.done:
+			return
+		}
 	}
 }
 
-func typingWindow(b *testing.B, busy int, script string) *typingBench {
+func typingWindow(b *testing.B, s scene) *typingBench {
 	b.Helper()
 	must := func(err error) {
 		b.Helper()
@@ -196,7 +232,7 @@ func typingWindow(b *testing.B, busy int, script string) *typingBench {
 			b.Fatal(err)
 		}
 	}
-	dir, err := os.MkdirTemp("/tmp", "io")
+	dir, err := os.MkdirTemp(testBinDir, "io")
 	must(err)
 	b.Cleanup(func() { os.RemoveAll(dir) })
 	for k, v := range map[string]string{"INOUT_STATE_DIR": dir, "INOUT_CONFIG_DIR": dir, "INOUT_SOCKET": "", "INOUT_TAB_ID": ""} {
@@ -204,7 +240,16 @@ func typingWindow(b *testing.B, busy int, script string) *typingBench {
 	}
 	b.Cleanup(func() { killHolders(dir) })
 	must(roles.InstallBuiltins(paths.Roles()))
-	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000})
+	// What is typed into: the terminal shows the keys whether or not the
+	// program reads them.
+	quiet, loud := []string{"cat"}, []string{"perl", "-e", s.script}
+	reads, line := quiet, "cat"
+	if s.itself {
+		reads, line = loud, "perl -e '"+s.script+"'"
+	}
+	shell := filepath.Join(dir, "shell") // what a float's shell runs
+	must(os.WriteFile(shell, []byte("#!/bin/sh\nexec "+line+"\n"), 0o700))
+	ts := NewTabs(settings.Settings{Shell: shell, Scrollback: 1000})
 	ts.claudeHome = b.TempDir()
 	b.Cleanup(ts.CloseAll)
 	srv := newServer(ts, "")
@@ -213,13 +258,19 @@ func typingWindow(b *testing.B, busy int, script string) *typingBench {
 	must(err)
 	go srv.readEvents()
 
-	typed, err := ts.New("command", dir, "typed", []string{"cat"})
+	if s.float {
+		reads = loud // the session under it
+	}
+	typed, err := ts.New("command", dir, "typed", reads)
 	must(err)
-	conn := &benchConn{in: make(chan protocol.Message, 256)} // as client.Conn has
-	for i := range busy {
-		tab, err := ts.New("command", dir, "busy"+strconv.Itoa(i), []string{"perl", "-e", script})
+	conn := &benchConn{in: make(chan protocol.Message, 256), done: make(chan struct{})} // 256 as client.Conn has
+	b.Cleanup(func() { close(conn.done) })
+	for i := range s.shown + s.away {
+		tab, err := ts.New("command", dir, "busy"+strconv.Itoa(i), loud)
 		must(err)
-		conn.busy = append(conn.busy, tab.Record.ID)
+		if i < s.shown {
+			conn.busy = append(conn.busy, tab.Record.ID)
+		}
 	}
 
 	ln, err := net.Listen("unix", filepath.Join(dir, "bench.sock"))
@@ -253,7 +304,27 @@ func typingWindow(b *testing.B, busy int, script string) *typingBench {
 	go func() { defer close(ended); w.program.Run() }()
 	b.Cleanup(func() { stop(); <-ended })
 
+	if s.float {
+		under := srv.clientsNow()[0]
+		wait := func(what string, ok func() bool) {
+			b.Helper()
+			for end := time.Now().Add(10 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(end) {
+					b.Fatalf("timed out waiting for %s", what)
+				}
+			}
+		}
+		wait("the session", func() bool { return under.focusedNow() == typed.Record.ID })
+		w.program.Send(tea.KeyPressMsg{Code: '|', Mod: tea.ModCtrl})
+		w.program.Send(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+		wait("the float's shell", func() bool {
+			r, ok := ts.listedRecord(under.focusedNow())
+			return ok && r.FloatShell
+		})
+	}
+
 	// Ready once a key comes back.
+	giveUp := time.Now().Add(10 * time.Second)
 	ready := w.out.await("ᙿ")
 	for {
 		w.program.Send(tea.KeyPressMsg{Code: 'ᙿ', Text: "ᙿ"})
@@ -262,7 +333,7 @@ func typingWindow(b *testing.B, busy int, script string) *typingBench {
 			return w
 		case <-time.After(500 * time.Millisecond):
 		}
-		if b.Context().Err() != nil {
+		if time.Now().After(giveUp) {
 			b.Fatal("the window never showed a key")
 		}
 	}

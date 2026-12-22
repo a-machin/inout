@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 
@@ -61,7 +62,7 @@ func TestABurstOfScreensIsOneDrawing(t *testing.T) {
 }
 
 // Only screens that change nothing but a tab's rows are taken together. Any
-// other message is handled in its turn with a drawing of its own, after the
+// other message is handled in its turn and ends the drawing it is in, after the
 // screens that came before it and before those that came after.
 func TestOtherMessagesKeepTheirPlaceAmongScreens(t *testing.T) {
 	m := busyWindow(t, 0)
@@ -95,4 +96,19 @@ func TestScreensBeforeTheServerGoesStillShow(t *testing.T) {
 	if msg := m.listen()(); msg != (tea.Msg)(serverGoneMsg{m.gen}) {
 		t.Errorf("then %#v, want the server gone", msg)
 	}
+}
+
+// The session typed into ends, and that comes with screens that were waiting:
+// the rest of what's typed goes nowhere, as when it comes alone.
+func TestASessionEndingBehindScreensStopsTyping(t *testing.T) {
+	h := waitWindow(t)
+	h.srv.take()
+	typeText(h, "al")
+	if got := typedFor(h.srv.take()); got["a1"] != "al" {
+		t.Fatalf("typed %v, want al for a1", got)
+	}
+	left := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "a1" })
+	ends := protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pa", Tabs: append(left, tallyPanelTab)}
+	h.update(serverMsg{gen: h.m.gen, before: []protocol.Message{rowOf("a1", 0, "a"), rowOf("a2", 0, "b")}, msg: ends})
+	h.stillTyping()
 }
