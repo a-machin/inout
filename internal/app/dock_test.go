@@ -534,7 +534,7 @@ func TestTheStripsOwnBoxDoesntWait(t *testing.T) {
 	h.m.dock.in = true
 	h.m.Focus(BlockTerminal)
 	typeText(h, "d")
-	h.server(protocol.Message{Type: protocol.TypeInput, Tab: h.m.focused, ID: "i1", Title: "Name"})
+	h.server(protocol.Message{Type: protocol.TypeInput, Tab: h.m.focused, ID: "i1", Title: "Name", Plugin: "decisions"})
 	if h.m.mode != modePluginInput {
 		t.Fatalf("mode %v", h.m.mode)
 	}

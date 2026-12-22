@@ -127,6 +127,7 @@ type Model struct {
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
 	keptNotes  []keptNotes        // what A typed for notes that weren't there yet (keepNote)
 	backHeld   []protocol.Message // keys and pastes for tabs still being brought back (toTab)
+	backOver   map[string]bool    // the tabs too much was typed for, which get none of it
 	unlisted   bool               // a new connection hasn't sent its list of tabs
 	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
@@ -259,6 +260,10 @@ type Model struct {
 	barChanged    time.Time           // when a click on a bottom bar hint last changed what the bar shows (barPress)
 	hintPressed   time.Time           // when a click last pressed a program's hint (pressInTab)
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
+	stopTicking   bool                // stopOverMsg is on its way
+	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
+	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
+	typingDue     time.Time           // when the next typingOverMsg comes
 	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
 	closing       map[string]bool     // the tabs A has asked to have closed
 
@@ -408,7 +413,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.syncPluginPopup()
 	m.syncPluginInput()
 	m.syncPluginFloat()
-	typed := m.typingTick()
+	typed := tea.Batch(m.typingTick(), m.stopTick())
 	m.settleSide() // before what follows focus and the show
 	format := m.formatSide()
 	m.sideGone(was)
@@ -493,7 +498,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		switch {
 		case m.link != linkUp:
-		case m.typingStopped():
+			m.typedOffline(msg)
+		case m.typingStopped(msg):
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
@@ -578,6 +584,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		log.Printf("app: lost the server; reconnecting")
 		m.link = linkReconnecting
+		m.keepFloatHeld()
 		return m.reconnect()
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
@@ -666,6 +673,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.slowTicking = false // drawing again is all it's for
 	case typingOverMsg:
 		m.typingTicking = false // syncPluginFloat does the rest, after every message
+	case stopOverMsg:
+		m.stopOver()
 	case searchFollowMsg:
 		return m.searchFollow(msg)
 	case popupMsg:
@@ -705,6 +714,9 @@ func (m *Model) send(msg protocol.Message) {
 	if err := m.srv.Send(msg); err != nil {
 		// The connection is going; Messages closing brings the reconnect.
 		log.Printf("app: sending %s: %v", msg.Type, err)
+		if (msg.Type == protocol.TypeKey || msg.Type == protocol.TypePaste) && m.listed(msg.Tab) && tabIndex(m.panelTabs, msg.Tab) < 0 {
+			m.holdBack(msg) // for the next server
+		}
 	}
 }
 

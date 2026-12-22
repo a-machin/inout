@@ -698,6 +698,7 @@ func TestReconnect(t *testing.T) {
 
 func TestReconnectGivesUp(t *testing.T) {
 	h := start(t, testSettings(t), 120, 30, threeTabs)
+	step := h.clock()
 	h.m.reconnectFor = 30 * time.Millisecond
 	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("no server") }
 	cmd := h.update(serverGoneMsg{gen: h.m.gen})
@@ -708,6 +709,7 @@ func TestReconnectGivesUp(t *testing.T) {
 	if quits(h.press("j")) {
 		t.Fatal("only q quits")
 	}
+	step(typingPause)
 	if !quits(h.press("q")) {
 		t.Fatal("q should quit")
 	}

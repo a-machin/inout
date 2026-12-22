@@ -8,7 +8,9 @@ package app
 // are kept whatever happens (keepNote).
 
 import (
+	"maps"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -23,9 +25,9 @@ func (m *Model) comesBack(id string) bool {
 }
 
 // isReturning reports whether tab id can't be sent a key yet: it's still to be
-// brought back, or may be, with a new server's list still to come.
+// brought back, or may be, with a new server or its list still to come.
 func (m *Model) isReturning(id string) bool {
-	return m.unlisted && (m.isTab(id) || tabIndex(m.floats, id) >= 0) || m.comesBack(id)
+	return (m.unlisted || m.link == linkReconnecting) && (m.isTab(id) || tabIndex(m.floats, id) >= 0) || m.comesBack(id)
 }
 
 // toTab sends msg, a key or a paste, to tab id, or holds it until the tab is
@@ -40,16 +42,26 @@ func (m *Model) toTab(id string, msg protocol.Message) {
 		m.keepNote(t.ProjectID, "", msg)
 		return
 	}
-	if m.openTabFloat() != nil && m.termID() == id {
+	if m.link == linkUp && m.openTabFloat() != nil && m.termID() == id { // a new link drops what a float holds
 		m.hold("The tab", msg)
 		return
 	}
+	m.holdBack(msg)
+}
+
+// holdBack holds msg, a key or a paste, until its tab is back.
+func (m *Model) holdBack(msg protocol.Message) {
 	held := heldSize(msg)
 	for _, h := range m.backHeld {
 		held += heldSize(h)
 	}
-	if held > heldMax {
+	if m.backOver[msg.Tab] || held > heldMax {
 		m.notice = "The tab" + stillStarting
+		m.backHeld = slices.DeleteFunc(m.backHeld, func(h protocol.Message) bool { return h.Tab == msg.Tab })
+		if m.backOver == nil {
+			m.backOver = map[string]bool{}
+		}
+		m.backOver[msg.Tab] = true // nor any more: part of it is no use
 		return
 	}
 	m.backHeld = append(m.backHeld, msg)
@@ -58,15 +70,39 @@ func (m *Model) toTab(id string, msg protocol.Message) {
 // sendBackHeld follows a new list of tabs: one that's back gets what was held
 // for it, and what was for one that has gone is dropped.
 func (m *Model) sendBackHeld() {
-	m.backHeld = slices.DeleteFunc(m.backHeld, func(msg protocol.Message) bool {
+	maps.DeleteFunc(m.backOver, func(id string, _ bool) bool { return !m.isReturning(id) })
+	held := m.backHeld
+	m.backHeld = nil // one that can't be sent after all is held again (send)
+	for _, msg := range held {
 		switch {
 		case !m.listed(msg.Tab):
 			m.notice = "That tab didn't come back, so what you typed for it was dropped"
 		case m.isReturning(msg.Tab):
-			return false
+			m.backHeld = append(m.backHeld, msg)
 		default:
 			m.send(msg)
 		}
-		return true
-	})
+	}
+}
+
+// backCount is how much is held for tab id until it's back, for the bottom
+// bar, "" for nothing.
+func (m *Model) backCount(id string) string {
+	n := 0
+	held := m.backHeld
+	if id != "" && id == m.termID() {
+		held = slices.Concat(held, m.floatHeld)
+	}
+	for _, msg := range held {
+		switch {
+		case msg.Tab != id:
+		case msg.Key != nil && msg.Key.UV().String() == "backspace":
+			n = max(n-1, 0)
+		case msg.Key != nil:
+			n += utf8.RuneCountInString(msg.Key.Text)
+		default:
+			n += utf8.RuneCountInString(msg.Text)
+		}
+	}
+	return characters(n)
 }

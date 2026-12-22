@@ -218,7 +218,8 @@ func (m *Model) dropFloats() {
 
 // staysUp reports whether the open float stays up when the window moves to
 // another tab or project under it: the palette and help, which are about the
-// whole of InOut, and any float A is in the middle of typing in. Closing it
+// whole of InOut, and any float A is in the middle of typing in, or has a line
+// half typed in, however long ago (midLine). Closing it
 // would send the rest of what they type to that tab. A's own moves end their
 // typing first (focusAsInput), so those always close the float.
 func (m *Model) staysUp() bool {
@@ -228,18 +229,23 @@ func (m *Model) staysUp() bool {
 	case paletteFloat, helpFloat:
 		return true
 	}
-	return m.midTyping()
+	return m.midTyping() || m.midLine() && !m.inputShow // which is A going elsewhere
 }
 
 // movedUnder is the floats' part as the window goes to tab id: they close,
 // but for one that stays up (staysUp), which then closes onto id. The
 // caller's show tells the server.
 func (m *Model) movedUnder(id string) {
+	leaves := false
 	if f := m.openScope(); f != nil && f.leaving == id {
 		m.typedAway() // A asked for this from the float
+		leaves = true
 	}
-	if m.staysUp() {
+	if !leaves && m.staysUp() {
 		m.shell.backTab = id
+		if m.openScope() != nil && id == m.focused && m.isTab(id) {
+			m.notice = m.wentOn() + ", under this"
+		}
 		return
 	}
 	m.leaveFloats()
@@ -535,6 +541,7 @@ func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 	if m.openTabFloat() != nil {
 		m.toLive()
 		m.toTerm(protocol.Message{Type: protocol.TypePaste, Text: text})
+		m.drafts(tea.PasteMsg{Content: text})
 	}
 	return true, nil
 }
@@ -545,6 +552,9 @@ func (m *Model) floatPaste(text string) (bool, tea.Cmd) {
 func (m *Model) floatKey(f Float, msg tea.KeyPressMsg) tea.Cmd {
 	m.nowTyping(msg.String())
 	if took, cmd := f.Key(m, msg); took {
+		if m.shell.float == f {
+			m.drafts(msg)
+		}
 		return cmd
 	}
 	m.typedAway()

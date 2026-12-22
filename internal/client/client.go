@@ -239,9 +239,12 @@ func (c *Conn) handshake(ctx context.Context) error {
 	}
 }
 
-// read passes the server's messages on until the connection ends.
+// read passes the server's messages on until the connection ends, and then
+// closes this end too: a server that's restarting reads what was sent until
+// it does. Anything sent after that fails.
 func (c *Conn) read() {
 	defer close(c.msgs)
+	defer c.nc.Close()
 	for {
 		m, err := c.dec.Next()
 		if err != nil {
