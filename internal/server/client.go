@@ -100,6 +100,11 @@ type client struct {
 	// closing is set by closeWith: the client is dropped once its queue
 	// is written.
 	closing bool
+	// leaving is set by stopSending as the server restarts: nothing more is
+	// written, and the end of what the window sends closes ended rather than
+	// dropping it.
+	leaving bool
+	ended   chan struct{} // closed once nothing more is read from it
 }
 
 // view is one tab a client shows. Its goroutine sends the client the tab's
@@ -127,14 +132,19 @@ type queuedScreen struct {
 func newClient(s *Server, nc net.Conn, name string) *client {
 	return &client{
 		srv: s, name: name, conn: nc, enc: protocol.NewEncoder(nc),
-		done: make(chan struct{}), wake: make(chan struct{}, 1),
+		done: make(chan struct{}), wake: make(chan struct{}, 1), ended: make(chan struct{}),
 		views: map[string]*view{}, sentSide: map[string]int64{},
 	}
 }
 
 // serve reads the client's messages until it goes.
 func (c *client) serve() {
-	defer c.drop()
+	defer func() {
+		close(c.ended)
+		if !c.isLeaving() { // else its tabs are still to be saved as they are, and close drops it
+			c.drop()
+		}
+	}()
 	go c.write()
 	dec := protocol.NewDecoder(c.conn)
 	for {
@@ -1568,8 +1578,12 @@ func (c *client) write() {
 				return
 			}
 		}
+		leaving := c.leaving
 		c.mu.Unlock()
-		err := c.enc.Send(m)
+		var err error
+		if !leaving {
+			err = c.enc.Send(m)
+		}
 		if q != nil {
 			close(q.written)
 			if m.Focused != "" {
@@ -1578,7 +1592,7 @@ func (c *client) write() {
 		}
 		if errors.Is(err, protocol.ErrTooLong) {
 			log.Printf("server: a %s message for %s was too long to send", m.Type, c.name)
-		} else if err != nil {
+		} else if err != nil && !c.isLeaving() {
 			c.drop()
 			return
 		}
