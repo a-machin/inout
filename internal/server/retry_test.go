@@ -3,7 +3,9 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -44,14 +46,25 @@ func failedOnce(t *testing.T, dir string) (said []string) {
 	t.Helper()
 	ts := newTabs(t)
 	transcripts(t, ts, "sess-1")
-	ts.onRestoreNews(func(text string) { said = append(said, text) })
+	var mu sync.Mutex
+	var news []string
+	ts.onRestoreNews(func(text string) {
+		mu.Lock()
+		defer mu.Unlock()
+		news = append(news, text)
+	})
 	Start(ts, []store.TabRecord{{ID: "c1", Name: "Plan review", Renamed: true, Kind: "claude", ClaudeSession: "sess-1", Cwd: dir,
 		Argv: []string{"claude", "--session-id", "sess-1"}}})
 	eventually(t, 5*time.Second, "the resume to exit", func() bool { return ts.Get("c1") == nil && len(ts.ClosedTabs()) == 1 })
 	if c := ts.ClosedTabs()[0]; !c.Retry || c.Record.ID != "c1" {
 		t.Fatalf("kept as %+v", c)
 	}
-	time.Sleep(100 * time.Millisecond)
+	eventually(t, 5*time.Second, "the news that it failed", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		said = slices.Clone(news)
+		return strings.Contains(strings.Join(said, "|"), "tries it once more")
+	})
 	ts.CloseAll()
 	return said
 }
@@ -83,14 +96,20 @@ func TestASecondFailedResumeIsDropped(t *testing.T) {
 	failedOnce(t, dir)
 	ts := newTabs(t)
 	transcripts(t, ts, "sess-1")
+	var mu sync.Mutex
 	var said []string
-	ts.onRestoreNews(func(text string) { said = append(said, text) })
+	ts.onRestoreNews(func(text string) {
+		mu.Lock()
+		defer mu.Unlock()
+		said = append(said, text)
+	})
 	Start(ts, nil)
 	eventually(t, 5*time.Second, "the second to exit", func() bool { return len(ts.List()) == 0 && len(ts.ClosedTabs()) == 0 })
-	time.Sleep(100 * time.Millisecond)
-	if got := strings.Join(said, "|"); !strings.Contains(got, "again") {
-		t.Errorf("said %q", got)
-	}
+	eventually(t, 5*time.Second, "the news that it failed again", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Contains(strings.Join(said, "|"), "again")
+	})
 	ts.CloseAll()
 	ts = newTabs(t)
 	transcripts(t, ts, "sess-1")
