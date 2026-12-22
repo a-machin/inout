@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -127,18 +128,50 @@ func TestSessionTimelineRetry(t *testing.T) {
 	}
 }
 
-// Changes is a page, not a float: it takes the window above the bottom
-// bar (Ash, 22 Dec).
-func TestChangesFillsTheWindow(t *testing.T) {
+// Changes is a page, not a float: it takes the panel the session is in,
+// with the columns and the bottom bar still showing (Ash, 22 Dec).
+func TestChangesFillsTheSessionPanel(t *testing.T) {
 	h := activityWindow(t)
 	loadActivity(h, h.press("ctrl+b", "V"))
 	f := h.m.OpenFloatNow()
 	if f == nil {
 		t.Fatal("Changes did not open")
 	}
-	got, want := h.m.slotRect(f), Rect{W: h.m.w, H: h.m.h - 1}
+	panel := h.m.shellLayout().Term
+	if panel.X == 0 {
+		t.Fatal("no columns to stay clear of")
+	}
+	got, want := h.m.slotRect(f), Rect{X: panel.X, Y: panel.Y, W: panel.W, H: panel.H}
 	if got != want || f.Dims() {
 		t.Fatalf("Changes at %+v (dims %v), want %+v", got, f.Dims(), want)
+	}
+}
+
+// Column 2 marks the Changes row while its page is up, not the session
+// that was in the panel before.
+func TestChangesRowIsMarkedOpen(t *testing.T) {
+	h := activityWindow(t)
+	loadActivity(h, h.press("ctrl+b", "V"))
+	rows := h.m.shell.list.rows(h.m)
+	if i := openRow(h.m, rows); i < 0 || rows[i].Kind != lrChanges {
+		t.Fatalf("open row %d of %+v", i, rows)
+	}
+	marked := func() (out []string) {
+		for _, l := range strings.Split(ansi.Strip(h.m.View().Content), "\n") {
+			col2 := ansi.Cut(l, h.m.shellLayout().Col2.X, h.m.shellLayout().Term.X)
+			if strings.HasPrefix(col2, "│▎") {
+				out = append(out, col2)
+			}
+		}
+		return out
+	}
+	if got := marked(); len(got) != 1 || !strings.Contains(got[0], "Changes") {
+		t.Fatalf("marked in column 2: %q", got)
+	}
+	h.press("esc")
+	rows = h.m.shell.list.rows(h.m)
+	if i := openRow(h.m, rows); i < 0 || rows[i].Tab != "a" {
+		t.Fatalf("after esc the open row is %d", i)
 	}
 }
 
