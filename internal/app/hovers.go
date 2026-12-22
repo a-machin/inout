@@ -111,7 +111,7 @@ func (p *overviewPage) HoverAt(m *Model, x, y int) hoverSpot {
 	}
 	i, ok := p.cardAt(m, x, y)
 	if !ok {
-		return hoverSpot{}
+		return p.pickHover(m, x, y)
 	}
 	cols := p.columns(m)
 	w := (m.slotRect(p).W - 2) / cols
