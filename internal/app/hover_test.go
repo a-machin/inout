@@ -113,12 +113,12 @@ func TestHoverFollowsWhatIsUnderIt(t *testing.T) {
 	_, y := h.pointAt("Overview")
 	h.clicked(12, y)
 	overview(h)
-	h.pointAt("All]")
+	h.pointAt("All 6")
 	if got := h.lit(); !strings.Contains(got, "All") {
 		t.Errorf("lit %q", got)
 	}
 	h.m.CloseFloat()
-	if got := h.lit(); strings.Contains(got, "All]") {
+	if got := h.lit(); strings.Contains(got, "All 6") {
 		t.Errorf("lit %q with the overview gone", got)
 	}
 }

@@ -314,7 +314,7 @@ func (p *overviewPage) pickLines(m *Model, list, room int) []string {
 	for i, r := range rows {
 		bg := plain
 		if list == onList && i == onRow {
-			bg = bg.Background(m.theme.Highlight)
+			bg = bg.Background(m.theme.Selected)
 		}
 		words := bg.Foreground(m.theme.Muted)
 		if r.bright {

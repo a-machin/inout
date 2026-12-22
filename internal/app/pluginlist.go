@@ -415,7 +415,7 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		r := all[i]
 		bg := base
 		if i == l.sel {
-			bg = lipgloss.NewStyle().Background(t.Highlight)
+			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
 		st := bg.Foreground(t.Text)
 		if r.Style != "" {

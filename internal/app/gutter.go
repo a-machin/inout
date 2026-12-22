@@ -109,7 +109,7 @@ func (m *Model) liveGutterRows(id string, width, rows int) string {
 // line where one of A's prompts starts has › before its number.
 func (m *Model) gutterLines(cursor, oldest, top, width, n int, prompts []int) string {
 	distance := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	current := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	current := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	rows := make([]string, n)
 	for y := range rows {
 		line := top + y

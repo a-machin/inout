@@ -126,7 +126,7 @@ A session you've scrolled back stays where it is while you use the view beside i
 
 ### Session overview
 
-The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Looking here focuses nothing and marks nothing read.
+The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Each filter is a button with how many it has, a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
 
 `h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it.
 
@@ -136,7 +136,7 @@ Along the bottom are the sessions that closed last, newest first, and your Asks,
 
 ### Catch me up
 
-The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, one line each, under a line saying where to start. A session with no summary shows the last thing you typed there, in quotes. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
+The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, two lines each while they fit and one when they don't, under a line saying where to start. A session with no summary shows the last thing you typed there, in quotes. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
 
 ### Sessions and attention
 
@@ -299,7 +299,7 @@ InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your e
 
 Press `ctrl+b` then `Y` for the session timeline. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, click Changes below Board, or take "Open <project>'s changes" in the palette. Both views are also in the palette by name.
 
-Changes is a page in the panel sessions are in, with the columns and the bottom bar still showing; the timeline is a float. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. `j` and `k` in column 2 go past its row, and `enter` opens it. Edits are grouped by session, newest first, with its branch. `enter` or a click opens one edit's patch in place, `j`/`k` move (and scroll a long patch), `s` puts the old and new side by side on a page 90 columns or wider, `/` filters by file, session or branch, `t` opens the session's timeline, `o` goes to the session, `r` reads again and `esc` closes. The filter, the open edit and the split are kept for each project while the window is up. In the timeline's detail, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
+Changes is a page in the panel sessions are in, with the columns and the bottom bar still showing; the timeline is a float, with a track along its bottom to click for an earlier or later event. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. `j` and `k` in column 2 go past its row, and `enter` opens it. Edits are grouped by session, newest first, with its branch. `enter` or a click opens one edit's patch in place, `j`/`k` move (and scroll a long patch), `s` puts the old and new side by side on a page 90 columns or wider, `/` filters by file, session or branch, `t` opens the session's timeline, `o` goes to the session, `r` reads again and `esc` closes. The filter, the open edit and the split are kept for each project while the window is up. In the timeline's detail, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
 
 Changes shows successful `Edit`, `MultiEdit` and `Write` calls, a subagent's marked as one, from the local transcripts of the Claude sessions in open tabs. A written file shows only what was written, as what it held before isn't recorded. Under the edits it lists what `git status` has in the project's checkouts that no session recorded, such as files changed by shell commands or other editors.
 
@@ -668,6 +668,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `motion` | `"auto"` |
 | `theme` | `"dark"` |
 | `layout` | `"full"` |
+| `frames` | `"focused"` |
 | `topBar` | `true` |
 | `keyHints` | `true` |
 | `reopenTabs` | `true` |
@@ -679,6 +680,8 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `improvements` | `{"excerpts": false, "enabled": true, "day": "monday", "time": "09:00"}` |
 
 With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is `dark` or `light` (light paints its own background; plugins, the forum, board and notes take it the next time they start). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+
+`frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are panels on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
 
 `topBar` is whether the row of buttons along the top shows: Overview, Catch me up, search (the palette), what's working, notifications and help, each with its key. It needs a window of 28 rows or more and goes while a session is zoomed; without it those are where they were, in the columns and the bottom bar.
 

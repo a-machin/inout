@@ -1472,6 +1472,14 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 	}
 }
 
+// inputBehind reports whether the queue of tab id's input is half full.
+func (s *Server) inputBehind(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	in := s.inputs[id]
+	return in != nil && len(in.ops) >= inputQueue/2
+}
+
 func (in *tabInput) run(done <-chan struct{}) {
 	for {
 		select {

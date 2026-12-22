@@ -155,7 +155,7 @@ func (m *Model) programUnder(x, y int) *overProgram {
 	if s == nil || !s.wantsMotion || !within(area, x, y) {
 		return nil
 	}
-	return &overProgram{tab: id, x: x - area.X, y: y - area.Y, w: area.W, h: area.H}
+	return &overProgram{tab: id, x: x - area.X, y: y - area.Y}
 }
 
 // dockAt reports whether window cell x, y is on the strip under the session.
@@ -180,11 +180,11 @@ func (m *Model) moveProgram(e tea.MouseMotionMsg) {
 }
 
 // leaveProgram tells the program the pointer was over that it has gone: a move
-// to the cell past its last column and row.
+// off its screen, whatever size that is by now.
 func (m *Model) leaveProgram() {
 	p := m.overProg
 	m.overProg = nil
 	if p != nil && m.link == linkUp {
-		m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: p.w, Y: p.h}})
+		m.send(protocol.Message{Type: protocol.TypeMouse, Tab: p.tab, Mouse: &protocol.MouseEvent{Kind: protocol.MouseMotion, X: -1, Y: -1}})
 	}
 }

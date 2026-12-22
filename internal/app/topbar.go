@@ -175,7 +175,7 @@ func (m *Model) button(words, key string, fg, bg color.Color, bold bool) string 
 
 // keyCap is a key as every button shows it.
 func (m *Model) keyCap(key string) string {
-	return lipgloss.NewStyle().Foreground(m.theme.Accent).Background(m.theme.KeyCap).Render(" " + key + " ")
+	return lipgloss.NewStyle().Foreground(m.theme.Focus).Background(m.theme.KeyCap).Render(" " + key + " ")
 }
 
 // topLogoText is the app's mark and name.

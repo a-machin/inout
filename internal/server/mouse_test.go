@@ -120,3 +120,29 @@ func TestPointerMovesArentUse(t *testing.T) {
 		t.Error("it counted as A using the window")
 	}
 }
+
+// Moves over a program that has stopped reading leave room for A's keys.
+func TestPointerMovesLeaveRoomForKeys(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	id := mustNew(t, ts, "shell", dir, "stuck")
+	stuck := make(chan struct{})
+	defer close(stuck)
+	began := make(chan struct{})
+	srv.input(id, "a key", func(*tabInput) { close(began); <-stuck })
+	<-began
+	for range inputQueue / 2 {
+		if srv.inputBehind(id) {
+			t.Fatal("behind too soon")
+		}
+		srv.input(id, "a move", func(*tabInput) {})
+	}
+	if !srv.inputBehind(id) || srv.inputBehind("b") {
+		t.Error("a stuck tab isn't behind, or one with no input is")
+	}
+	if !srv.input(id, "a key", func(*tabInput) {}) {
+		t.Error("no room for a key")
+	}
+}

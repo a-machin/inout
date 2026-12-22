@@ -330,7 +330,7 @@ func TestCol1Colours(t *testing.T) {
 			wantCell(t, buf, "inout's arrow", 2, y, h.m.repoColour(protocol.TabInfo{Colour: "#4fc1c9"}), nil)
 		case strings.Contains(row, "Decisions revamp "):
 			wantCell(t, buf, "Decisions' ◌", 26, y, h.m.theme.Working, nil)
-			wantCell(t, buf, "Decisions' open mark", 1, y, h.m.repoColour(protocol.TabInfo{Colour: "#4fc1c9"}), nil)
+			wantCell(t, buf, "Decisions' open mark", 1, y, h.m.theme.Focus, h.m.theme.Open)
 		}
 	}
 }
