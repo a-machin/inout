@@ -45,18 +45,23 @@ func (s *Server) startImprove() {
 			runner.Tick(ctx)
 		}
 	})
-	left := ""
+	left, trouble := "", commitTrouble{}
 	s.every(commitEvery, func() {
 		if othersFiles() != nil {
 			return
 		}
 		c, err := repo.Open().Commit(ctx)
 		if err != nil {
-			if ctx.Err() == nil {
-				log.Printf("server: committing hand edits: %v", err)
+			if ctx.Err() != nil {
+				return
+			}
+			log.Printf("server: committing hand edits: %v", err)
+			if trouble.look(err) {
+				s.tellImprove("InOut can't keep the history of your instruction files: " + err.Error())
 			}
 			return
 		}
+		trouble.look(nil)
 		// The same files are left out every time, so said when that changes.
 		if now := fmt.Sprint(c.Skipped); now != left {
 			left = now
@@ -67,6 +72,32 @@ func (s *Server) startImprove() {
 	})
 }
 
+// commitTrouble is what has gone wrong committing hand edits since a commit
+// last worked.
+type commitTrouble struct {
+	fails int    // in a row
+	last  string // the latest error
+	told  string // the one the user was told of, "" when none
+}
+
+// look takes in how a commit went, and says whether to tell the user: once it
+// has failed twice in a row, as a single failure may pass by itself, and again
+// for another error that comes twice in a row.
+func (t *commitTrouble) look(err error) bool {
+	if err == nil {
+		*t = commitTrouble{}
+		return false
+	}
+	t.fails++
+	again := err.Error() == t.last
+	t.last = err.Error()
+	if t.told == "" && t.fails > 1 || again && t.told != t.last {
+		t.told = t.last
+		return true
+	}
+	return false
+}
+
 // registerImprove adds the improve-run op and gives the Runner behind it.
 func (s *Server) registerImprove() *weekly.Runner {
 	runner := &weekly.Runner{
@@ -75,12 +106,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 		Open:     s.openImprover,
 		Look:     s.lookImprover,
 		Close:    s.closeImprover,
-		Notify: func(text string) {
-			s.toast(text)
-			if s.tabs.cfg().Notify {
-				s.notify(notifyTitle, text)
-			}
-		},
+		Notify:   s.tellImprove,
 	}
 	ctx := s.untilClosed()
 	s.calls["improve-run"] = func(_ string, raw json.RawMessage) (any, error) {
@@ -100,6 +126,15 @@ func (s *Server) registerImprove() *weekly.Runner {
 		return id, nil
 	}
 	return runner
+}
+
+// tellImprove tells the user something about the improvements, on the desktop
+// too when that's on.
+func (s *Server) tellImprove(text string) {
+	s.toast(text)
+	if s.tabs.cfg().Notify {
+		s.notify(notifyTitle, text)
+	}
 }
 
 // untilClosed is a context that ends when the server stops.

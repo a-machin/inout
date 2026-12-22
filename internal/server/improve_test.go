@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/improve"
+	"github.com/AaronMachin/inout/internal/improve/repo"
 	weekly "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
@@ -247,5 +249,57 @@ func TestAThrowawayLeavesTheRealHomeAlone(t *testing.T) {
 	t.Setenv("INOUT_INSTRUCTIONS_HOME", "")
 	if err := othersFiles(); err != nil {
 		t.Errorf("a made-up home: %v", err)
+	}
+}
+
+func TestCommitTroubleIsSaidOnceItLasts(t *testing.T) {
+	a, b := errors.New("a"), errors.New("b")
+	for name, c := range map[string]struct {
+		looks []error
+		say   []bool
+	}{
+		"passing":                {[]error{a, nil, a, nil}, []bool{false, false, false, false}},
+		"lasting":                {[]error{a, a, a, a}, []bool{false, true, false, false}},
+		"a new error":            {[]error{a, a, b, b, b}, []bool{false, true, false, true, false}},
+		"one between":            {[]error{a, a, b, a, a}, []bool{false, true, false, false, false}},
+		"never the same":         {[]error{a, b, errors.New("c"), errors.New("d")}, []bool{false, true, false, false}},
+		"back after it had gone": {[]error{a, a, nil, a, a}, []bool{false, true, false, false, true}},
+	} {
+		var trouble commitTrouble
+		for i, err := range c.looks {
+			if got := trouble.look(err); got != c.say[i] {
+				t.Errorf("%s: look %d said %v", name, i+1, got)
+			}
+		}
+	}
+}
+
+func TestATypoInTheTrackListIsSaid(t *testing.T) {
+	srv, _, _, _ := improveServer(t)
+	old := commitEvery
+	commitEvery = 50 * time.Millisecond
+	t.Cleanup(func() { commitEvery = old })
+	if err := os.MkdirAll(paths.Improvements(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Open().Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(paths.Instructions(), "track"), []byte(".claude/[\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv.startImprove()
+	said := func() (n int) {
+		for _, h := range srv.history.list() {
+			if strings.Contains(h.Text, "history of your instruction files") && strings.Contains(h.Text, "track: line 1") {
+				n++
+			}
+		}
+		return n
+	}
+	eventually(t, 20*time.Second, "the notification", func() bool { return said() > 0 })
+	time.Sleep(500 * time.Millisecond)
+	if n := said(); n != 1 {
+		t.Fatalf("said %d times", n)
 	}
 }

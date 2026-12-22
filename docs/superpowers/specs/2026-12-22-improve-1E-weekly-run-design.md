@@ -94,7 +94,7 @@ With `INOUT_STATE_DIR` set, and `HOME` or `INOUT_INSTRUCTIONS_HOME` the account'
 
 ### Commits
 
-At start and every 5 minutes, one at a time, away from the minute's checks as one can take 30 seconds. The list of files left out is logged when it changes.
+At start and every 5 minutes, one at a time, away from the minute's checks as one can take 30 seconds. The list of files left out is logged when it changes. When commits fail twice in a row (a typo in `instructions.git/track`, say), Ash is told once, with the error, as no history is kept until it's put right. It's said again for a different error that lasts, or once it has worked in between. A single failure is only logged.
 
 ## Left to the builder
 
