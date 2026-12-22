@@ -186,7 +186,7 @@ func (m *Model) barCounts(room int) barCount {
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
 	_, own := m.modeHints()
 	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
-	here := m.Selection().Tab
+	here := m.here() // the session ^⇧g leaves out, so the two agree
 	decisions, command := m.decisionsWaiting(keyStyle, keysShown)
 	if !own && !m.popupMode() && !m.notesShowing() && m.shownToast() == nil {
 		left := room

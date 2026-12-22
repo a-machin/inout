@@ -468,7 +468,7 @@ func (m *Model) paletteRecentRows(sessions []palItem) (recent, rest []palItem) {
 // stateWord is what a session can be searched by besides its name.
 func stateWord(t protocol.TabInfo) string {
 	switch {
-	case t.State == "needs_you" || t.NeedsYou != "" || t.Look != "":
+	case t.NeedsAttention() || t.NeedsYou != "" || t.Look != "":
 		return "waiting"
 	case t.State == "working", t.State == "done":
 		return t.State

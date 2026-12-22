@@ -72,7 +72,7 @@ func ReadEdits(ctx context.Context, root, session string) (Result, error) {
 		return Result{}, err
 	}
 	if len(subs) > maxSubLogs {
-		subs, out.Partial = subs[len(subs)-maxSubLogs:], true
+		subs, out.Partial = newest(dir, subs, maxSubLogs), true
 	}
 	opts.sub = true
 	for _, sub := range subs {
@@ -92,6 +92,18 @@ func ReadEdits(ctx context.Context, root, session string) (Result, error) {
 		out.Events, out.Partial = out.Events[:maxEvents], true
 	}
 	return out, nil
+}
+
+// newest is the n of paths written to last.
+func newest(dir *os.Root, paths []string, n int) []string {
+	at := map[string]time.Time{}
+	for _, path := range paths {
+		if info, err := dir.Lstat(path); err == nil {
+			at[path] = info.ModTime()
+		}
+	}
+	slices.SortStableFunc(paths, func(a, b string) int { return at[b].Compare(at[a]) })
+	return paths[:n]
 }
 
 // find is the session's log under root, which the caller closes.

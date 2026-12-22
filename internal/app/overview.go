@@ -3,7 +3,9 @@ package app
 // This file is the overview: a full-screen page with a card for every session
 // of every project. A card says what the session does and shows the last
 // lines of its terminal. The order is taken as the page opens and then kept,
-// so a card never moves from under the pointer.
+// and a card stays though its session stops matching the filter, so a card
+// never moves from under the pointer until the filter changes. Only a closed
+// session's card goes.
 
 import (
 	"slices"
@@ -32,7 +34,9 @@ const (
 // overviewPage is the overview in the float slot.
 type overviewPage struct {
 	order []string // the sessions, as they were when it opened
-	sel   int      // the card highlighted, in cards()
+	held  []string // the cards since the filter was last changed
+	sel   string   // the session highlighted
+	at    int      // its place in cards(), for when its card goes
 }
 
 func (m *Model) openOverview() tea.Cmd {
@@ -71,8 +75,9 @@ func (m *Model) overviewOrder() []string {
 	return out
 }
 
-// cards is the sessions the filter leaves, in the page's order: the ones that
-// have closed gone, and new ones at the end.
+// cards is the sessions on the page: those the filter has matched since it
+// was last changed, in the page's order, the closed ones gone and later
+// matches at the end.
 func (p *overviewPage) cards(m *Model) []string {
 	all := m.sessionIDs()
 	for _, id := range all {
@@ -80,10 +85,15 @@ func (p *overviewPage) cards(m *Model) []string {
 			p.order = append(p.order, id)
 		}
 	}
-	var out []string
 	for _, id := range p.order {
 		t, ok := m.tabInfo(id)
-		if ok && slices.Contains(all, id) && overviewShows(m.overviewFilter, t) {
+		if ok && !slices.Contains(p.held, id) && slices.Contains(all, id) && overviewShows(m.overviewFilter, t) {
+			p.held = append(p.held, id)
+		}
+	}
+	var out []string
+	for _, id := range p.held {
+		if slices.Contains(all, id) {
 			out = append(out, id)
 		}
 	}
@@ -123,34 +133,49 @@ func (p *overviewPage) perPage(m *Model) int {
 	return max((m.slotRect(p).H-2-overviewHead)/cardHeight, 1) * p.columns(m)
 }
 
+// index is the highlighted card's place in cards: its session's, or, with
+// that closed, the one now where it was.
+func (p *overviewPage) index(cards []string) int {
+	if i := slices.Index(cards, p.sel); i >= 0 {
+		p.at = i
+		return i
+	}
+	p.at = max(min(p.at, len(cards)-1), 0)
+	p.sel = ""
+	if len(cards) > 0 {
+		p.sel = cards[p.at]
+	}
+	return p.at
+}
+
 // visible is the cards on the page the highlighted one is on.
 func (p *overviewPage) visible(m *Model) []string {
 	cards := p.cards(m)
 	per := p.perPage(m)
-	p.sel = max(min(p.sel, len(cards)-1), 0)
-	from := p.sel / per * per
+	from := p.index(cards) / per * per
 	return cards[from:min(from+per, len(cards))]
 }
 
 // selected is the highlighted card's session.
 func (p *overviewPage) selected(m *Model) string {
-	cards := p.cards(m)
-	if len(cards) == 0 {
-		return ""
-	}
-	return cards[max(min(p.sel, len(cards)-1), 0)]
+	p.index(p.cards(m))
+	return p.sel
 }
 
 func (p *overviewPage) snapshotTabs(m *Model) []string { return p.visible(m) }
 
 func (p *overviewPage) move(m *Model, by int) {
-	p.sel = max(min(p.sel+by, len(p.cards(m))-1), 0)
+	cards := p.cards(m)
+	if len(cards) > 0 {
+		p.at = max(min(p.index(cards)+by, len(cards)-1), 0)
+		p.sel = cards[p.at]
+	}
 }
 
 func (p *overviewPage) filter(m *Model, to int) {
 	was := p.selected(m)
 	m.overviewFilter = (to + len(overviewFilters)) % len(overviewFilters)
-	p.sel = max(slices.Index(p.cards(m), was), 0)
+	p.held, p.sel, p.at = nil, was, 0
 }
 
 func (p *overviewPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -233,7 +258,7 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if shown[i] == p.selected(m) {
 		return m.openSession(shown[i])
 	}
-	p.sel = slices.Index(p.cards(m), shown[i])
+	p.sel = shown[i]
 	return nil
 }
 
@@ -258,7 +283,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 	}
 	cards, shown := p.cards(m), p.visible(m)
 	per, cols := p.perPage(m), p.columns(m)
-	pages := strconv.Itoa(p.sel/per+1) + " / " + strconv.Itoa(max((len(cards)+per-1)/per, 1)) + " "
+	pages := strconv.Itoa(p.index(cards)/per+1) + " / " + strconv.Itoa(max((len(cards)+per-1)/per, 1)) + " "
 	inner := max(w-2, 1)
 	top := fitStyled(head.String(), max(inner-ansi.StringWidth(pages), 0), lipgloss.NewStyle()) + muted.Render(pages)
 	body := []string{top, ""}

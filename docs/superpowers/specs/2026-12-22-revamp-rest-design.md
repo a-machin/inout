@@ -16,8 +16,10 @@ New prefix keys (all free in core and in builtin, tally and decisions manifests)
 
 ## Choices made
 
-- Overview and Catch me up are permanent tabs of the global float, not full-screen views: they're global (guideline 1) and a float never looks full screen (7).
-- Changes becomes a permanent tab of the project float; its row, `^b V` and palette rows open that: one version of it (4). A main-area page was not picked, as the main area only shows server tabs.
+- Overview and Catch me up are full-screen pages, not tabs of the global float: each takes the whole window above the bottom bar, opens from its column 2 row in Everything, its key or the palette, and next and previous walk through them. This replaces the float tabs described under F3 and F4.
+- Changes is a page in the session panel, not a tab of the project float or a full-screen page: it fills only the panel, with the columns and bottom bar still showing (Ash, 22 Dec). `^b V`, its column 2 row and the palette open it, and `ctrl+shift+n`/`p` step through it. This replaces the float tab described under F5.
+- All three take every key but the window's own, stay underneath help, the palette, peek or the timeline and come back when that closes, and the session they hide doesn't count as looked at.
+- Overview's cards don't move until the filter changes: a card that stops matching stays, later matches go at the end, and only a closed session's card goes (the highlight stays on its session).
 - No top bar as in the mockup: it costs a terminal row, and its counts are already in Everything and the bottom bar. "N working" is Overview's Working filter.
 - No second top nav line: the column rows, floats and palette already reach each place.
 - Waiting stays `●`; the mockup's `◆` already means decisions in InOut.

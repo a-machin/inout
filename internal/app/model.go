@@ -781,7 +781,8 @@ func (m *Model) sendShow() {
 // side view, covers the tab. The server then doesn't count the tab as one A
 // is looking at. A float's tab over a side view still is one.
 func (m *Model) covered() bool {
-	_, page := m.pageShowing()
+	// A page hides the tab from under a float over it too.
+	page := isPage(m.shell.float) || slices.ContainsFunc(m.shell.under, isPage)
 	return m.mode == modeSettings || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
