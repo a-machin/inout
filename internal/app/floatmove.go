@@ -196,6 +196,17 @@ func (m *Model) serverNamed() {
 	m.sendShow()
 }
 
+// uncovered is a goto to tab id, which the window is on, with a float over it:
+// the float closes as it does for a goto to any other tab, and stays up if that
+// would (movedUnder). With the window gone from id since, A's move stands.
+func (m *Model) uncovered(id string) {
+	if id == "" || id != m.focused {
+		return
+	}
+	m.movedUnder(id)
+	m.syncShow()
+}
+
 // awaitTick times a wait that has just started, nil for none.
 func (m *Model) awaitTick() tea.Cmd {
 	if !m.awaiting || m.awaitTimed == m.awaitSeq {

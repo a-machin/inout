@@ -221,6 +221,9 @@ const (
 	// running. It also closes the float over a tab A went to from plugin
 	// tab Tab in it, in the window that went: Focused is where to.
 	TypeSpaceHide = "space-hide"
+	// TypeUncover asks a window that is on tab Tab already to close the float
+	// over it, as going to it from another tab does. One A is typing in stays.
+	TypeUncover = "uncover"
 	// TypeOpenSpace asks a window showing tab Tab to open plugin space
 	// Space (its id) over it, as if A had asked there: a program running in
 	// Tab asked with the space-open call.

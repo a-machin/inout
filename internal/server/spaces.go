@@ -238,6 +238,13 @@ func (s *Server) ownSpace(space string) error {
 	return nil
 }
 
+// under reports whether the window is on tab id with a float over it.
+func (c *client) under(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.closed && c.base == id && c.focused != id
+}
+
 // registerSpaceMethods adds space/open, space/close and space/hide. The host has
 // already checked the space is the caller's own.
 func (s *Server) registerSpaceMethods() {

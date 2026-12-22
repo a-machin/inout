@@ -640,6 +640,11 @@ func (s *Server) goTo(id string) error {
 	id = s.lookTab(id)
 	// The window learns of a tab opened a moment ago before it goes there.
 	s.sendTabsTo([]*client{w})
+	if w.under(id) {
+		// The window has no move to follow, and which float is up is its to say.
+		w.send(protocol.Message{Type: protocol.TypeUncover, Tab: id})
+		return nil
+	}
 	w.goTo(id)
 	return nil
 }
