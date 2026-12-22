@@ -135,11 +135,13 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 		}
 		switch m.mode {
 		case modeTab:
+			bare := m.gutter == 0
 			m.startCopy()
 			if m.copy == nil {
 				return
 			}
-			m.copy.mouse = true
+			// The text stays where it is under the pointer.
+			m.copy.mouse, m.copy.bare, m.copy.pan = true, bare, 0
 		case modeCopy:
 		default:
 			return
