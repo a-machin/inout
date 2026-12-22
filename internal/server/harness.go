@@ -220,7 +220,8 @@ func (s *Server) harnessFolder() (string, error) {
 // none: A has gone to its row or pressed its key. The last one is reopened as
 // the tab history does it, in its conversation. One with no conversation to go
 // back to is started afresh in the role and folder it had, and a project that
-// never had one gets a standing project's. on is the tab the window is on.
+// never had one gets a standing project's, or a repo's when it's a repo's home.
+// on is the tab the window is on.
 func (s *Server) startMain(project, on string) (string, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
@@ -238,6 +239,9 @@ func (s *Server) startMain(project, on string) (string, error) {
 		return "", fmt.Errorf("%s is archived: restore it first", p.Name)
 	}
 	e, _ := s.standingEntry(p.Name)
+	if p.Home != "" && (e.Cwd == "" || !isFolder(e.Cwd)) {
+		e.Cwd = p.Home // as openHome has it
+	}
 	for _, c := range s.tabs.ClosedTabs() {
 		if c.Record.ProjectID != project || c.Record.Key != "main" {
 			continue

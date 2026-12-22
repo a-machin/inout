@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/app"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
@@ -41,7 +42,7 @@ func TestAnExitedHarnessStartsAgainFromItsRow(t *testing.T) {
 		"key": func(j *joined) { j.give(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl | tea.ModShift}) },
 		"enter": func(j *joined) {
 			j.do(func() tea.Cmd { j.m.Focus(app.BlockList); return nil })
-			j.typed("gg\r")
+			j.typed("ggj\r") // past the PROJECT heading
 		},
 	} {
 		t.Run(how, func(t *testing.T) {
@@ -238,5 +239,60 @@ func TestStartMainWithItsConversationOpenElsewhere(t *testing.T) {
 				t.Errorf("it came back in %s, want %s", got, was.ClaudeSession)
 			}
 		})
+	}
+}
+
+// repoAgentServer is restartServer with pa the home of a repo, whose main
+// agent has exited with a conversation to go back to.
+func repoAgentServer(t *testing.T) (srv *Server, ts *Tabs, project, repo string, was store.TabRecord) {
+	t.Helper()
+	srv, ts, project = restartServer(t)
+	must(t, roles.InstallBuiltins(paths.Roles()))
+	repo = gitRepo(t, "app")
+	p, _ := srv.work.Get(project)
+	if _, err := srv.makeHome(p, repo); err != nil {
+		t.Fatal(err)
+	}
+	return srv, ts, project, repo, exitedHarness(t, srv, ts, project)
+}
+
+// A repo's main agent that has exited comes back in its conversation from its
+// row, which asks for the repo's home, as it does from the harness's key.
+func TestAnExitedRepoAgentStartsAgainInItsConversation(t *testing.T) {
+	for how, start := range map[string]func(srv *Server, project string) error{
+		"its row": func(srv *Server, project string) error { _, err := srv.repoHomeFor(project); return err },
+		"its key": func(srv *Server, project string) error { _, err := srv.startMain(project, ""); return err },
+	} {
+		t.Run(how, func(t *testing.T) {
+			srv, ts, p, _, was := repoAgentServer(t)
+			if err := start(srv, p); err != nil {
+				t.Fatal(err)
+			}
+			if n := harnessesOf(ts, p); n != 1 {
+				t.Fatalf("%d main agents", n)
+			}
+			if r := ts.Get(srv.mainOf(p)).Record; r.ClaudeSession != was.ClaudeSession || r.Role != "repo" || !slices.Contains(r.Argv, "--resume") {
+				t.Errorf("it came back as %+v", r)
+			}
+		})
+	}
+}
+
+// A repo's main agent started for the first time by the harness's key is in the
+// repo's folder in the repo's role, as from its row.
+func TestStartMainInARepoHomeWithoutOne(t *testing.T) {
+	srv, ts, p := restartServer(t)
+	must(t, roles.InstallBuiltins(paths.Roles()))
+	repo := gitRepo(t, "app")
+	was, _ := srv.work.Get(p)
+	if _, err := srv.makeHome(was, repo); err != nil {
+		t.Fatal(err)
+	}
+	id, err := srv.startMain(p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ts.Get(id).Record; r.Cwd != repo || r.Role != "repo" {
+		t.Errorf("it started as %q in %s, want repo in %s", r.Role, r.Cwd, repo)
 	}
 }

@@ -58,7 +58,7 @@ func TestAnExitedHarnessIsNotStartedInPassing(t *testing.T) {
 	without(h, "am")
 	h.m.Focus(BlockList)
 	h.srv.take()
-	h.press("g", "g")
+	h.press("g", "g", "j") // past the PROJECT heading
 	if want := "Alpha's harness isn't running. Enter starts it."; h.m.notice != want {
 		t.Errorf("on its row the bar says %q, want %q", h.m.notice, want)
 	}

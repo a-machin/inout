@@ -164,7 +164,8 @@ func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error)
 }
 
 // repoHomeFor makes a home for the repo project is in, a new project called
-// after it, when A asks for one from a window.
+// after it, when A asks for one from a window. When there's a home whose main
+// agent has gone, that comes back as a project's harness does (see startMain).
 func (s *Server) repoHomeFor(project string) (repoHomeCreated, error) {
 	p, err := s.project(project)
 	if err != nil {
@@ -181,7 +182,12 @@ func (s *Server) repoHomeFor(project string) (repoHomeCreated, error) {
 	if err != nil {
 		return repoHomeCreated{}, err
 	}
-	return s.openHome(home, repo)
+	s.resendTabs() // its repo may be a different one now
+	tab, err := s.startMain(home.ID, "")
+	if err != nil {
+		return repoHomeCreated{}, fmt.Errorf("The main agent of %s couldn't be started: %w", home.Name, err)
+	}
+	return repoHomeCreated{Repo: repo, Project: home.ID, Tab: tab}, nil
 }
 
 // openHome opens the main agent of p, the home of repo, when it has none.
