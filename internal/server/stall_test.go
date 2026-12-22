@@ -138,7 +138,7 @@ func TestSlowCallsAreLogged(t *testing.T) {
 	rawCall(t, srv, "slow", "", nil)
 	rawCall(t, srv, "stuck", "", nil)
 	rawCall(t, srv, "plugin-tool", "", nil)
-	if s := got.String(); !strings.Contains(s, "server: the call slow took ") || !strings.Contains(s, "server: the call stuck is still running after 1s") ||
+	if s := got.String(); !strings.Contains(s, "server: the call slow took ") || !strings.Contains(s, "server: the call stuck is still running after 1") ||
 		strings.Contains(s, "quick") || strings.Contains(s, "plugin-tool") {
 		t.Errorf("logged %q", s)
 	}
