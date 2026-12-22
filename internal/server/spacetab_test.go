@@ -227,14 +227,14 @@ func TestSpaceShownSaysWhereTheAskCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.work = ws // before any tab, whose events read it
+	srv.work = ws
 	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.work.SetRepo("sd-800", repo); err != nil {
 		t.Fatal(err)
 	}
-	x, y, _ := threeTabs(t, ts, dir)
+	x, y, _ := threeTabs(t, ts, dir) // after srv.work, which the event loop reads
 	ts.MoveToProject(y, "sd-800")
 	c := windowOn(t, srv, x)
 	all, _ := c.askTab("q", "", "fake.all")
