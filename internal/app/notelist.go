@@ -4,7 +4,6 @@ package app
 // in what order, with what symbol, and whether each is read. It draws nothing.
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +31,11 @@ type noteInput struct {
 	Reads    noteReads
 	Open     []string // the sessions A is looking at, which count as visited at Now
 	Now      time.Time
+	// Count is set when only how many rows are unread is wanted: the rows
+	// that come back are the unread ones, with no words in them and in no
+	// order. The count is drawn after every message, and the words of a
+	// day's entries take most of the time.
+	Count bool
 }
 
 // noteGlyph is the symbol for an entry.
@@ -96,9 +100,9 @@ func noteRows(in noteInput) []noteRow {
 			reads.visit(id, in.Now.UnixMilli())
 		}
 	}
-	byID := map[string]protocol.TabInfo{}
-	for _, t := range in.Tabs {
-		byID[t.ID] = t
+	byID := make(map[string]*protocol.TabInfo, len(in.Tabs))
+	for i := range in.Tabs {
+		byID[in.Tabs[i].ID] = &in.Tabs[i]
 	}
 	projectName := func(id string) string {
 		for _, p := range in.Projects {
@@ -112,7 +116,7 @@ func noteRows(in noteInput) []noteRow {
 	// tab, and a scratch shell is its own.
 	session := func(n protocol.Notification) string {
 		if t, ok := byID[n.Tab]; ok {
-			return standsFor(t)
+			return standsFor(*t)
 		}
 		return n.Tab
 	}
@@ -120,7 +124,13 @@ func noteRows(in noteInput) []noteRow {
 	// such as a pin's, has its owner's.
 	tabProject := func(id string) string {
 		t := byID[id]
-		return cmp.Or(t.ProjectID, byID[t.FloatOf].ProjectID)
+		if t == nil {
+			return ""
+		}
+		if owner := byID[t.FloatOf]; t.ProjectID == "" && owner != nil {
+			return owner.ProjectID
+		}
+		return t.ProjectID
 	}
 	// projectOf is the project an entry is about: its own Project, or for
 	// entries written before that field existed, its session's project.
@@ -160,14 +170,14 @@ func noteRows(in noteInput) []noteRow {
 		rows = append(rows, noteRow{Heading: "NEEDS YOU"})
 	}
 	for _, id := range pinned {
-		t := byID[id]
+		t := *byID[id]
 		// A plugin space's own state counts when it is what is waiting.
 		for _, f := range spaces {
 			if f.FloatOf == id && f.NeedsAttention() && !t.NeedsAttention() {
 				t = f
 			}
 		}
-		row := noteRow{Who: tabShort(in.Projects, byID[id]), Project: projectName(tabProject(id)), At: waitingSince(t) * 1000, Relative: true, Tab: id}
+		row := noteRow{Who: tabShort(in.Projects, *byID[id]), Project: projectName(tabProject(id)), At: waitingSince(t) * 1000, Relative: true, Tab: id}
 		if t.State == "needs_you" {
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
 		} else {
@@ -218,20 +228,30 @@ func noteRows(in noteInput) []noteRow {
 			f.read = append(f.read, n) // split below, newest first
 			continue
 		}
+		unread := !reads.read(n, tab)
+		if in.Count {
+			if unread && closed(tab) {
+				unread = !reads.read(n, "")
+			}
+			if unread {
+				body = append(body, noteRow{Kind: n.Kind, At: n.At, Tab: tab, Unread: true})
+			}
+			continue
+		}
 		who := n.Name
 		if who == "" {
 			who = n.Plugin
 		}
 		if t, ok := byID[tab]; ok {
-			who = tabWho(in.Projects, t)
+			who = tabWho(in.Projects, *t)
 			if n.Kind == protocol.NotifyStarted {
-				who = tabShort(in.Projects, t)
+				who = tabShort(in.Projects, *t)
 			}
 		}
 		row := noteRow{
 			Glyph: noteGlyph(n), Kind: n.Kind, Who: who, What: n.Text,
 			Project: projectName(projectOf(n)), At: n.At, Tab: tab,
-			Unread: !reads.read(n, tab),
+			Unread: unread,
 		}
 		if closed(tab) {
 			// Nothing will visit it now: without a visit from before it
@@ -266,6 +286,9 @@ func noteRows(in noteInput) []noteRow {
 			})
 		}
 	}
+	if in.Count {
+		return append(rows, body...)
+	}
 	slices.SortStableFunc(body, func(a, b noteRow) int { return int(b.At - a.At) })
 	return append(rows, body...)
 }
@@ -294,7 +317,11 @@ func (m *Model) noteInput() noteInput {
 
 // notesUnread is how many unread rows the list would show.
 // While the list is up it counts as the list's title does.
-func (m *Model) notesUnread() int { return noteUnread(m.notesRowsNow()) }
+func (m *Model) notesUnread() int {
+	in := m.notesInputNow()
+	in.Count = true
+	return noteUnread(noteRows(in))
+}
 
 // whoOf is who a session is in a list of every project's tabs: tabWho, and a
 // harness by what it is and whose.
