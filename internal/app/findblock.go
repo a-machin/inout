@@ -176,8 +176,10 @@ func (m *Model) closeSearch(keep bool) tea.Cmd {
 	if b == nil {
 		return nil
 	}
+	from := m.searchFrom()
 	m.SetColumn1(nil)
 	if keep {
+		m.searchLeft(from)
 		return nil
 	}
 	cmd := b.restore(m)
@@ -195,11 +197,32 @@ func (m *Model) closeSearch(keep bool) tea.Cmd {
 
 // searchFrom is the tab search was opened from while it previews another, ""
 // otherwise. A is still to go back to it, though the window shows the other.
+// A preview of a project with no tabs shows nothing, with the tab still focused.
 func (m *Model) searchFrom() string {
-	if b := m.searching(); b != nil && b.was.Tab != m.focused {
+	if b := m.searching(); b != nil && b.was.Tab != m.Selection().Tab {
 		return b.was.Tab
 	}
 	return ""
+}
+
+// searchLeft notes that A isn't going back to tab from, which search was opened
+// from ("" when that's the tab they're on): the server hears so (syncCovered),
+// and a space a plugin asked for there no longer waits to open.
+func (m *Model) searchLeft(from string) {
+	if from == "" {
+		return
+	}
+	m.searchStayed = true
+	m.pluginFloats = slices.DeleteFunc(m.pluginFloats, func(w protocol.Message) bool {
+		switch w.Type {
+		case protocol.TypeOpenSpace:
+			return w.Tab == from
+		case protocol.TypeSpace:
+			i := tabIndex(m.floats, w.Tab)
+			return i >= 0 && m.floats[i].FloatOf == from
+		}
+		return false
+	})
 }
 
 // leaveSearch closes search, if it's up, because the window is going
@@ -217,6 +240,9 @@ func (m *Model) searchBackTo(project, tab string) {
 	b := m.searching()
 	if b == nil {
 		return
+	}
+	if b.was.Tab != tab {
+		m.searchLeft(b.was.Tab)
 	}
 	if project != b.was.Project {
 		b.projects.key = projectRow(project)
@@ -527,9 +553,6 @@ func (b *findBlock) enter(m *Model) tea.Cmd {
 	}
 	cmd := b.land(m)
 	m.closeSearch(true)
-	if m.sentFrom != "" {
-		m.sendShow() // A stays here, so the server no longer has them going back
-	}
 	if h.Group == findProjects {
 		m.Focus(BlockList)
 		return cmd

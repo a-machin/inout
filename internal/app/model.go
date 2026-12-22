@@ -217,7 +217,10 @@ type Model struct {
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
 	sentFrom    string // searchFrom as the last show had it
-	sentCovered bool   // what the last show said of a page covering the tab
+	// searchStayed is set as search goes with the screen staying where it is
+	// (searchLeft), until a show says so. After esc the show that goes back does.
+	searchStayed bool
+	sentCovered  bool // what the last show said of a page covering the tab
 
 	now     func() time.Time // the clock, swapped by tests
 	ticking bool             // the working tick is running
@@ -783,7 +786,7 @@ func (m *Model) sendShow() {
 	if m.inputShow {
 		m.forumAsked, m.tabLeft = "", true // A goes elsewhere
 	}
-	m.sentCovered, m.sentFrom = m.covered(), m.searchFrom()
+	m.sentCovered, m.sentFrom, m.searchStayed = m.covered(), m.searchFrom(), false
 	m.showMoves()
 	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom})
 	m.inputShow = false
@@ -798,10 +801,12 @@ func (m *Model) covered() bool {
 	return m.mode == modeSettings || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
-// syncCovered tells the server when a page has come over the tab or gone,
-// with the same show otherwise.
+// syncCovered tells the server when a page has come over the tab or gone, or
+// when where esc in search goes back to has changed, with the same show
+// otherwise.
 func (m *Model) syncCovered() {
-	if m.w > 0 && m.h > 0 && m.focused != "" && m.covered() != m.sentCovered {
+	from := (m.searching() != nil || m.searchStayed) && m.searchFrom() != m.sentFrom
+	if m.w > 0 && m.h > 0 && m.focused != "" && (from || m.covered() != m.sentCovered) {
 		m.sendShow()
 	}
 }

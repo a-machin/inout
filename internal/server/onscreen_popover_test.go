@@ -112,4 +112,50 @@ func TestPopoverOfASessionLeftBySearch(t *testing.T) {
 	if _, errText := opCall(t, j.srv, "space-open", j.ids["a2"], map[string]any{"plugin": "fake", "space": "fake.pop"}); errText == "" {
 		t.Error("space-open says it opened on a session no window is on")
 	}
+	// Nor does it open when A goes there later.
+	j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) })
+	time.Sleep(time.Second)
+	j.size(200, 51)
+	if w := j.window(); w.tab != j.ids["a2"] || w.float != "" {
+		t.Errorf("back on a2 later the window is at %+v, want nothing over it", w)
+	}
+}
+
+// The preview of a project with no tabs is one too.
+func TestPopoverAskedForDuringASearchPreviewOfAnEmptyProject(t *testing.T) {
+	j := joinPopover(t)
+	defer j.notePrograms()
+	j.do(func() tea.Cmd { j.m.Focus(app.BlockList); return nil })
+	j.typed("/pc")
+	eventually(t, 10*time.Second, "both to be on the empty project", func() bool { return j.window().project == "pc" && j.server().project == "pc" })
+	j.settle(300 * time.Millisecond)
+	if _, errText := opCall(t, j.srv, "space-open", j.ids["a2"], map[string]any{"plugin": "fake", "space": "fake.pop"}); errText != "" {
+		t.Errorf("space-open: %s", errText)
+	}
+	j.searchLeft()
+	j.wantPopover()
+}
+
+// However search is left for the session it found, a program in the one it was
+// opened from is told no window shows it.
+func TestSpaceOpenAfterSearchIsLeft(t *testing.T) {
+	for name, leave := range map[string]func(j *joined){
+		"click": func(j *joined) {
+			j.give(tea.MouseClickMsg{X: 150, Y: 20, Button: tea.MouseLeft})
+			j.give(tea.MouseReleaseMsg{X: 150, Y: 20, Button: tea.MouseLeft})
+		},
+		"ctrl+shift+l": func(j *joined) { j.give(tea.KeyPressMsg{Code: 'l', Mod: tea.ModCtrl | tea.ModShift}) },
+		"ctrl+t":       func(j *joined) { j.ctrl('t') },
+	} {
+		t.Run(name, func(t *testing.T) {
+			j := joinPopover(t)
+			defer j.notePrograms()
+			j.searchPreviews()
+			leave(j)
+			j.settle(500 * time.Millisecond)
+			if _, errText := opCall(t, j.srv, "space-open", j.ids["a2"], map[string]any{"plugin": "fake", "space": "fake.pop"}); errText == "" {
+				t.Errorf("space-open says it opened, with the window at %+v", j.window())
+			}
+		})
+	}
 }
