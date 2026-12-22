@@ -16,7 +16,10 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// listen waits for the server's next message.
+// listen waits for the server's next message. The window is drawn once after
+// each serverMsg, and busy tabs send screens faster than they can be drawn,
+// so every screen already waiting is taken with it: what's typed never waits
+// behind a drawing for each of them.
 func (m *Model) listen() tea.Cmd {
 	ch, gen := m.srv.Messages(), m.gen
 	return func() tea.Msg {
@@ -24,8 +27,27 @@ func (m *Model) listen() tea.Cmd {
 		if !ok {
 			return serverGoneMsg{gen}
 		}
-		return serverMsg{gen, msg}
+		var before []protocol.Message
+		for onlyRows(msg) {
+			select {
+			case next, ok := <-ch:
+				if !ok {
+					return serverMsg{gen, before, msg} // the next listen finds it closed
+				}
+				before, msg = append(before, msg), next
+				continue
+			default:
+			}
+			break
+		}
+		return serverMsg{gen, before, msg}
 	}
+}
+
+// onlyRows is a screen that changes what a tab shows and nothing else: it
+// doesn't say where the window is.
+func onlyRows(msg protocol.Message) bool {
+	return msg.Type == protocol.TypeScreen && msg.Focused == ""
 }
 
 // reconnect tries to reach a server, starting one if need be, for reconnectFor.
@@ -158,7 +180,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeSpaceHide:
 		m.spaceHideFromServer(msg.Tab, msg.Focused)
 	case protocol.TypeUncover:
-		m.uncovered(msg.Tab)
+		m.uncovered(msg.Tab, msg.Input)
 	case protocol.TypeShell:
 		m.shellFromServer(msg.Tab)
 	case protocol.TypeEscUsed:
@@ -179,10 +201,15 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.inputCloseArrived(msg.ID)
 	case protocol.TypeHistory:
 		m.historyReply(msg)
+	case protocol.TypeImprove:
+		m.improveArrived(msg)
+	case protocol.TypeFind:
+		m.historyFound(msg)
+		m.overviewFound(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:
-		if msg.Name == "InOut" && m.reopenTab == "" {
+		if msg.Name == "InOut" && m.reopenTab == "" && !strings.HasPrefix(m.reopenAsked, askPrefix) {
 			m.reopenAsked = "" // how the server says there's nothing to open again
 		}
 		m.pluginToast(msg)
@@ -215,6 +242,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		log.Printf("app: the server says: %s", msg.Text)
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
+		}
+		if m.improveRefused(msg.ID) {
+			return
 		}
 		m.historyFailed(msg.ID)
 		m.shell.list.projectRefused(msg.ID)
@@ -263,6 +293,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 			m.allTabs = append(m.allTabs, t)
 		}
 	}
+	m.keepFlags(old)
 	m.prunePanes()
 	m.sidesListed()
 	m.projectMoved(was, old)

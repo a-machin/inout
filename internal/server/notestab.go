@@ -47,7 +47,7 @@ const notesDrawWait = 2 * time.Second
 // notesAskWait is how long an ask for the notes waits for an editor that's
 // closing: both of those, and some over. A window gives up on its ask after
 // 10 seconds.
-func notesAskWait() time.Duration { return notesDrawWait + notesEndWait + time.Second }
+func (ts *Tabs) notesAskWait() time.Duration { return notesDrawWait + ts.notesEnd + time.Second }
 
 // Why a project's notes can't be opened now. The first two pass, and an editor
 // that's held aside is tried again only when InOut starts.
@@ -173,7 +173,7 @@ func (ts *Tabs) OpenNotes(project string) (*Tab, error) {
 // that the next editor reads what it saved. ts.notesMu must be held.
 func (ts *Tabs) notesOf(project string) (string, error) {
 	ts.endExtraNotes(project)
-	for until := time.Now().Add(notesAskWait()); ; {
+	for until := time.Now().Add(ts.notesAskWait()); ; {
 		id, ending, err := ts.lookForNotes(project)
 		if id != "" || err == nil || err == errNotesHeld {
 			return id, err
@@ -374,7 +374,7 @@ func (ts *Tabs) stillHere(e *entry) {
 	ts.mu.Lock()
 	closes := e.closes
 	ts.mu.Unlock()
-	time.AfterFunc(notesEndWait, func() {
+	time.AfterFunc(ts.notesEnd, func() {
 		ts.mu.Lock()
 		id := e.tab.Record.ID
 		still := ts.tabs[id] == e && e.leaving && e.closes == closes && !ts.closed

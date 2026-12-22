@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -27,6 +28,13 @@ const (
 	CodeTimedOut       = -32004
 	CodeNotReady       = -32005
 )
+
+// SlowCall is how long a plugin's call may take, its wait behind the plugin's
+// other calls included, before it is logged. One still running after five times
+// that is logged too, as it may never return. A plugin that says InOut didn't
+// answer, with neither line in its log, most likely wasn't reading its
+// answers. A variable so tests can shorten it.
+var SlowCall = time.Second
 
 // Error is a JSON-RPC error. A handler returns one to choose the code its
 // answer carries.
@@ -75,6 +83,8 @@ type Peer struct {
 	queue  []message
 	qlimit int
 	qclose bool
+
+	slow time.Duration // SlowCall as it was made, so a test can change it for the next
 }
 
 type reply struct {
@@ -90,7 +100,8 @@ type message struct {
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
 
-	refused *Error // set by Handlers.Refuse when it was read
+	refused *Error    // set by Handlers.Refuse when it was read
+	at      time.Time // when it was read
 }
 
 // NewPeer makes a peer. send is given one JSON object with its newline.
@@ -102,6 +113,7 @@ func NewPeer(send func(line []byte) error, h Handlers) *Peer {
 		waiting: map[int64]chan reply{},
 		done:    make(chan struct{}),
 		qlimit:  max(QueueLimit, 1),
+		slow:    SlowCall,
 	}
 	p.qcond = sync.NewCond(&p.qmu)
 	go p.work()
@@ -183,6 +195,7 @@ func (p *Peer) handleLine(line []byte) {
 		if p.h.Refuse != nil {
 			m.refused = p.h.Refuse(m.Method)
 		}
+		m.at = time.Now()
 		p.qmu.Lock()
 		for len(p.queue) >= p.qlimit && !p.qclose {
 			p.qcond.Wait()
@@ -270,7 +283,15 @@ func (p *Peer) dispatch(m message) {
 		p.respond(m.ID, nil, &Error{CodeNoMethod, "no such method: " + m.Method})
 		return
 	}
+	began := time.Now()
+	running := time.AfterFunc(5*p.slow, func() {
+		p.logf("%s is still running after %v", m.Method, time.Since(began).Round(time.Millisecond))
+	})
 	res, err := p.h.Request(m.Method, m.Params)
+	running.Stop()
+	if time.Since(m.at) >= p.slow {
+		p.logf("%s took %v, after waiting %v behind other calls", m.Method, time.Since(began).Round(time.Millisecond), began.Sub(m.at).Round(time.Millisecond))
+	}
 	p.respond(m.ID, res, err)
 }
 

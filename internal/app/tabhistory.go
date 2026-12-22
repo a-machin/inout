@@ -46,6 +46,7 @@ func (m *Model) closedTabs(msg protocol.Message) {
 		}
 	}
 	m.closed = msg.Closed
+	m.overviewAsks()
 	m.tabHistoryClamp()
 }
 
@@ -82,7 +83,7 @@ func (m *Model) reopenClosed(i int) {
 
 // tabHistoryBox draws the list, and where its top left goes: the top
 // centre of the tab area. Each row has when the
-// tab closed, its emoji and name, and its folder. It is "" when the area
+// tab closed, its emoji and name, its folder and what last ran in a shell. It is "" when the area
 // has no room.
 func (m *Model) tabHistoryBox() (box string, x, y int) {
 	l := m.tabHist
@@ -110,7 +111,7 @@ func (m *Model) tabHistoryBox() (box string, x, y int) {
 		c := m.closed[i]
 		bg := base
 		if i == l.sel {
-			bg = lipgloss.NewStyle().Background(t.Highlight)
+			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
 		st := bg.Foreground(t.Text)
 		name := ansi.Truncate(m.noteWho(who(c)), whoW, "…")
@@ -122,7 +123,11 @@ func (m *Model) tabHistoryBox() (box string, x, y int) {
 			nameCell = coloured + st.Render(strings.TrimPrefix(name, shape)+"  ")
 		}
 		room := max(inner-whenW-2-whoW-2, 1)
-		row := bg.Foreground(t.Muted).Render(lead) + nameCell + bg.Foreground(t.Muted).Render(folder(c.Cwd, m.home, room))
+		where := folder(c.Cwd, m.home, room)
+		if c.LastRan != "" {
+			where += " · ran " + cleanLine(c.LastRan)
+		}
+		row := bg.Foreground(t.Muted).Render(lead) + nameCell + bg.Foreground(t.Muted).Render(where)
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}
 	if len(rows) == 0 {

@@ -533,7 +533,7 @@ func TestPluginListUnmovedStaysOnTop(t *testing.T) {
 
 // With a harness up the list is the harness's, not the session's under it.
 func TestPluginListIsTheOpenHarnesss(t *testing.T) {
-	h := mainWindow(t, "sd-616")
+	h := mainWindow(t, "ab-616")
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: markInfo})
 	h.server(protocol.Message{Type: protocol.TypeListRows, List: "x.pins", ListRows: []protocol.ListRow{
 		{ID: "r1", Text: "the shell's link", Tab: "sh"}, {ID: "r2", Text: "the harness's link", Tab: "h"}}})

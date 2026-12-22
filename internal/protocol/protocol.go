@@ -94,6 +94,12 @@ const (
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
+	// window sends it with an ID that stays the same throughout, and Improve
+	// saying what to Do. The server answers that window alone, with the ID
+	// and how it went as State: to start, ImproveDraft with what's typed, then
+	// ImproveBrief; to take, ImproveTaken; and to either ImproveFailed.
+	TypeImprove = "improve"
 	// TypeActive says A is using the window: a key, click, wheel notch or
 	// paste the window handled itself (scrolling back, copy mode, a menu),
 	// which the server wouldn't otherwise see. Sent at most every few
@@ -103,7 +109,22 @@ const (
 	// TypeReopen reopens a recently closed tab: the one whose old id is
 	// Tab, or with no Tab, the one at Index (0 the newest). The server
 	// moves the window to it, or says in a toast that there is none.
+	//
+	// With Session it opens that Claude conversation instead, which a found
+	// row names: the tab already in it, else a tab resuming it.
 	TypeReopen = "reopen"
+	// TypeFind asks for the sessions, open or closed, whose name, project or
+	// conversation has every word of Text. Kind "open" or "closed" asks for
+	// those only, and "closed" with no Text for the last closed. Kind "recent"
+	// is the few Claude sessions that closed last, less Asks and harnesses,
+	// and takes no Text. The server
+	// answers the window that asked, and no other, with the same ID and
+	// Found, best first; Reading says it hasn't read every conversation yet.
+	// A newer ask replaces one still waiting. With Open the palette has just
+	// opened: the server reads what conversations have gained, and answers
+	// the window's last ask again if that finds more. Only sent to a server
+	// whose welcome has TakesFind.
+	TypeFind = "find"
 	// TypeClosedTabs asks for the recently closed tabs (ID pairs the
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
@@ -229,7 +250,8 @@ const (
 	// tab Tab in it, in the window that went: Focused is where to.
 	TypeSpaceHide = "space-hide"
 	// TypeUncover asks a window that is on tab Tab already to close the float
-	// over it, as going to it from another tab does. One A is typing in stays.
+	// over it, as going to it from another tab does. One A is typing in stays,
+	// but with Input, when A asked for it from the float.
 	TypeUncover = "uncover"
 	// TypeOpenSpace asks a window showing tab Tab to open plugin space
 	// Space (its id) over it, as if A had asked there: a program running in
@@ -254,7 +276,9 @@ const (
 	TypeListClose = "list-close"
 	// TypeListChosen, from a window, is a row picked in a plugin's list:
 	// List, Row (the row's id), ListKey ("enter" for Enter or a click, or
-	// one of the list's keys) and Tab (the tab the window was on).
+	// one of the list's keys) and Tab (the tab the window was on). With an
+	// ID the window waits for the tab the plugin goes to, and is answered as
+	// a new is.
 	TypeListChosen = "list-chosen"
 	// TypeListOpened, from a window, is a plugin's list dropped: List, and
 	// Tab (the tab the window was on). The server tells the list's plugin.
@@ -325,6 +349,8 @@ type Message struct {
 	Build string `json:"build,omitempty"`
 	// TakesActive, in welcome, says the server understands active messages.
 	TakesActive bool `json:"takesActive,omitempty"`
+	// TakesFind, in welcome, says the server understands find messages.
+	TakesFind bool `json:"takesFind,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -332,6 +358,9 @@ type Message struct {
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`
 	Focused string     `json:"focused,omitempty"`
+	// Strip, in show, is the tab of the plugin strip under the session while
+	// A is in it, a float over it included. Focused stays the session.
+	Strip string `json:"strip,omitempty"`
 	// Input, in show, says the show follows A's own input in this window
 	// (a click that went to a tab), so the server counts the window as the
 	// one last used, as it does for a key.
@@ -479,9 +508,17 @@ type Message struct {
 	// recently closed tabs, newest first.
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
+	// Session, in reopen, is the Claude conversation to open.
+	Session string `json:"session,omitempty"`
+	// find: the sessions found.
+	Found   []FoundSession `json:"found,omitempty"`
+	Reading bool           `json:"reading,omitempty"`
 
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
+
+	// improve: what to do, or how it went.
+	Improve *Improve `json:"improve,omitempty"`
 
 	// screen
 	Rows       int            `json:"rows,omitempty"`
@@ -492,6 +529,9 @@ type Message struct {
 	// WantsMouse says the program tracks the mouse (DECSET 1000, 1002 or
 	// 1003), so the window sends it presses.
 	WantsMouse bool `json:"wantsMouse,omitempty"`
+	// WantsMotion says it asked for all of the pointer's moves (1003), so
+	// the window sends it those with no button held too.
+	WantsMotion bool `json:"wantsMotion,omitempty"`
 	// History is the lines of history held above the screen and Dropped
 	// the lines that have left the top of it, read with the screen, so the
 	// screen's first row is line Dropped+History. Dropped is also in a
@@ -621,6 +661,10 @@ type TabInfo struct {
 	// arguments joined with spaces: the command a shell is running, or the
 	// tab's own program.
 	Command string `json:"command,omitempty"`
+	// RanBefore is what last ran in a shell before its program was lost and
+	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
+	// out), until something else runs in it.
+	RanBefore string `json:"ranBefore,omitempty"`
 	// Decorations are the plugins' text on a tab in the bar, in the order
 	// the plugins were installed.
 	Decorations []Decoration `json:"decorations,omitempty"`
@@ -712,6 +756,51 @@ type PlanStep struct {
 	// Note is what the step is doing, or what blocks it, which Status
 	// "blocked" says.
 	Note string `json:"note,omitempty"`
+}
+
+// What an improve message asks for and how it went.
+const (
+	ImproveStart = "start" // read the draft and rewrite it
+	ImproveTake  = "take"  // put Brief in the box in place of Draft
+	ImproveStop  = "stop"  // stop starting: nothing is answered
+
+	ImproveDraft  = "draft"  // Draft was read, and is being rewritten
+	ImproveBrief  = "brief"  // Brief is ready
+	ImproveTaken  = "taken"  // Brief is in the box
+	ImproveFailed = "failed" // Error says why, and whether the box may have changed
+)
+
+// Improve is one step of improving a prompt.
+type Improve struct {
+	Do    string `json:"do,omitempty"`
+	State string `json:"state,omitempty"`
+	Draft string `json:"draft,omitempty"`
+	Brief string `json:"brief,omitempty"`
+	// Strange is what the brief names that's in neither the draft nor what
+	// the session shows.
+	Strange []string `json:"strange,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// FoundSession is a session that find found: Tab is its tab while it's open,
+// Closed the id its tab had if it's closed (neither for a conversation its tab
+// has left), and Session its Claude conversation ("" for a shell). Name, Key,
+// Title, RoleLabel and ProjectID are as in TabInfo. Line is the message that
+// matched, cut round the match ("" when only the name or project did), said by
+// Claude or else by A. At is when it was said, else when the session last had
+// anything said, else when its tab closed (unix milliseconds).
+type FoundSession struct {
+	Tab       string `json:"tab,omitempty"`
+	Closed    string `json:"closed,omitempty"`
+	Session   string `json:"session,omitempty"`
+	Name      string `json:"name"`
+	Key       string `json:"key,omitempty"`
+	Title     string `json:"title,omitempty"`
+	RoleLabel string `json:"roleLabel,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Line      string `json:"line,omitempty"`
+	Claude    bool   `json:"claude,omitempty"`
+	At        int64  `json:"at,omitempty"`
 }
 
 // RecordDetail is what InOut's own summary of a session says that the tabs
@@ -865,6 +954,8 @@ type ClosedTab struct {
 	At    int64  `json:"at"`
 
 	Reason string `json:"reason,omitempty"`
+	// LastRan is what last ran in it, for a shell, as TabInfo.RanBefore is.
+	LastRan string `json:"lastRan,omitempty"`
 }
 
 // PluginsInfo is what the accepted plugins add, each list in the order the
@@ -1050,7 +1141,8 @@ const (
 )
 
 // MouseEvent is a press, motion or release for a tab's program. X and Y are
-// the cell in the program's screen, 0-based from its top left.
+// the cell in the program's screen, 0-based from its top left. Motion with no
+// button outside the screen says the pointer has left it.
 type MouseEvent struct {
 	X      int    `json:"x"`
 	Y      int    `json:"y"`

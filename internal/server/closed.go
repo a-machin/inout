@@ -4,6 +4,7 @@ package server
 // can be reopened: the newest with ctrl+shift+t, any from the tab history.
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +33,8 @@ type closedTab struct {
 	After  string          `json:"after,omitempty"`
 	At     int64           `json:"at"`
 	Reason string          `json:"reason,omitempty"`
+	// Retry has the next start reopen it, once (retryResumes).
+	Retry bool `json:"retry,omitempty"`
 
 	order int  // its place in the bar, for the permanent record
 	inBar bool // it was in the bar, so it's kept in the permanent record
@@ -66,12 +69,13 @@ func (ts *Tabs) keepClosedLocked(e *entry, c closedTab) {
 	if quit || !c.inBar || ownKind(c.Record) {
 		return
 	}
-	if ts.fromHistory[c.Record.ID] && !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
+	if ts.fromHistory[c.Record.ID] && !e.hungUp && e.quickEnd() {
 		// Reopened, and its Claude's resume exited straight away: its
 		// session can't be resumed, so reopening it again would only do the
 		// same. The permanent record still has it.
 		return
 	}
+	c.Retry = ts.failedResume(e)
 	ts.closedTabs.push(c)
 	if ts.lostKept > 0 {
 		ts.lostKept++ // the next one Start puts there still goes after the last
@@ -92,9 +96,10 @@ func ownKind(r store.TabRecord) bool {
 // go in at the front in bar order, the top one newest, so reopening them one
 // after another puts them back in the order they had. Past closedKept they
 // are only in the permanent record. All closed as the server started, so
-// they sort in bar order there too. ts.mu must be held.
-func (ts *Tabs) keepLostLocked(rec store.TabRecord, after, reason string) closedTab {
-	c := closedTab{Record: closedRecord(rec), After: after, At: ts.startedAt, Reason: reason, order: rec.Order, inBar: rec.InBar()}
+// they sort in bar order there too. retry has the next start try it again.
+// ts.mu must be held.
+func (ts *Tabs) keepLostLocked(rec store.TabRecord, after, reason string, retry bool) closedTab {
+	c := closedTab{Record: closedRecord(rec), After: after, At: ts.startedAt, Reason: reason, Retry: retry, order: rec.Order, inBar: rec.InBar()}
 	if !c.inBar || ownKind(rec) {
 		return c
 	}
@@ -139,7 +144,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
-		ClaudeArgs: r.ClaudeArgs, First: r.First,
+		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore,
 	}
 }
 
@@ -229,6 +234,12 @@ type Reopened struct {
 // server to ask, reopens it as plain Claude at the top level. An id no longer
 // on the list is looked for in the permanent record (see fromRecord).
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
+	return ts.reopen(id, index, focused, false)
+}
+
+// reopen is Reopen, with retry for the second try of a Claude whose resume
+// failed.
+func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopened, error) {
 	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
@@ -295,7 +306,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		}
 		if ts.comingIn(session) {
 			back = true
-			return Reopened{}, errors.New("that conversation is in a tab that's still to be brought back")
+			return Reopened{}, errStillComing
 		}
 	}
 	rec, _ := ts.restored(c.Record)
@@ -346,6 +357,9 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		rec.Parent = ts.tabs[focused].tab.Record.Parent
 	}
 	ts.fromHistory[rec.ID] = true // before it starts, as it may exit at once
+	if retry {
+		ts.retried[rec.ID] = true
+	}
 	if ts.cfg().TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
 	}
@@ -367,6 +381,9 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	got.Tab = tab
 	return got, nil
 }
+
+// errStillComing is Reopen of a conversation that a saved tab not back yet has.
+var errStillComing = errors.New("that conversation is in a tab that's still to be brought back")
 
 // orphan is a tab reopened before the tab it was under: of is that tab's id
 // as it was last open, and under what it was put under instead ("" for
@@ -449,7 +466,8 @@ func (ts *Tabs) closedInfo() []protocol.ClosedTab {
 
 func (c closedTab) info() protocol.ClosedTab {
 	return protocol.ClosedTab{ID: c.Record.ID, Name: c.Record.Name, Emoji: c.Record.Emoji,
-		Kind: c.Record.Kind, Cwd: c.Record.Cwd, At: c.At, Reason: c.Reason}
+		Kind: c.Record.Kind, Cwd: c.Record.Cwd, At: c.At, Reason: c.Reason,
+		LastRan: cmp.Or(c.Record.LastRan, c.Record.RanBefore)}
 }
 
 // closedTabsChanged sends every window the closed tabs.
@@ -461,10 +479,16 @@ func (s *Server) closedTabsChanged() {
 }
 
 // reopen reopens the closed tab m names (by its old id in Tab, else by
-// Index) for window c, and moves c to it. Nothing to reopen, or a folder
+// Index), or opens the conversation in Session, for window c, and moves c to it. Nothing to reopen, or a folder
 // that had gone, is said in a toast.
 func (c *client) reopen(m protocol.Message) {
-	got, err := c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
+	var got Reopened
+	var err error
+	if m.Session != "" {
+		got, err = c.srv.tabs.ReopenConversation(m.Session, c.onNow())
+	} else {
+		got, err = c.srv.tabs.Reopen(m.Tab, m.Index, c.onNow())
+	}
 	switch {
 	case errors.Is(err, errNoClosed):
 		c.send(protocol.Message{Type: protocol.TypeToast, Name: "InOut", Text: err.Error()})

@@ -144,7 +144,7 @@ func (m *Model) offerBox() string {
 	t := m.theme
 	o := m.offer
 	base := lipgloss.NewStyle().Background(t.Raised)
-	muted, text, keyStyle := base.Foreground(t.Muted), base.Foreground(t.Text), base.Foreground(t.Accent).Bold(true)
+	muted, text, keyStyle := base.Foreground(t.Muted), base.Foreground(t.Text), base.Foreground(t.Focus).Bold(true)
 	path := claude.OneLine(o.path)
 	rows := []string{text.Bold(true).Render(path)}
 	if o.line > 0 {
@@ -165,7 +165,7 @@ func (m *Model) offerBox() string {
 // top edge and footer (when not "") on its bottom one, no wider than the
 // tab area: a row too long is cut, keeping its end (a path's file name).
 func (m *Model) raisedBox(title, footer string, rows []string) string {
-	return m.raisedBoxIn(m.theme.Accent, title, footer, rows)
+	return m.raisedBoxIn(m.theme.Focus, title, footer, rows)
 }
 
 // raisedBoxIn is raisedBox with its edge, title and footer in colour.

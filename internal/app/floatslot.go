@@ -234,6 +234,24 @@ func (m *Model) dropFloats() {
 	m.syncShow()
 }
 
+// beneath runs move, which takes the window to another tab, with the open page
+// staying up over it: the server and the lists don't count that tab as seen.
+func (m *Model) beneath(move func()) {
+	m.shell.steady = true
+	move()
+	m.shell.steady = false
+}
+
+// swapFloat puts f in the open float's place, with nothing under it showing
+// in between.
+func (m *Model) swapFloat(f Float) {
+	was := m.shell.float
+	m.shell.float = f
+	was.Closed(m)
+	m.keysMoved()
+	m.syncShow()
+}
+
 // staysUp reports whether the open float stays up when the window moves to
 // another tab or project under it: the palette and help, which are about the
 // whole of InOut, and any float A is in the middle of typing in, or has a line
@@ -241,10 +259,13 @@ func (m *Model) dropFloats() {
 // would send the rest of what they type to that tab. A's own moves end their
 // typing first (focusAsInput), so those always close the float.
 func (m *Model) staysUp() bool {
+	if m.shell.steady {
+		return true
+	}
 	switch m.shell.float.(type) {
 	case nil:
 		return false
-	case paletteFloat, helpFloat:
+	case paletteFloat, helpFloat, *improveFloat: // reading a brief isn't typing
 		return true
 	}
 	return m.midTyping() || m.midLine() && !m.inputShow // which is A going elsewhere
@@ -358,11 +379,12 @@ func inset(r Rect) Rect {
 }
 
 // floatAreas are the rectangles floats and overlays are placed by: the
-// whole window, and the terminal's inside.
+// window under the top bar, and the terminal's inside.
 func (m *Model) floatAreas() (window, term Rect) {
 	x, y := m.tabOrigin()
 	w, h := m.tabArea()
-	return Rect{W: m.w, H: m.h}, Rect{X: x, Y: y, W: w, H: h}
+	top := m.shellLayout().Top.H
+	return Rect{Y: top, W: m.w, H: m.h - top}, Rect{X: x, Y: y, W: w, H: h}
 }
 
 // slotRect is where float f goes now, kept inside the window.
@@ -428,7 +450,7 @@ func (m *Model) floatLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 // it asks.
 func (m *Model) floatLayer(layers []*lipgloss.Layer, f Float) []*lipgloss.Layer {
 	if f.Dims() {
-		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme.Muted))}
+		layers = []*lipgloss.Layer{lipgloss.NewLayer(dimWith(m.compose(layers), behindDim, m.theme))}
 	}
 	if r := m.slotRect(f); r.W > 0 && r.H > 0 {
 		layers = append(layers, lipgloss.NewLayer(boxed(f.View(m, r.W, r.H), r.W, r.H)).X(r.X).Y(r.Y).Z(1))
@@ -484,6 +506,9 @@ func (m *Model) floatMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 			m.termMouse(msg) // a selection dragged past the float's edge
 		}
 		return nil, true
+	}
+	if i, ok := f.(*improveFloat); ok && i.step == improveTaking {
+		return nil, true // it stays until Claude takes keys again
 	}
 	return m.CloseFloat(), false
 }

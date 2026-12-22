@@ -74,6 +74,8 @@ func main() {
 		err = hold(os.Args[2:])
 	case "hook":
 		os.Exit(cli.Hook(os.Stdin, os.Stdout, os.Getenv))
+	case "edit-draft":
+		os.Exit(cli.EditDraft(os.Args[2:], os.Stderr, os.Getenv))
 	case "plugin-hook":
 		os.Exit(cli.PluginHook(os.Stdin, os.Stdout, os.Getenv))
 	case "look":
@@ -154,7 +156,8 @@ func runApp() error {
 		needsYou = c.NeedsYou()
 	}
 	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState(), SettingsFile: paths.Settings()})
-	_, err = tea.NewProgram(m).Run()
+	_, err = tea.NewProgram(m, tea.WithFilter(app.Filter)).Run()
+	m.Left()
 	return err
 }
 

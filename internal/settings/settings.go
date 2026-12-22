@@ -100,8 +100,14 @@ type Settings struct {
 	Theme string `json:"theme"`
 	// Layout is how column 1 shows: "full", or "compact" for its narrow strip.
 	Layout string `json:"layout"`
+	// Frames is what has a frame round it: "focused" for only the place the
+	// keys go to, the rest being panels, or "all" for every block.
+	Frames string `json:"frames"`
 	// Harness is the harness tab's settings.
 	Harness Harness `json:"harness"`
+	// TopBar is whether the row of buttons along the top shows, in a window
+	// tall enough for it.
+	TopBar bool `json:"topBar"`
 	// KeyHints is whether the strip along the bottom shows the keys you can
 	// press in the tab. Off, it keeps the waiting count, notices, plugins'
 	// text and the line of a mode you have entered.
@@ -164,7 +170,9 @@ func defaults() Settings {
 		Motion:      "auto",
 		Theme:       "dark",
 		Layout:      "full",
+		Frames:      "focused",
 		Harness:     Harness{FreshAfterMinutes: 30},
+		TopBar:      true,
 		KeyHints:    true,
 		ReopenTabs:  true,
 
@@ -229,6 +237,9 @@ func Load(path string) (Settings, error) {
 	}
 	if !themes[s.Theme] {
 		s.Theme = def.Theme
+	}
+	if s.Frames != "focused" && s.Frames != "all" {
+		s.Frames = def.Frames
 	}
 	if !layouts[s.Layout] {
 		s.Layout = def.Layout

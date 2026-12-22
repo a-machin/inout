@@ -45,7 +45,7 @@
   - `func Short(l Link) string`: PR `owner/repo #41` (GitLab `group/repo !12`), artifact `claude.ai artifact <first 8 of id>`, web host plus path without scheme (no trailing `/`), file the path plus `:line` when Line > 0.
 
 - [ ] **Step 1: Write table tests** `TestFind` with these cases (input → `[]Link`):
-  - `"open https://github.com/totara/inout/pull/41."` → `{https://github.com/totara/inout/pull/41, PR, 0}`
+  - `"open https://github.com/example/inout/pull/41."` → `{https://github.com/example/inout/pull/41, PR, 0}`
   - `"(see https://x.y/a)."` → `https://x.y/a` Web; `"<https://x.y>"` → `https://x.y`; `"[t](https://x.y/a)"` → `https://x.y/a`; `"https://en.wikipedia.org/wiki/Go_(language)"` keeps the balanced `)`.
   - `"https://gitlab.com/g/r/-/merge_requests/12"` → PR; `"https://claude.ai/artifact/0f3a9c1e-..."` and `"https://claude.ai/public/artifacts/..."` → Artifact.
   - `"Update(internal/app/view.go)"` → `internal/app/view.go` File; `` "`docs/x.md:42`" `` → `docs/x.md` Line 42; `"/Users/a/b.txt:3:9"` → Line 3; `"~/notes/todo.md"` → File.

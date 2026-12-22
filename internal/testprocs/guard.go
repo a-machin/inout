@@ -16,6 +16,8 @@ type Run struct {
 	// it must stay within macOS's 104 bytes. It is also TMPDIR, so t.TempDir
 	// is inside it.
 	Dir string
+	// Worker is whether this is one of several a run is split over (Tests).
+	Worker bool
 
 	sweeper *exec.Cmd
 	alive   io.Closer // the sweeper's stdin: it reads its end when this process goes
@@ -36,6 +38,12 @@ func Guard() *Run {
 		io.Copy(io.Discard, os.Stdin)
 		sweep(dir)
 		os.Exit(0)
+	}
+	takeInterrupts()
+	if dir := os.Getenv(workerEnv); dir != "" {
+		os.Unsetenv(workerEnv) // a program it starts isn't one
+		os.Setenv("TMPDIR", dir)
+		return &Run{Dir: dir, Worker: true}
 	}
 	dir, err := os.MkdirTemp("/tmp", "io")
 	if err != nil {
@@ -58,8 +66,26 @@ func Guard() *Run {
 	return r
 }
 
+// takeInterrupts has Ctrl-C work in a run that was started with it ignored, as
+// a shell starts a job in the background. Every program below would ignore it
+// too, so a test that types it in a tab would fail.
+func takeInterrupts() {
+	if !signal.Ignored(os.Interrupt) {
+		return
+	}
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt)
+	go func() {
+		<-c
+		os.Exit(130)
+	}()
+}
+
 // Exit has the sweeper clean up, waits for it, and exits with code.
 func (r *Run) Exit(code int) {
+	if r.Worker {
+		os.Exit(code) // the run it is part of has the sweeper
+	}
 	r.alive.Close()
 	r.sweeper.Wait()
 	os.Exit(code)
@@ -91,7 +117,7 @@ func startedFrom(dir string, all []Proc) []int {
 	var pids []int
 	for _, p := range all {
 		children[p.PPID] = append(children[p.PPID], p.PID)
-		if strings.HasPrefix(p.Command, dir+"/") {
+		if strings.HasPrefix(strings.TrimPrefix(p.Command, "/private"), dir+"/") { // /tmp is a link to /private/tmp
 			pids = append(pids, p.PID)
 		}
 	}

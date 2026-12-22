@@ -19,9 +19,9 @@ type Theme struct {
 	Border     color.Color // the border of a block without focus, and the frame with no tab
 	Muted      color.Color // secondary text: folders, numbers, labels, hints
 	Text       color.Color // ordinary text
-	Accent     color.Color // keys, the app's name, the key popup's and the palette's border
+	Accent     color.Color // what a plugin calls "accent"; the window's own accent is Focus
 	Selected   color.Color // the background of the selected tab
-	Highlight  color.Color // the background of the palette's chosen row
+	Highlight  color.Color // what a plugin calls "highlight": behind its chosen row
 	CopyBadge  color.Color // the background of the COPY badge in the strip
 	Running    color.Color // a shell tab with a program running, and a Claude's context at 80% or more
 	NeedsYou   color.Color // purple means you: ● a Claude waiting on you, ✦ a flagged tab, ◆ a decision. Nothing else uses it
@@ -31,8 +31,19 @@ type Theme struct {
 	// Red is something gone wrong or stuck: a blocked plan in Claude's
 	// record.
 	Red   color.Color
-	Focus color.Color // the border of what has focus; not Accent, which is purple, which means you
+	Focus color.Color // what has the keys, what's open or chosen, and the keys to press; not Accent, which is purple, which means you
 	Plan  color.Color // a plan's bar
+	// The bars along the top and bottom, a button on one, the cap its key is
+	// on, and what the pointer is over.
+	Bar      color.Color
+	Button   color.Color
+	KeyCap   color.Color
+	Came     color.Color // behind a line a diff adds
+	Gone     color.Color // and one it takes away
+	Waits    color.Color // behind a row that needs you
+	Hover    color.Color // a button or a chosen row under the pointer
+	HoverRow color.Color // any other row under it
+	Open     color.Color // behind the row or button of what's open, whose text is Focus
 	// Symbols are the 8 colours of the tab symbols under tabIcons "symbols".
 	Symbols [8]color.Color
 	Edge    lipgloss.Border
@@ -46,10 +57,10 @@ func Default() Theme {
 		Surface:    lipgloss.Color("#14151e"),
 		Raised:     lipgloss.Color("#171826"),
 		Border:     lipgloss.Color("#2a2d3c"),
-		Muted:      lipgloss.Color("#8b90a8"),
+		Muted:      lipgloss.Color("#969bb2"),
 		Text:       lipgloss.Color("#d7d9e6"),
 		Accent:     lipgloss.Color("#a98bff"),
-		Selected:   lipgloss.Color("#363a52"),
+		Selected:   lipgloss.Color("#2f3349"),
 		Highlight:  lipgloss.Color("#2c2250"),
 		CopyBadge:  lipgloss.Color("#e0af68"),
 		Running:    lipgloss.Color("#e0af68"),
@@ -60,6 +71,15 @@ func Default() Theme {
 		Red:        lipgloss.Color("#f7768e"),
 		Focus:      lipgloss.Color("#6cb6ff"),
 		Plan:       lipgloss.Color("#4fc1c9"),
+		Bar:        lipgloss.Color("#1a1c28"),
+		Button:     lipgloss.Color("#282b3b"),
+		KeyCap:     lipgloss.Color("#35394f"),
+		Came:       lipgloss.Color("#1a2b20"),
+		Gone:       lipgloss.Color("#361d27"),
+		Waits:      lipgloss.Color("#231d36"),
+		Hover:      lipgloss.Color("#4a5070"),
+		HoverRow:   lipgloss.Color("#232636"),
+		Open:       lipgloss.Color("#1a2c41"),
 		Symbols: [8]color.Color{
 			lipgloss.Color("#a98bff"), lipgloss.Color("#e0af68"), lipgloss.Color("#ff9e64"), lipgloss.Color("#7aa2f7"),
 			lipgloss.Color("#9ece6a"), lipgloss.Color("#f7768e"), lipgloss.Color("#7dcfff"), lipgloss.Color("#ff7eb6"),
@@ -76,23 +96,32 @@ func Light() Theme {
 		Surface:    lipgloss.Color("#f3f4f8"),
 		Raised:     lipgloss.Color("#eceef5"),
 		Border:     lipgloss.Color("#c5c9d9"),
-		Muted:      lipgloss.Color("#5c6178"),
+		Muted:      lipgloss.Color("#545970"),
 		Text:       lipgloss.Color("#1f2233"),
 		Accent:     lipgloss.Color("#6b3fd4"),
-		Selected:   lipgloss.Color("#d5d9ea"),
+		Selected:   lipgloss.Color("#dadeed"),
 		Highlight:  lipgloss.Color("#e6dcfb"),
-		CopyBadge:  lipgloss.Color("#8a5a00"),
-		Running:    lipgloss.Color("#8a5a00"),
+		CopyBadge:  lipgloss.Color("#755000"),
+		Running:    lipgloss.Color("#755000"),
 		NeedsYou:   lipgloss.Color("#7a2fd0"),
-		Working:    lipgloss.Color("#8f6200"),
-		Done:       lipgloss.Color("#3f7a1c"),
+		Working:    lipgloss.Color("#755000"),
+		Done:       lipgloss.Color("#326316"),
 		Look:       lipgloss.Color("#7a2fd0"),
-		Red:        lipgloss.Color("#c0264a"),
-		Focus:      lipgloss.Color("#1c6fd6"),
-		Plan:       lipgloss.Color("#0f7c86"),
+		Red:        lipgloss.Color("#ab1f40"),
+		Focus:      lipgloss.Color("#1459b3"),
+		Plan:       lipgloss.Color("#0b636b"),
+		Bar:        lipgloss.Color("#eceef5"),
+		Button:     lipgloss.Color("#dcdfeb"),
+		KeyCap:     lipgloss.Color("#d0d5e4"),
+		Came:       lipgloss.Color("#dff3dc"),
+		Gone:       lipgloss.Color("#fbe0e5"),
+		Waits:      lipgloss.Color("#efe7fc"),
+		Hover:      lipgloss.Color("#b9c0da"),
+		HoverRow:   lipgloss.Color("#e6e9f3"),
+		Open:       lipgloss.Color("#d9e8fa"),
 		Symbols: [8]color.Color{
-			lipgloss.Color("#6b3fd4"), lipgloss.Color("#8a5a00"), lipgloss.Color("#b54e0f"), lipgloss.Color("#2a5fc4"),
-			lipgloss.Color("#3f7a1c"), lipgloss.Color("#c0264a"), lipgloss.Color("#0b6e99"), lipgloss.Color("#b8246f"),
+			lipgloss.Color("#6b3fd4"), lipgloss.Color("#865600"), lipgloss.Color("#a74001"), lipgloss.Color("#265bc0"),
+			lipgloss.Color("#336e10"), lipgloss.Color("#ba2044"), lipgloss.Color("#036691"), lipgloss.Color("#b4206b"),
 		},
 		Edge: lipgloss.RoundedBorder(),
 	}
@@ -140,6 +169,7 @@ func named(t Theme) []struct {
 		{"muted", t.Muted}, {"text", t.Text}, {"accent", t.Accent}, {"selected", t.Selected},
 		{"highlight", t.Highlight}, {"running", t.Running}, {"needs_you", t.NeedsYou}, {"working", t.Working},
 		{"done", t.Done}, {"look", t.Look}, {"red", t.Red},
+		{"button", t.Button}, {"key_cap", t.KeyCap}, {"hover", t.Hover}, {"hover_row", t.HoverRow},
 	}
 }
 

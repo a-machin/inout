@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // termFocusNote is at the right of the terminal's top border while it has
@@ -27,13 +28,15 @@ func (m *Model) frame() string {
 	if mark != "" {
 		title += " " + mark
 	}
-	return m.frameRound(m.edgeTitle(title, right, w, line), w, h, line)
+	return m.frameRound(m.edgeTitle(title, right, w, line), w, h, m.frameColour())
 }
 
-// frameRound is a border drawn in line round w by h empty cells, with top
-// between its top corners.
-func (m *Model) frameRound(top string, w, h int, line lipgloss.Style) string {
-	e := m.theme.Edge
+// frameRound is a border in colour round w by h empty cells, with top between
+// its top corners. In the border colour it's a block without the keys, drawn as
+// those are (edges) in as much room.
+func (m *Model) frameRound(top string, w, h int, colour color.Color) string {
+	e := m.edges(colour != m.theme.Border)
+	line := lipgloss.NewStyle().Foreground(colour)
 	top = line.Render(e.TopLeft) + top + line.Render(e.TopRight)
 	side := line.Render(e.Left) + strings.Repeat(" ", w) + line.Render(e.Right)
 	rows := []string{top}
@@ -166,8 +169,17 @@ func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
 	if tab.Colour == "" {
 		return m.theme.Muted
 	}
-	return lipgloss.Color(tab.Colour)
+	return theme.Readable(quieter(lipgloss.Color(tab.Colour), m.theme.Muted), m.theme.Selected)
 }
 
 // crumbSep is between the project and the session in the terminal's title.
 const crumbSep = " › "
+
+// quieter is c part of the way to muted, for a repo's colour: enough of it
+// stays to tell one from another without it being the first thing A sees.
+func quieter(c, muted color.Color) color.Color {
+	r, g, b, _ := c.RGBA()
+	mr, mg, mb, _ := muted.RGBA()
+	mix := func(a, b uint32) uint8 { return uint8((a>>8*3 + b>>8*2) / 5) }
+	return color.RGBA{R: mix(r, mr), G: mix(g, mg), B: mix(b, mb), A: 255}
+}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,19 @@ type client struct {
 	recMu   sync.Mutex
 	recNext *protocol.Message
 	recBusy bool
+
+	// improving stops the prompt this window is having improved, nil for none,
+	// and improveID is its ID. Only the reader uses them.
+	improving context.CancelFunc
+	improveID string
+
+	// findMu guards the same for find: the newest ask not taken yet, whether
+	// a search is running, and the last ask answered, which is answered again
+	// when more has been read.
+	findMu   sync.Mutex
+	findNext *protocol.Message
+	findBusy bool
+	findLast *protocol.Message
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	greeted bool
@@ -161,6 +175,9 @@ func newClient(s *Server, nc net.Conn, name string) *client {
 func (c *client) serve() {
 	defer func() {
 		close(c.ended)
+		if c.improving != nil {
+			c.improving()
+		}
 		if !c.isLeaving() { // else its tabs are still to be saved as they are, and close drops it
 			c.drop()
 		}
@@ -231,7 +248,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, NeedsYou: c.srv.tabs.needsYou()})
+			TakesActive: true, TakesFind: true, NeedsYou: c.srv.tabs.needsYou()})
 		c.mu.Lock()
 		c.greeted = true
 		c.build = m.Build
@@ -245,6 +262,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing
 		c.mu.Unlock()
 		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
+		c.srv.moveStrip(c, m.Strip)
 		if m.Input {
 			c.listTaken()
 			c.srv.used(c) // A clicked a tab here
@@ -279,6 +297,16 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		if m.Mouse.Kind != protocol.MousePress && c.srv.tabs.Get(m.Tab) == nil {
 			return true // the press ended its tab (a click on quit, say)
+		}
+		if m.Mouse.Kind == protocol.MouseMotion && m.Mouse.Button == 0 && !c.srv.tabs.isReturning(m.Tab) {
+			// The pointer passing over isn't A using the tab or the window.
+			if c.srv.inputBehind(m.Tab) {
+				return true // the rest of the queue is for keys
+			}
+			c.srv.input(m.Tab, "the pointer", func(in *tabInput) {
+				in.withTerm(c.srv, func(tm *term.Term) { tm.Mouse(*m.Mouse) })
+			})
+			return true
 		}
 		c.input(m, "a mouse event", func(tm *term.Term) { tm.Mouse(*m.Mouse) })
 	case protocol.TypeHistory:
@@ -357,8 +385,12 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.RemovePin(m.Tab, m.Pin)
 	case protocol.TypeClearAgentNotes:
 		c.srv.tabs.ClearAgentNotes(m.Tab)
+	case protocol.TypeImprove:
+		c.improve(m)
 	case protocol.TypeRecord:
 		c.record(m)
+	case protocol.TypeFind:
+		c.find(m)
 	case protocol.TypeClose:
 		// Close writes to the holder, which a stuck tab may not read: in
 		// its own goroutine, so the reader carries on whatever happens.
@@ -938,7 +970,7 @@ func (c *client) cameBack(focused string) {
 	c.srv.tabs.SetLastUser(focused, c.name)
 	f := &c.srv.focus
 	f.mu.Lock()
-	on := f.of[c] == focused
+	on := f.of[focusSeat{c: c}] == focused
 	f.mu.Unlock()
 	if on {
 		c.srv.focusReport(focused, true)
@@ -1138,6 +1170,7 @@ func (c *client) leaveTab(project string) {
 	if !over {
 		c.srv.moveFocus(c, "")
 	}
+	c.srv.moveStrip(c, "")
 	if len(left) > 0 {
 		c.srv.stoppedShowing(left, base)
 	}
@@ -1545,7 +1578,7 @@ func (v *view) redraw() {
 func (c *client) runView(v *view) {
 	var last []string
 	var lastCursor protocol.Cursor
-	var lastWheel, lastMouse bool
+	var lastWheel, lastMouse, lastMotion bool
 	var lastHistory, lastDropped int
 	var sentAt time.Time
 	for {
@@ -1586,7 +1619,7 @@ func (c *client) runView(v *view) {
 		asked := v.asked
 		c.mu.Unlock()
 		m := protocol.Message{Type: protocol.TypeScreen, Tab: v.tab, Rows: len(lines), Full: full,
-			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, WantsMouse: tv.WantsMouse, History: tv.History, Dropped: tv.Dropped}
+			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, WantsMouse: tv.WantsMouse, WantsMotion: tv.WantsMotion, History: tv.History, Dropped: tv.Dropped}
 		if focus {
 			m.Focused, m.Asked = v.tab, asked
 		}
@@ -1597,7 +1630,7 @@ func (c *client) runView(v *view) {
 		}
 		// A line can scroll into history without the screen changing (a
 		// stream of the same line), and the app needs to know it moved.
-		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel && tv.WantsMouse == lastMouse &&
+		if !full && !focus && len(m.Lines) == 0 && cursor == lastCursor && wheel == lastWheel && tv.WantsMouse == lastMouse && tv.WantsMotion == lastMotion &&
 			tv.History == lastHistory && tv.Dropped == lastDropped {
 			continue
 		}
@@ -1612,7 +1645,7 @@ func (c *client) runView(v *view) {
 		case <-c.done:
 			return
 		}
-		last, lastCursor, lastWheel, lastMouse, sentAt = lines, cursor, wheel, tv.WantsMouse, time.Now()
+		last, lastCursor, lastWheel, lastMouse, lastMotion, sentAt = lines, cursor, wheel, tv.WantsMouse, tv.WantsMotion, time.Now()
 		lastHistory, lastDropped = tv.History, tv.Dropped
 	}
 }
@@ -1816,6 +1849,7 @@ func (c *client) drop() {
 	close(c.done)
 	c.conn.Close()
 	c.srv.moveFocus(c, "")
+	c.srv.moveStrip(c, "")
 	c.srv.remove(c)
 	c.srv.stoppedShowing(left, base)
 }

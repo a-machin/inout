@@ -8,6 +8,9 @@ package app
 // projects.go, listblock.go, sessionblock.go).
 
 import (
+	"fmt"
+	"image/color"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -150,23 +153,25 @@ type Selection struct {
 // block needs is in that block's struct.
 type shellState struct {
 	focus      BlockID
-	everything *everythingBlock  // everything.go
-	projects   *projectsBlock    // projects.go
-	list       *listBlock        // listblock.go
-	session    *sessionBlock     // sessionblock.go
-	side       sideBlock         // sideview.go
-	sideTab    string            // the tab whose side view last had focus
-	col1       Block             // column 1's swapped content, nil for Everything + Projects (search)
-	float      Float             // the open float, nil for none (floatslot.go)
-	under      []Float           // the floats OpenFloatOver put it over, the last one under it
-	back       BlockID           // where focus goes when the last float closes
-	backTab    string            // and the tab the terminal showed then, to go back to
-	overlays   []Overlay         // over everything, drawn in order; never take keys
-	lastTab    map[string]string // each project's last open session, by project id ("" top level)
-	places     placesState       // the way back from a project's harness, forum or board (places.go)
-	visits     projectVisits     // the projects the window was in before this one (lastproject.go)
-	view       viewState         // the project column 2 stays on with its repo's main agent open (repocolumn.go)
-	repoAsk    repoAsk           // the repo's main agent asked for that hasn't come
+	everything *everythingBlock    // everything.go
+	projects   *projectsBlock      // projects.go
+	list       *listBlock          // listblock.go
+	session    *sessionBlock       // sessionblock.go
+	side       sideBlock           // sideview.go
+	sideTab    string              // the tab whose side view last had focus
+	col1       Block               // column 1's swapped content, nil for Everything + Projects (search)
+	float      Float               // the open float, nil for none (floatslot.go)
+	under      []Float             // the floats OpenFloatOver put it over, the last one under it
+	back       BlockID             // where focus goes when the last float closes
+	backTab    string              // and the tab the terminal showed then, to go back to
+	overlays   []Overlay           // over everything, drawn in order; never take keys
+	lastTab    map[string]string   // each project's last open session, by project id ("" top level)
+	places     placesState         // the way back from a project's harness, forum or board (places.go)
+	steady     bool                // the window is moving beneath an open page, which stays up
+	flags      map[string]keptFlag // each tab's flag, once it has gone out and until A types there
+	visits     projectVisits       // the projects the window was in before this one (lastproject.go)
+	view       viewState           // the project column 2 stays on with its repo's main agent open (repocolumn.go)
+	repoAsk    repoAsk             // the repo's main agent asked for that hasn't come
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
 	pressFrom  BlockID // the block that had the keys before that press
@@ -202,7 +207,7 @@ func newShellState() shellState {
 // shellLayout is where each part of the window goes now: the columns go
 // while zoomed, and one may have slid out over the rest (slidOut).
 func (m *Model) shellLayout() layout.Shell {
-	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact")
+	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact", m.set.TopBar)
 	if col := m.slidOut(sh); col > 0 {
 		return sh.SlideOut(col)
 	}
@@ -263,14 +268,40 @@ type column []BlockID
 // more than 0 gets what it asks for (never more than is left), the one
 // asking 0 takes what remains, and one asking less than 0 gets no rows.
 func (m *Model) columnRects(r Rect, col column) []Rect {
+	rects, _ := m.columnStack(r, col)
+	return rects
+}
+
+// roomy is a block that takes what remains of its column and says how many
+// rows it would fill with nothing left out, its blank ones too.
+type roomy interface{ Wants(m *Model) int }
+
+// columnStack is columnRects, and how many blank rows part each block's title
+// from what's in it: one, when the column has the room with everything in it
+// showing, else none. With a frame round every block there are none, as the
+// frames part them.
+func (m *Model) columnStack(r Rect, col column) (rects []Rect, gap int) {
 	want := make([]int, len(col))
-	fixed, rest := 0, -1
+	fixed, rest, shown := 0, -1, 0
 	for i, id := range col {
 		if n := m.blockAt(id).Rows(m, r.W, r.H-fixed); n > 0 {
 			want[i] = min(n, r.H-fixed)
 			fixed += want[i]
+			shown++
 		} else if n == 0 {
 			rest = i
+		}
+	}
+	if rest >= 0 && m.oneFrame() && !(slices.Contains(col, BlockEverything) && m.shell.everything.cut(m)) {
+		if b, ok := m.blockAt(col[rest]).(roomy); ok && fixed+shown+b.Wants(m)+3 <= r.H {
+			gap = 1
+			fixed = 0
+			for i := range want {
+				if want[i] > 0 {
+					want[i]++
+				}
+				fixed += want[i]
+			}
 		}
 	}
 	if rest >= 0 {
@@ -282,7 +313,7 @@ func (m *Model) columnRects(r Rect, col column) []Rect {
 		out[i] = Rect{X: r.X, Y: y, W: r.W, H: want[i]}
 		y += want[i]
 	}
-	return out
+	return out, gap
 }
 
 // The columns: Everything above Projects in column 1, the list above the
@@ -330,8 +361,9 @@ func (m *Model) columnBoxes(layers []*lipgloss.Layer, r Rect, col column, w int)
 	if r.W == 0 {
 		return layers
 	}
-	for i, at := range m.columnRects(r, col) {
-		box := m.drawBlock(m.blockAt(col[i]), at, m.shell.focus == col[i])
+	rects, gap := m.columnStack(r, col)
+	for i, at := range rects {
+		box := m.drawBlockIn(m.blockAt(col[i]), at, m.shell.focus == col[i], gap)
 		if box == "" {
 			continue
 		}
@@ -346,7 +378,7 @@ func (m *Model) columnBoxes(layers []*lipgloss.Layer, r Rect, col column, w int)
 // footRow is column 1's foot, w wide: how to get help at the left and the
 // app's name at the right, the name left out when both don't fit.
 func (m *Model) footRow(w int) string {
-	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	help := " " + keyStyle.Render(shortKey(m.keymap.KeyFor(keys.Help))) + " " + muted.Render("help")
 	used, label := ansi.StringWidth(help), ansi.StringWidth(appLabel)
@@ -361,8 +393,18 @@ func (m *Model) footRow(w int) string {
 // top edge and its right text at the right, and what the block draws
 // inside. A block too small for a border draws nothing.
 func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
+	return m.drawBlockIn(b, r, focused, 0)
+}
+
+// drawBlockIn is drawBlock with gap blank rows under the title. Without the
+// focus and with frames round only what has it, the block is a panel: a
+// lighter background, its title on a thin line and one down its right.
+func (m *Model) drawBlockIn(b Block, r Rect, focused bool, gap int) string {
 	if r.W < 2 || r.H < 2 {
 		return ""
+	}
+	if r.H < 3+gap {
+		gap = 0
 	}
 	colour := m.theme.Border
 	if focused {
@@ -371,18 +413,44 @@ func (m *Model) drawBlock(b Block, r Rect, focused bool) string {
 	line := lipgloss.NewStyle().Foreground(colour)
 	left, right := b.Title(m)
 	inner := r.W - 2
-	rows := []string{line.Render(m.theme.Edge.TopLeft) + m.edgeTitle(left, right, inner, line) + line.Render(m.theme.Edge.TopRight)}
-	body := strings.Split(b.View(m, inner, r.H-2, focused), "\n")
-	side := line.Render(m.theme.Edge.Left)
+	e := m.edges(focused)
+	rows := []string{line.Render(e.TopLeft) + m.edgeTitle(left, right, inner, line) + line.Render(e.TopRight)}
+	body := strings.Split(b.View(m, inner, r.H-2-gap, focused), "\n")
+	side := line.Render(e.Left)
 	for i := range r.H - 2 {
 		row := ""
-		if i < len(body) {
-			row = body[i]
+		if i >= gap && i-gap < len(body) {
+			row = body[i-gap]
 		}
-		rows = append(rows, side+fit(row, inner)+line.Render(m.theme.Edge.Right))
+		rows = append(rows, side+fit(row, inner)+line.Render(e.Right))
 	}
-	rows = append(rows, line.Render(m.theme.Edge.BottomLeft+strings.Repeat(m.theme.Edge.Bottom, inner)+m.theme.Edge.BottomRight))
+	rows = append(rows, line.Render(e.BottomLeft+strings.Repeat(e.Bottom, inner)+e.BottomRight))
+	if m.oneFrame() {
+		for i := range rows {
+			rows[i] = onBackground(rows[i], m.theme.Surface)
+		}
+	}
 	return strings.Join(rows, "\n")
+}
+
+// oneFrame reports whether only the place the keys go to has a frame.
+func (m *Model) oneFrame() bool { return m.set.Frames == "focused" }
+
+// edges is what a block's frame is drawn with: round it when it has the keys
+// or every block has one, else a line down its right alone. Its title's row
+// stays a line either way.
+func (m *Model) edges(focused bool) lipgloss.Border {
+	if focused || !m.oneFrame() {
+		return m.theme.Edge
+	}
+	return lipgloss.Border{TopLeft: " ", TopRight: "│", Left: " ", Right: "│", Bottom: " ", BottomLeft: " ", BottomRight: "│"}
+}
+
+// onBackground is row on bg wherever it has no background of its own.
+func onBackground(row string, bg color.Color) string {
+	r, g, b, _ := bg.RGBA()
+	set := fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r>>8, g>>8, b>>8)
+	return set + strings.NewReplacer("\x1b[m", "\x1b[m"+set, "\x1b[0m", "\x1b[0m"+set).Replace(row) + "\x1b[m"
 }
 
 // edgeTitle is a top edge w cells wide between its corners, drawn in line,

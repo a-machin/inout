@@ -145,8 +145,12 @@ func (m *Model) railCell(r col1Row) (string, color.Color) {
 // railBox is the rail drawn in r.
 func (m *Model) railBox(r Rect) string {
 	line := lipgloss.NewStyle().Foreground(m.theme.Border)
-	e, inner, h := m.theme.Edge, r.W-2, r.H-2
-	out := []string{line.Render(e.TopLeft + strings.Repeat(e.Top, inner) + e.TopRight)}
+	e, inner, h := m.edges(false), r.W-2, r.H-2
+	edge := e.Top
+	if m.oneFrame() {
+		edge = " "
+	}
+	out := []string{line.Render(e.TopLeft + strings.Repeat(edge, inner) + e.TopRight)}
 	rows := m.railRows()
 	top := m.railTop(rows, h)
 	above, below, up, down := hidden(rows, top, h)
@@ -157,11 +161,7 @@ func (m *Model) railBox(r Rect) string {
 			text, fg := m.railCell(r)
 			mark := " "
 			if r.Open {
-				colour := r.Colour
-				if colour == nil {
-					colour = m.theme.Text
-				}
-				mark = lipgloss.NewStyle().Foreground(colour).Render("▎")
+				mark = lipgloss.NewStyle().Foreground(m.theme.Focus).Render("▎")
 			}
 			arrow := func(sign string, c col1Counts) {
 				mark, text, fg = " ", sign, m.theme.Muted
@@ -179,6 +179,11 @@ func (m *Model) railBox(r Rect) string {
 		out = append(out, line.Render(e.Left)+fit(cell, inner)+line.Render(e.Right))
 	}
 	out = append(out, line.Render(e.BottomLeft+strings.Repeat(e.Bottom, inner)+e.BottomRight))
+	if m.oneFrame() {
+		for i := range out {
+			out[i] = onBackground(out[i], m.theme.Surface)
+		}
+	}
 	return strings.Join(out, "\n")
 }
 

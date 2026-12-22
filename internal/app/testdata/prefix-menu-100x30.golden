@@ -1,28 +1,28 @@
 ╭ Top level › zsh ───────────────────────────────────────────────────────── keys go to the program ╮
 │                                                                                                  │
-│                                                                                                  │
 ╭─────────────────────────────────────────────────────────────────────────╮                        │
 │ GLOBAL                    SESSION                 VIEW                  │                        │
 │ space   main harness      n p  next, previous     b       column 2      │                        │
 │ |       global float      tab  previous session   arrows  focus a block │                        │
 │ N       notifications     1-9  go to session      [       copy mode     │                        │
 │ w y     overview/recap    t    new shell          z       zoom          │                        │
-│ g G     needs me, back    c    new Claude         I       improvements  │                        │
+│ g G     needs me, back    c    new Claude                               │                        │
 │ : /     palette           x    close                                    │                        │
 │ J K     step projects     r    rename                                   │                        │
 │ o ⇧tab  switch, last      X    clear notes                              │                        │
 │ ? ,     help, settings    m    move to project                          │                        │
-│ d       detach            < >  move up, down                            │                        │
-│ Q       quit              L    reload                                   │                        │
+│ d Q     detach, quit      < >  move up, down                            │                        │
+│ I       improvements      L    reload                                   │                        │
 │                           H    closed tabs                              │                        │
 │ PROJECT                   u    reopen closed                            │                        │
 │ S       project harness   R    record                                   │                        │
 │ e       notes             Y i  log, decisions                           │                        │
-│ f       forum             P    pins                                     │                        │
-│ B       board             v    side view                                │                        │
-│ V       changes           l    links                                    │                        │
-│ \       project float     E    add a note                               │                        │
-│ O       all notes         a    ask a question                           │                        │
+│ f       forum             W    improve prompt                           │                        │
+│ B       board             P    pins                                     │                        │
+│ V       changes           v    side view                                │                        │
+│ \       project float     l    links                                    │                        │
+│ O       all notes         E    add a note                               │                        │
+│                           a    ask a question                           │                        │
 │                           A    asks                                     │                        │
 │                                                                         │                        │
 │ ctrl+b again, or a direct key, goes to the program                      │                        │

@@ -11,6 +11,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // seg is a piece of a row in one style.
@@ -33,8 +35,8 @@ func segsWidth(segs []seg) int {
 // in colour at its first cell; selected gives it the selected background.
 type col1Line struct {
 	open     bool
-	colour   color.Color // the open mark's, nil for the accent
 	selected bool
+	waits    bool // it needs A
 	drop     bool // what is being dragged would go here
 	lead     []seg
 	name     seg
@@ -46,10 +48,7 @@ type col1Line struct {
 func (l col1Line) draw(m *Model, w int) string {
 	mark := seg{text: " "}
 	if l.open {
-		mark = seg{text: "▎", fg: l.colour}
-		if mark.fg == nil {
-			mark.fg = m.theme.Text
-		}
+		mark = seg{text: "▎", fg: m.theme.Focus}
 	}
 	fixed := 1 + segsWidth(l.lead) + segsWidth(l.tail)
 	right := segsWidth(l.right)
@@ -58,6 +57,7 @@ func (l col1Line) draw(m *Model, w int) string {
 		gap = 1
 	}
 	name := l.name
+	name.bold = name.bold || l.open
 	name.text = ansi.Truncate(name.text, max(w-fixed-right-gap, 0), "…")
 	pad := max(w-fixed-right-ansi.StringWidth(name.text), 0)
 	segs := append([]seg{mark}, l.lead...)
@@ -72,11 +72,18 @@ func (l col1Line) draw(m *Model, w int) string {
 		if s.fg != nil {
 			st = st.Foreground(s.fg)
 		}
-		if l.selected {
+		switch {
+		case l.drop:
+			st = st.Background(m.theme.Hover)
+			if s.fg != nil {
+				st = st.Foreground(theme.Readable(s.fg, m.theme.Hover))
+			}
+		case l.selected:
 			st = st.Background(m.theme.Selected)
-		}
-		if l.drop {
-			st = st.Background(m.theme.Highlight)
+		case l.open:
+			st = st.Background(m.theme.Open)
+		case l.waits:
+			st = st.Background(m.theme.Waits)
 		}
 		b.WriteString(st.Render(s.text))
 	}

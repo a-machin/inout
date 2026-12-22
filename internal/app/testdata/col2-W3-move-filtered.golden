@@ -8,43 +8,43 @@
 │ ▾ inout                    ●1││ REPO                              ││                                                                                                                                 │
 │▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
 │   3 InOut                    ││ ☐ Board                           ││                                                                                                                                 │
-│ ▾ control-plane              ││                                   ││                                                                                                                                 │
-│   4 SD-616 Session policy    ││ PROJECT                           ││                                                                                                                                 │
-│   5 ADR-117 Platform API     ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│   6 SD-478 PR 65 review      ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
+│   4 AB-616 Session policy    ││ PROJECT                           ││                                                                                                                                 │
+│   5 RFC-117 Shopping API     ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│   6 AB-478 PR 65 review      ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
 │ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
-│   7 SD-478/SD-887 tickets    ││                                   ││                                                                                                                                 │
+│   7 AB-478/AB-887 tickets    ││                                   ││                                                                                                                                 │
 │ ▸ Archived (1)               ││ SESSIONS 10                ^t +new││                                                                                                                                 │
 │                              ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
 │                              ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
 │                              ││ 3 5J1 Esc back to Claude      ◆1 ●│╭ Move 5J1 Esc back to Claude… ╮                                                                                                  │
-│                              ││▎4 5K1 Text box          ◆1 ◌2m 38%││ / sd-▏                       │                                                                                                  │
-│                              ││ 5 1B1 Session records            ✓││ control-plane                │                                                                                                  │
-│                              ││ 6 2D1 Overlay                    ✓││ SD-616 Session policy        │                                                                                                  │
-│                              ││ 7 2E1 Clarity check              ✓││ SD-478 PR 65 review          │                                                                                                  │
+│                              ││▎4 5K1 Text box          ◆1 ◌2m 38%││ / ab-▏                       │                                                                                                  │
+│                              ││ 5 1B1 Session records            ✓││ kitchen-timer                │                                                                                                  │
+│                              ││ 6 2D1 Overlay                    ✓││ AB-616 Session policy        │                                                                                                  │
+│                              ││ 7 2E1 Clarity check              ✓││ AB-478 PR 65 review          │                                                                                                  │
 │                              ││ 8 2F1 Dashboard                  ✓││ No repo                      │                                                                                                  │
-│                              ││ 9 3G1 Floating panel             ✓││ SD-478/SD-887 tickets        │                                                                                                  │
+│                              ││ 9 3G1 Floating panel             ✓││ AB-478/AB-887 tickets        │                                                                                                  │
 │                              ││   4H1 Integration                ✓││                              │                                                                                                  │
 │                              ││                                   ││                              │                                                                                                  │
 │                              ││                                   ││                              │                                                                                                  │
 │                              ││                                   ││                              │                                                                                                  │
-│                              ││                                   ││                              │                                                                                                  │
-│                              ││                                   ││ + New project…               │                                                                                                  │
-│                              ││                                   │╰──────────────────────────────╯                                                                                                  │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              │╰───────────────────────────────────╯│                                                                                                                                 │
-│                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
-│                              ││ 5K1 Text box                      ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│                              │                                                                                                  │
+│                              │╭ SESSION ──────────────────────────╮│ + New project…               │                                                                                                  │
+│                              ││ 5K1 Text box                      │╰──────────────────────────────╯                                                                                                  │
 │                              ││ ◌ working 2m                      ││                                                                                                                                 │
 │                              ││ No summary yet                    ││                                                                                                                                 │
 │                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│                                   ││                                                                                                                                 │
  ^⇧? help            InOut Term ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 ⏎ move · ↑/↓ choose · esc cancel                                                                                                                                                    ● 1 waiting ^⇧g next

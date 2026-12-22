@@ -4,27 +4,27 @@
 │⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
 │                                                                                                                      │
 │⏺ Read(docs/specs/inout-design.md)                                                                                    │
-│  ⎿ Read 171 lines                                                                                                    │
-╭─────────────────────────────────────────────────────────────────────────────────────────────╮                        │
-│ GLOBAL                   PROJECT              SESSION                 VIEW                  │                        │
-│ space   main harness     S  project harness   n p  next, previous     b       column 2      │                        │
-│ |       global float     e  notes             tab  previous session   arrows  focus a block │                        │
-│ N       notifications    f  forum             1-9  go to session      [       copy mode     │                        │
-│ w y     overview/recap   B  board             t    new shell          z       zoom          │                        │
-│ g G     needs me, back   V  changes           c    new Claude                               │                        │
-│ : /     palette          \  project float     x    close                                    │                        │
-│ J K     step projects                         r    rename                                   │                        │
-│ o ⇧tab  switch, last                          X    clear notes                              │                        │
-│ ? ,     help, settings                        m    move to project                          │                        │
-│ d       detach                                < >  move up, down                            │                        │
-│ Q       quit                                  L    reload                                   │                        │
-│                                               H    closed tabs                              │                        │
-│                                               u    reopen closed                            │                        │
-│                                               R    record                                   │                        │
-│                                               Y i  log, decisions                           │                        │
-│                                               P    pins                                     │                        │
-│                                               v    side view                                │                        │
-│                                                                                             │                        │
-│ ctrl+b again, or a direct key, goes to the program                                          │                        │
-╰─────────────────────────────────────────────────────────────────────────────────────────────╯────────────────────────╯
+╭─────────────────────────────────────────────────────────────────────────╮                                            │
+│ GLOBAL                    SESSION                 VIEW                  │                                            │
+│ space   main harness      n p  next, previous     b       column 2      │                                            │
+│ |       global float      tab  previous session   arrows  focus a block │                                            │
+│ N       notifications     1-9  go to session      [       copy mode     │                                            │
+│ w y     overview/recap    t    new shell          z       zoom          │                                            │
+│ g G     needs me, back    c    new Claude                               │                                            │
+│ : /     palette           x    close                                    │                                            │
+│ J K     step projects     r    rename                                   │                                            │
+│ o ⇧tab  switch, last      X    clear notes                              │                                            │
+│ ? ,     help, settings    m    move to project                          │                                            │
+│ d Q     detach, quit      < >  move up, down                            │                                            │
+│                           L    reload                                   │                                            │
+│ PROJECT                   H    closed tabs                              │                                            │
+│ S       project harness   u    reopen closed                            │                                            │
+│ e       notes             R    record                                   │                                            │
+│ f       forum             Y i  log, decisions                           │                                            │
+│ B       board             W    improve prompt                           │                                            │
+│ V       changes           P    pins                                     │                                            │
+│ \       project float     v    side view                                │                                            │
+│                                                                         │                                            │
+│ ctrl+b again, or a direct key, goes to the program                      │                                            │
+╰─────────────────────────────────────────────────────────────────────────╯────────────────────────────────────────────╯
 prefix › waiting for a key · esc cancel                                                                       InOut Term

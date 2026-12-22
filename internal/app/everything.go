@@ -100,6 +100,12 @@ func (b *everythingBlock) Rows(m *Model, w, avail int) int {
 	return len(b.rows(m)) + 2
 }
 
+// cut reports whether it lists fewer waiting sessions than it would with more
+// room: no blank rows go in column 1 then.
+func (b *everythingBlock) cut(m *Model) bool {
+	return !m.col1Strip() && b.fits < maxWaiting && len(m.waitingSessions()) > b.fits
+}
+
 // rows is the block's rows, with room for b.fits waiting ones: past that
 // the last of them says how many more there are.
 func (b *everythingBlock) rows(m *Model) []evRow {
@@ -149,7 +155,7 @@ func (b *everythingBlock) rows(m *Model) []evRow {
 			right: m.keySegs(keys.Action(m.decisionsCommand())),
 		})
 	}
-	if n := m.notesUnread(); n > 0 {
+	if n := m.notesUnread(); n > 0 && !m.topShown() {
 		text := strconv.Itoa(n) + " new notifications"
 		if n == 1 {
 			text = "1 new notification"
@@ -250,7 +256,7 @@ func (m *Model) isHarness(t protocol.TabInfo) bool {
 
 // nameAndProject is "name · project" in w cells: the project gives way
 // first, down to its first least letters as the boards have it
-// ("paas-cod"), then the name.
+// ("book-clu"), then the name.
 func nameAndProject(name, project string, w, least int) string {
 	if over := ansi.StringWidth(name+" · "+project) - w; over > 0 {
 		pw := ansi.StringWidth(project)
@@ -268,6 +274,7 @@ func (b *everythingBlock) View(m *Model, w, h int, focused bool) string {
 		l := col1Line{
 			open:     r.kind == evAll && m.shell.scope == ScopeEverything,
 			selected: focused && r.key() == b.list.key,
+			waits:    r.kind == evWaiting,
 			lead:     r.lead, name: r.name, right: r.right,
 		}
 		out = append(out, l.draw(m, w))

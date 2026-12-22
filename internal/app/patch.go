@@ -51,15 +51,17 @@ func patchSource(text string) []string {
 // went beside what came.
 func (p patch) lines(m *Model, w int, split bool) []string {
 	context := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	gone := lipgloss.NewStyle().Foreground(m.theme.NeedsYou)
-	came := lipgloss.NewStyle().Foreground(m.theme.Done)
+	gone := lipgloss.NewStyle().Foreground(m.theme.Red).Background(m.theme.Gone)
+	came := lipgloss.NewStyle().Foreground(m.theme.Done).Background(m.theme.Came)
 	var out []string
 	wrap := func(s string, n int) []string { return strings.Split(ansi.Hardwrap(s, max(n, 2), true), "\n") }
 	if !split {
 		add := func(sign string, lines []string, style lipgloss.Style) {
 			for _, l := range lines {
+				sign := sign // on the first row of a line that wraps
 				for _, part := range wrap(l, w-4) {
-					out = append(out, "  "+style.Render(sign+part))
+					out = append(out, "  "+filled(sign+part, w-2, style))
+					sign = "  "
 				}
 			}
 		}
@@ -71,8 +73,20 @@ func (p patch) lines(m *Model, w int, split bool) []string {
 	}
 	half := max((w-5)/2, 8)
 	rule := lipgloss.NewStyle().Foreground(m.theme.Border).Render("│")
+	// A line's sign is on its first row alone, and the rest line up under it.
+	signed := func(l string) []string {
+		if l == "" {
+			return nil
+		}
+		sign, text := string([]rune(l)[:2]), string([]rune(l)[2:])
+		out := wrap(text, half-2)
+		for i := range out {
+			out[i], sign = sign+out[i], "  "
+		}
+		return out
+	}
 	row := func(l, r string, ls, rs lipgloss.Style) {
-		left, right := wrap(l, half), wrap(r, half)
+		left, right := signed(l), signed(r)
 		for i := range max(len(left), len(right)) {
 			var a, b string
 			if i < len(left) {
@@ -81,7 +95,7 @@ func (p patch) lines(m *Model, w int, split bool) []string {
 			if i < len(right) {
 				b = right[i]
 			}
-			out = append(out, "  "+ls.Render(fit(a, half))+" "+rule+" "+rs.Render(b))
+			out = append(out, "  "+filled(a, half, ls)+" "+rule+" "+filled(b, half, rs))
 		}
 	}
 	for _, l := range p.lead {
@@ -101,4 +115,13 @@ func (p patch) lines(m *Model, w int, split bool) []string {
 		row("  "+l, "  "+l, context, context)
 	}
 	return out
+}
+
+// filled is a line of a patch in style, its background all of w cells when it
+// has one and the line has anything on it.
+func filled(line string, w int, style lipgloss.Style) string {
+	if line == "" {
+		return strings.Repeat(" ", w)
+	}
+	return style.Render(fit(line, w))
 }

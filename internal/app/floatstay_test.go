@@ -161,19 +161,19 @@ func TestPaletteIgnoresARightClick(t *testing.T) {
 	x, y := inPalette(t, h, "Expired sign-in prompt 1B")
 	h.update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
 	h.follow(palTabs)
-	if !h.m.paletteUp() || h.m.Selection().Tab == "sd1b" {
+	if !h.m.paletteUp() || h.m.Selection().Tab == "ab1b" {
 		t.Fatalf("a right click on a row acted: float %v, selection %+v", h.m.OpenFloatNow(), h.m.Selection())
 	}
 }
 
-// The palette's prompt is always a blue colon, and "normal" shows in its
+// The palette's prompt is always blue, and "normal" shows in its
 // title row only while the query is in vim's normal mode.
 func TestPalettePromptAndNormalTag(t *testing.T) {
 	h := shellHarness(t)
 	h.press("ctrl+alt+p")
 	x, y, _, _ := h.m.paletteRect()
 	wantCell(t, screenOfView(h), "the prompt", x+2, y+1, focusBorder, nil)
-	if got := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(got, ":") || strings.Contains(got, "normal") {
+	if got := strings.Split(h.plain(), "\n")[y+1]; !strings.Contains(got, "⌕") || strings.Contains(got, "normal") {
 		t.Fatalf("insert mode's title row: %q", got)
 	}
 	h.press("esc")
@@ -305,10 +305,10 @@ func TestPaletteAndHelpFromAHarness(t *testing.T) {
 func TestPaletteOpensAnyProjectsHarness(t *testing.T) {
 	for _, c := range []struct{ query, project, tab string }{
 		{"decisions revamp harness", "dr", "drm"},
-		{"sd616 harness", "sd", "sdm"},
+		{"ab616 harness", "sd", "sdm"},
 	} {
 		for _, everything := range []bool{false, true} {
-			h := palWindow(t, "sd", "sd1c")
+			h := palWindow(t, "sd", "ab1c")
 			if everything {
 				h.m.SelectEverything()
 			}

@@ -435,6 +435,9 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 		if c := runningCommand(t); c != "" {
 			head = append(head, styledLine{{text: "$ " + c, style: text}})
 		}
+		if ran := cleanWhole(t.RanBefore); ran != "" {
+			head = append(head, styledLine{{text: "Last ran: ", style: muted}, {text: ran, style: text}})
+		}
 		if t.Cwd != "" {
 			head = append(head, styledLine{{text: cleanWhole(folder(t.Cwd, f.Home, w)), style: text}})
 		}

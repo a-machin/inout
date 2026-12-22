@@ -90,8 +90,8 @@ func fileValue(t *testing.T, path, key string) string {
 func TestSettingsPageRows(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	want := []string{
-		"Vim keys", "Prefix", "Reopen tabs on start", "Key hints", "Tab icons",
-		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Theme", "Layout", "Desktop notifications",
+		"Vim keys", "Prefix", "Reopen tabs on start", "Top bar", "Key hints", "Tab icons",
+		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Theme", "Frames", "Layout", "Desktop notifications",
 		"Shell", "Scrollback lines", "View program", "Edit program", "Harness fresh after", "Keys", "Context windows", "Plugins' settings",
 	}
 	var got []string
@@ -166,8 +166,8 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	if want := "│ Vim keys                ‹ on ›  off"; !strings.HasPrefix(lines[1], want) {
 		t.Errorf("first row %q, want it to start %q", lines[1], want)
 	}
-	if want := "│ Key popup delay (ms)    ‹ 300 ›"; !strings.HasPrefix(lines[8], want) {
-		t.Errorf("selected row %q, want it to start %q", lines[8], want)
+	if want := "│ Key popup delay (ms)    ‹ 300 ›"; !strings.HasPrefix(lines[9], want) {
+		t.Errorf("selected row %q, want it to start %q", lines[9], want)
 	}
 	if testing.Verbose() {
 		t.Log("\n" + h.plain())
@@ -189,7 +189,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 		t.Errorf("row %q", r)
 	}
 	if fileValue(t, path, "topBar") != "false" || fileValue(t, path, "tabBarWidth") != "40" {
-		t.Error("the settings of the old layout weren't kept")
+		t.Error("the other settings weren't kept")
 	}
 
 	h2, path2 := settingsPageHarness(t, `{"keyPopup": {"delayMs": 0}}`)
@@ -446,7 +446,7 @@ func TestSettingsVimOff(t *testing.T) {
 	if h.m.settingsPage.sel != 1 {
 		t.Fatalf("down left row %d", h.m.settingsPage.sel)
 	}
-	for range 6 {
+	for range 7 {
 		h.press("down")
 	}
 	h.press("l")

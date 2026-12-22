@@ -71,7 +71,7 @@ func BenchmarkTranscriptFirstRead(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		tr := &transcripts{root: root}
-		if len(tr.links("s1")) < 200 {
+		if len(tr.links("s1", "")) < 200 {
 			b.Fatal("too few links")
 		}
 	}

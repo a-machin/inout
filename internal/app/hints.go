@@ -69,7 +69,11 @@ func (m *Model) ownBarHints() []Hint {
 	if b := m.blockAt(m.shell.focus); b != nil {
 		return b.Hints(m)
 	}
-	return m.terminalHints()
+	hs := m.terminalHints()
+	if k := m.rowKey(keys.PrevSession); m.topShown() && k != "" {
+		hs = append(hs, Hint{Key: k, Label: "previous session", Action: keys.PrevSession, Anywhere: true})
+	}
+	return hs
 }
 
 // escLast is hs with a program's esc to close last, which is the one a bar
@@ -321,9 +325,9 @@ func (m *Model) hintsCut() bool {
 }
 
 // drawHints is hints as the bottom bar draws them: each key in the accent
-// colour then its label, muted, with hintSep between.
+// colour on a cap then its label, muted, with hintSep between.
 func (m *Model) drawHints(hints []Hint) string {
-	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus).Background(m.theme.KeyCap)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	var buttons []string
 	for _, h := range hints {

@@ -401,10 +401,10 @@ func TestRepoHomeFromAWindow(t *testing.T) {
 	srv, ts, _, c := projectWindow(t)
 	must(t, roles.InstallBuiltins(paths.Roles()))
 	repo := gitRepo(t, "app")
-	must(t, srv.work.SetRepo("sd-700", repo))
+	must(t, srv.work.SetRepo("ab-700", repo))
 	was := c.srvFocus(srv)
 	for _, id := range []string{"r1", "r2"} {
-		c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: id, Project: "sd-700"})
+		c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: id, Project: "ab-700"})
 		listed := false
 		c.next("the answer", func(m protocol.Message) bool {
 			if m.Type == protocol.TypeError {
@@ -428,7 +428,7 @@ func TestRepoHomeFromAWindow(t *testing.T) {
 	if on := c.srvFocus(srv); on != was {
 		t.Fatalf("the window went from %s to %s", was, on)
 	}
-	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r3", Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r3", Project: "ab-616"})
 	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r3" || !strings.Contains(e.Text, "isn't in a repo") {
 		t.Fatalf("error %+v", e)
 	}
@@ -439,9 +439,9 @@ func TestRepoHomeFromAWindow(t *testing.T) {
 func TestRepoHomeFromAWindowNameTaken(t *testing.T) {
 	srv, _, _, c := projectWindow(t)
 	repo := gitRepo(t, "app")
-	must(t, srv.work.SetRepo("sd-700", repo))
+	must(t, srv.work.SetRepo("ab-700", repo))
 	mustCreate(t, srv, filepath.Base(repo))
-	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r1", Project: "sd-700"})
+	c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: "r1", Project: "ab-700"})
 	if e := c.next("the refusal", isType(protocol.TypeError)); e.ID != "r1" || !strings.Contains(e.Text, "Ask the main harness") {
 		t.Fatalf("error %+v", e)
 	}
@@ -468,9 +468,9 @@ func TestRepoHomeFromAWindowStartsAStoppedAgent(t *testing.T) {
 	srv, ts, _, c := projectWindow(t)
 	must(t, roles.InstallBuiltins(paths.Roles()))
 	repo := gitRepo(t, "app")
-	must(t, srv.work.SetRepo("sd-700", repo))
+	must(t, srv.work.SetRepo("ab-700", repo))
 	ask := func(id string) work.Project {
-		c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: id, Project: "sd-700"})
+		c.send(protocol.Message{Type: protocol.TypeRepoHome, ID: id, Project: "ab-700"})
 		if m := c.next("the answer", func(m protocol.Message) bool { return m.ID == id }); m.Type != protocol.TypeRepoHome {
 			t.Fatalf("answered %+v", m)
 		}

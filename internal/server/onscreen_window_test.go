@@ -26,18 +26,18 @@ func TestNewWindowLandsOnTheFloatShell(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				srv, ts, ids, dir, _ := harnessServer(t, "main", "b1")
-				if _, err := srv.work.Create("SD-616", "", time.Now()); err != nil {
+				if _, err := srv.work.Create("AB-616", "", time.Now()); err != nil {
 					t.Fatal(err)
 				}
-				inProject(ts, ids["main"], "sd-616", "planner", "main", "SD-616")
-				inProject(ts, ids["b1"], "sd-616", "", "", "")
+				inProject(ts, ids["main"], "ab-616", "planner", "main", "AB-616")
+				inProject(ts, ids["b1"], "ab-616", "", "", "")
 				var shell string
 				owner := ids["main"]
 				switch kind {
 				case "global":
 					shell, owner = floatShell(t, ts, ""), ids["harness"]
 				case "project":
-					shell = floatShell(t, ts, "sd-616")
+					shell = floatShell(t, ts, "ab-616")
 				default:
 					if kind == "owned by the main harness" {
 						owner = ids["harness"]

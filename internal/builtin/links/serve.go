@@ -198,7 +198,7 @@ func (p *plugin) refresh(id string) {
 	t := p.tabRecord(id)
 	var said []entry
 	if t.Session != "" {
-		said = p.transcripts.links(t.Session)
+		said = p.transcripts.links(t.Session, t.Cwd)
 	}
 	es, seen := seenNow(p.seen[id], p.found(id), said, p.now())
 	p.seen[id] = seen

@@ -114,6 +114,9 @@ func endedIt(name string) bool { return endsProgram(name) || name == "esc" || na
 // ends: a key that may end its program, or the ask to close either. From then
 // on the tab isn't a new one to come back from, but one like any other.
 func (m *Model) sentTo(msg protocol.Message) {
+	if msg.Type == protocol.TypeKey || msg.Type == protocol.TypePaste {
+		delete(m.shell.flags, msg.Tab) // A has seen what it said
+	}
 	switch {
 	case msg.Type == protocol.TypeClose:
 		if m.closing == nil {

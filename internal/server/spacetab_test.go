@@ -73,11 +73,11 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Fatal(why)
 	}
 	// Whichever project A asks from, the global float has the one.
-	if again, why := c.askTab("q2", "sd-616", "fake.all"); again != all {
+	if again, why := c.askTab("q2", "ab-616", "fake.all"); again != all {
 		t.Fatalf("asked again: %q %q, want %q", again, why, all)
 	}
-	here, why := c.askTab("q3", "sd-616", "fake.here")
-	other, _ := c.askTab("q4", "sd-700", "fake.here")
+	here, why := c.askTab("q3", "ab-616", "fake.here")
+	other, _ := c.askTab("q4", "ab-700", "fake.here")
 	if here == "" || other == "" || here == other || here == all {
 		t.Fatalf("the projects' tabs are %q and %q (%s)", here, other, why)
 	}
@@ -85,7 +85,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Fatalf("%d tabs, want 3", n)
 	}
 	r := ts.Get(here).Record
-	if r.Space != "fake/fake.here" || r.ProjectID != "sd-616" || r.FloatOf != "" || r.Name != "Here" || r.InBar() || !r.InFloat() {
+	if r.Space != "fake/fake.here" || r.ProjectID != "ab-616" || r.FloatOf != "" || r.Name != "Here" || r.InBar() || !r.InFloat() {
 		t.Fatalf("the project's tab: %+v", r)
 	}
 	for _, bad := range [][2]string{{"", "fake.here"}, {"nope", "fake.here"}, {"", "fake.notes"}, {"", "fake.none"}} {
@@ -101,7 +101,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 		t.Errorf("the global tab's environment:\n%s", env)
 	}
 	if env := readSoon(t, filepath.Join(paths.PluginData("fake"), "env-here")); !strings.Contains(env, "INOUT_SPACE_SCOPE=project\n") ||
-		!strings.Contains(env, "INOUT_SPACE_PROJECT=sd-") || !strings.Contains(env, "INOUT_SPACE_DIR="+paths.ProjectDir("sd-")) {
+		!strings.Contains(env, "INOUT_SPACE_PROJECT=ab-") || !strings.Contains(env, "INOUT_SPACE_DIR="+paths.ProjectDir("ab-")) {
 		t.Errorf("the project tab's environment:\n%s", env)
 	}
 
@@ -124,7 +124,7 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 	shownAt(2, map[string]any{"space": "fake.all", "tab": ids["main"]})
 	c.show(all, 100, 24, ids["main"], all) // a new size is no new showing
 	c.show(here, 80, 24, ids["main"], here)
-	shownAt(3, map[string]any{"space": "fake.here", "tab": ids["main"], "projectId": "sd-616"})
+	shownAt(3, map[string]any{"space": "fake.here", "tab": ids["main"], "projectId": "ab-616"})
 	if n := len(heard(msgs, "window/focus")); n != 1 {
 		t.Errorf("%d window/focus, want 1", n)
 	}
@@ -148,15 +148,15 @@ func TestSpaceTabOnePerFloat(t *testing.T) {
 
 	// A project's tab goes as the project is archived; the global one stays.
 	all, _ = c.askTab("q5", "", "fake.all")
-	here, _ = c.askTab("q6", "sd-700", "fake.here")
-	if err := srv.archiveProject("sd-700"); err != nil {
+	here, _ = c.askTab("q6", "ab-700", "fake.here")
+	if err := srv.archiveProject("ab-700"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, 5*time.Second, "the archived project's tab to close", func() bool { return ts.Get(here) == nil })
 	if ts.Get(all) == nil {
 		t.Error("the global tab closed too")
 	}
-	if tab, why := c.askTab("q7", "sd-700", "fake.here"); tab != "" || !strings.Contains(why, "archived") {
+	if tab, why := c.askTab("q7", "ab-700", "fake.here"); tab != "" || !strings.Contains(why, "archived") {
 		t.Errorf("in an archived project: %q %q", tab, why)
 	}
 }
@@ -228,14 +228,14 @@ func TestSpaceShownSaysWhereTheAskCameFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.work = ws
-	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+	if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.work.SetRepo("sd-800", repo); err != nil {
+	if err := srv.work.SetRepo("ab-800", repo); err != nil {
 		t.Fatal(err)
 	}
 	x, y, _ := threeTabs(t, ts, dir) // after srv.work, which the event loop reads
-	ts.MoveToProject(y, "sd-800")
+	ts.MoveToProject(y, "ab-800")
 	c := windowOn(t, srv, x)
 	all, _ := c.askTab("q", "", "fake.all")
 	ask := func(from string, n int) map[string]any {
@@ -249,8 +249,8 @@ func TestSpaceShownSaysWhereTheAskCameFrom(t *testing.T) {
 		eventually(t, 5*time.Second, "space/shown", func() bool { return len(heard(msgs, "space/shown")) == n })
 		return heard(msgs, "space/shown")[n-1]
 	}
-	if got := ask(y, 1); got["argProject"] != "SD-800" || got["argRepo"] != repo {
-		t.Fatalf("from a project: %v, want SD-800 and %s", got, repo)
+	if got := ask(y, 1); got["argProject"] != "AB-800" || got["argRepo"] != repo {
+		t.Fatalf("from a project: %v, want AB-800 and %s", got, repo)
 	}
 	r, _ := ts.listedRecord(x)
 	if got := ask(x, 2); got["argProject"] != nil || got["argRepo"] != r.Repo || r.Repo == "" {

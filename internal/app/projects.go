@@ -201,7 +201,7 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	}
 	t := m.theme
 	selected = selected || r.Kind == col1Project && m.justMoved(r.Project)
-	l := col1Line{open: r.Open, colour: r.Colour, selected: selected, drop: m.isDropTarget(r), name: seg{text: r.Label, fg: t.Text}}
+	l := col1Line{open: r.Open, selected: selected, drop: m.isDropTarget(r), name: seg{text: r.Label, fg: t.Text}}
 	indent := ""
 	if r.Indent {
 		indent = "  "

@@ -37,6 +37,7 @@ const (
 	palBoard                  // open a project's board
 	palNotes                  // open a project's notes
 	palChanges                // open a project's Changes page
+	palFound                  // a session the server found: go to it, or resume it
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -44,12 +45,13 @@ const (
 	paletteRecent = iota // the last visited, while the query is empty
 	paletteProjects
 	paletteSessions
+	paletteOld // what the server found (see palettehistory.go)
 	paletteActions
 	paletteGroups
 )
 
 // paletteHeadings are the groups' headings.
-var paletteHeadings = [paletteGroups]string{"RECENT", "PROJECTS", "SESSIONS", "ACTIONS"}
+var paletteHeadings = [paletteGroups]string{"RECENT", "PROJECTS", "SESSIONS", "HISTORY", "ACTIONS"}
 
 // palette is the open palette's state.
 type palette struct {
@@ -60,6 +62,7 @@ type palette struct {
 	command bool
 	sel     int // the highlighted result
 	top     int // the first visible line of the list
+	history paletteHistory
 
 	// insertNav moves for the always-keys only (letters go to the query);
 	// normalNav is vim's moves, used while the query is in normal mode.
@@ -80,6 +83,10 @@ type palItem struct {
 	arg    string // what was typed after the action's name, or a typed row's whole query
 	score  int
 	recent bool // listed under RECENT
+	// For a found session: the id its tab had if it's closed, its Claude
+	// conversation, and what was said, on a line of its own ("" for none).
+	closed, session, said string
+	stale                 bool // it was found for an older query
 }
 
 // group is the heading the row is listed under.
@@ -92,6 +99,8 @@ func (it palItem) group() int {
 		return paletteProjects
 	case palSession:
 		return paletteSessions
+	case palFound:
+		return paletteOld
 	}
 	return paletteActions
 }
@@ -153,10 +162,15 @@ func (paletteFloat) Hints(m *Model) []Hint {
 		move = "j/k"
 	}
 	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
-		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
+		{Key: move, Label: "move"},
+		{Key: "⌥t", Label: "open only", Press: openOnlyKey}, {Key: "⌥s", Label: "closed only", Press: closedOnlyKey},
+		{Key: "esc", Label: "close", Press: "esc"}} // last, as the bar keeps its last key when there's no room
 }
 
-func (paletteFloat) Closed(m *Model) { m.palette = nil }
+func (paletteFloat) Closed(m *Model) {
+	m.palette = nil
+	m.overviewAsks() // its searches may have taken the place of the overview's ask
+}
 
 // paletteUp reports whether the palette is the open float.
 func (m *Model) paletteUp() bool {
@@ -206,16 +220,28 @@ func (m *Model) openPalette(viaColon bool) tea.Cmd {
 		insertNav: keys.NewNav(false), normalNav: keys.NewNav(true),
 	}
 	m.palette.sel = m.paletteBest(m.paletteResults())
+	m.readHistory()
 	return cmd
 }
 
 // paletteResults is the rows to show for the query: the projects, the
-// sessions, then the actions, each best match first.
+// sessions, what the server found, then the actions, each best match first.
 func (m *Model) paletteResults() []palItem {
 	if m.palette == nil {
 		return nil
 	}
-	q := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(m.palette.input.Value()), ":"))
+	q := m.paletteQuery()
+	switch m.palette.history.only {
+	case closedOnly:
+		return m.paletteFound()
+	case openOnly:
+		sessions := m.paletteSessions(q)
+		if q == "" {
+			recent, rest := m.paletteRecentRows(sessions)
+			return append(recent, rest...)
+		}
+		return append(sessions, m.paletteFound()...)
+	}
 	if first, rest, ok := strings.Cut(q, " "); ok && m.palette.command {
 		if rest = strings.TrimSpace(rest); rest != "" {
 			var out []palItem
@@ -271,13 +297,14 @@ func (m *Model) paletteResults() []palItem {
 		return append(append(append(append(recent, rest...), projects...), actions...), m.typedPaletteItems(q)...)
 	}
 	// The typed rows come last whatever else matches, as a button would.
+	sessions = append(sessions, m.paletteFound()...)
 	return append(append(append(projects, sessions...), actions...), m.typedPaletteItems(q)...)
 }
 
 // ---- projects and sessions ----
 
-// squash is s in lower case with only its letters and digits, so "SD-616"
-// and "sd616" are the same.
+// squash is s in lower case with only its letters and digits, so "AB-616"
+// and "ab616" are the same.
 func squash(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {
@@ -289,7 +316,7 @@ func squash(s string) string {
 }
 
 // matchScore is how well query matches text, or -1. A whole match ignoring
-// case, spaces and dashes ("sd616" in "SD-616") scores like one in the text
+// case, spaces and dashes ("ab616" in "AB-616") scores like one in the text
 // itself, above scattered letters.
 func matchScore(query, text string) int {
 	if query == "" {
@@ -311,7 +338,7 @@ func matchScore(query, text string) int {
 }
 
 // wholeFromWord reports whether text has query whole from the start of one
-// of its words, ignoring case, spaces and dashes: "sd616 for" is in "SD-616
+// of its words, ignoring case, spaces and dashes: "ab616 for" is in "AB-616
 // forum", "sforum" isn't in "plugins forum".
 func wholeFromWord(query, text string) bool {
 	sq := squash(query)
@@ -522,6 +549,13 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	}
 	it := res[m.palette.sel]
 	id := it.tabID
+	if it.kind == palFound && id == "" {
+		does := "⏎ opens it again"
+		if it.session != "" {
+			does = "⏎ carries on with it"
+		}
+		return styledLine{{text: does, style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
+	}
 	if it.kind == palProject {
 		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == it.project }); i >= 0 {
 			id = m.projects[i].Main
@@ -553,7 +587,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 // project in projects (the project rows found) and for each project whose
 // row has the query whole in it: "forum" lists every project's, "pin" none
 // for the letters scattered in them. A project's name then the word finds
-// its row too ("sd616 forum"), as the label's 's is in the way of that. The
+// its row too ("ab616 forum"), as the label's 's is in the way of that. The
 // rows have their keys only for the window's project, where they go.
 func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 	found := map[string]bool{}
@@ -664,7 +698,11 @@ type heldRow struct {
 // paletteHeld is the highlighted row as msg arrives, when msg isn't A's own:
 // what they type or click moves the highlight itself.
 func (m *Model) paletteHeld(msg tea.Msg) heldRow {
-	switch msg.(type) {
+	switch msg := msg.(type) {
+	case serverMsg:
+		if msg.msg.Type == protocol.TypeFind && m.palette != nil && m.repicks(msg.msg) {
+			return heldRow{} // historyFound picks the best of what came
+		}
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
 		return heldRow{}
 	}
@@ -686,7 +724,8 @@ func (m *Model) paletteKeep(held heldRow) {
 	}
 	res, was := m.paletteResults(), held.it
 	at := slices.IndexFunc(res, func(it palItem) bool {
-		return it.kind == was.kind && it.project == was.project && it.tabID == was.tabID && it.action == was.action
+		return it.kind == was.kind && it.project == was.project && it.tabID == was.tabID && it.action == was.action &&
+			it.closed == was.closed && it.session == was.session
 	})
 	if at < 0 {
 		at = m.paletteBest(res)
@@ -751,6 +790,10 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	before := p.input.Value()
 	res := m.paletteResults()
 	switch {
+	case k == openOnlyKey:
+		m.paletteFilter(openOnly)
+	case k == closedOnlyKey:
+		m.paletteFilter(closedOnly)
 	case k == "tab":
 		m.paletteSection(res, 1)
 	case k == "shift+tab":
@@ -779,7 +822,7 @@ func (m *Model) paletteKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	}
 	if p.input.Value() != before {
-		p.sel = m.paletteBest(m.paletteResults())
+		m.paletteTyped()
 	}
 	return true, nil
 }
@@ -820,6 +863,7 @@ func (m *Model) paletteNav(k string) (move keys.Move, handled bool) {
 
 func (m *Model) paletteMove(res []palItem, move keys.Move) {
 	p := m.palette
+	p.history.moved = true
 	page := max(m.paletteRows()/2, 1)
 	switch move {
 	case keys.Up:
@@ -842,6 +886,7 @@ func (m *Model) paletteMove(res []palItem, move keys.Move) {
 // as they're listed, wrapping round.
 func (m *Model) paletteSection(res []palItem, step int) {
 	p := m.palette
+	p.history.moved = true
 	var starts []int
 	cur := 0
 	for i, it := range res {
@@ -863,11 +908,21 @@ func (m *Model) paletteSection(res []palItem, step int) {
 // the row went.
 func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	sel := m.palette.sel
+	if sel >= 0 && sel < len(res) && res[sel].stale && !m.palette.history.moved {
+		return nil // only there until the server answers for what's typed now
+	}
 	m.CloseFloat()
 	if sel < 0 || sel >= len(res) {
 		return nil
 	}
 	it := res[sel]
+	if it.kind == palFound {
+		if !m.isTab(it.tabID) {
+			m.askReopenOf(protocol.Message{Tab: it.closed, Session: it.session})
+			return nil
+		}
+		it.kind = palSession
+	}
 	switch it.kind {
 	case palProject:
 		cmd := m.SelectProject(it.project)
@@ -937,6 +992,7 @@ func (m *Model) paletteRows() int {
 type palLine struct {
 	header string // a section's title, or "" for a result
 	item   int
+	said   bool // the result's second line, what was said
 }
 
 // paletteLines is the list as drawn: a title above each section that has rows.
@@ -947,6 +1003,26 @@ func paletteLines(res []palItem) []palLine {
 			out = append(out, palLine{header: paletteHeadings[it.group()], item: -1})
 		}
 		out = append(out, palLine{item: i})
+		if it.said != "" {
+			out = append(out, palLine{item: i, said: true})
+		}
+	}
+	return out
+}
+
+// paletteList is paletteLines with a blank row between sections while the
+// palette has room for them.
+func (m *Model) paletteList(res []palItem) []palLine {
+	lines := paletteLines(res)
+	var out []palLine
+	for i, l := range lines {
+		if i > 0 && l.header != "" {
+			out = append(out, palLine{item: -1})
+		}
+		out = append(out, l)
+	}
+	if len(out) > m.paletteRows() {
+		return lines
 	}
 	return out
 }
@@ -959,7 +1035,7 @@ func (m *Model) scrollPalette() {
 	}
 	res := m.paletteResults()
 	p.sel = max(min(p.sel, len(res)-1), 0)
-	lines := paletteLines(res)
+	lines := m.paletteList(res)
 	at := slices.IndexFunc(lines, func(l palLine) bool { return l.item == p.sel })
 	if at < 0 {
 		p.top = 0
@@ -974,6 +1050,9 @@ func (m *Model) scrollPalette() {
 	}
 	sel := at
 	if lines[at].header != "" {
+		sel++
+	}
+	if sel+1 < len(lines) && lines[sel+1].said {
 		sel++
 	}
 	if sel >= p.top+rows {
@@ -991,9 +1070,9 @@ func (m *Model) paletteClick(x, y int) tea.Cmd {
 		return nil
 	}
 	res := m.paletteResults()
-	lines := paletteLines(res)
+	lines := m.paletteList(res)
 	at := m.palette.top + row
-	if at >= len(lines) || lines[at].header != "" {
+	if at >= len(lines) || lines[at].item < 0 {
 		return nil
 	}
 	m.palette.sel = lines[at].item
@@ -1004,15 +1083,16 @@ func (m *Model) paletteClick(x, y int) tea.Cmd {
 // highlighted row in view.
 func (m *Model) paletteWheel(delta int) {
 	p := m.palette
-	lines := paletteLines(m.paletteResults())
+	p.history.moved = true
+	lines := m.paletteList(m.paletteResults())
 	rows := m.paletteRows()
 	p.top = max(min(p.top+delta, len(lines)-rows), 0)
 	// A row in view with its section title in view too, so the palette's
 	// own scrolling leaves the list where the wheel put it.
 	shown := func(i int) bool {
-		return i >= p.top && i < p.top+rows && lines[i].header == "" && (i == 0 || lines[i-1].header == "" || i-1 >= p.top)
+		return i >= p.top && i < p.top+rows && lines[i].item >= 0 && (i == 0 || lines[i-1].header == "" || i-1 >= p.top)
 	}
-	if at := slices.IndexFunc(lines, func(l palLine) bool { return l.header == "" && l.item == p.sel }); at >= 0 && shown(at) {
+	if at := slices.IndexFunc(lines, func(l palLine) bool { return l.item == p.sel }); at >= 0 && shown(at) {
 		return
 	}
 	for i := range lines {
@@ -1026,14 +1106,24 @@ func (m *Model) paletteWheel(delta int) {
 }
 
 // paletteHead is the right of the palette's title row in inner columns
-// ("normal" while the query is in vim's normal mode), left out when the query
+// (the filter that's on, and "normal" while the query is in vim's normal mode), left out when the query
 // needs the room, and the columns the query has.
 func (m *Model) paletteHead(inner int) (right string, room int) {
-	if m.palette.input.Normal() {
-		right = "normal"
+	var parts []string
+	if h := m.palette.history; h.only != "" {
+		parts = append(parts, h.only+" only")
 	}
-	return headRoom(inner, right)
+	if m.palette.history.reading {
+		parts = append(parts, "still reading old sessions")
+	}
+	if m.palette.input.Normal() {
+		parts = append(parts, "normal")
+	}
+	return headRoom(inner, strings.Join(parts, " · "))
 }
+
+// paletteAsks is in the palette's query while it's empty.
+const paletteAsks = "Search sessions, projects and commands"
 
 // paletteBox draws the palette at its full size.
 func (m *Model) paletteBox() string {
@@ -1046,22 +1136,37 @@ func (m *Model) paletteBox() string {
 
 	right, room := m.paletteHead(inner)
 	_, shown := queryView(p.input, room)
-	left := base.Foreground(m.theme.Focus).Render(":") + base.Render(" ") + text.Render(shown)
+	left := base.Foreground(m.theme.Focus).Render("⌕") + base.Render(" ") + text.Render(shown)
+	if p.input.Value() == "" {
+		// The cursor is on its first cell.
+		left += muted.Render(ansi.Truncate(paletteAsks, max(room, 0), "…"))
+	}
 
 	var rows []string
 	res := m.paletteResults()
-	lines := paletteLines(res)
+	lines := m.paletteList(res)
 	for i := p.top; i < len(lines) && len(rows) < m.paletteRows(); i++ {
 		l := lines[i]
 		if l.header != "" {
-			rows = append(rows, base.Render(" ")+muted.Render(l.header))
+			rows = append(rows, base.Render(" ")+muted.Bold(true).Render(l.header))
+			continue
+		}
+		if l.item < 0 {
+			rows = append(rows, "")
 			continue
 		}
 		it := res[l.item]
 		leftStyle, rightStyle, gap := text, muted, base
 		if l.item == p.sel {
-			bg := lipgloss.NewStyle().Background(t.Highlight)
+			bg := lipgloss.NewStyle().Background(t.Selected)
 			leftStyle, rightStyle, gap = bg.Foreground(t.Text).Bold(true), bg.Foreground(t.Muted), bg
+		}
+		if l.said {
+			room := max(inner-2, 1)
+			said := saidRow(it.said, strings.Fields(strings.ToLower(m.paletteQuery())), room, rightStyle, leftStyle.Bold(true))
+			pad := max(room-ansi.StringWidth(said), 0)
+			rows = append(rows, gap.Render("   ")+said+gap.Render(strings.Repeat(" ", pad+1)))
+			continue
 		}
 		if it.mark != nil {
 			rightStyle = it.mark.Background(rightStyle.GetBackground())

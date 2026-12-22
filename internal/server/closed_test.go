@@ -520,10 +520,10 @@ func TestReopenKeepsItsPlaceInTheTree(t *testing.T) {
 func TestReopenOutOfAClosedProject(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	ts.onProjects(func(id string) bool { return id == "sd-700" })
+	ts.onProjects(func(id string) bool { return id == "ab-700" })
 	on := mustNew(t, ts, "shell", dir, "")
-	ts.update(on, func(r *store.TabRecord) bool { r.ProjectID = "sd-700"; return true })
-	for _, project := range []string{"sd-616", "gone"} {
+	ts.update(on, func(r *store.TabRecord) bool { r.ProjectID = "ab-700"; return true })
+	for _, project := range []string{"ab-616", "gone"} {
 		id := mustNew(t, ts, "shell", dir, "")
 		ts.update(id, func(r *store.TabRecord) bool { r.ProjectID, r.Key = project, "1B1"; return true })
 		closeAndWait(t, ts, id)

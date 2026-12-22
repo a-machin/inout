@@ -1,10 +1,8 @@
 package links
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/linkscan"
 )
 
@@ -23,6 +22,29 @@ type transcripts struct {
 	root     string                     // ~/.claude/projects; tests use a temp dir
 	files    map[string]*transcriptFile // by path
 	lastRead int64                      // bytes the last links call read, for tests
+	// paths remembers where each session's transcript was found, and
+	// missed when one was last searched for and not found, so neither
+	// search runs on every open.
+	paths  map[string]string
+	missed map[string]time.Time
+	glob   func(pattern string) ([]string, error) // filepath.Glob; tests count calls
+	now    func() time.Time
+}
+
+// searchAgain is how long a session whose transcript wasn't found goes
+// before it's searched for again.
+const searchAgain = time.Minute
+
+// claudeFolder is the folder under root Claude Code keeps the transcripts
+// of sessions started in dir: dir with every character but a letter, a
+// digit or - made a - ("/Users/a/.claude" is "-Users-a--claude").
+func claudeFolder(dir string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' {
+			return r
+		}
+		return '-'
+	}, dir)
 }
 
 // transcriptFile is what's been read of one transcript.
@@ -42,26 +64,75 @@ func claudeProjects() string {
 	return filepath.Join(home, ".claude", "projects")
 }
 
-// path is session's transcript, or "" when there's none.
-func (t *transcripts) path(session string) string {
+// path is session's transcript, or "" when there's none. It looks where
+// it was found last time, then in the folder for cwd (the tab's
+// directory, where Claude usually started), and only then through every
+// project's folder, which with a few hundred of them can take seconds.
+func (t *transcripts) path(session, cwd string) string {
 	if t.root == "" || session == "" || session != filepath.Base(session) || strings.ContainsAny(session, `*?[\`) || strings.HasPrefix(session, ".") {
 		return ""
 	}
-	found, _ := filepath.Glob(filepath.Join(t.root, "*", session+".jsonl"))
+	regular := func(path string) bool {
+		info, err := os.Stat(path)
+		return err == nil && info.Mode().IsRegular()
+	}
+	if path := t.paths[session]; path != "" && regular(path) {
+		return path
+	}
+	if cwd != "" {
+		// Claude names the folder after the real directory: /tmp/x on a
+		// Mac is /private/tmp/x.
+		dirs := []string{cwd}
+		if real, err := filepath.EvalSymlinks(cwd); err == nil && real != cwd {
+			dirs = append(dirs, real)
+		}
+		for _, dir := range dirs {
+			if path := filepath.Join(t.root, claudeFolder(dir), session+".jsonl"); regular(path) {
+				t.remember(session, path)
+				return path
+			}
+		}
+	}
+	now := time.Now
+	if t.now != nil {
+		now = t.now
+	}
+	if at, ok := t.missed[session]; ok && now().Sub(at) < searchAgain {
+		return ""
+	}
+	glob := filepath.Glob
+	if t.glob != nil {
+		glob = t.glob
+	}
+	found, _ := glob(filepath.Join(t.root, "*", session+".jsonl"))
 	for _, path := range found {
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		if regular(path) {
+			t.remember(session, path)
 			return path
 		}
 	}
+	if t.missed == nil {
+		t.missed = map[string]time.Time{}
+	}
+	t.missed[session] = now()
 	return ""
+}
+
+// remember notes where session's transcript is.
+func (t *transcripts) remember(session, path string) {
+	if t.paths == nil {
+		t.paths = map[string]string{}
+	}
+	t.paths[session] = path
+	delete(t.missed, session)
 }
 
 // links are the links in session's transcript, in the order they first
 // appeared, each seen at the latest line that had it. nil when the
-// session has no transcript.
-func (t *transcripts) links(session string) []entry {
+// session has no transcript. cwd is the tab's directory, "" for none.
+func (t *transcripts) links(session, cwd string) []entry {
 	t.lastRead = 0
-	path := t.path(session)
+	path := t.path(session, cwd)
 	if path == "" {
 		return nil
 	}
@@ -86,34 +157,16 @@ func (t *transcripts) links(session string) []entry {
 // again from the start. A last line with no newline yet is left for next
 // time.
 func (tf *transcriptFile) read(path string) int64 {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0
-	}
-	defer f.Close()
-	info, err := f.Stat()
+	info, err := os.Stat(path)
 	if err != nil {
 		return 0
 	}
 	if info.Size() < tf.offset {
 		*tf = transcriptFile{links: map[string]entry{}}
 	}
-	if _, err := f.Seek(tf.offset, io.SeekStart); err != nil {
-		return 0
-	}
-	counted := &countingReader{r: f}
-	r := bufio.NewReaderSize(counted, 64<<10)
-	for {
-		line, err := r.ReadBytes('\n')
-		if err != nil {
-			// io.EOF with a partial line, or a read error: either way
-			// the line is read again next time.
-			break
-		}
-		tf.offset += int64(len(line))
-		tf.add(line)
-	}
-	return counted.n
+	end, n, _ := claude.ReadLines(path, tf.offset, func(line []byte) bool { tf.add(line); return true })
+	tf.offset = end
+	return n
 }
 
 // transcriptLine is the part of a transcript line read for links. The
@@ -237,16 +290,4 @@ func stringsIn(v any) []string {
 		return out
 	}
 	return nil
-}
-
-// countingReader counts the bytes read through it.
-type countingReader struct {
-	r io.Reader
-	n int64
-}
-
-func (c *countingReader) Read(b []byte) (int, error) {
-	n, err := c.r.Read(b)
-	c.n += int64(n)
-	return n, err
 }

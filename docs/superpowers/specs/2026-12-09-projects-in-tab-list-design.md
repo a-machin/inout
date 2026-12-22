@@ -14,9 +14,9 @@ At the top level, project rows sit straight after the harness and before loose t
 Top level
 1 harness
 ▸ InOut         9 tabs  ● 2
-▸ SD-616        2 tabs
+▸ AB-616        2 tabs
 2 zsh ~/inout
-3 claude control-plane
+3 claude kitchen-timer
 ```
 
 - A project row shows its name, how many tabs it has, and how many wait on A, counting both "needs you" (orange) and purple (flagged). If any tab inside is purple, the row takes the purple background (d78).

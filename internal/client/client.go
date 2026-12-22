@@ -45,6 +45,7 @@ type Conn struct {
 	build    string // the server's build, from welcome
 	needsYou string // the tab waiting longest on A, from welcome
 	active   bool   // the server takes active messages, from welcome
+	find     bool   // and find messages
 	msgs     chan protocol.Message
 }
 
@@ -54,6 +55,9 @@ func (c *Conn) NeedsYou() string { return c.needsYou }
 
 // TakesActive says the server understands active messages.
 func (c *Conn) TakesActive() bool { return c.active }
+
+// TakesFind says the server understands find messages.
+func (c *Conn) TakesFind() bool { return c.find }
 
 // AnswersNew says the server answers a new message with the tab it made:
 // one of this build does, and there's no telling with another.
@@ -231,7 +235,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 		}
 		switch m.Type {
 		case protocol.TypeWelcome:
-			c.build, c.needsYou, c.active = m.Build, m.NeedsYou, m.TakesActive
+			c.build, c.needsYou, c.active, c.find = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind
 			return nil
 		case protocol.TypeError:
 			return errRefused{m.Text}

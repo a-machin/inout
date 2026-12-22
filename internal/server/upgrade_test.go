@@ -102,7 +102,7 @@ func TestLoadStateMovesUnreadableProjectsAside(t *testing.T) {
 	if _, err := os.Stat(paths.ProjectsFile() + ".unreadable"); err != nil {
 		t.Fatalf("the store wasn't moved aside: %v", err)
 	}
-	if _, err := ws.Create("SD-616", "", time.Now()); err != nil {
+	if _, err := ws.Create("AB-616", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,7 +115,7 @@ func TestLoadStateMovesUnreadableProjectsAside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ws.Get("sd-616"); !ok {
+	if _, ok := ws.Get("ab-616"); !ok {
 		t.Fatalf("the project went after an older build wrote colours: %+v", ws.List())
 	}
 }

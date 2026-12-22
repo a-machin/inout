@@ -1,24 +1,24 @@
 ╭──────────────────────────────────────────────────────────────────────────╮am ╮
 │ GLOBAL                    SESSION                 SESSION                │   │
-│ space   main harness      n p  next, previous     a       ask a question │   │
-│ |       global float      tab  previous session   A       asks           │   │
-│ N       notifications     1-9  go to session                             │   │
-│ w y     overview/recap    t    new shell          VIEW                   │   │
-│ g G     needs me, back    c    new Claude         b       column 2       │   │
-│ : /     palette           x    close              arrows  focus a block  │   │
-│ J K     step projects     r    rename             [       copy mode      │   │
-│ o ⇧tab  switch, last      X    clear notes        z       zoom           │   │
-│ ? ,     help, settings    m    move to project    I       improvements   │   │
-│ d       detach            < >  move up, down                             │   │
-│ Q       quit              L    reload                                    │   │
+│ space   main harness      n p  next, previous     E       add a note     │   │
+│ |       global float      tab  previous session   a       ask a question │   │
+│ N       notifications     1-9  go to session      A       asks           │   │
+│ w y     overview/recap    t    new shell                                 │   │
+│ g G     needs me, back    c    new Claude         VIEW                   │   │
+│ : /     palette           x    close              b       column 2       │   │
+│ J K     step projects     r    rename             arrows  focus a block  │   │
+│ o ⇧tab  switch, last      X    clear notes        [       copy mode      │   │
+│ ? ,     help, settings    m    move to project    z       zoom           │   │
+│ d Q     detach, quit      < >  move up, down                             │   │
+│ I       improvements      L    reload                                    │   │
 │ PROJECT                   H    closed tabs                               │   │
 │ S       project harness   u    reopen closed                             │   │
 │ e       notes             R    record                                    │   │
 │ f       forum             Y i  log, decisions                            │   │
-│ B       board             P    pins                                      │   │
-│ V       changes           v    side view                                 │   │
-│ \       project float     l    links                                     │   │
-│ O       all notes         E    add a note                                │   │
+│ B       board             W    improve prompt                            │   │
+│ V       changes           P    pins                                      │   │
+│ \       project float     v    side view                                 │   │
+│ O       all notes         l    links                                     │   │
 │ ctrl+b again, or a direct key, goes to the program                       │   │
 ╰──────────────────────────────────────────────────────────────────────────╯───╯
 prefix › waiting for a key · esc cancel                               InOut Term

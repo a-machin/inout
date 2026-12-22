@@ -81,8 +81,8 @@ func everythingWindow(t *testing.T) *harness {
 	var projects []protocol.ProjectInfo
 	for i, p := range []struct{ name, repo string }{
 		{"InOut", "inout"}, {"Decisions", "inout"}, {"InOut plugins", "inout"}, {"InOut redesign", "inout"},
-		{"SD-616", "control-plane"}, {"ADR-117", "control-plane"}, {"SD-478", "control-plane"}, {"Dev Env", "control-plane"},
-		{"Factory", "factory-game"}, {"General", ""}, {"paas-code", ""}, {"SD-430", ""}, {"SD-887", ""},
+		{"AB-616", "kitchen-timer"}, {"RFC-117", "kitchen-timer"}, {"AB-478", "kitchen-timer"}, {"Dev Env", "kitchen-timer"},
+		{"Factory", "factory-game"}, {"General", ""}, {"book-clue", ""}, {"AB-430", ""}, {"AB-887", ""},
 	} {
 		info := protocol.ProjectInfo{ID: fmt.Sprint("p", i), Name: p.name}
 		if p.repo != "" {
@@ -126,15 +126,15 @@ func TestLookColumn2(t *testing.T) {
 				Record: &protocol.SessionRecord{Now: "PR 65 review answered; waiting on the 1C prompt to finish."}},
 		}
 		for i, name := range []string{"Session policy prompt 1C", "Expired sign-in prompt 1B", "PR 65 approach review",
-			"1D-runbook.md", "SD-887 forced reauth", "SD-494 integration prompt", "ADR notes"} {
+			"1D-runbook.md", "AB-887 forced reauth", "AB-494 integration prompt", "ADR notes"} {
 			tab := protocol.TabInfo{ID: fmt.Sprint("s", i), Name: name, Kind: "claude", ProjectID: "sd", State: "done",
-				Repo: "/r/control-plane", Colour: "#ff7eb6"}
+				Repo: "/r/kitchen-timer", Colour: "#ff7eb6"}
 			if i == 0 {
 				tab.State, tab.Since = "working", colAgo(180)
 			}
 			tabs = append(tabs, tab)
 		}
-		h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "sd", Name: "SD-616 Session policy", Repo: "/r/control-plane", Main: "m",
+		h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "sd", Name: "AB-616 Session policy", Repo: "/r/kitchen-timer", Main: "m",
 			Working: 1, Done: 6, ForumLatest: &protocol.ForumPost{From: "decision", Text: "idle timeout 30m"}}}, "sd")
 		h.m.SelectTab("s0")
 		h.m.Focus(BlockProjects)
@@ -177,7 +177,7 @@ func TestLookColumn2(t *testing.T) {
 		h.press("m")
 		golden(t, h, "col2-W3-move")
 		// As the board has it, with the filter typed.
-		h.press("s", "d", "-")
+		h.press("a", "b", "-")
 		golden(t, h, "col2-W3-move-filtered")
 	})
 	t.Run("top level", func(t *testing.T) {
@@ -296,12 +296,12 @@ func TestLookColumn2Colours(t *testing.T) {
 		return 0, 0
 	}
 	x, y := cell("Decisions revamp")
-	wantCell(t, buf, "the project's name", x, y, repo, nil)
+	wantCell(t, buf, "the project's name", x, y, quieter(repo, th.Muted), nil)
 	x, y = cell("5K1 Text box")
 	if got := buf.CellAt(33, y); got.Content != "▎" {
 		t.Errorf("the open row starts %q, want ▎", got.Content)
 	}
-	wantCell(t, buf, "the open row's mark", 33, y, repo, nil)
+	wantCell(t, buf, "the open row's mark", 33, y, th.Focus, th.Open)
 	wantCell(t, buf, "its number", 34, y, th.Muted, nil)
 	wantCell(t, buf, "its title", x, y, th.Text, nil)
 	if c := buf.CellAt(x, y); sameColour(c.Style.Bg, th.Selected) {

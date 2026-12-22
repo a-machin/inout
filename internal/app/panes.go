@@ -254,5 +254,5 @@ func (m *Model) paneFrame(p layout.Pane) string {
 	text := " " + ansi.Truncate(title, w-2, "…") + " "
 	top := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(text) +
 		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text)))
-	return m.frameRound(top, w, p.H-2, edge)
+	return m.frameRound(top, w, p.H-2, m.theme.Border)
 }

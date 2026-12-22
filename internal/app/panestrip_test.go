@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -200,5 +201,52 @@ func TestAPaneOfAnotherProjectTakesTheKeysUnderAFloat(t *testing.T) {
 		Tabs: slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "a1" })})
 	if h.m.focused != "b1" || h.m.awaiting {
 		t.Fatalf("on %s, waiting %v, want b1", h.m.focused, h.m.awaiting)
+	}
+}
+
+// Only the pane with the keys has a frame. With none of them framed, a line
+// still runs between any two, and nothing changes size.
+func TestPanesAreToldApartWithoutFrames(t *testing.T) {
+	for _, side := range []layout.Side{layout.SideRight, layout.SideDown} {
+		h := splitWindow(t)
+		h.m.set.Frames = "focused"
+		h.m.SplitBeside("b", "a", side)
+		sizes := h.shownSizes()
+		rows := func() []string { return strings.Split(h.plain(), "\n") }
+		cell := func(x, y int) string { return string([]rune(rows()[y])[x]) }
+		framed := func(tab string) bool {
+			r := h.m.paneRect(tab)
+			return cell(r.X, r.Y) == "╭" && cell(r.X, r.Y+r.H-1) == "╰" && cell(r.X, r.Y+3) == "│"
+		}
+		a, b := h.m.paneRect("a"), h.m.paneRect("b")
+		between := func(when string) {
+			t.Helper()
+			if side == layout.SideRight {
+				for y := a.Y + 1; y < a.Y+a.H; y++ {
+					if c := cell(a.X+a.W-1, y); c != "│" && c != "╯" {
+						t.Fatalf("%s: row %d has %q between the panes", when, y, c)
+					}
+				}
+			} else if row := string([]rune(rows()[b.Y])[b.X : b.X+b.W]); !strings.Contains(row, "────") {
+				t.Fatalf("%s: %q between the panes", when, row)
+			}
+			if got := h.shownSizes(); !maps.Equal(got, sizes) {
+				t.Fatalf("%s: sizes %v, were %v", when, got, sizes)
+			}
+		}
+		if !framed("a") || framed("b") {
+			t.Fatalf("a framed %v, b %v, want only a", framed("a"), framed("b"))
+		}
+		between("a has the keys")
+		h.m.SelectTab("b")
+		if framed("a") || !framed("b") {
+			t.Fatal("the frame didn't go with the keys")
+		}
+		between("b has the keys")
+		h.m.Focus(BlockList)
+		if framed("a") || framed("b") {
+			t.Fatal("a pane is framed with the keys in a column")
+		}
+		between("a column has the keys")
 	}
 }

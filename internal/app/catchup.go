@@ -24,6 +24,7 @@ type catchupRow struct {
 	mark        string
 	since       int64
 	tab         protocol.TabInfo
+	second      bool // the session's second line, with room for two each
 }
 
 // catchupPage is Catch me up in the float slot.
@@ -68,6 +69,31 @@ func (m *Model) catchupRows() []catchupRow {
 	}
 	return out
 }
+
+// catchupDoes is what opening a session with each mark is for, as its row's
+// button says.
+var catchupDoes = map[string]string{"●": "Answer →", "✦": "Look →", "◆": "Decide →", "✓": "Read →", "◌": "Watch →"}
+
+// lines is the page's rows as they're drawn: two lines for each session, the
+// second what it says, while they all fit, else one.
+func (p *catchupPage) lines(m *Model) []catchupRow {
+	rows := m.catchupRows()
+	var two []catchupRow
+	for _, r := range rows {
+		two = append(two, r)
+		if r.id != "" {
+			r.second = true
+			two = append(two, r)
+		}
+	}
+	if len(two) > p.room(m) {
+		return rows
+	}
+	return two
+}
+
+// room is how many lines of rows the page shows.
+func (p *catchupPage) room(m *Model) int { return max(m.slotRect(p).H-2-catchupTop, 1) }
 
 // ids is the sessions listed, in order.
 func catchupIDs(rows []catchupRow) []string {
@@ -139,7 +165,12 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	case "c":
 		if t, ok := m.tabInfo(id); ok {
-			return true, m.goToChanges(t.ProjectID)
+			from := &catchupBehind{page: p, tab: m.focused, scope: m.shell.scope}
+			cmd := m.goToChanges(t.ProjectID)
+			if f, ok := m.shell.float.(*changesFloat); ok {
+				f.from = from
+			}
+			return true, cmd
 		}
 	default:
 		return false, nil
@@ -160,12 +191,23 @@ func (p *catchupPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
-	rows := m.catchupRows()
-	i := p.top + e.Y - 1 - catchupTop
-	if e.Y-1 < catchupTop || e.Y >= m.slotRect(p).H-1 || i < 0 || i >= len(rows) || rows[i].id == "" {
-		return nil
+	if m.onPageClose(p, e.X, e.Y) {
+		return m.CloseFloat()
 	}
-	return m.openSession(rows[i].id)
+	if i := p.rowAt(m, e.Y); i >= 0 {
+		return m.openSession(p.lines(m)[i].id)
+	}
+	return nil
+}
+
+// rowAt is the session's row at row y of the page, -1 for none.
+func (p *catchupPage) rowAt(m *Model, y int) int {
+	rows := p.lines(m)
+	i := p.top + y - 1 - catchupTop
+	if y-1 < catchupTop || y >= m.slotRect(p).H-1 || i < 0 || i >= len(rows) || rows[i].id == "" {
+		return -1
+	}
+	return i
 }
 
 // catchupLine is what a row says about its session.
@@ -182,6 +224,9 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 	case a.Summary != "":
 		return a.Summary
 	}
+	if p := cleanWhole(t.LastPrompt); p != "" {
+		return "\"" + p + "\"" // as the Session block has it
+	}
 	return "No summary yet"
 }
 
@@ -193,15 +238,19 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		"◆": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"✓": lipgloss.NewStyle().Foreground(m.theme.Done), "◌": lipgloss.NewStyle().Foreground(m.theme.Working),
 	}
-	rows, sel := m.catchupRows(), p.selected(m)
+	rows, sel := p.lines(m), p.selected(m)
+	two := slices.ContainsFunc(rows, func(r catchupRow) bool { return r.second })
 	headline := "Nothing blocking your agents."
 	if waiting := m.waitingSessions(); len(waiting) > 0 {
 		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
 	}
 	inner := max(w-2, 1)
 	nameW := max(min(inner/3, 44), 12)
+	if two {
+		nameW = max(inner-32, 12)
+	}
 	body := []string{" " + text.Bold(true).Render(ansi.Truncate(headline, inner-1, "…")), ""}
-	room := max(h-2-catchupTop, 1)
+	room := p.room(m)
 	at := slices.IndexFunc(rows, func(r catchupRow) bool { return r.id == sel })
 	if at >= 0 {
 		p.top = max(min(p.top, at), at-room+1)
@@ -221,10 +270,18 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		if r.since > 0 {
 			age = ageText(m.now().Sub(time.Unix(r.since, 0)))
 		}
+		if two {
+			body = append(body, m.catchupTwo(r, name, age, inner, r.id == sel, mark[r.mark]))
+			continue
+		}
 		lineW := max(inner-nameW-ansi.StringWidth(age)-8, 1)
 		line := ansi.Truncate(m.catchupLine(r.tab), lineW, "…")
 		gap := strings.Repeat(" ", max(lineW-ansi.StringWidth(line), 0))
 		base, nameStyle, lineStyle := lipgloss.NewStyle(), text, muted
+		if r.tab.NeedsAttention() {
+			base = base.Background(m.theme.Waits)
+			nameStyle, lineStyle = nameStyle.Background(m.theme.Waits), lineStyle.Background(m.theme.Waits)
+		}
 		if r.id == sel {
 			base = base.Background(m.theme.Selected)
 			nameStyle, lineStyle = text.Background(m.theme.Selected).Bold(true), text.Background(m.theme.Selected)
@@ -232,5 +289,28 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		body = append(body, base.Render("  ")+mark[r.mark].Background(base.GetBackground()).Render(r.mark)+base.Render(" ")+
 			nameStyle.Render(fit(name, nameW))+base.Render("  ")+lineStyle.Render(line+gap)+base.Render("  ")+muted.Background(base.GetBackground()).Render(age)+base.Render(" "))
 	}
-	return m.frameBox("Global › Catch me up", "", w, h, strings.Join(body, "\n"), true)
+	return m.frameBox("Global › Catch me up", pageCloseAt(w), w, h, strings.Join(body, "\n"), true)
+}
+
+// catchupTwo is one of session row r's two lines, inner cells wide: its name
+// with its age, or what it says with the button that opens it.
+func (m *Model) catchupTwo(r catchupRow, name, age string, inner int, selected bool, mark lipgloss.Style) string {
+	base := lipgloss.NewStyle()
+	switch {
+	case selected:
+		base = base.Background(m.theme.Selected)
+	case r.tab.NeedsAttention():
+		base = base.Background(m.theme.Waits)
+	}
+	muted, text := base.Foreground(m.theme.Muted), base.Foreground(m.theme.Text)
+	if !r.second {
+		left := base.Render("  ") + mark.Background(base.GetBackground()).Render(r.mark) + base.Render(" ") + text.Bold(true).Render(strings.TrimRight(name, " "))
+		return fitStyled(left, inner-ansi.StringWidth(age)-1, base) + muted.Render(age) + base.Render(" ")
+	}
+	button := lipgloss.NewStyle().Foreground(m.theme.Text).Background(m.theme.Button).Render(" " + catchupDoes[r.mark] + " ")
+	if selected {
+		button = lipgloss.NewStyle().Foreground(m.theme.Focus).Background(m.theme.Open).Bold(true).Render(" " + catchupDoes[r.mark] + " ")
+	}
+	room := inner - ansi.StringWidth(button) - 1
+	return fitStyled(base.Render("    ")+muted.Render(ansi.Truncate(m.catchupLine(r.tab), max(room-6, 1), "…")), room, base) + button + base.Render(" ")
 }

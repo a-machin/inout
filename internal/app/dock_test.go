@@ -45,7 +45,7 @@ func TestDockTakesItsRowsFromTheTerminal(t *testing.T) {
 func TestDockPanelOpensItselfAndTakesRows(t *testing.T) {
 	h := listWindow(t, "a1")
 	info := &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
-		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"},
+		{ID: "strip", Title: "Decisions strip", Plugin: "decisions", PluginName: "Decisions", Dock: "below"},
 	}}
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: info})
 	open := h.srv.last(t, protocol.TypePanel)
@@ -110,7 +110,7 @@ func dockWindow(t *testing.T) *harness {
 	t.Helper()
 	h := listWindow(t, "a1")
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
-		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
+		{ID: "strip", Title: "Decisions strip", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
 	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a1"})
 	h.srv.take()
@@ -208,7 +208,7 @@ func TestDockTitle(t *testing.T) {
 // stripKey gives the strip its command on ctrl+shift+d, as the plugin does.
 func stripKey(h *harness) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
-		Panels:   []protocol.PluginPanel{{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}},
+		Panels:   []protocol.PluginPanel{{ID: "strip", Title: "Decisions strip", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}},
 		Commands: []protocol.PluginCommand{{ID: "decisions.session", Title: "This session", Plugin: "decisions", Panel: "strip"}},
 		Keys:     []protocol.PluginKey{{Key: "ctrl+shift+d", Command: "decisions.session", Group: "Global"}}}})
 	h.srv.take()
@@ -558,7 +558,7 @@ func TestDockAsksAgainAfterReconnecting(t *testing.T) {
 	}
 	h.srv = srv
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
-		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
+		{ID: "strip", Title: "Decisions strip", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
 	if open := srv.last(t, protocol.TypePanel); open.Name != "strip" || !open.Open {
 		t.Errorf("sent %+v, want the strip open", open)
 	}
@@ -676,7 +676,7 @@ func TestTheStripsOwnFloatDoesntWait(t *testing.T) {
 	h := dockWindow(t)
 	h.clock()
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
-		Panels: []protocol.PluginPanel{{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}},
+		Panels: []protocol.PluginPanel{{ID: "strip", Title: "Decisions strip", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}},
 		Spaces: []protocol.PluginSpace{
 			{ID: "decisions.overlay", Title: "Decisions", Plugin: "decisions"},
 			{ID: "x.notes", Title: "Notes", Plugin: "other"},
@@ -824,5 +824,64 @@ func TestNoDockWithNothingOpen(t *testing.T) {
 	}
 	if h.m.dockRows() != 0 || strings.Contains(h.plain(), "◆ Decisions") {
 		t.Errorf("a strip is drawn under nothing:\n%s", h.plain())
+	}
+}
+
+// The strip's program is told when A steps into it and out, which it can't
+// see: the server is told in the show.
+func TestTheServerIsToldWhenAIsInTheStrip(t *testing.T) {
+	h := dockWindow(t)
+	stripKey(h)
+	strip := func() string { return h.srv.last(t, protocol.TypeShow).Strip }
+	h.press("ctrl+shift+j")
+	if got := strip(); got != "dt" {
+		t.Errorf("in the strip the server is told %q has the keys", got)
+	}
+	// A float over it closes back to the strip, so it hasn't been left.
+	h.m.openPalette(false)
+	h.m.syncShow()
+	if h.m.dockKeys() || h.m.sentStrip != "dt" {
+		t.Errorf("under a float the server is told %q", h.m.sentStrip)
+	}
+	h.press("esc", "esc")
+	h.press("ctrl+shift+d")
+	if got := strip(); got != "" {
+		t.Errorf("out of it, %q", got)
+	}
+	h.press("ctrl+shift+j")
+	h.m.setFocus("a2")
+	if got := strip(); got != "" {
+		t.Errorf("on another session, %q", got)
+	}
+}
+
+// The palette over the strip closes back into it, and nothing sent meanwhile
+// says A left: the strip's program would drop the row A was on.
+func TestThePaletteOverTheStripClosesBackIntoIt(t *testing.T) {
+	h := dockWindow(t)
+	stripKey(h)
+	h.press("ctrl+shift+j")
+	h.srv.take()
+	h.press("ctrl+alt+p")
+	if h.m.shell.float == nil || h.m.dockKeys() {
+		t.Fatal("the palette hasn't the keys")
+	}
+	h.m.sendShow() // whatever makes the window say what it shows
+	h.press("esc", "esc")
+	if h.m.shell.float != nil || !h.m.dockKeys() {
+		t.Error("closing the palette didn't give the strip its keys back")
+	}
+	h.m.sendShow()
+	n := 0
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeShow {
+			n++
+			if msg.Strip != "dt" {
+				t.Errorf("a show said A is in %q", msg.Strip)
+			}
+		}
+	}
+	if n < 2 {
+		t.Errorf("%d shows sent, want one with the palette up and one after", n)
 	}
 }

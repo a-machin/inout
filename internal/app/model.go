@@ -7,6 +7,7 @@ import (
 	"context"
 	"log"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -161,6 +162,7 @@ type Model struct {
 	heldBytes  int
 
 	notesFloat   string               // what notesOnFloat last saw in the open float
+	notesUnder   string               // the session reached under a page, not seen yet
 	spaceClosing map[string]time.Time // the floats' shells and pins being closed, since when
 
 	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs
@@ -223,6 +225,7 @@ type Model struct {
 	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
+	sentStrip   string // the strip's tab, when the last show said A is in it
 	sentFrom    string // searchFrom as the last show had it
 	// searchStayed is set as search goes with the screen staying where it is
 	// (searchLeft), until a show says so. After esc the show that goes back does.
@@ -251,6 +254,8 @@ type Model struct {
 	picker         *projectPicker                // the project picker, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
+	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
+	hover          hoverState                    // where the pointer is (hover.go)
 	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
@@ -302,11 +307,20 @@ type Model struct {
 	overviewFilter int // the overview's filter, kept while the window lives
 
 	changes map[string]*changesState // each project's Changes page as A left it
+	gits    atomic.Int32             // the gits Changes has running
 
 	reviewFrom string // where going to what needs A started, "" for nowhere
 
-	spun        int  // frames the working mark has turned
-	spinTicking bool // its next one is on the way
+	spun int // frames the working mark has turned
+
+	// briefTab is the session a brief was last put in, and briefAt when (see
+	// secondEnter).
+	briefTab string
+	briefAt  time.Time
+	// takingID is the ask of the brief on its way to a box, "" for none, and
+	// takingTab whose: its float may go before it has landed.
+	takingID, takingTab string
+	spinTicking         bool // its next one is on the way
 
 	recent []string // the sessions last visited, newest first (recent.go)
 
@@ -325,8 +339,9 @@ type confirmation struct {
 // Messages the model sends itself.
 type (
 	serverMsg struct {
-		gen int
-		msg protocol.Message
+		gen    int
+		before []protocol.Message // screens that were waiting ahead of msg (see listen)
+		msg    protocol.Message
 	}
 	serverGoneMsg      struct{ gen int }
 	reconnectedMsg     struct{ srv Server }
@@ -464,6 +479,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.refocus() // the Session block may have gone
 		m.startOnHarness()
 	case tea.KeyPressMsg:
+		m.hover.on = false // the keys move the cursor now
 		return m.key(msg)
 	case spinTickMsg:
 		m.spinTicking = false
@@ -478,11 +494,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case changesLoaded:
 		msg.apply()
 		return nil
+	case changesGit:
+		return msg.apply()
 	case sideFormatted:
 		m.sideDone(msg)
 	case sideTimeUp:
 		m.sideLate(msg)
 	case tea.BlurMsg:
+		m.hover.on = false
+		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 		m.endProgPress()
@@ -504,6 +524,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.wheel(msg)
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		at := msg.(tea.MouseMsg).Mouse()
+		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
 			return nil
@@ -520,7 +542,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.plugInput.input.Insert(msg.Content)
 		case m.paletteUp():
 			m.palette.input.Insert(msg.Content)
-			m.palette.sel = m.paletteBest(m.paletteResults())
+			m.paletteTyped()
 		case m.mode == modeCopy:
 			if m.copy.search != nil {
 				m.copy.search.Insert(msg.Content)
@@ -571,6 +593,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.gen != m.gen {
 			return nil
 		}
+		for _, screen := range msg.before {
+			m.fromServer(screen)
+		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
 		m.finishDockJump()
@@ -611,6 +636,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.improveReconnected()
+		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
 				return s.ask != "" && s.coming == "" // it may have no tab to wait for
@@ -774,7 +801,7 @@ func (m *Model) syncShow() {
 		return
 	}
 	shown, focused := m.shown()
-	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused {
+	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip {
 		return
 	}
 	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && (len(m.sentShown) == 1 || m.sentShown[1].Pane) {
@@ -805,6 +832,7 @@ func (m *Model) sendShow() {
 	}
 	m.sentShrink = m.shrink()
 	m.sentShown, m.sentFocused = m.shown()
+	m.sentStrip = m.stripIn()
 	m.leftTab, m.toldTab = "", ""
 	if len(m.sentShown) == 0 || m.sentShown[0].Tab == "" {
 		m.leftTab = m.focused
@@ -822,7 +850,7 @@ func (m *Model) sendShow() {
 		m.moves++
 		asked = m.moves
 	}
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Strip: m.sentStrip, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Viewing: m.sentViewing, Asked: asked})
 	m.inputShow = false
 }
 
