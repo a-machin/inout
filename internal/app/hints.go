@@ -287,7 +287,7 @@ func (m *Model) barParts() (lead string, hints []Hint, counts barCount) {
 			c := m.barCounts(room - ansi.StringWidth(lead) - 2)
 			return c.text == "" || ansi.StringWidth(lead) <= room-ansi.StringWidth(c.text)-2
 		}
-		if out := max(w-firm[len(firm)-1].width()-ansi.StringWidth(gap), 0); !fits(room) && fits(out) {
+		if out := max(w-keep[len(keep)-1].width()-ansi.StringWidth(gap), 0); !fits(room) && fits(out) {
 			room = out
 		}
 	}

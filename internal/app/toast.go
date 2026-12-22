@@ -319,9 +319,13 @@ func (m *Model) goToNeedsYou() tea.Cmd {
 	return cmd
 }
 
-// here is the tab A is on: the one the open float shows, else the terminal's.
+// here is the tab A is on: the one the open float shows, else the terminal's,
+// and none while a page hides that.
 func (m *Model) here() string {
 	here := m.Selection().Tab
+	if isPage(m.bottomFloat()) {
+		here = ""
+	}
 	if f := m.openScope(); f != nil {
 		here = cmp.Or(f.tab, f.found(m), here) // it may be still starting
 	}
@@ -417,6 +421,9 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 			return nil
 		}
 	default:
+		if isPage(m.bottomFloat()) {
+			m.closeFloats() // it would stay over the session A is going to
+		}
 		cmd = m.goToAttention(id)
 	}
 	return cmd
