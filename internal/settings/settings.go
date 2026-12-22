@@ -37,6 +37,13 @@ type StandingProject struct {
 	Prompt string `json:"prompt,omitempty"`
 }
 
+// Improvements is how the weekly improvement suggestions behave.
+type Improvements struct {
+	// Excerpts is whether the weekly digest may quote short redacted lines of
+	// what the user typed. Off, it has only counts and labels.
+	Excerpts bool `json:"excerpts"`
+}
+
 type Settings struct {
 	Prefix     string            `json:"prefix"`
 	Shell      string            `json:"shell"`
@@ -79,6 +86,8 @@ type Settings struct {
 	// StandingProjects are the projects InOut makes sure exist, each with a
 	// main agent, every launch. Never nil after Load.
 	StandingProjects []StandingProject `json:"standingProjects"`
+	// Improvements is the weekly improvement suggestions' settings.
+	Improvements Improvements `json:"improvements"`
 }
 
 // The fewest and most lines of scrollback, and the longest key popup delay
@@ -126,6 +135,7 @@ func defaults() Settings {
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},
 		StandingProjects: []StandingProject{},
+		Improvements:     Improvements{Excerpts: true},
 	}
 }
 
