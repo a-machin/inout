@@ -36,7 +36,7 @@ func TestGotoTheTabUnderAFloat(t *testing.T) {
 			defer j.notePrograms()
 			c.open(j)
 			j.opened()
-			time.Sleep(6 * time.Second) // else A may be typing in the float, which keeps it up
+			j.skip(6 * time.Second) // else A may be typing in the float, which keeps it up
 			j.goTo(j.ids["a2"])
 			if w, s := j.agree(); w != s || w != (standing{tab: j.ids["a2"], project: "pa"}) {
 				t.Errorf("after the goto the window is at %+v, the server at %+v, want both on a2 with nothing over it", w, s)
@@ -76,7 +76,7 @@ func TestGotoTheTabUnderAPage(t *testing.T) {
 			eventually(t, 5*time.Second, "the page", page)
 			on := standing{tab: j.ids["a2"], project: "pa"}
 			j.still(on)
-			time.Sleep(6 * time.Second) // else A may be typing in it
+			j.skip(6 * time.Second) // else A may be typing in it
 			j.goTo(j.ids["a2"])
 			eventually(t, 5*time.Second, "the page to go", func() bool { return !page() })
 			j.still(on)

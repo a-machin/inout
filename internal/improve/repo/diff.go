@@ -246,8 +246,10 @@ func (f *DiffFile) split(patch []byte) {
 		}
 		if n := len(f.Hunks); n > 0 {
 			f.Hunks[n-1].raw = append(f.Hunks[n-1].raw, line...)
-			f.Hunks[n-1].Text = string(f.Hunks[n-1].raw)
 		}
+	}
+	for i := range f.Hunks {
+		f.Hunks[i].Text = string(f.Hunks[i].raw)
 	}
 	whole := func(k kind, header string) { f.Hunks = append(f.Hunks, Hunk{Header: header, Whole: true, kind: k}) }
 	if len(f.Hunks) == 0 && f.was.blob != f.now.blob {

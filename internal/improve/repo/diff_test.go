@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -332,5 +333,21 @@ func TestDiffOfNoRun(t *testing.T) {
 	f.commit()
 	if _, err := f.Diff(context.Background(), "2026-W01"); err == nil || !strings.Contains(err.Error(), "no run 2026-W01") {
 		t.Errorf("%v", err)
+	}
+}
+
+// A new file of a million lines is one part, and taking it apart is quick:
+// adding each line to the text so far took minutes.
+func TestPartsOfABigChange(t *testing.T) {
+	const lines = 1 << 20
+	header := fmt.Sprintf("@@ -0,0 +1,%d @@", lines)
+	raw := header + "\n" + strings.Repeat("+x\n", lines)
+	began := time.Now()
+	parts := Hunk{Header: header, raw: []byte(raw), kind: someLines}.parts()
+	if len(parts) != 1 || parts[0].From != 0 || parts[0].Count != 0 || parts[0].Text != strings.Repeat("x\n", lines) {
+		t.Fatalf("%d parts", len(parts))
+	}
+	if took := time.Since(began); took > 20*time.Second {
+		t.Errorf("it took %v", took)
 	}
 }
