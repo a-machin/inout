@@ -1663,7 +1663,7 @@ func TestPanelOpens(t *testing.T) {
 	c.next("plugins naming the panel's tab", func(m protocol.Message) bool {
 		return isPlugins(m) && len(m.Plugins.Panels) == 1 && m.Plugins.Panels[0].Tab == panel.Record.ID
 	})
-	eventually(t, 10*time.Second, "panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 1 })
+	eventually(t, busy, "panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 1 })
 	if got := heard(msgs, "panel/opened")[0]; got["panel"] != "fake" || got["tab"] != id || got["window"] != "client-1" {
 		t.Fatalf("panel/opened %v", got)
 	}
@@ -1676,8 +1676,8 @@ func TestPanelOpens(t *testing.T) {
 	}
 
 	envFile := filepath.Join(paths.PluginData("fake"), "env")
-	eventually(t, 5*time.Second, "the panel's environment", func() bool { _, err := os.Stat(envFile); return err == nil })
-	eventually(t, 5*time.Second, "the panel's environment written", func() bool {
+	eventually(t, busy, "the panel's environment", func() bool { _, err := os.Stat(envFile); return err == nil })
+	eventually(t, busy, "the panel's environment written", func() bool {
 		data, _ := os.ReadFile(envFile)
 		env := strings.Split(string(data), "\n")
 		return slices.Contains(env, "INOUT_TAB_ID="+panel.Record.ID) && slices.Contains(env, "INOUT_PANEL_ID=fake") &&
@@ -1687,12 +1687,12 @@ func TestPanelOpens(t *testing.T) {
 
 	// Focus moves to it, then it closes.
 	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true, Focus: true})
-	eventually(t, 5*time.Second, "panel/focused", func() bool { return len(heard(msgs, "panel/focused")) == 1 })
+	eventually(t, busy, "panel/focused", func() bool { return len(heard(msgs, "panel/focused")) == 1 })
 	if got := heard(msgs, "panel/focused")[0]; got["panel"] != "fake" || got["focused"] != true || got["window"] != "client-1" {
 		t.Fatalf("panel/focused %v", got)
 	}
 	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake"})
-	eventually(t, 5*time.Second, "panel/closed", func() bool { return len(heard(msgs, "panel/closed")) == 1 })
+	eventually(t, busy, "panel/closed", func() bool { return len(heard(msgs, "panel/closed")) == 1 })
 	if got := heard(msgs, "panel/closed")[0]; got["panel"] != "fake" || got["window"] != "client-1" {
 		t.Fatalf("panel/closed %v", got)
 	}
@@ -1709,9 +1709,7 @@ func TestPanelOpens(t *testing.T) {
 	if n := len(panelTabs(ts, "fake/fake")); n != 1 {
 		t.Fatalf("%d panel tabs", n)
 	}
-	if len(heard(msgs, "panel/opened")) != 1 {
-		eventually(t, 5*time.Second, "the second panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 2 })
-	}
+	eventually(t, busy, "the second panel/opened", func() bool { return len(heard(msgs, "panel/opened")) == 2 })
 	if got := heard(msgs, "panel/opened")[1]; got["window"] != "client-2" {
 		t.Fatalf("the second panel/opened %v", got)
 	}
