@@ -226,6 +226,8 @@ type keysAt struct {
 	side    *sideState // the side view that had them, nil for none
 	closing bool       // A has asked to have the session that's open closed
 	copying bool       // copy mode has them, whose keys end no program
+	strip   string     // the strip's tab, when it has them in place of tab
+	asks    bool       // A's last key was one that asks for what comes next (enterAsks)
 }
 
 func (m *Model) keysNow() keysAt {
@@ -235,6 +237,10 @@ func (m *Model) keysNow() keysAt {
 	was.program = m.openTabFloat() != nil || scope != nil ||
 		was.in == nil && m.shell.focus == BlockTerminal && m.searching() == nil && (m.mode == modeTab || m.mode == modePrefix || m.mode == modeCopy)
 	was.copying = m.mode == modeCopy
+	was.asks = m.enterAsks()
+	if m.dockKeys() {
+		was.strip = m.dock.tab
+	}
 	about := cmp.Or(was.box.tab, was.tab)
 	if t, ok := m.tabInfo(about); ok {
 		was.name = sessionName(t)
@@ -289,7 +295,7 @@ func (m *Model) keysGone(was keysAt) {
 	ended := lately && !was.copying && was.box.box == nil && (endedIt(was.typed.key) || space != nil && was.typed.key == "q")
 	stop := func(why string) {
 		m.stopTyping(why)
-		if was.box.box == nil {
+		if was.box.box == nil && was.strip == "" {
 			m.stopped.tab = was.tab
 		}
 		if typing && !lately {
@@ -307,6 +313,14 @@ func (m *Model) keysGone(was keysAt) {
 		stop(why)
 	}
 
+	if was.strip != "" && m.focused == was.focused && !gone && (m.dock.tab != was.strip || m.dockRows() == 0) {
+		// The strip has gone from under them. A key that answers what it shows
+		// may well be why.
+		if k := was.typed.key; typing && !(lately && (endedIt(k) || len(k) == 1 && k >= "0" && k <= "9")) {
+			stop("The strip closed")
+		}
+		return
+	}
 	if b := was.box.box; b != nil && b == m.textBoxNow().box || b == nil && !was.program {
 		if isNew && !closed {
 			m.notice = newTabEnded // the keys weren't going to it
@@ -376,6 +390,7 @@ func (m *Model) keysGone(was keysAt) {
 		return // the last is A's own key taking them elsewhere (typedAway)
 	}
 	switch {
+	case lately && was.asks: // A asked for it
 	case m.focused != was.focused && (was.in == nil && m.shell.float == nil || was.in != nil && !up):
 		// A goto: whatever A pressed last, it didn't ask for this.
 		if why := m.wentOn(); was.in == nil {

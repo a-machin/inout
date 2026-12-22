@@ -8,6 +8,10 @@ package app
 // are kept whatever happens (keepNote).
 
 import (
+	"maps"
+	"slices"
+	"unicode/utf8"
+
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -51,8 +55,13 @@ func (m *Model) holdBack(msg protocol.Message) {
 	for _, h := range m.backHeld {
 		held += heldSize(h)
 	}
-	if held > heldMax {
+	if m.backOver[msg.Tab] || held > heldMax {
 		m.notice = "The tab" + stillStarting
+		m.backHeld = slices.DeleteFunc(m.backHeld, func(h protocol.Message) bool { return h.Tab == msg.Tab })
+		if m.backOver == nil {
+			m.backOver = map[string]bool{}
+		}
+		m.backOver[msg.Tab] = true // nor any more: part of it is no use
 		return
 	}
 	m.backHeld = append(m.backHeld, msg)
@@ -61,6 +70,7 @@ func (m *Model) holdBack(msg protocol.Message) {
 // sendBackHeld follows a new list of tabs: one that's back gets what was held
 // for it, and what was for one that has gone is dropped.
 func (m *Model) sendBackHeld() {
+	maps.DeleteFunc(m.backOver, func(id string, _ bool) bool { return !m.isReturning(id) })
 	held := m.backHeld
 	m.backHeld = nil // one that can't be sent after all is held again (send)
 	for _, msg := range held {
@@ -73,4 +83,26 @@ func (m *Model) sendBackHeld() {
 			m.send(msg)
 		}
 	}
+}
+
+// backCount is how much is held for tab id until it's back, for the bottom
+// bar, "" for nothing.
+func (m *Model) backCount(id string) string {
+	n := 0
+	held := m.backHeld
+	if id != "" && id == m.termID() {
+		held = slices.Concat(held, m.floatHeld)
+	}
+	for _, msg := range held {
+		switch {
+		case msg.Tab != id:
+		case msg.Key != nil && msg.Key.UV().String() == "backspace":
+			n = max(n-1, 0)
+		case msg.Key != nil:
+			n += utf8.RuneCountInString(msg.Key.Text)
+		default:
+			n += utf8.RuneCountInString(msg.Text)
+		}
+	}
+	return characters(n)
 }

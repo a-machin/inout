@@ -20,8 +20,12 @@ import (
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
 	if m.link != linkUp {
-		if m.link == linkUnreachable && k == "q" {
-			return tea.Quit
+		if m.link == linkUnreachable {
+			mid := m.now().Sub(m.lastTyped.at) < typingPause
+			if m.nowTyping(k); k == "q" && !mid { // else it's a word Ash is in the middle of
+				return tea.Quit
+			}
+			return nil
 		}
 		m.typedOffline(msg)
 		return nil

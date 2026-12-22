@@ -51,14 +51,17 @@ func (s *stoppedKeys) add(msg tea.Msg) {
 }
 
 // count is how much is held, for the bottom bar, "" for nothing.
-func (s *stoppedKeys) count() string {
-	switch s.chars {
+func (s *stoppedKeys) count() string { return characters(s.chars) }
+
+// characters is n characters in words, "" for none.
+func characters(n int) string {
+	switch n {
 	case 0:
 		return ""
 	case 1:
 		return "1 character"
 	}
-	return strconv.Itoa(s.chars) + " characters"
+	return strconv.Itoa(n) + " characters"
 }
 
 // stopNotice is the bottom bar's text while typing is stopped: what to do,
@@ -182,8 +185,11 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			return // it closes them, so it isn't theirs
 		}
 	}
+	if m.typingStopped(msg) {
+		return
+	}
 	id := m.programKeys()
-	if id == "" || !m.stoppedAt.IsZero() || tabIndex(m.panelTabs, id) >= 0 || !m.listed(id) {
+	if id == "" || tabIndex(m.panelTabs, id) >= 0 || !m.listed(id) {
 		return
 	}
 	key := ""
@@ -192,17 +198,24 @@ func (m *Model) typedOffline(msg tea.Msg) {
 	}
 	m.nowTyping(key)
 	m.drafts(msg)
-	m.offline.add(msg)
 	m.sendTyped(id, msg)
 }
 
 // reconnectNotice is what the bottom bar says while the window connects to the
 // server again, with how much has been typed meanwhile.
 func (m *Model) reconnectNotice() string {
-	if n := m.offline.count(); n != "" {
-		return "Reconnecting… · " + n + " kept, sent when back"
+	const says = "Reconnecting…"
+	id := m.termID()
+	if m.backOver[id] {
+		return says + " · too much typed to keep, so none is sent"
 	}
-	return "Reconnecting…"
+	if n := m.stopped.count(); n != "" {
+		return says + " · " + n + " held"
+	}
+	if n := m.backCount(id); n != "" {
+		return says + " · " + n + " kept, sent when back"
+	}
+	return says
 }
 
 // draftIn is a tab of one of the two floats, by name.
@@ -211,19 +224,27 @@ type draftIn struct {
 	project, on string
 }
 
+// draft is a line half typed: how many characters, in which tab, and for the
+// notes, which are saved as they close, in which opening of the float.
+type draft struct {
+	n   int
+	tab string
+	in  *scopeFloat
+}
+
 func (f *scopeFloat) draftIn() draftIn { return draftIn{f.scope, f.project, f.on} }
 
 // drafts follows msg, a key or a paste typed into the open float. In a harness
 // or a shell there's a line half typed from the first of its text until it's
-// sent, rubbed out or let go of. In the notes enter is a new line, so there is
-// until it's rubbed out. Letters in the forum, the board and a plugin's tab are
+// sent, rubbed out or let go of, or its tab is another. In the notes enter is a
+// new line, so there is until it's rubbed out or they close. Letters in the forum, the board and a plugin's tab are
 // commands, and one to a Claude that has asked something answers it.
 func (m *Model) drafts(msg tea.Msg) {
 	f := m.openScope()
 	if f == nil || f.page(m) != nil || f.noClaude(m) && !f.onNotes() {
 		return
 	}
-	n := m.halfTyped[f.draftIn()]
+	n := m.halfLine(f)
 	switch msg := msg.(type) {
 	case tea.PasteMsg:
 		n += utf8.RuneCountInString(msg.Content)
@@ -243,20 +264,34 @@ func (m *Model) drafts(msg tea.Msg) {
 		return
 	}
 	if m.halfTyped == nil {
-		m.halfTyped = map[draftIn]int{}
+		m.halfTyped = map[draftIn]draft{}
 	}
-	m.halfTyped[f.draftIn()] = n
+	d := draft{n: n, tab: f.tab}
+	if f.onNotes() {
+		d.in = f
+	}
+	m.halfTyped[f.draftIn()] = d
 }
 
 // midLine reports whether the open float has a line half typed in it.
 func (m *Model) midLine() bool {
 	f := m.openScope()
-	return f != nil && m.halfTyped[f.draftIn()] > 0
+	return f != nil && m.halfLine(f) > 0
 }
 
-// keepFloatHeld follows a new link: what the open float holds for a tab that
-// the last server had yet to bring back is held for that tab, ahead of what's
-// been typed since. A float still waiting to hear which tab it's on has gone.
+// halfLine is how many characters are half typed in float f. A tab that was
+// still to be made as they were typed is the one that came.
+func (m *Model) halfLine(f *scopeFloat) int {
+	d := m.halfTyped[f.draftIn()]
+	if d.tab != "" && d.tab != f.tab || d.in != nil && d.in != f {
+		return 0
+	}
+	return d.n
+}
+
+// keepFloatHeld follows the link dropping: what the open float holds for a tab
+// that was still to come back is held for that tab, before what's typed next.
+// One still to be made isn't coming.
 func (m *Model) keepFloatHeld() {
 	held, id := m.floatHeld, m.termID()
 	m.dropHeld()
@@ -267,13 +302,10 @@ func (m *Model) keepFloatHeld() {
 		m.notice = "What you typed for the float was dropped, as InOut's server restarted"
 		return
 	}
-	since := m.backHeld
-	m.backHeld = nil
 	for _, msg := range held {
 		msg.Tab = id
 		m.holdBack(msg)
 	}
-	m.backHeld = append(m.backHeld, since...)
 }
 
 // openedItself follows something that nobody pressed a key for taking the keys:

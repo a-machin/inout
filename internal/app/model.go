@@ -126,6 +126,7 @@ type Model struct {
 	floatHeld  []protocol.Message // keys and pastes typed while the float is being made
 	keptNotes  []keptNotes        // what A typed for notes that weren't there yet (keepNote)
 	backHeld   []protocol.Message // keys and pastes for tabs still being brought back (toTab)
+	backOver   map[string]bool    // the tabs too much was typed for, which get none of it
 	unlisted   bool               // a new connection hasn't sent its list of tabs
 	shellAfter *shellAfter        // the shell of another project the window is on its way to, nil for none (floatshells.go)
 	spaceOver  Float              // the float the next plugin space to open goes over (RunCommandOver)
@@ -258,8 +259,7 @@ type Model struct {
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
-	halfTyped     map[draftIn]int     // the runes half typed in each float's tab (drafts)
-	offline       stoppedKeys         // what's typed while the link is down, for the bar
+	halfTyped     map[draftIn]draft   // the line half typed in each float's tab (drafts)
 	typingDue     time.Time           // when the next typingOverMsg comes
 	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
 	closing       map[string]bool     // the tabs A has asked to have closed
@@ -581,6 +581,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		log.Printf("app: lost the server; reconnecting")
 		m.link = linkReconnecting
+		m.keepFloatHeld()
 		return m.reconnect()
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
@@ -604,8 +605,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			// float waits for the tab the new server names.
 			f.tab = ""
 		}
-		m.keepFloatHeld()
-		m.offline = stoppedKeys{}
+		m.dropHeld()
 		m.leaveCopy()
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again

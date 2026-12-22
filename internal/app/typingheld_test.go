@@ -640,8 +640,18 @@ func TestReconnectingShowsWhatsHeld(t *testing.T) {
 		t.Errorf("it says %q", got)
 	}
 	h.update(cmd())
-	if got := h.m.offline.count(); got != "" {
-		t.Errorf("once back it still has %s", got)
+	list := slices.Clone(listTabs)
+	list[tabIndex(list, "a1")].Returning = true
+	tabs := protocol.Message{Type: protocol.TypeTabs, Tabs: list, Projects: listProjects, Project: "pa"}
+	h.server(tabs)
+	typeText(h, "more")
+	if got := h.m.barNotice(); got != "9 characters kept, sent when it's back" {
+		t.Errorf("with the session still to come it says %q", got)
+	}
+	tabs.Tabs = listTabs
+	h.server(tabs)
+	if got := h.m.barNotice(); got != "" {
+		t.Errorf("once it's back it says %q", got)
 	}
 }
 
@@ -710,5 +720,188 @@ func TestWhatsHeldIsNeverShown(t *testing.T) {
 	never(h, "reconnecting")
 	if !strings.Contains(h.plain(), "7 characters kept, sent when back") {
 		t.Errorf("the bar doesn't say how much:\n%s", h.plain())
+	}
+}
+
+// stripWindow has the keys in the decisions strip under a1.
+func stripWindow(t *testing.T) (*harness, func(time.Duration)) {
+	h := dockWindow(t)
+	step := h.clock()
+	h.m.dock.in = true
+	h.m.Focus(BlockTerminal)
+	return h, step
+}
+
+// What's typed in the strip isn't for the session when the strip goes, unless
+// the key was one that answers. Nor is it when the window has been elsewhere
+// and back.
+func TestTheStripGoingEndsTyping(t *testing.T) {
+	hidden := protocol.Message{Type: protocol.TypePanel, Name: "strip"}
+	exited := hidden
+	exited.Exited = true
+	for name, gone := range map[string]protocol.Message{"hidden": hidden, "exited": exited,
+		"no rows": {Type: protocol.TypeDock, Name: "strip", Focused: "a1"}} {
+		for key, want := range map[string]string{"d": "", "1": "a1", "enter": "a1", "esc": "a1"} {
+			h, _ := stripWindow(t)
+			h.press(key)
+			h.server(gone)
+			wantKeyTo(t, h, name+" after "+key, want)
+		}
+	}
+
+	h, _ := stripWindow(t)
+	typeText(h, "d")
+	h.m.connect = func(context.Context) (Server, error) { return h.srv, nil }
+	h.update(h.update(serverGoneMsg{gen: h.m.gen})())
+	wantKeyTo(t, h, "a restart", "")
+
+	h, step := stripWindow(t)
+	typeText(h, "d")
+	land(h, "a2")
+	h.srv.take()
+	typeText(h, "secret")
+	land(h, "a1")
+	paused(h, step)
+	if to := typedFor(h.srv.take()); len(to) != 0 {
+		t.Errorf("after a goto and back it went to %v", to)
+	}
+}
+
+// However often the link drops, a tab gets what was typed for it in the order
+// it was typed.
+func TestTypingKeepsItsOrderThroughTwoDrops(t *testing.T) {
+	h := listWindow(t, "a1")
+	back := fromList(h.m.topHarnessID())
+	relisted(h, back)
+	h.m.OpenScope(GlobalFloat, "harness")
+	if f := h.m.openScope(); f.ask != "" {
+		answerHarness(h, protocol.Message{ID: f.ask}, back.ID)
+	}
+	var next *fakeServer
+	for _, typed := range []string{"ab", "ef"} {
+		next = newFake()
+		srv := next
+		h.m.connect = func(context.Context) (Server, error) { return srv, nil }
+		cmd := h.update(serverGoneMsg{gen: h.m.gen})
+		typeText(h, typed)
+		h.update(cmd())
+		relisted(h, comingBack(back))
+		if typed == "ab" {
+			typeText(h, "cd")
+		}
+	}
+	relisted(h, back)
+	if f := h.m.openScope(); f != nil && f.ask != "" {
+		answerHarness(h, protocol.Message{ID: f.ask}, back.ID)
+	}
+	if to := typedFor(next.take()); len(to) != 1 || to[back.ID] != "abcdef" {
+		t.Fatalf("typing went to %v, want abcdef to %s", to, back.ID)
+	}
+}
+
+// Too much for a tab that's to come back is dropped whole, enter included, and
+// the bar doesn't say it's kept.
+func TestTooMuchTypedOfflineIsNeverSentInPart(t *testing.T) {
+	h := waitWindow(t)
+	next := newFake()
+	h.m.connect = func(context.Context) (Server, error) { return next, nil }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	typeText(h, "rm ")
+	h.update(tea.PasteMsg{Content: strings.Repeat("y", heldMax)})
+	h.press("enter")
+	if got := h.m.reconnectNotice(); got != "Reconnecting… · too much typed to keep, so none is sent" {
+		t.Errorf("the bar says %q", got)
+	}
+	h.update(cmd())
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: "pa"})
+	next.none(t, protocol.TypeKey)
+	next.none(t, protocol.TypePaste)
+	typeText(h, "x")
+	if to := typedFor(next.take()); to["a1"] != "x" {
+		t.Errorf("once it's back typing went to %v", to)
+	}
+}
+
+// The link dropping while typing is stopped takes nothing out of the middle.
+func TestTheLinkDroppingWhileTypingIsHeld(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	typeText(h, "a")
+	land(h, "b3")
+	typeText(h, "one")
+	land(h, "b1")
+	next := newFake()
+	h.m.connect = func(context.Context) (Server, error) { return next, nil }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	typeText(h, "two")
+	if got := h.m.reconnectNotice(); got != "Reconnecting… · 6 characters held" {
+		t.Errorf("the bar says %q", got)
+	}
+	paused(h, step)
+	typeText(h, "three")
+	h.update(cmd())
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: finished(), Projects: listProjects, Project: "pb"})
+	if to := typedFor(next.take()); len(to) != 1 || to["b1"] != "onetwothree" {
+		t.Errorf("typing went to %v, want onetwothree to b1", to)
+	}
+}
+
+// A half-typed line goes with the tab it's in, and with the notes closing, as
+// those are saved.
+func TestAHalfTypedLineGoesWithItsTab(t *testing.T) {
+	h := waitWindow(t)
+	step := h.clock()
+	draftFloats["the notes"].open(h)
+	typeText(h, "al")
+	f := h.m.openScope()
+	h.m.CloseFloat()
+	h.m.OpenScope(f.scope, f.on)
+	step(time.Minute)
+	if h.m.midLine() {
+		t.Error("the notes opened again still count as half typed")
+	}
+
+	h = waitWindow(t)
+	draftFloats["the harness"].open(h)
+	typeText(h, "al")
+	h.m.openScope().tab = "h9"
+	if h.m.midLine() {
+		t.Error("a new harness counts as half typed")
+	}
+}
+
+// Enter in a forum or a board can be what asked for a goto, so what's typed
+// next is for where it went.
+func TestAGotoThatEnterAskedFor(t *testing.T) {
+	h := waitWindow(t)
+	h.clock()
+	was := h.m.keysNow()
+	was.asks, was.program = true, true
+	h.m.lastTyped = lastTyped{key: "enter", at: h.m.now()}
+	was.typed = h.m.lastTyped
+	h.m.focused = "a2"
+	h.m.keysGone(was)
+	if !h.m.stoppedAt.IsZero() {
+		t.Error("typing is stopped")
+	}
+}
+
+// A q in the middle of a word doesn't quit when the server can't be reached.
+func TestQInAWordDoesntQuit(t *testing.T) {
+	h := waitWindow(t)
+	step := h.clock()
+	h.m.connect = func(context.Context) (Server, error) { return nil, errors.New("gone") }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	typeText(h, "se")
+	h.update(cmd())
+	if h.m.link != linkUnreachable {
+		t.Fatalf("link %v", h.m.link)
+	}
+	if h.m.key(key("q")) != nil {
+		t.Error("q quit mid-word")
+	}
+	step(typingPause)
+	if h.m.key(key("q")) == nil {
+		t.Error("q after a pause didn't quit")
 	}
 }

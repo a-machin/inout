@@ -254,28 +254,25 @@ func TestKeysHeldForAFloatAreDroppedWhenItHides(t *testing.T) {
 	h.srv.none(t, protocol.TypeKey)
 }
 
+// Too much typed for a float that's being made is dropped whole: what's left
+// with the middle gone is no use.
 func TestKeysHeldForAFloatAreCapped(t *testing.T) {
 	h := scratchWindow(t, testSettings(t), 120, 30)
 	h.shells()
 	h.press("l")
 	h.update(tea.PasteMsg{Content: strings.Repeat("x", 5000)})
-	if !strings.Contains(h.plain(), "dropped") {
+	if !strings.Contains(h.plain(), "too much was typed to keep") {
 		t.Fatalf("no strip message:\n%s", h.plain())
 	}
-	h.press("s")
+	h.press("s", "enter")
 	h.srv.take()
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withShells(globalShell("fa", 3))})
-	var keys []string
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypePaste {
-			t.Fatal("the paste past the limit was sent")
-		}
-		if m.Type == protocol.TypeKey {
-			keys = append(keys, m.Key.Text)
-		}
+	if to := keysTo(h.srv.take()); len(to) != 0 {
+		t.Fatalf("part of it went to %v", to)
 	}
-	if strings.Join(keys, "") != "ls" {
-		t.Fatalf("keys %q", keys)
+	h.press("l")
+	if to := keysTo(h.srv.take()); len(to) != 1 || to[0] != "fa" {
+		t.Fatalf("the next key went to %v, want fa", to)
 	}
 }
 
