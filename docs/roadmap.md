@@ -50,7 +50,6 @@ Still to do:
 - A session's role and its whole running command. The tab popup had them, and the columns that replaced it don't.
 - An Ask offering a closed session to go to. It can take you to an open tab.
 - An InOut skill for Claude in place of the floatterm one.
-- From the home screen: recent sessions to resume, and the most used keys.
 - From the floatterm: the tab bar along the top of the window, and a size setting for the floats.
 
 ## Stage 1: A terminal worth living in
