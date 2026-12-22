@@ -14,6 +14,7 @@
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs me                                                                          ^⇧g │         │
 │         │ Back to where I was                                                                         ^b G │         │
+│         │ Session decisions                                                                           ^b i │         │
 │         │ Toggle motion                                                                                    │         │
 │         │ Toggle light and dark                                                                            │         │
 │         │ Change layout                                                                                    │         │
@@ -22,7 +23,6 @@
 │         │ Forum                                                                                       ^b f │         │
 │         │ Board                                                                                       ^b B │         │
 │         │ Project changes                                                                             ^b V │         │
-│         │ Project harness                                                                              ^⇧s │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ not running                                                                                      │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

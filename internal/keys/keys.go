@@ -56,6 +56,8 @@ const (
 	GoToNeedsYou Action = "go-to-needs-you"
 	// Return goes back to where going to what needs A started.
 	Return Action = "go-back"
+	// SessionDecisions steps into the open session's decisions strip.
+	SessionDecisions Action = "session-decisions"
 	// The window's looks, which the palette changes.
 	ToggleMotion Action = "toggle-motion"
 	ToggleTheme  Action = "toggle-theme"
@@ -207,6 +209,7 @@ var labels = map[Action]string{
 	Help:           "Help",
 	GoToNeedsYou:   "Go to what needs me",
 	Return:         "Back to where I was",
+	SessionDecisions: "Session decisions",
 	ToggleMotion:   "Toggle motion",
 	ToggleTheme:    "Toggle light and dark",
 	ChangeLayout:   "Change layout",
@@ -264,7 +267,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
@@ -372,7 +375,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("H", "closed tabs", TabHistory),
 		on("u", "reopen closed", ReopenTab),
 		on("R", "record", RecordFloat),
-		on("Y", "timeline", Timeline),
+		on("Y i", "log, decisions", Timeline, SessionDecisions),
 		on("P", "pins", Pins),
 		on("v", "side view", SideView),
 	},

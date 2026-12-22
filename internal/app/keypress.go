@@ -432,6 +432,15 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.openSearch()
 	case keys.GoToNeedsYou:
 		return m.goToNeedsYou()
+	case keys.SessionDecisions:
+		m.dropFloats()
+		if m.dockRows() > 0 {
+			m.Focus(BlockTerminal)
+		}
+		if !m.dockEnter() && !m.dock.in {
+			m.notice = "No decisions for this session"
+		}
+		return nil
 	case keys.ToggleMotion:
 		return m.toggleMotion()
 	case keys.ToggleTheme:
