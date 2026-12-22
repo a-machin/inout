@@ -150,24 +150,25 @@ type Selection struct {
 // block needs is in that block's struct.
 type shellState struct {
 	focus      BlockID
-	everything *everythingBlock  // everything.go
-	projects   *projectsBlock    // projects.go
-	list       *listBlock        // listblock.go
-	session    *sessionBlock     // sessionblock.go
-	side       sideBlock         // sideview.go
-	sideTab    string            // the tab whose side view last had focus
-	col1       Block             // column 1's swapped content, nil for Everything + Projects (search)
-	float      Float             // the open float, nil for none (floatslot.go)
-	under      []Float           // the floats OpenFloatOver put it over, the last one under it
-	back       BlockID           // where focus goes when the last float closes
-	backTab    string            // and the tab the terminal showed then, to go back to
-	overlays   []Overlay         // over everything, drawn in order; never take keys
-	lastTab    map[string]string // each project's last open session, by project id ("" top level)
-	places     placesState       // the way back from a project's harness, forum or board (places.go)
-	flags      map[string]string // what each tab's flag said, once it has gone out and until A types there
-	visits     projectVisits     // the projects the window was in before this one (lastproject.go)
-	view       viewState         // the project column 2 stays on with its repo's main agent open (repocolumn.go)
-	repoAsk    repoAsk           // the repo's main agent asked for that hasn't come
+	everything *everythingBlock    // everything.go
+	projects   *projectsBlock      // projects.go
+	list       *listBlock          // listblock.go
+	session    *sessionBlock       // sessionblock.go
+	side       sideBlock           // sideview.go
+	sideTab    string              // the tab whose side view last had focus
+	col1       Block               // column 1's swapped content, nil for Everything + Projects (search)
+	float      Float               // the open float, nil for none (floatslot.go)
+	under      []Float             // the floats OpenFloatOver put it over, the last one under it
+	back       BlockID             // where focus goes when the last float closes
+	backTab    string              // and the tab the terminal showed then, to go back to
+	overlays   []Overlay           // over everything, drawn in order; never take keys
+	lastTab    map[string]string   // each project's last open session, by project id ("" top level)
+	places     placesState         // the way back from a project's harness, forum or board (places.go)
+	steady     bool                // the window is moving beneath an open page, which stays up
+	flags      map[string]keptFlag // each tab's flag, once it has gone out and until A types there
+	visits     projectVisits       // the projects the window was in before this one (lastproject.go)
+	view       viewState           // the project column 2 stays on with its repo's main agent open (repocolumn.go)
+	repoAsk    repoAsk             // the repo's main agent asked for that hasn't come
 	scope      Scope
 	drag       BlockID // the block a mouse press went to, until release
 	pressFrom  BlockID // the block that had the keys before that press

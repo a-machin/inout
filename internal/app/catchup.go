@@ -139,9 +139,10 @@ func (p *catchupPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 	case "c":
 		if t, ok := m.tabInfo(id); ok {
+			from := &catchupBehind{page: p, tab: m.focused, scope: m.shell.scope}
 			cmd := m.goToChanges(t.ProjectID)
 			if f, ok := m.shell.float.(*changesFloat); ok {
-				f.from = p
+				f.from = from
 			}
 			return true, cmd
 		}

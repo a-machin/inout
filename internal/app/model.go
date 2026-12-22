@@ -159,6 +159,7 @@ type Model struct {
 	heldBytes  int
 
 	notesFloat   string               // what notesOnFloat last saw in the open float
+	notesUnder   string               // the session reached under a page, not seen yet
 	spaceClosing map[string]time.Time // the floats' shells and pins being closed, since when
 
 	harnessSeq int // numbers the harness messages, and the two floats' own for their tabs

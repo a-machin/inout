@@ -93,6 +93,69 @@ func TestCatchUpChangesGoesToTheProject(t *testing.T) {
 	}
 }
 
+// Going to another project's Changes from Catch me up and back doesn't open
+// the session under it: its row is still there, nothing tells the server Ash
+// saw it, and closing Catch me up is back where it was opened.
+func TestCatchUpChangesAndBackSeesNoSession(t *testing.T) {
+	tabs := catchupTabs()
+	for i := range tabs {
+		if tabs[i].ID == "g" {
+			tabs[i].State = "done"
+		}
+	}
+	h := col1Window(t, overviewProjects, tabs, "o")
+	h.m.shell.lastTab = map[string]string{"q": "g"}
+	h.press("ctrl+b", "y")
+	has := func() bool {
+		return slices.ContainsFunc(h.m.catchupRows(), func(r catchupRow) bool { return r.id == "g" })
+	}
+	if !has() {
+		t.Fatal("no row for g")
+	}
+	h.press("j") // w2, in q
+	h.srv.take()
+	// answer has the server put the window in project, once it has checked that
+	// no session was shown uncovered.
+	answer := func(project string) {
+		t.Helper()
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeShow && !m.Covered {
+				t.Errorf("the server was told a session shows: %+v", m)
+			}
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: overviewProjects, Project: project})
+	}
+	loadActivity(h, h.press("c"))
+	answer("q")
+	if h.m.viewed() != "q" || !h.m.changesUp() {
+		t.Fatalf("c went to %q, Changes up %v", h.m.viewed(), h.m.changesUp())
+	}
+	h.press("esc")
+	answer("p")
+	if !has() {
+		t.Error("g's row went, though it was never seen")
+	}
+	h.press("esc")
+	if h.m.focused != "o" || h.m.viewed() != "p" || h.m.shell.float != nil {
+		t.Errorf("ended on %s in %q with %T up", h.m.focused, h.m.viewed(), h.m.shell.float)
+	}
+}
+
+// A session reached under a page counts as seen once the page closes.
+func TestSessionUnderAPageIsSeenAsItCloses(t *testing.T) {
+	tabs := catchupTabs()
+	h := col1Window(t, overviewProjects, tabs, "o")
+	h.m.shell.lastTab = map[string]string{"q": "g"}
+	h.m.goToChanges("q")
+	if h.update(nil); h.m.reads.Visited["g"] != 0 {
+		t.Fatal("seen under the page")
+	}
+	h.press("esc")
+	if h.m.focused != "g" || h.m.reads.Visited["g"] == 0 {
+		t.Fatalf("on %s, seen at %d", h.m.focused, h.m.reads.Visited["g"])
+	}
+}
+
 // blockedTabs is two sessions blocked on a decision and one asking.
 func blockedTabs() []protocol.TabInfo {
 	now := col1Now.Unix()
@@ -225,6 +288,16 @@ func TestSessionBlockKeepsTheFlagUntilTyping(t *testing.T) {
 	h.press("x")
 	if flag() != "" {
 		t.Fatalf("still %q after typing", flag())
+	}
+
+	// So does Claude working again: it was answered some other way.
+	h = col1Window(t, overviewProjects, flagged, "a")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: seen, Projects: overviewProjects, Project: "p", Focused: "a"})
+	again := slices.Clone(seen)
+	again[0].State, again[0].Since = "working", col1Now.Unix()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: again, Projects: overviewProjects, Project: "p", Focused: "a"})
+	if flag() != "" {
+		t.Fatalf("still %q while it works on", flag())
 	}
 }
 

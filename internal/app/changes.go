@@ -54,7 +54,7 @@ type changesState struct {
 // changesFloat is the page in the float slot.
 type changesFloat struct {
 	project     string
-	from        *catchupPage // the page it was opened from, which esc goes back to
+	from        *catchupBehind // where esc goes back to, nil for what's under it
 	cancel      context.CancelFunc
 	busy        bool
 	unavailable bool
@@ -94,11 +94,33 @@ func (m *Model) openChanges(project string) tea.Cmd {
 // goToChanges goes to project and shows its Changes page, so column 2 marks
 // that project's row. A already there stays on the session they're on.
 func (m *Model) goToChanges(project string) tea.Cmd {
-	var cmd tea.Cmd
+	cmd := m.openChanges(project)
 	if project != m.viewed() || m.shell.scope != ScopeProject {
-		cmd = m.SelectProject(project)
+		m.beneath(func() { cmd = tea.Batch(cmd, m.toProject(project)) })
 	}
-	return tea.Batch(cmd, m.openChanges(project))
+	return cmd
+}
+
+// catchupBehind is Catch me up as Changes was opened from it: the page, and the
+// tab and scope under it.
+type catchupBehind struct {
+	page  *catchupPage
+	tab   string
+	scope Scope
+}
+
+// back puts the page back up, over the tab it was over.
+func (c *catchupBehind) back(m *Model) {
+	m.swapFloat(c.page)
+	if c.tab == "" || c.tab == m.focused || !m.isTab(c.tab) {
+		return
+	}
+	m.beneath(func() {
+		m.shell.scope = c.scope
+		m.goToTab(c.tab)
+		m.refocus()
+		m.selectionMoved()
+	})
 }
 
 // state is what the page keeps for its project.
@@ -489,11 +511,11 @@ func (f *changesFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	at := f.picked(m, shown)
 	switch key {
 	case "esc", "q":
-		cmd := m.CloseFloat()
 		if f.from != nil {
-			cmd = tea.Batch(cmd, m.OpenFloat(f.from))
+			f.from.back(m)
+			return true, nil
 		}
-		return true, cmd
+		return true, m.CloseFloat()
 	case "enter":
 		f.toggle(m)
 		return true, nil

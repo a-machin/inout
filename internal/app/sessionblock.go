@@ -1,7 +1,7 @@
 package app
 
 // This file is the Session block, column 2 under the list: a summary of the
-// open session, as tall as what it says (sessionlines.go has the lines),
+// open session, the same height for each (sessionlines.go has the lines),
 // and the question it asks before the session is closed.
 
 import (
@@ -32,21 +32,27 @@ const (
 // unbounded is a height no block's lines reach.
 const unbounded = 1 << 16
 
+// keptFlag is what a flag that has gone out said, and when it was set.
+type keptFlag struct {
+	text string
+	at   int64
+}
+
 // keepFlags keeps what a flag said as it goes out, which it does as A opens
-// its session: the Session block goes on saying it until they type there. old
-// is the tabs before.
+// its session: the Session block goes on saying it until they type there, or
+// its Claude works again, answered some other way. old is the tabs before.
 func (m *Model) keepFlags(old []protocol.TabInfo) {
-	kept := map[string]string{}
+	kept := map[string]keptFlag{}
 	for _, t := range m.allTabs {
 		if t.Look != "" {
 			continue // the tab says it itself
 		}
-		line := m.shell.flags[t.ID]
+		f := m.shell.flags[t.ID]
 		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" {
-			line = old[i].Look
+			f = keptFlag{old[i].Look, old[i].LookAt}
 		}
-		if line != "" {
-			kept[t.ID] = line
+		if f.text != "" && !(t.State == "working" && t.Since > f.at) {
+			kept[t.ID] = f
 		}
 	}
 	m.shell.flags = kept
@@ -82,7 +88,7 @@ func (*sessionBlock) Title(m *Model) (left, right string) { return "SESSION", ""
 
 // Rows is three eighths of column 2, between 7 and 18, whatever the block has to
 // say, so the rows above it stay put as A steps from session to session. While
-// it has the keys it grows to say it all, up to half of column 2, and to its
+// it has the keys it grows to say more, up to half of column 2 (11 rows if that is more), and to its
 // close question's rows while that's up.
 // The block doesn't show with Everything picked, as column 2 is all lists
 // then, nor in a window too narrow for both columns whole.
@@ -134,7 +140,7 @@ func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 // factsOf is what the window knows of tab t, as the block and the record
 // draw it.
 func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
-	t.Look = cmp.Or(t.Look, m.shell.flags[t.ID])
+	t.Look = cmp.Or(t.Look, m.shell.flags[t.ID].text)
 	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects}
 	f.Main = t.Role == "harness" || slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID })
 	for _, d := range m.TabBadges(t.ID) {

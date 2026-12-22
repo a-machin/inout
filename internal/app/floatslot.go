@@ -234,6 +234,24 @@ func (m *Model) dropFloats() {
 	m.syncShow()
 }
 
+// beneath runs move, which takes the window to another tab, with the open page
+// staying up over it: the server and the lists don't count that tab as seen.
+func (m *Model) beneath(move func()) {
+	m.shell.steady = true
+	move()
+	m.shell.steady = false
+}
+
+// swapFloat puts f in the open float's place, with nothing under it showing
+// in between.
+func (m *Model) swapFloat(f Float) {
+	was := m.shell.float
+	m.shell.float = f
+	was.Closed(m)
+	m.keysMoved()
+	m.syncShow()
+}
+
 // staysUp reports whether the open float stays up when the window moves to
 // another tab or project under it: the palette and help, which are about the
 // whole of InOut, and any float A is in the middle of typing in, or has a line
@@ -241,6 +259,9 @@ func (m *Model) dropFloats() {
 // would send the rest of what they type to that tab. A's own moves end their
 // typing first (focusAsInput), so those always close the float.
 func (m *Model) staysUp() bool {
+	if m.shell.steady {
+		return true
+	}
 	switch m.shell.float.(type) {
 	case nil:
 		return false
