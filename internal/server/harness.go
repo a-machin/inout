@@ -205,7 +205,7 @@ func (s *Server) harnessFolder() (string, error) {
 	f, err := os.OpenFile(filepath.Join(dir, "memory.md"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	switch {
 	case errors.Is(err, os.ErrExist):
-		if err := tidyHarnessMemory(dir, s.clock(), s.projectOver); err != nil {
+		if err := tidyMemoryIn(dir, s.clock(), s.projectOver); err != nil {
 			log.Printf("server: couldn't tidy the harness's memory: %v", err)
 		}
 		return dir, nil

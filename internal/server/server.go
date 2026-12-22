@@ -416,8 +416,8 @@ type Server struct {
 	forumState map[string]forumState
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
-	boardMu    sync.Mutex
-	boards     map[string]*board.Board
+	boardMu sync.Mutex
+	boards  map[string]*board.Board
 	// boardRepo (under factsMu too) is the repo each project was last seen in.
 	boardState map[string]boardState
 	boardRepo  map[string]string
