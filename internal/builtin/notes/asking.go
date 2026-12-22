@@ -256,8 +256,16 @@ func (p *plugin) openAskTab(from tab, question string, params map[string]any) (t
 const couldntOpen = "Couldn't open the Ask"
 
 // goTo takes the window to tab id.
-func (p *plugin) goTo(id string) {
-	if err := p.c.call("tab/goto", map[string]string{"tab": id}, nil); err != nil {
+func (p *plugin) goTo(id string) { p.goToFor(id, "") }
+
+// goToFor is goTo for a row picked in a list, pick being its list/chosen's
+// ask: what's typed there meanwhile is for the tab.
+func (p *plugin) goToFor(id, pick string) {
+	params := map[string]string{"tab": id}
+	if pick != "" {
+		params["ask"] = pick
+	}
+	if err := p.c.call("tab/goto", params, nil); err != nil {
 		p.log.Printf("going to tab %s: %v", id, err)
 	}
 }

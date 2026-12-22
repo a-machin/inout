@@ -227,8 +227,7 @@ func (p *overviewPage) pickUp(m *Model, list, row int) tea.Cmd {
 	if on == "" {
 		on = m.focused // in an empty project: the plugin opens an Ask from a tab
 	}
-	m.closeFloats()
-	m.send(protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: r.id, ListKey: "enter", Tab: on})
+	m.pickAsk(r.id, on)
 	return nil
 }
 

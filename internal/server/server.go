@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -677,7 +678,11 @@ func (s *Server) registerTabCalls() {
 
 // goTo takes the window A last used to tab id (inout goto, a plugin's
 // tab/goto), or has it show id in its float when that's a float's own shell.
-func (s *Server) goTo(id string) error {
+func (s *Server) goTo(id string) error { return s.goToFor(id, "") }
+
+// goToFor is goTo for the row a window picked in a plugin's list, ask being
+// what list/chosen gave the plugin: that window hears which tab came of it.
+func (s *Server) goToFor(id, ask string) error {
 	w := s.lastUsed()
 	if w == nil {
 		return errors.New("no InOut window is open")
@@ -692,6 +697,9 @@ func (s *Server) goTo(id string) error {
 	id = s.lookTab(id)
 	// The window learns of a tab opened a moment ago before it goes there.
 	s.sendTabsTo([]*client{w})
+	if picked, ok := strings.CutPrefix(ask, w.name+"/"); ok {
+		w.answerNew(picked, id)
+	}
 	if w.under(id) {
 		// The window has no move to follow, and which float is up is its to say.
 		w.send(protocol.Message{Type: protocol.TypeUncover, Tab: id})

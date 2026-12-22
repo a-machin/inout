@@ -177,11 +177,13 @@ func (s *Server) listsGone(id string) {
 
 // listChosen is A picking a row of a plugin's list in window c, with Enter
 // (or a click) or one of the list's keys: the list's plugin is told. A row
-// the list no longer has, or a key it hasn't, is ignored.
+// the list no longer has, or a key it hasn't, is ignored. With an ID the window
+// waits for the tab the plugin goes to: it's told when there's none to come.
 func (c *client) listChosen(m protocol.Message) {
 	s := c.srv
 	_, list, ok := s.host.Catalogue().List(m.List)
 	if !ok || m.ListKey != "enter" && !slices.ContainsFunc(list.Keys, func(k plugin.ListKey) bool { return k.Key == m.ListKey }) {
+		c.noneChosen(m.ID)
 		return
 	}
 	s.plugMu.Lock()
@@ -189,14 +191,27 @@ func (c *client) listChosen(m protocol.Message) {
 	has := kept != nil && slices.ContainsFunc(kept.rows, func(r protocol.ListRow) bool { return r.ID == m.Row })
 	s.plugMu.Unlock()
 	if !has {
+		c.noneChosen(m.ID)
 		return
 	}
 	s.used(c) // A picked here
-	// Plugins know a float as its tab.
-	if err := s.host.Send(kept.plugin, "list/chosen", map[string]string{
+	told := map[string]string{
 		"list": m.List, "row": m.Row, "key": m.ListKey, "tab": s.toldTab(m.Tab), "window": c.name,
-	}); err != nil {
+	}
+	if m.ID != "" {
+		told["ask"] = c.name + "/" + m.ID // for the plugin to give tab/goto
+	}
+	// Plugins know a float as its tab.
+	if err := s.host.Send(kept.plugin, "list/chosen", told); err != nil {
+		c.noneChosen(m.ID)
 		log.Printf("server: plugin %s wasn't told row %s of %s was chosen: %v", kept.plugin, m.Row, m.List, err)
+	}
+}
+
+// noneChosen answers ask, a row picked that no tab will come of.
+func (c *client) noneChosen(ask string) {
+	if ask != "" {
+		c.fail(ask, "That's not in the list any more")
 	}
 }
 

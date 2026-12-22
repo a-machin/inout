@@ -11,15 +11,15 @@ import (
 
 // askChosen takes a key on one of the Asks list's rows: Enter goes to an
 // open Ask or reopens an earlier one, p keeps or lets go of an open one, x
-// closes it.
-func (p *plugin) askChosen(rowID, key, on string) {
+// closes it. pick is the window's, which waits for the tab.
+func (p *plugin) askChosen(rowID, key, on, pick string) {
 	if id, ok := strings.CutPrefix(rowID, "open/"); ok {
 		if _, open := p.askOf(id); !open {
 			return
 		}
 		switch key {
 		case "enter":
-			p.goTo(id)
+			p.goToFor(id, pick)
 		case "p":
 			p.toggleKeep(id)
 		case "x":
@@ -30,13 +30,13 @@ func (p *plugin) askChosen(rowID, key, on string) {
 		return
 	}
 	if session, ok := strings.CutPrefix(rowID, "earlier/"); ok && key == "enter" {
-		p.reopen(session, on)
+		p.reopen(session, on, pick)
 	}
 }
 
 // reopen opens the earlier Ask with session as an Ask again, resuming its
 // conversation, in the project of tab on.
-func (p *plugin) reopen(session, on string) {
+func (p *plugin) reopen(session, on, pick string) {
 	st := p.store()
 	if st == nil {
 		return
@@ -67,7 +67,7 @@ func (p *plugin) reopen(session, on string) {
 	}); err != nil {
 		p.log.Printf("keeping the Ask in tab %s: %v", t.ID, err)
 	}
-	p.goTo(t.ID)
+	p.goToFor(t.ID, pick)
 	p.refresh()
 }
 

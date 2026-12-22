@@ -371,10 +371,10 @@ func TestAsksListRows(t *testing.T) {
 	}
 
 	chosen := func(row, key string) {
-		h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": row, "key": key, "tab": "a2", "window": "w1"})
+		h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": row, "key": key, "tab": "a2", "window": "w1", "ask": "w1/ask-2"})
 	}
 	chosen("open/a1", "enter")
-	h.wait("the window to go to the Ask", "tab/goto", func(p map[string]any) bool { return p["tab"] == "a1" })
+	h.wait("the window to go to the Ask", "tab/goto", func(p map[string]any) bool { return p["tab"] == "a1" && p["ask"] == "w1/ask-2" })
 	chosen("open/a1", "p")
 	eventually(t, "a1 kept", func() bool { a, _ := stored(t, data, "a1"); return a.Kept })
 	chosen("open/a1", "x")
@@ -394,7 +394,7 @@ func TestReopenEarlierAsk(t *testing.T) {
 	h := startHostIn(t, data, map[string]any{},
 		fakeTab{ID: "t1", Number: 1, Name: "here", Cwd: project, Project: project, Kind: "shell"})
 	eventually(t, "the earlier row", func() bool { return len(h.askRows()) == 1 })
-	h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": "earlier/3f2a9c1e-7b4d", "key": "enter", "tab": "t1", "window": "w1"})
+	h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": "earlier/3f2a9c1e-7b4d", "key": "enter", "tab": "t1", "window": "w1", "ask": "w1/ask-1"})
 	open := h.wait("the Ask's tab", "tab/open", nil)
 	prompt := asks.Prompt("Which branch had the fix for the sign-in?", &asks.Tab{ID: "t1", Number: 1, Name: "here", Cwd: project},
 		[]asks.Tab{{ID: "t1", Number: 1, Name: "here", Cwd: project}}, filepath.Join(home, ".claude", "projects"), "")
@@ -407,7 +407,7 @@ func TestReopenEarlierAsk(t *testing.T) {
 		t.Fatalf("tab/open\n%s\nwant\n%s", got, wantJSON)
 	}
 	h.wait("first in the bar", "tab/update", func(p map[string]any) bool { return p["tab"] == "new1" && p["position"] == float64(1) })
-	h.wait("the window to go there", "tab/goto", func(p map[string]any) bool { return p["tab"] == "new1" })
+	h.wait("the window to go there", "tab/goto", func(p map[string]any) bool { return p["tab"] == "new1" && p["ask"] == "w1/ask-1" })
 	a, ok := stored(t, data, "new1")
 	if !ok || a.Session != "3f2a9c1e-7b4d" || a.AnsweredAt != testNow.Unix() || a.AskedAt != 10 {
 		t.Fatalf("stored %+v %v", a, ok)
