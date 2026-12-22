@@ -113,24 +113,18 @@ var (
 		`wi-?fi|security (question|answer)|(door|gate|alarm|entry|access|security|unlock|login) code`,
 		`(secret|token|key|login)\b[^.?!]{0,30}\b(is|are|was|to|be)`,
 		`as (the|my|your|our) (secret|token|key|login)`,
-		// Any mention of logging in, as there are too many ways to say the rest,
-		// with who is logged in between: me back, the user, Sam.
-		`(log|sign)(ged|ging|ed|ing|s)?( (me|us|you|it|him|her|them|back|\w+sel(f|ves)|(the|a|an|my|your|our|this|that) \w+|(?-i:\p{Lu})\S*)){0,3}[ -]*(in|on)(to)?s?`,
-		`log[io]ns?|auth|authenticat\w*`,
+		// Any mention of logging in, as there are too many ways to say the rest:
+		// log or sign and, soon after, in or on. That takes "the logs in the
+		// other folder" too, which can't be told from it for sure.
+		`(log|sign)(ged|ging|ed|ing|s)?([\W_](.{0,60}[\W_])?)?(in|on)(to)?s?`,
+		`\w*logg?[io]ns?|\w*auth(ed|ing|enti\w*|ori[sz]\w*)?|sso`,
 	}, "|") + `)\b`)
-	// theLogs is logs or signs as things, which are often in or on something.
-	theLogs = regexp.MustCompile(`(?i)\b(the|these|those|my|your|our|their|some|any|no|more|of) (logs|signs)\b`)
 )
 
-// tellsSecret says text may give a secret in words.
+// tellsSecret says text may give a secret in words. The words can be on
+// separate lines, or have a space between them that doesn't break.
 func tellsSecret(text string) bool {
-	text = strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Pd, r) {
-			return '-' // one that doesn't break, say
-		}
-		return r
-	}, strings.Join(strings.Fields(text), " "))
-	return saidSecret.MatchString(theLogs.ReplaceAllString(text, "$1 ..."))
+	return saidSecret.MatchString(strings.Join(strings.Fields(text), " "))
 }
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
