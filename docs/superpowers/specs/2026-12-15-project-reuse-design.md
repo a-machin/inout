@@ -81,3 +81,9 @@ Added after the review of the whole branch:
 - **A session blocked on a decision is waiting on Ash**, though its own state is done. It keeps its project from archiving itself and holds up `project_close`. A flag on its own still doesn't hold up closing.
 - **Standing is saved on the project** (`standing` in work.json) at each start, so a settings file that can't be read doesn't let one archive itself.
 - **A project that archived itself also comes back** when a window goes to one of its tabs, another project posts to its forum, or a session in it woke just as the last server stopped. One archived by hand doesn't.
+
+Added when the repo main agent, repo board, tab recovery and harness memory were merged in:
+
+- **A repo's home never archives itself**, as a standing project never does, nor when its last session is moved out. The harness, its main agent or Ash can still close it by hand.
+- **Tab history says why.** A tab closed by `project_close` says "its project was finished, so it was closed", the main agent's included. One closed by archiving from the window says "its project was archived".
+- **A home that comes back** after its repo got another home comes back as an ordinary project, whichever way it's restored.

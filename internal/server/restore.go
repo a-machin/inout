@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -27,8 +28,9 @@ import (
 const claudeGap = 1500 * time.Millisecond
 
 // errGone means the tab's program has exited: there is nothing to bring back.
-// Returned bare, it means the holder's exit file was found; launch wraps it
-// when a program it just started exited at once.
+// Returned bare, or as an exitedError, it means the holder's exit file was
+// found or there is nothing to start again (see onlyGone); launch wraps it when
+// a program it just started exited at once.
 var errGone = errors.New("the program has exited")
 
 // errUnreachable means the tab's holder is running but this server can't
@@ -45,9 +47,44 @@ var errLost = errors.New("the program was lost and reopenTabs is off")
 // nothing is started for it.
 var errShut = errors.New("the tab was closed before it was brought back")
 
+// exitedError is an errGone that knows the status its program exited with.
+type exitedError struct{ code int }
+
+func (e exitedError) Error() string        { return errGone.Error() }
+func (e exitedError) Is(target error) bool { return target == errGone }
+
+// readExit is what the exit file at path says: an exitedError, or a bare
+// errGone when it doesn't read.
+func readExit(path string) error {
+	var got struct {
+		Code *int `json:"code"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &got) != nil || got.Code == nil {
+		return errGone
+	}
+	return exitedError{*got.Code}
+}
+
+// onlyGone reports whether err says no more than that the program has
+// exited: a bare errGone or an exitedError, not one launch wrapped.
+func onlyGone(err error) bool {
+	_, exited := err.(exitedError)
+	return exited || err == errGone
+}
+
+// goneHow is what became of the program err, an onlyGone, is about.
+func goneHow(err error) string {
+	if e, ok := err.(exitedError); ok {
+		return exitedWith(e.code)
+	}
+	return exitedWith(-1)
+}
+
 // Start brings back the saved tabs when the server starts, in Order. A tab
 // whose holder answers is reattached (its program kept running); one whose
-// holder left an exit file is dropped; one whose holder runs but can't be
+// holder left an exit file, or that can't be brought back, goes to the tab
+// history; one whose holder runs but can't be
 // spoken to is held aside (kept in tabs.json, tried again next Start); any
 // other is restored with a new program, or with reopenTabs off goes to the
 // tab history instead (a float or panel is dropped), unless a float of its
@@ -69,6 +106,7 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 		t.mu.Unlock()
 		return nil
 	}
+	t.startedAt = time.Now().UnixMilli()
 	was := records
 	records, extra := oldNotes(was)
 	t.extraNotes = extraProjects(was, extra)
@@ -91,6 +129,9 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	}
 	t.mu.Unlock()
 	pruneHolderFiles(keep)
+	t.record.Begin(forRecord(records), whyUnseen)
+	t.forgetOpen(records)
+	t.keepInRecord()
 	return records
 }
 
@@ -141,6 +182,7 @@ type restoreRun struct {
 	keep            map[string]bool
 	told            bool
 	reopened, fresh int
+	ended           int // tabs in the bar whose programs had ended, or that couldn't be brought back
 }
 
 // reopens reports whether restore starts rec's program again should it
@@ -196,6 +238,12 @@ func (ts *Tabs) restore(records []store.TabRecord) {
 	defer func() {
 		if text := run.news(); text != "" {
 			ts.tellRestore(text)
+		}
+		switch {
+		case run.ended == 1:
+			ts.tellRestore("1 tab had ended: it's in the tab history")
+		case run.ended > 1:
+			ts.tellRestore(fmt.Sprintf("%d tabs had ended: they're in the tab history", run.ended))
 		}
 	}()
 	after := ""
@@ -286,6 +334,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	ended := false
 	defer func() { // once startMu is released, as what it tells writes to disk
 		if ended {
+			ts.markDirty() // a server that stops now mustn't have it in tabs.json too
 			ts.tellEnded(saved.ID)
 		}
 	}()
@@ -303,7 +352,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	if p, ok := ts.pending[saved.ID]; ok {
 		// What was closed, renamed, grouped or moved while it was coming back.
 		for _, r := range []*store.TabRecord{&saved, &rec} {
-			r.Name, r.Renamed, r.Order, r.Closing = p.Name, p.Renamed, p.Order, p.Closing
+			r.Name, r.Renamed, r.Order, r.Closing, r.ClosingWhy = p.Name, p.Renamed, p.Order, p.Closing, p.ClosingWhy
 			r.ProjectID, r.Key, r.Group = p.ProjectID, p.Key, p.Group
 			r.Parent, r.OpenedBy = p.Parent, p.OpenedBy
 		}
@@ -330,32 +379,46 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		// DetachAll or CloseAll came first: it stays saved, for the next server.
 		ts.mu.Unlock()
 		return false
-	case errors.Is(err, errShut) || err == errGone && saved.Closing:
+	case errors.Is(err, errShut) || onlyGone(err) && saved.Closing:
 		ts.reachedLocked(rec.ID)
-		ts.keepClosingLocked(saved, after)
+		closed := ts.keepClosingLocked(saved, after)
 		ts.mu.Unlock()
+		ts.recordClosed(closed)
 		removePinFile(rec)
 		ended = true
 		return true
 	case errors.Is(err, errLost):
 		ts.reachedLocked(rec.ID)
-		if rec.InBar() {
-			// Its pins go with it into the tab history.
-			ts.keepLostLocked(saved, after)
-			ts.mu.Unlock()
-		} else {
-			ts.mu.Unlock()
-			removePinFile(rec)
-		}
+		// The pins of one in the bar go with it into the tab history.
+		closed := ts.keepLostLocked(saved, after, whyLost)
+		ts.mu.Unlock()
+		ts.recordClosed(closed)
+		removePinFile(rec)
 		gone()
 		ended = true
 		return true
 	case err != nil:
 		ts.reachedLocked(rec.ID)
+		why := saved.ClosingWhy
+		switch {
+		case why != "":
+		case onlyGone(err):
+			why = "found ended when InOut started: " + goneHow(err)
+			if saved.InBar() {
+				run.ended++
+			}
+		default:
+			why = "it couldn't be brought back when InOut started: " + err.Error()
+			if saved.InBar() {
+				run.ended++
+			}
+		}
+		closed := ts.keepLostLocked(saved, after, why)
 		ts.mu.Unlock()
+		ts.recordClosed(closed)
 		removePinFile(rec)
-		if err != errGone { // a bare errGone is a program that exited with no server; nothing to say
-			log.Printf("server: tab %s can't be brought back, dropping it: %v", rec.ID, err)
+		if !onlyGone(err) {
+			log.Printf("server: tab %s can't be brought back: %v", rec.ID, err)
 		}
 		gone()
 		ended = true
@@ -377,7 +440,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		// The project's notes are open in another editor too, or will be:
 		// this one saves what it has and ends.
 		log.Printf("server: tab %s has notes open that are open elsewhere too, so it's closed", rec.ID)
-		go ts.Close(rec.ID)
+		go ts.CloseFor(rec.ID, "its notes are open in another editor")
 	}
 	archived := (rec.InBar() || rec.FloatShell || rec.SpaceTab()) && ts.inClosed(rec.ProjectID)
 	if archived || rec.Closing {
@@ -385,7 +448,11 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		// didn't close it and nothing shows it. (A project that archived
 		// itself keeps its tabs.) A tab in the bar goes to the closed
 		// tabs. On its own, as a stuck tab may not read.
-		go ts.Close(rec.ID)
+		why := rec.ClosingWhy
+		if !rec.Closing {
+			why = whyArchived
+		}
+		go ts.CloseFor(rec.ID, why)
 	}
 	if launched && rec.InBar() && !archived && !rec.Closing {
 		run.reopened++
@@ -426,8 +493,9 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	ts.forgetHints(rec.ID)
 	exit := paths.HolderExit(rec.ID)
 	if _, err := os.Stat(exit); err == nil {
+		gone := readExit(exit)
 		os.Remove(exit)
-		return nil, rec, false, false, errGone
+		return nil, rec, false, false, gone
 	}
 	if rec.PanelOf != "" {
 		// A panel isn't brought back once its program has gone: it starts

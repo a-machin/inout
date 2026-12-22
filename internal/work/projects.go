@@ -42,6 +42,10 @@ type Project struct {
 	// LastRepo is the git root the project's tabs were in when it was last
 	// archived. It stands in for Repo while no tab of the project gives one.
 	LastRepo string `json:"lastRepo,omitempty"`
+	// Home is the git root of the repo this project is the home of, or "".
+	// Its main agent is that repo's main agent, and its board the lane for
+	// cards about the repo itself. A repo has one home at most.
+	Home string `json:"home,omitempty"`
 	// ForumSeen is how many forum posts A had seen when a window last
 	// opened the project's forum.
 	ForumSeen int `json:"forumSeen,omitempty"`
@@ -195,6 +199,41 @@ func (s *Store) SetLastRepo(id, repo string) error {
 	return s.change(id, func(p *Project) { p.LastRepo = repo })
 }
 
+// SetHome makes project id the home of repo, or with repo "" of none. It is
+// refused while another project that isn't archived is that repo's home.
+func (s *Store) SetHome(id, repo string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	for _, p := range s.list {
+		if repo != "" && p.ID != id && !p.Archived && p.Home == repo {
+			return fmt.Errorf("%q is already the home of %s", p.Name, repo)
+		}
+	}
+	old := s.list[i]
+	s.list[i].Home = repo
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return err
+	}
+	return nil
+}
+
+// HomeOf is the project that is repo's home and isn't archived.
+func (s *Store) HomeOf(repo string) (Project, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.list {
+		if repo != "" && p.Home == repo && !p.Archived {
+			return p, true
+		}
+	}
+	return Project{}, false
+}
+
 // SetForumSeen records how many forum posts A has seen.
 func (s *Store) SetForumSeen(id string, n int) error {
 	return s.change(id, func(p *Project) { p.ForumSeen = n })
@@ -327,11 +366,18 @@ func (s *Store) RestoreRenamed(id string, now time.Time) error {
 	}
 }
 
-// restoreLocked brings s.list[i] back called name. s.mu must be held.
+// restoreLocked brings s.list[i] back called name. A repo's home comes back as
+// an ordinary project if the repo has another home by now. s.mu must be held.
 func (s *Store) restoreLocked(i int, name string, now time.Time) error {
 	old := s.list[i]
 	p := &s.list[i]
 	p.Name, p.Archived, p.ArchivedAt, p.TabsKept, p.Active = name, false, 0, false, now.Unix()
+	for j, other := range s.list {
+		if j != i && !other.Archived && p.Home != "" && other.Home == p.Home {
+			p.Home = "" // the repo has had another home since
+			break
+		}
+	}
 	if err := s.save(); err != nil {
 		s.list[i] = old
 		return err

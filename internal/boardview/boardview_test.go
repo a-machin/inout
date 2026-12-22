@@ -32,6 +32,7 @@ type fakeServer struct {
 	mu    sync.Mutex
 	cards []board.Card
 	lists int
+	repo  *board.Lanes // a repo's board, in place of cards
 
 	// What was called, in order, as text: "Add(title|notes|column)",
 	// "Update(id, column=.. title=.. notes=.. take=..)" with only what was
@@ -56,19 +57,30 @@ func (f *fakeServer) EscUnused() error {
 	return f.escErr
 }
 
-func (f *fakeServer) List() ([]board.Card, error) {
+func (f *fakeServer) List(archived bool) (board.Lanes, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lists++
 	if f.listErr != nil {
-		return nil, f.listErr
+		return board.Lanes{}, f.listErr
 	}
-	return slices.Clone(f.cards), nil
+	if f.repo != nil {
+		return f.lanes(archived), nil
+	}
+	return oneLane(slices.Clone(f.cards)), nil
 }
 
-func (f *fakeServer) Add(title, notes, column string) (board.Card, error) {
+// oneLane is a project's board with cards.
+func oneLane(cards []board.Card) board.Lanes {
+	return board.Lanes{Lanes: []board.Lane{{Cards: cards}}}
+}
+
+func (f *fakeServer) Add(project, title, notes, column string) (board.Card, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.repo != nil {
+		return f.addTo(project, title, notes, column)
+	}
 	f.calls = append(f.calls, "Add("+title+"|"+notes+"|"+column+")")
 	if f.addErr != nil {
 		return board.Card{}, f.addErr
@@ -95,6 +107,9 @@ func (f *fakeServer) Update(id string, column, title, notes *string, take *bool)
 		call += " take=" + strconv.FormatBool(*take)
 	}
 	f.calls = append(f.calls, call+")")
+	if f.repo != nil {
+		return f.updateIn(id, column)
+	}
 	for i := range f.cards {
 		c := &f.cards[i]
 		if c.ID != id {

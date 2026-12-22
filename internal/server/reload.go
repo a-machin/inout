@@ -326,6 +326,9 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	if err != nil {
 		log.Printf("server: tab %s couldn't be started again after a reload: %v", id, err)
 		ts.mu.Lock()
+		if e.why == "" {
+			e.why = "a reload ended its program and couldn't start it again: " + err.Error()
+		}
 		e.endRestartLocked(fmt.Errorf("its program ended but couldn't be started again: %w", err))
 		ts.mu.Unlock()
 		return nil, false
@@ -346,7 +349,7 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 		return nil, false
 	}
 	ts.mu.Lock()
-	e.hungUp = false // a program running again, whose exit is news as ever
+	e.hungUp, e.why, e.claudeEnd = false, "", nil // a program running again, whose exit is news as ever
 	e.endRestartLocked(nil)
 	ts.mu.Unlock()
 	return tm, true

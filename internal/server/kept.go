@@ -82,6 +82,17 @@ func (l *keptList[T]) insert(i int, e T) {
 	l.changedLocked()
 }
 
+// remove takes off every entry match says yes to.
+func (l *keptList[T]) remove(match func(e T) bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	next := slices.DeleteFunc(slices.Clone(l.entries), match)
+	if len(next) != len(l.entries) {
+		l.entries = next
+		l.changedLocked()
+	}
+}
+
 // loan is an entry taken off the list while something is done with it.
 type loan[T any] struct {
 	at int

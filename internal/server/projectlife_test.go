@@ -532,6 +532,41 @@ func TestStandingProjectsNeverArchiveThemselves(t *testing.T) {
 	}
 }
 
+// A repo's home never archives itself, however long it's quiet, nor when its
+// last session is moved out of it. It isn't in A's settings here.
+func TestARepoHomeNeverArchivesItself(t *testing.T) {
+	srv, ts, ids, _, at, other := lifeServer(t, "w")
+	home, err := srv.work.Create("control-plane", "", lifeBase.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.work.SetHome(home.ID, "/r"); err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["w"], home.ID, "repo", "main", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	for _, d := range []time.Duration{25 * time.Hour, 60 * 24 * time.Hour} {
+		quietFor(at, d)
+		srv.autoArchive(srv.now())
+		if storedProject(t, srv, home.ID).Archived {
+			t.Fatalf("the repo's home archived itself after %v", d)
+		}
+	}
+	if !storedProject(t, srv, other.ID).Archived {
+		t.Fatal("the ordinary project didn't archive itself")
+	}
+	to, err := srv.work.Create("elsewhere", "", srv.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := opCall(t, srv, "move-tab", ids["harness"], map[string]any{"id": ids["w"], "project": to.ID}); fail != "" {
+		t.Fatal(fail)
+	}
+	if storedProject(t, srv, home.ID).Archived {
+		t.Fatal("the repo's home was archived when its last session left")
+	}
+}
+
 // A window in a project keeps it, with nothing open in it too.
 func TestAutoArchiveSkipsProjectAWindowIsIn(t *testing.T) {
 	srv, _, _, _, at, p := lifeServer(t)

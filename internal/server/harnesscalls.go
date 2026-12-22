@@ -37,16 +37,21 @@ type projectSummary struct {
 	Sessions int    `json:"sessions"`
 	Waiting  int    `json:"waiting"`
 	Archived bool   `json:"archived,omitempty"`
+	Home     string `json:"home,omitempty"` // the repo it is the home of
 }
 
 // projectStatus is what project-status gives: the project and its tabs in
-// tree order.
+// tree order. For the main agent of a repo's home, Repo is that repo and
+// RepoProjects its other projects.
 type projectStatus struct {
 	ID     string      `json:"id"`
 	Name   string      `json:"name"`
 	Ticket string      `json:"ticket,omitempty"`
 	Main   string      `json:"main,omitempty"`
 	Tabs   []statusTab `json:"tabs"`
+
+	Repo         string          `json:"repo,omitempty"`
+	RepoProjects []projectStatus `json:"repoProjects,omitempty"`
 }
 
 // statusTab is one tab in project-status. Depth is how far under the
@@ -236,7 +241,7 @@ func (s *Server) projectsList() []projectSummary {
 	}
 	list := s.tabs.List()
 	for _, p := range s.work.List() {
-		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived}
+		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived, Home: p.Home}
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() || (r.Kind != "claude" && r.Claude == nil) {
@@ -253,7 +258,8 @@ func (s *Server) projectsList() []projectSummary {
 }
 
 // projectStatusCall is project-status: the harness reads any project it
-// names, a main agent its own.
+// names, a main agent its own, and the main agent of a repo's home that
+// repo's projects too (see repoStatus).
 func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Project string `json:"project"`
@@ -266,6 +272,9 @@ func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, err
 	r, err := s.callerRecord("project-status", caller)
 	if err != nil {
 		return nil, err
+	}
+	if p, err := s.project(r.ProjectID); err == nil && p.Home != "" && r.Role != roles.Harness && s.mainOf(p.ID) == r.ID {
+		return s.repoStatus(p, a.Project, time.Now())
 	}
 	switch {
 	case r.Role == roles.Harness:
@@ -322,29 +331,39 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	if p.Home != "" {
+		return nil, fmt.Errorf("%q is the home of %s, so its repo stays that", p.Name, p.Home)
+	}
 	repo := strings.TrimSpace(a.Repo)
-	switch {
-	case repo == "":
-	case filepath.IsAbs(repo):
-		root, answered := repos.Root(repo)
-		switch {
-		case root != "":
-			repo = root
-		case answered:
-			return nil, fmt.Errorf("%s isn't in a git repo", repo)
-		default:
-			return nil, fmt.Errorf("git didn't say whether %s is in a repo, try again", repo)
-		}
-	default:
-		if repo, err = s.repoNamed(repo); err != nil {
+	if repo != "" {
+		if repo, err = s.resolveRepo(repo); err != nil {
 			return nil, err
 		}
 	}
 	if err := s.work.SetRepo(p.ID, repo); err != nil {
 		return nil, err
 	}
+	if repo == "" {
+		s.forgetBoardRepo(p.ID)
+	}
 	s.resendTabs()
 	return projectSetRepoAnswer{Project: p.ID, Repo: repo}, nil
+}
+
+// resolveRepo is the git root of repo, the full path of a folder in it or a
+// name matching exactly one repo the server knows (see repoNamed).
+func (s *Server) resolveRepo(repo string) (string, error) {
+	if !filepath.IsAbs(repo) {
+		return s.repoNamed(repo)
+	}
+	root, answered := repos.Root(repo)
+	switch {
+	case root != "":
+		return root, nil
+	case answered:
+		return "", fmt.Errorf("%s isn't in a git repo", repo)
+	}
+	return "", fmt.Errorf("git didn't say whether %s is in a repo, try again", repo)
 }
 
 // repoNamed is the one repo known to the server whose folder is called
@@ -767,10 +786,10 @@ func (s *Server) moveTab(id, project string) (any, error) {
 	// is left of it (its forum, board and notes) closes.
 	archived := false
 	for pid := range left {
-		if p, err := s.project(pid); err != nil || p.Archived || s.isStanding(p) || s.hasSessions(pid) {
+		if p, err := s.project(pid); err != nil || p.Archived || s.staysOpen(p) || s.hasSessions(pid) {
 			continue
 		}
-		if _, err := s.archiveAndClose(pid, repos[pid], ""); err != nil {
+		if _, err := s.archiveAndClose(pid, repos[pid], "", whyArchived); err != nil {
 			log.Printf("server: archiving project %s: %v", pid, err)
 			continue
 		}
@@ -807,7 +826,7 @@ func (s *Server) archiveProject(id string) error {
 		return err
 	}
 	repo, _, _ := projectRepo(p, s.tabs.Listed())
-	_, err = s.archiveAndClose(id, repo, "")
+	_, err = s.archiveAndClose(id, repo, "", whyArchived)
 	return err
 }
 
@@ -854,7 +873,7 @@ func (s *Server) projectClose(caller string, raw json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("can't close %s yet: %s", id, strings.Join(blocked, ", "))
 	}
 	repo, _, _ := projectRepo(p, s.tabs.Listed())
-	n, err := s.archiveAndClose(id, repo, r.ID)
+	n, err := s.archiveAndClose(id, repo, r.ID, whyFinished)
 	if err != nil {
 		return nil, err
 	}
@@ -949,10 +968,10 @@ const (
 // were in the bar. repo is the repo they were in. The main agent's closes
 // last: once the others have gone, or after closeWait, or at once when the
 // server stops. When it is asker, the tab that asked, it closes no sooner
-// than answerWait from now. The tabs are noted as closing before the
+// than answerWait from now. why is what the tab history says. The tabs are noted as closing before the
 // archive, so nothing they still do brings the project back (see
 // noteActivity).
-func (s *Server) archiveAndClose(id, repo, asker string) (int, error) {
+func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 	p, err := s.project(id)
 	if err != nil {
 		return 0, err
@@ -975,7 +994,7 @@ func (s *Server) archiveAndClose(id, repo, asker string) (int, error) {
 			inBar++
 		}
 		tabs = append(tabs, r.ID)
-		s.closing[r.ID] = r.ID == main
+		s.closing[r.ID] = closingTab{main: r.ID == main, why: why}
 	}
 	s.closingMu.Unlock()
 	if err := s.work.ArchiveAt(id, s.now()); err != nil {
@@ -990,7 +1009,7 @@ func (s *Server) archiveAndClose(id, repo, asker string) (int, error) {
 	for _, id := range tabs {
 		if id != main {
 			// Close writes to the holder, which a stuck tab may not read.
-			go s.tabs.Close(id)
+			go s.tabs.CloseFor(id, why)
 		}
 	}
 	if main == "" {
@@ -1008,14 +1027,21 @@ func (s *Server) archiveAndClose(id, repo, asker string) (int, error) {
 		for waiting() {
 			select {
 			case <-s.done:
-				s.tabs.Close(main)
+				s.tabs.CloseFor(main, why)
 				return
 			case <-time.After(50 * time.Millisecond):
 			}
 		}
-		s.tabs.Close(main)
+		s.tabs.CloseFor(main, why)
 	}()
 	return inBar, nil
+}
+
+// closingTab is a tab being closed with its project: whether it's the main
+// agent's, and why, for the tab history.
+type closingTab struct {
+	main bool
+	why  string
 }
 
 // isClosing is whether tab id is being closed with its project.
@@ -1031,11 +1057,11 @@ func (s *Server) isClosing(id string) bool {
 // after that they can't be closed. It waits a second at most, as Close
 // writes to the holder, which a stuck tab may not read.
 func (s *Server) closeMains() {
-	var mains []string
+	mains := map[string]string{}
 	s.closingMu.Lock()
-	for id, main := range s.closing {
-		if main {
-			mains = append(mains, id)
+	for id, c := range s.closing {
+		if c.main {
+			mains[id] = c.why
 		}
 	}
 	s.closingMu.Unlock()
@@ -1046,9 +1072,9 @@ func (s *Server) closeMains() {
 	go func() {
 		defer close(closed)
 		var wg sync.WaitGroup
-		for _, id := range mains {
+		for id, why := range mains {
 			wg.Add(1)
-			go func() { defer wg.Done(); s.tabs.Close(id) }()
+			go func() { defer wg.Done(); s.tabs.CloseFor(id, why) }()
 		}
 		wg.Wait()
 	}()

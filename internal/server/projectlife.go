@@ -203,6 +203,10 @@ func (s *Server) isStanding(p work.Project) bool {
 	return false
 }
 
+// staysOpen is whether p never archives itself: a standing project, or a
+// repo's home.
+func (s *Server) staysOpen(p work.Project) bool { return p.Home != "" || s.isStanding(p) }
+
 // projectRestoreCall is the harness's project-restore: it brings archived
 // project {project} back.
 func (s *Server) projectRestoreCall(caller string, raw json.RawMessage) (any, error) {
@@ -276,7 +280,7 @@ func (s *Server) runAutoArchive() {
 
 // autoArchive archives every project that is finished and has been quiet
 // for autoArchiveAfter at now, and returns their ids. Finished means it
-// isn't standing, every Claude session in it is done or idle and not flagged
+// isn't standing or a repo's home, every Claude session in it is done or idle and not flagged
 // (by itself or a plugin, as for a decision it's blocked on), none
 // is still starting, and no window is in it or shows any of its tabs (its
 // forum included). Quiet means its last activity, and the last output of its
@@ -342,7 +346,7 @@ func (s *Server) autoArchive(now time.Time) []string {
 	}
 	var archived []string
 	for _, p := range s.work.List() {
-		if p.Archived || busy[p.ID] || s.isStanding(p) {
+		if p.Archived || busy[p.ID] || s.staysOpen(p) {
 			continue
 		}
 		last := p.LastActive()

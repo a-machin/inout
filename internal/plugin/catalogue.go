@@ -13,7 +13,7 @@ import (
 // BuiltinTools are the tools inout mcp serves itself. A plugin's tool can't
 // take one of these names.
 var BuiltinTools = []string{"whoami", "list_tabs", "flag", "session_notes", "open_side_view", "close_side_view", "new_tab", "goto_tab", "update_tab", "close_tab", "read_tab", "send_to_tab", "notes_path", "offer_file", "start_session", "forum_post", "forum_read", "board_add", "board_list", "board_update", "project_path", "project_set_repo",
-	"projects_list", "project_status", "project_create", "move_tab", "roles_list", "role_write", "project_grow", "project_restore", "project_close", "harness_history"}
+	"projects_list", "project_status", "project_create", "move_tab", "roles_list", "role_write", "project_grow", "project_restore", "project_close", "harness_history", "repo_home_create", "repo_memory"}
 
 // Reserved is what InOut already uses: direct keys, keys after the prefix
 // (without the "prefix " word), command names and tool names.
