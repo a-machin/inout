@@ -17,7 +17,9 @@ It wakes, with `claude --resume` as its role again, when:
 
 ## What never sleeps
 
-Nothing sleeps unless Claude's own input box is the lowest thing on its screen with nothing in it, looked at just before its Claude is ended. That is what says nothing is half typed: InOut's own note of what was typed can be wrong, as when Claude starts a turn itself or Enter only adds a line. A Claude version that draws the box another way means nothing sleeps until InOut knows it. As well as that, these never do:
+Nothing sleeps unless Claude's own input box is the lowest thing on its screen with nothing in it, looked at just before its Claude is ended. That is what says nothing is half typed: InOut's own note of what was typed can be wrong, as when Claude starts a turn itself or Enter only adds a line. A Claude version that draws the box another way means nothing sleeps until InOut knows it. Text put aside with ctrl+s, a queued message, or anything said to be running by the box stops it too. A status line with one of those words in it (a branch called `fix/background-sync`) also keeps a session awake.
+
+As well as that, these never do:
 
 - a session that's working, waiting on you, blocked on a decision, or flagged and not prompted since, whether or not you've seen the flag
 - one a window shows, or with something half typed in it
@@ -37,7 +39,9 @@ A session resumed after a restart and not used since has no state from its hooks
 - **A post or a plugin's text comes while its Claude is ending.** Nothing is given to that Claude. Once it's asleep, what came wakes it.
 - **You close the tab while it's going to sleep.** It stays closed, even if InOut stops meanwhile.
 - **The server dies part way.** The next one finds the waiting program with no word that the tab is asleep, and starts its Claude again.
-- **A waking Claude isn't ready yet.** Nothing is typed until its empty input box is on screen, however long that takes.
+- **A waking Claude isn't ready yet.** Nothing is typed until its empty input box is on screen, however long that takes. After two minutes the tab is flagged.
+- **InOut stops as a session wakes.** If its Claude had started, the next server finds it running and leaves it running.
+- **A plugin's text is kept in memory**, as it was before, so it's lost if InOut stops before the session is up. Posts are on disk and aren't.
 - **InOut stops while a session is waking.** That it's waking is saved with the tab, so the next server types the post once its Claude is up.
 
 ## What it costs

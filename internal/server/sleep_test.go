@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -192,6 +194,41 @@ func TestWhatNeverSleeps(t *testing.T) {
 		},
 		"a background task in its footer": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
 			paint(t, srv, id, rule+"\n❯ \n"+rule+"\n  ⏵⏵ auto mode on · 1 shell\n")
+		},
+		"text put aside": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			paint(t, srv, id, "› Stashed (ctrl+s to restore)\n"+emptyBox)
+		},
+		"a message queued": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			paint(t, srv, id, "1 message queued\n"+emptyBox)
+		},
+		"running something of its own": func(t *testing.T, _ *Server, ts *Tabs, id, _ string) {
+			pid := ts.Get(id).Record.Claude.PID
+			was := listProcesses
+			listProcesses = func() ([]process, error) {
+				return []process{{pid, 1, 2 * time.Hour, "claude"}, {pid + 1, pid, time.Hour, "npm"}}, nil
+			}
+			t.Cleanup(func() { listProcesses = was })
+		},
+		"a decision waiting on you": func(_ *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			srv.plugMu.Lock()
+			defer srv.plugMu.Unlock()
+			if srv.attention == nil {
+				srv.attention = map[string]map[string]pluginCall{}
+			}
+			srv.attention[id] = map[string]pluginCall{"decisions": {}}
+		},
+		"a float open": func(t *testing.T, _ *Server, ts *Tabs, id, _ string) {
+			f, err := ts.New("command", ts.Get(id).Record.Cwd, "", []string{"cat"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ts.update(f.Record.ID, func(r *store.TabRecord) bool { r.FloatOf = id; return true })
+		},
+		"a line on its way into it": func(_ *testing.T, srv *Server, _ *Tabs, id, _ string) {
+			srv.input(id, "a line", func(in *tabInput) {
+				time.Sleep(700 * time.Millisecond)
+				in.withTerm(srv, func(tm *term.Term) { tm.Paste(strings.Replace(emptyBox, "❯ ", "❯ half a line", 1)) })
+			})
 		},
 		"a subagent set a timer": func(t *testing.T, _ *Server, _ *Tabs, _, transcript string) {
 			dir := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents")
@@ -655,4 +692,101 @@ func TestARestartKeepsHowLongItWasIdle(t *testing.T) {
 	if got := srv2.sleepIdle(time.Now()); !slices.Equal(got, []string{id}) {
 		t.Fatalf("put to sleep %v", got)
 	}
+}
+
+// dropWhileEnding drops the server's connection to tab id's holder once its
+// program has been told to end, and lets the server look again only when that
+// has gone.
+func dropWhileEnding(t *testing.T, ts *Tabs, id string) {
+	pid := ts.Get(id).Term.ProgramPID()
+	ts.mu.Lock()
+	ts.reconnecting = func(string) {
+		for deadline := time.Now().Add(10 * time.Second); (proc.Alive(pid) || answers(paths.HolderSocket(id))) && time.Now().Before(deadline); {
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	ts.mu.Unlock()
+	nc, err := net.Dial("unix", paths.HolderSocket(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { nc.Close() })
+}
+
+// A holder's connection that drops while its Claude is ending doesn't leave
+// the sleep, or a reload, waiting for ever.
+func TestADroppedConnectionWhileGoingToSleep(t *testing.T) {
+	_, ts, id, slept := slowSleeper(t, "1")
+	dropWhileEnding(t, ts, id)
+	select {
+	case <-slept:
+	case <-time.After(20 * time.Second):
+		t.Fatal("still waiting")
+	}
+	eventually(t, 5*time.Second, "it to be asleep", func() bool { return asleep(ts, id) })
+}
+
+// A server that dies once a session's Claude has started again, before that
+// is saved, leaves the next to find it running, and not to end it.
+func TestACrashAsItWakesLeavesItsClaudeRunning(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; exec cat")
+	srv.sleepIdle(later2h())
+	srv.wakeAsleep(id)
+	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id).Record.Waking })
+	pid := ts.Get(id).Term.ProgramPID()
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.Asleep, r.Waking, r.Replacing, r.Argv = true, false, store.ReplacingDone, asleepArgv
+		return true
+	})
+	ts.DetachAll()
+	srv2, second := startAgain(t)
+	go srv2.readEvents()
+	c := pipeClient(t, srv2)
+	c.hello()
+	eventually(t, 10*time.Second, "the tab", func() bool { return second.Get(id) != nil })
+	c.show(id, 80, 24, id)
+	eventually(t, 10*time.Second, "it to be up", func() bool { r := second.Get(id).Record; return !r.Asleep && r.Replacing == "" })
+	time.Sleep(time.Second)
+	if got := second.Get(id).Term.ProgramPID(); got != pid || !proc.Alive(pid) {
+		t.Fatalf("its Claude %d was ended for %d", pid, got)
+	}
+	if argv := second.Get(id).Record.Argv; slices.Equal(argv, asleepArgv) {
+		t.Fatal("it is still down as running the waiting program")
+	}
+}
+
+// A woken Claude that never reaches its prompt is flagged, and one whose
+// status line names something in the background is still up.
+func TestAWokenClaudeNotAtItsPromptIsFlagged(t *testing.T) {
+	was := wakeLimit
+	wakeLimit = time.Second
+	t.Cleanup(func() { wakeLimit = was })
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, "echo something else; exec cat")
+	srv.sleepIdle(later2h())
+	srv.wakeAsleep(id)
+	eventually(t, 15*time.Second, "it to be flagged", func() bool {
+		c := ts.Get(id).Record.Claude
+		return ts.Get(id).Record.Waking && c != nil && c.Look != ""
+	})
+	if on := []string{rule + " Builder ─", "❯", rule, "in ~/app on git:(fix/background-sync)", "⏵⏵ auto mode on"}; !atEmptyPrompt(on) || atRest(on) {
+		t.Fatal("a branch's name keeps it from being up, or doesn't keep it awake")
+	}
+}
+
+// A post isn't typed before the woken Claude's first hook, which says which
+// process it is, and isn't lost for having come before it.
+func TestAPostWaitsForTheFirstHook(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; "+wokenCat())
+	srv.sleepIdle(later2h())
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id).Record.Waking && atEmptyPrompt(srv.screen(id)) })
+	time.Sleep(2 * time.Second)
+	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	waitWoken(t, wakeText(p))
 }

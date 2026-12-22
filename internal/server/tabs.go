@@ -868,7 +868,9 @@ func (ts *Tabs) CloseFor(id, why string) {
 	for _, rid := range unlisted {
 		ts.events.push(Event{EventRemoved, rid})
 	}
-	if len(unlisted) > 0 || replacing {
+	if replacing {
+		ts.save() // now, or a server killed before the next save has it back
+	} else if len(unlisted) > 0 {
 		ts.markDirty()
 	}
 	for e, tm := range notes {
@@ -1840,6 +1842,9 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		return nil, false
 	}
 	rec := cloneRecord(e.tab.Record)
+	if e.restart != nil {
+		rec.Replacing = "" // this server's own: the restart waiting on it starts the next (see below)
+	}
 	reconnecting := ts.reconnecting
 	ts.mu.Unlock()
 	if reconnecting != nil {
@@ -1885,8 +1890,8 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Draft = false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
+			e.leftHalf = false
 		}
-		e.leftHalf = false
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
