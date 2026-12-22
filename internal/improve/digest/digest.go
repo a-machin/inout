@@ -370,7 +370,11 @@ func projectName(cwd, home string) string {
 	}
 	// git asks nothing of a folder that has gone.
 	if info, err := os.Stat(folder); err == nil && info.IsDir() {
-		if root, _ := repos.Root(folder); root != "" && !same(root, home) && !underUsers(root) {
+		root, answered := repos.Root(folder)
+		for try := 0; !answered && try < 5; try++ { // git was too slow: the machine is busy
+			root, answered = repos.Root(folder)
+		}
+		if root != "" && !same(root, home) && !underUsers(root) {
 			folder = root
 		}
 	}
