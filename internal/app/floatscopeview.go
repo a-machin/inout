@@ -112,7 +112,11 @@ func (f *scopeFloat) title(m *Model, w int) []titlePart {
 	t, _ := f.named(m, f.on)
 	tab := " › " + f.tabTitle(m)
 	if program, ok := f.programTitle(m); ok {
-		tab = " › " + cleanLine(program.Crumb)
+		crumb := cleanLine(program.Crumb)
+		if f.scope == GlobalFloat {
+			crumb = strings.TrimPrefix(crumb, "Global › ") // the edge says it
+		}
+		tab = " › " + crumb
 	} else if k := m.rowKey(t.Key); k != "" && f.column(m).W == floatColNarrow {
 		tab += "  " + k
 	}

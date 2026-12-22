@@ -124,3 +124,20 @@ func TestTheWholeDecisionBadgeTakesAClick(t *testing.T) {
 	h.clicked(x+3, y)
 	checkDecisionJump(t, h, "b3")
 }
+
+// A program's title over the lists starts "Global › ", which the float's top
+// edge already says.
+func TestTheFloatsTitleSaysGlobalOnce(t *testing.T) {
+	h := stripKeys(t)
+	h.press("ctrl+b", "D")
+	f := h.m.openScope()
+	f.tab = "crumbed"
+	h.m.floats = append(h.m.floats, protocol.TabInfo{ID: f.tab, Crumb: "Global › Decisions"})
+	var title string
+	for _, p := range f.title(h.m, 150) {
+		title += p.text
+	}
+	if strings.Count(title, "Global") != 1 || !strings.Contains(title, "Decisions") {
+		t.Fatalf("title %q", title)
+	}
+}
