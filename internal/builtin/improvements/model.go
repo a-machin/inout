@@ -228,9 +228,9 @@ func (m *Model) take(msg readMsg) {
 		m.status = "The session has changed the diff. Check it and press enter again."
 	}
 	if gone > 0 {
-		what := "1 change you'd marked has been rewritten or dropped, so its mark is off."
+		what := "1 mark is off: its change was rewritten or dropped."
 		if gone > 1 {
-			what = fmt.Sprintf("%d changes you'd marked have been rewritten or dropped, so their marks are off.", gone)
+			what = fmt.Sprintf("%d marks are off: their changes were rewritten or dropped.", gone)
 		}
 		m.status = strings.TrimSpace(m.status + " " + what)
 	}

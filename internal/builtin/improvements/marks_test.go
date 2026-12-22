@@ -275,7 +275,7 @@ func TestRewrittenChangeLosesItsMark(t *testing.T) {
 	x := open(t, 137, 40)
 	x.press("a", "r")
 	rewrite(x)
-	x.shows(t, "1 change you'd marked has been rewritten or dropped, so its mark is off.")
+	x.shows(t, "1 mark is off: its change was rewritten or dropped.")
 	if got := x.marked(); !reflect.DeepEqual(got, map[string]string{claudeMD + " c2": rejected}) {
 		t.Errorf("marks %v", got)
 	}
@@ -283,5 +283,5 @@ func TestRewrittenChangeLosesItsMark(t *testing.T) {
 	x.press("a", "enter")
 	rewrite(x)
 	x.hides(t, "y/n")
-	x.shows(t, "1 change you'd marked has been rewritten or dropped, so its mark is off.")
+	x.shows(t, "1 mark is off: its change was rewritten or dropped.")
 }
