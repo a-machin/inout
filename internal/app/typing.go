@@ -4,8 +4,8 @@ package app
 // what has the keys, a float or the terminal. What nobody asked for waits
 // for that to be done (floatwait.go). And when what they type in goes away
 // by itself, the rest of what they type would go to whatever is there next:
-// it's held until they've paused (typingheld.go), and the bottom bar shows it
-// and says what happened.
+// it's held until they've paused (typingheld.go), and the bottom bar says
+// how much is and what happened.
 
 import (
 	"cmp"
@@ -281,12 +281,12 @@ func (m *Model) keysGone(was keysAt) {
 	up := was.in != nil && slices.Contains(m.floatsUp(), was.in)
 	// However long ago A last typed, nobody can have read what has the keys now
 	// in the first moment, so a key then isn't for it.
-	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box
+	typing := !was.typed.at.IsZero() && !was.typed.tab && was.typed.in == was.in && was.typed.box == was.box.box || was.copying
 	lately := typing && m.now().Sub(was.typed.at) < typingFor
 	space, _ := was.in.(*spaceFloat)
 	scope, _ := was.in.(*scopeFloat)
 	// Q is how A closes a plugin's float, and a letter anywhere else.
-	ended := typing && !was.copying && was.box.box == nil && (endedIt(was.typed.key) || space != nil && was.typed.key == "q")
+	ended := lately && !was.copying && was.box.box == nil && (endedIt(was.typed.key) || space != nil && was.typed.key == "q")
 	stop := func(why string) {
 		m.stopTyping(why)
 		if was.box.box == nil {
@@ -372,12 +372,21 @@ func (m *Model) keysGone(was keysAt) {
 		}
 		return
 	}
-	if !typing || ended || m.lastTyped.at.IsZero() {
+	if !typing || m.lastTyped.at.IsZero() && !was.copying {
 		return // the last is A's own key taking them elsewhere (typedAway)
 	}
 	switch {
-	case was.in == nil && m.shell.float == nil && m.focused != was.tab:
-		say(m.wentOn())
+	case m.focused != was.focused && (was.in == nil && m.shell.float == nil || was.in != nil && !up):
+		// A goto: whatever A pressed last, it didn't ask for this.
+		if why := m.wentOn(); was.in == nil {
+			stop(why)
+		} else {
+			stop(m.called(was.in) + " closed. " + why)
+		}
+		if ended {
+			m.notice = stoppedWhy(m.notice) // A had sent it
+		}
+	case ended:
 	case was.in != nil && !up:
 		if now := m.shell.float; was.plugin != "" && was.plugin == m.pluginUp() && !slices.Contains(was.up, now) {
 			return // the plugin opened another of its own over it, for a key in it
@@ -484,7 +493,7 @@ func (m *Model) sentenceFor() time.Duration {
 // clickEndsTyping is a press at msg: one inside the open float goes with
 // typing in it, and any other is A doing something else.
 func (m *Model) clickEndsTyping(msg tea.MouseClickMsg) {
-	m.typeAnew() // A has seen what's there
+	m.dropStopped() // A has seen what's there
 	if f := m.shell.float; f == nil || !within(m.slotRect(f), msg.X, msg.Y) {
 		m.typedAway()
 	}
@@ -500,15 +509,16 @@ type typingOverMsg struct{}
 func (m *Model) typingTick() tea.Cmd {
 	floats := (len(m.pluginFloats) > 0 || m.shellAfter != nil) && m.midSentence()
 	popUps := len(m.offers)+len(m.pluginPops)+len(m.plugInputs) > 0 && (m.midNote() || m.midSentence())
-	if m.typingTicking || !floats && !popUps {
-		return nil
-	}
-	m.typingTicking = true
 	wait := typingFor
 	if !m.midNote() {
 		wait = m.sentenceFor()
 	}
-	return tea.Tick(m.lastTyped.at.Add(wait).Sub(m.now())+time.Millisecond, func(time.Time) tea.Msg { return typingOverMsg{} })
+	due := m.lastTyped.at.Add(wait)
+	if m.typingTicking && !due.Before(m.typingDue) || !floats && !popUps {
+		return nil
+	}
+	m.typingTicking, m.typingDue = true, due
+	return tea.Tick(due.Sub(m.now())+time.Millisecond, func(time.Time) tea.Msg { return typingOverMsg{} })
 }
 
 // pluginFloatWaits reports whether the space or panel msg, which a plugin opens

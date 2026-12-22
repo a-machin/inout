@@ -29,10 +29,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if !m.opensAnew(k) && m.typingStopped(msg) {
 		return nil
 	}
-	m.typeAnew()
-	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
 	m.notice = ""
-	m.typedAway() // until the key turns out to be typing
+	m.dropStopped()
+	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
+	m.typedAway()              // until the key turns out to be typing
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
 		// there, except copy mode's keys: copy mode starts where you are. A

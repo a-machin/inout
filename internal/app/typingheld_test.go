@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -173,8 +174,8 @@ func TestAKeyJustAfterTheWindowMoves(t *testing.T) {
 	}
 }
 
-// draftIn are the floats that hold a half-typed line, and the tab it's in.
-var draftIn = map[string]struct {
+// draftFloats are the floats that hold a half-typed line, and the tab it's in.
+var draftFloats = map[string]struct {
 	open func(h *harness)
 	tab  string
 }{
@@ -189,7 +190,7 @@ var draftIn = map[string]struct {
 // An agent's goto never closes a float with a line half typed in it, however
 // long Ash has stopped to think.
 func TestAGotoLeavesAFloatWithALineHalfTyped(t *testing.T) {
-	for in, f := range draftIn {
+	for in, f := range draftFloats {
 		t.Run(in, func(t *testing.T) {
 			h := waitWindow(t)
 			step := h.clock()
@@ -223,7 +224,7 @@ func TestAFloatWithNothingHalfTypedCloses(t *testing.T) {
 	} {
 		h := waitWindow(t)
 		step := h.clock()
-		draftIn["the harness"].open(h)
+		draftFloats["the harness"].open(h)
 		typeText(h, "al")
 		then(h, step)
 		if up := h.m.OpenFloatNow(); up != nil || h.m.focused != "a2" {
@@ -237,7 +238,7 @@ func TestAGotoToAShellWaitsForTheHalfTypedLine(t *testing.T) {
 	h := waitWindow(t)
 	step := h.clock()
 	bring(h, protocol.TabInfo{ID: "fs", Name: "zsh", Kind: "shell", FloatShell: true, ProjectID: "pa"})
-	draftIn["the harness"].open(h)
+	draftFloats["the harness"].open(h)
 	typeText(h, "al")
 	step(time.Minute)
 	h.server(protocol.Message{Type: protocol.TypeShell, Tab: "fs"})
@@ -260,8 +261,8 @@ func paused(h *harness, step func(time.Duration)) {
 	h.update(stopOverMsg{})
 }
 
-// What's typed while it can't go anywhere shows in the bottom bar, whole,
-// with the way out before the reason. After a pause it's dropped, and the bar
+// What's typed while it can't go anywhere is counted in the bottom bar, with
+// the way out before the reason. After a pause it's dropped, and the bar
 // says so.
 func TestTypingHeldShowsInTheBar(t *testing.T) {
 	h := columnWindow(t, BlockTerminal)
@@ -272,7 +273,7 @@ func TestTypingHeldShowsInTheBar(t *testing.T) {
 	h.press("backspace", "backspace")
 	typeText(h, "orld")
 	bar := h.m.barNotice()
-	if !strings.HasPrefix(bar, typeAgain) || !strings.Contains(bar, `"hello world"`) || !strings.Contains(bar, "beta one ended") {
+	if !strings.HasPrefix(bar, typeAgain) || !strings.Contains(bar, "11 characters held") || !strings.Contains(bar, "beta one ended") {
 		t.Errorf("the bar says %q", bar)
 	}
 	if !h.m.stopTicking {
@@ -288,7 +289,7 @@ func TestTypingHeldShowsInTheBar(t *testing.T) {
 	if to := typedFor(h.srv.take()); len(to) != 0 {
 		t.Fatalf("it went to %v", to)
 	}
-	if want := `Not sent: "hello world". beta one ended`; h.m.barNotice() != want {
+	if want := "11 characters not sent. beta one ended"; h.m.barNotice() != want {
 		t.Errorf("after a pause the bar says %q, want %q", h.m.barNotice(), want)
 	}
 	wantKeyTo(t, h, "after a pause", h.m.focused)
@@ -328,7 +329,7 @@ func TestTypingThroughAServerRestart(t *testing.T) {
 				floatsTypedIn["the harness"].open(h)
 			case "the notes":
 				list = append(list, notesTabOf("nt", "pa"))
-				draftIn[in].open(h)
+				draftFloats[in].open(h)
 			}
 			next := newFake()
 			h.m.connect = func(context.Context) (Server, error) { return next, nil }
@@ -431,5 +432,283 @@ func TestClosingASessionThatIsntBack(t *testing.T) {
 	}
 	if c := h.srv.last(t, protocol.TypeClose); c.Tab != "a2" {
 		t.Fatalf("closed %q, want a2", c.Tab)
+	}
+}
+
+// Enter, esc and ctrl+c don't ask for an agent's goto, so the first moment
+// after one is held whichever came last, and after a program that ends long
+// after them.
+func TestAGotoAfterEnterIsHeldToo(t *testing.T) {
+	for _, key := range []string{"enter", "esc", "ctrl+c"} {
+		for _, wait := range []time.Duration{0, time.Minute} {
+			h := columnWindow(t, BlockTerminal)
+			step := h.clock()
+			typeText(h, "go")
+			h.press(key)
+			step(wait)
+			land(h, "b3")
+			wantKeyTo(t, h, key+", then a goto", "")
+
+			h = waitWindow(t)
+			step = h.clock()
+			draftFloats["the harness"].open(h)
+			typeText(h, "al")
+			h.press(key)
+			step(wait + typingFor)
+			h.m.halfTyped = nil // esc leaves the line there
+			land(h, "a2")
+			wantKeyTo(t, h, key+" in a float, then a goto", "")
+		}
+		h := columnWindow(t, BlockTerminal)
+		step := h.clock()
+		typeText(h, "go")
+		h.press(key)
+		step(10 * time.Minute)
+		listOf(h, "b1")
+		wantKeyTo(t, h, key+", ended much later", "")
+	}
+}
+
+// The session ends under copy mode before any key in it.
+func TestCopyModeWithNoKeyPressedInIt(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	h.server(screenOf(h.m.focused, 20, map[int]string{0: "one", 1: "two"}))
+	typeText(h, "a")
+	h.copyKeys("ctrl+x")
+	step(time.Minute)
+	listOf(h, "b1")
+	wantKeyTo(t, h, "it ended", "")
+}
+
+// A line half typed is still there when its float opens again, and gone when
+// it's rubbed out or was the answer to something Claude asked.
+func TestWhatCountsAsHalfTyped(t *testing.T) {
+	for name, c := range map[string]struct {
+		do    func(h *harness)
+		stays bool
+	}{
+		"opened again": {func(h *harness) { typeText(h, "hel"); h.press("ctrl+space", "ctrl+space") }, true},
+		"rubbed out":   {func(h *harness) { typeText(h, "al"); h.press("backspace", "backspace") }, false},
+		"some left":    {func(h *harness) { typeText(h, "al"); h.press("backspace") }, true},
+		"ctrl+u":       {func(h *harness) { typeText(h, "al"); h.press("ctrl+u") }, false},
+		"an answer": {func(h *harness) {
+			list := slices.Clone(listTabs)
+			list[tabIndex(list, "h")].State = "needs_you"
+			h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: list, Projects: listProjects, Project: "pa"})
+			typeText(h, "1")
+		}, false},
+	} {
+		h := waitWindow(t)
+		step := h.clock()
+		draftFloats["the harness"].open(h)
+		c.do(h)
+		if ask := h.m.openScope(); ask != nil && ask.ask != "" {
+			answerHarness(h, protocol.Message{ID: ask.ask}, "h")
+		}
+		step(time.Minute)
+		land(h, "a2")
+		if got := h.m.OpenFloatNow() != nil; got != c.stays {
+			t.Errorf("%s: the float is up %v, want %v", name, got, c.stays)
+		}
+	}
+}
+
+// What's typed while the link is down is typing like any other: a goto just
+// after it leaves the float, and it survives the link dropping again.
+func TestTypingOfflineIsTyping(t *testing.T) {
+	drop := func(h *harness, next *fakeServer) func() {
+		h.m.connect = func(context.Context) (Server, error) { return next, nil }
+		cmd := h.update(serverGoneMsg{gen: h.m.gen})
+		return func() { h.update(cmd()) }
+	}
+	list := protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: listProjects, Project: "pa"}
+	h := waitWindow(t)
+	step := h.clock()
+	draftFloats["the harness"].open(h)
+	next := newFake()
+	back := drop(h, next)
+	typeText(h, "hello wo")
+	back()
+	h.server(list)
+	step(time.Minute)
+	land(h, "a2")
+	typeText(h, "rld")
+	if to := typedFor(next.take()); len(to) != 1 || to["h"] != "hello world" {
+		t.Errorf("typing went to %v, want hello world to h", to)
+	}
+
+	h = waitWindow(t)
+	back = drop(h, newFake())
+	typeText(h, "bcd")
+	back()
+	h.m.srv = brokenServer{newFake()}
+	h.server(list)
+	next = newFake()
+	back = drop(h, next)
+	typeText(h, "e")
+	back()
+	h.server(list)
+	if to := typedFor(next.take()); len(to) != 1 || to["a1"] != "bcde" {
+		t.Errorf("after a second drop typing went to %v, want bcde to a1", to)
+	}
+}
+
+// What a float holds for a tab that's coming back isn't cut short by the link
+// dropping.
+func TestAFloatHoldingThroughADrop(t *testing.T) {
+	h := listWindow(t, "a1")
+	back := fromList(h.m.topHarnessID())
+	relisted(h, comingBack(back))
+	h.m.OpenScope(GlobalFloat, "harness")
+	typeText(h, "mil")
+	next := newFake()
+	h.m.connect = func(context.Context) (Server, error) { return next, nil }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	typeText(h, "k")
+	h.update(cmd())
+	relisted(h, comingBack(back))
+	relisted(h, back)
+	if f := h.m.openScope(); f != nil && f.ask != "" {
+		answerHarness(h, protocol.Message{ID: f.ask}, back.ID)
+	}
+	if to := typedFor(next.take()); len(to) != 1 || to[back.ID] != "milk" {
+		t.Fatalf("typing went to %v, want milk to %s", to, back.ID)
+	}
+}
+
+// The prefix pressed as the link drops is still waiting for its key after, and
+// says so.
+func TestThePrefixAcrossADrop(t *testing.T) {
+	h := waitWindow(t)
+	next := newFake()
+	h.m.connect = func(context.Context) (Server, error) { return next, nil }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	h.press("ctrl+b")
+	h.update(cmd())
+	if h.m.mode != modePrefix || !h.m.popupShown {
+		t.Fatalf("mode %v, its keys showing %v", h.m.mode, h.m.popupShown)
+	}
+	h.press("c")
+	next.none(t, protocol.TypeKey)
+}
+
+// A panel that came mid-word opens a second after enter, not when the wait for
+// the word would have ended.
+func TestEnterShortensTheWait(t *testing.T) {
+	h := waitWindow(t)
+	h.clock()
+	typeText(h, "g")
+	h.server(pluginOpens["panel"].open)
+	was := h.m.typingDue
+	h.press("enter")
+	if !h.m.typingDue.Before(was) {
+		t.Fatal("the window wakes no sooner")
+	}
+}
+
+// One of InOut's keys, or a click, ends the wait: what was held is dropped, and
+// the bar says so.
+func TestAKeyOfInOutsDropsWhatsHeld(t *testing.T) {
+	for how, do := range map[string]func(h *harness){
+		"the prefix": func(h *harness) { h.press("ctrl+b") },
+		"a click":    func(h *harness) { x, y := h.m.tabOrigin(); h.clicked(x+2, y+2) },
+	} {
+		h := columnWindow(t, BlockTerminal)
+		h.clock()
+		typeText(h, "a")
+		listOf(h, "b1")
+		typeText(h, "hello")
+		h.srv.take()
+		do(h)
+		if to := typedFor(h.srv.take()); len(to) != 0 || h.m.barNotice() != "5 characters not sent" {
+			t.Errorf("%s: it went to %v, and the bar says %q", how, to, h.m.barNotice())
+		}
+	}
+}
+
+// While the link is down the bar says how much is kept.
+func TestReconnectingShowsWhatsHeld(t *testing.T) {
+	h := waitWindow(t)
+	h.m.connect = func(context.Context) (Server, error) { return newFake(), nil }
+	cmd := h.update(serverGoneMsg{gen: h.m.gen})
+	if got := h.m.reconnectNotice(); got != "Reconnecting…" {
+		t.Errorf("with nothing typed it says %q", got)
+	}
+	typeText(h, "hello")
+	if got := h.m.reconnectNotice(); got != "Reconnecting… · 5 characters kept, sent when back" {
+		t.Errorf("it says %q", got)
+	}
+	h.update(cmd())
+	if got := h.m.offline.count(); got != "" {
+		t.Errorf("once back it still has %s", got)
+	}
+}
+
+// Another plugin's box waits for typing in a plugin's float, and its own
+// doesn't.
+func TestABoxOverAPluginsFloat(t *testing.T) {
+	for plugin, up := range map[string]bool{"decisions": true, "tally": false} {
+		h := waitWindow(t)
+		h.clock()
+		h.server(pluginOpens["space"].open)
+		typeText(h, "x")
+		h.server(protocol.Message{Type: protocol.TypeInput, Tab: "a1", ID: "i1", Title: "Name", Plugin: plugin})
+		if got := h.m.mode == modePluginInput; got != up {
+			t.Errorf("%s's box over the decisions float: up %v, want %v", plugin, got, up)
+		}
+	}
+}
+
+// Past the limit what's held is dropped whole, never sent in part.
+func TestTooMuchHeldIsNeverSentInPart(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	typeText(h, "a")
+	land(h, "b3")
+	typeText(h, "x")
+	h.update(tea.PasteMsg{Content: strings.Repeat("y", heldMax)})
+	typeText(h, "z")
+	land(h, "b1")
+	h.srv.take()
+	paused(h, step)
+	if to := typedFor(h.srv.take()); len(to) != 0 {
+		t.Fatalf("part of it went to %v", to)
+	}
+	if bar, want := h.m.barNotice(), strconv.Itoa(heldMax+2)+" characters not sent"; !strings.HasPrefix(bar, want) {
+		t.Errorf("the bar says %q", bar)
+	}
+}
+
+// What's held may be a password, so no part of the window ever shows it:
+// while typing is stopped, once it's dropped, and while the link is down.
+func TestWhatsHeldIsNeverShown(t *testing.T) {
+	const secret = "hunter2"
+	never := func(h *harness, when string) {
+		t.Helper()
+		if strings.Contains(h.plain(), secret) || strings.Contains(h.m.notice, secret) {
+			t.Errorf("%s: it's on screen:\n%s", when, h.plain())
+		}
+	}
+	h := columnWindow(t, BlockTerminal)
+	step := h.clock()
+	typeText(h, "a")
+	listOf(h, "b1")
+	typeText(h, secret)
+	h.update(tea.PasteMsg{Content: secret})
+	never(h, "held")
+	if !strings.Contains(h.plain(), "14 characters held") {
+		t.Errorf("the bar doesn't say how much:\n%s", h.plain())
+	}
+	paused(h, step)
+	never(h, "dropped")
+
+	h = waitWindow(t)
+	h.m.connect = func(context.Context) (Server, error) { return newFake(), nil }
+	h.update(serverGoneMsg{gen: h.m.gen})
+	typeText(h, secret)
+	never(h, "reconnecting")
+	if !strings.Contains(h.plain(), "7 characters kept, sent when back") {
+		t.Errorf("the bar doesn't say how much:\n%s", h.plain())
 	}
 }

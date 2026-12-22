@@ -94,7 +94,7 @@ func TestAMoveClosesAFloatAIsntTypingIn(t *testing.T) {
 	for in, f := range midTypingIn {
 		for how, move := range map[string]func(h *harness, step func(time.Duration)){
 			"a goto later": func(h *harness, step func(time.Duration)) {
-				h.m.halfTyped = halfTyped{}
+				h.m.halfTyped = nil
 				step(typingFor)
 				land(h, "a2")
 			}, // sent

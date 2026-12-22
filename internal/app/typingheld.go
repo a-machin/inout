@@ -1,7 +1,7 @@
 package app
 
 // This file is what Ash types while it has nowhere to go. While typing is
-// stopped (typing.go) it's held and shown in the bottom bar, and after a pause
+// stopped (typing.go) it's held and the bottom bar says how much, and after a pause
 // it's sent if the program it was for has the keys again, and else dropped:
 // never sent to another. While the link to the server is down it's held for the
 // tab with the keys, like typing for a tab that's coming back (tabreturning.go).
@@ -9,87 +9,64 @@ package app
 // window, however long Ash stops to think.
 
 import (
+	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// stoppedKeys is what Ash has typed while typing is stopped: for tab, the one
-// they were typing in, "" when it can't be sent to any.
+// stoppedKeys is what Ash has typed while it has nowhere to go: for tab, the
+// one they were typing in, "" when it can't be sent to any. The bottom bar only
+// ever says how much there is, as it may be a password.
 type stoppedKeys struct {
-	tab  string
-	msgs []tea.Msg
-	n    int    // bytes, up to heldMax
-	text string // as the bottom bar shows it
+	tab   string
+	msgs  []tea.Msg
+	n     int // bytes, up to heldMax
+	chars int // what's been typed, less what's been rubbed out
 }
-
-// heldShown is how much of what's held the bottom bar shows: its end.
-const heldShown = 40
 
 // add holds msg, a key or a paste.
 func (s *stoppedKeys) add(msg tea.Msg) {
 	s.n++
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		switch k := msg.String(); {
-		case msg.Text != "":
-			s.text += msg.Text
-			s.n += len(msg.Text)
-		case k == "enter":
-			s.text += "⏎"
-		case k == "backspace":
-			_, last := utf8.DecodeLastRuneInString(s.text)
-			s.text = s.text[:len(s.text)-last]
+		if msg.String() == "backspace" {
+			s.chars = max(s.chars-1, 0)
 		}
+		s.chars += utf8.RuneCountInString(msg.Text)
+		s.n += len(msg.Text)
 	case tea.PasteMsg:
-		s.text += msg.Content
+		s.chars += utf8.RuneCountInString(msg.Content)
 		s.n += len(msg.Content)
 	}
 	if s.n > heldMax {
 		s.tab, s.msgs = "", nil // part of it is no use
-		s.text = lastRunes(s.text, heldShown+1)
 		return
 	}
 	s.msgs = append(s.msgs, msg)
 }
 
-// quoted is what's held as the bottom bar shows it, "" for nothing.
-func (s *stoppedKeys) quoted() string {
-	text := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, ansi.Strip(s.text))
-	if text == "" {
+// count is how much is held, for the bottom bar, "" for nothing.
+func (s *stoppedKeys) count() string {
+	switch s.chars {
+	case 0:
 		return ""
+	case 1:
+		return "1 character"
 	}
-	if last := lastRunes(text, heldShown); last != text {
-		text = "…" + last
-	}
-	return `"` + text + `"`
-}
-
-// lastRunes is the last n runes of s.
-func lastRunes(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[len(r)-n:])
-	}
-	return s
+	return strconv.Itoa(s.chars) + " characters"
 }
 
 // stopNotice is the bottom bar's text while typing is stopped: what to do,
-// what's held, then what happened, which is what a narrow bar cuts.
+// how much is held, then what happened, which is what a narrow bar cuts.
 func (m *Model) stopNotice() string {
 	parts := []string{typeAgain}
-	if held := m.stopped.quoted(); held != "" {
-		parts = append(parts, "held: "+held)
+	if held := m.stopped.count(); held != "" {
+		parts = append(parts, held+" held")
 	}
 	if why := stoppedWhy(m.notice); why != "" {
 		parts = append(parts, why)
@@ -129,6 +106,7 @@ func (m *Model) stopOver() {
 	if len(held.msgs) > 0 && held.tab != "" && m.programKeys() == held.tab {
 		for _, msg := range held.msgs {
 			m.sendTyped(held.tab, msg)
+			m.drafts(msg)
 		}
 		m.nowTyping("")
 		if says {
@@ -140,9 +118,18 @@ func (m *Model) stopOver() {
 		return // the notice is about something else by now
 	}
 	m.notice = stoppedWhy(m.notice)
-	if text := held.quoted(); text != "" {
-		m.notice = strings.TrimSuffix("Not sent: "+text+". "+m.notice, ". ")
+	if n := held.count(); n != "" {
+		m.notice = strings.TrimSuffix(n+" not sent. "+m.notice, ". ")
 	}
+}
+
+// dropStopped is typeAnew for one of InOut's own keys or a click, which the
+// bottom bar follows with how much is dropped.
+func (m *Model) dropStopped() {
+	if n := m.stopped.count(); n != "" {
+		m.notice = n + " not sent"
+	}
+	m.typeAnew()
 }
 
 // typeAnew has the keys work again, letting go of what's held.
@@ -185,47 +172,108 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			return
 		}
 		if k.String() == m.keymap.Prefix() && m.mode == modeTab {
-			m.mode = modePrefix
+			m.mode, m.popupShown = modePrefix, true // it may be a while
 			return
 		}
 		if _, ok := m.keymap.Direct(k.String()); ok {
 			return
+		}
+		if f := m.openScope(); f != nil && f.onNotes() && k.String() == "esc" {
+			return // it closes them, so it isn't theirs
 		}
 	}
 	id := m.programKeys()
 	if id == "" || !m.stoppedAt.IsZero() || tabIndex(m.panelTabs, id) >= 0 || !m.listed(id) {
 		return
 	}
+	key := ""
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		key = k.String()
+	}
+	m.nowTyping(key)
+	m.drafts(msg)
+	m.offline.add(msg)
 	m.sendTyped(id, msg)
 }
 
-// halfTyped is the float with a line half typed in it, by the tab it's on.
-type halfTyped struct {
-	in *scopeFloat
-	on string
+// reconnectNotice is what the bottom bar says while the window connects to the
+// server again, with how much has been typed meanwhile.
+func (m *Model) reconnectNotice() string {
+	if n := m.offline.count(); n != "" {
+		return "Reconnecting… · " + n + " kept, sent when back"
+	}
+	return "Reconnecting…"
 }
 
-// drafts follows key, "" for a paste, typed into the open float with text. In
-// a harness or a shell there's a line half typed from the first of it until
-// it's sent or let go of. In the notes enter is a new line, so there is until
-// they close. Letters in the forum, the board and a plugin's tab are commands.
-func (m *Model) drafts(key, text string) {
+// draftIn is a tab of one of the two floats, by name.
+type draftIn struct {
+	scope       FloatScope
+	project, on string
+}
+
+func (f *scopeFloat) draftIn() draftIn { return draftIn{f.scope, f.project, f.on} }
+
+// drafts follows msg, a key or a paste typed into the open float. In a harness
+// or a shell there's a line half typed from the first of its text until it's
+// sent, rubbed out or let go of. In the notes enter is a new line, so there is
+// until it's rubbed out. Letters in the forum, the board and a plugin's tab are
+// commands, and one to a Claude that has asked something answers it.
+func (m *Model) drafts(msg tea.Msg) {
 	f := m.openScope()
 	if f == nil || f.page(m) != nil || f.noClaude(m) && !f.onNotes() {
 		return
 	}
-	switch {
-	case !f.onNotes() && (endsProgram(key) || key == "ctrl+c"):
-		m.halfTyped = halfTyped{}
-	case text != "":
-		m.halfTyped = halfTyped{f, f.on}
+	n := m.halfTyped[f.draftIn()]
+	switch msg := msg.(type) {
+	case tea.PasteMsg:
+		n += utf8.RuneCountInString(msg.Content)
+	case tea.KeyPressMsg:
+		t, _ := m.tabInfo(f.tab)
+		switch k := msg.String(); {
+		case !f.onNotes() && (endsProgram(k) || k == "ctrl+c" || k == "ctrl+u"):
+			n = 0
+		case k == "backspace":
+			n = max(n-1, 0)
+		case msg.Text != "" && t.State != "needs_you":
+			n += utf8.RuneCountInString(msg.Text)
+		}
 	}
+	if n == 0 {
+		delete(m.halfTyped, f.draftIn())
+		return
+	}
+	if m.halfTyped == nil {
+		m.halfTyped = map[draftIn]int{}
+	}
+	m.halfTyped[f.draftIn()] = n
 }
 
 // midLine reports whether the open float has a line half typed in it.
 func (m *Model) midLine() bool {
 	f := m.openScope()
-	return f != nil && m.halfTyped == halfTyped{f, f.on}
+	return f != nil && m.halfTyped[f.draftIn()] > 0
+}
+
+// keepFloatHeld follows a new link: what the open float holds for a tab that
+// the last server had yet to bring back is held for that tab, ahead of what's
+// been typed since. A float still waiting to hear which tab it's on has gone.
+func (m *Model) keepFloatHeld() {
+	held, id := m.floatHeld, m.termID()
+	m.dropHeld()
+	if len(held) == 0 {
+		return
+	}
+	if m.openTabFloat() == nil || !m.listed(id) || tabIndex(m.panelTabs, id) >= 0 {
+		m.notice = "What you typed for the float was dropped, as InOut's server restarted"
+		return
+	}
+	since := m.backHeld
+	m.backHeld = nil
+	for _, msg := range held {
+		msg.Tab = id
+		m.holdBack(msg)
+	}
+	m.backHeld = append(m.backHeld, since...)
 }
 
 // openedItself follows something that nobody pressed a key for taking the keys:

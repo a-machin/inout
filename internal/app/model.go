@@ -258,7 +258,9 @@ type Model struct {
 	stoppedAt     time.Time           // when A's typing was stopped, or their last key since, zero when it isn't
 	stopTicking   bool                // stopOverMsg is on its way
 	stopped       stoppedKeys         // what's typed while it is (typingheld.go)
-	halfTyped     halfTyped           // the float an agent's goto leaves up
+	halfTyped     map[draftIn]int     // the runes half typed in each float's tab (drafts)
+	offline       stoppedKeys         // what's typed while the link is down, for the bar
+	typingDue     time.Time           // when the next typingOverMsg comes
 	newFrom       map[string]cameFrom // the new tabs A asked for and hasn't pressed enter in, and where from
 	closing       map[string]bool     // the tabs A has asked to have closed
 
@@ -600,7 +602,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			// float waits for the tab the new server names.
 			f.tab = ""
 		}
-		m.dropHeld()
+		m.keepFloatHeld()
+		m.offline = stoppedKeys{}
 		m.leaveCopy()
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
@@ -903,7 +906,6 @@ func (m *Model) showUnder() {
 func (m *Model) focusAsInput(id string) {
 	m.inputShow = true
 	m.typedAway()
-	m.halfTyped = halfTyped{} // A means to leave it
 	m.settled()
 	m.movedUnder(id) // over this very tab too, which setFocus leaves as it is
 	m.setFocus(id)

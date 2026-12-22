@@ -8,8 +8,6 @@ package app
 // are kept whatever happens (keepNote).
 
 import (
-	"slices"
-
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -63,15 +61,16 @@ func (m *Model) holdBack(msg protocol.Message) {
 // sendBackHeld follows a new list of tabs: one that's back gets what was held
 // for it, and what was for one that has gone is dropped.
 func (m *Model) sendBackHeld() {
-	m.backHeld = slices.DeleteFunc(m.backHeld, func(msg protocol.Message) bool {
+	held := m.backHeld
+	m.backHeld = nil // one that can't be sent after all is held again (send)
+	for _, msg := range held {
 		switch {
 		case !m.listed(msg.Tab):
 			m.notice = "That tab didn't come back, so what you typed for it was dropped"
 		case m.isReturning(msg.Tab):
-			return false
+			m.backHeld = append(m.backHeld, msg)
 		default:
 			m.send(msg)
 		}
-		return true
-	})
+	}
 }

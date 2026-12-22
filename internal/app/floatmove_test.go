@@ -53,7 +53,7 @@ func wantKeyTo(t *testing.T, h *harness, when, tab string) {
 // closes when the server moves the window, and the keys work at once.
 func (h *harness) stoppedTyping() {
 	h.m.typedAway()
-	h.m.halfTyped = halfTyped{}
+	h.m.halfTyped = nil
 }
 
 // land has the server send the screen that says the window is on tab now.
