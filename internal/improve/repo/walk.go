@@ -107,8 +107,10 @@ func (f *found) descend(home string, l list, rel string, names []string, below b
 		case err != nil:
 			f.failed(at, err)
 		case info.Mode()&fs.ModeSymlink != 0:
-			// Worth a word only if what the line lists is behind it.
-			if rest := path.Join(names[1:]...); strings.ContainsAny(rest, "*?[\\") || exists(filepath.Join(home, at, rest)) {
+			// Worth a word unless it plainly leads somewhere without what the
+			// line lists. A broken one may lead to a disk that isn't there now.
+			full, rest := filepath.Join(home, at), path.Join(names[1:]...)
+			if strings.ContainsAny(rest, "*?[\\") || !exists(full) || exists(filepath.Join(full, rest)) {
 				f.keep(at, symlink)
 			}
 		case info.IsDir() || len(names) == 1 && !below:

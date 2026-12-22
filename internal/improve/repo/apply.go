@@ -2,16 +2,14 @@ package repo
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/claudewire"
@@ -97,10 +95,13 @@ func (r *Repo) Apply(ctx context.Context, id string, c Choice) (Applied, error) 
 		return Applied{}, err
 	}
 	if len(accept) > 0 {
-		if err := r.write(ctx, &d, accept, &a); err != nil {
+		err = r.write(ctx, &d, accept, &a)
+		if err != nil && len(a.Accepted) == 0 {
 			return Applied{}, err
 		}
 	}
+	// Files may have changed, so what was decided is saved whatever happens.
+	failed, ctx := err, context.WithoutCancel(ctx)
 	for _, p := range a.Accepted {
 		d.at(p).Verdict = improve.Accepted
 	}
@@ -112,14 +113,18 @@ func (r *Repo) Apply(ctx context.Context, id string, c Choice) (Applied, error) 
 		a.State = improve.Applied
 	}
 	err = improve.UpdateRun(ctx, id, func(run *improve.Run) error {
-		run.Base, run.Head, run.State = d.Base, d.Head, a.State
+		run.Base, run.Head = d.Base, d.Head
+		if applicable(*run) == nil {
+			run.State = a.State
+		}
+		a.State = run.State // someone may have discarded the run just now
 		run.Verdicts = d.verdicts(run.Verdicts)
 		return nil
 	})
-	if err != nil && a.Commit != "" {
-		err = fmt.Errorf("the changes are in, but the verdicts couldn't be saved: %w", err)
+	if err != nil {
+		err = fmt.Errorf("saving the verdicts: %w", err)
 	}
-	return a, err
+	return a, errors.Join(failed, err)
 }
 
 // applicable is an error when a run's changes aren't there to be decided. A
@@ -189,7 +194,8 @@ func (d *Diff) choose(c Choice, a *Applied) (map[string][]int, error) {
 	return accept, nil
 }
 
-// settled is whether every change that can be applied has a verdict.
+// settled is whether every change that can be applied has a verdict, as is so
+// when there are none.
 func (d *Diff) settled() bool {
 	for _, f := range d.Files {
 		for _, h := range f.Hunks {
@@ -198,7 +204,7 @@ func (d *Diff) settled() bool {
 			}
 		}
 	}
-	return d.total() > 0
+	return true
 }
 
 // total is how many changes can be applied.
@@ -232,8 +238,9 @@ func (d *Diff) verdicts(old []improve.Verdict) []improve.Verdict {
 }
 
 // write puts the accepted changes in the real files and commits them. It
-// works them out against the last commit first, away from the files, so a
-// change that doesn't fit never leaves a file half changed.
+// works each file out in full first, so a change that doesn't fit never
+// leaves one half changed. After an error, a.Accepted is what is in the
+// files all the same.
 func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *Applied) error {
 	if _, err := r.commit(ctx); err != nil {
 		return err
@@ -242,72 +249,64 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 	if err != nil {
 		return err
 	}
-	index, done, err := r.scratchIndex(ctx, parent)
+	current, err := r.tree(ctx, parent)
 	if err != nil {
 		return err
 	}
-	defer done()
-	fits := map[string][]int{}
+	type change struct {
+		path  string
+		hunks []int
+		want  *file
+	}
+	var changes []change
 	for _, f := range d.Files {
-		hunks := accept[f.Path]
-		// From the bottom up, so one that goes in doesn't move the next.
-		for _, n := range slices.Backward(hunks) {
-			err := r.try(ctx, index, f, n)
-			var exit *exec.ExitError
-			switch {
-			case ctx.Err() != nil:
-				return ctx.Err()
-			case errors.As(err, &exit):
-				a.Skipped = append(a.Skipped, SkippedPick{Pick{f.Path, n}, noLongerFits})
-			case err != nil:
-				return err
-			default:
-				fits[f.Path] = append(fits[f.Path], n)
-			}
-		}
-	}
-	out, err := r.run(ctx, command{env: []string{index}}, "write-tree")
-	if err != nil {
-		return err
-	}
-	was, err := r.tree(ctx, parent)
-	if err != nil {
-		return err
-	}
-	now, err := r.tree(ctx, strings.TrimSpace(string(out)))
-	if err != nil {
-		return err
-	}
-	// Everything that can fail in git has been done before the first write.
-	want := map[string]*file{}
-	for p := range fits {
-		if e, ok := now[p]; ok {
-			data, err := r.git(ctx, "cat-file", "blob", e.blob)
-			if err != nil {
-				return err
-			}
-			want[p] = &file{e.mode, data}
-		} else {
-			want[p] = nil
-		}
-	}
-	written := map[string]*file{}
-	for _, f := range d.Files {
-		hunks, ok := fits[f.Path]
-		if !ok {
+		if len(accept[f.Path]) == 0 {
 			continue
 		}
-		why := r.put(f.Path, was[f.Path], want[f.Path])
-		slices.Sort(hunks)
-		for _, n := range hunks {
-			if why != "" {
-				a.Skipped = append(a.Skipped, SkippedPick{Pick{f.Path, n}, why})
-			} else {
-				a.Accepted = append(a.Accepted, Pick{f.Path, n})
+		want, fits, err := r.merge(ctx, f, accept[f.Path], current[f.Path])
+		if err != nil {
+			return err
+		}
+		for _, n := range accept[f.Path] {
+			if !slices.Contains(fits, n) {
+				a.Skipped = append(a.Skipped, SkippedPick{Pick{f.Path, n}, noLongerFits})
 			}
 		}
-		if why == "" {
-			written[f.Path] = want[f.Path]
+		if len(fits) > 0 {
+			changes = append(changes, change{f.Path, fits, want})
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// From the first write on, stopping would leave the files and the repo
+	// saying different things.
+	ctx = context.WithoutCancel(ctx)
+	l, err := readList()
+	if err != nil {
+		return err
+	}
+	// Files that go are first: on a Mac's disk skills/foo has to go before
+	// skills/Foo can be made.
+	slices.SortStableFunc(changes, func(a, b change) int {
+		return cmp.Compare(btoi(a.want != nil), btoi(b.want != nil))
+	})
+	written := map[string]*file{}
+	for _, c := range changes {
+		why := r.put(c.path, current[c.path], c.want)
+		for _, n := range c.hunks {
+			if why != "" {
+				a.Skipped = append(a.Skipped, SkippedPick{Pick{c.path, n}, why})
+			} else {
+				a.Accepted = append(a.Accepted, Pick{c.path, n})
+			}
+		}
+		if why != "" {
+			continue
+		}
+		written[c.path] = c.want
+		if c.want == nil {
+			r.clearFolders(l, c.path)
 		}
 	}
 	if len(written) == 0 {
@@ -322,64 +321,179 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 	return nil
 }
 
-// try applies the file's change number n to the scratch index.
-func (r *Repo) try(ctx context.Context, index string, f DiffFile, n int) error {
-	apply := func(more ...string) error {
-		args := append([]string{"apply", "--cached", "--whitespace=nowarn", "--no-ignore-whitespace"}, more...)
-		_, err := r.run(ctx, command{in: f.patch(n), env: []string{index}}, append(args, "-")...)
-		return err
+func btoi(b bool) int {
+	if b {
+		return 1
 	}
-	err := apply()
-	// git wants a change in a file's first or last lines to still be at the
-	// very top or end, so a line added above it by hand would rule it out.
-	// --unidiff-zero lifts that and nothing else: the lines around the change
-	// must still match. One line is too little to know the place by.
-	if _, count, _, _ := f.Hunks[n-1].lines(); err != nil && count > 1 && ctx.Err() == nil {
-		err = apply("--unidiff-zero")
-	}
-	return err
+	return 0
 }
 
-var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
-
-// lines reads a hunk's header: its first line and count before and after.
-func (h Hunk) lines() (from, count, to, after int) {
-	m := hunkHeader.FindStringSubmatch(h.Header)
-	if m == nil {
-		return 0, 0, 0, 0
-	}
-	n := func(s string) int {
-		if s == "" {
-			return 1
+// merge works out what the file f should hold with the changes numbered in
+// accept, starting from what it holds now. fits are the ones that went in. A
+// nil file is one that should go.
+//
+// Where a change goes is worked out from what else has changed in the file
+// since the run started, never by searching for lines like it: settings.json
+// has the same few lines many times over.
+func (r *Repo) merge(ctx context.Context, f DiffFile, accept []int, now entry) (want *file, fits []int, err error) {
+	blob := func(e entry) ([]byte, error) {
+		if e == (entry{}) {
+			return nil, nil
 		}
-		i, _ := strconv.Atoi(s)
-		return i
+		return r.git(ctx, "cat-file", "blob", e.blob)
 	}
-	return n(m[1]), n(m[2]), n(m[3]), n(m[4])
+	data, err := blob(now)
+	if err != nil {
+		return nil, nil, err
+	}
+	want = &file{now.mode, data}
+	if f.Status != "modified" {
+		// Made or removed as one, and only if nobody has touched it since.
+		if now != f.was {
+			return nil, nil, nil
+		}
+		if f.now == (entry{}) {
+			return nil, accept, nil
+		}
+		data, err := blob(f.now)
+		return &file{f.now.mode, data}, accept, err
+	}
+	if now == (entry{}) {
+		return nil, nil, nil
+	}
+	var since []span
+	if now.blob != f.was.blob && f.Hunks[accept[0]-1].kind == someLines {
+		if since, err = r.since(ctx, f.was.blob, now.blob); err != nil {
+			return nil, nil, err
+		}
+	}
+	lines := splitLines(data)
+	// From the bottom up, so a change that goes in doesn't move the next.
+	for _, n := range slices.Backward(accept) {
+		h := f.Hunks[n-1]
+		switch h.kind {
+		case permissions:
+			if now.mode != f.was.mode {
+				continue
+			}
+			want.mode = f.now.mode
+		case allContent:
+			if now.blob != f.was.blob {
+				continue
+			}
+			if want.data, err = blob(f.now); err != nil {
+				return nil, nil, err
+			}
+			lines = splitLines(want.data)
+		case someLines:
+			from, count := h.was()
+			at, ok := place(from, count, since)
+			before, after := h.sides()
+			if !ok || at+len(before) > len(lines) || !slices.Equal(lines[at:at+len(before)], before) {
+				continue
+			}
+			lines = slices.Concat(lines[:at], after, lines[at+len(before):])
+		}
+		fits = append(fits, n)
+	}
+	want.data = []byte(strings.Join(lines, ""))
+	slices.Sort(fits)
+	return want, fits, nil
 }
 
-// patch is a patch of the file's change number n alone. git looks for a
-// hunk's lines nearest to where its header says they go in the new file, so
-// that is set to where they are with only the changes accepted before.
-func (f DiffFile) patch(n int) []byte {
-	h := f.Hunks[n-1]
-	if h.Whole {
-		return h.raw
+// splitLines cuts data into lines, each with its line ending.
+func splitLines(data []byte) []string {
+	lines := strings.SplitAfter(string(data), "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
 	}
-	raw := h.raw
-	from, count, _, after := h.lines()
-	if count > 0 && after > 0 {
-		to := from
-		for _, above := range f.Hunks[:n-1] {
-			if above.Verdict == improve.Accepted {
-				_, was, _, is := above.lines()
-				to += is - was
+	return lines
+}
+
+// sides is the change's lines before and after, those around it included.
+func (h Hunk) sides() (before, after []string) {
+	_, body, _ := bytes.Cut(h.raw, []byte("\n"))
+	last := byte(' ')
+	for _, line := range splitLines(body) {
+		text := line[1:]
+		switch line[0] {
+		case ' ':
+			before, after = append(before, text), append(after, text)
+		case '-':
+			before = append(before, text)
+		case '+':
+			after = append(after, text)
+		case '\\': // the line above has no line ending
+			if last != '+' {
+				before[len(before)-1] = strings.TrimSuffix(before[len(before)-1], "\n")
+			}
+			if last != '-' {
+				after[len(after)-1] = strings.TrimSuffix(after[len(after)-1], "\n")
 			}
 		}
-		_, body, _ := bytes.Cut(h.raw, []byte("\n"))
-		raw = append(fmt.Appendf(nil, "@@ -%d,%d +%d,%d @@\n", from, count, max(to, 1), after), body...)
+		last = line[0]
 	}
-	return slices.Concat(f.head, raw)
+	return before, after
+}
+
+// span is a stretch of lines that changed: count of them from line from, now
+// after of them. With count 0 they were added below line from.
+type span struct{ from, count, after int }
+
+// since is what has changed between two versions of a file.
+func (r *Repo) since(ctx context.Context, was, now string) ([]span, error) {
+	out, err := r.git(ctx, append(slices.Clone(diffArgs), "--unified=0", "--text", was, now, "--")...)
+	if err != nil {
+		return nil, err
+	}
+	var spans []span
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasPrefix(line, "@@ ") {
+			from, count, _, after := ranges(line)
+			spans = append(spans, span{from, count, after})
+		}
+	}
+	return spans, nil
+}
+
+// place is where the count lines from line from are now, counting from 0,
+// given what has changed since. ok is false when any of them has.
+func place(from, count int, since []span) (at int, ok bool) {
+	if count == 0 { // into an empty file
+		return 0, len(since) == 0
+	}
+	at = from - 1
+	for _, s := range since {
+		first, last := s.from, s.from+s.count-1
+		if s.count == 0 {
+			first, last = s.from+1, s.from
+		}
+		switch {
+		case last < from:
+			at += s.after - s.count
+		case first >= from+count:
+		default:
+			return 0, false
+		}
+	}
+	return at, true
+}
+
+// clearFolders removes the folders left empty when the file at rel went, up
+// to the one the list names.
+func (r *Repo) clearFolders(l list, rel string) {
+	names := strings.Split(rel, "/")
+	top := len(names)
+	for _, in := range l.include {
+		if in.matches(names) && in.below {
+			top = min(top, len(in.names))
+		}
+	}
+	for n := len(names) - 1; n > top; n-- {
+		if os.Remove(filepath.Join(r.home, filepath.Join(names[:n]...))) != nil {
+			return
+		}
+	}
 }
 
 // put writes want to the file at rel (or removes it, when want is nil), as

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -34,8 +35,7 @@ type DiffFile struct {
 	Blocked string `json:"blocked,omitempty"`
 	Hunks   []Hunk `json:"hunks"`
 
-	mode string // the file's mode after the change
-	head []byte // the patch's lines before the first hunk
+	was, now entry // before and after; the zero entry is no file
 }
 
 // Hunk is one change that can be accepted or rejected.
@@ -44,13 +44,23 @@ type Hunk struct {
 	ID     string `json:"id"`   // from the change's content, so it stays when numbers move
 	Header string `json:"header"`
 	Text   string `json:"text"` // the header and lines, as git prints them
-	// Whole marks a change git can't split (binary, empty or permissions
-	// only). Its Header says what it is and it has no Text.
+	// Whole marks a change with no lines to show: a binary or empty file, or
+	// a file's permissions. Its Header says what it is and it has no Text.
 	Whole   bool   `json:"whole,omitempty"`
 	Verdict string `json:"verdict,omitempty"`
 
-	raw []byte // the hunk's part of the patch
+	kind kind
+	raw  []byte // the hunk's part of the patch, when it is lines
 }
+
+// kind is what a change is to.
+type kind int
+
+const (
+	someLines   kind = iota // some of the file's lines
+	allContent              // the whole file: its content, or whether it is there
+	permissions             // whether it can be run
+)
 
 // claudeSettings is Claude Code's own settings: permissions and hooks.
 const claudeSettings = ".claude/settings.json"
@@ -94,7 +104,7 @@ func (r *Repo) Diff(ctx context.Context, id string) (Diff, error) {
 		}
 		d.Files = append(d.Files, f)
 	}
-	patch, err := r.git(ctx, append(diffArgs, "--binary", base, head, "--")...)
+	patch, err := r.git(ctx, append(diffArgs, base, head, "--")...)
 	if err != nil {
 		return Diff{}, err
 	}
@@ -119,13 +129,14 @@ func (r *Repo) diffFile(ctx context.Context, l list, f []string, name string) (D
 	if len(f) != 5 {
 		return DiffFile{}, fmt.Errorf("git's list of changes has a line InOut can't read for %s", name)
 	}
-	file := DiffFile{Path: name, Status: "modified", CloserLook: name == claudeSettings, Blocked: l.refuses(name), mode: f[1]}
+	file := DiffFile{Path: name, Status: "modified", CloserLook: name == claudeSettings, Blocked: l.refuses(name),
+		was: entry{f[0], f[2]}, now: entry{f[1], f[3]}}
 	was, now := f[0], f[1]
 	switch f[4] {
 	case "A":
-		file.Status, was = "added", now
+		file.Status, file.was, was = "added", entry{}, now
 	case "D":
-		file.Status, now = "deleted", was
+		file.Status, file.now, now = "deleted", entry{}, was
 	}
 	regular := func(mode string) bool { return mode == "100644" || mode == "100755" }
 	if file.Blocked == "" && (!regular(was) || !regular(now)) {
@@ -144,8 +155,8 @@ func (r *Repo) diffFile(ctx context.Context, l list, f []string, name string) (D
 }
 
 // splitPatch cuts a patch into its files. A line inside a hunk always starts
-// with a space, + or -, and a binary one never with "diff --git", so the
-// cut can't fall inside a file's content. A file whose type changes (into a
+// with a space, +, - or a backslash, so the cut can't fall inside a file's
+// content. A file whose type changes (into a
 // symlink, say) is printed as a deletion and an addition, which are one here.
 func splitPatch(patch []byte) [][]byte {
 	const start = "diff --git "
@@ -171,45 +182,73 @@ func (f *DiffFile) split(patch []byte) {
 	f.Hunks = []Hunk{}
 	for _, line := range bytes.SplitAfter(patch, []byte("\n")) {
 		if bytes.HasPrefix(line, []byte("@@ ")) {
-			header := strings.TrimRight(string(line), "\r\n")
-			f.Hunks = append(f.Hunks, Hunk{Hunk: len(f.Hunks) + 1, Header: header})
+			f.Hunks = append(f.Hunks, Hunk{Header: strings.TrimRight(string(line), "\r\n")})
 		}
 		if n := len(f.Hunks); n > 0 {
 			f.Hunks[n-1].raw = append(f.Hunks[n-1].raw, line...)
-		} else {
-			f.head = append(f.head, line...)
+			f.Hunks[n-1].Text = string(f.Hunks[n-1].raw)
 		}
 	}
-	if len(f.Hunks) == 0 {
-		f.Hunks = []Hunk{{Hunk: 1, Header: f.whole(), Whole: true, raw: f.head}}
+	whole := func(k kind, header string) { f.Hunks = append(f.Hunks, Hunk{Header: header, Whole: true, kind: k}) }
+	if len(f.Hunks) == 0 && f.was.blob != f.now.blob {
+		switch {
+		case f.Status == "modified":
+			whole(allContent, "Binary file changed")
+		case f.was.blob == emptyBlob || f.now.blob == emptyBlob:
+			whole(allContent, "Empty file "+f.Status)
+		default:
+			whole(allContent, "Binary file "+f.Status)
+		}
 	}
-	seen := map[string]int{}
+	// A file made or removed takes its permissions with it.
+	if f.Status == "modified" && f.was.mode != f.now.mode {
+		whole(permissions, "Permissions changed to "+f.now.mode)
+	}
 	for i := range f.Hunks {
 		h := &f.Hunks[i]
-		body := h.raw
-		if !h.Whole {
-			h.Text = string(h.raw)
-			_, body, _ = bytes.Cut(h.raw, []byte("\n")) // the header's line numbers move
+		h.Hunk = i + 1
+		// Where the change starts in the file as it was, and what it does.
+		// Neither moves when another change comes or goes, unlike the
+		// header's line numbers for the file as it will be.
+		what := fmt.Sprint(f.was, f.now)
+		if h.kind == someLines {
+			from, _ := h.was()
+			_, body, _ := bytes.Cut(h.raw, []byte("\n"))
+			what = strconv.Itoa(from) + "\n" + string(body)
+		} else if h.kind == permissions {
+			what = f.now.mode
 		}
-		key := f.Path + "\x00" + string(body)
-		seen[key]++
-		sum := sha256.Sum256([]byte(key + "\x00" + strconv.Itoa(seen[key])))
+		sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%s", f.Path, h.kind, what))
 		h.ID = hex.EncodeToString(sum[:6])
 	}
 }
 
-// whole says what a change git can't split is.
-func (f *DiffFile) whole() string {
-	switch {
-	case bytes.Contains(f.head, []byte("\nGIT binary patch\n")):
-		if f.Status == "modified" {
-			return "Binary file changed"
-		}
-		return "Binary file " + f.Status
-	case f.Status == "modified":
-		return "Permissions changed to " + f.mode
+var emptyBlob = blobID(nil)
+
+var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+
+// ranges reads a hunk's header: the first line and how many, before and
+// after.
+func ranges(header string) (from, count, to, after int) {
+	m := hunkHeader.FindStringSubmatch(header)
+	if m == nil {
+		return 0, 0, 0, 0
 	}
-	return "Empty file " + f.Status
+	n := func(s string) int {
+		if s == "" {
+			return 1
+		}
+		i, _ := strconv.Atoi(s)
+		return i
+	}
+	return n(m[1]), n(m[2]), n(m[3]), n(m[4])
+}
+
+// was is the lines the change covers in the file as the run found it, those
+// around the change included.
+func (h Hunk) was() (from, count int) {
+	from, count, _, _ = ranges(h.Header)
+	return from, count
 }
 
 // judge puts each verdict on its change.
