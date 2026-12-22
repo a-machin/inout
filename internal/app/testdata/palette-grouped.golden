@@ -8,13 +8,15 @@
 │ ⌂ Top level                  ││ ☐ Board                           ││                                                                                                                                 │
 │ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
 │▎  2 Session policy         ◌1││ PROJECT                           ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│ ▾ inout                    ●1││ ✳ Project harness              ^⇧s││              │ : ab616                                                                                          │               │
+│ ▾ inout                    ●1││ ✳ Project harness              ^⇧s││              │ ⌕ ab616                                                                                          │               │
 │   3 Decisions revamp    ◌3 ●1││ ✎ Notes                        ^⇧e││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │ ▸ Archived (1)               ││ # Forum                       ^b f││              │ PROJECTS                                                                                         │               │
 │                              ││                                   ││              │ AB-616 Session policy · kitchen-timer                                                         ◌1 │               │
-│                              ││ SESSIONS 2                 ^t +new││              │ SESSIONS                                                                                         │               │
-│                              ││▎1 1C Session policy prompt     ◌3h││              │ Session policy prompt 1C · AB-616                                                            ◌3h │               │
-│                              ││ 2 1B Expired sign-in prompt      ✓││              │ Expired sign-in prompt 1B · AB-616                                                             ✓ │               │
+│                              ││ SESSIONS 2                 ^t +new││              │                                                                                                  │               │
+│                              ││▎1 1C Session policy prompt     ◌3h││              │ SESSIONS                                                                                         │               │
+│                              ││ 2 1B Expired sign-in prompt      ✓││              │ Session policy prompt 1C · AB-616                                                            ◌3h │               │
+│                              ││                                   ││              │ Expired sign-in prompt 1B · AB-616                                                             ✓ │               │
+│                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ ACTIONS                                                                                          │               │
 │                              ││                                   ││              │ Open AB-616's harness                                                                        ^⇧s │               │
 │                              ││                                   ││              │ Open AB-616's forum                                                                         ^b f │               │
@@ -22,8 +24,6 @@
 │                              ││                                   ││              │ Open AB-616's notes                                                                          ^⇧e │               │
 │                              ││                                   ││              │ Open AB-616's changes                                                                       ^b V │               │
 │                              ││                                   ││              │ ✳ Ask Claude: “ab616”                                                                         ^s │               │
-│                              ││                                   ││              │                                                                                                  │               │
-│                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │                                                                                                  │               │

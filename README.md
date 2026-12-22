@@ -126,13 +126,17 @@ A session you've scrolled back stays where it is while you use the view beside i
 
 ### Session overview
 
-The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Looking here focuses nothing and marks nothing read.
+The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Each filter is a button with how many it has, a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
 
-`h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it. `ctrl+shift+n` and `ctrl+shift+p` walk on from the page's row in Everything's lists, which column 2 changes to.
+`h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it.
+
+Along the bottom are the sessions that closed last, newest first, and your Asks, three to five of each. `tab` goes to the closed sessions, then the Asks, then back to the cards. The arrows move there too, and `enter` or a click resumes a closed session in its own project, goes to an open Ask or opens an earlier one again. For anything older, use the palette, or the prefix then `A` for every Ask. A window too short for a card as well leaves them out.
+
+`ctrl+shift+n` and `ctrl+shift+p` walk on from the page's row in Everything's lists, which column 2 changes to.
 
 ### Catch me up
 
-The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, one line each, under a line saying where to start. A session with no summary shows the last thing you typed there, in quotes. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
+The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, two lines each while they fit and one when they don't, under a line saying where to start. A session with no summary shows the last thing you typed there, in quotes. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
 
 ### Sessions and attention
 
@@ -141,13 +145,13 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
-| `ctrl+shift+d` | This session's decisions, in the strip under it |
+| `ctrl+shift+d` | This session's decisions, in the box under it, and from there back to the session |
 | `ctrl+t` | New shell in this project |
 | `ctrl+shift+t` | Reopen the session that closed last |
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
-The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the strip under it.
+The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the box under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The box says how many are waiting in its border, and whichever of the two has the keys has the blue border.
 
 ### Everything else
 
@@ -234,6 +238,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `R` | Claude's record of this session |
 | `Y` | Session timeline |
 | `i` | Session decisions: steps into the open session's decisions strip |
+| `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `P` | Pins: the list of this tab's pinned text |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
 | `l` | Links: every link seen in this tab |
@@ -278,13 +283,25 @@ Whatever a click would act on lights up under the pointer.
 | Click an answer in a yes/no question | Answer it, as its key does |
 | Click a hint on the bottom bar | Do what its key does, without taking focus |
 
+## Improve a prompt while you write it
+
+Type a rough prompt to a Claude, don't press enter, and press `ctrl+b` then `W` ("Improve prompt" in the palette). A float shows your draft beside a full brief written from it: new words are green, words that went are crossed out in your draft, and anything it needs from you is left as a `(Question: which test?)`. It takes about 10 seconds.
+
+- `enter` puts the brief in Claude's box in place of your draft. It isn't sent, so you can fill in the questions first. `ctrl+_` in Claude brings your draft back.
+- `esc` keeps your draft as it is, and stops it while it's still being written.
+- `y` copies the brief. The arrows and the wheel scroll.
+
+The brief is written by Claude (Sonnet) from your draft, the session's project, repo, branch, summary and last few messages, and your own `~/.claude/CLAUDE.md` for how you like things written. If it names a file, link, ticket or number that's in none of those, the float says which. A command such as `/loop` at the start stays as it is, and so do images and files you name. In a long draft, a pasted log or code is put back from your draft line for line rather than written out again. Check the crossed-out words for anything you want kept.
+
+InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your editor), so it only works in Claude tabs started with this version. An older one has to be closed and reopened (`ctrl+b` then `x`, then `ctrl+b` then `u`), which carries on its conversation but not what's in its box. Reloading the tab isn't enough, as that leaves Claude running. Your own `ctrl+g` opens your usual editor as before. A Claude you started by typing `claude` in a shell isn't covered.
+
 ## Session timeline and project changes
 
 Press `ctrl+b` then `Y` for the session timeline. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, click Changes below Board, or take "Open <project>'s changes" in the palette. Both views are also in the palette by name.
 
-Changes is a page in the panel sessions are in, with the columns and the bottom bar still showing; the timeline is a float. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. `j` and `k` in column 2 go past its row, and `enter` opens it. Edits are grouped by session, newest first, with its branch. `enter` or a click opens one edit's patch in place, `j`/`k` move (and scroll a long patch), `s` puts the old and new side by side on a page 90 columns or wider, `/` filters by file, session or branch, `t` opens the session's timeline, `o` goes to the session, `r` reads again and `esc` closes. The filter, the open edit and the split are kept for each project while the window is up. In the timeline's detail, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
+Changes is a page in the panel sessions are in, with the columns and the bottom bar still showing; the timeline is a float, with a track along its bottom to click for an earlier or later event. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. `j` and `k` in column 2 go past its row, and `enter` opens it. Edits are grouped by session, newest first, with its branch. `enter` or a click opens one edit's patch in place, `j`/`k` move (and scroll a long patch), `s` puts the old and new side by side on a page 90 columns or wider, `/` filters by file, session or branch, `t` opens the session's timeline, `o` goes to the session, `r` reads again and `esc` closes. The filter, the open edit and the split are kept for each project while the window is up. In the timeline's detail, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
 
-Changes shows successful `Edit`, `MultiEdit` and `Write` calls, a subagent's marked as one, from the local transcripts of the Claude sessions in open tabs. A written file shows only what was written, as what it held before isn't recorded. Under the edits it lists what `git status` has in the project's checkouts that no session recorded, such as files changed by shell commands or other editors.
+Changes shows successful `Edit`, `MultiEdit` and `Write` calls, a subagent's marked as one, from the local transcripts of the Claude sessions in open tabs. A written file shows only what was written, as what it held before isn't recorded. Under the edits it lists what `git status` has in the project's checkouts that no session recorded, such as files changed by shell commands or other editors. The edits show at once and git's part follows. If git hasn't answered for a checkout in 30 seconds the page says so, and `r` asks again. In a checkout that is your home folder, new files aren't listed, as finding them takes git a minute.
 
 In the timeline, use the arrows to move, Enter for details, `/` to filter, `r` to refresh and Esc to go back.
 
@@ -651,6 +668,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `motion` | `"auto"` |
 | `theme` | `"dark"` |
 | `layout` | `"full"` |
+| `frames` | `"focused"` |
 | `topBar` | `true` |
 | `keyHints` | `true` |
 | `reopenTabs` | `true` |
@@ -664,11 +682,13 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 
 With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is `dark` or `light` (light paints its own background; plugins, the forum, board and notes take it the next time they start). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
 
+`frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are panels on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
+
 `topBar` is whether the row of buttons along the top shows: Overview, Catch me up, search (the palette), what's working, notifications and help, each with its key. It needs a window of 28 rows or more and goes while a session is zoomed; without it those are where they were, in the columns and the bottom bar.
 
 `keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys), the forum's and board's keys and the key that closes a plugin's pop-up, space or panel. `topBar` and `tabBarWidth`, from before the columns, do nothing now; a file that still has them loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `sleepAfterHours` is how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168; 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, waiting on you, flagged, showing, holding something half typed or running something it started, and neither does a project's main agent. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model. `improvements.excerpts` is whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read; off, as it is until you switch it on, the digest has only counts and labels. `improvements.enabled` is whether InOut starts a run each week that suggests changes to your instruction files, and `improvements.day` and `improvements.time` are when it's due, in local time; if InOut isn't running then, it starts when InOut next does. With it off, `inout improve run --force` still starts one. It's also off while `settings.json` can't be read.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
 

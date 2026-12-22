@@ -7,6 +7,7 @@ import (
 	"context"
 	"log"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -303,11 +304,20 @@ type Model struct {
 	overviewFilter int // the overview's filter, kept while the window lives
 
 	changes map[string]*changesState // each project's Changes page as A left it
+	gits    atomic.Int32             // the gits Changes has running
 
 	reviewFrom string // where going to what needs A started, "" for nowhere
 
-	spun        int  // frames the working mark has turned
-	spinTicking bool // its next one is on the way
+	spun int // frames the working mark has turned
+
+	// briefTab is the session a brief was last put in, and briefAt when (see
+	// secondEnter).
+	briefTab string
+	briefAt  time.Time
+	// takingID is the ask of the brief on its way to a box, "" for none, and
+	// takingTab whose: its float may go before it has landed.
+	takingID, takingTab string
+	spinTicking         bool // its next one is on the way
 
 	recent []string // the sessions last visited, newest first (recent.go)
 
@@ -480,6 +490,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case changesLoaded:
 		msg.apply()
 		return nil
+	case changesGit:
+		return msg.apply()
 	case sideFormatted:
 		m.sideDone(msg)
 	case sideTimeUp:
@@ -617,6 +629,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.improveReconnected()
 		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
 			if s, is := f.(*scopeFloat); is {
@@ -745,11 +758,10 @@ func (m *Model) send(msg protocol.Message) {
 	}
 }
 
-// tabArea is the focused tab's size in the window: the terminal block's
-// inside, within its border when it has one.
+// tabArea is the main area's inside, within its border when it has one: what
+// pop-ups and floats go over. The session's own share of it is sessionArea.
 func (m *Model) tabArea() (w, h int) {
-	w, h = m.inFrame(m.shellLayout().Term)
-	return w, max(h-m.dockTaken(), 1)
+	return m.inFrame(m.shellLayout().Term)
 }
 
 // framed reports whether the terminal block has its border: not when it is
@@ -778,7 +790,6 @@ func (m *Model) syncShow() {
 	if f := m.openScope(); f != nil && f.leaving != "" && f.leaving != m.focused {
 		return
 	}
-	m.dock.full = m.dock.in && m.dock.want > m.dockCapacity()
 	if m.w == 0 || m.h == 0 {
 		return
 	}

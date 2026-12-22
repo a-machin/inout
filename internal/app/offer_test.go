@@ -178,7 +178,7 @@ func TestConfirmDrawsOverADimmedScreen(t *testing.T) {
 		}
 	}
 	x, y := at(t, h, "Close stage 1 plan?")
-	wantCell(t, after, "the title", x, y, theme.Default().Accent, nil)
+	wantCell(t, after, "the title", x, y, theme.Default().Focus, nil)
 }
 
 // The key popup never dims what's under it.

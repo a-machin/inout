@@ -1,18 +1,16 @@
 package record
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/oneshot"
 )
 
 // Kind is which record a run writes: a tab's dossier or an Ask's answer card.
@@ -43,12 +41,6 @@ var Timeout = 2 * time.Minute
 // nothing to update the record from, which isn't a failure.
 var ErrNoTurn = errors.New("no turn in the transcript")
 
-// killWait is how long a killed claude's output is waited for, in case something
-// it started still holds it open.
-const killWait = time.Second
-
-var models = map[string]bool{"haiku": true, "sonnet": true}
-
 // Run asks claude for the job's record updated from the latest turn, as the
 // floatterm did: the current record and the turn on stdin, redacted, and the
 // reply in the dossier's or the Ask's schema. It returns a *Dossier or an
@@ -76,50 +68,16 @@ func Run(ctx context.Context, j Job) (any, error) {
 	}
 	input := Redact(head + record + "\n\nLatest turn:\n" + turn)
 
-	model := j.Model
-	if !models[model] {
-		model = "haiku"
+	data, err := oneshot.Run(ctx, oneshot.Ask{Claude: j.Claude, Model: j.Model, Prompt: prompt, System: instructions,
+		Schema: schema, Input: input, Cwd: j.Cwd, Timeout: Timeout})
+	var failed *oneshot.Failed
+	if errors.As(err, &failed) && failed.Reason != "" {
+		return nil, fmt.Errorf("claude failed: %s", cut(failed.Reason, 200)) // redacted
 	}
-	program := j.Claude
-	if program == "" {
-		program = "claude"
+	if err != nil {
+		return nil, err
 	}
-
-	limited, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-	cmd := exec.CommandContext(limited, program,
-		"-p", prompt,
-		"--model", model,
-		"--system-prompt", instructions,
-		"--tools", "",
-		"--safe-mode",
-		"--no-session-persistence",
-		"--output-format", "json",
-		"--json-schema", string(schema),
-	)
-	cmd.Dir = j.Cwd
-	// Emptied, so the run never reaches InOut or the floatterm.
-	cmd.Env = append(os.Environ(), "INOUT_TAB_ID=", "INOUT_SOCKET=", "FLOATTERM_TAB_ID=")
-	cmd.Stdin = strings.NewReader(input)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	// Its own process group, so a kill takes anything it started with it.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = killWait
-
-	runErr := cmd.Run()
-	if ctx.Err() != nil {
-		return nil, errors.New("claude was stopped")
-	}
-	if limited.Err() != nil {
-		return nil, fmt.Errorf("claude took longer than %v", Timeout)
-	}
-	var exit *exec.ExitError
-	if runErr != nil && !errors.As(runErr, &exit) {
-		return nil, fmt.Errorf("couldn't start claude: %w", runErr)
-	}
-	v, err := parse(j.Kind, runErr != nil, stdout.Bytes(), stderr.Bytes())
+	v, err := parse(j.Kind, data)
 	if err != nil {
 		return nil, err
 	}
@@ -134,39 +92,8 @@ func Run(ctx context.Context, j Job) (any, error) {
 	return v, nil
 }
 
-// output is the part of claude's --output-format json that's used.
-type output struct {
-	IsError    bool            `json:"is_error"`
-	Result     json.RawMessage `json:"result"`
-	Structured json.RawMessage `json:"structured_output"`
-}
-
-// parse is the record in claude's output: its structured_output, or the JSON in
-// its result when a reply somehow came back without one. A failed exit, an
-// is_error reply or a result that isn't a string is an error, as the floatterm's.
-func parse(kind Kind, failed bool, stdout, stderr []byte) (any, error) {
-	var out output
-	decoded := json.Unmarshal(stdout, &out) == nil
-	var result string
-	isString := decoded && json.Unmarshal(out.Result, &result) == nil && bytes.HasPrefix(bytes.TrimSpace(out.Result), []byte(`"`))
-	if failed || !decoded || out.IsError || !isString {
-		reason := trim(string(stderr))
-		if reason == "" && isString {
-			reason = trim(result)
-		}
-		if reason == "" {
-			reason = trim(string(stdout))
-		}
-		if reason == "" {
-			return nil, errors.New("claude failed")
-		}
-		return nil, fmt.Errorf("claude failed: %s", cut(reason, 200))
-	}
-
-	data := out.Structured
-	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
-		data = []byte(withoutFence(result))
-	}
+// parse is the record in claude's answer.
+func parse(kind Kind, data []byte) (any, error) {
 	var v interface {
 		Normalise()
 		Text() string
@@ -185,18 +112,6 @@ func parse(kind Kind, failed bool, stdout, stderr []byte) (any, error) {
 		return nil, errors.New("claude's reply is an empty record")
 	}
 	return v, nil
-}
-
-var (
-	fenceStart = regexp.MustCompile("^```[A-Za-z0-9]*\n")
-	fenceEnd   = regexp.MustCompile("\n```$")
-)
-
-// withoutFence is Claude's answer without a code fence round it, as the
-// floatterm's sheet_from.
-func withoutFence(answer string) string {
-	answer = fenceStart.ReplaceAllString(trim(answer), "")
-	return trim(fenceEnd.ReplaceAllString(answer, ""))
 }
 
 // claudeJSON and claudeMD are the record's files beside the note at notePath

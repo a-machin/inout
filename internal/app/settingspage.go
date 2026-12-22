@@ -96,6 +96,8 @@ var inoutRows = []settingRow{
 		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
 	{key: "theme", label: "Theme", kind: rowChoice, choices: words("dark", "light"),
 		about: "The window's colours." + appliesNow + " Plugins, the forum, board and notes take them the next time they start."},
+	{key: "frames", label: "Frames", kind: rowChoice, choices: words("focused", "all"),
+		about: "A frame round only the place your keys go to, with space between the rest, or round every block." + appliesNow},
 	{key: "layout", label: "Layout", kind: rowChoice, choices: words("full", "compact"),
 		about: "Compact keeps the projects column to its narrow strip." + appliesNow},
 	{key: "notify", label: "Desktop notifications", kind: rowBool, choices: onOff("on", "off"),
@@ -262,6 +264,8 @@ func settingValue(s settings.Settings, key string) any {
 		return s.Motion
 	case "theme":
 		return s.Theme
+	case "frames":
+		return s.Frames
 	case "layout":
 		return s.Layout
 	case "notify":
@@ -732,7 +736,7 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		r := all[i]
 		bg := base
 		if i == p.sel {
-			bg = lipgloss.NewStyle().Background(t.Highlight)
+			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
 		text, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
 		label := ansi.Truncate(r.label, settingsLabelW-1, "…")
@@ -754,7 +758,7 @@ func (m *Model) settingsBox() (box string, x, y int) {
 	// The rule runs from edge to edge, as the box's own edges do.
 	lines := strings.Split(box, "\n")
 	e := t.Edge
-	lines[1+rule] = base.Foreground(t.Accent).Render(e.Left + strings.Repeat(e.Top, inner+2) + e.Right)
+	lines[1+rule] = base.Foreground(t.Focus).Render(e.Left + strings.Repeat(e.Top, inner+2) + e.Right)
 	return strings.Join(lines, "\n"), x, y
 }
 
@@ -772,7 +776,7 @@ func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room
 		return s
 	}
 	if selected && p.capture {
-		return bg.Foreground(m.theme.Accent).Render("Press the new prefix")
+		return bg.Foreground(m.theme.Focus).Render("Press the new prefix")
 	}
 	switch r.kind {
 	case rowChoice, rowBool:

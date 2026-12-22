@@ -333,15 +333,14 @@ func TestPointerMovesGoToAProgramThatAskedForThem(t *testing.T) {
 	h.wantMouse("two cells", "a", moved(2, 1), moved(3, 1))
 
 	// It hears once that the pointer has gone.
-	w, rows := h.m.tabArea()
 	h.point(testTabX+3, testWinH-1)
 	h.point(testTabX+4, testWinH-1)
-	h.wantMouse("out of it", "a", moved(w, rows))
+	h.wantMouse("out of it", "a", moved(-1, -1))
 
 	h.point(testTabX+3, testTabY+1)
 	h.srv.take()
 	h.update(tea.BlurMsg{})
-	h.wantMouse("the window left", "a", moved(w, rows))
+	h.wantMouse("the window left", "a", moved(-1, -1))
 }
 
 func TestPointerMovesNeedNoKeysThere(t *testing.T) {

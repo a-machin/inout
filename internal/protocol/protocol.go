@@ -94,6 +94,12 @@ const (
 	// that asked, and no other, with the same ID and Tab and the Detail
 	// (none when the tab has no summary from InOut to read).
 	TypeRecord = "record"
+	// TypeImprove rewrites the draft in tab Tab's Claude as a brief. The
+	// window sends it with an ID that stays the same throughout, and Improve
+	// saying what to Do. The server answers that window alone, with the ID
+	// and how it went as State: to start, ImproveDraft with what's typed, then
+	// ImproveBrief; to take, ImproveTaken; and to either ImproveFailed.
+	TypeImprove = "improve"
 	// TypeActive says A is using the window: a key, click, wheel notch or
 	// paste the window handled itself (scrolling back, copy mode, a menu),
 	// which the server wouldn't otherwise see. Sent at most every few
@@ -109,7 +115,9 @@ const (
 	TypeReopen = "reopen"
 	// TypeFind asks for the sessions, open or closed, whose name, project or
 	// conversation has every word of Text. Kind "open" or "closed" asks for
-	// those only, and "closed" with no Text for the last closed. The server
+	// those only, and "closed" with no Text for the last closed. Kind "recent"
+	// is the few Claude sessions that closed last, less Asks and harnesses,
+	// and takes no Text. The server
 	// answers the window that asked, and no other, with the same ID and
 	// Found, best first; Reading says it hasn't read every conversation yet.
 	// A newer ask replaces one still waiting. With Open the palette has just
@@ -268,7 +276,9 @@ const (
 	TypeListClose = "list-close"
 	// TypeListChosen, from a window, is a row picked in a plugin's list:
 	// List, Row (the row's id), ListKey ("enter" for Enter or a click, or
-	// one of the list's keys) and Tab (the tab the window was on).
+	// one of the list's keys) and Tab (the tab the window was on). With an
+	// ID the window waits for the tab the plugin goes to, and is answered as
+	// a new is.
 	TypeListChosen = "list-chosen"
 	// TypeListOpened, from a window, is a plugin's list dropped: List, and
 	// Tab (the tab the window was on). The server tells the list's plugin.
@@ -504,6 +514,9 @@ type Message struct {
 	// record: what InOut's summary of the tab says in full.
 	Detail *RecordDetail `json:"detail,omitempty"`
 
+	// improve: what to do, or how it went.
+	Improve *Improve `json:"improve,omitempty"`
+
 	// screen
 	Rows       int            `json:"rows,omitempty"`
 	Lines      map[int]string `json:"lines,omitempty"` // row -> styled string (also history reply)
@@ -735,6 +748,30 @@ type PlanStep struct {
 	// Note is what the step is doing, or what blocks it, which Status
 	// "blocked" says.
 	Note string `json:"note,omitempty"`
+}
+
+// What an improve message asks for and how it went.
+const (
+	ImproveStart = "start" // read the draft and rewrite it
+	ImproveTake  = "take"  // put Brief in the box in place of Draft
+	ImproveStop  = "stop"  // stop starting: nothing is answered
+
+	ImproveDraft  = "draft"  // Draft was read, and is being rewritten
+	ImproveBrief  = "brief"  // Brief is ready
+	ImproveTaken  = "taken"  // Brief is in the box
+	ImproveFailed = "failed" // Error says why, and whether the box may have changed
+)
+
+// Improve is one step of improving a prompt.
+type Improve struct {
+	Do    string `json:"do,omitempty"`
+	State string `json:"state,omitempty"`
+	Draft string `json:"draft,omitempty"`
+	Brief string `json:"brief,omitempty"`
+	// Strange is what the brief names that's in neither the draft nor what
+	// the session shows.
+	Strange []string `json:"strange,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 // FoundSession is a session that find found: Tab is its tab while it's open,

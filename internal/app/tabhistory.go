@@ -46,6 +46,7 @@ func (m *Model) closedTabs(msg protocol.Message) {
 		}
 	}
 	m.closed = msg.Closed
+	m.overviewAsks()
 	m.tabHistoryClamp()
 }
 
@@ -110,7 +111,7 @@ func (m *Model) tabHistoryBox() (box string, x, y int) {
 		c := m.closed[i]
 		bg := base
 		if i == l.sel {
-			bg = lipgloss.NewStyle().Background(t.Highlight)
+			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
 		st := bg.Foreground(t.Text)
 		name := ansi.Truncate(m.noteWho(who(c)), whoW, "…")

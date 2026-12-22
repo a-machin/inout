@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/AaronMachin/inout/internal/claudeplugin"
+	"github.com/AaronMachin/inout/internal/draftedit"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/version"
 )
@@ -145,7 +146,9 @@ func Run(o Options) error {
 
 	cmd := exec.Command(o.Argv[0], o.Argv[1:]...)
 	cmd.Dir = o.Cwd
-	cmd.Env = programEnv(o.Env, o.ID, o.ServerSocket)
+	inout, _ := os.Executable()
+	env, drafts := draftedit.Env(programEnv(o.Env, o.ID, o.ServerSocket), o.Argv, inout)
+	cmd.Env = env
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(o.Cols), Rows: uint16(o.Rows)})
 	if err != nil {
 		writeExitFile(o.ExitFile, []byte(`{"code":127}`)) // as a shell reports a program it can't run
@@ -154,7 +157,7 @@ func Run(o Options) error {
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
 		ln: ln.(*net.UnixListener)}
-	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version}
+	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts}
 	return h.run(o, func() int {
 		cmd.Wait()
 		return exitCode(cmd.ProcessState)

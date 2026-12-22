@@ -19,9 +19,9 @@ type Theme struct {
 	Border     color.Color // the border of a block without focus, and the frame with no tab
 	Muted      color.Color // secondary text: folders, numbers, labels, hints
 	Text       color.Color // ordinary text
-	Accent     color.Color // keys, the app's name, the key popup's and the palette's border
+	Accent     color.Color // what a plugin calls "accent"; the window's own accent is Focus
 	Selected   color.Color // the background of the selected tab
-	Highlight  color.Color // the background of the palette's chosen row
+	Highlight  color.Color // what a plugin calls "highlight": behind its chosen row
 	CopyBadge  color.Color // the background of the COPY badge in the strip
 	Running    color.Color // a shell tab with a program running, and a Claude's context at 80% or more
 	NeedsYou   color.Color // purple means you: ● a Claude waiting on you, ✦ a flagged tab, ◆ a decision. Nothing else uses it
@@ -31,13 +31,16 @@ type Theme struct {
 	// Red is something gone wrong or stuck: a blocked plan in Claude's
 	// record.
 	Red   color.Color
-	Focus color.Color // the border of what has focus; not Accent, which is purple, which means you
+	Focus color.Color // what has the keys, what's open or chosen, and the keys to press; not Accent, which is purple, which means you
 	Plan  color.Color // a plan's bar
 	// The bars along the top and bottom, a button on one, the cap its key is
 	// on, and what the pointer is over.
 	Bar      color.Color
 	Button   color.Color
 	KeyCap   color.Color
+	Came     color.Color // behind a line a diff adds
+	Gone     color.Color // and one it takes away
+	Waits    color.Color // behind a row that needs you
 	Hover    color.Color // a button or a chosen row under the pointer
 	HoverRow color.Color // any other row under it
 	Open     color.Color // behind the row or button of what's open, whose text is Focus
@@ -71,6 +74,9 @@ func Default() Theme {
 		Bar:        lipgloss.Color("#1a1c28"),
 		Button:     lipgloss.Color("#282b3b"),
 		KeyCap:     lipgloss.Color("#35394f"),
+		Came:       lipgloss.Color("#1a2b20"),
+		Gone:       lipgloss.Color("#361d27"),
+		Waits:      lipgloss.Color("#231d36"),
 		Hover:      lipgloss.Color("#4a5070"),
 		HoverRow:   lipgloss.Color("#232636"),
 		Open:       lipgloss.Color("#1c2f45"),
@@ -107,6 +113,9 @@ func Light() Theme {
 		Bar:        lipgloss.Color("#eceef5"),
 		Button:     lipgloss.Color("#dcdfeb"),
 		KeyCap:     lipgloss.Color("#cbd0e1"),
+		Came:       lipgloss.Color("#dff3dc"),
+		Gone:       lipgloss.Color("#fbe0e5"),
+		Waits:      lipgloss.Color("#efe7fc"),
 		Hover:      lipgloss.Color("#b9c0da"),
 		HoverRow:   lipgloss.Color("#e6e9f3"),
 		Open:       lipgloss.Color("#d6e6fa"),
@@ -160,6 +169,7 @@ func named(t Theme) []struct {
 		{"muted", t.Muted}, {"text", t.Text}, {"accent", t.Accent}, {"selected", t.Selected},
 		{"highlight", t.Highlight}, {"running", t.Running}, {"needs_you", t.NeedsYou}, {"working", t.Working},
 		{"done", t.Done}, {"look", t.Look}, {"red", t.Red},
+		{"button", t.Button}, {"key_cap", t.KeyCap}, {"hover", t.Hover}, {"hover_row", t.HoverRow},
 	}
 }
 

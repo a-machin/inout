@@ -281,6 +281,12 @@ func (f *activityFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		}
 		return nil
 	}
+	if r := m.slotRect(f); f.tracked(r.H) && e.Y == r.H-2 {
+		if to := f.trackAt(e.X, r.W); to >= 0 {
+			f.pick = to
+		}
+		return nil
+	}
 	i := f.top + e.Y - 2
 	if e.Y >= 2 && e.Y < m.slotRect(f).H-1 && i < len(f.matches) {
 		if f.filter != nil {
@@ -346,7 +352,7 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 		return boxed("", w, h)
 	}
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	accent := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true)
+	accent := lipgloss.NewStyle().Foreground(m.theme.Focus).Bold(true)
 	page := max(0, h-3)
 	n := len(f.matches)
 	right := fmt.Sprintf("%d / %d", min(n, f.pick+1), n)
@@ -383,6 +389,9 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 		f.scroll = min(f.scroll, max(0, len(lines)-page))
 		body = append(body, lines[f.scroll:min(len(lines), f.scroll+page)]...)
 	default:
+		if f.tracked(h) {
+			page--
+		}
 		f.top = max(0, min(max(f.top, f.pick-page+1), f.pick, max(0, n-page)))
 		for i := f.top; i < min(f.top+page, n); i++ {
 			r := f.matches[i]
@@ -409,6 +418,49 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 				body = append(body, "  "+muted.Render(stamp)+"  "+accent.Render(label)+"  "+summary)
 			}
 		}
+		if f.tracked(h) {
+			for len(body) < page+1 {
+				body = append(body, "")
+			}
+			body = append(body, f.track(m, w))
+		}
 	}
 	return m.frameBox(f.title, right, w, h, strings.Join(body, "\n"), true)
+}
+
+// The timeline's last row is a track of everything on it, first to last, with
+// a mark at the one picked: a click on the track goes to what's there, and on
+// the arrow at either end one step that way.
+
+// tracked reports whether the list, h rows tall with its frame, has the track.
+func (f *activityFloat) tracked(h int) bool {
+	return !f.busy && !f.detail && len(f.matches) > 1 && h >= 8
+}
+
+// trackLen is how many cells the track has in a float w wide: the frame, a
+// space, an arrow and another space are at each end.
+func trackLen(w int) int { return max(w-8, 1) }
+
+// trackAt is the event a click at column x of the track's row goes to, -1 for
+// none.
+func (f *activityFloat) trackAt(x, w int) int {
+	last, cells := len(f.matches)-1, trackLen(w)
+	switch at := x - 4; {
+	case at == -2:
+		return max(f.pick-1, 0)
+	case at == cells+1:
+		return min(f.pick+1, last)
+	case at < 0 || at >= cells:
+		return -1
+	default:
+		return (at*last + max(cells-1, 1)/2) / max(cells-1, 1)
+	}
+}
+
+func (f *activityFloat) track(m *Model, w int) string {
+	cells := trackLen(w)
+	last := len(f.matches) - 1
+	at := (f.pick*(cells-1) + last/2) / last // the nearest, as trackAt has it
+	blue, line := lipgloss.NewStyle().Foreground(m.theme.Focus), lipgloss.NewStyle().Foreground(m.theme.Border)
+	return " " + blue.Render("←") + " " + blue.Render(strings.Repeat("━", at)+"●") + line.Render(strings.Repeat("─", cells-1-at)) + " " + blue.Render("→")
 }

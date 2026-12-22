@@ -254,10 +254,14 @@ func (m *Model) hoverLit() {
 				if x > s.X && x < s.X+s.W-1 && y > s.Y && y < s.Y+s.H-1 {
 					continue
 				}
-				if c.Style.Fg != nil && colourIs(c.Style.Fg, m.theme.Border) {
+				switch {
+				case c.Style.Fg == nil:
+				case colourIs(c.Style.Fg, m.theme.Border):
 					lit.Style.Fg = m.theme.Muted
+				case colourIs(c.Style.Fg, m.theme.Focus): // the chosen one
+					lit.Style.Fg = m.theme.Text
 				}
-			case c.Style.Bg == nil || colourIs(c.Style.Bg, m.theme.Bar) || colourIs(c.Style.Bg, m.theme.Background) || colourIs(c.Style.Bg, m.theme.Raised):
+			case c.Style.Bg == nil || colourIs(c.Style.Bg, m.theme.Bar) || colourIs(c.Style.Bg, m.theme.Background) || colourIs(c.Style.Bg, m.theme.Raised) || colourIs(c.Style.Bg, m.theme.Surface):
 				lit.Style.Bg = m.theme.HoverRow
 			default:
 				lit.Style.Bg = m.theme.Hover

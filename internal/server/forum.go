@@ -283,6 +283,9 @@ func (s *Server) claimStart(tab string) bool {
 // (a permission prompt's "2", say) and leaves nothing unsent.
 func (s *Server) keyTyped(tab string, k uv.Key) {
 	mod := k.Mod &^ (uv.ModCapsLock | uv.ModNumLock)
+	if k.Code == 'g' && mod == uv.ModCtrl {
+		s.ownEditorKey(tab)
+	}
 	switch {
 	case k.Code == uv.KeyEnter && mod == 0, k.Code == 'c' && mod == uv.ModCtrl:
 		s.drafting(tab, false)

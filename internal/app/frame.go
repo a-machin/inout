@@ -22,7 +22,7 @@ const termFocusNote = "keys go to the program"
 func (m *Model) frame() string {
 	t := m.mainSplit().Term
 	w, h := t.W-2, t.H-2
-	e := m.theme.Edge
+	e := m.edges(m.frameColour() != m.theme.Border)
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
 	title, mark, right := m.frameEdge(w)
 	if mark != "" {
@@ -46,7 +46,7 @@ func (m *Model) frame() string {
 func (m *Model) frameEdge(w int) (title, mark, right string) {
 	const least = 4 // of the title
 	whole := m.frameTitle()
-	if m.shell.focus == BlockTerminal && m.shell.float == nil {
+	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.dockLit() {
 		title, mark = m.sideTitle(whole, w-2)
 		return title, mark, termFocusNote
 	}
@@ -140,10 +140,7 @@ func (m *Model) frameTitle() string {
 // otherwise, as for every other block: only the block the keys go to is lit.
 // The repo's colour here made a session look as if it still had them.
 func (m *Model) frameColour() color.Color {
-	if m.dockKeys() {
-		return m.theme.Look // purple: the keys are in the strip
-	}
-	if m.shell.focus == BlockTerminal {
+	if m.shell.focus == BlockTerminal && !m.dockLit() {
 		return m.theme.Focus
 	}
 	return m.theme.Border
@@ -155,8 +152,17 @@ func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
 	if tab.Colour == "" {
 		return m.theme.Muted
 	}
-	return lipgloss.Color(tab.Colour)
+	return quieter(lipgloss.Color(tab.Colour), m.theme.Muted)
 }
 
 // crumbSep is between the project and the session in the terminal's title.
 const crumbSep = " › "
+
+// quieter is c part of the way to muted, for a repo's colour: enough of it
+// stays to tell one from another without it being the first thing A sees.
+func quieter(c, muted color.Color) color.Color {
+	r, g, b, _ := c.RGBA()
+	mr, mg, mb, _ := muted.RGBA()
+	mix := func(a, b uint32) uint8 { return uint8((a>>8*3 + b>>8*2) / 5) }
+	return color.RGBA{R: mix(r, mr), G: mix(g, mg), B: mix(b, mb), A: 255}
+}

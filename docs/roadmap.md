@@ -34,12 +34,9 @@ Built since, and not in any stage below:
 - A main agent for each repo, with its own memory, and standing projects that never archive.
 - Weekly suggestions for the instruction files (prefix then `I`).
 - Going back to the last project (prefix then `shift+tab`).
+- Improving a prompt while you write it: a rough draft rewritten into a full brief (prefix then `W`).
 - Finding a session from the palette by what was said in it, open or closed, with `alt+t` for open tabs and `alt+s` for closed sessions.
 - Typing goes only where Ash is looking: keys typed as the window changes under them are held, not sent to the wrong program.
-
-Being built now, on branches not in main yet:
-
-- `improve-prompt`: rewriting a draft prompt into a full brief (prefix then `W`).
 
 Still to do:
 
@@ -50,7 +47,6 @@ Still to do:
 - A session's role and its whole running command. The tab popup had them, and the columns that replaced it don't.
 - An Ask offering a closed session to go to. It can take you to an open tab.
 - An InOut skill for Claude in place of the floatterm one.
-- From the home screen: recent sessions to resume, and the most used keys.
 - From the floatterm: the tab bar along the top of the window, and a size setting for the floats.
 
 ## Stage 1: A terminal worth living in
@@ -150,7 +146,7 @@ Second version, with the decisions plugin (A, 4 December, d40). Built, apart fro
 
 After that:
 
-- *(new)* Being built on `improve-prompt`. Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
+- *(new, done on 23 December, spec `docs/superpowers/specs/2026-12-23-improve-prompt-design.md`)* Improve a prompt while you write it: InOut rewrites your draft into a full brief, shown beside yours with the changes marked, and Enter takes it (A, 4 December: rewrite rather than point out gaps).
 - *(new)* "Catch me up". Built for every session at once rather than one: the prefix then `y` opens a full page of what's waiting for you, what has finished since you looked and what's in progress. For one session, `space` peeks it.
 
 ## Stage 3: Finding your way around
@@ -228,4 +224,4 @@ The switch over:
 ## After switching over
 
 - *(new)* Not started. Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
-- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Still to do from the home screen: recent sessions to resume, and the most used keys. (Asks have their own list, the prefix then `A`.)
+- The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in Asks are along the bottom of the Overview, done on 23 December. The most used keys were left out.

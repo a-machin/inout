@@ -364,6 +364,12 @@ func (m *Model) choosePluginRow(i int, key string, stay bool) {
 	if i < 0 || i >= len(rows) {
 		return
 	}
+	if l.id == asksList && key == "enter" {
+		on := m.listTab()
+		m.closePluginList()
+		m.pickAsk(rows[i].ID, on)
+		return
+	}
 	if !stay {
 		m.closePluginList()
 	}
@@ -409,7 +415,7 @@ func (m *Model) pluginListBox() (box string, x, y int) {
 		r := all[i]
 		bg := base
 		if i == l.sel {
-			bg = lipgloss.NewStyle().Background(t.Highlight)
+			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
 		st := bg.Foreground(t.Text)
 		if r.Style != "" {

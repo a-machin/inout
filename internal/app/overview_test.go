@@ -59,7 +59,7 @@ func TestOverviewShowsEverySession(t *testing.T) {
 		t.Fatalf("order %v", got)
 	}
 	out := h.plain()
-	for _, want := range []string{"Global › Overview", "Plugins · session 0", "Top level · session 2", "needs you", "Push to main?", "feat/x4", "[All]"} {
+	for _, want := range []string{"Global › Overview", "Plugins · session 0", "Top level · session 2", "needs you", "Push to main?", "feat/x4", " All 6 "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q:\n%s", want, out)
 		}

@@ -322,7 +322,7 @@ func (m *Model) pinsBox() (box string, x, y int) {
 		r := all[i]
 		bg := base
 		if i == l.sel {
-			bg = lipgloss.NewStyle().Background(t.Highlight)
+			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
 		st := bg.Foreground(t.Text)
 		var row string
@@ -332,7 +332,7 @@ func (m *Model) pinsBox() (box string, x, y int) {
 			if n > 1 {
 				lines = strconv.Itoa(n) + " lines"
 			}
-			row = bg.Foreground(t.Accent).Render("Pin what you just copied (" + lines + ")")
+			row = bg.Foreground(t.Focus).Render("Pin what you just copied (" + lines + ")")
 		} else {
 			when := m.noteWhen(r.pin.At)
 			row = bg.Foreground(t.Muted).Render(when+strings.Repeat(" ", max(whenW-ansi.StringWidth(when), 0))+"  ") +

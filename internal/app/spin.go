@@ -30,6 +30,9 @@ func (m *Model) spinning() bool {
 	if !m.motionOn() {
 		return false
 	}
+	if f := m.improveUp(); f != nil && f.busy() {
+		return true
+	}
 	page, up := m.pageShowing()
 	if !m.shellLayout().Columns() && !(up && page == lrOverview) {
 		return false

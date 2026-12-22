@@ -157,3 +157,60 @@ func TestReopenAHarnessConversation(t *testing.T) {
 		t.Fatalf("opened %+v", r)
 	}
 }
+
+func TestRecentSessions(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	closed := func(id, session string, at int64, change func(*store.TabRecord)) {
+		r := store.TabRecord{ID: id, Name: id, Renamed: true, Kind: "claude", Cwd: dir, ClaudeSession: session, ProjectID: "p1"}
+		change(&r)
+		ts.record.Closed(store.TabEntry{At: at, Record: r})
+	}
+	as := func(*store.TabRecord) {}
+	now := time.Now().UnixMilli()
+	closed("old", "s1", now-5000, as)
+	closed("new", "s2", now-1000, as)
+	closed("ask", "s3", now-900, func(r *store.TabRecord) { r.OpenedBy = &store.Opener{Plugin: "notes"} })
+	closed("harness", "s4", now-800, func(r *store.TabRecord) { r.Role = roles.Harness })
+	closed("shell", "", now-700, func(r *store.TabRecord) { r.Kind = "shell" })
+	open := mustNew(t, ts, "claude", dir, "Open one")
+	closed("again", ts.Get(open).Record.ClaudeSession, now-600, as)
+
+	names := func() []string { return foundNames(protocol.Message{Found: srv.findSessions("", "recent")}) }
+	if got := names(); !slices.Equal(got, []string{"new", "old"}) {
+		t.Fatalf("recent: %v", got)
+	}
+	if f := srv.findSessions("", "recent")[0]; f.Closed != "new" || f.Session != "s2" || f.ProjectID != "p1" || f.At != now-1000 || f.Tab != "" {
+		t.Errorf("%+v", f)
+	}
+	// One A ended with /exit closed in no conversation. An older one the tab
+	// had left with /clear isn't listed.
+	saw := func(session string) store.TabRecord {
+		return store.TabRecord{ID: "exited", Name: "exited", Renamed: true, Kind: "claude", Cwd: dir, ClaudeSession: session}
+	}
+	ts.record.Saw([]store.TabRecord{saw("e1")})
+	ts.record.Saw([]store.TabRecord{saw("e2")})
+	time.Sleep(2 * time.Millisecond)
+	ts.record.Closed(store.TabEntry{At: now - 500, Record: store.TabRecord{ID: "exited", Name: "zsh", Kind: "shell", Cwd: dir}})
+	if got := srv.findSessions("", "recent"); len(got) != 3 || got[0].Name != "exited" || got[0].Session != "e2" || got[0].Closed != "" || got[0].At != now-500 {
+		t.Errorf("after /exit: %+v", got)
+	}
+	// Those that closed together keep one order: the bar's.
+	for i := range 4 {
+		closed(fmt.Sprintf("j%d", i), fmt.Sprintf("u%d", i), now-400, func(r *store.TabRecord) { r.Order = 9 - i })
+	}
+	for range 5 {
+		if got := names()[:4]; !slices.Equal(got, []string{"j3", "j2", "j1", "j0"}) {
+			t.Fatalf("closed together: %v", got)
+		}
+	}
+	for i := range recentMax + 3 {
+		closed(fmt.Sprintf("m%d", i), fmt.Sprintf("t%d", i), now+int64(i), as)
+	}
+	if got := names(); len(got) != recentMax || got[0] != fmt.Sprintf("m%d", recentMax+2) {
+		t.Errorf("the newest %d: %v", recentMax, got)
+	}
+}

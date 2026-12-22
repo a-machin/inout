@@ -17,22 +17,27 @@ It wakes, with `claude --resume` as its role again, when:
 
 ## What never sleeps
 
+Nothing sleeps unless Claude's own input box is the lowest thing on its screen with nothing in it, looked at just before its Claude is ended. That is what says nothing is half typed: InOut's own note of what was typed can be wrong, as when Claude starts a turn itself or Enter only adds a line. A Claude version that draws the box another way means nothing sleeps until InOut knows it. As well as that, these never do:
+
 - a session that's working, waiting on you, blocked on a decision, or flagged and not prompted since, whether or not you've seen the flag
 - one a window shows, or with something half typed in it
 - one with a menu or question of Claude's own on screen, such as `/model` or how to resume
 - the harness and every project's main agent, as cards and posts go to them
 - one with a float open
 - one with a process under it that it started itself (more than a minute after its Claude started, `inout`'s own aside)
-- one whose transcript shows it ever set a timer or a watch (`ScheduleWakeup`, `CronCreate`, `Monitor`, a `watch` tool), as those end with the process
+- one whose transcript shows it ever set a timer or a watch (`ScheduleWakeup`, `CronCreate`, `Monitor`, a `watch` tool), or a subagent's does, as those end with the process
 - one whose Claude has moved to another conversation (`/clear`, `/resume`), as what it left running or scheduled in the one before isn't in its transcript
 - one whose conversation isn't on disk, or whose Claude was started by hand in a shell
 
-A session resumed after a restart and not used since has no state from its hooks. It counts as idle from when the server last saw its screen change.
+A session resumed after a restart and not used since has no state from its hooks. It counts as idle from when its screen last changed, which is saved with the tab, so restarting InOut doesn't start the count again.
 
 ## Part way through
 
 - **InOut stops while a session is going to sleep.** The tab is marked before its Claude is told to end, and the next server starts it again, awake. A reload cut short the same way comes back too.
-- **A post comes while its Claude is ending.** Nothing is typed into it. Once it's asleep the post wakes it.
+- **A post or a plugin's text comes while its Claude is ending.** Nothing is given to that Claude. Once it's asleep, what came wakes it.
+- **You close the tab while it's going to sleep.** It stays closed, even if InOut stops meanwhile.
+- **The server dies part way.** The next one finds the waiting program with no word that the tab is asleep, and starts its Claude again.
+- **A waking Claude isn't ready yet.** Nothing is typed until its empty input box is on screen, however long that takes.
 - **InOut stops while a session is waking.** That it's waking is saved with the tab, so the next server types the post once its Claude is up.
 
 ## What it costs
