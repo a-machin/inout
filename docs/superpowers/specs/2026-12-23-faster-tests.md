@@ -12,12 +12,12 @@ A full run of internal/server with -race took about 44 minutes on a busy Mac, us
 
 ## Several workers
 
-`testprocs.Run.Tests` runs a whole package over three copies of its own test binary, each given a few tests at a time and with its own folder. internal/server, internal/cli, internal/improve/repo and internal/improve/run use it. A run narrowed with `-run` isn't split. `INOUT_TEST_WORKERS=1` turns it off.
+`testprocs.Run.Tests` runs a whole package over three copies of its own test binary, each given a few tests at a time and with its own folder. internal/server, internal/cli, internal/improve/repo and internal/improve/run use it. A run narrowed with `-run` isn't split. Each few tests get what is left of the run's time limit, so a test that hangs is still named. `INOUT_TEST_WORKERS=1` turns it off.
 
 Workers rather than `t.Parallel`, because the tests set environment variables and package variables, which one process can't do for two tests at once.
 
 ## Cleaning up
 
-`testprocs.Guard`, first in TestMain, makes the run a folder under /tmp and starts a second process that waits for the run to end, however it ends. It then stops every program whose own path is in that folder, and whatever those started, and removes the folder. It never goes by a program's arguments, so other InOuts' holders are left alone.
+`testprocs.Guard`, first in TestMain, makes the run a folder under /tmp and starts a second process that waits for the run to end, however it ends. It then stops every program that was started by a path in that folder, and whatever those started, and removes the folder. It never goes by a program's arguments, so other InOuts' holders are left alone.
 
-A `go build` going on when a run is killed isn't stopped. It ends by itself.
+A `go build` going on when a run is killed isn't stopped. It ends by itself, but can leave a folder of its own behind. The same goes for a program a test starts directly from outside the folder, such as `sleep`.
