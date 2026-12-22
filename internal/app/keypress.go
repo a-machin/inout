@@ -33,6 +33,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if !m.opensAnew(k) && m.typingStopped(msg) {
 		return nil
 	}
+	if m.secondEnter(k) {
+		return nil
+	}
 	m.notice = ""
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
@@ -437,6 +440,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.fixedKey("board")
 	case keys.Timeline, keys.Changes:
 		return m.openActivity(a)
+	case keys.ImprovePrompt:
+		return m.openImprove()
 	case keys.Help:
 		return m.openHelp()
 	case keys.Search:

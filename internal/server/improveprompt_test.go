@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/term"
@@ -305,5 +306,56 @@ func TestShellBox(t *testing.T) {
 		if got := shellBox(rows); got != c.want {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+}
+
+// InOut's stand-in for the editor dying, at any point, leaves the draft: the
+// box only takes the file of an editor that ended well.
+func TestDraftSurvivesTheEditorCrashing(t *testing.T) {
+	shorten(t, &draftOpens, 3*time.Second)
+	shorten(t, &draftSaves, time.Second)
+	b := boxed(t, "my draft", "x")
+	script := filepath.Join(filepath.Dir(b.dir), "editor", "ed")
+	real, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"before it asks":      "#!/bin/sh\nkill -9 $$\n",
+		"once it has written": "#!/bin/sh\n'" + os.Getenv("INOUT_BIN") + "' edit-draft \"$@\"\nkill -9 $$\n",
+		"part-way through":    "#!/bin/sh\nprintf 'half a br' > \"$1\"\nkill -9 $$\n",
+	} {
+		if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		before := b.get("edits")
+		b.improve(name, protocol.Improve{Do: protocol.ImproveTake, Draft: "my draft", Brief: "the brief"})
+		b.answer(name)
+		eventually(t, 10*time.Second, "the editor to end", func() bool { return b.get("edits") != before })
+		if got := b.get("box"); got != "my draft" {
+			t.Errorf("%s: the box has %q", name, got)
+		}
+	}
+	// And it works again after.
+	os.WriteFile(script, real, 0o700)
+	b.improve("again", protocol.Improve{Do: protocol.ImproveTake, Draft: "my draft", Brief: "the brief"})
+	if a := b.answer("again"); a.State != protocol.ImproveTaken || b.get("box") != "the brief" {
+		t.Fatalf("again: %+v, the box has %q", a, b.get("box"))
+	}
+}
+
+// The server going between pressing the key and the editor asking it: A's own
+// editor opens on the draft, as with no InOut, and the draft is untouched.
+func TestDraftSurvivesTheServerGoing(t *testing.T) {
+	b := boxed(t, "my draft", "x")
+	b.put("late", "")
+	b.improve("i1", protocol.Improve{Do: protocol.ImproveTake, Draft: "my draft", Brief: "the brief"})
+	time.Sleep(300 * time.Millisecond)
+	b.send(protocol.Message{Type: protocol.TypeRestart})
+	eventually(t, 10*time.Second, "the server to stop", func() bool { return !answers(paths.Socket()) })
+	b.put("go", "")
+	eventually(t, 20*time.Second, "the editor to close", func() bool { return b.get("edits") == "x\n" })
+	if b.get("box") != "my draft" || !strings.Contains(b.get("opened"), "claude-prompt") {
+		t.Fatalf("the box has %q, A's editor %q", b.get("box"), b.get("opened"))
 	}
 }

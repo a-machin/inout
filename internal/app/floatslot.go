@@ -232,7 +232,7 @@ func (m *Model) staysUp() bool {
 	switch m.shell.float.(type) {
 	case nil:
 		return false
-	case paletteFloat, helpFloat:
+	case paletteFloat, helpFloat, *improveFloat: // reading a brief isn't typing
 		return true
 	}
 	return m.midTyping() || m.midLine() && !m.inputShow // which is A going elsewhere
