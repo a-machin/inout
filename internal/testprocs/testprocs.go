@@ -1,13 +1,15 @@
-// Package testprocs finds and stops the processes a test started. It reads
-// the process list with ps, not pgrep: pgrep asks a system service (sysmond)
-// that isn't always there, and a test must not depend on one.
+// Package testprocs finds and stops the processes a test started. It asks the
+// kernel, not ps or pgrep: ps takes half a second on a Mac with a lot
+// running, several times in a test, and pgrep asks a system service
+// (sysmond) that isn't always there.
 package testprocs
 
 import (
-	"os/exec"
-	"strconv"
+	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/AaronMachin/inout/internal/proc"
 )
 
 // Proc is one running process.
@@ -16,29 +18,16 @@ type Proc struct {
 	Command   string // the full command line
 }
 
-// List is every process running now. It is empty if ps fails.
+// List is every process of this user's running now, by pid. It is empty if
+// the kernel can't be asked.
 func List() []Proc {
-	out, err := exec.Command("ps", "-axo", "pid=,ppid=,command=").Output()
-	if err != nil {
-		return nil
-	}
 	var procs []Proc
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 3 {
-			continue
+	for pid, ppid := range parents() {
+		if args := proc.Args(pid); len(args) > 0 { // none for one that has exited
+			procs = append(procs, Proc{PID: pid, PPID: ppid, Command: strings.Join(args, " ")})
 		}
-		pid, err1 := strconv.Atoi(f[0])
-		ppid, err2 := strconv.Atoi(f[1])
-		if err1 != nil || err2 != nil {
-			continue
-		}
-		// Keep the command's own spacing: it starts after the two numbers.
-		rest := strings.TrimSpace(line)
-		rest = strings.TrimSpace(rest[len(f[0]):])
-		rest = strings.TrimSpace(rest[len(f[1]):])
-		procs = append(procs, Proc{PID: pid, PPID: ppid, Command: rest})
 	}
+	slices.SortFunc(procs, func(a, b Proc) int { return a.PID - b.PID })
 	return procs
 }
 

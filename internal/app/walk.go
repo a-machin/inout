@@ -9,6 +9,8 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/keys"
 )
 
 // stop reports whether next and previous stop at row r: one that opens
@@ -119,9 +121,12 @@ func (m *Model) walk(delta int) tea.Cmd {
 	b.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return idOf(r) == idOf(stops[next]) }))
 	b.wheeled = false
 	var cmd tea.Cmd
-	if stops[next].global() {
-		cmd = m.openPage(stops[next].Kind)
-	} else {
+	switch r := stops[next]; {
+	case r.global():
+		cmd = m.openPage(r.Kind)
+	case r.Kind == lrChanges:
+		cmd = m.openActivity(keys.Changes)
+	default:
 		cmd = b.land(m, rows)
 	}
 	if m.shell.scope == ScopeEverything {

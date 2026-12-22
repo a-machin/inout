@@ -26,11 +26,13 @@ import (
 const (
 	// splitFrom is the narrowest page that shows a patch in two columns.
 	splitFrom = 90
-	// gitWait is how long git may take over a checkout's status.
-	gitWait = 2 * time.Second
 	// maxUnrecorded is the most lines of git's status listed.
 	maxUnrecorded = 200
 )
+
+// gitWait is how long git may take over a checkout's status. The page shows
+// nothing until then, so it's short. Tests give it longer.
+var gitWait = 2 * time.Second
 
 // changeEntry is one recorded edit.
 type changeEntry struct {
@@ -88,6 +90,16 @@ func (msg changesLoaded) apply() {
 func (m *Model) openChanges(project string) tea.Cmd {
 	f := &changesFloat{project: project}
 	return tea.Batch(m.OpenFloat(f), f.load(m))
+}
+
+// goToChanges goes to project and shows its Changes page, so column 2 marks
+// that project's row. A already there stays on the session they're on.
+func (m *Model) goToChanges(project string) tea.Cmd {
+	var cmd tea.Cmd
+	if project != m.viewed() || m.shell.scope != ScopeProject {
+		cmd = m.SelectProject(project)
+	}
+	return tea.Batch(cmd, m.openChanges(project))
 }
 
 // state is what the page keeps for its project.

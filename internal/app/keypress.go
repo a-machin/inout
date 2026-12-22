@@ -90,6 +90,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
 		if !ok {
+			if k != "esc" { // esc is how you let go of the prefix
+				m.notice = "Prefix then " + k + " does nothing"
+			}
 			return nil
 		}
 		if a == keys.SendToTab {
@@ -121,12 +124,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
 		} else if k == m.keymap.Prefix() {
-			// The prefix and the palette are the window's here too.
 			return m.startPrefix()
-		} else if ok && (a == keys.Palette || a == keys.Help) {
-			return m.do(a)
 		} else if ok && a == keys.GoToNeedsYou {
 			m.dockLeave()
+			return m.do(a)
+		} else if ok && !m.keymap.IsPlugin(a) && a != keys.FocusDown && a != keys.CopyMode && a != keys.CloseTab {
+			// InOut's own keys work here as they do in a session. What moves
+			// away leaves the strip, and a float closes back to it. Nothing is
+			// below it, copying is for the chat, and a key set to close the
+			// tab may be one that edits the answer.
+			if a == keys.NextTab || a == keys.PrevTab {
+				m.dockLeave() // with one session they land on it again
+			}
 			return m.do(a)
 		} else if ok && m.keymap.IsPlugin(a) && m.pluginKeyHolds(m.contextTab(), string(a), k) {
 			// The strip keeps the keys, so what this opens closes back
@@ -319,6 +328,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		// The window numbers as column 2 does: sessions only (barorder.Rows).
 		if rows := barorder.Rows(m.allTabs, m.projects, m.viewed()); n <= len(rows) {
 			m.goToTab(rows[n-1].Tab)
+			m.Focus(BlockTerminal) // from a list too: what's typed next is for the session
+			m.dockLeave()
 		}
 		return nil
 	}
@@ -360,7 +371,11 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.ProjectPicker:
 		m.openProjectPicker()
 	case keys.LastProject:
-		return m.lastProject()
+		cmd := m.lastProject()
+		if m.notice != noLastProject {
+			m.Focus(BlockTerminal) // as the previous session does
+		}
+		return cmd
 	case keys.MoveTab:
 		return m.moveSession()
 	case keys.CloseTab:

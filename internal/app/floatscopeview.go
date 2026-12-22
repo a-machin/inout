@@ -58,16 +58,16 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		}
 		switch {
 		case t.Count != nil:
-			r.Title = countTitle(t.Title, t.Count(m))
+			r.Count = t.Count(m)
 		case t.plugin != "":
-			n := waitingCount(t.Mark, m.PluginTopbar(t.plugin))
-			r.Title, r.Waiting = countTitle(t.Title, n), r.Waiting || n > 0
+			r.Count = waitingCount(t.Mark, m.PluginTopbar(t.plugin))
+			r.Waiting = r.Waiting || r.Count > 0
 		}
 		rows = append(rows, r)
 	}
 	rows = append(rows, floatRow{}, floatRow{Title: "SHELLS"})
 	for i, t := range shellTabs(m, f.scope, f.project) {
-		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name}
+		r := floatRow{Key: t.ID, N: len(f.tabs(m)) + i + 1, Mark: "⌗", Title: t.Name + ranBefore(t)}
 		if t.Pin != "" {
 			r.Mark = "📌"
 		} else if isOldNotes(t) {

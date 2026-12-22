@@ -29,10 +29,8 @@ func build(dir, ver string) (string, error) {
 	if built[bin] {
 		return bin, nil
 	}
-	ld := "-X github.com/AaronMachin/inout/internal/version.Version=" + ver
-	out, err := exec.Command("go", "build", "-ldflags", ld, "-o", bin, "github.com/AaronMachin/inout/cmd/inout").CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("build: %v\n%s", err, out)
+	if err := testprocs.BuildInout(bin, ver); err != nil {
+		return "", err
 	}
 	built[bin] = true
 	return bin, nil
@@ -45,18 +43,14 @@ var binDir string
 
 // TestMain builds inout once, for INOUT_BIN, unless INOUT_BIN is already set.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "iobin")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	run := testprocs.Guard()
+	dir := run.Dir
 	binDir = dir
 	if os.Getenv("INOUT_BIN") == "" {
 		bin, err := build(dir, "dev")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			os.RemoveAll(dir)
-			os.Exit(1)
+			run.Exit(1)
 		}
 		os.Setenv("INOUT_BIN", bin)
 	}
@@ -64,20 +58,17 @@ func TestMain(m *testing.M) {
 	quiet, err := testprocs.QuietClaude(filepath.Join(dir, "quietclaude"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.RemoveAll(dir)
-		os.Exit(1)
+		run.Exit(1)
 	}
 	os.Setenv("PATH", quiet+":"+os.Getenv("PATH"))
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	run.Exit(m.Run())
 }
 
 // setup gives the test its own short config and state folder and, when the
 // test ends, shuts down whatever server is left and kills its holders.
 func setup(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "io")
+	dir, err := os.MkdirTemp(binDir, "io")
 	if err != nil {
 		t.Fatal(err)
 	}
