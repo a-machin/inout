@@ -77,7 +77,7 @@ const topLevels = 4
 func (m *Model) topButtonsAt(level int) (left, right []topButton) {
 	page, up := m.pageShowing()
 	do := func(a keys.Action) func(*Model) tea.Cmd { return func(m *Model) tea.Cmd { return m.do(a) } }
-	atWork, _, _, _ := m.everythingCounts()
+	atWork := m.overviewCounts()[overviewWorking] // what a click on it shows
 	overview := topButton{name: "overview", mark: "▦", text: "Overview", key: m.rowKey(keys.Overview), press: do(keys.Overview),
 		on: up && page == lrOverview}
 	catchUp := topButton{name: "catchup", mark: "◎", text: "Catch me up", key: m.rowKey(keys.CatchUp), press: do(keys.CatchUp),
@@ -125,7 +125,7 @@ func (m *Model) topButtonsAt(level int) (left, right []topButton) {
 // openWorking opens the overview on the sessions at work, and closes it when
 // that's what shows.
 func (m *Model) openWorking() tea.Cmd {
-	at := slices.Index(overviewFilters[:], "Working")
+	at := overviewWorking
 	if p, ok := m.shell.float.(*overviewPage); ok {
 		if m.overviewFilter == at {
 			return m.CloseFloat()
