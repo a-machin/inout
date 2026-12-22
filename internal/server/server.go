@@ -688,9 +688,10 @@ func (s *Server) registerTabCalls() {
 // tab/goto), or has it show id in its float when that's a float's own shell.
 func (s *Server) goTo(id string) error { return s.goToFor(id, "") }
 
-// goToFor is goTo for the row a window picked in a plugin's list, ask being
-// what list/chosen gave the plugin: that window goes there, whichever was used
-// last, and hears which tab came of it. id "" is none.
+// goToFor is goTo for something A did in a window that waits for its tab, ask
+// being what the plugin was given with it (see askFor): that window goes there,
+// whichever was used last, and hears which tab came of it. id "" is none, which
+// the window puts in its own words.
 func (s *Server) goToFor(id, ask string) error {
 	w, picked := s.pickedIn(ask)
 	if w == nil {
@@ -701,7 +702,7 @@ func (s *Server) goToFor(id, ask string) error {
 	}
 	if id == "" {
 		if picked != "" {
-			w.fail(picked, "That didn't open")
+			w.fail(picked, "")
 		}
 		return nil
 	}
@@ -725,7 +726,7 @@ func (s *Server) goToFor(id, ask string) error {
 	return nil
 }
 
-// pickedIn is the window list/chosen's ask came from, and its own id for it:
+// pickedIn is the window a plugin's ask came from, and its own id for it:
 // nil and "" when that window has gone.
 func (s *Server) pickedIn(ask string) (*client, string) {
 	s.mu.Lock()

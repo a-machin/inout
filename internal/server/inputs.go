@@ -112,23 +112,37 @@ func (s *Server) closeInput(in *pluginInput, except *client) {
 
 // inputAnswered tells in's plugin what A typed, or that they cancelled.
 func (s *Server) inputAnswered(in *pluginInput, text string, cancelled bool) {
-	if err := s.host.Send(in.plugin, "input/answered", map[string]any{
-		"input": in.id, "text": text, "cancelled": cancelled, "tab": in.tab,
-	}); err != nil {
-		log.Printf("server: plugin %s wasn't told input %s was answered: %v", in.plugin, in.id, err)
+	s.inputAnsweredFor(in, text, cancelled, "")
+}
+
+// inputAnsweredFor is inputAnswered with ask, for the plugin to give tab/goto
+// ("" for none), and reports whether the plugin was told.
+func (s *Server) inputAnsweredFor(in *pluginInput, text string, cancelled bool, ask string) bool {
+	params := map[string]any{"input": in.id, "text": text, "cancelled": cancelled, "tab": in.tab}
+	if ask != "" {
+		params["ask"] = ask
 	}
+	if err := s.host.Send(in.plugin, "input/answered", params); err != nil {
+		log.Printf("server: plugin %s wasn't told input %s was answered: %v", in.plugin, in.id, err)
+		return false
+	}
+	return true
 }
 
 // inputAnswer is A's answer to a plugin's input in window c. The first
 // answer wins: the input closes in every other window and its plugin is
 // told. Blank text is cancelled. Any later answer, or one to an input
-// already gone, is ignored.
+// already gone, is ignored, but for telling a window that waits for a tab
+// (m.Ask) that none will come.
 func (c *client) inputAnswer(m protocol.Message) {
 	s := c.srv
 	s.plugMu.Lock()
 	in := s.plugInputs[m.ID]
 	if in == nil {
 		s.plugMu.Unlock()
+		if m.Ask != "" {
+			c.fail(m.Ask, "That box had closed already")
+		}
 		return
 	}
 	delete(s.plugInputs, in.id)
@@ -138,7 +152,13 @@ func (c *client) inputAnswer(m protocol.Message) {
 	if cancelled {
 		text = ""
 	}
-	s.inputAnswered(in, text, cancelled)
+	ask := c.askFor(m.Ask)
+	if cancelled {
+		ask = "" // it's answered here
+	}
+	if told := s.inputAnsweredFor(in, text, cancelled, ask); m.Ask != "" && (!told || cancelled) {
+		c.fail(m.Ask, noAnswer(in.plugin))
+	}
 }
 
 // inputsFor sends window c every input waiting on tab id.
