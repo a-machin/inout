@@ -336,6 +336,12 @@ type Message struct {
 	// SearchFrom, in show, is the tab search was opened from while it
 	// previews another: A goes back to it on leaving search.
 	SearchFrom string `json:"searchFrom,omitempty"`
+	// Asked numbers the moves A makes in a window, from 1 on each connection:
+	// in a show with Input and in project it's that move's own. In tabs, and in
+	// a screen with Focused, it's one more than the last the server had taken
+	// when it said so, so the window can tell one from before its last move. 0
+	// is from a side that doesn't say.
+	Asked int `json:"asked,omitempty"`
 
 	// Tab names the tab the message is about (key, paste, wheel, history,
 	// close, rename, move, screen). In new, it is the tab to open the new

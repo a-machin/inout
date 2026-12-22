@@ -134,7 +134,8 @@ func (m *Model) askProject(id string) {
 	m.pickedAt, m.pickedTwo = m.now(), false
 	m.askSeq++
 	m.pickedID = "project-" + strconv.Itoa(m.askSeq)
-	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id})
+	m.moves++
+	m.send(protocol.Message{Type: protocol.TypeProject, ID: m.pickedID, Project: id, Asked: m.moves})
 }
 
 // pickLate is the project picked having gone unanswered for too long. One with

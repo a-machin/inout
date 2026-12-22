@@ -1044,7 +1044,10 @@ func (s *Server) sendTabsTo(clients []*client) {
 	msg := s.tabsMessage(s.tabs.forWindows())
 	for _, c := range clients {
 		m := msg
-		m.Project = c.projectNow()
+		c.mu.Lock()
+		m.Project, m.Asked = c.project, c.took+1
+		c.listed = m.Asked
+		c.mu.Unlock()
 		c.dropClosedSides(m.Tabs)
 		c.sendTabs(m)
 	}

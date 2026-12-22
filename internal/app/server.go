@@ -60,6 +60,12 @@ func (m *Model) reconnect() tea.Cmd {
 	}
 }
 
+// outOfDate reports whether the server said where the window is, in msg, before
+// it had taken the last move A made here: that move stands.
+func (m *Model) outOfDate(msg protocol.Message) bool {
+	return msg.Asked > 0 && msg.Asked <= m.moves
+}
+
 func (m *Model) fromServer(msg protocol.Message) {
 	if msg.Type != protocol.TypeError && m.scopeArrived(msg.ID, msg.Tab) {
 		return
@@ -73,6 +79,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.send(protocol.Message{Type: protocol.TypeNotifications, ID: notesAsk})
 		}
 		was, on, hints := m.project, m.focused, m.programHints()
+		if m.outOfDate(msg) {
+			msg.Project = m.project // the server sends another once it has taken the move
+		}
 		m.noteMoved(msg.Projects)
 		m.project, m.projects = msg.Project, msg.Projects
 		m.applyTabs(msg.Tabs, was)
@@ -87,6 +96,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			m.screens[msg.Tab] = s
 		}
 		s.apply(msg)
+		if m.outOfDate(msg) {
+			msg.Focused = "" // A has gone somewhere since
+		}
 		if msg.Focused != "" && (m.projectOf(msg.Focused) == m.project || m.projectOf(msg.Focused) != m.showTo) {
 			// The server's word for where the window is comes after any
 			// show's. A tab in the project the show goes to, with the

@@ -113,18 +113,6 @@ func (g *gates) letAllOut(j *joined, want standing) {
 	eventually(j.t, 5*time.Second, fmt.Sprintf("the server to be at %+v", want), func() bool { return j.server() == want })
 }
 
-// letInTo lets messages through to the window until it's in project.
-func (g *gates) letInTo(j *joined, project string) {
-	j.t.Helper()
-	eventually(j.t, 5*time.Second, "the window to be in "+project, func() bool {
-		if j.window().project == project {
-			return true
-		}
-		g.letIn()
-		return false
-	})
-}
-
 // Ash picks the empty project pc, goes straight back to a2 and opens the global
 // float, all before the window hears the server's answer to the pick. Every message is let
 // through by hand, so the order is always the same.
@@ -145,12 +133,13 @@ func TestGoingBackFromAnEmptyProjectAsAFloatOpens(t *testing.T) {
 	g.letAllOut(j, a2) // answered with the list for pa
 	j.ctrl('|')
 	g.letAllOut(j, standing{tab: a2.tab, project: "pa", float: h})
-	g.letInTo(j, "pc")
 	g.openAll()
 
-	w, s := j.agree()
-	if w != a2 || s != a2 {
-		t.Errorf("A went to a2 last, and the window is at %+v, the server at %+v, want both at %+v (float %s)", w, s, a2, h)
+	// The list for pc is from before A went back, so the window passes over it,
+	// and the float opened last stays.
+	want := standing{tab: a2.tab, project: "pa", float: h}
+	if w, s := j.agree(); w != want || s != want {
+		t.Errorf("A went to a2 and opened the float last, and the window is at %+v, the server at %+v, want both at %+v", w, s, want)
 	}
 	if d := j.drawn(); strings.Contains(d, "Nothing open") {
 		t.Error("the window says Nothing open, in a project with a session")

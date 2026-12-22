@@ -86,6 +86,7 @@ const (
 type Model struct {
 	srv          Server
 	gen          int // counts connections, so messages from an old one are ignored
+	moves        int // A's moves on this connection (protocol.Message.Asked)
 	connect      func(context.Context) (Server, error)
 	reconnectFor time.Duration
 	link         linkState
@@ -618,6 +619,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
 		m.showMoved, m.picked = false, false
+		m.moves = 0
 		m.rejoining, m.unlisted = true, true
 		if empty {
 			m.leftTab = m.focused // so the show names no tab: A isn't on it
@@ -788,7 +790,12 @@ func (m *Model) sendShow() {
 	}
 	m.sentCovered, m.sentFrom, m.searchStayed = m.covered(), m.searchFrom(), false
 	m.showMoves()
-	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom})
+	asked := 0
+	if m.inputShow {
+		m.moves++
+		asked = m.moves
+	}
+	m.send(protocol.Message{Type: protocol.TypeShow, Shown: m.sentShown, Focused: m.sentFocused, Input: m.inputShow, Covered: m.sentCovered, SearchFrom: m.sentFrom, Asked: asked})
 	m.inputShow = false
 }
 

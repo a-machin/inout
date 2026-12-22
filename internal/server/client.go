@@ -59,8 +59,11 @@ type client struct {
 	// searchFrom is the tab A goes back to on leaving search, while it
 	// previews another ("" when it doesn't).
 	searchFrom string
-	newFrom    map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
-	shown      bool              // it has said what it shows
+	// took is A's last move it has taken, and listed the Asked of the last list
+	// it was sent (see protocol.Message.Asked).
+	took, listed int
+	newFrom      map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
+	shown        bool              // it has said what it shows
 	// base is the tab the window shows full size, under any
 	// float: the first its last show named, or the one it was moved to.
 	base string
@@ -119,6 +122,7 @@ type view struct {
 	cols, rows int
 	full       bool // the next screen sends every row
 	focus      bool // the next screen says the client's focus moved to it
+	asked      int  // with focus, the Asked it says so with: as it was when the focus moved
 	claim      bool // before the next screen, use the tab: it was moved to without a show
 }
 
@@ -217,8 +221,9 @@ func (c *client) handle(m protocol.Message) bool {
 		c.mu.Lock()
 		c.searchFrom = m.SearchFrom
 		c.mu.Unlock()
-		c.show(m.Shown, m.Focused, m.Covered, m.Input)
+		c.show(m.Shown, m.Focused, m.Covered, m.Input, m.Asked)
 		if m.Input {
+			c.listTaken()
 			c.srv.used(c) // A clicked a tab here
 		}
 	case protocol.TypeKey:
@@ -359,7 +364,11 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.settingsChanged(c)
 	case protocol.TypeProject:
 		c.srv.used(c)
+		c.mu.Lock()
+		c.took = max(c.took, m.Asked)
+		c.mu.Unlock()
 		c.switchProject(m)
+		c.listTaken()
 	case protocol.TypeNext, protocol.TypePrevious:
 		c.srv.used(c)
 		delta := 1
@@ -461,14 +470,15 @@ func (c *client) fail(id, text string) {
 // tab it shows, each sized as it shows it. covered says a page of the
 // window's own is over them, so none counts as shown (see shownInWindow).
 // One that isn't A's own input is ignored while the window is being moved
-// to another tab (see stale).
-func (c *client) show(shown []protocol.ShownTab, focused string, covered, input bool) {
-	c.showIf(nil, shown, focused, covered, input)
+// to another tab (see stale). asked is the number of A's move that it is, 0
+// for none.
+func (c *client) show(shown []protocol.ShownTab, focused string, covered, input bool, asked int) {
+	c.showIf(nil, shown, focused, covered, input, asked)
 }
 
 // showIf is show. With late, the show ignored that this is, it does nothing
 // unless that's still the last one.
-func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focused string, covered, input bool) {
+func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focused string, covered, input bool, asked int) {
 	c.showing.Lock()
 	defer c.showing.Unlock()
 	want := map[string]protocol.ShownTab{}
@@ -482,6 +492,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		c.mu.Unlock()
 		return
 	}
+	c.took = max(c.took, asked)
 	base := ""
 	if len(shown) > 0 {
 		base = shown[0].Tab
@@ -610,7 +621,7 @@ func (c *client) backTo(id string, m *protocol.Message) {
 	on := c.focused == id && c.base == id
 	c.mu.Unlock()
 	if on {
-		c.show(m.Shown, m.Focused, m.Covered, false)
+		c.show(m.Shown, m.Focused, m.Covered, false, 0)
 	}
 }
 
@@ -647,7 +658,7 @@ func (c *client) ignoreLocked(m *protocol.Message) {
 // gone unheard for moveWait: it's still where the window is, which won't say
 // so again. It does nothing once m isn't the last thing said.
 func (c *client) showLate(m *protocol.Message) {
-	c.showIf(m, m.Shown, m.Focused, m.Covered, false)
+	c.showIf(m, m.Shown, m.Focused, m.Covered, false, 0)
 }
 
 // startView starts showing tab id. c.mu must be held.
@@ -924,6 +935,7 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 		n = c.startView(id)
 	}
 	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
+	n.asked = c.took + 1
 	c.focused, c.base = id, id
 	return n
 }
@@ -1250,6 +1262,17 @@ func (c *client) goToNumber(n int) {
 	}
 }
 
+// listTaken sends the window a list now a move of A's is taken, unless one has
+// gone since: it passes over the project of any from before.
+func (c *client) listTaken() {
+	c.mu.Lock()
+	due := c.listed <= c.took
+	c.mu.Unlock()
+	if due {
+		c.srv.sendTabsTo([]*client{c})
+	}
+}
+
 // newProject makes the project A named in m, with a planner as its main
 // agent, and moves the window to that.
 func (c *client) newProject(m protocol.Message) {
@@ -1420,11 +1443,12 @@ func (c *client) runView(v *view) {
 		c.mu.Lock()
 		full, focus := v.full || len(lines) != len(last), v.focus
 		v.full, v.focus = false, false
+		asked := v.asked
 		c.mu.Unlock()
 		m := protocol.Message{Type: protocol.TypeScreen, Tab: v.tab, Rows: len(lines), Full: full,
 			Lines: map[int]string{}, Cursor: &cursor, WantsWheel: wheel, WantsMouse: tv.WantsMouse, History: tv.History, Dropped: tv.Dropped}
 		if focus {
-			m.Focused = v.tab
+			m.Focused, m.Asked = v.tab, asked
 		}
 		for y, l := range lines {
 			if full || l != last[y] {
