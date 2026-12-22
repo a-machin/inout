@@ -372,9 +372,7 @@ func (m *Model) goToWaiting(id string) tea.Cmd {
 		return m.GoToFixed(t.ProjectID, "harness")
 	}
 	m.shell.scope = ScopeProject
-	cmd := m.SelectTab(id)
-	m.Focus(BlockTerminal)
-	return cmd
+	return m.goToAttention(id)
 }
 
 // Mouse goes to what the row clicked is about, as enter does.

@@ -52,7 +52,7 @@ func TestTabHintsAreTheCallersOwn(t *testing.T) {
 		t.Errorf("the tab it named has hints %v", got)
 	}
 
-	if changed, err := ts.SetHints(board, want); changed || err != nil {
+	if changed, err := ts.SetHints(board, want, "", ""); changed || err != nil {
 		t.Errorf("the same hints again: changed %v, %v", changed, err)
 	}
 
@@ -69,7 +69,7 @@ func TestTabHintsAreTheCallersOwn(t *testing.T) {
 	}
 }
 
-// At most eight, each key and label one plain line of at most 20 characters.
+// At most eight, each key and label one plain line of at most 24 characters.
 func TestTabHintsLimits(t *testing.T) {
 	srv, _, ids, _ := callServer(t, "board")
 	board := ids["board"]
@@ -84,8 +84,8 @@ func TestTabHintsLimits(t *testing.T) {
 	}
 	want := []protocol.TabHint{
 		{Key: "a", Label: "add a card", Press: "a"},
-		{Key: strings.Repeat("k", 19) + "…", Label: strings.Repeat("é", 19) + "…"},
-		{Key: "z", Label: "z" + strings.Repeat("\u0301", 79)},
+		{Key: strings.Repeat("k", 23) + "…", Label: strings.Repeat("é", 23) + "…"},
+		{Key: "z", Label: "z" + strings.Repeat("\u0301", 95)},
 	}
 	if got := hintsOf(srv, board); !slices.Equal(got, want) {
 		t.Errorf("hints %q, want %q", got, want)
@@ -120,7 +120,7 @@ func TestTabHintsGoWithTheirProgram(t *testing.T) {
 	hints := func(ts *Tabs, id string) []protocol.TabHint { return ts.Get(id).Record.Hints }
 	set := func(ts *Tabs, id string) {
 		t.Helper()
-		if _, err := ts.SetHints(id, want); err != nil {
+		if _, err := ts.SetHints(id, want, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -179,7 +179,7 @@ func TestTabHintsReload(t *testing.T) {
 	oldHolderBin(t)
 	ts := newTabs(t)
 	id := mustNew(t, ts, "command", dir, "board", "sleep", "60")
-	if _, err := ts.SetHints(id, []protocol.TabHint{addHint}); err != nil {
+	if _, err := ts.SetHints(id, []protocol.TabHint{addHint}, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	fresh := []protocol.TabHint{{Key: "b", Label: "new"}}
@@ -187,7 +187,7 @@ func TestTabHintsReload(t *testing.T) {
 	var during []protocol.TabHint
 	restartLaunched = func(id string) {
 		during = ts.Get(id).Record.Hints
-		ts.SetHints(id, fresh)
+		ts.SetHints(id, fresh, "", "")
 	}
 	if got, err := ts.Reload(id); err != nil || got != Restarted {
 		t.Fatalf("Reload = %q, %v", got, err)
@@ -277,5 +277,31 @@ func TestEscUnusedFromTheForumAndBoard(t *testing.T) {
 		if m := w.next("the esc with nothing to leave", isEsc); m.Tab != v.id {
 			t.Errorf("the window was told of %q, want %q", m.Tab, v.id)
 		}
+	}
+}
+
+// A float's program says where it is and what goes at the far end of its
+// title, as plain lines; windows get both, and they go when it sends none.
+func TestTabHintsCarryTheFloatsTitle(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "board")
+	board := ids["board"]
+	send := func(args map[string]any) {
+		t.Helper()
+		if _, errText := opCall(t, srv, "tab-hints", board, args); errText != "" {
+			t.Fatal(errText)
+		}
+	}
+	title := func() (string, string) {
+		list := srv.tabsMessage(srv.tabs.forWindows()).Tabs
+		i := slices.IndexFunc(list, func(t protocol.TabInfo) bool { return t.ID == board })
+		return list[i].Crumb, list[i].Aside
+	}
+	send(map[string]any{"hints": []protocol.TabHint{addHint}, "crumb": "Global › \x1b[31mDecisions\n› d17", "aside": strings.Repeat("a", 200)})
+	if crumb, aside := title(); crumb != "Global › Decisions › d17" || aside != strings.Repeat("a", 79)+"…" {
+		t.Errorf("crumb %q, aside %q", crumb, aside)
+	}
+	send(map[string]any{"hints": []protocol.TabHint{addHint}})
+	if crumb, aside := title(); crumb != "" || aside != "" {
+		t.Errorf("sent none, it still has %q and %q", crumb, aside)
 	}
 }

@@ -86,6 +86,7 @@ func (b *listBlock) fromStep(m *Model, stops []listRow, at, delta int) (to int, 
 // no row in the list next goes to the first and previous to the last. An open
 // float closes.
 func (m *Model) walk(delta int) tea.Cmd {
+	onChanges := m.onChanges()
 	m.closeFloats()
 	if m.shell.scope == ScopeProject && m.headedFor() != m.project {
 		return nil // column 2 still lists the project A has left
@@ -99,6 +100,9 @@ func (m *Model) walk(delta int) tea.Cmd {
 	rows := b.rows(m)
 	b.sync(m, rows)
 	at := openRow(m, stops)
+	if onChanges {
+		at = slices.IndexFunc(stops, func(r listRow) bool { return r.Kind == lrChanges })
+	}
 	next, ok := b.fromStep(m, stops, at, delta)
 	if !ok {
 		next = b.beside(rows, stops, at, delta)

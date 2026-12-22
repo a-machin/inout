@@ -504,6 +504,8 @@ func (b *listBlock) land(m *Model, rows []listRow) tea.Cmd {
 		return m.showFixed(m.project, "board")
 	case lrNotes:
 		return m.showFixed(m.project, "notes")
+	case lrChanges:
+		return m.openActivity(keys.Changes)
 	case lrSession:
 		return m.SelectTab(r.Tab)
 	}
@@ -579,6 +581,10 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	if rows[i].Kind == lrSession {
+		if b.decisionAt(m, rows[i], len(rows), e.X) {
+			b.put(rows, i)
+			return m.goToDecision(rows[i].Tab)
+		}
 		b.pressed = rows[i].Tab
 	}
 	b.put(rows, i)

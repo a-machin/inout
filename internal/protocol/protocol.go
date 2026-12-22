@@ -233,6 +233,9 @@ const (
 	// no use for the esc A pressed there (the esc-unused call), so the window
 	// may use it, as to close the float the tab is in.
 	TypeEscUnused = "esc-unused"
+	// TypeEscUsed tells a window that the program in tab Tab used the esc A
+	// pressed there, as to leave a text box, so the window leaves its float up.
+	TypeEscUsed = "esc-used"
 	// TypeListRows is the rows of a plugin's list (List, ListRows), sent
 	// to every window when the plugin sets them and to a window that says
 	// hello. No rows means the list is empty (or its plugin has gone).
@@ -392,6 +395,9 @@ type Message struct {
 	Open    bool     `json:"open,omitempty"`
 	// Leave, with TypeDock, is a strip handing the keys back.
 	Leave bool `json:"leave,omitempty"`
+	// Exited, with TypePanel not open, is a panel whose program ended by
+	// itself rather than one closed.
+	Exited bool `json:"exited,omitempty"`
 	// Card, with TypeDock, says Text is the strip's details card, one line
 	// to a row, "" for none.
 	Card bool `json:"card,omitempty"`
@@ -631,6 +637,11 @@ type TabInfo struct {
 	// tab-hints call), for the bottom bar, most useful first. None for a
 	// program that sends none.
 	Hints []TabHint `json:"hints,omitempty"`
+	// Crumb is where that program says it is, drawn as its float's title,
+	// and Aside what goes at the title's far end. A program that sends a
+	// Crumb has the float's title and bottom bar to itself.
+	Crumb string `json:"crumb,omitempty"`
+	Aside string `json:"aside,omitempty"`
 }
 
 // TabHint is a key that works in a tab's program now, and what it does.

@@ -264,7 +264,7 @@ Help lists the keys after the prefix in the menu's groups and words. Plugins' di
 
 Press `ctrl+b` then `Y` for the session timeline. For recent edits across the project's open Claude sessions, press `ctrl+b` then `V` or click Changes below Board. Both views are also in the command palette.
 
-These read-only views use recent entries from local Claude transcripts. Changes shows successful `Edit` calls. Files changed by shell commands, other editors or full-file writes can be missing.
+Changes is a full page above the bottom bar; the timeline is a float. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. These read-only views use recent entries from local Claude transcripts. Changes shows successful `Edit` calls. Files changed by shell commands, other editors or full-file writes can be missing.
 
 Use the arrows or `j` and `k` to move, Enter for details, `/` to filter, `r` to refresh and Esc to go back.
 

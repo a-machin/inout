@@ -1787,7 +1787,9 @@ func TestPanelExit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(paths.PluginData("fake"), "stop"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c.panelMessage("fake", false)
+	if !c.panelMessage("fake", false).Exited {
+		t.Error("the window isn't told the program exited")
+	}
 	c.next("the exit line", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeInfo && m.Text == "Fake's panel exited"
 	})
@@ -3329,5 +3331,35 @@ func TestTabLinksFileHyperlinks(t *testing.T) {
 	got := tabLinksOf(t, srv, a.Record.ID, func(l []tabLink) bool { return len(l) >= 2 && l[len(l)-1].Row == 2 })
 	if len(got) != 2 || got[0].Text != "/tmp/some dir/a.go" || got[0].Kind != "file" || got[1].Text != "https://last.example/b" || got[1].Kind != "web" {
 		t.Fatalf("got %+v, want the file path as file and the web link, no mailto", got)
+	}
+}
+
+// A command of a panel docked below reaches its plugin: the window has the
+// strip open already, and the plugin says what to show in it.
+func TestStripCommandRuns(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake")+`
+[[commands]]
+id = "fake.strip"
+title = "Fake: strip"
+panel = "fake.strip"
+
+[[panels]]
+id = "fake.strip"
+title = "Strip"
+command = ["true"]
+dock = "below"
+perWindow = true
+`)
+	srv, ts := pluginServer(t)
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypeCommand, Name: "fake.strip", Tab: tab.Record.ID})
+	eventually(t, 10*time.Second, "command/run", func() bool { return len(heard(msgs, "command/run")) == 1 })
+	if got := heard(msgs, "command/run")[0]; got["command"] != "fake.strip" || got["tab"] != tab.Record.ID {
+		t.Fatalf("command/run %v", got)
 	}
 }

@@ -212,6 +212,8 @@ type Model struct {
 
 	zoomed      bool                // only the tab and the strip show
 	dock        dockState           // the plugin strip under the open session's terminal
+	jumpAsked   time.Time           // when the person last asked for something (asksForJump)
+	dockExits   []time.Time         // when the strip's program was last started again
 	sentShown   []protocol.ShownTab // what the last show said, so it is only sent again when it changes
 	sentFocused string
 	sentCovered bool // what the last show said of a page covering the tab
@@ -354,6 +356,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.PasteMsg:
 		m.active()
+	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.PasteMsg:
+		m.noJump() // before it is handled, which may ask again
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
@@ -507,6 +513,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.fromServer(msg.msg)
 		m.serverMoved()
+		m.finishDockJump()
 		cmds := []tea.Cmd{m.listen(), m.projectMade(), m.searchCame(msg.msg)}
 		switch msg.msg.Type {
 		case protocol.TypeNote:
@@ -561,7 +568,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pluginPops = nil
 		m.pluginFloats, m.pausedFor = nil, nil // their plugins start afresh, and ask again
 		m.forumAsked = ""
-		m.plugInputs = nil // the server sends them again on the tab
+		m.dock = dockState{} // the new server has no strip: ask for it again
+		m.plugInputs = nil   // the server sends them again on the tab
 		m.screens = map[string]*screen{}
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
@@ -687,6 +695,11 @@ func (m *Model) tabOrigin() (x, y int) {
 // last show said: after a resize or zoom changed the tab area, or the float
 // came or went.
 func (m *Model) syncShow() {
+	// A strip may ask for its rows before the destination screen arrives.
+	// Showing the old tab here would send the server back to it.
+	if f := m.openScope(); f != nil && f.leaving != "" && f.leaving != m.focused {
+		return
+	}
 	m.dock.full = m.dock.in && m.dock.want > m.dockCapacity()
 	if m.w == 0 || m.h == 0 {
 		return

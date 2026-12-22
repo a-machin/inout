@@ -295,7 +295,13 @@ func (s *Server) spaceShown(c *client, id string) {
 		under = ""
 	}
 	of, sp, _ := strings.Cut(r.Space, "/")
-	s.host.EventTo(of, "space/shown", map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID})
+	params := map[string]any{"space": sp, "window": c.name, "tab": under, "projectId": r.ProjectID}
+	c.mu.Lock()
+	if c.asked.space == r.Space && c.asked.arg != "" {
+		params["arg"], c.asked = c.asked.arg, spaceAsk{}
+	}
+	c.mu.Unlock()
+	s.host.EventTo(of, "space/shown", params)
 }
 
 // startedShown is spaceShown again, to each plugin that has started since it
@@ -968,7 +974,7 @@ func (s *Server) panelGone(id, of string) {
 	s.mu.Unlock()
 	line := possessive(s.pluginName(pluginID)) + " panel exited"
 	for _, c := range windows {
-		c.send(protocol.Message{Type: protocol.TypePanel, Name: panelID})
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: panelID, Exited: !onPurpose})
 		if !onPurpose {
 			c.send(protocol.Message{Type: protocol.TypeInfo, Text: line})
 		}
@@ -1140,6 +1146,9 @@ func pluginEnv(m *plugin.Manifest) ([]string, error) {
 		"INOUT_PLUGIN_DIR=" + m.Dir,
 		"INOUT_PLUGIN_DATA=" + data,
 		"INOUT_PLUGIN_API=" + strconv.Itoa(plugin.APILevel),
+		// Where the person's own settings are (vim, say), to be read as
+		// they change.
+		"INOUT_SETTINGS=" + paths.Settings(),
 	}, theme.Env(theme.Default())...), nil
 }
 
@@ -1210,13 +1219,14 @@ func (s *Server) registerPanelMethods() {
 				Window string `json:"window"`
 				Rows   int    `json:"rows"`
 				Focus  bool   `json:"focus"`
+				Tab    string `json:"tab"`
 			}
 			if err := pluginParams(raw, &p); err != nil {
 				return nil, err
 			}
 			for _, c := range s.clientsNow() {
 				if c.name == p.Window {
-					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Focus: p.Focus})
+					c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Rows: max(p.Rows, 0), Leave: leave, Focus: p.Focus, Focused: p.Tab})
 					return nil, nil
 				}
 			}
@@ -1228,13 +1238,14 @@ func (s *Server) registerPanelMethods() {
 			Panel  string `json:"panel"`
 			Window string `json:"window"`
 			Text   string `json:"text"`
+			Tab    string `json:"tab"`
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
 		for _, c := range s.clientsNow() {
 			if c.name == p.Window {
-				c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Card: true, Text: pluginText2(p.Text)})
+				c.send(protocol.Message{Type: protocol.TypeDock, Name: p.Panel, Card: true, Text: pluginText2(p.Text), Focused: p.Tab})
 				return nil, nil
 			}
 		}
@@ -1296,7 +1307,9 @@ func (c *client) command(m protocol.Message) {
 	case !ok:
 		c.fail(m.ID, fmt.Sprintf("no plugin has the command %q", m.Name))
 		return
-	case cmd.Panel != "":
+	// A strip is the window's to show: its command is the plugin's to
+	// answer, as any other.
+	case cmd.Panel != "" && !slices.ContainsFunc(p.Manifest.Panels, func(pn plugin.Panel) bool { return pn.ID == cmd.Panel && dockOf(pn) == "below" }):
 		c.fail(m.ID, fmt.Sprintf("%s shows a panel: send a panel message for %s", m.Name, cmd.Panel))
 		return
 	case cmd.Space != "":

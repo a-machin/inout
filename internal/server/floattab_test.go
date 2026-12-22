@@ -333,3 +333,17 @@ func TestStayFailsForATabThatHasGone(t *testing.T) {
 	}
 	wantOn(t, srv, "after asking", ids["a2"], 80, 24, "sd-616")
 }
+
+// A window showing the tab is told its program used the esc.
+func TestEscUsedIsToldToTheWindow(t *testing.T) {
+	srv, _, ids, on := projectWindow(t)
+	main := ids["main"]
+	on.show(main, 80, 24, main)
+	eventually(t, 5*time.Second, "the window to show it", func() bool {
+		return slices.ContainsFunc(srv.windows(), func(w *client) bool { return w.shows(main) })
+	})
+	if got, errText := opCall(t, srv, "esc-used", main, nil); errText != "" || got != "ok" {
+		t.Fatalf("esc-used: %q %q", got, errText)
+	}
+	on.next("esc-used", func(m protocol.Message) bool { return m.Type == protocol.TypeEscUsed && m.Tab == main })
+}

@@ -4,6 +4,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -54,7 +55,7 @@ func TestDockPanelOpensItselfAndTakesRows(t *testing.T) {
 	if h.m.dock.tab != "dt" || h.m.OpenFloatNow() != nil {
 		t.Fatalf("dock tab %q, float %v; want the strip on dt and no float", h.m.dock.tab, h.m.OpenFloatNow())
 	}
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a1"})
 	if got := h.m.dockRows(); got != 1 {
 		t.Fatalf("idle strip has %d rows", got)
 	}
@@ -107,7 +108,7 @@ func dockWindow(t *testing.T) *harness {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
 		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
 	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a1"})
 	h.srv.take()
 	return h
 }
@@ -166,6 +167,10 @@ func TestDockHintsShowInTheBar(t *testing.T) {
 	if got := h.bar(); !strings.Contains(got, "j/k options") || !strings.Contains(got, "⏎ send") {
 		t.Errorf("the bar is %q, want the strip's keys", got)
 	}
+	// Only its keys: InOut's own would go to the strip, not to InOut.
+	if got := h.bar(); strings.Contains(got, "^b prefix") || strings.Contains(got, "palette") {
+		t.Errorf("the bar offers InOut's keys too: %q", got)
+	}
 }
 
 // The strip's details card is drawn over the bottom of the chat, only as
@@ -173,7 +178,7 @@ func TestDockHintsShowInTheBar(t *testing.T) {
 func TestDockCardOverTheChat(t *testing.T) {
 	h := dockWindow(t)
 	card := "Kind: choice\nProblem: which column to keep\nScenario: billing has two"
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: card, Rows: 6, Card: true})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: card, Rows: 6, Card: true, Focused: "a1"})
 	if strings.Contains(h.plain(), "which column") {
 		t.Fatal("idle strip covered the chat")
 	}
@@ -182,11 +187,11 @@ func TestDockCardOverTheChat(t *testing.T) {
 		t.Fatalf("the card isn't drawn:\n%s", v)
 	}
 	long := strings.Repeat("line\n", 60)
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: long, Rows: 6, Card: true})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: long, Rows: 6, Card: true, Focused: "a1"})
 	if got := h.m.dockCardRows(); got > _chatBudget(h)-6 || got <= 0 {
 		t.Errorf("the card has %d rows, want at most the chat less 6", got)
 	}
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: "", Rows: 6, Card: true})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Text: "", Rows: 6, Card: true, Focused: "a1"})
 	if v := h.plain(); strings.Contains(v, "which column to keep") {
 		t.Error("the card stayed after the strip sent none")
 	}
@@ -199,7 +204,7 @@ func _chatBudget(h *harness) int { _, ch := h.m.tabArea(); return ch }
 // program, and esc (the plugin handing back the keys) puts the chat back.
 func TestDockStepInGivesTheWholeBox(t *testing.T) {
 	h := dockWindow(t)
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 99})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 99, Focused: "a1"})
 	_, chat := h.m.tabArea()
 	h.press("ctrl+shift+j")
 	if !h.m.dock.full {
@@ -216,7 +221,7 @@ func TestDockStepInGivesTheWholeBox(t *testing.T) {
 	if h.m.dock.full || h.m.dock.in {
 		t.Error("the box wasn't given back")
 	}
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 3})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 3, Focused: "a1"})
 	h.press("ctrl+shift+j")
 	if h.m.dock.full {
 		t.Error("a strip that fits took the whole box")
@@ -245,18 +250,257 @@ func TestDockClickReachesTheProgram(t *testing.T) {
 
 func TestDockOpenAndPaste(t *testing.T) {
 	h := dockWindow(t)
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true})
-	h.press("ctrl+b")
+	h.m.jumpAsked = h.m.now() // as after a jump they asked for
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"})
+	h.press("x")
 	if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" {
-		t.Fatalf("prefix escaped the dock: %+v", k)
+		t.Fatalf("a key escaped the dock: %+v", k)
 	}
 	h.update(tea.PasteMsg{Content: "question"})
 	if got := h.srv.last(t, protocol.TypePaste); got.Tab != "dt" || got.Text != "question" {
 		t.Fatalf("paste went to %+v", got)
 	}
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 0})
-	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 0, Focused: "a1"})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a1"})
 	if h.m.dockKeys() || h.m.dockRows() != 1 {
 		t.Fatal("a new decision took the keys")
+	}
+}
+
+func TestDockJumpFromGlobalDecisions(t *testing.T) {
+	for _, tc := range []struct {
+		name, target          string
+		lateScreen, latePanel bool
+	}{
+		{"screen first", "a2", false, false},
+		{"strip first", "a2", true, false},
+		{"same session", "a1", false, false},
+		{"late panel", "a2", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			info := decisionsTab()
+			info.Panels = []protocol.PluginPanel{{ID: "strip", Dock: "below", Plugin: "decisions"}}
+			h := decisionsTabWindow(t, info)
+			panel := protocol.Message{Type: protocol.TypePanel, Name: "strip", Tab: "dt", Open: true}
+			if !tc.latePanel {
+				h.server(panel)
+			}
+			openDecisionsTab(t, h)
+			h.press("o")
+			if !tc.lateScreen {
+				land(h, tc.target)
+			}
+			h.server(protocol.Message{Type: protocol.TypeSpaceHide, Tab: "d", Focused: tc.target})
+			jump := protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 7, Focus: true, Focused: tc.target}
+			h.srv.take()
+			h.server(jump)
+			if tc.lateScreen {
+				for _, sent := range h.srv.take() {
+					if sent.Type == protocol.TypeShow {
+						t.Fatalf("resent the departing tab before the destination screen: %+v", sent)
+					}
+				}
+				if h.m.dock.in {
+					t.Fatal("the old session received strip focus")
+				}
+				land(h, tc.target)
+			}
+			if tc.latePanel {
+				h.server(panel)
+			}
+			wantNone(t, h, "after the jump")
+			wantKeyTo(t, h, "the selected decision", "dt")
+			h.press("esc")
+			if k := h.srv.last(t, protocol.TypeKey); k.Tab != "dt" {
+				t.Fatalf("esc went to %q", k.Tab)
+			}
+			h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Leave: true})
+			wantKeyTo(t, h, "after leaving the strip", tc.target)
+		})
+	}
+}
+
+func TestDockJumpCannotFollowAnUnrelatedMove(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 8, Focus: true, Focused: "a2"})
+	land(h, "a2")
+	wantKeyTo(t, h, "the later visit", "a2")
+}
+
+// The bar says ctrl+shift+g goes to what needs you, so it does from the strip
+// too: the keys leave it and it isn't typed into the program.
+func TestGoToNeedsYouWorksFromTheStrip(t *testing.T) {
+	h := dockWindow(t)
+	h.m.jumpAsked = h.m.now() // as after a jump they asked for
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"})
+	if !h.m.dockKeys() {
+		t.Fatal("the strip hasn't the keys")
+	}
+	h.srv.take()
+	h.press("ctrl+shift+g")
+	if h.m.dockKeys() {
+		t.Error("the keys stayed in the strip")
+	}
+	for _, k := range h.srv.take() {
+		if k.Type == protocol.TypeKey && k.Tab == "dt" {
+			t.Errorf("the strip was sent %+v", k)
+		}
+	}
+}
+
+// A request for the keys that can't be given them still says how tall the
+// strip is: the plugin doesn't send its rows again until they change.
+func TestDockRefusedFocusStillSizesTheStrip(t *testing.T) {
+	h := dockWindow(t)
+	h.press("ctrl+space")
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 5, Focus: true, Focused: "a1"})
+	if h.m.dock.want != 5 {
+		t.Errorf("the strip wants %d rows, want 5", h.m.dock.want)
+	}
+	if h.m.dockKeys() || h.m.dock.pending != "" {
+		t.Error("the keys were taken")
+	}
+}
+
+// The strip never shows another session's decisions: it goes at once when
+// the window moves and comes back with the new session's rows.
+func TestDockHidesUntilTheSessionOnScreenSendsRows(t *testing.T) {
+	h := dockWindow(t)
+	land(h, "a2")
+	if h.m.dockRows() != 0 {
+		t.Fatal("a1's strip is still up on a2")
+	}
+	for _, late := range []string{"a1", ""} {
+		h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 4, Focused: late})
+		if h.m.dockRows() != 0 {
+			t.Fatalf("rows for %q drew a strip on a2", late)
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 4, Focused: "a2"})
+	if h.m.dockCapacity() != 4 {
+		t.Errorf("a2's strip has %d rows, want 4", h.m.dockCapacity())
+	}
+}
+
+func TestDockDropsAnotherSessionsCard(t *testing.T) {
+	h := dockWindow(t)
+	h.press("ctrl+shift+j")
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Card: true, Text: "Scenario: someone else's", Focused: "a2"})
+	if strings.Contains(h.plain(), "someone else") {
+		t.Error("another session's card is drawn")
+	}
+}
+
+// The strip's program says whose its frame is with a link in it, so a frame
+// drawn for the session before is left blank until the new one arrives.
+func TestDockBlanksAnotherSessionsFrame(t *testing.T) {
+	frame := func(owner, text string) protocol.Message {
+		return protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 6, Full: true,
+			Lines: map[int]string{0: "\x1b]8;;inout://strip/" + owner + "\x1b\\" + text[:1] + "\x1b]8;;\x1b\\" + text[1:]}}
+	}
+	h := dockWindow(t)
+	h.server(frame("a1", "Push to main"))
+	if v := h.plain(); !strings.Contains(v, "Push to main") {
+		t.Fatalf("own frame isn't drawn:\n%s", v)
+	}
+	if strings.Contains(h.m.View().Content, "inout://") {
+		t.Error("the marker reached the terminal")
+	}
+	land(h, "a2")
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focused: "a2"})
+	if strings.Contains(h.plain(), "Push to main") {
+		t.Fatal("a1's frame is drawn under a2")
+	}
+	h.server(frame("a2", "Name the flag"))
+	if !strings.Contains(h.plain(), "Name the flag") {
+		t.Error("a2's frame isn't drawn")
+	}
+}
+
+// A server that restarted knows of no strip: the window asks for it again.
+func TestDockAsksAgainAfterReconnecting(t *testing.T) {
+	h := dockWindow(t)
+	h.update(serverGoneMsg{h.m.gen})
+	srv := newFake()
+	h.update(reconnectedMsg{srv})
+	if h.m.dockRows() != 0 {
+		t.Error("the old server's strip is still up")
+	}
+	h.srv = srv
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Panels: []protocol.PluginPanel{
+		{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"}}}})
+	if open := srv.last(t, protocol.TypePanel); open.Name != "strip" || !open.Open {
+		t.Errorf("sent %+v, want the strip open", open)
+	}
+}
+
+// A plugin never takes the keys: it gets them only for something the person
+// has just asked for, and not once they've typed or clicked since.
+func TestDockFocusOnlyAnswersThePerson(t *testing.T) {
+	focus := protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"}
+	ask := func(h *harness) { h.m.sendCommand("decisions.blocked", "a1") }
+	for name, tc := range map[string]struct {
+		before func(*harness)
+		want   bool
+	}{
+		"unasked":        {func(*harness) {}, false},
+		"they asked":     {ask, true},
+		"typed since":    {func(h *harness) { ask(h); h.press("x") }, false},
+		"pasted since":   {func(h *harness) { ask(h); h.update(tea.PasteMsg{Content: "mid-sentence"}) }, false},
+		"asked long ago": {func(h *harness) { ask(h); h.m.jumpAsked = h.m.jumpAsked.Add(-time.Minute) }, false},
+		"used up":        {func(h *harness) { ask(h); h.server(focus); h.press("ctrl+shift+k"); h.m.dockLeave() }, false},
+	} {
+		h := dockWindow(t)
+		tc.before(h)
+		h.server(focus)
+		if got := h.m.dockKeys(); got != tc.want {
+			t.Errorf("%s: the strip has the keys: %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// The strip comes back after its program exits, though not for ever.
+func TestDockAsksAgainWhenItsProgramExits(t *testing.T) {
+	h := dockWindow(t)
+	gone := protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true}
+	opens := func() (n int) {
+		for _, s := range h.srv.take() {
+			if s.Type == protocol.TypePanel && s.Name == "strip" && s.Open {
+				n++
+			}
+		}
+		return n
+	}
+	for i := range 3 {
+		h.server(gone)
+		if opens() != 1 {
+			t.Fatalf("exit %d: not asked for again", i+1)
+		}
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+	}
+	h.server(gone)
+	if opens() != 0 {
+		t.Error("a program that keeps exiting was started again")
+	}
+}
+
+// Hidden by its plugin it is closed here too, and panel/show brings it back.
+func TestDockHiddenComesBack(t *testing.T) {
+	h := dockWindow(t)
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip"})
+	if got := h.srv.last(t, protocol.TypePanel); got.Name != "strip" || got.Open {
+		t.Fatalf("sent %+v, want the strip closed here", got)
+	}
+	if h.m.dockRows() != 0 {
+		t.Error("the hidden strip is still up")
+	}
+	h.srv.take()
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true})
+	if got := h.srv.last(t, protocol.TypePanel); got.Name != "strip" || !got.Open || got.Focus {
+		t.Fatalf("sent %+v, want the strip opened", got)
+	}
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt2"})
+	if h.m.dock.tab != "dt2" {
+		t.Errorf("dock tab %q", h.m.dock.tab)
 	}
 }

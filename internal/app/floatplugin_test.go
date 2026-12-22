@@ -280,3 +280,21 @@ func openDecisionsTabAgain(t *testing.T, h *harness) {
 	h.press("ctrl+shift+d")
 	wantScope(t, h, "the key", GlobalFloat, decisionsTabName)
 }
+
+// A program that says where it is has the float's title and the bottom bar to
+// itself: its crumb, what it puts at the far end, and only its own keys.
+func TestAProgramsCrumbTitlesItsFloat(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	openDecisionsTab(t, h)
+	tab := pluginTabOf("d", "decisions/decisions.overlay", "")
+	tab.Crumb, tab.Aside = "Global › Decisions › 5K1 Text box › d17", "esc back to the list"
+	tab.Hints = []protocol.TabHint{{Key: "t", Label: "talk", Press: "t"}, {Key: "esc", Label: "back to the list", Press: "esc"}}
+	bring(h, tab)
+	title := scopeTitle(h)
+	if !strings.Contains(title, tab.Crumb) || !strings.Contains(title, tab.Aside+" ") || strings.Index(title, tab.Aside) < strings.Index(title, tab.Crumb) {
+		t.Errorf("title %q", title)
+	}
+	if got := strings.TrimSpace(shellBarText(h)); !strings.HasPrefix(got, "t talk · esc back to the list") || strings.Contains(got, "new shell") {
+		t.Errorf("bottom bar %q", got)
+	}
+}

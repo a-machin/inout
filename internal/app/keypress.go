@@ -107,6 +107,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.dockKeys() {
 		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
+		} else if k == m.keymap.Prefix() {
+			// The prefix and the palette are the window's here too.
+			return m.startPrefix()
+		} else if ok && a == keys.Palette {
+			return m.do(a)
+		} else if ok && a == keys.GoToNeedsYou {
+			m.dockLeave()
+			return m.do(a)
+		} else if ok && m.keymap.IsPlugin(a) && m.pluginKeyHolds(m.contextTab(), string(a), k) {
+			// The strip keeps the keys, so what this opens closes back
+			// to it.
+			return m.do(a)
 		} else {
 			m.sendKeyTo(m.dock.tab, msg)
 		}
@@ -190,6 +202,9 @@ func (m *Model) sendKey(msg tea.KeyPressMsg) {
 
 // sendKeyTo sends a key to tab id, "" for the focused terminal.
 func (m *Model) sendKeyTo(id string, msg tea.KeyPressMsg) {
+	if m.isPluginProgram(cmp.Or(id, m.termID())) {
+		m.asksForJump()
+	}
 	pk := protocol.KeyFrom(uv.Key(msg))
 	pk = m.alongTheLine(cmp.Or(id, m.termID()), msg.String(), pk)
 	m.sendTo(id, protocol.Message{Type: protocol.TypeKey, Key: &pk})
