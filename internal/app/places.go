@@ -152,6 +152,10 @@ func (m *Model) startsHarness(project, which string) bool {
 // asked for, once. So is the main harness whenever it isn't the open tab, as
 // the server may start it fresh first.
 func (m *Model) showFixed(project, which string) tea.Cmd {
+	if m.startsHarness(project, which) {
+		m.notice = m.projectName(project) + "'s harness isn't running. Enter starts it."
+		return nil
+	}
 	if why := m.noFixed(project, which); why != "" {
 		m.notice = why
 		return nil

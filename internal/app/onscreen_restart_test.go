@@ -52,12 +52,16 @@ func TestAnExitedHarnessIsAskedForAgain(t *testing.T) {
 	}
 }
 
-// Moving past its row starts nothing, nor does an archived project's key.
+// Moving onto its row and past it starts nothing, and says how to.
 func TestAnExitedHarnessIsNotStartedInPassing(t *testing.T) {
 	h := listWindow(t, "a1")
 	without(h, "am")
 	h.m.Focus(BlockList)
 	h.srv.take()
-	h.press("g", "g", "j", "k")
+	h.press("g", "g")
+	if want := "Alpha's harness isn't running. Enter starts it."; h.m.notice != want {
+		t.Errorf("on its row the bar says %q, want %q", h.m.notice, want)
+	}
+	h.press("j", "k")
 	h.srv.none(t, protocol.TypeHarness)
 }
