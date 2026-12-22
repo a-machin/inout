@@ -129,9 +129,11 @@ func TestStartMainTwiceAtOnceStartsOne(t *testing.T) {
 	}
 }
 
-// One ended with /exit is kept as a shell that names the conversation to
-// resume, and comes back in it all the same, as Claude in its role.
-func TestStartMainAfterExitResumes(t *testing.T) {
+// A record kept as a shell that names the conversation to resume comes back in
+// it all the same, as Claude in its role. That's how one ended with /exit is to
+// be kept (the tab-recovery branch): until then /exit leaves nothing to resume,
+// and it starts afresh.
+func TestStartMainResumesARecordKeptAsAShell(t *testing.T) {
 	srv, ts, p := restartServer(t)
 	was := exitedHarness(t, srv, ts, p)
 	got, err := ts.Reopen(was.ID, 0, "")
@@ -198,5 +200,43 @@ func TestStartMainInAProjectWithoutOne(t *testing.T) {
 	}
 	if id, err := srv.startMain(p, ""); err == nil || !strings.Contains(err.Error(), "restore it first") {
 		t.Errorf("archived, it gave %q, %v", id, err)
+	}
+}
+
+// Its conversation being open in another tab, or in a shell of a float, is said:
+// that tab isn't the harness. The tab history keeps it, so it comes back in it
+// once that one is closed.
+func TestStartMainWithItsConversationOpenElsewhere(t *testing.T) {
+	for name, open := range map[string]func(ts *Tabs) string{
+		"a session": func(ts *Tabs) string {
+			tab, err := ts.New("command", t.TempDir(), "mine", []string{"sleep", "300"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return tab.Record.ID
+		},
+		"a float's shell": func(ts *Tabs) string { return floatShell(t, ts, "") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, p := restartServer(t)
+			was := exitedHarness(t, srv, ts, p)
+			other := open(ts)
+			ts.update(other, func(r *store.TabRecord) bool {
+				r.Kind, r.ClaudeSession = "claude", was.ClaudeSession
+				return true
+			})
+			if id, err := srv.startMain(p, ""); err == nil || !strings.Contains(err.Error(), "is open in") || harnessesOf(ts, p) != 0 {
+				t.Fatalf("gave %q, %v, with %d harnesses", id, err, harnessesOf(ts, p))
+			}
+			ts.Close(other)
+			eventually(t, 5*time.Second, "the other to go", func() bool { return ts.Get(other) == nil })
+			id, err := srv.startMain(p, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ts.Get(id).Record.ClaudeSession; got != was.ClaudeSession {
+				t.Errorf("it came back in %s, want %s", got, was.ClaudeSession)
+			}
+		})
 	}
 }

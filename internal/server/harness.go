@@ -239,15 +239,19 @@ func (s *Server) startMain(project, on string) (string, error) {
 		if c.Record.ProjectID != project || c.Record.Key != "main" {
 			continue
 		}
-		if resumes(c.Record) != "" {
+		if session := resumes(c.Record); session != "" {
+			if tab := s.tabs.inSession(session); tab != nil {
+				// Reopen would give that tab, which isn't the harness.
+				return "", fmt.Errorf("its conversation is open in %s: close that first", claude.OneLine(tab.Record.Name))
+			}
 			got, err := s.tabs.Reopen(c.Record.ID, 0, on)
 			if err == nil {
 				s.reopened(got)
 				id := got.Tab.Record.ID
-				if !got.Existing {
-					err = s.work.SetMain(project, id)
+				if got.Existing {
+					return "", fmt.Errorf("its conversation is open in %s: close that first", claude.OneLine(got.Tab.Record.Name))
 				}
-				return id, err
+				return id, s.work.SetMain(project, id)
 			}
 			log.Printf("server: couldn't reopen %s's harness, so it starts afresh: %v", p.Name, err)
 		}

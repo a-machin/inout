@@ -65,3 +65,33 @@ func TestAnExitedHarnessIsNotStartedInPassing(t *testing.T) {
 	h.press("j", "k")
 	h.srv.none(t, protocol.TypeHarness)
 }
+
+// Its key starts it from the project float too, whichever tab that's on: the
+// float goes and it comes in the main area.
+func TestAnExitedHarnessFromTheProjectFloat(t *testing.T) {
+	for name, keys := range map[string][]string{"its own tab": nil, "another tab": {"ctrl+b", "3"}} {
+		h := listWindow(t, "a1")
+		without(h, "am")
+		h.press(`ctrl+\`)
+		h.press(keys...)
+		h.srv.take()
+		h.press("ctrl+shift+s")
+		if m := h.srv.last(t, protocol.TypeHarness); m.Project != "pa" || h.m.openScope() != nil {
+			t.Errorf("%s: asked %+v with the float up %v", name, m, h.m.openScope() != nil)
+		}
+	}
+}
+
+// An archived project's isn't started: the bar says there is none.
+func TestAnArchivedProjectsHarnessIsNotStarted(t *testing.T) {
+	h := listWindow(t, "a1")
+	projects := slices.Clone(listProjects)
+	for i := range projects {
+		projects[i].Archived = projects[i].ID == "pa"
+	}
+	tabs := slices.DeleteFunc(slices.Clone(listTabs), func(t protocol.TabInfo) bool { return t.ID == "am" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: projects, Project: "pa"})
+	h.srv.take()
+	h.press("ctrl+shift+s")
+	h.srv.none(t, protocol.TypeHarness)
+}
