@@ -40,7 +40,7 @@
 
 **Produces:** `repo.Open() *Repo`; `(*Repo) Commit(ctx) (Committed, error)`
 
-- [ ] Tests: first commit is `Initial snapshot`; hand edit, new skill, deletion each make a commit; no change makes none; more than five paths; skipped files named and absent; symlink, big file, nested git repo; symlinked or grown file keeps its last version; bad list line is an error; unreadable folder is an error; `~/.git` untouched; hostile global config; CRLF; 10,000 untracked files
+- [ ] Tests: first commit is `Initial snapshot`; hand edit, new skill, deletion each make a commit; no change makes none; more than five paths; skipped files named and absent; symlink, big file, nested git repo; symlinked or grown file keeps its last version; bad list line is an error; unreadable folder is skipped and named; `~/.git` untouched; hostile global config; CRLF; 10,000 untracked files
 - [ ] Implement, pass, commit
 
 ### Task 3: Runs and Diff

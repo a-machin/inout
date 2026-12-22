@@ -40,9 +40,10 @@ Taking a path off the list drops it from the newest commit. The file and its his
 | Never tracked | `.claude/hooks/**`, `.claude/projects/**/*.jsonl` |
 | Symlinks | the link itself and anything below it |
 | Too big | over 1 MiB |
+| Can't be read | a file or folder InOut has no permission to read |
 | A git folder | `.git` inside a skill. The skill's files are tracked |
 
-`.DS_Store` and `node_modules` are ignored without a line. A file already committed that grows too big or becomes a symlink keeps its last committed version. A listed folder that can't be read is an error, not a deletion.
+`.DS_Store` and `node_modules` are ignored without a line. A file already committed that grows too big, becomes a symlink or can't be read keeps its last committed version, so it never shows as deleted.
 
 This goes by name, not content. A token pasted into `~/.claude/settings.json` is committed, to a folder only Ash can read, on the machine it was already on.
 
