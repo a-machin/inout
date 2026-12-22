@@ -68,6 +68,7 @@ type row struct {
 	Tab       string `json:"tab"`
 	Mark      string `json:"mark"`
 	MarkStyle string `json:"markStyle"`
+	Group     string `json:"group"`
 }
 
 // pinMark is the mark at a row's right edge: in the text colour on a
@@ -88,6 +89,10 @@ func rowOf(tab string, e entry) row {
 		Tab:       tab,
 		Mark:      pinMark,
 		MarkStyle: "muted",
+		Group:     "urls",
+	}
+	if e.Kind == linkscan.File {
+		r.Group = "files"
 	}
 	if !e.Pinned.IsZero() {
 		r.Style, r.MarkStyle = "accent", ""
