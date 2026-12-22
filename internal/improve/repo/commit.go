@@ -33,6 +33,7 @@ func (r *Repo) commit(ctx context.Context) (Committed, error) {
 	if err := r.setUp(ctx); err != nil {
 		return Committed{}, err
 	}
+	r.clearLocks()
 	l, err := readList()
 	if err != nil {
 		return Committed{}, err

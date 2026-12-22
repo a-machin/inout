@@ -69,6 +69,11 @@ func (r *Repo) StartRun(ctx context.Context, now time.Time) (Started, error) {
 	if _, err := r.git(ctx, "worktree", "add", "--quiet", "-b", "run/"+id, s.Tree, base); err != nil {
 		return Started{}, err
 	}
+	// Over the home folder git status leaves untracked files out. In a run's
+	// folder they are what the session has added.
+	if _, err := runGit(ctx, command{}, s.Tree, "config", "--worktree", "status.showUntrackedFiles", "normal"); err != nil {
+		return Started{}, err
+	}
 	return s, nil
 }
 

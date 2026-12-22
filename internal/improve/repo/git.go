@@ -18,6 +18,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -68,6 +70,11 @@ func (r *Repo) run(ctx context.Context, c command, args ...string) ([]byte, erro
 func runGit(ctx context.Context, c command, dir string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = dir, environ(c.env...), bytes.NewReader(c.in)
+	// git is asked to stop rather than killed, so it clears its lock files,
+	// and a ctrl+c in the terminal reaches InOut alone, which decides.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
@@ -101,6 +108,8 @@ const repoConfig = `[core]
 	email = inout@localhost
 [status]
 	showUntrackedFiles = no
+[extensions]
+	worktreeConfig = true
 `
 
 // lock takes the repo for writing.
@@ -136,7 +145,7 @@ func (r *Repo) setUp(ctx context.Context) error {
 	if err := errors.Join(err, config.Close()); err != nil {
 		return err
 	}
-	if _, err := runGit(ctx, command{}, tmp, "--git-dir="+tmp, "symbolic-ref", "HEAD", mainRef); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "HEAD"), []byte("ref: "+mainRef+"\n"), 0o600); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Join(tmp, "info"), 0o700); err != nil {
@@ -151,6 +160,19 @@ func (r *Repo) setUp(ctx context.Context) error {
 		return err
 	}
 	return os.Rename(tmp, r.dir)
+}
+
+// clearLocks removes the lock files of a git that was killed while moving
+// main, which would stop every commit from then on. InOut's own lock is held,
+// so only the user running git by hand could have one in use, and not for
+// this long.
+func (r *Repo) clearLocks() {
+	for _, name := range []string{"HEAD.lock", "refs/heads/main.lock"} {
+		full := filepath.Join(r.dir, name)
+		if info, err := os.Stat(full); err == nil && time.Since(info.ModTime()) > 10*time.Minute {
+			os.Remove(full)
+		}
+	}
 }
 
 // tip is the commit ref points at, or "" when there is no such ref.
@@ -213,6 +235,34 @@ func (r *Repo) scratchIndex(ctx context.Context, commit string) (env string, don
 	return env, done, nil
 }
 
+// store puts the content of files in the repo, in one run of git: a first
+// commit can have hundreds. It goes by way of copies with plain names, as git
+// reads the names one a line, and so it is what was read before, whatever
+// has happened to the files since.
+func (r *Repo) store(ctx context.Context, files map[string]*file) error {
+	dir, err := os.MkdirTemp(r.dir, "store-") // private, like the repo
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	var names bytes.Buffer
+	for _, f := range files {
+		if f == nil {
+			continue
+		}
+		name := filepath.Join(dir, blobID(f.data))
+		if err := os.WriteFile(name, f.data, 0o600); err != nil {
+			return err
+		}
+		names.WriteString(name + "\n")
+	}
+	if names.Len() == 0 {
+		return nil
+	}
+	_, err = r.run(ctx, command{in: names.Bytes()}, "hash-object", "-w", "--no-filters", "--stdin-paths")
+	return err
+}
+
 // commitFiles commits changes on top of main, whose tip is parent, and moves
 // main to it. A nil file is one that is gone.
 func (r *Repo) commitFiles(ctx context.Context, parent string, changes map[string]*file, message string) (string, error) {
@@ -229,11 +279,10 @@ func (r *Repo) commitFiles(ctx context.Context, parent string, changes map[strin
 			fmt.Fprintf(&gone, "0 %040d\t%s\x00", 0, p)
 			continue
 		}
-		blob, err := r.run(ctx, command{in: f.data}, "hash-object", "-w", "--stdin")
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&there, "%s %s\t%s\x00", f.mode, bytes.TrimSpace(blob), p)
+		fmt.Fprintf(&there, "%s %s\t%s\x00", f.mode, blobID(f.data), p)
+	}
+	if err := r.store(ctx, changes); err != nil {
+		return "", err
 	}
 	env := []string{index}
 	gone.Write(there.Bytes())

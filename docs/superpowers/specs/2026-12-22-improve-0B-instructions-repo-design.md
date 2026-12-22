@@ -10,7 +10,7 @@ Ash's requirement (22 Dec): the instruction files are "a git repo with commits o
 
 - `inout improve commit` records every edit made to a listed file since the last commit. It never changes Ash's files.
 - A run gets a branch `run/<id>` in its own folder. A session edits there, so nothing is live.
-- `inout improve diff <id>` shows the proposed changes, numbered. `inout improve apply <id>` writes the chosen ones to the real files, as one commit.
+- `inout improve diff <id>` shows the proposed changes, and with `--json` numbers them. `inout improve apply <id>` writes the chosen ones to the real files, as one commit.
 
 Not in scope: the timer, the session, the tab, undoing an accepted change (git has it), pushing anywhere.
 
@@ -52,20 +52,20 @@ This goes by name, not content. A token pasted into `~/.claude/settings.json` is
 `StartRun` commits hand edits, picks the id (ISO week, then `-2`, `-3`), makes `run/<id>` and its worktree at `improvements/runs/<id>/tree`, and keeps the commit it started from in `refs/improve/base/<id>`.
 
 A diff is always base to the tip of the run branch, with every option that affects numbering fixed. Ash can ask the session to change something mid-review, so numbers can move. Two things cover that:
-- each change has an `id` made from its content. A verdict carries it, so it follows the change to a new number.
+- each change has an `id` made from its content and where it starts in the original file. A verdict carries it, so it follows the change to a new number.
 - `apply --head <commit>` refuses if the branch has moved since the diff was read.
 
-Changes git can't split (binary, empty or permission-only files) are one numbered change with `"whole": true`.
+A change with no lines to show (a binary or empty file, or a file's permissions) is a numbered change with `"whole": true`. A file whose text and permissions both change has one for each.
 
 A run could write outside the list on its branch. Those files show with a `blocked` reason and can't be applied.
 
 ## Applying
 
 1. Commit hand edits.
-2. Try each accepted change alone against the current files, in a scratch index, bottom of the file first so line numbers stay right. One that no longer fits is skipped and named. Every line around a change must still match, though it may have moved.
-3. Write each changed file (beside, then renamed over). If the file changed in the moment since step 1, or sits behind a symlink, its changes are skipped and named.
+2. Work each file out in full, away from the real one. Where a change goes comes from comparing the file as the run found it with the file now, and every line around the change must still match. One whose lines have been touched is skipped and named. `git apply` isn't used: it takes the nearest lines that look right, and `settings.json` has the same few lines many times over, so a hook added by hand could send a change to the wrong hook (reproduced in review).
+3. Write each changed file (beside, then renamed over). If the file changed in the moment since step 1, or sits behind a symlink, its changes are skipped and named. Files that go are first, so a skill renamed only by case survives on a Mac. From the first write on, ctrl+c no longer stops it.
 4. Commit what was written: `Weekly improvements <id>: accepted N of M`. N is this call's, M every change that can be applied.
-5. Record verdicts. A skipped change gets none, so it can be tried again or rejected. When none is left, the state is `applied`.
+5. Record verdicts. A skipped change gets none, so it can be tried again or rejected. When none is left, the state is `applied`, also for a run that proposed nothing that can be applied. Verdicts are saved even if the commit fails.
 
 `--all` and `--file` mean what's left: they don't touch changes already accepted or rejected. An accepted change can't be rejected afterwards. A run still being written (`digesting`, `analysing`), discarded or failed can't be applied.
 
@@ -77,5 +77,5 @@ One lock file (`instructions.lock`) covers every write, so the five-minute commi
 |---|---|---|
 | Where the list lives | file in the git folder; an `improvements.track` setting | The file. No settings change, and comments explain each line. A setting would show in the settings screen, but as a long list |
 | Making commits | `git add` with paths; own walk and plumbing | Own walk, for the reasons above. More code |
-| Applying | `git apply` straight onto the files; scratch index then write | Scratch index. A failure half way through never leaves a real file half changed |
+| Applying | `git apply`; working out the exact place | The exact place, for the reason under Applying |
 | Numbers that move | freeze the branch once ready; content ids | Content ids, so Ash can keep talking to the session |
