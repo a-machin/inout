@@ -33,6 +33,8 @@ type closedTab struct {
 	After  string          `json:"after,omitempty"`
 	At     int64           `json:"at"`
 	Reason string          `json:"reason,omitempty"`
+	// Retry has the next start reopen it, once (retryResumes).
+	Retry bool `json:"retry,omitempty"`
 
 	order int  // its place in the bar, for the permanent record
 	inBar bool // it was in the bar, so it's kept in the permanent record
@@ -67,12 +69,13 @@ func (ts *Tabs) keepClosedLocked(e *entry, c closedTab) {
 	if quit || !c.inBar || ownKind(c.Record) {
 		return
 	}
-	if ts.fromHistory[c.Record.ID] && !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
+	if ts.fromHistory[c.Record.ID] && !e.hungUp && e.quickEnd() {
 		// Reopened, and its Claude's resume exited straight away: its
 		// session can't be resumed, so reopening it again would only do the
 		// same. The permanent record still has it.
 		return
 	}
+	c.Retry = ts.failedResume(e)
 	ts.closedTabs.push(c)
 	if ts.lostKept > 0 {
 		ts.lostKept++ // the next one Start puts there still goes after the last
@@ -93,9 +96,10 @@ func ownKind(r store.TabRecord) bool {
 // go in at the front in bar order, the top one newest, so reopening them one
 // after another puts them back in the order they had. Past closedKept they
 // are only in the permanent record. All closed as the server started, so
-// they sort in bar order there too. ts.mu must be held.
-func (ts *Tabs) keepLostLocked(rec store.TabRecord, after, reason string) closedTab {
-	c := closedTab{Record: closedRecord(rec), After: after, At: ts.startedAt, Reason: reason, order: rec.Order, inBar: rec.InBar()}
+// they sort in bar order there too. retry has the next start try it again.
+// ts.mu must be held.
+func (ts *Tabs) keepLostLocked(rec store.TabRecord, after, reason string, retry bool) closedTab {
+	c := closedTab{Record: closedRecord(rec), After: after, At: ts.startedAt, Reason: reason, Retry: retry, order: rec.Order, inBar: rec.InBar()}
 	if !c.inBar || ownKind(rec) {
 		return c
 	}
@@ -230,6 +234,12 @@ type Reopened struct {
 // server to ask, reopens it as plain Claude at the top level. An id no longer
 // on the list is looked for in the permanent record (see fromRecord).
 func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
+	return ts.reopen(id, index, focused, false)
+}
+
+// reopen is Reopen, with retry for the second try of a Claude whose resume
+// failed.
+func (ts *Tabs) reopen(id string, index int, focused string, retry bool) (Reopened, error) {
 	c, end, ok := ts.closedTabs.lend(func(i int, c closedTab) bool {
 		return id != "" && c.Record.ID == id || id == "" && i == index
 	})
@@ -347,6 +357,9 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		rec.Parent = ts.tabs[focused].tab.Record.Parent
 	}
 	ts.fromHistory[rec.ID] = true // before it starts, as it may exit at once
+	if retry {
+		ts.retried[rec.ID] = true
+	}
 	if ts.cfg().TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
 	}

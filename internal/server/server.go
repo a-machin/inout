@@ -86,7 +86,11 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.work = ws
 	// Once the projects are there: restore closes the shells of archived ones.
 	restored := make(chan struct{})
-	go func() { tabs.restore(records); close(restored) }()
+	go func() {
+		defer close(restored)
+		tabs.restore(records)
+		tabs.retryResumes(srv.reopened)
+	}()
 	srv.loadPlugins()
 	if exe := runningInout(); exe != "" {
 		srv.repairClaudeWiring(claudewire.Repair, exe, os.Getenv)

@@ -113,6 +113,7 @@ type Tab struct {
 type entry struct {
 	tab            Tab
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
+	atStart        bool            // a start started its program again
 	hungUp         bool            // the server asked its program to stop
 	why            string          // why the tab is closing, once something asked for it
 	claudeEnd      *claudeEnd      // how its last Claude ended, until another starts
@@ -220,6 +221,11 @@ type Tabs struct {
 	orphans map[string]orphan
 	// fromHistory is the tabs Reopen opened, by id; under mu.
 	fromHistory map[string]bool
+	// retried is those of them that were a second try of a failed resume;
+	// under mu. retries is the closed tabs this start is to try again, by old
+	// id, set as it begins.
+	retried map[string]bool
+	retries []string
 	// reopening is the tabs being reopened from the permanent record, by
 	// old id; under mu.
 	reopening map[string]bool
@@ -252,6 +258,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		orphans:     map[string]orphan{},
 		reopening:   map[string]bool{},
 		fromHistory: map[string]bool{},
+		retried:     map[string]bool{},
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
 	ts.setSettings(s)
@@ -1641,7 +1648,10 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	var closed closedTab
+	failed, again := false, false // its resume did, and it was the second try
 	if e != nil {
+		again = ts.retried[id] && !e.hungUp && e.quickEnd()
+		failed = again || ts.failedResume(e)
 		closed = closedNow(e, ts.barLocked(), closeReason(e, how))
 		ts.keepClosedLocked(e, closed)
 	}
@@ -1662,7 +1672,10 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	removePinFile(e.tab.Record)
 	ts.recordClosed(closed)
 	ts.dropped(e)
-	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
+	if failed && !ts.isClosed() {
+		ts.sayFailed(e.tab.Record, again)
+	}
+	if !e.hungUp && e.quickEnd() {
 		log.Printf("server: claude --resume %s exited straight away; the session may never have been used", e.tab.Record.ClaudeSession)
 	}
 	ts.events.push(Event{EventRemoved, id})

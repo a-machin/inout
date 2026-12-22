@@ -94,7 +94,10 @@ func goneHow(err error) string {
 // start 1.5 s apart, so Start can take a while. Until Start reaches a record
 // it is still saved as it was, and Start stops once DetachAll or CloseAll is
 // called.
-func Start(t *Tabs, records []store.TabRecord) { t.restore(prepareStart(t, records)) }
+func Start(t *Tabs, records []store.TabRecord) {
+	t.restore(prepareStart(t, records))
+	t.retryResumes(nil)
+}
 
 // prepareStart is the quick part of Start: it takes every record into
 // pending, so a save (DetachAll's included) keeps them all from here on,
@@ -133,6 +136,7 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	pruneHolderFiles(keep)
 	t.record.Begin(forRecord(records), whyUnseen)
 	t.forgetOpen(records)
+	t.retries = t.takeRetries()
 	t.keepInRecord()
 	return records
 }
@@ -392,7 +396,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	case errors.Is(err, errLost):
 		ts.reachedLocked(rec.ID)
 		// The pins of one in the bar go with it into the tab history.
-		closed := ts.keepLostLocked(saved, after, whyLost)
+		closed := ts.keepLostLocked(saved, after, whyLost, false)
 		ts.mu.Unlock()
 		ts.recordClosed(closed)
 		removePinFile(rec)
@@ -402,8 +406,12 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	case err != nil:
 		ts.reachedLocked(rec.ID)
 		why := saved.ClosingWhy
+		// launch says so of a program that exited at once.
+		failed := errors.Is(err, errGone) && !onlyGone(err) && !saved.Closing && ts.triesAgain(rec)
 		switch {
 		case why != "":
+		case failed:
+			why = "Claude stopped straight away when InOut started"
 		case onlyGone(err):
 			why = "found ended when InOut started: " + goneHow(err)
 			if saved.InBar() {
@@ -415,8 +423,15 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 				run.ended++
 			}
 		}
-		closed := ts.keepLostLocked(saved, after, why)
+		kept := saved
+		if failed {
+			kept.Kind, kept.ClaudeSession, kept.Argv = rec.Kind, rec.ClaudeSession, rec.Argv // as it was resumed
+		}
+		closed := ts.keepLostLocked(kept, after, why, failed)
 		ts.mu.Unlock()
+		if failed {
+			ts.sayFailed(rec, false)
+		}
 		ts.recordClosed(closed)
 		removePinFile(rec)
 		if !onlyGone(err) {
@@ -435,6 +450,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	}
 	ts.reachedLocked(rec.ID)
 	e := ts.insertLocked(rec, tm, launched)
+	e.atStart = launched
 	_, extra := ts.extraNotes[rec.ID]
 	ts.mu.Unlock()
 	ts.started(e)
