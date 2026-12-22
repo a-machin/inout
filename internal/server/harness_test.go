@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -380,9 +381,15 @@ func TestHarnessMessageWithProjectGivesMain(t *testing.T) {
 		t.Fatalf("harnessShown moved from %v to %v: the harness's rules ran", shown, got)
 	}
 
+	// A project with none has its own started: never the main harness.
 	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a2", Project: "sd-700"})
-	if m := c.next("the harness", isType(protocol.TypeHarness)); m.ID != "a2" || m.Tab != ids["harness"] {
-		t.Fatalf("reply %+v, want the harness %s for a project with no main agent", m, ids["harness"])
+	m := c.next("its own harness", isType(protocol.TypeHarness))
+	if r, ok := srv.tabs.listedRecord(m.Tab); m.ID != "a2" || !ok || r.ProjectID != "sd-700" || r.Key != "main" || m.Tab == ids["harness"] {
+		t.Fatalf("reply %+v (%+v), want a harness of sd-700's own", m, r)
+	}
+	c.send(protocol.Message{Type: protocol.TypeHarness, ID: "a3", Project: "gone"})
+	if m := c.next("a refusal", isType(protocol.TypeError)); m.ID != "a3" || !strings.Contains(m.Text, "that project has gone") {
+		t.Fatalf("reply %+v, want a refusal for a project that isn't there", m)
 	}
 }
 

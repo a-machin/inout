@@ -8,6 +8,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -210,6 +211,55 @@ func harnessFolder() (string, error) {
 		return "", err
 	}
 	return dir, f.Close()
+}
+
+// startMain is the tab id of project's harness, which it starts when there is
+// none: A has gone to its row or pressed its key. The last one is reopened as
+// the tab history does it, in its conversation. One with no conversation to go
+// back to is started afresh in the role and folder it had, and a project that
+// never had one gets a standing project's. on is the tab the window is on.
+func (s *Server) startMain(project, on string) (string, error) {
+	s.mainMu.Lock()
+	defer s.mainMu.Unlock()
+	if id := s.tabs.mainID(project); id != "" {
+		return id, nil
+	}
+	if s.work == nil {
+		return "", errors.New("the projects couldn't be read")
+	}
+	p, ok := s.work.Get(project)
+	switch {
+	case !ok:
+		return "", errors.New("that project has gone")
+	case p.Archived:
+		return "", fmt.Errorf("%s is archived: restore it first", p.Name)
+	}
+	e := s.standingEntry(p.Name)
+	for _, c := range s.tabs.ClosedTabs() {
+		if c.Record.ProjectID != project || c.Record.Key != "main" {
+			continue
+		}
+		if resumes(c.Record) != "" {
+			got, err := s.tabs.Reopen(c.Record.ID, 0, on)
+			if err == nil {
+				s.reopened(got)
+				id := got.Tab.Record.ID
+				if !got.Existing {
+					err = s.work.SetMain(project, id)
+				}
+				return id, err
+			}
+			log.Printf("server: couldn't reopen %s's harness, so it starts afresh: %v", p.Name, err)
+		}
+		if c.Record.Role != "" {
+			e.Role = c.Record.Role
+		}
+		if fi, err := os.Stat(c.Record.Cwd); err == nil && fi.IsDir() {
+			e.Cwd = c.Record.Cwd
+		}
+		break
+	}
+	return s.ensureMainLocked(p, e)
 }
 
 // mainID is the id of project's main agent (the tab with the key "main"),

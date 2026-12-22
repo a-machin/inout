@@ -1,0 +1,175 @@
+package server
+
+import (
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/app"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// exitedHarness starts project's harness, with a conversation to resume, ends its
+// program as an exit does (not by InOut closing the tab), and gives its record.
+func exitedHarness(t *testing.T, srv *Server, ts *Tabs, project string) store.TabRecord {
+	t.Helper()
+	p, _ := srv.work.Get(project)
+	id, err := srv.ensureMain(p, settings.StandingProject{})
+	if err != nil || id == "" {
+		t.Fatalf("ensureMain gave %q, %v", id, err)
+	}
+	tab := ts.Get(id)
+	transcripts(t, ts, tab.Record.ClaudeSession)
+	eventually(t, 5*time.Second, "its program", func() bool { return tab.Term.ProgramPID() > 0 })
+	syscall.Kill(-tab.Term.ProgramPID(), syscall.SIGKILL)
+	eventually(t, 10*time.Second, "the harness to go", func() bool { return ts.Get(id) == nil })
+	return tab.Record
+}
+
+// Enter on the exited harness's row, and its key, bring it back in its
+// conversation: a real window on a real server.
+func TestAnExitedHarnessStartsAgainFromItsRow(t *testing.T) {
+	for how, do := range map[string]func(j *joined){
+		"key": func(j *joined) { j.give(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl | tea.ModShift}) },
+		"enter": func(j *joined) {
+			j.do(func() tea.Cmd { j.m.Focus(app.BlockList); return nil })
+			j.typed("gg\r")
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			j := join(t, false)
+			j.put(false)
+			was := exitedHarness(t, j.srv, j.ts, "pa")
+			j.notePrograms()
+			if p, _ := j.srv.work.Get("pa"); p.Main != was.ID || j.srv.mainOf("pa") != "" {
+				t.Fatalf("after the exit Main is %q and mainOf %q", p.Main, j.srv.mainOf("pa"))
+			}
+			if c := j.ts.ClosedTabs(); len(c) != 1 || c[0].Record.ID != was.ID || c[0].Record.Key != "main" || c[0].Record.ProjectID != "pa" {
+				t.Fatalf("tab history %+v", c)
+			}
+			j.agree()
+			do(j)
+			deadline := time.Now().Add(3 * time.Second)
+			for j.srv.mainOf("pa") == "" && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+			}
+			id := j.srv.mainOf("pa")
+			if id == "" {
+				t.Fatalf("no harness came back, and the window is at %+v", j.window())
+			}
+			if r := j.ts.Get(id).Record; r.ClaudeSession != was.ClaudeSession {
+				t.Fatalf("it came back in session %s, want %s", r.ClaudeSession, was.ClaudeSession)
+			}
+			if w, s := j.agree(); w != s || w.tab != id {
+				t.Fatalf("the window is at %+v, the server at %+v, want both on it", w, s)
+			}
+			if p, _ := j.srv.work.Get("pa"); p.Main != id {
+				t.Errorf("the project's Main is %q, want %q", p.Main, id)
+			}
+		})
+	}
+}
+
+// restartServer is a server with an empty project, pa.
+func restartServer(t *testing.T) (*Server, *Tabs, string) {
+	t.Helper()
+	srv, ts, _ := harnessTabServer(t)
+	ts.claudeHome = t.TempDir()
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
+	p, err := ws.Create("pa", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, ts, p.ID
+}
+
+// harnessesOf is how many of project's harnesses are open.
+func harnessesOf(ts *Tabs, project string) (n int) {
+	for _, tab := range ts.List() {
+		if tab.Record.Key == "main" && tab.Record.ProjectID == project {
+			n++
+		}
+	}
+	return n
+}
+
+// However many windows and keys ask at once, one harness starts, in the
+// conversation the last one was in.
+func TestStartMainTwiceAtOnceStartsOne(t *testing.T) {
+	srv, ts, p := restartServer(t)
+	was := exitedHarness(t, srv, ts, p)
+	ids, errs := make([]string, 4), make([]error, 4)
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() { ids[i], errs[i] = srv.startMain(p, "") })
+	}
+	wg.Wait()
+	for i := range ids {
+		if errs[i] != nil || ids[i] == "" || ids[i] != ids[0] {
+			t.Errorf("ask %d gave %q, %v; the first %q", i, ids[i], errs[i], ids[0])
+		}
+	}
+	if n := harnessesOf(ts, p); n != 1 {
+		t.Fatalf("%d harnesses", n)
+	}
+	if r := ts.Get(ids[0]).Record; r.ClaudeSession != was.ClaudeSession || !slices.Contains(r.Argv, "--resume") {
+		t.Errorf("it came back as %+v", r)
+	}
+}
+
+// With no conversation on record it starts afresh, as Claude in the role and
+// folder it had, and never as a shell.
+func TestStartMainWithNothingToResumeStartsAfresh(t *testing.T) {
+	srv, ts, p := restartServer(t)
+	was := exitedHarness(t, srv, ts, p)
+	dir := t.TempDir()
+	got, err := ts.Reopen(was.ID, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(got.Tab.Record.ID, func(r *store.TabRecord) bool {
+		r.Kind, r.ClaudeSession, r.Resume, r.Claude, r.Cwd = "shell", "", "", nil, dir // as /exit leaves it
+		return true
+	})
+	ts.Close(got.Tab.Record.ID)
+	eventually(t, 10*time.Second, "it to go", func() bool { return harnessesOf(ts, p) == 0 })
+	id, err := srv.startMain(p, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := ts.Get(id).Record; r.Kind != "claude" || r.Key != "main" || r.Role != was.Role || r.Cwd != dir || r.ClaudeSession == was.ClaudeSession {
+		t.Errorf("it started as %+v", r)
+	}
+	if n := harnessesOf(ts, p); n != 1 {
+		t.Errorf("%d harnesses", n)
+	}
+}
+
+// A project that never had a harness gets one, and an archived one doesn't.
+func TestStartMainInAProjectWithoutOne(t *testing.T) {
+	srv, ts, p := restartServer(t)
+	id, err := srv.startMain(p, "")
+	if err != nil || harnessesOf(ts, p) != 1 {
+		t.Fatalf("it gave %q, %v", id, err)
+	}
+	ts.Close(id)
+	eventually(t, 10*time.Second, "it to go", func() bool { return harnessesOf(ts, p) == 0 })
+	if err := srv.work.Archive(p); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := srv.startMain(p, ""); err == nil || !strings.Contains(err.Error(), "restore it first") {
+		t.Errorf("archived, it gave %q, %v", id, err)
+	}
+}

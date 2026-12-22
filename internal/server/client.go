@@ -1324,9 +1324,12 @@ func (c *client) keptIn(project string) bool {
 func (c *client) harness(m protocol.Message) {
 	id := ""
 	if m.Project != "" {
-		id = c.srv.mainOf(m.Project)
-	}
-	if id == "" {
+		var err error
+		if id, err = c.srv.startMain(m.Project, c.onNow()); err != nil {
+			c.fail(m.ID, "The harness couldn't be started: "+err.Error())
+			return
+		}
+	} else {
 		id = c.srv.openHarness(c.name, c.srv.clock())
 	}
 	switch {

@@ -70,6 +70,11 @@ func (s *Server) ensureStanding(list []settings.StandingProject) {
 func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string, error) {
 	s.mainMu.Lock()
 	defer s.mainMu.Unlock()
+	return s.ensureMainLocked(p, e)
+}
+
+// ensureMainLocked is ensureMain with s.mainMu held.
+func (s *Server) ensureMainLocked(p work.Project, e settings.StandingProject) (string, error) {
 	if s.tabs.mainID(p.ID) != "" {
 		return "", nil
 	}
@@ -90,6 +95,18 @@ func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string,
 		return "", err
 	}
 	return tab.Record.ID, nil
+}
+
+// standingEntry is the entry A's settings have for the project called name,
+// with its folder written out, or an empty one.
+func (s *Server) standingEntry(name string) settings.StandingProject {
+	for _, e := range s.tabs.cfg().StandingProjects {
+		if strings.EqualFold(strings.TrimSpace(e.Name), strings.TrimSpace(name)) {
+			e.Cwd = expandHome(e.Cwd)
+			return e
+		}
+	}
+	return settings.StandingProject{}
 }
 
 // roleOrStanding is role, or the standing role when role is empty.

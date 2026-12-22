@@ -1,0 +1,63 @@
+package app
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// A project's harness that has exited is asked for again by its row (enter and
+// a click) and by its key, once however fast they come.
+func TestAnExitedHarnessIsAskedForAgain(t *testing.T) {
+	onRow := func(h *harness) {
+		h.m.Focus(BlockList)
+		rows := colRows(h)
+		h.m.shell.list.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrHarness }))
+	}
+	for how, do := range map[string]func(h *harness){
+		"enter":       func(h *harness) { onRow(h); h.press("enter") },
+		"enter twice": func(h *harness) { onRow(h); h.press("enter"); h.m.Focus(BlockList); h.press("enter") },
+		"click": func(h *harness) {
+			for y, l := range strings.Split(h.plain(), "\n") {
+				if i := strings.Index(l, "✳ Project harness"); i >= 0 {
+					h.clicked(len([]rune(l[:i]))+3, y)
+					return
+				}
+			}
+			h.t.Fatal("no Project harness row on screen")
+		},
+		"ctrl+shift+s": func(h *harness) { h.press("ctrl+shift+s") },
+		"prefix S":     func(h *harness) { h.press("ctrl+b", "S") },
+	} {
+		t.Run(how, func(t *testing.T) {
+			h := listWindow(t, "a1")
+			without(h, "am")
+			if r := rowWith(t, colRows(h), projectHarnessName); r.Tab != "" || !r.Selectable {
+				t.Fatalf("the row is %+v", r)
+			}
+			h.srv.take()
+			do(h)
+			asks := 0
+			for _, m := range h.srv.take() {
+				if m.Type == protocol.TypeHarness && m.Project == "pa" {
+					asks++
+				}
+			}
+			if asks != 1 {
+				t.Errorf("asked for Alpha's harness %d times, want once; the bottom bar says %q", asks, h.m.notice)
+			}
+		})
+	}
+}
+
+// Moving past its row starts nothing, nor does an archived project's key.
+func TestAnExitedHarnessIsNotStartedInPassing(t *testing.T) {
+	h := listWindow(t, "a1")
+	without(h, "am")
+	h.m.Focus(BlockList)
+	h.srv.take()
+	h.press("g", "g", "j", "k")
+	h.srv.none(t, protocol.TypeHarness)
+}
