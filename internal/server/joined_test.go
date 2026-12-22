@@ -48,6 +48,7 @@ type joined struct {
 	listed   atomic.Bool                            // whether the last tab list the window was sent has a harness
 	heard    atomic.Pointer[func(protocol.Message)] // told each message the window is sent
 	last     atomic.Int64                           // when a message last went either way
+	ahead    atomic.Int64                           // how far on the window's clock is (skip)
 }
 
 // joinedConn is one connection of the window's to the server.
@@ -191,7 +192,7 @@ func join(t *testing.T, fresh bool) *joined {
 		t.Fatal(err)
 	}
 	win.Motion = "off"
-	j.m = app.New(first, app.Options{Connect: j.connect, Settings: win, Home: dir, NeedsYou: j.ids["b1"]})
+	j.m = app.New(first, app.Options{Connect: j.connect, Settings: win, Home: dir, NeedsYou: j.ids["b1"], Now: j.now})
 	go func() {
 		for {
 			select {
@@ -269,6 +270,13 @@ func (j *joined) do(f func() tea.Cmd) {
 	j.give(func() { j.run(f()); close(ran) })
 	<-ran
 }
+
+// now is the window's clock.
+func (j *joined) now() time.Time { return time.Now().Add(time.Duration(j.ahead.Load())) }
+
+// skip moves the window's clock on by d, for what it judges by how long ago
+// something was, such as whether A is typing. Its timers don't go off sooner.
+func (j *joined) skip(d time.Duration) { j.ahead.Add(int64(d)) }
 
 func (j *joined) size(w, h int) { j.give(tea.WindowSizeMsg{Width: w, Height: h}) }
 

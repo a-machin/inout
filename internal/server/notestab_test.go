@@ -736,6 +736,7 @@ func TestSecondEditorIsToldToEndAgain(t *testing.T) {
 // One whose owner has gone may have any project's notes open, so they all wait
 // for it, but not for ever.
 func TestStuckEditorOfNoProjectIsGivenUpOn(t *testing.T) {
+	shortNotesEnd(t)
 	srv, ts, shell := notesProjects(t)
 	stuck := secondEditor(t, ts, shell("b1", "beta"), extraNotes{project: anyProject, any: true})
 	goOn := stopProcess(t, holderOf(t, stuck))
