@@ -270,7 +270,9 @@ const (
 	TypeListClose = "list-close"
 	// TypeListChosen, from a window, is a row picked in a plugin's list:
 	// List, Row (the row's id), ListKey ("enter" for Enter or a click, or
-	// one of the list's keys) and Tab (the tab the window was on).
+	// one of the list's keys) and Tab (the tab the window was on). With an
+	// ID the window waits for the tab the plugin goes to, and is answered as
+	// a new is.
 	TypeListChosen = "list-chosen"
 	// TypeListOpened, from a window, is a plugin's list dropped: List, and
 	// Tab (the tab the window was on). The server tells the list's plugin.

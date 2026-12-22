@@ -63,6 +63,7 @@ type tabLateMsg struct{}
 // float, in that one's project.
 func (m *Model) askNewTab(msg protocol.Message) {
 	m.closeFloats()
+	m.dockLeave() // or the strip would have the keys until then
 	m.letFixedGo()
 	viewed := ""
 	if msg.Tab == "" && !msg.FloatShell {
@@ -106,8 +107,10 @@ func (m *Model) askReopenOf(msg protocol.Message) {
 // pickAsk has the notes plugin go to the Ask of row of its list, or open an
 // earlier one again, on being the tab it's opened from. What A types until
 // it's there is for it, as for a closed tab: the plugin gives the ask back as
-// it goes there, and the server answers it. One of another build may not.
+// it goes there, and the server answers it. One of another build may not. With
+// on "", nothing open in the project, it's the tab the window was last on.
 func (m *Model) pickAsk(row, on string) {
+	on = cmp.Or(on, m.focused)
 	msg := protocol.Message{Type: protocol.TypeListChosen, List: asksList, Row: row, ListKey: "enter", Tab: on}
 	if s, ok := m.srv.(interface{ AnswersNew() bool }); !ok || !s.AnswersNew() {
 		m.closeFloats()
@@ -124,6 +127,7 @@ const askPrefix = "ask-"
 // starting with prefix, and has the keys wait for that tab.
 func (m *Model) sendReopen(prefix string, msg protocol.Message) {
 	m.closeFloats()
+	m.dockLeave() // as askNewTab does
 	m.letFixedGo()
 	m.askSeq++
 	m.reopenAsked, m.reopenAt, m.reopenTab = prefix+strconv.Itoa(m.askSeq), m.now(), ""

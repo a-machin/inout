@@ -2,6 +2,7 @@ package notes
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -416,6 +417,18 @@ func TestReopenEarlierAsk(t *testing.T) {
 		rows := h.askRows()
 		return len(rows) == 1 && rows[0]["id"] == "open/new1"
 	})
+	// Picked again before the window had the new rows: it's that tab. One that
+	// can't open says so, as the window is waiting.
+	pick := func(row, on, ask string) {
+		h.notify("list/chosen", map[string]any{"list": "notes.asks", "row": row, "key": "enter", "tab": on, "window": "w1", "ask": ask})
+	}
+	pick("earlier/3f2a9c1e-7b4d", "t1", "w1/ask-2")
+	h.wait("the tab it's in", "tab/goto", func(p map[string]any) bool { return p["tab"] == "new1" && p["ask"] == "w1/ask-2" })
+	for i, row := range []string{"earlier/nobody", "open/nobody"} {
+		ask := fmt.Sprintf("w1/none-%d", i)
+		pick(row, "t1", ask)
+		h.wait("that nothing came of "+row, "tab/goto", func(p map[string]any) bool { return p["tab"] == "" && p["ask"] == ask })
+	}
 }
 
 // A question picked in an Ask's record comes as notes.ask with the record as

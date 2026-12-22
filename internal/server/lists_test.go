@@ -183,6 +183,18 @@ func TestListChosenAnswersWithItsTab(t *testing.T) {
 	}
 	w.next("the move", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused == b })
 
+	// It's this window that goes, though another has been used since, and the
+	// plugin can say that nothing came of it.
+	windowOn(t, srv, b)
+	if _, err := callMethod(t, srv, "tab/goto", map[string]any{"tab": a, "ask": ask}); err != nil {
+		t.Fatal(err)
+	}
+	w.next("the move back", func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Focused == a })
+	if _, err := callMethod(t, srv, "tab/goto", map[string]any{"tab": "", "ask": ask}); err != nil {
+		t.Fatal(err)
+	}
+	w.next("that nothing came", func(m protocol.Message) bool { return m.Type == protocol.TypeError && m.ID == "ask-1" })
+
 	w.send(protocol.Message{Type: protocol.TypeListChosen, ID: "ask-2", List: "fake.picker", Row: "gone", ListKey: "enter", Tab: b})
 	w.next("that it's gone", func(m protocol.Message) bool { return m.Type == protocol.TypeError && m.ID == "ask-2" })
 }

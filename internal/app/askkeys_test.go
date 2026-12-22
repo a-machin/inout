@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -12,15 +13,21 @@ var asksForAnAsk = map[string]func(*harness){
 	"the Overview":  func(h *harness) { h.press("ctrl+b", "w", "tab", "down", "enter") },
 }
 
+// asksOn gives h the Asks list, with someAsks, and panels.
+func asksOn(h *harness, panels ...protocol.PluginPanel) {
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
+		Commands: []protocol.PluginCommand{{ID: asksList, Title: "Asks", List: asksList, Plugin: "notes", PluginName: "Notes", Builtin: true}},
+		Keys:     []protocol.PluginKey{{Key: "prefix A", Command: asksList}},
+		Panels:   panels,
+		Lists:    []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
+	h.server(protocol.Message{Type: protocol.TypeListRows, List: asksList, ListRows: someAsks})
+}
+
 // asksWindow is columnWindow with someAsks.
 func asksWindow(t *testing.T, b BlockID) *harness {
 	t.Helper()
 	h := columnWindow(t, b)
-	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{
-		Commands: []protocol.PluginCommand{{ID: asksList, Title: "Asks", List: asksList, Plugin: "notes", PluginName: "Notes", Builtin: true}},
-		Keys:     []protocol.PluginKey{{Key: "prefix A", Command: asksList}},
-		Lists:    []protocol.PluginList{{ID: asksList, Title: "Asks"}}}})
-	h.server(protocol.Message{Type: protocol.TypeListRows, List: asksList, ListRows: someAsks})
+	asksOn(h)
 	h.srv.take()
 	return h
 }
@@ -77,5 +84,37 @@ func TestAnAskOfAnOlderServer(t *testing.T) {
 	typeText(h, "x")
 	if to := typedFor(h.srv.take()); to["b1"] != "x" {
 		t.Errorf("typed for %v", to)
+	}
+}
+
+// From the decisions strip, which had the keys.
+func TestAskedForFromTheStrip(t *testing.T) {
+	for name, ask := range map[string][]string{"an Ask": {"ctrl+b", "A", "j", "enter"}, "a closed tab": {"ctrl+shift+t"}, "a shell": {"ctrl+t"}} {
+		h := dockWindow(t)
+		asksOn(h, protocol.PluginPanel{ID: "strip", Title: "Decisions", Plugin: "decisions", PluginName: "Decisions", Dock: "below"})
+		h.press("ctrl+shift+j")
+		if !h.m.dockKeys() {
+			t.Fatal("not in the strip")
+		}
+		h.press(ask...)
+		h.srv.take()
+		typeText(h, "hello")
+		if to := typedFor(h.srv.take()); len(to) != 0 {
+			t.Errorf("%s: %v was sent", name, to)
+		}
+	}
+}
+
+// With nothing open in the project, the plugin still gets a tab to open from.
+func TestAnAskFromAnEmptyProject(t *testing.T) {
+	h := asksWindow(t, BlockTerminal)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: finished(), Project: "empty",
+		Projects: append(slices.Clone(listProjects), protocol.ProjectInfo{ID: "empty", Name: "Empty"})})
+	if h.m.listTab() != "" {
+		t.Fatalf("on %q", h.m.listTab())
+	}
+	h.press("ctrl+b", "A", "j", "enter")
+	if m := h.srv.last(t, protocol.TypeListChosen); m.Tab == "" {
+		t.Errorf("chose %+v", m)
 	}
 }

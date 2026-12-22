@@ -203,7 +203,9 @@ func (c *client) listChosen(m protocol.Message) {
 	}
 	// Plugins know a float as its tab.
 	if err := s.host.Send(kept.plugin, "list/chosen", told); err != nil {
-		c.noneChosen(m.ID)
+		if m.ID != "" {
+			c.fail(m.ID, "The "+kept.plugin+" plugin didn't answer")
+		}
 		log.Printf("server: plugin %s wasn't told row %s of %s was chosen: %v", kept.plugin, m.Row, m.List, err)
 	}
 }

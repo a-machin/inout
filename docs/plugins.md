@@ -422,7 +422,7 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 | `panel/closed` | `panel`, `window` | none |
 | `panel/focused` | `panel`, `window`, `focused` (true or false) | none |
 | `popup/answered` | `popup`, `choice` (the key they picked, or `""` for Esc), `tab` | none |
-| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window`, `ask` (only when the window is waiting for a tab: give it back in `tab/goto`) | none |
+| `list/chosen` | `list`, `row` (the row's id), `key` (`enter` for Enter or a click, or one of the list's keys), `tab` (the tab the person was on, or a float's own tab when the list was opened from that), `window`, `ask` (only when the window is waiting for a tab, which today it is for InOut's own Asks list: give it back in `tab/goto`) | none |
 | `list/opened` | `list`, `tab` (as in `list/chosen`), `window` | none |
 | `input/answered` | `input`, `text` (what they typed, or `""`), `cancelled` (true for Esc or a blank line, and when replaced or its tab closed), `tab` | none |
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
@@ -481,7 +481,7 @@ Events come in the order they happen for each tab, with no promise of order betw
 
 `claude/deliver` takes a float's id to mean its tab. A shell in a float that belongs to no tab has none, so its id is refused. It fails with `-32002` (`no tab <tab>`), `-32602` (`give an id` or `give some text`) or `-32003` (`<tab>'s queue is full`, past 64 entries or 64 KiB for the tab).
 
-`tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` a `list/chosen` gave, what the person has typed since picking the row goes to that tab. `tab/notes` takes a float's id to mean its tab.
+`tab/goto` takes the window the person last typed in to the tab, as `inout goto` does, and fails with `-32003` when no window is open. With the `ask` a `list/chosen` gave, it takes the window the row was picked in, and what the person has typed there since goes to that tab. The window waits up to 10 seconds for it, so when no tab comes of the row, call it with that `ask` and an empty `tab`. `tab/notes` takes a float's id to mean its tab.
 
 A tab record, in the events and methods above, is `id`, `number` (the number the window shows for it: its place in its own project's list, or the top level's, so it repeats across projects; 0 when the window shows none for it, as for a harness, a forum, a board and notes, which are told by `role`, `key` and `kind`, or when it isn't in the bar), `order` (its place among all the bar's tabs, unique, for sorting by; 0 when it isn't in the bar), `name`, `kind`, `cwd`, `project`, `group`, `parent`, `state` (Claude's, or empty), `session` (Claude's session id), `since`, `floatOf`, `panelOf`, `note` (its note's id, or empty), `look` (the text its purple flag shows, or empty) and `mine` (this plugin opened it), then `projectId`, `projectName`, `repo`, `role` and `key`, then `shown` and `spaces`.
 

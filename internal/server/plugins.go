@@ -676,6 +676,9 @@ func (s *Server) registerPluginMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
+		if p.Tab == "" && p.Ask != "" {
+			return nil, s.goToFor("", p.Ask) // nothing came of the row picked
+		}
 		if _, _, err := s.barTab(p.Tab); err != nil {
 			return nil, err
 		}

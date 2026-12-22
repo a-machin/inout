@@ -11,15 +11,19 @@ import (
 
 // askChosen takes a key on one of the Asks list's rows: Enter goes to an
 // open Ask or reopens an earlier one, p keeps or lets go of an open one, x
-// closes it. pick is the window's, which waits for the tab.
+// closes it. pick is the window's, which waits for the tab: it's told when
+// Enter goes nowhere.
 func (p *plugin) askChosen(rowID, key, on, pick string) {
 	if id, ok := strings.CutPrefix(rowID, "open/"); ok {
 		if _, open := p.askOf(id); !open {
+			p.wentNowhere(pick)
 			return
 		}
 		switch key {
 		case "enter":
-			p.goToFor(id, pick)
+			if !p.goToFor(id, pick) {
+				p.wentNowhere(pick)
+			}
 		case "p":
 			p.toggleKeep(id)
 		case "x":
@@ -29,17 +33,23 @@ func (p *plugin) askChosen(rowID, key, on, pick string) {
 		}
 		return
 	}
-	if session, ok := strings.CutPrefix(rowID, "earlier/"); ok && key == "enter" {
-		p.reopen(session, on, pick)
+	if session, ok := strings.CutPrefix(rowID, "earlier/"); ok && key == "enter" && !p.reopen(session, on, pick) {
+		p.wentNowhere(pick)
 	}
 }
 
 // reopen opens the earlier Ask with session as an Ask again, resuming its
-// conversation, in the project of tab on.
-func (p *plugin) reopen(session, on, pick string) {
+// conversation, in the project of tab on, and reports whether the window went
+// there. Picked twice, it's open already.
+func (p *plugin) reopen(session, on, pick string) bool {
 	st := p.store()
 	if st == nil {
-		return
+		return false
+	}
+	for _, e := range st.Open() {
+		if e.Session == session {
+			return p.goToFor(e.Tab, pick)
+		}
 	}
 	var a asks.Ask
 	found := false
@@ -51,7 +61,7 @@ func (p *plugin) reopen(session, on, pick string) {
 	}
 	from, ok := p.tab(on)
 	if !found || !ok {
-		return
+		return false
 	}
 	cwd := a.Cwd
 	if info, err := os.Stat(cwd); cwd == "" || err != nil || !info.IsDir() {
@@ -59,7 +69,7 @@ func (p *plugin) reopen(session, on, pick string) {
 	}
 	t, ok := p.openAskTab(from, a.Question, map[string]any{"cwd": cwd, "resume": session})
 	if !ok {
-		return
+		return false
 	}
 	now := clock().Unix()
 	if _, err := st.UpdateSession(session, func(a *asks.Ask) {
@@ -67,8 +77,16 @@ func (p *plugin) reopen(session, on, pick string) {
 	}); err != nil {
 		p.log.Printf("keeping the Ask in tab %s: %v", t.ID, err)
 	}
-	p.goToFor(t.ID, pick)
+	went := p.goToFor(t.ID, pick)
 	p.refresh()
+	return went
+}
+
+// wentNowhere tells the window that no tab comes of pick.
+func (p *plugin) wentNowhere(pick string) {
+	if pick != "" {
+		p.goToFor("", pick)
+	}
 }
 
 // askRows are the Asks list's rows: the open Asks, newest first, each with

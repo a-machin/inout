@@ -223,11 +223,7 @@ func (p *overviewPage) pickUp(m *Model, list, row int) tea.Cmd {
 		m.askReopenOf(protocol.Message{Tab: r.closed, Session: r.id})
 		return nil
 	}
-	on := m.listTab()
-	if on == "" {
-		on = m.focused // in an empty project: the plugin opens an Ask from a tab
-	}
-	m.pickAsk(r.id, on)
+	m.pickAsk(r.id, m.listTab())
 	return nil
 }
 
