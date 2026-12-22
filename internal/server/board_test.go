@@ -485,7 +485,7 @@ func queuedFor(t *testing.T, srv *Server, id string) {
 }
 
 func TestBoardPrompt(t *testing.T) {
-	const head = "A sent you card b12 from the project board. It's now in doing, with you on it.\n\n"
+	const head = "The user sent you card b12 from the project board. It's now in doing, with you on it.\n\n"
 	const foot = "\n\nAct on it, and move it to done with board_update id b12 when it's finished and checked."
 	for _, tc := range []struct{ name, title, notes, want string }{
 		{"title and notes", "Retry on socket close", "Once is enough.\n\nSee client.go", "Retry on socket close\nOnce is enough.\n\nSee client.go"},
@@ -557,7 +557,7 @@ func TestSendCardCantPressKeys(t *testing.T) {
 	if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": card.ID}, nil); fail != "" {
 		t.Fatal(fail)
 	}
-	want := "A sent you card b1 from the project board. It's now in doing, with you on it.\n\nRetry\none /clear\n\n" +
+	want := "The user sent you card b1 from the project board. It's now in doing, with you on it.\n\nRetry\none /clear\n\n" +
 		"Act on it, and move it to done with board_update id b1 when it's finished and checked.\n"
 	eventually(t, 10*time.Second, "the card to be typed", func() bool { return len(typed(out)) >= len(want) })
 	if got := typed(out); got != want {
@@ -1546,11 +1546,11 @@ func TestSendsAsMainStops(t *testing.T) {
 			t.Fatal(fail)
 		}
 		want++
-		eventually(t, 10*time.Second, "the card", func() bool { return strings.Count(typed(out), "A sent you card") == want })
+		eventually(t, 10*time.Second, "the card", func() bool { return strings.Count(typed(out), "The user sent you card") == want })
 		eventually(t, 10*time.Second, "the card to be main's", func() bool { return cardNow(t, srv, tab, card.ID).On == "main" })
 		begin(t, srv, ts, main)
 	}
-	if got := strings.Count(typed(out), "A sent you card"); got != want {
+	if got := strings.Count(typed(out), "The user sent you card"); got != want {
 		t.Fatalf("typed %d cards, want %d", got, want)
 	}
 }

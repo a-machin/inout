@@ -313,7 +313,14 @@ func (m *Model) notesHeight() int {
 func (notesPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	lines := m.notesLines()
 	by := 0
-	switch k.String() {
+	key := k.String()
+	switch key {
+	case "j", "k", "g", "G", "ctrl+d", "ctrl+u":
+		if !m.set.Vim {
+			return true, nil // vim's moves: the arrows and their like are left
+		}
+	}
+	switch key {
 	case "esc":
 		return false, nil
 	case "enter":

@@ -151,6 +151,9 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 			text, lines = upperFirst(strings.TrimPrefix(text, "Harness: ")), 1
 		}
 		rows = append(rows, wrapRows(lrText, text, w, lines, false)...)
+		if now := harnessNow(harness); now != "" && !m.narrow() {
+			rows = append(rows, wrapRows(lrText, now, w, 2, false)...)
+		}
 	}
 	if left := projectCounts(m, proj); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
@@ -188,6 +191,18 @@ const (
 	projectHarnessName = "Project harness"
 )
 
+// harnessWord is what a harness is called on its own, where its project is
+// already on show, "" for a tab that isn't one.
+func harnessWord(t protocol.TabInfo) string {
+	switch {
+	case t.ProjectID == "" && t.Role == "harness":
+		return mainHarnessName
+	case t.ProjectID != "" && t.Key == "main":
+		return projectHarnessName
+	}
+	return ""
+}
+
 // harnessName is what harness t is called in a list of every project's
 // tabs: the main one, or a project's with the project after it.
 func (m *Model) harnessName(t protocol.TabInfo) string {
@@ -219,17 +234,17 @@ func hasRecordText(r *protocol.SessionRecord) bool {
 }
 
 // harnessLine is the "Harness: ..." text for the harness tab t before it's
-// wrapped: what its record says it's doing, else its state in words. nil
-// is no harness tab.
+// wrapped: its record's summary, else what it says it's doing, else its
+// state in words. nil is no harness tab.
 func harnessLine(t *protocol.TabInfo, now time.Time) string {
 	if t == nil {
 		return "No harness running."
 	}
 	if r := t.Record; r != nil {
-		if s := cleanLine(r.Now); s != "" {
+		if s := cleanLine(r.Summary); s != "" {
 			return "Harness: " + s
 		}
-		if s := cleanLine(r.Summary); s != "" {
+		if s := cleanLine(r.Now); s != "" {
 			return "Harness: " + s
 		}
 	}
@@ -245,6 +260,18 @@ func harnessLine(t *protocol.TabInfo, now time.Time) string {
 		return "Harness: idle, last spoke " + time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
 	}
 	return "Harness: idle"
+}
+
+// harnessNow is the "Now: ..." text under harnessLine's, "" when the record
+// hasn't both, as harnessLine then says all there is.
+func harnessNow(t *protocol.TabInfo) string {
+	if t == nil || t.Record == nil || cleanLine(t.Record.Summary) == "" {
+		return ""
+	}
+	if s := cleanLine(t.Record.Now); s != "" {
+		return "Now: " + s
+	}
+	return ""
 }
 
 // wrapRows is text wrapped to w cells as rows of kind, at most max of them
@@ -313,6 +340,9 @@ func forumRowOf(m *Model, p protocol.ProjectInfo) listRow {
 	r := listRow{Kind: lrForum, Tab: m.forumTab(), Left: "# Forum", Selectable: true}
 	if post := p.ForumLatest; post != nil {
 		key, _, _ := strings.Cut(cleanLine(post.From), " ")
+		if key == "A" { // the stored key of the user's own posts
+			key = "you"
+		}
 		text := cleanLine(post.Text)
 		if text == "" {
 			text = cleanLine(post.Kind)

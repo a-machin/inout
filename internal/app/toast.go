@@ -525,7 +525,7 @@ func (m *Model) toastView(t *toast, w int) string {
 	bg := lipgloss.NewStyle().Background(th.Raised)
 	title, goes := "", t.tab != "" && t.kind != toastNote
 	if tab, known := m.toastTab(t.tab); known {
-		title = tabWho(tab)
+		title = m.whoOf(tab)
 	}
 	text, dim, kindFg, msgFg := th.Text, th.Border, colour, th.Muted
 	switch {

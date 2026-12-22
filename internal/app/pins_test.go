@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -419,5 +420,15 @@ func TestPinsCloseWhenTheirTabGoes(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 	if h.m.pins != nil || h.m.mode == modePins {
 		t.Errorf("the list still shows, mode %v on %q", h.m.mode, h.m.focused)
+	}
+}
+
+// A float is in front, so the pins of the session behind it don't open over it.
+func TestPinsDoesNothingOverAFloat(t *testing.T) {
+	h := scratchWindow(t, testSettings(t), 120, 32)
+	openFloat(t, h)
+	h.m.do(keys.Pins)
+	if h.m.pins != nil || h.m.mode == modePins {
+		t.Error("pins opened over the float")
 	}
 }

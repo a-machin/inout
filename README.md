@@ -131,13 +131,13 @@ A session you've scrolled back stays where it is while you use the view beside i
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the project's harness, notes, forum and board, then its sessions |
 | `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
 | `ctrl+shift+g` | Go to what needs me |
-| `ctrl+shift+d` | Decisions, in the global float |
+| `ctrl+shift+d` | This session's decisions, in the strip under it |
 | `ctrl+t` | New shell in this project |
 | `ctrl+shift+t` | Reopen the session that closed last |
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
-The prefix then `c` opens a new Claude session, and the prefix then `D` opens Decisions in the global float, as `ctrl+shift+d` does.
+The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the strip under it.
 
 ### Everything else
 
@@ -266,7 +266,7 @@ Press `ctrl+b` then `Y` for the session timeline. For recent edits across the pr
 
 Changes is a full page above the bottom bar; the timeline is a float. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. These read-only views use recent entries from local Claude transcripts. Changes shows successful `Edit` calls. Files changed by shell commands, other editors or full-file writes can be missing.
 
-Use the arrows or `j` and `k` to move, Enter for details, `/` to filter, `r` to refresh and Esc to go back.
+Use the arrows to move, Enter for details, `/` to filter, `r` to refresh and Esc to go back.
 
 ## Moving around
 
@@ -378,9 +378,9 @@ When Claude wants to show you a file (a plan to approve, say) it runs `inout off
 
 When another session needs you, flags itself or finishes, a toast shows at the top right of the terminal for 4 s: a purple edge, the session's name with what happened, and the message under it. It doesn't dim anything or take keys. A click on it goes there. Plugins' toasts look the same, titled with the plugin's name. `ctrl+shift+g` (or the prefix then `g`) goes to the toast's session while one shows, otherwise round the sessions waiting on you, longest first, other than the one you're on. A Claude waiting in a float's shell is one of them, and opens in that float. The Everything block lists them all, longest waiting first. Opening InOut goes straight to the session that's been waiting longest, or to the main harness when none is.
 
-To go back to one you missed, the prefix then `N` (or "Notifications" in the palette, or the 🔔 row in the Everything block) opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum. `j`/`k` or the arrows move, `enter` or a click goes to the row's session, and `esc` closes the float. `ctrl+shift+g` while it shows goes to the top unread one that needs you. An entry counts as read once you've been to its session, and the 🔔 row counts the unread ones. The prefix then `N` again closes it too. A session that has closed says so.
+To go back to one you missed, the prefix then `N` (or "Notifications" in the palette, or the 🔔 row in the Everything block) opens the global float on its Notifications tab: today's notifications in two groups, NEEDS YOU and SINCE YOU LOOKED. A row has a symbol for what happened, the session and its project, what it said, and when. Forum posts are folded into one row for each forum. The arrows move, `enter` or a click goes to the row's session, and `esc` closes the float. `ctrl+shift+g` while it shows goes to the top unread one that needs you. An entry counts as read once you've been to its session, and the 🔔 row counts the unread ones. The prefix then `N` again closes it too. A session that has closed says so.
 
-With the decisions plugin installed, the float has a Decisions tab after it: the ◆ row in the Everything block, `ctrl+shift+d` and the prefix then `D` all open it. It's where you read and answer what your sessions have asked, and its row says how many are waiting. An answer you've half typed is still there when you come back. A decisions plugin from before this keeps its overlay and its big picture on the same keys.
+With the decisions plugin installed, the float has a Decisions tab after it: the ◆ row in the Everything block and the prefix then `D` open it, and `D` does from the strip that `ctrl+shift+d` opens. It's where you read and answer what your sessions have asked, and its row says how many are waiting. An answer you've half typed is still there when you come back. A decisions plugin from before this keeps its overlay and its big picture on the same keys.
 
 The prefix then `H` (or "Tab history" in the palette) drops the recently closed tabs from the top centre the same way, newest first: when it closed (`HH:MM` today, "yesterday", else the day and month), the tab's emoji and name, and its folder. The same keys move, `enter` or a click reopens that tab and closes the list, and `esc`, the prefix then `H` again, or a click outside closes it. With none it says "No closed tabs".
 
@@ -428,7 +428,7 @@ The picker and the Asks list move, click and close like the tab history. These k
 
 A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
 
-Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. `j` and `k` switch the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
+Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. Moving up and down it switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
 In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the project's harness, notes, forum and board, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 

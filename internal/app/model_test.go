@@ -811,3 +811,18 @@ func withAgentAttention(tabs []protocol.TabInfo) []protocol.TabInfo {
 	}
 	return out
 }
+
+// With a column focused, keys don't reach the session, so a paste doesn't
+// either.
+func TestPasteWithAColumnFocusedGoesNowhere(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs)
+	for range 3 {
+		h.press("ctrl+shift+h")
+		if h.m.shell.focus == BlockTerminal {
+			t.Fatal("focus didn't leave the terminal")
+		}
+		h.srv.take()
+		h.update(tea.PasteMsg{Content: "pasted"})
+		h.srv.none(t, protocol.TypePaste)
+	}
+}

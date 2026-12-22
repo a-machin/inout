@@ -44,7 +44,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 
 20. **Agents can add and A stays in charge.** An agent can put notes in its session's summary, open a side view or add a card. It never takes the keys, moves A, or covers what A is typing in.
 21. **What an agent adds is marked as the agent's and A can clear it.**
-22. **Summaries say what A can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out.
+22. **Summaries say what A can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
 
 ## Before calling a change done
 

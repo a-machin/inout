@@ -1,6 +1,7 @@
 package app
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -645,5 +646,32 @@ func TestHelpBackground(t *testing.T) {
 			}
 		}
 		h.press("ctrl+d", "ctrl+d")
+	}
+}
+
+// The README under the key list is read with vim off too, so a paragraph
+// that names j or k says they're vim's.
+func TestHelpReadmeNamesVimKeysOnlyAsVims(t *testing.T) {
+	plain := lipgloss.NewStyle()
+	for _, l := range readmeLines(inout.Readme, plain, plain, plain) {
+		l = ansi.Strip(l)
+		typed := strings.Contains(l, "goes into the query") // j and k there are letters typed
+		if regexp.MustCompile(`\bj and k\b|\bj/k\b|\bor j\b|\bj, k\b`).MatchString(l) && !typed && !strings.Contains(strings.ToLower(l), "vim") {
+			t.Errorf("names vim's keys: %s", l)
+		}
+	}
+}
+
+// With the plugin that has a strip, help names what each key opens now.
+func TestHelpNamesTheStripsKeys(t *testing.T) {
+	km, cmds := decisionsHelpKeymap(t, testSettings(t))
+	cmds = append(cmds, protocol.PluginCommand{ID: "decisions.session", Title: "Decisions: this session", Plugin: "decisions", PluginName: "Decisions"})
+	var got []string
+	for _, r := range helpKeyLines(km, cmds, true) {
+		got = append(got, r.What)
+	}
+	all := strings.Join(got, "|")
+	if !strings.Contains(all, "this session's decisions") || !strings.Contains(all, "all decisions") || strings.Contains(all, "big picture") {
+		t.Fatalf("help rows %s", all)
 	}
 }

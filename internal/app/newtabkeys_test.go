@@ -589,3 +589,45 @@ func TestARefusedNewTabLeavesAColumnGoneToAlone(t *testing.T) {
 	h.srv.last(t, protocol.TypeClose)
 	wantFocus(t, h, BlockList, "after the refusal")
 }
+
+// A paste while a new project is being made is kept for its harness, as
+// what's typed is.
+func TestAPasteWhileAProjectIsMadeIsKept(t *testing.T) {
+	h := s01Window(t, "5j1")
+	h.m.Focus(BlockProjects)
+	h.press("n")
+	h.typed("Billing")
+	h.press("enter")
+	ask := h.srv.last(t, protocol.TypeNewProject)
+	h.typed("for it")
+	h.update(tea.PasteMsg{Content: " and this"})
+	h.srv.take()
+	projects := append(s01Projects(), protocol.ProjectInfo{ID: "bx", Name: ask.Name, Main: "bm"})
+	tabs := append(s01Tabs(), protocol.TabInfo{ID: "bm", Name: "main", Key: "main", Kind: "claude", ProjectID: "bx"})
+	h.tabs(projects, tabs, "5j1")
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "bm"})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "bm", Focused: "bm"})
+	h.tabs(projects, tabs, "bm")
+	var pasted []string
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypePaste {
+			pasted = append(pasted, m.Tab+":"+m.Text)
+		}
+	}
+	if len(pasted) != 1 || pasted[0] != "bm: and this" {
+		t.Fatalf("pasted %q", pasted)
+	}
+}
+
+// A plugin's own tab asking for something after a key in it doesn't wait for
+// A to stop typing: what they type next is for the box.
+func TestAPluginTabsOwnPopUpDoesntWait(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.clock()
+	h.m.floats = append(h.m.floats, protocol.TabInfo{ID: h.m.focused, Space: "tally/panel"})
+	typeText(h, "d")
+	h.server(protocol.Message{Type: protocol.TypeInput, Tab: h.m.focused, ID: "i1", Title: "Name"})
+	if h.m.mode != modePluginInput {
+		t.Fatalf("mode %v", h.m.mode)
+	}
+}

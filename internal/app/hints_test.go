@@ -578,12 +578,12 @@ func TestSessionHintsHaveClose(t *testing.T) {
 func TestListHintsAreCutToTheBar(t *testing.T) {
 	h := shellWindow(t)
 	h.m.Focus(BlockList)
-	if got := barText(h); got != "⏎ open · x close · r rename · m move · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ open · o record · x close · r rename · m move · j/k switch · esc back" {
 		t.Errorf("the hints are %q", got)
 	}
 	h = narrowWindow(t, 120)
 	h.m.Focus(BlockList)
-	if got := barText(h); got != "⏎ open · x close · r rename · m move · h strip · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ open · o record · x close · r rename · m move · h strip · j/k switch · esc back" {
 		t.Errorf("at 120 columns the hints are %q", got)
 	}
 }
@@ -853,7 +853,7 @@ func TestListHintsFollowTheRow(t *testing.T) {
 		want string
 	}{
 		{lrHarness, open}, {lrForum, open}, {lrBoard, open}, {lrNotes, open},
-		{lrSession, "⏎ open · x close · r rename · m move · j/k switch · esc back"},
+		{lrSession, "⏎ open · o record · x close · r rename · m move · j/k switch · esc back"},
 		{lrHeading, "⏎ fold · j/k switch · esc back"},
 	} {
 		rows := colRows(h)
@@ -889,5 +889,20 @@ func TestHintClickAfterAWideNotice(t *testing.T) {
 	clickHint(t, h, "^⇧? help")
 	if !h.m.helpUp() {
 		t.Error("a click on help after a wide notice didn't open it")
+	}
+}
+
+// With vim off a plugin's pop-up is walked with the arrows alone.
+func TestPluginPopupLettersDoNothingWithVimOff(t *testing.T) {
+	h := popupUp(t)
+	h.m.set.Vim = false
+	for _, c := range []struct {
+		key  string
+		want int
+	}{{"j", 0}, {"down", 1}, {"k", 1}, {"up", 0}} {
+		h.press(c.key)
+		if got := h.m.pluginPop.sel; got != c.want {
+			t.Errorf("after %s the choice is %d, want %d", c.key, got, c.want)
+		}
 	}
 }

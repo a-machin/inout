@@ -631,6 +631,11 @@ func TestTabsOutsideGitIsNotARepo(t *testing.T) {
 			t.Errorf("in %s: repo %q colour %q, want the folder itself and no colour", d, got.Record.Repo, got.Colour)
 		}
 	}
+	// The window is told, so it doesn't name the folder as a repo.
+	notGit := func() bool { return newServer(ts, "").tabsMessage(ts.List()).Tabs[0].NotGit }
+	if !notGit() {
+		t.Error("a folder outside git isn't marked for the window")
+	}
 	time.Sleep(2 * saveDelay)
 	if _, err := os.Stat(paths.ReposFile()); !os.IsNotExist(err) {
 		t.Errorf("repos.json written for folders outside git (stat err %v)", err)
@@ -639,6 +644,9 @@ func TestTabsOutsideGitIsNotARepo(t *testing.T) {
 	ts.resolveRepo(id, repo)
 	if got := ts.Get(id).Colour; got != theme.RepoColours[0] {
 		t.Errorf("the first repository got %q, want the first colour, as no plain folder used one", got)
+	}
+	if notGit() {
+		t.Error("a repo is marked as outside git")
 	}
 }
 
@@ -1434,3 +1442,24 @@ func TestOpenForResumesAsTheSessionsRole(t *testing.T) {
 
 // launchedHook sets addLaunched to f.
 func launchedHook(f func(id string)) { addLaunched.Store(&f) }
+
+// Before the folder has been looked up it isn't known to be outside git, so
+// the window keeps naming it: a restart mustn't blank every repo.
+func TestATabNotYetLookedUpIsNotMarkedOutsideGit(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	release := make(chan struct{})
+	ts.rootOf = func(string) (string, bool) { <-release; return "", true }
+	t.Cleanup(func() { close(release) })
+	tab, err := ts.New("shell", resolved(t), "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As a restart leaves it: the repo saved, whether it's git's not.
+	ts.mu.Lock()
+	ts.tabs[tab.Record.ID].tab.Record.Repo = "/somewhere/saved"
+	ts.mu.Unlock()
+	if newServer(ts, "").tabsMessage(ts.List()).Tabs[0].NotGit {
+		t.Error("marked outside git before anyone looked")
+	}
+}

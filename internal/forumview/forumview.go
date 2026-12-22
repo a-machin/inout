@@ -489,8 +489,11 @@ func (m *Model) postTime(at int64) string {
 }
 
 // posterKey is the key of who wrote a post, else the first word of their
-// title; A's own posts have the key A.
+// title; the user's own, kept under the key A, say "you".
 func posterKey(f work.From) string {
+	if f.Key == "A" && f.Tab == "" {
+		return "you"
+	}
 	if k := strings.TrimSpace(clean(f.Key)); k != "" {
 		return k
 	}

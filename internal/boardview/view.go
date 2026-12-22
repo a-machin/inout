@@ -168,6 +168,9 @@ func (m *Model) meta(c board.Card) string {
 	if who == "" {
 		who = clean(c.By.Key)
 	}
+	if who == "A" { // the stored key of the user's own cards
+		who = "you"
+	}
 	if who == "" {
 		who = "someone"
 	}
