@@ -196,6 +196,14 @@ func TestProjectStatusOfARepo(t *testing.T) {
 			t.Errorf("status of %s failed with %q", project, fail)
 		}
 	}
+	// A session that needs A brings its project back, so the server has heard
+	// that it's done before the project is archived.
+	withState(ts, ids["onework"], "s1", claude.Done)
+	eventually(t, 10*time.Second, "the server to hear the session is done", func() bool {
+		srv.seenMu.Lock()
+		defer srv.seenMu.Unlock()
+		return srv.lastSeen[ids["onework"]].state == claude.Done
+	})
 	must(t, srv.work.Archive("one"))
 	if _, fail := opCall(t, srv, "project-status", ids["homemain"], map[string]any{"project": "one"}); fail == "" {
 		t.Error("an archived project's status was given")
