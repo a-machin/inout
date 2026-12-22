@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	_ "github.com/AaronMachin/inout/internal/builtin/improvements"
 	_ "github.com/AaronMachin/inout/internal/builtin/links"
 	_ "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/keys"

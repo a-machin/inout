@@ -2,11 +2,13 @@ package server
 
 import (
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	improverun "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -503,7 +505,7 @@ func TestClosingTabLeavesProjectArchived(t *testing.T) {
 // quiet and whether or not they have a tab open; one beside them does.
 func TestStandingProjectsNeverArchiveThemselves(t *testing.T) {
 	srv, ts, ids, _, at, other := lifeServer(t, "w")
-	names := []string{"InOut", "General", "Weekly improvements"}
+	names := []string{"InOut", "General", improverun.ProjectName}
 	set := srv.tabs.cfg()
 	set.StandingProjects = nil
 	var standing []string
@@ -567,11 +569,37 @@ func TestARepoHomeNeverArchivesItself(t *testing.T) {
 	}
 }
 
+// Under another name it's still the runs' project, by the id they keep.
+func TestTheWeeklyProjectRenamedNeverArchivesItself(t *testing.T) {
+	srv, ts, ids, _, at, other := lifeServer(t, "w")
+	weekly, err := srv.work.Create("Tidying up", "", lifeBase.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(paths.Improvements(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	last := filepath.Join(paths.Improvements(), "last-run.json")
+	if err := os.WriteFile(last, []byte(`{"project": "`+weekly.ID+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["w"], weekly.ID, "builder", "run", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	quietFor(at, 25*time.Hour)
+	srv.autoArchive(srv.now())
+	if storedProject(t, srv, weekly.ID).Archived {
+		t.Fatal("the weekly project archived itself")
+	}
+	if !storedProject(t, srv, other.ID).Archived {
+		t.Fatal("the ordinary project didn't archive itself")
+	}
+}
+
 // The project InOut makes for the weekly runs is kept with nothing in the
 // settings about it: A may review a run days after its session finished.
 func TestTheWeeklyProjectNeverArchivesItself(t *testing.T) {
 	srv, ts, ids, _, at, other := lifeServer(t, "w")
-	weekly, err := srv.work.Create("Weekly improvements", "", lifeBase.Add(-48*time.Hour))
+	weekly, err := srv.work.Create(improverun.ProjectName, "", lifeBase.Add(-48*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

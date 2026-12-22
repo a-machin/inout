@@ -8,7 +8,7 @@
 │ : /     palette           x    close              arrows  focus a block  │   │
 │ J K     step projects     r    rename             [       copy mode      │   │
 │ o ⇧tab  switch, last      X    clear notes        z       zoom           │   │
-│ ? ,     help, settings    m    move to project                           │   │
+│ ? ,     help, settings    m    move to project    I       improvements   │   │
 │ d       detach            < >  move up, down                             │   │
 │ Q       quit              L    reload                                    │   │
 │ PROJECT                   H    closed tabs                               │   │

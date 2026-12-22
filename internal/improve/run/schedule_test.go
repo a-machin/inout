@@ -1,0 +1,129 @@
+package run
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+var weekly = settings.Improvements{Enabled: true, Excerpts: true, Day: "monday", Time: "09:00"}
+
+func at(t *testing.T, zone, s string) time.Time {
+	t.Helper()
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := time.ParseInLocation("2006-01-02 15:04", s, loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestSlotAndNext(t *testing.T) {
+	for _, c := range []struct{ zone, now, slot, next string }{
+		{"UTC", "2026-12-21 09:00", "2026-12-21 09:00", "2026-12-28 09:00"}, // on the dot
+		{"UTC", "2026-12-21 08:59", "2026-12-14 09:00", "2026-12-21 09:00"},
+		{"UTC", "2026-12-27 23:00", "2026-12-21 09:00", "2026-12-28 09:00"},
+		// The clocks change between the two: still 09:00 by the clock.
+		{"Europe/London", "2026-10-26 08:30", "2026-10-19 09:00", "2026-10-26 09:00"},
+		{"Pacific/Auckland", "2026-09-28 08:30", "2026-09-21 09:00", "2026-09-28 09:00"},
+	} {
+		now := at(t, c.zone, c.now)
+		if got := Slot(now, weekly); !got.Equal(at(t, c.zone, c.slot)) {
+			t.Errorf("Slot(%s) = %v, want %s", c.now, got, c.slot)
+		}
+		if got := Next(now, weekly); !got.Equal(at(t, c.zone, c.next)) {
+			t.Errorf("Next(%s) = %v, want %s", c.now, got, c.next)
+		}
+	}
+}
+
+func TestDue(t *testing.T) {
+	for _, c := range []struct {
+		what, now, last, tried string
+		want                   bool
+	}{
+		{"ran last week", "2026-12-21 09:00", "2026-12-14 09:00", "2026-12-14 09:00", true},
+		{"not yet nine", "2026-12-21 08:59", "2026-12-14 09:00", "2026-12-14 09:00", false},
+		{"already ran this week", "2026-12-23 10:00", "2026-12-21 09:00", "2026-12-21 09:00", false},
+		{"off on Monday, on again on Wednesday", "2026-12-23 14:00", "2026-12-14 09:00", "2026-12-14 09:00", true},
+		{"the Monday after a Wednesday run", "2026-12-28 09:00", "2026-12-23 14:00", "2026-12-23 14:00", true},
+		{"ran at eight, then the time was moved to nine", "2026-12-21 09:00", "2026-12-21 08:00", "2026-12-21 08:00", false},
+		{"the next day, after the time was moved", "2026-12-22 10:00", "2026-12-21 08:00", "2026-12-21 08:00", false},
+		{"forced late on Sunday, Monday night", "2026-12-21 23:00", "2026-12-20 22:00", "2026-12-20 22:00", false},
+		{"forced late on Sunday, a week on", "2026-12-28 09:00", "2026-12-20 22:00", "2026-12-20 22:00", true},
+		{"off for a month", "2026-12-23 14:00", "2026-11-16 09:00", "2026-11-16 09:00", true},
+		{"failed an hour ago", "2026-12-21 10:00", "2026-12-14 09:00", "2026-12-21 09:00", false},
+		{"failed yesterday", "2026-12-22 09:00", "2026-12-14 09:00", "2026-12-21 09:00", true},
+		{"failed late on Sunday, and now it's a new week", "2026-12-21 09:00", "2026-12-07 09:00", "2026-12-20 22:00", true},
+	} {
+		l := Last{ID: "2026-W01", At: at(t, "UTC", c.last), Tried: at(t, "UTC", c.tried)}
+		if got := l.due(at(t, "UTC", c.now), weekly); got != c.want {
+			t.Errorf("%s: due %v, want %v", c.what, got, c.want)
+		}
+	}
+}
+
+func TestSessionKey(t *testing.T) {
+	for id, want := range map[string]string{"2026-W52": "W52", "2026-W52-2": "W52b", "2026-W01-3": "W01c", "2026-W52-40": "W52-40"} {
+		if got := sessionKey(id); got != want {
+			t.Errorf("%s: %s, want %s", id, got, want)
+		}
+	}
+}
+
+func TestNextSkipsADueTimeAlreadyCovered(t *testing.T) {
+	l := Last{ID: "2026-W51", At: at(t, "UTC", "2026-12-20 22:00")}
+	if got := l.next(at(t, "UTC", "2026-12-20 23:00"), weekly); !got.Equal(at(t, "UTC", "2026-12-28 09:00")) {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestWhenItTriesAgainIsRight(t *testing.T) {
+	set := settings.Settings{Improvements: weekly}
+	old := at(t, "UTC", "2026-12-14 09:00")
+	for name, c := range map[string]struct{ now, tried, want string }{
+		"a day from now":      {"2026-12-22 10:00", "2026-12-22 10:00", ". It tries again tomorrow"},
+		"due again before it": {"2026-12-28 08:50", "2026-12-28 08:50", ". It tries again on Monday at 09:00"},
+		"already waited":      {"2026-12-24 10:00", "2026-12-22 10:00", ". It's trying again now"},
+	} {
+		l := Last{ID: "2026-W51", At: old, Tried: at(t, "UTC", c.tried)}
+		if got := new(Runner).again(l, at(t, "UTC", c.now), set); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestTheProjectIsFoundAgainWithoutLastRun(t *testing.T) {
+	w := started(t)
+	want := Project()
+	if want == "" {
+		t.Fatal("no project")
+	}
+	if err := os.Remove(lastFile()); err != nil {
+		t.Fatal(err)
+	}
+	w.pass(time.Minute)
+	if got := Project(); got != want {
+		t.Fatalf("project %q, want %q", got, want)
+	}
+}
+
+// The newest run may have failed before it had a session.
+func TestTheProjectIsFoundInAnOlderRun(t *testing.T) {
+	newWorld(t)
+	put(t, filepath.Join(paths.ImprovementRun("2026-W51"), "run.json"),
+		`{"id": "2026-W51", "state": "failed", "started": "2026-12-14T09:00:00Z", "session": {"tab": "t", "project": "weekly", "key": "W51"}}`)
+	put(t, filepath.Join(paths.ImprovementRun("2026-W52"), "run.json"),
+		`{"id": "2026-W52", "state": "failed", "started": "2026-12-21T09:00:00Z", "error": "couldn't start its session"}`)
+	l, err := first(at(t, "UTC", "2026-12-22 09:00"))
+	if err != nil || l.Current.ID != "2026-W52" || l.Project != "weekly" {
+		t.Fatalf("%+v %v", l, err)
+	}
+}

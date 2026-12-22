@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func write(t *testing.T, body string) string {
@@ -29,6 +30,7 @@ func TestLoadDefaults(t *testing.T) {
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
 		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", Theme: "dark", Layout: "full", KeyHints: true, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 		Harness: Harness{FreshAfterMinutes: 30}, StandingProjects: []StandingProject{},
+		Improvements: Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)
@@ -39,6 +41,44 @@ func TestLoadNotifyOff(t *testing.T) {
 	s, err := Load(write(t, `{"notify": false}`))
 	if err != nil || s.Notify {
 		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+// Quotes from Ash's transcripts reach a Claude session only once Ash has
+// turned them on.
+func TestLoadImprovementsExcerpts(t *testing.T) {
+	s, err := Load(write(t, `{"improvements": {"excerpts": true}}`))
+	if err != nil || !s.Improvements.Excerpts {
+		t.Fatalf("%+v %v", s.Improvements, err)
+	}
+	// Another of its settings leaves the default.
+	if s, err = Load(write(t, `{"improvements": {"other": 1}}`)); err != nil || s.Improvements.Excerpts {
+		t.Fatalf("%+v %v", s.Improvements, err)
+	}
+}
+
+func TestLoadImprovementsSchedule(t *testing.T) {
+	for _, c := range []struct {
+		json         string
+		enabled      bool
+		day          time.Weekday
+		hour, minute int
+	}{
+		{`{}`, true, time.Monday, 9, 0},
+		{`{"enabled": false}`, false, time.Monday, 9, 0},
+		{`{"day": " Friday ", "time": "17:30"}`, true, time.Friday, 17, 30},
+		{`{"day": "someday", "time": "25:00"}`, true, time.Monday, 9, 0},
+		{`{"day": "", "time": "9am"}`, true, time.Monday, 9, 0},
+		{`{"time": "8:05"}`, true, time.Monday, 8, 5},
+	} {
+		s, err := Load(write(t, `{"improvements": `+c.json+`}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		day, hour, minute := s.Improvements.When()
+		if s.Improvements.Enabled != c.enabled || day != c.day || hour != c.hour || minute != c.minute || s.Improvements.Excerpts {
+			t.Errorf("%s: %+v, %v %d:%02d", c.json, s.Improvements, day, hour, minute)
+		}
 	}
 }
 

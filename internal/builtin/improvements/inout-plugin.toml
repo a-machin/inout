@@ -1,0 +1,25 @@
+schema = 1
+id = "improvements"
+name = "Improvements"
+version = "0.1.0"
+description = "What each weekly run suggests changing in your instruction files, to accept or reject"
+api = 1
+
+[[spaces]]
+id = "improvements.tab"
+title = "Improvements"
+icon = "±"
+kind = "tab"
+scope = "global"
+command = ["tab"]
+
+[[commands]]
+id = "improvements.show"
+title = "Improvements"
+space = "improvements.tab"
+
+[[keys]]
+key = "prefix I"
+command = "improvements.show"
+group = "View"
+label = "improvements"

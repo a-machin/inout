@@ -16,7 +16,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/app"
 	"github.com/AaronMachin/inout/internal/boardview"
-	// The links and notes built-ins register themselves.
+	// The improvements, links and notes built-ins register themselves.
+	_ "github.com/AaronMachin/inout/internal/builtin/improvements"
 	_ "github.com/AaronMachin/inout/internal/builtin/links"
 	_ "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/cli"
@@ -99,6 +100,8 @@ func main() {
 		os.Exit(cli.Builtin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "setup", "install-claude":
 		os.Exit(cli.Setup(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "improve":
+		os.Exit(cli.Improve(os.Args[2:], os.Stdout, os.Stderr))
 	case "update":
 		os.Exit(cli.Update(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	default:

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 )
 
 type KeyPopup struct {
@@ -38,6 +40,34 @@ type StandingProject struct {
 	// Home false keeps the project from becoming the home of the git repo
 	// Cwd is in. Left out, it becomes that repo's home if it has none.
 	Home *bool `json:"home,omitempty"`
+}
+
+// Improvements is how the weekly improvement suggestions behave.
+type Improvements struct {
+	// Excerpts is whether the weekly digest may quote short redacted lines of
+	// what the user typed. Off, it has only counts and labels. It's off until
+	// the user switches it on, as a Claude session reads the digest.
+	Excerpts bool `json:"excerpts"`
+	// Enabled is whether InOut starts a run each week by itself.
+	Enabled bool `json:"enabled"`
+	// Day and Time are when a week's run is due, local time: a day's English
+	// name and a 24-hour time. One that can't be read is the default's.
+	Day  string `json:"day"`
+	Time string `json:"time"`
+}
+
+// When is the day and time a week's run is due.
+func (i Improvements) When() (day time.Weekday, hour, minute int) {
+	day, hour = time.Monday, 9
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		if strings.EqualFold(d.String(), strings.TrimSpace(i.Day)) {
+			day = d
+		}
+	}
+	if t, err := time.Parse("15:04", strings.TrimSpace(i.Time)); err == nil {
+		hour, minute = t.Hour(), t.Minute()
+	}
+	return day, hour, minute
 }
 
 type Settings struct {
@@ -86,6 +116,8 @@ type Settings struct {
 	// StandingProjects are the projects InOut makes sure exist, each with a
 	// main agent, every launch. Never nil after Load.
 	StandingProjects []StandingProject `json:"standingProjects"`
+	// Improvements is the weekly improvement suggestions' settings.
+	Improvements Improvements `json:"improvements"`
 }
 
 // The fewest and most lines of scrollback, and the longest key popup delay
@@ -139,6 +171,7 @@ func defaults() Settings {
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},
 		StandingProjects: []StandingProject{},
+		Improvements:     Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
 	}
 }
 

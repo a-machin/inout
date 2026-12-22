@@ -7,7 +7,7 @@
 │ |       global float      tab  previous session   arrows  focus a block │                        │
 │ N       notifications     1-9  go to session      [       copy mode     │                        │
 │ w y     overview/recap    t    new shell          z       zoom          │                        │
-│ g G     needs me, back    c    new Claude                               │                        │
+│ g G     needs me, back    c    new Claude         I       improvements  │                        │
 │ : /     palette           x    close                                    │                        │
 │ J K     step projects     r    rename                                   │                        │
 │ o ⇧tab  switch, last      X    clear notes                              │                        │

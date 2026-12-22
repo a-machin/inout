@@ -139,6 +139,28 @@ func PluginsFile() string { return filepath.Join(ConfigDir(), "plugins.json") }
 // PluginsLock is the URL, tag and commit of each git install.
 func PluginsLock() string { return filepath.Join(ConfigDir(), "plugins.lock") }
 
+// Instructions is the git folder that keeps the history of the user's
+// instruction files. Its work tree is InstructionsHome.
+func Instructions() string { return filepath.Join(StateDir(), "instructions.git") }
+
+// InstructionsHome is the folder the instruction files live under:
+// INOUT_INSTRUCTIONS_HOME, or the home folder.
+func InstructionsHome() string {
+	if d := os.Getenv("INOUT_INSTRUCTIONS_HOME"); d != "" {
+		return d
+	}
+	return home()
+}
+
+// InstructionsLock is held by whatever is writing to Instructions.
+func InstructionsLock() string { return filepath.Join(StateDir(), "instructions.lock") }
+
+// Improvements is the folder of the weekly improvement runs.
+func Improvements() string { return filepath.Join(StateDir(), "improvements") }
+
+// ImprovementRun is one run's own folder.
+func ImprovementRun(id string) string { return filepath.Join(Improvements(), "runs", id) }
+
 // RegularFile is file made absolute with symlinks resolved, when it is a
 // file (not a folder or a device) that can be read.
 func RegularFile(file string) (string, bool) {
