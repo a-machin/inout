@@ -96,7 +96,7 @@ func (m *Model) barLead() (text, gap string) {
 	t := m.theme
 	plain := lipgloss.NewStyle().Foreground(t.Text)
 	muted := lipgloss.NewStyle().Foreground(t.Muted)
-	mode := lipgloss.NewStyle().Foreground(t.Accent).Bold(true)
+	mode := lipgloss.NewStyle().Foreground(t.Focus).Bold(true)
 	if m.mode == modeRename {
 		shown, tag, _ := m.barField(m.input, renamePrefixWidth)
 		return mode.Render("Rename") + " " + plain.Render(shown) + muted.Render(tag), "  "
@@ -185,7 +185,7 @@ func (m *Model) barCounts(room int) barCount {
 	if m.barToItself() {
 		return out
 	}
-	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Accent)
+	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	_, own := m.modeHints()
 	keysShown := m.set.KeyHints && !own && !m.paletteUp() && !m.helpUp()
 	here := m.here() // the session ^⇧g leaves out, so the two agree
@@ -245,7 +245,7 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	key := ""
 	if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
 		muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-		key = muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Accent).Render(shortKey(k)) + muted.Render(" "+verb)
+		key = muted.Render(" · ") + lipgloss.NewStyle().Foreground(m.theme.Focus).Render(shortKey(k)) + muted.Render(" "+verb)
 	}
 	if nameRoom := room - ansi.StringWidth("◆  asks you"+key); blocked == 1 && nameRoom >= 5 && name != "" {
 		text = "◆ " + ansi.Truncate(name, min(nameRoom, 42), "…") + " asks you"

@@ -268,6 +268,7 @@ func (b *everythingBlock) View(m *Model, w, h int, focused bool) string {
 		l := col1Line{
 			open:     r.kind == evAll && m.shell.scope == ScopeEverything,
 			selected: focused && r.key() == b.list.key,
+			waits:    r.kind == evWaiting,
 			lead:     r.lead, name: r.name, right: r.right,
 		}
 		out = append(out, l.draw(m, w))

@@ -22,7 +22,7 @@ const termFocusNote = "keys go to the program"
 func (m *Model) frame() string {
 	t := m.mainSplit().Term
 	w, h := t.W-2, t.H-2
-	e := m.theme.Edge
+	e := m.edges(m.frameColour() != m.theme.Border)
 	line := lipgloss.NewStyle().Foreground(m.frameColour())
 	title, mark, right := m.frameEdge(w)
 	if mark != "" {
@@ -155,8 +155,17 @@ func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
 	if tab.Colour == "" {
 		return m.theme.Muted
 	}
-	return lipgloss.Color(tab.Colour)
+	return quieter(lipgloss.Color(tab.Colour), m.theme.Muted)
 }
 
 // crumbSep is between the project and the session in the terminal's title.
 const crumbSep = " › "
+
+// quieter is c part of the way to muted, for a repo's colour: enough of it
+// stays to tell one from another without it being the first thing A sees.
+func quieter(c, muted color.Color) color.Color {
+	r, g, b, _ := c.RGBA()
+	mr, mg, mb, _ := muted.RGBA()
+	mix := func(a, b uint32) uint8 { return uint8((a>>8*3 + b>>8*2) / 5) }
+	return color.RGBA{R: mix(r, mr), G: mix(g, mg), B: mix(b, mb), A: 255}
+}

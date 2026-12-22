@@ -346,7 +346,7 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 		return boxed("", w, h)
 	}
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	accent := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true)
+	accent := lipgloss.NewStyle().Foreground(m.theme.Focus).Bold(true)
 	page := max(0, h-3)
 	n := len(f.matches)
 	right := fmt.Sprintf("%d / %d", min(n, f.pick+1), n)

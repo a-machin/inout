@@ -105,7 +105,7 @@ func (c *copyMode) highlight(row int, line string, t theme.Theme) string {
 	from, to = wholeCells(text, from, to)
 	mid := ansi.Strip(ansi.Cut(line, from, to))
 	mid += strings.Repeat(" ", max(to-from-ansi.StringWidth(mid), 0))
-	style := lipgloss.NewStyle().Background(t.Accent).Foreground(t.Background)
+	style := lipgloss.NewStyle().Background(t.Focus).Foreground(t.Background)
 	return ansi.Cut(line, 0, from) + "\x1b[m" + style.Render(mid) + ansi.TruncateLeft(line, to, "")
 }
 

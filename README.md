@@ -651,6 +651,7 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `motion` | `"auto"` |
 | `theme` | `"dark"` |
 | `layout` | `"full"` |
+| `frames` | `"focused"` |
 | `topBar` | `true` |
 | `keyHints` | `true` |
 | `reopenTabs` | `true` |
@@ -662,6 +663,8 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `improvements` | `{"excerpts": false, "enabled": true, "day": "monday", "time": "09:00"}` |
 
 With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is `dark` or `light` (light paints its own background; plugins, the forum, board and notes take it the next time they start). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+
+`frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are panels on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
 
 `topBar` is whether the row of buttons along the top shows: Overview, Catch me up, search (the palette), what's working, notifications and help, each with its key. It needs a window of 28 rows or more and goes while a session is zoomed; without it those are where they were, in the columns and the bottom bar.
 

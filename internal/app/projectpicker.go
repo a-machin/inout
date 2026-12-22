@@ -130,7 +130,7 @@ func (m *Model) pickerBox() (box string, x, y int) {
 		r := pk.rows[i]
 		bg := base
 		if i == pk.list.sel {
-			bg = lipgloss.NewStyle().Background(t.Highlight)
+			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
 		row := bg.Foreground(t.Text).Bold(r.project == "").Render(" " + cleanLine(r.name))
 		if r.waiting > 0 {

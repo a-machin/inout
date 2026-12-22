@@ -14,11 +14,19 @@ import (
 )
 
 // blockRect is where block id is drawn, border included, and whether it
-// shows now. The terminal isn't a block here.
+// shows now: from the blank row under its title when it has one, so what's in
+// it always starts on the second row. The terminal isn't a block here.
 func (m *Model) blockRect(id BlockID) (Rect, bool) {
+	r, gap, ok := m.blockPlace(id)
+	return Rect{X: r.X, Y: r.Y + gap, W: r.W, H: r.H - gap}, ok
+}
+
+// blockPlace is the whole of where block id is drawn, how many blank rows
+// are under its title, and whether it shows now.
+func (m *Model) blockPlace(id BlockID) (r Rect, gap int, ok bool) {
 	if id == BlockSide {
 		r := m.mainSplit().Side
-		return r, r.W > 0 && r.H > 0
+		return r, 0, r.W > 0 && r.H > 0
 	}
 	sh := m.shellLayout()
 	for _, c := range []struct {
@@ -28,13 +36,17 @@ func (m *Model) blockRect(id BlockID) (Rect, bool) {
 		if c.r.W == 0 {
 			continue
 		}
-		for i, r := range m.columnRects(c.r, c.col) {
+		rects, gap := m.columnStack(c.r, c.col)
+		for i, r := range rects {
 			if c.col[i] == id {
-				return r, r.W > 0 && r.H > 0
+				if r.H < 3+gap {
+					gap = 0
+				}
+				return r, gap, r.W > 0 && r.H > 0
 			}
 		}
 	}
-	return Rect{}, false
+	return Rect{}, 0, false
 }
 
 // within reports whether window cell x, y is in r.
@@ -48,8 +60,8 @@ func within(r Rect, x, y int) bool {
 // bar, column 1's foot and anything else are BlockNone.
 func (m *Model) BlockAt(x, y int) (id BlockID, ix, iy int) {
 	for _, b := range []BlockID{BlockEverything, BlockProjects, BlockList, BlockSession, BlockSide} {
-		if r, ok := m.blockRect(b); ok && within(r, x, y) {
-			return b, x - r.X - 1, y - r.Y - 1
+		if r, gap, ok := m.blockPlace(b); ok && within(r, x, y) {
+			return b, x - r.X - 1, y - r.Y - gap - 1
 		}
 	}
 	if within(m.mainSplit().Term, x, y) {

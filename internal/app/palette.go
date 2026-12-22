@@ -1127,7 +1127,7 @@ func (m *Model) paletteBox() string {
 		it := res[l.item]
 		leftStyle, rightStyle, gap := text, muted, base
 		if l.item == p.sel {
-			bg := lipgloss.NewStyle().Background(t.Highlight)
+			bg := lipgloss.NewStyle().Background(t.Selected)
 			leftStyle, rightStyle, gap = bg.Foreground(t.Text).Bold(true), bg.Foreground(t.Muted), bg
 		}
 		if l.said {

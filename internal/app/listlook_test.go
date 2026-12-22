@@ -296,12 +296,12 @@ func TestLookColumn2Colours(t *testing.T) {
 		return 0, 0
 	}
 	x, y := cell("Decisions revamp")
-	wantCell(t, buf, "the project's name", x, y, repo, nil)
+	wantCell(t, buf, "the project's name", x, y, quieter(repo, th.Muted), nil)
 	x, y = cell("5K1 Text box")
 	if got := buf.CellAt(33, y); got.Content != "▎" {
 		t.Errorf("the open row starts %q, want ▎", got.Content)
 	}
-	wantCell(t, buf, "the open row's mark", 33, y, repo, nil)
+	wantCell(t, buf, "the open row's mark", 33, y, th.Focus, th.Open)
 	wantCell(t, buf, "its number", 34, y, th.Muted, nil)
 	wantCell(t, buf, "its title", x, y, th.Text, nil)
 	if c := buf.CellAt(x, y); sameColour(c.Style.Bg, th.Selected) {

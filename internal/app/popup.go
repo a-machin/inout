@@ -102,7 +102,7 @@ func fillColumns(groups []keys.MenuGroup, h int, compact bool) []menuColumn {
 func (m *Model) popup() string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
-	dim, keyStyle, label := base.Foreground(t.Muted), base.Foreground(t.Accent).Bold(true), base.Foreground(t.Text)
+	dim, keyStyle, label := base.Foreground(t.Muted), base.Foreground(t.Focus).Bold(true), base.Foreground(t.Text)
 
 	// Less the borders, a space inside each side, and the last line with the
 	// empty one over it.

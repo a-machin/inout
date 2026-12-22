@@ -147,7 +147,7 @@ func TestLookMain(t *testing.T) {
 	x, y = at(t, h, "keys go to the program")
 	wantCell(t, buf, "the focus note", x, y, th.Muted, nil)
 	x, y = at(t, h, "^b prefix")
-	wantCell(t, buf, "a key in the bottom bar", x, y, th.Accent, nil)
+	wantCell(t, buf, "a key in the bottom bar", x, y, th.Focus, nil)
 	wantCell(t, buf, "its label", x+len("^b "), y, th.Muted, nil)
 
 	// With focus elsewhere the frame is as grey as the other blocks.
@@ -199,11 +199,11 @@ func TestLookPalette(t *testing.T) {
 	wantCell(t, buf, "the palette's border", x, y, focusBorder, nil)
 	wantCell(t, buf, "the palette's query row", x+1, y+1, nil, th.Raised)
 	for row := y + headedBoxTop; row < 30; row++ {
-		if c := buf.CellAt(x+2, row); c != nil && sameColour(c.Style.Bg, th.Highlight) {
+		if c := buf.CellAt(x+2, row); c != nil && sameColour(c.Style.Bg, th.Selected) {
 			return
 		}
 	}
-	t.Error("no chosen row in the highlight colour")
+	t.Error("no chosen row")
 }
 
 func TestLookFloat(t *testing.T) {

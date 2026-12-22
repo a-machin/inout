@@ -219,7 +219,7 @@ func (m *Model) typingHidden(choice string) bool {
 // a row per choice (`y  Yes`), the one at sel highlighted, no wider than the
 // tab area. It knows nothing of plugins.
 func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int) string {
-	return m.choiceBoxIn(m.theme.Accent, "", title, body, choices, sel)
+	return m.choiceBoxIn(m.theme.Focus, "", title, body, choices, sel)
 }
 
 // choiceBoxIn is choiceBox with its edge in colour and footer on its
@@ -227,7 +227,7 @@ func (m *Model) choiceBox(title, body string, choices []protocol.Choice, sel int
 func (m *Model) choiceBoxIn(colour color.Color, footer, title, body string, choices []protocol.Choice, sel int) string {
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
-	text, keyStyle := base.Foreground(t.Text), base.Foreground(t.Accent).Bold(true)
+	text, keyStyle := base.Foreground(t.Text), base.Foreground(t.Focus).Bold(true)
 	tabW, _ := m.tabArea()
 	limit := max(tabW-4, 1)
 	wrap := min(popupBodyWidth, limit)
@@ -250,7 +250,7 @@ func (m *Model) choiceBoxIn(colour color.Color, footer, title, body string, choi
 		if i != sel {
 			continue
 		}
-		row := hi.Foreground(t.Accent).Bold(true).Render(cleanLine(c.Key)) + hi.Render("  ") + hi.Foreground(t.Text).Render(labels[i])
+		row := hi.Foreground(t.Focus).Bold(true).Render(cleanLine(c.Key)) + hi.Render("  ") + hi.Foreground(t.Text).Render(labels[i])
 		rows[first+i] = fitStyled(row, inner, hi)
 	}
 	return m.raisedBoxIn(colour, " "+title+" ", footer, rows)
@@ -329,7 +329,7 @@ func (c *confirmation) hints() []Hint {
 func (m *Model) confirmBox() string {
 	c, t := m.confirm, m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
-	text, muted, keyStyle := base.Foreground(t.Text), base.Foreground(t.Muted), base.Foreground(t.Accent).Bold(true)
+	text, muted, keyStyle := base.Foreground(t.Text), base.Foreground(t.Muted), base.Foreground(t.Focus).Bold(true)
 	_, tabH := m.tabArea()
 	room := m.confirmRoom()
 	answers := m.confirmAnswers(room)

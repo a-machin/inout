@@ -458,9 +458,9 @@ func (m *Model) helpLines() *helpPage {
 	p.width = w
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
-	heading := base.Foreground(t.Accent).Bold(true)
+	heading := base.Foreground(t.Focus).Bold(true)
 	title := base.Foreground(t.Muted)
-	keyStyle := base.Foreground(t.Accent)
+	keyStyle := base.Foreground(t.Focus)
 	text := base.Foreground(t.Text)
 
 	var out []string
@@ -738,7 +738,7 @@ func (m *Model) helpBox() string {
 	for at := p.top; at < min(p.top+shown, len(p.lines)); at++ {
 		mark := base.Render(" ")
 		if at == p.hit {
-			mark = base.Foreground(t.Accent).Render("›")
+			mark = base.Foreground(t.Focus).Render("›")
 		}
 		rows = append(rows, mark+p.lines[at])
 	}

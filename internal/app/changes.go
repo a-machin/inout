@@ -584,7 +584,7 @@ func (f *changesFloat) View(m *Model, w, h int) string {
 		return boxed("", w, h)
 	}
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	accent := lipgloss.NewStyle().Foreground(m.theme.Accent).Bold(true)
+	accent := lipgloss.NewStyle().Foreground(m.theme.Focus).Bold(true)
 	inner, page := w-2, max(h-3, 1)
 	s := f.state(m)
 	title := "Changes · " + cleanWhole(m.projectName(f.project))

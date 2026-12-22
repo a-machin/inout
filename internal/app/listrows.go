@@ -82,13 +82,24 @@ func (b *listBlock) rows(m *Model) []listRow {
 	w := m.listWidth()
 	rows := b.foldRows(m, b.rowsAt(m, w))
 	if h, ok := b.height(m); ok && len(rows) > h {
-		// The blank rows go before anything has to scroll.
-		if rows = slices.DeleteFunc(rows, listRow.spacer); len(rows) > h {
+		// The blank rows go before anything has to scroll, the first first,
+		// so the one over the sessions stays longest.
+		for len(rows) > h {
+			i := slices.IndexFunc(rows, listRow.spacer)
+			if i < 0 {
+				break
+			}
+			rows = slices.Delete(rows, i, i+1)
+		}
+		if len(rows) > h {
 			rows = slices.DeleteFunc(b.foldRows(m, b.rowsAt(m, w-1)), listRow.spacer)
 		}
 	}
 	return rows
 }
+
+// Wants is how many rows the list would fill, the blank ones too.
+func (b *listBlock) Wants(m *Model) int { return len(b.foldRows(m, b.rowsAt(m, m.listWidth()))) }
 
 // rowsAt is every row, folded or not, with the text wrapped to w cells.
 func (b *listBlock) rowsAt(m *Model, w int) []listRow {
