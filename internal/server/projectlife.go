@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	weekly "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -188,14 +189,11 @@ func (s *Server) restoreMissed() {
 	}
 }
 
-// weeklyProject is the project InOut makes for its weekly runs.
-const weeklyProject = "Weekly improvements"
-
 // isStanding is whether p is one of the standing projects InOut keeps: marked
 // as one at a start, or named in the settings since, ignoring case and spaces
 // at either end. The weekly runs' project is one without being in them.
 func (s *Server) isStanding(p work.Project) bool {
-	if p.Standing || strings.EqualFold(strings.TrimSpace(p.Name), weeklyProject) {
+	if p.Standing || strings.EqualFold(strings.TrimSpace(p.Name), weekly.ProjectName) {
 		return true
 	}
 	for _, sp := range s.tabs.cfg().StandingProjects {

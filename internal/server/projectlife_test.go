@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	improverun "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -503,7 +504,7 @@ func TestClosingTabLeavesProjectArchived(t *testing.T) {
 // quiet and whether or not they have a tab open; one beside them does.
 func TestStandingProjectsNeverArchiveThemselves(t *testing.T) {
 	srv, ts, ids, _, at, other := lifeServer(t, "w")
-	names := []string{"InOut", "General", "Weekly improvements"}
+	names := []string{"InOut", "General", improverun.ProjectName}
 	set := srv.tabs.cfg()
 	set.StandingProjects = nil
 	var standing []string
@@ -571,7 +572,7 @@ func TestARepoHomeNeverArchivesItself(t *testing.T) {
 // settings about it: A may review a run days after its session finished.
 func TestTheWeeklyProjectNeverArchivesItself(t *testing.T) {
 	srv, ts, ids, _, at, other := lifeServer(t, "w")
-	weekly, err := srv.work.Create("Weekly improvements", "", lifeBase.Add(-48*time.Hour))
+	weekly, err := srv.work.Create(improverun.ProjectName, "", lifeBase.Add(-48*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
