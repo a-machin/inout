@@ -154,11 +154,14 @@ func placeOver(from, count int, since []span, in []improve.Part) (at int, ok boo
 }
 
 // judgeParts goes over the changes with no answer for the lines answered in
-// verdicts, whose own changes the branch no longer proposes.
+// verdicts, whose own changes the branch no longer proposes. A rejection with
+// no lines (of a binary or empty file, or of permissions) covers the whole
+// file, and so does a change with none: either may bring back what was rejected.
 func (d *Diff) judgeParts(verdicts []improve.Verdict) {
 	for i := range d.Files {
 		f := &d.Files[i]
 		var rejected []improve.Part
+		some, whole := false, false // rejections: any, and any with no lines
 		for _, v := range verdicts {
 			switch {
 			case v.Path != f.Path || d.verdictOn(v) != nil:
@@ -166,12 +169,20 @@ func (d *Diff) judgeParts(verdicts []improve.Verdict) {
 				f.accepted = append(f.accepted, v.Parts...)
 			case v.Verdict == improve.Rejected:
 				rejected = append(rejected, v.Parts...)
+				some, whole = true, whole || len(v.Parts) == 0
 			}
 		}
 		for j := range f.Hunks {
 			h := &f.Hunks[j]
 			parts := h.parts()
-			if h.Verdict != "" || len(parts) == 0 {
+			if h.Verdict != "" {
+				continue
+			}
+			if whole || some && h.kind == allContent {
+				h.RejectedBefore = true
+				continue
+			}
+			if len(parts) == 0 {
 				continue
 			}
 			if !slices.ContainsFunc(parts, func(p improve.Part) bool { return !slices.Contains(f.accepted, p) }) {

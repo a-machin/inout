@@ -59,6 +59,7 @@ var (
 
 const (
 	noLongerFits = "it no longer fits, as the file has changed since the run started"
+	reworded     = "you accepted an earlier version of this, which is in your file: reject this one, or edit the file yourself"
 	justChanged  = "the file changed on disk just now"
 	behindLink   = "it is in a folder that is a symlink"
 	alreadyIn    = "it was accepted before"
@@ -276,7 +277,11 @@ func (r *Repo) write(ctx context.Context, d *Diff, accept map[string][]int, a *A
 		}
 		for _, n := range accept[f.Path] {
 			if !slices.Contains(fits, n) {
-				a.Skipped = append(a.Skipped, SkippedPick{Pick{f.Path, n}, noLongerFits})
+				why := noLongerFits
+				if _, ok := f.acceptedIn(f.Hunks[n-1]); !ok {
+					why = reworded
+				}
+				a.Skipped = append(a.Skipped, SkippedPick{Pick{f.Path, n}, why})
 			}
 		}
 		if len(fits) > 0 {

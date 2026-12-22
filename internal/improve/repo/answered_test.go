@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -186,5 +187,61 @@ func TestVerdictsWithoutParts(t *testing.T) {
 	}
 	if h := r.diff().Files[0].Hunks; h[0].Verdict != improve.Rejected || h[0].RejectedBefore {
 		t.Errorf("%+v", h)
+	}
+}
+
+// A rejection with no lines to know it by covers the whole file, so what the
+// session makes of the file next isn't taken unasked.
+func TestARejectedWholeFileIsntTakenWhenItChanges(t *testing.T) {
+	const p = ".claude/skills/s/x.md"
+	for name, c := range map[string]struct{ base, one, two string }{
+		"binary, then another":       {"\x00a", "\x00b", "\x00c"},
+		"text, then binary":          {"a\nb\n", "a\nREJ\n", "a\nREJ\n\x00"},
+		"binary, then text":          {"a\nb\n", "a\nREJ\x00\n", "a\nREJ\n"},
+		"a new empty file, then not": {"", "", "REJ\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.write(claudeMD, "x\n")
+			if c.base != "" {
+				f.write(p, c.base)
+			}
+			r := f.start()
+			r.propose(p, c.one)
+			r.save()
+			r.apply(Choice{Reject: []Pick{{p, 1}}})
+			r.propose(p, c.two)
+			r.save()
+			if h := r.diff().Files[0].Hunks[0]; !h.RejectedBefore {
+				t.Errorf("not marked: %+v", h)
+			}
+			a := r.apply(Choice{All: true})
+			if len(a.Accepted) != 0 || len(a.Skipped) != 1 || a.Skipped[0].Reason != rejectedHere {
+				t.Errorf("accepted %v, skipped %v", a.Accepted, a.Skipped)
+			}
+			data, err := os.ReadFile(f.path(p))
+			if c.base == "" && !os.IsNotExist(err) || string(data) != c.base {
+				t.Errorf("file %q %v", data, err)
+			}
+			// By its number it's still Ash's to take.
+			if a = r.apply(Choice{Accept: []Pick{{p, 1}}}); len(a.Accepted) != 1 {
+				t.Errorf("by number: %+v", a)
+			}
+		})
+	}
+}
+
+func TestARewordedAcceptedChangeSaysSo(t *testing.T) {
+	f := newFixture(t)
+	f.write(claudeMD, "a\nb\nc\n")
+	r := f.start()
+	r.propose(claudeMD, "a\nACC\nc\n")
+	r.save()
+	r.apply(Choice{All: true})
+	r.propose(claudeMD, "a\nACC2\nc\n")
+	r.save()
+	a := r.apply(Choice{All: true})
+	if len(a.Skipped) != 1 || !strings.Contains(a.Skipped[0].Reason, "accepted an earlier version") {
+		t.Fatalf("%+v", a)
 	}
 }
