@@ -21,11 +21,15 @@ type From struct {
 	Tab   string `json:"tab"`
 	Key   string `json:"key"`
 	Title string `json:"title"`
+	// Home is the project the author is in, only on a post made in another
+	// project's forum ("no project" for a tab at the top level). Empty for a
+	// post from inside the project.
+	Home string `json:"home,omitempty"`
 }
 
 // Name is who wrote a post as the forum, the hook and a wake prompt say
 // it: "A" only for A's own post (key A and no tab), otherwise the key and
-// title. A session whose key and title come out as A anyway is called
+// title, and "(from <project>)" after it for a post from another project. A session whose key and title come out as A anyway is called
 // "session A", so it never reads as A; a post with neither is "someone".
 func (f From) Name() string {
 	if f.Key == "A" && f.Tab == "" {
@@ -34,9 +38,12 @@ func (f From) Name() string {
 	name := strings.TrimSpace(f.Key + " " + f.Title)
 	switch {
 	case name == "":
-		return "someone"
+		name = "someone"
 	case strings.EqualFold(name, "A"):
-		return "session " + name
+		name = "session " + name
+	}
+	if f.Home != "" {
+		name += " (from " + f.Home + ")"
 	}
 	return name
 }
