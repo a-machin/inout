@@ -82,8 +82,11 @@ func (*sessionBlock) shows(m *Model) bool {
 
 // about is the tab the block describes: the open one, or the harness whose
 // row is highlighted, as landing on that row doesn't open it. "" when
-// there's none.
+// there's none, as with the Changes page up.
 func (*sessionBlock) about(m *Model) string {
+	if m.onChanges() {
+		return ""
+	}
 	if tab, harness := highlighted(m); harness {
 		return tab
 	}
