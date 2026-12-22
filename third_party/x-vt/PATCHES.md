@@ -85,7 +85,9 @@ Why: a `uv.Cell` is 112 bytes, so a line of 100 columns took 12 KB and one
 tab's 11,000 lines up to 130 MB. InOut's server holds every tab's history,
 and was using 2.8 GB. A packed line keeps each cell's text and width in a
 few bytes, and the style and link once for each run of cells that share
-them: 155 to 310 bytes for the same line.
+them: 155 to 310 bytes for the same line. A line whose style changes every
+few cells (a picture in half blocks) keeps its colours directly, at 16 bytes
+a run: sharing a style used once took more than the cell had.
 
 Lines read back are copies now, not the buffer's own memory. A caller
 reading many uses `AppendLine` with one line it reuses.
