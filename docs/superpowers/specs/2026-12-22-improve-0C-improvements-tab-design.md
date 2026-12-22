@@ -66,7 +66,7 @@ One call for the whole review:
 
 ### Changes that can run something
 
-`~/.claude/settings.json` holds hooks and permissions, so a wrong line there runs a command or lets one run without asking. InOut's `settings.json` names programs to run, any file in a skill that isn't `.md` can be a script, and a `SKILL.md` can set hooks and allowed tools in its front matter. `inout improve diff --json` marks all of these `closerLook`. The file line says "look closely: this can run something on this machine", `E` leaves it out and says so, and the question before applying names it.
+`~/.claude/settings.json` holds hooks and permissions, so a wrong line there runs a command or lets one run without asking. InOut's `settings.json` names programs to run, any file in a skill that isn't `.md` can be a script, and a `SKILL.md` can set hooks, allowed tools and a shell in its front matter. A skill's text can also hold commands Claude Code runs as it loads the skill (!`command`, or a code block opened with ```!). Those count when they change, and so does any file that becomes one that can be run. `inout improve diff --json` marks all of these `closerLook`. The file line says "look closely: this can run something on this machine", `E` leaves it out and says so, and the question before applying names it.
 
 ### Going to the session and back
 

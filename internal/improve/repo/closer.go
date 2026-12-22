@@ -4,6 +4,8 @@ import (
 	"context"
 	"path"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -12,22 +14,31 @@ import (
 // claudeSettings is Claude Code's own settings: permissions and hooks.
 const claudeSettings = ".claude/settings.json"
 
+// skillCommands are the commands in a skill's text that Claude Code runs as it
+// loads the skill, without asking: !`command`, and a code block opened with
+// ```!. Its docs name only SKILL.md, so any other text is looked at to be safe.
+var skillCommands = regexp.MustCompile("(?s)```!.*?(?:```|$)|!`[^`]*`")
+
 // closerLook is whether a change to f can make something run on this machine:
 // Claude Code's hooks and permissions, the programs InOut's settings name, a
-// skill's scripts, and the hooks and allowed tools of the skill itself.
+// skill's scripts, the hooks, allowed tools and shell of the skill itself, the
+// commands in its text, and any file that becomes one that can be run.
 func (r *Repo) closerLook(ctx context.Context, f DiffFile) (bool, error) {
 	name := strings.ToLower(f.Path)
 	switch {
+	case f.now.mode == "100755" && f.was.mode != "100755":
+		return true, nil
 	case name == claudeSettings || name == ".config/inout/settings.json":
 		return true, nil
 	case !strings.HasPrefix(name, ".claude/skills/"):
 		return false, nil
 	case path.Ext(name) != ".md":
 		return true, nil
-	case path.Base(name) != "skill.md" || f.Blocked != "":
+	case f.Blocked != "":
 		return false, nil
 	}
 	var front [2]string
+	var runs [2][]string
 	for i, e := range []entry{f.was, f.now} {
 		if e == (entry{}) {
 			continue
@@ -36,7 +47,13 @@ func (r *Repo) closerLook(ctx context.Context, f DiffFile) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		front[i] = frontMatter(string(data))
+		front[i], runs[i] = frontMatter(string(data)), skillCommands.FindAllString(string(data), -1)
+	}
+	if !slices.Equal(runs[0], runs[1]) {
+		return true, nil
+	}
+	if path.Base(name) != "skill.md" {
+		return false, nil
 	}
 	was, okWas := skillPowers(front[0])
 	now, okNow := skillPowers(front[1])
@@ -73,7 +90,7 @@ func skillPowers(front string) (powers map[string]any, ok bool) {
 	powers = map[string]any{}
 	for k, v := range all {
 		switch k = strings.ReplaceAll(strings.ToLower(k), "_", "-"); k {
-		case "hooks", "allowed-tools":
+		case "hooks", "allowed-tools", "shell":
 			powers[k] = v
 		}
 	}

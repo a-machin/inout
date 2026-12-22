@@ -60,11 +60,11 @@ func (m *Model) layout() *doc {
 		case "deleted":
 			name += muted.Render("  deleted")
 		}
-		if file.Executable {
-			name += red.Render("  can be run as a program")
-		}
-		if file.CloserLook {
+		switch { // one of them: a narrow window has no room for both
+		case file.CloserLook:
 			name += red.Render("  look closely: this can run something on this machine")
+		case file.Executable:
+			name += red.Render("  can be run as a program")
 		}
 		d.lines = append(d.lines, line{text: name, change: -1})
 		if file.Blocked != "" {
