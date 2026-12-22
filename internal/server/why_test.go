@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -471,4 +473,72 @@ func TestUnreadableTabsFileLosesNothing(t *testing.T) {
 	if got, err := next.Reopen("a", 0, ""); err != nil || got.Tab.Record.Name != "one" {
 		t.Fatalf("reopened %+v, %v", got, err)
 	}
+}
+
+// /exit in a project's main agent closes its tab as A asked, with no news of
+// it, but the conversation is kept: the project's harness reopens in it, not
+// as a plain shell. A Claude typed into a shell is forgotten as before, main
+// agent or not, and so is any other session's.
+func TestMainAgentsConversationIsKeptAfterExit(t *testing.T) {
+	_, ts, n, _, _ := notifyServer(t, true)
+	dir := t.TempDir()
+	fakeClaude(t, dir)
+	ts.claudeHome = dir
+	for _, c := range []struct {
+		name, kind, key, resume string
+	}{
+		{"main agent", "claude", "main", "s1"},
+		{"workstream", "claude", "1B", ""},
+		{"main's shell", "shell", "main", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var id string
+			var pid int
+			if c.kind == "claude" {
+				id = mustNew(t, ts, "claude", dir, c.name)
+				pid = pidOf(ts, id)
+			} else {
+				id = mustNew(t, ts, "command", dir, c.name, "/bin/sh", "-c", "sleep 60 & wait")
+				eventually(t, 10*time.Second, "the shell's child", func() bool {
+					pid = childOf(pidOf(ts, id))
+					return pid != 0
+				})
+			}
+			ts.update(id, func(r *store.TabRecord) bool { r.Key, r.ProjectID = c.key, "p-"+c.kind; return true })
+			mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: dir})
+			mustTake(t, ts, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "prompt_input_exit"})
+			syscall.Kill(-pidOf(ts, id), syscall.SIGKILL)
+			eventually(t, 10*time.Second, "the tab in the history", func() bool { return slices.Contains(closedIDs(ts), id) })
+			got := ts.ClosedTabs()[0]
+			if got.Record.Resume != c.resume {
+				t.Errorf("kept conversation %q, want %q", got.Record.Resume, c.resume)
+			}
+			if c.kind == "claude" && !strings.HasPrefix(got.Reason, "Claude ended (/exit)") {
+				t.Errorf("closed for %q", got.Reason)
+			}
+			time.Sleep(200 * time.Millisecond)
+			if told := n.take(); len(told) != 0 {
+				t.Errorf("notified %q", told)
+			}
+			if c.resume == "" {
+				return
+			}
+			transcripts(t, ts, "s1")
+			back, err := ts.Reopen(id, 0, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := back.Tab.Record; r.Kind != "claude" || r.ClaudeSession != "s1" || r.Key != "main" {
+				t.Errorf("reopened %+v", r)
+			}
+		})
+	}
+}
+
+// childOf is a child process of pid, or 0.
+func childOf(pid int) int {
+	out, _ := exec.Command("pgrep", "-P", strconv.Itoa(pid)).Output()
+	first, _, _ := strings.Cut(string(out), "\n")
+	child, _ := strconv.Atoi(first)
+	return child
 }

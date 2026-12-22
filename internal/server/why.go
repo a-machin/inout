@@ -36,10 +36,16 @@ type claudeEnd struct {
 // claudeGone is a Claude found gone with no SessionEnd.
 const claudeGone = "Claude stopped without saying why"
 
-// sessionEnded is how a Claude ended whose SessionEnd gave reason.
+// sessionEnded is how a Claude ended whose SessionEnd gave reason, named by
+// what A typed when that's what it means.
 func sessionEnded(reason string) string {
-	if reason == "" {
+	switch reason {
+	case "":
 		reason = "no reason given"
+	case "prompt_input_exit":
+		reason = "/exit"
+	case "clear", "logout", "resume":
+		reason = "/" + reason
 	}
 	return "Claude ended (" + claude.OneLine(reason) + ")"
 }
