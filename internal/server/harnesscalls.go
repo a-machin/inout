@@ -35,16 +35,21 @@ type projectSummary struct {
 	Sessions int    `json:"sessions"`
 	Waiting  int    `json:"waiting"`
 	Archived bool   `json:"archived,omitempty"`
+	Home     string `json:"home,omitempty"` // the repo it is the home of
 }
 
 // projectStatus is what project-status gives: the project and its tabs in
-// tree order.
+// tree order. For the main agent of a repo's home, Repo is that repo and
+// RepoProjects its other projects.
 type projectStatus struct {
 	ID     string      `json:"id"`
 	Name   string      `json:"name"`
 	Ticket string      `json:"ticket,omitempty"`
 	Main   string      `json:"main,omitempty"`
 	Tabs   []statusTab `json:"tabs"`
+
+	Repo         string          `json:"repo,omitempty"`
+	RepoProjects []projectStatus `json:"repoProjects,omitempty"`
 }
 
 // statusTab is one tab in project-status. Depth is how far under the
@@ -227,7 +232,7 @@ func (s *Server) projectsList() []projectSummary {
 	}
 	list := s.tabs.List()
 	for _, p := range s.work.List() {
-		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived}
+		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived, Home: p.Home}
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() || (r.Kind != "claude" && r.Claude == nil) {
@@ -244,7 +249,8 @@ func (s *Server) projectsList() []projectSummary {
 }
 
 // projectStatusCall is project-status: the harness reads any project it
-// names, a main agent its own.
+// names, a main agent its own, and the main agent of a repo's home that
+// repo's projects too (see repoStatus).
 func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Project string `json:"project"`
@@ -257,6 +263,9 @@ func (s *Server) projectStatusCall(caller string, raw json.RawMessage) (any, err
 	r, err := s.callerRecord("project-status", caller)
 	if err != nil {
 		return nil, err
+	}
+	if p, err := s.project(r.ProjectID); err == nil && p.Home != "" && r.Role != roles.Harness && s.mainOf(p.ID) == r.ID {
+		return s.repoStatus(p, a.Project, time.Now())
 	}
 	switch {
 	case r.Role == roles.Harness:
@@ -314,20 +323,8 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 		return nil, err
 	}
 	repo := strings.TrimSpace(a.Repo)
-	switch {
-	case repo == "":
-	case filepath.IsAbs(repo):
-		root, answered := repos.Root(repo)
-		switch {
-		case root != "":
-			repo = root
-		case answered:
-			return nil, fmt.Errorf("%s isn't in a git repo", repo)
-		default:
-			return nil, fmt.Errorf("git didn't say whether %s is in a repo, try again", repo)
-		}
-	default:
-		if repo, err = s.repoNamed(repo); err != nil {
+	if repo != "" {
+		if repo, err = s.resolveRepo(repo); err != nil {
 			return nil, err
 		}
 	}
@@ -336,6 +333,22 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	}
 	s.resendTabs()
 	return projectSetRepoAnswer{Project: p.ID, Repo: repo}, nil
+}
+
+// resolveRepo is the git root of repo, the full path of a folder in it or a
+// name matching exactly one repo the server knows (see repoNamed).
+func (s *Server) resolveRepo(repo string) (string, error) {
+	if !filepath.IsAbs(repo) {
+		return s.repoNamed(repo)
+	}
+	root, answered := repos.Root(repo)
+	switch {
+	case root != "":
+		return root, nil
+	case answered:
+		return "", fmt.Errorf("%s isn't in a git repo", repo)
+	}
+	return "", fmt.Errorf("git didn't say whether %s is in a repo, try again", repo)
 }
 
 // repoNamed is the one repo known to the server whose folder is called

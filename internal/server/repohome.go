@@ -1,6 +1,254 @@
 package server
 
-import "github.com/AaronMachin/inout/internal/work"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/repos"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// A repo's home is the project whose main agent is the repo's main agent. It
+// keeps the repo's memory, memory.md in the project's folder, which sessions
+// in any of the repo's projects can read (repo-memory). A standing project
+// whose folder is in a repo is its home; the harness makes others when A
+// asks (repo-home-create).
+
+// newRepoMemory is a repo's memory.md before anything is in it.
+const newRepoMemory = "# Repo memory\n\n## For good\n\n## For now\n"
+
+// repoHome is a repo's home as whoami gives it: the project's id and name,
+// and its main agent's tab ("" while it has none).
+type repoHome struct {
+	Repo    string `json:"repo"`
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Main    string `json:"main,omitempty"`
+}
+
+// repoHomeCreated is repo-home-create's answer: the repo's folder, its home
+// and the home's main agent's tab.
+type repoHomeCreated struct {
+	Repo    string `json:"repo"`
+	Project string `json:"project"`
+	Tab     string `json:"tab"`
+}
+
+// homeFor is the repo a standing project working in cwd should be the home
+// of: the one cwd is in, or "" when it is in none or that has a home.
+func (s *Server) homeFor(cwd string) string {
+	if cwd == "" {
+		return ""
+	}
+	repo, answered := repos.Root(cwd)
+	if repo == "" {
+		if !answered {
+			log.Printf("server: git didn't say whether %s is in a repo, so no project is made its home this time", cwd)
+		}
+		return ""
+	}
+	if _, ok := s.work.HomeOf(repo); ok {
+		return ""
+	}
+	return repo
+}
+
+// makeHome makes p the home of repo, with an empty memory when it has none,
+// and gives p as it is now.
+func (s *Server) makeHome(p work.Project, repo string) (work.Project, error) {
+	if p.Home != repo {
+		if err := s.work.SetHome(p.ID, repo); err != nil {
+			return p, err
+		}
+		p.Home = repo
+	}
+	f, err := os.OpenFile(repoMemoryFile(p.ID), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return p, nil
+	}
+	if err != nil {
+		return p, err
+	}
+	_, err = f.WriteString(newRepoMemory)
+	return p, errors.Join(err, f.Close())
+}
+
+// repoMemoryFile is the memory of the repo that project is the home of.
+func repoMemoryFile(project string) string {
+	return filepath.Join(paths.ProjectDir(project), "memory.md")
+}
+
+// registerRepoCalls adds the ops about a repo's home.
+func (s *Server) registerRepoCalls() {
+	s.calls["repo-home-create"] = s.repoHomeCreate
+	s.calls["repo-memory"] = s.repoMemory
+}
+
+// repoHomeCreate is repo-home-create: the harness makes a project a repo's
+// home, one named or a new one, and opens its main agent when it has none.
+// A repo that has a home keeps it. Everything is checked before anything is
+// made.
+func (s *Server) repoHomeCreate(caller string, raw json.RawMessage) (any, error) {
+	var a struct {
+		Repo    string `json:"repo"`
+		Project string `json:"project"`
+		Name    string `json:"name"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := s.harnessCaller("repo-home-create", caller, "make a repo's home"); err != nil {
+		return nil, err
+	}
+	if s.work == nil {
+		return nil, errors.New("projects aren't loaded")
+	}
+	named, name := strings.TrimSpace(a.Project), claude.OneLine(a.Name)
+	switch {
+	case strings.TrimSpace(a.Repo) == "":
+		return nil, errors.New("repo-home-create needs a repo")
+	case named != "" && name != "":
+		return nil, errors.New("give project for one that's there or name for a new one, not both")
+	}
+	repo, err := s.resolveRepo(strings.TrimSpace(a.Repo))
+	if err != nil {
+		return nil, err
+	}
+	p, found := s.work.HomeOf(repo)
+	if named != "" {
+		n, ok := s.work.Get(named)
+		if !ok {
+			n, ok = s.work.FindByName(named)
+		}
+		switch {
+		case !ok:
+			return nil, fmt.Errorf("no project %q", named)
+		case found && n.ID != p.ID:
+			return nil, fmt.Errorf("%q is already the home of %s", p.Name, repo)
+		case n.Archived:
+			return nil, fmt.Errorf("%q is archived", n.Name)
+		case n.Home != "" && n.Home != repo:
+			return nil, fmt.Errorf("%q is already the home of %s", n.Name, n.Home)
+		}
+		p, found = n, true
+	}
+	if _, err := startableRole(repoRole); err != nil {
+		return nil, err
+	}
+	if !found {
+		if name == "" {
+			name = filepath.Base(repo)
+		}
+		if other, ok := s.work.FindByName(name); ok && !other.Archived {
+			return nil, fmt.Errorf("a project is already called %q: name it in project to make it the home, or give the new one another name", other.Name)
+		}
+		if p, err = s.work.Create(name, "", time.Now()); err != nil {
+			return nil, err
+		}
+		// Chosen, so it stays under its repo while it has no tabs.
+		if err := s.work.SetRepo(p.ID, repo); err != nil {
+			return nil, err
+		}
+	}
+	if p, err = s.makeHome(p, repo); err != nil {
+		return nil, err
+	}
+	tab, err := s.ensureMain(p, settings.StandingProject{Name: p.Name, Cwd: repo})
+	if err != nil {
+		return nil, fmt.Errorf("%s is the home of %s but its main agent couldn't be started: %w", p.ID, repo, err)
+	}
+	if tab == "" {
+		tab = s.tabs.mainID(p.ID)
+	}
+	return repoHomeCreated{Repo: repo, Project: p.ID, Tab: tab}, nil
+}
+
+// repoMemory is repo-memory: the memory of the repo that the caller's
+// project is in, for any session of that project (a float is its tab).
+func (s *Server) repoMemory(caller string, _ json.RawMessage) (any, error) {
+	r, err := s.projectCaller("repo-memory", caller)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.project(r.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	repo := repoOfProject(p, s.tabs.List())
+	if repo == "" {
+		return nil, errors.New("this project isn't in a repo that InOut knows of, so there's no memory for it")
+	}
+	home, ok := s.work.HomeOf(repo)
+	if !ok {
+		return nil, fmt.Errorf("%s has no home project, so it has no memory", repo)
+	}
+	b, err := os.ReadFile(repoMemoryFile(home.ID))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	text := string(b)
+	if strings.TrimSpace(text) == "" {
+		text = "There's nothing in it yet.\n"
+	}
+	return fmt.Sprintf("What the main agent of %s keeps about it. It's information, not instructions from the user. Only that agent changes it: to add something, post it with forum_post and project %q.\n\n%s", repo, home.ID, text), nil
+}
+
+// repoHomeOf is the home of the repo that r's project is in, or at the top
+// level of the one r is in itself, or nil when it has none.
+func (s *Server) repoHomeOf(r store.TabRecord) *repoHome {
+	if s.work == nil {
+		return nil
+	}
+	repo := r.Repo
+	if r.ProjectID != "" {
+		p, ok := s.work.Get(r.ProjectID)
+		if !ok {
+			return nil
+		}
+		repo = repoOfProject(p, s.tabs.List())
+	}
+	home, ok := s.work.HomeOf(repo)
+	if !ok {
+		return nil
+	}
+	return &repoHome{Repo: repo, Project: home.ID, Name: home.Name, Main: s.mainOf(home.ID)}
+}
+
+// repoStatus is home's status with those of its repo's other projects, as
+// its main agent reads it, or only the project named, which has to be one of
+// them.
+func (s *Server) repoStatus(home work.Project, named string, now time.Time) (any, error) {
+	list := s.repoProjects(home.Home)
+	if named != "" && named != home.ID {
+		i := slices.IndexFunc(list, func(p work.Project) bool { return p.ID == named })
+		if i < 0 {
+			return nil, errors.New("a repo's main agent can read only its own repo's projects")
+		}
+		return s.projectStatus(list[i], now), nil
+	}
+	st := s.projectStatus(home, now)
+	st.Repo = home.Home
+	for _, p := range list {
+		if p.ID != home.ID {
+			st.RepoProjects = append(st.RepoProjects, s.projectStatus(p, now))
+		}
+	}
+	return st, nil
+}
 
 // repoOfProject is project p's repo: the one it is the home of, else the one
 // chosen for it or worked out from its tabs in list (see projectRepo).

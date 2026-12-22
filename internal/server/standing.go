@@ -14,11 +14,16 @@ import (
 // A standing project is one A lists in settings so it always exists with a
 // main agent: if A closes the agent, or it was never started, the next
 // launch starts it again. Projects are matched by name, so one A already
-// made by hand is used, not duplicated. An archived one is left alone.
+// made by hand is used, not duplicated. An archived one is left alone. One
+// whose folder is in a git repo is that repo's home (see repohome.go).
 
 // standingRole is the role a standing project's main agent starts with
-// when its entry names none.
-const standingRole = "standing"
+// when its entry names none, and repoRole the one it starts with instead
+// when the project is a repo's home.
+const (
+	standingRole = "standing"
+	repoRole     = "repo"
+)
 
 // ensureStanding makes sure each of list exists with a main agent. An entry
 // that can't be used is logged and skipped; the others still run.
@@ -30,12 +35,6 @@ func (s *Server) ensureStanding(list []settings.StandingProject) {
 		name := strings.TrimSpace(e.Name)
 		if name == "" {
 			log.Printf("server: standing project %q: it needs a name", e.Name)
-			continue
-		}
-		// The role is checked before anything is made, so a bad one never
-		// leaves an empty project behind.
-		if _, err := startableRole(roleOrStanding(e.Role)); err != nil {
-			log.Printf("server: standing project %q: %v", name, err)
 			continue
 		}
 		if e.Cwd != "" {
@@ -50,11 +49,28 @@ func (s *Server) ensureStanding(list []settings.StandingProject) {
 			log.Printf("server: standing project %q: archived, skipped", name)
 			continue
 		}
+		home := p.Home
+		if home == "" {
+			home = s.homeFor(e.Cwd)
+		}
+		// The role is checked before anything is made, so a bad one never
+		// leaves an empty project behind.
+		if _, err := startableRole(mainRole(e.Role, home)); err != nil {
+			log.Printf("server: standing project %q: %v", name, err)
+			continue
+		}
 		if !ok {
 			var err error
 			if p, err = s.work.Create(name, "", time.Now()); err != nil {
 				log.Printf("server: standing project %q: %v", name, err)
 				continue
+			}
+		}
+		if home != "" {
+			var err error
+			if p, err = s.makeHome(p, home); err != nil {
+				// It still gets its main agent, as any standing project does.
+				log.Printf("server: standing project %q: %v", name, err)
 			}
 		}
 		if _, err := s.ensureMain(p, e); err != nil {
@@ -73,7 +89,7 @@ func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string,
 	if s.tabs.mainID(p.ID) != "" {
 		return "", nil
 	}
-	role, err := startableRole(roleOrStanding(e.Role))
+	role, err := startableRole(mainRole(e.Role, p.Home))
 	if err != nil {
 		return "", err
 	}
@@ -92,12 +108,16 @@ func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string,
 	return tab.Record.ID, nil
 }
 
-// roleOrStanding is role, or the standing role when role is empty.
-func roleOrStanding(role string) string {
-	if role == "" {
-		return standingRole
+// mainRole is role, or when that is empty the role of the main agent of a
+// project that is the home of repo home ("" for none).
+func mainRole(role, home string) string {
+	switch {
+	case role != "":
+		return role
+	case home != "":
+		return repoRole
 	}
-	return role
+	return standingRole
 }
 
 // expandHome turns a leading "~" or "~/" into the home folder.
