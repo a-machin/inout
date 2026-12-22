@@ -38,6 +38,8 @@ type Theme struct {
 	Bar      color.Color
 	Button   color.Color
 	KeyCap   color.Color
+	Came     color.Color // behind a line a diff adds
+	Gone     color.Color // and one it takes away
 	Waits    color.Color // behind a row that needs you
 	Hover    color.Color // a button or a chosen row under the pointer
 	HoverRow color.Color // any other row under it
@@ -72,6 +74,8 @@ func Default() Theme {
 		Bar:        lipgloss.Color("#1a1c28"),
 		Button:     lipgloss.Color("#282b3b"),
 		KeyCap:     lipgloss.Color("#35394f"),
+		Came:       lipgloss.Color("#1a2b20"),
+		Gone:       lipgloss.Color("#361d27"),
 		Waits:      lipgloss.Color("#231d36"),
 		Hover:      lipgloss.Color("#4a5070"),
 		HoverRow:   lipgloss.Color("#232636"),
@@ -109,6 +113,8 @@ func Light() Theme {
 		Bar:        lipgloss.Color("#eceef5"),
 		Button:     lipgloss.Color("#dcdfeb"),
 		KeyCap:     lipgloss.Color("#cbd0e1"),
+		Came:       lipgloss.Color("#dff3dc"),
+		Gone:       lipgloss.Color("#fbe0e5"),
 		Waits:      lipgloss.Color("#efe7fc"),
 		Hover:      lipgloss.Color("#b9c0da"),
 		HoverRow:   lipgloss.Color("#e6e9f3"),
