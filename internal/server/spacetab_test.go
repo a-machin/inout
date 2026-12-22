@@ -222,19 +222,19 @@ func TestSpaceShownSaysWhereTheAskCameFrom(t *testing.T) {
 		map[string]any{"subscribe": []string{"space/shown"}}, tabsManifest)
 	srv, ts := pluginServer(t)
 	waitPlugin(t, srv, "fake", plugin.StateRunning)
-	x, y, _ := threeTabs(t, ts, dir)
 	repo := t.TempDir()
 	ws, err := work.Open(paths.ProjectsFile())
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.work = ws
+	srv.work = ws // before any tab, whose events read it
 	if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := srv.work.SetRepo("sd-800", repo); err != nil {
 		t.Fatal(err)
 	}
+	x, y, _ := threeTabs(t, ts, dir)
 	ts.MoveToProject(y, "sd-800")
 	c := windowOn(t, srv, x)
 	all, _ := c.askTab("q", "", "fake.all")

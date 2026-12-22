@@ -1266,7 +1266,7 @@ func TestPopupFirstAnswerWins(t *testing.T) {
 	later := windowOn(t, srv, y)
 
 	id := showPopup(t, srv, "fake", x)
-	want := protocol.Message{Type: protocol.TypePopup, ID: id, Tab: x, Name: "Reset?", Text: "Start\ncounting again", Open: true,
+	want := protocol.Message{Type: protocol.TypePopup, ID: id, Tab: x, Name: "Reset?", Text: "Start\ncounting again", Open: true, Plugin: "fake",
 		Choices: []protocol.Choice{{Key: "y", Label: "Yes"}, {Key: "n", Label: "No !"}}}
 	for _, w := range []*testClient{one, two} {
 		if m := w.next("the popup", isType(protocol.TypePopup)); !reflect.DeepEqual(m, want) {
@@ -1567,9 +1567,9 @@ default = "haiku"
 			{ID: "fake.pick", Title: "Notes picker", List: "fake.picker", Plugin: "fake", PluginName: "Fake"},
 			{ID: "fake.add", Title: "Add selection", Plugin: "fake", PluginName: "Fake"},
 		},
-		Keys:       []protocol.PluginKey{{Key: "prefix q", Command: "fake.open", Group: "View", Label: "notes"}},
-		Spaces:     []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
-		Lists:      []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}},
+		Keys:   []protocol.PluginKey{{Key: "prefix q", Command: "fake.open", Group: "View", Label: "notes"}},
+		Spaces: []protocol.PluginSpace{{ID: "fake", Title: "Notes", Icon: "✎", Plugin: "fake"}},
+		Lists: []protocol.PluginList{{ID: "fake.picker", Title: "Notes", Empty: "No notes yet", MarkKey: "d", Keys: []protocol.PluginListKey{{Key: "d", Label: "delete", Stay: true}}},
 			{ID: "fake.links", Title: "Links", Filter: true, Groups: []protocol.PluginListGroup{{ID: "urls", Label: "URLs"}}}},
 		Selections: []protocol.PluginSelection{{Key: "Y", Command: "fake.add", Label: "add to notes"}},
 		Settings: []protocol.PluginSetting{
