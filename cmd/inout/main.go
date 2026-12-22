@@ -16,7 +16,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/app"
 	"github.com/AaronMachin/inout/internal/boardview"
-	// The links and notes built-ins register themselves.
+	// The improvements, links and notes built-ins register themselves.
+	_ "github.com/AaronMachin/inout/internal/builtin/improvements"
 	_ "github.com/AaronMachin/inout/internal/builtin/links"
 	_ "github.com/AaronMachin/inout/internal/builtin/notes"
 	"github.com/AaronMachin/inout/internal/cli"

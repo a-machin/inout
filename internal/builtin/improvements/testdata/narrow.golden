@@ -1,0 +1,24 @@
+ Weekly improvements 2026-W52 · ready 22 Dec 09:41             5 changes · 5 left
+ - Em-dashes kept being taken out by hand: the writing rule now covers commit
+   messages
+ - Tests were asked for after each edit: the builder role now runs them
+──────────────────────────────────────────────────────────────────────────────────
+ .claude/CLAUDE.md
+▎ 1   @@ -12,2 +12,3 @@ ## Writing
+▎     Em-dashes were corrected in several sessions.
+▎      Never do:
+▎      - Filler
+▎     +- Em-dashes in commit messages, just use a hyphen
+
+  2   @@ -40,2 +41,3 @@ ## Talking
+       Lead with the answer.
+      -Use tables.
+      +Use tables for lists of three or more things that have the same parts, and
+       prose for everything else so it can be read aloud.
+      +Say what happens next.
+
+  3   @@ -60,1 +62,2 @@ ## Testing
+       Run the tests.
+      +Run them after each edit without being asked.
+
+ .config/inout/roles/builder.md
