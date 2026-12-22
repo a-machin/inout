@@ -80,6 +80,8 @@ var inoutRows = []settingRow{
 		about: "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt." + appliesNow},
 	{key: "reopenTabs", label: "Reopen tabs on start", kind: rowBool, choices: onOff("yes", "no"),
 		about: "Whether tabs whose program was lost (after a restart or a crash) start again. Applies the next time InOut's server starts."},
+	{key: "topBar", label: "Top bar", kind: rowBool, choices: onOff("shown", "hidden"),
+		about: "The row of buttons along the top. A short or zoomed window never has it." + appliesNow},
 	{key: "keyHints", label: "Key hints", kind: rowBool, choices: onOff("shown", "hidden"),
 		about: "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show." + appliesNow},
 	{key: "tabIcons", label: "Tab icons", kind: rowChoice, choices: words("emoji", "symbols", "off"),
@@ -242,6 +244,8 @@ func settingValue(s settings.Settings, key string) any {
 		return s.Prefix
 	case "reopenTabs":
 		return s.ReopenTabs
+	case "topBar":
+		return s.TopBar
 	case "keyHints":
 		return s.KeyHints
 	case "tabIcons":

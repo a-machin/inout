@@ -117,6 +117,9 @@ func (m *Model) View() tea.View {
 			layers = append(layers, over.Z(3))
 		}
 	}
+	if sh.Top.H > 0 {
+		layers = append(layers, lipgloss.NewLayer(m.topRow(sh.Top.W)).Z(1))
+	}
 	layers = append(layers, lipgloss.NewLayer(m.stripRow()).X(sh.Bar.X).Y(sh.Bar.Y).Z(1))
 	if m.mode == modePrefix && m.popupShown {
 		x, y, _, _ := m.popupRect()
