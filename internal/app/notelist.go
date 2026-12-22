@@ -181,9 +181,13 @@ func noteRows(in noteInput) []noteRow {
 			}
 		}
 		row := noteRow{Who: tabShort(in.Projects, *byID[id]), Project: projectName(tabProject(id)), At: waitingSince(*t) * 1000, Relative: true, Tab: id}
-		if t.State == "needs_you" {
+		mark, called := pluginCall(*t)
+		switch {
+		case t.State == "needs_you":
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
-		} else {
+		case t.Look == "" && called != "":
+			row.Glyph, row.Kind, row.What = mark, protocol.NotifyNeedsYou, called
+		default:
 			row.Glyph, row.Kind, row.What = "✦", protocol.NotifyLook, "flagged you: "+t.Look
 		}
 		// Bold if the newest entry for this session is unread. A forum post

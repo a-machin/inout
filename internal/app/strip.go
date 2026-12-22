@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // stripTextWidth is the most columns one plugin's strip text takes.
@@ -205,7 +207,11 @@ func (m *Model) barCounts(room int) barCount {
 		waiting-- // the only reason to jump here is already visible
 	}
 	if n := waiting; n > 0 {
-		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("● " + strconv.Itoa(n) + " waiting")
+		mark := "● "
+		if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID != here && t.NeedsAttention() && decisionBlocked(t) }) {
+			mark, n = "◆ ", m.waitingElsewhere(here) // as decisionPrompt has it
+		}
+		count := lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render(mark + strconv.Itoa(n) + " waiting")
 		if k := m.keymap.KeyFor(keys.GoToNeedsYou); k != "" && keysShown {
 			count += " " + keyStyle.Render(shortKey(k)) + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render("next")
 		}
@@ -231,7 +237,7 @@ func (m *Model) decisionPrompt(here string, room int, keysShown bool) string {
 	if blocked == 0 {
 		return ""
 	}
-	text := "◆ " + strconv.Itoa(blocked) + " waiting"
+	text := "◆ " + strconv.Itoa(m.waitingElsewhere(here)) + " waiting" // the key goes on to the rest
 	verb := "next"
 	if blocked == 1 {
 		verb = "go there"
@@ -269,6 +275,15 @@ func (m *Model) stripBadges() []string {
 		parts = append(parts, lipgloss.NewStyle().Foreground(m.decorationColour(d.Style)).Render(text))
 	}
 	return parts
+}
+
+// waitingElsewhere is waiting without tab here.
+func (m *Model) waitingElsewhere(here string) int {
+	order := m.waitingOrder()
+	if slices.Contains(order, here) {
+		return len(order) - 1
+	}
+	return len(order)
 }
 
 // waiting is how many tabs are waiting on A: their Claude needs them, or
