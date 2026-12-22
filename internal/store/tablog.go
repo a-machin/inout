@@ -51,20 +51,21 @@ var tabLogMax int64 = 8 << 20
 type TabLog struct {
 	path string
 
-	mu      sync.Mutex
-	last    map[string]TabEntry
-	unsaved []byte // lines not in the file yet
-	size    int64  // the file's
-	limit   int64  // the size at which it's next rewritten
-	torn    bool   // the file ends part-way through a line
-	off     bool   // the file couldn't be read, so it's left alone
-	failing bool   // the last write failed, and that has been logged
-	now     func() time.Time
+	mu       sync.Mutex
+	last     map[string]TabEntry
+	unsaved  []byte // lines not in the file yet
+	size     int64  // the file's
+	limit    int64  // the size at which it's next rewritten
+	torn     bool   // the file ends, or may, part-way through a line
+	blind    bool   // the file couldn't be read, so it's added to but never rewritten
+	unsynced bool   // lines are in the file but not flushed to disk
+	failing  bool   // the last write failed, and that has been logged
+	now      func() time.Time
 }
 
 // OpenTabLog reads the permanent record at path. A missing file is an empty
 // one, and a line that doesn't read is passed over. A file that can't be
-// read at all is left as it is and nothing is added to it.
+// read at all is still added to, but never rewritten, so what it has stays.
 func OpenTabLog(path string) *TabLog {
 	l := &TabLog{path: path, last: map[string]TabEntry{}, limit: tabLogMax, now: time.Now}
 	b, err := os.ReadFile(path)
@@ -72,8 +73,8 @@ func OpenTabLog(path string) *TabLog {
 		return l
 	}
 	if err != nil {
-		l.off = true
-		log.Printf("server: the permanent record of tabs can't be read, so nothing is added to it: %v", err)
+		l.blind, l.torn = true, true
+		log.Printf("server: the permanent record of tabs can't be read, so older closed tabs can't be found in it: %v", err)
 		return l
 	}
 	l.size, l.torn = int64(len(b)), len(b) > 0 && b[len(b)-1] != '\n'
@@ -122,11 +123,13 @@ func (l *TabLog) Begin(tabs []TabRecord, reason string) {
 		after = e.Record.ID
 	}
 	l.flushLocked()
+	l.syncLocked()
 }
 
 // Saw adds a line for each of tabs, tabs open in the bar now, that is new or
 // has changed in what reopening it needs. One already closed is passed over:
-// it closed after tabs was made.
+// it closed after tabs was made. It flushes the file to disk, closes since the
+// last time included.
 func (l *TabLog) Saw(tabs []TabRecord) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -134,6 +137,7 @@ func (l *TabLog) Saw(tabs []TabRecord) {
 		l.sawLocked(r)
 	}
 	l.flushLocked()
+	l.syncLocked()
 }
 
 // sawLocked is Saw for one tab, without writing. l.mu must be held.
@@ -148,7 +152,8 @@ func (l *TabLog) sawLocked(r TabRecord) {
 }
 
 // Closed adds a line for each of entries, tabs that closed. One already
-// reopened is passed over.
+// reopened is passed over. The next Saw flushes them to disk: many tabs can
+// close at once, and a flush each is slow.
 func (l *TabLog) Closed(entries ...TabEntry) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -162,10 +167,14 @@ func (l *TabLog) Closed(entries ...TabEntry) {
 	l.flushLocked()
 }
 
-// Reopened adds that r, a closed tab, is now the tab as.
-func (l *TabLog) Reopened(r TabRecord, as string) {
+// Reopened adds that r, a closed tab, is now the tab as. opened is that tab
+// when it's in the bar, written first, so a crash here leaves one or the other.
+func (l *TabLog) Reopened(r TabRecord, as string, opened ...TabRecord) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	for _, o := range opened {
+		l.sawLocked(o)
+	}
 	e, ok := l.last[r.ID]
 	if !ok {
 		e.Record = r
@@ -255,7 +264,7 @@ func (l *TabLog) addLocked(e TabEntry) {
 // flushLocked writes the lines not in the file yet, and rewrites the file
 // when it has grown past its limit. l.mu must be held.
 func (l *TabLog) flushLocked() {
-	if l.off || len(l.unsaved) == 0 {
+	if len(l.unsaved) == 0 {
 		return
 	}
 	if err := l.appendLocked(); err != nil {
@@ -266,7 +275,7 @@ func (l *TabLog) flushLocked() {
 		return
 	}
 	l.failing = false
-	if l.size > l.limit {
+	if l.size > l.limit && !l.blind {
 		if err := l.compactLocked(); err != nil {
 			log.Printf("server: can't shorten the permanent record of tabs: %v", err)
 			l.limit = 2 * l.size // it's whole as it is; not tried on every change
@@ -296,8 +305,24 @@ func (l *TabLog) appendLocked() error {
 		l.torn = l.torn || n > 0
 		return err
 	}
-	l.unsaved, l.torn = nil, false
-	return syncFile(f)
+	l.unsaved, l.torn, l.unsynced = nil, false, true
+	return nil
+}
+
+// syncLocked flushes the file to disk if it has lines that may not be there
+// yet. One that fails is tried again the next time. l.mu must be held.
+func (l *TabLog) syncLocked() {
+	if !l.unsynced {
+		return
+	}
+	f, err := os.OpenFile(l.path, os.O_WRONLY, 0)
+	if err == nil {
+		err = errors.Join(syncFile(f), f.Close())
+	}
+	l.unsynced = err != nil
+	if err != nil {
+		log.Printf("server: can't flush the permanent record of tabs to disk: %v", err)
+	}
 }
 
 // compactLocked rewrites the file with the last entry of each tab, leaving
@@ -327,7 +352,7 @@ func (l *TabLog) compactLocked() error {
 	for _, e := range keep {
 		l.last[e.Record.ID] = e
 	}
-	l.size = int64(b.Len())
+	l.size, l.unsynced = int64(b.Len()), false
 	l.limit = max(tabLogMax, 2*l.size)
 	return nil
 }

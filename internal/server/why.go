@@ -114,6 +114,38 @@ func (ts *Tabs) recordClosed(c closedTab) {
 	log.Printf("server: tab %s (%s) closed: %s", c.Record.ID, claude.OneLine(c.Record.Name), claude.OneLine(c.Reason))
 }
 
+// forgetOpen takes off the closed tabs those that are among records, open
+// again, or that were reopened: a server that died part-way through bringing
+// tabs back, or a reopen, can leave them on both.
+func (ts *Tabs) forgetOpen(records []store.TabRecord) {
+	open := map[string]bool{}
+	for _, r := range records {
+		open[r.ID] = true
+	}
+	ts.closedTabs.remove(func(c closedTab) bool {
+		e, _ := ts.record.Get(c.Record.ID)
+		return open[c.Record.ID] || e.Event == store.TabReopened
+	})
+}
+
+// comingIn reports whether a tab still to be brought back, or held aside, is
+// in Claude conversation session.
+func (ts *Tabs) comingIn(session string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for id := range ts.returning {
+		if ts.comingLocked(id) && resumes(ts.pending[id]) == session {
+			return true
+		}
+	}
+	for _, r := range ts.heldAside {
+		if resumes(r) == session {
+			return true
+		}
+	}
+	return false
+}
+
 // keepInRecord adds the closed tabs the permanent record has never had (an
 // older build closed them), so falling off the list doesn't lose them.
 func (ts *Tabs) keepInRecord() {
@@ -185,7 +217,7 @@ func (ts *Tabs) fromRecord(id string) (c closedTab, open *Tab, ok bool, err erro
 		}
 	}()
 	// Now again, as another reopen may have finished since it was asked.
-	if tab := ts.Get(ts.record.Now(now)); tab != nil && tab.Record.InBar() {
+	if tab := ts.Get(ts.record.Now(now)); tab != nil {
 		return c, tab, false, nil
 	}
 	e, found := ts.record.Get(now)

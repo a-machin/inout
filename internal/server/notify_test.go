@@ -386,7 +386,7 @@ func stoppedNews(name string) []string {
 // A Claude stopped from outside whose tab goes while its SessionEnd is still
 // being handled is news all the same, once.
 func TestNotifyWhenTheTabGoesDuringItsSessionEnd(t *testing.T) {
-	for reason, want := range map[string]bool{"other": true, "": true, "prompt_input_exit": false, "clear": false, "logout": false} {
+	for reason, want := range map[string]bool{"other": true, "": true, "prompt_input_exit": false, "clear": false, "logout": false, "resume": false} {
 		t.Run("reason "+reason, func(t *testing.T) {
 			_, ts, n, id, _ := notifyServer(t, true)
 			name, pid := who(ts, id), pidOf(ts, id)

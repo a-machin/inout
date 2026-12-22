@@ -152,10 +152,6 @@ func TestTabLogTriesAFailedWriteAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := OpenTabLog(filepath.Join(dir, "tabs.jsonl"))
-	if !l.off {
-		t.Skip("this system reads through a file")
-	}
-	l.off = false // it was a passing fault
 	l.Closed(TabEntry{Record: tabNamed("a", "one")})
 	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
@@ -216,5 +212,36 @@ func TestDatedCopies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check(CopyAtStart(path, copies, at), second) // the same as the newest, which stays
+	check(CopyAtStart(path, copies, at), daily, second) // the same as the newest: that and the one before stay
+}
+
+// A flush that fails is tried again, and a partial write is written again
+// whole on a line of its own.
+func TestTabLogFlushAndPartialWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tabs.jsonl")
+	was := syncFile
+	t.Cleanup(func() { syncFile = was })
+	syncs := 0
+	syncFile = func(*os.File) error { syncs++; return os.ErrInvalid }
+	l := OpenTabLog(path)
+	a := tabNamed("a", "one")
+	l.Saw([]TabRecord{a})
+	syncFile = func(*os.File) error { syncs++; return nil }
+	l.Saw([]TabRecord{a}) // nothing new, but not on disk yet
+	l.Saw([]TabRecord{a})
+	if syncs != 2 {
+		t.Fatalf("%d flushes, want the failed one and one more", syncs)
+	}
+	// As a write that got part-way leaves it.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"at":1,"ev`)
+	f.Close()
+	l.torn = true
+	l.Closed(TabEntry{Record: a})
+	if e, _ := OpenTabLog(path).Get("a"); e.Event != TabClosed {
+		t.Fatalf("read back %+v", e)
+	}
 }

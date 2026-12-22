@@ -89,16 +89,68 @@ func TestWhyATabClosed(t *testing.T) {
 	check(cleared, "Claude stopped without saying why, its program exited with status 137 (killed)")
 }
 
-// Archiving a project says so on each of its tabs.
+// Archiving a project says so on its tabs.
 func TestWhyAnArchivedProjectsTabsClosed(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "a")
+	p, err := srv.work.Create("SD-616", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(ids["a"], func(r *store.TabRecord) bool { r.ProjectID = p.ID; return true })
+	if err := srv.archiveProject(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 10*time.Second, "the tab in the history", func() bool { return len(ts.ClosedTabs()) == 1 })
+	if got := ts.ClosedTabs()[0].Reason; got != "its project was archived" {
+		t.Fatalf("closed for %q", got)
+	}
+}
+
+// A tab whose program ends as the server lets go of its tabs is in the
+// history: the next server won't have it.
+func TestATabEndingAsTheServerDetachesIsKept(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
 	id := mustNew(t, ts, "shell", dir, "")
-	ts.CloseFor(id, whyArchived)
-	ts.CloseFor(id, whyWindow) // the first reason stands
-	eventually(t, 5*time.Second, "the tab in the history", func() bool { return len(ts.ClosedTabs()) == 1 })
-	if got := ts.ClosedTabs()[0].Reason; got != "its project was archived" {
-		t.Fatalf("closed for %q", got)
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	ts.closed, ts.detaching = true, true
+	ts.mu.Unlock()
+	syscall.Kill(e.tab.Term.ProgramPID(), syscall.SIGKILL)
+	eventually(t, 10*time.Second, "the tab in the history", func() bool { return slices.Equal(closedIDs(ts), []string{id}) })
+}
+
+// A tab reopened while the one it was under is still coming back stays under it.
+func TestReopenUnderATabStillComingBack(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	ts.mu.Lock()
+	ts.pending["p"] = store.TabRecord{ID: "p", Kind: "claude", ClaudeSession: "s1", Cwd: dir}
+	ts.returning["p"] = true
+	ts.mu.Unlock()
+	ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "c", Kind: "shell", Cwd: dir, Parent: "p"}})
+	if got, err := ts.Reopen("c", 0, ""); err != nil || got.Tab.Record.Parent != "p" {
+		t.Fatalf("reopened %+v, %v", got, err)
+	}
+	// Nor does its conversation get a second tab meanwhile.
+	ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: "d", Kind: "claude", ClaudeSession: "s1", Cwd: dir}})
+	if _, err := ts.Reopen("d", 0, ""); err == nil || !slices.Contains(closedIDs(ts), "d") {
+		t.Fatalf("a second tab in a conversation coming back: %v", err)
+	}
+}
+
+// A closed tab that is open again, or was reopened, isn't on the list after a
+// server that died before saving it.
+func TestStartForgetsClosedTabsThatAreOpen(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	for _, id := range []string{"open", "moved", "gone"} {
+		ts.closedTabs.push(closedTab{Record: store.TabRecord{ID: id, Kind: "shell", Cwd: dir}})
+	}
+	ts.record.Reopened(store.TabRecord{ID: "moved"}, "elsewhere")
+	prepareStart(ts, []store.TabRecord{{ID: "open", Kind: "shell", Cwd: dir, Argv: []string{"/bin/sh"}}})
+	if got := closedIDs(ts); !slices.Equal(got, []string{"gone"}) {
+		t.Fatalf("listed %v", got)
 	}
 }
 
@@ -188,18 +240,23 @@ func TestReopenFromThePermanentRecord(t *testing.T) {
 func TestReopenTwiceAtOnce(t *testing.T) {
 	dir := setup(t)
 	ts := newTabs(t)
-	ts.record.Closed(store.TabEntry{Record: store.TabRecord{ID: "s1", Kind: "shell", Cwd: dir}})
-	errs := make(chan error)
-	for range 4 {
-		go func() { _, err := ts.Reopen("s1", 0, ""); errs <- err }()
-	}
-	for range 4 {
-		if err := <-errs; err != nil && !errors.Is(err, errReopening) {
-			t.Error(err)
+	gone := store.TabRecord{ID: "s1", Kind: "shell", Cwd: dir}
+	both := store.TabRecord{ID: "s2", Kind: "shell", Cwd: dir}
+	ts.record.Closed(store.TabEntry{Record: gone}, store.TabEntry{Record: both})
+	ts.closedTabs.push(closedTab{Record: both})
+	for i, id := range []string{"s1", "s2"} {
+		errs := make(chan error)
+		for range 4 {
+			go func() { _, err := ts.Reopen(id, 0, ""); errs <- err }()
 		}
-	}
-	if n := len(ts.List()); n != 1 {
-		t.Fatalf("%d tabs opened", n)
+		for range 4 {
+			if err := <-errs; err != nil && !errors.Is(err, errReopening) {
+				t.Error(err)
+			}
+		}
+		if n := len(ts.List()); n != i+1 {
+			t.Fatalf("%s: %d tabs opened", id, n-i)
+		}
 	}
 }
 
@@ -221,6 +278,7 @@ func endedTabs(t *testing.T, dir string, n int) []store.TabRecord {
 				sessions = append(sessions, r.ClaudeSession)
 			}
 			switch i % 6 {
+			case 5: // a tab at the top level, right after a project's
 			case 0:
 				r.Key, r.ProjectID = "main", fmt.Sprintf("p%d", i/6)
 			default:
@@ -290,9 +348,14 @@ func TestMoreThanFiftyEndedTabsAllComeBack(t *testing.T) {
 			if order == "bottom first" {
 				slices.Reverse(ask)
 			}
+			// From a tab under another, in a project of its own.
+			boss := mustNew(t, ts, "shell", dir, "boss")
+			focused := mustNew(t, ts, "shell", dir, "focused")
+			ts.update(boss, func(r *store.TabRecord) bool { r.ProjectID = "p0"; return true })
+			ts.update(focused, func(r *store.TabRecord) bool { r.ProjectID, r.Parent = "p0", boss; return true })
 			now := map[string]string{"": ""}
 			for _, id := range ask {
-				got, err := ts.Reopen(id, 0, "")
+				got, err := ts.Reopen(id, 0, focused)
 				if err != nil || got.Existing {
 					t.Fatalf("reopening %s: %+v, %v", id, got, err)
 				}
@@ -311,6 +374,9 @@ func TestMoreThanFiftyEndedTabsAllComeBack(t *testing.T) {
 			if order == "top first" {
 				var names, want []string
 				for _, id := range barIDs(ts) {
+					if id == boss || id == focused {
+						continue
+					}
 					names = append(names, ts.Get(id).Record.Name)
 				}
 				for _, w := range was {
@@ -382,12 +448,25 @@ func TestUnreadableTabsFileLosesNothing(t *testing.T) {
 	dir := setup(t)
 	first := newTabs(t)
 	first.record.Saw([]store.TabRecord{{ID: "a", Name: "one", Renamed: true, Kind: "shell", Cwd: dir}})
+	if err := os.WriteFile(paths.Tabs(), []byte("[{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, records, err := loadState(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
 	next := newTabs(t)
-	Start(next, nil)
+	Start(next, records)
 	all := next.everClosed()
 	if len(all) != 1 || all[0].ID != "a" || all[0].Reason != whyUnseen {
 		t.Fatalf("listed %+v", all)
 	}
+	// Not while its program still runs, though.
+	fakeHolder(t, "a")
+	if _, err := next.Reopen("a", 0, ""); err == nil || !strings.Contains(err.Error(), "still running") {
+		t.Fatalf("with its program running: %v", err)
+	}
+	os.Remove(paths.HolderSocket("a"))
 	if got, err := next.Reopen("a", 0, ""); err != nil || got.Tab.Record.Name != "one" {
 		t.Fatalf("reopened %+v, %v", got, err)
 	}

@@ -15,7 +15,8 @@ const copiesKept = 14 * 24 * time.Hour
 
 // CopyAtStart copies the file at path into dir, named for the moment now,
 // unless the newest copy there is the same, and deletes copies older than 14
-// days, but never the newest. A path with no file is left alone.
+// days, but never the newest two: after a long break the newest may be of a
+// file that was damaged meanwhile. A path with no file is left alone.
 func CopyAtStart(path, dir string, now time.Time) error {
 	return copyDated(path, dir, "2006-01-02T150405.000", now)
 }
@@ -66,7 +67,7 @@ func copyDated(path, dir, layout string, now time.Time) error {
 	}
 	var errs []error
 	for i, c := range copies {
-		if i < len(copies)-1 && now.Sub(c.at) > copiesKept {
+		if i < len(copies)-2 && now.Sub(c.at) > copiesKept {
 			errs = append(errs, os.Remove(c.path))
 		}
 	}

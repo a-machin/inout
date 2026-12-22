@@ -59,18 +59,22 @@ func closedNow(e *entry, order []*entry, reason string) closedTab {
 
 // keepClosedLocked adds c, e's tab closing, to the front of the closed tabs,
 // when it is a tab in the bar that closed while the Tabs runs: quitting InOut
-// and a restart don't count. ts.mu must be held.
+// doesn't count. One whose program ends as the server lets go of its tabs (the
+// Mac shutting down) does, as the next server won't have it. ts.mu must be held.
 func (ts *Tabs) keepClosedLocked(e *entry, c closedTab) {
-	if ts.closed || !c.inBar || ownKind(c.Record) {
+	if ts.closed && !ts.detaching || !c.inBar || ownKind(c.Record) {
 		return
 	}
-	if !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
-		// A Claude whose resume exited straight away: its session can't be
-		// resumed, so reopening it again would only do the same. The
-		// permanent record still has it.
+	if ts.fromHistory[c.Record.ID] && !e.hungUp && !e.resumedAt.IsZero() && time.Since(e.resumedAt) < quickExit {
+		// Reopened, and its Claude's resume exited straight away: its
+		// session can't be resumed, so reopening it again would only do the
+		// same. The permanent record still has it.
 		return
 	}
 	ts.closedTabs.push(c)
+	if ts.lostKept > 0 {
+		ts.lostKept++ // the next one Start puts there still goes after the last
+	}
 	ts.closedChanged = true
 }
 
@@ -134,6 +138,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
+		ClaudeArgs: r.ClaudeArgs, First: r.First,
 	}
 }
 
@@ -233,13 +238,14 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	}
 	defer ts.closedNews()
 	back, now := false, "" // now is the id of the tab it is once reopened
+	var opened store.TabRecord
 	was := c.Record
 	defer func() {
 		if now != "" {
-			ts.record.Reopened(was, now)
+			ts.record.Reopened(was, now, forRecord([]store.TabRecord{opened})...)
 		}
-		ts.release(was.ID)
 		end(back)
+		ts.release(was.ID)
 	}()
 	ts.mu.Lock()
 	ts.closedChanged = true
@@ -251,7 +257,7 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	if c.Record.Role == roles.Harness {
 		if harness != nil {
 			if tab := ts.Get(harness()); tab != nil {
-				now = tab.Record.ID
+				now, opened = tab.Record.ID, tab.Record
 				return Reopened{Tab: tab, Existing: true}, nil
 			}
 			back = true
@@ -265,8 +271,12 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	// have written it yet).
 	if session := resumes(c.Record); session != "" {
 		if tab := ts.inSession(session); tab != nil {
-			now = tab.Record.ID
+			now, opened = tab.Record.ID, tab.Record
 			return Reopened{Tab: tab, Existing: true}, nil
+		}
+		if ts.comingIn(session) {
+			back = true
+			return Reopened{}, errors.New("that conversation is in a tab that's still to be brought back")
 		}
 	}
 	rec, _ := ts.restored(c.Record)
@@ -298,7 +308,8 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 	ts.mu.Lock()
 	inBar := func(id string) bool { e := ts.tabs[id]; return id != "" && e != nil && e.tab.Record.InBar() }
 	orphaned := "" // the closed tab it was under
-	if rec.Parent != "" && !inBar(rec.Parent) {
+	_, held := ts.heldAside[rec.Parent]
+	if rec.Parent != "" && !inBar(rec.Parent) && !ts.comingLocked(rec.Parent) && !held {
 		orphaned, rec.Parent = rec.Parent, ""
 	}
 	after, family := focused, true
@@ -311,21 +322,23 @@ func (ts *Tabs) Reopen(id string, index int, focused string) (Reopened, error) {
 		after, family = c.After, false
 	case rec.Parent != "":
 		after = rec.Parent
-	case inBar(focused):
-		rec.Parent = ts.tabs[focused].tab.Record.Parent // beside it, as Open does
+	case orphaned != "" && inBar(focused) && ts.tabs[focused].tab.Record.ProjectID == rec.ProjectID:
+		// Its parent has gone: beside the focused tab, as Open does.
+		rec.Parent = ts.tabs[focused].tab.Record.Parent
 	}
+	ts.fromHistory[rec.ID] = true // before it starts, as it may exit at once
 	if ts.cfg().TabIcons == "off" || ts.emojiUsedLocked()[rec.Emoji] {
 		rec.Emoji = "" // add picks another, unless icons are off
 	}
 	ts.mu.Unlock()
-	tab, err := ts.add(rec, after, family)
+	tab, err := ts.addIn(rec, after, family)
 	if err != nil {
 		if back = !errors.Is(err, errLeftRunning); !back {
-			now = rec.ID
+			now, opened = rec.ID, rec
 		}
 		return Reopened{}, err
 	}
-	now = rec.ID
+	now, opened = rec.ID, tab.Record
 	if orphaned != "" {
 		ts.mu.Lock()
 		ts.orphans[rec.ID] = orphan{orphaned, rec.Parent}

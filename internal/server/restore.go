@@ -130,6 +130,7 @@ func prepareStart(t *Tabs, records []store.TabRecord) []store.TabRecord {
 	t.mu.Unlock()
 	pruneHolderFiles(keep)
 	t.record.Begin(forRecord(records), whyUnseen)
+	t.forgetOpen(records)
 	t.keepInRecord()
 	return records
 }
@@ -333,6 +334,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	ended := false
 	defer func() { // once startMu is released, as what it tells writes to disk
 		if ended {
+			ts.markDirty() // a server that stops now mustn't have it in tabs.json too
 			ts.tellEnded(saved.ID)
 		}
 	}()

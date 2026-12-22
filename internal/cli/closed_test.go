@@ -34,9 +34,9 @@ func TestTabReopen(t *testing.T) {
 		stderr           string
 	}{
 		"newest": {[]string{"reopen"}, `{"id":"9c1e","existing":false}`, `{"index":0}`, "9c1e\n", ""},
-		"by id":  {[]string{"reopen", "53da8ac9b83397df"}, `{"id":"9c1e","existing":false}`, `{"index":0,"id":"53da8ac9b83397df"}`, "9c1e\n", ""},
+		"by id":  {[]string{"reopen", "53da8ac9b83397df"}, `{"id":"9c1e","existing":false}`, `{"index":-1,"id":"53da8ac9b83397df"}`, "9c1e\n", ""},
 		"by an id with no letters": {[]string{"reopen", "1234567890123456"}, `{"id":"9c1e","existing":false}`,
-			`{"index":0,"id":"1234567890123456"}`, "9c1e\n", ""},
+			`{"index":-1,"id":"1234567890123456"}`, "9c1e\n", ""},
 		"numbered": {[]string{"reopen", "3"}, `{"id":"9c1e","existing":false}`, `{"index":3}`, "9c1e\n", ""},
 		"already open": {[]string{"reopen"}, `{"id":"77aa","existing":true}`, `{"index":0}`, "77aa\n",
 			"inout tab reopen: it is already open in another tab (its id is above), so nothing was reopened\n"},

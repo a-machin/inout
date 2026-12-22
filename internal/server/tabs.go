@@ -216,6 +216,8 @@ type Tabs struct {
 	// orphans is the tabs reopened while the tab they were under was still
 	// closed, by id: they go under it again if it's reopened too. Under mu.
 	orphans map[string]orphan
+	// fromHistory is the tabs Reopen opened, by id; under mu.
+	fromHistory map[string]bool
 	// reopening is the tabs being reopened from the permanent record, by
 	// old id; under mu.
 	reopening map[string]bool
@@ -234,19 +236,20 @@ type Tabs struct {
 // NewTabs makes an empty set of tabs. Start fills it from the saved records.
 func NewTabs(s settings.Settings) *Tabs {
 	ts := &Tabs{
-		tabs:       map[string]*entry{},
-		pending:    map[string]store.TabRecord{},
-		heldAside:  map[string]store.TabRecord{},
-		returning:  map[string]bool{},
-		floatLocks: map[string]*floatLock{},
-		events:     newEventQueue(),
-		rootOf:     repos.Root,
-		roots:      map[string]string{},
-		finished:   make(chan struct{}),
-		closedTabs: loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
-		record:     store.OpenTabLog(paths.TabRecord()),
-		orphans:    map[string]orphan{},
-		reopening:  map[string]bool{},
+		tabs:        map[string]*entry{},
+		pending:     map[string]store.TabRecord{},
+		heldAside:   map[string]store.TabRecord{},
+		returning:   map[string]bool{},
+		floatLocks:  map[string]*floatLock{},
+		events:      newEventQueue(),
+		rootOf:      repos.Root,
+		roots:       map[string]string{},
+		finished:    make(chan struct{}),
+		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
+		record:      store.OpenTabLog(paths.TabRecord()),
+		orphans:     map[string]orphan{},
+		reopening:   map[string]bool{},
+		fromHistory: map[string]bool{},
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
 	ts.setSettings(s)
@@ -598,6 +601,17 @@ func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 // included) has it. A restart in that time keeps the tab for the next server;
 // a CloseAll ends its program.
 func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error) {
+	ts.mu.Lock()
+	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
+		rec.ProjectID = a.tab.Record.ProjectID
+	}
+	ts.mu.Unlock()
+	return ts.addIn(rec, after, family)
+}
+
+// addIn is add for a tab whose project is settled: one at the top level stays
+// there, whatever project tab after is in.
+func (ts *Tabs) addIn(rec store.TabRecord, after string, family bool) (*Tab, error) {
 	if !rec.Renamed {
 		rec.Name = filepath.Base(rec.Argv[0])
 	}
@@ -610,9 +624,6 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 	rec.Hints, rec.Crumb, rec.Aside = nil, "", "" // a reopened tab's were the old program's
 	if rec.Created == 0 {
 		rec.Created = time.Now().Unix()
-	}
-	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
-		rec.ProjectID = a.tab.Record.ProjectID
 	}
 	if icons := ts.cfg().TabIcons; rec.InBar() && rec.Emoji == "" && icons != "off" {
 		if icons == "symbols" {
@@ -1234,12 +1245,26 @@ func (ts *Tabs) CloseAll() {
 	if !ts.beginClosing() {
 		return
 	}
-	for _, tab := range ts.List() {
-		ts.CloseFor(tab.Record.ID, whyQuit)
+	ts.mu.Lock()
+	entries := ts.ordered()
+	ts.mu.Unlock()
+	for _, e := range entries {
+		ts.CloseFor(e.tab.Record.ID, whyQuit)
 	}
 	deadline := time.Now().Add(closeAllWait)
 	for len(ts.List()) > 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
+	}
+	// A tab is unlisted before why it closed is written down.
+	written := time.After(closeAllWait)
+	for _, e := range entries {
+		if ts.Get(e.tab.Record.ID) != nil {
+			continue // its program didn't exit, so the next server has it
+		}
+		select {
+		case <-e.done:
+		case <-written:
+		}
 	}
 	ts.save()
 	ts.events.stop()
@@ -1740,6 +1765,9 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
+		if launched {
+			e.claudeEnd = nil // that was the old program's
+		}
 		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 			e.resumedAt = time.Now()
 		}

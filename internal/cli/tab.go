@@ -267,6 +267,9 @@ func tabReopen(args []string, stdout, stderr io.Writer, env func(string) string)
 		Existing bool   `json:"existing"`
 		Moved    string `json:"moved"`
 	}
+	if id != "" {
+		n = -1 // for a server from before ids, which must refuse and not reopen the newest
+	}
 	if err := ask("reopen-tab", tab, struct {
 		Index int    `json:"index"`
 		ID    string `json:"id,omitempty"`
