@@ -439,6 +439,10 @@ func sessionRight(m *Model, t protocol.TabInfo, state string) string {
 	for _, d := range m.TabBadges(t.ID) {
 		if s := cleanLine(d.Text); s != "" {
 			parts = append(parts, s)
+			if d.Plugin == decisionsPlugin && strings.HasPrefix(s, "◆") && decisionBlocked(t) {
+				// The count already carries this source's attention mark.
+				state = strings.Replace(state, "◆", "", 1)
+			}
 		}
 	}
 	if state != "" {

@@ -134,3 +134,45 @@ func TestSessionTimelineRetry(t *testing.T) {
 		t.Fatal("refresh did not recover")
 	}
 }
+
+// Changes is a page, not a float: it takes the window above the bottom
+// bar (Ash, 22 Dec).
+func TestChangesFillsTheWindow(t *testing.T) {
+	h := activityWindow(t)
+	loadActivity(h, h.press("ctrl+b", "V"))
+	f := h.m.OpenFloatNow()
+	if f == nil {
+		t.Fatal("Changes did not open")
+	}
+	got, want := h.m.slotRect(f), Rect{W: h.m.w, H: h.m.h - 1}
+	if got != want || f.Dims() {
+		t.Fatalf("Changes at %+v (dims %v), want %+v", got, f.Dims(), want)
+	}
+}
+
+func TestNextAndPreviousTabLeaveChanges(t *testing.T) {
+	for _, key := range []string{"ctrl+shift+n", "ctrl+shift+p"} {
+		h := activityWindow(t)
+		loadActivity(h, h.press("ctrl+b", "V"))
+		h.press(key)
+		l := h.m.shell.list
+		rows := l.rows(h.m)
+		if h.m.OpenFloatNow() != nil || rows[l.cursor].Kind == lrChanges {
+			t.Fatalf("%s on Changes: float %T, cursor on %+v", key, h.m.OpenFloatNow(), rows[l.cursor])
+		}
+	}
+}
+
+// Changes is one stop among the rows: stepping onto it opens it, and the
+// next step goes on past it.
+func TestWalkingThroughChanges(t *testing.T) {
+	h := activityWindow(t)
+	loadActivity(h, h.press("ctrl+shift+p"))
+	if !h.m.onChanges() {
+		t.Fatalf("previous from the first session: float %T", h.m.OpenFloatNow())
+	}
+	loadActivity(h, h.press("ctrl+shift+n"))
+	if h.m.OpenFloatNow() != nil || h.m.Selection().Tab != "a" {
+		t.Fatalf("next from Changes: float %T, tab %q", h.m.OpenFloatNow(), h.m.Selection().Tab)
+	}
+}

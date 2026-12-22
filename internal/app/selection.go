@@ -266,6 +266,7 @@ func (m *Model) finishTake(job *copyJob, text string) {
 		m.pinText(job.owner, text)
 		return
 	case takeCommand:
+		m.asksForJump()
 		m.send(protocol.Message{Type: protocol.TypeCommand, Name: job.command, Tab: job.owner, Text: text, Source: job.source})
 		return
 	}

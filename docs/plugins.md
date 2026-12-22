@@ -119,7 +119,7 @@ inputSchema = "schemas/tally_send.json"
 | `panels.id` | string | yes | The plugin's `id`, or `<id>.<name>` |
 | `panels.title` | string | yes | Shown at the top of the panel's frame |
 | `panels.command` | list of strings | yes | The panel's program, looked up like `run.command` |
-| `panels.dock` | string | no | `right` (the default): a panel opens as a float. `below`: a strip under the session's terminal, opened by the window itself, which needs `perWindow` and gets no command or key. The idle strip shows just its first row. The plugin asks for its expanded height with `dock/size` (the window gives it up to 70% of the session's box, always leaving 4 rows of chat), hands the keys back with `dock/leave`, and may show a details card over the bottom of the chat with `dock/card` (as tall as leaves the chat 6 rows). ctrl+shift+k always leaves the strip, whatever the plugin does |
+| `panels.dock` | string | no | `right` (the default): a panel opens as a float. `below`: a strip under the session's terminal, opened by the window itself, which needs `perWindow`; a command that names it is sent to the plugin like any other (from the lists, with no session to show the strip for, the window opens the plugin's global tab instead). If its program exits it is started again, three times a minute at most. The idle strip shows just its first row. The plugin asks for its expanded height with `dock/size` (the window gives it up to 70% of the session's box, always leaving 4 rows of chat; `focus` is followed only within 15s of the person running a command or using a plugin's program, with nothing typed, pasted or clicked since), hands the keys back with `dock/leave`, and may show a details card over the bottom of the chat with `dock/card` (as tall as leaves the chat 6 rows). ctrl+shift+k always leaves the strip, whatever the plugin does, and the prefix and the palette key are always InOut's; what they open closes back to the strip. The strip is told of a switch of session after it happens, so `dock/size` and `dock/card` name the session tab they are for and the window drops any that isn't the one on screen; the strip stays hidden until then. To keep a frame drawn for the last session from showing, wrap a cell of each frame in an OSC 8 link to `inout://strip/<tab id>` |
 | `panels.width` | string | no | Not used now: a panel's float is about 100 by 30, or nearly the whole terminal area for the decisions panel |
 | `panels.perWindow` | bool | no | `true` runs the panel once for each window that opens it, so it can show what that window is on. Left out, or `false`, there is one shared by every window |
 | `[[decorations]]` | array | no | The slots it writes. Writing to a slot not declared here is refused |
@@ -205,6 +205,7 @@ The process is started in its folder with the server's environment, less every `
 | `INOUT_PLUGIN_DIR` | Its folder |
 | `INOUT_PLUGIN_DATA` | Its data folder |
 | `INOUT_PLUGIN_API` | The API level the server speaks |
+| `INOUT_SETTINGS` | InOut's settings file, for panels and space tabs, to read a setting such as `vim` as it stands. Read it, never write it |
 
 A plugin's own settings live in InOut's `settings.json` under `plugins.<id>`, passed through untouched in `initialize` as `settings` (`{}` when there are none). The ones it declares in `[[settings]]` are rows on InOut's settings page, and each change there is saved straight away. Whenever `settings.json` changes (from the settings page, or edited and then Reload settings), a running plugin whose `plugins.<id>` object changed is sent `settings/changed` with the whole object again, so a change applies without a restart.
 
@@ -307,7 +308,7 @@ Its environment is a space tab's without `INOUT_SPACE_OWNER`, plus `INOUT_SPACE_
 
 As it belongs to no tab, it's told which one it's over: `space/shown` goes to its plugin each time a window comes to show it, and again when the plugin starts, for any window showing it then.
 
-Every key but InOut's own goes to the program, Esc included. When Esc has nothing to close in it, the program says so with the `esc-unused` call on `INOUT_SOCKET`, and the float closes. It closes too when the program takes you to a session with the `goto` call. Its keys go in InOut's bottom bar with the `tab-hints` call rather than in the tab.
+Every key but InOut's own goes to the program, Esc included. When Esc has nothing to close in it, the program says so with the `esc-unused` call on `INOUT_SOCKET`, and the float closes. In a panel's float, which InOut hides shortly after Esc unless its program closes it, a program that used the Esc (to leave a text box, say) says so with `esc-used`. It closes too when the program takes you to a session with the `goto` call. Its keys go in InOut's bottom bar with the `tab-hints` call rather than in the tab. `tab-hints` takes `hints` (at most 8, each a `key` and a `label` of at most 24 characters, and `press`, the key a click sends). A tab in the global float may also send `crumb`, drawn as the float's title, and `aside`, drawn at the title's far end, each one line of at most 80 characters. A tab that sends a `crumb` has the bottom bar to itself, without the float's own hints.
 
 ### Lists
 
@@ -458,9 +459,9 @@ Events come in the order they happen for each tab, with no promise of order betw
 | `panel/show` | `panel`, `focus` (true to give it the keys) | `null` | none (its own) |
 | `panel/hide` | `panel` | `null` | none (its own) |
 | `panel/focus` | `panel`, `focused` | `null` | none (its own) |
-| `dock/size` | `panel`, `window`, `rows`, optional `focus` (enter after an explicit jump) | `null` | none (its own) |
+| `dock/size` | `panel`, `window`, `rows`, `tab` (the session tab they are for), optional `focus` (enter after a jump the person asked for; ignored otherwise) | `null` | none (its own) |
 | `dock/leave` | `panel`, `window` | `null` | none (its own) |
-| `dock/card` | `panel`, `window`, `text` (one line to a row, empty for none) | `null` | none (its own) |
+| `dock/card` | `panel`, `window`, `tab`, `text` (one line to a row, empty for none) | `null` | none (its own) |
 | `space/open` | `tab`, `space` | `null` | none (its own) |
 | `space/close` | `tab`, `space` | `null` | none (its own) |
 | `space/hide` | `tab`, `space` | `null` | none (its own) |

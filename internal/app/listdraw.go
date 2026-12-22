@@ -145,6 +145,31 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	return mark + fitStyled(left, room, base) + right
 }
 
+// decisionAt tests the visible right-hand marks only. A diamond in a
+// session title still opens the session normally and can start a drag.
+func (b *listBlock) decisionAt(m *Model, r listRow, rows, x int) bool {
+	if r.Group != "sessions" || !strings.Contains(r.Right, "◆") {
+		return false
+	}
+	rect, ok := m.blockRect(BlockList)
+	if !ok {
+		return false
+	}
+	w := rect.W - 2
+	if rows > rect.H-2 {
+		w-- // scrollbar
+	}
+	right := ansi.Truncate(r.Right, max(w-listRightMin, 0), "…")
+	at := x - (w - ansi.StringWidth(right))
+	if at < 0 || ansi.Cut(right, at, at+1) != "◆" {
+		return false
+	}
+	t, _ := m.tabInfo(r.Tab)
+	return decisionBlocked(t) || slices.ContainsFunc(m.TabBadges(r.Tab), func(d protocol.Decoration) bool {
+		return d.Plugin == decisionsPlugin && strings.Contains(d.Text, "◆")
+	})
+}
+
 // listLead is what row r starts with: the open session's mark (a blank
 // cell on the others), then its number when the list has them and its
 // indent.

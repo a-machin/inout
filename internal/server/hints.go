@@ -18,9 +18,10 @@ import (
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// maxTabHints is the most hints a tab has, and tabHintLength the most
-// characters in a hint's key, and in its label.
-const maxTabHints, tabHintLength = 8, 20
+// maxTabHints is the most hints a tab has, tabHintLength the most
+// characters in a hint's key, and in its label, and tabTitleLength in a
+// crumb or what goes beside it.
+const maxTabHints, tabHintLength, tabTitleLength = 8, 24, 80
 
 // registerHintCalls adds tab-hints. It's about the calling tab and no other:
 // an id among its arguments is ignored.
@@ -28,6 +29,8 @@ func (s *Server) registerHintCalls() {
 	s.calls["tab-hints"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			Hints []protocol.TabHint `json:"hints"`
+			Crumb string             `json:"crumb"`
+			Aside string             `json:"aside"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
@@ -35,7 +38,7 @@ func (s *Server) registerHintCalls() {
 		if _, err := s.callerRecord("tab-hints", caller); err != nil {
 			return nil, err
 		}
-		changed, err := s.tabs.SetHints(caller, plainHints(a.Hints))
+		changed, err := s.tabs.SetHints(caller, plainHints(a.Hints), plainLine(a.Crumb, tabTitleLength), plainLine(a.Aside, tabTitleLength))
 		if err != nil {
 			return nil, err
 		}
@@ -48,20 +51,22 @@ func (s *Server) registerHintCalls() {
 	}
 }
 
+// plainLine is s as one line of plain text of at most length characters.
+func plainLine(s string, length int) string {
+	s = claude.OneLineWhole(ansi.Strip(s))
+	// A character can have any number of accents on it.
+	if r := []rune(s); len(r) > 4*length {
+		s = string(r[:4*length])
+	}
+	return claude.Shorten(s, length)
+}
+
 // plainHints is hints as plain text within the limits: one with no key or no
 // label goes, and a press too long to be a key is none.
 func plainHints(hints []protocol.TabHint) []protocol.TabHint {
-	plain := func(s string) string {
-		s = claude.OneLineWhole(ansi.Strip(s))
-		// A character can have any number of accents on it.
-		if r := []rune(s); len(r) > 4*tabHintLength {
-			s = string(r[:4*tabHintLength])
-		}
-		return claude.Shorten(s, tabHintLength)
-	}
 	var out []protocol.TabHint
 	for _, h := range hints {
-		h.Key, h.Label = plain(h.Key), plain(h.Label)
+		h.Key, h.Label = plainLine(h.Key, tabHintLength), plainLine(h.Label, tabHintLength)
 		if h.Key == "" || h.Label == "" {
 			continue
 		}
@@ -75,10 +80,10 @@ func plainHints(hints []protocol.TabHint) []protocol.TabHint {
 	return out
 }
 
-// SetHints gives tab id's program those hints, and reports whether they're
-// new. A shell's or a Claude's tab has none: what runs in it can end with the
+// SetHints gives tab id's program those hints and title, and reports whether
+// they're new. A shell's or a Claude's tab has none: what runs in it can end with the
 // tab still there, and would leave its hints behind.
-func (ts *Tabs) SetHints(id string, hints []protocol.TabHint) (changed bool, err error) {
+func (ts *Tabs) SetHints(id string, hints []protocol.TabHint, crumb, aside string) (changed bool, err error) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	switch {
@@ -86,8 +91,8 @@ func (ts *Tabs) SetHints(id string, hints []protocol.TabHint) (changed bool, err
 		err = fmt.Errorf("no tab has the id %s", id)
 	case e.tab.Record.Kind == "shell" || e.tab.Record.Kind == "claude":
 		err = errors.New("only a tab's own program has hints, not what runs in a shell or a Claude")
-	case !slices.Equal(e.tab.Record.Hints, hints):
-		e.tab.Record.Hints = hints
+	case !slices.Equal(e.tab.Record.Hints, hints) || e.tab.Record.Crumb != crumb || e.tab.Record.Aside != aside:
+		e.tab.Record.Hints, e.tab.Record.Crumb, e.tab.Record.Aside = hints, crumb, aside
 		changed = true
 	}
 	ts.mu.Unlock()
@@ -101,8 +106,8 @@ func (ts *Tabs) SetHints(id string, hints []protocol.TabHint) (changed bool, err
 // starts in its place and sends its own.
 func (ts *Tabs) forgetHints(id string) {
 	ts.update(id, func(r *store.TabRecord) bool {
-		had := len(r.Hints) > 0
-		r.Hints = nil
+		had := len(r.Hints) > 0 || r.Crumb != "" || r.Aside != ""
+		r.Hints, r.Crumb, r.Aside = nil, "", ""
 		return had
 	})
 }

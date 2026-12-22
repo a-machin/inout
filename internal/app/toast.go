@@ -377,7 +377,33 @@ func (m *Model) goToWaitingTab(id string) tea.Cmd {
 			return nil
 		}
 	default:
-		cmd = m.goTo(id)
+		cmd = m.goToAttention(id)
+	}
+	return cmd
+}
+
+const blockedCommand = "decisions.blocked"
+
+// A plugin mark and an agent flag can both be present on one session.
+func decisionBlocked(t protocol.TabInfo) bool {
+	return slices.ContainsFunc(t.Attention, func(a protocol.Attention) bool {
+		return a.Source == decisionsPlugin
+	})
+}
+
+func (m *Model) goToAttention(id string) tea.Cmd {
+	if t, ok := m.tabInfo(id); ok && decisionBlocked(t) {
+		return m.goToDecision(id)
+	}
+	return m.goTo(id)
+}
+
+// goToDecision opens the session first. The plugin knows which decision
+// blocks it and asks the strip to take focus once it can show that question.
+func (m *Model) goToDecision(id string) tea.Cmd {
+	cmd := m.goTo(id)
+	if c, ok := m.pluginCommand(blockedCommand); ok && c.Plugin == decisionsPlugin && !c.Stopped {
+		m.sendCommand(c.ID, id)
 	}
 	return cmd
 }
@@ -390,10 +416,19 @@ func (m *Model) goTo(tab string) tea.Cmd {
 }
 
 // waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first: the floats' shells and pins too, by their own
+// flagged the tab, blocked decisions then the rest, each oldest first: the floats' shells and pins too, by their own
 // ids. A plugin's space stands for its tab.
 func (m *Model) waitingOrder() []string {
-	return waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+	ids := waitingIDs(append(slices.Clone(m.allTabs), m.openSpaceTabs()...), m.floats, standsFor)
+	// A Claude blocked on a decision is the one to go to first.
+	last := func(id string) int {
+		if i := tabIndex(m.allTabs, id); i >= 0 && decisionBlocked(m.allTabs[i]) {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(ids, func(a, b string) int { return last(a) - last(b) })
+	return ids
 }
 
 // waitingIDs is waitingOrder over tabs, the ones A can be sent to, and

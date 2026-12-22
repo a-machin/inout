@@ -242,14 +242,29 @@ func (m *Model) focusList() {
 }
 
 // decisionsWaiting is the bottom bar's count of the decisions that wait on
-// A, with the key that shows them when withKey, "" for none.
-func (m *Model) decisionsWaiting(keyStyle lipgloss.Style, withKey bool) string {
-	row := ""
-	if _, _, _, n := m.everythingCounts(); n > 0 {
-		row = lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("◆ " + strconv.Itoa(n))
-		if k := m.keymap.KeyFor(keys.Action(m.decisionsCommand())); k != "" && withKey {
-			row += " " + keyStyle.Render(m.shortKeys(k))
+// A, with the key to them; with none, the strip's key is named all the same.
+// command is what a click on it runs.
+func (m *Model) decisionsWaiting(keyStyle lipgloss.Style, withKey bool) (text, command string) {
+	strip, hasStrip := m.stripCommand()
+	command = m.decisionsCommand()
+	if hasStrip {
+		command = strip.ID
+	}
+	key := ""
+	if command != "" && withKey {
+		if k := m.keymap.KeyFor(keys.Action(command)); k != "" {
+			key = keyStyle.Render(m.shortKeys(k))
 		}
 	}
-	return row
+	if _, _, _, n := m.everythingCounts(); n > 0 {
+		text = lipgloss.NewStyle().Foreground(m.theme.NeedsYou).Render("◆ " + strconv.Itoa(n))
+		if key != "" {
+			text += " " + key
+		}
+		return text, command
+	}
+	if hasStrip && key != "" {
+		return key + " " + lipgloss.NewStyle().Foreground(m.theme.Muted).Render("decisions"), command
+	}
+	return "", ""
 }

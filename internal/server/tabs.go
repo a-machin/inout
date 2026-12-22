@@ -593,7 +593,7 @@ func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error
 		return nil, errStopping
 	}
 	rec.Order = ts.nextOrderLocked()
-	rec.Hints = nil // a reopened tab's were the old program's
+	rec.Hints, rec.Crumb, rec.Aside = nil, "", "" // a reopened tab's were the old program's
 	if rec.Created == 0 {
 		rec.Created = time.Now().Unix()
 	}

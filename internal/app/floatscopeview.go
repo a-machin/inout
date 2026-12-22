@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 func (f *scopeFloat) Rect(m *Model, window, term Rect) Rect { return FloatFrame(window) }
@@ -124,7 +125,11 @@ func (f *scopeFloat) View(m *Model, w, h int) string {
 	for y, row := range m.drawFloatRows(f.rows(m), f.on, f.top, col.W, col.H) {
 		body[y] = row + line + body[y]
 	}
-	return m.frameBox(f.title(m, w), "", w, h, strings.Join(body, "\n"), true)
+	title, aside := f.title(m, w), ""
+	if t, ok := f.programTitle(m); ok {
+		title, aside = cleanLine(t.Crumb), cleanLine(t.Aside)
+	}
+	return m.frameBox(title, aside, w, h, strings.Join(body, "\n"), true)
 }
 
 // Mouse is a press on a tab in the column, which shows it, or on + New shell,
@@ -227,4 +232,18 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 	}
 	add(own, "close")
 	return hints
+}
+
+// programTitle is the tab showing in the global float when its program says
+// where it is: the float's title and bottom bar are then its own.
+func (f *scopeFloat) programTitle(m *Model) (protocol.TabInfo, bool) {
+	if f.scope == ProjectFloat || f.tab == "" || f.page(m) != nil {
+		return protocol.TabInfo{}, false
+	}
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats, m.panelTabs} {
+		if i := tabIndex(list, f.tab); i >= 0 && list[i].Crumb != "" {
+			return list[i], true
+		}
+	}
+	return protocol.TabInfo{}, false
 }

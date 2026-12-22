@@ -91,6 +91,9 @@ type TabRecord struct {
 	// are saved because it only sends them when they change, and it runs on
 	// through a server restart.
 	Hints []protocol.TabHint `json:"hints,omitempty"`
+	// Crumb and Aside are the title it sends with them.
+	Crumb string `json:"crumb,omitempty"`
+	Aside string `json:"aside,omitempty"`
 }
 
 // Pin is text A pinned from a tab: its id, the text as it was selected, and

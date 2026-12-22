@@ -185,6 +185,33 @@ func TestSpaceShownAsPluginStarts(t *testing.T) {
 	eventually(t, 5*time.Second, "space/shown again", func() bool { return len(heard(msgs, "space/shown")) == 2 })
 }
 
+// What a program asked a space tab to be opened at comes with the
+// space/shown that follows, once.
+func TestSpaceShownCarriesWhatWasAsked(t *testing.T) {
+	dir := setup(t)
+	msgs := installFakeWith(t, "fake", []string{"tabs.read"}, []string{"startup"},
+		map[string]any{"subscribe": []string{"space/shown"}}, tabsManifest)
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, _, _ := threeTabs(t, ts, dir)
+	c := windowOn(t, srv, x)
+	all, _ := c.askTab("q", "", "fake.all")
+	if _, errText := opCall(t, srv, "space-open", x, map[string]any{"plugin": "fake", "space": "fake.all", "arg": "d3"}); errText != "" {
+		t.Fatal(errText)
+	}
+	c.show(all, 80, 24, x, all)
+	eventually(t, 5*time.Second, "space/shown", func() bool { return len(heard(msgs, "space/shown")) == 1 })
+	if got := heard(msgs, "space/shown")[0]; got["arg"] != "d3" {
+		t.Fatalf("space/shown %v, want arg d3", got)
+	}
+	c.show(x, 80, 24, x)
+	c.show(all, 80, 24, x, all)
+	eventually(t, 5*time.Second, "space/shown again", func() bool { return len(heard(msgs, "space/shown")) == 2 })
+	if got := heard(msgs, "space/shown")[1]; got["arg"] != nil {
+		t.Fatalf("the arg came again: %v", got)
+	}
+}
+
 // A plugin's calls about a tab's spaces don't reach its permanent tabs.
 func TestSpaceCallsRefuseATab(t *testing.T) {
 	dir := setup(t)
