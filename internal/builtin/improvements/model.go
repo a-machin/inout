@@ -47,6 +47,7 @@ func ColoursFrom(getenv func(string) string) Colours {
 type (
 	readMsg struct {
 		r    Review
+		now  keep // what the tab showed as the read went out
 		open bool // the session's tab is there
 		err  error
 	}
@@ -120,9 +121,13 @@ func (m *Model) read() tea.Cmd {
 	}
 	m.reading = true
 	dir, im, win := m.dir, m.im, m.win
+	var now keep
+	if m.review.Run != nil {
+		now = keep{m.review.Run.ID, len(m.marks) > 0}
+	}
 	return func() tea.Msg {
-		r, err := readReview(dir, im)
-		msg := readMsg{r: r, err: err}
+		r, err := readReview(dir, im, now)
+		msg := readMsg{r: r, now: now, err: err}
 		if tab := r.session(); tab != "" {
 			open, err := win.Open(tab)
 			msg.open = open || err != nil // going there will say
@@ -160,7 +165,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.focus() // best effort: nobody is looking, and s says when it fails
 	case readMsg:
 		m.reading = false
-		m.take(msg)
+		switch {
+		case m.busy:
+			// Its verdicts may be half of an apply's. One goes out when
+			// that's answered.
+		case len(m.marks) > 0 && !msg.now.stay:
+			m.again = true // marked since it went out, so it may be of another run
+		default:
+			m.take(msg)
+		}
 		if m.again {
 			m.again = false
 			return m, m.read()
@@ -204,37 +217,59 @@ func (m *Model) take(msg readMsg) {
 	m.review, m.open, m.loaded, m.failed = msg.r, msg.open, true, ""
 	m.list, m.doc = changes(m.review.Diff), nil
 	if old.Run == nil || m.review.Run == nil || old.Run.ID != m.review.Run.ID {
+		switch {
+		case old.Run != nil && len(m.marks) > 0:
+			m.say(old.Run.ID + " is no longer there to review, so your marks are off.")
+		case old.Run != nil && m.review.Run != nil:
+			m.say("This is now " + m.review.Run.ID + ", the newest run.")
+		}
 		m.marks, m.skipped = map[string]string{}, map[string]string{}
 		m.cur, m.top, m.confirm = 0, 0, false
 		return
 	}
 	marks := map[string]string{}
-	gone := len(m.marks) // the marks whose change isn't there any more
+	gone, decided := len(m.marks), 0 // marks whose change isn't there, or can't have them any more
+	here := at == ""                 // the cursor's change is still there
 	for i, c := range m.list {
 		if c.key == at {
-			m.cur = i
+			m.cur, here = i, true
 		}
 		if v := m.marks[c.key]; v != "" {
 			gone--
 			if c.cant(v) == "" {
 				marks[c.key] = v
+			} else {
+				decided++
 			}
 		}
 	}
+	if m.confirm && (old.Diff.Head != m.review.Diff.Head || len(marks) != len(m.marks)) {
+		m.confirm = false
+		if old.Diff.Head != m.review.Diff.Head {
+			m.say("The session has changed the diff. Check it and press enter again.")
+		}
+	}
+	switch {
+	case gone == 1:
+		m.say("1 mark is off: its change was rewritten or dropped.")
+	case gone > 1:
+		m.say(fmt.Sprintf("%d marks are off: their changes were rewritten or dropped.", gone))
+	}
+	switch {
+	case decided == 1:
+		m.say("1 mark is off: its change has been decided already.")
+	case decided > 1:
+		m.say(fmt.Sprintf("%d marks are off: their changes have been decided already.", decided))
+	}
+	if !here && m.marks[at] == "" {
+		m.say("The change you were on has been rewritten or dropped.")
+	}
 	m.marks = marks
 	m.cur = max(min(m.cur, len(m.list)-1), 0)
-	if m.confirm && old.Diff.Head != m.review.Diff.Head {
-		m.confirm = false
-		m.status = "The session has changed the diff. Check it and press enter again."
-	}
-	if gone > 0 {
-		what := "1 mark is off: its change was rewritten or dropped."
-		if gone > 1 {
-			what = fmt.Sprintf("%d marks are off: their changes were rewritten or dropped.", gone)
-		}
-		m.status = strings.TrimSpace(m.status + " " + what)
-	}
 }
+
+// say adds s to what's shown until the next key.
+func (m *Model) say(s string) { m.status = strings.TrimSpace(m.status + " " + s) }
 
 // cant is why c can't be given verdict v ("" for any), "" when it can.
 func (c change) cant(v string) string {
@@ -364,6 +399,7 @@ func (m *Model) mark(v string) {
 	m.doc = nil
 	if m.marks[c.key] == v {
 		delete(m.marks, c.key)
+		m.status = "Mark taken off."
 		return
 	}
 	m.marks[c.key] = v
@@ -443,7 +479,7 @@ func (m *Model) answered(msg appliedMsg) {
 		return
 	}
 	if msg.err != nil {
-		m.status = "Couldn't apply: " + clean(msg.err.Error())
+		m.status = "The apply didn't finish: " + clean(msg.err.Error())
 		return
 	}
 	why := map[Ref]string{}

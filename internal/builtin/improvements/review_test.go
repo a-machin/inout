@@ -102,7 +102,7 @@ func readyRun(id, started string) Run {
 
 func read(t *testing.T, dir string, im Improve) Review {
 	t.Helper()
-	r, err := readReview(dir, im)
+	r, err := readReview(dir, im, keep{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,15 +174,22 @@ func TestFolderWithoutRunJSONIsSkipped(t *testing.T) {
 	}
 }
 
-// A run.json caught half written is an error, so what was up stays up.
-func TestBrokenRunJSONIsAnError(t *testing.T) {
+// A run.json that can't be read is left out and named, unless it's the run
+// being shown: then it's an error, so what was up stays up.
+func TestBrokenRunJSON(t *testing.T) {
 	dir := t.TempDir()
 	writeRun(t, dir, readyRun("2026-W52", "2026-12-22T09:03:00Z"), "")
-	if err := os.WriteFile(filepath.Join(dir, "2026-W52", "run.json"), []byte(`{"id":`), 0o644); err != nil {
+	writeRun(t, dir, Run{ID: "2026-W10"}, "")
+	if err := os.WriteFile(filepath.Join(dir, "2026-W10", "run.json"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readReview(dir, &fakeImprove{}); err == nil {
-		t.Fatal("no error")
+	im := &fakeImprove{diffs: map[string]Diff{"2026-W52": sampleDiff("2026-W52")}}
+	r := read(t, dir, im)
+	if r.Run == nil || r.Run.ID != "2026-W52" || !reflect.DeepEqual(r.Broken, []string{"2026-W10"}) {
+		t.Errorf("shown %+v, broken %v", r.Run, r.Broken)
+	}
+	if _, err := readReview(dir, im, keep{id: "2026-W10"}); err == nil {
+		t.Error("no error for the run being shown")
 	}
 }
 

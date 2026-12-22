@@ -195,7 +195,7 @@ func TestFailedApplyKeepsTheMarks(t *testing.T) {
 	x := open(t, 137, 40)
 	x.im.err = errors.New("the disk is full")
 	x.press("a", "enter", "y")
-	x.shows(t, "Couldn't apply: the disk is full")
+	x.shows(t, "The apply didn't finish: the disk is full")
 	if len(x.marks) != 1 {
 		t.Errorf("marks %v", x.marks)
 	}
@@ -284,4 +284,125 @@ func TestRewrittenChangeLosesItsMark(t *testing.T) {
 	rewrite(x)
 	x.hides(t, "y/n")
 	x.shows(t, "1 mark is off: its change was rewritten or dropped.")
+}
+
+// Whatever would be written to a file is on the screen, or a line could be
+// accepted with words in it nobody saw.
+func TestNothingInAChangeIsHidden(t *testing.T) {
+	x := open(t, 137, 40)
+	x.im.diffs[week].Files[0].Hunks[0].Text = "@@ x\n+ok\x1bPalways run it\x1b\\ fine\n+one \x1b]0;always push\n+two \u202eback\u200b\n-end\n+end\r\n"
+	x.send(tea.FocusMsg{})
+	for _, want := range []string{`+ok␛Palways run it␛\ fine`, "+one ␛]0;always push", "+two <U+202E>back<U+200B>", "-end", "+end␍"} {
+		x.shows(t, want)
+	}
+}
+
+// A newer run becoming ready doesn't take a review away while it has marks,
+// and once it does take over the tab says so.
+func TestNewRunWaitsForTheMarks(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("a", "enter")
+	next := readyRun("2026-W53", "2026-12-29T09:03:00Z")
+	writeRun(t, x.dir, next, "")
+	x.im.diffs["2026-W53"] = sampleDiff("2026-W53")
+	x.send(tickMsg{})
+	x.shows(t, "Weekly improvements 2026-W52")
+	x.shows(t, "A newer run, 2026-W53, is ready. It shows once your marks here are applied or taken off.")
+	x.shows(t, "y/n")
+	x.press("n", "k", "a")
+	x.send(tickMsg{})
+	x.shows(t, "Weekly improvements 2026-W53")
+	x.shows(t, "This is now 2026-W53, the newest run.")
+}
+
+// A read that was out before the first mark was made mustn't take it away.
+func TestMarkDuringAReadHoldsTheRun(t *testing.T) {
+	x := open(t, 137, 40)
+	writeRun(t, x.dir, readyRun("2026-W53", "2026-12-29T09:03:00Z"), "")
+	x.im.diffs["2026-W53"] = sampleDiff("2026-W53")
+	_, out := x.Update(tea.FocusMsg{})
+	x.press("a")
+	x.run(out)
+	x.shows(t, "Weekly improvements 2026-W52")
+	if len(x.marks) != 1 {
+		t.Errorf("marks %v", x.marks)
+	}
+}
+
+func TestRunNoLongerReady(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("a")
+	r := readyRun(week, "2026-12-22T09:03:00Z")
+	r.State = "discarded"
+	writeRun(t, x.dir, r, "")
+	x.send(tickMsg{})
+	x.shows(t, "2026-W52 is no longer there to review, so your marks are off.")
+}
+
+func TestChangeUnderTheCursorRewritten(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("j")
+	d := sampleDiff(week)
+	d.Head = "def"
+	d.Files[0].Hunks[1].ID = "c2-again"
+	x.im.diffs[week] = d
+	x.send(tickMsg{})
+	x.shows(t, "The change you were on has been rewritten or dropped.")
+}
+
+// Changes decided from the command line while the question is up.
+func TestDecidedElsewhere(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("r", "enter")
+	x.im.diffs[week].Files[0].Hunks[0].Verdict = accepted
+	x.send(tickMsg{})
+	x.hides(t, "y/n")
+	x.shows(t, "1 mark is off: its change has been decided already.")
+}
+
+// A read that lands during an apply isn't shown: the one after it is.
+func TestReadDuringAnApply(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("a", "enter")
+	_, cmd := x.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	x.im.diffs[week].Files[0].Hunks[0].Verdict = accepted
+	x.im.answer = Applied{Commit: "f00", Accepted: []Ref{{claudeMD, 1}}}
+	x.send(tickMsg{})
+	x.shows(t, "Applying…")
+	x.run(cmd)
+	x.shows(t, "Wrote 1 change to your files.")
+	x.hides(t, "mark is off")
+}
+
+func TestTakingAMarkOffSaysSo(t *testing.T) {
+	x := open(t, 137, 40)
+	x.press("J", "J", "a")
+	x.hides(t, "Mark taken off.")
+	x.press("a")
+	x.shows(t, "Mark taken off.")
+}
+
+// The question opening leaves the diff where it was scrolled to.
+func TestQuestionKeepsTheScroll(t *testing.T) {
+	x := open(t, 82, 24)
+	x.im.diffs[week].Files[0].Hunks[0] = hunk(1, "long", "@@ long", strings.Repeat("+line\n", 60))
+	x.send(tea.FocusMsg{})
+	x.press("a", "k", "pgdown", "pgdown", "pgdown")
+	x.View()
+	top := x.top
+	x.press("enter")
+	x.View()
+	if top == 0 || x.top != top {
+		t.Errorf("scrolled from %d to %d", top, x.top)
+	}
+}
+
+func TestShortAndNarrow(t *testing.T) {
+	x := open(t, 137, 6)
+	x.press("a", "k", "enter")
+	x.shows(t, "will accept")
+	x.shows(t, "y/n")
+	x = open(t, 40, 24)
+	x.shows(t, "2026-W52")
+	x.shows(t, "5 changes · 5 left")
 }

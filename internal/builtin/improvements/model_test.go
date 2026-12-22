@@ -360,6 +360,15 @@ func TestStates(t *testing.T) {
 	}
 }
 
+func TestOnlyRunIsBroken(t *testing.T) {
+	dir := t.TempDir()
+	writeRun(t, dir, Run{ID: week}, "")
+	if err := os.WriteFile(filepath.Join(dir, week, "run.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	openOn(t, dir, &fakeImprove{}, 137, 40).shows(t, "Can't read run.json for 2026-W52.")
+}
+
 func TestRunWithNoChanges(t *testing.T) {
 	x := open(t, 137, 40)
 	x.im.diffs[week] = Diff{ID: week, Head: "abc"}

@@ -70,6 +70,15 @@ func TestCommandSaysWhatWentWrong(t *testing.T) {
 	if _, err := c.Diff("2026-W52"); err == nil || err.Error() != "inout improve: no run 2026-W52" {
 		t.Errorf("error %v", err)
 	}
+	// A failure after writing says so on a line before the last.
+	c, _ = script(t, `printf 'the changes are in the files\nsaving the verdicts: disk full\n' >&2; exit 1`)
+	if _, err := c.Apply("2026-W52", Choice{}); err == nil || err.Error() != "the changes are in the files; saving the verdicts: disk full" {
+		t.Errorf("error %v", err)
+	}
+	c, _ = script(t, `printf 'bad change\n\nUsage: inout improve\n' >&2; exit 2`)
+	if _, err := c.Apply("2026-W52", Choice{}); err == nil || err.Error() != "bad change" {
+		t.Errorf("error %v", err)
+	}
 	c, _ = script(t, `echo "the session has committed since" >&2; exit 3`)
 	if _, err := c.Apply("2026-W52", Choice{}); !errors.Is(err, errMoved) {
 		t.Errorf("error %v", err)

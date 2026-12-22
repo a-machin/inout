@@ -13,6 +13,10 @@ import (
 // indent is where a change's text starts, under its number.
 const indent = 6
 
+// highlightsRows is the fewest rows the tab has for the highlights to show: in
+// fewer the diff needs them.
+const highlightsRows = 12
+
 // doc is the diff laid out for a width: its lines, and which each change has.
 type doc struct {
 	lines []line
@@ -49,7 +53,7 @@ func (m *Model) layout() *doc {
 			d.lines = append(d.lines, line{change: -1})
 		}
 		top := len(d.lines)
-		name := " " + text.Bold(true).Render(clean(file.Path))
+		name := " " + text.Bold(true).Render(visible(file.Path))
 		switch file.Status {
 		case "added":
 			name += muted.Render("  new file")
@@ -130,7 +134,7 @@ func (m *Model) header(c change) string {
 	case c.hunk.Verdict != "":
 		s += colour(c.hunk.Verdict).Render(clean(c.hunk.Verdict)) + "  "
 	}
-	return s + m.style("text").Render(clean(c.hunk.Header))
+	return s + m.style("text").Render(visible(c.hunk.Header))
 }
 
 // body is a change's lines without its header, each with the character that
@@ -141,7 +145,7 @@ func body(h *Hunk) []string {
 		if i == 0 && strings.HasPrefix(l, "@@") {
 			continue
 		}
-		if l = clean(l); l != "" {
+		if l = visible(l); l != "" {
 			out = append(out, l)
 		}
 	}
@@ -153,12 +157,13 @@ func wrap(s string, w int) []string {
 	return strings.Split(ansi.Wrap(s, max(w, 1), " "), "\n")
 }
 
-// followKey is where the cursor's change is and the window it's in: follow
-// scrolls when any of it changes.
+// followKey is where the cursor's change is and the size of the window: follow
+// scrolls when any of it changes. The rows the diff has aren't in it, so the
+// question or a status opening under it leaves it where it was.
 type followKey struct {
 	key  string
 	at   span
-	rows int
+	w, h int
 }
 
 // follow scrolls so the cursor's change shows, as much of it as fits. It only
@@ -168,7 +173,7 @@ func (m *Model) follow() {
 	rows, d := m.bodyRows(), m.layout()
 	if m.cur < len(d.spans) {
 		s := d.spans[m.cur]
-		if now := (followKey{m.list[m.cur].key, s, rows}); now != m.followed {
+		if now := (followKey{m.list[m.cur].key, s, m.w, m.h}); now != m.followed {
 			m.followed = now
 			switch {
 			case s.top < m.top:
@@ -219,6 +224,8 @@ func (m *Model) newer() string {
 	switch {
 	case r == nil:
 		return ""
+	case r.done():
+		return "A newer run, " + clean(r.ID) + ", is ready. It shows once your marks here are applied or taken off."
 	case r.State == "failed":
 		s := "The run that started " + clock(r.Started) + " failed"
 		if r.Error != "" {
@@ -248,7 +255,15 @@ func (m *Model) above() []string {
 	if r.Session.Tab != "" && !m.open {
 		lines = append(lines, " "+muted.Render("The session that made these changes is closed."))
 	}
-	most := max(m.h/3, 1)
+	if n := len(m.review.Broken); n == 1 {
+		lines = append(lines, " "+muted.Render(clean(m.review.Broken[0])+" is left out: its run.json can't be read."))
+	} else if n > 1 {
+		lines = append(lines, " "+muted.Render(fmt.Sprintf("%d runs are left out: their run.json can't be read.", n)))
+	}
+	if m.h < highlightsRows {
+		return append(lines, m.rule())
+	}
+	most := m.h / 3
 	var points []string
 	for _, h := range m.review.Highlights {
 		for i, l := range wrap(h, m.w-4) {
@@ -310,6 +325,9 @@ func (m *Model) title(r *Run) string {
 	}
 	if ansi.StringWidth(name+date+right)+2 > m.w {
 		date = ""
+	}
+	if ansi.StringWidth(name+right)+2 > m.w {
+		name = " " + clean(r.ID)
 	}
 	gap := max(m.w-ansi.StringWidth(name+date+right), 1)
 	return m.style("text").Bold(true).Render(name) + m.style("muted").Render(date+strings.Repeat(" ", gap)+right)
@@ -384,6 +402,8 @@ func (m *Model) empty() []string {
 		return []string{"This run proposes no changes."}
 	case m.newer() != "":
 		return []string{m.newer()}
+	case len(m.review.Broken) > 0:
+		return []string{"Can't read run.json for " + clean(strings.Join(m.review.Broken, ", ")) + "."}
 	}
 	return []string{"No weekly review yet.", "",
 		"Once a week InOut looks for what kept going wrong in your sessions and suggests changes to your instruction files. They show here to accept or reject."}

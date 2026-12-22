@@ -49,7 +49,9 @@ A weekly run ends with a branch of proposed edits to CLAUDE.md, skills, memory a
 
 `r` rather than the `x` the brief started from, because `x` closes things everywhere else in InOut (design guidelines). With vim keys off in the settings, `j/k/J/K` do nothing and the arrows are left. A change can be picked with a click, and the hints in the bottom bar can be clicked.
 
-Marks are held by the tab's program until they're applied. They follow a change by its `id` (made from its content), not its number, so they survive the session committing again. They're lost if the program stops (an InOut update, a restart of the machine). Nothing has been written at that point, so all that's lost is the marking.
+Marks are held by the tab's program until they're applied. They follow a change by its `id` (made from its content), not its number, so they survive the session committing again. A mark comes off when its change is rewritten, dropped or decided from the command line, and the tab says so. They're also lost if the program stops (an InOut update, a restart of the machine). Nothing has been written at that point, so all that's lost is the marking.
+
+Everything that would go into a file is on the screen. A proposed line can hold escape sequences, zero-width characters or ones that reverse the text, which a terminal hides. They're spelt out (`␛`, `<U+202E>`), so nothing can be accepted unseen.
 
 ### Applying
 
@@ -79,10 +81,11 @@ The newest run that's `ready` or `applied`, by `started` in `run.json`. A newer 
 | Newest run | Line |
 |---|---|
 | digesting or analysing | "A new run started 22 Dec 09:03, 2 changes so far" |
+| ready, while marks are held on the one shown | "A newer run, 2026-W53, is ready. It shows once your marks here are applied or taken off." |
 | failed | "The run that started 22 Dec 09:03 failed: <error>" |
 | discarded | none |
 
-With no finished run, that line is the whole screen. With no run at all: "No weekly review yet." and what will show here. A folder without a `run.json` is a run being made, so it's skipped.
+With no finished run, that line is the whole screen. With no run at all: "No weekly review yet." and what will show here. A folder without a `run.json` is a run being made, so it's skipped. One whose `run.json` can't be read is left out and named.
 
 The tab re-reads when it's shown and every three seconds while it shows. It reads nothing while it's out of sight.
 
@@ -94,7 +97,7 @@ Each is a card on the board: the session beside the diff, a list of older runs, 
 
 A built-in plugin, `internal/builtin/improvements`. Its main process only answers InOut's `initialize` and `shutdown`. The tab is a Bubble Tea program, shaped like the board's (`internal/boardview`).
 
-It reads `run.json` and `summary.md` itself. Everything else goes through two small interfaces so tests can fake them: `Improve` (the `inout improve diff` and `apply` commands) and `Window` (go to a tab, is it open, esc unused). It never quotes a transcript, as it only reads the diff and the summary. Text is stripped of escape sequences before it's drawn.
+It reads `run.json` and `summary.md` itself. Everything else goes through two small interfaces so tests can fake them: `Improve` (the `inout improve diff` and `apply` commands) and `Window` (go to a tab, is it open, esc unused). It never quotes a transcript, as it only reads the diff and the summary. An apply is never cut off part way, however long it takes; reading a diff is given up on after 30 seconds.
 
 ## Approaches considered
 

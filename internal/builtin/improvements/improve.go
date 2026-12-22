@@ -25,6 +25,9 @@ var diffWait = 30 * time.Second
 // committed since the diff was read.
 const movedExit = 3
 
+// usageExit is what it exits with when it's called wrongly.
+const usageExit = 2
+
 // errMoved is an apply that wrote nothing because the session has committed
 // since the diff it was picked from.
 var errMoved = errors.New("the session has changed something since")
@@ -133,7 +136,8 @@ func refs(rs []Ref) string {
 }
 
 // run runs inout with args and decodes what it prints into out. A failure is
-// the last line it wrote to stderr.
+// what it wrote to stderr: an apply can fail after it has written files, and
+// says so there.
 func (c command) run(ctx context.Context, out any, args ...string) error {
 	cmd := exec.CommandContext(ctx, c.bin, args...)
 	var stdout, stderr bytes.Buffer
@@ -145,9 +149,17 @@ func (c command) run(ctx context.Context, out any, args ...string) error {
 		if exit := (*exec.ExitError)(nil); args[1] == "apply" && errors.As(err, &exit) && exit.ExitCode() == movedExit {
 			return errMoved
 		}
-		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-		if last := clean(lines[len(lines)-1]); last != "" {
-			return errors.New(last)
+		var lines []string
+		for _, l := range strings.Split(stderr.String(), "\n") {
+			if l = strings.TrimSpace(clean(l)); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		if exit := (*exec.ExitError)(nil); len(lines) > 1 && errors.As(err, &exit) && exit.ExitCode() == usageExit {
+			lines = lines[:1] // the rest is how to use it
+		}
+		if len(lines) > 0 {
+			return errors.New(strings.Join(lines, "; "))
 		}
 		return fmt.Errorf("inout improve %s: %w", args[1], err)
 	}

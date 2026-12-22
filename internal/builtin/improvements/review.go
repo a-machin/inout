@@ -55,26 +55,41 @@ type Review struct {
 	Diff         Diff
 	Highlights   []string
 	Why          map[Ref]string // the summary's reason for each change
+	Broken       []string       // the runs left out as their run.json can't be read
 }
 
-// readReview reads the runs in dir.
-func readReview(dir string, im Improve) (Review, error) {
+// keep is the run the tab shows now, "" for none. stay keeps showing it while
+// it can be reviewed, whatever is newer.
+type keep struct {
+	id   string
+	stay bool
+}
+
+// readReview reads the runs in dir, for a tab showing now.
+func readReview(dir string, im Improve, now keep) (Review, error) {
 	var r Review
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return r, err
 	}
-	var newest, finished *Run
+	var newest, finished, kept *Run
 	var newestAt, finishedAt time.Time
 	for _, e := range entries {
 		run, err := readRun(filepath.Join(dir, e.Name(), "run.json"))
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNotFolder) {
 			continue // a run being made, or something else
 		}
-		if err != nil {
+		if err != nil && e.Name() == now.id {
 			return r, fmt.Errorf("%s: %w", e.Name(), err)
 		}
+		if err != nil {
+			r.Broken = append(r.Broken, e.Name())
+			continue
+		}
 		run.ID = e.Name()
+		if now.stay && run.ID == now.id && run.done() {
+			kept = &run
+		}
 		at, _ := time.Parse(time.RFC3339, run.Started) // zero, so the oldest, when it can't be read
 		if newest == nil || at.After(newestAt) {
 			newest, newestAt = &run, at
@@ -82,6 +97,10 @@ func readReview(dir string, im Improve) (Review, error) {
 		if run.done() && (finished == nil || at.After(finishedAt)) {
 			finished, finishedAt = &run, at
 		}
+	}
+	if kept != nil && kept.ID != finished.ID {
+		r.Newer, r.NewerChanges = finished, -1
+		finished = kept
 	}
 	r.Run = finished
 	if newest != nil && !newest.done() && newest.State != "discarded" {
@@ -212,8 +231,30 @@ func writeFocus(dir, id string, f Focus) error {
 	return os.Rename(tmp.Name(), filepath.Join(at, "focus.json"))
 }
 
+// visible is s with everything in it that a terminal wouldn't draw spelt out,
+// but for tabs, which are spaces: text that's about to go into a file mustn't
+// have words in it that don't show.
+func visible(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r == '\t':
+			b.WriteString("    ")
+		case r < 0x20:
+			b.WriteRune('␀' + r)
+		case r == 0x7f:
+			b.WriteRune('␡')
+		case unicode.IsControl(r), unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // clean is s with escape sequences and control characters taken out and tabs
-// as spaces: a diff is anyone's text.
+// as spaces, for a line that's only read.
 func clean(s string) string {
 	s = strings.ReplaceAll(ansi.Strip(s), "\t", "    ")
 	return strings.Map(func(r rune) rune {
