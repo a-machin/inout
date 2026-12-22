@@ -1,28 +1,28 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ EVERYTHING ───────────────────────╮╭ Top level › Main harness ─────────────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │▎All projects         ◌5 ●1 ✦1││ Everything                        ││                                                                                                                                 │
-│ ✦ release.sh · paas-code     ││ 13 projects in 4 repos.           ││                                                                                                                                 │
+│ ✦ release.sh · book-clue     ││ 13 projects in 4 repos.           ││                                                                                                                                 │
 │ ● Esc back · Decisions     2m││ Harness: idle, last spoke 11:42.  ││                                                                                                                                 │
 ╰──────────────────────────────╯│ ◌5 ●1 ✦1 ◆3                       ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ ▦ Overview                    ^b w││                                                                                                                                 │
 │ 1 ✳ Main harness     ^space ✓││ ◎ Catch me up                 ^b y││                                                                                                                                 │
 │ ⌂ Top level                  ││ WAITING ON YOU                    ││                                                                                                                                 │
 │ ▾ inout                      ││ ● 5J1 Esc back · Decisions      2m││                                                                                                                                 │
-│   2 InOut                    ││ ✦ R1 release.sh · paas-code     9m││                                                                                                                                 │
+│   2 InOut                    ││ ✦ R1 release.sh · book-clue     9m││                                                                                                                                 │
 │   3 Decisions                ││ WORKING                           ││                                                                                                                                 │
 │   4 InOut plugins            ││ ◌ 5K1 Text box · Decisions      2m││                                                                                                                                 │
 │   5 InOut redesign           ││ ◌ 1A1 Sending · Decisions       7m││                                                                                                                                 │
-│ ▾ control-plane              ││ ◌ 1C1 Popover · Decisions         ││                                                                                                                                 │
-│   6 SD-616                   ││ ◌ 6.1 Panels · Factory          1h││                                                                                                                                 │
-│   7 ADR-117                  ││ ◌ Project harness · ADR-117    30m││                                                                                                                                 │
-│   8 SD-478                   ││ FINISHED SINCE YOU LOOKED         ││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ ◌ 1C1 Popover · Decisions         ││                                                                                                                                 │
+│   6 AB-616                   ││ ◌ 6.1 Panels · Factory          1h││                                                                                                                                 │
+│   7 RFC-117                  ││ ◌ Project harness · RFC-117    30m││                                                                                                                                 │
+│   8 AB-478                   ││ FINISHED SINCE YOU LOOKED         ││                                                                                                                                 │
 │   9 Dev Env                  ││ ✓ 2F1 Dashboard · Decisions  10:58││                                                                                                                                 │
 │ ▾ factory-game               ││ ✓ Home by repo · InOut       10:31││                                                                                                                                 │
 │   Factory                    ││ ✓ Project harness · General  10:12││                                                                                                                                 │
 │ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   General                    ││                                   ││                                                                                                                                 │
-│   paas-code                  ││                                   ││                                                                                                                                 │
-│   SD-430                     ││                                   ││                                                                                                                                 │
-│   SD-887                     ││                                   ││                                                                                                                                 │
+│   book-clue                  ││                                   ││                                                                                                                                 │
+│   AB-430                     ││                                   ││                                                                                                                                 │
+│   AB-887                     ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

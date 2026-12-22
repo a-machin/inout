@@ -28,8 +28,8 @@ func TestDraftSurvivesMovingBetweenFloatAndMainArea(t *testing.T) {
 			go srv.accept(ln)
 			t.Cleanup(func() { ln.Close() })
 			w.show(ids["a2"], 120, 40, ids["a2"])
-			w.inProjectNow("sd-616")
-			w.send(protocol.Message{Type: c.kind, ID: "ask", Project: "sd-616", Stay: true})
+			w.inProjectNow("ab-616")
+			w.send(protocol.Message{Type: c.kind, ID: "ask", Project: "ab-616", Stay: true})
 			id := w.stayedFor("ask").Tab
 			tab := ts.Get(id)
 			pid := tab.Term.ProgramPID()

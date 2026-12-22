@@ -113,8 +113,8 @@ func TestBoardTabNotOnTheClosedList(t *testing.T) {
 // build's board program, even with reopenTabs off.
 func TestBoardTabRestoredAsBoard(t *testing.T) {
 	dir := setup(t)
-	rec := store.TabRecord{ID: "goneboard", Kind: "board", Cwd: dir, Argv: []string{"/old/inout", "board", "sd-616"},
-		ProjectID: "sd-616", Name: "Board", Renamed: true}
+	rec := store.TabRecord{ID: "goneboard", Kind: "board", Cwd: dir, Argv: []string{"/old/inout", "board", "ab-616"},
+		ProjectID: "ab-616", Name: "Board", Renamed: true}
 	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
 	ts.claudeHome = t.TempDir()
 	t.Cleanup(ts.CloseAll)
@@ -123,7 +123,7 @@ func TestBoardTabRestoredAsBoard(t *testing.T) {
 	if back == nil {
 		t.Fatalf("the board tab wasn't brought back; tab history %+v", ts.ClosedTabs())
 	}
-	if r := back.Record; r.Kind != "board" || !slices.Equal(r.Argv, boardArgv("sd-616")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
+	if r := back.Record; r.Kind != "board" || !slices.Equal(r.Argv, boardArgv("ab-616")) || !slices.Contains(r.Env, "INOUT_COLOUR_TEXT=#d7d9e6") {
 		t.Fatalf("brought back as %+v", r)
 	}
 }
@@ -139,12 +139,12 @@ func TestReloadRunsTheBoardProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	ts.update(id, func(r *store.TabRecord) bool { r.Kind, r.ProjectID = "board", "sd-616"; return true })
+	ts.update(id, func(r *store.TabRecord) bool { r.Kind, r.ProjectID = "board", "ab-616"; return true })
 	if _, err := ts.Reload(id); err != nil {
 		t.Fatal(err)
 	}
 	now := ts.Get(id)
-	if now == nil || now.Record.Kind != "board" || !slices.Equal(now.Record.Argv, boardArgv("sd-616")) {
+	if now == nil || now.Record.Kind != "board" || !slices.Equal(now.Record.Argv, boardArgv("ab-616")) {
 		t.Fatalf("after the reload %+v", now)
 	}
 }
@@ -194,21 +194,21 @@ func TestTreeOrderPinsBoardAfterForum(t *testing.T) {
 // it when it is closed; at the top level it is refused.
 func TestWindowGoesToTheBoard(t *testing.T) {
 	_, ts, ids, c := projectWindow(t)
-	if err := os.MkdirAll(paths.ProjectDir("sd-616"), 0o700); err != nil {
+	if err := os.MkdirAll(paths.ProjectDir("ab-616"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	c.show(ids["a2"], 80, 24, ids["a2"])
-	c.inProjectNow("sd-616")
-	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "sd-616"})
-	board := c.movedTo("", "sd-616")
-	if r := ts.Get(board).Record; r.Kind != "board" || r.ProjectID != "sd-616" {
+	c.inProjectNow("ab-616")
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-616"})
+	board := c.movedTo("", "ab-616")
+	if r := ts.Get(board).Record; r.Kind != "board" || r.ProjectID != "ab-616" {
 		t.Fatalf("moved to %+v", r)
 	}
 	c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 2})
 	c.focusedOn(ids["main"])
-	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-616"})
 	c.focusedOn(board)
-	if got := boardTabs(ts, "sd-616"); !slices.Equal(got, []string{board}) {
+	if got := boardTabs(ts, "ab-616"); !slices.Equal(got, []string{board}) {
 		t.Fatalf("board tabs %v", got)
 	}
 	c.send(protocol.Message{Type: protocol.TypeBoard, ID: "b1"})
@@ -221,14 +221,14 @@ func TestWindowGoesToTheBoard(t *testing.T) {
 // board tab is made.
 func TestWindowRefusedTheBoardOfAnArchivedProject(t *testing.T) {
 	srv, ts, _, c := projectWindow(t)
-	if err := srv.work.Archive("sd-700"); err != nil {
+	if err := srv.work.Archive("ab-700"); err != nil {
 		t.Fatal(err)
 	}
-	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "sd-700", ID: "b9"})
+	c.send(protocol.Message{Type: protocol.TypeBoard, Project: "ab-700", ID: "b9"})
 	c.next("the archived project refused", func(m protocol.Message) bool {
 		return m.Type == protocol.TypeError && m.ID == "b9" && strings.Contains(m.Text, "is archived, so its board can't be opened")
 	})
-	if got := boardTabs(ts, "sd-700"); len(got) != 0 {
+	if got := boardTabs(ts, "ab-700"); len(got) != 0 {
 		t.Fatalf("a board tab for an archived project: %v", got)
 	}
 }

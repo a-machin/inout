@@ -22,3 +22,12 @@ Set aside: two rows, which costs the terminal more for no more buttons, and putt
 - **Colours.** Purple is for what needs you, and a row that waits has a faint purple behind it. Blue is for what has the keys, what's open or chosen, and the keys to press. Repo colours are mixed two fifths of the way to grey: still told apart, no longer the brightest thing in the window. A plugin's `accent` stays purple and its `highlight` is unchanged.
 
 Set aside: a frame round everything as the default. With five boxes on screen the one with the keys is hard to pick out.
+
+## The pages and the palette
+
+- **Overview.** Each filter is a button with its count, and lit when it's on. A card's last row is a strip with the branch, the context used and a Peek button, which does what `space` does. A card that needs you is on faint purple.
+- **Catch me up.** Two lines a session while they all fit, else one: its name and age, then what it says with a button for what opening it is for ("Answer →", "Read →"). The whole row is the button.
+- **Both** have `esc ×` at the top right to click.
+- **The palette** says what it searches while it's empty, and has a blank row between its sections when there's room.
+- **Changes and the timeline.** Lines that went are on red and lines that came on green, the whole width. The timeline's last row is a track to click along, with an arrow at each end.
+- **Keys** in the bottom bar and the answers to a question sit on a cap, in the same columns as before.

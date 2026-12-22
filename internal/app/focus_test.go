@@ -233,14 +233,14 @@ func TestCtrlHStillReachesProgram(t *testing.T) {
 }
 
 func TestCtrlSpaceDropsMainHarness(t *testing.T) {
-	h := mainWindow(t, "sd-616")
+	h := mainWindow(t, "ab-616")
 	if ask := askedHarness(t, h, "ctrl+space"); ask.Project != "" {
 		t.Fatalf("ctrl+space asked for project %q, want the main harness", ask.Project)
 	}
 }
 
 func TestCtrlShiftSGoesToProjectHarness(t *testing.T) {
-	h := mainWindow(t, "sd-616")
+	h := mainWindow(t, "ab-616")
 	h.press("ctrl+shift+s")
 	if s := h.m.Selection(); s.Tab != "main" || h.m.OpenFloatNow() != nil {
 		t.Fatalf("ctrl+shift+s went to %+v with %v up, want main alone", s, h.m.OpenFloatNow())
@@ -368,7 +368,7 @@ func TestCtrlShiftOOpensRecord(t *testing.T) {
 
 // The prefix is ctrl+b: ctrl is still held for the key after it.
 func TestCtrlSpaceAfterPrefixIsSpace(t *testing.T) {
-	h := mainWindow(t, "sd-616")
+	h := mainWindow(t, "ab-616")
 	if ask := askedHarness(t, h, "ctrl+b", "ctrl+space"); ask.Project != "" {
 		t.Fatalf("prefix ctrl+space asked for project %q, want the main harness as prefix space does", ask.Project)
 	}

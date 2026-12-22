@@ -20,21 +20,21 @@ var col1Now = time.Unix(1_800_000_000, 0)
 
 // s01Projects are S01's projects, the repos mixed up as they'd be made.
 func s01Projects() []protocol.ProjectInfo {
-	const in, cp, fg = "/src/inout", "/src/control-plane", "/src/factory-game-cyberpunk"
+	const in, cp, fg = "/src/inout", "/src/kitchen-timer", "/src/factory-game-cyberpunk"
 	return []protocol.ProjectInfo{
 		{ID: "inout", Name: "InOut", Repo: in, Working: 1},
-		{ID: "sd616", Name: "SD-616 Session policy", Repo: cp, Working: 1, Done: 6},
+		{ID: "ab616", Name: "AB-616 Session policy", Repo: cp, Working: 1, Done: 6},
 		{ID: "dec", Name: "Decisions revamp", Repo: in, Working: 3, NeedsYou: 1, Main: "dm"},
 		{ID: "gen", Name: "General", Done: 1},
-		{ID: "adr", Name: "ADR-117 Platform API", Repo: cp, Working: 1},
+		{ID: "adr", Name: "RFC-117 Shopping API", Repo: cp, Working: 1},
 		{ID: "plug", Name: "InOut plugins", Repo: in, Working: 1},
 		{ID: "redes", Name: "InOut redesign", Repo: in, Working: 1},
-		{ID: "sd478", Name: "SD-478 PR 65 review", Repo: cp, Working: 1},
+		{ID: "ab478", Name: "AB-478 PR 65 review", Repo: cp, Working: 1},
 		{ID: "dev", Name: "Dev Env tooling", Repo: cp, Done: 2},
 		{ID: "fac", Name: "Factory game", Repo: fg, Working: 2},
-		{ID: "paas", Name: "paas-code-dev catch-up", Flagged: 1},
-		{ID: "sd430", Name: "SD-430 runbook", Done: 2},
-		{ID: "tick", Name: "SD-478/SD-887 tickets", Done: 1},
+		{ID: "book", Name: "book-clue-dev catch-up", Flagged: 1},
+		{ID: "ab430", Name: "AB-430 runbook", Done: 2},
+		{ID: "tick", Name: "AB-478/AB-887 tickets", Done: 1},
 		{ID: "old1", Name: "Old one", Archived: true}, {ID: "old2", Name: "Old two", Archived: true}, {ID: "old3", Name: "Old three", Archived: true},
 	}
 }
@@ -48,15 +48,15 @@ func s01Tabs() []protocol.TabInfo {
 		{ID: "dm", Name: "main", Key: "main", Kind: "claude", ProjectID: "dec", Repo: "/src/inout", Colour: "#4fc1c9"},
 		{ID: "5j1", Name: "5J1 Esc back to Claude", Key: "5J1", Kind: "claude", ProjectID: "dec", State: "needs_you", NeedsYou: "Allow?", Since: col1Now.Unix() - 120},
 		{ID: "1a1", Name: "1A1 Sending", Key: "1A1", Kind: "claude", ProjectID: "dec", State: "working"},
-		{ID: "r1", Name: "R1 release.sh", Key: "R1", Kind: "claude", ProjectID: "paas", State: "done", Look: "can't find the tag", LookAt: col1Now.Unix() - 540},
+		{ID: "r1", Name: "R1 release.sh", Key: "R1", Kind: "claude", ProjectID: "book", State: "done", Look: "can't find the tag", LookAt: col1Now.Unix() - 540},
 	}
-	for _, p := range []string{"inout", "sd616", "gen", "adr", "plug", "redes", "sd478", "dev", "fac", "sd430", "tick"} {
+	for _, p := range []string{"inout", "ab616", "gen", "adr", "plug", "redes", "ab478", "dev", "fac", "ab430", "tick"} {
 		t := protocol.TabInfo{ID: p + "-1", Name: p, Kind: "claude", ProjectID: p}
-		if slices.Contains([]string{"inout", "sd616", "adr", "plug", "redes", "sd478", "fac"}, p) {
+		if slices.Contains([]string{"inout", "ab616", "adr", "plug", "redes", "ab478", "fac"}, p) {
 			t.State = "working"
 		}
-		if p == "sd616" {
-			t.Repo, t.Colour = "/src/control-plane", "#e8955a"
+		if p == "ab616" {
+			t.Repo, t.Colour = "/src/kitchen-timer", "#e8955a"
 		}
 		tabs = append(tabs, t)
 	}
@@ -163,13 +163,13 @@ func withDecisions(h *harness, text string) {
 func TestCol1RowsOrderAndNumbers(t *testing.T) {
 	h := s01Window(t, "5j1")
 	rows := h.m.col1Rows()
-	want := "Main harness|Top level|inout|InOut|Decisions revamp|InOut plugins|InOut redesign|control-plane|SD-616 Session policy|ADR-117 Platform API|SD-478 PR 65 review|Dev Env tooling|factory-game-cyberpunk|Factory game|No repo|General|paas-code-dev catch-up|SD-430 runbook|SD-478/SD-887 tickets|Archived (3)"
+	want := "Main harness|Top level|inout|InOut|Decisions revamp|InOut plugins|InOut redesign|kitchen-timer|AB-616 Session policy|RFC-117 Shopping API|AB-478 PR 65 review|Dev Env tooling|factory-game-cyberpunk|Factory game|No repo|General|book-clue-dev catch-up|AB-430 runbook|AB-478/AB-887 tickets|Archived (3)"
 	if got := col1Labels(rows); got != want {
 		t.Fatalf("rows\n%s\nwant\n%s", got, want)
 	}
-	nums := map[string]int{"Main harness": 1, "InOut": 2, "Decisions revamp": 3, "SD-616 Session policy": 6, "Dev Env tooling": 9}
+	nums := map[string]int{"Main harness": 1, "InOut": 2, "Decisions revamp": 3, "AB-616 Session policy": 6, "Dev Env tooling": 9}
 	for _, r := range rows {
-		if r.Num != nums[r.Label] && nums[r.Label] != 0 || nums[r.Label] == 0 && r.Num > 0 && r.Label != "InOut plugins" && r.Label != "InOut redesign" && r.Label != "ADR-117 Platform API" && r.Label != "SD-478 PR 65 review" {
+		if r.Num != nums[r.Label] && nums[r.Label] != 0 || nums[r.Label] == 0 && r.Num > 0 && r.Label != "InOut plugins" && r.Label != "InOut redesign" && r.Label != "RFC-117 Shopping API" && r.Label != "AB-478 PR 65 review" {
 			t.Errorf("%s is numbered %d", r.Label, r.Num)
 		}
 	}
@@ -180,8 +180,8 @@ func TestCol1RowsOrderAndNumbers(t *testing.T) {
 		t.Fatalf("folded rows: %s", col1Labels(rows))
 	}
 	for _, r := range rows {
-		if r.Label == "SD-616 Session policy" && r.Num != 6 {
-			t.Errorf("SD-616 is %d with inout folded, want 6", r.Num)
+		if r.Label == "AB-616 Session policy" && r.Num != 6 {
+			t.Errorf("AB-616 is %d with inout folded, want 6", r.Num)
 		}
 		// Purple climbs to the heading; what's working doesn't.
 		if r.Label == "inout" && (r.Counts != col1Counts{NeedsYou: 1} || !r.Folded) {
@@ -246,13 +246,13 @@ func TestCol1Goldens(t *testing.T) {
 	})
 	t.Run("col1-unsure", func(t *testing.T) {
 		projects := s01Projects()
-		projects[7].RepoUnsure, projects[7].RepoSeen = true, []string{"/src/inout", "/src/paas-code-dev"}
+		projects[7].RepoUnsure, projects[7].RepoSeen = true, []string{"/src/inout", "/src/book-clue-dev"}
 		h := col1Window(t, projects, s01Tabs(), "5j1")
 		h.m.Focus(BlockProjects)
 		h.press("8")
 		h.answer()
 		col1Golden(t, h, "col1-unsure")
-		if h.m.notice != "folders seen: inout, paas-code-dev" {
+		if h.m.notice != "folders seen: inout, book-clue-dev" {
 			t.Errorf("notice %q", h.m.notice)
 		}
 	})
@@ -404,15 +404,15 @@ func TestCol1FoldKeys(t *testing.T) {
 // Focus arriving from column 2 finds the cursor on the screen's project, on
 // its repo's heading while that's folded.
 func TestCol1FocusedLandsOnOpenProject(t *testing.T) {
-	h := s01Window(t, "sd616-1")
+	h := s01Window(t, "ab616-1")
 	h.press("ctrl+shift+h", "ctrl+shift+h")
-	if got := cursorLabel(h); got != "SD-616 Session policy" {
+	if got := cursorLabel(h); got != "AB-616 Session policy" {
 		t.Fatalf("the cursor is on %q", got)
 	}
 	h.press("ctrl+shift+l")
-	h.m.col1Fold("repo:/src/control-plane")
+	h.m.col1Fold("repo:/src/kitchen-timer")
 	h.press("h")
-	if got := cursorLabel(h); got != "control-plane" {
+	if got := cursorLabel(h); got != "kitchen-timer" {
 		t.Fatalf("folded, the cursor is on %q", got)
 	}
 }
@@ -432,13 +432,13 @@ func TestCol1ArrowsWithVimOff(t *testing.T) {
 	s := testSettings(t)
 	s.Vim = false
 	h := start(t, s, 200, 50, nil)
-	h.tabs(s01Projects(), s01Tabs(), "sd616-1")
+	h.tabs(s01Projects(), s01Tabs(), "ab616-1")
 	h.srv.take()
 	h.m.Focus(BlockProjects)
 	h.press("down")
 	h.answer()
 	if h.m.project != "adr" {
-		t.Errorf("down went to %q, want ADR-117", h.m.project)
+		t.Errorf("down went to %q, want RFC-117", h.m.project)
 	}
 	h.press("right")
 	wantFocus(t, h, BlockList, "right")
@@ -447,14 +447,14 @@ func TestCol1ArrowsWithVimOff(t *testing.T) {
 // A project archived under the cursor: the cursor goes to the project the
 // screen is on once the server has moved it.
 func TestCol1CursorSurvivesRemoval(t *testing.T) {
-	h := s01Window(t, "sd616-1")
+	h := s01Window(t, "ab616-1")
 	h.m.Focus(BlockProjects)
 	h.plain()
 	projects := s01Projects()
 	projects[1].Archived = true
 	// First the archived project with the window still in it, then moved.
-	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: s01Tabs(), Projects: projects, Project: "sd616"})
-	if got := cursorLabel(h); got != "ADR-117 Platform API" {
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: s01Tabs(), Projects: projects, Project: "ab616"})
+	if got := cursorLabel(h); got != "RFC-117 Shopping API" {
 		t.Fatalf("the cursor went to %q, want the row now in its place", got)
 	}
 	h.tabs(projects, s01Tabs(), "gen-1")
@@ -518,7 +518,7 @@ func TestEverythingCap(t *testing.T) {
 }
 
 func TestEverythingMoves(t *testing.T) {
-	h := s01Window(t, "sd616-1")
+	h := s01Window(t, "ab616-1")
 	withDecisions(h, "◆3")
 	h.m.Focus(BlockProjects)
 	h.press("g", "g", "k") // up from ✳ Harness
@@ -553,7 +553,7 @@ func TestEverythingKOntoAllProjects(t *testing.T) {
 }
 
 func TestEverythingEnterGoesToWaiting(t *testing.T) {
-	h := s01Window(t, "sd616-1")
+	h := s01Window(t, "ab616-1")
 	h.m.SelectEverything()
 	h.m.Focus(BlockEverything)
 	h.press("g", "g", "j", "j", "enter") // R1 has waited longest, then 5J1
@@ -580,7 +580,7 @@ func TestEverythingEnterOnDecisionsAndNotes(t *testing.T) {
 }
 
 func TestEverythingClickWaiting(t *testing.T) {
-	h := s01Window(t, "sd616-1")
+	h := s01Window(t, "ab616-1")
 	h.clicked(5, 3) // All projects y 1, R1 2, 5J1 3
 	h.answer()
 	if s := h.m.Selection(); s.Tab != "5j1" || s.Project != "dec" {
@@ -619,9 +619,9 @@ func TestCol1Drop(t *testing.T) {
 		h.m.shell.projects.Drop(h.m, d, 3, at(no))
 		h.srv.none(t, protocol.TypeMoveTab)
 	}
-	h.m.shell.projects.Drop(h.m, d, 3, at("SD-616 Session policy"))
-	if m := h.srv.last(t, protocol.TypeMoveTab); m.Tab != "1a1" || m.Project != "sd616" {
-		t.Errorf("dropped on SD-616: %+v", m)
+	h.m.shell.projects.Drop(h.m, d, 3, at("AB-616 Session policy"))
+	if m := h.srv.last(t, protocol.TypeMoveTab); m.Tab != "1a1" || m.Project != "ab616" {
+		t.Errorf("dropped on AB-616: %+v", m)
 	}
 	h.m.shell.projects.Drop(h.m, d, 3, at("Top level"))
 	if m := h.srv.last(t, protocol.TypeMoveTab); m.Project != "" {
@@ -793,7 +793,7 @@ func TestCol1Restore(t *testing.T) {
 func TestSelectProjectUsesServersLastTab(t *testing.T) {
 	projects := s01Projects()
 	projects[2].LastTab = "1a1"
-	h := col1Window(t, projects, s01Tabs(), "sd616-1")
+	h := col1Window(t, projects, s01Tabs(), "ab616-1")
 	h.m.SelectProject("dec")
 	if got := shown(h.srv.take()); got != "1a1" {
 		t.Errorf("landed on %q, want 1a1", got)
@@ -858,7 +858,7 @@ func TestCol1OnlyArchived(t *testing.T) {
 // x and J/K are the open session's: from a row that isn't its project's
 // they do nothing.
 func TestCol1CloseOnlyFromItsProject(t *testing.T) {
-	h := s01Window(t, "sd616-1")
+	h := s01Window(t, "ab616-1")
 	h.m.Focus(BlockEverything)
 	h.press("g", "g", "j", "x", "J", "K")
 	h.m.Focus(BlockProjects)
@@ -912,15 +912,15 @@ func TestCol1QuestionInSight(t *testing.T) {
 
 // Enter opens the row highlighted, though the screen has moved elsewhere.
 func TestCol1EnterAfterScreenMoved(t *testing.T) {
-	h := s01Window(t, "sd616-1")
+	h := s01Window(t, "ab616-1")
 	h.m.Focus(BlockProjects)
 	h.plain()
 	h.tabs(h.m.projects, h.m.allTabs, "r1")
 	h.plain()
 	h.press("enter")
 	h.answer()
-	if h.m.project != "sd616" {
-		t.Errorf("enter on SD-616 opened %q", h.m.project)
+	if h.m.project != "ab616" {
+		t.Errorf("enter on AB-616 opened %q", h.m.project)
 	}
 }
 
@@ -1040,7 +1040,7 @@ func TestMovedProjectIsHighlightedForAMoment(t *testing.T) {
 	if highlighted() {
 		t.Fatal("highlighted before anything moved")
 	}
-	p.Repo, p.RepoStored = "/src/control-plane", true
+	p.Repo, p.RepoStored = "/src/kitchen-timer", true
 	msg := protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: []protocol.ProjectInfo{p}, Project: "p"}
 	h.server(msg)
 	if !highlighted() {

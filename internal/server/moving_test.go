@@ -89,7 +89,7 @@ func TestAShowSentBeforeAMoveDoesntUndoIt(t *testing.T) {
 			// From then on shows count.
 			c.show(ids["b1"], 80, 24, ids["b1"])
 			c.took()
-			wantOn(t, srv, "after the move", ids["b1"], 80, 24, "sd-700")
+			wantOn(t, srv, "after the move", ids["b1"], 80, 24, "ab-700")
 		})
 	}
 }
@@ -104,20 +104,20 @@ func TestAsOwnInputCountsDuringAMove(t *testing.T) {
 		"a click": {func(c *testClient, ids map[string]string) {
 			c.send(protocol.Message{Type: protocol.TypeShow, Focused: ids["main"], Input: true,
 				Shown: []protocol.ShownTab{{Tab: ids["main"], Cols: 80, Rows: 24}}})
-		}, "sd-616"},
+		}, "ab-616"},
 		"a number": {func(c *testClient, ids map[string]string) {
 			c.send(protocol.Message{Type: protocol.TypeGoToNumber, Index: 1})
 		}, ""},
 		"an empty project": {func(c *testClient, ids map[string]string) {
-			c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
-		}, "sd-800"},
+			c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
+		}, "ab-800"},
 		"a project with b1": {func(c *testClient, ids map[string]string) {
-			c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-700"})
-		}, "sd-700"},
+			c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-700"})
+		}, "ab-700"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, _, ids, c, release := movingWindow(t)
-			if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+			if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			c2.act(c, ids)
@@ -136,11 +136,11 @@ func TestAsOwnInputCountsDuringAMove(t *testing.T) {
 // still told which tab it's on.
 func TestPickingTheProjectOfAMove(t *testing.T) {
 	srv, _, ids, c, release := movingWindow(t)
-	c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-616"})
+	c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-616"})
 	c.took()
 	release()
 	c.focusedOn(ids["a2"])
-	wantOn(t, srv, "after it", ids["a2"], 80, 24, "sd-616")
+	wantOn(t, srv, "after it", ids["a2"], 80, 24, "ab-616")
 }
 
 // Moved away and back before it heard of either, the window is already on
@@ -187,7 +187,7 @@ func TestAMoveIsNeverLeftGoing(t *testing.T) {
 		eventually(t, 5*time.Second, "the move to be over", func() bool { return window(srv).movingTo() == "" })
 		c.show(ids["b1"], 80, 24, ids["b1"])
 		c.took()
-		wantOn(t, srv, "after it", ids["b1"], 80, 24, "sd-700")
+		wantOn(t, srv, "after it", ids["b1"], 80, 24, "ab-700")
 	})
 	t.Run("the tab had ended", func(t *testing.T) {
 		srv, _, _, _, release := movingWindow(t)
@@ -222,7 +222,7 @@ func TestAMoveIsNeverLeftGoing(t *testing.T) {
 		eventually(t, 5*time.Second, "the old window to go", func() bool { return len(srv.clientsNow()) == 1 })
 		c.show(ids["b1"], 80, 24, ids["b1"])
 		c.took()
-		wantOn(t, srv, "connected again", ids["b1"], 80, 24, "sd-700")
+		wantOn(t, srv, "connected again", ids["b1"], 80, 24, "ab-700")
 	})
 	t.Run("it's too long", func(t *testing.T) {
 		// A message the encoder refuses is dropped and the window stays.
@@ -246,7 +246,7 @@ func TestAMoveIsNeverLeftGoing(t *testing.T) {
 		w.mu.Unlock()
 		c.show(ids["b1"], 80, 24, ids["b1"])
 		c.took()
-		wantOn(t, srv, "after the wait", ids["b1"], 80, 24, "sd-700")
+		wantOn(t, srv, "after the wait", ids["b1"], 80, 24, "ab-700")
 	})
 }
 
@@ -379,10 +379,10 @@ func TestWhatComesAfterAnIgnoredShowCancelsIt(t *testing.T) {
 			c.took()
 		},
 		"an empty project": func(t *testing.T, srv *Server, c *testClient, _ map[string]string, _ func()) {
-			if _, err := srv.work.Create("SD-800", "", time.Now()); err != nil {
+			if _, err := srv.work.Create("AB-800", "", time.Now()); err != nil {
 				t.Fatal(err)
 			}
-			c.send(protocol.Message{Type: protocol.TypeProject, Project: "sd-800"})
+			c.send(protocol.Message{Type: protocol.TypeProject, Project: "ab-800"})
 			c.took()
 		},
 		"a second move": func(t *testing.T, srv *Server, _ *testClient, ids map[string]string, _ func()) {

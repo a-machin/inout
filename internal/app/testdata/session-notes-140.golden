@@ -17,6 +17,11 @@
 │                         ││ 3 2F1 Dashboard            ✓││                                                                                │
 │                         ││ 4 zsh                       ││                                                                                │
 │                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
+│                         ││                             ││                                                                                │
 │                         │╰─────────────────────────────╯│                                                                                │
 │                         │╭ SESSION ────────────────────╮│                                                                                │
 │                         ││ 5K1 Text box · builder      ││                                                                                │
@@ -27,14 +32,9 @@
 │                         ││ Now: wiring vim keys into   ││                                                                                │
 │                         ││ the box                     ││                                                                                │
 │                         ││ Plan ▰▰▰▱▱ 3 of 5           ││                                                                                │
-│                         ││ Claude's notes · 14:02      ││                                                                                │
-│                         ││ - A note that runs on,      ││                                                                                │
-│                         ││   number 1. A note that…    ││                                                                                │
-│                         ││ - A note that runs on,      ││                                                                                │
-│                         ││   number 2. A note that…    ││                                                                                │
-│                         ││ - A note that runs on,      ││                                                                                │
-│                         ││   number 3. A note that…    ││                                                                                │
-│                         ││ +2 more notes               ││                                                                                │
-╰─────────────────────────╯│ Context 38% · ◆ 1 decision  ││                                                                                │
+│                         ││ 5 notes from Claude         ││                                                                                │
+│                         ││ Context 38% · ◆ 1 decision  ││                                                                                │
+│                         ││                             ││                                                                                │
+╰─────────────────────────╯│                             ││                                                                                │
  ^⇧? help       InOut Term ╰─────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────╯
 ^b prefix · ^⌥p palette · ^⇧? help

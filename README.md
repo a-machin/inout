@@ -126,13 +126,13 @@ A session you've scrolled back stays where it is while you use the view beside i
 
 ### Session overview
 
-The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Looking here focuses nothing and marks nothing read.
+The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Each filter is a button with how many it has, a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
 
 `h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it. `ctrl+shift+n` and `ctrl+shift+p` walk on from the page's row in Everything's lists, which column 2 changes to.
 
 ### Catch me up
 
-The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, one line each, under a line saying where to start. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
+The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's lists) fills the window with what's waiting for you (sessions blocked on a decision first, then the longest wait), what has finished since you looked and what's in progress, two lines each while they fit and one when they don't, under a line saying where to start. A session with no summary shows the last thing you typed there, in quotes. Opening it marks nothing read. `j`/`k` or the arrows move, `enter` or a click goes there, `space` peeks, `t` shows that session's timeline, `c` its project's changes (`esc` there comes back) and `esc` closes. `ctrl+shift+n` and `ctrl+shift+p` walk between it, Overview and Everything's lists.
 
 ### Sessions and attention
 
@@ -200,6 +200,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `,` | Settings: change `settings.json` from inside InOut |
 | `d` | Detach (leave the window, tabs keep running) |
 | `Q` | Quit InOut (closes every tab, asks first) |
+| `I` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
 
 #### Project
 
@@ -248,7 +249,6 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `z` | Zoom |
-| `I` | Improvements: what the weekly run suggests changing in your instruction files, in the global float |
 
 #### Plugins
 
@@ -282,7 +282,7 @@ Whatever a click would act on lights up under the pointer.
 
 Press `ctrl+b` then `Y` for the session timeline. For the edits the project's Claude sessions have made, press `ctrl+b` then `V`, click Changes below Board, or take "Open <project>'s changes" in the palette. Both views are also in the palette by name.
 
-Changes is a page in the panel sessions are in, with the columns and the bottom bar still showing; the timeline is a float. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. `j` and `k` in column 2 go past its row, and `enter` opens it. Edits are grouped by session, newest first, with its branch. `enter` or a click opens one edit's patch in place, `j`/`k` move (and scroll a long patch), `s` puts the old and new side by side on a page 90 columns or wider, `/` filters by file, session or branch, `t` opens the session's timeline, `o` goes to the session, `r` reads again and `esc` closes. The filter, the open edit and the split are kept for each project while the window is up. In the timeline's detail, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
+Changes is a page in the panel sessions are in, with the columns and the bottom bar still showing; the timeline is a float, with a track along its bottom to click for an earlier or later event. Stepping through tabs with `ctrl+shift+n` and `ctrl+shift+p` passes through Changes and on. `j` and `k` in column 2 go past its row, and `enter` opens it. Edits are grouped by session, newest first, with its branch. `enter` or a click opens one edit's patch in place, `j`/`k` move (and scroll a long patch), `s` puts the old and new side by side on a page 90 columns or wider, `/` filters by file, session or branch, `t` opens the session's timeline, `o` goes to the session, `r` reads again and `esc` closes. The filter, the open edit and the split are kept for each project while the window is up. In the timeline's detail, `←`/`→` (`h`/`l` with vim on) step through the events, and `c` on an edit opens Changes with that edit open.
 
 Changes shows successful `Edit`, `MultiEdit` and `Write` calls, a subagent's marked as one, from the local transcripts of the Claude sessions in open tabs. A written file shows only what was written, as what it held before isn't recorded. Under the edits it lists what `git status` has in the project's checkouts that no session recorded, such as files changed by shell commands or other editors.
 
@@ -402,7 +402,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 
-The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
+The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 
@@ -464,7 +464,7 @@ The picker and the Asks list move, click and close like the tab history. These k
 
 ## Projects
 
-A project is a piece of work you launch ("SD-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
+A project is a piece of work you launch ("AB-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
 
 Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. Moving up and down it switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
@@ -480,7 +480,7 @@ Each project has a folder, `projects/<id>/` in the state folder, with its forum 
 
 The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. If it isn't running, that key, or `enter` or a click on its row, starts it again in the conversation it was in. After the prefix, `space` and `S` do the same two things. They also have rows, ✳ Main harness in column 1 and ✳ Project harness in column 2, which show them in the main area. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
 
-Tell it what you want to work on ("I want to do SD-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
+Tell it what you want to work on ("I want to do AB-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
 It works in the `harness/` folder in the state folder. When you open it after it has sat idle for `harness.freshAfterMinutes` (30 by default), or after it was closed, InOut starts a fresh Claude in its tab, which reads `memory.md` there first. It saves only what the next one would need and couldn't find in InOut, and can search its earlier conversations when the memory doesn't have the detail.
 
@@ -511,9 +511,9 @@ If you close a standing project's main agent, a new one opens at the next launch
 
 ### A repo's main agent
 
-A repo can have a home: a project whose main agent knows that repo and keeps its memory. Ask it "what's going on in control-plane?" or "should this project use the shared token helper?", and it answers from the repo's projects, their sessions and what it remembers.
+A repo can have a home: a project whose main agent knows that repo and keeps its memory. Ask it "what's going on in kitchen-timer?" or "should this project use the shared token helper?", and it answers from the repo's projects, their sessions and what it remembers.
 
-A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give control-plane a main agent"), and it makes a project for it or uses one you name. A repo that has a home keeps it, even while that project is archived: when two standing projects work in one repo, the first listed is its home, and one with `"home": false` never is. InOut never makes a home by itself otherwise, as each is a running Claude.
+A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give kitchen-timer a main agent"), and it makes a project for it or uses one you name. A repo that has a home keeps it, even while that project is archived: when two standing projects work in one repo, the first listed is its home, and one with `"home": false` never is. InOut never makes a home by itself otherwise, as each is a running Claude.
 
 Its memory is `memory.md` in the project's folder, in InOut's state and not in the repo: `For good` for what stays true, `For now` for what ends, each with an `(until ...)`. You can edit it like any file. Sessions in any of the repo's projects can read it, and post to the home's forum to have something added, which the main agent decides on. `project_status` gives it every open project in its repo and no others, and it can't type into or close their tabs. A session finds it with `whoami`, which also says when there's something in the memory to read. A main agent that was already running when its project became a home keeps the role it had until it's closed and a new one opens. A standing project's opens again at the next launch; for any other home, ask the harness again or press enter on its row in column 2. One that had the repo's role comes back in its conversation.
 

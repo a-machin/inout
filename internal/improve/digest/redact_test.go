@@ -193,7 +193,7 @@ func TestExcerptLength(t *testing.T) {
 }
 
 func TestSafeName(t *testing.T) {
-	for _, keep := range []string{"inout", "control-plane", "Bash", "mcp__inout__forum_post", "weekly-improvement-suggestions-from-transcripts", "next.js",
+	for _, keep := range []string{"inout", "kitchen-timer", "Bash", "mcp__inout__forum_post", "weekly-improvement-suggestions-from-transcripts", "next.js",
 		"rd-0A-shell", "food-co-op", "2026-12-22-notes", "team-ai", "claude-ai", "local-notes", "internal-tools", "OAuth2", "mcp__zebcorp_crm__get_customer", "home-page", "users-list", "mcp__claude_ai_Atlassian_MCP__getJiraIssue", "inout-imp-digest"} {
 		if got := safeName(keep, "x"); got != keep {
 			t.Errorf("safeName(%q) = %q", keep, got)

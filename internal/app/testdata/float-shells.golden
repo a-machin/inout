@@ -10,17 +10,17 @@
 │ InOP  ◌││                            │~/code/decisions $                                                             │         │
 │ InOR  ◌││ SHELLS                     │                                                                               │         │
 │        ││ 5 ⌗ zsh                    │                                                                               │         │
-│ S616  ◌││ 6 ⌗ npm run dev            │                                                                               │         │
-│ A117  ◌││ 7 📌 panic: runtime error  │                                                                               │         │
-│ S478  ◌││ + New shell                │                                                                               │         │
+│ A616  ◌││ 6 ⌗ npm run dev            │                                                                               │         │
+│ R117  ◌││ 7 📌 panic: runtime error  │                                                                               │         │
+│ A478  ◌││ + New shell                │                                                                               │         │
 │ DevE  ✓││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │ FacG  ◌││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │ Gene  ✓││                            │                                                                               │         │
-│ paaC  ✦││                            │                                                                               │         │
-│ S430  ✓││                            │                                                                               │         │
-│ S478  ✓││                            │                                                                               │         │
+│ booC  ✦││                            │                                                                               │         │
+│ A430  ✓││                            │                                                                               │         │
+│ A478  ✓││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │        ││                            │                                                                               │         │
 │        ││                            │                                                                               │         │

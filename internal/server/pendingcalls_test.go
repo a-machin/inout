@@ -20,16 +20,16 @@ func TestStartClosesAnArchivedProjectsTabs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ws.Create("SD-616", "", time.Now()); err != nil {
+	if _, err := ws.Create("AB-616", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	first := newTabs(t)
 	its, other := floatShell(t, first, ""), floatShell(t, first, "")
-	first.update(its, func(r *store.TabRecord) bool { r.FloatShell, r.ProjectID = false, "sd-616"; return true })
+	first.update(its, func(r *store.TabRecord) bool { r.FloatShell, r.ProjectID = false, "ab-616"; return true })
 	first.update(other, func(r *store.TabRecord) bool { r.FloatShell = false; return true })
 	pid := pidOf(first, its)
 	first.DetachAll()
-	if err := ws.Archive("sd-616"); err != nil {
+	if err := ws.Archive("ab-616"); err != nil {
 		t.Fatal(err)
 	}
 	_, next := startAgain(t)
@@ -149,7 +149,7 @@ func TestMoveAndGroupReachATabStillComingBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ws.Create("SD-616", "", time.Now()); err != nil {
+	if _, err := ws.Create("AB-616", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	first := newTabs(t)
@@ -182,7 +182,7 @@ func TestMoveAndGroupReachATabStillComingBack(t *testing.T) {
 	withSession(next, live, "s")
 	next.updateReturning(under, func(r *store.TabRecord) bool { r.Parent = child; return true })
 
-	got, err := srv.moveTab(a, "sd-616")
+	got, err := srv.moveTab(a, "ab-616")
 	if err != nil || got != "moved 3 tabs" {
 		t.Errorf("move-tab = %v, %v", got, err)
 	}
@@ -194,7 +194,7 @@ func TestMoveAndGroupReachATabStillComingBack(t *testing.T) {
 	next.restore(records)
 	for _, id := range ids {
 		eventually(t, 10*time.Second, "the tab to be back", func() bool { return next.Get(id) != nil })
-		if got := next.Get(id).Record.ProjectID; got != "sd-616" {
+		if got := next.Get(id).Record.ProjectID; got != "ab-616" {
 			t.Errorf("tab %s is in project %q", id, got)
 		}
 	}

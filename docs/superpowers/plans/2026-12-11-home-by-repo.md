@@ -54,7 +54,7 @@ Rules for `homeRepoRows`:
 - Label of a repo row: `filepath.Base(repo)`, or `Not in a repo` for `""`.
 
 - [ ] **Step 1: Write the failing tests** in `home_test.go`, using `homeWindowWith`, cloned `homeTabs` with `Repo` set, `fakeWorktrees(t)`, and `repoIsGit` swapped to treat any path under `/r/` as git. Set `m.homePage.byRepo = true` and rebuild (or press `r` once Task 2 exists; here set the field directly). Assert with `homeRowsText`:
-  - `TestHomeByRepoTree`: tabs in `/r/control-plane` (project A and loose), `/r/inout` (project B) and `/home/me` (loose) give, in order: `control-plane`, `  A`, `    <tab>`, `  Top level`, `    <tab>`, `inout`, `  B`, `    <tab>`, `Not in a repo`, `  Top level`, `    <tab>`.
+  - `TestHomeByRepoTree`: tabs in `/r/kitchen-timer` (project A and loose), `/r/inout` (project B) and `/home/me` (loose) give, in order: `kitchen-timer`, `  A`, `    <tab>`, `  Top level`, `    <tab>`, `inout`, `  B`, `    <tab>`, `Not in a repo`, `  Top level`, `    <tab>`.
   - `TestHomeByRepoProjectInTwoRepos`: project A with one tab in each of two repos shows under both with one tab each; folding A under the first (`p.folded[firstRepo+"|project:A"]`) leaves the second shown.
   - `TestHomeByRepoUnknownRepo`: a tab with `Repo: ""` is under `Not in a repo`.
   - `TestHomeByRepoSubSession`: child tab (`Parent` = parent's ID, `Depth: 1`) in the same repo is one deeper than its parent; with the parent in another repo, the child is at depth 2.

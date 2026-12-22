@@ -161,7 +161,7 @@ func TestPaletteIgnoresARightClick(t *testing.T) {
 	x, y := inPalette(t, h, "Expired sign-in prompt 1B")
 	h.update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseRight})
 	h.follow(palTabs)
-	if !h.m.paletteUp() || h.m.Selection().Tab == "sd1b" {
+	if !h.m.paletteUp() || h.m.Selection().Tab == "ab1b" {
 		t.Fatalf("a right click on a row acted: float %v, selection %+v", h.m.OpenFloatNow(), h.m.Selection())
 	}
 }
@@ -305,10 +305,10 @@ func TestPaletteAndHelpFromAHarness(t *testing.T) {
 func TestPaletteOpensAnyProjectsHarness(t *testing.T) {
 	for _, c := range []struct{ query, project, tab string }{
 		{"decisions revamp harness", "dr", "drm"},
-		{"sd616 harness", "sd", "sdm"},
+		{"ab616 harness", "sd", "sdm"},
 	} {
 		for _, everything := range []bool{false, true} {
-			h := palWindow(t, "sd", "sd1c")
+			h := palWindow(t, "sd", "ab1c")
 			if everything {
 				h.m.SelectEverything()
 			}

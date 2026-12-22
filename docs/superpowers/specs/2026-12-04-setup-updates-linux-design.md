@@ -37,7 +37,7 @@ A decided on 4 December 2026:
 | Decision | What |
 | --- | --- |
 | Home PC | Bazzite's developer image (Bazzite DX: Fedora Atomic, so the system is read-only; it ships Homebrew, distrobox and Docker), with Warp as the terminal. How Warp is installed and the desktop aren't known; A said "let's just try it and go for it". So build for a normal shell on the host, and have `inout setup` say plainly when it finds itself in a Flatpak or container (`$container`, `/run/.containerenv`, `/.flatpak-info`) and what won't work there |
-| Where the PC pulls from | GitHub (`https://github.com/AaronMachin/inout`, public, so no key on the PC). flashcloud stays `origin` for `~/inout`. `make release` pushes `main` and the tag to both |
+| Where the PC pulls from | GitHub (`https://github.com/AaronMachin/inout`, public, so no key on the PC). example stays `origin` for `~/inout`. `make release` pushes `main` and the tag to both |
 | Updates come from git, built on each machine | No release binaries. A machine keeps a clone of the repo, and an update is a pull and a build. This replaces A's earlier pick in the pane of building on the Mac and uploading to GitHub, which also makes the question of paying Apple to sign builds no longer apply |
 | A release is when A says | `make release` tags `main` with the next version and pushes the tag. Machines update to tags, never to whatever is on `main` |
 | `make install` builds never update themselves | Only a build of a release tag, made from InOut's own clone (below), updates itself. A build from `~/inout` on the Mac stays exactly as A built it |
@@ -102,7 +102,7 @@ On the Mac, in `~/inout`, run by A (it pushes, and Claude sessions don't push; a
 1. Refuses unless on `main` with a clean tree and `main` matching `origin/main`.
 2. Runs `make test` and the Linux tests (`make test-linux`, below). Either failing stops it.
 3. Works out the next version from the newest `v*` tag (`v0.1.0` if none): patch by default, `BUMP=minor` or `BUMP=major`.
-4. Makes an annotated tag on `main` and pushes `main` and the tag to `origin` (flashcloud) and to the remote named `github` (`git@github.com:AaronMachin/inout.git`). No `github` remote: it stops before tagging and prints the `git remote add` line. GitHub's `main` is an older commit of local `main` today, so the first push is an ordinary one, no force.
+4. Makes an annotated tag on `main` and pushes `main` and the tag to `origin` (example) and to the remote named `github` (`git@github.com:AaronMachin/inout.git`). No `github` remote: it stops before tagging and prints the `git remote add` line. GitHub's `main` is an older commit of local `main` today, so the first push is an ordinary one, no force.
 
 `make release` calls `scripts/release`, so the script can be written before the plugin merge and the target added after.
 

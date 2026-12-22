@@ -193,7 +193,7 @@ What the two files look like:
 ```json
 {
   "tally":     {"source": "/Users/<user>/inout/plugins/tally", "granted": ["tabs.read", "tabs.decorate"], "enabled": true},
-  "decisions": {"source": "git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git", "tag": "v0.1.0", "granted": ["tabs.read"], "enabled": true}
+  "decisions": {"source": "git@git.example.com:amachin/inout-term-plugin-agent-decisions.git", "tag": "v0.1.0", "granted": ["tabs.read"], "enabled": true}
 }
 ```
 
@@ -201,7 +201,7 @@ What the two files look like:
 
 ```json
 {
-  "decisions": {"url": "git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git", "tag": "v0.1.0", "commit": "<sha>"}
+  "decisions": {"url": "git@git.example.com:amachin/inout-term-plugin-agent-decisions.git", "tag": "v0.1.0", "commit": "<sha>"}
 }
 ```
 
@@ -551,7 +551,7 @@ id = "decisions"
 name = "Decisions"
 version = "0.1.0"               # the plugin's own version, semver
 description = "Claude's questions and decisions in a pane, answered by number"
-repository = "git@cssh.flashcloud.nz:amachin/inout-term-plugin-agent-decisions.git"
+repository = "git@git.example.com:amachin/inout-term-plugin-agent-decisions.git"
 api = 1                         # lowest InOut plugin API level it needs
 
 activation = ["startup"]        # needed to count waiting decisions on every tab

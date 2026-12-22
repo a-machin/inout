@@ -169,6 +169,7 @@ func named(t Theme) []struct {
 		{"muted", t.Muted}, {"text", t.Text}, {"accent", t.Accent}, {"selected", t.Selected},
 		{"highlight", t.Highlight}, {"running", t.Running}, {"needs_you", t.NeedsYou}, {"working", t.Working},
 		{"done", t.Done}, {"look", t.Look}, {"red", t.Red},
+		{"button", t.Button}, {"key_cap", t.KeyCap}, {"hover", t.Hover}, {"hover_row", t.HoverRow},
 	}
 }
 

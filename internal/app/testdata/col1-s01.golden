@@ -1,6 +1,6 @@
 ╭ EVERYTHING ^⇧g what needs you╮
 │ All projects      ◌9 ●1 ✦1 ◆3│
-│ ✦ R1 release.sh · paas-cod 9m│
+│ ✦ R1 release.sh · book-clu 9m│
 │ ● 5J1 Esc back… · Decision 2m│
 │ ◆ 3 decisions             ^⇧d│
 │ 🔔 24 new notifications  ^b N│
@@ -13,18 +13,18 @@
 │▎  3 Decisions revamp    ◌3 ●1│
 │   4 InOut plugins          ◌1│
 │   5 InOut redesign         ◌1│
-│ ▾ control-plane              │
-│   6 SD-616 Session policy  ◌1│
-│   7 ADR-117 Platform API   ◌1│
-│   8 SD-478 PR 65 review    ◌1│
+│ ▾ kitchen-timer              │
+│   6 AB-616 Session policy  ◌1│
+│   7 RFC-117 Shopping API   ◌1│
+│   8 AB-478 PR 65 review    ◌1│
 │   9 Dev Env tooling         ✓│
 │ ▾ factory-game-cyberpunk     │
 │   Factory game             ◌2│
 │ ▾ No repo                  ✦1│
 │   General                   ✓│
-│   paas-code-dev catch-up   ✦1│
-│   SD-430 runbook            ✓│
-│   SD-478/SD-887 tickets     ✓│
+│   book-clue-dev catch-up   ✦1│
+│   AB-430 runbook            ✓│
+│   AB-478/AB-887 tickets     ✓│
 │ ▸ Archived (3)               │
 │                              │
 │                              │

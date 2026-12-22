@@ -28,7 +28,7 @@ func sessionTabs() []protocol.TabInfo {
 	k.Decorations = []protocol.Decoration{{Plugin: "decisions", Slot: "tab.badge", Text: "◆ 1"}}
 	k.Record.Links = []protocol.SessionLink{
 		{URL: "https://example.test/pull/412", Label: "PR 412", Kind: "pr", State: "open"},
-		{URL: "https://example.test/browse/SD-1", Label: "SD-1", Kind: "ticket"},
+		{URL: "https://example.test/browse/AB-1", Label: "AB-1", Kind: "ticket"},
 	}
 	return []protocol.TabInfo{
 		{ID: "main", Name: "Decisions revamp", Key: "main", Kind: "claude", ProjectID: "p", Running: true, State: "working",
@@ -287,9 +287,9 @@ func TestSessionBlockGoldens(t *testing.T) {
 	}
 }
 
-// The block's height follows what it says, within 7 rows and half of
-// column 2 (never under 11).
-func TestSessionBlockGrows(t *testing.T) {
+// The block is three eighths of column 2, within 7 and 18 rows, whatever it
+// says. With the keys it follows what it says, up to half of column 2.
+func TestSessionBlockHeight(t *testing.T) {
 	rows := func(h *harness) int {
 		r, ok := h.m.blockRect(BlockSession)
 		if !ok {
@@ -297,8 +297,8 @@ func TestSessionBlockGrows(t *testing.T) {
 		}
 		return r.H
 	}
-	if got := rows(sessionWindow(t, "a", sessionTabs())); got != 7 {
-		t.Errorf("a bare session is %d rows, want 7", got)
+	if got := rows(sessionWindow(t, "a", sessionTabs())); got != 18 {
+		t.Errorf("a bare session is %d rows, want 18", got)
 	}
 	if got := rows(sessionWindow(t, "k", notesTabs())); got != 18 {
 		t.Errorf("the spec's drawing is %d rows, want 18", got)
@@ -313,14 +313,18 @@ func TestSessionBlockGrows(t *testing.T) {
 	// Three rows of summary and question, a plan and five notes shown whole
 	// would be more than the cap, so it's the cap: 24.
 	tall := sessionWindow(t, "k", long)
+	if got := rows(tall); got != 18 {
+		t.Errorf("a full block is %d rows without the keys, want 18", got)
+	}
+	tall.m.Focus(BlockSession)
 	if got := rows(tall); got != 24 {
 		t.Errorf("a full block is %d rows at 48 of column 2, want its cap of 24", got)
 	}
-	if got := rows(sessionWindowSize(t, 200, 46, "k", long)); got != 22 {
-		t.Errorf("at 44 rows of column 2 the block is %d rows, want its cap of 22", got)
+	if got := rows(sessionWindowSize(t, 200, 46, "k", long)); got != 16 {
+		t.Errorf("at 44 rows of column 2 the block is %d rows, want 16", got)
 	}
-	if got := rows(sessionWindowSize(t, 200, 22, "k", long)); got != 11 {
-		t.Errorf("at 20 rows of column 2 the block is %d rows, want 11", got)
+	if got := rows(sessionWindowSize(t, 200, 22, "k", long)); got != 7 {
+		t.Errorf("at 20 rows of column 2 the block is %d rows, want 7", got)
 	}
 	// The list above takes what's left and keeps its highlighted row.
 	if got := sessionText(tall); !strings.Contains(got, "Claude's notes") {

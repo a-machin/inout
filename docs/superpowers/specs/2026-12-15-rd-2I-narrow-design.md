@@ -22,7 +22,7 @@ This document outlines how the window gives up space as it gets narrower. The ai
 - Projects: `✳ Hns`, `⌂ Top`, then each project as four letters in its repo's colour with one dot (same order, no ◆). A blank row goes between repos, dropped when the rows don't fit the height.
 - Rows come from `col1AllRows()`: no headings, nothing folded away, no archived projects.
 - When rows are scrolled out of sight the first or last row drawn becomes `↑` or `↓` with how many there are, and the dot of the most pressing of them, so a purple dot is never hidden without a sign. With room for fewer than three projects (a window under 10 rows) there's no arrow, and the dot on All is the sign. A session can't be dropped on an arrow.
-- Labels: a ticket at the start of the name gives its first letter and the last three digits (`SD-616` to `S616`). Otherwise three letters of the first word and the first letter of the next (`DecR`), or the first four letters of a name of one word. Setting a label per project isn't built, as there's no field for it.
+- Labels: a ticket at the start of the name gives its first letter and the last three digits (`AB-616` to `A616`). Otherwise three letters of the first word and the first letter of the next (`DecR`), or the first four letters of a name of one word. Setting a label per project isn't built, as there's no field for it.
 - Column 2 keeps its list. The Session block returns -1 from `Rows`. The harness text gets one line without the `Harness: ` prefix, and session rows leave out the context %.
 - ctrl+shift+b focuses column 2.
 

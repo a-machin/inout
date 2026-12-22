@@ -68,9 +68,9 @@ func TestNarrowGoldens(t *testing.T) {
 
 func TestShortLabel(t *testing.T) {
 	for name, want := range map[string]string{
-		"Decisions revamp": "DecR", "SD-616 Session policy": "S616", "ADR-117 Platform API": "A117",
-		"Dev Env tooling": "DevE", "InOut": "InOu", "InOut plugins": "InOP", "SD-1616": "S616", "PR-7 fix": "P7",
-		"my big app": "myBA", "paas-code": "paas", "x": "x", "": "", "--- !": "--- ", "日本語のメモ": "日本", "a b": "aB",
+		"Decisions revamp": "DecR", "AB-616 Session policy": "A616", "RFC-117 Shopping API": "R117",
+		"Dev Env tooling": "DevE", "InOut": "InOu", "InOut plugins": "InOP", "AB-1616": "A616", "PR-7 fix": "P7",
+		"my big app": "myBA", "book-clue": "book", "x": "x", "": "", "--- !": "--- ", "日本語のメモ": "日本", "a b": "aB",
 	} {
 		if got := shortLabel(name); got != want {
 			t.Errorf("shortLabel(%q) = %q, want %q", name, got, want)
@@ -117,7 +117,7 @@ func TestStripKeys(t *testing.T) {
 func TestStripClicks(t *testing.T) {
 	h := narrowWindow(t, 130)
 	for y, l := range h.leftOf(10) {
-		if strings.Contains(l, "S616") {
+		if strings.Contains(l, "A616") {
 			h.clicked(3, y-1)
 			if h.m.project != "dec" {
 				t.Errorf("a click on the gap went to %q", h.m.project)
@@ -127,8 +127,8 @@ func TestStripClicks(t *testing.T) {
 		}
 	}
 	h.answer()
-	if h.m.project != "sd616" {
-		t.Errorf("the click went to %q, want sd616", h.m.project)
+	if h.m.project != "ab616" {
+		t.Errorf("the click went to %q, want ab616", h.m.project)
 	}
 	wantFocusAt(t, h, "a click on a project", BlockList)
 }
@@ -142,7 +142,7 @@ func TestStripArrowsShowWhatIsHidden(t *testing.T) {
 	col := h.leftOf(10)
 	last := col[len(col)-3]
 	if !strings.Contains(last, "↓") || !strings.Contains(last, "✦") {
-		t.Fatalf("the last row is %q, want an arrow with paas's ✦:\n%s", last, strings.Join(col, "\n"))
+		t.Fatalf("the last row is %q, want an arrow with book's ✦:\n%s", last, strings.Join(col, "\n"))
 	}
 	h.clicked(3, len(col)-3)
 	if col = h.leftOf(10); !strings.Contains(col[4], "↑") || !strings.Contains(col[4], "●") {
@@ -310,14 +310,14 @@ func TestRailShowsWhatNeedsYou(t *testing.T) {
 func TestRailClicks(t *testing.T) {
 	h := narrowWindow(t, 100)
 	rows := h.m.railRows()
-	y := 1 + slices.IndexFunc(rows, func(r col1Row) bool { return r.ID == "sd616" })
+	y := 1 + slices.IndexFunc(rows, func(r col1Row) bool { return r.ID == "ab616" })
 	h.clicked(2, y-1)
 	wantFocusAt(t, h, "a click on a repo's bar", BlockProjects)
 	h.clicked(60, 10)
 	wantFocusAt(t, h, "a click on the terminal", BlockTerminal)
 	h.clicked(2, y)
 	h.answer()
-	if h.m.project != "sd616" {
+	if h.m.project != "ab616" {
 		t.Errorf("a click on a project went to %q", h.m.project)
 	}
 	wantFocusAt(t, h, "a click on a project", BlockList)

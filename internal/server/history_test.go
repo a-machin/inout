@@ -275,7 +275,7 @@ func TestForumPostGoesInHistory(t *testing.T) {
 	if err := os.MkdirAll(paths.ProjectDir(forumProject), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	inProject(ts, ids["main"], forumProject, "planner", "main", "SD-616")
+	inProject(ts, ids["main"], forumProject, "planner", "main", "AB-616")
 	inProject(ts, ids["worker"], forumProject, "builder", "1B1", "Expired sign-in")
 	w := pipeClient(t, srv)
 	w.hello()
@@ -302,7 +302,7 @@ func TestStartedGoesInHistory(t *testing.T) {
 	n := &notified{}
 	srv.notify = n.notify
 	withSession(ts, ids["caller"], "sess-1")
-	inProject(ts, ids["caller"], "sd-616", "", "main", "SD-616")
+	inProject(ts, ids["caller"], "ab-616", "", "main", "AB-616")
 	w := pipeClient(t, srv)
 	w.hello()
 	id, fail := opCall(t, srv, "start-session", ids["caller"], map[string]any{"role": "builder", "key": "1B1", "title": "Expired sign-in"})
@@ -336,16 +336,16 @@ func TestStartedGoesInHistory(t *testing.T) {
 func TestNotificationsCarryTheirProject(t *testing.T) {
 	srv, ts, ids, _ := projectWindow(t)
 	srv.recordNews(ids["a2"], newsNeedsYou, ts.Get(ids["a2"]).Record)
-	if got := srv.history.list()[0]; got.Kind != protocol.NotifyNeedsYou || got.Project != "sd-616" {
-		t.Fatalf("needs-you on a tab in sd-616: %+v", got)
+	if got := srv.history.list()[0]; got.Kind != protocol.NotifyNeedsYou || got.Project != "ab-616" {
+		t.Fatalf("needs-you on a tab in ab-616: %+v", got)
 	}
 	srv.recordNews(ids["top"], newsNeedsYou, ts.Get(ids["top"]).Record)
 	if got := srv.history.list()[0]; got.Tab != ids["top"] || got.Project != "" {
 		t.Fatalf("needs-you on a top-level tab: %+v", got)
 	}
 	srv.record(protocol.NotifyLook, ids["b1"], "look", "")
-	if got := srv.history.list()[0]; got.Project != "sd-700" {
-		t.Fatalf("look on a tab in sd-700: %+v", got)
+	if got := srv.history.list()[0]; got.Project != "ab-700" {
+		t.Fatalf("look on a tab in ab-700: %+v", got)
 	}
 	srv.record(protocol.NotifyInOut, "", "hello", "InOut")
 	if got := srv.history.list()[0]; got.Project != "" {
@@ -354,7 +354,7 @@ func TestNotificationsCarryTheirProject(t *testing.T) {
 	if _, fail := opCall(t, srv, "forum-post", ids["main"], map[string]any{"kind": "note", "text": "hi"}); fail != "" {
 		t.Fatal(fail)
 	}
-	if got := srv.history.list()[0]; got.Kind != protocol.NotifyForum || got.Project != "sd-616" {
-		t.Fatalf("a forum post in sd-616: %+v", got)
+	if got := srv.history.list()[0]; got.Kind != protocol.NotifyForum || got.Project != "ab-616" {
+		t.Fatalf("a forum post in ab-616: %+v", got)
 	}
 }

@@ -250,7 +250,7 @@ func (m *Model) isHarness(t protocol.TabInfo) bool {
 
 // nameAndProject is "name · project" in w cells: the project gives way
 // first, down to its first least letters as the boards have it
-// ("paas-cod"), then the name.
+// ("book-clu"), then the name.
 func nameAndProject(name, project string, w, least int) string {
 	if over := ansi.StringWidth(name+" · "+project) - w; over > 0 {
 		pw := ansi.StringWidth(project)

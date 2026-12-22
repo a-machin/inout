@@ -17,9 +17,9 @@ import (
 // did, laid out as no save of ours would, and returns their bytes.
 func oldState(t *testing.T) (tabs, projects []byte) {
 	t.Helper()
-	tabs = []byte(`[ {"id":"own","kind":"shell","projectId":"sd-1","order":1},
+	tabs = []byte(`[ {"id":"own","kind":"shell","projectId":"ab-1","order":1},
   {"id":"f","kind":"shell","floatOf":"own","order":2} ]`)
-	projects = []byte(`[ {"id":"sd-1","name":"SD-1","created":1} ]`)
+	projects = []byte(`[ {"id":"ab-1","name":"AB-1","created":1} ]`)
 	for path, b := range map[string][]byte{paths.Tabs(): tabs, paths.ProjectsFile(): projects} {
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			t.Fatal(err)
@@ -51,7 +51,7 @@ func TestFirstStartKeepsOldState(t *testing.T) {
 	if err := store.Save(paths.Tabs(), records); err != nil {
 		t.Fatal(err)
 	}
-	if err := ws.SetLastTab("sd-1", "own"); err != nil {
+	if err := ws.SetLastTab("ab-1", "own"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := loadState(time.Now()); err != nil {
@@ -113,10 +113,10 @@ func TestFreshStartKeepsNoCopy(t *testing.T) {
 func TestFirstStartReadsOldForumPosts(t *testing.T) {
 	setup(t)
 	oldState(t)
-	if err := os.MkdirAll(paths.ProjectDir("sd-1"), 0o700); err != nil {
+	if err := os.MkdirAll(paths.ProjectDir("ab-1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	forum, err := work.OpenForum(paths.ProjectDir("sd-1"))
+	forum, err := work.OpenForum(paths.ProjectDir("ab-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestFirstStartReadsOldForumPosts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, _ := ws.Get("sd-1")
+		p, _ := ws.Get("ab-1")
 		return p.ForumSeen
 	}
 	post()

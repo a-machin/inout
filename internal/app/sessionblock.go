@@ -1,10 +1,11 @@
 package app
 
 // This file is the Session block, column 2 under the list: a summary of the
-// open session, as tall as what it says (sessionlines.go has the lines),
+// open session, the same height for each (sessionlines.go has the lines),
 // and the question it asks before the session is closed.
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -19,15 +20,43 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// sessionMinRows and sessionUsualMax are the block's height, border
-// included, at the least, and at the most before half of column 2 is more.
+// sessionMinRows and sessionSteadyMax are the block's height, border
+// included, at the least, and at the most while it hasn't the keys.
+// sessionUsualMax is the most with them, before half of column 2 is more.
 const (
-	sessionMinRows  = 7
-	sessionUsualMax = 11
+	sessionMinRows   = 7
+	sessionUsualMax  = 11
+	sessionSteadyMax = 18
 )
 
 // unbounded is a height no block's lines reach.
 const unbounded = 1 << 16
+
+// keptFlag is what a flag that has gone out said, and when it was set.
+type keptFlag struct {
+	text string
+	at   int64
+}
+
+// keepFlags keeps what a flag said as it goes out, which it does as A opens
+// its session: the Session block goes on saying it until they type there, or
+// its Claude works again, answered some other way. old is the tabs before.
+func (m *Model) keepFlags(old []protocol.TabInfo) {
+	kept := map[string]keptFlag{}
+	for _, t := range m.allTabs {
+		if t.Look != "" {
+			continue // the tab says it itself
+		}
+		f := m.shell.flags[t.ID]
+		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" {
+			f = keptFlag{old[i].Look, old[i].LookAt}
+		}
+		if f.text != "" && !(t.State == "working" && t.Since > f.at) {
+			kept[t.ID] = f
+		}
+	}
+	m.shell.flags = kept
+}
 
 // closeAgainAfter is how long a session the block has closed can't be
 // closed again: the server has it, and takes the tab away soon.
@@ -57,8 +86,10 @@ func newSessionBlock() *sessionBlock { return &sessionBlock{} }
 
 func (*sessionBlock) Title(m *Model) (left, right string) { return "SESSION", "" }
 
-// Rows is as tall as what the block says, between 7 and half of column 2
-// (never under 11), and at least its close question's rows while that's up.
+// Rows is three eighths of column 2, between 7 and 18, whatever the block has to
+// say, so the rows above it stay put as A steps from session to session. While
+// it has the keys it grows to say more, up to half of column 2 (11 rows if that is more), and to its
+// close question's rows while that's up.
 // The block doesn't show with Everything picked, as column 2 is all lists
 // then, nor in a window too narrow for both columns whole.
 func (b *sessionBlock) Rows(m *Model, w, avail int) int {
@@ -66,7 +97,10 @@ func (b *sessionBlock) Rows(m *Model, w, avail int) int {
 		return -1
 	}
 	b.sync(m)
-	rows := min(max(len(b.summary(m, w-4, unbounded))+2, sessionMinRows), max(sessionUsualMax, avail/2))
+	rows := min(max(avail*3/8, sessionMinRows), sessionSteadyMax)
+	if m.shell.focus == BlockSession {
+		rows = max(rows, min(len(b.summary(m, w-4, unbounded))+2, max(sessionUsualMax, avail/2)))
+	}
 	if b.asking {
 		if f, ok := b.facts(m); ok {
 			rows = max(rows, len(closeLines(m, f, w-4))+2)
@@ -106,6 +140,7 @@ func (b *sessionBlock) facts(m *Model) (sessionFacts, bool) {
 // factsOf is what the window knows of tab t, as the block and the record
 // draw it.
 func (m *Model) factsOf(t protocol.TabInfo) sessionFacts {
+	t.Look = cmp.Or(t.Look, m.shell.flags[t.ID].text)
 	f := sessionFacts{Tab: t, Num: m.tabNumber(t.ID), Home: m.home, Now: m.now(), Projects: m.projects}
 	f.Main = t.Role == "harness" || slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.Main == t.ID })
 	for _, d := range m.TabBadges(t.ID) {
