@@ -124,11 +124,12 @@ func TestNotesCursorAfterAFullWideRow(t *testing.T) {
 	}
 }
 
-// Up and down keep the cursor's column on the screen.
+// Up and down keep the cursor's column on the screen, through a row where it's
+// in the middle of something wide.
 func TestNotesUpAndDownByColumn(t *testing.T) {
 	m := wideEditor(t, 20, "abcdef\n✅✅ab\n\tx\n"+acute+acute+acute)
 	click(m, 4, 1)
-	for i, want := range [][2]int{{4, 2}, {0, 3}, {0, 4}} { // in the tab's gap is on the tab
+	for i, want := range [][2]int{{4, 2}, {0, 3}, {3, 4}} { // in the tab's gap is on the tab
 		press(m, "down")
 		if got := cursor(t, m); got != want {
 			t.Fatalf("down %d put the cursor at %v, want %v", i+1, got, want)
@@ -136,8 +137,8 @@ func TestNotesUpAndDownByColumn(t *testing.T) {
 	}
 	click(m, 2, 4)
 	press(m, "up", "up")
-	if got := cursor(t, m); got != [2]int{0, 2} {
-		t.Fatalf("up twice put the cursor at %v, want 0,2", got)
+	if got := cursor(t, m); got != [2]int{2, 2} {
+		t.Fatalf("up twice put the cursor at %v, want 2,2", got)
 	}
 	click(m, 3, 1) // over the second half of the second emoji
 	press(m, "down")

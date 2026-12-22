@@ -133,6 +133,11 @@ func (s *Server) ensureMain(p work.Project, e settings.StandingProject) (string,
 	if cwd == "" {
 		cwd = paths.ProjectDir(p.ID)
 	}
+	if p.Home != "" {
+		if err := tidyMemoryIn(paths.ProjectDir(p.ID), s.clock(), s.projectOver); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("server: couldn't tidy the memory of %s: %v", p.Home, err)
+		}
+	}
 	tab, err := s.openSession("", role, Opening{Cwd: cwd, Prompt: e.Prompt, Key: "main", Title: p.Name,
 		Project: p.ID, Root: true, Unowned: true})
 	if err != nil {

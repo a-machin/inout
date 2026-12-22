@@ -32,8 +32,8 @@ func TestManifestParses(t *testing.T) {
 	testDirs(t)
 	t.Setenv("INOUT_BIN", "/opt/inout")
 	b, ok := pluginapi.FindBuiltin("notes")
-	if !ok || b.Main == nil || b.Programs["edit"] == nil || b.Programs["notebook"] == nil || b.Programs["record"] != nil {
-		t.Fatalf("notes isn't registered with its main, edit and record programs: %+v", b)
+	if !ok || b.Main == nil || b.Programs["edit"] != nil || b.Programs["notebook"] == nil || b.Programs["record"] != nil {
+		t.Fatalf("notes isn't registered with its main and notebook programs, and no others: %+v", b)
 	}
 	m, err := pluginapi.BuiltinManifest(b)
 	if err != nil {

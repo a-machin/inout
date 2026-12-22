@@ -105,6 +105,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}()
 	go srv.readEvents()
 	go srv.watchForums()
+	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
 		go srv.runUpdater()
 	}
@@ -222,6 +223,7 @@ func listen(socket string) (net.Listener, error) {
 // colours file or the upgrade failing is logged, and both are tried again
 // next start.
 func loadState(now time.Time) (*work.Store, []store.TabRecord, error) {
+	copyTabsAtStart(now)
 	// Before anything opens repos.json.
 	if err := paths.MoveOldReposFile(); err != nil {
 		log.Printf("server: couldn't move the old repo colours file to %s, so it's tried again next start: %v", paths.ReposFile(), err)
@@ -414,9 +416,11 @@ type Server struct {
 	forumState map[string]forumState
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
-	boardMu    sync.Mutex
-	boards     map[string]*board.Board
+	boardMu sync.Mutex
+	boards  map[string]*board.Board
+	// boardRepo (under factsMu too) is the repo each project was last seen in.
 	boardState map[string]boardState
+	boardRepo  map[string]string
 	// held is the cards waiting for each project's main agent to stop,
 	// under heldMu. Memory only: a restart forgets them.
 	heldMu sync.Mutex
@@ -427,8 +431,11 @@ type Server struct {
 	// reasons, to try again on their next post; under forumTabMu.
 	forumTabMu     sync.Mutex
 	forumTabFailed map[string]bool
-	// boardTabMu is the same for a project's board tab (see ensureBoardTab).
+	// boardTabMu is the same for a repo's board tab (see ensureBoardTab).
 	boardTabMu sync.Mutex
+	// boardNotesMu guards boardNotes, nil until first read (changeBoardNotes).
+	boardNotesMu sync.Mutex
+	boardNotes   *boardNotes
 	// wakeState is what is known of each tab for waking it (see
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
@@ -1143,7 +1150,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info.Attention = append(info.Attention, attention[r.ID]...)
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.boardFacts),
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects)),
 		Topbar: decorations[""]}
 }
 
@@ -1199,7 +1206,7 @@ func lastTabIn(p work.Project, list []*Tab) string {
 // main agent (as mainOf finds it, list being by Order) and how many of its
 // tabs in list have a Claude needing A or lit up purple (flagged A). forum
 // says a project's latest forum post and how many posts it has (nil for no
-// forums); boardCounts says how many cards a project's board has to do and doing
+// forums); boardCounts says how many cards a project's repo has to do and doing
 // (nil for none). Neither may do I/O.
 func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int), boardCounts func(string) (int, int)) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo

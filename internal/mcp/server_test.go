@@ -124,9 +124,10 @@ func callTool(t *testing.T, cs *sdk.ClientSession, tool string, args map[string]
 	return strings.Join(text, "\n"), res.IsError
 }
 
-// boardListSays is board_list's description, the one that takes two
-// sentences: a big board is too long to read whole.
-const boardListSays = "This project's board cards, by column: all of them, those with a search word, or one column. On a big board, give a column or a search word."
+// boardListSays is board_list's description, the one that takes more
+// than a sentence: what it can list, and that a big board is too long to read
+// whole.
+const boardListSays = "This project's board cards, by column: all of them, those with a search word, or one column. With project, another project's of the same repo; with repo true, every project's, each with its id, name and cards, the repo's own project first. On a big board, give a column or a search word."
 
 // sessionNotesSays is session_notes' description, the one that has to say
 // what counts, so the agent needs no more than the tool list.

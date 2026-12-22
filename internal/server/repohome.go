@@ -276,7 +276,9 @@ func (s *Server) repoMemory(caller string, _ json.RawMessage) (any, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	text := string(b)
+	// What is over is left out, as the main agent's file is only tidied when
+	// it starts.
+	text, _ := tidyMemory(string(b), s.clock(), s.projectOver)
 	if strings.TrimSpace(text) == "" {
 		text = "There's nothing in it yet.\n"
 	}

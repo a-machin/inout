@@ -28,7 +28,7 @@ You are the only one who writes `memory.md`. Every session in the repo's project
     - The session table is being replaced, so don't add columns to it. (until 2027-01-31)
 
 - **For good** is what stays true: A's rules for this repo, decisions and why they were made, lessons that cost something to learn.
-- **For now** is what will stop being true. Every entry ends with `(until YYYY-MM-DD)` or `(until project <id> is archived)`, with the ids `projects_list` gives. When you start, take out the ones that are over.
+- **For now** is what will stop being true. Every entry ends with `(until YYYY-MM-DD)` or `(until project <id> is archived)`, with the ids `projects_list` gives. InOut moves the ones that are over to `memory-ended.md` each time it starts a fresh you, and gives one with no end two weeks. Take out any that end while you're running.
 - Say where an entry came from when it's a decision: who and when.
 - Save only what a fresh session would need and couldn't find in the code, the repo's own docs, the forum or InOut's tools. Never save what's running or who is doing it: that's `notes.md`.
 - Change or delete an entry in place when it's no longer right. Don't add a second one that disagrees with it.

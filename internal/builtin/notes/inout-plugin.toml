@@ -28,7 +28,8 @@ slot = "strip"
 
 # The project's notes are a tab of InOut's own, not a space. Nothing opens this
 # one now. Tabs from before the notes were the project's have a note open in
-# nvim in it, and InOut closes a tab whose space is gone.
+# nvim in it, and InOut closes a tab whose space is gone. Once that nvim has
+# gone the tab isn't brought back, as the program it ran isn't here now.
 [[spaces]]
 id = "notes.notes"
 title = "Notes"

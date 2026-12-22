@@ -117,8 +117,9 @@ func (s *Server) boardChanged(project string) {
 // projectCaller), is: the key a card it adds comes from, and its row. The
 // board tab's program is A's, so it acts as A, with no tab. Nothing else
 // acts as A: a float over the board tab isn't the board, and a tab with A's
-// key is refused.
-func boardActor(caller string, r store.TabRecord) (board.From, error) {
+// key is refused. On the board of a project that isn't its own a session's key
+// says which project it is from, as the key alone is someone else there.
+func boardActor(caller string, r store.TabRecord, project string) (board.From, error) {
 	if r.Kind == "board" {
 		if r.ID != caller {
 			return board.From{}, errors.New("only the board itself acts from the board tab")
@@ -131,22 +132,32 @@ func boardActor(caller string, r store.TabRecord) (board.From, error) {
 	if strings.EqualFold(r.Key, aKey) {
 		return board.From{}, errors.New("only A acts as A")
 	}
-	return board.From{Tab: r.ID, Key: r.Key, Title: r.Title}, nil
+	from := board.From{Tab: r.ID, Key: r.Key, Title: r.Title}
+	if project != r.ProjectID && from.Key != "" {
+		from.Key = board.Ref(r.ProjectID, from.Key)
+	}
+	return from, nil
 }
 
-// boardArgs is what the board ops are sent. A nil field wasn't sent.
+// boardArgs is what the board ops are sent. A nil field wasn't sent. ID and
+// Project say whose card it is (see boardTarget), and Repo asks board-list
+// for every project of the repo.
 type boardArgs struct {
-	ID     string  `json:"id"`
-	Title  *string `json:"title"`
-	Notes  *string `json:"notes"`
-	Column *string `json:"column"`
-	Take   *bool   `json:"take"`
-	Search string  `json:"search"`
+	Project string  `json:"project"`
+	Repo    bool    `json:"repo"`
+	ID      string  `json:"id"`
+	Title   *string `json:"title"`
+	Notes   *string `json:"notes"`
+	Column  *string `json:"column"`
+	Take    *bool   `json:"take"`
+	Search  string  `json:"search"`
 }
 
 func (s *Server) registerBoardCalls() {
-	// start decodes a board op's arguments and finds its project's board
-	// and who is calling.
+	s.registerLaneCalls()
+	// start decodes a board op's arguments and finds the board it is about
+	// and who is calling. In the arguments it gives, Project is that board's
+	// project and ID the card's id on it.
 	start := func(op, caller string, raw json.RawMessage) (a boardArgs, b *board.Board, r store.TabRecord, err error) {
 		if len(raw) > 0 {
 			if err = json.Unmarshal(raw, &a); err != nil {
@@ -156,7 +167,10 @@ func (s *Server) registerBoardCalls() {
 		if r, err = s.projectCaller(op, caller); err != nil {
 			return
 		}
-		b, err = s.boardFor(r.ProjectID)
+		if a.Project, a.ID, err = s.boardTarget(caller, r, a.Project, a.ID); err != nil {
+			return
+		}
+		b, err = s.boardFor(a.Project)
 		return
 	}
 	str := func(p *string) string {
@@ -170,7 +184,7 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		from, err := boardActor(caller, r)
+		from, err := boardActor(caller, r, a.Project)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +196,7 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		s.boardChanged(r.ProjectID)
+		s.boardChanged(a.Project)
 		return card, nil
 	}
 	s.calls["board-list"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -193,6 +207,9 @@ func (s *Server) registerBoardCalls() {
 		if col := str(a.Column); col != "" && !slices.Contains(board.Columns, col) {
 			return nil, fmt.Errorf("unknown column %q", col)
 		}
+		if a.Repo {
+			return s.boardLanes(r.ProjectID, a.Search, str(a.Column), false).Lanes, nil
+		}
 		cards, err := b.List(a.Search, str(a.Column))
 		if err != nil {
 			return nil, err
@@ -201,7 +218,7 @@ func (s *Server) registerBoardCalls() {
 			cards = []board.Card{}
 		}
 		for i, c := range cards {
-			cards[i].Waiting = s.isHeld(r.ProjectID, c)
+			cards[i].Waiting = s.isHeld(a.Project, c)
 		}
 		return cards, nil
 	}
@@ -210,7 +227,7 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		who, err := boardActor(caller, r)
+		who, err := boardActor(caller, r, a.Project)
 		if err != nil {
 			return nil, err
 		}
@@ -229,10 +246,10 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if card.Waiting = s.isHeld(r.ProjectID, card); !card.Waiting {
-			s.dropHeld(r.ProjectID, card.ID) // moved or taken, so it waits no more
+		if card.Waiting = s.isHeld(a.Project, card); !card.Waiting {
+			s.dropHeld(a.Project, card.ID) // moved or taken, so it waits no more
 		}
-		s.boardChanged(r.ProjectID)
+		s.boardChanged(a.Project)
 		return card, nil
 	}
 	s.calls["board-delete"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -240,14 +257,14 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if r.Kind != "board" || r.ID != caller {
+		if !isBoardTab(caller, r) {
 			return nil, errOnlyBoardDeletes
 		}
 		if err := b.Delete(a.ID); err != nil {
 			return nil, err
 		}
-		s.dropHeld(r.ProjectID, a.ID)
-		s.boardChanged(r.ProjectID)
+		s.dropHeld(a.Project, a.ID)
+		s.boardChanged(a.Project)
 		return nil, nil
 	}
 	s.calls["board-send"] = func(caller string, raw json.RawMessage) (any, error) {
@@ -255,23 +272,23 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if r.Kind != "board" || r.ID != caller {
+		if !isBoardTab(caller, r) {
 			return nil, errOnlyBoardSends
 		}
-		main := s.mainOf(r.ProjectID)
+		main := s.mainOf(a.Project)
 		if main == "" {
 			return nil, errNoMain
 		}
-		card, err := s.sendCard(b, r.ProjectID, a.ID, main, false)
+		card, err := s.sendCard(b, a.Project, a.ID, main, false)
 		settling := errors.Is(err, errMainSettling)
 		if settling || errors.Is(err, errMainWorking) {
-			card, err = s.holdCard(b, r.ProjectID, main, card)
+			card, err = s.holdCard(b, a.Project, main, card)
 		}
 		if err != nil {
 			return nil, err
 		}
 		// One behind another waits for main to have done that first.
-		return board.Sent{Card: card, Cleared: settling && card.Waiting && s.firstHeld(r.ProjectID) == card.ID}, nil
+		return board.Sent{Card: card, Cleared: settling && card.Waiting && s.firstHeld(a.Project) == card.ID}, nil
 	}
 }
 
