@@ -101,8 +101,11 @@ func (notesPage) HoverAt(m *Model, _, y int) hoverSpot {
 }
 
 func (p *overviewPage) HoverAt(m *Model, x, y int) hoverSpot {
+	if y == 0 {
+		return m.pageCloseHover(p, x, y)
+	}
 	if y == 1 {
-		for _, s := range filterSpans() {
+		for _, s := range m.filterSpans() {
 			if x-1 >= s.from && x-1 < s.to {
 				return rowSpot(s.from+1, y, s.to-s.from)
 			}
@@ -113,16 +116,27 @@ func (p *overviewPage) HoverAt(m *Model, x, y int) hoverSpot {
 	if !ok {
 		return hoverSpot{}
 	}
-	cols := p.columns(m)
-	w := (m.slotRect(p).W - 2) / cols
-	return hoverSpot{Rect: Rect{X: 1 + i%cols*w, Y: 1 + overviewHead + i/cols*cardHeight, W: w, H: cardHeight}, frame: true}
+	if p.onPeek(m, i, x, y) {
+		return hoverSpot{Rect: p.peekRect(m, i)}
+	}
+	return hoverSpot{Rect: p.cardRect(m, i), frame: true}
 }
 
-func (p *catchupPage) HoverAt(m *Model, _, y int) hoverSpot {
-	if p.rowAt(m, y) < 0 {
+func (p *catchupPage) HoverAt(m *Model, x, y int) hoverSpot {
+	if y == 0 {
+		return m.pageCloseHover(p, x, y)
+	}
+	i := p.rowAt(m, y)
+	if i < 0 {
 		return hoverSpot{}
 	}
-	return rowSpot(1, y, m.slotRect(p).W-2)
+	s := rowSpot(1, y, m.slotRect(p).W-2)
+	if rows := p.lines(m); rows[i].second {
+		s.Y, s.H = y-1, 2
+	} else if i+1 < len(rows) && rows[i+1].second {
+		s.H = 2
+	}
+	return s
 }
 
 func (f *changesFloat) HoverAt(m *Model, _, y int) hoverSpot {
@@ -135,8 +149,12 @@ func (f *changesFloat) HoverAt(m *Model, _, y int) hoverSpot {
 	return rowSpot(1, y, m.slotRect(f).W-2)
 }
 
-func (f *activityFloat) HoverAt(m *Model, _, y int) hoverSpot {
+func (f *activityFloat) HoverAt(m *Model, x, y int) hoverSpot {
 	r := m.slotRect(f)
+	if f.tracked(r.H) && y == r.H-2 {
+		to := f.trackAt(x, r.W)
+		return spanSpot(x, y, 0, r.W, func(x int) bool { return to >= 0 && f.trackAt(x, r.W) == to })
+	}
 	if f.detail || f.busy || y < 1 || y >= r.H-1 || y > 1 && f.top+y-2 >= len(f.matches) {
 		return hoverSpot{}
 	}
@@ -160,9 +178,9 @@ func (paletteFloat) HoverAt(m *Model, x, y int) hoverSpot {
 	r := m.slotRect(paletteFloat{})
 	px, py, pw, _ := m.paletteRect()
 	wx, row := x+r.X, y+r.Y-py-headedBoxTop
-	lines := paletteLines(m.paletteResults())
+	lines := m.paletteList(m.paletteResults())
 	at := m.palette.top + row
-	if wx <= px || wx >= px+pw-1 || row < 0 || row >= m.paletteRows() || at >= len(lines) || lines[at].header != "" {
+	if wx <= px || wx >= px+pw-1 || row < 0 || row >= m.paletteRows() || at >= len(lines) || lines[at].item < 0 {
 		return hoverSpot{}
 	}
 	return rowSpot(px+1-r.X, y, pw-2)

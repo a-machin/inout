@@ -223,11 +223,32 @@ func (p *overviewPage) Hints(*Model) []Hint {
 		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
 
-// filterSpans is where each filter's name is in the page's first row, inside
-// the border.
-func filterSpans() (out [len(overviewFilters)]struct{ from, to int }) {
-	at := 1
+// filterNames is what each filter's button says: its name, and how many
+// sessions it has.
+func (m *Model) filterNames() (out [len(overviewFilters)]string) {
+	var tabs []protocol.TabInfo
+	for _, id := range m.sessionIDs() {
+		if t, ok := m.tabInfo(id); ok {
+			tabs = append(tabs, t)
+		}
+	}
 	for i, name := range overviewFilters {
+		n := 0
+		for _, t := range tabs {
+			if overviewShows(i, t) {
+				n++
+			}
+		}
+		out[i] = name + " " + strconv.Itoa(n)
+	}
+	return out
+}
+
+// filterSpans is where each filter's button is in the page's first row,
+// inside the border.
+func (m *Model) filterSpans() (out [len(overviewFilters)]struct{ from, to int }) {
+	at := 1
+	for i, name := range m.filterNames() {
 		out[i].from, out[i].to = at, at+len(name)+2
 		at = out[i].to + 1
 	}
@@ -238,9 +259,12 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
 	}
+	if m.onPageClose(p, e.X, e.Y) {
+		return m.CloseFloat()
+	}
 	x, y := e.X-1, e.Y-1
 	if y == 0 {
-		for i, s := range filterSpans() {
+		for i, s := range m.filterSpans() {
 			if x >= s.from && x < s.to {
 				p.filter(m, i)
 			}
@@ -252,12 +276,35 @@ func (p *overviewPage) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	shown := p.visible(m)
+	if p.onPeek(m, i, e.X, e.Y) {
+		p.sel = shown[i]
+		return m.openPeek(p.cards(m), shown[i])
+	}
 	if shown[i] == p.selected(m) {
 		return m.openSession(shown[i])
 	}
 	p.sel = shown[i]
 	return nil
 }
+
+// cardRect is where card i of the page is, from the page's top left.
+func (p *overviewPage) cardRect(m *Model, i int) Rect {
+	cols := p.columns(m)
+	w := (m.slotRect(p).W - 2) / cols
+	return Rect{X: 1 + i%cols*w, Y: 1 + overviewHead + i/cols*cardHeight, W: w, H: cardHeight}
+}
+
+// peekButton is at the right of a card's last row: a click on it shows the
+// session without leaving the page, as space does.
+const peekButton = " Peek "
+
+// peekRect is where card i's button is.
+func (p *overviewPage) peekRect(m *Model, i int) Rect {
+	r, w := p.cardRect(m, i), len(peekButton)
+	return Rect{X: r.X + r.W - 2 - w, Y: r.Y + r.H - 2, W: w, H: 1}
+}
+
+func (p *overviewPage) onPeek(m *Model, i, x, y int) bool { return within(p.peekRect(m, i), x, y) }
 
 // cardAt is which of the page's cards is at x, y of the page.
 func (p *overviewPage) cardAt(m *Model, x, y int) (int, bool) {
@@ -281,12 +328,8 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	var head strings.Builder
 	head.WriteString(" ")
-	for i, name := range overviewFilters {
-		if i == m.overviewFilter {
-			head.WriteString(lipgloss.NewStyle().Foreground(m.theme.Text).Bold(true).Render("["+name+"]") + " ")
-		} else {
-			head.WriteString(muted.Render(" "+name+" ") + " ")
-		}
+	for i, name := range m.filterNames() {
+		head.WriteString(m.chip(name, i == m.overviewFilter) + " ")
 	}
 	cards, shown := p.cards(m), p.visible(m)
 	per, cols := p.perPage(m), p.columns(m)
@@ -305,7 +348,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 		}
 		body = append(body, strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, row...), "\n")...)
 	}
-	return m.frameBox("Global › Overview", "", w, h, m.spin(strings.Join(body, "\n")), true)
+	return m.frameBox("Global › Overview", pageClose, w, h, m.spin(strings.Join(body, "\n")), true)
 }
 
 // card is session id's card w cells wide, its border blue when highlighted.
@@ -358,6 +401,29 @@ func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
 	if pc := contextPercent(t); pc > 0 {
 		foot = strings.TrimPrefix(foot+"   ctx "+strconv.Itoa(pc)+"%", "   ")
 	}
-	body = append(body, " "+muted.Render(ansi.Truncate(foot, inner, "…")))
+	body = append(body, m.cardFoot(foot, w-2))
+	if t.NeedsAttention() {
+		for i := range body {
+			body[i] = onBackground(fit(body[i], w-2), m.theme.Waits)
+		}
+	}
 	return m.frameBox(title, "", w, cardHeight, strings.Join(body, "\n"), selected)
+}
+
+// cardFoot is a card's last row, w cells wide: its branch and context on a
+// strip of their own, and its peek button.
+func (m *Model) cardFoot(text string, w int) string {
+	strip := lipgloss.NewStyle().Foreground(m.theme.Muted).Background(m.theme.Raised)
+	button := lipgloss.NewStyle().Foreground(m.theme.Text).Background(m.theme.Button).Render(peekButton)
+	room := max(w-len(peekButton)-1, 0)
+	return fitStyled(strip.Render(" "+ansi.Truncate(text, max(room-2, 0), "…")), room, strip) + button + strip.Render(" ")
+}
+
+// chip is a button that's one of several to choose from, lit when it's the
+// one chosen.
+func (m *Model) chip(words string, on bool) string {
+	if on {
+		return m.button(words, "", m.theme.Focus, m.theme.Open, true)
+	}
+	return m.button(words, "", m.theme.Text, m.theme.Button, false)
 }

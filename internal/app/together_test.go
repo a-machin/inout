@@ -112,7 +112,7 @@ func blockedTabs() []protocol.TabInfo {
 func TestBlockedOnADecisionSaysSo(t *testing.T) {
 	h := col1Window(t, overviewProjects, blockedTabs(), "o")
 	h.press("ctrl+b", "y")
-	inTurn(t, h.plain(), "WAITING FOR YOU · 3", "older", "blocked on a decision", "10m", "newer", "blocked on a decision", "1m", "asker", "Push to main?", "5m")
+	inTurn(t, h.plain(), "WAITING FOR YOU · 3", "older", "10m", "blocked on a decision", "newer", "1m", "blocked on a decision", "asker", "5m", "Push to main?")
 	if strings.Contains(h.plain(), "wiring vim keys") {
 		t.Errorf("a waiting row says what it's doing, not what it waits for:\n%s", h.plain())
 	}

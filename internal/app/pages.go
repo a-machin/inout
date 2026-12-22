@@ -7,12 +7,28 @@ package app
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 )
 
 // pageRect is where a full-screen page goes.
 func pageRect(window Rect) Rect { return Rect{Y: window.Y, W: window.W, H: window.H - 1} }
+
+// pageClose is at the right of a full-screen page's top edge: a click on it
+// closes the page, as esc does.
+const pageClose = "esc ×"
+
+// onPageClose reports whether x, y of page p is on its close button.
+func (m *Model) onPageClose(p Float, x, y int) bool {
+	from := m.slotRect(p).W - 2 - ansi.StringWidth(pageClose)
+	return y == 0 && x >= from && x < from+ansi.StringWidth(pageClose)
+}
+
+// pageCloseHover is the close button of page p under x, y.
+func (m *Model) pageCloseHover(p Float, x, y int) hoverSpot {
+	return spanSpot(x, y, 0, m.slotRect(p).W, func(x int) bool { return m.onPageClose(p, x, y) })
+}
 
 // pageShowing is the column 2 row of the page that's up.
 func (m *Model) pageShowing() (listRowKind, bool) {
