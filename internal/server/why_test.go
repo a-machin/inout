@@ -109,6 +109,31 @@ func TestWhyAnArchivedProjectsTabsClosed(t *testing.T) {
 	}
 }
 
+// Closing a finished project says so on its tabs, the main agent's, which
+// closes last, included, and also when the server stops before it could.
+func TestWhyAFinishedProjectsTabsClosed(t *testing.T) {
+	for _, stops := range []bool{false, true} {
+		srv, ts, ids, _, _ := harnessServer(t, "m", "s")
+		p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+		if _, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "" {
+			t.Fatal(fail)
+		}
+		if stops {
+			srv.closeMains()
+		}
+		eventually(t, 10*time.Second, "the project's tabs to close", func() bool { return len(projectTabs(ts, p)) == 0 })
+		for _, id := range []string{ids["m"], ids["s"]} {
+			i := slices.IndexFunc(ts.ClosedTabs(), func(c closedTab) bool { return c.Record.ID == id })
+			if i < 0 {
+				t.Fatalf("%s isn't in the tab history", id)
+			}
+			if got := ts.ClosedTabs()[i].Reason; got != "its project was finished, so it was closed" {
+				t.Errorf("%s closed for %q", id, got)
+			}
+		}
+	}
+}
+
 // A tab whose program ends as the server lets go of its tabs is in the
 // history: the next server won't have it.
 func TestATabEndingAsTheServerDetachesIsKept(t *testing.T) {

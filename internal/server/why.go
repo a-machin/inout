@@ -19,6 +19,7 @@ import (
 const (
 	whyWindow   = "closed from the window"
 	whyArchived = "its project was archived"
+	whyFinished = "its project was finished, so it was closed"
 	whyQuit     = "InOut was quit"
 	whyInOut    = "closed by InOut"
 	whyLost     = "its program was lost while InOut wasn't running, and reopenTabs is off"

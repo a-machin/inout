@@ -207,6 +207,8 @@ type Tabs struct {
 	// projectArchived is the server's answer to whether a project is there
 	// and archived, under mu; nil (no server) takes none as archived.
 	projectArchived func(id string) bool
+	// projectClosed is whether it was archived by hand, its tabs closed.
+	projectClosed func(id string) bool
 	// lostKept is how many tabs Start has put in the tab history, and
 	// startedAt when Start began (unix milliseconds); under mu.
 	lostKept  int
@@ -489,7 +491,7 @@ func (ts *Tabs) NewFloatShell(project, cwd string) (*Tab, error) {
 	ts.mu.Lock()
 	live := ts.projectLive
 	ts.mu.Unlock()
-	if project != "" && live != nil && !live(project) {
+	if project != "" && live != nil && !live(project) || ts.inArchived(project) {
 		return nil, errShellProject
 	}
 	tab, err := ts.add(store.TabRecord{ID: newID(), Kind: "shell", Cwd: usableDir(cwd), Argv: ts.shellArgv(),

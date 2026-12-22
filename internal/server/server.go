@@ -103,7 +103,16 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 			srv.ensureStanding(tabs.cfg().StandingProjects)
 		}
 	}()
+	// The tabs there now and those still to be brought back aren't new.
+	srv.seedSeen()
+	srv.restoreMissed()
 	go srv.readEvents()
+	// Finished projects quiet for a day archive themselves.
+	if err := ws.StartClocks(srv.now()); err != nil {
+		log.Printf("server: can't start the projects' activity clocks: %v", err)
+	}
+	srv.wg.Add(1)
+	go srv.runAutoArchive()
 	go srv.watchForums()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
@@ -121,6 +130,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	// Every plugin is told to shut down, and has gone, before the tabs are
 	// let go of: a new server starts them afresh.
 	srv.host.Stop()
+	srv.closeMains()
 	if how == stopShutdown {
 		tabs.CloseAll()
 	} else {
@@ -330,6 +340,9 @@ type Server struct {
 	// nil when this build doesn't update itself.
 	clock func() time.Time
 	upd   *updater
+	// beforeArchive, when a test sets it, runs between autoArchive reading
+	// a project and archiving it.
+	beforeArchive func(id string)
 	// updaterDone is closed when the updater goroutine returns; windowLeft is signalled when a window goes, so a swap
 	// waiting for no windows needn't wait for its next look.
 	updaterDone chan struct{}
@@ -440,12 +453,23 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
-	// mainMu is held by project-grow, move-tab and ensureMain (which also
-	// opens a session while holding it) from checking who is a project's
-	// main agent until they have changed it, so two calls at once can't
-	// both act on what the first changes. Never held with
-	// another server lock, but for forumTabMu, which project-grow takes
-	// inside it to open the forum tab (never the other way round).
+	// lastSeen is each tab's project and Claude state as noteActivity
+	// last saw them, under seenMu.
+	seenMu   sync.Mutex
+	lastSeen map[string]tabSeen
+	// closing is the tabs being closed with their archived project,
+	// until their removal is noted; under closingMu.
+	closingMu sync.Mutex
+	closing   map[string]closingTab
+	// mainMu is held by project-grow, project-create carrying on in a
+	// project, project-close, move-tab and ensureMain (which also opens a
+	// session while holding it) from checking who is a project's main
+	// agent until they have changed it, so two calls at once can't both
+	// act on what the first changes. Never held with another server lock,
+	// but for closingMu and heldMu, which project-close takes inside it,
+	// s.mu, which sending the windows the tabs takes, and
+	// forumTabMu, which project-grow and project-create take inside it to
+	// open the forum tab (never the other way round).
 	mainMu sync.Mutex
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
@@ -528,6 +552,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		held:           map[string]*heldCards{},
 		boardState:     map[string]boardState{},
 		forumTabFailed: map[string]bool{},
+		closing:        map[string]closingTab{},
 		wakeState:      map[string]wakeFacts{},
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
@@ -565,6 +590,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
 	tabs.onArchived(s.projectArchived)
+	tabs.onProjectClosed(s.projectClosed)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	tabs.onEnded(s.sideTabEnded)
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
@@ -845,6 +871,9 @@ func (s *Server) handle(e Event) {
 		s.resendTabs()
 		return
 	}
+	// First, so the tab list this event sends shows a project it brought
+	// back.
+	s.noteActivity(e)
 	if e.Kind == EventAdded {
 		// A Claude session opening goes in the history only, not as a toast.
 		if tab := s.tabs.Get(e.Tab); tab != nil && tab.NewSession {

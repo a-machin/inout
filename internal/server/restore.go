@@ -354,6 +354,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		for _, r := range []*store.TabRecord{&saved, &rec} {
 			r.Name, r.Renamed, r.Order, r.Closing, r.ClosingWhy = p.Name, p.Renamed, p.Order, p.Closing, p.ClosingWhy
 			r.ProjectID, r.Key, r.Group = p.ProjectID, p.Key, p.Group
+			r.Parent, r.OpenedBy = p.Parent, p.OpenedBy
 		}
 	}
 	listed := ts.returning[saved.ID] && !saved.Closing // Close said it was removed
@@ -441,10 +442,11 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 		log.Printf("server: tab %s has notes open that are open elsewhere too, so it's closed", rec.ID)
 		go ts.CloseFor(rec.ID, "its notes are open in another editor")
 	}
-	archived := (rec.InBar() || rec.FloatShell || rec.SpaceTab()) && ts.inArchived(rec.ProjectID)
+	archived := (rec.InBar() || rec.FloatShell || rec.SpaceTab()) && ts.inClosed(rec.ProjectID)
 	if archived || rec.Closing {
-		// Closed before it was back; or archived then, so archiving didn't
-		// close it and nothing shows it. A tab in the bar goes to the closed
+		// Closed before it was back; or its project was closed then, so that
+		// didn't close it and nothing shows it. (A project that archived
+		// itself keeps its tabs.) A tab in the bar goes to the closed
 		// tabs. On its own, as a stuck tab may not read.
 		why := rec.ClosingWhy
 		if !rec.Closing {

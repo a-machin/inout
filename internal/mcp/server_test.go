@@ -175,7 +175,7 @@ func TestToolsAndInstructions(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{"board_add", "board_list", "board_update", "close_side_view", "close_tab", "flag", "forum_post", "forum_read", "goto_tab", "harness_history", "list_tabs", "move_tab", "new_tab",
-		"notes_path", "offer_file", "open_side_view", "project_create", "project_grow", "project_path", "project_set_repo", "project_status", "projects_list", "read_tab",
+		"notes_path", "offer_file", "open_side_view", "project_close", "project_create", "project_grow", "project_path", "project_restore", "project_set_repo", "project_status", "projects_list", "read_tab",
 		"repo_home_create", "repo_memory", "role_write", "roles_list", "send_to_tab", "session_notes", "start_session", "update_tab", "whoami"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools %v, want %v", names, want)
@@ -483,6 +483,8 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 	f.answers["role-write"] = "/roles/tester.md"
 	f.answers["project-grow"] = "t11"
 	f.answers["harness-history"] = "2026-12-01 A: SD-616"
+	f.answers["project-restore"] = "restored sd-616"
+	f.answers["project-close"] = "closed sd-616: 3 tabs"
 	dir := t.TempDir()
 	t.Chdir(dir)
 	cs := connect(t, "tab1")
@@ -529,6 +531,9 @@ func TestProjectToolsReachTheServer(t *testing.T) {
 		{"roles_list", nil, `[{"name":"writer"}]`, "roles-list", ``},
 		{"role_write", map[string]any{"name": "tester", "content": "x"}, "/roles/tester.md", "role-write", `{"name":"tester","content":"x"}`},
 		{"project_grow", map[string]any{"brief": "Bigger."}, "t11", "project-grow", `{"brief":"Bigger."}`},
+		{"project_restore", map[string]any{"project": "sd-616"}, "restored sd-616", "project-restore", `{"project":"sd-616"}`},
+		{"project_close", map[string]any{"project": "sd-616"}, "closed sd-616: 3 tabs", "project-close", `{"project":"sd-616"}`},
+		{"project_close", nil, "closed sd-616: 3 tabs", "project-close", `{}`},
 		{"harness_history", map[string]any{"query": "SD-616"}, "2026-12-01 A: SD-616", "harness-history", `{"query":"SD-616"}`},
 	} {
 		before := len(f.got())

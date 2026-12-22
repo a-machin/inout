@@ -154,12 +154,14 @@ type (
 		Name    string `json:"name,omitempty" jsonschema:"a new project's name (the repo's folder name by default)"`
 	}
 	projectCreateArgs struct {
-		Name   string `json:"name" jsonschema:"the project's name, such as SD-901 Reply to Acme"`
-		Ticket string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
-		Shape  string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
-		Role   string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
-		Prompt string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
-		Cwd    string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
+		Project string `json:"project,omitempty" jsonschema:"an existing project's id to carry on in instead of making a new one: its folder and forum carry over, it comes back if archived, and a main agent still open there goes under the new one"`
+		New     bool   `json:"new,omitempty" jsonschema:"true when the work is separate from a project that looks like the same work (the same ticket, or a name that starts the same), which project_create otherwise refuses"`
+		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as SD-901 Reply to Acme (not needed with project)"`
+		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as SD-901"`
+		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
+		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
+		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
+		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
 	}
 	moveTabArgs struct {
 		ID      string `json:"id" jsonschema:"the tab's id, from list_tabs"`
@@ -171,6 +173,12 @@ type (
 	}
 	projectGrowArgs struct {
 		Brief string `json:"brief" jsonschema:"what this session has done and what the work now needs, as the planner's first prompt"`
+	}
+	projectRestoreArgs struct {
+		Project string `json:"project" jsonschema:"the archived project's id, from projects_list"`
+	}
+	projectCloseArgs struct {
+		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (the harness only: a main agent closes its own)"`
 	}
 	historyArgs struct {
 		Query string `json:"query" jsonschema:"the words to look for, any case"`
@@ -269,14 +277,14 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "repo_memory", "What the main agent of this project's repo keeps about the repo (rules, decisions and why, lessons), to read before a choice that could go against it, and to add to it post to its project with forum_post (whoami's repoHome names it).",
 		func(noArgs) (string, any) { return "repo-memory", nil })
-	add(m, s, "project_create", "The harness only: makes a project and starts its first session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
+	add(m, s, "project_create", "The harness only: makes a project, or carries on in an existing one, and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
 				a.Cwd = absolute(a.Cwd)
 			}
 			return "project-create", a
 		})
-	add(m, s, "move_tab", "The harness only: moves a tab, and the tabs under it, into a project or to the top level.",
+	add(m, s, "move_tab", "The harness only: moves a tab, and the tabs under it, into a project or to the top level (a main agent moved into a project that has one joins it as an ordinary session under that project's main agent).",
 		func(a moveTabArgs) (string, any) { return "move-tab", a })
 	add(m, s, "roles_list", "The harness only: every role with its description, model and plugins.",
 		func(noArgs) (string, any) { return "roles-list", nil })
@@ -284,6 +292,10 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a roleWriteArgs) (string, any) { return "role-write", a })
 	add(m, s, "project_grow", "The session of a one-session project only, once the user has said yes on its tab: starts a main agent in the planner role above this session with the brief, and gives its tab id.",
 		func(a projectGrowArgs) (string, any) { return "project-grow", a })
+	add(m, s, "project_restore", "The harness only: brings an archived project back into the project switcher.",
+		func(a projectRestoreArgs) (string, any) { return "project-restore", a })
+	add(m, s, "project_close", "The harness (naming the project), or a project's main agent for its own: closes a finished project, archiving it and closing its forum and session tabs (your own last), and refuses while a session in it is working or waiting on the user.",
+		func(a projectCloseArgs) (string, any) { return "project-close", a })
 	add(m, s, "harness_history", "The harness only: lines from its earlier conversations with the user that have the words given, with each conversation's date, at most 30.",
 		func(a historyArgs) (string, any) { return "harness-history", a })
 	sdk.AddTool(m, &sdk.Tool{Name: "offer_file", Description: "Offers a file (and line) to the user with view, edit, copy path and don't open, and says what they picked."},

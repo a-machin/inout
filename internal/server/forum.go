@@ -91,6 +91,11 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 	if err != nil {
 		return work.Post{}, err
 	}
+	if s.work != nil {
+		// A post is activity in its project (a project that has gone has
+		// no clock to keep).
+		_ = s.work.Touch(project, s.now())
+	}
 	if s.refreshForumFacts(project) {
 		s.resendTabs()
 	}

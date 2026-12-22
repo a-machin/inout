@@ -133,8 +133,10 @@ const (
 	// it. The window asks A first about tabs whose programs are running,
 	// as it does before closing a tab.
 	TypeArchiveProject = "archive-project"
-	// TypeRestoreProject clears project Project's archived mark. Its
-	// sessions aren't reopened.
+	// TypeRestoreProject brings archived project Project back into the
+	// project lists, as active now. The tabs it kept are there again; closed
+	// ones aren't reopened. It's refused while another project that isn't
+	// archived has its name.
 	TypeRestoreProject = "restore-project"
 	// TypeRepoHome gives the repo project Project is in a home of its own, a
 	// new project called after the repo with a main agent, when A asks for

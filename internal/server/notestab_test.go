@@ -190,6 +190,26 @@ func TestMovingASessionLeavesTheNotes(t *testing.T) {
 	}
 }
 
+// A project whose last session is moved out goes to the archive, but not
+// while a window shows its notes: they'd close as A types in them.
+func TestMovingTheLastSessionLeavesNotesOnScreen(t *testing.T) {
+	srv, ts, shell := notesProjects(t)
+	b1 := shell("b1", "beta")
+	w := windowOn(t, srv, b1)
+	f := readyNotes(t, ts, w, "beta")
+	harness := shell("harness", "")
+	ts.update(harness, func(r *store.TabRecord) bool { r.Role = "harness"; return true })
+	if _, fail := opCall(t, srv, "move-tab", harness, map[string]any{"id": b1, "project": "alpha"}); fail != "" {
+		t.Fatal(fail)
+	}
+	if p, _ := srv.work.Get("beta"); p.Archived {
+		t.Fatal("the project was archived with its notes on screen")
+	}
+	if ts.Get(f.Record.ID) == nil {
+		t.Fatal("the notes closed")
+	}
+}
+
 func TestArchivingSavesTheNotes(t *testing.T) {
 	srv, ts, shell := notesProjects(t)
 	w := windowOn(t, srv, shell("b1", "beta"))
@@ -416,7 +436,7 @@ func TestSpaceOpenForNotesOpensTheTab(t *testing.T) {
 
 	// A Claude in a shell of Alpha's, over one of Beta's tabs, opens Alpha's.
 	its := floatShell(t, ts, "alpha")
-	w.show(its, 80, 24, b2, its)
+	w.pick(its, 80, 24, b2, its)
 	eventually(t, 5*time.Second, "the window to be in the shell", func() bool { return len(srv.windowsIn(its)) == 1 })
 	if _, errText := opCall(t, srv, "space-open", its, args); errText != "" {
 		t.Fatal(errText)
@@ -472,7 +492,7 @@ func TestWindowGoesToTheNotes(t *testing.T) {
 	if r := ts.Get(notes).Record; r.Kind != "notes" || r.ProjectID != "beta" {
 		t.Fatalf("moved to %+v", r)
 	}
-	w.show(b1, 80, 24, b1)
+	w.pick(b1, 80, 24, b1)
 	eventually(t, 5*time.Second, "the window to be on b1", func() bool { return len(srv.windowsOn(b1)) == 1 })
 	w.send(protocol.Message{Type: protocol.TypeNotes, Project: "beta"})
 	w.focusedOn(notes)

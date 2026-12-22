@@ -45,7 +45,7 @@ func TestHome(t *testing.T) {
 	ok(s.Archive("first"))
 	home("")
 	ok(s.SetHome("second", "/r"))
-	ok(s.Restore("first"))
+	ok(s.RestoreAt("first", time.Now()))
 	home("second")
 	if p, _ := s.Get("first"); p.Home != "" {
 		t.Fatalf("restored project is still a home of %q", p.Home)

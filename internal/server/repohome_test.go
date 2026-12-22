@@ -183,7 +183,7 @@ func TestEnsureStandingNeverTakesAHome(t *testing.T) {
 	}
 	srv.ensureStanding([]settings.StandingProject{weekly, inout, later})
 	homes("InOut archived")
-	if err := srv.work.Restore(p.ID); err != nil {
+	if err := srv.work.RestoreAt(p.ID, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	homes("InOut restored")

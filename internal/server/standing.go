@@ -33,6 +33,15 @@ func (s *Server) ensureStanding(list []settings.StandingProject) {
 	if s.work == nil {
 		return
 	}
+	defer func() { // those just made too
+		var names []string
+		for _, e := range list {
+			names = append(names, e.Name)
+		}
+		if err := s.work.SetStanding(names); err != nil {
+			log.Printf("server: can't mark the standing projects: %v", err)
+		}
+	}()
 	for _, e := range list {
 		if err := s.ensureStandingOne(e); err != nil {
 			log.Printf("server: standing project %q: %v", strings.TrimSpace(e.Name), err)

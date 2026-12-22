@@ -161,9 +161,8 @@ func (ts *Tabs) onHarness(harness func() string) {
 	ts.harness = harness
 }
 
-// onProjects has Reopen ask live whether a project is still open (there,
-// and not archived), so a tab of one that isn't comes back at the top
-// level.
+// onProjects has Reopen ask live whether a project is still there, so a
+// tab of one that has gone comes back at the top level.
 func (ts *Tabs) onProjects(live func(id string) bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
@@ -177,6 +176,23 @@ func (ts *Tabs) onArchived(archived func(id string) bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.projectArchived = archived
+}
+
+// onProjectClosed has closed say whether a project was archived by hand, so
+// its tabs are closed as a start brings them back. One that archived itself
+// keeps them.
+func (ts *Tabs) onProjectClosed(closed func(id string) bool) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.projectClosed = closed
+}
+
+// inClosed reports whether project was archived by hand.
+func (ts *Tabs) inClosed(project string) bool {
+	ts.mu.Lock()
+	closed := ts.projectClosed
+	ts.mu.Unlock()
+	return project != "" && closed != nil && closed(project)
 }
 
 // onClosedTabs has f told whenever the closed tabs change.
@@ -203,7 +219,9 @@ type Reopened struct {
 // fresh shell in its folder. It goes after the tab it sat after, else under
 // its parent, else after tab focused (as a new tab does). The tabs under
 // it, and the tabs it opened, are its again under its new id. A tab whose
-// project was archived or has gone comes back at the top level. When its
+// project has gone comes back at the top level; one whose project was
+// archived comes back in it, and the server brings the project back (see
+// Server.reopened). When its
 // conversation is open in another tab already, nothing opens and Reopened
 // names that tab. A closed harness never comes back as a second harness:
 // reopening it goes to the live one (opened if there is none), or with no
@@ -518,14 +536,14 @@ func (s *Server) registerClosedCalls() {
 	}
 }
 
-// projectOpen is whether project id is there and not archived. With no
-// projects loaded, every project counts as open.
+// projectOpen is whether project id is there, archived or not. With no
+// projects loaded, every project counts as there.
 func (s *Server) projectOpen(id string) bool {
 	if s.work == nil {
 		return true
 	}
-	p, ok := s.work.Get(id)
-	return ok && !p.Archived
+	_, ok := s.work.Get(id)
+	return ok
 }
 
 // projectArchived is whether project id is there and archived.
@@ -537,10 +555,29 @@ func (s *Server) projectArchived(id string) bool {
 	return ok && p.Archived
 }
 
-// reopened carries what the forum knows of a reopened tab under its old
-// id (the posts it was given or woken for) over to its new one, so the
-// hook doesn't give them again.
+// projectClosed is whether project id was archived by hand, which closes its
+// tabs, and not by itself.
+func (s *Server) projectClosed(id string) bool {
+	if s.work == nil {
+		return false
+	}
+	p, ok := s.work.Get(id)
+	return ok && p.Archived && !p.TabsKept
+}
+
+// reopened brings back the archived project a reopened tab came back in,
+// and carries what the forum knows of the tab under its old id (the posts
+// it was given or woken for) over to its new one, so the hook doesn't give
+// them again.
 func (s *Server) reopened(got Reopened) {
+	if got.Existing && got.Tab != nil {
+		s.bringBackKept(got.Tab.Record.ProjectID)
+	}
+	if !got.Existing && got.Tab != nil && got.Tab.Record.ProjectID != "" && s.work != nil {
+		if err := s.bringBackProject(got.Tab.Record.ProjectID); err != nil {
+			log.Printf("server: can't bring back %s for reopened tab %s: %v", got.Tab.Record.ProjectID, got.Tab.Record.ID, err)
+		}
+	}
 	if got.Existing || got.Tab == nil || got.Was == "" || got.Tab.Record.ProjectID == "" {
 		return
 	}

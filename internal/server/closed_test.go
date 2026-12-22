@@ -515,7 +515,7 @@ func TestReopenKeepsItsPlaceInTheTree(t *testing.T) {
 	}
 }
 
-// A tab whose project was archived or has gone comes back at the top
+// A tab whose project has gone (as live says) comes back at the top
 // level, not in the project, nor in the project of the tab A is on.
 func TestReopenOutOfAClosedProject(t *testing.T) {
 	dir := setup(t)

@@ -3,6 +3,7 @@ package work
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,6 +25,18 @@ type Project struct {
 	Main     string `json:"main,omitempty"` // main agent's tab id
 	Ticket   string `json:"ticket,omitempty"`
 	Archived bool   `json:"archived,omitempty"`
+	// Active is when a session in the project last started, woke or finished
+	// (unix seconds). Zero in older files; LastActive falls back to Created.
+	Active int64 `json:"active,omitempty"`
+	// ArchivedAt is when the project was archived (unix seconds).
+	ArchivedAt int64 `json:"archivedAt,omitempty"`
+	// TabsKept is set on a project that archived itself for being quiet: its
+	// tabs are still open, hidden with it, and stay so over a restart. One
+	// archived by hand had them closed.
+	TabsKept bool `json:"tabsKept,omitempty"`
+	// Standing is set on a project the settings have InOut keep (see
+	// SetStanding), so it's known as one when they can't be read.
+	Standing bool `json:"standing,omitempty"`
 	// Repo is the git root A chose for the project, "" until one is stored.
 	Repo string `json:"repo,omitempty"`
 	// LastRepo is the git root the project's tabs were in when it was last
@@ -38,6 +51,15 @@ type Project struct {
 	ForumSeen int `json:"forumSeen,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
+}
+
+// LastActive is when the project last had activity, or when it was created
+// if no activity was ever recorded.
+func (p Project) LastActive() time.Time {
+	if p.Active == 0 {
+		return time.Unix(p.Created, 0)
+	}
+	return time.Unix(p.Active, 0)
 }
 
 // Store is the projects saved at a path as a JSON list. It is safe for
@@ -222,33 +244,137 @@ func (s *Store) SetLastTab(id, tab string) error {
 	return s.change(id, func(p *Project) { p.LastTab = tab })
 }
 
-// Archive marks the project archived. Its folder stays.
-func (s *Store) Archive(id string) error {
-	return s.change(id, func(p *Project) { p.Archived = true })
+// Touch records activity in the project at now. It only moves forward, and
+// saves nothing when now is not later than the recorded time.
+func (s *Store) Touch(id string, now time.Time) error {
+	s.mu.Lock()
+	i := s.index(id)
+	if i >= 0 && s.list[i].Active >= now.Unix() {
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	return s.change(id, func(p *Project) {
+		if now.Unix() > p.Active {
+			p.Active = now.Unix()
+		}
+	})
 }
 
-// Restore clears the project's archived mark. Its sessions aren't reopened.
-// It is refused while another project that isn't archived has its name
-// (compared as Rename does), so no two live projects share one. A repo's home
-// comes back as an ordinary project if the repo has another home by now.
-func (s *Store) Restore(id string) error {
+// SetStanding marks the projects called one of names, ignoring case and
+// spaces at either end, as standing, and no others. With no names it changes
+// nothing: settings that can't be read give none.
+func (s *Store) SetStanding(names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, changed := append([]Project(nil), s.list...), false
+	for i := range s.list {
+		p, standing := &s.list[i], false
+		for _, name := range names {
+			standing = standing || strings.EqualFold(strings.TrimSpace(p.Name), strings.TrimSpace(name))
+		}
+		if p.Standing != standing {
+			p.Standing, changed = standing, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := s.save(); err != nil {
+		s.list = old
+		return err
+	}
+	return nil
+}
+
+// StartClocks counts every project that has no recorded activity, as in a
+// file from before it was kept, as active at now. Going by when it was made
+// would have one in use today look long quiet.
+func (s *Store) StartClocks(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old, changed := append([]Project(nil), s.list...), false
+	for i := range s.list {
+		if p := &s.list[i]; p.Active == 0 && !p.Archived {
+			p.Active, changed = now.Unix(), true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := s.save(); err != nil {
+		s.list = old
+		return err
+	}
+	return nil
+}
+
+// Archive marks the project archived now. Its folder stays.
+func (s *Store) Archive(id string) error { return s.ArchiveAt(id, time.Now()) }
+
+// ArchiveAt marks the project archived at now. Its folder stays.
+func (s *Store) ArchiveAt(id string, now time.Time) error {
+	return s.change(id, func(p *Project) {
+		p.Archived = true
+		p.ArchivedAt = now.Unix()
+		p.TabsKept = false
+	})
+}
+
+// ErrNameInUse is a project that can't have a name, or come back with its
+// own, because another that isn't archived has it.
+var ErrNameInUse = errors.New("rename one of them first")
+
+// RestoreAt brings an archived project back and counts it as active at now,
+// so it isn't archived again for being idle straight away. Closed sessions
+// aren't reopened. It is refused with ErrNameInUse while another project that
+// isn't archived has its name (compared as Rename does), so no two live
+// projects share one.
+func (s *Store) RestoreAt(id string, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.index(id)
 	if i < 0 {
 		return fmt.Errorf("no project %q", id)
 	}
-	name := strings.TrimSpace(s.list[i].Name)
-	for _, p := range s.list {
-		if p.ID != id && !p.Archived && strings.EqualFold(strings.TrimSpace(p.Name), name) {
-			return fmt.Errorf("can't restore %q: another project is called %q; rename one of them first", s.list[i].Name, p.Name)
-		}
+	if other, taken := s.nameTaken(id, s.list[i].Name); taken {
+		return fmt.Errorf("can't restore %q: another project is called %q; %w", s.list[i].Name, other, ErrNameInUse)
 	}
+	return s.restoreLocked(i, s.list[i].Name, now)
+}
+
+// RestoreRenamed is RestoreAt for a project that has to come back, as a
+// session in it is working or needs answering: while its name is in use it
+// gets the first of "name (2)", "name (3)" and so on that isn't.
+func (s *Store) RestoreRenamed(id string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("no project %q", id)
+	}
+	was := strings.TrimSpace(s.list[i].Name)
+	name := s.list[i].Name
+	for n := 2; ; n++ {
+		if _, taken := s.nameTaken(id, name); !taken {
+			return s.restoreLocked(i, name, now)
+		}
+		name = fmt.Sprintf("%s (%d)", was, n)
+	}
+}
+
+// restoreLocked brings s.list[i] back called name. A repo's home comes back as
+// an ordinary project if the repo has another home by now. s.mu must be held.
+func (s *Store) restoreLocked(i int, name string, now time.Time) error {
 	old := s.list[i]
-	s.list[i].Archived = false
-	for _, p := range s.list {
-		if p.ID != id && !p.Archived && p.Home != "" && p.Home == s.list[i].Home {
-			s.list[i].Home = "" // the repo has had another home since
+	p := &s.list[i]
+	p.Name, p.Archived, p.ArchivedAt, p.TabsKept, p.Active = name, false, 0, false, now.Unix()
+	for j, other := range s.list {
+		if j != i && !other.Archived && p.Home != "" && other.Home == p.Home {
+			p.Home = "" // the repo has had another home since
 			break
 		}
 	}
@@ -257,6 +383,18 @@ func (s *Store) Restore(id string) error {
 		return err
 	}
 	return nil
+}
+
+// nameTaken is the name of a project other than id that isn't archived and
+// is called name, ignoring case and spaces at either end. s.mu must be held.
+func (s *Store) nameTaken(id, name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	for _, p := range s.list {
+		if p.ID != id && !p.Archived && strings.EqualFold(strings.TrimSpace(p.Name), name) {
+			return p.Name, true
+		}
+	}
+	return "", false
 }
 
 // Rename gives the project a new name (its id stays). The name is made one
@@ -274,10 +412,8 @@ func (s *Store) Rename(id, name string) error {
 	if i < 0 {
 		return fmt.Errorf("no project %q", id)
 	}
-	for _, p := range s.list {
-		if p.ID != id && !p.Archived && strings.EqualFold(strings.TrimSpace(p.Name), name) {
-			return fmt.Errorf("another project is called %q", p.Name)
-		}
+	if other, taken := s.nameTaken(id, name); taken {
+		return fmt.Errorf("another project is called %q", other)
 	}
 	old := s.list[i]
 	s.list[i].Name = name
@@ -326,4 +462,29 @@ func (s *Store) save() error {
 		return fmt.Errorf("saving %s: %w", s.path, err)
 	}
 	return nil
+}
+
+// ArchiveIfQuiet archives the project at now, as ArchiveAt does, but only
+// while its Active is still active and it isn't archived already. It says
+// whether it archived it. Activity recorded since the caller read Active
+// wins.
+func (s *Store) ArchiveIfQuiet(id string, active int64, now time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return false, fmt.Errorf("no project %q", id)
+	}
+	if s.list[i].Archived || s.list[i].Active != active {
+		return false, nil
+	}
+	old := s.list[i]
+	s.list[i].Archived = true
+	s.list[i].ArchivedAt = now.Unix()
+	s.list[i].TabsKept = true
+	if err := s.save(); err != nil {
+		s.list[i] = old
+		return false, err
+	}
+	return true, nil
 }
