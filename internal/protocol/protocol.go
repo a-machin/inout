@@ -109,7 +109,9 @@ const (
 	TypeReopen = "reopen"
 	// TypeFind asks for the sessions, open or closed, whose name, project or
 	// conversation has every word of Text. Kind "open" or "closed" asks for
-	// those only, and "closed" with no Text for the last closed. The server
+	// those only, and "closed" with no Text for the last closed. Kind "recent"
+	// is the few Claude sessions that closed last, less Asks and harnesses,
+	// and takes no Text. The server
 	// answers the window that asked, and no other, with the same ID and
 	// Found, best first; Reading says it hasn't read every conversation yet.
 	// A newer ask replaces one still waiting. With Open the palette has just

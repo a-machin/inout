@@ -95,6 +95,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			return nil
 		}
+		if m.stripKeyLeaves(a) {
+			return nil
+		}
 		if a == keys.SendToTab {
 			if m.dockKeys() {
 				m.sendKeyTo(m.dock.tab, msg) // the strip has the keys
@@ -123,6 +126,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.dockKeys() {
 		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
+		} else if ok && m.stripKeyLeaves(a) {
+			return nil
 		} else if k == m.keymap.Prefix() {
 			return m.startPrefix()
 		} else if ok && a == keys.GoToNeedsYou {

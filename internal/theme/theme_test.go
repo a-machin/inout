@@ -8,8 +8,8 @@ import (
 // The fifteen colours a plugin is told, by the spec's names, as #rrggbb.
 func TestThemeEnv(t *testing.T) {
 	env := Env(Default())
-	if len(env) != 15 {
-		t.Fatalf("%d variables, want 15: %v", len(env), env)
+	if len(env) != 19 {
+		t.Fatalf("%d variables, want 19: %v", len(env), env)
 	}
 	for _, want := range []string{"INOUT_COLOUR_ACCENT=#a98bff", "INOUT_COLOUR_NEEDS_YOU=#c79bff", "INOUT_COLOUR_BACKGROUND=#101118", "INOUT_COLOUR_RED=#f7768e"} {
 		if !slices.Contains(env, want) {
@@ -18,7 +18,7 @@ func TestThemeEnv(t *testing.T) {
 	}
 	names := Names(Default())
 	want := []string{"background", "surface", "raised", "border", "muted", "text", "accent", "selected",
-		"highlight", "running", "needs_you", "working", "done", "look", "red"}
+		"highlight", "running", "needs_you", "working", "done", "look", "red", "button", "key_cap", "hover", "hover_row"}
 	if len(names) != len(want) {
 		t.Fatalf("names %v", names)
 	}

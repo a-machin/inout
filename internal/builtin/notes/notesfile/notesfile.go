@@ -176,14 +176,50 @@ type Note struct {
 // Claude's, newest first. A note is <id>.md with an id of InOut's shape,
 // YYYYMMDD-xxxx, so another markdown file in the folder isn't one. A folder
 // that isn't there has none.
-func List(dir string) ([]Note, error) {
+func List(dir string) ([]Note, error) { return new(Lister).List(dir) }
+
+// Lister gives what List does, and reads a note again only once one of its
+// files has changed. It isn't safe to use from two goroutines at once.
+type Lister struct {
+	kept  map[string]keptNote // by the note's path
+	reads int                 // how many notes it has read, for tests
+}
+
+// keptNote is a note as it was read, with its files' stamps then. shown is
+// whether it had anything to list.
+type keptNote struct {
+	files [3]stamp
+	note  Note
+	shown bool
+}
+
+// stamp is a file's size and when it changed, zero for one that isn't there.
+type stamp struct {
+	size    int64
+	changed time.Time
+}
+
+func stampOf(path string) stamp {
+	info, err := os.Stat(path)
+	if err != nil {
+		return stamp{}
+	}
+	return stamp{info.Size(), info.ModTime()}
+}
+
+// List is List, for a caller that asks again and again.
+func (l *Lister) List(dir string) ([]Note, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		entries, err = nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	if l.kept == nil {
+		l.kept = map[string]keptNote{}
+	}
+	there := map[string]bool{}
 	var notes []Note
 	for _, e := range entries {
 		name := e.Name()
@@ -191,17 +227,32 @@ func List(dir string) ([]Note, error) {
 			continue
 		}
 		path := filepath.Join(dir, name)
-		if !HasContent(path) && !hasRecord(path) {
-			continue
+		there[path] = true
+		// Looked at before the read, so a change during it is seen next time.
+		files := [3]stamp{stampOf(path), stampOf(ClaudeJSON(path)), stampOf(ClaudeMD(path))}
+		k, ok := l.kept[path]
+		if !ok || k.files != files {
+			info, err := e.Info()
+			if err != nil {
+				continue // gone since the folder was read
+			}
+			k = keptNote{files: files, shown: HasContent(path) || hasRecord(path)}
+			l.reads++
+			if k.shown {
+				k.note = Note{ID: strings.TrimSuffix(name, ".md"), Changed: info.ModTime()}
+				k.note.Title = title(path, k.note.ID)
+				k.note.ClaudeTitle, k.note.Summary, k.note.Tags = claudePart(ClaudeJSON(path))
+			}
+			l.kept[path] = k
 		}
-		info, err := e.Info()
-		if err != nil {
-			continue // gone since the folder was read
+		if k.shown {
+			notes = append(notes, k.note)
 		}
-		n := Note{ID: strings.TrimSuffix(name, ".md"), Changed: info.ModTime()}
-		n.Title = title(path, n.ID)
-		n.ClaudeTitle, n.Summary, n.Tags = claudePart(ClaudeJSON(path))
-		notes = append(notes, n)
+	}
+	for path := range l.kept {
+		if filepath.Dir(path) == dir && !there[path] {
+			delete(l.kept, path)
+		}
 	}
 	slices.SortStableFunc(notes, func(a, b Note) int { return b.Changed.Compare(a.Changed) })
 	return notes, nil

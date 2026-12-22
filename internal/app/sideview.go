@@ -287,20 +287,21 @@ func (m *Model) sideCovers() bool {
 }
 
 // mainSplit is where the open session and its view go. With no view the
-// session has the whole main area.
+// session has the whole main area. The strip's box is under the session's.
 func (m *Model) mainSplit() layout.Split {
 	main := m.shellLayout().Term
-	if m.openSide() == nil {
-		return layout.Split{Term: main}
+	split := layout.Split{Term: main}
+	if m.openSide() != nil {
+		split = layout.SplitMain(main, m.sideCovers())
 	}
-	return layout.SplitMain(main, m.sideCovers())
+	split.Term, _ = m.dockSplit(split.Term)
+	return split
 }
 
 // sessionArea is the session's size in the window, inside its border:
-// tabArea less what its view takes.
+// tabArea less what its view and the strip take.
 func (m *Model) sessionArea() (w, h int) {
-	w, h = m.inFrame(m.mainSplit().Term)
-	return w, max(h-m.dockTaken(), 1)
+	return m.inFrame(m.mainSplit().Term)
 }
 
 // sessionOrigin is where the session's top left cell is. It's at the main
@@ -314,8 +315,8 @@ func (m *Model) sessionAreaOf(id string) (w, h int) {
 	if st := m.sides[id]; st != nil && st.shown != nil && m.framed() {
 		main = layout.SplitMain(main, false).Term
 	}
-	w, h = m.inFrame(main)
-	return w, max(h-m.dockTaken(), 1)
+	above, _ := m.dockSplit(main)
+	return m.inFrame(above)
 }
 
 // inFrame is the size inside r's border, when blocks there have one.

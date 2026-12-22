@@ -181,6 +181,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.historyReply(msg)
 	case protocol.TypeFind:
 		m.historyFound(msg)
+		m.overviewFound(msg)
 	case protocol.TypeRecord:
 		m.recordArrived(msg)
 	case protocol.TypeToast:

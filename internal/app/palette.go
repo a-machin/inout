@@ -167,7 +167,10 @@ func (paletteFloat) Hints(m *Model) []Hint {
 		{Key: "esc", Label: "close", Press: "esc"}} // last, as the bar keeps its last key when there's no room
 }
 
-func (paletteFloat) Closed(m *Model) { m.palette = nil }
+func (paletteFloat) Closed(m *Model) {
+	m.palette = nil
+	m.overviewAsks() // its searches may have taken the place of the overview's ask
+}
 
 // paletteUp reports whether the palette is the open float.
 func (m *Model) paletteUp() bool {
