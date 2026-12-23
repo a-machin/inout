@@ -127,29 +127,28 @@ func (m *Model) View() tea.View {
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
 		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
-	m.paint(layers)
+	m.canvas = m.paint(m.canvas, layers)
 	m.hoverLit()
 	v.Content = m.canvas.Render()
 	v.Cursor = m.cursor()
 	return v
 }
 
-// compose is layers drawn over one another on an empty window. It keeps one
-// canvas for every drawing: a new one is over 1MB, and the window is drawn
-// after every message.
+// compose is layers drawn over one another on an empty window, as the text
+// of a layer that something else goes over. It has a canvas of its own, so
+// that both keep the rows that stay the same.
 func (m *Model) compose(layers []*lipgloss.Layer) string {
-	m.paint(layers)
-	return m.canvas.Render()
+	m.under = m.paint(m.under, layers)
+	return m.under.Render()
 }
 
-// paint draws layers on the canvas.
-func (m *Model) paint(layers []*lipgloss.Layer) {
-	if m.canvas == nil || m.canvas.Width() != m.w || m.canvas.Height() != m.h {
-		m.canvas = lipgloss.NewCanvas(m.w, m.h)
-	} else {
-		m.canvas.Clear()
+// paint draws layers on c, or on a new canvas when the window's size isn't c's.
+func (m *Model) paint(c *canvas, layers []*lipgloss.Layer) *canvas {
+	if c == nil || c.Width() != m.w || c.Height() != m.h {
+		c = newCanvas(m.w, m.h)
 	}
-	m.canvas.Compose(lipgloss.NewCompositor(layers...))
+	c.draw(layers)
+	return c
 }
 
 // cursor is where the terminal's cursor goes: in the rename field or the

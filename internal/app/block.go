@@ -450,7 +450,8 @@ func (m *Model) edges(focused bool) lipgloss.Border {
 func onBackground(row string, bg color.Color) string {
 	r, g, b, _ := bg.RGBA()
 	set := fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r>>8, g>>8, b>>8)
-	return set + strings.NewReplacer("\x1b[m", "\x1b[m"+set, "\x1b[0m", "\x1b[0m"+set).Replace(row) + "\x1b[m"
+	row = strings.ReplaceAll(row, "\x1b[m", "\x1b[m"+set)
+	return set + strings.ReplaceAll(row, "\x1b[0m", "\x1b[0m"+set) + "\x1b[m"
 }
 
 // edgeTitle is a top edge w cells wide between its corners, drawn in line,
