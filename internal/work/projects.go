@@ -49,6 +49,10 @@ type Project struct {
 	// ForumSeen is how many forum posts A had seen when a window last
 	// opened the project's forum.
 	ForumSeen int `json:"forumSeen,omitempty"`
+	// ForumNewFrom is the id of the first post that was new when A last came
+	// to the forum after some had waited, which is where its list of what's
+	// new starts.
+	ForumNewFrom string `json:"forumNewFrom,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
 }
@@ -237,6 +241,12 @@ func (s *Store) HomeOf(repo string) (Project, bool) {
 // SetForumSeen records how many forum posts A has seen.
 func (s *Store) SetForumSeen(id string, n int) error {
 	return s.change(id, func(p *Project) { p.ForumSeen = n })
+}
+
+// SetForumLook records how many forum posts A has seen, and the first that
+// was new to them.
+func (s *Store) SetForumLook(id string, n int, newFrom string) error {
+	return s.change(id, func(p *Project) { p.ForumSeen, p.ForumNewFrom = n, newFrom })
 }
 
 // SetLastTab records the project's tab A was last on.
