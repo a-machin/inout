@@ -73,6 +73,10 @@ func (h *holder) reexec() error {
 	if err := canResume(bin); err != nil {
 		return err
 	}
+	// serve is here, so nothing more comes meanwhile.
+	if !h.input.emptyWithin(time.Second) {
+		return errors.New("its program hasn't read what was typed yet, and that would be lost")
+	}
 	h.readMu.Lock()
 	defer h.readMu.Unlock()
 	h.mu.Lock()
@@ -196,7 +200,7 @@ func resume(o Options) error {
 	if !ok {
 		return fmt.Errorf("fd %d isn't a Unix socket", st.Listener)
 	}
-	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul}
+	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul, input: newInputQueue()}
 	h.ring.Write(st.Ring)
 	h.ring.written = max(st.Written, int64(len(st.Ring)))
 	h.hello = HelloInfo{Version: WireVersion, PID: st.PID, Started: st.Started, Build: version.Version, Drafts: st.Drafts}

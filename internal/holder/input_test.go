@@ -1,0 +1,181 @@
+package holder
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// stalled is a holder whose program reads nothing until go is made in dir,
+// then writes what it reads to dir/got.
+func stalled(t *testing.T) (r *running, dir string) {
+	t.Helper()
+	dir = shortDir(t)
+	r = start(t, dir, "sh", "-c", "stty raw -echo; touch ready; while [ ! -e go ]; do sleep 0.05; done; exec cat > got")
+	waitFor(t, func() bool { _, err := os.Stat(filepath.Join(dir, "ready")); return err == nil }, "raw mode")
+	return r, dir
+}
+
+func readsAgain(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func got(dir string) []byte {
+	b, _ := os.ReadFile(filepath.Join(dir, "got"))
+	return b
+}
+
+func sendInput(t *testing.T, c *Conn, p string) {
+	t.Helper()
+	if err := c.Send(Input, []byte(p)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// What's typed while a program isn't reading waits for it, in order, however
+// much the pointer moves meanwhile.
+func TestTypedWhileTheProgramIsNotReading(t *testing.T) {
+	r, dir := stalled(t)
+	c := dial(t, r.opts.Socket)
+	var want strings.Builder
+	for i := range 20_000 {
+		sendInput(t, c, fmt.Sprintf("\x1b[<35;%d;%dM", i%200+1, i%50+1))
+		if i%20 == 0 {
+			key := string(rune('a' + i/20%26))
+			sendInput(t, c, key)
+			want.WriteString(key)
+		}
+	}
+	readsAgain(t, dir)
+	typed := func() string {
+		var out []byte
+		for _, part := range bytes.Split(got(dir), []byte("\x1b[<")) {
+			_, after, cut := bytes.Cut(part, []byte("M"))
+			if !cut {
+				after = part
+			}
+			out = append(out, after...)
+		}
+		return string(out)
+	}
+	waitFor(t, func() bool { return len(typed()) >= want.Len() }, "the keys")
+	if typed() != want.String() {
+		t.Fatal("the keys came in another order")
+	}
+	if n := len(got(dir)); n > 2*moveRoom {
+		t.Errorf("%d bytes came, most of them old moves of the pointer", n)
+	}
+}
+
+// A server that goes and comes back while the program isn't reading has what
+// it sends come after what the one before it sent.
+func TestTypedAcrossAServerRestart(t *testing.T) {
+	r, dir := stalled(t)
+	first := strings.Repeat("a", 5000)
+	c := dial(t, r.opts.Socket)
+	for i := range 50 {
+		sendInput(t, c, first[i*100:(i+1)*100])
+	}
+	c.Close()
+	c = dial(t, r.opts.Socket)
+	second := strings.Repeat("b", 5000)
+	for i := range 50 {
+		sendInput(t, c, second[i*100:(i+1)*100])
+	}
+	readsAgain(t, dir)
+	waitFor(t, func() bool { return len(got(dir)) >= 10_000 }, "all of it")
+	if string(got(dir)) != first+second {
+		t.Fatal("the two servers' keys came mixed up")
+	}
+}
+
+// Typing that is lost, with no room left for it, is said once.
+func TestTypedLostIsSaid(t *testing.T) {
+	r, _ := stalled(t)
+	c := dial(t, r.opts.Socket)
+	chunk := strings.Repeat("x", 1<<20)
+	for range inputRoom>>20 + 4 {
+		sendInput(t, c, chunk)
+	}
+	said := 0
+	for deadline := time.After(2 * time.Second); ; {
+		select {
+		case f := <-c.Frames():
+			if f.Type == InputLost {
+				said++
+			}
+			continue
+		case <-deadline:
+		}
+		break
+	}
+	if said != 1 {
+		t.Fatalf("said %d times, want once", said)
+	}
+}
+
+func TestInputQueue(t *testing.T) {
+	move, key := []byte("\x1b[<35;10;10M"), []byte("k")
+	q := newInputQueue()
+	for q.add(move); q.size+len(move) <= moveRoom; {
+		q.add(move)
+	}
+	size := q.size
+	if q.add(move); q.size != size {
+		t.Fatal("moves go on past their room")
+	}
+	// Moves make way for what's typed.
+	if q.add(bytes.Repeat([]byte("x"), inputRoom-size)) || q.add(key) {
+		t.Fatal("typing was lost with moves still waiting")
+	}
+	if q.size != inputRoom-size+len(key) {
+		t.Fatalf("%d bytes wait, want only what was typed", q.size)
+	}
+	// Once something typed is lost, so is what follows it until there's room
+	// again: an enter without its text would run something else.
+	if !q.add(make([]byte, inputRoom)) {
+		t.Fatal("nothing was said of what was lost")
+	}
+	size = q.size
+	if q.add([]byte("\r")) || q.size != size {
+		t.Fatal("an enter was kept after its text was lost")
+	}
+	q.done(q.next())
+	if q.add(key); q.size != 2*len(key) {
+		t.Fatalf("%d bytes wait, want the two keys", q.size)
+	}
+	// One thing bigger than all the room goes in when nothing waits.
+	q = newInputQueue()
+	if q.add(make([]byte, inputRoom+1)) || q.size != inputRoom+1 {
+		t.Fatal("a big paste was lost with nothing waiting")
+	}
+}
+
+func TestIsMove(t *testing.T) {
+	for in, want := range map[string]bool{
+		"\x1b[<35;10;10M":  true,  // moving
+		"\x1b[<32;10;10M":  true,  // dragging
+		"\x1b[<51;10;10M":  true,  // moving with ctrl
+		"\x1b[<0;10;10M":   false, // a press
+		"\x1b[<0;10;10m":   false, // a release
+		"\x1b[<64;10;10M":  false, // the wheel
+		"\x1b[MC!!":        true,  // moving, the old way
+		"\x1b[M !!":        false, // a press
+		"\x1b[M`!!":        false, // the wheel
+		"a":                false,
+		"":                 false,
+		"\x1b[<35":         false,
+		"\x1b[<35;1;1M ls": false,
+	} {
+		if isMove([]byte(in)) != want {
+			t.Errorf("isMove(%q) = %v", in, !want)
+		}
+	}
+}

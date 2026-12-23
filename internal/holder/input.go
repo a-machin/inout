@@ -1,0 +1,143 @@
+package holder
+
+import (
+	"bytes"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// inputRoom is how many bytes may wait for a program that isn't reading, and
+// moveRoom how many may wait for a move of the pointer to join them: old moves
+// are no use to anyone, and what's typed after them would wait longer.
+const (
+	inputRoom = 16 << 20
+	moveRoom  = 64 << 10
+)
+
+// inputQueue is what waits to be written to the program, over any number of
+// servers' connections, so it goes in the order it came.
+type inputQueue struct {
+	mu     sync.Mutex
+	more   sync.Cond
+	frames [][]byte
+	size   int  // bytes in frames, and in the one being written
+	losing bool // something typed was dropped, and there isn't room again yet
+	closed bool
+}
+
+func newInputQueue() *inputQueue {
+	q := &inputQueue{}
+	q.more.L = &q.mu
+	return q
+}
+
+// add has p wait its turn. With no room left the moves waiting go first. Then
+// what's typed is dropped, up to where there's plenty of room again, as an
+// enter that came without its text would run something else. lost is true for
+// the first of it.
+func (q *inputQueue) add(p []byte) (lost bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return false
+	}
+	if isMove(p) {
+		if q.losing || q.size+len(p) > moveRoom {
+			return false
+		}
+	} else if q.losing {
+		if q.size > inputRoom/2 {
+			return false
+		}
+		q.losing = false
+	}
+	if q.full(p) {
+		q.dropMoves()
+	}
+	if q.full(p) {
+		q.losing = true
+		return true
+	}
+	q.frames = append(q.frames, p)
+	q.size += len(p)
+	q.more.Signal()
+	return false
+}
+
+// full reports whether there's no room for p. Something bigger than all the
+// room, a huge paste, goes in when nothing waits.
+func (q *inputQueue) full(p []byte) bool { return q.size > 0 && q.size+len(p) > inputRoom }
+
+func (q *inputQueue) dropMoves() {
+	kept := q.frames[:0]
+	for _, p := range q.frames {
+		if isMove(p) {
+			q.size -= len(p)
+		} else {
+			kept = append(kept, p)
+		}
+	}
+	clear(q.frames[len(kept):])
+	q.frames = kept
+}
+
+// next waits for something to write, nil once the queue is closed. done is
+// called with it when it's written: until then it still waits.
+func (q *inputQueue) next() []byte {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.frames) == 0 && !q.closed {
+		q.more.Wait()
+	}
+	if q.closed {
+		return nil
+	}
+	p := q.frames[0]
+	q.frames[0] = nil
+	q.frames = q.frames[1:]
+	return p
+}
+
+func (q *inputQueue) done(p []byte) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.size -= len(p)
+}
+
+func (q *inputQueue) close() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.closed = true
+	q.more.Broadcast()
+}
+
+// emptyWithin waits up to d for the program to be given everything, and
+// reports whether it was.
+func (q *inputQueue) emptyWithin(d time.Duration) bool {
+	for deadline := time.Now().Add(d); ; time.Sleep(5 * time.Millisecond) {
+		q.mu.Lock()
+		empty := q.size == 0
+		q.mu.Unlock()
+		if empty || time.Now().After(deadline) {
+			return empty
+		}
+	}
+}
+
+// isMove reports whether p is one mouse report, of a move with or without a
+// button held. A server sends each on its own.
+func isMove(p []byte) bool {
+	const move, wheel = 32, 64
+	b := 0
+	if rest, ok := bytes.CutPrefix(p, []byte("\x1b[<")); ok {
+		button, at, _ := bytes.Cut(rest, []byte(";"))
+		if i := bytes.IndexByte(at, 'M'); i < 0 || i != len(at)-1 {
+			return false
+		}
+		b, _ = strconv.Atoi(string(button))
+	} else if len(p) == 6 && bytes.HasPrefix(p, []byte("\x1b[M")) {
+		b = int(p[3]) - 32
+	}
+	return b&move != 0 && b&wheel == 0
+}

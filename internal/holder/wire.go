@@ -21,6 +21,10 @@ const (
 	// {"error"}. The holder carries on as it was. A Reexec that works gets
 	// no answer: the connection closes as the new build takes over.
 	ReexecFailed byte = 5
+	// InputLost says something typed was dropped, as the program isn't reading
+	// and too much waits for it already. Empty, and sent once until there's
+	// room again. A server from before it ignores it.
+	InputLost byte = 6
 )
 
 // Frame types, server to holder.

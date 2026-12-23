@@ -28,9 +28,6 @@ import (
 // ringSize is how much recent output a holder keeps for replay.
 const ringSize = 8 << 20
 
-// inputQueue is how many Input frames wait for the program before more are dropped.
-const inputQueue = 64
-
 // sendTimeout is how long one write to a server may take before the holder
 // drops that server. What it missed is in the ring for the next replay.
 var sendTimeout = 10 * time.Second
@@ -56,6 +53,7 @@ type holder struct {
 	pid   int
 	hello HelloInfo // sent on attach, with Wrapped filled in then
 	ln    *net.UnixListener
+	input *inputQueue // what waits to be written to the pty
 
 	// readMu is held while the pump reads the pty and stores what it read,
 	// so a swap to a newer build (which holds it) never loses output read
@@ -76,9 +74,8 @@ type holder struct {
 }
 
 type client struct {
-	conn  net.Conn
-	wmu   sync.Mutex  // keeps the replay ahead of live output
-	input chan []byte // Input frames waiting to be written to the pty
+	conn net.Conn
+	wmu  sync.Mutex // keeps the replay ahead of live output
 }
 
 // send writes one frame, giving up after sendTimeout.
@@ -156,7 +153,7 @@ func Run(o Options) error {
 	}
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
-		ln: ln.(*net.UnixListener)}
+		ln: ln.(*net.UnixListener), input: newInputQueue()}
 	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts}
 	return h.run(o, func() int {
 		cmd.Wait()
@@ -170,6 +167,8 @@ func Run(o Options) error {
 func (h *holder) run(o Options, wait func() int) error {
 	drained := make(chan struct{})
 	go h.pump(drained)
+	go h.writeInput()
+	defer h.input.close()
 	go h.accept(h.ln)
 
 	code := wait()
@@ -290,7 +289,7 @@ func (h *holder) attach(nc net.Conn, seq uint64) {
 	if beforeAttach != nil {
 		beforeAttach(seq)
 	}
-	c := &client{conn: nc, input: make(chan []byte, inputQueue)}
+	c := &client{conn: nc}
 	h.mu.Lock()
 	if h.exited || seq < h.newest {
 		h.mu.Unlock()
@@ -334,16 +333,18 @@ func (h *holder) drop(c *client) {
 	c.conn.Close()
 }
 
+// writeInput gives the program what's sent to it.
+func (h *holder) writeInput() {
+	for p := h.input.next(); p != nil; p = h.input.next() {
+		h.ptmx.Write(p)
+		h.input.done(p)
+	}
+}
+
 // serve handles what one server sends; unknown frame types are ignored.
 // Input goes through a queue so a program that stops reading can't hold up
 // Close, Resize or InfoRequest.
 func (h *holder) serve(c *client) {
-	go func() {
-		for p := range c.input {
-			h.ptmx.Write(p)
-		}
-	}()
-	defer close(c.input)
 	defer h.drop(c)
 	for {
 		t, p, err := ReadFrame(c.conn)
@@ -352,10 +353,13 @@ func (h *holder) serve(c *client) {
 		}
 		switch t {
 		case Input:
-			select {
-			case c.input <- p:
-			default:
-				log.Printf("holder: the program is not reading input, dropped %d bytes", len(p))
+			if len(p) > 0 && h.input.add(p) {
+				log.Printf("holder: the program is not reading input, and what's typed is now dropped")
+				go func() {
+					if c.send(InputLost, nil) != nil {
+						h.drop(c)
+					}
+				}()
 			}
 		case Resize:
 			var sz struct {

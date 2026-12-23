@@ -55,9 +55,10 @@ const (
 	// sent when its EventAdded wasn't handled yet, but a window may have been
 	// given the panel by then.
 	EventPanelGone = "panel gone"
-	EventChanged   = "changed" // name, folder, order, busy or program (after a restore)
-	EventOutput    = "output"  // the screen changed
-	EventClosing   = "closing" // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
+	EventChanged   = "changed"    // name, folder, order, busy or program (after a restore)
+	EventOutput    = "output"     // the screen changed
+	EventInputLost = "input lost" // something typed in it was dropped
+	EventClosing   = "closing"    // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
 )
 
 // Event says something happened to a tab.
@@ -1428,6 +1429,8 @@ func (ts *Tabs) watch(e *entry) {
 			ts.outputAt(e, time.Now())
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
+		case <-tm.InputLost():
+			ts.events.push(Event{EventInputLost, id})
 		case code := <-tm.Exited():
 			if next, ok := ts.restartAfterExit(id); ok {
 				tm = next // a reload ended the program to start it again

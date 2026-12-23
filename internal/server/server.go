@@ -949,6 +949,10 @@ func (s *Server) handle(e Event) {
 		}
 		return
 	}
+	if e.Kind == EventInputLost {
+		s.typedLost(e.Tab)
+		return
+	}
 	if e.Kind == EventClosing {
 		s.resendTabs()
 		return
@@ -1476,6 +1480,26 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 	default:
 		log.Printf("server: tab %s isn't taking input, so %s was dropped", id, what)
 		return false
+	}
+}
+
+// typedLost tells A, in every window's bottom bar, that something they typed in
+// tab id was dropped, its program having stopped reading.
+func (s *Server) typedLost(id string) {
+	tab := s.tabs.Get(id)
+	if tab == nil {
+		return
+	}
+	select {
+	case <-s.done:
+		return
+	default:
+	}
+	log.Printf("server: tab %s isn't reading, and something typed in it was lost", id)
+	msg := protocol.Message{Type: protocol.TypeInfo, Tab: id,
+		Text: claude.OneLine(tab.Record.Name) + " has stopped reading, so what you typed there last was lost."}
+	for _, w := range s.windows() {
+		w.send(msg)
 	}
 }
 
