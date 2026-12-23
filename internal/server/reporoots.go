@@ -12,6 +12,9 @@ const (
 	// repoLookups is how many lookups run at once. After a restart every tab
 	// wants one, and enough at once make each other run out of time.
 	repoLookups = 4
+	// repoLimit is how long a lookup has its place among those. repos.Root
+	// stops git sooner, but git stuck on a dead disk can't be stopped.
+	repoLimit = 10 * time.Second
 )
 
 // repoRoots finds the repo root of folders, asking git once for each. Every
@@ -21,6 +24,7 @@ type repoRoots struct {
 	find  func(dir string) (root string, answered bool) // repos.Root, which runs git
 	now   func() time.Time
 	slots chan struct{} // one held by each lookup running
+	limit time.Duration // repoLimit, or a test's
 
 	mu sync.Mutex
 	by map[string]*repoRoot
@@ -36,7 +40,7 @@ type repoRoot struct {
 }
 
 func newRepoRoots(find func(string) (string, bool)) *repoRoots {
-	return &repoRoots{find: find, now: time.Now, slots: make(chan struct{}, repoLookups), by: map[string]*repoRoot{}}
+	return &repoRoots{find: find, now: time.Now, slots: make(chan struct{}, repoLookups), limit: repoLimit, by: map[string]*repoRoot{}}
 }
 
 // of is dir's repo root, "" outside git. answered is false when git couldn't
@@ -64,7 +68,7 @@ func (r *repoRoots) of(dir string) (root string, answered bool) {
 	r.mu.Unlock()
 
 	r.slots <- struct{}{}
-	root, answered = r.find(dir)
+	root, answered = r.findInTime(dir)
 	<-r.slots
 
 	r.mu.Lock()
@@ -78,6 +82,27 @@ func (r *repoRoots) of(dir string) (root string, answered bool) {
 	close(f.looking)
 	f.looking = nil
 	return f.root, answered
+}
+
+// findInTime is find, or no answer once the limit is up.
+func (r *repoRoots) findInTime(dir string) (root string, answered bool) {
+	type found struct {
+		root     string
+		answered bool
+	}
+	got := make(chan found, 1)
+	go func() {
+		root, answered := r.find(dir)
+		got <- found{root, answered}
+	}()
+	late := time.NewTimer(r.limit)
+	defer late.Stop()
+	select {
+	case f := <-got:
+		return f.root, f.answered
+	case <-late.C:
+		return "", false
+	}
 }
 
 // atOnce is of for a caller that asks once and has something waiting: when dir

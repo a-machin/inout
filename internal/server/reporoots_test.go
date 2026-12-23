@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/store"
 )
 
 // A folder git can't answer for is left longer each time, whatever number of
@@ -171,5 +173,67 @@ func TestALookupMadeOnceAsksAFolderBeingLeftAlone(t *testing.T) {
 	}
 	if root, ok := r.atOnce("/slow"); root != "/repo" || !ok {
 		t.Errorf("got %q, %v; want git's answer now", root, ok)
+	}
+}
+
+// Going to a folder git can't answer for and back leaves a tab in the repo it
+// was in.
+func TestTabBackFromAFolderGitCannotSayHasItsRepo(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	repo, other := repoIn(t, "shop"), resolved(t)
+	ts.rootOf = func(dir string) (string, bool) { return repo, dir != other }
+	tab, err := ts.New("command", repo, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	eventually(t, 5*time.Second, "its repo", func() bool { return ts.Get(id).Colour != "" })
+	ts.resolveRepo(id, other)
+	eventually(t, 10*time.Second, "its repo again", func() bool { return ts.Get(id).Record.Repo == repo })
+}
+
+// Lookups that never end don't keep every other folder from being looked up.
+func TestLookupsThatNeverEndGiveUpTheirPlaces(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	r := newRepoRoots(func(dir string) (string, bool) {
+		if dir != "/well" {
+			<-release
+		}
+		return dir, true
+	})
+	r.limit = 20 * time.Millisecond
+	var stuck sync.WaitGroup
+	for i := range repoLookups {
+		stuck.Go(func() {
+			if _, answered := r.of(fmt.Sprint("/stuck", i)); answered {
+				t.Error("a lookup that never ended was taken as an answer")
+			}
+		})
+	}
+	got := make(chan string, 1)
+	go func() { stuck.Wait(); root, _ := r.of("/well"); got <- root }()
+	select {
+	case root := <-got:
+		if root != "/well" {
+			t.Errorf("got %q", root)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("it waited for the ones that never end")
+	}
+}
+
+// Notes opened after git first ran out of time go in the repo, not the
+// folder the tab was put down as being in meanwhile.
+func TestNotesAskGitAgainForAFolderItCouldNotSay(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	ts.rootOf = func(string) (string, bool) { return "/shop", true }
+	if got := ts.repoForNotes(store.TabRecord{Cwd: "/shop/tree", Repo: "/shop/tree"}); got != "/shop" {
+		t.Errorf("notes would go in %q, want /shop", got)
+	}
+	if got := ts.repoForNotes(store.TabRecord{Cwd: "/other", Repo: "/known"}); got != "/known" {
+		t.Errorf("notes would go in %q, want the repo already known", got)
 	}
 }

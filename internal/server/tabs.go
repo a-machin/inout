@@ -1493,6 +1493,7 @@ func (ts *Tabs) watch(e *entry) {
 				ts.refreshInfo(id, tm)
 			} else {
 				go ts.refreshFacts(id, false)
+				go ts.refreshRepo(id) // git may be due to be asked again
 			}
 		}
 	}
@@ -1754,8 +1755,9 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 	e.repoFor = cwd
 	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour || e.tab.RepoGit != (root != "") || e.tab.NotGit != notGit
 	e.tab.Record.Repo, e.tab.Colour, e.tab.RepoGit, e.tab.NotGit = repo, colour, root != "", notGit
+	e.repoCwd = "" // asked again once roots will, or back in the last folder
 	if answered {
-		e.repoCwd = cwd // otherwise it is asked again once roots will
+		e.repoCwd = cwd
 	}
 	ts.mu.Unlock()
 	if picked {
