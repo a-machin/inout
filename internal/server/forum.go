@@ -137,7 +137,7 @@ func (s *Server) wake(project string, p work.Post) {
 
 // wakeWaiting wakes tab, once A has stopped looking at it or its Claude
 // has stopped, for the oldest post naming it that it hasn't been given: a
-// post that waited because a window showed the tab, or because it was
+// post that waited because a window held the tab, or because it was
 // working and its turn ended before a hook gave it the post. The rest
 // reach it through the hook once it starts.
 func (s *Server) wakeWaiting(tab string) {
@@ -185,7 +185,7 @@ func (s *Server) wakeWaiting(tab string) {
 // lock held.
 func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) bool {
 	facts := s.wakeFactsOf(r.ID)
-	facts.Shown = s.shownInWindow(r.ID)
+	facts.Held = s.heldByWindow(r.ID)
 	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
 	if facts.Sleeping || r.Waking || mayWake(r, p, r.ProjectID, facts) != nil {
 		return false
@@ -203,11 +203,14 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 
 // typeWake types the prompt for p into r, claimed by claimWake, and says
 // so in the forum. It looks again just before typing, on the tab's input
-// goroutine: if a window has started showing the tab, A has started typing
+// goroutine: if a window has come to hold the tab, A has started typing
 // in it, or its Claude is no longer done (something else started it) or
 // doesn't have the terminal (Ctrl+Z gave it to the shell),
 // nothing is typed and the claim is let go, so the post waits for the
-// hook, and a card that waited because of the claim is sent.
+// hook, and a card that waited because of the claim is sent. A window that
+// held the tab may have let go of it while the claim still stood, so that is
+// looked at again; no other reason is, or a suspended Claude would be tried
+// for ever.
 func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	text := wakeText(p)
 	release := func() {
@@ -219,8 +222,13 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
-		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
+		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
 			release()
+			return
+		}
+		if s.heldByWindow(r.ID) {
+			release()
+			s.letGo([]string{r.ID})
 			return
 		}
 		in.withTerm(s, func(tm *term.Term) {
@@ -346,24 +354,32 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 // stopped gives tab, whose Claude has finished its turn, what waited for
 // that: for a project's main agent the card that has waited longest, whether
 // or not a window shows it, as A asked for it to go. With no card typed, and
-// no window showing the tab, it is woken for a post that came while it
+// no window holding the tab, it is woken for a post that came while it
 // worked and that no hook gave it.
 func (s *Server) stopped(tab string) {
 	s.sendHeld(tab)
-	if !s.shownInWindow(tab) {
+	if !s.heldByWindow(tab) {
 		s.wakeWaiting(tab)
 	}
 }
 
 // stoppedShowing is told the tabs a window has stopped showing, base being
-// the one under them. Each that no window shows now (a float's owner
-// included) is woken for a post that waited for it, away from the caller's
-// goroutine.
+// the one under them, and lets go of them.
 func (s *Server) stoppedShowing(ids []string, base string) {
 	if len(ids) == 0 {
 		return
 	}
 	s.harnessLeft(ids, base)
+	s.letGo(ids)
+}
+
+// letGo is told the tabs a window has let go of (see heldByWindow). Each that
+// no window holds now (a float's owner included) is woken for a post that
+// waited for it, away from the caller's goroutine.
+func (s *Server) letGo(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
 	go func() {
 		seen := map[string]bool{}
 		for _, id := range ids {
@@ -372,7 +388,7 @@ func (s *Server) stoppedShowing(ids []string, base string) {
 					continue
 				}
 				seen[tab] = true
-				if !s.shownInWindow(tab) {
+				if !s.heldByWindow(tab) {
 					s.wakeWaiting(tab)
 				}
 			}
@@ -572,9 +588,22 @@ func splitSession(key string) (string, int, bool) {
 // tabs (Covered) shows none of them, and one with a float over the page only
 // the float's (Hidden).
 func (s *Server) shownInWindow(id string) bool {
+	return s.inAWindow(id, (*client).inViewLocked)
+}
+
+// heldByWindow is whether a window keeps tab id from being typed into by a
+// wake: it shows the tab as shownInWindow means it, and not just as a pane
+// without the keys, where A sees it but isn't about to type.
+func (s *Server) heldByWindow(id string) bool {
+	return s.inAWindow(id, (*client).heldLocked)
+}
+
+// inAWindow is whether tab id is one of a window's tabs, as tabs gives them
+// with the window's mu held, or under one that is a float.
+func (s *Server) inAWindow(id string, tabs func(*client) []string) bool {
 	for _, c := range s.windows() {
 		c.mu.Lock()
-		shown := c.inViewLocked()
+		shown := tabs(c)
 		if c.dropping != "" {
 			shown = append(shown, c.dropping)
 		}

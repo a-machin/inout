@@ -125,14 +125,14 @@ var (
 	errWaitsOnA     = errors.New("is waiting on A")
 	errNotStopped   = errors.New("hasn't stopped")
 	errStarting     = errors.New("was just woken and hasn't started yet")
-	errShown        = errors.New("is showing in a window")
+	errHeld         = errors.New("is in use in a window")
 	errDraft        = errors.New("has something A typed and didn't send")
 	errWokenAlready = errors.New("was already woken for this post")
 )
 
 // wakeFacts is what mayWake needs to know about a tab beyond its record.
 type wakeFacts struct {
-	Shown    bool // a window shows the tab, or a float over it
+	Held     bool // a window holds it from being typed into (see heldByWindow)
 	Draft    bool // A has typed into it since its last Enter or prompt
 	Starting bool // it was woken or sent a card and its Claude hasn't started on it
 	Woken    bool // it was already woken for (or given) this post
@@ -165,7 +165,7 @@ func (c clearedAt) settling() bool { return time.Now().Before(c.settled) }
 // names target is the caller's to work out (work.Names); the rest of the
 // rule lives here (d39): only a Claude tab in the post's project, only when
 // its Claude is done and not already on its way to starting from an
-// earlier wake, never while a window shows it or while it holds something
+// earlier wake, never while a window holds it (see heldByWindow) or while it holds something
 // A typed and didn't send (so A's words are never typed into or sent),
 // never its own post, and at most once per post. A session the rule turns
 // away gets the post through the hook instead.
@@ -185,8 +185,8 @@ func mayWake(target store.TabRecord, post work.Post, project string, f wakeFacts
 		return errNotStopped
 	case f.Starting:
 		return errStarting
-	case f.Shown:
-		return errShown
+	case f.Held:
+		return errHeld
 	case f.Draft:
 		return errDraft
 	case f.Woken:

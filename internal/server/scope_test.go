@@ -106,7 +106,7 @@ func TestMayWake(t *testing.T) {
 		{"done, named, same project, not shown, not woken", session(claude.Done), "ab-616", wakeFacts{}, nil},
 		{"needs you", session(claude.NeedsYou), "ab-616", wakeFacts{}, errWaitsOnA},
 		{"working", session(claude.Working), "ab-616", wakeFacts{}, errNotStopped},
-		{"shown in a window", session(claude.Done), "ab-616", wakeFacts{Shown: true}, errShown},
+		{"held by a window", session(claude.Done), "ab-616", wakeFacts{Held: true}, errHeld},
 		{"something A typed and didn't send", session(claude.Done), "ab-616", wakeFacts{Draft: true}, errDraft},
 		{"woken and not started yet", session(claude.Done), "ab-616", wakeFacts{Starting: true}, errStarting},
 		{"already woken for this post", session(claude.Done), "ab-616", wakeFacts{Woken: true}, errWokenAlready},
