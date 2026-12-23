@@ -19,6 +19,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -597,6 +598,9 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 		name, after := strings.CutPrefix(key, "prefix ")
 		switch {
 		case after:
+			if name == "esc" {
+				return "what lets go of the prefix"
+			}
 			if a, ok := km.AfterPrefix(name); ok {
 				return holderOf(a)
 			}
@@ -620,21 +624,22 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 // to save, by command id. cat holds the plugins installed already.
 func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.Catalogue) (map[string]string, error) {
 	_, holder := keyHolders(s, cat)
-	// setKey is the direct key A's settings give command, and whether they
-	// give it one. A "bar" key there does nothing.
-	setKey := func(command string) (string, bool) {
+	// setKey is the keys A's settings give command. A "bar" key there does
+	// nothing.
+	setKey := func(command string) keyname.Own {
 		k, set := s.Keys[command]
-		if keys.BarKey(k) {
-			return "", false
+		if !set || keys.BarKey(k) {
+			return keyname.Own{}
 		}
-		return k, set
+		own, _ := keyname.ParseOwn(k) // the settings were read, so it's good
+		return own
 	}
 
 	type clash struct{ key, command, held string }
 	var clashes []clash
 	for _, k := range m.Keys {
 		_, after := strings.CutPrefix(k.Key, "prefix ")
-		if _, rebound := setKey(k.Command); rebound && !after {
+		if own := setKey(k.Command); after && own.HasAfter || !after && own.HasDirect {
 			continue // A has already set this command's key
 		}
 		if held := holder(k.Key); held != "" {
@@ -652,18 +657,22 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 			claimed[k.Key] = k.Command
 		}
 	}
-	// keeps is a direct key the command still has: one of its own that
+	// keeps is a key the command still has: a direct one of its own that
 	// isn't taken, one A's settings give it, or one just typed.
 	answers := map[string]string{}
 	keeps := func(command string) string {
 		if k := answers[command]; k != "" {
 			return k
 		}
-		if k, set := setKey(command); set {
+		own := setKey(command)
+		if after := "prefix " + own.After; own.HasAfter && holder(after) == "" {
+			return after
+		}
+		if own.HasDirect {
 			// The settings replace the manifest's direct keys, with none
 			// when "": then the manifest's keys are never bound.
-			if k != "" && holder(k) == "" {
-				return k
+			if own.Direct != "" && holder(own.Direct) == "" {
+				return own.Direct
 			}
 			return ""
 		}
@@ -685,10 +694,9 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 			c.say("It has no key for that.")
 			continue
 		}
-		_, after := strings.CutPrefix(cl.key, "prefix ")
 		prompt := "Another key for it, or Enter for none: "
-		if after {
-			prompt = "Another key for it (only a direct key, such as ctrl+shift+y, can be given), or Enter for none: "
+		if strings.HasPrefix(cl.key, "prefix ") {
+			prompt = "Another key for it, such as prefix U or ctrl+shift+y, or Enter for none: "
 		}
 		for {
 			fmt.Fprint(c.out, prompt)
@@ -700,12 +708,14 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 				}
 				break // none: the taken key is already left out, so nothing to write
 			}
-			if !keys.ValidName(answer) {
-				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f).", answer)
+			own, err := keyname.ParseOwn(answer)
+			if err != nil || own.HasDirect && own.HasAfter {
+				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, prefix U).", answer)
 				continue
 			}
-			answer = keys.CanonKey(answer)
-			if err := plugin.CheckDirectKey(answer); err != nil {
+			if answer = own.Direct; own.HasAfter {
+				answer = "prefix " + own.After
+			} else if err := plugin.CheckDirectKey(answer); err != nil {
 				c.say("%v.", err)
 				continue
 			}

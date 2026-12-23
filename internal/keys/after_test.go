@@ -93,7 +93,7 @@ func TestRefusedKeysAfterThePrefix(t *testing.T) {
 		"esc":            {map[string]string{"forum": "prefix esc"}, Forum, "it lets go of the prefix"},
 		"two of them":    {map[string]string{"board": "prefix M", "forum": "prefix M"}, Forum, "forum can't have prefix M: board has it"},
 		"the last way":   {map[string]string{"palette": "ctrl+n prefix K", "zoom": "ctrl+n prefix K", "forum": "prefix :", "board": "prefix /", "help": "super+k"}, Zoom, "zoom can't have"},
-		"palette's last": {map[string]string{"palette": "", "forum": "prefix :", "board": "prefix /"}, Forum, "forum can't have prefix :: the palette has no other key"},
+		"palette's last": {map[string]string{"palette": "", "forum": "prefix :", "board": "prefix /"}, Forum, "forum can't have prefix :: the palette always keeps it"},
 	} {
 		km, problems := Resolve(own(tc.own)), OwnProblems(own(tc.own))
 		found := slices.ContainsFunc(problems, func(p OwnProblem) bool {
@@ -105,8 +105,8 @@ func TestRefusedKeysAfterThePrefix(t *testing.T) {
 		if km.PrefixKeyFor(tc.of) == "" {
 			t.Errorf("%s: %s lost the key it had", name, tc.of)
 		}
-		if km.KeyFor(Palette) == "" {
-			t.Errorf("%s: the palette has no key", name)
+		if km.PrefixKeyFor(Palette) == "" {
+			t.Errorf("%s: the palette has no key after the prefix", name)
 		}
 		if a, _ := km.AfterPrefix("ctrl+b"); a != SendToTab {
 			t.Errorf("%s: the prefix twice is %q", name, a)
@@ -192,5 +192,57 @@ func TestAPluginsOwnKeyThatIsTakenIsSaid(t *testing.T) {
 	got = OwnProblems(own(map[string]string{"tally.show": "prefix U", "tally.hide": "prefix U"}))
 	if len(got) != 1 || got[0].Name != "tally.show" {
 		t.Errorf("problems %+v", got)
+	}
+}
+
+// Whatever the settings and the plugins take, the palette can be opened.
+func TestThePaletteAlwaysKeepsAKey(t *testing.T) {
+	pk := []PluginKey{{Key: "prefix T", Command: "tally.show", Label: "Show"}}
+	for _, keys := range []map[string]string{
+		{"new-tab": "ctrl+alt+p", "forum": "prefix :", "board": "prefix /", "tally.show": "cmd+k"},
+		{"palette": "cmd+k", "forum": "prefix :", "board": "prefix /"},
+		{"palette": "ctrl+b", "forum": "prefix /", "tally.show": "prefix :"},
+		{"palette": "ctrl+b prefix P", "forum": "prefix P"},
+	} {
+		km := Resolve(own(keys)).WithPlugins(pk)
+		k, _ := strings.CutPrefix(km.PrefixKeyFor(Palette), "ctrl+b ")
+		if a, _ := km.AfterPrefix(k); a != Palette {
+			t.Errorf("%v: prefix %s is %q", keys, k, a)
+		}
+		if km.DirectKey(Palette) == "ctrl+b" {
+			t.Errorf("%v: the palette is shown with the prefix as its key", keys)
+		}
+	}
+}
+
+// A key a plugin's command can't have is said, and it keeps its manifest's.
+func TestAPluginsRefusedKeyLeavesItsOwn(t *testing.T) {
+	pk := []PluginKey{{Key: "prefix I", Command: "improvements.show", Label: "Improvements"}, {Key: "prefix T", Command: "tally.show", Label: "Show"}}
+	for _, k := range []string{"f", "esc", "ctrl+t", ":", "I", "ctrl+b"} {
+		s := own(map[string]string{"tally.show": "prefix " + k})
+		km := Resolve(s).WithPlugins(pk)
+		if a, _ := km.AfterPrefix("T"); a != "tally.show" {
+			t.Errorf("prefix %s: T is %q", k, a)
+		}
+		if a, _ := km.AfterPrefix(k); a == "tally.show" {
+			t.Errorf("prefix %s was given to it", k)
+		}
+		if len(km.PluginProblems) != 1 || !strings.Contains(km.PluginProblems[0].Text, "tally.show can't have prefix "+k+": ") {
+			t.Errorf("prefix %s: problems %+v", k, km.PluginProblems)
+		}
+		if got := OwnProblems(s); k != "I" && len(got) != 1 {
+			t.Errorf("prefix %s: without the plugins, %+v", k, got)
+		}
+	}
+}
+
+func TestCommandKey(t *testing.T) {
+	for given, want := range map[string]string{"": "ctrl+b I", "prefix E": "ctrl+b E", "ctrl+n": "ctrl+b I", "prefix ctrl+t": "ctrl+b I", "prefix f": "ctrl+b I"} {
+		if got := CommandKey(own(map[string]string{"improvements.show": given}), "improvements.show", "I"); got != want {
+			t.Errorf("%q: %q, want %q", given, got, want)
+		}
+	}
+	if got := CommandKey(own(map[string]string{"forum": "prefix I"}), "improvements.show", "I"); got != "" {
+		t.Errorf("with forum on I: %q", got)
 	}
 }

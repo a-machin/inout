@@ -381,7 +381,10 @@ func (m *Model) columnBoxes(layers []*lipgloss.Layer, r Rect, col column, w int)
 func (m *Model) footRow(w int) string {
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	help := " " + keyStyle.Render(shortKey(m.keymap.KeyFor(keys.Help))) + " " + muted.Render("help")
+	help := ""
+	if k := m.keymap.KeyFor(keys.Help); k != "" {
+		help = " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("help")
+	}
 	used, label := ansi.StringWidth(help), ansi.StringWidth(appLabel)
 	if used+2+label+1 > w {
 		return fit(help, w)

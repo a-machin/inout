@@ -34,7 +34,7 @@ func (m *Model) barHints() []Hint {
 		return hs
 	}
 	t, ok := m.toastTab(m.reviewFrom)
-	if !ok {
+	if !ok || m.rowKey(keys.Return) == "" {
 		return hs
 	}
 	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 24, "…"), Action: keys.Return, Spare: true}
@@ -184,6 +184,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return fieldHints("ok"), true
 	case modeSettings:
 		return m.settingsHints(), true
+	case modeThemes:
+		return m.themesHints(), true
 	}
 	return nil, false
 }
@@ -478,6 +480,8 @@ func (m *Model) openField() *Input {
 		return m.plugInput.input
 	case m.mode == modeSettings:
 		return m.settingsPage.input
+	case m.mode == modeThemes:
+		return m.themesField()
 	case m.mode != modeTab:
 		return nil
 	case m.paletteUp():

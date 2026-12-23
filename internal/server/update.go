@@ -85,7 +85,8 @@ func binaryProtocol(bin string) (int, error) {
 }
 
 // runUpdater checks for a release a while after the server starts and then
-// every so often, unless autoUpdate is off, until the server stops or swaps itself for a new build.
+// every so often, unless autoUpdate is off, until the server stops or swaps
+// itself for a new build.
 // updaterDone is closed when it returns, so Run can wait for an update
 // that was stopped part-way to have killed its build.
 func (s *Server) runUpdater() {
@@ -200,10 +201,12 @@ func (s *Server) swapWhenIdle(tag string) bool {
 	same := err == nil && p == protocol.Version
 	told := false
 	for {
-		if same && s.idle() {
+		// Turned off since it was installed, it waits to be turned on again.
+		on := s.tabs.cfg().AutoUpdate
+		if on && same && s.idle() {
 			break
 		}
-		if !same {
+		if on && !same {
 			if len(s.windows()) == 0 {
 				break
 			}

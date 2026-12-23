@@ -1,11 +1,13 @@
 package server
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/update"
 )
 
 // archiveAfterHours is how long a finished project stays quiet before it
@@ -50,4 +52,25 @@ func TestAutoUpdateOff(t *testing.T) {
 	set.AutoUpdate = true
 	srv.tabs.setSettings(set)
 	eventually(t, 3*time.Second, "a look for a release", func() bool { return calls.Load() > 0 })
+}
+
+// Turned off after a release was installed, InOut doesn't swap to it until
+// it's turned on again.
+func TestAutoUpdateOffHoldsTheSwap(t *testing.T) {
+	var calls atomic.Int32
+	srv, _ := updServer(t, installs("v0.2.0", &calls))
+	run := srv.upd.run
+	srv.upd.run = func(ctx context.Context, o update.Options) (update.Result, error) {
+		set := srv.tabs.cfg()
+		set.AutoUpdate = false
+		srv.tabs.setSettings(set)
+		return run(ctx, o)
+	}
+	go srv.runUpdater()
+	eventually(t, 3*time.Second, "the update to run", func() bool { return calls.Load() == 1 })
+	staysUp(t, srv, "autoUpdate is off")
+	set := srv.tabs.cfg()
+	set.AutoUpdate = true
+	srv.tabs.setSettings(set)
+	eventually(t, 3*time.Second, "the swap", func() bool { return stoppedHow(srv) == stopUpdate })
 }

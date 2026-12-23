@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/timetext"
 	"github.com/AaronMachin/inout/internal/wheelstep"
 )
@@ -67,6 +68,11 @@ func TestAChangedPrefixKeyShowsEverywhere(t *testing.T) {
 	h.press("ctrl+b", "h")
 	if !h.m.helpUp() {
 		t.Error("prefix h didn't open help")
+	}
+	s.Keys["board"] = "prefix D"
+	h.m.applySettings(s)
+	if page := strings.Join(h.m.helpLines().lines, "\n"); !strings.Contains(ansi.Strip(page), "ctrl+b D") {
+		t.Error("help left open has the old keys")
 	}
 	h.press("ctrl+b", "h")
 	if h.m.helpUp() {
@@ -183,5 +189,34 @@ func TestCol2FoldsAreKept(t *testing.T) {
 	again.m.shell.list.fold(again.m, "sessions")
 	if st := loadAppState(state); len(st.Col2Folded) != 0 {
 		t.Errorf("app.json still folds %v", st.Col2Folded)
+	}
+}
+
+// With no key for help the hints leave it out, rather than show it blank.
+func TestHintsLeaveOutWhatHasNoKey(t *testing.T) {
+	putBack(t)
+	h := start(t, testSettings(t), 200, 40, lookTabs)
+	s := h.m.set
+	s.Keys = map[string]string{"help": "", "zoom": "prefix ?"}
+	h.m.applySettings(s)
+	for _, x := range h.m.terminalHints() {
+		if x.Key == "" {
+			t.Errorf("a blank key for %q", x.Label)
+		}
+	}
+	if got := ansi.Strip(h.m.footRow(40)); strings.Contains(got, "help") {
+		t.Errorf("column 1's foot is %q", got)
+	}
+}
+
+// Two plugins after one key is said in the window.
+func TestAPluginsKeyAnotherPluginHasIsSaid(t *testing.T) {
+	putBack(t)
+	s := testSettings(t)
+	s.Keys = map[string]string{"notes.line": "prefix I"}
+	h := start(t, s, 200, 40, lookTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
+	if !strings.Contains(h.m.notice, "notes.line can't have prefix I: improvements.show has it") {
+		t.Errorf("the notice is %q", h.m.notice)
 	}
 }

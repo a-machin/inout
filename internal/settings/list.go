@@ -85,7 +85,7 @@ func words(ws ...string) func() []Choice {
 // list is every setting, in the page's order.
 var list = []Setting{
 	{Name: "theme", Group: "Look", Label: "Theme", Kind: Pick, Applies: Now, // which themes there are is for package theme to say
-		About: "The window's colours. Your own go in the themes folder beside settings.json. The forum, board and notes take them as they next start.",
+		About: "The window's colours. Enter lists themes to pick, change or paste. The forum, board and notes take one as they next start.",
 		field: func(s *Settings) any { return &s.Theme }},
 	{Name: "layout", Group: "Look", Label: "Layout", Kind: Pick, Choices: words("full", "compact"), Applies: Now,
 		About: "Compact keeps the projects column to its narrow strip.",

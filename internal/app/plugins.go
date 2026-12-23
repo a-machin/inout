@@ -39,10 +39,6 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 		m.plugins = *info
 	}
 	m.settingsRowsChanged(selected)
-	m.saySettingsProblems()
-	if m.settingsPage != nil {
-		m.pageWrong()
-	}
 	pk := []keys.PluginKey{}
 	for _, k := range m.plugins.Keys {
 		c, ok := m.pluginCommand(k.Command)
@@ -55,6 +51,10 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
 	m.rebuildKeymap()
+	m.saySettingsProblems()
+	if m.settingsPage != nil {
+		m.pageWrong()
+	}
 	m.pluginListsChanged()
 	m.pluginTabsGone(shown)
 }

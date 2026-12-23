@@ -42,22 +42,25 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 				out = append(out, OwnProblem{name, text})
 				continue
 			}
-			for _, key := range []string{given.Direct, "prefix " + given.After} {
-				k, after := strings.CutPrefix(key, "prefix ")
-				holder, held := km.direct[k], false
-				if after {
-					holder, held = km.after[k]
-				} else if _, held = km.direct[k]; km.added[k] == holder {
-					held = false // the settings may give it to a command
-				}
-				switch other, twice := plugins[key]; {
-				case k == "":
+			if k := given.Direct; k != "" {
+				holder, held := km.direct[k]
+				switch {
 				case k == km.prefix:
-					refuse(name, key, "it's the prefix")
-				case held:
-					refuse(name, key, string(holder)+" has it")
-				case twice:
-					refuse(name, key, other+" has it too")
+					refuse(name, k, "it's the prefix")
+				case held && km.added[k] != holder: // an added one the settings may give to a command
+					refuse(name, k, string(holder)+" has it")
+				case plugins[k] != "":
+					refuse(name, k, plugins[k]+" has it too")
+				default:
+					plugins[k] = name
+				}
+			}
+			if key := "prefix " + given.After; given.HasAfter {
+				switch why := km.noAfter(given.After); {
+				case why != "":
+					refuse(name, key, why)
+				case plugins[key] != "":
+					refuse(name, key, plugins[key]+" has it too")
 				default:
 					plugins[key] = name
 				}
@@ -77,15 +80,15 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 }
 
 // CommandKey is the key after the prefix that runs a plugin's command id, as
-// the palette writes it ("ctrl+b I"), for a notice that names it: usual, its
-// manifest's, unless s gives it another. It's "" when something else has it.
+// the palette writes it ("ctrl+b I"), for a notice that names it: the one s
+// gives it, or usual, its manifest's. It's "" when it can have neither.
 func CommandKey(s settings.Settings, id, usual string) string {
-	km, k := Resolve(s), usual
-	if given, ok := km.override(id); ok && given.HasAfter {
-		k = given.After
+	km := Resolve(s)
+	if given, ok := km.override(id); ok && given.HasAfter && km.noAfter(given.After) == "" {
+		return km.prefix + " " + given.After
 	}
-	if _, taken := km.after[k]; taken {
-		return ""
+	if km.noAfter(usual) == "" {
+		return km.prefix + " " + usual
 	}
-	return km.prefix + " " + k
+	return ""
 }

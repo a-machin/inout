@@ -33,6 +33,7 @@ func (m *Model) applySettings(s settings.Settings) {
 	m.nav = keys.NewNav(s.Vim)
 	if m.help != nil {
 		m.help.nav = keys.NewNav(s.Vim)
+		m.help.lines = nil // the keys in it may have changed
 	}
 	if m.pins != nil {
 		m.pins.nav = keys.NewNav(s.Vim)
@@ -45,6 +46,9 @@ func (m *Model) applySettings(s settings.Settings) {
 	}
 	if m.settingsPage != nil {
 		m.settingsPage.nav = keys.NewNav(s.Vim)
+	}
+	if m.themes != nil {
+		m.themes.nav = keys.NewNav(s.Vim)
 	}
 	if m.h > 0 {
 		m.hideFloatIfTooSmall()

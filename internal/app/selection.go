@@ -225,7 +225,7 @@ func (m *Model) sourceOf(id string) string {
 	return ""
 }
 
-// runningCommand is the whole command a tab runs, or "" when nothing runs
+// runningCommand is the command a tab runs, a long one cut, or "" when nothing runs
 // in it (an idle shell) or the server hasn't said.
 func runningCommand(tab protocol.TabInfo) string {
 	if !tab.Running {
@@ -355,3 +355,6 @@ func (m *Model) copyText(text string) error {
 // xclip or xsel on Linux. A variable so tests never write to the clipboard of
 // whoever runs them.
 var systemCopy = func(text string) error { return clipboard.Copy(text) }
+
+// systemPaste is the text on the system clipboard.
+var systemPaste = func() (string, error) { return clipboard.Paste() }

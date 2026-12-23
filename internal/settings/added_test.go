@@ -17,11 +17,11 @@ func TestTheAddedSettingsDefaults(t *testing.T) {
 }
 
 func TestAddedSettingsAreChecked(t *testing.T) {
-	s := load(t, `{"clock": "12h", "wheelstep.Lines()": 5, "column1Width": 50, "column2Width": 60, "archiveAfterHours": 0, "autoUpdate": false}`)
+	s := load(t, `{"clock": "12h", "wheelLines": 5, "column1Width": 50, "column2Width": 60, "archiveAfterHours": 0, "autoUpdate": false}`)
 	if len(s.Problems) != 0 || s.Clock != "12h" || s.WheelLines != 5 || s.Column1Width != 50 || s.Column2Width != 60 || s.ArchiveAfterHours != 0 || s.AutoUpdate {
 		t.Errorf("%+v", s)
 	}
-	s = load(t, `{"clock": "am", "wheelstep.Lines()": 0, "column1Width": 10, "column2Width": 500, "archiveAfterHours": -1}`)
+	s = load(t, `{"clock": "am", "wheelLines": 0, "column1Width": 10, "column2Width": 500, "archiveAfterHours": -1}`)
 	if len(s.Problems) != 5 || s.Clock != "24h" || s.WheelLines != 1 || s.Column1Width != 27 || s.Column2Width != 80 || s.ArchiveAfterHours != 24 {
 		t.Errorf("%+v", s)
 	}
@@ -57,19 +57,19 @@ func TestLive(t *testing.T) {
 		}
 	}
 	at := time.Unix(1_700_000_000, 0)
-	write(`{"wheelstep.Lines()": 7}`, at)
+	write(`{"wheelLines": 7}`, at)
 	if got := now(); got.WheelLines != 7 {
 		t.Errorf("after a change: %d", got.WheelLines)
 	}
-	write(`{"wheelstep.Lines()": 8}`, at) // the same time and size: nothing to see
+	write(`{"wheelLines": 8}`, at) // the same time and size: nothing to see
 	if got := now(); got.WheelLines != 7 {
 		t.Errorf("it was read again: %d", got.WheelLines)
 	}
-	write(`{"wheelstep.Lines()": 8`, at.Add(time.Second)) // half saved
+	write(`{"wheelLines": 8`, at.Add(time.Second)) // half saved
 	if got := now(); got.WheelLines != 7 {
 		t.Errorf("a broken file: %d", got.WheelLines)
 	}
-	write(`{"wheelstep.Lines()": 9}`, at.Add(2*time.Second))
+	write(`{"wheelLines": 9}`, at.Add(2*time.Second))
 	if got := now(); got.WheelLines != 9 {
 		t.Errorf("after another: %d", got.WheelLines)
 	}

@@ -19,7 +19,13 @@ import (
 // arrive, never while drawing.
 func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 	out := slices.Clone(s.Problems)
-	for _, p := range keys.OwnProblems(s) {
+	own := keys.OwnProblems(s)
+	for _, p := range m.keymap.PluginProblems { // what only the plugins here can tell
+		if !slices.ContainsFunc(own, func(o keys.OwnProblem) bool { return o.Name == p.Name }) {
+			own = append(own, p)
+		}
+	}
+	for _, p := range own {
 		out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "keys", p.Name),
 			Key: "keys." + p.Name, Text: p.Text})
 	}

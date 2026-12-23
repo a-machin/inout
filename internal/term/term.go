@@ -26,7 +26,7 @@ import (
 const infoTimeout = time.Second
 
 // infoMaxAge is how long an answer from the holder is reused: a little under
-// the server's 2 s refresh, so each refresh gets a fresh answer.
+// the server's 2 s refresh of a tab in use, so each refresh gets a fresh answer.
 const infoMaxAge = 1800 * time.Millisecond
 
 // infoGiveUp is how long a request goes unanswered before Info asks again.
@@ -44,6 +44,11 @@ type Term struct {
 	mu    sync.Mutex // guards emu and modes
 	emu   *vt.Emulator
 	modes modeState
+
+	// replaying is set while the replay of a program that was already running
+	// is applied. It is only changed with mu held, so a handler that emu.Write
+	// calls can go by it. What the emulator sends meanwhile is dropped.
+	replaying atomic.Bool
 
 	conn *holder.Conn
 
@@ -85,7 +90,14 @@ type holderInfo struct {
 // at cols by rows otherwise: the replay was drawn for the pty's size, and a
 // window that then shows the tab at that size sends the program no resize,
 // so it never redraws.
-func Attach(c *holder.Conn, cols, rows, scrollback int, m store.Modes) *Term {
+//
+// The replay holds the questions the program has asked its terminal (what it
+// is, where the cursor is) as well as what it drew. With justStarted, for a
+// program started a moment ago, nobody has answered them yet, so they are.
+// Otherwise they had their answers when they were asked, and are left alone:
+// an answer now would reach the program as if it had been typed. One asked
+// while nothing was attached goes unanswered too, as it looks the same.
+func Attach(c *holder.Conn, cols, rows, scrollback int, m store.Modes, justStarted bool) *Term {
 	if h := c.Hello(); h.Cols > 0 && h.Rows > 0 {
 		cols, rows = h.Cols, h.Rows
 	}
@@ -102,7 +114,7 @@ func Attach(c *holder.Conn, cols, rows, scrollback int, m store.Modes) *Term {
 	}
 	t := newTerm(cols, rows, scrollback, m, func(p []byte) { c.Send(holder.Input, p) })
 	t.conn = c
-	go t.readFrames(kittyAfterReplay)
+	go t.readFrames(kittyAfterReplay, justStarted)
 	return t
 }
 
@@ -130,12 +142,12 @@ func newTerm(cols, rows, scrollback int, m store.Modes, send func([]byte)) *Term
 
 // pumpInput forwards what the emulator writes to its input pipe. It runs
 // without the lock, so handlers that reply while emu.Write holds it can't
-// deadlock.
+// deadlock. What comes out during a replay is dropped (see applySaved).
 func (t *Term) pumpInput(send func([]byte)) {
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := t.emu.Read(buf)
-		if n > 0 {
+		if n > 0 && !t.replaying.Load() {
 			send(append([]byte(nil), buf[:n]...))
 		}
 		if err != nil {
@@ -146,19 +158,28 @@ func (t *Term) pumpInput(send func([]byte)) {
 
 // readFrames applies what the holder sends. kittyAfterReplay, when not nil,
 // replaces the kitty stack once the replay (the first Output) is applied.
-func (t *Term) readFrames(kittyAfterReplay []int) {
+// justStarted is Attach's.
+func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 	defer close(t.done)
 	gotExit := false
 	replayed := false
 	for f := range t.conn.Frames() {
 		switch f.Type {
 		case holder.Output:
-			if replayed || kittyAfterReplay == nil {
+			if replayed {
 				t.output(f.Payload)
-			} else {
-				t.apply(f.Payload, func() { t.modes.restoreKitty(kittyAfterReplay) })
+				break
 			}
 			replayed = true
+			var then func()
+			if kittyAfterReplay != nil {
+				then = func() { t.modes.restoreKitty(kittyAfterReplay) }
+			}
+			if justStarted {
+				t.apply(f.Payload, then)
+			} else {
+				t.applySaved(f.Payload, then)
+			}
 		case holder.Info:
 			t.keepInfo(f.Payload)
 		case holder.ReexecFailed:
@@ -206,11 +227,42 @@ func (t *Term) output(p []byte) { t.apply(p, nil) }
 // after the output is written.
 func (t *Term) apply(p []byte, then func()) {
 	t.mu.Lock()
+	t.write(p, then)
+	t.mu.Unlock()
+	t.signalChanged()
+}
+
+// applySaved is apply for output from before, whose questions aren't to be
+// answered. Keys, pastes, focus and the mouse are sent with the lock held, so
+// none can come out of the emulator while this has it: all that does is
+// answers. The first inputSent keeps what was sent just before from being
+// dropped, and the second keeps the last answer from getting through.
+func (t *Term) applySaved(p []byte, then func()) {
+	t.mu.Lock()
+	t.inputSent()
+	t.replaying.Store(true)
+	t.write(p, then)
+	t.inputSent()
+	t.replaying.Store(false)
+	t.mu.Unlock()
+	t.signalChanged()
+}
+
+// inputSent waits until pumpInput has dealt with everything the emulator has
+// written to its input pipe. A write returns once its bytes are read, which is
+// before pumpInput has done anything with them. An empty one is only taken by
+// the read after that, and sends nothing.
+func (t *Term) inputSent() { t.emu.InputPipe().Write(nil) }
+
+// write is for apply and applySaved, with t.mu held.
+func (t *Term) write(p []byte, then func()) {
 	t.emu.Write(p)
 	if then != nil {
 		then()
 	}
-	t.mu.Unlock()
+}
+
+func (t *Term) signalChanged() {
 	select {
 	case t.changed <- struct{}{}:
 	default:

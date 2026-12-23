@@ -611,11 +611,24 @@ func TestKeyClashAfterThePrefix(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
-	if !strings.Contains(out, "only a direct key") {
-		t.Errorf("the question doesn't say only a direct key can be given:\n%s", out)
+	if !strings.Contains(out, "such as prefix U or ctrl+shift+y") {
+		t.Errorf("the question doesn't say what can be given:\n%s", out)
 	}
 	if exists(paths.Settings()) {
 		t.Error("Enter wrote settings")
+	}
+}
+
+// A key after the prefix can be given instead, unless something has it.
+func TestKeyClashAnsweredWithAPrefixKey(t *testing.T) {
+	pluginEnv(t)
+	dir := keyFiles("tally", "Tally", "prefix t").folder(t)
+	code, out, _ := runPlugin(t, "y\nprefix f\nprefix esc\nprefix U\n", "install", dir)
+	if code != 0 || strings.Count(out, "is already") != 2 {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	if a, _ := appKeymap(t).AfterPrefix("U"); a != "tally.show" {
+		t.Errorf("prefix U is %q", a)
 	}
 }
 

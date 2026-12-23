@@ -19,7 +19,7 @@ One table, `keys`, and no second one. A value is a direct key (`"ctrl+n"`), a ke
 
 - The action's old keys after the prefix stop working, as its old direct keys do. They're free for a plugin or another action.
 - Taking another action's default key is allowed and isn't a mistake. That action has no key after the prefix until it's given one, and stays in the palette.
-- The palette is how everything is reached, so it always keeps a key: when it would have none, prefix `:` stays its own and whoever wanted it is told.
+- The palette is how everything is reached, so prefix `:` is always its own and whoever wants it is told. (First it was kept only when the palette had no other key, but a cmd key the terminal keeps, or a plugin given the last one, still left no way in.)
 - Refused, with a notice, the action keeping the keys it had: the prefix itself, `esc`, and a key two of the person's own entries ask for.
 - The menu, help, hints and notices read the keymap. A menu line for two actions ("next, previous") becomes a line each once one of them has no key.
 

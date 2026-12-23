@@ -4,6 +4,7 @@ package keys
 
 import (
 	"cmp"
+	"fmt"
 	"log"
 	"maps"
 	"slices"
@@ -60,6 +61,7 @@ const (
 	// The window's looks, which the palette changes.
 	ToggleMotion Action = "toggle-motion"
 	ToggleTheme  Action = "toggle-theme"
+	Themes       Action = "themes"
 	ChangeLayout Action = "change-layout"
 	// Notifications opens the list of past toasts and notes from every tab.
 	Notifications Action = "notifications"
@@ -219,6 +221,7 @@ var labels = map[Action]string{
 	SessionDecisions: "Session decisions",
 	ToggleMotion:     "Toggle motion",
 	ToggleTheme:      "Toggle light and dark",
+	Themes:           "Themes",
 	ChangeLayout:     "Change layout",
 	Notifications:    "Notifications",
 	Pins:             "Pins",
@@ -281,7 +284,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, Themes, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -457,6 +460,9 @@ type Keymap struct {
 	// refused why one they gave it won't do.
 	ownAfter map[Action]string
 	refused  map[Action]string
+	// PluginProblems is the keys the settings give plugins' commands that
+	// WithPlugins couldn't, another plugin having one too.
+	PluginProblems []OwnProblem
 	// added is the action of each default key marked added, unless the
 	// settings gave that action a key.
 	added map[string]Action
@@ -564,6 +570,9 @@ func Resolve(s settings.Settings) Keymap {
 			continue
 		}
 		key := given.Direct
+		if key == km.prefix {
+			key = "" // it starts the prefix, wherever it's asked for
+		}
 		km.overridden[a] = true
 		i := km.indexOf(a)
 		if i < 0 {
@@ -586,21 +595,19 @@ func Resolve(s settings.Settings) Keymap {
 			}
 		}
 	}
-	km.resolveAfter(wants, false)
-	if km.KeyFor(Palette) == "" {
-		km.resolveAfter(wants, true)
-	}
+	km.resolveAfter(wants)
 	return km
 }
 
-// paletteKey is the key after the prefix the palette keeps when it would
-// have no other: everything can be reached from there.
+// paletteKey is the key after the prefix that nothing else can have, as
+// everything can be reached from the palette and a direct key can stop working
+// (many terminals keep the cmd keys, and a plugin may be given one).
 const paletteKey = ":"
 
 // resolveAfter works out the keys after the prefix, wants being those the
 // settings give. One that won't do is refused, and its action keeps the
-// keys it had. keep leaves the palette its paletteKey.
-func (km *Keymap) resolveAfter(wants map[Action]string, keep bool) {
+// keys it had.
+func (km *Keymap) resolveAfter(wants map[Action]string) {
 	km.after, km.ownAfter, km.refused = map[string]Action{}, map[Action]string{}, map[Action]string{}
 	by := map[string]Action{}
 	for _, a := range slices.Sorted(maps.Keys(wants)) {
@@ -611,8 +618,8 @@ func (km *Keymap) resolveAfter(wants map[Action]string, keep bool) {
 			km.refused[a] = "it's the prefix"
 		case k == "esc":
 			km.refused[a] = "it lets go of the prefix"
-		case keep && k == paletteKey && a != Palette:
-			km.refused[a] = "the palette has no other key"
+		case k == paletteKey && a != Palette:
+			km.refused[a] = "the palette always keeps it"
 		case taken:
 			km.refused[a] = string(holder) + " has it"
 		default:
@@ -703,6 +710,13 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.order = slices.Clone(km.order)
 	out.plugins = slices.Clone(km.plugins)
 	out.menu = slices.Clone(km.menu)
+	out.PluginProblems = nil
+	refuse := func(p PluginKey, bySettings bool, key, why string) {
+		log.Printf("keys: %s can't have %q: %s", p.Command, key, why)
+		if bySettings {
+			out.PluginProblems = append(out.PluginProblems, OwnProblem{p.Command, fmt.Sprintf("%s can't have %s: %s", p.Command, key, why)})
+		}
+	}
 	used := map[string]bool{}
 	skipped := map[string]bool{}
 	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string, bySettings bool) {
@@ -713,25 +727,25 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		}
 		switch {
 		case direct == out.prefix:
-			log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
+			refuse(p, bySettings, direct, "it's the prefix")
 		case held:
-			log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
+			refuse(p, bySettings, direct, string(holder)+" has it")
 		default:
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
 		}
 	}
-	bindAfter := func(p PluginKey, pc *pluginCommand, k string) {
-		if _, taken := out.after[k]; taken {
-			log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
-		} else if _, passes := out.direct[k]; passes {
-			log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
-		} else {
-			out.after[k] = Action(p.Command)
-			pc.shown = append(pc.shown, out.prefix+" "+k)
-			out.menu = append(out.menu, pluginMenuItem(p, k))
+	keptAfter := map[Action]bool{} // the commands whose key after the prefix is the settings'
+	bindAfter := func(p PluginKey, pc *pluginCommand, k string, bySettings bool) {
+		if why := out.noAfter(k); why != "" {
+			refuse(p, bySettings, "prefix "+k, why)
+			return
 		}
+		out.after[k] = Action(p.Command)
+		keptAfter[Action(p.Command)] = bySettings
+		pc.shown = append(pc.shown, out.prefix+" "+k)
+		out.menu = append(out.menu, pluginMenuItem(p, k))
 	}
 	at := map[Action]int{} // a command's place in out.plugins
 	bindKeyless := func(c PluginCommand) {
@@ -756,7 +770,7 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			bindDirect(p, pc, out.indexOf(a), override.Direct, true)
 		}
 		if override.HasAfter {
-			bindAfter(p, pc, override.After)
+			bindAfter(p, pc, override.After, true)
 		}
 	}
 	// A settings key for a command that has no entry in pk is bound in its
@@ -810,15 +824,15 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 				bindDirect(p, pc, oi, override.Direct, true)
 			}
 			if !seen && override.HasAfter {
-				bindAfter(p, pc, override.After)
+				bindAfter(p, pc, override.After, true)
 			}
 		}
 		if BarKey(p.Key) {
 			continue
 		}
 		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
-			if !override.HasAfter { // the settings' key replaces the manifest's
-				bindAfter(p, pc, CanonKey(k))
+			if !keptAfter[a] { // the settings' key replaces the manifest's, unless it was refused
+				bindAfter(p, pc, CanonKey(k), false)
 			}
 		} else if !override.HasDirect { // the settings' key replaces the manifest's direct keys
 			bindDirect(p, pc, oi, CanonKey(p.Key), false)
@@ -836,6 +850,27 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		log.Printf("keys: settings name an action %q that doesn't exist", name)
 	}
 	return out
+}
+
+// noAfter is why a plugin's command can't have k after the prefix, "" when it
+// can.
+func (km Keymap) noAfter(k string) string {
+	if k == km.prefix {
+		return "it's the prefix"
+	}
+	if k == "esc" {
+		return "it lets go of the prefix"
+	}
+	if k == paletteKey {
+		return "the palette always keeps it"
+	}
+	if holder, taken := km.after[k]; taken {
+		return string(holder) + " has it"
+	}
+	if holder, passes := km.direct[k]; passes {
+		return "after the prefix it goes to the tab, as " + string(holder) + " has it"
+	}
+	return ""
 }
 
 // pluginMenuItem is p's line in the prefix menu, for key k after the prefix.
