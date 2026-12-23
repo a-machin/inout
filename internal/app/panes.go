@@ -30,10 +30,10 @@ func (m *Model) splitWith(tab string) int {
 }
 
 // panesWith is the panes of tab's split and where they go, nil when tab is in
-// none or the session panel has no room for them all.
+// none, fills the session panel, or that has no room for them all.
 func (m *Model) panesWith(tab string) []layout.Pane {
 	i := m.splitWith(tab)
-	if i < 0 || !m.splitFits(m.splits[i]) {
+	if i < 0 || m.fills(tab) || !m.splitFits(m.splits[i]) {
 		return nil
 	}
 	area := m.splitArea()
@@ -68,7 +68,7 @@ func (m *Model) shownSplit() (layout.Panes, bool) {
 		return layout.Panes{}, false
 	}
 	i := m.splitWith(m.focused)
-	if i < 0 || !m.splitFits(m.splits[i]) {
+	if i < 0 || m.fills(m.focused) || !m.splitFits(m.splits[i]) {
 		return layout.Panes{}, false
 	}
 	return m.splits[i], true
@@ -186,6 +186,7 @@ func (m *Model) SplitBeside(tab, at string, side layout.Side) string {
 	if !m.splitFits(split) {
 		return noPaneRoom
 	}
+	delete(m.filled, at) // what was added is to show
 	rest := slices.DeleteFunc(withoutPane(m.splits, tab), func(p layout.Panes) bool { return p.Has(at) })
 	m.changeSplits(append(rest, split))
 	return ""

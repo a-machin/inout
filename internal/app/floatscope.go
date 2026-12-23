@@ -485,7 +485,7 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		}
 		m.openPins()
 		return true
-	case keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane:
+	case keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane, keys.ArrangePanes:
 		m.notice = "That key is for a session, not a tab of a float"
 		return true
 	}
