@@ -1,0 +1,60 @@
+== s0, found true
+Branch: branch-3
+User: not typed
+Claude: Trying.
+Claude: Trying.
+Tool WebFetch: {"n":12345678901234567890,"prompt":"sum it up","url":"https://example.com/doc?a=1&b=2"}
+  -> WebFetch failed: Exit code 1
+boom
+== s1, found true
+Branch: branch-3
+User: fix the sign-in page
+Claude: Trying.
+Edited /work/app/a.go
+Claude: Trying.
+Edited /work/app/a.go
+Claude: Trying.
+Edited /work/app/b.go
+  -> MultiEdit failed: The user doesn't want to proceed with this tool use. The tool use was rejected.
+== s2, found true
+Branch: branch-3
+User: look<system-reminder>quoted "type":"tool_result"</system-reminder>
+Claude: Trying.
+Edited /work/app/b.go
+  -> MultiEdit failed: The user doesn't want to proceed with this tool use. The tool use was rejected.
+Claude: Trying.
+Wrote /work/app/new.go
+  -> Write failed: The user doesn't want to proceed with this tool use. The tool use was rejected.
+Claude: Trying.
+Tool ScheduleWakeup: {"delaySeconds":60}
+  -> ok  example.com/a
+== s3, found true
+Branch: branch-3
+User: not typed
+
+== s4, found true
+Branch: branch-3
+User: New forum post for you from main, status: x
+Claude: Trying.
+$ go test ./...
+  -> ok: part one
+part two
+Claude: flagged reply
+Claude: Trying.
+  -> Read failed: Exit code 1
+boom
+Claude: Trying.
+Claude: Writing the fixture.
+Tool mcp__x__y: {"blocks":[{"content":"z","type":"tool_result"}]}
+Claude: Trying.
+Claude: Trying.
+Wrote ?
+Claude: Trying.
+Edited /work/app/a.go
+  -> Edit failed: Exit code 1
+boom
+== s5, found true
+Branch: branch-3
+User: This session is being continued from a previous conversation
+Claude: Trying.
+Edited /work/app/b.go
