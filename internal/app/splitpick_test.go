@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -111,5 +112,207 @@ func TestPaneNames(t *testing.T) {
 		if got := h.m.paneName(tab); got != want {
 			t.Errorf("%s is %q, want %q", id, got, want)
 		}
+	}
+}
+
+// splitList is palWindow on ab1c with the list for a split open.
+func splitList(t *testing.T) *harness {
+	t.Helper()
+	h := palWindow(t, "sd", "ab1c")
+	h.m.openSplitPicker()
+	if !h.m.paletteUp() {
+		t.Fatalf("no list: %q", h.m.notice)
+	}
+	return h
+}
+
+// listed is the tabs with a row of kind in the list, in order.
+func (h *harness) listed(kind palKind) []string {
+	var out []string
+	for _, it := range h.m.paletteResults() {
+		if it.kind == kind {
+			out = append(out, it.tabID)
+		}
+	}
+	return out
+}
+
+func (h *harness) picked() palItem {
+	h.t.Helper()
+	res := h.m.paletteResults()
+	if len(res) == 0 {
+		h.t.Fatalf("no rows:\n%s", h.plain())
+	}
+	return res[h.m.palette.sel]
+}
+
+func TestSplitListHasEveryOtherOpenTab(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	tabs := append(slices.Clone(palTabs),
+		protocol.TabInfo{ID: "sdb", Name: "Board", Kind: "board", ProjectID: "sd"},
+		protocol.TabInfo{ID: "sdn", Name: "Notes", Kind: "notes", ProjectID: "sd"},
+		protocol.TabInfo{ID: "kept", Name: "Kept open", Kind: "claude", ProjectID: "old"})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: palProjects, Project: "sd"})
+	h.m.openSplitPicker()
+	var want []string
+	for _, tab := range tabs {
+		if tab.ID != "ab1c" {
+			want = append(want, tab.ID)
+		}
+	}
+	got := h.listed(palSession)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("listed %v, want %v", got, want)
+	}
+	if len(h.m.paletteResults()) != len(want) {
+		t.Fatalf("something but tabs is listed:\n%s", h.plain())
+	}
+	rows := rowsOf(h)
+	if !strings.Contains(rows[1], "Pick a tab to put beside 1C Session policy prompt") || indexOfRow(rows, "MAIN AGENTS AND PAGES") < 0 {
+		t.Fatalf("the list:\n%s", h.plain())
+	}
+	// This project's own come first, its main agent before its pages.
+	at := slices.IndexFunc(h.m.paletteResults(), func(it palItem) bool { return it.page })
+	if first := h.m.paletteResults()[at]; first.tabID != "sdm" {
+		t.Errorf("the first page is %s", first.tabID)
+	}
+}
+
+func TestSplitListFromABuilderHasItsMainAgent(t *testing.T) {
+	for on, c := range map[string][2]string{"ab1c": {"main", "sdm"}, "sdm": {"1C", "ab1c"}} {
+		h := palWindow(t, "sd", on)
+		h.m.openSplitPicker()
+		typeText(h, c[0])
+		if got := h.picked().tabID; got != c[1] {
+			t.Errorf("on %s, %q picks %s, want %s:\n%s", on, c[0], got, c[1], h.plain())
+		}
+	}
+}
+
+func TestSplitListTakesOut(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
+	h.m.openSplitPicker()
+	if got := h.listed(palTakeOut); !slices.Equal(got, []string{"ab1c", "ab1b"}) {
+		t.Fatalf("to take out: %v", got)
+	}
+	if rows := rowsOf(h); !strings.Contains(rows[3], "IN THIS SPLIT") || !strings.Contains(rows[5], "Take out Expired sign-in prompt 1B") {
+		t.Fatalf("the list:\n%s", h.plain())
+	}
+	if h.picked().kind == palTakeOut {
+		t.Error("enter straight away would take one out")
+	}
+	typeText(h, "expired")
+	if res := h.m.paletteResults(); len(res) != 1 || res[0].kind != palTakeOut || res[0].tabID != "ab1b" {
+		t.Fatalf("a pane's own name:\n%s", h.plain())
+	}
+	h.srv.take()
+	h.press("enter")
+	h.wantAlone("taken out", "ab1c")
+	if len(h.m.splits) != 0 || !h.m.isTab("ab1b") || h.m.mode != modeTab || h.m.paletteUp() {
+		t.Fatalf("splits %v, mode %d", h.m.splits, h.m.mode)
+	}
+	h.srv.none(t, protocol.TypeClose)
+}
+
+func TestSplitListSaysATabIsInAnotherSplit(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.AddPane("dr5k", "dr5f", layout.SideRight)
+	h.m.openSplitPicker()
+	const says = "In another split: it leaves that one and comes here"
+	if strings.Contains(h.plain(), says) {
+		t.Fatalf("said of a tab in none:\n%s", h.plain())
+	}
+	typeText(h, "5K")
+	if !strings.Contains(h.plain(), says) {
+		t.Fatalf("on dr5k:\n%s", h.plain())
+	}
+}
+
+func TestSplitListHistoryIsOpenTabsOnly(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.srv.finds = true
+	h.m.openSplitPicker()
+	typeText(h, "expired")
+	if ask := h.finds(certs, protocol.FoundSession{Tab: "ab1c", Name: "x"}, protocol.FoundSession{Tab: "ab1b", Name: "x"},
+		protocol.FoundSession{Tab: "dr5k", Name: "x", Line: "it had expired"}, protocol.FoundSession{Tab: "gone", Name: "x"}); ask.Kind != "open" {
+		t.Errorf("asked %+v", ask)
+	}
+	if got := h.listed(palFound); !slices.Equal(got, []string{"dr5k"}) {
+		t.Fatalf("found %v", got)
+	}
+}
+
+func TestSplitListHasNoFilters(t *testing.T) {
+	h := splitList(t)
+	was := len(h.m.paletteResults())
+	for _, k := range []string{"alt+t", "alt+s"} {
+		h.press(k)
+		if h.m.palette.history.only != openOnly || len(h.m.paletteResults()) != was {
+			t.Errorf("%s changed the list", k)
+		}
+	}
+}
+
+func TestSplitListEscChangesNothing(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.set.Vim = false
+	h.m.openSplitPicker()
+	h.srv.take()
+	h.press("esc")
+	if h.m.paletteUp() || h.m.mode != modeTab || len(h.m.splits) != 0 || h.m.focused != "ab1c" {
+		t.Fatalf("mode %d, splits %v", h.m.mode, h.m.splits)
+	}
+	h.wantAlone("after esc", "ab1c")
+}
+
+func TestSplitRefusedBeforeTheList(t *testing.T) {
+	refused := func(name string, h *harness, want string) {
+		t.Helper()
+		if h.m.openSplitPicker(); h.m.shell.float != nil || h.m.notice != want {
+			t.Errorf("%s: float %v, notice %q, want %q", name, h.m.shell.float, h.m.notice, want)
+		}
+	}
+	refused("no room", start(t, testSettings(t), 80, 14, threeTabs), noPaneRoom)
+	refused("one tab", start(t, testSettings(t), 200, 50, threeTabs[:1]), "No other tab is open")
+	refused("none", start(t, testSettings(t), 200, 50, nil), "Open a session first")
+
+	// In a split there's still one to take out.
+	h := splitWindow(t)
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 15})
+	h.m.AddPane("c", "a", layout.SideRight)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(threeTabs[:3:3], protocol.TabInfo{ID: "d", Name: "tests", Kind: "shell", Order: 3})})
+	h.m.openSplitPicker()
+	if got := h.m.paletteResults(); len(got) != 3 || got[0].kind != palTakeOut || !strings.Contains(h.plain(), "Take a tab out of this split") {
+		t.Fatalf("a full split:\n%s", h.plain())
+	}
+}
+
+func TestSplitListAfterTheWindowMoved(t *testing.T) {
+	h := splitList(t)
+	typeText(h, "expired")
+	msg := screenOf("dr5k", 47, nil)
+	msg.Focused = "dr5k"
+	h.server(msg)
+	h.press("enter")
+	if h.m.notice != "The session changed, so nothing was added" || h.m.mode != modeTab || h.m.splitting != nil {
+		t.Fatalf("notice %q, mode %d", h.m.notice, h.m.mode)
+	}
+}
+
+func TestOrdinaryPaletteHasNoneOfThis(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
+	h.m.openPalette(false)
+	for _, it := range h.m.paletteResults() {
+		if it.kind == palTakeOut || it.page {
+			t.Errorf("row %q", it.label)
+		}
+	}
+	h.press("alt+t")
+	if h.m.palette.history.only != openOnly {
+		t.Error("no filter")
 	}
 }

@@ -7,6 +7,9 @@ package app
 import (
 	"slices"
 
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -82,4 +85,155 @@ func (m *Model) paneName(t protocol.TabInfo) string {
 		project = projectShort(m.projectInfo(t.ProjectID))
 	}
 	return name + " · " + project
+}
+
+// Why prefix s does nothing.
+const (
+	noSplitSession = "Open a session first"
+	noSplitTabs    = "No other tab is open"
+	splitMovedAway = "The session changed, so nothing was added"
+)
+
+// splitPick is a split being added to: the session it was asked for in, and
+// the tab picked to go beside it, "" until there is one.
+type splitPick struct{ at, tab string }
+
+// openSplitPicker opens the palette on the open tabs, to pick one to put
+// beside this session, with what's in its split to take out.
+func (m *Model) openSplitPicker() tea.Cmd {
+	switch {
+	case !m.isTab(m.focused) || m.nothingOpen():
+		m.notice = noSplitSession
+		return nil
+	case m.splitWith(m.focused) >= 0:
+	case len(m.allTabs) == 1:
+		m.notice = noSplitTabs
+		return nil
+	case len(m.sidesFor("", m.focused)) == 0:
+		m.notice = noPaneRoom
+		return nil
+	}
+	return m.openPaletteFor(false, &splitPick{at: m.focused})
+}
+
+// splitRows is the palette's rows for a split: its own tabs to take out, then
+// every other open tab, while there's room for one.
+func (m *Model) splitRows(q string) []palItem {
+	at := m.palette.split.at
+	split := layout.OnePane(at)
+	var out []palItem
+	if i := m.splitWith(at); i >= 0 {
+		split = m.splits[i]
+		for _, id := range split.Tabs() {
+			t, _ := m.tabInfo(id)
+			it := palItem{kind: palTakeOut, tabID: id, label: "Take out " + m.paneName(t), score: m.paneScore(q, t)}
+			if q == "" {
+				it.score = -1 // listed first, but enter alone adds one
+			} else if it.score = max(it.score, bestMatch(q, it.label)); it.score < 0 {
+				continue
+			}
+			out = append(out, it)
+		}
+		sortByScore(out)
+	}
+	if len(m.sidesFor("", at)) == 0 {
+		return out
+	}
+	inSplit := func(it palItem) bool { return split.Has(it.tabID) }
+	sessions := slices.DeleteFunc(m.paletteSessions(q), inSplit)
+	pages := slices.DeleteFunc(m.palettePageRows(q), inSplit)
+	if q == "" {
+		recent, rest := m.paletteRecentRows(append(sessions, pages...))
+		return append(append(out, recent...), rest...)
+	}
+	listed := map[string]bool{}
+	for _, it := range append(sessions, pages...) {
+		listed[it.tabID] = true
+	}
+	out = append(append(out, sessions...), pages...)
+	return append(out, slices.DeleteFunc(m.paletteFound(), func(it palItem) bool {
+		return !m.isTab(it.tabID) || inSplit(it) || listed[it.tabID]
+	})...)
+}
+
+// palettePageRows is the open tabs that paletteSessions has no row for: main
+// agents, forums, boards, notes and an archived project's. They're found by
+// having none, so another kind is never missed. The project in view comes
+// first, and in each its main agent does.
+func (m *Model) palettePageRows(q string) []palItem {
+	session := map[string]bool{}
+	for _, it := range m.paletteSessions("") {
+		session[it.tabID] = true
+	}
+	order := append([]string{m.viewed()}, barorder.ProjectRows(m.projects)...)
+	rank := func(t protocol.TabInfo) int {
+		r := slices.Index(order, t.ProjectID)
+		switch {
+		case r < 0 && t.ProjectID != "":
+			r = len(order) // archived
+		case r < 0:
+			r = len(order) + 1
+		}
+		if r *= 2; !m.isHarness(t) {
+			r++
+		}
+		return r
+	}
+	tabs := slices.DeleteFunc(slices.Clone(m.allTabs), func(t protocol.TabInfo) bool { return session[t.ID] })
+	slices.SortStableFunc(tabs, func(a, b protocol.TabInfo) int { return rank(a) - rank(b) })
+	var out []palItem
+	for _, t := range tabs {
+		it := palItem{kind: palSession, page: true, project: t.ProjectID, tabID: t.ID, label: m.paneName(t), score: m.paneScore(q, t)}
+		if it.score < 0 {
+			continue
+		}
+		if mark, style := m.stateMark(t, m.now()); mark != "" {
+			it.right, it.mark = mark, &style
+		}
+		out = append(out, it)
+	}
+	sortByScore(out)
+	return out
+}
+
+// paneScore is how well q matches tab t, by what a session is found by or by
+// what it's called in the list, -1 for not at all.
+func (m *Model) paneScore(q string, t protocol.TabInfo) int {
+	var project []string
+	if p := m.projectInfo(t.ProjectID); t.ProjectID != "" {
+		project = []string{p.Name, p.Ticket}
+	}
+	return max(sessionScore(q, t, project), bestMatch(q, m.paneName(t)))
+}
+
+// splitPicked is a row of the list for a split of at picked: it's taken out,
+// or Ash is asked which side it goes on.
+func (m *Model) splitPicked(at string, it palItem) {
+	switch {
+	case it.kind == palTakeOut:
+		m.TakeOutPane(it.tabID)
+	case m.focused != at:
+		m.notice = splitMovedAway
+	default:
+		m.mode, m.splitting = modeSplitSide, &splitPick{at: at, tab: it.tabID}
+	}
+}
+
+// splitAsks is what the list for a split says while nothing is typed.
+func (m *Model) splitAsks() string {
+	at := m.palette.split.at
+	if len(m.sidesFor("", at)) == 0 {
+		return "Take a tab out of this split"
+	}
+	t, _ := m.tabInfo(at)
+	return "Pick a tab to put beside " + sessionName(m.projects, t)
+}
+
+func (m *Model) splitListHints(move string) []Hint {
+	does := "pick"
+	if res := m.paletteResults(); m.palette.sel < len(res) && res[m.palette.sel].kind == palTakeOut {
+		does = "take out"
+	}
+	return []Hint{{Key: "⏎", Label: does, Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
+		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
 }
