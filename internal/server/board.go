@@ -151,6 +151,8 @@ type boardArgs struct {
 	Column  *string `json:"column"`
 	Take    *bool   `json:"take"`
 	Search  string  `json:"search"`
+	// Was is what the card said when the change to it was begun.
+	Was *board.Text `json:"was"`
 }
 
 func (s *Server) registerBoardCalls() {
@@ -231,7 +233,7 @@ func (s *Server) registerBoardCalls() {
 		if err != nil {
 			return nil, err
 		}
-		ch := board.Change{Column: a.Column, Title: a.Title, Notes: a.Notes, Mover: who.Key}
+		ch := board.Change{Column: a.Column, Title: a.Title, Notes: a.Notes, Mover: who.Key, Was: a.Was}
 		switch {
 		case a.Take != nil && *a.Take:
 			if who.Key == "" {

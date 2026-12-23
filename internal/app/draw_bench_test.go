@@ -3,13 +3,16 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -64,6 +67,41 @@ func busyWindow(tb testing.TB, notes int) *Model {
 	return m
 }
 
+// fullWindow is busyWindow with as many sessions wanting A as a long day
+// leaves: a third of them, half of those on a decision.
+func fullWindow(tb testing.TB) *Model {
+	tb.Helper()
+	m := busyWindow(tb, 500)
+	tabs := append([]protocol.TabInfo(nil), m.allTabs...)
+	for i := range tabs {
+		if i%3 != 0 {
+			continue
+		}
+		tabs[i].Look, tabs[i].LookAt = "", m.now().Unix()-int64(i*60)
+		source := "agent"
+		if i%2 == 0 {
+			source = decisionsPlugin
+		}
+		tabs[i].Attention = []protocol.Attention{{Source: source, Text: "Which one?", Mark: "◆"}}
+	}
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, m.floats...), Projects: m.projects, Project: "p3"}}) // the open session's
+	if n := len(m.waitingOrder()); n < 25 {
+		tb.Fatalf("%d sessions waiting", n)
+	}
+	return m
+}
+
+// BenchmarkScreen is a row of the open session changing and the drawing after
+// it, in a window with a long day's sessions waiting.
+func BenchmarkScreen(b *testing.B) {
+	m := fullWindow(b)
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		m.Update(serverMsg{gen: m.gen, msg: rowOf(m.focused, 0, "line "+strconv.Itoa(i))})
+		m.View()
+	}
+}
+
 // BenchmarkDraw is one drawing of a busy window, which Bubble Tea does after
 // every message: each key, and each change to what a program shows.
 func BenchmarkDraw(b *testing.B) {
@@ -100,6 +138,69 @@ func BenchmarkOutput(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
 		send(false, map[int]string{50: line(i)})
+		m.View()
+	}
+}
+
+// BenchmarkOutputInPanes is a line changing in the open tab, as in
+// BenchmarkOutput, with every pane of a split full of text: panes=2 less
+// panes=1 is what a second pane adds to a drawing. BenchmarkOutput's window
+// has nothing open, so it leaves out the program's own lines, and panes=1 here
+// is slower than it.
+func BenchmarkOutputInPanes(b *testing.B) {
+	for _, open := range []int{10, 80} {
+		for _, panes := range []int{1, 2, 3, 4} {
+			b.Run(fmt.Sprintf("tabs=%d/panes=%d", open, panes), func(b *testing.B) { benchPanes(b, open, panes) })
+		}
+	}
+}
+
+func benchPanes(b *testing.B, open, panes int) {
+	m := busyWindow(b, 500)
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Project: "p0", Tabs: slices.Clone(m.allTabs[:open]), Projects: m.projects}})
+	m.goToTab("t0")
+	tabs := []string{"t0", "t1", "t2", "t3"}[:panes]
+	// Two columns, then a second pane under each.
+	for i, tab := range tabs[1:] {
+		at, side := tabs[0], layout.SideRight
+		switch i {
+		case 1:
+			at, side = tabs[1], layout.SideDown
+		case 2:
+			side = layout.SideDown
+		}
+		if why := m.SplitBeside(tab, at, side); why != "" {
+			b.Fatal(why)
+		}
+	}
+	// send sets lines of tab's screen, each as wide as its pane, to text i.
+	send := func(tab string, full bool, i int, ys ...int) {
+		w, h := m.inFrame(m.paneRect(tab))
+		lines := map[int]string{}
+		for _, y := range ys {
+			if y < h {
+				lines[y] = ansi.Truncate("\x1b[38;2;120;200;90m⏺\x1b[m in"+tab+"x \x1b[1mbold\x1b[m output with \x1b[48;2;40;40;60m a background \x1b[m "+
+					strconv.Itoa(i+y)+strings.Repeat(" text", 40), w, "")
+			}
+		}
+		m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeScreen, Tab: tab, Rows: h, Full: full, Lines: lines, Cursor: &protocol.Cursor{}}})
+	}
+	every := make([]int, 60)
+	for y := range every {
+		every[y] = y
+	}
+	for _, tab := range tabs {
+		send(tab, true, 0, every...)
+	}
+	shown := m.View().Content
+	for _, tab := range tabs {
+		if !strings.Contains(shown, "in"+tab+"x") {
+			b.Fatalf("%s is not on screen", tab)
+		}
+	}
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		send(tabs[0], false, i, 5)
 		m.View()
 	}
 }

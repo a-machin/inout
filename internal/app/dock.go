@@ -57,6 +57,7 @@ type dockState struct {
 	of      string
 	cardOf  string
 	hidden  bool     // its plugin hid it
+	coming  bool     // asked for, and its tab not here yet
 	pending string   // session whose strip should receive the keys after a jump
 	in      bool     // A's keys go to the strip
 	card    []string // the details card's lines, drawn over the bottom of the chat
@@ -101,7 +102,7 @@ func (m *Model) stepToStrip(c protocol.PluginCommand) {
 		m.CloseFloat()
 	}
 	if m.dock.hidden {
-		m.dock.hidden = false
+		m.dock.hidden, m.dock.coming = false, true
 		m.sendPanel(c.Panel, true, false)
 	}
 	m.Focus(BlockTerminal)
@@ -150,7 +151,7 @@ func (m *Model) dockArrived() {
 	case !ok:
 		m.dock = dockState{}
 	case m.dock.panel != p.ID:
-		m.dock = dockState{panel: p.ID}
+		m.dock = dockState{panel: p.ID, coming: true}
 		m.sendPanel(p.ID, true, false)
 	}
 }
@@ -174,15 +175,16 @@ func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 		m.dockExits = slices.DeleteFunc(m.dockExits, func(at time.Time) bool { return m.now().Sub(at) > time.Minute })
 		if len(m.dockExits) < dockRestarts {
 			m.dockExits = append(m.dockExits, m.now())
+			m.dock.coming = true
 			m.sendPanel(msg.Name, true, false)
 		}
 	case m.dock.hidden:
 		// A tab named here may be the one being closed: the server names
 		// the new one once told.
-		m.dock.hidden = false
+		m.dock.hidden, m.dock.coming = false, true
 		m.sendPanel(msg.Name, true, false)
 	case msg.Tab != "":
-		m.dock.tab = msg.Tab
+		m.dock.tab, m.dock.coming = msg.Tab, false
 	}
 	m.syncShow()
 	return true

@@ -278,6 +278,11 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		k := m.Key.UV()
+		if t := c.srv.tabs.Get(m.Tab); t != nil && t.Record.Asleep && k.Mod&uv.ModCtrl != 0 {
+			// Kept for its Claude, a ctrl+c would end it as it starts.
+			c.srv.wakeAsleep(m.Tab)
+			return true
+		}
 		if endsProgram(k) {
 			c.settledIn(m.Tab) // before it can end
 		}
@@ -834,7 +839,11 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 	}
 	c.srv.tabs.SetLastUser(id, c.name)
 	c.srv.used(c)
+	typed := time.Now()
 	queued := c.srv.input(id, what, func(in *tabInput) {
+		if !in.untilStarted(c.srv, typed) {
+			return
+		}
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)
 		}
@@ -1036,14 +1045,14 @@ func (c *client) vanished(gone, next string, left []string) {
 	pane := slices.IndexFunc(c.panes, func(id string) bool { return slices.Contains(left, id) && c.views[id] != nil })
 	if c.base == "" {
 		next = ""
-	} else if c.base == gone && pane >= 0 {
-		next = c.panes[pane]
-		v = c.views[next]
 	} else if c.base != gone && slices.Contains(left, c.base) {
 		next = c.base
 		if under := c.views[next]; under != nil {
 			v = under
 		}
+	} else if pane >= 0 {
+		next = c.panes[pane]
+		v = c.views[next]
 	}
 	if next == "" {
 		c.moving = ""
@@ -1083,12 +1092,15 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
 	n.asked = c.took + 1
 	// Until the window says what it shows, the one it was on is a pane in place
-	// of the one it goes to, and out of the split there are none.
-	if i := slices.Index(c.panes, id); i < 0 || c.base == "" {
-		c.panes = nil
-	} else if c.base != id {
-		c.panes = slices.Clone(c.panes)
-		c.panes[i] = c.base
+	// of the one it goes to, and out of the split there are none. Going to the
+	// tab under a float changes none of them.
+	if id != c.base {
+		if i := slices.Index(c.panes, id); i < 0 || c.base == "" {
+			c.panes = nil
+		} else {
+			c.panes = slices.Clone(c.panes)
+			c.panes[i] = c.base
+		}
 	}
 	c.focused, c.base = id, id
 	return n

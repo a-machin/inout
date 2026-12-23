@@ -130,3 +130,34 @@ func TestClosingAPaneJustAfterAGotoToIt(t *testing.T) {
 	ts.Close(ids["b1"])
 	c.focusedOn(ids["a2"])
 }
+
+// A float over the split closes, then the pane under it before the window has
+// said what it shows: the next is the split's other pane, not a neighbour.
+func TestClosingAPaneJustAfterTheFloatOverIt(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.send(protocol.Message{Type: protocol.TypeShow, Focused: ids["top"], Input: true, Shown: []protocol.ShownTab{
+		{Tab: ids["b1"], Cols: 60, Rows: 20}, {Tab: ids["top"], Cols: 50, Rows: 15},
+		{Tab: ids["a2"], Cols: 40, Rows: 10, Pane: true}}})
+	c.took()
+	ts.Close(ids["top"])
+	c.focusedOn(ids["b1"])
+	ts.Close(ids["b1"])
+	c.focusedOn(ids["a2"])
+	eventually(t, 5*time.Second, "the window to be in the pane's project", func() bool { return window(srv).projectNow() == "ab-616" })
+	wantOn(t, srv, "after both closed", ids["a2"], 40, 10, "ab-616")
+}
+
+// The tab under a float closes, then the float, before the window has said what
+// it shows: the next is the split's other pane.
+func TestClosingAFloatJustAfterThePaneUnderIt(t *testing.T) {
+	srv, ts, ids, c := projectWindow(t)
+	c.send(protocol.Message{Type: protocol.TypeShow, Focused: ids["top"], Input: true, Shown: []protocol.ShownTab{
+		{Tab: ids["b1"], Cols: 60, Rows: 20}, {Tab: ids["top"], Cols: 50, Rows: 15},
+		{Tab: ids["a2"], Cols: 40, Rows: 10, Pane: true}}})
+	c.took()
+	ts.Close(ids["b1"])
+	eventually(t, 5*time.Second, "the tab under the float to go", func() bool { return ts.Get(ids["b1"]) == nil && !window(srv).shows(ids["b1"]) })
+	ts.Close(ids["top"])
+	c.focusedOn(ids["a2"])
+	wantOn(t, srv, "after both closed", ids["a2"], 40, 10, "ab-616")
+}
