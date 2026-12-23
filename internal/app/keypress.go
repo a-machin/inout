@@ -406,6 +406,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.dropFloats()
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
+		if m.dockKeys() {
+			return nil // nothing is below the strip, which is under every pane
+		}
 		if m.paneTowards(dirDown) == "" && m.dockEnter() {
 			return nil
 		}

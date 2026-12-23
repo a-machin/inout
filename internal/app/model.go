@@ -662,8 +662,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pluginPops = nil
 		m.pluginFloats, m.pausedFor = nil, nil // their plugins start afresh, and ask again
 		m.forumAsked = ""
-		m.dock = dockState{} // the new server has no strip: ask for it again
-		m.plugInputs = nil   // the server sends them again on the tab
+		_, strip := m.dockPanel()
+		m.dock = dockState{coming: strip} // the new server has no strip: ask for it again
+		m.plugInputs = nil                // the server sends them again on the tab
 		m.screens = map[string]*screen{}
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
@@ -806,7 +807,7 @@ func (m *Model) syncShow() {
 	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip {
 		return
 	}
-	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && (len(m.sentShown) == 1 || m.sentSplit()) {
+	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && m.sentNothingOver() {
 		// The window has just gone to an empty project, or is about to. The
 		// server knows, and a show now would undo a move of its own already
 		// on the way. Nothing stays open when someone else opens a tab there.
@@ -814,7 +815,7 @@ func (m *Model) syncShow() {
 			m.leftTab = m.focused
 			// The server has stopped showing the tab, so going back to it
 			// is news, though nothing was sent meanwhile.
-			m.sentShown, m.sentFocused = nil, ""
+			m.sentShown, m.sentFocused, m.sentStrip = nil, "", ""
 		}
 		return
 	}
