@@ -50,28 +50,53 @@ func (m *Model) frameRound(top string, w, h int, colour color.Color) string {
 // frameEdge is what the terminal block's top edge says, w cells between its
 // corners: the session's title, its hidden side view's after a space, and at
 // the right where the keys go or, when that isn't here, how far back the
-// session is scrolled. Nothing else on screen says that then, and it looks
-// live but isn't, so the titles are cut to leave room for it.
+// session is scrolled, after how many panes of its split it hides. Nothing else
+// on screen says the last two, so the titles are cut to leave room for them.
 func (m *Model) frameEdge(w int) (title, mark, right string) {
-	const least = 4 // of the title
-	whole := m.frameTitle()
+	whole, hidden := m.frameTitle(), m.hiddenPanes()
+	var notes []string // the most that fits is shown
 	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.dockLit() {
 		title, mark = m.sideTitle(whole, w-2)
-		return title, mark, termFocusNote
-	}
-	if m.scrolledBack() && m.scroll.tab == m.focused && m.termID() == m.focused {
-		right = m.linesBack()
-		room := w - 5 - ansi.StringWidth(right) // edgeTitle's spaces and one cell of edge
-		title, mark = m.sideTitle(whole, room)
-		if mark == "" {
-			title = ansi.Truncate(title, max(room, least), "…")
+		right = termFocusNote
+		if m.mode == modeArrange {
+			right = "arranging"
 		}
-		if ansi.StringWidth(title+mark) < room || mark == "" && ansi.StringWidth(title) <= room {
+		if hidden == "" {
 			return title, mark, right
+		}
+		both := hidden + " · " + right
+		if ansi.StringWidth(title+mark+both)+6 <= w { // edgeTitle's spaces, and mark's
+			return title, mark, both
+		}
+	} else if m.scrolledBack() && m.scroll.tab == m.focused && m.termID() == m.focused {
+		if back := m.linesBack(); hidden != "" {
+			notes = append(notes, hidden+" · "+back, back)
+		} else {
+			notes = append(notes, back)
+		}
+	}
+	if hidden != "" {
+		notes = append(notes, hidden)
+	}
+	for _, note := range notes {
+		if title, mark, ok := m.titleBeside(whole, note, w); ok {
+			return title, mark, note
 		}
 	}
 	title, mark = m.sideTitle(whole, w-2)
 	return title, mark, ""
+}
+
+// titleBeside is the session's title and its hidden side view's, cut to leave
+// room for note at the right of an edge w cells wide, and whether there is any.
+func (m *Model) titleBeside(whole, note string, w int) (title, mark string, ok bool) {
+	const least = 4                        // of the title
+	room := w - 5 - ansi.StringWidth(note) // edgeTitle's spaces and one cell of edge
+	title, mark = m.sideTitle(whole, room)
+	if mark == "" {
+		title = ansi.Truncate(title, max(room, least), "…")
+	}
+	return title, mark, ansi.StringWidth(title+mark) < room || mark == "" && ansi.StringWidth(title) <= room
 }
 
 // openTab is the tab open in the terminal, wherever it is in the tree,
@@ -134,6 +159,11 @@ func (m *Model) frameTitle() string {
 // session in a project (the repo left out when there is none), and "Top
 // level › <tab>" at the top level.
 func (m *Model) titleOf(tab protocol.TabInfo) string {
+	return strings.Join(m.titleParts(tab), crumbSep)
+}
+
+// titleParts is what titleOf joins, the session's own name last.
+func (m *Model) titleParts(tab protocol.TabInfo) []string {
 	name := cleanLine(tab.Name)
 	if tab.Key == "" {
 		name = tabTitle(tab) // the server names it after its role (openSession)
@@ -142,14 +172,14 @@ func (m *Model) titleOf(tab protocol.TabInfo) string {
 		name = h
 	}
 	if tab.ProjectID == "" {
-		return topLevelHeading + crumbSep + name
+		return []string{topLevelHeading, name}
 	}
 	parts := []string{m.projectName(tab.ProjectID), name}
 	// A repo's own project is called what the repo is, so that's said once.
 	if repo := m.inProjectRepo(tab).Repo; repo != "" && repo != m.projectInfo(tab.ProjectID).Home {
 		parts = append([]string{repoLabel(m.projects, repo)}, parts...)
 	}
-	return strings.Join(parts, crumbSep)
+	return parts
 }
 
 // frameColour is blue while the terminal has focus and the border colour

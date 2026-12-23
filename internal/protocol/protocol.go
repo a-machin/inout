@@ -693,7 +693,7 @@ type TabInfo struct {
 	// terminal while it runs (its holder connection dropped and came back),
 	// so line numbers a window holds for the tab's history no longer match.
 	Gen int `json:"gen"`
-	// What the tab's Claude is doing, while one runs in it: State is
+	// What the tab's agent is doing, while one runs in it: State is
 	// "working", "needs_you", "done", "error" (its turn stopped without
 	// finishing) or "paused" (A stopped it), since Since (unix seconds);
 	// NeedsYou is what it asked, while it needs you; Stopped is why, for an
@@ -710,6 +710,12 @@ type TabInfo struct {
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	Look          string `json:"look,omitempty"`
+	// OtherAgent is the name of the agent State is from when that isn't
+	// Claude: what it says it's doing, "" State included, which is then idle.
+	// Replayed is set when it said so before the server started: it still
+	// holds, but it isn't news.
+	OtherAgent string `json:"otherAgent,omitempty"`
+	Replayed   bool   `json:"replayed,omitempty"`
 	// Attention is every source that wants A on the tab: the agent's look
 	// flag as "agent", and each plugin by its id. The tab needs attention
 	// while any is set (NeedsAttention).

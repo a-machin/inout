@@ -70,12 +70,12 @@ func (s *Server) changeBoardNotes(change func(n *boardNotes) bool) error {
 }
 
 // repoIsSure reports whether repo, which repoOfProject gave for p, is worth
-// remembering: it was chosen, or a Claude session of p works in it. A shell
+// remembering: it was chosen, or an agent's session of p works in it. A shell
 // that is only passing through a repo doesn't put the project there for good.
 func repoIsSure(p work.Project, repo string, list []*Tab) bool {
 	return repo == p.Home || repo == p.Repo || slices.ContainsFunc(list, func(t *Tab) bool {
 		r := t.Record
-		return r.ProjectID == p.ID && r.Kind == "claude" && r.InBar() && t.RepoGit && r.Repo == repo
+		return r.ProjectID == p.ID && (r.Kind == "claude" || r.Kind == agentKind) && r.InBar() && t.RepoGit && r.Repo == repo
 	})
 }
 
@@ -256,7 +256,11 @@ func (s *Server) whatTheyDo(lanes []board.Lane) {
 		if r.Key == "" || r.ProjectID == "" {
 			continue
 		}
-		switch claudeState(r) {
+		c := doing(r)
+		if c == nil {
+			continue
+		}
+		switch c.State {
 		case claude.Working:
 			states[board.Ref(r.ProjectID, r.Key)] = board.OnWorking
 		case claude.NeedsYou, claude.Error:

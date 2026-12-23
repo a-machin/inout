@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
@@ -335,7 +336,7 @@ func (m *Model) dockHas() bool { return m.dock.of == m.focused && m.dock.want > 
 // and Claude runs in it, so there may be something.
 func (m *Model) dockUnsaid() bool {
 	t, ok := m.tabInfo(m.focused)
-	return ok && m.dock.of != m.focused && (t.Kind == "claude" || t.State != "")
+	return ok && m.dock.of != m.focused && hasClaude(t)
 }
 
 // dockKept is whether the strip's box shows: the open session has something for
@@ -497,8 +498,8 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 func (m *Model) dockTitle() (title, right string) {
 	title = "◆ " + m.dockName()
 	if t, ok := m.tabInfo(m.focused); ok {
-		if _, split := m.shownSplit(); split {
-			title += " · " + cmp.Or(t.Key, tabTitle(t))
+		if split, ok := m.shownSplit(); ok {
+			title += " · " + m.dockWhose(split, t)
 		}
 		if n := decisionCount(m, []protocol.TabInfo{t}); n > 0 {
 			title += " · " + strconv.Itoa(n) + " waiting"
@@ -514,6 +515,23 @@ func (m *Model) dockTitle() (title, right string) {
 		return title, key + " to answer"
 	}
 	return title, ""
+}
+
+// dockWhose is which pane of split the strip is for: t, as its pane's title
+// has it. Its project goes in front when another project's pane is called the
+// same, as every main agent is, and there's room beside the rest of the border.
+func (m *Model) dockWhose(split layout.Panes, t protocol.TabInfo) string {
+	const rest = 60 // the plugin, the count and the key at the right
+	called := func(t protocol.TabInfo) string { return cmp.Or(harnessWord(m.projects, t), t.Key, tabTitle(t)) }
+	name := called(t)
+	whole := m.projectName(t.ProjectID) + crumbSep + name
+	if ansi.StringWidth(whole)+rest <= m.shellLayout().Term.W && slices.ContainsFunc(split.Tabs(), func(id string) bool {
+		o, ok := m.tabInfo(id)
+		return ok && o.ProjectID != t.ProjectID && called(o) == name
+	}) {
+		return whole
+	}
+	return name
 }
 
 // dockName is the strip's plugin, as the box names it.

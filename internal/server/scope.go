@@ -89,6 +89,9 @@ func mainAgent(r store.TabRecord, mainOf func(project string) string) bool {
 // openedBy reports whether target was opened by caller's current Claude
 // session. Empty sessions match nothing.
 func openedBy(caller, target store.TabRecord) bool {
+	if o := target.OpenedBy; caller.Kind == agentKind {
+		return o != nil && caller.Run != "" && *o == store.Opener{Tab: caller.ID, Run: caller.Run}
+	}
 	if caller.Claude == nil || caller.Claude.ID == "" {
 		return false
 	}
@@ -120,7 +123,8 @@ func canRead(caller, target store.TabRecord, mainOf func(project string) string)
 var (
 	errNoPost       = errors.New("has no post to deliver")
 	errOtherProject = errors.New("is in another project")
-	errNotClaude    = errors.New("isn't a Claude session")
+	errNotClaude    = errors.New("isn't an agent's session")
+	errStateUnknown = errors.New("hasn't said what it's doing")
 	errOwnPost      = errors.New("wrote the post")
 	errWaitsOnA     = errors.New("is waiting on A")
 	errNotStopped   = errors.New("hasn't stopped")
@@ -172,8 +176,8 @@ func (c clearedAt) settling() bool { return time.Now().Before(c.settled) }
 // mayWake says whether the server may type a prompt into target to deliver
 // post, a post in project, and why not when it may not. Whether the post
 // names target is the caller's to work out (work.Names); the rest of the
-// rule lives here (d39): only a Claude tab in the post's project, only when
-// its Claude's turn is over and it isn't already on its way to starting from an
+// rule lives here (d39): only an agent's tab in the post's project, only when
+// its turn is over (which another agent than Claude has to have said) and it isn't already on its way to starting from an
 // earlier wake, never while a window holds it (see heldByWindow) or while it holds something
 // A typed and didn't send (so A's words are never typed into or sent),
 // never its own post, and at most once per post. A session the rule turns
@@ -184,13 +188,17 @@ func mayWake(target store.TabRecord, post work.Post, project string, f wakeFacts
 		return errNoPost
 	case project == "" || target.ProjectID != project:
 		return errOtherProject
-	case target.Kind != "claude" || target.Claude == nil:
+	case target.Kind != agentKind && (target.Kind != "claude" || target.Claude == nil):
 		return errNotClaude
 	case post.From.Tab != "" && post.From.Tab == target.ID:
 		return errOwnPost
-	case target.Claude.State == claude.NeedsYou:
+	case target.Kind == agentKind && target.Said == nil:
+		return errStateUnknown
+	case doing(target).State == claude.NeedsYou:
 		return errWaitsOnA
-	case !target.Claude.TurnOver():
+	case target.Kind == agentKind && (!settled(target.Said) || target.Said.Replayed):
+		return errNotStopped
+	case target.Kind == "claude" && !target.Claude.TurnOver():
 		return errNotStopped
 	case f.Starting:
 		return errStarting

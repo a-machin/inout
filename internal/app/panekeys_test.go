@@ -208,13 +208,16 @@ func TestAClickInAnotherPaneKeepsARename(t *testing.T) {
 	h.wantSent("a press while renaming")
 }
 
-func TestAWheelOverAnotherPaneScrollsNothing(t *testing.T) {
+func TestAWheelOverAnotherPaneLeavesTheKeys(t *testing.T) {
 	h := splitWindow(t)
 	h.takesMouse("a", "b")
 	h.update(tea.MouseWheelMsg{X: rightPane.X + 5, Y: 8, Button: tea.MouseWheelUp})
-	h.wantSent("a notch over b")
+	h.wantSent("a notch over b", "wheel:b")
 	h.update(tea.MouseWheelMsg{X: leftPane.X + 5, Y: 8, Button: tea.MouseWheelUp})
 	h.wantSent("a notch over a", "wheel:a")
+	if h.m.focused != "a" {
+		t.Fatalf("the wheel moved the keys to %s", h.m.focused)
+	}
 }
 
 // What Ash was typing in goes, and the rest of the line isn't the next pane's.

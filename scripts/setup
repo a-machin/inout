@@ -1,6 +1,6 @@
 #!/bin/sh
 # Sets InOut up on a new machine from a git clone: builds it, installs it to
-# the bin folder, restarts any running server and sets up Claude.
+# the bin folder, restarts any running server and runs inout setup.
 set -eu
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -45,4 +45,4 @@ echo "Installed to $bin_dir/inout"
 echo "Restarted any running server"
 
 "$bin_dir/inout" setup
-echo "Set up Claude"
+echo "Set up InOut"

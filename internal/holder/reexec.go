@@ -61,11 +61,12 @@ func probeResume(path string) error {
 	return nil
 }
 
-// reexec swaps this holder for the inout binary installed now. It only
+// reexec swaps this holder for the inout binary installed now, as c asks. What
+// c sends meanwhile is lost, so a server holds the tab's input. It only
 // returns when the swap didn't happen, with why; the holder then carries on
 // exactly as before. Output reads stop while it runs (readMu), so nothing
 // read from the pty is lost, and no new connection attaches (mu).
-func (h *holder) reexec() error {
+func (h *holder) reexec(c *client) error {
 	bin, err := os.Executable()
 	if err != nil {
 		return err
@@ -73,6 +74,10 @@ func (h *holder) reexec() error {
 	if err := canResume(bin); err != nil {
 		return err
 	}
+	if !h.input.pause(time.Second) {
+		return errors.New("its program hasn't read what was typed yet, and that would be lost")
+	}
+	defer h.input.resume()
 	h.readMu.Lock()
 	defer h.readMu.Unlock()
 	h.mu.Lock()
@@ -81,6 +86,9 @@ func (h *holder) reexec() error {
 	case <-h.done:
 		return errors.New("the program has exited")
 	default:
+	}
+	if h.client != c {
+		return errors.New("another server has connected, which may have sent it something since")
 	}
 	if h.exited || h.closing {
 		return errors.New("the program is being closed")
@@ -196,7 +204,7 @@ func resume(o Options) error {
 	if !ok {
 		return fmt.Errorf("fd %d isn't a Unix socket", st.Listener)
 	}
-	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul}
+	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul, input: newInputQueue()}
 	h.ring.Write(st.Ring)
 	h.ring.written = max(st.Written, int64(len(st.Ring)))
 	h.hello = HelloInfo{Version: WireVersion, PID: st.PID, Started: st.Started, Build: version.Version, Drafts: st.Drafts}
