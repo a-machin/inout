@@ -14,6 +14,9 @@ func TestEscThatLeavesSomethingIsntSent(t *testing.T) {
 	for name, keys := range map[string][]string{
 		"a new card":                  {"a"},
 		"a new card with text":        {"a", "Try it"},
+		"an open card":                {"enter"},
+		"an edit of an open card":     {"enter", "e"},
+		"a question on an open card":  {"enter", "d"},
 		"an edit":                     {"e"},
 		"an empty search box":         {"/"},
 		"typing a search":             {"/", "sock"},
@@ -28,7 +31,7 @@ func TestEscThatLeavesSomethingIsntSent(t *testing.T) {
 			srv := &fakeServer{cards: sample()}
 			m := view(t, srv, 120, 30)
 			press(m, keys...)
-			for m.box != nil || m.confirm != "" || m.filter != "" {
+			for m.typing() || m.reading != "" || m.confirm != "" || m.filter != "" {
 				was := plain(m)
 				if press(m, "esc"); srv.escs != 0 {
 					t.Fatalf("an esc that left something was sent")
