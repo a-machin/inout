@@ -1,10 +1,12 @@
 package claude
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,7 +52,21 @@ func (r *Reader) foldersFor(cwd string) []string {
 	if real, err := filepath.EvalSymlinks(cwd); err == nil && real != cwd {
 		out = append(out, filepath.Join(r.projects, folderFor(real)))
 	}
-	return out
+	return distinct(out)
+}
+
+// distinct is dirs with one of each folder, whatever links lead to it.
+func distinct(dirs []string) []string {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(dirs, func(dir string) bool {
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			real = dir
+		}
+		was := seen[real]
+		seen[real] = true
+		return was
+	})
 }
 
 // folders is every folder of conversations there is.
@@ -62,14 +78,19 @@ func (r *Reader) folders() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []string
+	var out, links []string
 	for _, d := range list {
-		// A folder can be a link, as when they're kept with someone's settings.
-		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
-			out = append(out, filepath.Join(r.projects, d.Name()))
+		path := filepath.Join(r.projects, d.Name())
+		if d.IsDir() {
+			out = append(out, path)
+		} else if d.Type()&fs.ModeSymlink != 0 {
+			links = append(links, path) // as when they're kept with someone's settings
 		}
 	}
-	return out, nil
+	if len(links) == 0 {
+		return out, nil
+	}
+	return distinct(append(out, links...)), nil // a folder itself before a link to it
 }
 
 // source is the transcript at path, never a link, which could lead anywhere.
@@ -252,25 +273,30 @@ func (r *Reader) Read(path string, cursor conversation.Cursor, want conversation
 		}
 	}
 	g := giver{want: want, subagent: r.isSubagent(path), entry: entry}
+	// Not ReadLines, which opens the file again and might get another one.
+	in := bufio.NewReaderSize(io.NewSectionReader(f, at, math.MaxInt64-at), 64<<10)
+	var long []byte // a line longer than in's buffer, put together here
 	for {
-		stopped := false
+		line, err := in.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			long = append(long, line...)
+			continue
+		}
+		if err != nil && err != io.EOF {
+			return conversation.Cursor(at), err
+		}
+		if len(long) > 0 {
+			long = append(long, line...)
+			line, long = long, long[:0]
+		}
+		if err == io.EOF {
+			g.give(line, at, true) // no line end yet
+			return conversation.Cursor(at), nil
+		}
 		start := at
-		end, _, err := ReadLines(path, start, func(line []byte) bool {
-			stopped = !g.give(line, at, false)
-			at += int64(len(line))
-			return !stopped
-		})
-		if err != nil || stopped {
-			return conversation.Cursor(end), err
-		}
-		// What's left has no line end yet, unless one was written just now.
-		rest, err := io.ReadAll(io.NewSectionReader(f, end, 1<<62))
-		if err != nil {
-			return conversation.Cursor(end), err
-		}
-		if bytes.IndexByte(rest, '\n') < 0 {
-			g.give(rest, end, true)
-			return conversation.Cursor(end), nil
+		at += int64(len(line))
+		if !g.give(line, start, false) {
+			return conversation.Cursor(at), nil
 		}
 	}
 }
@@ -295,8 +321,10 @@ func (r *Reader) ReadBack(path string, limit int64, want conversation.Want, entr
 		n := min(chunk, pos-start)
 		pos -= n
 		buf := make([]byte, n, n+int64(len(rest)))
-		if _, err := f.ReadAt(buf, pos); err != nil {
-			return cut, err // it got shorter while being read
+		if _, err := f.ReadAt(buf, pos); err == io.EOF {
+			return cut, conversation.ErrRewritten // it got shorter while being read
+		} else if err != nil {
+			return cut, err
 		}
 		buf = append(buf, rest...)
 		whole := pos == 0 // whether the first line in buf is all there

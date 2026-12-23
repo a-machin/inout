@@ -18,7 +18,8 @@ type Reader interface {
 	// that can't be one.
 	Find(id, cwd string) (Source, error)
 	// List is the conversations q asks for, in no set order. unread is how
-	// many files or folders couldn't be looked at.
+	// many files or folders couldn't be looked at. An id can be there twice when
+	// a session's conversation is kept in two folders.
 	List(q Query) (found []Source, unread int, err error)
 	// Subagents are those of the conversation at path, and theirs.
 	Subagents(path string) (found []Source, unread int, err error)
@@ -32,6 +33,8 @@ type Reader interface {
 	// ReadBack gives the entries newest first, until entry says false. It goes
 	// back at most limit bytes, or to the start for 0, and never gives a
 	// record the limit cuts. cut is whether the file is longer than limit.
+	// The error is ErrRewritten when the file gets shorter meanwhile, which can
+	// be after some entries were given.
 	ReadBack(path string, limit int64, want Want, entry func(*Entry) bool) (cut bool, err error)
 }
 

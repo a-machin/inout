@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"math/rand/v2"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -95,6 +96,18 @@ func made(r *rand.Rand, session string, n int) string {
 		`{"type":"system","subtype":"local_command","content":"<command-name>/model</command-name>"}`,
 		`{"type":"system","subtype":"informational","content":"See https://skipped.example/system"}`,
 		`{"type":"mode","mode":"normal"}`,
+		// A call whose input looks like a result, and records with a flag but no text.
+		agent(`{"type":"text","text":"Writing the fixture."},{"type":"tool_use","id":"n","name":"mcp__x__y","input":{"blocks":[{"type":"tool_result","content":"z"}]}}`),
+		`{"type":"user","isMeta":true,"message":{"content":[{"type":"image"}]}}`,
+		`{"type":"user","origin":{"kind":"peer"},"message":{"content":[{"type":"image"}]}}`,
+		`{"type":"user","message":{"content":[{"type":"image"}]}}`,
+		`{"type":"assistant","isMeta":true,"message":{"content":[{"type":"text","text":"flagged reply"}]}}`,
+		// The person's own words that look like something else.
+		user(`"[Request interrupted, what does that mean?"`),
+		user(`"<bash-5.2$ prints this, why?"`),
+		user(`"<command-K> does nothing"`),
+		user(`"<task-notification id=1>x"`),
+		`{"type":"attachment","origin":{"kind":"peer"},"attachment":{"type":"queued_command","prompt":"x","origin":{"kind":"human"}}}`,
 	}
 	calls := []string{
 		`"Bash","input":{"command":"go test ./...","description":"tests"}`,
@@ -103,6 +116,7 @@ func made(r *rand.Rand, session string, n int) string {
 		`"Edit","input":{"file_path":"/work/app/a.go","old_string":"a\nb","new_string":""}`,
 		`"Edit","input":{"file_path":"/work/app/a.go","new_string":"no old text"}`,
 		`"Write","input":{"file_path":"/work/app/new.go","content":"package new\n"}`,
+		`"Write","input":{"content":"nowhere"}`,
 		`"MultiEdit","input":{"file_path":"/work/app/b.go","edits":[{"old_string":"one","new_string":"two"},{"old_string":"three","new_string":"four"}]}`,
 		`"WebFetch","input":{"url":"https://example.com/doc?a=1&b=2","prompt":"sum it up","n":12345678901234567890}`,
 		`"ScheduleWakeup","input":{"delaySeconds":60}`,
@@ -127,7 +141,11 @@ func made(r *rand.Rand, session string, n int) string {
 		if r.IntN(4) == 0 {
 			beside = `,{"type":"text","text":"beside a result"}`
 		}
-		add(user(`[{"tool_use_id":"` + call + `","type":"tool_result",` + result + `}` + beside + `]`))
+		flag := ""
+		if r.IntN(10) == 0 {
+			flag = `"isMeta":true,`
+		}
+		add(strings.Replace(user(`[{"tool_use_id":"`+call+`","type":"tool_result",`+result+`}`+beside+`]`), `{`, `{`+flag, 1))
 	}
 	return b.String()
 }
@@ -159,7 +177,7 @@ func timeline(t *testing.T, r conversation.Reader, src conversation.Source, sess
 			out.Partial = true
 			return true
 		}
-		if e.Conversation != session || e.Subagent && !sub || e.Queued || e.Role == conversation.RoleSystem {
+		if e.Conversation != session || e.Subagent && !sub || e.Queued || e.Role == conversation.RoleSystem || notTheirs(e) {
 			return true
 		}
 		if e.Has(conversation.ToolResult) {
@@ -174,9 +192,9 @@ func timeline(t *testing.T, r conversation.Reader, src conversation.Source, sess
 			ev := activity.Event{At: e.Time, Sub: sub}
 			var events []activity.Event
 			switch p.Kind {
-			case conversation.Message:
+			case conversation.Message, conversation.Interruption:
 				text := strings.TrimSpace(p.Text)
-				if editsOnly || text == "" || !shownOnTimeline(p, text) {
+				if editsOnly || text == "" || !shownOnTimeline(e, text) {
 					continue
 				}
 				ev.Label, ev.Detail = "Reply", clipped(text, 2048)
@@ -195,6 +213,9 @@ func timeline(t *testing.T, r conversation.Reader, src conversation.Source, sess
 				default:
 					ev.Detail = "Completed"
 					for _, c := range slices.Backward(p.Call.Edits) {
+						if c.Path == "" {
+							continue
+						}
 						one := ev
 						one.Edited, one.Written = true, c.Whole
 						one.Before, one.After = clipped(c.Before, textMax), clipped(c.After, textMax)
@@ -228,24 +249,21 @@ func timeline(t *testing.T, r conversation.Reader, src conversation.Source, sess
 	return out
 }
 
-// shownOnTimeline is what the timeline shows as said today. It shows a ! command, what
-// one printed, a tag it doesn't know and InOut's own messages as prompts, which
-// the origin would let it stop doing. A message that starts with a reminder is
-// left out whole, though the person can have typed the rest.
-func shownOnTimeline(p conversation.Part, text string) bool {
-	switch p.Origin {
-	case conversation.Session, conversation.TaskNotice, conversation.Summary, conversation.Program:
-		return false
-	case conversation.Injected:
-		return p.Guessed && !strings.HasPrefix(text, "<system-reminder>")
-	case conversation.Command, conversation.CommandOutput, conversation.Person:
-		for _, start := range []string{"<command-name>", "<local-command-", "<system-reminder>"} {
-			if strings.HasPrefix(text, start) {
-				return false
-			}
-		}
-	}
-	return true
+// notTheirs is whether the record itself says that neither the person nor the
+// agent said it.
+func notTheirs(e *conversation.Entry) bool {
+	return slices.ContainsFunc(e.Parts, func(p conversation.Part) bool {
+		return !p.Guessed && slices.Contains([]conversation.Origin{conversation.Session, conversation.TaskNotice, conversation.Injected, conversation.Summary, conversation.Program}, p.Origin)
+	})
+}
+
+// shownOnTimeline goes by the timeline's own list of how such messages start,
+// where the record doesn't say. It is shorter than what Origin knows: today the
+// timeline shows a ! command, what one printed, a tag it doesn't know and
+// InOut's own messages as prompts.
+func shownOnTimeline(e *conversation.Entry, text string) bool {
+	return e.Role != conversation.RoleUser || !slices.ContainsFunc([]string{"[Request interrupted", "<task-notification>", "<local-command-", "<command-name>", "<system-reminder>", "<teammate-message", "This session is being continued from a previous conversation"},
+		func(start string) bool { return strings.HasPrefix(text, start) })
 }
 
 func clipped(s string, n int) string {
@@ -261,7 +279,7 @@ func clipped(s string, n int) string {
 func TestTimelineAndChangesGetWhatTheyGetToday(t *testing.T) {
 	root := t.TempDir()
 	r := claude.NewReader(root)
-	edits := 0
+	n, edits := 0, 0
 	compare := func(name string, got, want activity.Result) {
 		t.Helper()
 		if got.Partial != want.Partial || len(got.Events) != len(want.Events) {
@@ -284,6 +302,9 @@ func TestTimelineAndChangesGetWhatTheyGetToday(t *testing.T) {
 			t.Fatal(err)
 		}
 		compare("timeline", timeline(t, r, src, "s", 2048, false), today)
+		if n++; n%4 != 0 {
+			return // Changes reads 20 more files each time
+		}
 
 		if today, err = activity.ReadEdits(t.Context(), root, "s"); err != nil {
 			t.Fatal(err)
@@ -291,8 +312,17 @@ func TestTimelineAndChangesGetWhatTheyGetToday(t *testing.T) {
 		// The subagents' beside the session's own, newest first.
 		got := timeline(t, r, src, "s", 16<<10, true)
 		subs, _, err := r.Subagents(src.Path)
-		if err != nil || len(subs) != 1 {
-			t.Fatal(subs, err)
+		if err != nil || len(subs) != 24 {
+			t.Fatal(len(subs), err)
+		}
+		// Changes reads only those straight in the subagents folder, and the
+		// newest 20 of them.
+		subs = slices.DeleteFunc(subs, func(s conversation.Source) bool {
+			return filepath.Base(filepath.Dir(s.Path)) != "subagents" || !strings.HasPrefix(s.ID, "agent-")
+		})
+		slices.SortStableFunc(subs, func(a, b conversation.Source) int { return b.Modified.Compare(a.Modified) })
+		if len(subs) > 20 {
+			subs, got.Partial = subs[:20], true
 		}
 		for _, sub := range subs {
 			theirs := timeline(t, r, sub, "s", 16<<10, true)
@@ -305,10 +335,25 @@ func TestTimelineAndChangesGetWhatTheyGetToday(t *testing.T) {
 		compare("changes", got, today)
 		edits += len(got.Events)
 	}
-	put(t, strings.ReplaceAll(made(rand.New(rand.NewPCG(3, 3)), "s", 80), `{"type"`, `{"isSidechain":true,"type"`), root, "-work", "s", "subagents", "agent-1.jsonl")
+	theirs := func(seed uint64, path ...string) {
+		body := made(rand.New(rand.NewPCG(seed, 3)), "s", 6)
+		p := put(t, strings.ReplaceAll(body, `{"type":"`, `{"isSidechain":true,"type":"`), append([]string{root, "-work", "s", "subagents"}, path...)...)
+		at := time.Date(2026, 12, 18, 0, int(seed), 0, 0, time.UTC)
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range uint64(22) {
+		theirs(i, fmt.Sprintf("agent-%d.jsonl", (i*7)%22))
+	}
+	theirs(30, "journal.jsonl")
+	theirs(31, "workflows", "wf_1", "agent-x.jsonl")
 	conversations(t, check)
+	n = 3
 	check(made(rand.New(rand.NewPCG(4, 4)), "s", 3000)) // more than either shows
+	n = 3
 	check(strings.ReplaceAll(made(rand.New(rand.NewPCG(5, 5)), "s", 60), "package new", strings.Repeat("界", 9000)))
+	n = 3
 	check("malformed\n" + made(rand.New(rand.NewPCG(6, 6)), "other", 60) + made(rand.New(rand.NewPCG(6, 6)), "s", 60))
 	if edits < 200 {
 		t.Fatalf("only %d edits compared", edits)
@@ -334,7 +379,7 @@ func TestSearchGetsWhatItGetsToday(t *testing.T) {
 		}
 		next, err := claude.NewReader("").Read(path, 0, conversation.Messages, func(e *conversation.Entry) bool {
 			m := digest.Message{At: e.Time, Text: e.Typed}
-			if e.Role == conversation.RoleAgent && e.Parts[0].Origin == conversation.Agent {
+			if e.Role == conversation.RoleAgent && e.Model != "<synthetic>" {
 				m.Claude, m.Text = true, strings.TrimSpace(e.Words())
 			}
 			if m.Text != "" && !e.Subagent && !e.Provisional {
@@ -360,13 +405,18 @@ func signs(t *testing.T, path string, subagent bool) (out []string, bad int) {
 	t.Helper()
 	tools := map[string]string{}
 	doing, rejected := "", false
-	add := func(kind, detail string) { out = append(out, kind+": "+detail) }
+	var from string
+	add := func(kind, detail string) { out = append(out, from+kind+": "+detail) }
 	_, err := claude.NewReader("").Read(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
 		if e.Bad {
 			if !e.Provisional {
 				bad++
 			}
 			return true
+		}
+		from = ""
+		if e.ID != "" { // what it tells copies, projects and weeks apart by
+			from = fmt.Sprintf("%s %s %s ", e.ID, e.Cwd, e.Time.Format(time.DateOnly))
 		}
 		side := subagent || e.Subagent
 		if e.Queued && side {
@@ -439,7 +489,7 @@ func TestDigestGetsWhatItGetsToday(t *testing.T) {
 	const interrupted = "[Request interrupted by user for tool use]"
 	// In the shapes of digest's own scan_test.go.
 	body := strings.Join([]string{
-		user("first typed"),
+		`{"type":"user","uuid":"u1","cwd":"/work/app","timestamp":"2026-12-18T01:00:00Z","message":{"content":"first typed"}}`,
 		user("<system-reminder>a</system-reminder>second typed"),
 		user("<ide_selection>The user selected a"),
 		user("You are `0D1 Weekly digest`. Read the brief"),
@@ -461,22 +511,23 @@ func TestDigestGetsWhatItGetsToday(t *testing.T) {
 		`{"type":"system","subtype":"compact_boundary"}`,
 		`{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued. No, that's wrong."}}`,
 		`{"type":"attachment","attachment":{"type":"hook_blocking_error","hookName":"PreToolUse:Bash","blockingError":{"command":"guard.sh"}}}`,
+		`{"type":"attachment","attachment":{"type":"hook_non_blocking_error","hookName":"Stop","command":"tidy.sh"}}`,
 		"malformed",
 		user("half a li")[:30],
 	}, "\n")
 	path := put(t, body, t.TempDir(), "s.jsonl")
 	got, bad := signs(t, path, false)
 	want := []string{
-		"typed: first typed", "typed: second typed", "typed: third typed",
+		"u1 /work/app 2026-12-18 typed: first typed", "typed: second typed", "typed: third typed",
 		"own command: make lint", "own command: make test", "own command: git status",
 		"command: go build", "error: Bash, Exit code 2", "interruption: Bash",
-		"rejection: Edit", "interruption: Write", "compaction: ", "hook: PreToolUse:Bash guard.sh true",
+		"rejection: Edit", "interruption: Write", "compaction: ", "hook: PreToolUse:Bash guard.sh true", "hook: Stop tidy.sh false",
 	}
 	if !slices.Equal(got, want) || bad != 1 {
 		t.Fatalf("%d bad\ngot  %q\nwant %q", bad, got, want)
 	}
 	got, _ = signs(t, path, true)
-	want = []string{"own command: git status", "command: go build", "error: Bash, Exit code 2", "rejection: Edit", "hook: PreToolUse:Bash guard.sh true"}
+	want = []string{"own command: git status", "command: go build", "error: Bash, Exit code 2", "rejection: Edit", "hook: PreToolUse:Bash guard.sh true", "hook: Stop tidy.sh false"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("a subagent's\ngot  %q\nwant %q", got, want)
 	}
@@ -641,15 +692,13 @@ func asPrompt(e *conversation.Entry) (string, bool) {
 		return "", false
 	}
 	for _, p := range e.Parts {
-		if p.Kind == conversation.Other {
-			continue
-		}
-		if p.Origin == conversation.TaskNotice || !p.Guessed && (p.Origin == conversation.Session || p.Origin == conversation.Injected) || p.Kind == conversation.Interruption {
+		if !p.Guessed && slices.Contains([]conversation.Origin{conversation.Session, conversation.TaskNotice, conversation.Injected}, p.Origin) {
 			return "", false
 		}
-		break // it looks at how the whole message starts
 	}
-	return e.Words(), true
+	text := e.Words()
+	start := strings.TrimSpace(text)
+	return text, !strings.HasPrefix(start, "[Request interrupted") && !strings.HasPrefix(start, "<task-notification>")
 }
 
 func short(s string, n int) string {

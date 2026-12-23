@@ -65,7 +65,9 @@ const (
 // Part is one thing in a record.
 type Part struct {
 	Kind Kind
-	// Origin is where the words of a Message or Interruption came from.
+	// Origin is where the words of a Message or Interruption came from. The
+	// other kinds have one only when the record itself says it all came from
+	// somewhere, such as a skill or another session.
 	Origin Origin
 	// Guessed is an Origin worked out from how the text starts, as nothing in
 	// the record says.
@@ -138,7 +140,7 @@ const (
 // Edit is a change a call asks for. It was made only if the call's result says
 // it went well.
 type Edit struct {
-	Path          string
+	Path          string // "" when the call doesn't say
 	Before, After string
 	// Whole is a whole file written, whose text before isn't recorded.
 	Whole bool

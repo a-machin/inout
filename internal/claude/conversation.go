@@ -154,27 +154,34 @@ func decodeEntry(line []byte, subagent bool, e *conversation.Entry) {
 }
 
 func addReply(e *conversation.Entry, w *wireEntry) {
-	origin := conversation.Agent
+	recorded := recordedOrigin(w)
 	if w.Message.Model == syntheticModel {
-		origin = conversation.Program
+		recorded = conversation.Program
+	}
+	said := recorded
+	if said == "" {
+		said = conversation.Agent
 	}
 	for _, b := range blocksOf(w.Message.Content) {
 		switch b.Type {
 		case "text":
-			e.Parts = append(e.Parts, conversation.Part{Kind: conversation.Message, Origin: origin, Text: b.Text})
+			e.Parts = append(e.Parts, conversation.Part{Kind: conversation.Message, Origin: said, Text: b.Text})
 		case "tool_use":
-			e.Parts = append(e.Parts, conversation.Part{Kind: conversation.ToolCall, Call: callOf(&b)})
+			e.Parts = append(e.Parts, conversation.Part{Kind: conversation.ToolCall, Origin: recorded, Call: callOf(&b)})
 		default:
-			e.Parts = append(e.Parts, conversation.Part{Kind: conversation.Other, Other: b.Type})
+			e.Parts = append(e.Parts, conversation.Part{Kind: conversation.Other, Origin: recorded, Other: b.Type})
 		}
 	}
 }
 
 // addUser adds what a user record, or a message queued for one, says. whole is
-// the origin of all of it when something other than its flags or words says.
+// the origin of its words when something other than its flags or they say.
 func addUser(e *conversation.Entry, w *wireEntry, content json.RawMessage, whole conversation.Origin) {
-	if whole == "" {
-		whole = recordedOrigin(e, w)
+	recorded := recordedOrigin(w)
+	if recorded != "" {
+		whole = recorded
+	} else if whole == "" && e.Subagent {
+		whole = conversation.Agent // what the session asked of it
 	}
 	list := blocksOf(content)
 	results := slices.ContainsFunc(list, func(b wireBlock) bool { return b.Type == "tool_result" })
@@ -183,9 +190,9 @@ func addUser(e *conversation.Entry, w *wireEntry, content json.RawMessage, whole
 		p := conversation.Part{Kind: conversation.Message, Origin: whole, Text: b.Text}
 		switch {
 		case b.Type == "tool_result":
-			p = conversation.Part{Kind: conversation.ToolResult, Result: resultOf(&b)}
+			p = conversation.Part{Kind: conversation.ToolResult, Origin: recorded, Result: resultOf(&b)}
 		case b.Type != "text":
-			p = conversation.Part{Kind: conversation.Other, Other: b.Type}
+			p = conversation.Part{Kind: conversation.Other, Origin: recorded, Other: b.Type}
 		case strings.HasPrefix(strings.TrimSpace(b.Text), interruptedText):
 			p.Kind = conversation.Interruption
 			if whole == "" {
@@ -214,25 +221,23 @@ func addAttachment(e *conversation.Entry, w *wireEntry) {
 	case "queued_command":
 		e.Role, e.Queued = conversation.RoleUser, true
 		w.IsMeta = w.IsMeta || a.IsMeta
-		if a.Origin.Kind != "" {
-			w.Origin = a.Origin
+		if recordedOrigin(w) == "" {
+			w.Origin = a.Origin // either can say it isn't the person's
 		}
-		whole := recordedOrigin(e, w)
-		switch {
-		case whole != "" || a.CommandMode == "" || a.CommandMode == "prompt":
-		case a.CommandMode == "bash":
+		var whole conversation.Origin
+		switch a.CommandMode {
+		case "", "prompt":
+		case "bash":
 			whole = conversation.Command
-		case a.CommandMode == "task-notification":
+		case "task-notification":
 			whole = conversation.TaskNotice
 		default:
 			whole = conversation.Injected
 		}
 		addUser(e, w, a.Prompt, whole)
-		if whole == conversation.Command {
-			for i := range e.Parts {
-				if p := &e.Parts[i]; p.Kind == conversation.Message {
-					p.Commands = []string{p.Text}
-				}
+		for i := range e.Parts {
+			if p := &e.Parts[i]; whole == conversation.Command && p.Origin == whole && p.Kind == conversation.Message {
+				p.Commands = []string{p.Text}
 			}
 		}
 	case "hook_blocking_error", "hook_non_blocking_error":
@@ -251,9 +256,9 @@ func addAttachment(e *conversation.Entry, w *wireEntry) {
 	}
 }
 
-// recordedOrigin is where a user record says all of it came from, or "" when
-// it doesn't say.
-func recordedOrigin(e *conversation.Entry, w *wireEntry) conversation.Origin {
+// recordedOrigin is where a record says all of it came from, or "" when it
+// doesn't say.
+func recordedOrigin(w *wireEntry) conversation.Origin {
 	switch {
 	case w.Origin.Kind == "peer":
 		return conversation.Session
@@ -265,13 +270,11 @@ func recordedOrigin(e *conversation.Entry, w *wireEntry) conversation.Origin {
 		return conversation.Program
 	case bool(w.IsCompactSummary):
 		return conversation.Summary
-	case e.Subagent:
-		return conversation.Agent // what the session asked of it
 	}
 	return ""
 }
 
-const interruptedText = "[Request interrupted"
+const interruptedText = "[Request interrupted by user"
 
 // Text a user record holds that the person didn't type, where nothing but the
 // text says so.
@@ -287,7 +290,7 @@ var (
 const pastedTag = "<pasted"
 
 // starts are the known ways a message that isn't the person's starts, before
-// any tag we don't know.
+// any tag we don't know. One with < counts only when it is a whole tag.
 var starts = []struct {
 	text   string
 	origin conversation.Origin
@@ -311,15 +314,16 @@ func originOf(text string) (origin conversation.Origin, guessed bool) {
 	if own == "" && text != "" {
 		return conversation.Injected, true
 	}
+	tag := startTag.MatchString(own)
 	for _, s := range starts {
-		if strings.HasPrefix(own, s.text) {
+		if strings.HasPrefix(own, s.text) && (tag || s.text[0] != '<') {
 			return s.origin, true
 		}
 	}
 	switch {
 	case conversation.FromInOut(own):
 		return conversation.InOut, true
-	case startTag.MatchString(own) && !strings.HasPrefix(own, pastedTag):
+	case tag && !strings.HasPrefix(own, pastedTag):
 		return conversation.Injected, true
 	}
 	return conversation.Person, false
@@ -469,10 +473,12 @@ func mayHave(line []byte, want conversation.Want) bool {
 		want&conversation.Usages != 0 && has(`"usage"`),
 		want&conversation.Events != 0 && (has(`"compact_boundary"`) || has(`"hook_blocking_error"`) || has(`"hook_non_blocking_error"`)):
 		return true
-	case want&conversation.Messages == 0 || has(`"type":"tool_result"`):
+	case want&conversation.Messages == 0:
 		return false
-	case has(`"type":"assistant"`):
+	case has(`"type":"assistant"`): // before results: a call's input can look like one
 		return has(`"text"`) || has(`"content":"`)
+	case has(`"type":"tool_result"`):
+		return false
 	}
 	return has(`"user"`) || has(`"assistant"`) || has(`"system"`) || has(`"queued_command"`) || has(`"hook_additional_context"`)
 }

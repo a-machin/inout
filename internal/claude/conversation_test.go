@@ -104,6 +104,10 @@ func TestOrigins(t *testing.T) {
 		{"a teammate, by its text", said("<teammate-message id=\"x\">y"), conversation.Session, true, ""},
 		{"a summary, by its text", said("This session is being continued from a previous conversation that ran out"), conversation.Summary, true, ""},
 		{"InOut's", said("You are `1B1 Sign-in`. Read the brief"), conversation.InOut, true, ""},
+		{"an unknown tag that isn't quite one", said("<bash-5.2$ prints this, why?"), conversation.Person, false, "<bash-5.2$ prints this, why?"},
+		{"words like an interruption's", said("[Request interrupted, why?"), conversation.Person, false, "[Request interrupted, why?"},
+		{"a flagged reply", `{"type":"assistant","isMeta":true,"message":{"content":"x"}}`, conversation.Injected, false, ""},
+		{"queued, with both origins", `{"type":"attachment","origin":{"kind":"peer"},"attachment":{"type":"queued_command","prompt":"x","origin":{"kind":"human"}}}`, conversation.Session, false, ""},
 		{"a skill's", flagged(`"isMeta":true`), conversation.Injected, false, ""},
 		{"a flag written oddly", flagged(`"isMeta":"yes"`), conversation.Injected, false, ""},
 		{"a flag that's off", flagged(`"isMeta":false,"isSynthetic":null`), conversation.Person, false, "words"},
@@ -139,6 +143,22 @@ func TestOrigins(t *testing.T) {
 		}
 		if queued := strings.HasPrefix(c.name, "queued") || c.name == "a queued notice"; e.Queued != queued {
 			t.Errorf("%s: queued %v", c.name, e.Queued)
+		}
+	}
+}
+
+// A record that says where it came from says so on every part, words or not.
+func TestOriginOfPartsWithNoText(t *testing.T) {
+	for line, want := range map[string]conversation.Origin{
+		`{"type":"user","isMeta":true,"message":{"content":[{"type":"image"}]}}`:                                  conversation.Injected,
+		`{"type":"user","origin":{"kind":"peer"},"message":{"content":[{"type":"image"}]}}`:                       conversation.Session,
+		`{"type":"user","isMeta":true,"message":{"content":[{"type":"tool_result"}]}}`:                            conversation.Injected,
+		`{"type":"assistant","isMeta":true,"message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}`: conversation.Injected,
+		`{"type":"user","message":{"content":[{"type":"image"}]}}`:                                                "",
+		`{"type":"user","message":{"content":[{"type":"tool_result"}]}}`:                                          "",
+	} {
+		if p := one(t, line).Parts[0]; p.Origin != want || p.Guessed {
+			t.Errorf("%s: %+v", line, p)
 		}
 	}
 }
@@ -445,6 +465,65 @@ func TestRewrittenMissingAndOddFiles(t *testing.T) {
 	}
 	if _, err := r.ReadBack(path, 0, conversation.Everything, never); !errors.Is(err, fs.ErrInvalid) {
 		t.Errorf("a pipe, backwards: %v", err)
+	}
+}
+
+// A file replaced or cut short while it's read doesn't hold the reader up, or
+// mix two files.
+func TestFileChangedWhileReading(t *testing.T) {
+	line := func(text string) string { return `{"type":"user","message":{"content":"` + text + `"}}` + "\n" }
+	dir := t.TempDir()
+	path := put(t, strings.Repeat(line("old"), 30_000), dir, "s.jsonl")
+	n := 0
+	next, err := claude.NewReader("").Read(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
+		if n++; n == 1 {
+			if err := os.Rename(put(t, line("new"), dir, "other"), path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return e.Typed == "old"
+	})
+	if err != nil || n != 30_000 || int(next) != 30_000*len(line("old")) {
+		t.Fatalf("%d entries to %d, %v", n, next, err)
+	}
+	if _, err := claude.NewReader("").Read(path, next, conversation.Everything, func(*conversation.Entry) bool { return true }); !errors.Is(err, conversation.ErrRewritten) {
+		t.Fatalf("the next read: %v", err)
+	}
+	put(t, strings.Repeat(line("old"), 30_000), path)
+	if _, err := claude.NewReader("").ReadBack(path, 0, conversation.Everything, func(*conversation.Entry) bool {
+		if err := os.Truncate(path, 10); err != nil {
+			t.Fatal(err)
+		}
+		return true
+	}); !errors.Is(err, conversation.ErrRewritten) {
+		t.Fatalf("cut short, backwards: %v", err)
+	}
+}
+
+// Two ways to one folder give each conversation once.
+func TestListGivesEachOnce(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	home, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(home, "my-app"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(home, "my_app")
+	if err := os.Symlink(filepath.Join(home, "my-app"), cwd); err != nil {
+		t.Fatal(err)
+	}
+	folder := strings.NewReplacer("/", "-", "_", "-", ".", "-").Replace(cwd)
+	put(t, "{}\n", root, folder, "s1.jsonl")
+	if err := os.Symlink(filepath.Join(root, folder), filepath.Join(root, "-a-link")); err != nil {
+		t.Fatal(err)
+	}
+	r := claude.NewReader(root)
+	for _, q := range []conversation.Query{{}, {IDs: []string{"s1"}}, {Cwd: cwd}} {
+		if got, _, err := r.List(q); err != nil || len(got) != 1 {
+			t.Errorf("%+v: %q, %v", q, paths(root, got), err)
+		}
 	}
 }
 
