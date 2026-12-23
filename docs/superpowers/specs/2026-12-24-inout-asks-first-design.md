@@ -11,7 +11,8 @@ Example: an agent runs `inout plugin install ~/tally --yes`. Before, the plugin 
 - The box shows in any tab, once the user has stopped typing. Its keys do nothing for its first 400 ms. A click beside it or a paste isn't an answer. If the window is too small to show all of it, y does nothing until it's bigger.
 - "Asked by" is worked out from the process that made the call, not from what it says of itself.
 - A question waits 10 minutes, and then the command is told nobody answered. InOut also sends a desktop notification, if those are on. InOut doesn't update itself while a question is up.
-- With no window open, the command asks in the terminal, if it runs in one. With `--yes`, or in no terminal, it stops and says InOut has to be open.
+- With no window open, the command asks in the terminal, if it runs in one outside InOut. In one of InOut's tabs an agent could be typing the answer, so there, with `--yes`, or in no terminal, it stops and says InOut has to be open.
+- After a yes, a plugin is read and checked again, as the answer can take minutes. If it changed meanwhile, it isn't installed.
 
 ## Calls
 

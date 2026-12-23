@@ -76,6 +76,13 @@ func (r *Repo) Plan(ctx context.Context, id string, c Choice) (a Applied, head s
 	if c.Head != "" && c.Head != d.Head {
 		return Applied{}, "", ErrMoved
 	}
+	run, err := improve.ReadRun(id)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Applied{}, "", err
+	}
+	if err := applicable(run); err != nil {
+		return Applied{}, "", err
+	}
 	accept, err := d.choose(c, &a)
 	if err != nil {
 		return Applied{}, "", err

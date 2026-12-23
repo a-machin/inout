@@ -167,3 +167,31 @@ func TestNobodyTypesInAPluginsTab(t *testing.T) {
 		t.Errorf("typing there gave %q", fail)
 	}
 }
+
+// The first window's answer counts, and a second one's does nothing.
+func TestAskTakesTheFirstAnswer(t *testing.T) {
+	_, _, _, dial, win := askServer(t)
+	win.greetAsking()
+	second := newTestClient(t, dial())
+	second.greetAsking()
+	reply := askThere(t, dial())
+	q := win.next("the question", isType(protocol.TypeAsk))
+	second.next("the question", isType(protocol.TypeAsk))
+	win.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "n"})
+	second.next("the question to go", isType(protocol.TypeAsk))
+	second.send(protocol.Message{Type: protocol.TypeAsk, ID: q.ID, Choice: "y"})
+	if got := reply(); string(got.Data) != `"no"` {
+		t.Errorf("it was answered %+v", got)
+	}
+}
+
+// With no window, a command in a tab isn't sent to ask in its terminal, which
+// an agent could be typing in.
+func TestAskInATabNeedsAWindow(t *testing.T) {
+	srv, ts, ids, _, _ := askServer(t)
+	raw, _ := json.Marshal(questionArgs{Title: "Install Tally 0.1.0?", Yes: "install it"})
+	answer, err := srv.ask(protocol.Message{Args: raw}, ts.Get(ids["agent"]).Term.ProgramPID(), nil)
+	if err == nil || !strings.Contains(err.Error(), "open InOut's window") {
+		t.Errorf("it was told %q, %v", answer, err)
+	}
+}

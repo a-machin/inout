@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/client"
@@ -20,22 +21,39 @@ type question struct {
 // answerWait is the longest a command waits: a little over InOut's own wait.
 const answerWait = 11 * time.Minute
 
-var errNobodyToAsk = errors.New("InOut has to be open, as only the person using it can say yes to this, in its window")
+var (
+	errNobodyToAsk = errors.New("InOut has to be open, as only the person using it can say yes to this, in its window")
+	errStopped     = errors.New("stopped before it was answered")
+)
 
-// agreed asks q in InOut's window, from tab. With no window it asks in the
-// terminal instead, when there is one: inTerminal does, nil for never. No flag
-// and no input that isn't a terminal is a yes.
-func agreed(tab string, q question, inTerminal func() bool) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), answerWait)
+// inATab is whether this command runs in one of InOut's tabs, tab being its
+// INOUT_TAB_ID. A terminal there may be one an agent opened and types in, so
+// nothing is agreed to in it. Swapped by the tests.
+var inATab = func(tab string) bool { return tab != "" || os.Getenv("INOUT_SOCKET") != "" }
+
+// agreed asks q in InOut's window, from tab, until ctx ends. With no window it
+// asks in the terminal instead, when there is one outside InOut: inTerminal
+// does, nil for never. No flag and no input that isn't a terminal is a yes.
+func agreed(ctx context.Context, tab string, q question, inTerminal func() bool) (bool, error) {
+	wait, cancel := context.WithTimeout(ctx, answerWait)
 	defer cancel()
 	var answer string
-	err := call(ctx, "ask", tab, q, &answer)
+	err := call(wait, "ask", tab, q, &answer)
 	switch {
+	case ctx.Err() != nil:
+		return false, errStopped
 	case errors.Is(err, client.ErrNoServer) || err == nil && answer == "nobody":
-		if inTerminal == nil || !stdinIsTerminal() {
+		if inTerminal == nil || inATab(tab) || !stdinIsTerminal() {
 			return false, errNobodyToAsk
 		}
-		return inTerminal(), nil
+		said := make(chan bool, 1)
+		go func() { said <- inTerminal() }()
+		select {
+		case yes := <-said:
+			return yes, nil
+		case <-ctx.Done():
+			return false, errStopped
+		}
 	case err != nil:
 		return false, err
 	case answer == "late":

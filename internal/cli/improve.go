@@ -225,7 +225,7 @@ func improveApply(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if err == nil && len(plan.Accepted)+len(plan.Rejected) > 0 {
 		c.Head = head // what is asked about is what is applied
 		var yes bool
-		yes, err = agreed(os.Getenv("INOUT_TAB_ID"), applyQuestion(plan), func() bool {
+		yes, err = agreed(ctx, os.Getenv("INOUT_TAB_ID"), applyQuestion(plan), func() bool {
 			ask := askOnTerminal(stderr)
 			return ask != nil && ask(applyQuestion(plan).Title)
 		})

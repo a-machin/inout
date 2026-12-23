@@ -36,7 +36,7 @@ const (
 	askYes    = "yes"
 	askNo     = "no"
 	askLate   = "late"   // nobody answered in askWait
-	askNobody = "nobody" // there's no window to ask in
+	askNobody = "nobody" // there's no window to ask in, and it isn't in a tab
 )
 
 // asked is a question waiting for A.
@@ -90,6 +90,10 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	}
 	if !shown {
 		s.askMu.Unlock()
+		if s.tabOf(pid) != "" {
+			// Its terminal may be one an agent types in.
+			return "", errors.New("open InOut's window, as only the person using it can say yes to this, there")
+		}
 		return askNobody, nil
 	}
 	if s.asks == nil {
@@ -101,15 +105,17 @@ func (s *Server) ask(m protocol.Message, pid int, gone <-chan struct{}) (string,
 	late := time.NewTimer(askWait)
 	defer late.Stop()
 	answer := askNo
+	var err error
 	select {
 	case answer = <-q.answer:
 	case <-late.C:
 		answer = askLate
 	case <-gone:
 	case <-s.done:
+		err = errors.New("InOut stopped before you were asked, so nothing was agreed: run it again")
 	}
 	s.askDone(q.msg.ID)
-	return answer, nil
+	return answer, err
 }
 
 // askDone takes question id away in every window, and is it, nil when it had

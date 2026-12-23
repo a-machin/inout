@@ -48,9 +48,10 @@ func pluginEnv(t *testing.T) {
 // --yes, which has no question there: then a window says yes.
 func runPlugin(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
-	was, wasTerminal := call, stdinIsTerminal
-	defer func() { call, stdinIsTerminal = was, wasTerminal }()
+	was, wasTerminal, wasInATab := call, stdinIsTerminal, inATab
+	defer func() { call, stdinIsTerminal, inATab = was, wasTerminal, wasInATab }()
 	stdinIsTerminal = func() bool { return true }
+	inATab = func(string) bool { return false }
 	call = func(ctx context.Context, op, caller string, args_, out any) error {
 		if op != "ask" {
 			return was(ctx, op, caller, args_, out)

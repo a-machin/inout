@@ -88,4 +88,42 @@ func TestAskHasToBeSeenWhole(t *testing.T) {
 	if a := h.srv.last(t, protocol.TypeAsk); a.Choice != "n" {
 		t.Errorf("n sent %+v", a)
 	}
+	// One long line is shown to its end.
+	q = askMsg("q2", true)
+	q.Text = "Its build runs: " + strings.Repeat("echo ok; ", 30) + "the-end"
+	h.server(q)
+	if !strings.Contains(h.plain(), "the-end") {
+		t.Errorf("the end of a long line is left out:\n%s", h.plain())
+	}
+	*now = now.Add(time.Second)
+	h.press("n")
+	q = askMsg("q3", true)
+	q.Name = "Install " + strings.Repeat("a long name ", 40) + "?"
+	h.server(q)
+	if !strings.Contains(h.plain(), typingTooBig) {
+		t.Errorf("a title that's cut can be agreed to:\n%s", h.plain())
+	}
+}
+
+// One that comes as the user types shows once they stop, with nothing else
+// happening in the window.
+func TestAskIsWokenForWhenTypingStops(t *testing.T) {
+	h, now := noteHarness(t)
+	h.press("x")
+	if !h.m.midSentence() {
+		t.Fatal("the x isn't typing")
+	}
+	h.m.typingTicking = false
+	h.server(askMsg("q1", true))
+	if strings.Contains(h.plain(), "Install Tally") {
+		t.Fatal("it came as the user typed")
+	}
+	if !h.m.typingTicking {
+		t.Fatal("nothing wakes the window for it")
+	}
+	*now = now.Add(time.Minute)
+	h.update(typingOverMsg{})
+	if !strings.Contains(h.plain(), "Install Tally") {
+		t.Error("it didn't come once they'd stopped")
+	}
 }

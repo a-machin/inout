@@ -48,7 +48,11 @@ func (m *Model) syncAsk() {
 	for _, c := range q.Choices {
 		labels[c.Key] = cleanLine(c.Label)
 	}
-	m.ask(cleanLine(q.Name), cleanBody(q.Text), labels["y"], labels["n"], nil)
+	lines := strings.Split(q.Text, "\n")
+	for i, l := range lines {
+		lines[i] = cleanWhole(l) // never cut, or askCut couldn't tell
+	}
+	m.ask(cleanWhole(q.Name), strings.TrimSpace(strings.Join(lines, "\n")), labels["y"], labels["n"], nil)
 	m.confirm.asked = q.ID
 }
 
@@ -71,5 +75,5 @@ func (m *Model) askCut() bool {
 	_, tabH := m.tabArea()
 	room := m.confirmRoom()
 	lines := strings.Count(ansi.Wrap(c.body, min(popupBodyWidth, room), ""), "\n") + 1
-	return lines > tabH-5 // its edges, the gap and up to two rows of answers
+	return ansi.StringWidth(c.title) > room || lines > tabH-5 // its edges, the gap and up to two rows of answers
 }
