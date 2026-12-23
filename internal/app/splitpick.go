@@ -6,6 +6,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -17,14 +18,18 @@ import (
 )
 
 // AddPane puts tab on a side of the pane showing at, for a key or a drop. The
-// keys stay where they are. It's false when refused, and the bottom bar says
+// keys stay where they are, but for the side view's, which go to the session,
+// as the view would cover what was added. It's false when refused, and the bottom bar says
 // why.
 func (m *Model) AddPane(tab, at string, side layout.Side) bool {
-	why := m.SplitBeside(tab, at, side)
-	if why != "" {
+	if why := m.SplitBeside(tab, at, side); why != "" {
 		m.notice = why
+		return false
 	}
-	return why == ""
+	if m.inSide() {
+		m.Focus(BlockTerminal) // in a split the view covers the panes
+	}
+	return true
 }
 
 // TakeOutPane takes tab out of its split and leaves it running. The next pane
@@ -127,7 +132,9 @@ func (m *Model) splitRows(q string) []palItem {
 	var out []palItem
 	if i := m.splitWith(at); i >= 0 {
 		split = m.splits[i]
-		for _, id := range split.Tabs() {
+		// The session Ash is in comes last, so enter alone never takes it out.
+		others := slices.DeleteFunc(split.Tabs(), func(id string) bool { return id == at })
+		for _, id := range append(others, at) {
 			t, _ := m.tabInfo(id)
 			it := palItem{kind: palTakeOut, tabID: id, label: "Take out " + m.paneName(t), score: m.paneScore(q, t)}
 			if q == "" {
@@ -138,6 +145,13 @@ func (m *Model) splitRows(q string) []palItem {
 			out = append(out, it)
 		}
 		sortByScore(out)
+		// Typing is to add a tab, so one found by name is highlighted before
+		// these, but one found by what was said in it isn't.
+		if !strings.HasPrefix(strings.ToLower(q), "take out") {
+			for i := range out {
+				out[i].score = min(out[i].score, historyScore+1)
+			}
+		}
 	}
 	if len(m.sidesFor("", at)) == 0 {
 		return out
@@ -216,7 +230,7 @@ func (m *Model) splitPicked(at string, it palItem) {
 	switch {
 	case it.kind == palTakeOut:
 		m.TakeOutPane(it.tabID)
-	case m.focused != at:
+	case m.focused != at || m.nothingOpen():
 		m.notice = splitMovedAway
 	default:
 		m.mode, m.splitting = modeSplitSide, &splitPick{at: at, tab: it.tabID}
@@ -226,7 +240,7 @@ func (m *Model) splitPicked(at string, it palItem) {
 // splitAsks is what the list for a split says while nothing is typed.
 func (m *Model) splitAsks() string {
 	at := m.palette.split.at
-	if len(m.sidesFor("", at)) == 0 {
+	if !slices.ContainsFunc(m.splitRows(""), func(it palItem) bool { return it.kind != palTakeOut }) {
 		return "Take a tab out of this split"
 	}
 	t, _ := m.tabInfo(at)
@@ -268,7 +282,7 @@ func (m *Model) splitSideKey(k string) {
 	case !m.isTab(pick.tab):
 		done(splitTabGone)
 		return
-	case m.focused != pick.at:
+	case m.focused != pick.at || m.nothingOpen():
 		done(splitMovedAway)
 		return
 	case k == "enter":
@@ -312,6 +326,7 @@ func (m *Model) splitSideAsks(mode, plain lipgloss.Style) string {
 	if !ok {
 		return plain.Render(splitTabGone)
 	}
-	room := m.w - hintsWidth(m.splitSideHints()) - len("Put ") - 6 // the gaps round it
+	notice := ansi.StringWidth(m.barNotice())
+	room := m.w - notice - hintsWidth(m.splitSideHints()) - len("Put ") - 8 // the gaps round them
 	return mode.Render("Put") + " " + plain.Render(ansi.Truncate(m.paneName(t), max(room, 8), "…"))
 }

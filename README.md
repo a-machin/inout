@@ -300,7 +300,7 @@ InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your e
 
 Press `ctrl+b` then `s` ("Split with another tab" in the palette) to see another open tab beside the session you're in, such as a builder's main agent beside the builder.
 
-1. Pick the tab. Every open tab is listed, main agents, forums, boards and notes too.
+1. Pick the tab. Every other open tab is listed, main agents, forums, boards and notes too.
 2. Choose its side with an arrow, or `h` `j` `k` `l` as in vim. `enter` takes the first side with room, and `esc` cancels.
 
 You carry on typing where you were. A tab that's already in another split leaves that one.

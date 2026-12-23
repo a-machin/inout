@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -196,10 +197,10 @@ func TestSplitListTakesOut(t *testing.T) {
 	h := palWindow(t, "sd", "ab1c")
 	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
 	h.m.openSplitPicker()
-	if got := h.listed(palTakeOut); !slices.Equal(got, []string{"ab1c", "ab1b"}) {
+	if got := h.listed(palTakeOut); !slices.Equal(got, []string{"ab1b", "ab1c"}) { // the one Ash is in last
 		t.Fatalf("to take out: %v", got)
 	}
-	if rows := rowsOf(h); !strings.Contains(rows[3], "IN THIS SPLIT") || !strings.Contains(rows[5], "Take out Expired sign-in prompt 1B") {
+	if rows := rowsOf(h); !strings.Contains(rows[3], "IN THIS SPLIT") || !strings.Contains(rows[4], "Take out Expired sign-in prompt 1B") {
 		t.Fatalf("the list:\n%s", h.plain())
 	}
 	if h.picked().kind == palTakeOut {
@@ -573,5 +574,110 @@ func TestSplitListRecentLeavesOutThePanes(t *testing.T) {
 	h.m.openSplitPicker()
 	if got := h.listed(palSession); slices.Contains(got, "sdm") {
 		t.Fatalf("offers a pane again: %v\n%s", got, h.plain())
+	}
+}
+
+// Typing is to add a tab: a pane's own row is highlighted only when nothing
+// else matches by name, or Ash types that it's to be taken out.
+func TestTypingInASplitPicksATabToAdd(t *testing.T) {
+	for _, c := range []struct{ with, typed, want string }{
+		{"ab1b", "t", "dr5k"}, // Text box, not Take out
+		{"sdf", "forum", "drf"},
+		{"sdm", "main", "drm"},
+		{"h", "harness", "sdm"},
+		{"ab1b", "expired", "ab1b"},
+		{"ab1b", "take out exp", "ab1b"},
+		{"sdf", "take out forum", "sdf"},
+	} {
+		h := palWindow(t, "sd", "ab1c")
+		h.m.AddPane(c.with, "ab1c", layout.SideRight)
+		h.m.openSplitPicker()
+		typeText(h, c.typed)
+		if got := h.picked(); got.tabID != c.want {
+			t.Errorf("with %s, %q picks %q\n%s", c.with, c.typed, got.label, h.plain())
+		}
+	}
+}
+
+// What was said in another tab comes later, and never takes the highlight from
+// a pane's own name.
+func TestAFoundTabLeavesTheTakeOutRowPicked(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.srv.finds = true
+	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
+	h.m.openSplitPicker()
+	typeText(h, "expired")
+	h.finds(protocol.FoundSession{Tab: "dr5k", Name: "x", Line: "it had expired"})
+	if got := h.picked(); got.kind != palTakeOut {
+		t.Errorf("picks %q", got.label)
+	}
+}
+
+func TestAPaneAddedFromTheSideViewShows(t *testing.T) {
+	h := splitWithView(t)
+	h.m.TakeOutPane("b")
+	h.press("ctrl+b", "v")
+	if !h.m.inSide() {
+		t.Fatal("not in the view")
+	}
+	h.press("ctrl+b", "s")
+	typeText(h, "logs")
+	h.press("enter", "l")
+	if h.m.inSide() || h.m.shell.focus != BlockTerminal || h.m.sideCovers() || len(h.m.panes()) != 2 {
+		t.Fatalf("focus %v, panes %v, notice %q\n%s", h.m.shell.focus, h.m.panes(), h.m.notice, h.plain())
+	}
+}
+
+func TestNothingIsAddedWithNothingOpen(t *testing.T) {
+	empty := protocol.Message{Type: protocol.TypeTabs, Tabs: palTabs, Project: "e",
+		Projects: append(slices.Clone(palProjects), protocol.ProjectInfo{ID: "e", Name: "Empty"})}
+	h := atTheSide(t)
+	h.server(empty)
+	h.press("h")
+	if h.wantNothingAdded("at the side"); h.m.notice != splitMovedAway {
+		t.Errorf("at the side: %q", h.m.notice)
+	}
+	h = splitList(t)
+	h.server(empty)
+	typeText(h, "expired")
+	h.press("enter")
+	if h.wantNothingAdded("at the list"); h.m.notice != splitMovedAway {
+		t.Errorf("at the list: %q", h.m.notice)
+	}
+}
+
+func TestSidesStayInTheBarBesideANotice(t *testing.T) {
+	h := atTheSide(t)
+	h.update(tea.WindowSizeMsg{Width: 90, Height: 14})
+	h.press("j")
+	bar := h.bar()
+	for _, want := range []string{noPaneRoom, "h left", "l right", "⏎ right", "esc cancel"} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("no %q in %q", want, bar)
+		}
+	}
+}
+
+func TestSplitListWithNothingLeftToAdd(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs[:2])
+	h.m.AddPane("b", "a", layout.SideRight)
+	h.m.openSplitPicker()
+	if p := h.plain(); !strings.Contains(p, "Take a tab out of this split") {
+		t.Fatalf("the list:\n%s", p)
+	}
+}
+
+func TestClicksInTheListAndOnTheSides(t *testing.T) {
+	h := splitList(t)
+	typeText(h, "expired")
+	x, y, _, _ := h.m.paletteRect()
+	h.update(tea.MouseClickMsg{X: x + 4, Y: y + headedBoxTop + 1, Button: tea.MouseLeft})
+	if h.m.mode != modeSplitSide || h.m.splitting.tab != "ab1b" {
+		t.Fatalf("mode %d", h.m.mode)
+	}
+	h.update(tea.MouseReleaseMsg{X: x + 4, Y: y + headedBoxTop + 1, Button: tea.MouseLeft})
+	h.update(tea.MouseClickMsg{X: ansi.StringWidth(h.bar()[:strings.Index(h.bar(), "h left")]), Y: 49, Button: tea.MouseLeft})
+	if len(h.m.splits) != 1 || h.m.splits[0].Tabs()[0] != "ab1b" || h.m.focused != "ab1c" {
+		t.Fatalf("splits %+v, mode %d, notice %q", h.m.splits, h.m.mode, h.m.notice)
 	}
 }
