@@ -247,7 +247,7 @@ func TestRepoRowsWhenProjectsArchiveThemselves(t *testing.T) {
 	// Back at the agent, column 2 doesn't go back to pa as it's archived.
 	j.do(func() tea.Cmd { return j.m.SelectTab(agent) })
 	j.still(standing{tab: agent, project: "pc"})
-	j.listing("at the agent", "pc", "app main agent", "Board")
+	j.listing("at the agent", "app", "app main agent", "Board") // pc is app's home, so it's called that
 	j.do(func() tea.Cmd { return j.m.SelectTab(j.ids["a2"]) })
 	j.still(standing{tab: j.ids["a2"], project: "pa"})
 	j.listing("back in pa", "pa", "app main agent", "Board", "1 · 1", "a2")

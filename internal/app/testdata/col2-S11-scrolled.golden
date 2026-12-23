@@ -5,7 +5,7 @@
 ╭ PROJECTS ────────────────────╮│ REPO                             ┃││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ + No main agent · add one        ┃││                                                                                                                                 │
 │ ⌂ Top level                  ││ ☐ Board                          ┃││                                                                                                                                 │
-│ ▾ inout                    ●1││ PROJECT                          ┃││                                                                                                                                 │
+│ ▾ inout                      ││ PROJECT                          ┃││                                                                                                                                 │
 │▎  2 Decisions revamp    ◌3 ●1││ ✳ Project harness         ^⇧s ◌4m┃││                                                                                                                                 │
 │                              ││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
 │                              ││ # Forum · 5K1: text box co… 3 new┃││                                                                                                                                 │

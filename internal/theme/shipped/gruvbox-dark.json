@@ -1,0 +1,18 @@
+{
+  "name": "Gruvbox Dark",
+  "appearance": "dark",
+  "author": "Pavel Pertsev",
+  "source": "Based on Gruvbox, https://github.com/morhetz/gruvbox (MIT/X11)",
+  "colours": {
+    "background": "#282828",
+    "text": "#ebdbb2",
+    "accent": "#83a598",
+    "needsYou": "#d3869b",
+    "working": "#fabd2f",
+    "done": "#b8bb26",
+    "error": "#fb4934"
+  },
+  "overrides": {
+    "selected": "#3c3836"
+  }
+}

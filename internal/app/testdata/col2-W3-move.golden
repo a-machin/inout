@@ -5,7 +5,7 @@
 ╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
 │ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ inout                    ●1││ REPO                              ││                                                                                                                                 │
+│ ▾ inout                      ││ REPO                              ││                                                                                                                                 │
 │▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
 │   3 InOut                    ││ ☐ Board                           ││                                                                                                                                 │
 │ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
