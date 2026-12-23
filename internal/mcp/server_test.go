@@ -197,10 +197,11 @@ func TestToolsAndInstructions(t *testing.T) {
 	}
 	// The same as the SessionStart note (internal/cli/hook_test.go).
 	for _, want := range []string{
-		"(a sudo password, a browser login, a y/n prompt), don't tell them to type it",
 		"send_to_tab only works on a tab this session opened",
-		"If they've already OK'd the command, send it with enter",
-		`send it as "#<command>" (a shell comment, so Enter runs nothing) or without enter, and say it's waiting there.`,
+		"Never give the user a command to type or paste, not even \"run this in any terminal\".",
+		"Send it with enter, so all they do is answer the prompt.",
+		"Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter.",
+		"tell them the tab's number and project",
 	} {
 		if !strings.Contains(Instructions, want) {
 			t.Errorf("instructions lack %q", want)
