@@ -103,6 +103,9 @@ type forumPostArgs struct {
 	Affects []string `json:"affects"`
 	ReplyTo string   `json:"replyTo"`
 	Project string   `json:"project"` // another project's forum, by id or name
+
+	Summary   string `json:"summary"`   // the post in a sentence for A ("" from an older session)
+	NeedsUser bool   `json:"needsUser"` // A has to do or decide something
 }
 
 // errNotInProject is why the forum ops refuse a tab at the top level.
@@ -338,12 +341,16 @@ func (s *Server) registerMCPCalls() {
 			return nil, errors.New("a post needs text")
 		}
 		posted, err := s.postToForum(target.ID, work.Post{From: from,
-			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo})
+			Kind: a.Kind, Text: a.Text, Affects: a.Affects, ReplyTo: a.ReplyTo,
+			Summary: summaryOf(a.Summary), NeedsUser: a.NeedsUser})
 		if err != nil {
 			return nil, err
 		}
 		// History only, no toast: whether a post shows one is for the window.
 		line := posted.Kind + ": " + firstLineOf(posted.Text)
+		if posted.Summary != "" {
+			line = posted.Kind + ": " + posted.Summary
+		}
 		if from.Home != "" {
 			line = "(from " + from.Home + ") " + line
 		}
@@ -359,34 +366,8 @@ func (s *Server) registerMCPCalls() {
 		}
 		return posted.ID, nil
 	}
-	s.calls["forum-read"] = func(caller string, raw json.RawMessage) (any, error) {
-		var a struct {
-			Since     string `json:"since"`
-			Affecting string `json:"affecting"`
-			Project   string `json:"project"`
-		}
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &a); err != nil {
-				return nil, err
-			}
-		}
-		_, target, err := s.forumTarget("forum-read", caller, a.Project)
-		if err != nil {
-			return nil, err
-		}
-		pf, err := s.forumFor(target.ID)
-		if err != nil {
-			return nil, err
-		}
-		posts, err := pf.forum.Read(a.Since, a.Affecting)
-		if err != nil {
-			return nil, err
-		}
-		if posts == nil {
-			posts = []work.Post{}
-		}
-		return posts, nil
-	}
+	s.calls["forum-read"] = s.forumRead
+	s.calls["forum-view"] = s.forumView
 	s.calls["project-path"] = func(caller string, _ json.RawMessage) (any, error) {
 		r, err := s.projectCaller("project-path", caller)
 		if err != nil {

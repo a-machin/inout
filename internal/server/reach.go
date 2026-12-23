@@ -310,7 +310,7 @@ func (s *Server) acted(caller, id, did, confirmed string) {
 	now := s.clock()
 	who := "Harness"
 	if from.Role != roles.Harness {
-		who = claude.OneLine(cmp.Or(s.projectName(from.ProjectID), from.ProjectID))
+		who = claude.OneLine(cmp.Or(s.projectLabel(from.ProjectID), from.ProjectID))
 	}
 	s.updateListed(id, func(r *store.TabRecord) bool {
 		r.Acted = &protocol.Acted{By: who, Did: did, At: now.Unix()}
