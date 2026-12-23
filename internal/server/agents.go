@@ -1,0 +1,322 @@
+package server
+
+// This file is which agent a new session runs, how its tab is started, and
+// what a tab's agent is. The agents themselves, and their command lines, are
+// internal/agent's.
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// agentKind is the kind of a tab running any agent but Claude. Claude's is
+// "claude", which is also what a person's own Claude has.
+const agentKind = "agent"
+
+// shippedClaude is Claude as it comes with InOut.
+var shippedClaude = sync.OnceValue(func() agent.Definition {
+	d, _, err := agent.Shipped().Get(agent.Default)
+	if err != nil {
+		panic(err) // it's built in, and its tests read it
+	}
+	return d
+})
+
+// agentIn is the agent whose tab r is, the zero Definition for a tab that
+// isn't one. What InOut can do with it is its Can. The kind says whether it's
+// still an agent's tab: one that came back as a shell keeps its Agent.
+func agentIn(r store.TabRecord) agent.Definition {
+	switch {
+	case r.Kind != agentKind && r.Kind != "claude":
+		return agent.Definition{}
+	case r.Agent != nil:
+		return r.Agent.Agent
+	case r.Kind == "claude":
+		return shippedClaude()
+	}
+	return agent.Definition{}
+}
+
+// stateKnown reports whether InOut can tell what r's program is doing, so may
+// press Enter there. It never can for an agent other than Claude, yet.
+func stateKnown(r store.TabRecord) bool { return r.Kind != agentKind }
+
+// isClaude reports whether d is Claude, or a person's own version of it: one
+// that says how it's doing through Claude's hooks.
+func isClaude(d agent.Definition) bool {
+	return d.ID() == agent.Default || slices.Contains(d.StateSources(), "claude-hooks")
+}
+
+// projectPick is what project, and the home of its repo, ask for. Projects
+// have nowhere to say yet.
+func (s *Server) projectPick(project string) (own, home agent.Pick) {
+	return agent.Pick{}, agent.Pick{}
+}
+
+// chooseAgent is the agent and model of a new session in project started as
+// role, when asked is what was asked for it. It fails, saying why, when there
+// is no such agent or it can't be started, so nothing is made for a session
+// that won't be.
+func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) (agent.Choice, error) {
+	lib := agent.Open(paths.Agents())
+	set := s.tabs.cfg()
+	levels := agent.Levels{Session: asked, Role: role.Pick(), Global: agent.Pick{Agent: set.Agent, Model: set.Model}}
+	levels.Project, levels.Home = s.projectPick(project)
+	c, err := lib.Choose(levels)
+	if errors.Is(err, agent.ErrUnknown) {
+		there, _ := lib.Agents()
+		var ids []string
+		for _, a := range there {
+			ids = append(ids, a.ID)
+		}
+		return agent.Choice{}, fmt.Errorf("%w (there are %s)", err, strings.Join(ids, ", "))
+	}
+	if err != nil {
+		return agent.Choice{}, err
+	}
+	if c.AgentFrom == agent.FromGlobal || c.AgentFrom == agent.FromDefault {
+		// One the settings' checks refused isn't passed over for Claude.
+		if err := pickProblem(set.Problems); err != nil {
+			return agent.Choice{}, err
+		}
+	}
+	try := agent.Launch{Role: plainRole(role, c.Agent)}
+	if c.Agent.Can(agent.PicksSession) {
+		try.Session = newUUID()
+	}
+	cmd, err := c.Command(try)
+	if err != nil {
+		return agent.Choice{}, err
+	}
+	// Claude's tab says so itself when there's no claude, as it always has.
+	if program := cmd.Argv[0]; program != "claude" {
+		if _, err := exec.LookPath(program); err != nil {
+			return agent.Choice{}, fmt.Errorf("%s can't be started: %w", c.Agent.Name(), err)
+		}
+	}
+	return c, nil
+}
+
+// pickProblem is what's wrong with the agent or model in a settings file, nil
+// for nothing.
+func pickProblem(problems []settings.Problem) error {
+	for i := range problems {
+		if p := problems[i]; p.Key == "agent" || p.Key == "model" {
+			return &p
+		}
+	}
+	return nil
+}
+
+// claudeChoice is Claude for a session that is always on it (a main agent, the
+// harness, a plugin's), whatever the default agent is. The default model
+// counts when the default agent is Claude. A person's own claude.json that
+// can't be used is logged and InOut's own is used, as these sessions have to
+// start.
+func (ts *Tabs) claudeChoice(role roles.Role) agent.Choice {
+	levels := agent.Levels{Session: agent.Pick{Agent: agent.Default}, Role: role.Pick()}
+	if set := ts.cfg(); set.Agent == "" || set.Agent == agent.Default {
+		levels.Session = agent.Pick{}
+		levels.Global = agent.Pick{Agent: set.Agent, Model: set.Model}
+		if role.Agent != "" && role.Agent != agent.Default {
+			levels.Role = agent.Pick{} // the role is for another agent, and so is its model
+		}
+	}
+	c, err := agent.Open(paths.Agents()).Choose(levels)
+	if err != nil {
+		log.Printf("server: the person's own claude can't be used, so InOut's is: %v", err)
+		if c, err = agent.Shipped().Choose(levels); err != nil {
+			log.Printf("server: no model is given to Claude: %v", err)
+			c = agent.Choice{Agent: shippedClaude()}
+		}
+	}
+	return c
+}
+
+// plainRole is role as an agent is given it, without the plugins to turn off,
+// which can take seconds to find out. nil is no role.
+func plainRole(role roles.Role, d agent.Definition) *agent.Role {
+	if role.Name == "" {
+		return nil
+	}
+	return &agent.Role{Agent: role.Agent, Name: role.Name, Description: role.Description, Text: role.Prompt, Model: role.Model}
+}
+
+// asRole is role as d is given it, nil for no role.
+func asRole(role roles.Role, d agent.Definition) *agent.Role {
+	if role.Name == "" {
+		return nil
+	}
+	r := role.ForAgent(d)
+	return &r
+}
+
+// startOnClaude has rec, a Claude's record, start a new session as role on c,
+// with extra (a plugin's arguments) and prompt. The model goes in rec's
+// ClaudeArgs, which each resume gives again, unless the role gives its own.
+func startOnClaude(rec *store.TabRecord, c agent.Choice, role roles.Role, extra []string, prompt string) error {
+	l := agent.Launch{Role: asRole(role, c.Agent), Extra: extra, Prompt: prompt}
+	rec.ClaudeSession = ""
+	if c.Agent.Can(agent.PicksSession) {
+		rec.ClaudeSession = newUUID()
+		l.Session = rec.ClaudeSession
+	}
+	cmd, err := c.Command(l)
+	if err != nil {
+		return err
+	}
+	if cmd.Argv[0] != "claude" && rec.Renamed {
+		// launchArgv names only a program called claude.
+		l.Name = rec.Name
+		if cmd, err = c.Command(l); err != nil {
+			return err
+		}
+	}
+	rec.Kind, rec.Role, rec.Agent, rec.Argv = "claude", role.Name, &c, cmd.Argv
+	rec.ClaudeArgs = nil
+	rolesOwn := c.ModelFrom == agent.FromRole && (role.Agent == "" || role.Agent == agent.Default)
+	if c.Model != "" && !rolesOwn {
+		rec.ClaudeArgs = []string{"--model", c.Model}
+	}
+	rec.ClaudeArgs = append(rec.ClaudeArgs, extra...)
+	return nil
+}
+
+// startOnAgent has rec be the tab of another agent, c, started as role. It gives
+// the command to start it with this once, which has prompt in it. rec's own
+// command, which a reload may run again, doesn't, nor any role text the agent
+// would be sent as a message.
+func startOnAgent(rec *store.TabRecord, c agent.Choice, role roles.Role, prompt string) (first []string, err error) {
+	l := agent.Launch{Role: asRole(role, c.Agent), Prompt: prompt}
+	if exe := runningInout(); exe != "" {
+		l.Tools = []string{exe, "mcp"}
+	}
+	if c.Agent.Can(agent.PicksSession) {
+		l.Session = newUUID()
+	}
+	if rec.Renamed {
+		l.Name = rec.Name
+	}
+	cmd, err := c.Command(l)
+	if err != nil {
+		return nil, err
+	}
+	l.Prompt = ""
+	if l.Role != nil && roleIsMessage(c, *l.Role, l.Session) {
+		r := *l.Role
+		r.Text = ""
+		l.Role = &r
+	}
+	again, err := c.Command(l)
+	if err != nil {
+		return nil, err
+	}
+	rec.Kind, rec.Role, rec.Agent, rec.Argv = agentKind, role.Name, &c, again.Argv
+	rec.LastRan = ranCommand(again.Argv[:1]) // for the shell it comes back as
+	if !rec.Renamed {
+		rec.Name = c.Agent.Name()
+	}
+	return cmd.Argv, nil
+}
+
+// roleIsMessage reports whether c's agent gets role's text in its first
+// message: the command with the role is the one with its text as the prompt.
+func roleIsMessage(c agent.Choice, role agent.Role, session string) bool {
+	if role.Text == "" {
+		return false
+	}
+	bare := role
+	bare.PluginsOff, bare.Text = nil, ""
+	full := bare
+	full.Text = role.Text
+	with, err := c.Command(agent.Launch{Session: session, Role: &full})
+	if err != nil {
+		return false
+	}
+	as, err := c.Command(agent.Launch{Session: session, Role: &bare, Prompt: role.Text})
+	return err == nil && slices.Equal(with.Argv, as.Argv)
+}
+
+// notGiven is a line for each thing asked of a new session that its agent has
+// no way to be given: its first message, its role, or a model named for it.
+func notGiven(d agent.Definition, prompt, role, model string) string {
+	var out []string
+	for _, x := range []struct {
+		asked string
+		a     agent.Ability
+	}{{prompt, agent.FirstMessage}, {role, agent.Roles}, {model, agent.Models}} {
+		if x.asked != "" && !d.Can(x.a) {
+			out = append(out, d.Why(x.a)+", so it wasn't.")
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// answerOpened is what a call that opened tab says: its id, and on the lines
+// after, what its agent couldn't be given.
+func answerOpened(tab *Tab, prompt, role, model string) string {
+	id := tab.Record.ID
+	if missing := notGiven(agentIn(tab.Record), prompt, role, model); missing != "" {
+		return id + "\n" + missing
+	}
+	return id
+}
+
+// untypable is why text can't be typed into tab, nil when it can. In an agent
+// whose state isn't known nothing may be sent by accident: without bracketed
+// paste a line break is Enter, and with it a control character could end the
+// paste.
+func untypable(tab *Tab, text string) error {
+	if stateKnown(tab.Record) || tab.Term == nil {
+		return nil
+	}
+	pastes := tab.Term.Modes().BracketedPaste
+	for _, r := range text {
+		switch {
+		case r == '\n' || r == '\r':
+			if !pastes {
+				return fmt.Errorf("can't take text with a line break: %s hasn't turned on pasting, so the first line could be sent", agentIn(tab.Record).Name())
+			}
+		case r == '\t' && pastes:
+		case unicode.IsControl(r):
+			return fmt.Errorf("can't take text with control characters: they could press keys in %s", agentIn(tab.Record).Name())
+		}
+	}
+	return nil
+}
+
+// defaultAgent is the id of the agent a new session runs when nothing nearer
+// chose one, "" for Claude. A Tabs with no settings yet has Claude.
+func (ts *Tabs) defaultAgent() string {
+	if ts == nil {
+		return ""
+	}
+	if set := ts.set.Load(); set != nil {
+		return set.Agent
+	}
+	return ""
+}
+
+// shownAgent is the name of r's agent for a window to show, "" when it's the
+// default one, def.
+func shownAgent(r store.TabRecord, def string) string {
+	if def == "" {
+		def = agent.Default
+	}
+	if d := agentIn(r); !d.IsZero() && d.ID() != def {
+		return d.Name()
+	}
+	return ""
+}

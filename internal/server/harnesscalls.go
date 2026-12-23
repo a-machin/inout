@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/repos"
@@ -96,6 +97,17 @@ type projectCreateArgs struct {
 type projectCreated struct {
 	Project string `json:"project"`
 	Tab     string `json:"tab"`
+	// Note is what the caller should know about the session made, "" for nothing.
+	Note string `json:"note,omitempty"`
+}
+
+// mainNote says that a main agent started as role is on Claude, when the role
+// asks for another agent.
+func mainNote(role roles.Role) string {
+	if role.Agent == "" || role.Agent == agent.Default {
+		return ""
+	}
+	return fmt.Sprintf("The %s role asks for the agent %q, but a project's main agent always runs Claude, so this one does.", role.Name, role.Agent)
 }
 
 // roleInfo is one role as roles-list gives it.
@@ -552,7 +564,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if a.Shape == "planned" {
 		s.openForumFor(p.ID)
 	}
-	return projectCreated{Project: p.ID, Tab: tab.Record.ID}, nil
+	return projectCreated{Project: p.ID, Tab: tab.Record.ID, Note: mainNote(role)}, nil
 }
 
 // carryOnIn is makeProject for an existing project a.Project, already
@@ -611,7 +623,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	if a.Shape == "planned" {
 		s.openForumFor(p.ID)
 	}
-	return projectCreated{Project: p.ID, Tab: tab.ID}, nil
+	return projectCreated{Project: p.ID, Tab: tab.ID, Note: mainNote(role)}, nil
 }
 
 // putMainAbove opens project p's new main agent as role, as o says, above

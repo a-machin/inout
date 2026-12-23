@@ -739,6 +739,9 @@ type TabInfo struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing.
 	Acted *Acted `json:"acted,omitempty"`
+	// Agent is the name of the agent the tab runs ("Codex"), only when that
+	// isn't the default one.
+	Agent string `json:"agent,omitempty"`
 }
 
 // Acted is something a main agent did to a tab: whose it is ("InOut", or

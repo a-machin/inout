@@ -58,7 +58,11 @@ func (s *Server) typeFor(caller, id, text string, enter bool) error {
 		}
 		if err == nil {
 			from, _ := s.callerRecord("send-tab", caller)
-			if why := typingHeld(tab, openedBy(from, tab.Record)); why != nil {
+			why := typingHeld(tab, openedBy(from, tab.Record))
+			if why == nil {
+				why = untypable(tab, text)
+			}
+			if why != nil {
 				err = fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), why)
 			}
 		}
@@ -95,6 +99,8 @@ func typingHeld(tab *Tab, opened bool) error {
 		return nil
 	case halfTyped(tab):
 		return errHeldDraft
+	case !stateKnown(tab.Record):
+		return nil // it waits there, as Enter is left out (see typeText)
 	case !atPrompt(tab):
 		return errNoPrompt
 	case runsClaude(tab):
@@ -108,7 +114,10 @@ func typingHeld(tab *Tab, opened bool) error {
 }
 
 // runsClaude reports whether a Claude runs in tab, or is starting in it.
-func runsClaude(tab *Tab) bool { return tab.Record.Kind == "claude" || tab.Record.Claude != nil }
+// Another agent's tab can have a Claude's record, for a look, with no Claude.
+func runsClaude(tab *Tab) bool {
+	return tab.Record.Kind == "claude" || tab.Record.Claude != nil && tab.Record.Kind != agentKind
+}
 
 // asking reports whether tab's Claude has a permission prompt or a question
 // up. Its state isn't enough: any key typed there, an arrow included, and any
