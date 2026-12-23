@@ -1,0 +1,172 @@
+package app
+
+import (
+	"cmp"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// Bubble Tea draws the window after every message, and with sessions working
+// that is dozens of drawings a second, whether or not anyone could see the
+// difference. Paced is the window with its drawings spaced out:
+//
+//   - what Ash does (a key, a click, a paste, the wheel, a resize) is drawn at
+//     once, and so is the first answer to it, so typing never waits;
+//   - what goes to a program changes little until the program answers, so its
+//     drawing waits up to frame for the answer to be in it: one drawing for a
+//     letter, not two, and the letter isn't kept waiting by the first;
+//   - for inputFor after that, what may be more of the answer waits a frame, or
+//     as long as the last drawing took;
+//   - anything else, such as a session printing, waits restEvery, or longer
+//     when drawings are slow, so that drawing takes at most a quarter of the
+//     time.
+//
+// A drawing put off is always made: a tick comes when it is due.
+const (
+	inputFor  = 500 * time.Millisecond
+	frame     = 16 * time.Millisecond // Bubble Tea writes to the terminal no more often
+	restEvery = 33 * time.Millisecond // 30 a second
+	restMax   = 250 * time.Millisecond
+)
+
+// Paced is a tea.Model for the real program. Tests that call Update and then
+// View on a Model see every change.
+type Paced struct {
+	window pacedWindow
+	now    func() time.Time
+	tick   func(time.Duration, func(time.Time) tea.Msg) tea.Cmd
+
+	last         tea.View // the last drawing
+	began, ended time.Time
+
+	input time.Time // when Ash last did something
+	owed  bool      // and its first answer hasn't been drawn
+
+	draw bool      // the next View draws
+	due  time.Time // when what isn't drawn yet is to be, zero when all is
+	wake time.Time // when the next tick comes, zero with none on its way
+}
+
+// pacedWindow is a *Model, or a type with one embedded, as the benchmarks'.
+type pacedWindow interface {
+	tea.Model
+	model() *Model
+}
+
+func (m *Model) model() *Model { return m }
+
+// NewPaced is window, a *Model, with its drawings spaced out.
+func NewPaced(window pacedWindow) *Paced {
+	return &Paced{window: window, now: time.Now, tick: tea.Tick, draw: true}
+}
+
+type paceTickMsg struct{}
+
+func (p *Paced) Init() tea.Cmd { return p.window.Init() }
+
+func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(paceTickMsg); ok {
+		p.wake = time.Time{}
+		if p.due.IsZero() {
+			return p, nil // drawn meanwhile
+		}
+		return p, p.drawBy(p.due)
+	}
+	sent := p.window.model().inputs
+	_, cmd := p.window.Update(msg)
+	by := p.drawFor(msg, p.window.model().inputs > sent)
+	if !p.due.IsZero() && p.due.Before(by) {
+		by = p.due
+	}
+	return p, tea.Batch(cmd, p.drawBy(by))
+}
+
+// drawFor is when what msg changed is to be drawn. passed says that it was
+// input a program was given.
+func (p *Paced) drawFor(msg tea.Msg, passed bool) time.Time {
+	now, took := p.now(), p.ended.Sub(p.began)
+	soon := p.ended.Add(max(took, frame-took))
+	rest := p.ended.Add(min(max(restEvery, 3*took), restMax))
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg:
+		p.input, p.owed = now, true
+		if passed {
+			return now.Add(frame)
+		}
+		return now
+	case tea.WindowSizeMsg:
+		return now
+	case tea.MouseMotionMsg, motionTickMsg: // a drag, what the pointer is on, something sliding
+		return soon
+	case serverMsg:
+		if now.Sub(p.input) >= inputFor || !p.window.model().mayAnswer(msg) {
+			return rest
+		}
+		if p.owed {
+			p.owed = false
+			return now
+		}
+		return soon
+	}
+	return rest
+}
+
+// drawBy draws now when at has come, and otherwise sees that a tick comes
+// then.
+func (p *Paced) drawBy(at time.Time) tea.Cmd {
+	wait := at.Sub(p.now())
+	if wait <= 0 {
+		p.draw = true
+		return nil
+	}
+	p.due = at
+	if !p.wake.IsZero() && !at.Before(p.wake) {
+		return nil // one comes by then
+	}
+	p.wake = at
+	return p.tick(wait, func(time.Time) tea.Msg { return paceTickMsg{} })
+}
+
+// View is the window, or the last drawing of it when the next isn't due.
+func (p *Paced) View() tea.View {
+	if !p.draw {
+		return p.last
+	}
+	p.began = p.now()
+	p.last = p.window.View()
+	p.ended = p.now()
+	p.draw, p.due = false, time.Time{}
+	return p.last
+}
+
+// tookInput notes the tab msg, on its way to the server, gives a key, a paste
+// or the mouse to: its screen is what may answer it. The pointer passing over
+// a program isn't it.
+func (m *Model) tookInput(msg protocol.Message) {
+	switch msg.Type {
+	case protocol.TypeMouse:
+		if msg.Mouse != nil && msg.Mouse.Kind == protocol.MouseMotion {
+			return
+		}
+	case protocol.TypeKey, protocol.TypePaste, protocol.TypeWheel:
+	default:
+		return
+	}
+	m.inputs++
+	m.inputTab = cmp.Or(msg.Tab, m.termID())
+}
+
+// mayAnswer reports whether msg may be the answer to what Ash just did:
+// anything but rows of tabs that didn't get it.
+func (m *Model) mayAnswer(msg serverMsg) bool {
+	may := func(msg protocol.Message) bool { return !onlyRows(msg) || msg.Tab == m.inputTab }
+	for _, b := range msg.before {
+		if may(b) {
+			return true
+		}
+	}
+	return may(msg.msg)
+}
