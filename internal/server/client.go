@@ -67,9 +67,12 @@ type client struct {
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	greeted bool
 	build   string // the window's own build, from its hello ("" from an older window)
-	closed  bool
-	views   map[string]*view // the tabs it shows
-	focused string
+	// takesChanges is that its hello said it takes tabs messages with only
+	// what changed.
+	takesChanges bool
+	closed       bool
+	views        map[string]*view // the tabs it shows
+	focused      string
 	// searchFrom is the tab A goes back to on leaving search, while it
 	// previews another ("" when it doesn't).
 	searchFrom string
@@ -255,6 +258,9 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
 			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou()})
+		c.mu.Lock()
+		c.takesChanges = m.TakesTabChanges // before any list can go
+		c.mu.Unlock()
 		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
 		c.srv.sendTabsTo([]*client{c})
@@ -1813,6 +1819,7 @@ func (c *client) poke() {
 
 // write writes what is queued: other messages first, then screens.
 func (c *client) write() {
+	var lists protocol.TabChanges // what the window has of the tab list
 	for {
 		c.mu.Lock()
 		var m protocol.Message
@@ -1836,11 +1843,19 @@ func (c *client) write() {
 				return
 			}
 		}
-		leaving := c.leaving
+		leaving, takesChanges := c.leaving, c.takesChanges
 		c.mu.Unlock()
 		var err error
 		if !leaving {
+			// Worked out now, not when it was queued, so it's against the last
+			// list written and not one this replaced.
+			if m.Type == protocol.TypeTabs && takesChanges {
+				m = lists.Next(m)
+			}
 			err = c.enc.Send(m)
+			if err != nil && m.Type == protocol.TypeTabs {
+				lists.Forget()
+			}
 		}
 		if q != nil {
 			close(q.written)

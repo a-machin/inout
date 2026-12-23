@@ -368,6 +368,9 @@ type Message struct {
 	TakesFind bool `json:"takesFind,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
+	// TakesTabChanges, in hello, says the window understands tabs messages
+	// with Changes. An older window doesn't say, and gets whole lists.
+	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -517,6 +520,11 @@ type Message struct {
 	Tabs     []TabInfo     `json:"tabs,omitempty"`
 	Projects []ProjectInfo `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
+	// Changes, in tabs, says Tabs is only the tabs that differ from the last
+	// list this window was sent, in place of the ones with their ids: none
+	// opened, closed or moved. Projects and Topbar are then as they were
+	// unless they're here. See TabChanges and TabLists.
+	Changes bool `json:"changes,omitempty"`
 
 	// Stay, in forum, board and notes, opens the tab without moving the
 	// window to it.
@@ -689,9 +697,10 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
-	// Command is the whole command line of what has the tab's terminal, its
+	// Command is the command line of what has the tab's terminal, its
 	// arguments joined with spaces: the command a shell is running, or the
-	// tab's own program.
+	// tab's own program. A long one is cut, as every list has it for every
+	// tab and a Claude's can hold its role's whole instructions.
 	Command string `json:"command,omitempty"`
 	// RanBefore is what last ran in a shell before its program was lost and
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
