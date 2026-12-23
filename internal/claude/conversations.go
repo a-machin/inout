@@ -273,7 +273,7 @@ func (r *Reader) Read(path string, cursor conversation.Cursor, want conversation
 		}
 	}
 	g := giver{want: want, subagent: r.isSubagent(path), entry: entry}
-	// Not ReadLines, which opens the file again and might get another one.
+	// The file that was opened, whatever is at path by now.
 	in := bufio.NewReaderSize(io.NewSectionReader(f, at, math.MaxInt64-at), 64<<10)
 	var long []byte // a line longer than in's buffer, put together here
 	for {

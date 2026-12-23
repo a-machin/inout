@@ -319,20 +319,25 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 
 // paneFrame is the border of a pane without the keys, with its session's title
 // on it and how far back it's scrolled, all dimmed. When the session needs A
-// its symbol and title are purple.
+// its symbol and title are purple, and when it stopped on an error they're red
+// and say why.
 func (m *Model) paneFrame(p layout.Pane) string {
-	title, colour := "", m.theme.Muted
+	title, why, colour := "", "", m.theme.Muted
 	if t, ok := m.tabInfo(p.Tab); ok {
 		title = m.titleOf(t)
 		symbol, _ := stateRight(t, m.now())
 		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
 			title, colour = symbol+" "+title, c
+		} else if t.State == "error" {
+			title, why, colour = symbol+" "+title, " · "+stoppedText(t), c
 		}
 	}
 	w := p.W - 2
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
 	back := m.paneBack(p.Tab)
-	text := " " + ansi.Truncate(title, w-2-ansi.StringWidth(back), "…") + " "
+	room := w - 2 - ansi.StringWidth(back)
+	why = ansi.Truncate(why, room*2/3, "…") // a long title is cut before it
+	text := " " + ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why + " "
 	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
 		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) +
 		lipgloss.NewStyle().Foreground(m.theme.Muted).Render(back)

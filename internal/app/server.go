@@ -169,9 +169,19 @@ func (m *Model) fromServer(msg protocol.Message) {
 	case protocol.TypeSettingsChanged:
 		// Another window saved, and the server has already taken the file:
 		// apply it here too, without telling the server again.
-		_ = m.reloadSettings(false) // a file that won't read is shown in the strip by reloadSettings
-		if m.settingsPage != nil {
-			m.settingsRead() // an open page steps from the file's values, not the old ones
+		if m.turning == "" { // else the answer to the last toggle says
+			m.light = msg.Light
+		}
+		m.settingsAgain()
+	case protocol.TypeThemeSide:
+		if msg.ID != m.turning {
+			return // a toggle before the last one
+		}
+		m.turning = ""
+		if msg.Light != m.light {
+			m.light = msg.Light
+			m.takeTheme(m.set.Theme)
+			m.saySettingsProblems()
 		}
 	case protocol.TypePlugins:
 		m.pluginsInfo(msg.Plugins)
@@ -230,6 +240,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerArrived(msg)
 	case protocol.TypePick:
 		m.offerPicked(msg)
+	case protocol.TypeAgents:
+		m.agentsCame(msg.ID, msg.Agents)
 	case protocol.TypeNew:
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
@@ -249,6 +261,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			return // a peek or a card shows what it has
 		}
 		if m.improveRefused(msg.ID) {
+			return
+		}
+		if m.agentsRefused(msg.ID) {
 			return
 		}
 		m.historyFailed(msg.ID)

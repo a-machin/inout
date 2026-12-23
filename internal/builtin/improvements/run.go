@@ -35,7 +35,9 @@ func tabProgram(_ []string, _ io.Reader, _, stderr io.Writer) int {
 		s, _ := settings.Load(paths.Settings()) // the defaults when it can't be read
 		return s.Vim
 	}
-	if _, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run(); err != nil {
+	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
+	defer tabprog.FollowTheme(tab, p)()
+	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

@@ -334,9 +334,10 @@ func (s *Server) autoArchive(now time.Time) []string {
 			continue
 		}
 		// A shell's output, or a command's, is activity; a Claude's isn't,
-		// nor a forum's.
-		quietKind := r.Kind == "shell" || r.Kind == "command"
-		if quietKind && r.Claude == nil && tab.LastOutput.After(latest[r.ProjectID]) {
+		// nor a forum's. Another agent's is, as its output is all InOut knows
+		// of it.
+		quietKind := (r.Kind == "shell" || r.Kind == "command") && r.Claude == nil || r.Kind == agentKind
+		if quietKind && tab.LastOutput.After(latest[r.ProjectID]) {
 			latest[r.ProjectID] = tab.LastOutput
 		}
 	}

@@ -37,7 +37,7 @@ func (m *Model) openCatchUp() tea.Cmd { return m.OpenFloat(&catchupPage{}) }
 
 // catchupRows is the page's lines, its headline aside.
 func (m *Model) catchupRows() []catchupRow {
-	var waiting, finished, working []catchupRow
+	var waiting, finished, working, paused []catchupRow
 	above := 0 // those at work that are listed as waiting
 	listed := map[string]bool{}
 	for _, s := range m.waitingSessions() {
@@ -55,13 +55,15 @@ func (m *Model) catchupRows() []catchupRow {
 			finished = append(finished, catchupRow{id: id, mark: "✓", since: t.Since, tab: t})
 		case t.State == "working":
 			working = append(working, catchupRow{id: id, mark: "◌", since: t.Since, tab: t})
+		case t.State == "paused":
+			paused = append(paused, catchupRow{id: id, mark: "‖", since: t.Since, tab: t})
 		}
 	}
 	var out []catchupRow
 	for _, g := range []struct {
 		title, mark string
 		rows        []catchupRow
-	}{{"WAITING FOR YOU", "", waiting}, {"FINISHED SINCE YOU LOOKED", "✓", finished}, {"IN PROGRESS", "◌", working}} {
+	}{{"WAITING FOR YOU", "", waiting}, {"FINISHED SINCE YOU LOOKED", "✓", finished}, {"IN PROGRESS", "◌", working}, {"PAUSED", "‖", paused}} {
 		if len(g.rows) == 0 {
 			continue
 		}
@@ -81,7 +83,7 @@ func (m *Model) catchupRows() []catchupRow {
 
 // catchupDoes is what opening a session with each mark is for, as its row's
 // button says.
-var catchupDoes = map[string]string{"●": "Answer →", "✦": "Look →", "◆": "Decide →", "✓": "Read →", "◌": "Watch →"}
+var catchupDoes = map[string]string{"●": "Answer →", "✦": "Look →", "◆": "Decide →", "✓": "Read →", "◌": "Watch →", "✗": "Look →", "‖": "Open →"}
 
 // lines is the page's rows as they're drawn: two lines for each session, the
 // second what it says, while they all fit, else one.
@@ -246,6 +248,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 		"●": lipgloss.NewStyle().Foreground(m.theme.NeedsYou), "✦": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"◆": lipgloss.NewStyle().Foreground(m.theme.NeedsYou),
 		"✓": lipgloss.NewStyle().Foreground(m.theme.Done), "◌": lipgloss.NewStyle().Foreground(m.theme.Working),
+		"✗": lipgloss.NewStyle().Foreground(m.theme.Red), "‖": muted,
 	}
 	rows, sel := p.lines(m), p.selected(m)
 	two := slices.ContainsFunc(rows, func(r catchupRow) bool { return r.second })

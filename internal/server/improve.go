@@ -135,12 +135,10 @@ func (s *Server) registerImprove() *weekly.Runner {
 }
 
 // tellImprove tells the user something about the improvements, on the desktop
-// too when that's on.
+// too when that's on and it isn't quiet time.
 func (s *Server) tellImprove(text string) {
 	s.toast(text)
-	if s.tabs.cfg().Notify {
-		s.notify(notifyTitle, text)
-	}
+	s.tellDesktop("", text)
 }
 
 // untilClosed is a context that ends when the server stops.
@@ -272,7 +270,7 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 	if c := tab.Record.Claude; c != nil {
 		// A state is forgotten when the program goes, but its last prompt isn't.
 		t.Begun = c.State != "" || c.LastPrompt != ""
-		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou
+		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou || c.State == claude.Error
 	}
 	return t
 }
@@ -285,7 +283,7 @@ func (s *Server) closeImprover(id string) {
 	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 || s.shownInWindow(id) {
 		return
 	}
-	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou) {
+	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou || c.State == claude.Error || c.State == claude.Paused) {
 		return
 	}
 	s.tabs.Close(id)

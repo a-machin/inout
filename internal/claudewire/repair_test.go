@@ -31,7 +31,7 @@ func newRig(t *testing.T, settings, mcpPath string) *rig {
 	if mcpPath != "" {
 		get = "printf 'inout:\\n  Command: " + mcpPath + "\\n  Args: mcp\\n'; exit 0"
 	}
-	script := "#!/bin/sh\nif [ \"$2\" = get ]; then " + get + "; fi\necho \"$@\" >> " + r.log + "\n"
+	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then cat " + r.home + "/version 2>/dev/null; exit; fi\nif [ \"$2\" = get ]; then " + get + "; fi\necho \"$@\" >> " + r.log + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -275,5 +275,71 @@ func TestRepairAddsMissingHookEvents(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(r.settings); string(after) != string(before) {
 		t.Errorf("second repair changed\n%s\nto\n%s", before, after)
+	}
+}
+
+// Settings from before the hooks that say a turn stopped get them once Claude
+// Code is new enough to know them, and not before.
+func TestRepairAddsStopHooksOnceClaudeKnowsThem(t *testing.T) {
+	other := filepath.Join(t.TempDir(), "inout")
+	os.WriteFile(other, []byte("x"), 0o755)
+	r := newRig(t, hooksJSON(`"`+other+`" hook`), "")
+	for _, c := range []struct {
+		version string
+		want    bool
+	}{{"", false}, {"what", false}, {"2.1.334 (Claude Code)", false}, {"2.0.400 (Claude Code)", false}, {"2.1.335 (Claude Code)", true}, {"3.0.0 (Claude Code)", true}} {
+		os.WriteFile(r.settings, []byte(hooksJSON(`"`+other+`" hook`)), 0o644)
+		os.WriteFile(filepath.Join(r.home, "version"), []byte(c.version), 0o644)
+		moved, err := Repair(filepath.Join(r.home, "inout"), r.env, r.home)
+		if err != nil || moved {
+			t.Fatalf("%q: moved %v, err %v", c.version, moved, err)
+		}
+		cmds := commandsIn(t, r.settings)
+		for _, e := range StopHookEvents {
+			if got := slices.Contains(cmds[e], `"`+other+`" hook`); got != c.want {
+				t.Errorf("%q: %s has the hook: %v", c.version, e, got)
+			}
+		}
+	}
+}
+
+// Settings saved by someone else while claude is asked its version aren't
+// written over: the next start adds the hooks.
+func TestRepairLeavesSettingsChangedMeanwhile(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "inout")
+	if err := os.WriteFile(exe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(settings, []byte(hooksJSON(`"`+exe+`" hook`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const theirs = `{"theirs":true}`
+	if _, err := repairHooks(exe, settings, func() bool {
+		if err := os.WriteFile(settings, []byte(theirs), 0o600); err != nil {
+			t.Error(err)
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(settings); string(b) != theirs {
+		t.Fatalf("their change was written over: %s", b)
+	}
+}
+
+// Moving the hooks moves the stop hooks already there, even when claude
+// doesn't answer its version.
+func TestRepairMovesStopHooksWithoutAVersion(t *testing.T) {
+	gone, exe := "/nowhere/bin/inout", filepath.Join(t.TempDir(), "inout")
+	settings := filepath.Join(t.TempDir(), "settings.json")
+	if _, err := UpdateSettings(settings, `"`+gone+`" hook`, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := repairHooks(exe, settings, func() bool { return false }); err != nil || !moved {
+		t.Fatalf("moved %v, %v", moved, err)
+	}
+	if b, _ := os.ReadFile(settings); strings.Contains(string(b), gone) || !strings.Contains(string(b), "StopFailure") {
+		t.Fatalf("settings: %s", b)
 	}
 }

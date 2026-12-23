@@ -77,7 +77,7 @@ func TestTranscriptGivesContext(t *testing.T) {
 	if err := writeTranscript(path, 38); err != nil {
 		t.Fatal(err)
 	}
-	c, ok := claude.ReadContext(path, fakeModel, nil)
+	c, ok := claude.ReadContext(claude.NewReader(""), path, fakeModel, nil)
 	if !ok || c.Used*100/c.Window != 38 {
 		t.Fatalf("got %+v %v, want 38%%", c, ok)
 	}

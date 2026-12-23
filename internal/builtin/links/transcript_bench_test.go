@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 // bigTranscript writes a transcript of about 20 MB to a temp Claude
@@ -70,7 +72,7 @@ func BenchmarkTranscriptFirstRead(b *testing.B) {
 	b.SetBytes(info.Size())
 	b.ResetTimer()
 	for range b.N {
-		tr := &transcripts{root: root}
+		tr := &transcripts{reader: claude.NewReader(root)}
 		if len(tr.links("s1", "")) < 200 {
 			b.Fatal("too few links")
 		}

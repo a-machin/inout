@@ -3,18 +3,15 @@ package record
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"io"
-	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/conversation"
 )
 
 const (
-	// TailBytes is how much of the end of a transcript is read first. Most turns sit
-	// in the last few MB; the whole file is only read when the prompt isn't in there.
-	TailBytes = 4 << 20
 	// MaxTurn is what the turn given to Claude is cut to, keeping the prompt and the
 	// end (where the outcome is).
 	MaxTurn = 20000
@@ -22,78 +19,47 @@ const (
 	MaxPrompt = 2000
 )
 
-// ReadTurn is the latest turn in the Claude Code transcript at path, as text for the
-// small Claude: the branch, A's prompt, Claude's replies and the tools it ran with
-// short results, redacted. ok is false when there's no prompt in the transcript.
-func ReadTurn(transcript string) (turn string, ok bool, err error) {
-	data, partial, err := readTail(transcript, TailBytes)
-	if err != nil {
-		return "", false, err
-	}
-	if turn, ok = turnFrom(data); ok || !partial {
-		return turn, ok, nil
-	}
-	data, _, err = readTail(transcript, 0)
-	if err != nil {
-		return "", false, err
-	}
-	turn, ok = turnFrom(data)
-	return turn, ok, nil
-}
-
-// readTail reads the last limit bytes of the file at path (all of it for 0), without
-// the first line when that was cut part-way. partial says whether the file was cut.
-func readTail(path string, limit int64) (data []byte, partial bool, err error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, false, err
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, false, err
-	}
-	from := int64(0)
-	if limit > 0 && info.Size() > limit {
-		from = info.Size() - limit
-	}
-	data, err = io.ReadAll(io.NewSectionReader(f, from, info.Size()-from))
-	if err != nil {
-		return nil, false, err
-	}
-	if from > 0 {
-		// The first line was cut part-way.
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			data = data[i+1:]
-		} else {
-			data = nil
+// ReadTurn is the latest turn in the conversation at path, as text for the small
+// Claude: the branch, A's prompt, the agent's replies and the tools it ran with short
+// results, redacted. ok is false when there's no prompt in the conversation. It reads
+// back from the end, as far as that prompt; a record that can't be read (a half-written
+// last one) is passed over.
+func ReadTurn(r conversation.Reader, path string) (turn string, ok bool, err error) {
+	var entries []conversation.Entry
+	var prompt, branch string
+	_, err = r.ReadBack(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
+		if e.Bad || e.Queued || e.Role == conversation.RoleSystem {
+			return true
 		}
+		// The branch as the turn ended, as Claude may have switched during it.
+		if branch == "" {
+			branch = e.Branch
+		}
+		if prompt, ok = promptText(e); ok {
+			return false
+		}
+		if !e.Subagent {
+			kept := *e
+			kept.Raw = nil // only good until this returns
+			entries = append(entries, kept)
+		}
+		return true
+	})
+	if err != nil || !ok {
+		return "", false, err
 	}
-	return data, from > 0, nil
-}
+	slices.Reverse(entries)
 
-// An entry or block of the transcript, decoded loosely: anything in it can be some
-// other type in a transcript we don't expect.
-type object = map[string]any
-
-func str(v any) string {
-	s, _ := v.(string)
-	return s
-}
-
-// truthy is Lua's truth: anything but missing, null and false.
-func truthy(v any) bool { return v != nil && v != false }
-
-// luaString is Lua's tostring for a value that should be a string.
-func luaString(v any) string {
-	switch v := v.(type) {
-	case nil:
-		return "nil"
-	case string:
-		return v
-	default:
-		return fmt.Sprint(v)
+	head := "User: " + cut(trim(prompt), MaxPrompt)
+	if branch != "" {
+		head = "Branch: " + branch + "\n" + head
 	}
+	body := strings.Join(describe(entries), "\n")
+	if len(head)+len(body) > MaxTurn {
+		keep := MaxTurn - len(head)
+		body = "(earlier part of the turn left out)\n…" + body[runeStart(body, len(body)-keep):]
+	}
+	return head + "\n" + body, true, nil
 }
 
 var (
@@ -101,49 +67,31 @@ var (
 	taskNotification = regexp.MustCompile(`^[\t\n\v\f\r ]*<task-notification>`)
 )
 
-// promptText is the text of a user entry A typed, or false for anything else: tool
-// results, skill text and other entries Claude Code adds (isMeta), background tasks
-// and other sessions reporting back, and interruptions.
-func promptText(entry object) (string, bool) {
-	message, isObject := entry["message"].(object)
-	if str(entry["type"]) != "user" || truthy(entry["isMeta"]) || truthy(entry["isSidechain"]) || !isObject {
+// promptText is the text of a message A typed, or false for anything else: tool
+// results, skill text and what else is put in for the agent, background tasks and other
+// sessions reporting back, and interruptions. A slash command, a compaction's summary
+// and what a command printed still count, as they always have here: a part's Origin
+// tells those apart.
+func promptText(e *conversation.Entry) (string, bool) {
+	if e.Role != conversation.RoleUser || e.Subagent || len(e.Parts) == 0 || e.Has(conversation.ToolResult) {
 		return "", false
 	}
-	if origin, ok := entry["origin"].(object); ok {
-		if kind := str(origin["kind"]); kind == "peer" || kind == "task-notification" {
+	for _, p := range e.Parts {
+		if p.Guessed {
+			continue
+		}
+		switch p.Origin {
+		case conversation.Session, conversation.TaskNotice, conversation.Injected:
 			return "", false
 		}
 	}
-	var text string
-	switch content := message["content"].(type) {
-	case string:
-		text = content
-	case []any:
-		var parts []string
-		for _, b := range content {
-			block, ok := b.(object)
-			if !ok || block["type"] == "tool_result" {
-				return "", false
-			}
-			if t, ok := block["text"].(string); ok && block["type"] == "text" {
-				parts = append(parts, t)
-			}
-		}
-		text = strings.Join(parts, "\n")
-	default:
-		return "", false
-	}
-	if interrupted.MatchString(text) || taskNotification.MatchString(text) {
-		return "", false
-	}
-	return text, true
+	text := e.Words()
+	return text, !interrupted.MatchString(text) && !taskNotification.MatchString(text)
 }
 
-// What Claude did to a file, by the tool it used.
-var edits = map[string]string{"Edit": "Edited", "MultiEdit": "Edited", "Write": "Wrote", "NotebookEdit": "Edited"}
-
-// Looking around is routine; only a failure is worth passing on.
-var quiet = map[string]bool{"Read": true, "Grep": true, "Glob": true, "LS": true, "TodoWrite": true, "ToolSearch": true}
+// Looking around is routine; only a failure is worth passing on. These are, as is
+// anything that reads files.
+var quiet = map[string]bool{"TodoWrite": true, "ToolSearch": true}
 
 // runeStart moves i forward to the start of a character, so a cut never leaves half
 // of one (the floatterm cut bytes).
@@ -182,99 +130,42 @@ func tail(text string, limit int) string {
 	return "… " + text[runeStart(text, len(text)-limit):]
 }
 
-func resultText(content any) string {
-	switch content := content.(type) {
-	case string:
-		return content
-	case []any:
-		var parts []string
-		for _, b := range content {
-			if block, ok := b.(object); ok && block["type"] == "text" {
-				if t, ok := block["text"].(string); ok {
-					parts = append(parts, t)
-				}
-			}
-		}
-		return strings.Join(parts, "\n")
-	}
-	return ""
-}
-
 // encode is a tool's input as JSON, for its line.
-func encode(input any) string {
+func encode(input json.RawMessage) string {
+	dec := json.NewDecoder(bytes.NewReader(input))
+	dec.UseNumber()
+	fields := map[string]any{}
+	if dec.Decode(&fields) != nil || fields == nil {
+		fields = map[string]any{}
+	}
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(input); err != nil {
+	if err := enc.Encode(fields); err != nil {
 		return ""
 	}
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // describe is the turn's lines from the entries after its prompt.
-func describe(entries []object) []string {
+func describe(entries []conversation.Entry) []string {
 	var lines []string
-	tools := map[string]string{}
-	for _, entry := range entries {
-		message, _ := entry["message"].(object)
-		content, ok := message["content"].([]any)
-		if truthy(entry["isSidechain"]) || !ok {
-			continue
-		}
-		kind := str(entry["type"])
-		for _, b := range content {
-			block, ok := b.(object)
-			if !ok {
-				continue
-			}
-			text := str(block["text"])
-			switch {
-			case kind == "assistant" && block["type"] == "text" && trim(text) != "":
-				lines = append(lines, "Claude: "+trim(Redact(text)))
-			case kind == "assistant" && block["type"] == "tool_use":
-				input, ok := block["input"].(object)
-				if !ok {
-					input = object{}
+	calls := map[string]*conversation.Call{}
+	for _, e := range entries {
+		for _, p := range e.Parts {
+			switch p.Kind {
+			case conversation.Message:
+				if text := trim(p.Text); e.Role == conversation.RoleAgent && text != "" {
+					lines = append(lines, "Claude: "+trim(Redact(p.Text)))
 				}
-				name, named := block["name"].(string)
-				if named {
-					tools[str(block["id"])] = name
+			case conversation.ToolCall:
+				calls[p.Call.ID] = p.Call
+				if line := called(p.Call); line != "" {
+					lines = append(lines, line)
 				}
-				switch {
-				case name == "Bash":
-					command := ""
-					if input["command"] != nil {
-						command = luaString(input["command"])
-					}
-					lines = append(lines, "$ "+cut(command, 400))
-				case edits[name] != "":
-					path := input["file_path"]
-					if path == nil {
-						path = input["notebook_path"]
-					}
-					if path == nil {
-						path = "?"
-					}
-					lines = append(lines, edits[name]+" "+luaString(path))
-				case !quiet[name]:
-					lines = append(lines, "Tool "+luaString(block["name"])+": "+cut(encode(input), 200))
-				}
-			case kind == "user" && block["type"] == "tool_result":
-				name, known := tools[str(block["tool_use_id"])]
-				failed := block["is_error"] == true
-				text := resultText(block["content"])
-				switch {
-				case name == "Bash" && failed:
-					lines = append(lines, "  -> failed: "+tail(text, 400))
-				case name == "Bash":
-					lines = append(lines, "  -> ok: "+tail(text, 200))
-				case failed:
-					if !known {
-						name = "tool"
-					}
-					lines = append(lines, "  -> "+name+" failed: "+tail(text, 200))
-				case known && edits[name] == "" && !quiet[name]:
-					lines = append(lines, "  -> "+cut(trim(text), 200))
+			case conversation.ToolResult:
+				if line := gaveBack(calls[p.Result.CallID], p.Result); line != "" {
+					lines = append(lines, line)
 				}
 			}
 		}
@@ -282,49 +173,43 @@ func describe(entries []object) []string {
 	return lines
 }
 
-// turnFrom is the latest turn in transcript data (JSONL), or false when no prompt is
-// in it. It walks back from the end, only decoding the lines that could be part of a
-// turn; a line that doesn't decode (a half-written last one) is passed over.
-func turnFrom(data []byte) (string, bool) {
-	raw := bytes.Split(data, []byte("\n"))
-	var entries []object
-	var prompt, branch string
-	found := false
-	for i := len(raw) - 1; i >= 0; i-- {
-		line := raw[i]
-		if !bytes.Contains(line, []byte(`"type":"user"`)) && !bytes.Contains(line, []byte(`"type":"assistant"`)) {
-			continue
+// called is a call's line, "" for one that's routine.
+func called(c *conversation.Call) string {
+	switch {
+	case c.Kind == conversation.Shell:
+		return "$ " + cut(c.Command, 400)
+	case c.Kind == conversation.EditFile:
+		did, path := "Edited", c.Path
+		if c.Name == "Write" || len(c.Edits) > 0 && c.Edits[0].Whole {
+			did = "Wrote"
 		}
-		dec := json.NewDecoder(bytes.NewReader(line))
-		dec.UseNumber()
-		var entry object
-		if dec.Decode(&entry) != nil || entry == nil || dec.Decode(new(any)) != io.EOF {
-			continue
+		if path == "" {
+			path = "?"
 		}
-		// The branch as the turn ended, as Claude may have switched during it.
-		if branch == "" {
-			branch = str(entry["gitBranch"])
-		}
-		if prompt, found = promptText(entry); found {
-			break
-		}
-		entries = append(entries, entry)
+		return did + " " + path
+	case c.Kind == conversation.ReadFile || quiet[c.Name]:
+		return ""
 	}
-	if !found {
-		return "", false
-	}
-	for i, j := 0, len(entries)-1; i < j; i, j = i+1, j-1 {
-		entries[i], entries[j] = entries[j], entries[i]
-	}
+	return "Tool " + c.Name + ": " + cut(encode(c.Input), 200)
+}
 
-	head := "User: " + cut(trim(prompt), MaxPrompt)
-	if branch != "" {
-		head = "Branch: " + branch + "\n" + head
+// gaveBack is the line of what call c gave back, "" for one not worth a line. c is
+// nil when the turn doesn't have it.
+func gaveBack(c *conversation.Call, r *conversation.Result) string {
+	failed := r.Status != conversation.OK && r.Status != conversation.Unknown
+	switch {
+	case c != nil && c.Kind == conversation.Shell && failed:
+		return "  -> failed: " + tail(r.Text, 400)
+	case c != nil && c.Kind == conversation.Shell:
+		return "  -> ok: " + tail(r.Text, 200)
+	case failed:
+		name := "tool"
+		if c != nil {
+			name = c.Name
+		}
+		return "  -> " + name + " failed: " + tail(r.Text, 200)
+	case c == nil || c.Kind == conversation.EditFile || c.Kind == conversation.ReadFile || quiet[c.Name]:
+		return ""
 	}
-	body := strings.Join(describe(entries), "\n")
-	if len(head)+len(body) > MaxTurn {
-		keep := MaxTurn - len(head)
-		body = "(earlier part of the turn left out)\n…" + body[runeStart(body, len(body)-keep):]
-	}
-	return head + "\n" + body, true
+	return "  -> " + cut(trim(r.Text), 200)
 }

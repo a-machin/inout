@@ -1,0 +1,437 @@
+package setupfile
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// Change is one thing loading a setup would change here. Its text is safe to
+// print.
+type Change struct {
+	What     string // "Theme", "role critic"
+	Was, Now string // for a file, Was is "" when it's new
+	Applies  settings.Applies
+}
+
+// Run is something a setup would have InOut start, or tell what it starts.
+type Run struct {
+	What, Does string
+	Text       string // all of it, when Does is only a summary
+}
+
+// Plan is what loading a setup would do here.
+type Plan struct {
+	From     From
+	Settings []Change
+	Files    []Change
+	Runs     []Run
+	Left     []Left   // doesn't fit here
+	Kept     []Change // only this computer has it (What and Now)
+	writes   []write
+}
+
+// Nothing is whether loading it would change nothing.
+func (p Plan) Nothing() bool { return len(p.writes) == 0 }
+
+// Plan works out what loading f would do, and changes nothing. The error is
+// for settings here that can't be read.
+func (c Computer) Plan(f File) (Plan, error) {
+	plan := Plan{From: From{OS: clean(f.From.OS), InOut: clean(f.From.InOut), Saved: clean(f.From.Saved)}}
+	was, err := os.ReadFile(c.settingsFile())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Plan{}, err
+	}
+	var here []settings.Part
+	if len(was) > 0 {
+		if here, _, err = settings.Parts(was); err != nil {
+			return Plan{}, fmt.Errorf("settings.json here can't be read, so nothing can be added to it: %w", err)
+		}
+	}
+	given, unknown, err := settings.Parts(f.Settings)
+	if err != nil {
+		return Plan{}, err
+	}
+
+	// The files first, as a setting can name one of them.
+	staged, err := os.MkdirTemp("", "inout-setup-")
+	if err != nil {
+		return Plan{}, err
+	}
+	defer os.RemoveAll(staged)
+	if err := c.files(&plan, f, staged); err != nil {
+		return Plan{}, err
+	}
+
+	var use []settings.Part
+	for _, p := range given {
+		why := p.Wrong
+		if why == "" {
+			why = c.misfit(p, staged)
+		}
+		if why != "" {
+			plan.Left = append(plan.Left, Left{label(p), clean(why)})
+			continue
+		}
+		at := slices.IndexFunc(here, func(h settings.Part) bool { return samePart(h, p) })
+		now := p.Default()
+		if at >= 0 && here[at].Wrong == "" {
+			now = here[at].Value()
+		}
+		if reflect.DeepEqual(now, p.Value()) {
+			continue
+		}
+		use = append(use, p)
+		change := Change{What: label(p), Was: show(p, now), Now: show(p, p.Value()), Applies: p.Setting.Applies}
+		if change.Was == change.Now { // a standing project's prompt, say
+			change.Now += ", with other details than here"
+		}
+		plan.Settings = append(plan.Settings, change)
+		if p.Setting.Runs {
+			plan.Runs = append(plan.Runs, Run{What: change.What, Does: change.Now})
+		}
+		if p.Setting.Name == "standingProjects" {
+			plan.Runs = append(plan.Runs, standingRun(p))
+		}
+		if p.Setting.Name == "plugins" && !slices.Contains(plan.Runs, pluginsRun) {
+			plan.Runs = append(plan.Runs, pluginsRun)
+		}
+	}
+	for _, name := range unknown {
+		plan.Left = append(plan.Left, Left{clean(name), "this InOut has no setting called that"})
+	}
+	for _, name := range f.Unknown {
+		plan.Left = append(plan.Left, Left{clean(name), "this InOut doesn't know what that is, so a newer one may have saved it"})
+	}
+	for _, h := range here {
+		if h.Wrong != "" || slices.ContainsFunc(given, func(p settings.Part) bool { return samePart(h, p) }) {
+			continue
+		}
+		if !reflect.DeepEqual(h.Value(), h.Default()) {
+			plan.Kept = append(plan.Kept, Change{What: label(h), Now: show(h, h.Value())})
+		}
+	}
+	if len(use) > 0 {
+		text, err := settings.Join(was, use)
+		if err != nil {
+			return Plan{}, err
+		}
+		// Last, so the theme it names is there when InOut reads it.
+		plan.writes = append(plan.writes, write{Path: "settings.json", Existed: was != nil, Was: was, Now: text, mode: 0o644})
+	}
+	return plan, nil
+}
+
+// pluginsRun is there when a plugin's settings change, as only the plugin
+// knows what they do.
+var pluginsRun = Run{What: "Plugins' settings", Does: "a plugin does what its settings above say, which can include starting a program"}
+
+func samePart(a, b settings.Part) bool {
+	if a.Setting.Name == "standingProjects" { // which go by name whatever its case
+		return strings.EqualFold(a.Name(), b.Name())
+	}
+	return a.Name() == b.Name()
+}
+
+// files plans f's themes, roles and so on, leaving in staged, a config
+// folder, what would be here afterwards.
+func (c Computer) files(plan *Plan, f File, staged string) error {
+	for _, kind := range folders {
+		from, to := filepath.Join(c.ConfigDir, kind.name), filepath.Join(staged, kind.name)
+		if err := os.MkdirAll(to, 0o700); err != nil {
+			return err
+		}
+		stage := func(id string, data []byte) error {
+			return os.WriteFile(filepath.Join(to, id+kind.ext), data, 0o600)
+		}
+		// restage puts back what is here as id, if anything is.
+		restage := func(id string) error {
+			data, err := readFile(filepath.Join(from, id+kind.ext))
+			if err != nil {
+				return os.Remove(filepath.Join(to, id+kind.ext))
+			}
+			return stage(id, data)
+		}
+		entries, err := os.ReadDir(from)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		var here []string
+		for _, e := range entries {
+			id, ok := strings.CutSuffix(e.Name(), kind.ext)
+			if !ok || !goodID.MatchString(id) {
+				continue
+			}
+			if data, err := readFile(filepath.Join(from, e.Name())); err == nil {
+				here = append(here, id)
+				if err := stage(id, data); err != nil {
+					return err
+				}
+			}
+		}
+		items := slices.Clone(f.Folders[kind.name])
+		for _, item := range items {
+			if err := stage(item.ID, item.Data); err != nil {
+				return err
+			}
+		}
+		// One that won't do is left out, which can be what another needed, so
+		// they're gone over again until all that are left will.
+		for again := true; again; {
+			again = false
+			for i, item := range items {
+				err := kind.check(staged, item.ID, item.Data)
+				if err == nil {
+					continue
+				}
+				plan.Left = append(plan.Left, Left{kind.one + " " + item.ID, clean(reason(err))})
+				if err := restage(item.ID); err != nil {
+					return err
+				}
+				items, again = slices.Delete(items, i, i+1), true
+				break
+			}
+		}
+		for _, item := range items {
+			path := filepath.Join(kind.name, item.ID+kind.ext)
+			was, err := os.ReadFile(filepath.Join(c.ConfigDir, path))
+			existed := err == nil
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if existed && (bytes.Equal(was, item.Data) || kind.ext == ".json" && sameJSON(was, item.Data)) {
+				continue
+			}
+			about := clean(kind.about(item.ID, item.Data))
+			change := Change{What: kind.one + " " + item.ID, Now: about}
+			switch {
+			case existed && kind.ours(item.ID, was):
+				change.Was = "InOut's own"
+			case existed:
+				change.Was = "yours here"
+			}
+			plan.Files = append(plan.Files, change)
+			if kind.runs {
+				text := cleanText(string(item.Data))
+				lines := strings.Count(strings.TrimSpace(text), "\n") + 1
+				plan.Runs = append(plan.Runs, Run{What: change.What, Does: fmt.Sprintf("Claude can be started as this. %s (%d lines of instructions)", about, lines), Text: text})
+			}
+			plan.writes = append(plan.writes, write{Path: path, Existed: existed, Was: was, Now: item.Data, mode: kind.mode})
+		}
+		for _, id := range here {
+			if slices.ContainsFunc(f.Folders[kind.name], func(i Item) bool { return strings.EqualFold(i.ID, id) }) {
+				continue
+			}
+			if data, err := readFile(filepath.Join(from, id+kind.ext)); err == nil && !kind.ours(id, data) {
+				plan.Kept = append(plan.Kept, Change{What: kind.one + " " + id})
+			}
+		}
+	}
+	return nil
+}
+
+// readFile is an ordinary file under 1 MB: a pipe would never end.
+func readFile(path string) ([]byte, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() > 1<<20 {
+		return nil, errors.New("not a file under 1 MB")
+	}
+	return os.ReadFile(path)
+}
+
+// misfit is why p can't work on this computer, "" when it can. staged is the
+// config folder as it would be.
+func (c Computer) misfit(p settings.Part, staged string) string {
+	if p.Setting.Runs {
+		name, _ := p.Value().(string)
+		if words, ok := p.Value().([]string); ok && len(words) > 0 {
+			name = words[0]
+		}
+		if !c.Program(name) {
+			return clean(name) + " isn't on this computer"
+		}
+	}
+	switch p.Setting.Name {
+	case "theme":
+		chosen, _ := p.Value().(settings.ThemeChoice)
+		for _, light := range []bool{true, false} {
+			if _, err := theme.Load(staged, chosen.For(light)); err != nil {
+				return reason(err)
+			}
+		}
+	case "plugins":
+		if !c.Plugin(p.Entry[0]) {
+			return "that plugin isn't installed here"
+		}
+	case "standingProjects":
+		var e settings.StandingProject
+		_ = json.Unmarshal(p.Raw, &e) // it read a moment ago
+		if e.Cwd != "" {
+			dir := e.Cwd
+			if dir == "~" || strings.HasPrefix(dir, "~/") {
+				dir = c.Home + dir[1:]
+			}
+			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+				return "there is no folder " + e.Cwd + " here"
+			}
+		}
+		if e.Role != "" {
+			if _, err := roles.Load(filepath.Join(staged, "roles"), e.Role); err != nil {
+				return "there is no role " + e.Role + " here"
+			}
+		}
+	}
+	return ""
+}
+
+func standingRun(p settings.Part) Run {
+	var e settings.StandingProject
+	_ = json.Unmarshal(p.Raw, &e)
+	does := "each time InOut's server starts, it starts a Claude session for this if there isn't one"
+	if e.Cwd != "" {
+		does += ", in " + clean(e.Cwd)
+	}
+	if e.Cwd != "" && (e.Home == nil || *e.Home) {
+		does += " as the main agent of the repo there, if it's in one that has none"
+	}
+	if e.Role != "" {
+		does += ", as the role " + clean(e.Role)
+	}
+	if e.Prompt != "" {
+		does += ". The session is first told: " + quoted(e.Prompt)
+	}
+	return Run{What: label(p), Does: does}
+}
+
+// label is what p is called in what's shown: the settings page's name for
+// it, and the entry's.
+func label(p settings.Part) string {
+	if p.Entry == nil {
+		return p.Setting.Label
+	}
+	entry := clean(strings.Join(p.Entry, " "))
+	switch p.Setting.Name {
+	case "keys":
+		return "Key for " + entry
+	case "contextWindows":
+		return "Context window of " + entry
+	case "plugins":
+		return "Plugin " + clean(strings.Join(p.Entry, ", "))
+	case "standingProjects":
+		return "Standing project " + entry
+	}
+	return p.Setting.Label + " " + entry
+}
+
+// show is v, a value of p's, in the settings page's words.
+func show(p settings.Part, v any) string {
+	if p.Entry == nil && p.Setting.Choices != nil {
+		for _, c := range p.Setting.Choices() {
+			if c.Value == v {
+				return clean(c.Label)
+			}
+		}
+	}
+	switch v := v.(type) {
+	case nil: // a table's entry that isn't there
+		switch p.Setting.Name {
+		case "standingProjects":
+			return "none"
+		case "plugins":
+			return "the plugin's default"
+		}
+		return "InOut's default"
+	case string:
+		if v == "" {
+			return "none"
+		}
+		return clean(v)
+	case int:
+		if v == 0 && p.Setting.Zero != "" {
+			return p.Setting.Zero
+		}
+		return strings.TrimSpace(strconv.Itoa(v) + " " + p.Setting.Unit)
+	case []string:
+		quoted := make([]string, len(v))
+		for i, w := range v {
+			if quoted[i] = clean(w); w == "" || strings.ContainsFunc(w, unicode.IsSpace) {
+				quoted[i] = cleanText(strconv.Quote(w))
+			}
+		}
+		return strings.Join(quoted, " ")
+	case settings.ThemeChoice:
+		if v.Pair() {
+			return clean(v.For(true)) + " when it's light, " + clean(v.For(false)) + " when it's dark"
+		}
+		return clean(v.For(false))
+	}
+	if p.Setting.Name == "standingProjects" {
+		var e settings.StandingProject
+		if raw, err := json.Marshal(v); err == nil && json.Unmarshal(raw, &e) == nil {
+			if e.Cwd != "" {
+				return "in " + clean(e.Cwd)
+			}
+			return "in a new folder InOut makes for it"
+		}
+	}
+	raw, err := marshal(v)
+	if err != nil {
+		return "?"
+	}
+	return clean(string(raw))
+}
+
+// clean is text from a file on one line, with nothing a terminal would act on
+// or that hides what it says.
+func clean(s string) string {
+	return strings.Join(strings.Fields(cleanText(s)), " ")
+}
+
+// quoted is text from a file that says what it likes, marked off from
+// InOut's own words.
+func quoted(s string) string { return `"` + strings.ReplaceAll(clean(s), `"`, "'") + `"` }
+
+// cleanText is clean, keeping its lines. A character that wouldn't show is
+// written out, as Claude would still read it.
+func cleanText(s string) string {
+	var b strings.Builder
+	rs := append([]rune(s), 0)
+	var before rune
+	for i, r := range rs[:len(rs)-1] {
+		// The two that emoji are made with: one FE0F after a symbol, and a
+		// joiner between two.
+		emoji := r == '\ufe0f' && (unicode.In(before, unicode.So, unicode.Sk, unicode.Sm) || before != 0 && strings.ContainsRune("#*0123456789", before)) ||
+			r == '\u200d' && (unicode.In(before, unicode.So, unicode.Sk) || before == '\ufe0f') && unicode.In(rs[i+1], unicode.So, unicode.Sm)
+		switch {
+		case emoji:
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteRune(r)
+		case r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		case unicode.IsSpace(r):
+			b.WriteByte(' ')
+		case !unicode.IsPrint(r):
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		default:
+			b.WriteRune(r)
+		}
+		before = r
+	}
+	return b.String()
+}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
@@ -22,11 +23,14 @@ type Modes struct {
 	// FocusEvents is DECSET 1004, which a popover sets once at start to be
 	// told when it is shown and hidden.
 	FocusEvents bool `json:"focusEvents,omitempty"`
+	// ThemeNews is DECSET 2031, which a program sets to be told when its
+	// terminal turns light or dark.
+	ThemeNews bool `json:"themeNews,omitempty"`
 }
 
 // TabRecord is one saved tab. Repo is the git root of Cwd (the main
 // checkout for a worktree), or Cwd itself outside git. Kind is "shell",
-// "claude" or "command", or for InOut's own tabs "forum", "board" or
+// "claude", "agent" (any agent but Claude) or "command", or for InOut's own tabs "forum", "board" or
 // "notes". FloatOf is set on a floating terminal's record to the id of the
 // tab it belongs to; a tab can have several. Claude is the tab's Claude while
 // one runs in it. Resume is set on a shell tab whose Claude
@@ -73,6 +77,11 @@ type TabRecord struct {
 	Pins          []Pin           `json:"pins,omitempty"`
 	Pin           string          `json:"pin,omitempty"`
 	AgentNotes    *AgentNotes     `json:"agentNotes,omitempty"`
+	// Agent is the agent and model the tab's session was started with, as they
+	// were then. It is never changed. nil is a tab no agent was started in, or
+	// a Claude from before it was kept. One that came back as a shell keeps
+	// it, so check the Kind first.
+	Agent *agent.Choice `json:"agent,omitempty"`
 	// Space is a space tab's, "<plugin id>/<space id>". A notes tab has one
 	// too, for an older build to find it by, so check the Kind first.
 	Space      string   `json:"space,omitempty"`

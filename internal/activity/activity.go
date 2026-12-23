@@ -1,27 +1,24 @@
-// Package activity reads a bounded, read-only snapshot of a Claude session.
+// Package activity reads a bounded, read-only snapshot of an agent's session.
 package activity
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"io"
-	"io/fs"
-	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/conversation"
 )
 
 const (
 	maxBytes  = 8 << 20
 	maxEvents = 200
 	maxText   = 2048
-	// An edit's text on the Changes page, and how many subagents' logs and
-	// bytes of them are read with a session's.
+	// An edit's text on the Changes page, and how many subagents
+	// are read with a session's.
 	maxEditText = 16 << 10
 	maxSubLogs  = 20
 )
@@ -42,41 +39,41 @@ type Result struct {
 	Partial bool    // history was truncated or a record was unreadable
 }
 
-// Read reads only the session's own log. Neither the paths in tool inputs
-// nor commands from the transcript are opened or executed.
-func Read(ctx context.Context, root, session string) (Result, error) {
-	dir, path, err := find(ctx, root, session)
+// Read is what the session itself did, read from the last maxBytes of its
+// conversation. Neither the paths in tool inputs nor commands from it are
+// opened or executed.
+func Read(ctx context.Context, r conversation.Reader, session string) (Result, error) {
+	src, err := find(ctx, r, session)
 	if err != nil {
 		return Result{}, err
 	}
-	defer dir.Close()
-	return readLog(ctx, dir, path, session, parseOpts{textMax: maxText})
+	return read(ctx, r, src.Path, session, options{limit: maxBytes, textMax: maxText})
 }
 
 // ReadEdits is the successful edits the session and its subagents made, newest
 // first: the cap counts edits alone, and more of each one's text is kept.
-func ReadEdits(ctx context.Context, root, session string) (Result, error) {
-	dir, path, err := find(ctx, root, session)
+func ReadEdits(ctx context.Context, r conversation.Reader, session string) (Result, error) {
+	src, err := find(ctx, r, session)
 	if err != nil {
 		return Result{}, err
 	}
-	defer dir.Close()
-	opts := parseOpts{textMax: maxEditText, editsOnly: true}
-	out, err := readLog(ctx, dir, path, session, opts)
+	opts := options{limit: maxBytes, textMax: maxEditText, editsOnly: true}
+	out, err := read(ctx, r, src.Path, session, opts)
 	if err != nil {
 		return Result{}, err
 	}
-	// Beside the log, in <project>/<session>/subagents.
-	subs, err := fs.Glob(dir.FS(), strings.TrimSuffix(path, ".jsonl")+"/subagents/agent-*.jsonl")
-	if err != nil {
-		return Result{}, err
+	subs, unread, err := r.Subagents(src.Path)
+	if err != nil || unread > 0 {
+		out.Partial = true
 	}
+	subs = slices.DeleteFunc(subs, func(s conversation.Source) bool { return !shown(src, s) })
 	if len(subs) > maxSubLogs {
-		subs, out.Partial = newest(dir, subs, maxSubLogs), true
+		slices.SortStableFunc(subs, func(a, b conversation.Source) int { return b.Modified.Compare(a.Modified) })
+		subs, out.Partial = subs[:maxSubLogs], true
 	}
 	opts.sub = true
 	for _, sub := range subs {
-		got, err := readLog(ctx, dir, sub, session, opts)
+		got, err := read(ctx, r, sub.Path, session, opts)
 		if ctx.Err() != nil {
 			return Result{}, ctx.Err()
 		}
@@ -94,217 +91,136 @@ func ReadEdits(ctx context.Context, root, session string) (Result, error) {
 	return out, nil
 }
 
-// newest is the n of paths written to last.
-func newest(dir *os.Root, paths []string, n int) []string {
-	at := map[string]time.Time{}
-	for _, path := range paths {
-		if info, err := dir.Lstat(path); err == nil {
-			at[path] = info.ModTime()
-		}
-	}
-	slices.SortStableFunc(paths, func(a, b string) int { return at[b].Compare(at[a]) })
-	return paths[:n]
+// shown is whether Changes has the edits of sub, a subagent of session. Claude
+// Code keeps a workflow's agents and its journal in folders among a session's
+// own subagents, and Changes has never had those.
+func shown(session, sub conversation.Source) bool {
+	folder := strings.TrimSuffix(session.Path, filepath.Ext(session.Path)) + "/subagents/"
+	name, ok := strings.CutPrefix(sub.Path, folder)
+	return !ok || strings.HasPrefix(name, "agent-") && !strings.Contains(name, "/")
 }
 
-// find is the session's log under root, which the caller closes.
-func find(ctx context.Context, root, session string) (*os.Root, string, error) {
+func find(ctx context.Context, r conversation.Reader, session string) (conversation.Source, error) {
 	if ctx.Err() != nil {
-		return nil, "", ctx.Err()
+		return conversation.Source{}, ctx.Err()
 	}
-	if root == "" || session == "" || strings.HasPrefix(session, ".") || strings.ContainsAny(session, "/\\*?[\x00") {
-		return nil, "", fs.ErrInvalid
-	}
-	dir, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, "", err
-	}
-	paths, err := fs.Glob(dir.FS(), "*/"+session+".jsonl")
-	if err == nil {
-		for _, path := range paths {
-			if info, lerr := dir.Lstat(path); lerr == nil && info.Mode().IsRegular() {
-				return dir, path, nil
-			}
-		}
-		err = fs.ErrNotExist
-	}
-	dir.Close()
-	return nil, "", err
+	return r.Find(session, "")
 }
 
-// readLog parses the last maxBytes of the regular file at path.
-func readLog(ctx context.Context, dir *os.Root, path, session string, opts parseOpts) (Result, error) {
-	info, err := dir.Lstat(path)
-	if err != nil {
-		return Result{}, err
-	}
-	if !info.Mode().IsRegular() {
-		return Result{}, fs.ErrInvalid
-	}
-	f, err := dir.Open(path)
-	if err != nil {
-		return Result{}, err
-	}
-	defer f.Close()
-	size := min(info.Size(), int64(maxBytes))
-	data := make([]byte, size)
-	if _, err = f.ReadAt(data, info.Size()-size); err != nil && err != io.EOF {
-		return Result{}, err
-	}
-	return parseWith(ctx, data, session, info.Size() > size, opts)
-}
-
-// parseOpts is what a log is read for.
-type parseOpts struct {
+// options is what a conversation is read for.
+type options struct {
+	limit     int64 // the most of it that's read, from its end
 	textMax   int
 	editsOnly bool
-	sub       bool // a subagent's log, whose entries are all sidechain ones
+	sub       bool // a subagent's, whose entries all say so
 }
 
-func parse(ctx context.Context, data []byte, session string, clipped bool) (Result, error) {
-	return parseWith(ctx, data, session, clipped, parseOpts{textMax: maxText})
-}
-
-type entry struct {
-	Type, SessionID                                    string
-	Timestamp                                          time.Time
-	IsSidechain, IsMeta, IsSynthetic, IsCompactSummary bool
-	Origin                                             struct{ Kind string }
-	Message                                            struct {
-		Model   string
-		Content json.RawMessage
-	}
-}
-
-type block struct {
-	Type, ID, Name, Text string
-	ToolID               string `json:"tool_use_id"`
-	Failed               bool   `json:"is_error"`
-	Input                struct {
-		Path    string  `json:"file_path"`
-		Old     *string `json:"old_string"`
-		New     *string `json:"new_string"`
-		Content *string `json:"content"`
-		Edits   []struct {
-			Old *string `json:"old_string"`
-			New *string `json:"new_string"`
-		} `json:"edits"`
-	}
-}
-
-// Reading backwards lets each tool call find its later result without
-// retaining every call, input and reply in a long session.
-func parseWith(ctx context.Context, data []byte, session string, clipped bool, opts parseOpts) (Result, error) {
-	out := Result{Partial: clipped}
-	if clipped {
-		_, data, _ = bytes.Cut(data, []byte{'\n'})
-	}
-	if len(data) > 0 && data[len(data)-1] != '\n' {
-		// The writer may be mid-record. Retry it on the next read.
-		out.Partial = true
-		data = data[:bytes.LastIndexByte(data, '\n')+1]
-	}
-	failed := make(map[string]bool)
-	for len(data) > 0 {
-		if err := ctx.Err(); err != nil {
-			return Result{}, err
+// read is what happened in the conversation at path. Reading backwards lets
+// each tool call find its later result without retaining every call, input and
+// reply in a long session.
+func read(ctx context.Context, r conversation.Reader, path, session string, opts options) (Result, error) {
+	var out Result
+	ended := map[string]conversation.Status{} // how each call did
+	cut, err := r.ReadBack(path, opts.limit, conversation.Everything, func(e *conversation.Entry) bool {
+		if ctx.Err() != nil {
+			return false
 		}
-		data = data[:len(data)-1]
-		i := bytes.LastIndexByte(data, '\n') + 1
-		line := data[i:]
-		data = data[:i]
-		var e entry
-		if json.Unmarshal(line, &e) != nil {
+		if e.Bad || e.Provisional {
+			// The writer may be mid-record. The next read has it.
 			out.Partial = true
-			continue
+			return true
 		}
-		if e.SessionID != session || e.IsSidechain && !opts.sub || e.IsMeta || e.IsSynthetic || e.IsCompactSummary || e.Message.Model == "<synthetic>" || (e.Type != "user" && e.Type != "assistant") {
-			continue
+		if e.Conversation != session || e.Subagent && !opts.sub || e.Queued || e.Role == conversation.RoleSystem || notTheirs(e) {
+			return true
 		}
-		if e.Origin.Kind == "peer" || e.Origin.Kind == "task-notification" {
-			continue
-		}
-		var blocks []block
-		content := e.Message.Content
-		if len(content) > 0 && content[0] == '"' {
-			var text string
-			if json.Unmarshal(content, &text) != nil {
-				continue
-			}
-			blocks = []block{{Type: "text", Text: text}}
-		} else if json.Unmarshal(content, &blocks) != nil {
-			out.Partial = true
-			continue
-		}
-		results := false
-		if e.Type == "user" {
-			for _, b := range blocks {
-				if b.Type == "tool_result" {
-					results = true
-					if b.ToolID != "" {
-						failed[b.ToolID] = b.Failed
-					}
+		if e.Has(conversation.ToolResult) {
+			for _, p := range e.Parts {
+				if p.Kind == conversation.ToolResult && p.Result.CallID != "" {
+					ended[p.Result.CallID] = p.Result.Status
 				}
 			}
+			return true
 		}
-		if results {
-			continue
-		}
-		for n := len(blocks) - 1; n >= 0; n-- {
-			b := blocks[n]
-			ev := Event{At: e.Timestamp, Sub: opts.sub}
-			var events []Event // what the block stands for, newest first
-			if opts.editsOnly && b.Type != "tool_use" {
-				continue
-			}
-			switch b.Type {
-			case "text":
-				text := strings.TrimSpace(b.Text)
-				if text == "" || e.Type == "user" && synthetic(text) {
-					continue
-				}
-				ev.Label = "Reply"
-				if e.Type == "user" {
-					ev.Label = "Prompt"
-				}
-				ev.Detail = excerpt(text)
-			case "tool_use":
-				if e.Type != "assistant" || b.ID == "" || b.Name == "" {
-					continue
-				}
-				ev.Label = excerpt(b.Name)
-				ev.Path = excerpt(b.Input.Path)
-				bad, found := failed[b.ID]
-				delete(failed, b.ID)
-				switch {
-				case !found:
-					ev.Detail = "No result recorded"
-				case bad:
-					ev.Detail = "Failed"
-				default:
-					ev.Detail = "Completed"
-					events = edits(ev, b, opts.textMax)
-				}
-			default:
-				continue
-			}
-			if len(events) == 0 {
-				if opts.editsOnly {
-					continue
-				}
-				events = []Event{ev}
-			}
-			for _, ev := range events {
+		for _, p := range slices.Backward(e.Parts) {
+			for _, ev := range eventsOf(e, p, ended, opts) {
 				if len(out.Events) == maxEvents {
 					out.Partial = true
-					return out, nil
+					return false
 				}
 				out.Events = append(out.Events, ev)
 			}
 		}
+		return true
+	})
+	if ctx.Err() != nil {
+		return Result{}, ctx.Err()
 	}
+	if err != nil {
+		return Result{}, err
+	}
+	out.Partial = out.Partial || cut
 	return out, nil
 }
 
+// eventsOf is what one part of e stands for, newest first.
+func eventsOf(e *conversation.Entry, p conversation.Part, ended map[string]conversation.Status, opts options) []Event {
+	ev := Event{At: e.Time, Sub: opts.sub}
+	switch p.Kind {
+	case conversation.Message, conversation.Interruption:
+		text := strings.TrimSpace(p.Text)
+		if opts.editsOnly || text == "" || e.Role == conversation.RoleUser && synthetic(text) {
+			return nil
+		}
+		ev.Label, ev.Detail = "Reply", excerpt(text)
+		if e.Role == conversation.RoleUser {
+			ev.Label = "Prompt"
+		}
+	case conversation.ToolCall:
+		if p.Call.ID == "" || p.Call.Name == "" {
+			return nil
+		}
+		ev.Label, ev.Path = excerpt(p.Call.Name), excerpt(p.Call.Path)
+		status, found := ended[p.Call.ID]
+		delete(ended, p.Call.ID)
+		switch {
+		case !found:
+			ev.Detail = "No result recorded"
+		case status != conversation.OK:
+			ev.Detail = "Failed"
+		default:
+			ev.Detail = "Completed"
+			if made := edits(ev, p.Call.Edits, opts.textMax); len(made) > 0 {
+				return made
+			}
+		}
+		if opts.editsOnly {
+			return nil
+		}
+	default:
+		return nil
+	}
+	return []Event{ev}
+}
+
+// notTheirs is whether the record itself says that neither the person nor the
+// agent said it.
+func notTheirs(e *conversation.Entry) bool {
+	return slices.ContainsFunc(e.Parts, func(p conversation.Part) bool {
+		if p.Guessed {
+			return false
+		}
+		switch p.Origin {
+		case conversation.Session, conversation.TaskNotice, conversation.Injected, conversation.Summary, conversation.Program:
+			return true
+		}
+		return false
+	})
+}
+
+// synthetic is whether a prompt starts like one nobody typed, where its record
+// doesn't say. A part's Origin knows more of them than this: the timeline has
+// always shown a ! command, what one printed, a tag it doesn't know and InOut's
+// own messages.
 func synthetic(text string) bool {
 	for _, prefix := range []string{"[Request interrupted", "<task-notification>", "<local-command-", "<command-name>", "<system-reminder>", "<teammate-message", "This session is being continued from a previous conversation"} {
 		if strings.HasPrefix(text, prefix) {
@@ -314,38 +230,22 @@ func synthetic(text string) bool {
 	return false
 }
 
-// edits is ev as the changes a successful editing call made, the last of a
-// MultiEdit's first; nil for any other call.
-func edits(ev Event, b block, textMax int) []Event {
-	if ev.Path == "" {
-		return nil
-	}
-	one := func(before, after string) Event {
-		e := ev
-		var cutBefore, cutAfter bool
-		e.Before, cutBefore = clip(before, textMax)
-		e.After, cutAfter = clip(after, textMax)
-		e.Edited, e.Clipped = true, cutBefore || cutAfter
-		return e
-	}
-	in := b.Input
-	switch {
-	case b.Name == "Edit" && in.Old != nil && in.New != nil:
-		return []Event{one(*in.Old, *in.New)}
-	case b.Name == "Write" && in.Content != nil:
-		e := one("", *in.Content)
-		e.Written = true
-		return []Event{e}
-	case b.Name == "MultiEdit":
-		var out []Event
-		for _, c := range slices.Backward(in.Edits) {
-			if c.Old != nil && c.New != nil {
-				out = append(out, one(*c.Old, *c.New))
-			}
+// edits is ev as the changes a successful call made, the last of them first.
+func edits(ev Event, made []conversation.Edit, textMax int) []Event {
+	var out []Event
+	for _, c := range slices.Backward(made) {
+		if c.Path == "" {
+			continue
 		}
-		return out
+		one := ev
+		var cutBefore, cutAfter bool
+		one.Path = excerpt(c.Path)
+		one.Before, cutBefore = clip(c.Before, textMax)
+		one.After, cutAfter = clip(c.After, textMax)
+		one.Edited, one.Written, one.Clipped = true, c.Whole, cutBefore || cutAfter
+		out = append(out, one)
 	}
-	return nil
+	return out
 }
 
 // clip is s redacted and cut to n bytes, and whether it was cut.
