@@ -669,3 +669,70 @@ func TestNewTabWhosePaneWasFilled(t *testing.T) {
 		t.Errorf("on %s, %d panes show", h.m.focused, len(h.m.panes()))
 	}
 }
+
+// heldSent is the keys sent since the last take, as tab:key.
+func heldSent(h *harness) []string {
+	var out []string
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeKey {
+			out = append(out, msg.Tab+":"+string(msg.Key.Code))
+		}
+	}
+	return out
+}
+
+// What's held is judged by the tab it's sent to, not the one it was pressed in.
+func TestHeldPaneKeysGoByWhereTheyreSent(t *testing.T) {
+	// Pressed out of a split, for a tab in one.
+	h := apart(splitWindow(t))
+	h.m.focusAsInput("c")
+	step := h.clock()
+	h.m.stopTyping("It moved")
+	h.m.stopped.tab = "a"
+	h.press("ctrl+alt+h", "x")
+	h.m.setFocus("a")
+	step(typingPause + time.Second)
+	h.srv.take()
+	h.m.stopTicking = false
+	h.update(stopOverMsg{})
+	if got := heldSent(h); !slices.Equal(got, []string{"a:x"}) {
+		t.Errorf("sent %q, want only the x", got)
+	}
+
+	// Pressed in a split, for a new tab that won't be.
+	h = apart(splitWindow(t))
+	h.srv.silent = true
+	h.press("ctrl+b", "t")
+	ask := h.srv.last(t, protocol.TypeNew)
+	h.press("ctrl+alt+h", "l")
+	h.wantWidths("while it's coming", 65, 66)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Project: "p", Tabs: append(slices.Clone(h.m.allTabs), protocol.TabInfo{ID: "new", Name: "zsh", Kind: "shell", ProjectID: "p"}), Projects: h.m.projects})
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "new"})
+	if got := heldSent(h); !slices.Equal(got, []string{"new:h", "new:l"}) {
+		t.Errorf("the new tab got %q, want both", got)
+	}
+}
+
+// A server that doesn't say which tab an ask made has the window work it out by
+// project, which for a pane is its neighbour's.
+func TestNewTabInAPaneElsewhereFromAnOlderServer(t *testing.T) {
+	h := repoWindow(t, "b1", 200, 60)
+	h.m.goToRepoAgent("in")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: repoTabs, Projects: repoProjects, Project: "in"})
+	h.srv.silent = true
+	h.press("ctrl+b", "%")
+	if got := h.m.newAsks[0].project; got != "in" {
+		t.Errorf("the ask is for project %q, want in", got)
+	}
+}
+
+// A pane key set to a letter is still a letter in a box to type in.
+func TestAPaneKeyOnALetterTypesInTheMovePicker(t *testing.T) {
+	set := testSettings(t)
+	set.Keys = map[string]string{string(keys.EvenPanes): "e"}
+	h := start(t, set, 200, 50, threeTabs)
+	h.press("ctrl+b", "m", "d", "e", "v")
+	if v := h.plain(); !strings.Contains(v, "dev") {
+		t.Errorf("the box reads:\n%s", v)
+	}
+}

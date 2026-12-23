@@ -89,9 +89,7 @@ func (m *Model) typingStopped(msg tea.Msg) bool {
 	}
 	if now := m.now(); now.Sub(m.stoppedAt) < typingPause {
 		m.stoppedAt = now
-		if k, ok := msg.(tea.KeyPressMsg); !ok || !m.inSplit() || !m.paneKey(k.String()) {
-			m.stopped.add(msg) // a pane key isn't typing, so it's dropped
-		}
+		m.stopped.add(msg)
 		if m.notice != "" && !strings.HasSuffix(m.notice, typeAgain) {
 			m.notice = strings.TrimSuffix(m.notice, ".") + ". " + typeAgain // it had nobody typing to tell
 		}

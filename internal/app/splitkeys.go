@@ -25,10 +25,11 @@ const (
 // direct is the action key k does on its own, if any. The keys that need a
 // split are InOut's only while the open session is in one and has the keys
 // itself: anywhere else they're the program's, as if InOut hadn't got them. So
-// are those a terminal may send for another key (soundsLike).
+// are those a terminal may send for another key (soundsLike). While a tab is on
+// its way they're kept for it like any other, and sendTyped decides.
 func (m *Model) direct(k string) (keys.Action, bool) {
 	a, ok := m.keymap.Direct(k)
-	if ok && a.InSplitOnly() && (!m.inSplit() || !m.paneKey(k)) {
+	if ok && a.InSplitOnly() && (!m.inSplit() || m.forTab() || !m.paneKey(k)) {
 		return "", false
 	}
 	return a, ok
@@ -268,7 +269,8 @@ func (m *Model) newBeside(kind string, sides ...layout.Side) {
 	}
 	at := m.focused
 	m.askNewTab(protocol.Message{Kind: kind, Tab: at}) // its project and folder, whatever column 2 lists
-	m.newAsks[len(m.newAsks)-1].beside = &besidePane{at, side}
+	ask := &m.newAsks[len(m.newAsks)-1]
+	ask.beside, ask.project = &besidePane{at, side}, m.projectOf(at)
 }
 
 // putBeside puts new tab id in the pane it was asked for, before the window

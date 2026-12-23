@@ -168,12 +168,6 @@ func (m *Model) comingAsk() string {
 	return ""
 }
 
-// comingInPane reports whether the tab comingAsk is for goes in a pane.
-func (m *Model) comingInPane() bool {
-	ask := m.comingAsk()
-	return slices.ContainsFunc(m.newAsks, func(a tabAsk) bool { return a.id == ask && a.beside != nil })
-}
-
 // isComing reports whether message ask is still waited on.
 func (m *Model) isComing(ask string) bool {
 	switch {
@@ -223,9 +217,6 @@ func (m *Model) keepForTab(msg tea.Msg) bool {
 		if a, ok := m.keymap.List(k.String()); ok && a == keys.NewProject {
 			return false
 		}
-	}
-	if k, ok := msg.(tea.KeyPressMsg); ok && m.paneKey(k.String()) && m.comingInPane() {
-		return true // the tab will be in a split, where the key isn't its program's
 	}
 	n := 1
 	if p, ok := msg.(tea.PasteMsg); ok {
@@ -369,12 +360,7 @@ func (m *Model) syncTabTyped() {
 			}
 			continue
 		}
-		switch msg := t.msg.(type) {
-		case tea.KeyPressMsg:
-			m.sendKeyTo(tab, msg)
-		case tea.PasteMsg:
-			m.sendTo(tab, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
-		}
+		m.sendTyped(tab, t.msg)
 	}
 }
 

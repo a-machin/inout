@@ -151,10 +151,14 @@ func (m *Model) programKeys() string {
 	return m.termID()
 }
 
-// sendTyped sends msg, a key or a paste, to tab id.
+// sendTyped sends msg, a key or a paste that was held, to tab id. A pane key
+// isn't sent to a tab in a split, wherever it was pressed.
 func (m *Model) sendTyped(id string, msg tea.Msg) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		if m.paneKey(msg.String()) && m.splitWith(id) >= 0 {
+			return
+		}
 		m.sendKeyTo(id, msg)
 	case tea.PasteMsg:
 		m.sendTo(id, protocol.Message{Type: protocol.TypePaste, Text: msg.Content})
