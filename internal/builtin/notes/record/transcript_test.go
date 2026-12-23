@@ -6,11 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 func readTurn(t *testing.T, path string) (string, bool) {
 	t.Helper()
-	turn, ok, err := ReadTurn(path)
+	turn, ok, err := ReadTurn(claude.NewReader(""), path)
 	if err != nil {
 		t.Fatalf("ReadTurn(%s): %v", path, err)
 	}
@@ -66,7 +68,7 @@ func TestReadTurnNoPrompt(t *testing.T) {
 	if ok || turn != "" {
 		t.Errorf("got (%q, %v), want no turn", turn, ok)
 	}
-	if _, _, err := ReadTurn(filepath.Join(t.TempDir(), "missing.jsonl")); err == nil {
+	if _, _, err := ReadTurn(claude.NewReader(""), filepath.Join(t.TempDir(), "missing.jsonl")); err == nil {
 		t.Error("a missing transcript gave no error")
 	}
 }

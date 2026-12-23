@@ -101,3 +101,14 @@ func Shorten(text string, n int) string {
 	}
 	return text
 }
+
+// FlagLine is what a flag set with text says, as OneLine has it, or "" when
+// text is nothing but quotes: asked for an empty line, a model sometimes
+// gives the quotes.
+func FlagLine(text string) string {
+	line := OneLine(text)
+	if strings.Trim(line, "\"'“”‘’` ") == "" {
+		return ""
+	}
+	return line
+}

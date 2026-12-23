@@ -152,7 +152,7 @@ func closedRecord(r store.TabRecord) store.TabRecord {
 		ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title,
 		Argv: r.Argv, ClaudeSession: r.ClaudeSession, Resume: r.Resume, Emoji: r.Emoji, Group: r.Group, Parent: r.Parent,
 		OpenedBy: r.OpenedBy, Created: r.Created, NoteID: r.NoteID, Pins: r.Pins, AgentNotes: r.AgentNotes,
-		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore,
+		ClaudeArgs: r.ClaudeArgs, First: r.First, LastRan: r.LastRan, RanBefore: r.RanBefore, Agent: r.Agent,
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/linkscan"
+	"github.com/AaronMachin/inout/internal/readers"
 )
 
 // apiLevel is the plugin API level the built-in speaks.
@@ -41,12 +42,13 @@ type plugin struct {
 }
 
 func newPlugin(stderr io.Writer) *plugin {
+	home, _ := os.UserHomeDir() // with none there are no conversations to find
 	return &plugin{
 		log:   log.New(stderr, "", 0),
 		now:   time.Now,
 		start: startCommand,
 
-		transcripts: &transcripts{root: claudeProjects()},
+		transcripts: &transcripts{reader: readers.Claude(home)},
 
 		seen: map[string]map[string]entry{},
 		rows: map[string][]entry{},

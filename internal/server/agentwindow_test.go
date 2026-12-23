@@ -1,0 +1,207 @@
+package server
+
+// These tests are a window asking which agents there are, and for a new
+// session on one.
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// onlyPath has nothing on PATH but what a shell and a stand-in need, so no
+// agent on this computer counts as installed.
+func onlyPath(t *testing.T) { t.Setenv("PATH", "/usr/bin:/bin") }
+
+func agentsFor(c *testClient, project string) []protocol.AgentChoice {
+	c.t.Helper()
+	c.send(protocol.Message{Type: protocol.TypeAgents, ID: "agents-1", Project: project})
+	return c.next("the agents", func(m protocol.Message) bool { return m.Type == protocol.TypeAgents && m.ID == "agents-1" }).Agents
+}
+
+func idsOf(list []protocol.AgentChoice) []string {
+	var out []string
+	for _, a := range list {
+		id := a.ID
+		if a.Default {
+			id += "*"
+		}
+		if a.Why != "" {
+			id += "!"
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+func TestWindowAsksForTheAgents(t *testing.T) {
+	onlyPath(t)
+	_, ts, ids, c := projectWindow(t)
+	c.show(ids["b1"], 80, 24, ids["b1"])
+
+	got := agentsFor(c, "")
+	if want := []string{"claude*", "codex!"}; !slices.Equal(idsOf(got), want) {
+		t.Fatalf("with nothing installed: %q, want %q", idsOf(got), want)
+	}
+	if len(got[0].Models) == 0 || got[0].Models[0].ID == "" || got[0].Models[0].Name == "" {
+		t.Errorf("Claude's models: %+v", got[0].Models)
+	}
+	if got[1].Name != "Codex" || got[1].Why != "not installed" {
+		t.Errorf("Codex: %+v", got[1])
+	}
+
+	// A file just added, a program just installed and a mistake all show at once.
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	standIn(t, dir, "goose", false)
+	writeAgent(t, "goose", `{"name": "Goose", "command": ["goose"]}`)
+	writeAgent(t, "broken", "{\n  \"name\": \"Broken\",\n  \"command\": 3\n}")
+	useDefaults(ts, "goose", "")
+	got = agentsFor(c, "")
+	if want := []string{"goose*", "claude", "codex", "broken!"}; !slices.Equal(idsOf(got), want) {
+		t.Fatalf("with some installed: %q, want %q", idsOf(got), want)
+	}
+	if why := got[3].Why; !strings.Contains(why, "broken.json line 3") {
+		t.Errorf("a file with a mistake says %q", why)
+	}
+
+	// A default that can't be used marks none, and Claude isn't said to be it.
+	useDefaults(ts, "nosuch", "")
+	if got := idsOf(agentsFor(c, "")); slices.ContainsFunc(got, func(id string) bool { return strings.Contains(id, "*") }) {
+		t.Errorf("with a wrong default: %q", got)
+	}
+}
+
+func TestWindowStartsAnAgent(t *testing.T) {
+	onlyPath(t)
+	_, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	standIn(t, dir, "goose", false)
+	writeAgent(t, "goose", `{"name": "Goose", "command": ["goose"]}`)
+	where := filepath.Join(dir, "work")
+	must(t, os.MkdirAll(where, 0o700))
+
+	for on, want := range map[string][2]string{"b1": {"ab-700", ids["b1"]}, "top": {"", ""}} {
+		for id, name := range map[string]string{"codex": "Codex", "goose": "Goose"} {
+			c.show(ids[on], 80, 24, ids[on])
+			c.took()
+			added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: id, Cwd: where})
+			c.next("which tab it is", func(m protocol.Message) bool { return m.Type == protocol.TypeNew && m.Tab == added })
+			r := ts.Get(added).Record
+			if r.Kind != agentKind || r.Name != name || agentIn(r).ID() != id {
+				t.Errorf("%s from %s: a %q tab called %q", id, on, r.Kind, r.Name)
+			}
+			if r.ProjectID != want[0] || r.Parent != want[1] || r.OpenedBy != nil {
+				t.Errorf("%s from %s is in %q under %q opened by %v, want %q", id, on, r.ProjectID, r.Parent, r.OpenedBy, want)
+			}
+			if got := startsOf(t, dir, added, 1)[0][0]; got != realPath(t, where) {
+				t.Errorf("%s started in %s, want %s", id, got, where)
+			}
+		}
+	}
+}
+
+// Claude can be picked when another agent is the default.
+func TestWindowStartsClaudeByName(t *testing.T) {
+	onlyPath(t)
+	_, ts, ids, c := projectWindow(t)
+	standIn(t, t.TempDir(), "claude", false)
+	useDefaults(ts, "codex", "")
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	c.took()
+	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "claude"})
+	if r := ts.Get(added).Record; r.Kind != "claude" || r.ClaudeSession == "" || r.ProjectID != "ab-700" {
+		t.Errorf("it made %+v", r)
+	}
+}
+
+// In a project with nothing open, it goes at that project's top, in its folder.
+func TestWindowStartsAnAgentInAnEmptyProject(t *testing.T) {
+	onlyPath(t)
+	_, ts, _, c, folder := emptyProject(t, true)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "codex"})
+	if r := ts.Get(added).Record; r.Kind != agentKind || r.ProjectID != "ab-800" || r.Parent != "" || realDir(r.Cwd) != realDir(folder) {
+		t.Errorf("it made a %q tab in %q under %q, in folder %s", r.Kind, r.ProjectID, r.Parent, r.Cwd)
+	}
+}
+
+// One that can't start makes no tab, and says why.
+func TestWindowsAgentThatCantStart(t *testing.T) {
+	onlyPath(t)
+	_, ts, ids, c := projectWindow(t)
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	c.took()
+	before := len(ts.List())
+	for id, want := range map[string]string{"codex": "Codex can't be started", "nosuch": "there are claude, codex"} {
+		c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: id})
+		if m := c.next("why not", isType(protocol.TypeError)); m.ID != "new-1" || !strings.Contains(m.Text, want) {
+			t.Errorf("%s: %q for %q", id, m.Text, m.ID)
+		}
+	}
+	if n := len(ts.List()); n != before {
+		t.Errorf("there are %d tabs, want %d", n, before)
+	}
+	if _, err := os.Stat(paths.Agents()); err == nil {
+		t.Error("asking made the agents' folder")
+	}
+}
+
+// The default agent, picked from the list, starts on the default model, as it
+// does when nothing is picked. Another one doesn't get that agent's model.
+func TestPickingTheDefaultAgentKeepsItsModel(t *testing.T) {
+	onlyPath(t)
+	_, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	standIn(t, dir, "claude", false)
+	for _, x := range []struct{ def, pick, model string }{
+		{"codex", "codex", "some-model"}, {"", "claude", "some-model"}, {"claude", "claude", "some-model"}, {"codex", "claude", ""}, {"", "codex", ""},
+	} {
+		useDefaults(ts, x.def, "some-model")
+		c.show(ids["b1"], 80, 24, ids["b1"])
+		c.took()
+		added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: x.pick})
+		r := ts.Get(added).Record
+		if r.Agent == nil || r.Agent.Model != x.model || (x.model != "") != slices.Contains(r.Argv, "some-model") {
+			t.Errorf("default %q, picked %q: %+v with %q", x.def, x.pick, r.Agent, r.Argv)
+		}
+	}
+}
+
+// A project's own agent and model are what the list marks as the default, and
+// what picking it there starts.
+func TestAProjectsAgentIsTheListsDefault(t *testing.T) {
+	onlyPath(t)
+	srv, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	must(t, srv.setProjectAgent("ab-700", "codex", "some-model"))
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	c.took()
+	if got, want := idsOf(agentsFor(c, "ab-700")), []string{"codex*", "claude"}; !slices.Equal(got, want) {
+		t.Errorf("in the project: %q, want %q", got, want)
+	}
+	if got, want := idsOf(agentsFor(c, "ab-800")), []string{"claude*", "codex"}; !slices.Equal(got, want) {
+		t.Errorf("in another: %q, want %q", got, want)
+	}
+	// The settings page asks from inside a project, for what they all share.
+	eventually(t, 5*time.Second, "the window's project", func() bool { return window(srv).projectNow() == "ab-700" })
+	c.send(protocol.Message{Type: protocol.TypeAgents, ID: "agents-2", Global: true})
+	all := c.next("the agents", func(m protocol.Message) bool { return m.Type == protocol.TypeAgents && m.ID == "agents-2" }).Agents
+	if want := []string{"claude*", "codex"}; !slices.Equal(idsOf(all), want) {
+		t.Errorf("for every project: %q, want %q", idsOf(all), want)
+	}
+	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "codex"})
+	if r := ts.Get(added).Record; r.Agent == nil || r.Agent.Model != "some-model" {
+		t.Errorf("it started on %+v", r.Agent)
+	}
+}

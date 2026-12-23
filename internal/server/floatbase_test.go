@@ -305,7 +305,7 @@ func TestLookInAShellFlagsTheShell(t *testing.T) {
 	}
 
 	for _, base := range []string{ids["a2"], ""} { // "" with nothing open under it
-		ts.flagLook(shell, "Run it?")
+		ts.flagLook(shell, "Run it?", false)
 		c.over(srv, shell, base)
 		want("shown over "+base, "Which region?", "")
 		if got, _ := lookCall(t, srv, shell, "And this?"); got != "shown" {
@@ -316,7 +316,7 @@ func TestLookInAShellFlagsTheShell(t *testing.T) {
 		eventually(t, 5*time.Second, "the shell to go from view", func() bool { return c.srvFocus(srv) == ids["a2"] })
 	}
 	// Nor over its owner, which A sees once the shell is closed.
-	ts.flagLook(shell, "Run it?")
+	ts.flagLook(shell, "Run it?", false)
 	c.over(srv, shell, b1)
 	want("shown over its owner", "Which region?", "")
 	c.show(b1, 80, 24, b1)

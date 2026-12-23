@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // opened is a program starting, with a clock that only step moves. srv is the
@@ -278,4 +280,25 @@ func TestThePointerOverTheLoadingScreen(t *testing.T) {
 	o.Update(move)
 	o.lists(quietTabs())
 	Filter(o.Opening, move)
+}
+
+// lightServer is a server on a computer that's light.
+type lightServer struct{ *fakeServer }
+
+func (lightServer) Light() bool { return true }
+
+// The window is made before the server says whether the computer is light, and
+// has the theme for it all the same.
+func TestTheWindowOpensInTheSideTheServerSays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	writeSettings(t, path, `{"theme":{"light":"solarized-light","dark":"nord"}}`)
+	set, _ := settings.Load(path)
+	o := NewOpening(Options{Settings: set, SettingsFile: path}, nil)
+	if o.m.look.id != "nord" {
+		t.Fatalf("made with %s", o.m.look.id)
+	}
+	o.Update(openingDoneMsg{srv: lightServer{newFake()}})
+	if o.m.look.id != "solarized-light" {
+		t.Errorf("opens in %s", o.m.look.id)
+	}
 }

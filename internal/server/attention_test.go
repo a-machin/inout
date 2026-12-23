@@ -46,7 +46,7 @@ func TestAttentionSourcesClearOnlyTheirOwn(t *testing.T) {
 	}
 	attend("fake", "blocked on d12")
 	want(protocol.Attention{Source: "fake", Text: "blocked on d12", Mark: "◆"})
-	ts.flagLook(x, "stuck")
+	ts.flagLook(x, "stuck", false)
 	want(protocol.Attention{Source: "agent", Text: "stuck", Mark: "✦"}, protocol.Attention{Source: "fake", Text: "blocked on d12", Mark: "◆"})
 	// Another plugin clearing what it never set changes nothing.
 	attend("other", "")

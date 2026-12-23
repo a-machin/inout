@@ -531,7 +531,7 @@ func (s *Server) watchWaking(id string) {
 			}
 			if !flagged && why != "" {
 				flagged = true
-				if _, err := s.look(id, why); err != nil {
+				if _, err := s.look(id, why, false); err != nil {
 					log.Printf("server: can't flag tab %s: %v", id, err)
 				}
 			}

@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 func options(root string) Options {
-	return Options{Root: root, Since: week, Now: now, Excerpts: true}
+	return Options{Reader: claude.NewReader(root), Outputs: root, Since: week, Now: now, Excerpts: true}
 }
 
 func markdown(t *testing.T, o Options) string {

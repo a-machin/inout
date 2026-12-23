@@ -5,7 +5,6 @@ package app
 // moving through column 2 doesn't count the ones passed on the way.
 
 import (
-	"log"
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
@@ -43,18 +42,9 @@ func recentFirst(id string, list []string) []string {
 	return out[:min(len(out), recentKept)]
 }
 
-// saveRecent writes the visits, merged with what another window has saved:
+// saveRecent has the visits saved, merged with what another window has saved:
 // this window's first.
-func (m *Model) saveRecent() {
-	if m.appStatePath == "" {
-		return
-	}
-	st := loadAppState(m.appStatePath)
-	st.Recent = mergeRecent(m.recent, st.Recent)
-	if err := saveAppState(m.appStatePath, st); err != nil {
-		log.Printf("app: saving %s: %v", m.appStatePath, err)
-	}
-}
+func (m *Model) saveRecent() { m.save(toSave{recent: slices.Clone(m.recent)}) }
 
 // mergeRecent is mine then what else theirs has, cut to recentKept.
 func mergeRecent(mine, theirs []string) []string {

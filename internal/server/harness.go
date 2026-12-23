@@ -43,7 +43,7 @@ func (s *Server) ensureHarnessLocked() string {
 		log.Printf("server: couldn't make the harness's folder: %v", err)
 		return ""
 	}
-	role, argv, err := harnessArgv()
+	role, err := roles.Load(paths.Roles(), roles.Harness)
 	if err != nil {
 		log.Printf("server: couldn't read the harness's role: %v", err)
 		return ""
@@ -58,8 +58,10 @@ func (s *Server) ensureHarnessLocked() string {
 		return ""
 	}
 	// Only here does a tab get the harness's role: it may read every tab.
-	rec.Role = roles.Harness
-	rec.Argv = harnessStart(argv, rec.ClaudeSession)
+	if err := startOnClaude(&rec, s.tabs.claudeChoice(role), role, nil, harnessPrompt); err != nil {
+		log.Printf("server: couldn't open the harness: %v", err)
+		return ""
+	}
 	tab, err := s.tabs.add(rec, "", false)
 	if err != nil {
 		log.Printf("server: couldn't open the harness: %v", err)
@@ -120,10 +122,14 @@ func (s *Server) harnessIdleSince(r store.TabRecord) time.Time {
 }
 
 // harnessBusy is whether the harness's Claude is in the middle of
-// something: working, or waiting on A. Neither is idle, however long ago
-// it started.
+// something: working, waiting on A, or stopped part way, by an error or by A.
+// None is idle, however long ago it started.
 func harnessBusy(r store.TabRecord) bool {
-	return r.Claude != nil && (r.Claude.State == claude.Working || r.Claude.State == claude.NeedsYou)
+	switch claudeState(r) {
+	case claude.Working, claude.NeedsYou, claude.Error, claude.Paused:
+		return true
+	}
+	return false
 }
 
 func later(a, b time.Time) time.Time {
@@ -160,16 +166,24 @@ func (s *Server) freshHarness(id string) error {
 	if err != nil {
 		return err
 	}
-	_, argv, err := harnessArgv()
+	role, err := roles.Load(paths.Roles(), roles.Harness)
 	if err != nil {
 		return err
 	}
-	session := newUUID()
+	// Made here, as finding a role's plugins can take seconds.
+	var fresh store.TabRecord
+	if old := s.tabs.Get(id); old != nil {
+		fresh.Name, fresh.Renamed = old.Record.Name, old.Record.Renamed
+	}
+	if err := startOnClaude(&fresh, s.tabs.claudeChoice(role), role, nil, harnessPrompt); err != nil {
+		return err
+	}
 	err = s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
 		r.Kind, r.Role, r.Cwd = "claude", roles.Harness, dir
+		r.Agent, r.ClaudeArgs = fresh.Agent, fresh.ClaudeArgs
 		r.Modes = store.Modes{}
-		r.ClaudeSession, r.Resume, r.Claude = session, "", nil
-		r.Argv = harnessStart(argv, session)
+		r.ClaudeSession, r.Resume, r.Claude = fresh.ClaudeSession, "", nil
+		r.Argv = fresh.Argv
 		return r
 	})
 	if err != nil {
@@ -179,22 +193,6 @@ func (s *Server) freshHarness(id string) error {
 	s.harnessStarted = s.clock()
 	s.harnessMu.Unlock()
 	return nil
-}
-
-// harnessStart is the harness role's argv starting a new session, session,
-// with harnessPrompt.
-func harnessStart(argv []string, session string) []string {
-	return append(append([]string{}, argv...), "--session-id", session, "--", harnessPrompt)
-}
-
-// harnessArgv is the harness's role and the command that starts a Claude
-// as it, with no session given.
-func harnessArgv() (roles.Role, []string, error) {
-	role, err := roles.Load(paths.Roles(), roles.Harness)
-	if err != nil {
-		return roles.Role{}, nil, err
-	}
-	return role, role.Argv(""), nil
 }
 
 // harnessFolder makes the harness's folder, with an empty memory.md when it

@@ -52,7 +52,7 @@ func updServer(t *testing.T, run func(context.Context, update.Options) (update.R
 	ts := NewTabs(testSettings)
 	t.Cleanup(ts.CloseAll)
 	srv := newServer(ts, "v0.1.0")
-	srv.notify = func(string, string) {}
+	srv.notify = func(string, string, string) {}
 	clk := &fakeClock{t: time.Unix(1_000_000_000, 0)}
 	srv.clock = clk.now
 	srv.upd = &updater{

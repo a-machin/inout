@@ -38,6 +38,7 @@ func Run(args []string, getenv func(string) string) error {
 	m.Vim = vimFrom(paths.Settings())
 	m.Drafts = draftDir(filepath.Join(paths.StateDir(), "board-drafts"))
 	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
+	defer tabprog.FollowTheme(tab, p)()
 	// The tab closing hangs the program up, which Bubble Tea doesn't listen
 	// for, and what was typed last is still to be kept.
 	hung := make(chan os.Signal, 1)

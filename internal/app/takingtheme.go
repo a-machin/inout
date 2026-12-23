@@ -43,7 +43,7 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 		m.wear(m.themes.base) // not the one it's previewing
 		defer m.themesTook()
 	}
-	id := c.For(false) // following the computer's light and dark is to come
+	id := c.For(m.light)
 	r, err := theme.Load(m.themeDir(), id)
 	if err != nil && m.look.id == "" {
 		r, _ = theme.Start(m.themeDir(), id)
@@ -51,10 +51,15 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 	if r.ID != "" {
 		m.wear(r.Theme)
 		m.look.id, m.look.name = r.ID, r.Name
-		if theme.IsLight(r.Theme) {
-			m.look.last.light = r.ID
-		} else {
-			m.look.last.dark = r.ID
+		// The next window has these too.
+		if last := &m.look.last; theme.IsLight(r.Theme) {
+			if last.light != r.ID {
+				last.light = r.ID
+				m.save(toSave{lastLight: r.ID})
+			}
+		} else if last.dark != r.ID {
+			last.dark = r.ID
+			m.save(toSave{lastDark: r.ID})
 		}
 	}
 	m.look.wrong, m.look.missing = m.themeSays(c, r, err)
@@ -66,8 +71,8 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 func (m *Model) themeSays(c settings.ThemeChoice, r theme.Resolved, err error) (wrong, missing string) {
 	showing := ". Showing " + m.look.name
 	if err == nil && c.Pair() {
-		if _, lightErr := theme.Load(m.themeDir(), c.For(true)); lightErr != nil {
-			err, showing = lightErr, ". It's for when the computer is light"
+		if _, otherErr := theme.Load(m.themeDir(), c.For(!m.light)); otherErr != nil {
+			err, showing = otherErr, ". It's for when the computer is "+map[bool]string{true: "dark", false: "light"}[m.light]
 		}
 	}
 	switch {
@@ -88,7 +93,7 @@ func (m *Model) themeSays(c settings.ThemeChoice, r theme.Resolved, err error) (
 // themeWrong is themeSays for the theme c names as its file is now, without
 // taking it.
 func (m *Model) themeWrong(c settings.ThemeChoice) (wrong, missing string) {
-	r, err := theme.Load(m.themeDir(), c.For(false))
+	r, err := theme.Load(m.themeDir(), c.For(m.light))
 	return m.themeSays(c, r, err)
 }
 
@@ -107,21 +112,25 @@ func (m *Model) dropDrawn() {
 	}
 }
 
-// otherTheme is what "Toggle light and dark" goes to: the pair's other side,
-// or the last light theme that showed from a dark one, and the other way.
+// otherTheme is what "Toggle light and dark" goes to from one theme: the last
+// light one that showed from a dark one, and the other way.
 func (m *Model) otherTheme() settings.ThemeChoice {
-	light := !theme.IsLight(m.theme)
-	if m.set.Theme.Pair() {
-		return settings.NamedTheme(m.set.Theme.For(light))
-	}
+	return settings.NamedTheme(m.lastTheme(!theme.IsLight(m.theme)))
+}
+
+// lastTheme is the last light theme that showed, or dark one, or the shipped
+// one when there's none or it has gone since.
+func (m *Model) lastTheme(light bool) string {
 	id, last := "dark", m.look.last.dark
 	if light {
 		id, last = "light", m.look.last.light
 	}
 	if last != "" {
-		id = last
+		if r, err := theme.Load(m.themeDir(), last); err == nil && theme.IsLight(r.Theme) == light {
+			return last
+		}
 	}
-	return settings.NamedTheme(id)
+	return id
 }
 
 // themeChoices is every theme that can be read, for the settings page. What
