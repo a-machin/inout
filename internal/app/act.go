@@ -248,7 +248,7 @@ func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
 	if m.placeNow() == from {
 		return protocol.Act{Said: actThere}, cmd
 	}
-	answer := protocol.Act{Said: "took you here"}
+	answer := protocol.Act{Said: "took you here", Undo: protocol.ActUndoBack}
 	switch a.Name {
 	case "settings", "help", "notifications", "session-timeline", "record-float":
 		answer.Undo = protocol.ActUndoEsc // going to the tab under one leaves it up

@@ -268,7 +268,7 @@ func TestWhatOpensOverTheTabSaysEscGoesBack(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 		up := h.m.placeNow()
-		if got := h.done(protocol.Act{Name: name}); got.Said != actThere || h.m.placeNow() != up {
+		if got := h.done(protocol.Act{Name: name}); got.Said != actThere || got.Undo != "" || h.m.placeNow() != up {
 			t.Errorf("%s again: %+v", name, got)
 		}
 	}

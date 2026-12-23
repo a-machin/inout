@@ -284,3 +284,24 @@ func TestActSaysEscGoesBack(t *testing.T) {
 		t.Errorf("%q, %q", said, why)
 	}
 }
+
+// The way back is the tab the window was on, and there's none when it stayed.
+func TestActSaysTheWayBackOnlyWhenItWent(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one", "two")
+	w, _ := actWindow(t, srv, func(a protocol.Act) protocol.Act {
+		if a.Name == "overview" {
+			return protocol.Act{Said: "took you here", Undo: protocol.ActUndoBack}
+		}
+		return protocol.Act{Said: "that's where the window was already"}
+	})
+	on := ids["two"]
+	w.mu.Lock()
+	w.focused, w.base = on, on
+	w.mu.Unlock()
+	if said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "overview"}); why != "" || !strings.HasSuffix(said, "inout goto "+on) {
+		t.Errorf("%q, %q", said, why)
+	}
+	if said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "help"}); why != "" || strings.Contains(said, "undo") {
+		t.Errorf("%q, %q", said, why)
+	}
+}

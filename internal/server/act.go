@@ -119,7 +119,7 @@ func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
 			}
 		}
 	} else {
-		got, err = s.actInWindow(ask, what.Goes)
+		got, err = s.actInWindow(ask)
 	}
 	unanswered := errors.Is(err, errNoAnswer)
 	if err == nil || unanswered {
@@ -355,7 +355,7 @@ func (s *Server) actHistory() string {
 
 // actInWindow has the window the user last typed in do ask, asking again for a
 // while when they're in the middle of something there.
-func (s *Server) actInWindow(ask protocol.Act, goes bool) (protocol.Act, error) {
+func (s *Server) actInWindow(ask protocol.Act) (protocol.Act, error) {
 	until := time.Now().Add(actBusyWait)
 	for {
 		w := s.lastUsed()
@@ -376,14 +376,18 @@ func (s *Server) actInWindow(ask protocol.Act, goes bool) (protocol.Act, error) 
 		case got.Why != "":
 			return got, errors.New(got.Why)
 		case !got.Busy:
-			if goes && got.Undo == "" && on != "" {
-				got.Undo = "goto " + on
-			} else if got.Undo != "" && got.Undo != protocol.ActUndoEsc {
+			switch got.Undo {
+			case protocol.ActUndoBack:
+				if got.Undo = ""; on != "" {
+					got.Undo = "goto " + on
+				}
+			case "", protocol.ActUndoEsc:
+			default:
 				got.Undo = "act " + got.Undo
 			}
 			return got, nil
 		case time.Now().After(until):
-			return got, errors.New("nothing was done: the user is in the middle of something in the window, such as typing or a question. Try again once they've finished")
+			return got, errors.New("nothing was done: the user is in the middle of something in the window, such as typing, a question or the settings. Try again once they've finished")
 		}
 		time.Sleep(actRetry)
 	}
