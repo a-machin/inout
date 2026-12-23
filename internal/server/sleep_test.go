@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -325,6 +326,82 @@ func TestShowingWakes(t *testing.T) {
 		c.hello()
 		c.show(id, 80, 24, id)
 	})
+}
+
+// What is typed as soon as a sleeping tab is opened, before its Claude has been
+// started again, goes to that Claude.
+func TestTypingAtOnceReachesTheWokenClaude(t *testing.T) {
+	wakes(t, func(t *testing.T, srv *Server, ts *Tabs, id string) {
+		c := pipeClient(t, srv)
+		c.hello()
+		c.show(id, 80, 24, id)
+		for _, r := range "early" {
+			c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: r, Text: string(r)}})
+		}
+		c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "bird\n"})
+		waitWoken(t, "early")
+		waitWoken(t, "bird")
+		if !ts.Get(id).Record.Draft {
+			t.Error("not down as half typed")
+		}
+	})
+}
+
+// However long starting its Claude takes, no part of what was typed is lost.
+func TestTypingIntoASlowWake(t *testing.T) {
+	srv, _, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; "+wokenCat())
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	// As when another reload of the tab is under way.
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = true })
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: 'e', Text: "e"}})
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "arly bird\n"})
+	time.Sleep(6 * time.Second)
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
+	waitWoken(t, "early bird")
+}
+
+// What is typed after a wake that failed gets a wait of its own.
+func TestTypingAfterAFailedWake(t *testing.T) {
+	was := startWait
+	startWait = 8 * time.Second
+	t.Cleanup(func() { startWait = was })
+	srv, _, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; "+wokenCat())
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = true }) // nothing can wake it
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "lost "})
+	time.Sleep(startWait + time.Second)
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "later "})
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "bird\n"})
+	waitWoken(t, "later bird")
+}
+
+// A ctrl+c typed at a sleeping tab wakes it, and doesn't end its Claude.
+func TestCtrlCWakes(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, "sleep 1; "+drawBox+"; "+wokenCat())
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: 'c', Mod: int(uv.ModCtrl)}})
+	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id) == nil || atEmptyPrompt(srv.screen(id)) })
+	if ts.Get(id) == nil {
+		t.Fatal("the tab closed")
+	}
 }
 
 func TestAPostWakesASleepingSessionAndIsTypedOnceItIsBack(t *testing.T) {
@@ -780,6 +857,25 @@ func TestAWokenClaudeNotAtItsPromptIsFlagged(t *testing.T) {
 	})
 	if on := []string{rule + " Builder ─", "❯", rule, "in ~/app on git:(fix/background-sync)", "⏵⏵ auto mode on"}; !atEmptyPrompt(on) || atRest(on) {
 		t.Fatal("a branch's name keeps it from being up, or doesn't keep it awake")
+	}
+}
+
+// One with something half typed in it is at its prompt.
+func TestAWokenClaudeWithADraftIsntFlagged(t *testing.T) {
+	was := wakeLimit
+	wakeLimit = 3 * time.Second
+	t.Cleanup(func() { wakeLimit = was })
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, strings.Replace(drawBox, "❯", "❯ half typed", 1)+"; exec cat")
+	srv.sleepIdle(later2h())
+	srv.wakeAsleep(id)
+	eventually(t, 10*time.Second, "it to be started", func() bool { return !asleep(ts, id) })
+	time.Sleep(wakeLimit + 2*time.Second)
+	if !strings.Contains(strings.Join(srv.screen(id), "\n"), "❯ half typed") {
+		t.Fatal("the box isn't on screen")
+	}
+	if c := ts.Get(id).Record.Claude; c.Look != "" {
+		t.Errorf("flagged with %q", c.Look)
 	}
 }
 

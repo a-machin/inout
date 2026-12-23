@@ -109,7 +109,7 @@ func (v *View) Open(p Page) {
 func (v *View) format(text string) *draw.Doc {
 	view, err := side.New("text", keepBreaks(text), side.Markdown, time.Time{})
 	if err != nil { // too long: only the start of it
-		view, _ = side.New("text", text[:side.MaxText], side.Text, time.Time{})
+		view, _ = side.New("text", text[:min(len(text), side.MaxText)], side.Text, time.Time{})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), formatWait)
 	defer cancel()
