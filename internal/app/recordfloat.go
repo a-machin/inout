@@ -52,9 +52,12 @@ type recordFloat struct {
 }
 
 // OpenRecord opens Claude's record of tab. It does nothing when tab isn't
-// there or isn't a Claude.
+// there or isn't a Claude, but says why for another agent.
 func (m *Model) OpenRecord(tab string) tea.Cmd {
 	t, ok := m.tabInfo(tab)
+	if ok && otherAgent(t) {
+		m.notice = "No record: " + unread(t)
+	}
 	if !ok || !hasClaude(t) {
 		return nil
 	}

@@ -163,12 +163,13 @@ func (ts *Tabs) launchAgain(rec store.TabRecord, restarted string) (*term.Term, 
 // sayNotResumed tells windows that rec's agent couldn't carry on.
 func (ts *Tabs) sayNotResumed(rec store.TabRecord) {
 	name := agentIn(rec).Name()
-	where := claude.OneLine(rec.Name)
-	if !rec.Renamed || where == name {
-		where = "Its tab"
+	// Short, so a toast has room for all of it, and the tab's name last, as
+	// that's what a long one can lose.
+	text := name + " didn't resume: its tab is a shell"
+	if where := claude.OneLine(rec.Name); rec.Renamed && where != name {
+		text = fmt.Sprintf("%s didn't resume in %s", name, where)
 	}
-	// Short, so a toast has room for all of it.
-	ts.tellRestore(fmt.Sprintf("%s is a shell: %s couldn't carry on", where, name))
+	ts.tellRestore(text)
 }
 
 // slowResume is how long an agent may take to find it can't carry on, on a Mac

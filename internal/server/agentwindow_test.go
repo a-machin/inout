@@ -99,7 +99,7 @@ func TestWindowAsksForTheAgents(t *testing.T) {
 // The prefix then c. A tab finds claude on PATH and nowhere else, so one
 // that inout setup knows of in another folder can't start either.
 func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
-	_, ts, ids, c := projectWindow(t)
+	srv, ts, ids, c := projectWindow(t)
 	onlyPath(t) // after it, as that puts a claude there
 	c.show(ids["b1"], 80, 24, ids["b1"])
 	tabs := len(ts.List())
@@ -116,6 +116,15 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 		}
 	}
 	refused("Claude isn't installed. The prefix then C has others.")
+
+	// The same for one a session or inout tab new asks for, without the key.
+	if id, fail := opCall(t, srv, "new-tab", ids["b1"], map[string]any{"kind": "claude", "prompt": "Go"}); fail != "Claude isn't installed" || len(ts.List()) != tabs {
+		t.Errorf("new-tab gave %q and said %q, with %d tabs", id, fail, len(ts.List()))
+	}
+	if _, fail := opCall(t, srv, "new-tab", ids["b1"], map[string]any{"kind": "shell"}); fail != "" {
+		t.Errorf("a shell: %q", fail)
+	}
+	tabs++
 
 	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-wrap"]}`)
 	refused("Claude runs my-wrap, which isn't installed. The prefix then C has others.")

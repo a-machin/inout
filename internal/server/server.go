@@ -137,6 +137,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.wg.Add(1)
 	go srv.runSleep()
 	go srv.watchForums()
+	go srv.renewOldViews()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
 		go srv.runUpdater()
@@ -708,12 +709,15 @@ type newTabArgs struct {
 }
 
 // newTabChoice is the agent for the tab a asks for from tab caller. It's nil
-// for a shell, a command, and a plain Claude.
+// for a shell, a command, and a plain Claude, which it fails for when that
+// can't start.
 func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error) {
 	pick := agent.Pick{Agent: a.Agent, Model: a.Model}
 	asked := a.Agent != "" || a.Model != ""
 	switch {
-	case a.Kind == "claude" && !asked || a.Kind != agentKind && a.Kind != "claude" && !asked:
+	case a.Kind == "claude" && !asked:
+		return nil, s.tabs.plainClaude()
+	case a.Kind != agentKind && !asked:
 		return nil, nil
 	case a.Kind == "claude" && a.Agent == "":
 		pick.Agent = agent.Default

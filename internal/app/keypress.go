@@ -536,9 +536,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.PinCopied:
 		m.pinCopied()
 	case keys.ReloadSettings:
-		if m.reloadSettings(true) == nil {
-			return m.motionRead()
-		}
+		m.filesTaken = false // take them even when they're the same
+		m.later(fileWork{then: func(m *Model, _ error) tea.Cmd {
+			if m.settingsFile != "" && m.files.settings.Err() == nil {
+				m.settingSaved(nil)
+			}
+			return nil
+		}})
 	case keys.SaveSetup:
 		m.setupTab("save")
 	case keys.LoadSetup:
@@ -555,13 +559,46 @@ func hasClaude(tab protocol.TabInfo) bool {
 	return tab.Kind == "claude" || tab.State != "" && tab.OtherAgent == ""
 }
 
+// otherAgent reports whether the agent in tab isn't Claude: one InOut started,
+// or one typed in a shell that has said what it's doing.
+func otherAgent(tab protocol.TabInfo) bool {
+	return startedAgent(tab) || tab.OtherAgent != "" && !hasClaude(tab)
+}
+
+// startedAgent reports whether InOut started an agent other than Claude in tab.
+// Only those can carry on a conversation when the tab is opened again.
+func startedAgent(tab protocol.TabInfo) bool { return tab.Kind == "agent" }
+
+// agentCarriesOn is what closing such a tab leaves.
+const agentCarriesOn = "Reopening the tab carries on the conversation if InOut can."
+
+// unread is why what's read from Claude's conversations isn't there for tab,
+// which has another agent.
+func unread(tab protocol.TabInfo) string {
+	name := cleanWhole(cmp.Or(tab.Agent, tab.OtherAgent))
+	if name == "" {
+		name = "this agent"
+	}
+	return "InOut can't read " + name + "'s conversations"
+}
+
 // closeTab closes tab at, asking first when something runs in it. A fixed
 // tab stays (staysPut).
 func (m *Model) closeTab(at int) {
-	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
+	if at < 0 || at >= len(m.tabs) {
 		return
 	}
 	tab := m.tabs[at]
+	if m.staysPut(tab.ID) {
+		if key := m.keymap.PrefixKeyFor(keys.ReloadTab); isView(tab) && key != "" {
+			it := "it"
+			if tab.Kind == "notes" {
+				it = "them"
+			}
+			m.notice += ". " + key + " starts " + it + " again"
+		}
+		return
+	}
 	close := func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab.ID})
 		return nil
@@ -573,11 +610,18 @@ func (m *Model) closeTab(at int) {
 	m.askClose(tab, close)
 }
 
+// isView reports whether tab is a view of InOut's own that a reload starts again.
+func isView(tab protocol.TabInfo) bool {
+	return tab.Kind == "forum" || tab.Kind == "board" || tab.Kind == "notes"
+}
+
 // askClose asks whether to close tab, which has something running in it.
 func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	body := "Its program stops. This can't be undone."
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
+	} else if startedAgent(tab) {
+		body = "Its program stops. " + agentCarriesOn
 	}
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
@@ -589,15 +633,29 @@ func (m *Model) reloadTab(at int) {
 	if at < 0 || at >= len(m.tabs) {
 		return
 	}
-	tab, n := m.tabs[at], strconv.Itoa(m.tabNumber(m.tabs[at].ID))
+	tab := m.tabs[at]
+	m.askReload(tab, "Reload tab "+strconv.Itoa(m.tabNumber(tab.ID))+"?", false)
+}
+
+// askReload is reloadTab for tab, with title as its question. plugins is
+// whether it's a plugin's permanent tab.
+func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	body := "It moves onto the newer InOut build and keeps running."
 	if tab.OldHolder {
 		body = "Its program is from an older InOut and has to restart."
 	}
+	switch {
+	case isView(tab):
+		body = "It starts again on the InOut now installed, unless something is half written in it."
+	case plugins:
+		body = "Its program starts again, as it's now installed. Anything typed there that it hasn't kept is lost."
+	}
 	if hasClaude(tab) {
 		body += " Claude resumes the same session."
+	} else if startedAgent(tab) && tab.OldHolder {
+		body += " It carries on the conversation if InOut can, else the tab is a shell."
 	}
-	m.ask("Reload tab "+n+"?", body, "reload", "keep it", func() tea.Cmd {
+	m.ask(title, body, "reload", "keep it", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})
@@ -619,6 +677,9 @@ func (m *Model) reloadAll() {
 	what := "they keep running"
 	if restarts > 0 {
 		what = strconv.Itoa(restarts) + " will restart their program"
+	}
+	if slices.ContainsFunc(m.allTabs, isView) {
+		what += ". Forum, board and notes tabs start again, unless something is half written"
 	}
 	// Floats are counted apart: the bar doesn't show them.
 	count := plural(len(m.allTabs), "tab")

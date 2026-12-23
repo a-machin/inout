@@ -356,8 +356,7 @@ func (m *Model) settingsBoxKey(k tea.KeyPressMsg) tea.Cmd {
 		m.projectTyped(m.settingsRows()[p.sel], strings.TrimSpace(p.box.Value()))
 		return nil
 	case "esc":
-		saving := p.asked != "" && p.typed() == p.sent
-		if !leaving && !saving && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) {
+		if !leaving && p.unsaved() {
 			p.leaving, p.said = true, "Not saved. esc again drops what you typed, enter saves it."
 			return nil
 		}
@@ -550,7 +549,7 @@ func (p *settingsPage) mixTop(keep int) int {
 
 // mixTurned types the colour the dials are at.
 func (m *Model) mixTurned() {
-	m.settingsPage.said = ""
+	m.settingsPage.said, m.settingsPage.leaving = "", false
 	m.settingsPage.input = NewInput(m.settingsPage.mix.hex(), m.set.Vim)
 	m.mixLook()
 }
