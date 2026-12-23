@@ -434,6 +434,8 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | --- | --- |
 | `●` | Claude is waiting on you: a permission prompt or a question. Typing in the tab sets it back to working |
 | `◌4m` | Working, and for how long |
+| `✗` | Stopped part way through: a request failed or it reached a usage limit. The Session block says which (`✗ stopped: usage limit until 9pm`) |
+| `‖` | Paused: you stopped it with esc |
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 

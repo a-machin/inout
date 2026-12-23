@@ -231,7 +231,7 @@ func (c *col1Counts) countTab(t protocol.TabInfo) {
 	switch t.State {
 	case "working":
 		c.Working++
-	case "needs_you":
+	case "needs_you", "error":
 		c.NeedsYou++
 	case "done":
 		c.Done++
@@ -262,7 +262,7 @@ func (m *Model) topLevelCounts() (c col1Counts) {
 	}
 	for _, t := range shellTabs(m, GlobalFloat, "") {
 		switch {
-		case t.State == "needs_you":
+		case t.State == "needs_you", t.State == "error":
 			c.NeedsYou++
 		case t.Running:
 			c.Working++
@@ -279,7 +279,7 @@ func (m *Model) topLevelCounts() (c col1Counts) {
 // way.
 func (m *Model) countShells(c *col1Counts, project string) {
 	for _, t := range shellTabs(m, ProjectFloat, project) {
-		if t.State == "needs_you" {
+		if t.State == "needs_you" || t.State == "error" {
 			c.NeedsYou++
 		}
 		if len(t.Attention) > 0 {

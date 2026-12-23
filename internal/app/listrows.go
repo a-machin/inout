@@ -6,6 +6,7 @@ package app
 // what can be selected are worked out in one place.
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
@@ -284,6 +285,10 @@ func harnessLine(t *protocol.TabInfo, now time.Time) string {
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		return "Harness: waiting on you"
+	case t.State == "error":
+		return "Harness: " + stoppedText(*t)
+	case t.State == "paused":
+		return "Harness: paused"
 	case t.State == "working":
 		if t.Since == 0 {
 			return "Harness: working"
@@ -424,7 +429,7 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 		sym, state := stateRight(t, now)
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
 			Left: tabLabel(t) + ranBefore(t), Right: sessionRight(m, t, state), Selectable: true,
-			Purple: sym == "●" || sym == "✦" || sym == "◆", Dim: sym == "✓"}
+			Purple: wantsYou(sym), Dim: sym == "✓"}
 		if i < 9 {
 			r.Num = i + 1
 		}
@@ -561,14 +566,15 @@ func under(tabs []protocol.TabInfo, places map[string]int, j int, parent string)
 
 // stateRight is what tab t's Claude is doing as a symbol and as the text
 // at the right of its row: ● for needing you, ◌ with how long for working,
-// ✦ for flagged, ✓ for done, nothing for none.
+// ✗ for stopped on an error, ✦ for flagged, ✓ for done, ‖ for paused, nothing
+// for none.
 func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	symbol, right = stateBase(t, now)
 	// Each plugin with attention on the tab adds its own mark, after the
 	// state: a tab with the agent's flag and a blocked decision shows ✦◆.
 	if marks := pluginMarks(t); marks != "" {
 		switch {
-		case symbol == "●":
+		case symbol == "●", symbol == "✗":
 		case t.Look != "":
 			symbol = "✦"
 		default:
@@ -597,6 +603,8 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		return "●", "●"
+	case t.State == "error":
+		return "✗", "✗"
 	case t.State == "working":
 		if t.Since == 0 {
 			return "◌", "◌"
@@ -606,8 +614,20 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 		return "✦", "✦"
 	case t.State == "done":
 		return "✓", "✓"
+	case t.State == "paused":
+		return "‖", "‖"
 	}
 	return "", ""
+}
+
+// wantsYou reports whether a tab's symbol says it waits on A.
+func wantsYou(symbol string) bool {
+	return symbol == "●" || symbol == "✗" || symbol == "✦" || symbol == "◆"
+}
+
+// stoppedText is what a tab whose turn stopped on an error says of itself.
+func stoppedText(t protocol.TabInfo) string {
+	return "stopped: " + cmp.Or(cleanWhole(t.Stopped), "error")
 }
 
 // newShellClick ends the SESSIONS heading; a click on it opens a new shell.
@@ -725,7 +745,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		switch t.State {
 		case "working":
 			nw++
-		case "needs_you":
+		case "needs_you", "error":
 			nn++
 		case "done":
 			nd++
@@ -750,7 +770,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		for _, t := range g.tabs {
 			sym, _ := stateRight(t, now)
 			r := listRow{Kind: lrSession, Tab: t.ID, Group: g.id, Symbol: sym, Selectable: true,
-				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: sym == "●" || sym == "✦" || sym == "◆"}
+				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: wantsYou(sym)}
 			project := t.ProjectID
 			if r.Float = floats[t.ID]; r.Float {
 				_, project = m.floatOf(t)

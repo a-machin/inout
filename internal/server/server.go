@@ -469,6 +469,9 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// saidStopped is when each tab was last given a prompt as sayStopped
+	// posted about it, under wakeMu.
+	saidStopped map[string]time.Time
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -1254,6 +1257,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
 		if c := r.Claude; c != nil {
+			info.Stopped, info.Background = c.Stopped, c.Background
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
@@ -1349,7 +1353,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			switch r.Claude.State {
 			case claude.Working:
 				info.Working++
-			case claude.NeedsYou:
+			case claude.NeedsYou, claude.Error:
 				info.NeedsYou++
 			case claude.Done:
 				info.Done++
@@ -1357,7 +1361,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if r.Claude.Look != "" {
 				info.Flagged++
 			}
-			if r.Claude.State == claude.NeedsYou || r.Claude.Look != "" {
+			if waitsOnA(r.Claude) {
 				info.Waiting++
 			}
 		}

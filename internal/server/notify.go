@@ -24,6 +24,7 @@ const (
 	newsNeedsYou claudeNews = iota + 1 // it asked A something
 	newsDone                           // it finished its turn
 	newsStopped                        // it stopped without being ended
+	newsFailed                         // its turn stopped without finishing
 )
 
 // notifyTitle is every notification's title.
@@ -76,6 +77,8 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 		return who + " needs you: " + ask
 	case newsDone:
 		return who + " has finished"
+	case newsFailed:
+		return who + " stopped: " + r.Claude.Stopped
 	}
 	return who + ": Claude stopped unexpectedly"
 }
@@ -162,8 +165,13 @@ func (ts *Tabs) listen(f func(id string, news claudeNews, rec store.TabRecord)) 
 	ts.news = f
 }
 
-// waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first (by when they went into their state). A
+// waitsOnA reports whether c needs A: it asked something, stopped on an error
+// or lit the tab up.
+func waitsOnA(c *claude.Session) bool {
+	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "")
+}
+
+// waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state). A
 // float stands for its tab, which is listed once.
 func (ts *Tabs) waitingOrder() []string {
 	type waiting struct {
@@ -177,7 +185,7 @@ func (ts *Tabs) waitingOrder() []string {
 		if r.PanelOf != "" {
 			continue // a panel isn't in the bar to go to
 		}
-		if c := r.Claude; c != nil && (c.State == claude.NeedsYou || c.Look != "") {
+		if c := r.Claude; waitsOnA(c) {
 			id := r.ID
 			if r.FloatOf != "" {
 				id = r.FloatOf
@@ -196,11 +204,11 @@ func (ts *Tabs) waitingOrder() []string {
 	return out
 }
 
-// waitingSince is when c started waiting on A: when it asked, or when it
+// waitingSince is when c started waiting on A: when it asked or stopped, or when it
 // lit the tab up, whichever came first.
 func waitingSince(c *claude.Session) time.Time {
 	switch {
-	case c.State != claude.NeedsYou:
+	case c.State != claude.NeedsYou && c.State != claude.Error:
 		return c.LookAt
 	case c.Look != "" && c.LookAt.Before(c.Since):
 		return c.LookAt
@@ -217,7 +225,7 @@ func (ts *Tabs) needsYou() string {
 }
 
 // recordNews puts what tab id's Claude did in the notification history, as
-// a toast would say it, and a Claude that stopped unexpectedly.
+// a toast would say it, and a Claude whose program stopped unexpectedly.
 func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji, Project: rec.ProjectID}
 	switch news {
@@ -237,6 +245,8 @@ func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	case newsStopped:
 		n.Kind, n.Text = protocol.NotifyStopped, "its program exited"
+	case newsFailed:
+		n.Kind, n.Text = protocol.NotifyStopped, rec.Claude.Stopped
 	default:
 		return
 	}

@@ -241,6 +241,8 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.tell(tabID, newsNeedsYou, after)
 		case effect.Became == claude.Done:
 			ts.tell(tabID, newsDone, after)
+		case effect.Became == claude.Error:
+			ts.tell(tabID, newsFailed, after)
 		case effect.Ended && !effect.EndedByUser:
 			ts.tell(tabID, newsStopped, after)
 		}

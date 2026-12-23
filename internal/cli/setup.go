@@ -12,6 +12,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -98,7 +99,9 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 	if inout == "" {
 		inout = inoutPath()
 	}
-	hooks, err := updateClaudeSettings(claudeSettingsPath(e.getenv, e.home), `"`+inout+`" hook`, false)
+	claude, claudeErr := findClaudeBinary(e.getenv, e.home)
+	stops := claudeErr == nil && claudewire.KnowsStops(claude, claudeWait)
+	hooks, err := updateClaudeSettings(claudeSettingsPath(e.getenv, e.home), `"`+inout+`" hook`, false, stops)
 	if err != nil {
 		fmt.Fprintln(stderr, "inout setup:", err)
 		exit = 1
@@ -107,8 +110,7 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		say("%s", l)
 		changes++
 	}
-	claude, err := findClaudeBinary(e.getenv, e.home)
-	if err != nil {
+	if claudeErr != nil {
 		say("Couldn't find Claude Code, so the inout MCP server isn't registered. Install it with: %s", claudeInstallCommand)
 		say("Then run inout setup again.")
 		exit = 1

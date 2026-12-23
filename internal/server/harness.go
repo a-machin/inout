@@ -119,10 +119,14 @@ func (s *Server) harnessIdleSince(r store.TabRecord) time.Time {
 }
 
 // harnessBusy is whether the harness's Claude is in the middle of
-// something: working, or waiting on A. Neither is idle, however long ago
-// it started.
+// something: working, waiting on A, or stopped part way, by an error or by A.
+// None is idle, however long ago it started.
 func harnessBusy(r store.TabRecord) bool {
-	return r.Claude != nil && (r.Claude.State == claude.Working || r.Claude.State == claude.NeedsYou)
+	switch claudeState(r) {
+	case claude.Working, claude.NeedsYou, claude.Error, claude.Paused:
+		return true
+	}
+	return false
 }
 
 func later(a, b time.Time) time.Time {

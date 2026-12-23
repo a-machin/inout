@@ -343,6 +343,10 @@ func closeBody(f sessionFacts) string {
 		span = " (" + s + ")"
 	}
 	switch {
+	case t.State == "error":
+		says = append(says, "It "+stoppedText(t)+".")
+	case t.State == "paused":
+		says = append(says, "You stopped it part way through.")
 	case t.NeedsAttention() || t.NeedsYou != "":
 		says = append(says, "It's waiting for you"+span+".")
 	case t.State == "working":
