@@ -46,14 +46,14 @@ func TestAFloatOverAPageStillCoversTheSession(t *testing.T) {
 // A session blocked on a decision is waiting, though its Claude works on.
 func TestABlockedSessionIsWaiting(t *testing.T) {
 	blocked := protocol.TabInfo{ID: "x", State: "working", Attention: []protocol.Attention{{Source: decisionsPlugin, Mark: "◆", Text: "blocked"}}}
-	if got := stateWord(blocked); got != "waiting" {
-		t.Fatalf("its state is %q", got)
+	h := col1Window(t, nil, []protocol.TabInfo{blocked}, "x")
+	if got := h.m.overviewCounts(); got[1] != 1 || got[overviewWorking] != 1 {
+		t.Errorf("the overview's filters have %v, want it under Waiting and Working", got)
 	}
-	if !overviewShows(slices.Index(overviewFilters[:], "Waiting"), blocked) {
-		t.Error("not under the overview's Waiting")
-	}
-	if sessionScore("waiting", blocked, nil) < 0 {
-		t.Error(`typing "waiting" doesn't find it`)
+	for _, q := range []string{"waiting", "working"} {
+		if sessionScore(q, blocked, nil) < 0 {
+			t.Errorf("typing %q doesn't find it", q)
+		}
 	}
 }
 

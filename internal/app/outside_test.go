@@ -9,6 +9,7 @@ import (
 // system's opener. One that means to test either puts its own in.
 func init() {
 	systemCopy = func(string) error { return nil }
+	systemPaste = func() (string, error) { return "", nil }
 	openTarget = func(string, bool) error { return errors.New("tests open nothing") }
 }
 

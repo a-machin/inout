@@ -104,6 +104,7 @@ func TestDecisionJumpFromSessionDiamond(t *testing.T) {
 				}
 				h.update(click(rect.X+ansi.StringWidth(prefix), y))
 				if via == "title" {
+					h.update(release(rect.X+ansi.StringWidth(prefix), y))
 					if h.m.Selection().Tab != "b3" || len(commands(h)) != 0 {
 						t.Fatal("the session title must keep its usual behaviour")
 					}

@@ -355,3 +355,6 @@ func (m *Model) copyText(text string) error {
 // xclip or xsel on Linux. A variable so tests never write to the clipboard of
 // whoever runs them.
 var systemCopy = func(text string) error { return clipboard.Copy(text) }
+
+// systemPaste is the text on the system clipboard.
+var systemPaste = func() (string, error) { return clipboard.Paste() }
