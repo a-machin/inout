@@ -158,58 +158,40 @@ func TestChangesFillsTheSessionPanel(t *testing.T) {
 	}
 }
 
-// Column 2 marks the Changes row while its page is up, not the session
-// that was in the panel before.
-func TestChangesRowIsMarkedOpen(t *testing.T) {
+// Changes has no row in column 2, which goes on marking the session the page
+// was opened over.
+func TestChangesHasNoRow(t *testing.T) {
 	h := activityWindow(t)
 	loadActivity(h, h.press("ctrl+b", "V"))
 	rows := h.m.shell.list.rows(h.m)
-	if i := openRow(h.m, rows); i < 0 || rows[i].Kind != lrChanges {
-		t.Fatalf("open row %d of %+v", i, rows)
+	if slices.ContainsFunc(rows, func(r listRow) bool { return strings.Contains(r.Left, "Changes") }) {
+		t.Fatalf("a Changes row: %+v", rows)
 	}
-	marked := func() (out []string) {
-		for _, l := range strings.Split(ansi.Strip(h.m.View().Content), "\n") {
-			col2 := ansi.Cut(l, h.m.shellLayout().Col2.X, h.m.shellLayout().Term.X)
-			if strings.HasPrefix(col2, "│▎") {
-				out = append(out, col2)
-			}
-		}
-		return out
-	}
-	if got := marked(); len(got) != 1 || !strings.Contains(got[0], "Changes") {
-		t.Fatalf("marked in column 2: %q", got)
-	}
-	h.press("esc")
-	rows = h.m.shell.list.rows(h.m)
 	if i := openRow(h.m, rows); i < 0 || rows[i].Tab != "a" {
-		t.Fatalf("after esc the open row is %d", i)
+		t.Fatalf("on Changes the open row is %d", i)
 	}
 }
 
-func TestNextAndPreviousTabLeaveChanges(t *testing.T) {
+// Next and previous go round every row without opening Changes, which reads
+// transcripts and asks git, and from the page they go on from the session
+// under it.
+func TestSteppingNeverOpensChanges(t *testing.T) {
 	for _, key := range []string{"ctrl+shift+n", "ctrl+shift+p"} {
 		h := activityWindow(t)
-		loadActivity(h, h.press("ctrl+b", "V"))
-		h.press(key)
-		l := h.m.shell.list
-		rows := l.rows(h.m)
-		if h.m.OpenFloatNow() != nil || rows[l.cursor].Kind == lrChanges {
-			t.Fatalf("%s on Changes: float %T, cursor on %+v", key, h.m.OpenFloatNow(), rows[l.cursor])
+		stops := h.m.shell.list.stops(h.m)
+		for range len(stops) + 1 {
+			h.press(key)
+			if h.m.changesUp() {
+				t.Fatalf("%s opened Changes", key)
+			}
 		}
-	}
-}
-
-// Changes is one stop among the rows: stepping onto it opens it, and the
-// next step goes on past it.
-func TestWalkingThroughChanges(t *testing.T) {
-	h := activityWindow(t)
-	loadActivity(h, h.press("ctrl+shift+p"))
-	if !h.m.onChanges() {
-		t.Fatalf("previous from the first session: float %T", h.m.OpenFloatNow())
-	}
-	loadActivity(h, h.press("ctrl+shift+n"))
-	if h.m.OpenFloatNow() != nil || h.m.Selection().Tab != "a" {
-		t.Fatalf("next from Changes: float %T, tab %q", h.m.OpenFloatNow(), h.m.Selection().Tab)
+		from, on := activityWindow(t), activityWindow(t)
+		from.press(key)
+		loadActivity(on, on.press("ctrl+b", "V"))
+		on.press(key)
+		if got, want := on.m.Selection().Tab, from.m.Selection().Tab; got != want || on.m.OpenFloatNow() != nil {
+			t.Fatalf("%s from Changes: tab %q, float %T, want %q", key, got, on.m.OpenFloatNow(), want)
+		}
 	}
 }
 
@@ -255,8 +237,8 @@ func TestSessionBlockOnChanges(t *testing.T) {
 }
 
 // A float over Changes leaves it in the panel: the page still shows round
-// the float, column 2 still marks its row, and the session it hides still
-// isn't described or counted as looked at.
+// the float, and the session it hides still isn't described or counted as
+// looked at.
 func TestFloatOverChangesKeepsThePage(t *testing.T) {
 	for _, key := range []string{"Y", "?"} {
 		h := activityWindow(t)
@@ -270,7 +252,7 @@ func TestFloatOverChangesKeepsThePage(t *testing.T) {
 			t.Fatalf("%s opened nothing over Changes", key)
 		}
 		rows := h.m.shell.list.rows(h.m)
-		if i := openRow(h.m, rows); i < 0 || rows[i].Kind != lrChanges {
+		if i := openRow(h.m, rows); i < 0 || rows[i].Tab != "a" {
 			t.Errorf("%s: open row %d", key, i)
 		}
 		if tab := h.m.shell.session.about(h.m); tab != "" {

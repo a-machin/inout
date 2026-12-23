@@ -112,6 +112,11 @@ func (m *Model) setLanes(from []board.Lane) {
 	}
 }
 
+// held reports whether the lanes aren't in the order the last read gave them.
+func (m *Model) held() bool {
+	return !slices.EqualFunc(m.lanes, m.got.Lanes, func(a lane, b board.Lane) bool { return a.Project == b.Project })
+}
+
 // listed is what each column lists: the lanes' headings and the cards that
 // match the search, but for a folded lane's and the older done ones. A search
 // looks in those too.
@@ -306,11 +311,13 @@ func laneName(l *lane) string {
 
 // headLine is lane i's heading, as wide as the board: whether it is folded,
 // its name and how many cards it has.
-func (m *Model) headLine(i int, selected bool) string {
+func (m *Model) headLine(i int, selected, hovered bool) string {
 	l := &m.lanes[i]
 	bg := color.Color(lipgloss.NoColor{})
 	if selected {
 		bg = m.colour("selected")
+	} else if hovered {
+		bg = m.colour("hover_row")
 	}
 	style := func(name string) lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(m.colour(name)).Background(bg)

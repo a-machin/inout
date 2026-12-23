@@ -6,7 +6,6 @@ package app
 // are held here until it comes.
 
 import (
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -79,7 +78,7 @@ func (m *Model) hideFloatIfTooSmall() {
 
 // isTab reports whether id is a tab (not a float) the window knows.
 func (m *Model) isTab(id string) bool {
-	return slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool { return t.ID == id })
+	return tabIndex(m.allTabs, id) >= 0
 }
 
 // toTerm sends a key or paste to the focused terminal. While the float is
