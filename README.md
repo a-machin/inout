@@ -95,9 +95,9 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 
 | Key | Action |
 | --- | --- |
-| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a heading, fold it (a click does the same) |
+| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a repo's heading, go into its own project; on any other heading, fold it. A click does the same, but on a repo's arrow it folds |
 | `1`-`9` | Jump to that numbered project (column 1) or session (column 2) |
-| `space` | Fold or unfold a group heading (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
+| `space` | Fold or unfold a repo or a group (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
 | `/` | Search (see Moving around) |
 | `n` | New project (column 1) |
 | `m` / `a` / `x` / `r` | Move, archive (a project) or close (a session), rename |
@@ -143,7 +143,7 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | Key | Action |
 | --- | --- |
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
-| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
+| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project, a repo's own first |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | This session's decisions, in the box under it, and from there back to the session |
 | `ctrl+t` | New shell in this project |
@@ -483,7 +483,7 @@ The picker and the Asks list move, click and close like the tab history. These k
 
 A project is a piece of work you launch ("AB-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
 
-Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. Moving up and down it switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
+Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. The repo is InOut's best guess, with a `?` after the project's name when its sessions are in different ones, and telling the harness moves it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. A repo's heading is its own project, the one with [the repo's main agent](#a-repos-main-agent), so going to the heading opens that. Click its arrow or press `space` to fold the repo: its marks then add up everything inside, and unfolded they're only its own project's. `■` in place of the arrow means it has no other projects. A repo with no main agent yet offers one on `enter` or a click, and asks first. Moving up and down column 1 switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
 In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
@@ -551,7 +551,7 @@ SESSIONS 2          ^t +new
 2 zsh
 ```
 
-Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. Picking the home itself, in column 1, the project picker or search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
+Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. In the window the home is called what the repo's folder is, whatever its own name, and it can't be renamed in column 1. Two repos in folders of the same name show the folder above too (`work/app`). Picking the home itself, on the repo's heading in column 1, in the project picker or in search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
 
 ### Roles
 

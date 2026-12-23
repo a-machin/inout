@@ -8,9 +8,9 @@ package app
 
 import (
 	"cmp"
-	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -186,7 +186,11 @@ func (m *Model) goToRepoAgent(home string) tea.Cmd {
 // column 2 lists, a home for it first when it has none. That starts a Claude,
 // so only enter or a click on its row does this.
 func (m *Model) makeRepoAgent() {
-	p := m.projectInfo(m.viewed())
+	m.makeRepoAgentFor(m.projectInfo(m.viewed()))
+}
+
+// makeRepoAgentFor is makeRepoAgent for the repo of project p.
+func (m *Model) makeRepoAgentFor(p protocol.ProjectInfo) {
 	if m.shell.repoAsk.repo == repoOf(p) {
 		return // on its way
 	}
@@ -202,8 +206,36 @@ func (m *Model) repoAnswered(id string) {
 	}
 }
 
+// repoLabel is what repo is called: its folder, with as many of the folders
+// it's in as tell it from another repo in projects ("work/app").
+func repoLabel(projects []protocol.ProjectInfo, repo string) string {
+	parts := strings.Split(strings.Trim(repo, "/"), "/")
+	for n := 1; n < len(parts); n++ {
+		name := strings.Join(parts[len(parts)-n:], "/")
+		if !slices.ContainsFunc(projects, func(p protocol.ProjectInfo) bool {
+			other := repoOf(p)
+			return !p.Archived && other != repo && strings.HasSuffix(other, "/"+name)
+		}) {
+			return cleanLine(name)
+		}
+	}
+	return cleanLine(strings.Join(parts, "/"))
+}
+
+// projectLabel is what p is called: a repo's home is called what the repo is,
+// as the repo's heading in column 1 is that project. An archived one has its
+// own name again.
+func projectLabel(projects []protocol.ProjectInfo, p protocol.ProjectInfo) string {
+	if isHome(p) && !p.Archived {
+		return repoLabel(projects, p.Home)
+	}
+	return cleanLine(p.Name)
+}
+
 // repoAgentName is what repo's main agent is called.
-func repoAgentName(repo string) string { return cleanLine(path.Base(repo)) + " main agent" }
+func repoAgentName(projects []protocol.ProjectInfo, repo string) string {
+	return repoLabel(projects, repo) + " main agent"
+}
 
 // repoRows is the REPO section for project p: the repo's main agent, or the
 // offer to make one, and its board. None when p is in no repo. The rows show
@@ -217,7 +249,7 @@ func repoRows(m *Model, p protocol.ProjectInfo, now time.Time) []listRow {
 	home, ok := m.homeOf(repo)
 	switch {
 	case ok && !home.Archived:
-		r := listRow{Kind: lrRepoAgent, Symbol: "✳", Left: repoAgentName(repo), Selectable: true, Tab: m.mainAgentOf(home.ID)}
+		r := listRow{Kind: lrRepoAgent, Symbol: "✳", Left: repoAgentName(m.projects, repo), Selectable: true, Tab: m.mainAgentOf(home.ID)}
 		if t, up := m.tabInfo(r.Tab); up {
 			_, r.Right = stateRight(t, now)
 		} else if project, which, coming := m.fixedComing(); m.shell.repoAsk.repo == repo || coming && project == home.ID && which == "harness" {
@@ -251,12 +283,12 @@ func (m *Model) repoFloatTabs(f *scopeFloat, tabs []FloatTab) []FloatTab {
 	}
 	var first, rest []FloatTab
 	if home, ok := m.homeOf(repo); ok && !home.Archived && !isHome(p) {
-		first = append(first, FloatTab{Name: repoAgentTab, Mark: "✳", Title: repoAgentName(repo), Find: (*Model).repoAgentOf})
+		first = append(first, FloatTab{Name: repoAgentTab, Mark: "✳", Title: repoAgentName(m.projects, repo), Find: (*Model).repoAgentOf})
 	}
 	for _, t := range tabs {
 		switch {
 		case t.Name == "harness" && isHome(p):
-			t.Title = repoAgentName(repo)
+			t.Title = repoAgentName(m.projects, repo)
 			first = append([]FloatTab{t}, first...)
 		case t.Name == protocol.TypeBoard:
 			first = append(first, t)

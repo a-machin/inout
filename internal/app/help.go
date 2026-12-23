@@ -232,14 +232,14 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		numbered = "1-9"
 	}
 	open := km.ListKeys(keys.ListOpen)
-	move, fold := "arrows", append(slices.Clone(open), km.ListKeys(keys.ListFold)...)
+	move, fold := "arrows", slices.Clone(km.ListKeys(keys.ListFold))
 	if vim {
 		move, fold = "j k / arrows", append(fold, "za")
 	}
 	group("IN COLUMNS 1 AND 2",
 		helpRow{Keys: move, What: "move (into the next block at the end)"},
 		helpRow{Keys: joinKeys(" / ", append(slices.Clone(open), "click")...), What: "open"},
-		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a group"},
+		helpRow{Keys: joinKeys(" / ", fold...), What: "fold a repo or group"},
 		helpRow{Keys: numbered, What: "that project or session"},
 		helpRow{Keys: list(keys.Search), What: "search"},
 		helpRow{Keys: list(keys.NewProject), What: "new project"},

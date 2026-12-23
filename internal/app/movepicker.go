@@ -9,7 +9,6 @@ package app
 
 import (
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +53,7 @@ type moveRow struct {
 	kind    moveRowKind
 	project string // its id, "" for any other row
 	text    string
+	home    string // the repo it's the home of: its heading as well, "" for any other
 }
 
 // picks reports whether the highlight can be on the row.
@@ -196,7 +196,7 @@ func (m *Model) mainAgents(tab string) (brings bool, has map[string]bool) {
 }
 
 // rows is what the picker lists: the top level, the projects under their
-// repos as column 1 has them, then + New project…. The project the session
+// repos as column 1 has them, a repo's own project being its heading, then + New project…. The project the session
 // is in, the archived ones and those the server would refuse are left out,
 // and so is what the filter doesn't match.
 func (p *movePicker) rows(m *Model) []moveRow {
@@ -215,15 +215,20 @@ func (p *movePicker) rows(m *Model) []moveRow {
 	repo, headed := "", false
 	for _, id := range barorder.ProjectRows(m.projects) {
 		info := byID[id]
-		name := cleanLine(info.Name)
+		name := projectLabel(m.projects, info)
 		if id == here || main && has[id] || !matches(name) {
+			continue
+		}
+		if isHome(info) {
+			repo, headed = info.Home, true
+			rows = append(rows, moveRow{kind: moveProject, project: id, text: name, home: repo})
 			continue
 		}
 		if !headed || info.Repo != repo {
 			repo, headed = info.Repo, true
 			label := "No repo"
 			if repo != "" {
-				label = filepath.Base(repo)
+				label = repoLabel(m.projects, repo)
 			}
 			rows = append(rows, moveRow{kind: moveHeading, text: label})
 		}
@@ -399,6 +404,12 @@ func (p *movePicker) drawRow(m *Model, r moveRow, w int, on bool) string {
 	colour := m.theme.Text
 	if !r.picks() {
 		colour = m.theme.Muted
+	}
+	if r.home != "" {
+		base = base.Bold(true)
+		if c := m.repoColours()[r.home]; c != nil {
+			colour = c
+		}
 	}
 	return fitStyled(base.Foreground(colour).Render(" "+r.text), w, base)
 }

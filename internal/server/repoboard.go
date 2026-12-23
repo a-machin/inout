@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -330,6 +331,9 @@ func (s *Server) registerLaneCalls() {
 		s.changeBoardNotes(func(n *boardNotes) bool {
 			for i, l := range out.Lanes {
 				out.Lanes[i].Folded = n.Folded[l.Project]
+				if p, ok := s.work.Get(l.Project); ok && l.Home && !l.Archived {
+					out.Lanes[i].Name = filepath.Base(p.Home) // as column 1 calls it
+				}
 			}
 			return false
 		})

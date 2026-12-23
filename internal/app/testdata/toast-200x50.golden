@@ -6,7 +6,7 @@
 ╭ PROJECTS ────────────────────╮│ REPO                              ││                                                                                                                                 │
 │ 1 ✳ Main harness     ^space ✓││ + No main agent · add one         ││                                                                                                                                 │
 │ ⌂ Top level                ◌1││ ☐ Board                           ││                                                                                                                                 │
-│ ▾ inout                    ●1││                                   ││                                                                                                                                 │
+│ ▾ inout                      ││                                   ││                                                                                                                                 │
 │   2 InOut                  ◌1││ PROJECT                           ││                                                                                                                                 │
 │▎  3 Decisions revamp    ◌3 ●1││ ✳ Project harness              ^⇧s││                                                                                                                                 │
 │   4 InOut plugins          ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
@@ -18,7 +18,7 @@
 │   9 Dev Env tooling         ✓││                                   ││                                                                                                                                 │
 │ ▾ factory-game-cyberpunk     ││                                   ││                                                                                                                                 │
 │   Factory game             ◌2││                                   ││                                                                                                                                 │
-│ ▾ No repo                  ✦1││                                   ││                                                                                                                                 │
+│ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   General                   ✓││                                   ││                                                                                                                                 │
 │   book-clue-dev catch-up   ✦1││                                   ││                                                                                                                                 │
 │   AB-430 runbook            ✓││                                   ││                                                                                                                                 │

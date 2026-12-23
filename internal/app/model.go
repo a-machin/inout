@@ -1001,7 +1001,7 @@ func (m *Model) projectName(project string) string {
 	}
 	for _, p := range m.projects {
 		if p.ID == project {
-			return cleanLine(p.Name)
+			return projectLabel(m.projects, p)
 		}
 	}
 	return project

@@ -1,18 +1,21 @@
 package app
 
 // This file is the project picker: a list dropped from the top centre of
-// the tab area with "Top level" first, then each project in the order it
-// was made (archived ones left out), each with how many of its tabs need A.
+// the tab area with "Top level" first, then each project in column 1's order
+// (archived ones left out), each with how many of its tabs need A. A repo's own
+// project looks like its heading there, with the repo's others in under it.
 // Prefix then o opens it, and it switches the window's project. Moving a
 // session to another project is movepicker.go.
 
 import (
 	"cmp"
+	"image/color"
 	"strconv"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 )
 
@@ -21,6 +24,9 @@ type pickRow struct {
 	project string
 	name    string
 	waiting int
+	home    bool        // a repo's own project
+	under   bool        // one of a repo that has its own, just over it
+	colour  color.Color // a home's, nil when unknown
 }
 
 // projectPicker is the open picker.
@@ -30,13 +36,17 @@ type projectPicker struct {
 }
 
 // pickerRows is the rows to list: the top level, then the projects that
-// aren't archived, in creation order.
+// aren't archived, as column 1 has them.
 func (m *Model) pickerRows() []pickRow {
 	rows := []pickRow{{name: topLevelHeading}}
-	for _, p := range m.projects {
-		if !p.Archived {
-			rows = append(rows, pickRow{project: p.ID, name: p.Name, waiting: p.Waiting})
+	colours, homeRepo := m.repoColours(), ""
+	for _, id := range barorder.ProjectRows(m.projects) {
+		p := m.projectInfo(id)
+		if isHome(p) {
+			homeRepo = p.Home
 		}
+		rows = append(rows, pickRow{project: p.ID, name: projectLabel(m.projects, p), waiting: p.Waiting,
+			home: isHome(p), under: !isHome(p) && homeRepo != "" && p.Repo == homeRepo, colour: colours[p.Home]})
 	}
 	return rows
 }
@@ -132,7 +142,14 @@ func (m *Model) pickerBox() (box string, x, y int) {
 		if i == pk.list.sel {
 			bg = lipgloss.NewStyle().Background(t.Selected)
 		}
-		row := bg.Foreground(t.Text).Bold(r.project == "").Render(" " + cleanLine(r.name))
+		fg, indent := t.Text, " "
+		if r.colour != nil {
+			fg = r.colour
+		}
+		if r.under {
+			indent = "   "
+		}
+		row := bg.Foreground(fg).Bold(r.project == "" || r.home).Render(indent + r.name)
 		if r.waiting > 0 {
 			row += bg.Foreground(t.NeedsYou).Render(" ● " + strconv.Itoa(r.waiting))
 		}

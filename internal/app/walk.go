@@ -183,6 +183,10 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 	at := 0 // Everything, with rows[i] at i+1
 	if m.shell.scope != ScopeEverything {
 		at = m.placeRow(rows) + 1
+		// Back from a project folded away, the heading over it is next.
+		if to := m.headedFor(); delta < 0 && at > 0 && rows[at-1].Kind == col1Repo && rows[at-1].Project != to {
+			at++
+		}
 	}
 	for {
 		at = (at + delta + len(rows) + 1) % (len(rows) + 1)
@@ -193,8 +197,7 @@ func (m *Model) walkPlaces(delta int) tea.Cmd {
 			}
 			return cmd
 		}
-		switch r := rows[at-1]; r.Kind {
-		case col1Harness, col1Top, col1Project:
+		if r := rows[at-1]; r.Kind == col1Harness || r.Kind == col1Top || r.isProject() {
 			b.lost = false
 			b.list.find(cursorRows(rows), r.key())
 			return b.land(m, rows)
@@ -214,14 +217,14 @@ func (m *Model) placeRow(rows []col1Row) int {
 	if onHarness {
 		return find(harnessRow)
 	}
-	if i := find(projectRow(project)); i >= 0 {
+	if i := find(m.rowOf(project)); i >= 0 {
 		return i
 	}
 	for _, p := range m.projects {
 		if p.ID == project && p.Archived {
 			return find(archivedRow)
 		} else if p.ID == project {
-			return find(repoRow(p.Repo))
+			return find(repoRow(repoOf(p)))
 		}
 	}
 	return -1

@@ -131,8 +131,9 @@ func (m *Model) frameTitle() string {
 		return topLevelHeading + crumbSep + name
 	}
 	parts := []string{m.projectName(tab.ProjectID), name}
-	if repo := repoName(m.inProjectRepo(tab)); repo != "" {
-		parts = append([]string{repo}, parts...)
+	// A repo's own project is called what the repo is, so that's said once.
+	if repo := m.inProjectRepo(tab).Repo; repo != "" && repo != m.projectInfo(tab.ProjectID).Home {
+		parts = append([]string{repoLabel(m.projects, repo)}, parts...)
 	}
 	return strings.Join(parts, crumbSep)
 }
