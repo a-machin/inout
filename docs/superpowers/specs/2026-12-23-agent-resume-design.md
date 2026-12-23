@@ -50,6 +50,8 @@ Each resumed agent waits for its turn as each Claude does, 1.5 seconds after the
 
 ## The same conversation twice
 
+A conversation its tab has left (after /clear, say) and that's opened from search runs with the Claude it was in, a person's own included.
+
 Reopening a tab whose conversation is already open goes to that tab, as for Claude. For another agent both the agent and the id have to match, so an id that Codex reports is never taken for a Claude's conversation.
 
 ## What the record keeps
@@ -68,6 +70,5 @@ Codex doesn't give its id by itself. A hook of the person's own has to run `inou
 
 - Main agents stay on Claude.
 - An agent that lets InOut pick the id (`session` in its file) is resumed only once it has reported the id, as the id comes only from the agent.
-- Resuming from search builds a new record without the agent, so a person's own Claude resumes there with plain `claude`. That's in `find.go`, which this doesn't change.
 - If InOut's own `claude.json` changes its command or arguments one day, Claudes saved before that keep the lines they were saved with, as a person's own does.
 - What the failed program printed isn't kept.

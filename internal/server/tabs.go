@@ -818,7 +818,7 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	rec.Emoji = ts.pending[rec.ID].Emoji // icons may have been turned on meanwhile
 	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, true) // its program was just started
-	e.tab.NewSession = isNewSession(rec) && e.agentResumedAt.IsZero()
+	e.tab.NewSession = isNewSession(rec) && e.resumedAt.IsZero() && e.agentResumedAt.IsZero()
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1

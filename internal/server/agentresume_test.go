@@ -438,3 +438,68 @@ func TestAPluginResumesAPersonsOwnClaude(t *testing.T) {
 		t.Errorf("another's has %+v", own)
 	}
 }
+
+// A state file saved before InOut kept a tab's agent loads, and its tabs come
+// back running what that build ran. The keys are the ones it wrote.
+func TestAStateFileFromBeforeAgentsResumesTheSame(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	transcripts(t, ts, "s1", "s2")
+	writeRole(t, "digger", "", "Dig.")
+	file := filepath.Join(dir, "old-tabs.json")
+	must(t, os.WriteFile(file, []byte(`[
+		{"id": "a", "name": "Plan", "renamed": true, "kind": "claude", "cwd": "/", "argv": ["claude", "--session-id", "s1", "--model", "opus", "--", "ONCE"], "claudeSession": "s1", "claudeArgs": ["--model", "opus"], "order": 1, "created": 1766000000},
+		{"id": "b", "name": "digger", "kind": "claude", "cwd": "/", "argv": ["claude", "--session-id", "s0", "--", "ONCE"], "claudeSession": "s0", "claude": {"id": "s2"}, "role": "digger", "order": 2},
+		{"id": "c", "name": "Logs", "renamed": true, "kind": "shell", "cwd": "/", "argv": ["/bin/zsh", "-l"], "lastRan": "codex", "order": 3}
+	]`), 0o600))
+	recs, err := store.LoadTabs(file)
+	must(t, err)
+	want := [][]string{
+		{"claude", "--resume", "s1", "--model", "opus", "--name=Plan"},
+		{"claude", "--agents", `{"digger":{"description":"Does digger.","prompt":"Dig."}}`, "--agent", "digger", "--resume", "s2"},
+		ts.shellArgv(),
+	}
+	if len(recs) != len(want) {
+		t.Fatalf("%d tabs loaded", len(recs))
+	}
+	for i, rec := range recs {
+		got, fresh := ts.restored(rec)
+		if argv := launchArgv(got); fresh || !slices.Equal(argv, want[i]) {
+			t.Errorf("%s runs %q, want %q", rec.Name, argv, want[i])
+		}
+		if rec.Kind == "claude" {
+			if argv := launchArgv(withRole(restartRecord(rec))); !slices.Equal(argv, want[i]) {
+				t.Errorf("%s reloaded runs %q, want %q", rec.Name, argv, want[i])
+			}
+		} else if got.RanBefore != "codex" {
+			t.Errorf("the shell says %q ran", got.RanBefore)
+		}
+	}
+}
+
+// A conversation its tab has left, as after /clear, opens from search with the
+// Claude it ran in: a person's own, or InOut's with the line it always had.
+func TestSearchResumesTheClaudeItWas(t *testing.T) {
+	for name, file := range map[string]string{"claude": "", "my-claude": `{"extends": "claude", "command": ["my-claude"]}`} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, ids, dir := callServer(t, "caller")
+			standIn(t, dir, name, false)
+			if file != "" {
+				writeAgent(t, "claude", file)
+			}
+			writeRole(t, "digger", "", "Dig.")
+			id, _ := startID(t, srv, "start-session", ids["caller"], map[string]any{"role": "digger", "prompt": "ONCE"})
+			startsOf(t, dir, id, 1)
+			first := ts.Get(id).Record.ClaudeSession
+			transcripts(t, ts, first)
+			for _, session := range []string{first, "later"} {
+				ts.update(id, func(r *store.TabRecord) bool { r.Claude = &claude.Session{ID: session}; return true })
+			}
+			got, err := ts.ReopenConversation(first, "")
+			must(t, err)
+			if r := got.Tab.Record; got.Existing || !slices.Equal(r.Argv, []string{name, "--agents", `{"digger":{"description":"Does digger.","prompt":"Dig."}}`, "--agent", "digger", "--resume", first}) {
+				t.Errorf("it opened %q (existing %v)", r.Argv, got.Existing)
+			}
+		})
+	}
+}

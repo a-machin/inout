@@ -381,7 +381,7 @@ func (ts *Tabs) ReopenConversation(session, focused string) (Reopened, error) {
 	was := e.Record
 	rec := store.TabRecord{
 		Name: was.Name, Renamed: was.Renamed, Kind: "claude", ClaudeSession: session, Cwd: was.Cwd, Repo: was.Repo,
-		ProjectID: was.ProjectID, Role: was.Role, Title: was.Title, Group: was.Group, ClaudeArgs: was.ClaudeArgs,
+		ProjectID: was.ProjectID, Role: was.Role, Title: was.Title, Group: was.Group, ClaudeArgs: was.ClaudeArgs, Agent: was.Agent,
 	}
 	if rec.Role == roles.Harness {
 		rec.Role, rec.Title, rec.ProjectID = "", "", "" // only ensureHarness gives a tab that role
