@@ -67,9 +67,10 @@ const (
 	// sent when its EventAdded wasn't handled yet, but a window may have been
 	// given the panel by then.
 	EventPanelGone = "panel gone"
-	EventChanged   = "changed" // name, folder, order, busy or program (after a restore)
-	EventOutput    = "output"  // the screen changed
-	EventClosing   = "closing" // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
+	EventChanged   = "changed"    // name, folder, order, busy or program (after a restore)
+	EventOutput    = "output"     // the screen changed
+	EventInputLost = "input lost" // something typed in it was dropped
+	EventClosing   = "closing"    // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
 )
 
 // Event says something happened to a tab.
@@ -179,6 +180,10 @@ type entry struct {
 type Tabs struct {
 	// set is the settings, swapped whole when A changes them; read with cfg.
 	set atomic.Pointer[settings.Settings]
+
+	// holdInput has what's typed in a tab wait until the func it returns is
+	// called. The server sets it; nil in tests without one.
+	holdInput func(id string) (release func())
 
 	mu        sync.Mutex
 	tabs      map[string]*entry
@@ -1626,6 +1631,8 @@ func (ts *Tabs) watch(e *entry) {
 			ts.readSignal(id)
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
+		case <-tm.InputLost():
+			ts.events.push(Event{EventInputLost, id})
 		case code := <-tm.Exited():
 			if next, ok := ts.restartAfterExit(id); ok {
 				tm = next // a reload ended the program to start it again
@@ -2263,7 +2270,7 @@ func (q *eventQueue) push(e Event) {
 		return
 	}
 	switch e.Kind {
-	case EventOutput, EventChanged:
+	case EventOutput, EventChanged, EventInputLost:
 		if q.waiting[e] {
 			q.mu.Unlock()
 			return

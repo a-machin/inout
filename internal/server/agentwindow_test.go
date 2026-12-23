@@ -11,13 +11,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
 // onlyPath has nothing on PATH but what a shell and a stand-in need, so no
 // agent on this computer counts as installed.
-func onlyPath(t *testing.T) { t.Setenv("PATH", "/usr/bin:/bin") }
+func onlyPath(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("HOME", t.TempDir())
+	old := claudewire.DefaultSystemDirs
+	claudewire.DefaultSystemDirs = nil
+	t.Cleanup(func() { claudewire.DefaultSystemDirs = old })
+}
 
 func agentsFor(c *testClient, project string) []protocol.AgentChoice {
 	c.t.Helper()
@@ -41,16 +49,19 @@ func idsOf(list []protocol.AgentChoice) []string {
 }
 
 func TestWindowAsksForTheAgents(t *testing.T) {
-	onlyPath(t)
 	_, ts, ids, c := projectWindow(t)
+	onlyPath(t) // after it, as that puts a claude there
 	c.show(ids["b1"], 80, 24, ids["b1"])
 
 	got := agentsFor(c, "")
-	if want := []string{"claude*", "codex!"}; !slices.Equal(idsOf(got), want) {
+	if want := []string{"claude*!", "codex!"}; !slices.Equal(idsOf(got), want) {
 		t.Fatalf("with nothing installed: %q, want %q", idsOf(got), want)
 	}
 	if len(got[0].Models) == 0 || got[0].Models[0].ID == "" || got[0].Models[0].Name == "" {
 		t.Errorf("Claude's models: %+v", got[0].Models)
+	}
+	if got[0].Why != "not installed" {
+		t.Errorf("Claude: %q", got[0].Why)
 	}
 	if got[1].Name != "Codex" || got[1].Why != "not installed" {
 		t.Errorf("Codex: %+v", got[1])
@@ -62,6 +73,13 @@ func TestWindowAsksForTheAgents(t *testing.T) {
 	standIn(t, dir, "goose", false)
 	writeAgent(t, "goose", `{"name": "Goose", "command": ["goose"]}`)
 	writeAgent(t, "broken", "{\n  \"name\": \"Broken\",\n  \"command\": 3\n}")
+	if got := idsOf(agentsFor(c, "")); !slices.Equal(got, []string{"codex", "goose", "claude*!", "broken!"}) {
+		t.Errorf("Claude the default and not there: %q", got)
+	}
+	standIn(t, dir, "claude", false)
+	if got := idsOf(agentsFor(c, "")); !slices.Equal(got, []string{"claude*", "codex", "goose", "broken!"}) {
+		t.Errorf("with Claude: %q", got)
+	}
 	useDefaults(ts, "goose", "")
 	got = agentsFor(c, "")
 	if want := []string{"goose*", "claude", "codex", "broken!"}; !slices.Equal(idsOf(got), want) {
@@ -76,6 +94,55 @@ func TestWindowAsksForTheAgents(t *testing.T) {
 	if got := idsOf(agentsFor(c, "")); slices.ContainsFunc(got, func(id string) bool { return strings.Contains(id, "*") }) {
 		t.Errorf("with a wrong default: %q", got)
 	}
+}
+
+// The prefix then c. A tab finds claude on PATH and nowhere else, so one
+// that inout setup knows of in another folder can't start either.
+func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
+	_, ts, ids, c := projectWindow(t)
+	onlyPath(t) // after it, as that puts a claude there
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	tabs := len(ts.List())
+	refused := func(want string) {
+		t.Helper()
+		c.took()
+		c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
+		m := c.next("why not", func(m protocol.Message) bool { return m.Type == protocol.TypeError && m.ID == "new-1" })
+		if m.Text != want {
+			t.Errorf("it says %q, want %q", m.Text, want)
+		}
+		if got := len(ts.List()); got != tabs {
+			t.Errorf("%d tabs, want %d", got, tabs)
+		}
+	}
+	refused("Claude isn't installed. The prefix then C has others.")
+
+	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-wrap"]}`)
+	refused("Claude runs my-wrap, which isn't installed. The prefix then C has others.")
+	writeAgent(t, "claude", `{"extends": "claude", "command": 3}`)
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
+	if m := c.next("why not", func(m protocol.Message) bool { return m.Type == protocol.TypeError }); !strings.Contains(m.Text, "claude.json line 1") {
+		t.Errorf("with a mistake in claude.json it says %q", m.Text)
+	}
+	must(t, os.Remove(filepath.Join(paths.Agents(), "claude.json")))
+
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	must(t, os.MkdirAll(bin, 0o700))
+	must(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nsleep 60\n"), 0o700))
+	off := "Claude is in ~/.local/bin, not on InOut's PATH"
+	refused(off + ". The prefix then C has others.")
+	if got := agentsFor(c, ""); !slices.ContainsFunc(got, func(a protocol.AgentChoice) bool { return a.ID == "claude" && a.Why == off }) {
+		t.Errorf("the list has %+v", got)
+	}
+
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
+
+	// A path from the tab's folder is only known there.
+	t.Setenv("PATH", "/usr/bin:/bin")
+	must(t, os.Rename(filepath.Join(bin, "claude"), filepath.Join(bin, "wrap")))
+	writeAgent(t, "claude", `{"extends": "claude", "command": ["./wrap"]}`)
+	windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude", Cwd: bin})
 }
 
 func TestWindowStartsAnAgent(t *testing.T) {

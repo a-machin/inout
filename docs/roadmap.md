@@ -41,7 +41,6 @@ Built since, and not in any stage below:
 Still to do:
 
 - The first release. There's no version tag yet, so nothing updates itself. The checks on the Linux home PC are listed under Setup, updates and Linux.
-- Split panes (After switching over).
 - The palette finding actions by other words ("kill" for Close tab), and listing only the actions that apply.
 - Putting a session under another by hand. Today a session goes under the one that started it.
 - A session's role and its whole running command. The tab popup had them, and the columns that replaced it don't.
@@ -223,5 +222,5 @@ The switch over:
 
 ## After switching over
 
-- *(new)* Not started. Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
+- *(new)* Built, except dragging the edge between two panes (README, "Two tabs side by side"). Split panes, like a tiling window manager. Any two or more existing tabs can share the screen. Drag a tab from the tab bar onto the screen and drop it on the half or edge you want (the drop area lights up), or press the prefix then `s`, pick a tab from a list like the palette, and choose a side with `h`/`j`/`k`/`l` or the arrows. Move between panes with the prefix then `h`/`j`/`k`/`l`. Resize is a mode, like Regolith's: the prefix then a key still to pick starts it (`r` is rename tab today), `h`/`j`/`k`/`l` (or the arrows) grow and shrink the focused pane a step at a time, the strip shows those keys while it's on, and `esc` or `enter` ends it. Also swap two panes, and zoom one to the full screen and back. Taking a tab out of the layout leaves it running as a normal tab. Each pane is just a tab, so the tab bar shows which tabs are in the layout on screen.
 - The message board is done by Projects and the harness, as the forum. The home screen is done by the two columns and the session overview. A new window opens on the session that's been waiting longest, or the main harness. Recent sessions to resume and what's in Asks are along the bottom of the Overview, done on 23 December. The most used keys were left out.

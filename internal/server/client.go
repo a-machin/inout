@@ -384,6 +384,12 @@ func (c *client) handle(m protocol.Message) bool {
 			c.fail(m.ID, "InOut was updated. Close this window (ctrl+b d) and run inout again.")
 			return true
 		}
+		if m.Kind == "claude" && m.Agent == "" {
+			if err := c.srv.tabs.claudeKey(); err != nil {
+				c.fail(m.ID, err.Error())
+				return true
+			}
+		}
 		// From the tab the window named (the one under the harness's
 		// float), else the tab A is on (under any float), in the
 		// folder of the one named or focused.
@@ -893,6 +899,9 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 		in.withTerm(c.srv, func(tm *term.Term) { f(id, tm) })
 	})
 	if !queued {
+		if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste {
+			c.srv.typedLost(id)
+		}
 		return ""
 	}
 	return id

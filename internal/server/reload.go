@@ -104,7 +104,7 @@ func (ts *Tabs) Reload(id string) (string, error) {
 		return "", errors.New("it is already being reloaded")
 	}
 	e.reloading = true
-	tm, gen := e.tab.Term, e.tab.Gen
+	tm, gen, argv := e.tab.Term, e.tab.Gen, e.tab.Record.Argv
 	ts.mu.Unlock()
 	defer func() {
 		ts.mu.Lock()
@@ -117,6 +117,16 @@ func (ts *Tabs) Reload(id string) (string, error) {
 	program := tm.ProgramPID()
 	if tm.Build() == "" {
 		return ts.restart(e, tm, program, restartRecord)
+	}
+	if ts.holdInput != nil {
+		defer ts.holdInput(id)() // the holder drops what comes during the swap
+	}
+	// A swap keeps the program, which may be a Claude left waiting for a
+	// SIGCONT after Ctrl+Z (see carryOn): continue it, so a reload brings it
+	// back. It's done first, as the swap waits for the program to read what
+	// was typed. A shell's stopped jobs are its own.
+	if program > 0 && !hasShell(argv) {
+		syscall.Kill(-program, syscall.SIGCONT)
 	}
 	if err := tm.Reexec(reexecWait); err != nil {
 		return "", err
@@ -134,12 +144,6 @@ func (ts *Tabs) Reload(id string) (string, error) {
 				// brought back as after a lost holder.
 				log.Printf("server: tab %s's holder didn't come back from its swap; its program was started again", id)
 				return Restarted, nil
-			}
-			// A swap keeps the program, which may be a Claude left waiting
-			// for a SIGCONT after Ctrl+Z (see carryOn): continue it, so a
-			// reload brings it back. A shell's stopped jobs are its own.
-			if program > 0 && !hasShell(now.Record.Argv) {
-				syscall.Kill(-program, syscall.SIGCONT)
 			}
 			return Swapped, nil
 		}
