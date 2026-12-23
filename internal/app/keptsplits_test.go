@@ -190,6 +190,19 @@ func TestSplitsWithAnOlderServer(t *testing.T) {
 		t.Fatalf("sent %+v", sent)
 	}
 
+	// One made before the new server has said what it has waits for that.
+	h = start(t, testSettings(t), 200, 50, four)
+	h.reconnect(true)
+	h.m.SplitBeside("b", "a", layout.SideRight)
+	if sent := h.sentSplits(); len(sent) != 0 {
+		t.Fatalf("sent %+v before hearing what the server has", sent)
+	}
+	h.splits(0, de)
+	h.wantSplits("both again", ab, de)
+	if sent := h.sentSplits(); len(sent) != 1 || !reflect.DeepEqual(sent[0].Splits, []layout.Panes{ab, de}) {
+		t.Fatalf("sent %+v", sent)
+	}
+
 	// A window with no split of its own takes the server's as they are.
 	h = start(t, testSettings(t), 200, 50, four)
 	h.reconnect(true)

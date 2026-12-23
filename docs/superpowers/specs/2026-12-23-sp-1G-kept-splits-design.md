@@ -39,6 +39,10 @@ One message, `splits`, goes both ways and always has the whole list.
 - `Asked` is how many changes the window has made. The server sends back the number it had taken. A window skips a list from before its latest change, so holding a resize key never makes the split jump back.
 - The last change wins if two windows change splits in the same moment. Every window ends up with the server's list.
 
+A split made in one window ends copy mode in another that's on one of its tabs, as anything that resizes a session does.
+
+Two rare cases lose something, and I've left them. If the server is killed in the moment between taking a change and saving it, that change is lost. If Ash changes a split just as the server stops, a tab the window couldn't see loses its place in the others.
+
 Sending only the split that changed would let two windows change different splits in the same moment. That isn't worth naming splits for.
 
 It isn't part of the tab list, because that's a large message with 80 tabs, and resizing a split would send it for every step.
@@ -49,9 +53,12 @@ It isn't part of the tab list, because that's a large message with 80 tabs, and 
 - **A tab that has ended** leaves its split and the rest fill the space, as today. That includes one whose program ended while InOut was down, and one closed before it was back.
 - **A tab whose program runs but can't be spoken to** isn't listed until the next restart. The server keeps its place in the saved split and leaves it out of what it sends. If Ash changes that split meanwhile, the place is lost.
 - **A tab opened again from the history** has a new id, so it comes back as an ordinary tab.
+- **A Claude that stopped straight away at one start** and that InOut tries again at the next has a new id too, so it comes back outside its split.
 - **While the server stops** it drops nothing, as every tab is about to be the next server's.
 
-The window goes on taking out tabs that aren't in the list. It doesn't tell the server, which knows already.
+The window goes on taking out tabs that aren't in the list. It doesn't tell the server, which knows already and sends the splits after that list. When two tabs of a split go together, the sizes of the rest depend on which went first, so the server's are the ones every window ends up with.
+
+If there are no tabs at all, as when tabs.json can't be read, the splits file is left alone.
 
 ## An older window or server
 

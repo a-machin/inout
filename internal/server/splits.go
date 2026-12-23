@@ -24,8 +24,9 @@ import (
 
 // splits is every split, in memory and in one file. A tab is in one at most.
 type splits struct {
-	mu  sync.Mutex // never held while writing, sending or asking about a tab
-	all []layout.Panes
+	mu   sync.Mutex // never held while writing, sending or asking about a tab
+	all  []layout.Panes
+	news bool // a tab that went was taken out, and the windows haven't been sent that
 
 	// saving is held while the file is brought up to date with all, and is
 	// taken before mu, so the file never ends up older than all.
@@ -54,7 +55,17 @@ func (sp *splits) drop(id string) bool {
 		return false
 	}
 	sp.all = splitsWithout(sp.all, func(tab string) bool { return tab == id })
+	sp.news = true
 	return true
+}
+
+// takeNews reports whether the windows are to be sent what drop did.
+func (sp *splits) takeNews() bool {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+	news := sp.news
+	sp.news = false
+	return news
 }
 
 // splitsWithout is all with the tabs gone says yes to taken out. A split of
@@ -151,7 +162,9 @@ func (s *Server) loadSplits() {
 		return
 	}
 	s.splits.set(goodSplits(all))
-	if s.dropEndedSplits() {
+	// With no tabs at all their own file may not have been read, so the splits
+	// stay for when it can be.
+	if s.dropEndedSplits() && len(s.tabs.Listed()) > 0 {
 		s.splits.save()
 	}
 }
@@ -170,12 +183,26 @@ func (s *Server) dropEndedSplits() bool {
 	return dropped
 }
 
-// splitTabEnded takes tab id out of its split. The windows do the same when
-// it leaves their list, so they aren't told.
+// splitTabEnded takes tab id out of its split for good.
 func (s *Server) splitTabEnded(id string) {
-	if s.splits.drop(id) {
-		s.splits.save()
+	s.splits.drop(id)
+	s.splits.save() // splitTabGone may have dropped it already
+}
+
+// splitTabGone follows the tab list without tab id. The windows have taken it
+// out of its split by now, but when several go at once the sizes of the rest
+// depend on which went first, so they're sent the server's. Sent before that
+// list, the window would forget which pane the keys go to next.
+func (s *Server) splitTabGone(id string) {
+	if s.tabs.ended(id) {
+		s.splits.drop(id)
 	}
+	if !s.splits.takeNews() {
+		return
+	}
+	s.tabsMu.Lock()
+	defer s.tabsMu.Unlock()
+	s.sendSplitsLocked(s.clientsNow())
 }
 
 // takeSplits is Ash having changed a split in window c: m has them all. When two
@@ -228,22 +255,32 @@ func (ts *Tabs) unseen(id string) bool {
 	return ts.tabs[id] == nil && !ts.comingLocked(id) && !ts.detaching
 }
 
-// sendSplitsTo sends window c the splits.
-func (s *Server) sendSplitsTo(c *client) {
-	s.tabsMu.Lock()
+// sendFirstSplits is window c, of this build, having said hello: from here on
+// it's sent tab lists, and the splits come before the first, so a split shows
+// from the window's first drawing.
+func (s *Server) sendFirstSplits(c *client, build string) {
+	s.tabsMu.Lock() // no list can come between
 	defer s.tabsMu.Unlock()
+	c.mu.Lock()
+	c.greeted, c.build = true, build
+	c.mu.Unlock()
 	s.sendSplitsLocked([]*client{c})
 }
 
 // sendSplitsLocked sends clients the splits, less the tabs windows aren't
-// shown. s.tabsMu must be held, as for a tab list: a tab in one is then in a
-// list sent before it.
+// shown, in place of any still waiting. s.tabsMu must be held, as for a tab
+// list, so what's sent comes after the lists made before it.
 func (s *Server) sendSplitsLocked(clients []*client) {
 	all := splitsWithout(s.splits.get(), s.tabs.unseen)
 	for _, c := range clients {
 		c.mu.Lock()
+		if !c.greeted || c.closed {
+			c.mu.Unlock()
+			continue
+		}
+		c.queue = slices.DeleteFunc(c.queue, func(m protocol.Message) bool { return m.Type == protocol.TypeSplits })
 		asked := c.splitsAsked
 		c.mu.Unlock()
-		c.sendReplacing(protocol.Message{Type: protocol.TypeSplits, Splits: all, Asked: asked})
+		c.send(protocol.Message{Type: protocol.TypeSplits, Splits: all, Asked: asked})
 	}
 }

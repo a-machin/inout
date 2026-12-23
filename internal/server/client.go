@@ -255,12 +255,8 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
 			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou()})
-		c.mu.Lock()
-		c.greeted = true
-		c.build = m.Build
-		c.mu.Unlock()
+		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
-		c.srv.sendSplitsTo(c) // before the list, so a split shows from the first drawing
 		c.srv.sendTabsTo([]*client{c})
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)

@@ -236,10 +236,12 @@ func (m *Model) changeSplits(splits []layout.Panes) {
 }
 
 // sendSplits counts a change to the splits and sends them all, if the server
-// keeps them. One it doesn't get waits for the next server that does.
+// keeps them. One it doesn't get waits for the next server that does, and one
+// made before any server has sent its own waits for those (splitsArrived), as it
+// would take their place.
 func (m *Model) sendSplits() {
 	m.splitsAsked++
-	if t, ok := m.srv.(interface{ TakesSplits() bool }); ok && t.TakesSplits() {
+	if t, ok := m.srv.(interface{ TakesSplits() bool }); ok && t.TakesSplits() && m.splitsSeen {
 		m.send(protocol.Message{Type: protocol.TypeSplits, Splits: m.splits, Asked: m.splitsAsked})
 	}
 }
@@ -248,7 +250,7 @@ func (m *Model) sendSplits() {
 // them, unless they're from before the last change made here. The first ever
 // to come are added to what Ash split on an older server, which kept none.
 func (m *Model) splitsArrived(msg protocol.Message) {
-	if msg.Asked < m.splitsAsked {
+	if m.splitsSeen && msg.Asked < m.splitsAsked {
 		return
 	}
 	own, seen := m.splits, m.splitsSeen

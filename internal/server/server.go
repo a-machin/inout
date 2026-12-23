@@ -1078,6 +1078,7 @@ func (s *Server) handle(e Event) {
 			}
 			c.vanished(e.Tab, to, ids)
 		}
+		s.splitTabGone(e.Tab)
 	case EventAdded, EventChanged:
 		// A tab restored after its clients showed it, or reconnected to a
 		// new Term, takes the size it is shown at.

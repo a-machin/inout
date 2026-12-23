@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -227,7 +228,7 @@ func TestSplitsKeepATabHeldAside(t *testing.T) {
 			saveSplits(t, asJSON(t, []layout.Panes{tc.was}))
 			srv := serverWith(t, held, a, b, c, d)
 			w := idleClient(t, srv)
-			srv.sendSplitsTo(w)
+			srv.sendFirstSplits(w, "")
 			var want, back []layout.Panes
 			if len(tc.sent.Kids) > 0 {
 				want, back = []layout.Panes{tc.sent}, []layout.Panes{tc.send}
@@ -256,7 +257,7 @@ func TestSplitsStayAsTheServerStops(t *testing.T) {
 	srv := serverWith(t, "", a, b)
 	srv.tabs.DetachAll()
 	w := idleClient(t, srv)
-	srv.sendSplitsTo(w)
+	srv.sendFirstSplits(w, "")
 	want := []layout.Panes{pair(a, b)}
 	if m := sentSplits(t, w); !reflect.DeepEqual(m.Splits, want) {
 		t.Errorf("sent %+v", m.Splits)
@@ -320,4 +321,112 @@ func TestNoSplitsNoFile(t *testing.T) {
 	eventually(t, 5*time.Second, "the file", exists)
 	srv.takeSplits(w, protocol.Message{Asked: 2})
 	eventually(t, 5*time.Second, "the file to go", func() bool { return !exists() })
+}
+
+// Lists sent while a window says hello, as when tabs are coming back, never
+// reach it before the splits.
+func TestSplitsComeBeforeAnyList(t *testing.T) {
+	setup(t)
+	srv := serverWith(t, "", newID(), newID())
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				srv.resendTabs()
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+	for range 50 {
+		ours, theirs := net.Pipe()
+		c := newTestClient(t, ours)
+		srv.addClient(theirs)
+		c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
+		first := c.next("the splits or a tab list", func(m protocol.Message) bool {
+			return m.Type == protocol.TypeSplits || m.Type == protocol.TypeTabs
+		})
+		ours.Close()
+		if first.Type != protocol.TypeSplits {
+			t.Fatal("a tab list came first")
+		}
+	}
+}
+
+// When two tabs of a split go together the windows are sent the sizes of the
+// rest after the list, as they may have worked them out in another order.
+func TestTabsOfASplitThatGoTogether(t *testing.T) {
+	setup(t)
+	a, b, c, d := newID(), newID(), newID(), newID()
+	srv := serverWith(t, "", a, b, c, d)
+	w := idleClient(t, srv)
+	srv.mu.Lock()
+	srv.clients[w] = true
+	srv.mu.Unlock()
+	t.Cleanup(func() { srv.mu.Lock(); delete(srv.clients, w); srv.mu.Unlock() })
+	all := layout.OnePane(a).Beside(a, b, layout.SideRight).Beside(b, c, layout.SideDown).Beside(c, d, layout.SideRight)
+	srv.takeSplits(w, protocol.Message{Splits: []layout.Panes{all}, Asked: 1})
+	srv.tabs.mu.Lock()
+	for _, id := range []string{c, b} {
+		srv.tabs.reachedLocked(id)
+	}
+	srv.tabs.mu.Unlock()
+	srv.handle(Event{EventRemoved, c})
+	srv.splitTabEnded(c)
+	srv.splitTabEnded(b) // before its event, as it may be
+	srv.handle(Event{EventRemoved, b})
+	want := srv.splits.get()
+	if len(want) != 1 || !reflect.DeepEqual(want[0].Tabs(), []string{a, d}) {
+		t.Fatalf("splits %+v", want)
+	}
+	w.mu.Lock()
+	last := w.queue[len(w.queue)-1]
+	w.mu.Unlock()
+	if last.Type != protocol.TypeSplits || !reflect.DeepEqual(last.Splits, want) {
+		t.Fatalf("sent last: %s %+v, want the splits %+v", last.Type, last.Splits, want)
+	}
+	if got := savedSplits(t); !reflect.DeepEqual(got, want) {
+		t.Errorf("saved %+v, want %+v", got, want)
+	}
+}
+
+// A tab whose program ended while no server ran is listed at first, and leaves
+// its split once the server finds that out.
+func TestSplitsWithATabThatEndedMeanwhile(t *testing.T) {
+	setup(t)
+	a, b, ended := newID(), newID(), newID()
+	saveSplits(t, asJSON(t, []layout.Panes{pair(a, b).Beside(b, ended, layout.SideDown)}))
+	if err := os.MkdirAll(filepath.Dir(paths.HolderExit(ended)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.HolderExit(ended), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts := newTabs(t)
+	ts.pending[a], ts.returning[a] = store.TabRecord{ID: a}, true
+	ts.pending[b], ts.returning[b] = store.TabRecord{ID: b}, true
+	records := prepareStart(ts, []store.TabRecord{{ID: ended, Kind: "command", Argv: []string{"true"}}})
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	if !srv.splits.get()[0].Has(ended) {
+		t.Fatal("it went before it was reached")
+	}
+	ts.restore(records)
+	if got := srv.splits.get(); len(got) != 1 || !reflect.DeepEqual(got[0].Tabs(), []string{a, b}) || !reflect.DeepEqual(savedSplits(t), got) {
+		t.Errorf("now %+v, saved %+v", got, savedSplits(t))
+	}
+}
+
+// With no tabs at all, as when tabs.json can't be read, the file stays.
+func TestSplitsStayWithNoTabs(t *testing.T) {
+	setup(t)
+	text := asJSON(t, []layout.Panes{pair(newID(), newID())})
+	saveSplits(t, text)
+	serverWith(t, "")
+	if b, _ := os.ReadFile(splitsFile()); string(b) != text {
+		t.Errorf("the file is now %q", b)
+	}
 }
