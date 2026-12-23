@@ -46,9 +46,6 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 	for i := b.top; i < len(rows) && i < b.top+h; i++ {
 		r := rows[i]
 		isOpen := open != "" && r.Tab == open
-		if m.changesUp() {
-			isOpen = r.Kind == lrChanges // the panel shows that, not the session
-		}
 		line := ""
 		if renaming && r.Kind == lrSession && r.Tab == b.editing {
 			line = m.drawRenameRow(r, b.edit, rowW, numbered, isOpen)

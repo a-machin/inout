@@ -1,9 +1,9 @@
 package app
 
 // This file is what the pages share: the overview, Catch me up and the
-// project's changes. Each takes every key but the window's own, and each is a
-// row that next and previous walk through. The overview and Catch me up take
-// the whole window above the bottom bar; Changes takes the session panel.
+// project's changes. Each takes every key but the window's own. The overview and
+// Catch me up take the whole window above the bottom bar, and each is a row that
+// next and previous walk through. Changes takes the session panel and has no row.
 
 import (
 	tea "charm.land/bubbletea/v2"
@@ -42,9 +42,6 @@ func (m *Model) pageCloseHover(p Float, x, y int) hoverSpot {
 
 // pageShowing is the column 2 row of the page that's up.
 func (m *Model) pageShowing() (listRowKind, bool) {
-	if m.onChanges() {
-		return lrChanges, true
-	}
 	switch m.shell.float.(type) {
 	case *overviewPage:
 		return lrOverview, true
