@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
@@ -17,7 +16,6 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/conversation"
-	"github.com/AaronMachin/inout/internal/linkscan"
 )
 
 // These tests show that the shared reader gives each of today's nine readers
@@ -148,82 +146,6 @@ func conversations(t *testing.T, each func(body string)) {
 		each(body)
 		each(strings.TrimSuffix(body, "\n"))
 		each(body[:len(body)-1-r.IntN(60)])
-	}
-}
-
-// 5: links.
-
-func linksIn(t *testing.T, path string) []string {
-	t.Helper()
-	var out []string
-	found := func(e *conversation.Entry, links []linkscan.Link) {
-		for _, l := range links {
-			out = append(out, fmt.Sprintf("%s:%d %s", l.Text, l.Line, e.Time.Format(time.DateTime)))
-		}
-	}
-	_, err := claude.NewReader("").Read(path, 0, conversation.Messages|conversation.Calls|conversation.Results, func(e *conversation.Entry) bool {
-		if e.Queued || e.Role == conversation.RoleSystem || e.Provisional {
-			return true
-		}
-		for _, p := range e.Parts {
-			switch p.Kind {
-			case conversation.Message, conversation.Interruption:
-				found(e, linkscan.Find(p.Text))
-			case conversation.ToolCall:
-				var input any
-				json.Unmarshal(p.Call.Input, &input)
-				for _, s := range stringsIn(input) {
-					found(e, linkscan.FindURLs(s))
-				}
-			case conversation.ToolResult:
-				found(e, linkscan.FindURLs(p.Result.Text))
-			}
-		}
-		return true
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
-}
-
-func stringsIn(v any) []string {
-	var out []string
-	switch v := v.(type) {
-	case string:
-		out = []string{v}
-	case []any:
-		for _, x := range v {
-			out = append(out, stringsIn(x)...)
-		}
-	case map[string]any:
-		for _, k := range slices.Sorted(maps.Keys(v)) {
-			out = append(out, stringsIn(v[k])...)
-		}
-	}
-	return out
-}
-
-func TestLinksGetWhatTheyGetToday(t *testing.T) {
-	// The lines of links' own testdata/transcript.jsonl and transcript_test.go.
-	body := `{"type":"summary","summary":"See https://skipped.example/summary","leafUuid":"a"}
-{"type":"assistant","timestamp":"2026-12-15T10:00:00.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Opened https://github.com/o/r/pull/5 and changed internal/x.go:3."},{"type":"tool_use","id":"x","name":"Bash","input":{"command":"grep -n foo internal/y.go","also":["https://example.com/in"]}}]}}
-{"type":"user","timestamp":"2026-12-15T10:01:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"internal/y.go:1:foo https://example.com/a\n"}]}}
-{"type":"system","timestamp":"2026-12-15T10:01:30.000Z","content":"https://skipped.example/system"}
-{"type":"attachment","attachment":{"type":"queued_command","prompt":"https://skipped.example/queued"}}
-{"type":"user","timestamp":"2026-12-15T10:02:00.000Z","message":{"role":"user","content":"Here it is: https://claude.ai/artifact/abc123"}}
-{"type":"user","isMeta":true,"timestamp":12,"message":{"content":"a skill's https://example.com/skill"}}
-{"type":"assistant","isSidechain":true,"timestamp":"yesterday","message":{"content":"https://example.com/sub"}}
-{"type":"assistant","message":{"content":"https://skipped.example/unfinished"}}`
-	got := linksIn(t, put(t, body, t.TempDir(), "s.jsonl"))
-	const zero = "0001-01-01 00:00:00"
-	want := []string{
-		"https://github.com/o/r/pull/5:0 2026-12-15 10:00:00", "internal/x.go:3 2026-12-15 10:00:00", "https://example.com/in:0 2026-12-15 10:00:00",
-		"https://example.com/a:0 2026-12-15 10:01:00", "https://claude.ai/artifact/abc123:0 2026-12-15 10:02:00",
-		"https://example.com/skill:0 " + zero, "https://example.com/sub:0 " + zero,
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("got  %q\nwant %q", got, want)
 	}
 }
 
