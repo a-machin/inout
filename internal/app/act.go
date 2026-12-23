@@ -27,7 +27,7 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 	}
 	a, answer, cmd := *msg.Act, protocol.Act{Busy: true}, tea.Cmd(nil)
 	known, _ := acts.Find(a.Name)
-	if m.actOpen(a.Name) {
+	if m.actOpen(a) {
 		answer = protocol.Act{Said: actThere}
 	} else if !m.busyFor(known) {
 		answer, cmd = m.act(a, known.Goes)
@@ -43,12 +43,12 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 // actThere is the answer when the window is where it was asked to go.
 const actThere = "that's where the window was already"
 
-// actOpen reports whether name is up now and has the keys, so that busyFor
-// would wait for it to go.
-func (m *Model) actOpen(name string) bool {
-	switch name {
-	case "settings":
-		return m.mode == modeSettings
+// actOpen reports whether what a opens is up now and has the keys, so that
+// busyFor would wait for it to go.
+func (m *Model) actOpen(a protocol.Act) bool {
+	switch a.Name {
+	case "settings", "project-settings":
+		return m.mode == modeSettings && m.settingsPage.project == a.Project
 	case "help":
 		_, up := m.shell.float.(helpFloat)
 		return up
@@ -250,7 +250,7 @@ func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
 	}
 	answer := protocol.Act{Said: "took you here", Undo: protocol.ActUndoBack}
 	switch a.Name {
-	case "settings", "help", "notifications", "session-timeline", "record-float":
+	case "settings", "project-settings", "help", "notifications", "session-timeline", "record-float":
 		answer.Undo = protocol.ActUndoEsc // going to the tab under one leaves it up
 	}
 	return answer, cmd
@@ -302,6 +302,12 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		return m.openPage(lrCatchUp), ""
 	case "settings":
 		m.openSettings()
+		return nil, ""
+	case "project-settings":
+		if a.Project == "" {
+			return nil, "the top level has no settings of its own: settings opens the main ones"
+		}
+		m.openProjectSettings(a.Project)
 		return nil, ""
 	case "help":
 		return m.openHelp(), ""

@@ -69,6 +69,7 @@ var all = []Act{
 	{Name: "notes", On: Project, Goes: true, What: "opens a project's notes"},
 	{Name: "harness", On: Project, Goes: true, What: "goes to a project's main agent"},
 	{Name: "project-changes", On: Project, Goes: true, What: "opens a project's changes"},
+	{Name: "project-settings", On: Project, Goes: true, What: "opens a project's own settings"},
 	{Name: GoToProject, On: Project, Must: true, Goes: true, What: "goes to a project"},
 	{Name: "session-timeline", On: Tab, Goes: true, What: "opens a session's timeline"},
 	{Name: "record-float", On: Tab, Goes: true, What: "opens Claude's record of a session"},
