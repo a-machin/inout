@@ -331,7 +331,7 @@ func label(p settings.Part) string {
 	case "contextWindows":
 		return "Context window of " + entry
 	case "plugins":
-		return "Plugin " + strings.TrimSpace(clean(p.Entry[0])+"'s "+clean(strings.Join(p.Entry[1:], " ")))
+		return "Plugin " + clean(strings.Join(p.Entry, ", "))
 	case "standingProjects":
 		return "Standing project " + entry
 	}

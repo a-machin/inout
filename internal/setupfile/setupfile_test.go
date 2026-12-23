@@ -187,7 +187,7 @@ func TestAMacsSetupOnLinux(t *testing.T) {
 	for what, why := range map[string]string{
 		"Shell": "/opt/fish isn't on this computer", "Edit program": "mate isn't on this computer",
 		"Standing project Ops": "there is no folder ~/ops here", "Standing project Lab": "there is no role chemist here",
-		"Plugin tally's step": "that plugin isn't installed here",
+		"Plugin tally, step": "that plugin isn't installed here",
 	} {
 		if got := leftFor(p.Left, what); got != why {
 			t.Errorf("%s: %q, not %q", what, got, why)
