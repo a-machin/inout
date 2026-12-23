@@ -147,7 +147,8 @@ func (m *Model) splitRows(q string) []palItem {
 	pages := slices.DeleteFunc(m.palettePageRows(q), inSplit)
 	if q == "" {
 		recent, rest := m.paletteRecentRows(append(sessions, pages...))
-		return append(append(out, recent...), rest...)
+		// It finds a harness for itself, one of the panes too.
+		return append(append(out, slices.DeleteFunc(recent, inSplit)...), rest...)
 	}
 	listed := map[string]bool{}
 	for _, it := range append(sessions, pages...) {

@@ -564,3 +564,14 @@ func TestSplitListWithoutRoomSaysSo(t *testing.T) {
 		t.Errorf("notice %q, splits %v", h.m.notice, h.m.splits)
 	}
 }
+
+// A harness visited lately has no session row, so RECENT finds it for itself.
+func TestSplitListRecentLeavesOutThePanes(t *testing.T) {
+	h := palWindow(t, "sd", "sdm")
+	h.m.goToTab("ab1c")
+	h.m.AddPane("sdm", "ab1c", layout.SideLeft)
+	h.m.openSplitPicker()
+	if got := h.listed(palSession); slices.Contains(got, "sdm") {
+		t.Fatalf("offers a pane again: %v\n%s", got, h.plain())
+	}
+}
