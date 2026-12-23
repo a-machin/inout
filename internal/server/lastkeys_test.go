@@ -72,11 +72,10 @@ func restarter(t *testing.T) *testClient {
 	return c
 }
 
-// keysAhead is how many keys the test below sends before the program has
-// written any of them. A program that isn't reading has 1,024 bytes kept for
-// it by macOS and 64 keys by its holder, and any more are dropped, restart or
-// not: on a busy Mac the program can go that long without a turn.
-const keysAhead = 200
+// keysAhead is how many keys the test below has on their way at most. A
+// holder keeps 64 for its program and drops any more, restart or not, and on a
+// busy Mac the holder or the program can go that long without a turn.
+const keysAhead = 64
 
 // A window typing all through a restart stops when it sees its connection
 // end, as the real one does. Every key it had sent by then arrives.

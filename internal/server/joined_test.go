@@ -547,13 +547,7 @@ var joinedCases = []joinedCase{
 		j.still(standing{tab: a3, project: "pa"})
 		j.do(func() tea.Cmd { return j.m.SelectProject("pc") })
 		time.Sleep(d)
-		picked := j.server().project == "pc"
-		j.ts.Close(a3)
-		if !picked {
-			// The server may take the pick once a3 has gone. On a busy Mac it
-			// can still be on its way after d.
-			return []standing{{project: "pc"}, {tab: j.ids["a2"], project: "pa"}}
-		}
+		j.ts.Close(a3) // perhaps before the server has taken the pick
 		return []standing{{project: "pc"}}
 	}},
 	{name: "an empty project left for the tab before it", empty: true, once: true, run: func(j *joined, d time.Duration) []standing {

@@ -331,6 +331,14 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		fell = m.focused != on
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
+	case m.goingEmpty():
+		// The server takes the pick first and then what the window says, so
+		// saying it's on the next tab would bring A back from there.
+		m.dockOut()
+		m.focused = cmp.Or(m.backFrom(on), m.neighbour(old, was))
+		m.settled()
+		m.leftTab = m.focused
+		fell = m.focused != on
 	default:
 		m.fallTo(cmp.Or(m.backFrom(on), m.neighbour(old, was)))
 		fell = m.focused != on

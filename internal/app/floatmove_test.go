@@ -837,6 +837,54 @@ func TestAShowSentAfterAnEmptyProjectIsPicked(t *testing.T) {
 	wantKeyTo(t, h, "back on b1", "b1")
 }
 
+// The session A left for an empty project ends before the server has taken the
+// pick. The window doesn't tell the server it's on the next session there,
+// which the server would take last, and A would be back in the project they left.
+func TestTheSessionLeftForAnEmptyProjectEnds(t *testing.T) {
+	a9 := protocol.TabInfo{ID: "a9", Name: "alpha nine", Kind: "shell", ProjectID: "pa"}
+	keys := map[string]string{"nothing": ""}
+	for open, name := range windowFloats {
+		keys[name] = open
+	}
+	for over, open := range keys {
+		going := func() *harness {
+			h := spaceWindow(t, "a1")
+			bring(h, a9)
+			h.m.focusAsInput("a9")
+			h.m.SelectProject("pc")
+			if open != "" {
+				h.press(open)
+				wantFloat(t, h, "on the way", over)
+			}
+			if !h.m.goingEmpty() {
+				t.Fatalf("not on the way to pc: %+v", h.m.Selection())
+			}
+			h.srv.take()
+			bring(h) // a9 has gone, and the pick is still on its way
+			wantNotPulledTo(t, h.srv.take())
+			return h
+		}
+
+		h := going()
+		moveTo(h, "pc")
+		wantNotPulledTo(t, h.srv.take())
+		if at := h.m.Selection(); at.Project != "pc" || !h.m.nothingOpen() {
+			t.Fatalf("with %s over it the window is at %+v, want pc with nothing open", over, at)
+		}
+
+		// Never answered, or refused, A is on the next session.
+		for _, no := range []func(*Model){(*Model).pickLate, (*Model).projectRefused} {
+			h = going()
+			no(h.m)
+			if !slices.ContainsFunc(h.srv.take(), func(m protocol.Message) bool {
+				return m.Type == protocol.TypeShow && len(m.Shown) > 0 && m.Shown[0].Tab == h.m.focused
+			}) || h.m.projectOf(h.m.focused) != "pa" || h.m.nothingOpen() {
+				t.Fatalf("with %s over it and no answer the window is at %+v", over, h.m.Selection())
+			}
+		}
+	}
+}
+
 // A goes from an empty project to b1, back to it and to b1 again before the
 // server answers, then its three lists come. The last show named b1, so the
 // window is on b1: it doesn't wait to be told of a tab.
