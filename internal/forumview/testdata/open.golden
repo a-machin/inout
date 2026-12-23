@@ -1,0 +1,24 @@
+ Emails now go out in batches, so a big send no longer holds up sign-in.            esc ×
+ status · 1B1 Emails → main · 10:00 · p10
+ names d201, in your decisions
+──────────────────────────────────────────────────────────────────────────────────────────
+ 1B: merged at 1a2b3c.
+ 
+ What changed
+ 
+ • send queues
+ • see d201
+
+
+
+
+
+
+
+
+
+
+
+
+──────────────────────────────────────────────────────────────────────────────────────────
+ ↳ main Launch  Thanks, that's in the build.                                        10:02 

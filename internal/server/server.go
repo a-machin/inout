@@ -598,7 +598,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	// The host is given the settings again on settings-changed; plugin-reload
 	// works out what InOut holds again when it needs to.
 	set := tabs.cfg()
-	theme.Use(set.Theme)
+	s.startTheme(set.Theme)
 	s.host = plugin.NewHost(plugin.Options{
 		Version:  build,
 		Settings: set,
@@ -1336,10 +1336,10 @@ func lastTabIn(p work.Project, list []*Tab) string {
 // projectInfos is projects as a tabs message gives them, with each one's
 // main agent (as mainOf finds it, list being by Order) and how many of its
 // tabs in list have a Claude needing A or lit up purple (flagged A). forum
-// says a project's latest forum post and how many posts it has (nil for no
+// says a project's latest forum post and how many are new to A (nil for no
 // forums); boardCounts says how many cards a project's repo has to do and doing
 // (nil for none). Neither may do I/O.
-func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*protocol.ForumPost, int), boardCounts func(string) (int, int)) []protocol.ProjectInfo {
+func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project) (*protocol.ForumPost, int), boardCounts func(string) (int, int)) []protocol.ProjectInfo {
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
@@ -1371,9 +1371,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(string) (*pro
 		info.RepoStored = p.Repo != ""
 		info.Home = p.Home
 		if forum != nil {
-			var count int
-			info.ForumLatest, count = forum(p.ID)
-			info.ForumNew = max(count-p.ForumSeen, 0)
+			info.ForumLatest, info.ForumNew = forum(p)
 		}
 		if boardCounts != nil {
 			info.BoardTodo, info.BoardDoing = boardCounts(p.ID)
@@ -1557,7 +1555,7 @@ func (s *Server) settingsChanged(from *client) {
 	}
 	s.tabs.setSettings(set)
 	s.tabs.giveEmoji()
-	theme.Use(set.Theme)
+	s.changeTheme(set.Theme)
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {
 		if w != from {

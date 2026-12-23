@@ -154,13 +154,13 @@ func TestApply(t *testing.T) {
 			name: "stop with background work still running",
 			in:   Session{State: Working, Since: then},
 			e:    Event{Name: "Stop", Running: 1},
-			want: Session{State: Working, Since: then},
+			want: Session{State: Working, Since: then, TurnEnded: now},
 		},
 		{
 			name: "stop with background work from needs you",
 			in:   Session{State: NeedsYou, Since: then, NeedsYou: "q?"},
 			e:    Event{Name: "Stop", Running: 2},
-			want: Session{State: Working, Since: now},
+			want: Session{State: Working, Since: now, TurnEnded: now},
 		},
 		{
 			name: "a tool after a mid-turn ask counts working from the turn's start",

@@ -246,7 +246,7 @@ func (m *Model) searchBackTo(project, tab string) {
 		m.searchLeft(b.was.Tab)
 	}
 	if project != b.was.Project {
-		b.projects.key = projectRow(project)
+		b.projects.key = m.rowOf(project)
 	}
 	b.was = Selection{Scope: b.was.Scope, Project: project, Tab: tab}
 	if v := m.viewing(); tab == m.focused && v == project {
@@ -411,9 +411,9 @@ func (m *Model) findHits(q string, posts []findPost) (out [findGroups][]findHit)
 	short := map[string]string{"": topLevelHeading}
 	for _, id := range order {
 		p := m.projects[slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })]
-		short[id] = projectShort(p)
-		if s := bestMatch(q, p.Name, p.Ticket); s >= 0 {
-			add(findHit{Group: findProjects, Project: id, Text: projectTitle(p), score: s})
+		short[id] = m.projectShort(p)
+		if s := bestMatch(q, p.Name, p.Ticket, projectLabel(m.projects, p)); s >= 0 {
+			add(findHit{Group: findProjects, Project: id, Text: m.projectTitle(p), score: s})
 		}
 	}
 	// In column 1's order whichever project the window is in: the window

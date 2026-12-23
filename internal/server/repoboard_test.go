@@ -86,7 +86,7 @@ func TestBoardLanes(t *testing.T) {
 	if want := []string{"home", "one", "ab-616"}; !slices.Equal(laneIDs(got), want) || got.From != "ab-616" || got.Unfinished != 1 || got.Archived != 1 {
 		t.Fatalf("lanes %v, want %v: %+v", laneIDs(got), want, got)
 	}
-	if !got.Lanes[0].Home || got.Lanes[0].Name != "Home" || len(got.Lanes[1].Cards) != 1 {
+	if !got.Lanes[0].Home || got.Lanes[0].Name != "r" || len(got.Lanes[1].Cards) != 1 {
 		t.Fatalf("lanes %+v", got.Lanes)
 	}
 	addTo(t, srv, "ab-616", "newer", board.Todo, 60)

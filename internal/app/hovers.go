@@ -13,11 +13,23 @@ func (b *everythingBlock) HoverAt(m *Model, _, y int) hoverSpot {
 	return rowSpot(0, y, r.W-2)
 }
 
-func (b *projectsBlock) HoverAt(m *Model, _, y int) hoverSpot {
+// HoverAt is the row, or on a repo's heading its arrow or the rest, as they do
+// different things.
+func (b *projectsBlock) HoverAt(m *Model, x, y int) hoverSpot {
 	r, _ := m.blockRect(BlockProjects)
 	rows := m.col1Shown()
-	if b.edit != nil || b.arrowAt(m, rows, y) == 0 && b.rowAt(m, rows, y) < 0 {
+	if b.edit != nil {
 		return hoverSpot{}
+	}
+	if b.arrowAt(m, rows, y) == 0 {
+		i := b.rowAt(m, rows, y)
+		if i < 0 {
+			return hoverSpot{}
+		}
+		if !m.col1Strip() {
+			folds := rows[i].folds(x)
+			return spanSpot(x, y, 0, r.W-2, func(x int) bool { return rows[i].folds(x) == folds })
+		}
 	}
 	return rowSpot(0, y, r.W-2)
 }

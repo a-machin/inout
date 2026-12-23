@@ -335,6 +335,26 @@ func repoOfProject(p work.Project, list []*Tab) string {
 	return repo
 }
 
+// projectLabel is what the window calls project id: a repo's home what its repo
+// is, as column 1 does, and any other its name.
+func (s *Server) projectLabel(id string) string {
+	if s.work == nil {
+		return id
+	}
+	p, ok := s.work.Get(id)
+	if !ok || p.Home == "" || p.Archived {
+		return s.projectName(id)
+	}
+	var others []string
+	list := s.tabs.List()
+	for _, o := range s.work.List() {
+		if !o.Archived {
+			others = append(others, repoOfProject(o, list))
+		}
+	}
+	return repos.Label(p.Home, others)
+}
+
 // repoProjects is the projects of repo that aren't archived: its home first,
 // if it has one, then the others in creation order.
 func (s *Server) repoProjects(repo string) []work.Project {

@@ -596,6 +596,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	if input || base != c.moving {
 		c.stayLocked()
 	}
+	held := c.heldLocked()
 	var left []string
 	for id, v := range c.views {
 		if _, ok := want[id]; !ok {
@@ -644,6 +645,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	c.base = base
 	c.dropping = ""
 	c.covered, c.hidden = covered, hidden
+	let := without(held, append(c.heldLocked(), left...))
 	c.mu.Unlock()
 	if covered {
 		c.srv.moveFocus(c, "")
@@ -664,6 +666,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 		}
 	}
 	c.srv.stoppedShowing(left, baseWas)
+	c.srv.letGo(let)
 	for id, st := range want {
 		if c.srv.tabs.Get(id) != nil {
 			c.srv.tabs.SetLastUser(id, c.name)
@@ -1121,13 +1124,16 @@ func (c *client) goTo(id string) {
 	if v := c.views[id]; v != nil && slices.Contains(c.panes, id) {
 		cols, rows = v.cols, v.rows // it's on screen already, beside that one
 	}
+	held := c.heldLocked()
 	n := c.focusLocked(id, cols, rows)
+	let := without(held, c.heldLocked()) // the window's next show finds no change
 	m := c.ignoredOn(id)
 	c.mu.Unlock()
 	n.redraw()
 	c.srv.focusMoved(c, id)
 	c.follow(id)
 	c.backTo(id, m)
+	c.srv.letGo(let)
 	if _, ok := c.srv.tabs.listedRecord(id); !ok {
 		c.heard(id) // it has ended already; one ending from here on is for vanished
 	}
@@ -1226,6 +1232,26 @@ func (c *client) inViewLocked() []string {
 		return nil
 	}
 	return slices.DeleteFunc(slices.Collect(maps.Keys(c.views)), func(id string) bool { return c.hidden[id] })
+}
+
+// heldLocked is inViewLocked less the panes without the keys: what A is
+// using rather than only seeing. c.mu must be held.
+func (c *client) heldLocked() []string {
+	return slices.DeleteFunc(c.inViewLocked(), func(id string) bool {
+		return id != c.focused && id != c.base && slices.Contains(c.panes, id)
+	})
+}
+
+// hasPane is whether A can see tab id in a pane without the keys.
+func (c *client) hasPane(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.panes, id) && slices.Contains(c.inViewLocked(), id)
+}
+
+// without is ids less those in less, in a slice of its own.
+func without(ids, less []string) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(less, id) })
 }
 
 // projectNow is the project the window is in ("" the top level).

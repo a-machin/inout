@@ -312,16 +312,20 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 }
 
 // paneFrame is the border of a pane without the keys, with its session's title
-// on it, all dimmed.
+// on it, all dimmed. When the session needs A its symbol and title are purple.
 func (m *Model) paneFrame(p layout.Pane) string {
-	title := ""
+	title, colour := "", m.theme.Muted
 	if t, ok := m.tabInfo(p.Tab); ok {
 		title = m.titleOf(t)
+		symbol, _ := stateRight(t, m.now())
+		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
+			title, colour = symbol+" "+title, c
+		}
 	}
 	w := p.W - 2
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
 	text := " " + ansi.Truncate(title, w-2, "…") + " "
-	top := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(text) +
+	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
 		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text)))
 	return m.frameRound(top, w, p.H-2, m.theme.Border)
 }
