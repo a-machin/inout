@@ -514,11 +514,11 @@ func TestClickKeepsWhatsTypedUntilTheSecond(t *testing.T) {
 		project bool
 		outside bool
 	}{
-		{"a description, on another row", "About", true, false},
-		{"a description, outside", "About", true, true},
+		{"a description, on another row", "What it's for", true, false},
+		{"a description, outside", "What it's for", true, true},
 		{"a name, on another row", "Name", true, false},
-		{"a main setting, outside", "Shell", false, true},
-		{"a main setting, on another row", "Shell", false, false},
+		{"a main setting, outside", "Program for a shell tab", false, true},
+		{"a main setting, on another row", "Program for a shell tab", false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var h *harness
@@ -567,7 +567,7 @@ func TestClickKeepsWhatsTypedUntilTheSecond(t *testing.T) {
 
 func TestClickLeavesAnUntouchedBoxAtOnce(t *testing.T) {
 	h := projectPage(t)
-	goToRow(t, h, "About")
+	goToRow(t, h, "What it's for")
 	h.press("enter")
 	_, bx, by := h.m.settingsBox()
 	h.clicked(bx-1, by+1)
