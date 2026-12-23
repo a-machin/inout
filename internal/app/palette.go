@@ -447,12 +447,8 @@ func (m *Model) paletteSessions(q string) []palItem {
 			if s < 0 {
 				continue
 			}
-			name := tabTitle(t)
-			if t.Key != "" && !strings.Contains(name, t.Key) {
-				name += " " + t.Key
-			}
 			mark, style := m.stateMark(t, now)
-			it := palItem{kind: palSession, project: project, tabID: t.ID, label: name + " · " + pname, right: mark, score: s}
+			it := palItem{kind: palSession, project: project, tabID: t.ID, label: titleAndKey(t) + " · " + pname, right: mark, score: s}
 			if mark != "" {
 				it.mark = &style
 			}
@@ -461,6 +457,16 @@ func (m *Model) paletteSessions(q string) []palItem {
 	}
 	sortByScore(items)
 	return items
+}
+
+// titleAndKey is a session's title with its key after it, unless the title has
+// it already.
+func titleAndKey(t protocol.TabInfo) string {
+	name := tabTitle(t)
+	if t.Key != "" && !strings.Contains(name, t.Key) {
+		name += " " + t.Key
+	}
+	return name
 }
 
 // paletteRecentRows splits sessions into the last visited, newest first, and
