@@ -415,7 +415,8 @@ func TestRefreshRunsNow(t *testing.T) {
 	os.WriteFile(filepath.Join(kept, "sess-1.jsonl"), b, 0o644)
 	h := startHostWith(t, settings,
 		fakeTab{ID: "t1", Name: "one", Cwd: project, Project: project, Session: "sess-1"},
-		fakeTab{ID: "t2", Name: "no claude", Cwd: project, Project: project})
+		fakeTab{ID: "t2", Name: "no claude", Cwd: project, Project: project},
+		fakeTab{ID: "t3", Name: "Codex", Kind: "agent", Cwd: project, Project: project})
 	h.wait("the picker's rows", "list/set", nil)
 
 	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t1", "window": "w1"})
@@ -440,6 +441,11 @@ func TestRefreshRunsNow(t *testing.T) {
 	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t2", "window": "w1"})
 	h.wait("the strip to say why", "strip/say", func(p map[string]any) bool {
 		return p["tab"] == "t2" && p["text"] == "No Claude session to read here yet"
+	})
+	// One on another agent never will have.
+	h.notify("command/run", map[string]any{"command": "notes.refresh", "tab": "t3", "window": "w1"})
+	h.wait("the strip to say why", "strip/say", func(p map[string]any) bool {
+		return p["tab"] == "t3" && p["text"] == "Only Claude sessions have a record"
 	})
 	if h.count("tab/decorate", func(p map[string]any) bool { return p["tab"] == "t2" && p["slot"] == "strip" }) != 0 {
 		t.Fatal("a tab without a Claude showed the refreshing line")

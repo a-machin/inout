@@ -106,6 +106,7 @@ var actionWords = map[Action]words{
 	Overview:      {"Shows every session as a card, full screen.", "all sessions cards dashboard"},
 	CatchUp:       {"Shows what waits for you, what has finished and what is in progress, full screen.", "recap summary away"},
 	GoToNeedsYou:  {"Goes to a session that is waiting for you.", "waiting blocked purple question"},
+	CarryOn:       {"Starts the sessions again that stopped when Claude's sign-in failed.", "login resume restart"},
 	Return:        {"Goes back to where you were before you went to what needed you.", "back previous"},
 	Palette:       {"Opens the search for every command, session and project.", "search find run command menu"},
 	NextPlace:     {"Goes to the next row in column 1, such as the next project.", "step project down"},

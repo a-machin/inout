@@ -391,8 +391,8 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.Kind == "claude" && m.Agent == "" {
-			if err := c.srv.tabs.claudeKey(); err != nil {
-				c.fail(m.ID, err.Error())
+			if err := c.srv.tabs.plainClaude(); err != nil {
+				c.fail(m.ID, err.Error()+". The prefix then C has others.")
 				return true
 			}
 		}
@@ -612,6 +612,8 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.reload(m.Tab)
 	case protocol.TypeReloadAll:
 		go c.reloadAll()
+	case protocol.TypeCarryOn:
+		go c.carryOnSignedOut()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:

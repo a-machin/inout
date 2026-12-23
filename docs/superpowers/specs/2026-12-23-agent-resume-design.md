@@ -40,7 +40,7 @@ The resume counts as failed when the program ends without InOut or the person ha
 
 One ended by a signal doesn't count: that's a Mac shutting down, or someone stopping it. Its tab closes as any does, and the tab history has its conversation.
 
-The tab then stays where it is and becomes a shell in the same folder. The shell says what ran, and the window says "<tab> is a shell: Codex couldn't carry on". From then on it's an ordinary shell: nothing tries the resume again, at a restart or a reload. That's what stops a loop.
+The tab then stays where it is and becomes a shell in the same folder. The shell says what ran, and the window says "Codex didn't resume in <tab>". From then on it's an ordinary shell: nothing tries the resume again, at a restart or a reload. That's what stops a loop.
 
 Any later end closes the tab, as it does now.
 

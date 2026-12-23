@@ -37,14 +37,14 @@ func TestAnotherAgentsSessionBlock(t *testing.T) {
 	if got := block(); !strings.Contains(got, "● needs you") || !strings.Contains(got, "Run the tests?") {
 		t.Errorf("the block says\n%s", got)
 	}
-	if got := closeBody(f); got != "It's waiting for you (2m). Its program stops." {
+	if got := closeBody(f); got != "It's waiting for you (2m). Its program stops. "+agentCarriesOn {
 		t.Errorf("closing it says %q", got)
 	}
 	f.Tab.State, f.Tab.NeedsYou = "", ""
 	if got := block(); strings.Contains(got, "needs you") || strings.Contains(got, "not running") {
 		t.Errorf("with nothing said the block says\n%s", got)
 	}
-	if got := closeBody(f); got != "Its program stops." {
+	if got := closeBody(f); got != "Its program stops. "+agentCarriesOn {
 		t.Errorf("closing it says %q", got)
 	}
 }
@@ -61,5 +61,18 @@ func TestAnotherAgentsToast(t *testing.T) {
 	change(h, tabs, "b", func(tab *protocol.TabInfo) { tab.State = "done" })
 	if _, _, rows := toastRows(t, h); !strings.HasPrefix(rows[1], "Codex has finished") {
 		t.Errorf("the toast says %q", rows)
+	}
+}
+
+// What the server says when an agent can't carry on (its sayNotResumed) shows
+// whole, however wide the window: a toast is never wider than this.
+func TestANoticeOfAFailedResumeFits(t *testing.T) {
+	for _, text := range []string{"Codex didn't resume in Basket total wrong", "Codex didn't resume: its tab is a shell"} {
+		h, _ := toastHarness(t)
+		h.resize(200, 50)
+		toastWith(h, protocol.Message{Name: "InOut", Text: text})
+		if _, _, rows := toastRows(t, h); strings.TrimSpace(rows[1]) != text {
+			t.Errorf("it shows %q", rows)
+		}
 	}
 }

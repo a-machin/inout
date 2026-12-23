@@ -58,6 +58,10 @@ func (m *Model) openActivity(a keys.Action) tea.Cmd {
 // openTimeline shows what has happened in session tab id.
 func (m *Model) openTimeline(id string) tea.Cmd {
 	t, _ := m.tabInfo(id)
+	if otherAgent(t) {
+		m.notice = "No timeline: " + unread(t)
+		return nil
+	}
 	f := &activityFloat{action: keys.Timeline, target: t.ClaudeSession, title: "Timeline · " + cleanWhole(sessionName(m.projects, t))}
 	return tea.Batch(m.OpenFloatOver(f), f.load(m))
 }

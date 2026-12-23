@@ -2126,7 +2126,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		if launched {
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
-			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
+			r.Agent, r.ClaudeArgs, r.MovesItself = rec.Agent, rec.ClaudeArgs, rec.MovesItself
 			if r.Kind != agentKind {
 				r.AgentSession = "" // else it may have given another since it started
 			}

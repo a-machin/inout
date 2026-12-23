@@ -75,21 +75,17 @@ func (m *Model) spinTick() tea.Cmd {
 	return tea.Tick(spinFrame, func(time.Time) tea.Msg { return spinTickMsg{} })
 }
 
-// changeSetting writes value under key in settings.json and takes it, or,
-// with no file to write, applies s, which has it already.
-func (m *Model) changeSetting(key string, value any, s settings.Settings) tea.Cmd {
+// toggle changes the setting key to value, from a key that isn't the settings
+// page's. With no file to write, s, which has it already, is applied.
+func (m *Model) toggle(key string, value any, s settings.Settings) tea.Cmd {
 	if m.settingsFile == "" {
 		m.applySettings(s)
 		return m.motionRead()
 	}
-	if err := settings.Set(m.settingsFile, key, value); err != nil {
-		m.notice = "Couldn't save settings.json: " + err.Error()
-		return nil
+	if err := m.changeSetting(key, value); err != nil {
+		m.sayNotSaved(err)
 	}
-	if m.reloadSettings(true) != nil {
-		return nil
-	}
-	return m.motionRead()
+	return nil
 }
 
 // cycle is the one of choices after now, the first after the last.
@@ -103,7 +99,7 @@ func (m *Model) toggleMotion() tea.Cmd {
 	if m.motionOn() {
 		s.Motion = "off"
 	}
-	return m.changeSetting("motion", s.Motion, s)
+	return m.toggle("motion", s.Motion, s)
 }
 
 // toggleTheme goes to the other side of a pair in every window, until the
@@ -115,7 +111,16 @@ func (m *Model) toggleTheme() tea.Cmd {
 		m.saySettingsProblems()
 		m.turns++
 		m.turning = strconv.Itoa(m.turns)
-		m.send(protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light})
+		side := protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light}
+		if !m.worker.busy() {
+			m.send(side)
+			return nil
+		}
+		// The server may be about to be told of the pair, and that's first.
+		m.later(fileWork{apart: true, then: func(m *Model, _ error) tea.Cmd {
+			m.send(side)
+			return nil
+		}})
 		return nil
 	}
 	s := m.set
@@ -124,11 +129,11 @@ func (m *Model) toggleTheme() tea.Cmd {
 		m.notice = "Theme: " + err.Error()
 		return nil
 	}
-	return m.changeSetting("theme", s.Theme, s)
+	return m.toggle("theme", s.Theme, s)
 }
 
 func (m *Model) changeLayout() tea.Cmd {
 	s := m.set
 	s.Layout = cycle(s.Layout, "full", "compact")
-	return m.changeSetting("layout", s.Layout, s)
+	return m.toggle("layout", s.Layout, s)
 }

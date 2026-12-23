@@ -164,7 +164,7 @@ var folders = []folder{
 	{
 		name: "themes", one: "theme", ext: ".json", mode: 0o644,
 		check: func(dir, id string, data []byte) error {
-			_, err := theme.Preview(dir, id, data)
+			_, err := theme.Preview(theme.Files(dir), id, data)
 			return err
 		},
 		ours: func(string, []byte) bool { return false }, // InOut's aren't in the folder

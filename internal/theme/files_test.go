@@ -12,7 +12,7 @@ import (
 
 func preview(t *testing.T, text string) Resolved {
 	t.Helper()
-	r, err := Preview("", "mine", []byte(text))
+	r, err := Preview(Files(""), "mine", []byte(text))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestMistakesInATheme(t *testing.T) {
 		{"seven symbols", "{\"extends\":\"nord\",\n\"overrides\":{\"symbols\":[\"#fff\"]}}", 2, "8 colours"},
 		{"nothing", "{}", 0, "colours.background"},
 	} {
-		_, err := Preview("", "mine", []byte(c.text))
+		_, err := Preview(Files(""), "mine", []byte(c.text))
 		var p *configfile.Problem
 		if !errors.As(err, &p) || p.Line != c.line || !strings.Contains(p.Text, c.says) {
 			t.Errorf("%s: %v", c.name, err)
