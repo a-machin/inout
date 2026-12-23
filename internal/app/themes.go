@@ -431,7 +431,12 @@ func (m *Model) themeForSide() tea.Cmd {
 	}
 	c := m.set.Theme
 	if !c.Pair() {
-		c = settings.ThemeChoice{Light: m.lastTheme(true), Dark: m.lastTheme(false)}
+		other, err := m.lastTheme(!theme.IsLight(r.Theme))
+		if err != nil {
+			p.said = sentence(err.Error()) + " It was to be the other one, so put it right first."
+			return nil
+		}
+		c = settings.ThemeChoice{Light: other, Dark: other} // one of them is r's, below
 	}
 	when, other := "dark", "light"
 	if theme.IsLight(r.Theme) {
