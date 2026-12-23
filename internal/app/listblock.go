@@ -34,9 +34,9 @@ type listBlock struct {
 	// wheeled is whether the wheel scrolled the list since the cursor last
 	// moved: it stays where the wheel left it until the cursor moves.
 	wheeled bool
-	// pressed is the session whose row the mouse is held down on, "" for
-	// none: moving it drags the session.
-	pressed string
+	// held is the press the mouse is on that waits for its release, on a row
+	// here or a pane's title (panedrop.go), nil for none.
+	held *heldPress
 	// editing is the session being renamed in its row, "" for none, and
 	// edit the box its new title is typed in.
 	editing string
@@ -600,21 +600,30 @@ func (b *listBlock) fold(m *Model, group string) {
 	b.folded[k] = !b.folded[k]
 }
 
-// Mouse is a press on a row, which does what enter does there, and a
-// session dragged from its row, for column 1 to take. A press in the
-// row being renamed leaves it as it is, and one anywhere else ends that.
+// dragAt is the tab of the row at x, y, "" for one that can't be dragged: any
+// with an open tab can go in a pane, and a session to another project too. The
+// mark of a decision is a button, a row being renamed takes its own clicks,
+// and a float's shell stays in its float.
+func (b *listBlock) dragAt(m *Model, x, y int) (tab string, session bool) {
+	rows, i := b.rows(m), b.top+y
+	if y < 0 || i >= len(rows) {
+		return "", false
+	}
+	r := rows[i]
+	session = r.Kind == lrSession
+	if !r.Selectable || r.Float || !m.isTab(r.Tab) || b.edit != nil && r.Tab == b.editing || session && b.decisionAt(m, r, len(rows), x) {
+		return "", false
+	}
+	return r.Tab, session
+}
+
+// Mouse is a press on a row, which does what enter does there. On a row that
+// can be dragged it comes once the button is up again (holdPress). A press in
+// the row being renamed leaves it as it is, and one anywhere else ends that.
 func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
-	switch e.Kind {
-	case MouseMotion:
-		if b.pressed != "" {
-			m.StartDrag(Drag{From: BlockList, Tab: b.pressed})
-		}
-		return nil
-	case MouseRelease:
-		b.pressed = ""
+	if e.Kind != MousePress {
 		return nil
 	}
-	b.pressed = ""
 	rows := b.rows(m)
 	i := b.top + e.Y
 	if b.renaming(m) {
@@ -626,14 +635,9 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Button != tea.MouseLeft || e.Y < 0 || i >= len(rows) || !rows[i].Selectable {
 		return nil
 	}
-	if rows[i].Kind == lrSession {
-		if b.decisionAt(m, rows[i], len(rows), e.X) {
-			b.put(rows, i)
-			return m.goToDecision(rows[i].Tab)
-		}
-		if !rows[i].Float { // nothing to drag to another project
-			b.pressed = rows[i].Tab
-		}
+	if rows[i].Kind == lrSession && b.decisionAt(m, rows[i], len(rows), e.X) {
+		b.put(rows, i)
+		return m.goToDecision(rows[i].Tab)
 	}
 	if b.newAt(m, rows[i], len(rows), e.X) {
 		m.askNewTab(protocol.Message{Kind: "shell"})

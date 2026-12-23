@@ -536,7 +536,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.hover.on = false
 		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
-		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
 		if m.mode == modeThemes {
@@ -563,6 +563,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
+			if _, up := msg.(tea.MouseReleaseMsg); up {
+				m.endDrag()
+			}
 			return nil
 		}
 		return m.mouse(msg.(tea.MouseMsg))
