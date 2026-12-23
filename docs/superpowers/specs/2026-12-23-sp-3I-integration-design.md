@@ -6,7 +6,9 @@ This document outlines how the parts of split panes were tried together on one b
 
 A throwaway InOut in tmux with its own HOME, state and config folders, made-up projects from `scripts/seed-demo`, a stand-in for Claude and the decisions plugin. Keys and the mouse were sent as the bytes a terminal sends. The heavy stand-in prints 3,000 lines again each time it's resized.
 
-For "nothing changes without a split", the same 33 steps ran on this build and on the one from before panes (a35a7c70), and the screens were compared cell by cell.
+Once before quicker drawing came in (3025b39f), and all of it again after (f54c70ab).
+
+For "nothing changes without a split", the same 33 steps ran on two builds and the screens were compared row by row, colours included, less clocks and spinners: 3025b39f against the one from before panes (a35a7c70), then f54c70ab against the batch it was merged with (205fb7d5).
 
 ## Which gaps to fix here
 
@@ -39,3 +41,20 @@ Picked the second.
 - **One of it:** yes. A tab in a pane is the same tab as in the list.
 - **Taking Ash's keys:** nothing an agent or plugin does moves them between panes. A `goto_tab` does, as it does today with no split.
 - **In a pane:** at the least size, without the keys and over the decisions box, all tried.
+
+## The ten cases, on f54c70ab
+
+| Case | What was seen |
+|---|---|
+| 1. Type to the main agent while its builder prints | Every key went to the main agent, none to the builder |
+| 2. Split by key and by drag | Side by side, stacked, three and four panes. The lit area was where the tab landed |
+| 3. Arranging with a key held | 49 presses resized two heavy stand-ins, which settled within the second. Panes stopped at 42 by 8. No key reached a program |
+| 4. A forum post to a builder in view | In at once with the keys elsewhere. Held with the keys in it, and in once they left. Held with half a line typed, and delivered with the next prompt |
+| 5. Reading back while the other prints | The lines stayed put while typing in the other pane, moving the keys, moving an edge of other panes and dropping a tab in. Resizing the pane itself returned it to live |
+| 6. The decisions box | Closed and open under three stacked panes, which kept their 8 rows |
+| 7. Windows and restarts | The split came back in a new window, after a restart and after the server was killed. Old windows from a35a7c70 and 205fb7d5 went on working on the new server, and the split was kept |
+| 8. Two windows | A resize showed in both. Filling the panel stayed in its own window |
+| 9. Too narrow, then wide | "3 panes hidden" at 140 and at 80 columns, and the same split again at 200 |
+| 10. No split | From panes, only a tab opening as the button comes up, and the new keys in the menus |
+
+InOut now types a post only into a Claude whose screen shows its empty prompt box, so a stand-in has to draw one.
