@@ -72,7 +72,7 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 	a, b := newConfigRun(t), newConfigRun(t)
 	a.write(filepath.Join(a.computer.ConfigDir, "settings.json"), `{"vim": false, "edit": ["code", "--wait"]}`)
 	a.write(filepath.Join(a.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Says what is weak.\n---\nBe blunt.\n")
-	if code, out := a.run(nil, "save"); code != 0 || !strings.Contains(out, "Saved this setup to ~/inout-setup.json: 2 settings, no themes and 1 role.") {
+	if code, out := a.run(nil, "save"); code != 0 || !strings.Contains(out, "Saved this setup to ~/inout-setup.json: 2 settings, no themes, no agents and 1") {
 		t.Fatalf("%d %s", code, out)
 	}
 	file := filepath.Join(a.computer.Home, setupName)
@@ -164,5 +164,24 @@ func TestSetupSaysHowToBringASetup(t *testing.T) {
 		if strings.Contains(out.String(), "inout config load") != fresh {
 			t.Errorf("fresh %v: %s", fresh, out.String())
 		}
+	}
+}
+
+func TestProgramHereFindsClaudeOffPath(t *testing.T) {
+	noSystemClaude(t)
+	home := t.TempDir()
+	getenv := envOf(map[string]string{"PATH": t.TempDir()})
+	if programHere(getenv, home, "claude") {
+		t.Error("there is none")
+	}
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !programHere(getenv, home, "claude") {
+		t.Error("one off PATH wasn't found")
 	}
 }
