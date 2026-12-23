@@ -13,11 +13,12 @@ import (
 // next has nothing to leave, and is, though what was typed is still there.
 func TestEscThatLeavesTheBoxIsntSent(t *testing.T) {
 	for name, keys := range map[string][]string{
-		"an empty box": {"enter"}, "a post begun": {"hello"}, "another kind": {"enter", "tab"},
+		"an empty box": nil, "a post begun": {"hello"}, "another kind": {"tab"},
 		"just posted, the box still up": {"hello", "enter"},
 	} {
 		srv := &fakeServer{posts: slices.Clone(samplePosts)}
 		m := view(t, srv, 60, 8)
+		click(m, 5, 7) // on the last line, which starts a post
 		press(m, keys...)
 		if !m.writing {
 			t.Fatalf("%s: not writing", name)
@@ -33,7 +34,7 @@ func TestEscThatLeavesTheBoxIsntSent(t *testing.T) {
 
 func TestEscWithNothingToLeaveIsSent(t *testing.T) {
 	for name, keys := range map[string][]string{
-		"the posts": nil, "a post further up": {"up", "up"}, "another kind picked": {"tab"},
+		"the posts": nil, "a post further down": {"down", "down"}, "another kind picked": {"tab"},
 	} {
 		srv := &fakeServer{posts: slices.Clone(samplePosts)}
 		m := view(t, srv, 60, 8)
@@ -87,7 +88,7 @@ func TestDraftShowsAfterEsc(t *testing.T) {
 		if on == "typing" {
 			press(m, "s")
 		} else {
-			m.Update(tea.MouseClickMsg{X: 3, Y: 11, Button: tea.MouseLeft})
+			click(m, 3, 11)
 			press(m, "s")
 		}
 		if got := last(m); !strings.Contains(got, "half a posts") || strings.Contains(got, "draft") {
@@ -126,7 +127,7 @@ func TestFailedPostIsKeptWithWhatCameAfter(t *testing.T) {
 	press(m, "first post")
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}) // the answer comes below
 	press(m, "next")
-	m.Update(postedMsg{kind: "note", text: "first post", err: errors.New("timeout")})
+	m.Update(postedMsg{draft: draft{kind: "note", text: "first post"}, err: errors.New("timeout")})
 	if got := m.box.Value(); got != "first post\nnext" {
 		t.Fatalf("the box has %q", got)
 	}
