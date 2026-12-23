@@ -206,7 +206,7 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 		})
 	}
 	t.Log("drawings from kept columns with each, and what the keys did:", seen)
-	for _, what := range []string{"a key in a column", "a move between panes", "a split", "a side view", "the light theme", "a repo's own project"} {
+	for _, what := range []string{"a key in a column", "a move between panes", "a split", "a side view", "the light theme", "a repo's own project", "arranging", "a pane filling the panel", "a pane scrolled back"} {
 		if !testing.Short() && ran == runs && seen[what] < 50 {
 			t.Errorf("%s came up %d times: too few to show anything", what, seen[what])
 		}
@@ -278,6 +278,12 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 	list := func() tea.Msg {
 		return server(protocol.Message{Type: protocol.TypeTabs, Tabs: slices.Clone(tabs), Projects: slices.Clone(projects), Project: kept.project})
 	}
+	// Every tab has lines to scroll back to.
+	row := func(tab string, y int, text string) protocol.Message {
+		m := rowOf(tab, y, text)
+		m.History = 200
+		return m
+	}
 	pick := func() string { return "t" + strconv.Itoa(r.Intn(30)) }
 	rev := int64(0)
 	next := func() tea.Msg {
@@ -287,7 +293,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 		if len(soon) > 0 {
 			switch r.Intn(5) { // a session prints and marks turn all the while
 			case 0, 1:
-				return server(rowOf(kept.focused, r.Intn(3), randomRow(r)))
+				return server(row(kept.focused, r.Intn(3), randomRow(r)))
 			case 2:
 				return spinTickMsg{}
 			}
@@ -295,15 +301,15 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			soon = soon[1:]
 			return msg
 		}
-		n := r.Intn(53)
-		if _, split := kept.shownSplit(); split && r.Intn(12) == 0 {
-			n = 49 // from pane to pane
+		n := r.Intn(55)
+		if _, split := kept.shownSplit(); split && r.Intn(6) == 0 {
+			n = []int{49, 49, 49, 51, 52}[r.Intn(5)] // from pane to pane, arranging them, or scrolling them back
 		}
 		switch {
 		case n < 12:
-			return server(rowOf(kept.focused, r.Intn(3), randomRow(r)))
+			return server(row(kept.focused, r.Intn(3), randomRow(r)))
 		case n < 15:
-			return server(rowOf(pick(), r.Intn(3), randomRow(r)))
+			return server(row(pick(), r.Intn(3), randomRow(r)))
 		case n < 19:
 			return spinTickMsg{}
 		case n < 26:
@@ -321,7 +327,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			return workingTickMsg{}
 		case n < 31:
 			on := pick()
-			m := rowOf(on, 0, "here now")
+			m := row(on, 0, "here now")
 			m.Focused = on
 			return server(m)
 		case n < 32:
@@ -417,6 +423,29 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 				p.Archived = !p.Archived
 			}
 			return list()
+		case n < 52:
+			// Arranging a split, and not always done with it.
+			soon = append(soon, key("esc"), key("ctrl+b"), key("Z"))
+			for range 2 + r.Intn(8) {
+				soon = append(soon, key([]string{"h", "j", "k", "l", "H", "J", "K", "L", "z", "z", "x", "ctrl+shift+h", "ctrl+shift+l", "ctrl+shift+j"}[r.Intn(14)]))
+			}
+			if r.Intn(3) > 0 {
+				soon = append(soon, key("esc"))
+			}
+			return key("esc")
+		case n < 53:
+			// The panes scrolled back, each some way, as their programs print.
+			soon = append(soon, key("esc"))
+			for range 6 {
+				panes := kept.panes()
+				if len(panes) == 0 {
+					break
+				}
+				p := panes[r.Intn(len(panes))]
+				soon = append(soon, tea.MouseWheelMsg{X: p.X + p.W/2, Y: p.Y + p.H/2, Button: []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelUp, tea.MouseWheelDown}[r.Intn(3)]},
+					server(row(p.Tab, r.Intn(3), randomRow(r))))
+			}
+			return key("esc")
 		}
 		return key(direct[r.Intn(len(direct))])
 	}
@@ -459,6 +488,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			for what, on := range map[string]bool{
 				"a split": split, "a side view": kept.mainSplit().Side.W > 0, "the light theme": theme.IsLight(kept.theme),
 				"a repo's own project": slices.ContainsFunc(kept.projects, func(p protocol.ProjectInfo) bool { return isHome(p) && !p.Archived }),
+				"arranging":            kept.mode == modeArrange, "a pane filling the panel": kept.hiddenPanes() != "", "a pane scrolled back": len(kept.parked) > 0,
 			} {
 				if on {
 					seen[what]++

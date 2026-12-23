@@ -660,6 +660,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
 	tabs.onArchived(s.projectArchived)
+	tabs.holdInput = s.holdInput
 	tabs.onProjectClosed(s.projectClosed)
 	tabs.onRestoreNews(s.toastWhenSeen)
 	tabs.onEnded(func(id string) {
@@ -1031,6 +1032,10 @@ func (s *Server) handle(e Event) {
 		for _, c := range s.clientsNow() {
 			c.redraw(e.Tab)
 		}
+		return
+	}
+	if e.Kind == EventInputLost {
+		s.typedLost(e.Tab)
 		return
 	}
 	if e.Kind == EventClosing {
@@ -1619,6 +1624,48 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 	default:
 		log.Printf("server: tab %s isn't taking input, so %s was dropped", id, what)
 		return false
+	}
+}
+
+// holdInput has tab id's input wait in its queue until the func it returns is
+// called. It returns once what came before has been sent, or can't be yet.
+func (s *Server) holdInput(id string) func() {
+	held, let := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(let) })
+	if !s.input(id, "a reload's wait", func(in *tabInput) {
+		close(held)
+		select {
+		case <-let:
+		case <-in.stop:
+		case <-s.done:
+		}
+	}) {
+		return release
+	}
+	select {
+	case <-held:
+	case <-s.done:
+	case <-time.After(time.Second):
+	}
+	return release
+}
+
+// typedLost tells Ash, in every window's bottom bar, that something typed in tab
+// id was dropped, by them or for a session (a post, say).
+func (s *Server) typedLost(id string) {
+	tab := s.tabs.Get(id)
+	if tab == nil {
+		return
+	}
+	select {
+	case <-s.done:
+		return
+	default:
+	}
+	msg := protocol.Message{Type: protocol.TypeInfo, Tab: id,
+		Text: claude.OneLine(tab.Record.Name) + " isn't taking input, so the last thing sent to it was lost."}
+	for _, w := range s.windows() {
+		w.send(msg)
 	}
 }
 

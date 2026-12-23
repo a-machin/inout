@@ -96,14 +96,27 @@ func (m *Model) gutterRows(tabH int) string {
 	return m.gutterLines(cursor, m.floor(), m.viewTop(), m.gutter, tabH, m.promptsOf(m.termID()))
 }
 
-// liveGutterRows draws a gutter width wide for a terminal not in copy mode
-// or scrolled back: the tab under the float, with lineNumbers "always".
+// paneGutter is the gutter's width in a pane without the keys, w by h: as it
+// would be with them.
+func (m *Model) paneGutter(tab string, w, h int) int {
+	if m.set.LineNumbers == "copy" && m.parked[tab] != nil {
+		return m.gutterFor(w, h)
+	}
+	return m.shrinkFor(w, h)
+}
+
+// liveGutterRows draws a gutter width wide for a terminal without the keys: a
+// pane, or the tab under the float.
 func (m *Model) liveGutterRows(id string, width, rows int) string {
 	s := m.screens[id]
 	if s == nil {
 		return ""
 	}
-	return m.gutterLines(s.top()+s.cursor.Y, s.dropped, s.top(), width, rows, m.promptsOf(id))
+	top := s.top()
+	if sb := m.parked[id]; sb != nil {
+		top = sb.top
+	}
+	return m.gutterLines(s.top()+s.cursor.Y, s.dropped, top, width, rows, m.promptsOf(id))
 }
 
 // gutterLines is rows gutter rows width wide, the first for line top. A

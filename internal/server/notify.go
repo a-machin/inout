@@ -151,6 +151,19 @@ func (t *toldTabs) just(id string, now time.Time) bool {
 	return was != nil && now.Sub(was.at) < oneWait
 }
 
+// owed reports whether by's call on tab id was left out for one that has
+// ended since, so A hasn't been told of it.
+func (t *toldTabs) owed(id, by string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	was := t.at[id]
+	if was == nil || !was.at.IsZero() {
+		return false
+	}
+	_, out := was.left[by]
+	return out
+}
+
 // goesOn has tab id's next news told whatever was said before.
 func (t *toldTabs) goesOn(id string) {
 	t.mu.Lock()
@@ -227,10 +240,11 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 const agentFlag = "agent"
 
 // waitsNews tells A that tab id, which no window is on, is waiting on A, as
-// by called for A on it with why. Just after another such call it's left out.
+// by called for A on it with why, unless A can see it in another pane. Just
+// after another such call it's left out.
 func (s *Server) waitsNews(id, by, why string) {
 	tab, set := s.tabs.Get(id), s.tabs.cfg()
-	if tab == nil {
+	if tab == nil || s.paneSeen(id) {
 		return
 	}
 	r := tab.Record

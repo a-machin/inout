@@ -521,7 +521,7 @@ func (m *Model) lateTick() tea.Cmd {
 // aboutOpenTab reports whether action a is about the session that's open.
 func aboutOpenTab(a keys.Action) bool {
 	switch a {
-	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.ClearAgentNotes, keys.Pins, keys.SplitPane:
+	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.ClearAgentNotes, keys.Pins, keys.SplitPane, keys.ArrangePanes:
 		return true
 	}
 	return false
