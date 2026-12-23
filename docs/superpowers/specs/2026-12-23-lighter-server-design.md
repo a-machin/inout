@@ -1,0 +1,17 @@
+# A lighter server
+
+The server sends each window the list of tabs whenever one changes. With 100 tabs and five working that was 462 KB about five times a second.
+
+## The tab list
+
+1. `TabInfo.Command` is cut to 200 characters in what windows are sent. It names where copied text came from, which needs no more. A Claude started with a role has the role's instructions on its command line, 4 to 29 KB of them. The server keeps the whole line.
+2. A window whose hello says `takesTabChanges` is sent only the tabs that differ from the last list written to it. That list has `changes: true`. It leaves out `projects` and `topbar` when they are as they were. `project` and `asked` are always there.
+3. A list is sent whole when a tab opened, closed or moved, when `projects` or `topbar` became empty, first on a connection, and after one that couldn't be written.
+
+The comparison is made as the list is written, against what was last written, so lists that replaced each other in the queue are joined up. The window's connection (`internal/client`) puts the whole list back together, so nothing in `internal/app` changes. An older window says nothing in its hello and gets whole lists. An older server ignores the field.
+
+A list with no changes is still sent: a window may be waiting for one after asking for something.
+
+## Finding a tab's repo
+
+Git finds a tab's repo with a 2 s limit. One that ran out was asked again every 2 s, by every tab in the folder. Now tabs in one folder share one lookup, and a folder git couldn't answer for waits 4 s, then twice as long each time up to 2 minutes. At most four lookups run at once.
