@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -276,8 +277,11 @@ func TestDecisionsEndToEnd(t *testing.T) {
 		t.Skip("set DECISIONS_PLUGIN_DIR to the decisions plugin's source")
 	}
 	if strings.HasPrefix(src, "~/") {
-		home, _ := os.UserHomeDir()
-		src = filepath.Join(home, src[2:])
+		u, err := user.Current() // HOME is the run's own
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = filepath.Join(u.HomeDir, src[2:])
 	}
 	keepGoSettings(t)
 	dir := setup(t)
