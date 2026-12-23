@@ -6,42 +6,48 @@
       "type": "string"
     },
     "agent": {
-      "description": "The agent a new session runs, such as codex, unless its role or project says. Main agents always run Claude.",
+      "description": "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. New Claude tab always starts Claude, and so does a project's main agent, the session that starts and follows its others.",
+      "title": "Agent for new sessions",
       "type": "string"
     },
     "archiveAfterHours": {
       "default": 24,
-      "description": "How long a project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do.",
+      "description": "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. The project InOut makes for each code repo never moves. 0 is \"never\".",
       "maximum": 720,
       "minimum": 0,
+      "title": "Archive projects",
       "type": "integer"
     },
     "autoUpdate": {
       "default": true,
-      "description": "Whether InOut looks for a new release every 6 hours and installs it. `inout update` works either way.",
+      "description": "InOut looks for a new version every 6 hours, and changes to it when you haven't touched it for a minute. Your tabs keep running. Close and reopen InOut when it says so, to see what's new. Off, it doesn't look: inout update in a terminal does it. A copy you built yourself never updates by itself.",
+      "title": "Install updates automatically",
       "type": "boolean"
     },
     "clock": {
       "default": "24h",
-      "description": "How times are written, 15:04 or 3:04pm. Notes and times you type stay on the 24-hour clock.",
+      "description": "How InOut writes times. Your notes, and times you type in settings, always use the 24-hour clock. On the settings page, 24h is \"24-hour (15:04)\", 12h is \"12-hour (3:04pm)\".",
       "enum": [
         "24h",
         "12h"
       ],
+      "title": "Time format",
       "type": "string"
     },
     "column1Width": {
       "default": 32,
-      "description": "The widest the projects column gets, 27 to 60. The session keeps 80, so a narrow window shows less.",
+      "description": "Raise it if project names are cut off. The open session keeps at least 80 characters, so in a smaller window you may get less than this. It doesn't change the narrow strip, which a window under 140 wide has whatever you choose.",
       "maximum": 60,
       "minimum": 27,
+      "title": "Width of the projects column",
       "type": "integer"
     },
     "column2Width": {
       "default": 37,
-      "description": "The widest the sessions column gets, 28 to 80. The session keeps 80, so a narrow window shows less.",
+      "description": "The list of a project's sessions and other tabs. Raise it if names are cut off. The open session keeps at least 80 characters, so in a smaller window you may get less than this.",
       "maximum": 80,
       "minimum": 28,
+      "title": "Width of the sessions column",
       "type": "integer"
     },
     "contextWindows": {
@@ -50,23 +56,26 @@
         "type": "integer"
       },
       "default": {},
-      "description": "Each model's context window in tokens, for a Claude tab's context figure, from its next turn.",
+      "description": "The percentage beside a session is how full its model's memory is. InOut assumes 200,000 tokens, or 1 million where it can tell. If that's wrong for a model, give its size: \"contextWindows\": {\"claude-opus-5-5\": 1000000}. Only the percentage changes.",
+      "title": "Model sizes for the % full",
       "type": "object"
     },
     "edit": {
-      "description": "The program to edit in: a file Claude offers, a file found in a tab, or settings.json. Split on spaces.",
+      "description": "What opens when you choose Edit on a file Claude offers you, open a file named in a tab's output, or open InOut's settings file. Type a program and its options, such as code --wait for VS Code.",
       "items": {
         "type": "string"
       },
+      "title": "Open files to edit with",
       "type": "array"
     },
     "frames": {
       "default": "focused",
-      "description": "A frame round only the place your keys go to, with space between the rest, or round every block.",
+      "description": "\"Every panel\" gives each one a box. Otherwise only the one you're typing in has a box, and the columns sit on a shaded background. On the settings page, focused is \"the panel in use\", all is \"every panel\".",
       "enum": [
         "focused",
         "all"
       ],
+      "title": "Draw a box round",
       "type": "string"
     },
     "harness": {
@@ -74,9 +83,10 @@
       "properties": {
         "freshAfterMinutes": {
           "default": 30,
-          "description": "How long the harness can sit idle before opening it starts a fresh Claude in its tab, 0 to 1440 minutes.",
+          "description": "The harness is the Claude at the top level that you ask about all your projects. Leave it this long and it starts a new conversation when you go back: it has the notes it made for itself, but not what was said. 0 is \"each time you open it\".",
           "maximum": 1440,
           "minimum": 0,
+          "title": "Start a new harness conversation",
           "type": "integer"
         }
       },
@@ -87,7 +97,7 @@
       "properties": {
         "day": {
           "default": "monday",
-          "description": "The day the weekly run is due.",
+          "description": "When Claude looks back at your week. If the computer is off then, it happens when InOut next starts. Counts only while weekly improvements are on.",
           "enum": [
             "monday",
             "tuesday",
@@ -97,21 +107,25 @@
             "saturday",
             "sunday"
           ],
+          "title": "Day for weekly improvements",
           "type": "string"
         },
         "enabled": {
           "default": true,
-          "description": "Each week a session suggests changes to your instruction files. Nothing changes until you accept it.",
+          "description": "Once a week, a Claude session looks back at your other sessions and suggests changes to the files that tell Claude how to work, such as CLAUDE.md. Nothing changes until you accept it.",
+          "title": "Weekly improvements",
           "type": "boolean"
         },
         "excerpts": {
           "default": false,
-          "description": "Whether the weekly run reads short redacted lines of what you typed to Claude, or only counts.",
+          "description": "With yes, the Claude that looks back at your week also reads short lines you typed, with names, numbers and unusual words taken out. With no, it sees counts, what kind of thing went wrong, and the names of folders, tools, commands and scripts, but none of your words.",
+          "title": "Weekly improvements use your words",
           "type": "boolean"
         },
         "time": {
           "default": "09:00",
-          "description": "When on that day, on the 24-hour clock, such as 09:00.",
+          "description": "When it starts that day, such as 09:00 or 17:30. Counts only while weekly improvements are on.",
+          "title": "Time for weekly improvements",
           "type": "string"
         }
       },
@@ -119,7 +133,8 @@
     },
     "keyHints": {
       "default": true,
-      "description": "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show.",
+      "description": "The bottom line lists the keys you can press now. Hidden, the line stays, for messages and for the keys you need while something like a pop-up is open. On the settings page, true is \"shown\", false is \"hidden\".",
+      "title": "Shortcuts along the bottom",
       "type": "boolean"
     },
     "keyPopup": {
@@ -127,20 +142,22 @@
       "properties": {
         "corner": {
           "default": "bottom-left",
-          "description": "Where the list of keys shows after the prefix.",
+          "description": "When you've pressed the first key of a shortcut, a list shows what you can press next. This is the corner it appears in.",
           "enum": [
             "bottom-left",
             "bottom-right",
             "top-right",
             "top-left"
           ],
+          "title": "Where the shortcut list appears",
           "type": "string"
         },
         "delayMs": {
           "default": 300,
-          "description": "How long after the prefix the list of keys shows, 0 to 2000 ms.",
+          "description": "How long after the first key of a shortcut the list of what to press next appears. Press the second key sooner and you never see it. 1000 is one second. 0 is \"no wait\".",
           "maximum": 2000,
           "minimum": 0,
+          "title": "Wait before the shortcut list",
           "type": "integer"
         }
       },
@@ -151,26 +168,29 @@
         "type": "string"
       },
       "default": {},
-      "description": "Your own keys for InOut's actions and plugins' commands, direct or after the prefix.",
+      "description": "Change the key for anything InOut does. For example, \"keys\": {\"forum\": \"prefix F\"} opens the forum with the first key of a shortcut, then F. InOut's README lists the names.",
+      "title": "Your own shortcuts",
       "type": "object"
     },
     "layout": {
       "default": "full",
-      "description": "Compact keeps the projects column to its narrow strip.",
+      "description": "The list of projects on the left. The narrow strip cuts their names to about four letters. It also hides the details of the selected session and how full each session's memory is. A window under 140 characters wide has the strip whatever you choose, and under 120 the names are hidden until you bring out the full list (ctrl+shift+b, unless you've changed it). On the settings page, full is \"wide\", compact is \"narrow strip\".",
       "enum": [
         "full",
         "compact"
       ],
+      "title": "Projects column",
       "type": "string"
     },
     "lineNumbers": {
       "default": "copy",
-      "description": "Relative line numbers beside a tab: in copy mode and scrolled back, always, or never.",
+      "description": "Each number says how many lines that line is from the cursor, so you can jump straight to it (with Vim keys, 12k goes up 12). \"When scrolled back\" is also while you select text with the keyboard. On the settings page, copy is \"when scrolled back\", off is \"never\".",
       "enum": [
         "copy",
         "always",
         "off"
       ],
+      "title": "Line numbers beside a session",
       "type": "string"
     },
     "memoryNotice": {
@@ -180,17 +200,19 @@
     },
     "model": {
       "default": "",
-      "description": "The model a new session starts on, empty for the agent's own.",
+      "description": "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. A project or role that names its own agent doesn't use this.",
+      "title": "Model for new sessions",
       "type": "string"
     },
     "motion": {
       "default": "auto",
-      "description": "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion.",
+      "description": "Whether columns slide, pop-ups grow and the mark on a working session spins. \"Same as computer\" is on, unless your computer is set to reduce motion. On the settings page, auto is \"same as computer\".",
       "enum": [
         "auto",
         "on",
         "off"
       ],
+      "title": "Animation",
       "type": "string"
     },
     "notifications": {
@@ -198,22 +220,25 @@
       "properties": {
         "finished": {
           "default": true,
-          "description": "A session has finished what you gave it.",
+          "description": "It has ended its reply. The whole job may be done, or only a step. If the reply ends by asking you something, it usually comes as this and not as \"needs you\". Counts only where desktop notifications are on.",
+          "title": "Notify when a session finishes",
           "type": "boolean"
         },
         "needsYou": {
           "default": true,
-          "description": "A session has asked you something, flagged its tab, or is held up on a decision.",
+          "description": "It has stopped partway: it asked you a question or for permission, called you over, or needs a decision. A question at the end of an ordinary reply usually comes as \"finishes\" instead. Counts only where desktop notifications are on.",
+          "title": "Notify when a session needs you",
           "type": "boolean"
         },
         "quiet": {
           "default": "off",
-          "description": "A time of day, such as 22:00-07:00, or off. Nothing is sent then, even when a session needs you.",
+          "description": "No desktop notifications between these times, such as 22:00-07:00, even when a session needs you. They aren't sent later, but InOut's own notifications list has them. Type off for no quiet hours.",
+          "title": "Quiet hours",
           "type": "string"
         },
         "sound": {
           "default": "off",
-          "description": "One of the Mac's own sounds with each notification. On Linux any of them is the desktop's message sound.",
+          "description": "Played with each desktop notification. These are the Mac's own sounds. On Linux they all play the same one, your desktop's sound for messages. On the settings page, off is \"no sound\".",
           "enum": [
             "off",
             "Basso",
@@ -231,11 +256,13 @@
             "Submarine",
             "Tink"
           ],
+          "title": "Notification sound",
           "type": "string"
         },
         "stopped": {
           "default": true,
-          "description": "A session's Claude stopped unexpectedly, not because you ended it.",
+          "description": "The agent itself stopped on an error, or Claude quit without you closing it. A failing test or command doesn't count. Counts only where desktop notifications are on.",
+          "title": "Notify when a session fails",
           "type": "boolean"
         }
       },
@@ -243,7 +270,8 @@
     },
     "notify": {
       "default": true,
-      "description": "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
+      "description": "A message from your computer when a session needs you, finishes or fails. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
+      "title": "Desktop notifications",
       "type": "boolean"
     },
     "plugins": {
@@ -251,40 +279,46 @@
         "type": "object"
       },
       "default": {},
-      "description": "Each plugin's own settings, for plugins that don't list them here.",
+      "description": "A plugin is an add-on to InOut, and its settings are usually on the settings page. A few plugins have more, which go here as their instructions say, and what those change depends on the plugin. Otherwise leave this alone.",
+      "title": "Extra plugin settings",
       "type": "object"
     },
     "prefix": {
       "default": "ctrl+b",
-      "description": "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt.",
+      "description": "Most of InOut's shortcuts are two presses: this one, called the prefix, then another, such as ? for help unless you've changed it. Press it twice to send it to the program in the tab.",
+      "title": "First key of a shortcut",
       "type": "string"
     },
     "reopenTabs": {
       "default": true,
-      "description": "Whether tabs whose program was lost (after a restart or a crash) start again.",
+      "description": "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in the tab history, to open again one by one.",
+      "title": "Bring tabs back after a restart",
       "type": "boolean"
     },
     "scrollback": {
       "default": 10000,
-      "description": "How many lines each tab keeps to scroll back through, 1000 to 100000. Open tabs take it when InOut's server restarts.",
+      "description": "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good. Tabs already open take a change when InOut next restarts.",
       "maximum": 100000,
       "minimum": 1000,
+      "title": "How far back you can scroll",
       "type": "integer"
     },
     "shell": {
-      "description": "The program a new shell tab runs.",
+      "description": "What a new shell tab starts, for you to type commands in. Give only the program, such as /bin/zsh, with no options after it.",
+      "title": "Program for a shell tab",
       "type": "string"
     },
     "sleepAfterHours": {
       "default": 0,
-      "description": "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it.",
+      "description": "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. It never stops one that's working, waiting for you or still running something, nor main agents, shells and agents other than Claude. 0 is \"never\".",
       "maximum": 168,
       "minimum": 0,
+      "title": "Put sessions to sleep",
       "type": "integer"
     },
     "standingProjects": {
       "default": [],
-      "description": "Projects that are always there, each with a main agent.",
+      "description": "Each time InOut starts, it makes any of these that don't exist, each with its own Claude to run it, and never archives them for being quiet. For example, \"standingProjects\": [{\"name\": \"Admin\"}].",
       "items": {
         "additionalProperties": false,
         "properties": {
@@ -309,16 +343,18 @@
         ],
         "type": "object"
       },
+      "title": "Projects that are always there",
       "type": "array"
     },
     "tabIcons": {
       "default": "emoji",
-      "description": "Each tab's emoji, a coloured shape instead (for terminals that draw emoji badly), or none.",
+      "description": "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both. On the settings page, symbols is \"shapes\", off is \"no icons\".",
       "enum": [
         "emoji",
         "symbols",
         "off"
       ],
+      "title": "Icons in notifications and history",
       "type": "string"
     },
     "theme": {
@@ -340,30 +376,35 @@
         }
       ],
       "default": "dark",
-      "description": "The window's colours. Enter lists themes to pick, change or paste."
+      "description": "The colours of everything InOut draws. The font and its size are set in your terminal, not here.",
+      "title": "Theme"
     },
     "topBar": {
       "default": true,
-      "description": "The row of buttons along the top. A short or zoomed window never has it.",
+      "description": "Overview, Catch me up (what's waiting and what's finished), search, notifications and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them. On the settings page, true is \"shown\", false is \"hidden\".",
+      "title": "Buttons along the top",
       "type": "boolean"
     },
     "view": {
-      "description": "The program to read in: a file Claude offers, or a pin opened in a tab. Split on spaces.",
+      "description": "What opens when you choose View on a file Claude offers you, or open a piece of text you pinned to a tab. Type a program and its options, such as less. The -R in nvim -R guards against changing the file by accident.",
       "items": {
         "type": "string"
       },
+      "title": "Open files to read with",
       "type": "array"
     },
     "vim": {
       "default": true,
-      "description": "h/j/k/l, gg and G in lists, copy mode and text fields.",
+      "description": "For people who know the Vim editor: h j k l, gg and G move in InOut's lists, and after esc in a text box, letters are commands until you press i. Off, use the arrows, and esc closes the box at once. Programs in your tabs aren't affected.",
+      "title": "Vim keys",
       "type": "boolean"
     },
     "wheelLines": {
       "default": 3,
-      "description": "How far one step of the mouse's wheel scrolls, 1 to 20 lines. Programs that read the wheel, such as Claude, decide for themselves.",
+      "description": "Claude, and other programs that handle the mouse themselves, decide their own scrolling. This is how far InOut's lists, a shell's earlier output, and programs such as less move at each step of the wheel.",
       "maximum": 20,
       "minimum": 1,
+      "title": "Mouse wheel speed",
       "type": "integer"
     }
   },

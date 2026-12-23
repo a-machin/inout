@@ -45,12 +45,13 @@ func TestTheMemoryNoticeSaysWhatWouldFreeTheMost(t *testing.T) {
 		f            freeable
 		brief, whole string
 	}{
-		{freeable{9, 4.2e9, "Browser", 3e9}, "Memory very short. 9 idle tabs: 4.2 GB", "Memory is very short, which can make everything slow. Closing the 9 sessions idle for two hours or more would free the most, about 4.2 GB."},
-		{freeable{1, 4.2e9, "Browser", 3e9}, "Memory very short. 1 idle tab: 4.2 GB", "Memory is very short, which can make everything slow. Closing the session idle for two hours or more would free the most, about 4.2 GB."},
-		{freeable{2, 1e9, "Browser", 6e9}, "Memory very short. Browser: 6.0 GB", "Memory is very short, which can make everything slow. Of what isn't InOut's, Browser takes the most, 6.0 GB."},
+		{freeable{9, 4.2e9, "Browser", 3e9}, "Memory very short. 9 idle tabs: 4.2 GB", "Memory is very short. 9 sessions idle for two hours or more take 4.2 GB. Closing them would free the most."},
+		{freeable{1, 4.2e9, "Browser", 3e9}, "Memory very short. 1 idle tab: 4.2 GB", "Memory is very short. A session idle for two hours or more takes 4.2 GB. Closing it would free the most."},
+		{freeable{2, 1e9, "Browser", 6e9}, "Memory very short. Browser: 6.0 GB", "Memory is very short. Browser takes 6.0 GB, the most of anything outside InOut."},
+		{freeable{0, 0, "a virtual machine", 17.3e9}, "Memory very short. A virtual machine: 17.3 GB", "Memory is very short. A virtual machine takes 17.3 GB, the most of anything outside InOut."},
 		{freeable{}, "Memory is very short", "Memory is very short, which can make everything slow."},
 	} {
-		if brief, whole := memoryText(c.f); brief != c.brief || whole != c.whole || len(brief) > 44 {
+		if brief, whole := memoryText(c.f); brief != c.brief || whole != c.whole || len(brief) > 46 {
 			t.Errorf("%q\n%q", brief, whole)
 		}
 	}
@@ -61,9 +62,9 @@ func TestTheMemoryNoticeSaysWhatWouldFreeTheMost(t *testing.T) {
 func TestWouldFreeAddsUpOtherPrograms(t *testing.T) {
 	setup(t)
 	s := newServer(NewTabs(testSettings), "test")
-	list := []machine.Process{{PID: 1, Name: "launchd"}, {PID: 10, Parent: 1, Name: "Browser"}, {PID: 11, Parent: 10, Name: "Helper"}, {PID: 20, Parent: 1, Name: "Mail"}}
-	f := s.wouldFree(list, func(pid int) (uint64, bool) { return uint64(pid) * 1e8, true })
-	if f.other != "Browser" || f.otherSize != 21e8 || f.idle != 0 {
+	list := []machine.Process{{PID: 1, Name: "launchd"}, {PID: 9999990, Parent: 1, Name: "Browser"}, {PID: 9999991, Parent: 9999990, Name: "Helper"}, {PID: 9999980, Parent: 1, Name: "Mail"}}
+	f := s.wouldFree(list, func(pid int) (uint64, bool) { return uint64(pid-9999970) * 1e8, true })
+	if f.other != "Browser" || f.otherSize != 41e8 || f.idle != 0 {
 		t.Errorf("%+v", f)
 	}
 }

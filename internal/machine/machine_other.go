@@ -91,6 +91,12 @@ func Processes() ([]Process, error) {
 	return list, nil
 }
 
+// path is where pid's executable is, "" if the system won't say.
+func path(pid int) string {
+	p, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	return strings.TrimSuffix(p, " (deleted)")
+}
+
 // Memory is the memory that is only pid's, with what is swapped out. ok is
 // false for one that has gone or belongs to someone else.
 func Memory(pid int) (bytes uint64, ok bool) {

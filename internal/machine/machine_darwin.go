@@ -72,6 +72,16 @@ func Processes() ([]Process, error) {
 	return list, nil
 }
 
+// path is where pid's executable is, "" if the system won't say.
+func path(pid int) string {
+	const sysProcInfo, callPidInfo, pidPathInfo = 336, 2, 11
+	var b [4096]byte
+	if _, _, e := syscall.Syscall6(sysProcInfo, callPidInfo, uintptr(pid), pidPathInfo, 0, uintptr(unsafe.Pointer(&b)), uintptr(len(b))); e != 0 {
+		return ""
+	}
+	return unix.ByteSliceToString(b[:])
+}
+
 // rusageInfo is the kernel's rusage_info_v1 (sys/resource.h).
 type rusageInfo struct {
 	UUID                                [16]byte

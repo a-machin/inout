@@ -200,7 +200,7 @@ In Warp, `cmd+k` is "Clear Blocks". Clear that shortcut, or give it another key,
 
 ### Prefix
 
-The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab.
+The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab. These, and the keys named in the rest of this README, are the ones InOut comes with. If you've moved one with the `keys` setting, use yours: help and the prefix menu show the keys you have.
 
 #### Global
 
@@ -561,7 +561,7 @@ An Ask closes itself 4 hours after its last answer, unless its Claude is working
 
 The prefix then `A` drops the Asks list from the top centre: open Asks first, each with its question, its answer and when it closes, then earlier ones, newest first. Its title says "· N new" when answers have come in that you haven't seen. Enter goes to an open Ask, or reopens an earlier one and resumes its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier Asks (`~/.local/share/nvim/floatterm-asks.json`) were read into the earlier ones once, and that file is only ever read.
 
-The picker and the Asks list move, click and close like the tab history. These keys show in help and can be rebound in `keys` like any action. Three settings are rows on the settings page and apply straight away: "Claude's record" (on by default; Asks still get their answer when it's off), "Claude's record model" (`haiku` or `sonnet`, `haiku` by default) and "Asks last (hours)" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
+The picker and the Asks list move, click and close like the tab history. These keys show in help and can be rebound in `keys` like any action. Three settings are rows on the settings page and apply straight away: "Keep a record of each session" (on by default; Asks still get their answer when it's off), "Model that writes the record" (`haiku` or `sonnet`, `haiku` by default) and "Hours before an Ask closes" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
 
 ## Projects
 
@@ -770,52 +770,52 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 
 `docs/settings.schema.json` describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`.
 
-| Setting | Default | Applies |
-| --- | --- | --- |
-| `theme` | `"dark"` | now |
-| `layout` | `"full"` | now |
-| `frames` | `"focused"` | now |
-| `topBar` | `true` | now |
-| `keyHints` | `true` | now |
-| `motion` | `"auto"` | now |
-| `tabIcons` | `"emoji"` | now |
-| `lineNumbers` | `"copy"` | now |
-| `clock` | `"24h"` | now |
-| `column1Width` | `32` | now |
-| `column2Width` | `37` | now |
-| `vim` | `true` | now |
-| `prefix` | `"ctrl+b"` | now |
-| `keyPopup.corner` | `"bottom-left"` | now |
-| `keyPopup.delayMs` | `300` | now |
-| `keys` | `{}` | now |
-| `wheelLines` | `3` | now |
-| `notify` | `true` | now |
-| `notifications.needsYou` | `true` | now |
-| `notifications.finished` | `true` | now |
-| `notifications.stopped` | `true` | now |
-| `notifications.sound` | `"off"` | now |
-| `notifications.quiet` | `"off"` | now |
-| `memoryNotice` | `true` | now |
-| `agent` | `"claude"` | new tabs |
-| `model` | `""` | new tabs |
-| `reopenTabs` | `true` | next start |
-| `scrollback` | `10000` | new tabs |
-| `sleepAfterHours` | `0` | now |
-| `archiveAfterHours` | `24` | now |
-| `harness.freshAfterMinutes` | `30` | now |
-| `contextWindows` | `{}` | now |
-| `shell` | `$SHELL`, else `/bin/zsh` | new tabs |
-| `view` | `["nvim", "-R"]`, else `["vi", "-R"]` | now |
-| `edit` | `["nvim"]`, else `$EDITOR`, else `["vi"]` | now |
-| `improvements.enabled` | `true` | now |
-| `improvements.day` | `"monday"` | now |
-| `improvements.time` | `"09:00"` | now |
-| `improvements.excerpts` | `false` | now |
-| `autoUpdate` | `true` | now |
-| `standingProjects` | `[]` | next start |
-| `plugins` | `{}` | now |
+| Setting | On the settings page | Default | Applies |
+| --- | --- | --- | --- |
+| `theme` | Theme | `"dark"` | now |
+| `layout` | Projects column | `"full"` | now |
+| `frames` | Draw a box round | `"focused"` | now |
+| `topBar` | Buttons along the top | `true` | now |
+| `keyHints` | Shortcuts along the bottom | `true` | now |
+| `motion` | Animation | `"auto"` | now |
+| `tabIcons` | Icons in notifications and history | `"emoji"` | now |
+| `lineNumbers` | Line numbers beside a session | `"copy"` | now |
+| `clock` | Time format | `"24h"` | now |
+| `column1Width` | Width of the projects column | `32` | now |
+| `column2Width` | Width of the sessions column | `37` | now |
+| `vim` | Vim keys | `true` | now |
+| `prefix` | First key of a shortcut | `"ctrl+b"` | now |
+| `keyPopup.corner` | Where the shortcut list appears | `"bottom-left"` | now |
+| `keyPopup.delayMs` | Wait before the shortcut list | `300` | now |
+| `keys` | Your own shortcuts | `{}` | now |
+| `wheelLines` | Mouse wheel speed | `3` | now |
+| `notify` | Desktop notifications | `true` | now |
+| `notifications.needsYou` | Notify when a session needs you | `true` | now |
+| `notifications.finished` | Notify when a session finishes | `true` | now |
+| `notifications.stopped` | Notify when a session fails | `true` | now |
+| `notifications.sound` | Notification sound | `"off"` | now |
+| `notifications.quiet` | Quiet hours | `"off"` | now |
+| `memoryNotice` | Warn when memory is short | `true` | now |
+| `agent` | Agent for new sessions | `"claude"` | new tabs |
+| `model` | Model for new sessions | `""` | new tabs |
+| `reopenTabs` | Bring tabs back after a restart | `true` | next start |
+| `scrollback` | How far back you can scroll | `10000` | new tabs |
+| `sleepAfterHours` | Put sessions to sleep | `0` | now |
+| `archiveAfterHours` | Archive projects | `24` | now |
+| `harness.freshAfterMinutes` | Start a new harness conversation | `30` | now |
+| `contextWindows` | Model sizes for the % full | `{}` | now |
+| `shell` | Program for a shell tab | `$SHELL`, else `/bin/zsh` | new tabs |
+| `view` | Open files to read with | `["nvim", "-R"]`, else `["vi", "-R"]` | now |
+| `edit` | Open files to edit with | `["nvim"]`, else `$EDITOR`, else `["vi"]` | now |
+| `improvements.enabled` | Weekly improvements | `true` | now |
+| `improvements.day` | Day for weekly improvements | `"monday"` | now |
+| `improvements.time` | Time for weekly improvements | `"09:00"` | now |
+| `improvements.excerpts` | Weekly improvements use your words | `false` | now |
+| `autoUpdate` | Install updates automatically | `true` | now |
+| `standingProjects` | Projects that are always there | `[]` | next start |
+| `plugins` | Extra plugin settings | `{}` | now |
 
-A name with a dot is one inside an object: `"keyPopup": {"delayMs": 300}`.
+The page's words for a value can differ from the file's: `"frames": "focused"` is "the panel in use" there. A name with a dot is one inside an object: `"keyPopup": {"delayMs": 300}`.
 
 With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is the window's colours (see Themes below). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
 
@@ -863,13 +863,13 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys), the forum's and board's keys and the key that closes a plugin's pop-up, space or panel. `tabBarWidth`, from before the columns, does nothing now; a file that still has it loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000. A change is for tabs opened from then on, and for every tab once InOut's server restarts. `keyPopup.delayMs` goes up to 2000, and a negative one gives the default 300. `agent` and `model` are what a new session runs when it, its role and its project don't say (see [docs/agents.md](docs/agents.md)). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether InOut sends desktop notifications at all (macOS, or Linux through D-Bus). Under it, `notifications.needsYou`, `notifications.finished` and `notifications.stopped` are which ones: with only `finished` off you hear when a session is stuck but not each time one is done. The weekly improvements' own notices have no switch here, but go by `notify`, the sound and the quiet time. `notifications.sound` is `"off"` or one of the Mac's sounds, such as `"Glass"`. macOS shows InOut's notifications as Script Editor's, so that needs sounds allowed in System Settings. On Linux any of them is the desktop's message sound. `notifications.quiet` is a time of day when nothing is sent, such as `"22:00-07:00"`, or `"off"`. It goes by the clock on the wall, so the night the clocks change it still ends at 07:00. That holds for a session that needs you too, and nothing is sent afterwards: the notifications list has what your sessions did, and those still waiting on you are marked as they always are. None of this changes the pop-up notices inside InOut or that list. `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `sleepAfterHours` is how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168; 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, waiting on you, flagged, showing, holding something half typed or running something it started, and neither does a project's main agent. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model. `improvements.excerpts` is whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read; off, as it is until you switch it on, the digest has only counts and labels. `improvements.enabled` is whether InOut starts a run each week that suggests changes to your instruction files, and `improvements.day` and `improvements.time` are when it's due, in local time; if InOut isn't running then, it starts when InOut next does. With it off, `inout improve run --force` still starts one. With a mistake in one of them, the Improvements page and `inout improve status` say what it is rather than when the next run is. It's also off after a start while `settings.json` can't be read, or while `improvements.enabled` itself has a mistake in it.
 
-`clock` is how InOut writes a time, `"24h"` (15:04) or `"12h"` (3:04pm). The times in your notes, and those you type in settings, stay on the 24-hour clock. `column1Width` (27 to 60) and `column2Width` (28 to 80) are the widest the columns get. The session always keeps 80 columns, so in a window without the room the columns are narrower than that. Wider columns also leave less for a side view or panes beside the session: 200 characters wide has room for them at the usual widths, but not with both columns at their widest. `wheelLines` is how many lines one step of the mouse's wheel scrolls, 1 to 20, in InOut and in full-screen programs that don't read the mouse, such as `less`. One that does, such as Claude, decides for itself. `archiveAfterHours` is how many hours a project has to be finished and quiet before it archives itself, up to 720; 0 is never. A repo's own project and standing projects never do. `autoUpdate` is whether a released build updates itself (see Updates); `inout update` works either way. If InOut starts while `settings.json` can't be read, it neither updates nor archives by itself, and the same goes for either one alone when what it's set to can't be read. A project with its own `archiveAfterHours` still goes by that, and one whose own can't be read isn't archived.
+`clock` is how InOut writes a time, `"24h"` (15:04) or `"12h"` (3:04pm). The times in your notes, and those you type in settings, stay on the 24-hour clock. `column1Width` (27 to 60) and `column2Width` (28 to 80) are the widest the columns get. The session always keeps 80 columns, so in a window without the room the columns are narrower than that. Wider columns also leave less for a side view or panes beside the session: 200 characters wide has room for them at the usual widths, but not with both columns at their widest. `wheelLines` is how many lines one step of the mouse's wheel scrolls, 1 to 20, in InOut and in full-screen programs that don't read the mouse, such as `less`. One that does, such as Claude, decides for itself. `archiveAfterHours` is how many hours a project has to be finished and quiet before it archives itself, up to 720; 0 is never. A repo's own project and standing projects never do. `autoUpdate` is whether a released build updates itself (see Updates); `inout update` works either way. If InOut starts while `settings.json` can't be read, it neither updates nor archives by itself, and the same goes for either one alone when what it's set to can't be read. A project with its own `archiveAfterHours` still goes by that. One whose own can't be read isn't archived, and in the same way its sessions aren't put to sleep while its `sleepAfterHours` can't be read.
 
 `keys` changes an action's keys by its name. `{"new-tab": "ctrl+n"}` gives it another direct key, and an empty string leaves it without one. `{"forum": "prefix F"}` gives it another key after the prefix, in place of the one it had, and `"ctrl+n prefix F"` does both. A key you give an action is taken from the one that has it by default, which then has none after the prefix until you give it one: it's still in the palette. For a character shift makes, write the character: `prefix !`, not `prefix shift+1`. The prefix then `:` is always the palette's, and the prefix itself and `esc` can't be given to anything after the prefix either. A key after the prefix that can't be had is said in a notice, and the action keeps the one it had. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `arrange-panes`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has. If two of yours have the same key, a notice says which has it, and none can be the prefix.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 
-The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice (on Theme it opens the list of themes) or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows what InOut is using and says why. The sentence on a setting with a mistake in it says what the mistake is. `keys`, `contextWindows`, `standingProjects` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. `esc`, the prefix then `,` again, or a click outside closes the page.
+The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them what the selected one does. It says when a change applies only if that isn't straight away. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice (on Theme it opens the list of themes) or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On "First key of a shortcut" (the prefix), `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. If it can't be saved, the page says why and the old value comes back. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows what InOut is using and says why. The sentence on a setting with a mistake in it says what the mistake is. `keys`, `contextWindows`, `standingProjects` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. `esc`, the prefix then `,` again, or a click outside closes the page.
 
 ### Moving a setup to another computer
 
@@ -896,14 +896,14 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Setting | What it is | When it's left out |
 | --- | --- | --- |
 | Name | What the project is called. A repo's own project is named after the repo's folder and can't be renamed | It always has one |
-| `about` | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box under the rows for it | "No description yet" |
-| `colour` | The project's colour, as `"#rrggbb"`: `←`/`→` go through a few, and `enter` mixes another: type it, or turn the dials for hue, lightness and strength under the rows (`←`/`→` turn, `tab` goes to the next, or click). A `▪` goes before the project in column 1, and its name at the top of column 2 takes the colour. On a repo's own project it colours the heading. It's adjusted to read in the theme you have, and the page says when it's like the colour of a state, such as needs you | It looks as it did |
-| Repo | The repo it's under in column 1: type a repo's name or any folder in it | The one its sessions are in |
-| `agent` | The id of the agent its new sessions run, for example `"codex"`, unless their role says. Main agents always run Claude | The one in your `settings.json`, else `claude` |
-| `model` | That agent's model. `""` is the agent's own default | The one in your `settings.json`, unless the project has an agent of its own |
-| `notify` | Whether its sessions send desktop notifications | The one in your `settings.json` |
-| `sleepAfterHours` | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
-| `archiveAfterHours` | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
+| What it's for (`about`) | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box under the rows for it | "No description yet" |
+| Colour (`colour`) | The project's colour, as `"#rrggbb"`: `←`/`→` go through a few, and `enter` mixes another: type it, or turn the dials for hue, lightness and strength under the rows (`←`/`→` turn, `tab` goes to the next, or click). A `▪` goes before the project in column 1, and its name at the top of column 2 takes the colour. On a repo's own project it colours the heading. It's adjusted to read in the theme you have, and the page says when it's like the colour of a state, such as needs you | It looks as it did |
+| Git repo | The repo it's under in column 1: type a repo's name or any folder in it | The one its sessions are in |
+| Agent for new sessions (`agent`) | The id of the agent its new sessions run, for example `"codex"`, unless their role says. Main agents always run Claude | The one in your `settings.json`, else `claude` |
+| Model for new sessions (`model`) | That agent's model. `""` is the agent's own default | The one in your `settings.json`, unless the project has an agent of its own |
+| Desktop notifications (`notify`) | Whether its sessions send desktop notifications. On here, they send even when the main setting is off | The one in your `settings.json` |
+| Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
+| Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
 
 What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and `e` on the page opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 

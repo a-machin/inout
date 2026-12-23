@@ -2,6 +2,7 @@ package machine
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -61,5 +62,23 @@ func TestTreesCountsEachProcessOnceForTheNearestRoot(t *testing.T) {
 func BenchmarkRead(b *testing.B) {
 	for b.Loop() {
 		Read()
+	}
+}
+
+func TestAProgramHasTheNameAPersonKnows(t *testing.T) {
+	for path, want := range map[string]string{
+		"/Applications/Some Browser.app/Contents/MacOS/browser":                        "Some Browser",
+		"/Applications/Suite.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper": "Suite",
+		"/System/Library/X.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine": "a virtual machine",
+		"/usr/local/bin/a-program-with-a-long-name":                                    "a-program-with-a-long-name",
+		"": "cut short",
+	} {
+		if got := nameOf(path, "cut short"); got != want {
+			t.Errorf("%s is %q, want %q", path, got, want)
+		}
+	}
+	me, err := os.Executable()
+	if got := (Process{PID: os.Getpid(), Name: "x"}).FullName(); err != nil || got != filepath.Base(me) {
+		t.Errorf("this is %q, want %q", got, filepath.Base(me))
 	}
 }

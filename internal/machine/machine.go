@@ -2,7 +2,10 @@
 // programs take of its memory, with system calls: it runs no program.
 package machine
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // What macOS calls the pressure on memory.
 const (
@@ -69,4 +72,24 @@ func Trees(list []Process, roots []int, memory func(pid int) (uint64, bool)) map
 		}
 	}
 	return out
+}
+
+// FullName is what a person would call p: the app it's in, or its
+// executable's whole name, which Name may have only the start of.
+func (p Process) FullName() string { return nameOf(path(p.PID), p.Name) }
+
+func nameOf(path, name string) string {
+	// Docker and the like have the system run theirs.
+	if strings.HasSuffix(path, "/com.apple.Virtualization.VirtualMachine") {
+		return "a virtual machine"
+	}
+	for part := range strings.SplitSeq(path, "/") {
+		if app, ok := strings.CutSuffix(part, ".app"); ok && app != "" {
+			return app
+		}
+	}
+	if path == "" {
+		return name
+	}
+	return path[strings.LastIndexByte(path, '/')+1:]
 }

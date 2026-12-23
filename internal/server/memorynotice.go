@@ -8,6 +8,10 @@ import (
 	"log"
 	"os"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/machine"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -130,10 +134,10 @@ func (s *Server) wouldFree(list []machine.Process, memory func(int) (uint64, boo
 	}
 	inTabs := len(roots)
 	// Everything else goes by what the system itself started.
-	names := map[int]string{}
+	names := map[int]machine.Process{}
 	for _, p := range list {
 		if _, ours := idle[p.PID]; p.Parent <= 1 && !ours && p.PID != os.Getpid() && p.PID > 1 {
-			roots, names[p.PID] = append(roots, p.PID), p.Name
+			roots, names[p.PID] = append(roots, p.PID), p
 		}
 	}
 	sizes := machine.Trees(list, append(roots, os.Getpid()), memory)
@@ -144,27 +148,32 @@ func (s *Server) wouldFree(list []machine.Process, memory func(int) (uint64, boo
 			f.idle++
 			f.idleBytes += size
 		case i >= inTabs && size > f.otherSize:
-			f.other, f.otherSize = names[root], size
+			f.other, f.otherSize = names[root].FullName(), size
 		}
 	}
 	return f
 }
 
-// memoryText is the notice, short enough for a toast, and in full.
+// memoryText is the notice, short enough for a toast, and for the list of
+// notifications, where a narrow window shows only the start.
 func memoryText(f freeable) (brief, whole string) {
-	const short = "Memory is very short, which can make everything slow. "
 	gb := func(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
 	switch {
 	case f.idle > 0 && f.idleBytes >= f.otherSize:
-		tabs, sessions := "tabs", fmt.Sprintf("the %d sessions", f.idle)
+		tabs, sessions, them := "tabs", fmt.Sprintf("%d sessions idle for two hours or more take", f.idle), "them"
 		if f.idle == 1 {
-			tabs, sessions = "tab", "the session"
+			tabs, sessions, them = "tab", "A session idle for two hours or more takes", "it"
 		}
 		return fmt.Sprintf("Memory very short. %d idle %s: %s", f.idle, tabs, gb(f.idleBytes)),
-			fmt.Sprintf("%sClosing %s idle for two hours or more would free the most, about %s.", short, sessions, gb(f.idleBytes))
+			fmt.Sprintf("Memory is very short. %s %s. Closing %s would free the most.", sessions, gb(f.idleBytes), them)
 	case f.other != "":
-		return fmt.Sprintf("Memory very short. %s: %s", f.other, gb(f.otherSize)),
-			fmt.Sprintf("%sOf what isn't InOut's, %s takes the most, %s.", short, f.other, gb(f.otherSize))
+		return fmt.Sprintf("Memory very short. %s: %s", upperFirst(ansi.Truncate(f.other, 17, "…")), gb(f.otherSize)),
+			fmt.Sprintf("Memory is very short. %s takes %s, the most of anything outside InOut.", upperFirst(f.other), gb(f.otherSize))
 	}
 	return "Memory is very short", "Memory is very short, which can make everything slow."
+}
+
+func upperFirst(s string) string {
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
 }

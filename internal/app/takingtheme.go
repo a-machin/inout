@@ -1,7 +1,7 @@
 package app
 
-// This file is the window taking its theme: read and worked out when the
-// settings are taken, never while drawing.
+// This file is the window taking its theme: worked out from the copy of the
+// files (filework.go) when the settings are taken, never while drawing.
 
 import (
 	"errors"
@@ -44,7 +44,7 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 		defer m.themesTook()
 	}
 	id := c.For(m.light)
-	r, err := theme.Load(m.themeDir(), id)
+	r, err := theme.LoadFrom(m.files.themes, id)
 	if err != nil && m.look.id == "" {
 		r, _ = theme.Start(m.themeDir(), id)
 	}
@@ -71,7 +71,7 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 func (m *Model) themeSays(c settings.ThemeChoice, r theme.Resolved, err error) (wrong, missing string) {
 	showing := ". Showing " + m.look.name
 	if err == nil && c.Pair() {
-		if _, otherErr := theme.Load(m.themeDir(), c.For(!m.light)); otherErr != nil {
+		if _, otherErr := theme.LoadFrom(m.files.themes, c.For(!m.light)); otherErr != nil {
 			err, showing = otherErr, ". It's for when the computer is "+map[bool]string{true: "dark", false: "light"}[m.light]
 		}
 	}
@@ -93,7 +93,7 @@ func (m *Model) themeSays(c settings.ThemeChoice, r theme.Resolved, err error) (
 // themeWrong is themeSays for the theme c names as its file is now, without
 // taking it.
 func (m *Model) themeWrong(c settings.ThemeChoice) (wrong, missing string) {
-	r, err := theme.Load(m.themeDir(), c.For(m.light))
+	r, err := theme.LoadFrom(m.files.themes, c.For(m.light))
 	return m.themeSays(c, r, err)
 }
 
@@ -128,7 +128,7 @@ func (m *Model) lastTheme(light bool) (string, error) {
 		id, last = "light", m.look.last.light
 	}
 	if last != "" {
-		r, err := theme.Load(m.themeDir(), last)
+		r, err := theme.LoadFrom(m.files.themes, last)
 		switch {
 		case err == nil && theme.IsLight(r.Theme) == light:
 			return last, nil
@@ -144,7 +144,7 @@ func (m *Model) lastTheme(light bool) (string, error) {
 func (m *Model) themeChoices(now settings.ThemeChoice) []choice {
 	var out []choice
 	found := false
-	for _, e := range theme.Files(m.themeDir()).List() {
+	for _, e := range m.files.themes.List() {
 		c := settings.NamedTheme(e.ID)
 		if e.Err != nil {
 			continue

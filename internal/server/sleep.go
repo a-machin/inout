@@ -74,6 +74,9 @@ func (s *Server) sleepIdle(now time.Time) []string {
 		id := t.Record.ProjectID
 		if _, known := own[id]; !known {
 			own[id] = time.Duration(s.ownOr(id, "sleepAfterHours", main)) * time.Hour
+			if s.ownUnsure(id, "sleepAfterHours") {
+				own[id] = 0 // it may say never
+			}
 		}
 		return own[id]
 	}
