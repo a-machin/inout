@@ -670,6 +670,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 				v.redraw()
 			}
 		})
+		c.srv.wakeIfShown(id)
 	}
 }
 

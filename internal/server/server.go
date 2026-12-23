@@ -124,6 +124,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	}
 	srv.wg.Add(1)
 	go srv.runAutoArchive()
+	srv.wg.Add(1)
+	go srv.runSleep()
 	go srv.watchForums()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
@@ -467,6 +469,8 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// timerChecks is what setsTimers found, by transcript, under wakeMu.
+	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
 	// last saw them, under seenMu.
 	seenMu   sync.Mutex
@@ -1033,6 +1037,9 @@ func (s *Server) handle(e Event) {
 	s.panelEvent(e, list)
 	if e.Kind == EventAdded && slices.ContainsFunc(list, func(t *Tab) bool { return t.Record.ID == e.Tab && t.Record.Space != "" && t.Record.Kind != "notes" }) {
 		s.closeStraySpaces() // brought back after its plugin went
+	}
+	if e.Kind == EventAdded {
+		s.cameBackAsleep(e.Tab)
 	}
 	if e.Kind == EventRemoved {
 		s.tabGone(e.Tab)

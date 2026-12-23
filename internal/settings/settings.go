@@ -124,6 +124,9 @@ type Settings struct {
 	StandingProjects []StandingProject `json:"standingProjects"`
 	// Improvements is the weekly improvement suggestions' settings.
 	Improvements Improvements `json:"improvements"`
+	// SleepAfterHours is how long a Claude session can sit idle before its
+	// Claude is ended, to be resumed when the session is needed. 0 is never.
+	SleepAfterHours int `json:"sleepAfterHours"`
 }
 
 // The fewest and most lines of scrollback, and the longest key popup delay
@@ -137,6 +140,9 @@ const (
 // The longest the harness can sit idle before it is started fresh, in
 // minutes (a day). 0 starts it fresh each time it is opened while idle.
 const MaxHarnessFreshAfter = 1440
+
+// The most hours a session can be set to sit idle before it sleeps (a week).
+const MaxSleepAfter = 168
 
 var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
@@ -226,6 +232,7 @@ func Load(path string) (Settings, error) {
 	s.KeyPopup.DelayMs = min(s.KeyPopup.DelayMs, MaxKeyPopupDelay)
 	s.Scrollback = min(max(s.Scrollback, MinScrollback), MaxScrollback)
 	s.Harness.FreshAfterMinutes = min(s.Harness.FreshAfterMinutes, MaxHarnessFreshAfter)
+	s.SleepAfterHours = min(max(s.SleepAfterHours, 0), MaxSleepAfter)
 	if !lineNumbers[s.LineNumbers] {
 		s.LineNumbers = def.LineNumbers
 	}

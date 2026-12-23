@@ -25,11 +25,11 @@ func TestDeliveriesTakeInOrder(t *testing.T) {
 	var d deliveries
 	d.add("t1", delivery{ID: "a", Text: "x"})
 	d.add("t1", delivery{ID: "b", Text: "y"})
-	now, back := d.take("t1", "s1")
+	now, back := d.take("t1", "s1", false)
 	if got := deliveryIDs(now); !slices.Equal(got, []string{"a", "b"}) || len(back) != 0 {
 		t.Fatalf("take gave now %v, back %v", got, deliveryIDs(back))
 	}
-	if now, back := d.take("t1", "s1"); len(now) != 0 || len(back) != 0 {
+	if now, back := d.take("t1", "s1", false); len(now) != 0 || len(back) != 0 {
 		t.Fatalf("a second take gave %v and %v", now, back)
 	}
 }
@@ -38,13 +38,13 @@ func TestDeliveriesOtherSessionComesBack(t *testing.T) {
 	var d deliveries
 	d.add("t1", delivery{ID: "a", Text: "x", Session: "s1"})
 	d.add("t1", delivery{ID: "b", Text: "y"})
-	now, back := d.take("t1", "s2")
+	now, back := d.take("t1", "s2", false)
 	if !slices.Equal(deliveryIDs(now), []string{"b"}) || !slices.Equal(deliveryIDs(back), []string{"a"}) {
 		t.Fatalf("now %v, back %v", deliveryIDs(now), deliveryIDs(back))
 	}
 	// What came back has left the queue, for every session.
 	for _, s := range []string{"s1", "s2"} {
-		if now, back := d.take("t1", s); len(now) != 0 || len(back) != 0 {
+		if now, back := d.take("t1", s, false); len(now) != 0 || len(back) != 0 {
 			t.Fatalf("%s then took %v and %v", s, deliveryIDs(now), deliveryIDs(back))
 		}
 	}
@@ -55,7 +55,7 @@ func TestDeliveriesSameIDReplaces(t *testing.T) {
 	d.add("t1", delivery{Plugin: "decisions", ID: "d3", Text: "one"})
 	d.add("t1", delivery{Plugin: "decisions", ID: "d3", Text: "two"})
 	d.add("t1", delivery{Plugin: "other", ID: "d3", Text: "mine"})
-	now, _ := d.take("t1", "s1")
+	now, _ := d.take("t1", "s1", false)
 	if len(now) != 2 || now[0].Text != "two" || now[1].Plugin != "other" {
 		t.Fatalf("take gave %+v", now)
 	}
@@ -125,7 +125,7 @@ func TestDeliverMethod(t *testing.T) {
 	if _, err := call(map[string]any{"tab": float.Record.ID, "id": "d2", "text": "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	now, _ := srv.deliveries.take(tab.Record.ID, "")
+	now, _ := srv.deliveries.take(tab.Record.ID, "", false)
 	if !slices.Equal(deliveryIDs(now), []string{"d1", "d2"}) || now[0].Plugin != "decisions" {
 		t.Fatalf("queued %+v", now)
 	}
@@ -274,7 +274,7 @@ func TestHookNotificationLeavesQueue(t *testing.T) {
 	if !a.Taken || a.Context != "" || a.Block != "" {
 		t.Fatalf("answer %+v", a)
 	}
-	if now, _ := srv.deliveries.take(id, "s1"); !slices.Equal(deliveryIDs(now), []string{"d3"}) {
+	if now, _ := srv.deliveries.take(id, "s1", false); !slices.Equal(deliveryIDs(now), []string{"d3"}) {
 		t.Fatalf("the queue held %v", deliveryIDs(now))
 	}
 }
@@ -287,7 +287,7 @@ func TestHookNotTakenLeavesQueue(t *testing.T) {
 	if a.Taken || a.Context != "" {
 		t.Fatalf("answer %+v", a)
 	}
-	if now, _ := srv.deliveries.take(id, "s1"); len(now) != 1 {
+	if now, _ := srv.deliveries.take(id, "s1", false); len(now) != 1 {
 		t.Fatalf("the queue held %v", deliveryIDs(now))
 	}
 }

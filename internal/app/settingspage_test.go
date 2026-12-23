@@ -92,7 +92,7 @@ func TestSettingsPageRows(t *testing.T) {
 	want := []string{
 		"Vim keys", "Prefix", "Reopen tabs on start", "Top bar", "Key hints", "Tab icons",
 		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Theme", "Frames", "Layout", "Desktop notifications",
-		"Shell", "Scrollback lines", "View program", "Edit program", "Harness fresh after", "Keys", "Context windows", "Plugins' settings",
+		"Shell", "Scrollback lines", "View program", "Edit program", "Harness fresh after", "Sleep after (hours)", "Keys", "Context windows", "Plugins' settings",
 	}
 	var got []string
 	for _, r := range h.m.settingsRows() {
@@ -568,7 +568,7 @@ func TestSettingsPageShowsPluginRows(t *testing.T) {
 	for _, r := range h.m.settingsRows() {
 		got = append(got, r.label)
 	}
-	want := []string{"Edit program", "Harness fresh after", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Keys"}
+	want := []string{"Edit program", "Harness fresh after", "Sleep after (hours)", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Keys"}
 	at := slices.Index(got, "Edit program")
 	if at < 0 || !slices.Equal(got[at:at+len(want)], want) {
 		t.Fatalf("rows %q", got)

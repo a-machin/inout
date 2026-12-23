@@ -164,7 +164,10 @@ const (
 	emptyBox = testRule + "\n❯ \x1b[2mTry \"fix typecheck errors\"\x1b[22m\n" + testRule + "\n  auto mode on"
 	typedBox = testRule + "\n❯ half typed\n" + testRule + "\n  auto mode on"
 	trustAsk = "\x1b[38;2;255;193;7m────────────────────\x1b[39m\n Trust this folder?\n\n \x1b[38;2;177;185;249m❯ No, exit\x1b[39m\n   Yes, I trust this folder"
-	permAsk  = testRule + "\n Do you want to proceed?\n \x1b[38;5;153m❯\x1b[39m \x1b[2m1.\x1b[22m \x1b[38;5;153mYes\x1b[39m\n   2. No"
+	// The top rule of a session with a name, and with one too long for it.
+	namedRule = "\x1b[38;2;136;136;136m──────────────────── main Beta ─\x1b[39m"
+	longRule  = "\x1b[38;2;136;136;136m Sorting out the kitchen timer so that it rings twice when the oven is … ─\x1b[39m"
+	permAsk   = testRule + "\n Do you want to proceed?\n \x1b[38;5;153m❯\x1b[39m \x1b[2m1.\x1b[22m \x1b[38;5;153mYes\x1b[39m\n   2. No"
 )
 
 // boxedTab is sessionTab with screen drawn first, as Claude Code would.
@@ -199,6 +202,16 @@ func TestTheScreenIsLookedAt(t *testing.T) {
 		{"an empty box", emptyBox, "", ""},
 		{"text in the box", typedBox, "something typed and not sent", ""},
 		{"a long draft, scrolled", "─── ↑ 28 more ─────\n  line 29\n  line 30\n" + testRule, "something typed and not sent", ""},
+		{"a named session's box", namedRule + "\n❯\u00a0\n" + testRule, "", ""},
+		{"text in a named session's box", namedRule + "\n❯\u00a0half typed\n" + testRule, "something typed and not sent", ""},
+		{"a name that leaves few dashes", "── kitchen timer ─\n❯\u00a0\n" + testRule, "", ""},
+		{"a name wider than the tab", longRule + "\n❯\u00a0\n" + testRule, "", ""},
+		{"text under a name wider than the tab", longRule + "\n❯\u00a0half typed\n" + testRule, "something typed and not sent", ""},
+		{"a named session's long draft", "─── ↑ 57 more ──── main Beta ─\n  line 58\n" + testRule, "something typed and not sent", ""},
+		{"a paste in the box", namedRule + "\n❯\u00a0[Pasted text #1 +29 lines]\n" + testRule, "something typed and not sent", ""},
+		{"the slash menu", "  ❯ /rename   Rename the conversation\n    /recap    Recap\n" + namedRule + "\n❯\u00a0/re\n" + testRule, "something typed and not sent", ""},
+		{"a permission prompt over a named rule", permAsk + "\n tab to amend · esc to cancel\n" + namedRule, "waiting on an answer", "waiting on an answer"},
+		{"a question over a long name", testRule + "\n  Ask · Drink\n\n  Tea or coffee?\n\n  ❯ 1. Tea\n       Go with tea\n    2. Coffee\n\n" + longRule, "waiting on an answer", "waiting on an answer"},
 		{"a line of dashes in the box", testRule + "\n❯ \n  ──────\n  and more\n" + testRule, "something typed and not sent", ""},
 		{"a shell command in the box", testRule + "\n! ls\n" + testRule, "something typed and not sent", ""},
 		{"the folder question", trustAsk, "waiting on an answer", "waiting on an answer"},
@@ -232,19 +245,11 @@ func TestTextAfterAKeySeesIt(t *testing.T) {
 	w := pipeClient(t, srv)
 	w.hello()
 	w.show(id, 80, 24, id)
-	eventually(t, busy, "the window to show it", func() bool { return srv.shownInWindow(id) })
 	hold, held := make(chan bool), make(chan bool)
 	srv.input(id, "a wait", func(*tabInput) { close(held); <-hold })
 	<-held
-	srv.mu.Lock()
-	queued := len(srv.inputs[id].ops)
-	srv.mu.Unlock()
 	w.typeText(id, "h")
-	eventually(t, busy, "the key to queue", func() bool {
-		srv.mu.Lock()
-		defer srv.mu.Unlock()
-		return len(srv.inputs[id].ops) > queued
-	})
+	w.took() // so the key is in the queue
 	fail := make(chan string, 1)
 	go func() {
 		raw, _ := json.Marshal(map[string]any{"id": id, "text": "MAIN", "enter": true})
@@ -524,5 +529,50 @@ func TestACallFromAMainAgentComesFromItsTab(t *testing.T) {
 	pid := ts.Get(main).Term.ProgramPID()
 	if !srv.runsIn(pid, main) || srv.runsIn(pid, id) || srv.runsIn(os.Getpid(), main) || srv.runsIn(0, main) {
 		t.Error("runsIn is wrong about whose program a process is")
+	}
+}
+
+// Only the harness and main agents are told, as they start, that the rule
+// for other sessions isn't theirs.
+func TestAMainAgentIsToldWhatItMayDo(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main", "worker", "float", "shell")
+	inProject(ts, ids["main"], forumProject, "planner", "main", "")
+	inProject(ts, ids["worker"], forumProject, "builder", "1B1", "")
+	ts.update(ids["float"], func(r *store.TabRecord) bool { r.FloatOf = ids["main"]; return true })
+	for who, want := range map[string]bool{"harness": true, "main": true, "worker": false, "float": false, "shell": false} {
+		for _, e := range []claude.Event{{Name: "SessionStart", Source: "startup"}, {Name: "SessionStart", Source: "compact"}, {Name: "UserPromptSubmit"}} {
+			got := strings.Contains(srv.handOver(ids[who], e).Context, mainAgentNote)
+			if got != (want && e.Name == "SessionStart") {
+				t.Errorf("%s at %s %s: told %v", who, e.Name, e.Source, got)
+			}
+		}
+	}
+}
+
+// Something typed and deleted again leaves the mark on, but the box is empty.
+func TestADeletedDraftIsntHalfTyped(t *testing.T) {
+	_, ts, dir, _, _ := reachServer(t)
+	id, _ := boxedTab(t, ts, dir, "1A1", emptyBox)
+	ts.setDraft(id, true)
+	if tab := ts.Get(id); !halfTyped(tab) {
+		t.Error("a key Claude may not have drawn yet doesn't count")
+	}
+	tab := ts.Get(id)
+	tab.Typed = time.Now().Add(-2 * drawWait)
+	tab.LastOutput = tab.Typed.Add(-time.Second)
+	if !halfTyped(tab) {
+		t.Error("a key a hung Claude hasn't drawn doesn't count")
+	}
+	tab.LastOutput = tab.Typed.Add(time.Second)
+	if halfTyped(tab) {
+		t.Error("an empty box counts as half typed")
+	}
+	tab.Typed = time.Time{} // marked before the server started
+	if halfTyped(tab) {
+		t.Error("an empty box counts as half typed after a restart")
+	}
+	full, _ := boxedTab(t, ts, dir, "1A2", typedBox)
+	if !halfTyped(ts.Get(full)) {
+		t.Error("text in the box with no mark doesn't count")
 	}
 }

@@ -53,6 +53,8 @@ func (s *Server) takesLine(id string) error {
 	r := t.Record
 	name := claude.OneLine(r.Name)
 	switch {
+	case !s.up(id):
+		return fmt.Errorf("%s is asleep or only just waking, so nothing was typed", name)
 	case r.Draft:
 		return fmt.Errorf("%s has something typed and not sent, so nothing was added", name)
 	case claudeState(r) == claude.NeedsYou:
