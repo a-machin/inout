@@ -55,6 +55,7 @@ const (
 	toastNeedsYou = "needs_you"
 	toastFlagged  = "flagged"
 	toastDone     = "done"
+	toastStopped  = "stopped"
 	toastPlugin   = "plugin"
 	toastNote     = "note" // the line Claude flagged the tab the window is on with
 )
@@ -208,6 +209,8 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 			kind = toastNeedsYou
 		case t.State == "done" && before.State != "done":
 			kind = toastDone
+		case t.State == "error" && before.State != "error":
+			kind = toastStopped
 		default:
 			continue
 		}
@@ -218,6 +221,9 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {
 			line = claude.OneLine(t.NeedsYou)
+		}
+		if kind == toastStopped {
+			line = cmp.Or(claude.OneLine(t.Stopped), "error")
 		}
 		m.startToast(&toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)})
 		m.toastNew = true
@@ -531,7 +537,7 @@ func waitingSince(t protocol.TabInfo) int64 {
 			first = at
 		}
 	}
-	if t.State == "needs_you" {
+	if t.State == "needs_you" || t.State == "error" {
 		sooner(t.Since)
 	}
 	if t.Look != "" {
@@ -544,11 +550,16 @@ func waitingSince(t protocol.TabInfo) int64 {
 }
 
 // waitingFor is what tab t waits on A for, in one line: what its Claude asks,
+// why it stopped,
 // what it flagged, or what a plugin says ("blocked on a decision"). "" when
 // it waits for nothing.
 func waitingFor(t protocol.TabInfo) string {
 	_, called := pluginCall(t)
-	return cmp.Or(cleanWhole(t.NeedsYou), cleanWhole(t.Look), cleanWhole(called))
+	stopped := ""
+	if t.State == "error" {
+		stopped = stoppedText(t)
+	}
+	return cmp.Or(cleanWhole(t.NeedsYou), stopped, cleanWhole(t.Look), cleanWhole(called))
 }
 
 // pluginCall is the first plugin's call for A on t: its mark and its line.
@@ -570,6 +581,8 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 		glyph, colour, word = "✦", th.Look, "flagged"
 	case toastNeedsYou:
 		glyph, colour, word = "●", th.Look, "needs you"
+	case toastStopped:
+		return "✗", th.Red, "stopped", t.line
 	case toastPlugin:
 		// The glyph is the list's: purple ◆ for the decisions plugin, a
 		// neutral · for the rest, whose bar is the accent.

@@ -259,7 +259,7 @@ func (s *Server) whatTheyDo(lanes []board.Lane) {
 		switch claudeState(r) {
 		case claude.Working:
 			states[board.Ref(r.ProjectID, r.Key)] = board.OnWorking
-		case claude.NeedsYou:
+		case claude.NeedsYou, claude.Error:
 			states[board.Ref(r.ProjectID, r.Key)] = board.OnNeedsYou
 		}
 	}
