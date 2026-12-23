@@ -107,6 +107,12 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modeThemes {
+		// Over the tab and any toast, and never dimming what it changes.
+		if box, x, y := m.themesBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
 	if m.mode == modePins {
 		// Over the tab and any toast.
 		if box, x, y := m.pinsBox(); box != "" {
@@ -163,7 +169,7 @@ func (m *Model) cursor() *tea.Cursor {
 		return nil
 	}
 	switch m.mode {
-	case modeRename, modeSettings, modePluginInput:
+	case modeRename, modeSettings, modeThemes, modePluginInput:
 		return c // in a box of their own, drawn over the overlays
 	}
 	if m.shell.float == nil && within(overRect(m.shellLayout()), c.X, c.Y) {
@@ -194,6 +200,9 @@ func (m *Model) cursorAt() *tea.Cursor {
 	}
 	if m.mode == modeSettings {
 		return m.settingsCursor() // in the text box, as in the rename
+	}
+	if m.mode == modeThemes {
+		return m.themesCursor()
 	}
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
