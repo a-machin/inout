@@ -3,7 +3,6 @@ package claude_test
 import (
 	"fmt"
 	"math/rand/v2"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,12 +12,10 @@ import (
 	"github.com/AaronMachin/inout/internal/conversation"
 )
 
-// These tests show that the shared reader gives the readers that haven't moved
-// onto it what they get now. Each has a small stand-in here, written on the
-// shared reader. Context % can be called from here, so both read the same
-// made-up conversations and have to agree. Sleep is private to its package, so
-// its stand-in is held to what that package's own tests expect. The features
-// that have moved are in features_test.go.
+// The features that read conversations through the shared reader are held to
+// what they gave before in features_test.go. The sleep check hasn't moved, and
+// is private to its package, so here a small stand-in of it, written on the
+// shared reader, is held to what that package's own tests expect.
 
 // made is a made-up conversation of n steps, of every kind of record the
 // readers treat differently, in an order picked by r.
@@ -129,54 +126,6 @@ func made(r *rand.Rand, session string, n int) string {
 		add(strings.Replace(user(`[{"tool_use_id":"`+call+`","type":"tool_result",`+result+`}`+beside+`]`), `{`, `{`+flag, 1))
 	}
 	return b.String()
-}
-
-// conversations are the made-up conversations the comparisons read: whole ones
-// of many sizes, and ones whose last line is half written or has no end yet.
-func conversations(t *testing.T, each func(body string)) {
-	t.Helper()
-	for seed := range uint64(30) {
-		r := rand.New(rand.NewPCG(seed, 7))
-		body := made(r, "s", 1+r.IntN(60))
-		each(body)
-		each(strings.TrimSuffix(body, "\n"))
-		each(body[:len(body)-1-r.IntN(60)])
-	}
-}
-
-// Context % (claude.ReadContext).
-
-func TestContextGetsWhatItGetsToday(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	windows := map[string]int{"m-0": 100, "m-1": 101, "m-2": 102}
-	n := 0
-	check := func(body string) {
-		put(t, body, path)
-		today, ok := claude.ReadContext(path, "", windows)
-		var got claude.Context
-		found := false
-		if _, err := claude.NewReader("").ReadBack(path, 4<<20, conversation.Usages, func(e *conversation.Entry) bool {
-			if e.Subagent {
-				return true
-			}
-			got, found = claude.Context{Used: e.Usage.Context, Window: windows[e.Model]}, true
-			return false
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if found != ok || got != today {
-			t.Fatalf("got %+v %v, today %+v %v", got, found, today, ok)
-		}
-		if ok {
-			n++
-		}
-	}
-	conversations(t, check)
-	check(`{"type":"assistant","message":{"model":"m-1","usage":{"input_tokens":1}}}` + "\n" +
-		strings.Repeat(`{"type":"user","message":{"content":"`+strings.Repeat("y", 1000)+`"}}`+"\n", 5000)) // beyond the 4 MB
-	if n < 60 {
-		t.Fatalf("only %d compared", n)
-	}
 }
 
 // Whether an idle session may sleep.

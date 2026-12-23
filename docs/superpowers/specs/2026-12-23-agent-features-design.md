@@ -2,7 +2,7 @@
 
 23 December 2026. Follows docs/superpowers/specs/2026-12-23-conversation-reader-design.md.
 
-The timeline, Changes, history search, the weekly digest, the links list, the record with its Ask cards, and harness_history each decoded Claude's conversation files themselves. They now take a `conversation.Reader` and their decoders are gone, so each works for any agent that has a reader. What they show for Claude stays the same.
+The timeline, Changes, history search, the weekly digest, the links list, the record with its Ask cards, harness_history and context % each decoded Claude's conversation files themselves. They now take a `conversation.Reader` and their decoders are gone, so each works for any agent that has a reader. What they show for Claude stays the same.
 
 ## Which reader
 
@@ -15,6 +15,7 @@ Which agent a tab runs isn't on its record in this branch, so every caller asks 
 | `internal/app/activity.go`, `changes.go` | the tab each source comes from |
 | `internal/server/improveprompt.go` | the tab being typed in |
 | `internal/server/find.go` | each conversation in the tab record. The index has one reader, so it needs one for each agent, or an index each |
+| `internal/server/claude.go` (context %) | the tab |
 | `internal/builtin/links/serve.go` | the tab. The plugin has to be told its agent |
 | `internal/builtin/notes/records.go` | the tab. The same |
 
@@ -26,6 +27,7 @@ The digest and harness_history stay on Claude's: the digest is about Claude's we
 - **Saved positions aren't reset.** Search saves the byte after the last whole line it read, which is what a Claude `Cursor` is, so it carries on from what the build before saved. A test starts from a saved index in the old form. Links keeps its positions in memory only.
 - **A rewritten conversation.** Search and links start again when a file is shorter than they had read, as before. They now also do when it's longer and there's no line end where they had got to.
 - **Saved tool outputs** aren't conversations, so the digest still counts those files itself.
+- **Context %** takes the window size from the record when there is one, as Codex has. Claude's never does, so its guess stays.
 - **Links looks in the tab's own folder first**, then in every folder at most once a minute for a session it can't find. The first is a `List` of that folder, the second a `Find`.
 
 ## A transcript that is a link
@@ -46,9 +48,17 @@ What the reader's spec lists, and these, all for records Claude Code isn't known
 
 ## Left
 
-- Context %: `internal/claude/transcript.go` is being changed on missed-posts, which isn't merged.
+- `claude.TranscriptTurnEnded`, in `internal/claude`. It goes by two system lines only Claude Code writes, which the reader has no kind for.
 - The sleep check, for 4H.
 - The Ask prompt names `~/.claude/projects` for Claude to look in itself. Nothing is decoded there.
+
+## Speed
+
+Measured old and new in turn on a busy Mac, on the made-up files of each package's own benchmark.
+
+- History search, first read of 512 MB: the same processor time (30.65 s old, 30.50 s new, for 20 reads and making the files), and 3% more memory allocated, one entry for each message.
+- Digest of 512 MB: the same time, and 22% less memory.
+- Links, first read of a 22 MB conversation: about 0.28 s, from 0.17 s, with the same memory. The reader goes over tool output twice more, as it decodes the line and then its blocks. It was 0.44 s before the reader stopped copying them out first. After that only what's new is read.
 
 ## Tests
 
