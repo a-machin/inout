@@ -79,7 +79,7 @@ var sorts = [whats]struct {
 	Send:    {"send", 50 * time.Millisecond},
 	Lock:    {"lock", 50 * time.Millisecond},
 	Command: {"command", time.Second},
-	Late:    {"late", 250 * time.Millisecond},
+	Late:    {"late", 500 * time.Millisecond},
 }
 
 func (w What) String() string { return sorts[w].name }

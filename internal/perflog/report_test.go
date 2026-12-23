@@ -71,6 +71,16 @@ func TestCausesAreToldApart(t *testing.T) {
 	}
 }
 
+// What held a key up can have ended just before the time asked about.
+func TestWhatIsJustOutsideStillExplains(t *testing.T) {
+	key := slowKey(200, func(e *Entry) { e.Answer = 190 })
+	held := Entry{At: three.Add(-20 * time.Millisecond), From: Server, Kind: KindSlow, What: "lock", Name: "server.x", Ms: 170, Mac: calmMac()}
+	r := NewReport([]Entry{held, key}, three.Add(-10*time.Millisecond), three.Add(time.Hour))
+	if len(r.Episodes) != 1 || len(r.Episodes[0].Moments) != 1 || r.Episodes[0].Cause != TheServer {
+		t.Errorf("%+v", r.Episodes)
+	}
+}
+
 func TestSlowMomentsCloseTogetherAreOne(t *testing.T) {
 	swapping := calmMac()
 	swapping.In = 40
@@ -110,11 +120,11 @@ func TestTheReportAddsUpWithSwappingAndWithout(t *testing.T) {
 		return map[string]Times{"key": k}
 	}
 	r := NewReport([]Entry{
-		{Kind: KindHour, From: Window, Secs: 3000, Times: times(10)},
-		{At: three, Kind: KindMinute, From: Window, Secs: 60, Times: times(20)},
-		{Kind: KindHour, From: Window, Secs: 600, Swapping: true, Times: times(90)},
-		{Kind: KindHour, From: Server, Secs: 3600},
-	}, three, three)
+		{At: three, Start: three.Add(-time.Hour), Kind: KindHour, From: Window, Secs: 3000, Times: times(10)},
+		{At: three.Add(time.Minute), Kind: KindMinute, From: Window, Secs: 60, Times: times(20)},
+		{At: three, Start: three.Add(-time.Hour), Kind: KindHour, From: Window, Secs: 600, Swapping: true, Times: times(90)},
+		{At: three, Start: three.Add(-time.Hour), Kind: KindHour, From: Server, Secs: 3600},
+	}, three.Add(-time.Hour), three.Add(time.Hour))
 	if !r.Window || !r.Server || r.SecsCalm != 3060 || r.SecsSwap != 600 || r.Calm["key"].N != 2 || r.Swapping["key"].Max != 90 || len(r.Episodes) != 0 {
 		t.Errorf("%+v", r)
 	}

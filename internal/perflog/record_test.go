@@ -253,9 +253,9 @@ func TestTheServerSaysWhenTheComputerIsInTrouble(t *testing.T) {
 func TestALateTimerIsASlowMoment(t *testing.T) {
 	b := newBench(t, Window)
 	b.pass(10 * time.Second)
-	b.at = b.l.due.Add(400 * time.Millisecond)
+	b.at = b.l.due.Add(600 * time.Millisecond)
 	b.l.tick()
-	if list := b.entries(); len(list) != 1 || list[0].What != "late" || list[0].Ms != 400 {
+	if list := b.entries(); len(list) != 1 || list[0].What != "late" || list[0].Ms != 600 {
 		t.Errorf("%+v", list)
 	}
 	b.pass(10 * time.Second) // and it's on time from there

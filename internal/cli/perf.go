@@ -92,7 +92,7 @@ func perf(args []string, stdout, stderr io.Writer, dir string, now time.Time) in
 	case long > 0:
 		from = now.Add(-long)
 	}
-	list, err := perflog.Load(dir, from, to)
+	list, err := perflog.Load(dir, from.Add(-perflog.Around), to.Add(perflog.Around))
 	if err != nil {
 		return failer("perf", stderr)("the log can't be read: " + err.Error())
 	}

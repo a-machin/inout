@@ -80,7 +80,12 @@ func feltBy(what string) bool {
 	return slices.ContainsFunc([]What{Key, Click, Wheel, Paste, Switch, Several}, func(w What) bool { return w.String() == what })
 }
 
-// NewReport is what list, from Load, says about from to to.
+// Around is how much of the log to either side of a stretch explains what was
+// slow in it: what held a key up may have ended just before it.
+const Around = time.Minute
+
+// NewReport is what list, from Load, says about from to to. Give it Around
+// more at each end.
 func NewReport(list []Entry, from, to time.Time) Report {
 	r := Report{From: from, To: to, Calm: map[string]Times{}, Swapping: map[string]Times{}, Sent: map[string]map[string]Count{}}
 	// The hours' lines have every minute in them, so a minute's own line only
@@ -97,6 +102,16 @@ func NewReport(list []Entry, from, to time.Time) Report {
 	}
 	var slow, minutes []Entry
 	for _, e := range list {
+		if e.At.Before(from) || e.began().After(to) {
+			switch e.Kind {
+			case KindSlow:
+				slow = append(slow, e)
+			case KindMinute:
+				minutes = append(minutes, e)
+			}
+			r.Server = r.Server || e.From == Server
+			continue
+		}
 		if m := e.Mac; m != nil && (r.Worst == nil || m.trouble() > r.Worst.trouble()) {
 			r.Worst, r.WorstAt = m, e.At
 		}
@@ -143,6 +158,9 @@ func NewReport(list []Entry, from, to time.Time) Report {
 		}
 	}
 	for _, e := range slow {
+		if e.At.Before(from) || e.began().After(to) {
+			continue // only to explain the rest
+		}
 		m := Moment{Entry: e}
 		m.Cause, m.Why = around{slow, minutes, r.Server}.causeOf(e)
 		if n := len(r.Episodes); n > 0 && e.began().Sub(r.Episodes[n-1].To) < apart {

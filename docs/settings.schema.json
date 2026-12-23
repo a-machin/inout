@@ -140,7 +140,7 @@
     },
     "memoryNotice": {
       "default": true,
-      "description": "Says when the computer is very short of memory, and what would free the most. At most every four hours.",
+      "description": "Says in the window when the computer is very short of memory, and what would free the most. At most every four hours.",
       "type": "boolean"
     },
     "model": {

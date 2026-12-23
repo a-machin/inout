@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,23 +61,22 @@ func TestTheLogOfSlowMomentsNeverHasWhatWasSaid(t *testing.T) {
 		defer c.mu.Unlock()
 		return strings.Contains(strings.Join(c.screens[id], ""), word)
 	})
-	l.Flush()
-
-	seen := map[string]bool{}
-	list, err := perflog.Load(logs, time.Time{}, time.Now().Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Some of it is done to one side, git's lookup for one.
+	wants := []string{"message key", "message paste", "message other", "call hook", "call look", "event output", "typed key", "typed paste", "screen", "send tabs", "send screen", "command git", "lock"}
+	var list []perflog.Entry
+	eventually(t, 10*time.Second, "all of it to be timed", func() bool {
+		l.Flush()
+		var err error
+		if list, err = perflog.Load(logs, time.Time{}, time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		return !slices.ContainsFunc(wants, func(want string) bool {
+			return !slices.ContainsFunc(list, func(e perflog.Entry) bool { return e.What == want || e.What+" "+e.Name == want })
+		})
+	})
 	for _, e := range list {
-		seen[e.What] = true
-		seen[e.What+" "+e.Name] = true
 		if line, _ := json.Marshal(e); strings.Contains(string(line), word) {
 			t.Errorf("it has the word: %s", line)
-		}
-	}
-	for _, want := range []string{"message key", "message paste", "message other", "call hook", "call look", "event output", "typed key", "typed paste", "screen", "list", "send tabs", "send screen", "command git", "lock"} {
-		if want != "list" && !seen[want] { // this window doesn't take changes alone
-			t.Errorf("nothing timed for %q", want)
 		}
 	}
 }
