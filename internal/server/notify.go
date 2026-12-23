@@ -194,7 +194,15 @@ func (ts *Tabs) waitingOrder() []string {
 		}
 	}
 	ts.mu.Unlock()
-	slices.SortStableFunc(all, func(a, b waiting) int { return a.since.Compare(b.since) })
+	slices.SortStableFunc(all, func(a, b waiting) int {
+		if a.since.IsZero() != b.since.IsZero() { // from before a restart, so nobody knows
+			if b.since.IsZero() {
+				return -1
+			}
+			return 1
+		}
+		return a.since.Compare(b.since)
+	})
 	var out []string
 	for _, w := range all {
 		if !slices.Contains(out, w.id) {

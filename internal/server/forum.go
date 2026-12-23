@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
@@ -640,6 +641,12 @@ func wakeText(p work.Post) string {
 		from = "the user" // the key their posts are stored under
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
+	first = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) { // one could end the paste, and the next press Enter
+			return ' '
+		}
+		return r
+	}, first)
 	first = strings.TrimRight(strings.TrimSpace(first), ".")
 	end := "."
 	if r := []rune(first); len(r) > wakeLine {

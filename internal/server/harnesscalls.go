@@ -996,6 +996,9 @@ func (s *Server) closeBlocked(project, caller string, confirmed bool) (why []str
 			why = append(why, name+" may be working, as InOut can't see what it's doing (ask the user, then pass confirmed, a short quote of what they said to allow it)")
 		}
 		for _, c := range running {
+			if t := s.tabs.Get(c.ID); t != nil && c.Kind != "claude" && c.Kind != agentKind && c.Said != nil && ended(c.Said) && shellAtPrompt(c, t.Term) {
+				continue // a command that failed, with the shell waiting for the next
+			}
 			if doing := sessionBusy(c); doing != "" && !slices.Contains(why, name+doing) {
 				why = append(why, name+doing)
 			}

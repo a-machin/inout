@@ -44,23 +44,24 @@ func doing(r store.TabRecord) *claude.Session {
 		c = *r.Claude // a look's
 	}
 	c.State, c.Since, c.NeedsYou, c.Stopped = r.Said.State, r.Said.Since, r.Said.Ask, r.Said.Why
+	c.Background = r.Said.Background
 	return &c
 }
 
 // settled reports whether an agent that said said has nothing under way.
 func settled(said *store.Said) bool {
-	return said != nil && said.State != claude.Working && said.State != claude.NeedsYou
+	return said != nil && said.State != claude.Working && said.State != claude.NeedsYou && said.Background == 0
 }
 
 // otherAgent reports whether an agent other than Claude is in tab: one it was
-// opened for, or one running in its shell that says what it's doing. A shell
+// opened for, or one running in its shell that says, or has said, what it's doing. A shell
 // that is at its prompt again is only a shell.
 func otherAgent(tab *Tab) bool {
 	r := tab.Record
 	switch {
 	case r.Kind == agentKind:
 		return true
-	case r.Kind == "claude" || r.Said == nil:
+	case r.Kind == "claude" || r.Said == nil && !tab.Reported:
 		return false
 	}
 	return !shellAtPrompt(r, tab.Term)
@@ -99,6 +100,9 @@ func stoppedWhy(r store.TabRecord) string {
 // first: this goes by what tab has.
 func enterHeld(tab *Tab) error {
 	r, name := tab.Record, agentName(tab.Record)
+	if r.Kind != agentKind && r.Said == nil {
+		name = "the program there"
+	}
 	switch said := r.Said; {
 	case said == nil:
 		return errors.New("InOut can't see what " + name + " is doing")
@@ -112,7 +116,9 @@ func enterHeld(tab *Tab) error {
 		return errors.New("something was typed there and not sent")
 	case tab.Term == nil || !tab.Term.Modes().BracketedPaste:
 		return errors.New(name + " hasn't turned on pasting")
-	case time.Since(tab.Entered) < caughtUp && !said.At.After(tab.Entered):
+	case said.Report && !tab.Entered.IsZero() && !said.At.After(tab.Entered):
+		return errors.New(name + " hasn't said what it's doing since it was last sent something")
+	case !said.Report && time.Since(tab.Entered) < caughtUp && !tab.Started.After(tab.Entered):
 		return errors.New(name + " was sent something a moment ago and hasn't said it has started")
 	}
 	return nil
@@ -156,6 +162,9 @@ func (e *entry) saidLocked(now time.Time) *store.Said {
 	case st.State != progstatus.Unknown:
 		from := st.From
 		said = store.Said{State: signalStates[st.State], Name: shownText(from.App), Replayed: from.Replayed}
+		if said.Background = st.Working; said.Background > 0 && settledStates[st.State] {
+			said.State = claude.Working
+		}
 		text := cmp.Or(shownText(from.Msg), shownText(from.Title))
 		switch st.State {
 		case progstatus.Blocked:
@@ -175,7 +184,12 @@ func (e *entry) saidLocked(now time.Time) *store.Said {
 		return nil
 	}
 	said.At = now
+	if said.Report {
+		said.At = e.report.at
+	}
 	switch {
+	case said.Report && ended(&said):
+		said.Since = said.At // each time it says so it's another turn
 	case was != nil && was.State == said.State:
 		said.Since = was.Since
 	case !said.Replayed:
@@ -189,6 +203,9 @@ var signalStates = map[progstatus.State]claude.State{
 	progstatus.Idle: "", progstatus.Working: claude.Working, progstatus.Blocked: claude.NeedsYou,
 	progstatus.Done: claude.Done, progstatus.Error: claude.Error,
 }
+
+// settledStates is those of the signal that work in the background shows over.
+var settledStates = map[progstatus.State]bool{progstatus.Idle: true, progstatus.Done: true}
 
 // wants is what a blocked agent that gave no message wants.
 var wants = map[progstatus.Kind]string{
@@ -218,7 +235,8 @@ func (ts *Tabs) readSignal(id string) {
 	}
 	tm := e.tab.Term
 	ts.mu.Unlock()
-	s, ends := tm.Signal(), tm.TurnEnds()
+	ends := tm.TurnEnds() // first, so an end is never without its state
+	s := tm.Signal()
 	ts.say(id, func(e *entry) []claudeNews {
 		if e.tab.Term != tm {
 			return nil
@@ -228,16 +246,30 @@ func (ts *Tabs) readSignal(id string) {
 			e.signal = s
 			e.sayLocked()
 		}
+		now := e.tab.Record.Said
+		if len(ends) > 0 {
+			e.tab.Started = time.Now()
+			if now != nil && ended(now) && !now.Report {
+				again := *now // the one there may have been given out
+				again.Since = e.tab.Started
+				now, e.tab.Record.Said = &again, &again
+			}
+		}
 		var news []claudeNews
+		if was != nil && was.State == claude.Working && was.Background > 0 && now != nil && now.State == claude.Done && !now.Replayed {
+			news = append(news, newsDone) // its turn had ended before the work it left running
+		}
 		for _, end := range ends {
 			switch end {
 			case progstatus.Finished:
-				news = append(news, newsDone)
+				if now == nil || now.Background == 0 {
+					news = append(news, newsDone)
+				}
 			case progstatus.Failed:
 				news = append(news, newsFailed)
 			}
 		}
-		if now := e.tab.Record.Said; now != nil && !now.Replayed && !now.Report && now.State == claude.NeedsYou && (was == nil || was.State != claude.NeedsYou) {
+		if now != nil && !now.Replayed && !now.Report && now.State == claude.NeedsYou && (was == nil || was.State != claude.NeedsYou) {
 			news = append(news, newsNeedsYou)
 		}
 		return news
@@ -245,7 +277,23 @@ func (ts *Tabs) readSignal(id string) {
 }
 
 // sayLocked works out e's Said again. ts.mu must be held.
-func (e *entry) sayLocked() { e.tab.Record.Said = e.saidLocked(time.Now()) }
+func (e *entry) sayLocked() {
+	said := e.saidLocked(time.Now())
+	e.tab.Record.Said = said
+	if said == nil {
+		return
+	}
+	e.tab.Reported = e.tab.Record.Kind != agentKind
+	if !said.Replayed && !settled(said) {
+		e.tab.Started = said.At
+	}
+}
+
+// newsKey is one piece of news of a tab: ask is what it asks, if it does.
+type newsKey struct {
+	news claudeNews
+	ask  string
+}
 
 // say has change change what tab id's agent said, giving what is news in that,
 // and tells whoever follows it. Nothing is news in a Claude's tab.
@@ -264,13 +312,17 @@ func (ts *Tabs) say(id string, change func(e *entry) []claudeNews) {
 	}
 	now := time.Now()
 	news = slices.DeleteFunc(news, func(n claudeNews) bool {
-		if now.Sub(e.saidNews[n]) < sameNews {
+		key := newsKey{news: n}
+		if n == newsNeedsYou && after.Said != nil {
+			key.ask = after.Said.Ask
+		}
+		if now.Sub(e.saidNews[key]) < sameNews {
 			return true
 		}
 		if e.saidNews == nil {
-			e.saidNews = map[claudeNews]time.Time{}
+			e.saidNews = map[newsKey]time.Time{}
 		}
-		e.saidNews[n] = now
+		e.saidNews[key] = now
 		return false
 	})
 	moved := ts.onSay
@@ -318,7 +370,7 @@ func (s *Server) saidMoved(tab string, rec store.TabRecord, was *store.Said) {
 	}
 	if !settled(said) {
 		s.setWakeFact(tab, func(f *wakeFacts) { f.Starting = false })
-	} else if changed {
+	} else if changed || !was.Since.Equal(said.Since) || was.Background > 0 {
 		go s.stopped(tab)
 	}
 }
@@ -328,7 +380,7 @@ func (s *Server) saidMoved(tab string, rec store.TabRecord, was *store.Said) {
 func (ts *Tabs) checkSaid(id string) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	if e == nil || e.tab.Term == nil || e.tab.Record.Said == nil && e.report == nil && e.signal.Seq == 0 {
+	if e == nil || e.tab.Term == nil || e.tab.Record.Said == nil && e.report == nil && e.signal.Seq == 0 && !e.tab.Reported {
 		ts.mu.Unlock()
 		return
 	}
@@ -351,6 +403,11 @@ func (ts *Tabs) checkSaid(id string) {
 		})
 	}
 	ts.readSignal(id)
+	ts.mu.Lock()
+	if e := ts.tabs[id]; e != nil && e.signal.Seq <= seq+1 { // nothing has started since
+		e.tab.Reported = false
+	}
+	ts.mu.Unlock()
 }
 
 // ended reports whether said is how a turn ended, which outlasts its program.
@@ -380,10 +437,11 @@ func (ts *Tabs) forgetSaid(id string) {
 		return
 	}
 	tab.Term.SignalForget()
+	sig := tab.Term.Signal()
 	ts.say(id, func(e *entry) []claudeNews {
-		e.report = nil
-		if e.tab.Term == tab.Term {
-			e.signal = tab.Term.Signal()
+		e.report, e.tab.Reported = nil, false
+		if e.tab.Term == tab.Term && sig.Seq > e.signal.Seq {
+			e.signal = sig
 		}
 		e.sayLocked()
 		return nil

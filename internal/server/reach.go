@@ -132,7 +132,7 @@ func typingHeld(tab *Tab, opened bool) error {
 // runsClaude reports whether a Claude runs in tab, or is starting in it.
 // Another agent's tab can have a Claude's record, for a look, with no Claude.
 func runsClaude(tab *Tab) bool {
-	return tab.Record.Kind == "claude" || tab.Record.Claude != nil && tab.Record.Kind != agentKind && tab.Record.Said == nil
+	return tab.Record.Kind == "claude" || tab.Record.Claude != nil && tab.Record.Kind != agentKind && !otherAgent(tab)
 }
 
 // asking reports whether tab's agent has a permission prompt or a question

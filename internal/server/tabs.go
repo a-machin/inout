@@ -78,6 +78,12 @@ type Tab struct {
 	Returning bool
 	// Entered is when Enter was last pressed in it, by anyone. Not saved.
 	Entered time.Time
+	// Started is when an agent other than Claude last said something that
+	// shows it at work, or a turn of it ending. Not saved.
+	Started time.Time
+	// Reported is whether what is in the tab's shell has said what it's doing,
+	// as only an agent does. False again once the shell has its terminal back.
+	Reported bool
 	// Typed is when something was last typed in it and left unsent, zero
 	// when that was before the server started.
 	Typed time.Time
@@ -122,35 +128,35 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	listed         time.Time                // when this server listed it
-	leftHalf       bool                     // an earlier server ended its program and hadn't started the next (see finishReplacing)
-	resumedAt      time.Time                // when a restored Claude tab was started with --resume
-	atStart        bool                     // a start started its program again
-	typedIn        bool                     // something has been typed in it since its program started or the server did
-	hungUp         bool                     // the server asked its program to stop
-	why            string                   // why the tab is closing, once something asked for it
-	claudeEnd      *claudeEnd               // how its last Claude ended, until another starts
-	leaving        bool                     // a notes tab, told to close: windows aren't sent it (see leaveLocked)
-	closes         int                      // how often a notes tab was told to close
-	reloading      bool                     // a reload of the tab is going
-	restart        *pendingRestart          // a reload ended the program: start it again when it exits
-	contextAt      time.Time                // when the transcript was last read for the context figure
-	readingContext bool                     // a read of it is going
-	promptedAt     time.Time                // when its Claude last started on a prompt, one of its own included
-	turnLook       time.Time                // the transcript's mod time when it was last looked at for its turn being over
-	repoCwd        string                   // the folder Record.Repo and the colour were worked out for
-	repoBusy       bool                     // a repo lookup for this tab is running
-	recordPath     string                   // the session record file found for the tab's Claude, "" when none
-	recordMod      time.Time                // the record file's mod time when it was last read
-	recordLook     time.Time                // when the folder was last searched for the record file
-	auto           autoState                // the account InOut writes after each turn, as last read
-	factsBusy      bool                     // a read of the tab's branch and record is going
-	factsForce     bool                     // a forced read was asked for while one was going
-	signal         term.Signal              // what its program last printed that it's doing (said.go)
-	report         *report                  // what inout report last said in it, nil for nothing
-	saidNews       map[claudeNews]time.Time // when each was last told of it, for an agent that isn't Claude
-	stop           chan struct{}            // closed to stop watch
-	done           chan struct{}            // closed when watch returns
+	listed         time.Time             // when this server listed it
+	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
+	resumedAt      time.Time             // when a restored Claude tab was started with --resume
+	atStart        bool                  // a start started its program again
+	typedIn        bool                  // something has been typed in it since its program started or the server did
+	hungUp         bool                  // the server asked its program to stop
+	why            string                // why the tab is closing, once something asked for it
+	claudeEnd      *claudeEnd            // how its last Claude ended, until another starts
+	leaving        bool                  // a notes tab, told to close: windows aren't sent it (see leaveLocked)
+	closes         int                   // how often a notes tab was told to close
+	reloading      bool                  // a reload of the tab is going
+	restart        *pendingRestart       // a reload ended the program: start it again when it exits
+	contextAt      time.Time             // when the transcript was last read for the context figure
+	readingContext bool                  // a read of it is going
+	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
+	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
+	repoCwd        string                // the folder Record.Repo and the colour were worked out for
+	repoBusy       bool                  // a repo lookup for this tab is running
+	recordPath     string                // the session record file found for the tab's Claude, "" when none
+	recordMod      time.Time             // the record file's mod time when it was last read
+	recordLook     time.Time             // when the folder was last searched for the record file
+	auto           autoState             // the account InOut writes after each turn, as last read
+	factsBusy      bool                  // a read of the tab's branch and record is going
+	factsForce     bool                  // a forced read was asked for while one was going
+	signal         term.Signal           // what its program last printed that it's doing (said.go)
+	report         *report               // what inout report last said in it, nil for nothing
+	saidNews       map[newsKey]time.Time // when each was last told of it, for an agent that isn't Claude
+	stop           chan struct{}         // closed to stop watch
+	done           chan struct{}         // closed when watch returns
 }
 
 // Tabs is every tab the server has.
@@ -1998,7 +2004,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
 			newRun(r)
-			r.Said, e.report = nil, nil
+			r.Said, e.report, e.tab.Reported = nil, nil, false
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false

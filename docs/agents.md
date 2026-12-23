@@ -34,7 +34,7 @@ What InOut does differently in another agent's tab, for now:
 - It shows what the agent is doing only if the agent says so. See [Saying what it's doing](#saying-what-its-doing).
 - `send_to_tab` presses Enter only when the agent has said it's idle, finished, failed or paused, nothing is half typed there and it has turned on pasting. Otherwise it types the text, leaves out Enter and says why. It types nothing while the agent is asking something, or when pasting is off and InOut can't tell the agent is idle, as a letter could answer a menu.
 - A forum post waits until the agent is idle in the same way, then it's typed in and sent.
-- `project_close` waits for one that's working or asking. When InOut can't tell, it needs `confirmed`.
+- `project_close` refuses while one is working or asking, or has failed or paused part way. When InOut can't tell, it needs `confirmed`.
 - Closed and reopened, or after the Mac restarts, it comes back as a shell that says what ran. The first message is never sent again.
 - A `claude` you run inside it doesn't change the tab.
 
@@ -74,7 +74,9 @@ make; inout report done
 - When a program in a shell ends, working and needs you go within a couple of seconds. Finished and stopped stay until you press Enter there.
 - After InOut restarts, what the agent last printed still shows, without a notification, and Enter is left out until the agent says something new. A state from `inout report` is forgotten.
 
-An agent that does neither shows no state. You can still use it, but Enter is always left out of what other sessions send it.
+An agent that does neither shows no state. In a tab InOut started it in, Enter is always left out of what other sessions send it. One you typed in a shell is any other program to InOut until it first says something.
+
+If your agent uses `inout report`, have it say `working` when it starts on a prompt and `done` or `idle` when it stops. After Enter is pressed there, InOut waits for its next report before pressing Enter again.
 
 ## Codex
 

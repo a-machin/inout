@@ -517,6 +517,9 @@ func waitingIDs(tabs, floats []*protocol.TabInfo) []string {
 	}
 	slices.SortStableFunc(all, func(a, b waiting) int {
 		if a.since != b.since {
+			if a.since == 0 || b.since == 0 { // from before a restart, so nobody knows
+				return int(b.since - a.since)
+			}
 			return int(a.since - b.since)
 		}
 		return a.at - b.at

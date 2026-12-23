@@ -184,13 +184,16 @@ type AgentNotes struct {
 // Said is what an agent other than Claude says it's doing: with the signal it
 // prints (internal/progstatus) or with inout report.
 type Said struct {
-	State  claude.State // "" is idle, and known to be
-	Since  time.Time    // when it went into State, zero when that isn't known
-	At     time.Time    // when it last said anything
-	Ask    string       // what it wants, with NeedsYou
-	Why    string       // why it stopped, with Error
-	Name   string       // what it calls itself, "" when it didn't say
-	Report bool         // it was inout report that said so
+	State claude.State // "" is idle, and known to be
+	Since time.Time    // when it went into State, zero when that isn't known
+	At    time.Time    // when it was last heard from; with Report, when that was sent
+	Ask   string       // what it wants, with NeedsYou
+	Why   string       // why it stopped, with Error
+	// Background is how many parts of it are working, its own turn being
+	// over. State is then Working, unless it failed.
+	Background int
+	Name       string // what it calls itself, "" when it didn't say
+	Report     bool   // it was inout report that said so
 	// Replayed is that it was in output saved before this server attached:
 	// it's shown, but it isn't news and nothing is done on the strength of it.
 	Replayed bool
