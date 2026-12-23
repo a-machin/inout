@@ -32,7 +32,7 @@ Arguments always go in this order: command, role, rolePlugins, session or resume
 
 ## Arguments
 
-Each is a list of strings, never a shell string. `{prompt}`, `{model}`, `{session}`, `{instructions}`, `{folder}`, `{name}`, `{roleName}` and `{toolsCommand}` are replaced once, so a message containing `{model}` stays as typed. A field with no value to give is left out whole. A field has to use its own placeholder, and one InOut doesn't know is an error, so a typo doesn't start an agent with half its options.
+Each is a list of strings, never a shell string. `{prompt}`, `{model}`, `{session}`, `{instructions}`, `{folder}`, `{name}`, `{role}`, `{roleName}`, `{pluginsOff}`, `{toolsCommand}` and `{toolsArgs}` are replaced once, so a message containing `{model}` stays as typed. A field with no value to give is left out whole. A field has to use its own placeholder, and one InOut doesn't know is an error, so a typo doesn't start an agent with half its options. `command` has no values to put in, so braces there are left as they are unless they hold one of InOut's names.
 
 `{instructions:toml}` puts a value through a translator built into InOut: `toml` (text or a list), `claude-agents` (a role as Claude's --agents JSON) and `claude-plugins` (Claude's --settings JSON). A new format is a new translator in Go, not template syntax.
 
@@ -44,15 +44,17 @@ A role's text goes through `role`, else `instructions`, else the top of the firs
 
 A role file today is a Claude agent file, and Scout's says `model: haiku`. So a role's model with no agent named beside it counts only for an agent that takes Claude's roles (has `role`), which includes one that extends claude.
 
-The role's model is read from the role at every start, as it is now. A model chosen for the session takes its place inside the role, rather than being sent beside it: Claude's docs don't say which would win.
+The role's model is read from the role at every start, as it is now. If the role or its model has since gone, the session goes back to the agent's own default, as it does now, not to one from further out. A model chosen for the session takes its place inside the role, rather than being sent beside it: Claude's docs don't say which would win.
 
 ## Choosing
 
 `Library.Choose` takes what each level set: session, role, project, the repo's home project, global. Nearest agent wins, then `claude`. The nearest model wins among the levels up to the one that set the agent. A level can also say "no model", so a project can go back to the agent's own default. An id with no file is an error.
 
+This has one odd result. Asking for `claude` and the role Scout doesn't use Scout's haiku, as the agent was chosen nearer than the model, while leaving the agent out does. It's the rule as agreed; main has been asked whether to change it.
+
 ## Saving
 
-A session saves its `Choice`, with the merged definition as written in it. Fields this build doesn't know are kept. A saved definition this build can't use still loads, so one bad session can't stop the rest: the error comes when it's started.
+A session saves its `Choice`, with the merged definition as written in it. Fields this build doesn't know are kept. A saved definition this build can't use still loads, so one bad session can't stop the rest: the error comes when it's started. What a later build adds inside the file is kept. What it adds to the record around the file isn't, so new things about an agent belong in the file.
 
 ## Files on disk
 

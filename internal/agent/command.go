@@ -57,10 +57,7 @@ func (c Choice) Command(l Launch) (Command, error) {
 	case !plain(l.Session):
 		return Command{}, fmt.Errorf("%q can't be a session id", l.Session)
 	}
-	model, err := c.model(l.Role)
-	if err != nil {
-		return Command{}, err
-	}
+	model := c.model(l.Role)
 
 	out := Command{Argv: append([]string{}, d.command...)}
 	// add puts in a field's arguments, when there's something to give.
@@ -90,7 +87,7 @@ func (c Choice) Command(l Launch) (Command, error) {
 		}
 		add("rolePlugins", RolePlugins, len(role.PluginsOff) > 0, map[string]any{"pluginsOff": role.PluginsOff})
 	}
-	if !d.Can(Instructions) && d.Can(FirstMessage) {
+	if d.args["instructions"] == nil && d.args["prompt"] != nil {
 		if !l.Resume { // else it's in the conversation already
 			prompt = join(instructions, prompt)
 		}
@@ -111,6 +108,9 @@ func (c Choice) Command(l Launch) (Command, error) {
 			add("folder", Folders, true, map[string]any{"folder": f})
 		}
 	}
+	if !plain(model) {
+		return Command{}, fmt.Errorf("%q can't be a model", model)
+	}
 	add("model", Models, model != "", map[string]any{"model": model})
 	out.Argv = append(out.Argv, l.Extra...)
 	add("sessionName", SessionName, l.Name != "", map[string]any{"name": l.Name})
@@ -125,17 +125,14 @@ func (c Choice) fromRole(r *Role) bool {
 
 // model is the model to start on. The role's is read from the role as it is
 // now, so an edit to it counts from the next start.
-func (c Choice) model(r *Role) (string, error) {
-	model := c.Model
-	if c.fromRole(r) {
-		model = r.Model
-	} else if c.ModelFrom == FromRole {
-		model = ""
+func (c Choice) model(r *Role) string {
+	switch {
+	case c.fromRole(r):
+		return r.Model
+	case c.ModelFrom == FromRole:
+		return ""
 	}
-	if !plain(model) {
-		return "", fmt.Errorf("%q can't be a model", model)
-	}
-	return model, nil
+	return c.Model
 }
 
 // join is two pieces of text with a blank line between, either of them

@@ -9,7 +9,7 @@ const (
 	FirstMessage Ability = "firstMessage" // start with a message
 	Roles        Ability = "roles"        // take a role, one way or another
 	RolePlugins  Ability = "rolePlugins"  // turn off the plugins a role doesn't use
-	Instructions Ability = "instructions" // take text beside its own instructions
+	Instructions Ability = "instructions" // take text beside its own instructions, if only in the first message
 	Models       Ability = "models"       // start on a chosen model
 	Folders      Ability = "folders"      // work in more folders than its own
 	Tools        Ability = "tools"        // have InOut's tools
@@ -51,7 +51,7 @@ func (d Definition) Can(a Ability) bool {
 	case RolePlugins:
 		return has("rolePlugins")
 	case Instructions:
-		return has("instructions")
+		return has("instructions") || has("prompt")
 	case Models:
 		return has("model")
 	case Folders:

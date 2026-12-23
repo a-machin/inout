@@ -21,7 +21,8 @@ type Definition struct {
 	id   string
 	file json.RawMessage
 	fields
-	err error // why it can't be used: a saved one always loads
+	err error           // why it can't be used: a saved one always loads
+	odd json.RawMessage // a saved one in a shape this build can't read, as it was
 }
 
 // fields is what this build reads of a file.
@@ -37,14 +38,14 @@ type fields struct {
 // Option is a choice to show: an agent, or a model of one.
 type Option struct{ ID, Name string }
 
-// argFields is each field that holds arguments, and the placeholders one of
-// which it has to use.
+// argFields is each field that holds arguments, and the placeholder it has
+// to use.
 var argFields = map[string][]string{
 	"session":      {"session"},
 	"resume":       {"session"},
 	"role":         {"role"},
 	"rolePlugins":  {"pluginsOff"},
-	"tools":        {"toolsCommand"},
+	"tools":        {}, // it may have them, and only need a flag to allow them
 	"instructions": {"instructions"},
 	"folder":       {"folder"},
 	"model":        {"model"},
@@ -55,7 +56,7 @@ var argFields = map[string][]string{
 // also is what else a field can use.
 var also = map[string][]string{
 	"role":  {"roleName"},
-	"tools": {"toolsArgs"},
+	"tools": {"toolsCommand", "toolsArgs"},
 }
 
 // Where an agent's state can come from, and the readers there are for a
@@ -114,10 +115,8 @@ func read(id string, data []byte) (Definition, []error) {
 		if string(m[k]) == "null" {
 			continue // takes away what it extends had
 		}
-		warning, err := d.set(k, m[k])
-		if warning != nil {
-			warnings = append(warnings, warning)
-		}
+		unknown, err := d.set(k, m[k])
+		warnings = append(warnings, unknown...)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -131,11 +130,16 @@ func read(id string, data []byte) (Definition, []error) {
 	return d, warnings
 }
 
-// set reads one field.
-func (d *Definition) set(key string, raw json.RawMessage) (warning, err error) {
-	list := func() (out []string, err error) {
-		if json.Unmarshal(raw, &out) != nil {
+// set reads one field, and gives what in it this build doesn't know.
+func (d *Definition) set(key string, raw json.RawMessage) (unknown []error, err error) {
+	list := func() ([]string, error) {
+		var items []*string
+		if json.Unmarshal(raw, &items) != nil || slices.Contains(items, nil) {
 			return nil, wrong(key, "this has to be a list of pieces of text, such as [\"--flag\", \"value\"]")
+		}
+		out := make([]string, len(items))
+		for i, s := range items {
+			out[i] = *s
 		}
 		return out, nil
 	}
@@ -144,10 +148,8 @@ func (d *Definition) set(key string, raw json.RawMessage) (warning, err error) {
 		if err != nil {
 			return nil, err
 		}
-		if key != "tools" || len(args) > 0 {
-			if err := checkArgs(key, args, own[0], append(slices.Clone(own), also[key]...)); err != nil {
-				return nil, err
-			}
+		if err := checkArgs(key, args, own, append(slices.Clone(own), also[key]...)); err != nil {
+			return nil, err
 		}
 		d.args[key] = args
 		return nil, nil
@@ -169,8 +171,14 @@ func (d *Definition) set(key string, raw json.RawMessage) (warning, err error) {
 		if len(args) == 0 || args[0] == "" {
 			return nil, wrong(key, "this has to start with the program to run")
 		}
-		if err := checkArgs(key, args, "", nil); err != nil {
-			return nil, err
+		// Shell or awk text in it can have braces of its own. A placeholder of
+		// InOut's in it is a mistake, as the command has no values to put in.
+		for _, a := range args {
+			for _, m := range placeholder.FindAllStringSubmatch(a, -1) {
+				if samples[m[1]] != nil {
+					return nil, wrong(key, "%s can't be used here", m[0])
+				}
+			}
 		}
 		d.command = args
 	case "models":
@@ -196,7 +204,7 @@ func (d *Definition) set(key string, raw json.RawMessage) (warning, err error) {
 		}
 		for _, n := range names {
 			if !slices.Contains(stateSources, n) {
-				warning = wrong(key, "InOut doesn't know %q, so it does nothing", n)
+				unknown = append(unknown, wrong(key, "InOut doesn't know %q, so it does nothing", n))
 				continue
 			}
 			d.state = append(d.state, n)
@@ -207,15 +215,15 @@ func (d *Definition) set(key string, raw json.RawMessage) (warning, err error) {
 			return nil, wrong(key, "this has to be the name of a reader, such as \"claude\"")
 		}
 		if !slices.Contains(conversations, name) {
-			return wrong(key, "InOut has no reader called %q, so it does nothing", name), nil
+			return []error{wrong(key, "InOut has no reader called %q, so it does nothing", name)}, nil
 		}
 		d.conversation = name
 	case "extends":
 		return nil, wrong(key, "what it extends hasn't been merged in")
 	default:
-		return wrong(key, "InOut doesn't know this field, so it does nothing"), nil
+		return []error{wrong(key, "InOut doesn't know this field, so it does nothing")}, nil
 	}
-	return warning, nil
+	return unknown, nil
 }
 
 // plain is whether a model or a session's id can be an argument of its own.
@@ -225,7 +233,7 @@ func plain(s string) bool {
 
 func (d Definition) ID() string   { return d.id }
 func (d Definition) Name() string { return d.name }
-func (d Definition) IsZero() bool { return d.id == "" }
+func (d Definition) IsZero() bool { return d.id == "" && d.odd == nil }
 
 // ModelChoices is the models to offer. Any other name still works.
 func (d Definition) ModelChoices() []Option { return slices.Clone(d.models) }
@@ -245,6 +253,9 @@ type saved struct {
 }
 
 func (d Definition) MarshalJSON() ([]byte, error) {
+	if d.odd != nil {
+		return d.odd, nil
+	}
 	if d.IsZero() {
 		return []byte("null"), nil
 	}
@@ -259,8 +270,10 @@ func (d *Definition) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	var s saved
-	if err := json.Unmarshal(b, &s); err != nil {
-		return err
+	if err := json.Unmarshal(b, &s); err != nil || s.ID == "" || s.File == nil {
+		d.name, d.odd = "This agent", bytes.Clone(b)
+		d.err = errors.New("it was saved in a way this InOut can't read")
+		return nil
 	}
 	*d, _ = read(s.ID, s.File)
 	return nil

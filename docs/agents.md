@@ -39,13 +39,13 @@ That's a tab that starts Aider. InOut can't give it a first message, resume it o
 }
 ```
 
-With the first message "Fix the login page" and the model `some-model`, that runs:
+With the first message "Fix the login page" and the model `some-model`, that runs this, with the `-c` options for InOut's tools before `--model` when it's given those:
 
 ```
 codex --model some-model -- "Fix the login page"
 ```
 
-The flags were checked against the help of Codex 0.178.0. No real session has been started with this file. Its help calls `-c` deprecated, with nothing yet to replace it for one session.
+The flags were checked against the help of Codex 0.178.0. No real session has been started with this file. Its help calls `-c` deprecated. What it suggests instead is a flag of its own, which these don't have, or a file in Codex's own folder, which InOut leaves alone.
 
 ## Fields
 
@@ -57,7 +57,7 @@ The flags were checked against the help of Codex 0.178.0. No real session has be
 | `resume` | carrying on a session by its id | `{session}` |
 | `role` | giving it a role, if it has roles of its own | `{role}`, `{roleName}` |
 | `rolePlugins` | turning off the plugins a role doesn't use | `{pluginsOff}` |
-| `tools` | giving the session InOut's tools. `[]` means it has them already | `{toolsCommand}`, `{toolsArgs}` |
+| `tools` | giving the session InOut's tools. `[]` means it has them already, and arguments with no placeholder are ones that allow them | `{toolsCommand}`, `{toolsArgs}` |
 | `instructions` | adding to its instructions | `{instructions}` |
 | `folder` | one more folder to work in, repeated for each | `{folder}` |
 | `model` | starting on a model | `{model}` |
@@ -67,11 +67,13 @@ The flags were checked against the help of Codex 0.178.0. No real session has be
 | `state` | how InOut knows it's working or waiting, best first: `signal` (it prints OSC 7501), `report` (`inout report`), `claude-hooks` | |
 | `conversation` | how InOut reads its conversation. Only `claude` so far | |
 
-The arguments always go in this order: command, role, rolePlugins, session or resume, tools, instructions, folder, model, sessionName, prompt.
+The arguments always go in this order: command, role, rolePlugins, session or resume, tools, instructions, folder, model, anything a plugin asked for, sessionName, prompt.
 
 A field is left out of the command when there's nothing to put in it, so `["--model", "{model}"]` adds nothing when no model was chosen.
 
 An agent with no `role` gets a role's text in `instructions`. With no `instructions` either, it goes at the top of the first message.
+
+In every field but `command`, a word in braces has to be one of the placeholders above, so a typo is an error rather than a missing option. Write a shell variable there as `$NAME`, not `${NAME}`.
 
 ## Values in another format
 

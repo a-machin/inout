@@ -68,7 +68,9 @@ func (l Library) Choose(levels Levels) (Choice, error) {
 		if p.at == FromRole && !c.RoleModel || p.Model == "" && !p.NoModel {
 			continue
 		}
-		if !plain(p.Model) {
+		// Claude takes a role's inside the role, where it can't be an option.
+		// Command checks one that goes anywhere else.
+		if p.at != FromRole && !plain(p.Model) {
 			return Choice{}, fmt.Errorf("%q can't be a model", p.Model)
 		}
 		c.Model, c.ModelFrom = p.Model, p.at

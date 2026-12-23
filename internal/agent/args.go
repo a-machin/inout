@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// placeholder is {name} or {name:translator} in an argument. Other braces
-// are only text.
+// placeholder is {name} or {name:translator} in an argument. Braces round
+// anything else are only text.
 var placeholder = regexp.MustCompile(`\{([A-Za-z]+)(?::([A-Za-z0-9-]+))?\}`)
 
 // translators put a value into another format, by the names a file uses.
@@ -41,9 +41,9 @@ func fill(value any, translator string) (string, bool) {
 }
 
 // checkArgs is what's wrong with the arguments of a field that has to use
-// must, and can use only names.
-func checkArgs(field string, args []string, must string, names []string) error {
-	used := must == ""
+// every one of must, and can use only names.
+func checkArgs(field string, args, must, names []string) error {
+	used := map[string]bool{}
 	for _, a := range args {
 		for _, m := range placeholder.FindAllStringSubmatch(a, -1) {
 			if !slices.Contains(names, m[1]) {
@@ -52,11 +52,13 @@ func checkArgs(field string, args []string, must string, names []string) error {
 			if _, ok := fill(samples[m[1]], m[2]); !ok {
 				return wrong(field, "%s can't be written that way", m[0])
 			}
-			used = used || m[1] == must
+			used[m[1]] = true
 		}
 	}
-	if !used {
-		return wrong(field, "this has to say where {%s} goes", must)
+	for _, m := range must {
+		if !used[m] {
+			return wrong(field, "this has to say where {%s} goes", m)
+		}
 	}
 	return nil
 }
