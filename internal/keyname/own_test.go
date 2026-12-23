@@ -27,6 +27,7 @@ func TestParseOwn(t *testing.T) {
 		"ctrl+n ctrl+m":     "one direct key",
 		"prefix hyperspace": "isn't a key",
 		"nonsense":          "isn't a key",
+		"prefix shift+1":    "write the character",
 	} {
 		if _, err := ParseOwn(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", text, err, want)

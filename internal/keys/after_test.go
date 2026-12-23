@@ -127,6 +127,7 @@ func TestTheMenuFollowsTheKeys(t *testing.T) {
 		"an arrow moved":           {map[string]string{"focus-up": "prefix U"}, map[string]string{"U": "View: ← ↓ U → = focus a block"}},
 		"one of two for the same":  {map[string]string{"zoom": "prefix /"}, map[string]string{":": "Global: : = palette"}},
 		"one with no key till now": {map[string]string{"toggle-theme": "prefix T"}, map[string]string{"T": "View: T = toggle light an…"}},
+		"the palette's own":        {map[string]string{"palette": "prefix ;"}, map[string]string{":": "Global: : ; = palette", ";": "Global: : ; = palette"}},
 		"shift and tab":            {map[string]string{"project-picker": "prefix j"}, map[string]string{"j": "Global: j ⇧tab = switch, last"}},
 	} {
 		km := Resolve(own(tc.own))
@@ -203,8 +204,12 @@ func TestThePaletteAlwaysKeepsAKey(t *testing.T) {
 		{"palette": "cmd+k", "forum": "prefix :", "board": "prefix /"},
 		{"palette": "ctrl+b", "forum": "prefix /", "tally.show": "prefix :"},
 		{"palette": "ctrl+b prefix P", "forum": "prefix P"},
+		{"palette": "prefix ;"},
 	} {
 		km := Resolve(own(keys)).WithPlugins(pk)
+		if a, _ := km.AfterPrefix(":"); a != Palette {
+			t.Errorf("%v: prefix : is %q", keys, a)
+		}
 		k, _ := strings.CutPrefix(km.PrefixKeyFor(Palette), "ctrl+b ")
 		if a, _ := km.AfterPrefix(k); a != Palette {
 			t.Errorf("%v: prefix %s is %q", keys, k, a)

@@ -263,3 +263,29 @@ func TestTheWheelScrollsEachPaneAsFarAsSet(t *testing.T) {
 	r.wheelOver("a", true, 2)
 	r.wantSent("two notches over a, whose program takes them", "wheel:a", "wheel:a")
 }
+
+// Each thing wrong with a command's keys is said, and by who has them here.
+func TestEveryProblemOfAPluginsKeysIsSaid(t *testing.T) {
+	putBack(t)
+	h := start(t, testSettings(t), 200, 40, lookTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
+	s := h.m.set
+	s.Keys = map[string]string{"notes.line": "alt+1 prefix I", "new-tab": "alt+1", "improvements.show": "prefix K", "links.show": "prefix K"}
+	h.m.applySettings(s)
+	var said []string
+	for _, p := range h.m.problemsIn(h.m.set) {
+		said = append(said, p.Text)
+	}
+	all := strings.Join(said, "\n")
+	if !strings.Contains(all, "notes.line can't have alt+1: new-tab has it") {
+		t.Errorf("problems:\n%s", all)
+	}
+	if n := strings.Count(all, "prefix K"); n != 1 {
+		t.Errorf("prefix K is spoken of %d times:\n%s", n, all)
+	}
+	s.Keys = map[string]string{"notes.line": "alt+1 prefix f", "new-tab": "alt+1"}
+	h.m.applySettings(s)
+	if n := len(h.m.problemsIn(h.m.set)); n != 2 {
+		t.Errorf("%d problems for two keys that can't be had", n)
+	}
+}

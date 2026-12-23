@@ -74,3 +74,19 @@ func TestLive(t *testing.T) {
 		t.Errorf("after another: %d", got.WheelLines)
 	}
 }
+
+// One that can't be read is off at a start, and what it was after that.
+func TestAMistakeDoesntTurnUpdatesOn(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(file, []byte(`{"autoUpdate": "off", "archiveAfterHours": "never"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(file)
+	if err != nil || s.AutoUpdate || s.ArchiveAfterHours != 0 || len(s.Problems) != 2 {
+		t.Errorf("at a start %v, %d, %v, %v", s.AutoUpdate, s.ArchiveAfterHours, s.Problems, err)
+	}
+	s.AutoUpdate, s.ArchiveAfterHours = true, 48
+	if s, err = Reload(file, s); err != nil || !s.AutoUpdate || s.ArchiveAfterHours != 48 {
+		t.Errorf("later %v, %d, %v", s.AutoUpdate, s.ArchiveAfterHours, err)
+	}
+}

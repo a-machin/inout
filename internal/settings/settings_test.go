@@ -307,13 +307,13 @@ func TestScrollbackAndDelayClamp(t *testing.T) {
 	}
 }
 
-// The weekly run may be one the user switched off, so a slip in the file never
-// switches it on. The rest is the defaults, as ever.
-func TestABrokenFileSwitchesTheWeeklyRunOff(t *testing.T) {
+// The weekly run, updates and archiving may be ones the user switched off, so a
+// slip in the file never switches them on. The rest is the defaults, as ever.
+func TestABrokenFileSwitchesWhatRunsByItselfOff(t *testing.T) {
 	for _, body := range []string{`{"improvements": {"enabled": true},}`, `{`, ``} {
 		s, err := Load(write(t, body))
 		want := defaults()
-		want.Improvements.Enabled = false
+		want.Improvements.Enabled, want.AutoUpdate, want.ArchiveAfterHours = false, false, 0
 		if s.Problems = nil; err == nil || !reflect.DeepEqual(s, want) {
 			t.Errorf("%s: %v\n got %+v\nwant %+v", body, err, s, want)
 		}

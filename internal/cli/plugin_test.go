@@ -632,6 +632,25 @@ func TestKeyClashAnsweredWithAPrefixKey(t *testing.T) {
 	}
 }
 
+// Nor one that another command of the same plugin has.
+func TestKeyClashAnsweredWithItsOwnOtherKey(t *testing.T) {
+	pluginEnv(t)
+	files := keyFiles("tally", "Tally", "prefix t")
+	files.extra += `
+[[commands]]
+id = "tally.hide"
+title = "Tally: hide"
+
+[[keys]]
+key = "prefix U"
+command = "tally.hide"
+`
+	code, out, _ := runPlugin(t, "y\nprefix U\n\n", "install", files.folder(t))
+	if code != 0 || !strings.Contains(out, "prefix U is already hide's") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+}
+
 func TestUpdateOnlyClashesWithEarlierPlugins(t *testing.T) {
 	pluginEnv(t)
 	tallyDir := keyFiles("tally", "Tally", "ctrl+shift+y").folder(t)

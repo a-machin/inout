@@ -281,6 +281,6 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 // noTabsText is what an empty window says: how to open something in it.
 func (m *Model) noTabsText() string {
 	key := func(a keys.Action) string { return cmp.Or(m.keymap.KeyFor(a), "the palette") }
-	k := key(keys.NewTab)
-	return "No tabs. " + strings.ToUpper(k[:1]) + k[1:] + " for a new tab, or " + key(keys.NewClaudeTab) + " for Claude."
+	k := []rune(key(keys.NewTab))
+	return "No tabs. " + strings.ToUpper(string(k[:1])) + string(k[1:]) + " for a new tab, or " + key(keys.NewClaudeTab) + " for Claude."
 }

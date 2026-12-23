@@ -653,6 +653,7 @@ func (km *Keymap) resolveAfter(wants map[Action]string) {
 		}
 	}
 	maps.Copy(km.after, by) // over the defaults: they take another action's
+	km.after[paletteKey] = Palette
 	km.after[km.prefix] = SendToTab
 }
 
@@ -959,6 +960,9 @@ func (km Keymap) menuItems(it prefixItem) []MenuItem {
 			if slices.Contains(by, a) {
 				same = false
 				continue // it had two, and has the one now
+			}
+			if k != own && km.after[k] == a { // the palette's, which stays
+				held, by = append(held, k), append(by, a)
 			}
 			k = own
 		} else if km.after[k] != a {

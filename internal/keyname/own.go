@@ -37,6 +37,10 @@ func ParseOwn(text string) (Own, error) {
 			if !Valid(words[i]) {
 				return Own{}, notAKey(words[i])
 			}
+			// Which character shift makes of it is up to the keyboard.
+			if c, ok := strings.CutPrefix(Canon(words[i]), "shift+"); ok && utf8.RuneCountInString(c) == 1 && typed("shift+"+c) == "shift+"+c {
+				return Own{}, fmt.Errorf("can't be %q after the prefix: write the character it types, such as ! for shift+1", words[i])
+			}
 			o.After, o.HasAfter = typed(Canon(words[i])), true
 			continue
 		}

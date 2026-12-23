@@ -69,7 +69,8 @@ func read(path string, data []byte, err error, was *Settings) (Settings, error) 
 	}
 	if was == nil {
 		d := defaults()
-		d.Improvements.Enabled = false
+		// What acts by itself waits until it's known to be wanted.
+		d.Improvements.Enabled, d.AutoUpdate, d.ArchiveAfterHours = false, false, 0
 		was = &d
 	}
 	if err != nil {

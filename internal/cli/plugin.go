@@ -653,8 +653,12 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 	// Keys this plugin's other commands keep, which another answer can't take.
 	claimed := map[string]string{}
 	for _, k := range m.Keys {
-		if _, after := strings.CutPrefix(k.Key, "prefix "); !after && !slices.ContainsFunc(clashes, func(cl clash) bool { return cl.key == k.Key }) {
-			claimed[k.Key] = k.Command
+		if !slices.ContainsFunc(clashes, func(cl clash) bool { return cl.key == k.Key }) {
+			key := k.Key
+			if name, after := strings.CutPrefix(key, "prefix "); after {
+				key = "prefix " + keys.CanonKey(name)
+			}
+			claimed[key] = k.Command
 		}
 	}
 	// keeps is a key the command still has: a direct one of its own that
