@@ -252,7 +252,7 @@ func TestCol1Goldens(t *testing.T) {
 		h.press("8")
 		h.answer()
 		col1Golden(t, h, "col1-unsure")
-		if h.m.notice != "? means InOut isn't sure of its repo. Tell the harness which: inout or book-clue-dev" {
+		if h.m.notice != "? means InOut isn't sure which repo this project is in. Tell the harness: inout or book-clue-dev" {
 			t.Errorf("notice %q", h.m.notice)
 		}
 	})

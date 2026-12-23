@@ -788,7 +788,7 @@ func TestNoticeLeavesTheMainKey(t *testing.T) {
 	h.answer()
 	for _, w := range []int{200, 120} {
 		h.resize(w, 50)
-		if !strings.HasPrefix(h.m.notice, "? means InOut isn't sure of its repo. Tell the harness which: ") {
+		if !strings.HasPrefix(h.m.notice, "? means InOut isn't sure which repo this project is in. Tell the harness: ") {
 			t.Fatalf("the notice is %q", h.m.notice)
 		}
 		row := shellBarText(h)

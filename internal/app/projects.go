@@ -435,7 +435,7 @@ func repoUnsure(projects []protocol.ProjectInfo, id string) string {
 			for _, f := range p.RepoSeen {
 				names = append(names, filepath.Base(f))
 			}
-			return "? means InOut isn't sure of its repo. Tell the harness which: " + strings.Join(names, " or ")
+			return "? means InOut isn't sure which repo this project is in. Tell the harness: " + strings.Join(names, " or ")
 		}
 	}
 	return ""
