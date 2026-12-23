@@ -147,7 +147,7 @@ func BenchmarkOutput(b *testing.B) {
 // panes=1 is what a second pane adds to a drawing. BenchmarkOutput's window
 // has nothing open, so it leaves out the program's own lines, and panes=1 here
 // is slower than it. kept is with what stays the same kept, as in the real
-// program.
+// program when a session prints. A key works the columns out again.
 func BenchmarkOutputInPanes(b *testing.B) {
 	for _, open := range []int{10, 80} {
 		for _, panes := range []int{1, 2, 3, 4} {

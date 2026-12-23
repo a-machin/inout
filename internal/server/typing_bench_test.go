@@ -114,6 +114,7 @@ func benchTyping(b *testing.B, s scene) {
 	drawings, drawn = w.model.count.Load()-drawings, w.model.spent.Load()-drawn
 	if s.back {
 		w.goesUp(b, linesBack)
+		w.showsEarlier(b)
 	} else {
 		w.printing(b, s.beside) // the panes were busy to the end
 	}
@@ -421,15 +422,32 @@ func (w *typingBench) printing(b *testing.B, n int) {
 // session prints.
 const linesBack = `(\d+) lines back`
 
-// scrollBack turns the wheel over the pane on the right, until it's scrolled
-// back and its session prints on below.
+// scrollBack turns the wheel over the pane on the right, past all of its live
+// screen, until it shows earlier lines and its session prints on below.
 func (w *typingBench) scrollBack(b *testing.B) {
 	b.Helper()
-	for range 10 {
+	for range 20 { // three lines each, in a pane of 57
 		w.program.Send(tea.MouseWheelMsg{X: 200, Y: 30, Button: tea.MouseWheelUp})
 	}
 	w.goesUp(b, linesBack)
+	w.showsEarlier(b)
 }
+
+// showsEarlier waits until lines from before the session streamed are drawn,
+// which the server has to send.
+func (w *typingBench) showsEarlier(b *testing.B) {
+	b.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if earlierLine.MatchString(ansi.Strip(w.ask(b, func(m *app.Model) string { return m.View().Content }))) {
+			return
+		}
+		if time.Now().After(end) {
+			b.Fatal("the pane scrolled back shows none of its earlier lines")
+		}
+	}
+}
+
+var earlierLine = regexp.MustCompile(`earlier line \d+`)
 
 // goesUp waits until the number that pattern finds on screen goes up.
 func (w *typingBench) goesUp(b *testing.B, pattern string) {

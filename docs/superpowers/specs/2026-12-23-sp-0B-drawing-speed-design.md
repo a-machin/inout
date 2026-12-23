@@ -48,7 +48,7 @@ A screen that names the focused tab moves the window, and `Update` works out whe
 
 ## Results with the quicker drawing
 
-On split-panes at 36890a98, which spaces its drawings out and keeps the parts that haven't changed (InOut performance's work). 24 December 2026, 01:37 to 01:44, 1 minute load average 23 falling to 7. The build from the day before (ef95cc19) and this one ran in turns, three rounds of 40 keys, that one first each time. 81 to 84 tabs open in a 220x60 window. The figures are laid out as in the results below, which are the first column.
+On split-panes at 36890a98, which spaces its drawings out and keeps the parts that haven't changed (InOut performance's work, and the likeliest cause of the difference, though other changes came in with it). 24 December 2026, 01:37 to 01:44, 1 minute load average 23 falling to 7. The build from the day before (ef95cc19) and this one ran in turns, three rounds of 40 keys, that one first each time. 81 to 84 tabs open in a 220x60 window. The figures are laid out as in the results below, which are the first column.
 
 | Panes, the others printing | Day before, load 25-34 | Its build again, load 11-23 | With the quicker drawing, load 9-21 |
 |---|---|---|---|
@@ -61,8 +61,10 @@ On split-panes at 36890a98, which spaces its drawings out and keeps the parts th
 | 4, flat out | 49-58 (71-130) | 32-41 (46-55) | 13-14 (22-23) |
 | 2, the other scrolled back while it streams | | | 13-14 (19-22) |
 
-- Typing beside one, two or three busy panes takes as long as with one session on screen. What's left between them, 1 to 3 ms either way, is no more than one pane's own rounds differ by.
-- It's about half what it was, at the median and for the slow keys. That's more than the runs vary by: the new build's slowest round of any case is quicker than the old build's quickest.
+- In the scrolled-back runs the pane was 30 lines back, so some live rows still showed at its foot for about the first 3 of the 5 seconds. The benchmark has since been changed to scroll past them all, and to check that earlier lines are drawn.
+- Typing beside one, two or three busy panes takes as long as with one session on screen. What's left between them, 1 to 3 ms either way, is at the median, and no more than one pane's own rounds differ by.
+- It's between a third and two thirds of what it was, at the median and for the slow keys. That's more than the runs vary by: the new build's slowest round of any case is quicker than the old build's quickest.
+- Another session's tests ran on the Mac until about 01:40:30, by its owner's account, so the first three of the six runs (old, new, old) overlapped them. It doesn't change the result: the old build's last round, at load 11 with those tests over, was still slower than the new build's first, at load 21 beside them.
 - The window spends 2% of its time drawing with one pane, 4-5% with the others streaming and 7-8% with them flat out. The old build, in the same rounds, spent 11-15%, 29-72% and 50-96%.
 
 One drawing after a line changes in the pane with the keys, the fastest of 20 runs of 40, in ms, load 7:
@@ -74,8 +76,8 @@ One drawing after a line changes in the pane with the keys, the fastest of 20 ru
 | 3 | 3.8 | 5.0 | 0.57 | 0.60 |
 | 4 | 3.8 | 5.6 | 0.60 | 0.63 |
 
-- A second pane adds about 0.25 ms, and a third and fourth 0.02 to 0.03 each. It doesn't grow with the number of tabs, and 70 more tabs now add about 0.04 ms.
-- The new figures are the `kept` cases, as the real program draws. Without the keeping, a drawing with 80 tabs takes 1.4 to 1.6 ms.
+- A second pane adds about 0.25 ms, and a third and fourth 0.02 to 0.03 each. It doesn't grow with the number of tabs, and 70 more tabs now add 0.03 to 0.04 ms.
+- The new figures are the `kept` cases, as the real program draws when a session prints. A key, or a new second on the clock, works the columns out again, which costs nearer what a drawing takes with no keeping: 1.4 to 1.6 ms with 80 tabs.
 
 ## Results with real panes
 
