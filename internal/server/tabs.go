@@ -40,6 +40,20 @@ const saveDelay = 250 * time.Millisecond
 // infoEvery is how often a tab's program name and folder are refreshed.
 const infoEvery = 2 * time.Second
 
+// A tab whose screen hasn't changed for quietAfter is refreshed at one tick in
+// quietTicks, as each refresh asks its holder and reads files. A branch changed
+// from another tab can then take 10 s to show.
+const (
+	quietAfter = 10 * time.Second
+	quietTicks = 5
+)
+
+// infoDue is whether a tab whose screen last changed quiet ago is refreshed at
+// its tick'th tick.
+func infoDue(tick int, quiet time.Duration) bool {
+	return quiet < quietAfter || tick%quietTicks == 0
+}
+
 // closeAllWait is how long CloseAll waits for the programs to exit.
 const closeAllWait = 3 * time.Second
 
@@ -1408,12 +1422,14 @@ func (ts *Tabs) watch(e *entry) {
 	go ts.refreshRepo(id) // git can be slow; never on this goroutine
 	tick := time.NewTicker(infoEvery)
 	defer tick.Stop()
+	ticks, changed := 0, time.Now()
 	for {
 		select {
 		case <-e.stop:
 			return
 		case <-tm.Changed():
-			ts.outputAt(e, time.Now())
+			changed = time.Now()
+			ts.outputAt(e, changed)
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
 		case code := <-tm.Exited():
@@ -1430,7 +1446,9 @@ func (ts *Tabs) watch(e *entry) {
 			}
 			tm = next
 		case <-tick.C:
-			ts.refreshInfo(id, tm)
+			if ticks++; infoDue(ticks, time.Since(changed)) {
+				ts.refreshInfo(id, tm)
+			}
 		}
 	}
 }

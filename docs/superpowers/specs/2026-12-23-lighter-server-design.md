@@ -15,3 +15,11 @@ A list with no changes is still sent: a window may be waiting for one after aski
 ## Finding a tab's repo
 
 Git finds a tab's repo with a 2 s limit. One that ran out was asked again every 2 s, by every tab in the folder. Now tabs in one folder share one lookup, and a folder git couldn't answer for waits 4 s, then twice as long each time up to 2 minutes. At most four lookups run at once.
+
+## Quiet tabs
+
+Every tab was refreshed (its program, folder, branch and session record) every 2 s. One whose screen hasn't changed for 10 s is now refreshed every 10 s. A hook that says a record changed still refreshes it at once.
+
+## Memory
+
+The terminal emulator's buffer for long escape sequences grows as it's needed. See `third_party/x-vt/PATCHES.md`. Each tab still keeps two full screens, one of them hidden: about 1.35 MB each at 200x60. Packing the hidden one is left for later.
