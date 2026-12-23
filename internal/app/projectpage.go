@@ -42,7 +42,7 @@ const noColour = "none"
 func (m *Model) openProjectSettings(id string) {
 	if id == "" {
 		m.openSettings()
-		m.notice = "The top level isn't a project, so these are the main settings."
+		m.notice = "There's no project here, so these are the main settings."
 		return
 	}
 	p := &settingsPage{dropList: newDropList(m.set.Vim), set: m.set, project: id}
@@ -237,12 +237,14 @@ func underHome(path string) string {
 func (m *Model) projectAsk(r settingRow, text string, clear bool) {
 	p := m.settingsPage
 	m.askSeq++
-	p.asked = "project-set-" + strconv.Itoa(m.askSeq)
+	p.asked, p.sent = "project-set-"+strconv.Itoa(m.askSeq), p.typed()
+	p.hopeOn = ""
 	m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: p.asked, Project: p.project, Name: r.key, Text: text, Clear: clear})
 }
 
 // projectSave is settingsSave on a project's page.
 func (m *Model) projectSave(r settingRow, v any) tea.Cmd {
+	defer func() { m.settingsPage.hope, m.settingsPage.hopeOn = v, r.key }()
 	switch v := v.(type) {
 	case bool:
 		m.projectAsk(r, strconv.FormatBool(v), false)
@@ -259,6 +261,12 @@ func (m *Model) projectSave(r settingRow, v any) tea.Cmd {
 // has taken it.
 func (m *Model) projectTyped(r settingRow, typed string) {
 	p := m.settingsPage
+	if typed == strings.TrimSpace(p.opened) {
+		// Untouched: what's from the main settings stays theirs, and a change
+		// made elsewhere meanwhile stands.
+		p.input, p.box = nil, nil
+		return
+	}
 	empty := strings.TrimSpace(typed) == ""
 	switch r.key {
 	case "name":
@@ -305,22 +313,53 @@ func (m *Model) projectSetAnswered(id, why string) bool {
 	if p == nil || id == "" || id != p.asked {
 		return false
 	}
-	p.asked, p.said = "", why
-	if why == "" {
+	p.asked, p.said, p.hopeOn = "", why, ""
+	switch {
+	case why != "" || !p.typing():
+	case p.typed() == p.sent:
 		p.input, p.box = nil, nil
+	default:
+		p.opened = p.sent // more was typed since, which isn't saved yet
 	}
 	return true
+}
+
+// typed is what's in the open text box.
+func (p *settingsPage) typed() string {
+	switch {
+	case p.box != nil:
+		return p.box.Value()
+	case p.input != nil:
+		return p.input.Value()
+	}
+	return ""
+}
+
+// now is row r's value: the one asked for and not yet answered, so that the
+// next step is taken from there, else what it has.
+func (p *settingsPage) now(r settingRow) any {
+	if p.asked != "" && p.hopeOn == r.key {
+		return p.hope
+	}
+	return rowValue(p.set, r)
 }
 
 // settingsBoxKey is a key in the text box under the rows.
 func (m *Model) settingsBoxKey(k tea.KeyPressMsg) tea.Cmd {
 	p := m.settingsPage
 	p.said = ""
+	leaving := p.leaving
+	p.leaving = false
 	switch k.String() {
 	case "enter", "ctrl+m":
 		m.projectTyped(m.settingsRows()[p.sel], strings.TrimSpace(p.box.Value()))
 		return nil
 	case "esc":
+		saving := p.asked != "" && p.typed() == p.sent
+		if !leaving && !saving && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) {
+			p.leaving, p.said = true, "Not saved. esc again drops what you typed, enter saves it."
+			return nil
+		}
 		p.box, p.asked = nil, ""
 		return nil
 	}
@@ -361,10 +400,15 @@ func (m *Model) projectFoot(r settingRow, inner, keep int) []string {
 		return append(strings.Split(ansi.Strip(p.box.View(inner)), "\n"), wrap(p.said, 1)...)
 	case p.mixing(r):
 		note := p.said
-		if note == "" && p.mixLike != "" {
+		switch {
+		case note != "":
+		case p.input.Value() == "":
+			note = "None yet: type a colour, or turn a dial."
+		case p.mixLike != "":
 			note = "Looks like the theme's colour for \"" + p.mixLike + "\"."
 		}
-		return append(p.mix.rows(m.theme, inner), wrap(note, keep-dials)...)
+		top := p.mixTop(keep)
+		return append(p.mix.rows(m.theme, inner)[top:min(top+keep, dials)], wrap(note, keep-dials)...)
 	case p.said != "":
 		return wrap(p.said, keep)
 	}
@@ -372,7 +416,7 @@ func (m *Model) projectFoot(r settingRow, inner, keep int) []string {
 	if text, _ := r.value.(string); r.kind == rowLong && text != "" && !strings.HasPrefix(about, "settings.json") {
 		about = cleanWhole(text) // all of it, as the row has room for its start
 	}
-	source := wrap(r.source, 2)
+	source := wrap(r.source, min(2, keep-1))
 	return append(wrap(about, keep-len(source)), source...)
 }
 
@@ -479,16 +523,28 @@ func (m *Model) mixKey(k string) bool {
 // mixClick is a click at column x of line line under the rows, and reports
 // whether it was on a dial.
 func (m *Model) mixClick(x, line int) bool {
-	d := &m.settingsPage.mix
-	if line < 0 || line >= dials {
+	inner, _ := m.settingsInner()
+	_, keep := m.settingsAbout(inner)
+	if line < 0 || line >= min(keep, dials) {
 		return false
 	}
+	d := &m.settingsPage.mix
+	line += m.settingsPage.mixTop(keep)
 	d.on = line
 	if i := d.cellAt(x); i >= 0 {
 		d.put(line, i)
 		m.mixTurned()
 	}
 	return true
+}
+
+// mixTop is the first dial drawn: in a short window they don't all fit in keep
+// lines, and the one the keys turn has to be there.
+func (p *settingsPage) mixTop(keep int) int {
+	if keep >= dials {
+		return 0
+	}
+	return min(p.mix.on, dials-keep)
 }
 
 // mixTurned types the colour the dials are at.

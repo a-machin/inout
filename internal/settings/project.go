@@ -276,7 +276,7 @@ func ReadProject(mainFile, projectFile string) (Project, error) {
 	if err != nil {
 		return Project{}, err
 	}
-	main, _ := readValues(mainFile, func(Problem) {})
+	main := mainValues(mainFile)
 	ownAgent := own["agent"] != nil && own["agent"] != ""
 	for _, p := range ProjectList() {
 		v := Value{Name: p.Name, Value: p.Default(), From: FromDefault}
@@ -429,4 +429,37 @@ func agentIn(entries []entry) (agent string) {
 		}
 	}
 	return agent
+}
+
+// mainValues is what the main settings.json at path has set of what a project
+// can have, as InOut itself reads it: a name in any case, a number brought
+// into range. What won't do counts as not set.
+func mainValues(path string) map[string]any {
+	out, err := readValues(path, func(Problem) {})
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	entries, err := parseObject(data)
+	if err != nil {
+		return nil
+	}
+	s, was := defaults(), defaults()
+	r := reader{path: path, data: data, s: &s, was: &was, given: map[string]string{}}
+	r.object("", entries, 0)
+	for _, set := range list {
+		if !set.Project {
+			continue
+		}
+		delete(out, set.Name)
+		_, given := r.given[set.Name]
+		wrong := slices.ContainsFunc(s.Problems, func(p Problem) bool { return p.Key == set.Name })
+		if v := set.Value(s); given && !(wrong && v == set.Default()) {
+			out[set.Name] = v
+		}
+	}
+	return out
 }

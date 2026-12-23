@@ -54,6 +54,7 @@ type client struct {
 	// improving stops the prompt this window is having improved, nil for none,
 	// and improveID is its ID. Only the reader uses them.
 	improving context.CancelFunc
+	repoSet   chan struct{} // closed once the last repo it chose for a project is stored; the reader's too
 	improveID string
 
 	// findMu guards the same for find: the newest ask not taken yet, whether
@@ -509,7 +510,17 @@ func (c *client) handle(m protocol.Message) bool {
 			c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name})
 		}
 		if m.Name == "repo" {
-			go set() // asks git: never on the reader
+			// Asks git: never on the reader. One at a time, in the order they
+			// were asked for.
+			before, done := c.repoSet, make(chan struct{})
+			c.repoSet = done
+			go func() {
+				defer close(done)
+				if before != nil {
+					<-before
+				}
+				set()
+			}()
 		} else {
 			set() // in the order they were changed
 		}

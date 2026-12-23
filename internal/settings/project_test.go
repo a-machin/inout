@@ -314,3 +314,44 @@ func TestProjectNeverHasACommand(t *testing.T) {
 		}
 	}
 }
+
+// Drawing asks for defaults, so they can't look through PATH for a program.
+func TestAProjectsDefaultsLookForNoProgram(t *testing.T) {
+	was, looked := hasNvim, 0
+	t.Cleanup(func() { hasNvim = was })
+	hasNvim = func() bool { looked++; return true }
+	for _, s := range ProjectList() {
+		s.Default()
+	}
+	if looked != 0 {
+		t.Errorf("looked %d times", looked)
+	}
+}
+
+// The main settings count here as InOut reads them.
+func TestAProjectSeesTheMainSettingsAsInOutDoes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	for _, c := range []struct {
+		text, name string
+		want       any
+		from       Level
+	}{
+		{`{"Notify": false}`, "notify", false, FromMain},
+		{`{"sleepAfterHours": 9000}`, "sleepAfterHours", MaxSleepAfter, FromMain},
+		{`{"notify": "maybe"}`, "notify", true, FromDefault},
+		{`{}`, "notify", true, FromDefault},
+	} {
+		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := ReadProject(path, filepath.Join(t.TempDir(), "none.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range p.Values {
+			if v.Name == c.name && (v.Value != c.want || v.From != c.from) {
+				t.Errorf("%s gives %+v", c.text, v)
+			}
+		}
+	}
+}

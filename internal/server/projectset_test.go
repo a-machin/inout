@@ -45,6 +45,8 @@ func TestProjectSetReachesEveryWindow(t *testing.T) {
 // project_set_repo leave them.
 func TestProjectSetNameAndRepo(t *testing.T) {
 	srv, _, _, c := projectWindow(t)
+	two := pipeClient(t, srv)
+	two.hello()
 	repo := gitRepo(t, "kitchen")
 	ask := func(id, name, text string, clear bool) protocol.Message {
 		t.Helper()
@@ -54,6 +56,9 @@ func TestProjectSetNameAndRepo(t *testing.T) {
 	if m := ask("n1", "name", " Kitchen timer ", false); m.Type != protocol.TypeProjectSet {
 		t.Fatalf("the name was answered with %+v", m)
 	}
+	two.next("the new name in the other window", func(m protocol.Message) bool {
+		return slices.ContainsFunc(m.Projects, func(p protocol.ProjectInfo) bool { return p.ID == "ab-700" && p.Name == "Kitchen timer" })
+	})
 	if m := ask("n2", "name", "ab-616", false); m.Type != protocol.TypeError || !strings.Contains(m.Text, "another project") {
 		t.Errorf("a taken name was answered with %+v", m)
 	}
@@ -67,6 +72,8 @@ func TestProjectSetNameAndRepo(t *testing.T) {
 	if m := ask("r2", "repo", "/nowhere/at/all", false); m.Type != protocol.TypeError {
 		t.Errorf("a folder that isn't there was answered with %+v", m)
 	}
+	// Without waiting for the first: they're stored in the order asked.
+	c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: "r3a", Project: "ab-700", Name: "repo", Text: repo})
 	ask("r3", "repo", "", true)
 	if p, _ := srv.work.Get("ab-700"); p.Repo != "" {
 		t.Errorf("its repo is still %q", p.Repo)

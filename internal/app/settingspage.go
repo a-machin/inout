@@ -290,8 +290,13 @@ type settingsPage struct {
 	box     *textbox.Box // the text box under the rows, for one too long for a row
 	asked   string       // the change the server has been sent and not yet answered
 	said    string       // why the last one was refused, until the next key
-	mix     colourDials  // the dials under the rows while a colour is typed
-	mixLike string       // the state the colour on them could be taken for
+	sent    string       // what was in the text box as it was sent
+	opened  string       // what the text box opened with
+	leaving bool         // esc in the box under the rows has asked for another
+	hope    any          // the value asked for on row hopeOn, until the answer
+	hopeOn  string
+	mix     colourDials // the dials under the rows while a colour is typed
+	mixLike string      // the state the colour on them could be taken for
 }
 
 // typing reports whether a text box is up.
@@ -369,7 +374,7 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		return nil
 	}
 	if p.input != nil {
-		if r.kind == rowColour && m.mixKey(k) {
+		if p.mixing(r) && m.mixKey(k) {
 			return nil
 		}
 		switch p.input.Feed(k, text) {
@@ -449,7 +454,9 @@ func (m *Model) settingsEnter() tea.Cmd {
 		m.openThemes()
 		return nil
 	}
-	v := rowValue(p.set, r)
+	v := p.now(r)
+	p.asked = "" // an answer still to come isn't about the box that opens now
+	defer func() { p.opened, p.leaving = p.typed(), false }()
 	switch r.kind {
 	case rowChoice, rowBool:
 		return m.settingsSave(r, r.choices[(choiceAt(r, v)+1)%len(r.choices)].value)
@@ -474,7 +481,7 @@ func (m *Model) settingsEnter() tea.Cmd {
 func (m *Model) settingsSide(right bool, count int) tea.Cmd {
 	p := m.settingsPage
 	r := m.settingsRows()[p.sel]
-	v := rowValue(p.set, r)
+	v := p.now(r)
 	dir := -count
 	if right {
 		dir = count
@@ -649,7 +656,7 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	at := x - (bx + 2 + settingsLabelW)
 	for i, s := range starts {
 		if s, n := r.reach(s, labels[i]); at >= s && at < s+n {
-			if v := r.choices[i].value; v != rowValue(p.set, r) {
+			if v := r.choices[i].value; v != p.now(r) {
 				return m.settingsSave(r, v)
 			}
 		}
@@ -721,7 +728,8 @@ func (m *Model) settingsInner() (int, bool) {
 func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	p := m.settingsPage
 	if p.project != "" {
-		rows, keep := m.settingsRows(), projectFootLines(inner)
+		_, tabH := m.tabArea()
+		rows, keep := m.settingsRows(), min(projectFootLines(inner), tabH-4)
 		return m.projectFoot(rows[max(min(p.sel, len(rows)-1), 0)], inner, keep), keep
 	}
 	wrap := func(s string) []string { return strings.Split(ansi.Wordwrap(s, inner, ""), "\n") }

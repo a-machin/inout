@@ -254,7 +254,7 @@ func TestProjectPageOfARepoAndTheTopLevel(t *testing.T) {
 		t.Fatal("prefix . didn't close it")
 	}
 	h.m.openProjectSettings("")
-	if p := h.m.settingsPage; p == nil || p.project != "" || !strings.Contains(h.m.notice, "top level") {
+	if p := h.m.settingsPage; p == nil || p.project != "" || !strings.Contains(h.m.notice, "no project here") {
 		t.Errorf("the top level gave %+v and said %q", p, h.m.notice)
 	}
 }
@@ -280,11 +280,16 @@ func TestProjectPageByMouse(t *testing.T) {
 
 func TestProjectPageFitsWhateverTheWidth(t *testing.T) {
 	h := projectPage(t, own("colour", "#123456"), own("about", strings.Repeat("words ", 60)))
-	for _, w := range []int{200, 100, 80, 60, 44} {
-		h.m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+	for i := range 60 {
+		w, high := []int{200, 100, 80, 60, 44}[i%5], []int{30, 14, 12, 11, 10, 9}[i%6]
+		h.m.settingsPage.sel = i % len(h.m.settingsRows())
+		h.m.Update(tea.WindowSizeMsg{Width: w, Height: high})
 		box, x, _ := h.m.settingsBox()
 		if box == "" {
 			continue
+		}
+		if _, tabH := h.m.tabArea(); lipgloss.Height(box) > tabH {
+			t.Errorf("at %dx%d, it's %d rows in %d", w, high, lipgloss.Height(box), tabH)
 		}
 		width := lipgloss.Width(box)
 		for _, l := range strings.Split(box, "\n") {
@@ -377,4 +382,105 @@ func TestProjectPageMixesAColour(t *testing.T) {
 	want := p.mix.hex()
 	h.press("enter")
 	wantSet(t, h, "colour", want, false)
+}
+
+func answered(h *harness, m protocol.Message) {
+	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID})
+}
+
+// An answer only closes the box it's about, as it was sent.
+func TestALateAnswerKeepsWhatsTyped(t *testing.T) {
+	h := projectPage(t, own("model", "fast"), own("about", "x"))
+	goToRow(t, h, "Model")
+	h.press("u")
+	first := sentSet(t, h)
+	h.press("enter")
+	h.typed("er")
+	answered(h, first)
+	if in := h.m.settingsPage.input; in == nil || in.Value() != "faster" {
+		t.Fatal("the answer to u closed the box opened since")
+	}
+	h.press("esc", "esc")
+	goToRow(t, h, "About")
+	h.press("enter")
+	h.typed(" one")
+	h.press("enter")
+	sent := sentSet(t, h)
+	h.typed(" and more")
+	answered(h, sent)
+	if box := h.m.settingsPage.box; box == nil || box.Value() != "x one and more" {
+		t.Fatal("what was typed after enter went")
+	}
+	h.press("enter")
+	answered(h, wantSet(t, h, "about", "x one and more", false))
+	if h.m.settingsPage.typing() {
+		t.Error("the box stayed open")
+	}
+}
+
+func TestEnterOnAnUntouchedBoxChangesNothing(t *testing.T) {
+	h := projectPage(t)
+	for _, label := range []string{"Name", "About", "Colour", "Repo", "Agent", "Model", "Sleep after"} {
+		goToRow(t, h, label)
+		h.press("enter", "enter")
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeProjectSet {
+				t.Errorf("%s sent %+v", label, m)
+			}
+		}
+		if h.m.settingsPage.typing() {
+			t.Errorf("%s's box stayed open", label)
+		}
+	}
+}
+
+func TestEscKeepsADescriptionUntilTheSecond(t *testing.T) {
+	h := projectPage(t)
+	goToRow(t, h, "About")
+	h.press("enter")
+	h.typed("Two sentences.")
+	h.press("esc")
+	if box := h.m.settingsPage.box; box == nil || box.Value() != "Two sentences." {
+		t.Fatal("one esc threw it away")
+	}
+	wantSaid(t, "under it", foot(t, h), "esc again")
+	h.press("esc")
+	if h.m.settingsPage == nil || h.m.settingsPage.typing() {
+		t.Error("the second should close the box alone")
+	}
+}
+
+// Steps taken faster than the server answers all count.
+func TestQuickStepsAllCount(t *testing.T) {
+	h := projectPage(t, ofMain("sleepAfterHours", float64(0)))
+	goToRow(t, h, "Sleep after")
+	h.press("l")
+	first := sentSet(t, h)
+	h.press("l")
+	second := sentSet(t, h)
+	if first.Text == second.Text {
+		t.Fatalf("both sent %s", first.Text)
+	}
+	answered(h, first)
+	h.press("l")
+	if third := sentSet(t, h); third.Text == second.Text {
+		t.Errorf("an older answer lost a step: %s again", third.Text)
+	}
+}
+
+func TestDotOnRowsThatArentProjects(t *testing.T) {
+	h := colWindow(t, nil, []protocol.ProjectInfo{{ID: "p", Name: "Loose"}}, "p")
+	h.m.Focus(BlockProjects)
+	for range 8 {
+		h.press("j")
+		h.m.notice = ""
+		h.press(".")
+		if h.m.settingsPage == nil {
+			t.Fatalf("nothing opened, saying %q", h.m.notice)
+		}
+		if got := h.m.settingsPage.project; got == "" && !strings.Contains(h.m.notice, "no project here") {
+			t.Errorf("the main settings opened, saying %q", h.m.notice)
+		}
+		h.m.closeSettings()
+	}
 }

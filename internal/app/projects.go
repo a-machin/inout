@@ -372,7 +372,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		m.unfoldFor(r)
 		return true, b.startRename(r)
 	case keys.ProjectSettings:
-		if ok && r.Kind == col1Repo && !r.isProject() {
+		if ok && r.Kind == col1Repo && !r.isProject() && r.Repo != "" {
 			m.notice = r.Label + " has no project of its own yet, so it has no settings"
 			return true, nil
 		}

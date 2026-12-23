@@ -240,7 +240,12 @@ func (s Setting) Value(from Settings) any {
 }
 
 // Default is what s is when settings.json doesn't have it.
-func (s Setting) Default() any { return s.Value(defaults()) }
+func (s Setting) Default() any {
+	if s.Name == "view" || s.Name == "edit" {
+		return s.Value(defaults())
+	}
+	return s.Value(plainDefaults())
+}
 
 // deref is what p, a pointer from a Setting's field, points at.
 func deref(p any) any { return reflect.ValueOf(p).Elem().Interface() }
