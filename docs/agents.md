@@ -23,9 +23,11 @@ That's a tab that starts Aider. InOut can't give it a first message, resume it o
 | --- | --- |
 | A session | In the window, the prefix then `C` and pick one, `start_session` or `new_tab` with `agent` and `model`, or `inout tab new --agent codex --model <name> --prompt "<text>"` |
 | A role | `agent: codex` in the role file, with `model` for that agent's model |
+| A project | `agent` and `model` in the project's settings, or given to `project_create`. Its main agent still runs Claude |
+| A repo | The same, in the settings of the repo's home project |
 | Everything else | `"agent": "codex"` and `"model"` in `settings.json` |
 
-The nearest wins: session, role, then settings. An agent InOut doesn't know is an error, never a different agent. The agent is fixed once a session starts, so editing its file or changing the default only affects new ones.
+The nearest wins: session, role, project, repo, then settings. An agent InOut doesn't know is an error, never a different agent. The agent is fixed once a session starts, so editing its file or changing the default only affects new ones.
 
 These always run Claude: the harness, main agents, standing sessions, the weekly look for improvements, the window's Claude key, `--claude` and a plugin that asks for Claude. The default model counts for them when the default agent is Claude.
 

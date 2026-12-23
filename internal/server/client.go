@@ -262,6 +262,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.sendTabsTo([]*client{c})
 		c.srv.sendPluginsTo([]*client{c})
 		c.srv.sendListsTo(c)
+		c.srv.sendProjectSettingsTo(c)
 	case protocol.TypeShow:
 		c.mu.Lock()
 		c.searchFrom, c.viewing = m.SearchFrom, m.Viewing

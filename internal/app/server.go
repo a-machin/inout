@@ -161,6 +161,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		}
 	case protocol.TypeSide:
 		m.sideArrived(msg)
+	case protocol.TypeProjectSettings:
+		m.projectSettingsArrived(msg.ProjectSettings)
 	case protocol.TypeSettingsChanged:
 		// Another window saved, and the server has already taken the file:
 		// apply it here too, without telling the server again.
