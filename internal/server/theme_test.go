@@ -287,7 +287,8 @@ func TestPickingAPairWhileTheComputerIsLight(t *testing.T) {
 	w.hello()
 	s.write("my-settings.json", `{"theme": {"light": "solarized-light", "dark": "nord"}}`)
 	w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
-	if !w.next("the side", isType(protocol.TypeSettingsChanged)).Light {
+	w.next("the side it starts on", isType(protocol.TypeSettingsChanged))
+	if !w.next("the computer's", isType(protocol.TypeSettingsChanged)).Light {
 		t.Error("it's told dark")
 	}
 	s.shows("solarized-light")
@@ -469,4 +470,76 @@ func TestAReloadTellsTheOthersOfASlip(t *testing.T) {
 	s.write("themes/mine.json", `{"extends": "nord", "overrides": {"bordr": "#ff0000"}}`)
 	w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
 	other.next("the slip", isType(protocol.TypeSettingsChanged))
+}
+
+// Where the computer can't say, a new pair's side lasts a restart, and a
+// toggle of the pair before it doesn't come back.
+func TestANewPairsSideIsKept(t *testing.T) {
+	pair := `{"theme": {"light": "solarized-light", "dark": "nord"}}`
+	s := themedServer(t, `{"theme": "light"}`)
+	s.computerLight = func() (bool, bool) { return false, false }
+	w := pipeClient(t, s.Server)
+	w.hello()
+	save := func(text, shows string) {
+		t.Helper()
+		s.write("my-settings.json", text)
+		w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+		w.send(protocol.Message{Type: protocol.TypeClosedTabs, ID: shows})
+		w.next("a reply", isType(protocol.TypeClosedTabs))
+		s.shows(shows)
+	}
+	restarted := func(shows string) {
+		t.Helper()
+		s.settingsMu.Lock()
+		s.themed = themeState{}
+		s.startTheme(s.tabs.cfg().Theme)
+		s.settingsMu.Unlock()
+		s.shows(shows)
+	}
+	save(pair, "solarized-light")
+	restarted("solarized-light")
+	save(`{"theme": "nord"}`, "nord")
+	save(pair, "nord")
+	restarted("nord")
+
+	// Its first answer after that is what it goes by, asked for at once.
+	s.computerLight = func() (bool, bool) { return true, true }
+	s.look()
+	s.shows("solarized-light")
+}
+
+// A toggle made before the computer has ever answered outlasts its first
+// answer, over a restart too.
+func TestAToggleBeforeAnyAnswer(t *testing.T) {
+	s := themedServer(t, `{"theme": "light"}`)
+	var knows atomic.Bool
+	s.computerLight = func() (bool, bool) { return true, knows.Load() }
+	w := pipeClient(t, s.Server)
+	w.hello()
+	s.write("my-settings.json", `{"theme": {"light": "solarized-light", "dark": "nord"}}`)
+	w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	w.next("the pair", isType(protocol.TypeSettingsChanged))
+	w.send(protocol.Message{Type: protocol.TypeThemeSide})
+	w.next("the turn", isType(protocol.TypeThemeSide))
+	s.shows("nord")
+
+	knows.Store(true)
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	s.themed = themeState{}
+	s.startTheme(s.tabs.cfg().Theme)
+	s.shows("nord")
+}
+
+// A window that makes a pair is told the side it starts on, as it may have
+// been in a theme the server hadn't heard of.
+func TestTheWindowThatMakesAPairIsToldItsSide(t *testing.T) {
+	s := themedServer(t, `{"theme": "nord"}`)
+	w := pipeClient(t, s.Server)
+	w.hello()
+	s.write("my-settings.json", `{"theme": {"light": "solarized-light", "dark": "nord"}}`)
+	w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if w.next("the side", isType(protocol.TypeSettingsChanged)).Light {
+		t.Error("it's told light")
+	}
 }
