@@ -2,7 +2,7 @@
 
 This document outlines what a session in a split gets told, and what Ash gets told about it, when it's on screen but another pane has the keys. Example used throughout: a main agent on the left with the keys, and a builder on the right.
 
-With no split, nothing here changes anything except the two half-typed fixes, which apply to every session.
+With no split, nothing here changes anything except the half-typed fix, which applies to every session.
 
 ## Three questions, not two
 
@@ -26,7 +26,7 @@ Picked the last.
 
 A tab is held when some window shows it other than as a pane without the keys. A float over it, a page and a covered window count as they do today. `mayWake`, the check just before typing, and both retries ask that instead of "is it on screen".
 
-**The keys move.** Today a waiting post is tried again when the tab leaves the window. With panes it never leaves. So each show compares what the window held before with what it holds now, and tries every tab it let go of. Comparing the held tabs, not `c.focused`, matters: when an agent's goto moves the keys, the server changes `c.focused` first, and the window's show that follows says nothing new about focus.
+**The keys move.** Today a waiting post is tried again when the tab leaves the window. With panes it never leaves. So each show compares what the window held before with what it holds now, and tries every tab it let go of. An agent's goto does the same comparison itself: the server swaps the two panes before the window answers, so the show that follows has nothing left to compare.
 
 **The keys come and go during a wake.** A wake that finds the tab held as it's about to type gives up, and a retry in that moment skips the post as already on its way. So giving up for that reason tries once more if the tab isn't held by then. Not for any other reason: a Claude suspended with ctrl+z would be tried for ever.
 
@@ -36,10 +36,10 @@ A tab is held when some window shows it other than as a pane without the keys. A
 
 ## Half typed
 
-`Draft` is worked out from keys and never read off the screen. Being on screen hid two faults in it. Both could send words Ash hadn't sent, and both can already happen when Ash leaves a tab. Panes make them likelier.
+`Draft` is worked out from keys and never read off the screen. Being on screen hid a fault in it, which could send words Ash hadn't sent. It can already happen when Ash leaves a tab, and panes make it likelier.
 
-1. **A prompt that registers late.** Ash queues "also run the linter" while the builder works, then types half of another line. When the builder takes up the queued prompt, its hook says "a prompt was sent" and the mark is cleared, though the half line is still there. The next post would be pasted after it and sent. So the hook clears the mark only if nothing has been typed since the last enter. Enter with any modifier counts here, as Claude can be set to send with another one.
-2. **A key is queued before it's marked.** A wake queued straight after the key could run before the mark is set. So the mark is set before the key is queued, as a line from the notes already does. It's still cleared after an enter is queued. Setting it inside the queue instead would be too late for a permission prompt: its answer, a "2" say, has moved the session on by then and would count as half typed.
+**A prompt that registers late.** Ash queues "also run the linter" while the builder works, then types half of another line. When the builder takes up the queued prompt, its hook says "a prompt was sent" and the mark is cleared, though the half line is still there. The next post would be pasted after it and sent. So the hook clears the mark only if nothing has been typed since the last enter. Enter with any modifier counts here, as Claude can be set to send with another one.
+The other fault, a key queued a moment before it was marked, was fixed in batch-5 while this was being written: the mark is now set in the queue, just before the key goes to the program.
 
 Left alone: text erased with backspace or ctrl+u still counts as half typed until enter or ctrl+c, so a post waits longer than it needs to. The other way round, text that arrives without being typed (up arrow for an old prompt, tab to accept a suggestion) isn't counted. A server that reads keys can't know what either did.
 

@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- With no split, the window draws and behaves exactly as before (decided 10). The two half-typed fixes are the only change for a single session.
+- With no split, the window draws and behaves exactly as before (decided 10). The half-typed fix is the only change for a single session.
 - A float, a covered window and a page over the panel keep today's rules for wakes.
 - Only the pane with the keys has a lit border (decided 12).
 - `GOFLAGS=-buildvcs=false scripts/test ./internal/<package>`. Never the whole of `internal/server`: use `-run`.
@@ -34,7 +34,7 @@
 ### Task 1: Posts wake a pane without the keys
 
 **Files:**
-- Modify: `internal/server/forum.go` (`claimWake`, `typeWake`, `stopped`, `stoppedShowing`, `shownInWindow`'s neighbour), `internal/server/scope.go` (`wakeFacts.Shown`, `errShown`, comments), `internal/server/client.go` (`showIf`)
+- Modify: `internal/server/forum.go` (`claimWake`, `typeWake`, `stopped`, `stoppedShowing`, `shownInWindow`'s neighbour), `internal/server/scope.go` (`wakeFacts.Shown`, `errShown`, comments), `internal/server/client.go` (`showIf`, `goTo`)
 - Test: `internal/server/panewake_test.go` (new), `internal/server/scope_test.go`
 
 **Interfaces:**
@@ -48,7 +48,7 @@
 | `TestAPostWakesAPaneWithoutTheKeys` | `showPanes(other, id)`, post | woken |
 | `TestAPaneThatFinishesIsWokenForAWaitingPost` | id working, `showPanes(other, id)`, post, `Stop` hook | woken |
 | `TestAPostWaitsForThePaneWithTheKeys` | `showPanes(id, other)`, post; then `showPanes(other, id)` | not woken; then woken |
-| `TestAGotoToAnotherPaneLetsAPostIn` | `showPanes(id, other)`, post, `window(srv).goTo(other)`, `c.focusedOn(other)`, `showPanes(other, id)` | woken |
+| `TestAGotoToAnotherPaneLetsAPostIn` | `showPanes(id, other)`, post, `window(srv).goTo(other)`, `c.focusedOn(other)`, and no show from the window | woken |
 | `TestAHalfTypedPaneIsntWoken` | `showPanes(id, other)`, `typeText(id, "let's")`, wait for `Draft`, `showPanes(other, id)`, post | not woken |
 | `TestAPaneWithTheKeysInAnotherWindowIsHeld` | window 1 `showPanes(other, id)`, window 2 `show(id, 80, 24, id)`, post; window 2 `show(other, …)` | not woken; then woken |
 | `TestAFloatOverTheSplitChangesNothing` | the show has id first (the keys' pane), an `ownedShell` of id focused over it, `other` as a pane; post to id. Then the same with `other` first and its own float, id as a pane | not woken; then woken |
@@ -63,6 +63,7 @@ Also in `scope_test.go`, rename the `Shown` row of `TestMayWake` to `Held`/`errH
   - `claimWake`, `typeWake`'s recheck, `stopped` and `letGo` use `heldByWindow`. `harness.go:97`, `projectlife.go`, `boardtab.go` and `harnesscalls.go` stay on `shownInWindow`.
   - `letGo` is the goroutine body of `stoppedShowing` moved out (each id and its `lookTab`, once each, `wakeWaiting` if not held). `stoppedShowing` calls `harnessLeft` then `letGo`.
   - `showIf`: take `heldLocked()` before anything changes and again once `c.panes`, `c.hidden`, `c.covered`, `c.focused` and `c.base` are set. After `stoppedShowing(left, baseWas)`, call `letGo` with those in the first, not in the second and not in `left`.
+  - `goTo`: the same comparison either side of `focusLocked`, which swaps the old tab into `c.panes` at once, so the window's show that follows finds no difference.
   - `typeWake`: only when the recheck failed because of `heldByWindow`, after `release()` run `letGo([]string{r.ID})`. Every other reason stays as it is.
 - [ ] **Step 4: Run** `… -run 'Pane|MayWake|Forum|Wake|Woke|Woken|Draft|Leaving|Shown|Covered|Hidden|HeldCard|Harness|Archive|BoardTab'`. Expected: ok.
 - [ ] **Step 5: Commit** `feat: a forum post wakes a Claude in a pane without the keys`.
@@ -70,12 +71,12 @@ Also in `scope_test.go`, rename the `Shown` row of `TestMayWake` to `Held`/`errH
 ### Task 2: Half typed stays true to what's in the box
 
 **Files:**
-- Modify: `internal/server/forum.go` (`keyTyped`, `drafting`, `claudeMoved`), `internal/server/scope.go` (`wakeFacts`), `internal/server/client.go` (`input`, `TypeKey`, `TypePaste`)
+- Modify: `internal/server/forum.go` (`keyTyped`, `drafting`, `claudeMoved`), `internal/server/scope.go` (`wakeFacts`)
 - Test: `internal/server/draftkept_test.go`
 
 **Interfaces:**
-- Consumes: `wakeFacts` from Task 1.
-- Produces: `wakeFacts.Typed bool` ("text has gone in since the last enter, whatever was held with it"); `func (c *client) inputAfter(m protocol.Message, what string, before func(id string), f func(*term.Term)) string`, with `input` calling it with a nil `before`.
+- Consumes: `wakeFacts` from Task 1. batch-5's `inputIn`, which already runs `keyTyped` and a paste's `drafting` in the tab's queue before the program gets them: leave that order alone.
+- Produces: `wakeFacts.Typed bool` ("text has gone in since the last enter, whatever was held with it").
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -91,24 +92,14 @@ func TestAPromptSentWithAnotherEnterLeavesNoDraft(t *testing.T)
 	// typeText "one"; srv.keyTyped(id, uv.Key{Code: uv.KeyEnter, Mod: uv.ModCtrl}); Draft still true
 	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Done, claude.Working)
 	// want Draft == false
-
-// The mark is there before the key can reach the program.
-func TestAKeyIsHalfTypedBeforeItIsQueued(t *testing.T)
-	// a client's inputAfter with a before that records srv.wakeFactsOf(id).Draft's
-	// setter having run while the tab's queue is held by a gate op: Draft is
-	// true with the gate still shut and the key not yet in typed(out)
-
-func TestAPasteIsHalfTypedBeforeItIsQueued(t *testing.T) // the same with a paste
 ```
 
-- [ ] **Step 2: Run** `… -run 'Draft|HalfTyped|QueuedPrompt|AnotherEnter'`. Expected: the first fails with Draft false. The two queue tests may pass already, as today's order is a race: they are there to hold the order.
+- [ ] **Step 2: Run** `… -run 'QueuedPrompt|AnotherEnter'`. Expected: the first fails with Draft false. The second passes already, and holds that case while the first is fixed.
 - [ ] **Step 3: Implement.**
-  - Text and paste mark `Draft` and `Typed` in `before`, which `inputAfter` runs after its refusals (`isReturning`, no such tab) and just before `srv.input`. Enter and ctrl+c clear `Draft` after the key is queued, as today.
-  - Whether a key answers a permission prompt is still judged before `Answered` runs.
-  - Enter with any modifier, `uv.KeyKpEnter` included, clears `Typed`. Plain keypad enter clears `Draft` as plain enter does.
+  - `drafting(tab, true)` sets `Typed`. `drafting(tab, false)` clears it.
+  - `keyTyped`: enter with any modifier, `uv.KeyKpEnter` included, clears `Typed`. Plain keypad enter clears `Draft` as plain enter does.
   - `claudeMoved` on `UserPromptSubmit` clears `Draft` only when `Typed` is false.
-  - ctrl+g's `ownEditorKey` keeps running after the key is queued.
-- [ ] **Step 4: Run** `… -run 'Draft|HalfTyped|QueuedPrompt|AnotherEnter|Answering|Wake|HeldCard|SendMain|NotesLine|LineInto|Improve|LastRan'`. Expected: ok.
+- [ ] **Step 4: Run** `… -run 'Draft|QueuedPrompt|AnotherEnter|Answering|Wake|HeldCard|SendMain|NotesLine|LineInto|Improve|LastRan'`. Expected: ok.
 - [ ] **Step 5: Commit** `fix: a post is never typed onto words typed after a queued prompt`.
 
 ### Task 3: What the server tells Ash about a pane
