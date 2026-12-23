@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +20,8 @@ func main() {
 	// Its folder, and a second process that stops all that was started from
 	// it and removes it once this one ends, however it ends.
 	guard := testprocs.Guard()
-	if at := os.Getenv("PERF_FOLDER_IN"); at != "" { // for scripts/perf's check at the end
+	at := os.Getenv("PERF_FOLDER_IN")
+	if at != "" { // for scripts/perf's check at the end
 		os.WriteFile(at, []byte(guard.Dir), 0o600)
 	}
 	// If scripts/perf is killed outright this ends too.
@@ -28,7 +30,9 @@ func main() {
 		for os.Getppid() == parent {
 			time.Sleep(time.Second)
 		}
-		os.RemoveAll(filepath.Dir(os.Args[0]))
+		if at != "" {
+			os.RemoveAll(filepath.Dir(at)) // the folder scripts/perf built in
+		}
 		os.Exit(1)
 	}()
 	guard.Exit(do(guard.Dir, os.Args[1:]))
@@ -80,23 +84,28 @@ func do(dir string, args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	build, err := exec.Command(bin, "version").Output()
+	version := exec.Command(bin, "version")
+	version.Env = environ(dir)
+	build, err := version.Output()
 	if err != nil {
 		return fail(fmt.Errorf("%s version: %w", bin, err))
+	}
+	if *keys < 1 || *keys > manyKeys/2 || *steps < 2 || *secs < 1 {
+		return fail(fmt.Errorf("-keys is from 1 to %d, -steps from 2 and -secs from 1", manyKeys/2))
 	}
 	var tabs []int
 	most := 0
 	for s := range strings.SplitSeq(*sizes, ",") {
 		n, err := strconv.Atoi(s)
-		if err != nil || n < 10 || n > 900 {
-			return fail(fmt.Errorf("-tabs %s: each is a number from 10 to 900", *sizes))
+		if err != nil || n < 10 || n > 200 || slices.Contains(tabs, n) {
+			return fail(fmt.Errorf("-tabs %s: each is a number from 10 to 200, once", *sizes))
 		}
 		tabs = append(tabs, n)
 		most = max(most, n)
 	}
 
 	if *file == "" {
-		*file = filepath.Join("bin", fmt.Sprintf("perf-%s-%s.json", strings.TrimSpace(string(build)), time.Now().Format("0102-1504")))
+		*file = filepath.Join(os.Getenv("PERF_REPO"), "bin", fmt.Sprintf("perf-%s-%s.json", strings.TrimSpace(string(build)), time.Now().Format("0102-1504")))
 	}
 	if err := os.MkdirAll(filepath.Dir(*file), 0o755); err != nil {
 		return fail(err)
@@ -116,7 +125,7 @@ func do(dir string, args []string) int {
 		if err == nil {
 			// Each size takes a few minutes. One that is stuck ends the run.
 			stuck := time.AfterFunc(20*time.Minute, func() {
-				say("%d tabs took over 20 minutes, so this stops here. The sizes before it are in %s", n, *file)
+				say("%d tabs took over 20 minutes, so this stops here. Any size before it is in %s", n, *file)
 				os.Exit(1)
 			})
 			err = r.all(w, n)

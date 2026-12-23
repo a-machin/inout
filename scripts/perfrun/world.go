@@ -31,6 +31,7 @@ type world struct {
 	ctl      net.Listener
 	mu       sync.Mutex
 	standins map[int]net.Conn
+	came     time.Time // when the last of them did
 	errs     []string
 	hookTime atomic.Int64 // microseconds of processor time
 	hooks    atomic.Int64
@@ -105,7 +106,7 @@ func (w *world) listen() {
 			}
 			n, _ := strconv.Atoi(in.Text())
 			w.mu.Lock()
-			w.standins[n] = c
+			w.standins[n], w.came = c, time.Now()
 			w.mu.Unlock()
 			for in.Scan() {
 				if a, ok := strings.CutPrefix(in.Text(), "answer "); ok {
@@ -218,18 +219,26 @@ func (w *world) fill(n int) error {
 }
 
 // askAgain has the tabs that wait on the user ask. A new window opens on the
-// one waiting longest, and typing in it answers it.
+// one waiting longest, and typing in it answers it. So that it's always the
+// same one, the first asks before the others, whose times are in seconds.
 func (w *world) askAgain(n int) error {
-	was, asked := w.hooks.Load(), int64(0)
-	for i := atTop; i <= n; i++ {
-		if waits(i) {
-			if err := w.tell(i, "waiting"); err != nil {
-				return err
+	ask := func(from, to int) error {
+		was, asked := w.hooks.Load(), int64(0)
+		for i := from; i <= to; i++ {
+			if waits(i) {
+				if err := w.tell(i, "waiting"); err != nil {
+					return err
+				}
+				asked += 2
 			}
-			asked += 2
 		}
+		return wait("every question to be asked", time.Minute, func() bool { return w.hooks.Load() >= was+asked })
 	}
-	return wait("every question to be asked", time.Minute, func() bool { return w.hooks.Load() >= was+asked })
+	if err := ask(atTop, atTop); err != nil {
+		return err
+	}
+	time.Sleep(1100 * time.Millisecond)
+	return ask(atTop+1, n)
 }
 
 // open opens a window, and gives when something first showed and when a key

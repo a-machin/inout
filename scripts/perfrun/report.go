@@ -80,7 +80,8 @@ func (r report) table(out io.Writer) {
 	fmt.Fprintf(out, "Build %s, %s\nBefore: %v. After: %v.\nIt took %.0f s and up to %.0f MB.\n\n"+
 		"Two figures are p50 / p95 (middle / slowest for fewer than 20 goes). Memory is each process's own,\n"+
 		"compressed and swapped pages included. A real Claude also has inout mcp and inout deliveries, which\n"+
-		"aren't here. Drawings are those sent to the terminal: the window may work out more than it sends.\n", r.Build, r.At, r.Before, r.After, r.Took, r.PeakMB)
+		"aren't here. Drawings are those sent to the terminal: the window may work out more than it sends.\n"+
+		"Each state follows the one above it in the same InOut, so memory can be left from earlier ones.\n", r.Build, r.At, r.Before, r.After, r.Took, r.PeakMB)
 	for _, n := range r.Notes {
 		fmt.Fprintf(out, "NOTE: %s\n", n)
 	}

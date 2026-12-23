@@ -174,3 +174,38 @@ func TestTableHasEachStateOnce(t *testing.T) {
 		t.Errorf("got\n%s", out.String())
 	}
 }
+
+// A drawing's end that comes over three reads is still seen, and what is
+// looked for is looked for as each drawing ends, not in half of the next.
+func TestWindowLooksAsEachDrawingEnds(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "draws")
+	os.WriteFile(script, []byte(`#!/bin/sh
+stty raw -echo
+printf '\033[?2026h\033[Hone\033[?2026l'
+read x
+printf '\033[?2026h\033[Htwo\033[?20'; sleep 0.2
+printf '26'; sleep 0.2
+printf 'l\033[?2026h\033[Hbad'; sleep 5
+`), 0o700)
+	w, err := openWindow(script, os.Environ(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.close()
+	if err := w.until("one", 10*time.Second, func() bool { return strings.HasPrefix(w.row(0, 0), "one") }); err != nil {
+		t.Fatal(err)
+	}
+	took, err := w.do("\n", func() bool { return strings.HasPrefix(w.row(0, 0), "two") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if took < 400*time.Millisecond {
+		t.Errorf("took %v, but the drawing ends 400 ms after it begins", took)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.drawings != 3 {
+		t.Errorf("counted %d drawings, want 3", w.drawings)
+	}
+}

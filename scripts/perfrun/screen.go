@@ -81,23 +81,40 @@ func (w *window) read() {
 		}
 		w.mu.Lock()
 		w.bytes += n
-		w.drawings += w.count(b[:n], drawStart)
-		ended := w.count(b[:n], drawEnd) > 0
 		if w.count(b[:n], drawAsk) > 0 {
 			w.pty.WriteString(drawYes)
 		}
-		w.tail = append(w.tail[:0], b[max(0, n-16):n]...)
-		w.emu.Write(b[:n])
-		if w.painted.IsZero() && w.anything() {
-			w.painted = at
-		}
-		// Before the first whole drawing there is no end to wait for.
-		if w.want != nil && (ended || w.drawings == 0) && w.want() {
-			w.seen <- at
-			w.want = nil
+		// A drawing at a time, so what is looked for is looked for as each ends.
+		for _, part := range drawings(w.tail, b[:n]) {
+			w.drawings += w.count(part, drawStart)
+			ended := w.count(part, drawEnd) > 0
+			w.tail = append(w.tail, part...)
+			w.tail = append(w.tail[:0], w.tail[max(0, len(w.tail)-16):]...)
+			w.emu.Write(part)
+			if w.painted.IsZero() && w.anything() {
+				w.painted = at
+			}
+			// Before the first whole drawing there is no end to wait for.
+			if w.want != nil && (ended || w.drawings == 0) && w.want() {
+				w.seen <- at
+				w.want = nil
+			}
 		}
 		w.mu.Unlock()
 	}
+}
+
+// drawings is b cut after each drawing's end, the first of which may have
+// begun in tail, what was read before it.
+func drawings(tail, b []byte) [][]byte {
+	var parts [][]byte
+	for k := len(drawEnd) - 1; k > 0; k-- {
+		if rest := []byte(drawEnd[k:]); bytes.HasSuffix(tail, []byte(drawEnd[:k])) && bytes.HasPrefix(b, rest) {
+			parts, b = append(parts, b[:len(rest)]), b[len(rest):]
+			break
+		}
+	}
+	return append(parts, bytes.SplitAfter(b, []byte(drawEnd))...)
 }
 
 // count is how many of seq end in b, the last of which may have begun in
@@ -229,6 +246,17 @@ func (w *window) find(text string) (x, y int) {
 		}
 	}
 	return -1, -1
+}
+
+// letter is one from the i-th on that isn't on screen.
+func (w *window) letter(i int) (string, error) {
+	t := w.screen()
+	for j := range manyKeys {
+		if k := string(rune(firstKey + (i+j)%manyKeys)); !strings.Contains(t, k) {
+			return k, nil
+		}
+	}
+	return "", errors.New("every letter is on screen already")
 }
 
 func (w *window) background(x, y int) string {

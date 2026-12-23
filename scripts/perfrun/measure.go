@@ -35,6 +35,7 @@ const (
 const busyTabs = 5
 
 func (w *world) enter(state string) error {
+	was := w.hooks.Load()
 	for n := 1; n <= busyTabs; n++ {
 		var words []string
 		switch state {
@@ -53,7 +54,10 @@ func (w *world) enter(state string) error {
 			return err
 		}
 	}
-	time.Sleep(4 * time.Second) // the hooks have run and what they changed is drawn
+	if err := wait("the hooks to run", time.Minute, func() bool { return w.hooks.Load() >= was+busyTabs }); err != nil {
+		return err
+	}
+	time.Sleep(3 * time.Second) // what they changed is drawn
 	return nil
 }
 
@@ -113,23 +117,20 @@ func (r *run) timed(state, what string, n int, gap time.Duration, step func(i in
 // hands times what is done with the keys and the pointer.
 func (r *run) hands(w *world, state string) error {
 	v := w.window
-	key := 0
-	if err := r.timed(state, "key to screen", r.keys, 85*time.Millisecond, func(int) (time.Duration, error) {
-		for {
-			k := string(rune(firstKey + key%manyKeys))
-			key++
-			if strings.Contains(v.screen(), k) {
-				continue
-			}
-			return v.do(k, func() bool { return strings.Contains(v.text(), k) })
+	press := func(i int) (time.Duration, error) {
+		k, err := v.letter(i)
+		if err != nil {
+			return 0, err
 		}
-	}); err != nil {
+		return v.do(k, func() bool { return strings.Contains(v.text(), k) })
+	}
+	if err := r.timed(state, "key to screen", r.keys, 85*time.Millisecond, press); err != nil {
 		return err
 	}
 
 	// Eight tabs forward, then back, so the first is on screen at the end.
 	const far = 8
-	if err := r.timed(state, "tab switch", (r.steps+far)/(2*far)*2*far, 150*time.Millisecond, func(i int) (time.Duration, error) {
+	if err := r.timed(state, "tab switch", max(1, (r.steps+far)/(2*far))*2*far, 150*time.Millisecond, func(i int) (time.Duration, error) {
 		v.mu.Lock()
 		from, _ := v.showing()
 		v.mu.Unlock()
@@ -203,29 +204,45 @@ func (r *run) hands(w *world, state string) error {
 	r.add(state, "letter in the palette", "ms", letters)
 
 	// What the window uses while it's typed in, and while the pointer moves
-	// over the rows.
+	// over the rows. A key straight after says how far behind that left it.
 	v.mu.Lock()
 	x, y := v.find("Perf 002")
 	v.mu.Unlock()
-	r.busy(w, state, "typing, 10 keys a second", 100*time.Millisecond, func(i int) string { return string(rune(firstKey + i%manyKeys)) })
-	r.busy(w, state, "the pointer moving, 60 moves a second", time.Second/60, func(i int) string {
-		return fmt.Sprintf("\x1b[<35;%d;%dM", x+1, y+1+i%8)
-	})
+	if x < 0 {
+		return fmt.Errorf("the rows aren't on screen:\n%s", v.screen())
+	}
+	for _, b := range []struct {
+		what  string
+		every time.Duration
+		send  func(i int) string
+	}{
+		{"typing", time.Second / 10, func(i int) string { return string(rune(firstKey + i%manyKeys)) }},
+		{"the pointer moving", time.Second / 60, func(i int) string { return fmt.Sprintf("\x1b[<35;%d;%dM", x+1, y+1+i%8) }},
+	} {
+		before, ok := usage(v.cmd.Process.Pid)
+		at, sent, tick := time.Now(), 0, time.NewTicker(b.every)
+		for time.Since(at) < r.secs/3 {
+			<-tick.C
+			v.pty.WriteString(b.send(sent))
+			sent++
+		}
+		tick.Stop()
+		secs := time.Since(at).Seconds()
+		behind, err := press(sent)
+		if err != nil && !errors.Is(err, errSlow) {
+			return err
+		}
+		after, still := usage(v.cmd.Process.Pid)
+		if !ok || !still {
+			return errors.New("the window ended")
+		}
+		used := after.cpu - before.cpu
+		r.one(state, "window: processor, with "+b.what, "% of a core", used.Seconds()/time.Since(at).Seconds()*100)
+		r.one(state, b.what+": sent", "a second", float64(sent)/secs)
+		r.one(state, b.what+": a key straight after", "ms", float64(behind)/float64(time.Millisecond))
+	}
 	v.pty.WriteString("\x1b[<35;140;30M")
 	return nil
-}
-
-// busy is the window's processor use while send's keys go to it.
-func (r *run) busy(w *world, state, what string, every time.Duration, send func(i int) string) {
-	pid := w.window.cmd.Process.Pid
-	before, _ := usage(pid)
-	at := time.Now()
-	for i := 0; time.Since(at) < r.secs/3; i++ {
-		w.window.pty.WriteString(send(i))
-		time.Sleep(every)
-	}
-	after, _ := usage(pid)
-	r.one(state, "window: processor, with "+what, "% of a core", (after.cpu-before.cpu).Seconds()/time.Since(at).Seconds()*100)
 }
 
 // cost is the processor and memory each part uses over r.secs, and what the
@@ -290,6 +307,11 @@ func (r *run) starts(w *world, what string, goes int, how func() error) error {
 	var firsts, keys []float64
 	for range goes {
 		w.closeWindow()
+		if goes > 1 { // or there are no tabs to ask
+			if err := w.askAgain(r.tabs); err != nil {
+				return err
+			}
+		}
 		if how != nil {
 			if err := how(); err != nil {
 				return fmt.Errorf("%s: %w", what, err)
@@ -364,6 +386,9 @@ func (r *run) all(w *world, tabs int) error {
 	// but what it's made of is mostly waiting.
 	r.say("a start after a reboot")
 	w.closeWindow()
+	if err := w.askAgain(tabs); err != nil {
+		return err
+	}
 	time.Sleep(3 * time.Second) // the server has saved its tabs
 	if err := stopAll(w.dir); err != nil {
 		return err
@@ -373,10 +398,14 @@ func (r *run) all(w *world, tabs int) error {
 	if err := r.starts(w, what, 1, nil); err != nil {
 		return err
 	}
+	// A build may leave some until they're wanted, which isn't a failure.
 	if err := wait("every tab to be back", 6*time.Minute, func() bool { return w.running() == tabs+1 }); err != nil {
-		return err
+		r.notes = append(r.notes, fmt.Sprintf("6 minutes after a reboot %d of %d tabs' programs were back", w.running(), tabs+1))
 	}
-	r.one("start", what+": every tab's program back", "ms", float64(time.Since(at).Milliseconds()))
+	w.mu.Lock()
+	last := w.came
+	w.mu.Unlock()
+	r.one("start", what+": the last tab's program back", "ms", float64(last.Sub(at).Milliseconds()))
 	return nil
 }
 
@@ -391,8 +420,10 @@ func (r *run) settle(w *world) {
 		return sum
 	}
 	const every = 2 * time.Second
+	began, calm := time.Now(), 0
+	most := 40*time.Second + time.Duration(r.tabs)*time.Second
 	var still string
-	for range 20 {
+	for time.Since(began) < most {
 		was := parts()
 		time.Sleep(every)
 		now := parts()
@@ -402,11 +433,14 @@ func (r *run) settle(w *world) {
 				still += fmt.Sprintf(" %s %.0f%%", p, d.Seconds()/every.Seconds()*100)
 			}
 		}
-		if still == "" {
+		if calm++; still != "" {
+			calm = 0
+		}
+		if calm == 3 { // not only a gap between two bursts
 			return
 		}
 	}
-	r.notes = append(r.notes, fmt.Sprintf("at %d tabs, 40 s after starting, these were still over 5%% of a core with nothing changing:%s", r.tabs, still))
+	r.notes = append(r.notes, fmt.Sprintf("at %d tabs, %v after starting, what InOut does at a start hadn't ended, so the quiet figures have it in them:%s", r.tabs, most, still))
 	r.say("%s", r.notes[len(r.notes)-1])
 }
 
@@ -470,6 +504,7 @@ func (r *run) messages(w *world) error {
 	if err := r.goTo(w, 1); err != nil {
 		return err
 	}
+	r.settle(w)
 	for _, state := range []string{stateQuiet, stateSpinner, statePrinting} {
 		r.say("messages, %s", state)
 		if err := w.enter(state); err != nil {
@@ -484,6 +519,13 @@ func (r *run) messages(w *world) error {
 			kinds = append(kinds, k)
 		}
 		slices.Sort(kinds)
+		var all passed
+		for _, p := range got {
+			all.count += p.count
+			all.bytes += p.bytes
+		}
+		r.one(state, "messages, all", "a second", float64(all.count)/secs)
+		r.one(state, "messages, all", "KB a second", float64(all.bytes)/1024/secs)
 		for _, k := range kinds {
 			r.one(state, "messages: "+k, "a second", float64(got[k].count)/secs)
 			r.one(state, "messages: "+k+", each", "KB", float64(got[k].bytes)/1024/float64(got[k].count))
