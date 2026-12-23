@@ -80,13 +80,14 @@ func (r *repoRoots) of(dir string) (root string, answered bool) {
 	return f.root, answered
 }
 
-// atOnce is of for a caller something waits on: when dir isn't known it asks
-// git itself, so it takes no longer than git does.
+// atOnce is of for a caller that asks once and has something waiting: when dir
+// isn't known it asks git itself, even if git couldn't say a moment ago, and
+// takes no longer than git does.
 func (r *repoRoots) atOnce(dir string) (root string, answered bool) {
 	r.mu.Lock()
-	if f := r.by[dir]; f != nil && (f.answered || r.now().Before(f.next)) {
+	if f := r.by[dir]; f != nil && f.answered {
 		defer r.mu.Unlock()
-		return f.root, f.answered
+		return f.root, true
 	}
 	r.mu.Unlock()
 	return r.find(dir)

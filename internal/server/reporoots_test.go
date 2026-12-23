@@ -160,3 +160,16 @@ func TestALookupSomeoneWaitsForDoesNotQueue(t *testing.T) {
 	close(release)
 	all.Wait()
 }
+
+func TestALookupMadeOnceAsksAFolderBeingLeftAlone(t *testing.T) {
+	well := false
+	r := newRepoRoots(func(string) (string, bool) { return "/repo", well })
+	r.of("/slow")
+	well = true
+	if _, ok := r.of("/slow"); ok {
+		t.Fatal("a tab asked again at once")
+	}
+	if root, ok := r.atOnce("/slow"); root != "/repo" || !ok {
+		t.Errorf("got %q, %v; want git's answer now", root, ok)
+	}
+}
