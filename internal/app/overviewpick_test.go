@@ -224,3 +224,27 @@ func TestOverviewPickKeepsItsHeight(t *testing.T) {
 		t.Errorf("rows:\n%s", h.plain())
 	}
 }
+
+// In the lists the bar offers only what works there: a closed session or an
+// Ask has no screen to peek at, and the filters are the cards'.
+func TestOverviewPickHints(t *testing.T) {
+	h := pickWindow(t, 160, 50, 6)
+	says := func() string {
+		var out []string
+		for _, hint := range overview(h).Hints(h.m) {
+			out = append(out, hint.Key+" "+hint.Label)
+		}
+		return strings.Join(out, " · ")
+	}
+	if got := says(); got != "⏎ open · space peek · f filter · pgdn more · ⇥ closed and Asks · esc close" {
+		t.Errorf("on the cards: %s", got)
+	}
+	h.press("tab")
+	if got := says(); got != "⏎ resume · ⇥ Asks · esc close" {
+		t.Errorf("on a closed session: %s", got)
+	}
+	h.press("tab")
+	if got := says(); got != "⏎ open · ⇥ sessions · esc close" {
+		t.Errorf("on an Ask: %s", got)
+	}
+}

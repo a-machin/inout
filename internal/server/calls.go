@@ -678,8 +678,16 @@ func (s *Server) typeInto(id, text string, enter bool) error {
 func (in *tabInput) typeText(s *Server, text string, enter bool) {
 	in.withTerm(s, func(tm *term.Term) {
 		// Left there without enter, it's something not sent, as if A had typed it.
-		if text != "" || enter {
-			s.drafting(in.id, !enter)
+		switch {
+		case enter:
+			s.drafting(in.id, false)
+		case text != "":
+			// The mark goes when an earlier prompt is taken up, though A may
+			// have typed since: what is in the box unmarked is A's.
+			if tab := s.tabs.Get(in.id); tab != nil && !tab.Record.Draft && halfTyped(tab) {
+				s.drafting(in.id, true)
+			}
+			s.tabs.leaveDraft(in.id)
 		}
 		if text != "" {
 			tm.Paste(text)

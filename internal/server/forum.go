@@ -293,7 +293,8 @@ func (s *Server) claimStart(tab string) bool {
 // (a permission prompt's "2", say) and leaves nothing unsent.
 func (s *Server) keyTyped(tab string, k uv.Key) {
 	mod := k.Mod &^ (uv.ModCapsLock | uv.ModNumLock)
-	if k.Code == 'g' && mod == uv.ModCtrl {
+	ownEditor := k.Code == 'g' && mod == uv.ModCtrl
+	if ownEditor {
 		s.ownEditorKey(tab)
 	}
 	enter := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter
@@ -307,8 +308,13 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 			return
 		}
 		s.drafting(tab, true)
-	case recalls(k.Code, mod):
-		if t := s.tabs.Get(tab); t != nil && t.Record.Kind == "shell" && t.Record.Claude == nil {
+	case recalls(k.Code, mod), ownEditor:
+		t := s.tabs.Get(tab)
+		if t == nil {
+			return
+		}
+		// Either can put something of A's where a session left its own text.
+		if t.Record.DraftLeft || !ownEditor && t.Record.Kind == "shell" && t.Record.Claude == nil {
 			s.drafting(tab, true)
 		}
 	}
