@@ -143,3 +143,85 @@ func TestAStoppedHarnessIsKept(t *testing.T) {
 		}
 	}
 }
+
+// A session that stopped part way, or that A paused, still says so after the
+// server restarts, and until it's given a prompt.
+func TestStoppedOverAServerRestart(t *testing.T) {
+	for state, e := range map[string]claude.Event{
+		"error":  {Name: "StopFailure", SessionID: "s1", Error: "account_on_hold"},
+		"paused": {Name: "Interrupt", SessionID: "s1", Source: "user"},
+	} {
+		t.Run(state, func(t *testing.T) {
+			dir := setup(t)
+			t.Setenv("INOUT_SOCKET", "")
+			r := runServer(t, dir)
+			c := dial(t)
+			c.hello()
+			id := c.newTab("command", "sh", pidScript(t, dir, "prog", "exec sleep 60"))
+			pid := scriptPID(t, dir, "prog")
+			for _, e := range []claude.Event{{Name: "SessionStart", SessionID: "s1", Cwd: dir}, {Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"}, e} {
+				if err := hookCall(id, pid, e); err != nil {
+					t.Fatalf("%s: %v", e.Name, err)
+				}
+			}
+			in := func(state string) func(protocol.Message) bool {
+				return func(m protocol.Message) bool {
+					return m.Type == protocol.TypeTabs && len(m.Tabs) == 1 && m.Tabs[0].State == state
+				}
+			}
+			was := c.next(state, in(state)).Tabs[0]
+			c.send(protocol.Message{Type: protocol.TypeRestart})
+			waitRun(t, r)
+			runServer(t, dir)
+			c = dial(t)
+			tabs := c.helloRestored(id)
+			if len(tabs) != 1 || tabs[0].State != state || tabs[0].Stopped != was.Stopped || tabs[0].Since != was.Since {
+				t.Fatalf("after the restart %+v", tabs)
+			}
+			if err := hookCall(id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "carry on"}); err != nil {
+				t.Fatal(err)
+			}
+			if got := c.next("working", in("working")).Tabs[0]; got.Stopped != "" {
+				t.Fatalf("at work it says %q", got.Stopped)
+			}
+		})
+	}
+}
+
+// Started again in its conversation, after a reboot or as its tab is
+// reloaded, a session is still stopped part way. What asked A something has
+// gone, and so has everything of a conversation that can't be resumed.
+func TestStoppedOverItsProgramStartingAgain(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	since := time.Now().Add(-time.Hour)
+	for _, c := range []struct {
+		was, want claude.State
+		why       string
+	}{{claude.Error, claude.Error, "usage limit until 9pm"}, {claude.Paused, claude.Paused, ""}, {claude.Working, "", ""}, {claude.NeedsYou, "", ""}, {claude.Done, "", ""}} {
+		rec := store.TabRecord{ID: "a", Kind: "claude", Cwd: dir, ClaudeSession: "s1",
+			Claude: &claude.Session{ID: "s1", PID: 7, State: c.was, Since: since, Stopped: c.why, Transcript: writeTranscript(t, dir, 100)}}
+		back, fresh := ts.restored(rec)
+		for how, got := range map[string]store.TabRecord{"a reboot": back, "a reload": restartRecord(rec)} {
+			if g := got.Claude; fresh || g.State != c.want || g.Stopped != c.why || g.PID != 0 || g.Since.IsZero() != (c.want == "") {
+				t.Errorf("%s then %s: %+v", c.was, how, g)
+			}
+		}
+		if back.Claude.State == "" {
+			continue
+		}
+		// It starts, and A gives it a prompt.
+		_, _ = applyHook(&back, 9, claude.Event{Name: "SessionStart", SessionID: "s1", Source: "resume"}, time.Now())
+		if back.Claude.State != c.want {
+			t.Errorf("%s then its start: %+v", c.was, back.Claude)
+		}
+		_, _ = applyHook(&back, 9, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "carry on"}, time.Now())
+		if back.Claude.State != claude.Working || back.Claude.Stopped != "" {
+			t.Errorf("%s then a prompt: %+v", c.was, back.Claude)
+		}
+		rec.Claude.Transcript = dir + "/gone.jsonl"
+		if back, fresh := ts.restored(rec); !fresh || back.Claude.State != "" || back.Claude.Stopped != "" {
+			t.Errorf("%s with its conversation gone: %+v", c.was, back.Claude)
+		}
+	}
+}
