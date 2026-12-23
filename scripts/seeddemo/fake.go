@@ -306,8 +306,8 @@ func (f *fake) flag(text string) {
 
 // listen acts on the control file seed-demo state writes, every pollEvery,
 // for ever: `needs-you [text]`, `flagged [text]`, `working [tool]`, `done`
-// or `tool <name> <json>` (call an inout mcp tool). The file is removed once
-// read.
+// `tool <name> <json>` (call an inout mcp tool) or `call <op> <json>` (make a
+// server call, see callFrom). The file is removed once read.
 func (f *fake) listen() {
 	path := filepath.Join(f.dir, f.s.Tab+".cmd")
 	for {

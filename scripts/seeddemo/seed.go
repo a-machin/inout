@@ -148,9 +148,11 @@ var example = []demoProject{
 	{Name: "InOut redesign", Shape: "planned", Cwd: "repos/inout", Main: "demo:working:Read canvas/S01-top-level.dc.html:63"},
 	{Name: "AB-616 Session policy", Ticket: "AB-616", Shape: "single", Cwd: "repos/kitchen-timer-ab-616", Main: "demo:working:Edit app/Policies/SessionPolicy.php:47"},
 	{Name: "RFC-117 Shopping API", Ticket: "RFC-117", Shape: "planned", Cwd: "repos/kitchen-timer", Main: "demo:working:WebFetch:58"},
-	// One session in book-clue-dev's repo, so the guess is unsure (the ?).
-	{Name: "AB-478 PR 65 review", Ticket: "AB-478", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:working:Bash gh pr diff 65:35",
-		Sessions: []demoSession{{Key: "P1", Title: "book-clue-dev side", Cwd: "repos/book-clue-dev", Scenario: "demo:done::18"}}},
+	// Its main agent is in no repo and its sessions are in two, so the guess is
+	// unsure (the ?).
+	{Name: "AB-478 PR 65 review", Ticket: "AB-478", Shape: "single", Main: "demo:working:Bash gh pr diff 65:35",
+		Sessions: []demoSession{{Key: "P1", Title: "book-clue-dev side", Cwd: "repos/book-clue-dev", Scenario: "demo:done::18"},
+			{Key: "P2", Title: "kitchen-timer side", Cwd: "repos/kitchen-timer", Scenario: "demo:done::22"}}},
 	{Name: "Dev Env tooling", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:done::26"},
 	{Name: "Factory game", Shape: "planned", Cwd: "repos/factory-game-cyberpunk", Main: "demo:working::40",
 		Sessions: []demoSession{{Key: "6.1", Title: "Panels", Scenario: "demo:working:Edit src/ui/panels.ts:33"}}},

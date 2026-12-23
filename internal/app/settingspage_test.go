@@ -182,17 +182,17 @@ func TestSettingsPageSaysThereAreMore(t *testing.T) {
 	h.press("ctrl+b", ",")
 	foot := func() string { lines := pageLines(t, h); return strings.Trim(lines[len(lines)-1], "╰─╯ ") }
 	past := len(h.m.settingsRows()) - h.m.settingsShown()
-	if want := fmt.Sprintf("↓ %d more", past); foot() != want {
+	if want := fmt.Sprintf("%d more below", past); foot() != want {
 		t.Errorf("at the top it says %q, want %q", foot(), want)
 	}
 	for range h.m.settingsShown() {
 		h.press("j")
 	}
-	if want := fmt.Sprintf("↑ 1 more · ↓ %d more", past-1); foot() != want {
+	if want := fmt.Sprintf("1 more above · %d more below", past-1); foot() != want {
 		t.Errorf("a row down it says %q, want %q", foot(), want)
 	}
 	h.press("G")
-	if want := fmt.Sprintf("↑ %d more", past); foot() != want {
+	if want := fmt.Sprintf("%d more above", past); foot() != want {
 		t.Errorf("at the end it says %q, want %q", foot(), want)
 	}
 	h.update(tea.WindowSizeMsg{Width: 200, Height: 70})

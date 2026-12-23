@@ -408,8 +408,7 @@ func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 
 // land switches the screen to the project the cursor landed on, or to the
 // main harness on its own row. A heading or an archived project opens nothing.
-// Landing on a project whose repo is a guess says which folders its sessions
-// are in.
+// Landing on a project with a ? says what that means and how to settle it.
 func (b *projectsBlock) land(m *Model, rows []col1Row) tea.Cmd {
 	r, ok := b.cursor(rows)
 	if ok && r.Kind == col1Harness {
@@ -435,7 +434,7 @@ func repoUnsure(projects []protocol.ProjectInfo, id string) string {
 			for _, f := range p.RepoSeen {
 				names = append(names, filepath.Base(f))
 			}
-			return "? means InOut isn't sure which repo this project is in. Tell the harness: " + strings.Join(names, " or ")
+			return "? InOut isn't sure of this project's repo. Tell the harness: " + strings.Join(names, " or ")
 		}
 	}
 	return ""

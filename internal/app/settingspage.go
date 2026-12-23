@@ -767,10 +767,10 @@ func (m *Model) settingsBox() (box string, x, y int) {
 func settingsPast(above, below int) string {
 	var out []string
 	if above > 0 {
-		out = append(out, "↑ "+strconv.Itoa(above)+" more")
+		out = append(out, strconv.Itoa(above)+" more above")
 	}
 	if below > 0 {
-		out = append(out, "↓ "+strconv.Itoa(below)+" more")
+		out = append(out, strconv.Itoa(below)+" more below")
 	}
 	if out == nil {
 		return ""

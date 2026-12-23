@@ -47,4 +47,4 @@
 │                              │
 ╰──────────────────────────────╯
  ^⇧? help            InOut Term 
-? means InOut isn't sure which repo this project is in. Tell the harn
+? InOut isn't sure of this project's repo. Tell the harness: inout or

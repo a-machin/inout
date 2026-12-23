@@ -7,7 +7,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -105,14 +104,14 @@ func homeFolder() string {
 // stored, so there's nothing to guess. The home folder isn't taken for one:
 // every folder outside other repos is in it.
 func (s *Server) keepRepo(p work.Project, cwd string) {
-	if cwd == "" || p.Repo != "" || p.Home != "" {
+	if cwd == "" {
 		return
 	}
-	root, _ := repos.Root(cwd)
+	root, _ := s.tabs.repoRoot(cwd)
 	if root == "" || root == homeFolder() {
 		return
 	}
-	if err := s.work.SetRepo(p.ID, root); err != nil {
+	if err := s.work.KeepRepo(p.ID, root); err != nil {
 		log.Printf("server: can't keep %s's repo: %v", p.ID, err)
 	}
 }
