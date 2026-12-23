@@ -93,12 +93,13 @@ func ownSettings(t *testing.T, srv *Server, id, name, value string) {
 }
 
 func TestAProjectsOwnNotify(t *testing.T) {
-	srv, ts, n, id, _ := notifyServer(t, true)
-	ws, err := work.Open(paths.ProjectsFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.work = ws
+	srv, ts, n, id, _ := notifyServer(t, true, func(s *Server) { // before it reads any events
+		ws, err := work.Open(paths.ProjectsFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.work = ws
+	})
 	p, err := srv.work.Create("Kitchen timer", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
