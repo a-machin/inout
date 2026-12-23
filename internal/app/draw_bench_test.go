@@ -67,6 +67,41 @@ func busyWindow(tb testing.TB, notes int) *Model {
 	return m
 }
 
+// fullWindow is busyWindow with as many sessions wanting A as a long day
+// leaves: a third of them, half of those on a decision.
+func fullWindow(tb testing.TB) *Model {
+	tb.Helper()
+	m := busyWindow(tb, 500)
+	tabs := append([]protocol.TabInfo(nil), m.allTabs...)
+	for i := range tabs {
+		if i%3 != 0 {
+			continue
+		}
+		tabs[i].Look, tabs[i].LookAt = "", m.now().Unix()-int64(i*60)
+		source := "agent"
+		if i%2 == 0 {
+			source = decisionsPlugin
+		}
+		tabs[i].Attention = []protocol.Attention{{Source: source, Text: "Which one?", Mark: "◆"}}
+	}
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: append(tabs, m.floats...), Projects: m.projects, Project: "p3"}}) // the open session's
+	if n := len(m.waitingOrder()); n < 25 {
+		tb.Fatalf("%d sessions waiting", n)
+	}
+	return m
+}
+
+// BenchmarkScreen is a row of the open session changing and the drawing after
+// it, in a window with a long day's sessions waiting.
+func BenchmarkScreen(b *testing.B) {
+	m := fullWindow(b)
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		m.Update(serverMsg{gen: m.gen, msg: rowOf(m.focused, 0, "line "+strconv.Itoa(i))})
+		m.View()
+	}
+}
+
 // BenchmarkDraw is one drawing of a busy window, which Bubble Tea does after
 // every message: each key, and each change to what a program shows.
 func BenchmarkDraw(b *testing.B) {

@@ -304,7 +304,7 @@ func typingWindow(b *testing.B, s scene) *typingBench {
 	model := &countedModel{Model: app.New(conn, app.Options{Settings: set, Home: dir, NeedsYou: typed.Record.ID})}
 	w := &typingBench{model: model, out: &drawnOutput{}, ended: make(chan struct{})}
 	ctx, stop := context.WithCancel(context.Background())
-	w.program = tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Writer(w.out)),
+	w.program = tea.NewProgram(app.NewPaced(model), tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Writer(w.out)),
 		tea.WithWindowSize(220, 60), tea.WithColorProfile(colorprofile.TrueColor), tea.WithEnvironment([]string{"TERM=xterm-256color"}), tea.WithoutSignals())
 	go func() {
 		defer close(w.ended)

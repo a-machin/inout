@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,6 +34,10 @@ var Columns = []string{Todo, Doing, Done}
 
 // ErrNoCard is what Update and Delete give for an id that isn't on the board.
 var ErrNoCard = errors.New("no such card")
+
+// ErrChanged is what Update gives for a card whose title or notes are no
+// longer what the change was made to.
+var ErrChanged = errors.New("the card has just been changed by someone else")
 
 // Unreadable is how the error starts when the board's file is there but can't
 // be read. Nothing is written over such a file: the cards may still be in it.
@@ -97,6 +102,16 @@ type Sent struct {
 type Change struct {
 	Column, Title, Notes, On *string
 	Mover                    string
+	// Was is the title and notes the change was made to. A card that has
+	// others by now keeps them (ErrChanged). Only what the change is to
+	// counts, and nil is any.
+	Was *Text
+}
+
+// Text is what a card says.
+type Text struct {
+	Title string `json:"title"`
+	Notes string `json:"notes"`
 }
 
 // Board is a project's cards. It is safe for concurrent use, but only one
@@ -105,6 +120,29 @@ type Board struct {
 	path   string
 	mu     sync.Mutex
 	logged string // the failed read last logged, until a read works
+
+	// got is the board as the file had it when it was last read, and gotAt
+	// the file then. The board tab asks every second, so it's only read again
+	// once the file is another.
+	got   file
+	gotAt stamp
+}
+
+// stamp tells one state of a file from another. A chmod can change whether
+// it can be read, and changes only the mode.
+type stamp struct {
+	mod  int64
+	size int64
+	mode os.FileMode
+}
+
+// stampOf is the stamp of the file at path, zero for none.
+func stampOf(path string) stamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return stamp{}
+	}
+	return stamp{fi.ModTime().UnixNano(), fi.Size(), fi.Mode()}
 }
 
 // file is board.json: the next id to give out, so a deleted card's id is
@@ -168,6 +206,9 @@ func (b *Board) Update(id string, ch Change, now time.Time) (Card, error) {
 		return Card{}, ErrNoCard
 	}
 	c := f.Cards[i]
+	if was := ch.Was; was != nil && (ch.Title != nil && was.Title != c.Title || ch.Notes != nil && was.Notes != c.Notes) {
+		return Card{}, ErrChanged
+	}
 	toTodo := false
 	if ch.Column != nil {
 		if !validColumn(*ch.Column) {
@@ -302,6 +343,11 @@ func (b *Board) readToChange() (file, error) {
 // logged once for each change of the file, as the board is read every
 // second. The caller holds the lock.
 func (b *Board) read() (file, error) {
+	at := stampOf(b.path)
+	if at != (stamp{}) && at == b.gotAt {
+		return file{b.got.Next, slices.Clone(b.got.Cards)}, nil
+	}
+	b.gotAt = stamp{}
 	f := file{Next: 1}
 	data, err := os.ReadFile(b.path)
 	if os.IsNotExist(err) {
@@ -326,6 +372,7 @@ func (b *Board) read() (file, error) {
 	if f.Next < 1 {
 		f.Next = 1
 	}
+	b.got, b.gotAt = file{f.Next, slices.Clone(f.Cards)}, at
 	return f, nil
 }
 
@@ -346,6 +393,7 @@ func (b *Board) write(f file) error {
 	if f.Cards == nil {
 		f.Cards = []Card{}
 	}
+	b.gotAt = stamp{}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err

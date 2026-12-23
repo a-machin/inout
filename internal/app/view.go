@@ -8,6 +8,7 @@ import (
 )
 
 func (m *Model) View() tea.View {
+	defer m.keepAnswers()()
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeAllMotion // hover.go drops the moves that change nothing

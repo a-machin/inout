@@ -326,6 +326,12 @@ type Model struct {
 
 	recent []string // the sessions last visited, newest first (recent.go)
 
+	answers *oneLook          // what this drawing has worked out so far (answers.go)
+	onWork  func(what string) // told as one is worked out, for the tests
+
+	inputTab string // the tab a key, a paste or the mouse last went to (pace.go)
+	inputs   int    // how many have gone to one
+
 	// shell is the columns' blocks and where focus is (block.go).
 	shell shellState
 }
@@ -759,6 +765,7 @@ func (m *Model) send(msg protocol.Message) {
 		return
 	}
 	m.sentTo(msg)
+	m.tookInput(msg)
 	if err := m.srv.Send(msg); err != nil {
 		// The connection is going; Messages closing brings the reconnect.
 		log.Printf("app: sending %s: %v", msg.Type, err)

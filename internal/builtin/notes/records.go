@@ -270,9 +270,13 @@ func (p *plugin) flag(id, line string) {
 var lookBreaks = regexp.MustCompile(`[\t\n\v\f\r ]*\n[\t\n\v\f\r ]*`)
 
 // cleanLook is a flag's line as the floatterm's: trimmed, on one line, and
-// cut to maxLook characters with "…".
+// cut to maxLook characters with "…". One with nothing in it but quotes is
+// none: told to answer "" for nothing, the model sometimes gives the quotes.
 func cleanLook(line string) string {
 	line = lookBreaks.ReplaceAllString(strings.Trim(line, "\t\n\v\f\r "), " ")
+	if strings.Trim(line, "\"'“”` ") == "" {
+		return ""
+	}
 	if r := []rune(line); len(r) > maxLook {
 		line = string(r[:maxLook-1]) + "…"
 	}

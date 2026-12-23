@@ -505,3 +505,46 @@ func TestConcurrentMoversAgree(t *testing.T) {
 		}
 	}
 }
+
+// A change to a card that has other text by now is refused, and only what
+// the change is to counts.
+func TestUpdateRefusesAStaleEdit(t *testing.T) {
+	b, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(100, 0)
+	if _, err := b.Add(Card{Title: "one", Notes: "theirs"}, now); err != nil {
+		t.Fatal(err)
+	}
+	mine, was := "mine", &Text{Title: "one", Notes: "old"}
+	if _, err := b.Update("b1", Change{Notes: &mine, Was: was}, now); !errors.Is(err, ErrChanged) {
+		t.Fatalf("got %v, want ErrChanged", err)
+	}
+	c, err := b.Update("b1", Change{Title: &mine, Was: was}, now)
+	if err != nil || c.Title != "mine" || c.Notes != "theirs" {
+		t.Fatalf("got %+v, %v", c, err)
+	}
+}
+
+// The file is read again once something else has written it, and what a
+// caller does to the cards it got changes no one else's.
+func TestListSeesTheFileChange(t *testing.T) {
+	dir := t.TempDir()
+	b, _ := Open(dir)
+	other, _ := Open(dir)
+	if _, err := b.Add(Card{Title: "one"}, time.Unix(100, 0)); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := b.List("", "")
+	first[0].Title = "changed by the caller"
+	if again, _ := b.List("", ""); again[0].Title != "one" {
+		t.Fatalf("got %q", again[0].Title)
+	}
+	if _, err := other.Add(Card{Title: "two"}, time.Unix(100, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if cards, _ := b.List("", ""); len(cards) != 2 {
+		t.Fatalf("%d cards, want 2", len(cards))
+	}
+}
