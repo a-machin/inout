@@ -145,11 +145,11 @@ func (m *Model) followFilled() {
 	}
 }
 
-// hiddenPanes says how many panes the open one hides by filling the session
-// panel, "" for none.
+// hiddenPanes says how many panes of the open tab's split aren't on screen,
+// as it fills the session panel or there's no room for them, "" for none.
 func (m *Model) hiddenPanes() string {
 	i := m.splitWith(m.focused)
-	if i < 0 || m.nothingOpen() || !m.fills(m.focused) {
+	if _, shown := m.shownSplit(); i < 0 || shown || m.nothingOpen() {
 		return ""
 	}
 	return plural(len(m.splits[i].Tabs())-1, "pane") + " hidden"
