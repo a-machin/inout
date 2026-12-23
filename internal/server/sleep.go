@@ -496,6 +496,7 @@ func (in *tabInput) untilStarted(s *Server, typed time.Time) bool {
 // so it is if its box doesn't come up. One with text in it is Ash's, and is
 // waited for.
 func (s *Server) watchWaking(id string) {
+	wakeLimit, hookLimit := wakeLimit, hookLimit // a test may put them back while this goes on
 	claimed := false
 	s.setWakeFact(id, func(f *wakeFacts) { claimed, f.Settling = !f.Settling, true })
 	if !claimed {
