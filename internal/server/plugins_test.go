@@ -984,7 +984,7 @@ func TestDecorateFlood(t *testing.T) {
 		t.Fatal(err)
 	}
 	dec := protocol.NewDecoder(ours)
-	for _, want := range []string{protocol.TypeWelcome, protocol.TypeTabs} {
+	for _, want := range []string{protocol.TypeWelcome, protocol.TypeSplits, protocol.TypeTabs} {
 		if m, err := dec.Next(); err != nil || m.Type != want {
 			t.Fatalf("got %+v %v, want %s", m, err, want)
 		}
@@ -1439,10 +1439,10 @@ func TestPluginsMessage(t *testing.T) {
 	c := pipeClient(t, srv)
 	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
 	var first []protocol.Message
-	for range 3 {
+	for range 4 {
 		first = append(first, c.next("a message", func(protocol.Message) bool { return true }))
 	}
-	if first[0].Type != protocol.TypeWelcome || first[1].Type != protocol.TypeTabs || !isPlugins(first[2]) {
+	if first[0].Type != protocol.TypeWelcome || first[1].Type != protocol.TypeSplits || first[2].Type != protocol.TypeTabs || !isPlugins(first[3]) {
 		t.Fatalf("first messages %+v", first)
 	}
 	want := &protocol.PluginsInfo{
@@ -1453,8 +1453,8 @@ func TestPluginsMessage(t *testing.T) {
 		Keys:   []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "fake.reset", When: []string{"float", "tab.claude"}}},
 		Panels: []protocol.PluginPanel{{ID: "fake", Title: "Fake", Width: "48", Plugin: "fake", PluginName: "Fake"}},
 	}
-	if !reflect.DeepEqual(first[2].Plugins, want) {
-		t.Fatalf("plugins %+v\nwant %+v", first[2].Plugins, want)
+	if !reflect.DeepEqual(first[3].Plugins, want) {
+		t.Fatalf("plugins %+v\nwant %+v", first[3].Plugins, want)
 	}
 
 	// A plugin that crashes three times: its commands come again, stopped.
@@ -1848,6 +1848,33 @@ func TestRemovingPluginClosesItsPanels(t *testing.T) {
 	}
 	eventually(t, 5*time.Second, "the panel's tab to close", func() bool { return ts.Get(panel) == nil })
 	c.panelMessage("fake", false)
+}
+
+// The window is told a start it asked for from its plugin showing the panel,
+// which a strip that was hidden meanwhile has to tell apart.
+func TestStripStartIsNotAShow(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	ts := newTabs(t)
+	srv := newServer(ts, "test")
+	t.Cleanup(srv.close)
+	srv.loadPlugins()
+	go srv.readEvents()
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	if m := c.panelMessage("fake", true); !m.Started {
+		t.Error("the answer to the window's own start isn't marked as one")
+	}
+	if err := srv.showPanel(nil, "fake", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if m := c.panelMessage("fake", true); m.Started {
+		t.Error("the plugin showing it is marked as a start")
+	}
 }
 
 // A panel that goes before the server has handled the event that added it

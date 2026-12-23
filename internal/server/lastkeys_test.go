@@ -72,6 +72,11 @@ func restarter(t *testing.T) *testClient {
 	return c
 }
 
+// keysAhead is how many keys the test below has on their way at most. A
+// holder keeps 64 for its program and drops any more, restart or not, and on a
+// busy Mac the holder or the program can go that long without a turn.
+const keysAhead = 64
+
 // A window typing all through a restart stops when it sees its connection
 // end, as the real one does. Every key it had sent by then arrives.
 func TestKeysTypedAsTheServerRestartsArrive(t *testing.T) {
@@ -90,6 +95,13 @@ func TestKeysTypedAsTheServerRestartsArrive(t *testing.T) {
 				}
 				close(ended)
 			}()
+			arrived := func() int {
+				fi, err := os.Stat(file)
+				if err != nil {
+					return 0
+				}
+				return int(fi.Size())
+			}
 			sent := make(chan int)
 			go func() {
 				n := 0
@@ -99,6 +111,10 @@ func TestKeysTypedAsTheServerRestartsArrive(t *testing.T) {
 					case <-ended:
 						return
 					default:
+					}
+					if n-arrived() >= keysAhead {
+						time.Sleep(time.Millisecond)
+						continue
 					}
 					if c.enc.Send(protocol.Message{Type: protocol.TypeKey, Tab: tab, Key: &protocol.Key{Text: "k", Code: 'k'}}) != nil {
 						return
@@ -111,17 +127,11 @@ func TestKeysTypedAsTheServerRestartsArrive(t *testing.T) {
 			r.send(protocol.Message{Type: protocol.TypeRestart})
 			n := <-sent
 			waitRun(t, srv)
-			var got int64
-			for range 20 { // the holder and cat may still be writing
-				if fi, err := os.Stat(file); err == nil {
-					got = fi.Size()
-				}
-				if got == int64(n) {
-					break
-				}
-				time.Sleep(50 * time.Millisecond)
+			// The holder and cat may still be writing.
+			for end := time.Now().Add(10 * time.Second); arrived() != n && time.Now().Before(end); {
+				time.Sleep(20 * time.Millisecond)
 			}
-			if got != int64(n) {
+			if got := arrived(); got != n {
 				t.Errorf("%d of the %d keys sent arrived", got, n)
 			}
 		})

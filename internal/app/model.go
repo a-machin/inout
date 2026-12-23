@@ -141,10 +141,16 @@ type Model struct {
 	archivedOpen bool
 	focused      string         // the tab: the float, when it shows, sits over it
 	splits       []layout.Panes // the tabs that share the session panel, each in one at most (panes.go)
-	screens      map[string]*screen
-	sides        map[string]*sideState                                            // each tab's side view (sideview.go)
-	sideFormat   *sideFormat                                                      // the side view's text being formatted, nil for none
-	formatView   func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
+	// splitsAsked is how many changes to them this window has made on this
+	// connection, splitsTaken how many of those the server has answered, and
+	// splitsSeen whether any server has ever sent its own.
+	splitsAsked, splitsTaken int
+	splitsSeen               bool
+
+	screens    map[string]*screen
+	sides      map[string]*sideState                                            // each tab's side view (sideview.go)
+	sideFormat *sideFormat                                                      // the side view's text being formatted, nil for none
+	formatView func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
@@ -544,7 +550,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.hover.on = false
 		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
-		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
 		if m.mode == modeThemes {
@@ -571,6 +577,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
+			if _, up := msg.(tea.MouseReleaseMsg); up {
+				m.endDrag()
+			}
 			return nil
 		}
 		return m.mouse(msg.(tea.MouseMsg))
@@ -686,6 +695,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server
