@@ -653,9 +653,9 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		var out []Hint
 		switch {
 		case r.picks():
-			out = []Hint{{Key: "↑/↓", Label: "choose"}, {Key: "⏎", Label: "use it", Press: "enter"}}
+			out = []Hint{{Key: "⏎", Label: "use it", Press: "enter"}, {Key: "↑/↓", Label: "choose"}}
 		case r.kind == rowNumber:
-			out = []Hint{{Key: "←/→", Label: "change"}, {Key: "⏎", Label: "type it", Press: "enter"}}
+			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}, {Key: "←/→", Label: "change"}}
 		case r.kind == rowKey:
 			out = []Hint{{Key: "⏎", Label: "set a new key", Press: "enter"}}
 		case r.kind != rowFixed && r.kind != rowShown:

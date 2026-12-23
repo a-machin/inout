@@ -290,6 +290,9 @@ func placeCells(r settingRow, say string, w int) (name, value string) {
 	if room < 1 {
 		return name, ""
 	}
+	if in, ok := strings.CutSuffix(say, " ›"); ok && ansi.StringWidth(say) > room && room > 4 {
+		return name, r.fit(in, room-2) + " ›" // the arrow is there to click
+	}
 	return name, r.fit(say, room)
 }
 
@@ -483,7 +486,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	// What it is, and how it's changed.
 	switch v := p.now(r); {
 	case p.capture:
-		add(plain.Foreground(t.Focus).Render("Press the new key") + muted.Render("  esc leaves it as it is"))
+		add(plain.Foreground(t.Focus).Render("Press the new key"))
 	case p.box != nil:
 		p.box.SetMaxLines(max(min(l.detail.H-len(d.lines)-2, 6), 1))
 		d.y = len(d.lines)

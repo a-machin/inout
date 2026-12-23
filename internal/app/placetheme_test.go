@@ -134,8 +134,8 @@ func TestEachWayOutKeepsWhatsTyped(t *testing.T) {
 			{"a click on a group", func(h *harness) { clickOn(t, h, "Look", 1) }, nil},
 			{"a click on the finding line", func(h *harness) { clickOn(t, h, "⌕", 3) }, nil},
 			{"a click outside", func(h *harness) { h.clicked(0, h.m.h-3) }, func(h *harness) { h.press("ctrl+b", ".") }},
-			{"its key", func(h *harness) { h.press("ctrl+shift+,") }, nil},
-			{"the main settings' key and back", func(h *harness) { h.press("ctrl+b", ",") }, nil},
+			{"its key", func(h *harness) { h.press("ctrl+shift+,") }, func(h *harness) { h.press("ctrl+shift+,") }},
+			{"the main settings' key and back", func(h *harness) { h.press("ctrl+b", ",") }, func(h *harness) { h.press("ctrl+b", ",") }},
 			{"another tab of the float", func(h *harness) { h.m.openScope().show(h.m, h.m.openScope().tabs(h.m)[0].Name) }, func(h *harness) { h.m.openScope().show(h.m, settingsTab) }},
 			{"the float closing", func(h *harness) { h.m.CloseFloat() }, func(h *harness) { h.press("ctrl+b", ".") }},
 			{"closing and opening the main settings", func(h *harness) { h.m.CloseFloat() }, func(h *harness) { h.press("ctrl+b", ",") }},
@@ -146,7 +146,11 @@ func TestEachWayOutKeepsWhatsTyped(t *testing.T) {
 		} {
 			h := projectPage(t, own("about", "Panes"), own("model", "fast"))
 			h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
-			goToRow(t, h, box)
+			for _, r := range h.m.settingsPage.rows { // in its group, with other rows to click
+				if r.label == box && r.project != "" {
+					h.m.placeSelect(r.id())
+				}
+			}
 			h.press("enter", "enter")
 			h.typed(typed)
 			c.do(h)
