@@ -62,6 +62,9 @@ func (r listRow) spacer() bool { return r.Kind == lrText && r.Left == "" && !r.S
 // InOut, which reloading it would move onto this one.
 const staleMark = "↻"
 
+// splitMark is before the name of a tab that's in a split, after staleMark.
+const splitMark = "◧"
+
 // listWidthDefault is the text width of column 2 (37 cells less its border
 // and the cell the open row's mark goes in) when the shell isn't showing it.
 const listWidthDefault = 34

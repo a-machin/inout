@@ -26,7 +26,7 @@ import (
 const infoTimeout = time.Second
 
 // infoMaxAge is how long an answer from the holder is reused: a little under
-// the server's 2 s refresh, so each refresh gets a fresh answer.
+// the server's 2 s refresh of a tab in use, so each refresh gets a fresh answer.
 const infoMaxAge = 1800 * time.Millisecond
 
 // infoGiveUp is how long a request goes unanswered before Info asks again.
