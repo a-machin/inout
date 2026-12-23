@@ -43,7 +43,8 @@ type Choice struct {
 
 // Choose is the agent and model for a new session. The nearest agent wins.
 // A model counts only from the same level or a nearer one, as further out
-// it was chosen for another agent. An agent with no file is ErrUnknown,
+// it was chosen for another agent. A role's also counts whenever the agent is
+// the one the role was written for, whoever chose it. An agent with no file is ErrUnknown,
 // never another agent.
 func (l Library) Choose(levels Levels) (Choice, error) {
 	list := []struct {
@@ -63,9 +64,13 @@ func (l Library) Choose(levels Levels) (Choice, error) {
 	}
 	c := Choice{Agent: d, AgentFrom: list[at].at}
 	// A role file with no agent in it is one for Claude, and so is its model.
-	c.RoleModel = c.AgentFrom != FromSession && (levels.Role.Agent != "" || d.args["role"] != nil)
-	for _, p := range list[:at+1] {
-		if p.at == FromRole && !c.RoleModel || p.Model == "" && !p.NoModel {
+	c.RoleModel = levels.Role.Agent == d.id || levels.Role.Agent == "" && d.args["role"] != nil
+	for i, p := range list {
+		counts := i <= at
+		if p.at == FromRole {
+			counts = c.RoleModel
+		}
+		if !counts || p.Model == "" && !p.NoModel {
 			continue
 		}
 		// Claude takes a role's inside the role, where it can't be an option.

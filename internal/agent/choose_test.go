@@ -3,6 +3,7 @@ package agent_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/agent"
@@ -27,8 +28,13 @@ func TestChooseAtEveryLevel(t *testing.T) {
 					continue
 				}
 				picks[i].Model = "m-" + string(order[i])
-				// A role's model with no agent beside it is Claude's.
-				if i <= agentAt && (order[i] != agent.FromRole || picks[i].Agent != "" || agentAt == len(order)) {
+				counts := i <= agentAt
+				if order[i] == agent.FromRole {
+					// It goes with the role's agent, which is Claude when it
+					// names none. Every agent named here is codex.
+					counts = picks[i].Agent != "" || agentAt == len(order)
+				}
+				if counts {
 					modelAt = i
 				}
 			}
@@ -103,5 +109,46 @@ func TestAgents(t *testing.T) {
 	want := []agent.Option{{ID: "claude", Name: "Claude"}, {ID: "codex", Name: "Codex"}}
 	if len(errs) > 0 || !slices.Equal(got, want) {
 		t.Errorf("%v, %v", got, errs)
+	}
+}
+
+// A role's model counts whenever the session runs the agent the role was
+// written for, whoever chose that agent.
+func TestARolesModelWithTheAgentNamedOnTheSession(t *testing.T) {
+	l := own(t, map[string]string{
+		"mine":  `{"extends":"claude"}`,
+		"other": `{"command":["o"],"model":["--model","{model}"]}`,
+	})
+	pick := func(id string) agent.Pick { return agent.Pick{Agent: id} }
+	haiku := func(id string) agent.Pick { return agent.Pick{Agent: id, Model: "haiku"} }
+	for what, c := range map[string]struct {
+		levels agent.Levels
+		want   string
+		from   agent.Level
+	}{
+		"claude, the role names none":     {agent.Levels{Session: pick("claude"), Role: haiku("")}, "haiku", agent.FromRole},
+		"claude, the role names it":       {agent.Levels{Session: pick("claude"), Role: haiku("claude")}, "haiku", agent.FromRole},
+		"one that extends claude":         {agent.Levels{Session: pick("mine"), Role: haiku("")}, "haiku", agent.FromRole},
+		"codex, the role names none":      {agent.Levels{Session: pick("codex"), Role: haiku("")}, "", ""},
+		"codex, the role names claude":    {agent.Levels{Session: pick("codex"), Role: haiku("claude")}, "", ""},
+		"claude, the role names another":  {agent.Levels{Session: pick("claude"), Role: haiku("other")}, "", ""},
+		"other, named by both":            {agent.Levels{Session: pick("other"), Role: haiku("other")}, "haiku", agent.FromRole},
+		"the session's own model wins":    {agent.Levels{Session: agent.Pick{Agent: "claude", Model: "opus"}, Role: haiku("")}, "opus", agent.FromSession},
+		"the session asks for no model":   {agent.Levels{Session: agent.Pick{Agent: "claude", NoModel: true}, Role: haiku("")}, "", agent.FromSession},
+		"a project's model still doesn't": {agent.Levels{Session: pick("claude"), Project: agent.Pick{Model: "opus"}}, "", ""},
+	} {
+		got, err := l.Choose(c.levels)
+		if err != nil || got.Model != c.want || got.ModelFrom != c.from {
+			t.Errorf("%s: %q from %q, %v", what, got.Model, got.ModelFrom, err)
+			continue
+		}
+		launch := agent.Launch{Role: &agent.Role{Name: "scout", Description: "d", Text: "t", Model: "haiku"}}
+		if got.Agent.Can(agent.PicksSession) {
+			launch.Session = "s"
+		}
+		line := strings.Join(argv(t, got, launch), " ")
+		if strings.Contains(line, "haiku") != (c.want == "haiku") || strings.Contains(line, "opus") != (c.want == "opus") {
+			t.Errorf("%s: %s", what, line)
+		}
 	}
 }

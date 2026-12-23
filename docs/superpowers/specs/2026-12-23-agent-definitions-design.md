@@ -50,7 +50,7 @@ The role's model is read from the role at every start, as it is now. If the role
 
 `Library.Choose` takes what each level set: session, role, project, the repo's home project, global. Nearest agent wins, then `claude`. The nearest model wins among the levels up to the one that set the agent. A level can also say "no model", so a project can go back to the agent's own default. An id with no file is an error.
 
-This has one odd result. Asking for `claude` and the role Scout doesn't use Scout's haiku, as the agent was chosen nearer than the model, while leaving the agent out does. It's the rule as agreed; main has been asked whether to change it.
+A role's model also counts whenever the session runs the agent the role was written for, even if the session named that agent. So Scout with `claude` asked for uses haiku, and Scout with `codex` doesn't. A model named on the session still wins.
 
 ## Saving
 
