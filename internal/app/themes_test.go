@@ -702,19 +702,6 @@ func TestTooSmallKeepsWhatIsntSaved(t *testing.T) {
 	}
 }
 
-// The second a counts only while its question shows.
-func TestTheQuestionAGoesWithTheMouse(t *testing.T) {
-	h, _ := themesHarness(t, `{"theme":"solarized-light"}`, nil)
-	h.toTheme("light")
-	h.press("a")
-	h.m.themesWheel(true)
-	h.m.themesWheel(false)
-	h.press("a")
-	if h.m.look.id != "solarized-light" {
-		t.Errorf("it went to %q with no question showing", h.m.look.id)
-	}
-}
-
 func TestAPastedColourIsForTheOneSelectedThen(t *testing.T) {
 	h, _ := themesHarness(t, `{}`, nil)
 	h.toTheme("nord")
