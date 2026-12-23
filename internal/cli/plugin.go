@@ -93,6 +93,7 @@ var permissionLines = map[string]string{
 
 // pluginCmd is one run of inout plugin.
 type pluginCmd struct {
+	stopped  bool // the user stopped it at a question, so it asks nothing more
 	in       *bufio.Reader
 	out, err io.Writer
 	env      func(string) string
@@ -356,6 +357,9 @@ func (c *pluginCmd) installFromLock(s settings.Settings) int {
 		if rc := c.installGit(s, l.URL, l.Tag, l.Commit, id); rc != 0 {
 			code = rc
 		}
+		if c.stopped {
+			break
+		}
 	}
 	return code
 }
@@ -394,6 +398,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 			Body: "From " + p.describe() + "\n" + strings.TrimSpace(body), Yes: "install it"}, inTerminal)
 		stop()
 		if err != nil {
+			c.stopped = errors.Is(err, errStopped)
 			return c.fail("%v", err)
 		}
 		if !yes {
@@ -409,6 +414,10 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 		}
 		if reg, ok = c.fits(m, s); !ok {
 			return 1
+		}
+		// An update's question only named what was new to the one there then.
+		if now, there := reg.Plugins[m.ID]; there != isUpdate || !reflect.DeepEqual(now, old) {
+			return c.fail("the %s you have changed while you were being asked, so nothing was installed: run it again", m.Name)
 		}
 	}
 

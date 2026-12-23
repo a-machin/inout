@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"time"
 
@@ -54,6 +55,8 @@ func agreed(ctx context.Context, tab string, q question, inTerminal func() bool)
 		case <-ctx.Done():
 			return false, errStopped
 		}
+	case errors.Is(err, io.EOF):
+		return false, errors.New("InOut stopped before you answered, so nothing was agreed: run it again")
 	case err != nil:
 		return false, err
 	case answer == "late":

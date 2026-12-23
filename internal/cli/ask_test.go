@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -209,5 +212,75 @@ func TestImproveApplyAsks(t *testing.T) {
 	inWindow(t, "yes")
 	if code, out, errOut := runImproveAsIs("apply", "2026-W52", "--all"); code != 0 || !strings.Contains(out, "accepted 1") {
 		t.Errorf("a yes: exit %d, %q, %q", code, out, errOut)
+	}
+}
+
+// InOut going away while it asks isn't a no.
+func TestInOutStoppingIsNotANo(t *testing.T) {
+	inWindow(t, "")
+	call = func(context.Context, string, string, any, any) error {
+		return fmt.Errorf("the server didn't answer ask: %w", io.EOF)
+	}
+	if yes, err := agreed(context.Background(), "", question{}, nil); yes || err == nil || !strings.Contains(err.Error(), "InOut stopped") {
+		t.Errorf("%v, %v", yes, err)
+	}
+}
+
+// Stopping at the first of several plugins stops, and doesn't go on to ask
+// about the next.
+func TestStoppingAPluginInstallStopsThemAll(t *testing.T) {
+	pluginEnv(t)
+	lock := map[string]plugin.Locked{}
+	for _, id := range []string{"tally", "tempo"} {
+		repo := newRepo(t, pluginFiles{id: id})
+		lock[id] = plugin.Locked{URL: repo.url(), Tag: "v0.1.0", Commit: git(t, repo.work, "rev-parse", "HEAD")}
+	}
+	if err := plugin.SaveLock(paths.PluginsLock(), lock); err != nil {
+		t.Fatal(err)
+	}
+	inWindow(t, "")
+	asked := 0
+	call = func(ctx context.Context, op, _ string, _, _ any) error {
+		if op != "ask" {
+			return client.ErrNoServer
+		}
+		if asked++; asked == 1 {
+			syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
+		return errors.New("the server didn't answer ask in time")
+	}
+	if code, _, errOut := runPluginAsIs(t, "", "install", "--yes"); code != 1 || asked != 1 || !strings.Contains(errOut, "stopped before it was answered") {
+		t.Errorf("exit %d, asked %d times, %s", code, asked, errOut)
+	}
+	if left, _ := filepath.Glob(filepath.Join(paths.Plugins(), ".clone-*")); len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
+// An update's question only names what's new, so a yes to it isn't one to
+// installing it afresh.
+func TestAnUpdateRemovedMeanwhileIsAskedAgain(t *testing.T) {
+	pluginEnv(t)
+	inWindow(t, "yes")
+	yes := call
+	old := pluginFiles{id: "tally", perms: `["tabs.read"]`}.folder(t)
+	if code, _, errOut := runPluginAsIs(t, "", "install", old, "--yes"); code != 0 {
+		t.Fatalf("exit %d, %s", code, errOut)
+	}
+	call = func(ctx context.Context, op, caller string, args, out any) error {
+		if op == "ask" {
+			if err := plugin.SaveRegistry(paths.PluginsFile(), plugin.Registry{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return yes(ctx, op, caller, args, out)
+	}
+	code, _, errOut := runPluginAsIs(t, "", "install", pluginFiles{id: "tally"}.folder(t), "--yes")
+	if code != 1 || !strings.Contains(errOut, "changed while you were being asked") || len(installed(t).IDs) != 0 {
+		t.Errorf("exit %d, %s", code, errOut)
 	}
 }

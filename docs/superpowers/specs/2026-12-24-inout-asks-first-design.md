@@ -12,7 +12,7 @@ Example: an agent runs `inout plugin install ~/tally --yes`. Before, the plugin 
 - "Asked by" is worked out from the process that made the call, not from what it says of itself.
 - A question waits 10 minutes, and then the command is told nobody answered. InOut also sends a desktop notification, if those are on. InOut doesn't update itself while a question is up.
 - With no window open, the command asks in the terminal, if it runs in one outside InOut. In one of InOut's tabs an agent could be typing the answer, so there, with `--yes`, or in no terminal, it stops and says InOut has to be open.
-- After a yes, a plugin is read and checked again, as the answer can take minutes. If it changed meanwhile, it isn't installed.
+- After a yes, a plugin is read and checked again, as the answer can take minutes. If its manifest changed meanwhile, or the one installed did, it isn't installed. Other files in its folder aren't compared: a linked folder can change after it's installed too.
 
 ## Calls
 
