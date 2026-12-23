@@ -11,7 +11,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
@@ -134,10 +133,16 @@ type Model struct {
 	archivedOpen bool
 	focused      string         // the tab: the float, when it shows, sits over it
 	splits       []layout.Panes // the tabs that share the session panel, each in one at most (panes.go)
-	screens      map[string]*screen
-	sides        map[string]*sideState                                            // each tab's side view (sideview.go)
-	sideFormat   *sideFormat                                                      // the side view's text being formatted, nil for none
-	formatView   func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
+	// splitsAsked is how many changes to them this window has made on this
+	// connection, splitsTaken how many of those the server has answered, and
+	// splitsSeen whether any server has ever sent its own.
+	splitsAsked, splitsTaken int
+	splitsSeen               bool
+
+	screens    map[string]*screen
+	sides      map[string]*sideState                                            // each tab's side view (sideview.go)
+	sideFormat *sideFormat                                                      // the side view's text being formatted, nil for none
+	formatView func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
@@ -274,7 +279,8 @@ type Model struct {
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
 	hover          hoverState                    // where the pointer is (hover.go)
-	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
+	canvas         *canvas                       // what the window is drawn on, kept from one drawing to the next
+	under          *canvas                       // what compose draws on, for what is dimmed
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
 	everythingSeen int64                         // when Everything's list last stopped showing (unix ms), 0 for never
@@ -343,6 +349,7 @@ type Model struct {
 	recent []string // the sessions last visited, newest first (recent.go)
 
 	answers *oneLook          // what this drawing has worked out so far (answers.go)
+	kept    keptLook          // the last look, while it still holds (kept.go)
 	onWork  func(what string) // told as one is worked out, for the tests
 
 	inputTab string // the tab a key, a paste or the mouse last went to (pace.go)
@@ -447,6 +454,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
 	}
+	defer m.changedBy(msg)()
 	was := m.keysNow()
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
@@ -679,6 +687,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server

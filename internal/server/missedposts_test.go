@@ -4,10 +4,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -223,4 +227,148 @@ func TestPostStillWaitsAfterAServerSwap(t *testing.T) {
 	}
 	c.show(other, 80, 24, other)
 	eventually(t, busy, "the wake once the window left", func() bool { return typed(out) == wakeText(p)+"\n" })
+}
+
+// A session that is done has a post or a card typed into it only at its open,
+// empty prompt box too: not at a menu, nor after text no key here marked. It
+// comes once the box is back, with no hook to say so.
+func TestNothingIsTypedOverADoneSessionsScreen(t *testing.T) {
+	old := lookAgain
+	lookAgain = 200 * time.Millisecond
+	t.Cleanup(func() { lookAgain = old })
+	for name, screen := range map[string]string{"a question": permAsk, "something half typed": typedBox, "no box": "Rewind to which prompt?"} {
+		for _, what := range []string{"post", "card"} {
+			t.Run(name+", "+what, func(t *testing.T) {
+				srv, ts, dir := forumServer(t)
+				asked := filepath.Join(dir, "answered")
+				id, out := boxedTab(t, ts, dir, "main", screen, "(while [ ! -e "+asked+" ]; do sleep 0.05; done; printf '\\033[2J\\033[H'; cat "+file(t, dir, "box", emptyBox+"\n")+") & true")
+				changeClaude(ts, id, func(c *claude.Session) { c.State, c.Since = claude.Done, time.Now() })
+				var want string
+				if what == "post" {
+					want = wakeText(postToMain(t, srv, "Done")) + "\n"
+				} else {
+					tab := boardTab(t, ts, dir)
+					card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+					holdsCard(t, srv, tab, card)
+					want = boardPrompt(card) + "\n"
+				}
+				time.Sleep(2 * lookAgain)
+				stillTyped(t, srv, id, out, "")
+				if err := os.WriteFile(asked, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, busy, "it once the box is back", func() bool { return typed(out) == want })
+			})
+		}
+	}
+}
+
+// A session that is done and had a post waiting as the server was swapped is
+// looked at again by the new one.
+func TestPostForADoneSessionStillWaitsAfterAServerSwap(t *testing.T) {
+	old := lookAgain
+	lookAgain = 200 * time.Millisecond
+	t.Cleanup(func() { lookAgain = old })
+	srv, ts, dir := forumServer(t)
+	id, out := boxedTab(t, ts, dir, "main", emptyBox)
+	p := postToMain(t, srv, "Done") // it is working, so this waits
+	changeClaude(ts, id, func(c *claude.Session) { c.State, c.Since = claude.Done, time.Now() })
+	srv.cameBackAsleep(id)
+	eventually(t, busy, "the wake", func() bool { return typed(out) == wakeText(p)+"\n" })
+}
+
+// What A half typed can lose its mark: an arrow moves a permission prompt on,
+// and the enter after it looks like one that sent the line; and a turn Claude
+// starts itself looks like the prompt that shift+enter might have sent. The
+// words are still in the prompt box, so a post or a card waits until they go.
+func TestHalfTypedWordsAreSeenWithoutTheirMark(t *testing.T) {
+	old := lookAgain
+	lookAgain = 200 * time.Millisecond
+	t.Cleanup(func() { lookAgain = old })
+	for name, loses := range map[string]func(press func(protocol.Key, func(wakeFacts, claude.State) bool), hook func(claude.Event)){
+		"an arrow then enter at a permission prompt": func(press func(protocol.Key, func(wakeFacts, claude.State) bool), hook func(claude.Event)) {
+			hook(claude.Event{Name: "Notification", NotificationType: "permission_prompt", Message: "Claude needs your permission"})
+			press(protocol.Key{Code: uv.KeyDown}, func(_ wakeFacts, s claude.State) bool { return s == claude.Working })
+			press(protocol.Key{Code: uv.KeyEnter}, func(f wakeFacts, _ claude.State) bool { return !f.Draft })
+		},
+		"shift+enter then a turn it starts itself": func(press func(protocol.Key, func(wakeFacts, claude.State) bool), hook func(claude.Event)) {
+			press(protocol.Key{Code: uv.KeyEnter, Mod: int(uv.ModShift)}, func(f wakeFacts, _ claude.State) bool { return f.Entered })
+			hook(claude.Event{Name: "UserPromptSubmit"})
+		},
+	} {
+		for _, what := range []string{"post", "card"} {
+			t.Run(name+", "+what, func(t *testing.T) {
+				srv, ts, dir := forumServer(t)
+				sent := filepath.Join(dir, "sent")
+				screen := testRule + "\n❯ half typed\n  \n" + testRule + "\n  auto mode on"
+				id, out := boxedTab(t, ts, dir, "main", screen, "(while [ ! -e "+sent+" ]; do sleep 0.05; done; printf '\\033[2J\\033[H'; cat "+file(t, dir, "box", emptyBox+"\n")+") & true")
+				other, _ := sessionTab(t, ts, dir, "1Z1", claude.Working)
+				hook := func(e claude.Event) {
+					t.Helper()
+					e.SessionID = "s-main"
+					hookVia(t, srv, id, pidOf(ts, id), e)
+				}
+				// Real keys from a window: they say a question is answered too.
+				c := pipeClient(t, srv)
+				c.hello()
+				c.show(id, 80, 24, id)
+				eventually(t, busy, "the window to show main", func() bool { return srv.shownInWindow(id) })
+				press := func(k protocol.Key, done func(wakeFacts, claude.State) bool) {
+					t.Helper()
+					c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &k})
+					eventually(t, busy, "the key", func() bool { return done(srv.wakeFactsOf(id), state(ts, id)) })
+					drained(t, srv, id)
+				}
+				press(protocol.Key{Code: 'd', Text: "d"}, func(f wakeFacts, _ claude.State) bool { return f.Draft })
+				loses(press, hook)
+				if srv.wakeFactsOf(id).Draft {
+					t.Fatal("the mark is still there, so this shows nothing")
+				}
+				c.show(other, 80, 24, other) // A leaves
+				eventually(t, busy, "the window to leave main", func() bool { return !srv.shownInWindow(id) })
+				var want string
+				if what == "post" {
+					want = wakeText(postToMain(t, srv, "Done")) + "\n"
+				} else {
+					tab := boardTab(t, ts, dir)
+					card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+					holdsCard(t, srv, tab, card)
+					want = boardPrompt(card) + "\n"
+				}
+				hook(claude.Event{Name: "Stop"})
+				time.Sleep(2 * lookAgain)
+				drained(t, srv, id)
+				time.Sleep(200 * time.Millisecond)
+				if n := strings.Count(typed(out), want[:20]); n != 0 {
+					t.Fatalf("typed over what was half typed: %q", typed(out))
+				}
+				file(t, dir, "sent", "")
+				eventually(t, busy, "it once the words have gone", func() bool { return strings.HasSuffix(typed(out), want) })
+			})
+		}
+	}
+}
+
+// Up brings an old prompt back into the box, which Claude takes a moment to
+// draw. A leaving at once isn't a reason to type a post on the end of it.
+func TestNothingIsTypedStraightAfterAKey(t *testing.T) {
+	old := lookAgain
+	lookAgain = 200 * time.Millisecond
+	t.Cleanup(func() { lookAgain = old })
+	srv, ts, dir := forumServer(t)
+	id, out := boxedTab(t, ts, dir, "main", emptyBox)
+	other, _ := sessionTab(t, ts, dir, "1Z1", claude.Working)
+	changeClaude(ts, id, func(c *claude.Session) { c.State, c.Since = claude.Done, time.Now() })
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, busy, "the window to show main", func() bool { return srv.shownInWindow(id) })
+	p := postToMain(t, srv, "Done")
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: uv.KeyUp}})
+	pressed := time.Now()
+	c.show(other, 80, 24, other)
+	eventually(t, busy, "the post", func() bool { return strings.HasSuffix(typed(out), wakeText(p)+"\n") })
+	if took := time.Since(pressed); took < drawWait {
+		t.Fatalf("typed %s after the key", took)
+	}
 }

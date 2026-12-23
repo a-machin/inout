@@ -383,7 +383,7 @@ func asksHowToResume(lines []string) bool {
 }
 
 // cameBackAsleep sees to tab id, just listed, if an earlier server left it
-// asleep, waking, or part way to either, or idle with work in the background.
+// asleep, waking, or part way to either, or with its turn over.
 func (s *Server) cameBackAsleep(id string) {
 	t := s.tabs.Get(id)
 	if t == nil {
@@ -397,7 +397,7 @@ func (s *Server) cameBackAsleep(id string) {
 		go s.wakeWaiting(id)
 	case r.Waking:
 		s.watchWaking(id)
-	case claudeState(r) == claude.Working && r.Claude.TurnOver():
+	case r.Claude != nil && r.Claude.TurnOver():
 		// The earlier server may have been about to look again. Not at once:
 		// the windows showing the tab aren't back yet.
 		s.lookLater(id)

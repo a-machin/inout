@@ -9,6 +9,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -316,6 +317,14 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// TypeSplits is every split there is (Splits), which the windows share. A
+// window sends it each time Ash changes one, only to a server whose welcome has
+// TakesSplits, with Asked counting its changes on this connection. The server
+// keeps them and sends them to every window, before its first tab list too,
+// with Asked the last of that window's changes it had taken: one from before
+// the window's latest change is out of date.
+const TypeSplits = "splits"
+
 // SideInfo names a tab's side view. Rev goes up each time the view is set.
 type SideInfo struct {
 	Title string `json:"title"`
@@ -357,6 +366,8 @@ type Message struct {
 	TakesActive bool `json:"takesActive,omitempty"`
 	// TakesFind, in welcome, says the server understands find messages.
 	TakesFind bool `json:"takesFind,omitempty"`
+	// TakesSplits, in welcome, says the server keeps splits.
+	TakesSplits bool `json:"takesSplits,omitempty"`
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
@@ -574,6 +585,9 @@ type Message struct {
 
 	// side: a tab's side view.
 	Side *side.View `json:"side,omitempty"`
+
+	// splits: every split, none when left out.
+	Splits []layout.Panes `json:"splits,omitempty"`
 
 	// call: what to do (Op), for which tab (Caller, the calling tab's
 	// INOUT_TAB_ID), with what (Args, as the op defines them).

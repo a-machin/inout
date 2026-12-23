@@ -186,9 +186,8 @@ func (m *Model) SplitBeside(tab, at string, side layout.Side) string {
 	if !m.splitFits(split) {
 		return noPaneRoom
 	}
-	m.takeFromSplits(tab)
-	m.splits = append(slices.DeleteFunc(m.splits, func(p layout.Panes) bool { return p.Has(at) }), split)
-	m.syncShow()
+	rest := slices.DeleteFunc(withoutPane(m.splits, tab), func(p layout.Panes) bool { return p.Has(at) })
+	m.changeSplits(append(rest, split))
 	return ""
 }
 
@@ -205,28 +204,84 @@ func (m *Model) besideIn(tab, at string, side layout.Side) layout.Panes {
 // LeaveSplit takes tab out of its split, which gives its room to the rest. The
 // tab goes on as any other, and still shows, alone, when it has the keys.
 func (m *Model) LeaveSplit(tab string) {
-	m.takeFromSplits(tab)
-	m.syncShow()
+	if m.splitWith(tab) >= 0 {
+		m.changeSplits(withoutPane(m.splits, tab))
+	}
 }
 
-// takeFromSplits is LeaveSplit without telling the server. A split of one is
+// withoutPane is splits with tab taken out, as a new list. A split of one is
 // no split.
-func (m *Model) takeFromSplits(tab string) {
+func withoutPane(splits []layout.Panes, tab string) []layout.Panes {
 	var left []layout.Panes
-	for _, p := range m.splits {
+	for _, p := range splits {
 		if p = p.Without(tab); len(p.Tabs()) > 1 {
 			left = append(left, p)
 		}
 	}
-	m.splits = left
+	return left
 }
 
-// prunePanes takes the tabs that have gone out of their splits.
+// changeSplits makes splits the window's: tells the server, which keeps them
+// and tells the other windows, then shows what changed. Every change Ash makes
+// to a split goes through here, once per change.
+func (m *Model) changeSplits(splits []layout.Panes) {
+	m.splits = splits
+	m.sendSplits()
+	m.syncShow()
+}
+
+// sendSplits counts a change to the splits and sends them all, if the server
+// keeps them. One it doesn't get waits for the next server that does, and one
+// made before any server has sent its own waits for those (splitsArrived), as it
+// would take their place.
+func (m *Model) sendSplits() {
+	m.splitsAsked++
+	if t, ok := m.srv.(interface{ TakesSplits() bool }); ok && t.TakesSplits() && m.splitsSeen {
+		m.send(protocol.Message{Type: protocol.TypeSplits, Splits: m.splits, Asked: m.splitsAsked})
+	}
+}
+
+// splitsArrived is the server's splits, as another window or this one left
+// them, unless they're from before the last change made here. The first ever
+// to come are added to what Ash split on an older server, which kept none.
+func (m *Model) splitsArrived(msg protocol.Message) {
+	if m.splitsSeen && msg.Asked < m.splitsAsked {
+		return
+	}
+	own, seen := m.splits, m.splitsSeen
+	m.splits, m.splitsTaken, m.splitsSeen = msg.Splits, m.splitsAsked, true
+	if seen || len(own) == 0 {
+		m.syncShow()
+		return
+	}
+	all := slices.Clone(own)
+	for _, p := range msg.Splits {
+		if !slices.ContainsFunc(p.Tabs(), func(tab string) bool {
+			return slices.ContainsFunc(own, func(o layout.Panes) bool { return o.Has(tab) })
+		}) {
+			all = append(all, p)
+		}
+	}
+	m.changeSplits(all)
+}
+
+// splitsReconnected is a new server in place of the old one, which may have
+// gone before it took the last change: the new one is then sent that.
+func (m *Model) splitsReconnected() {
+	lost := m.splitsSeen && m.splitsTaken < m.splitsAsked
+	m.splitsAsked, m.splitsTaken = 0, 0
+	if lost {
+		m.sendSplits()
+	}
+}
+
+// prunePanes takes the tabs that aren't in the list out of their splits. The
+// server isn't told: it knows which have gone and which may come back.
 func (m *Model) prunePanes() {
 	for _, p := range slices.Clone(m.splits) {
 		for _, tab := range p.Tabs() {
 			if !m.isTab(tab) {
-				m.takeFromSplits(tab)
+				m.splits = withoutPane(m.splits, tab)
 			}
 		}
 	}

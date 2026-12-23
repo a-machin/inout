@@ -132,7 +132,8 @@ type client struct {
 	// what afterMoves runs uses it, one at a time.
 	notMoved map[string]time.Time
 	// sentSide is the revision of the last side view it was sent for each tab.
-	sentSide map[string]int64
+	sentSide    map[string]int64
+	splitsAsked int // the last change to the splits taken from it
 	// closing is set by closeWith: the client is dropped once its queue
 	// is written.
 	closing bool
@@ -256,11 +257,11 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, NeedsYou: c.srv.tabs.needsYou()})
+			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou()})
 		c.mu.Lock()
-		c.greeted = true
-		c.build, c.takesChanges = m.Build, m.TakesTabChanges
+		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.mu.Unlock()
+		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
 		c.srv.sendTabsTo([]*client{c})
 		c.srv.sendPluginsTo([]*client{c})
@@ -293,6 +294,7 @@ func (c *client) handle(m protocol.Message) bool {
 		// What it leaves half typed is noted in its turn, so a session's text
 		// that comes next in the queue sees it.
 		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
+			c.srv.tabs.keyed(id)
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
@@ -424,6 +426,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.Move(m.Tab, m.To)
 	case protocol.TypePick:
 		c.pick(m)
+	case protocol.TypeSplits:
+		c.srv.takeSplits(c, m)
 	case protocol.TypeSideClose:
 		c.srv.used(c)
 		c.closeSide(m)
