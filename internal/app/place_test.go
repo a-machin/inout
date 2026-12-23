@@ -53,13 +53,17 @@ func TestTypingFindsAndEscGoesBack(t *testing.T) {
 		t.Errorf("nothing found:\n%s", text)
 	}
 	h.press("enter", "right", "down", "u", "tab") // nothing to act on
+	if h.m.settingsPage.moving {
+		t.Fatal("moving before esc")
+	}
+	h.press("esc") // vim: which stops the typing
 	h.press("esc")
 	if !h.m.placeShowing() || h.m.settingsPage.finding() {
 		t.Fatal("esc should clear what's typed")
 	}
 	h.press("esc")
 	if h.m.placeShowing() {
-		t.Error("the second esc should close it")
+		t.Error("then close it")
 	}
 }
 
@@ -90,8 +94,6 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 	if data, _ := os.ReadFile(path); strings.Contains(string(data), "motion") {
 		t.Errorf("a click left %s", data)
 	}
-	h.press("esc", "esc", "esc")
-	h.press("ctrl+b", ",")
 	h.m.placeGroup(groupChanged)
 	wantSaid(t, "with none changed", pageText(t, h), "Everything is as InOut comes.")
 }
@@ -104,7 +106,7 @@ func TestGoingIntoASetting(t *testing.T) {
 	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
 		t.Fatalf("j enter wrote %s", v)
 	}
-	h.press("esc")
+	h.press("esc", "i")
 	typeText(h, "u")
 	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
 		t.Error("u in the list put it back")
@@ -303,6 +305,7 @@ func TestThePlaceByMouse(t *testing.T) {
 		t.Fatalf("the click wrote %s", v)
 	}
 	h.press("esc")
+	h.m.placeGroup("Look")
 	typeText(h, "scrollback")
 	clickOn(t, h, "clear", 1)
 	if h.m.settingsPage.finding() {
@@ -356,6 +359,27 @@ func TestMovingInTheListWithAndWithoutVim(t *testing.T) {
 		h.press("j")
 		if p.find.Value() != "j" {
 			t.Errorf("vim %s: j didn't type", vim)
+		}
+		h.press("esc")
+		if vim == "false" {
+			if p.find.Value() != "" || !h.m.placeShowing() {
+				t.Error("vim off: one esc should clear it")
+			}
+			continue
+		}
+		h.press("esc")
+		last := len(p.list) - 1
+		h.press("G")
+		if at := p.at(p.sel); at != last || p.find.Value() != "" {
+			t.Errorf("G went to %d of %d", at, last)
+		}
+		h.press("g", "g", "j")
+		if p.sel != second {
+			t.Errorf("gg j went to %s", p.sel)
+		}
+		h.press("i", "j")
+		if p.find.Value() != "j" {
+			t.Error("i should type again")
 		}
 	}
 }
@@ -493,6 +517,9 @@ func TestAnEditorsItemsAreRows(t *testing.T) {
 	}
 	e.lost = ""
 	h.press("esc")
+	if !h.m.placeShowing() {
+		h.press("ctrl+b", ",")
+	}
 	h.m.placeGroup("Keys")
 	wantSaid(t, "the group", pageText(t, h), "TABS", "New tab")
 }

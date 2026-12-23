@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -63,15 +64,70 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case p.inside && ok:
 		return true, m.placeInsideKey(r, name)
 	}
+	if p.moving && p.nav.Pending() || p.moving && !strings.Contains(name, "+") && k.Text != "" {
+		m.placeMoveKey(name)
+		return true, nil
+	}
 	return m.placeListKey(name, k.Text)
+}
+
+// placeMoveKey is a letter in the list once esc has stopped the typing there,
+// as in the palette: with vim keys on, letters then move.
+func (m *Model) placeMoveKey(k string) {
+	p := m.settingsPage
+	defer m.placeScroll()
+	if !p.nav.Pending() {
+		switch k {
+		case "i", "a", "/":
+			p.moving = false
+			return
+		case "u":
+			m.settingsBack()
+			return
+		case "e":
+			m.settingsEditFile()
+			return
+		}
+	}
+	move, count, ok := p.nav.Feed(k)
+	if !ok {
+		return
+	}
+	count = max(count, 1)
+	switch move {
+	case keys.Up:
+		m.placeMove(-count)
+	case keys.Down:
+		m.placeMove(count)
+	case keys.Top:
+		m.placeMove(-len(p.rows))
+	case keys.Bottom:
+		m.placeMove(len(p.rows))
+	case keys.Left, keys.Right:
+		if r, ok := p.row(); ok {
+			m.placeSide(r, move == keys.Right, count)
+		}
+	}
 }
 
 // placeListKey is a key with the keys in the list.
 func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
 	p := m.settingsPage
 	page := max(m.placeLayout().list.H/2, 1)
+	if p.moving {
+		switch k {
+		case "ctrl+d":
+			k = "pgdown"
+		case "ctrl+u":
+			k = "pgup"
+		}
+	}
 	switch k {
 	case "esc":
+		if m.set.Vim && !p.moving {
+			p.moving, p.nav = true, keys.NewNav(true) // the first stops the typing
+			return true, nil
+		}
 		if p.find.Value() == "" {
 			return false, nil // which closes the float
 		}
@@ -102,6 +158,9 @@ func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
 			m.placeSide(r, k == "right", 1)
 		}
 	default:
+		if p.moving {
+			return true, nil
+		}
 		if text == "" && k != "backspace" && k != "ctrl+u" && k != "ctrl+w" && k != "alt+backspace" && k != "super+backspace" {
 			return true, nil
 		}
@@ -356,7 +415,7 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 		e.Wheel(m, delta)
 		return
 	}
-	if p.typing() || p.capture {
+	if p.typing() || p.capture || l.list.H == 0 {
 		return
 	}
 	top := max(min(p.top+delta, len(p.list)-l.list.H), 0)
@@ -431,11 +490,20 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			return placeHit{}, false
 		}
 		r := p.rows[p.list[i].row]
-		at, wide := m.placeValueAt(r, l.list.W)
-		if at += l.list.X; wide > 0 && r.kind != rowFixed && x >= at {
+		value := m.placeListValue(r)
+		_, value = placeCells(r, value, l.list.W)
+		wide := ansi.StringWidth(value)
+		at := l.list.X + l.list.W - 1 - wide
+		if wide > 0 && r.kind != rowFixed && x >= at && x < at+wide {
+			if left := strings.HasPrefix(value, "‹") && x < at+2; left || strings.HasSuffix(value, "›") && x >= at+wide-2 {
+				if !left {
+					at += wide - 2
+				}
+				return placeHit{at, 2, func(m *Model) tea.Cmd { m.placeSide(r, !left, 1); return nil }}, true
+			}
 			return placeHit{at, wide, func(m *Model) tea.Cmd { return m.placeValueClick(r.id()) }}, true
 		}
-		return placeHit{l.list.X, l.list.W - wide, func(m *Model) tea.Cmd {
+		return placeHit{l.list.X, max(l.list.W-1-wide, 1), func(m *Model) tea.Cmd {
 			if p := m.settingsPage; r.id() != p.sel {
 				m.placeSelect(r.id())
 			} else if !p.typing() {
@@ -468,6 +536,9 @@ func (m *Model) placeValueClick(id string) tea.Cmd {
 	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil
+	}
+	if r.item == "" && (r.kind == rowNumber || r.kind == rowText || r.kind == rowWords || r.kind == rowLong) {
+		return m.placeType()
 	}
 	return m.placeEnter()
 }
@@ -516,11 +587,20 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		return append(out, Hint{Key: "e", Label: "open the file", Press: "e"}, esc)
 	}
 	out := []Hint{{Key: "type", Label: "to find"}, {Key: "↑/↓", Label: "move"}}
+	if p.moving {
+		out = []Hint{{Key: "i", Label: "type to find", Press: "i"}, {Key: "j/k", Label: "move"}}
+		if ok && m.canPutBack(r) {
+			out = append(out, Hint{Key: "u", Label: "put back", Press: "u"})
+		}
+	}
 	if ok && (r.picks() || r.kind == rowNumber) {
 		out = append(out, Hint{Key: "←/→", Label: "change"})
 	}
 	if ok {
 		out = append(out, Hint{Key: "⏎", Label: "go into it", Press: "enter"})
+	}
+	if m.set.Vim && !p.moving {
+		return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "stop typing", Press: "esc"})
 	}
 	if p.find.Value() != "" {
 		return append(out, Hint{Key: "esc", Label: "clear what you typed", Press: "esc"})

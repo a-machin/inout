@@ -149,7 +149,7 @@ func (settingsPlace) Shown(m *Model) {
 		p = &settingsPage{set: m.set, group: "Look", find: NewInput("", false)}
 		m.settingsPage = p
 	}
-	p.nav = keys.NewNav(m.set.Vim)
+	p.nav, p.moving = keys.NewNav(m.set.Vim), false
 	p.usually = map[string]any{}
 	for _, set := range settings.List() {
 		p.usually[set.Name] = set.Default() // which looks for programs, so once
@@ -235,7 +235,7 @@ func (p *settingsPage) field() *Input {
 	switch {
 	case p.input != nil:
 		return p.input
-	case p.inside || p.box != nil || p.capture:
+	case p.inside || p.box != nil || p.capture || p.moving:
 		return nil
 	}
 	return p.find

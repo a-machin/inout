@@ -53,11 +53,12 @@ func (m *Model) placeLayout() placeLayout {
 	l.stacked = true
 	l.groups.W = placeGroupsNarrow
 	x := l.groups.W + 1
-	under := min(max(body.H*2/5, 5), body.H-4)
-	if m.settingsPage.inside {
-		under = body.H - 4 // the list keeps three rows
+	if m.settingsPage.inside { // which has all the room there is
+		l.list = Rect{X: x, Y: body.Y, W: in.W - x}
+		l.detail = Rect{X: x, Y: body.Y, W: in.W - x, H: body.H}
+		return l
 	}
-	under = max(under, 0)
+	under := max((body.H-1)/2, 0)
 	l.list = Rect{X: x, Y: body.Y, W: in.W - x, H: body.H - under - 1}
 	l.detail = Rect{X: x, Y: l.list.Y + l.list.H + 1, W: in.W - x, H: under}
 	return l
@@ -74,6 +75,9 @@ func (l placeLayout) editor(m *Model) Rect {
 // over it.
 func (m *Model) placeTop(h int) int {
 	p := m.settingsPage
+	if h <= 0 {
+		return p.top
+	}
 	at := p.at(p.sel)
 	head := at
 	for head > 0 && p.list[head-1].row < 0 {
@@ -160,6 +164,8 @@ func (settingsPlace) View(m *Model, w, h int) string {
 		switch {
 		case !l.stacked:
 			row += list(y) + bar + right(y)
+		case p.inside:
+			row += right(y)
 		case y < l.list.H:
 			row += list(y)
 		case y == l.list.H:
@@ -252,11 +258,7 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 	if r.changed {
 		value = text.Bold(true)
 	}
-	say := m.placeValue(r)
-	if on && !p.inside && (r.picks() || r.kind == rowNumber) {
-		say = "‹ " + say + " ›"
-	}
-	name, say := placeCells(r, say, w)
+	name, say := placeCells(r, m.placeListValue(r), w)
 	gap := max(w-4-ansi.StringWidth(name)-ansi.StringWidth(say), 0)
 	out := base.Foreground(t.Focus).Render(left) + mark + base.Render(" ") + text.Render(name) + base.Render(strings.Repeat(" ", gap))
 	if ink := m.placeInk(r); ink != nil {
@@ -276,15 +278,14 @@ func placeCells(r settingRow, say string, w int) (name, value string) {
 	return name, r.fit(say, room)
 }
 
-// placeValueAt is where the value of r is clicked in a line w wide, the ‹ and ›
-// round the selected one's included.
-func (m *Model) placeValueAt(r settingRow, w int) (x, width int) {
-	_, say := placeCells(r, m.placeValue(r), w)
-	if width = ansi.StringWidth(say); width == 0 {
-		return 0, 0
+// placeListValue is the value of r as its line has it: the selected one's is
+// between ‹ and › when left and right change it.
+func (m *Model) placeListValue(r settingRow) string {
+	p, say := m.settingsPage, m.placeValue(r)
+	if r.id() == p.sel && !p.inside && r.item == "" && (r.picks() || r.kind == rowNumber) {
+		return "‹ " + say + " ›"
 	}
-	width = min(width+4, w)
-	return w - width, width
+	return say
 }
 
 // placeInk is the colour of a colour's words, nil for any other setting.
@@ -378,6 +379,21 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		return plain.Background(t.Button).Foreground(t.Text).Render(label), placeHit{at + 1, ansi.StringWidth(label), do}
 	}
 
+	if l.stacked && p.inside {
+		back := "‹ " + groupProject
+		if g := p.group; p.finding() {
+			back = "‹ What you found"
+		} else if g != groupProject {
+			back = "‹ " + g
+		}
+		add(plain.Foreground(t.Focus).Render(back), placeHit{1, ansi.StringWidth(back), func(m *Model) tea.Cmd {
+			if m.mayLeave() {
+				m.settingsPage.drop()
+			}
+			return nil
+		}})
+	}
+
 	// Its name.
 	base := plain
 	if p.inside {
@@ -420,11 +436,8 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		d.room = len(d.lines)
 		return d
 	}
-	typing := p.typing() || p.capture
-	if !(l.stacked && (typing || p.inside && r.picks())) { // short of room, what's being done comes first
-		wrapped(r.about, muted)
-		gap()
-	}
+	wrapped(r.about, muted)
+	gap()
 
 	// What it is, and how it's changed.
 	switch v := p.now(r); {
@@ -510,10 +523,6 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		add(text.Render(value)+"  "+b, hit)
 	}
 	say()
-	if l.stacked && typing {
-		wrapped(r.about, muted)
-		return d
-	}
 	gap()
 	if r.wrong != "" {
 		wrapped(r.wrong, red)
@@ -545,9 +554,6 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	}
 	if r.source != "" {
 		wrapped(r.source, muted)
-	}
-	if l.stacked && p.inside && r.picks() {
-		wrapped(r.about, muted)
 	}
 	// What it's called in the file, on the last line.
 	if at := l.detail.H - 1; at > len(d.lines) && !l.stacked && r.key != "name" && r.key != "repo" {
@@ -628,7 +634,7 @@ func (settingsPlace) Cursor(m *Model) (x, y int, ok bool) {
 	case p.input != nil:
 		d := m.placeDetail(l)
 		return l.detail.X + d.x, l.detail.Y + d.y, d.cursor && d.y < l.detail.H
-	case p.inside || p.box != nil || p.capture:
+	case p.inside || p.box != nil || p.capture || p.moving:
 		return 0, 0, false
 	}
 	_, at := settingsInputView(p.find, max(l.w-3-placeClearW, 1))

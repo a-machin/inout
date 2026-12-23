@@ -314,6 +314,7 @@ type settingsPage struct {
 	list    []placeLine
 	sel     string // the selected row's id
 	top     int    // the first line in the middle that's drawn
+	moving  bool   // with vim keys, esc has stopped the typing in the list, so letters move
 	inside  bool   // the keys are in the selected setting, where letters are keys
 	on      int    // and on this one of its choices
 	nav     *keys.Nav

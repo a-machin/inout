@@ -8,9 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // settingsPageHarness is a window on a settings file holding text, with
@@ -70,11 +68,14 @@ func goToRow(t *testing.T, h *harness, label string) {
 	if r, ok := p.row(); p.group == groupProject || ok && r.project != "" {
 		project = p.here
 	}
-	for range 5 {
+	for range 8 {
 		if p.find.Value() == "" && !p.inside && !p.typing() {
 			break
 		}
 		h.press("esc")
+	}
+	if p.moving {
+		h.press("i")
 	}
 	typeText(h, label)
 	h.press("home")
