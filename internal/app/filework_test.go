@@ -513,6 +513,106 @@ func TestAPluginsKeyThatComesAndGoes(t *testing.T) {
 	}
 }
 
+func TestAPairRefusedForASlipIsntSaidToBe(t *testing.T) {
+	w := realHarness(t, `{"theme": "nord"}`)
+	w.does(keys.Themes)
+	w.settle()
+	w.selectTheme("sunny")
+	writeSettings(t, w.path, "{\n  \"theme\": nord\n}\n")
+	w.keys("a")
+	w.settle()
+	if w.m.themes.said != "" || w.m.set.Theme.Pair() {
+		t.Errorf("the list says %q, the strip %q", w.m.themes.said, w.m.notice)
+	}
+}
+
+// Of three quick changes the first and last are refused, and the window goes
+// back to the one that was saved.
+func TestRefusedSavedRefused(t *testing.T) {
+	const good, slip = `{"theme": "nord", "layout": "full", "motion": "off"}`, `{"theme": nord}`
+	w := realHarness(t, good)
+	writeSettings(t, w.path, slip)
+	w.does(keys.ToggleTheme)
+	first := w.held()
+	w.does(keys.ChangeLayout)
+	w.does(keys.ToggleMotion)
+	writeSettings(t, w.path, good)
+	w.send(first)
+	second := w.held()
+	writeSettings(t, w.path, slip)
+	w.send(second)
+	w.settle()
+	if w.m.look.id != "nord" || w.m.set.Layout != "compact" || w.m.set.Motion != "off" {
+		t.Errorf("theme %s, layout %s, motion %s", w.m.look.id, w.m.set.Layout, w.m.set.Motion)
+	}
+}
+
+// A colour from the clipboard that comes while the theme is being saved isn't
+// taken for a theme after it.
+func TestAColourFromTheClipboardIsntHeldPastTheSave(t *testing.T) {
+	w := realHarness(t, `{"theme": "nord"}`)
+	w.does(keys.Themes)
+	w.settle()
+	w.selectTheme("mine")
+	w.keys("c", "down", "right")
+	p := w.m.themes
+	msg := themePastedMsg{text: "#ff8800", pop: p, edit: p.edit, colour: p.edit.sel}
+	w.keys("s")
+	w.send(msg)
+	w.settle()
+	if !strings.HasPrefix(w.m.themes.said, "Saved") {
+		t.Errorf("said %q", w.m.themes.said)
+	}
+}
+
+// A file that's been put right takes the first change made on the page.
+func TestPutRightOnThePage(t *testing.T) {
+	for _, typed := range []bool{false, true} {
+		const good = `{"theme": "nord", "layout": "full"}`
+		w := realHarness(t, good)
+		writeSettings(t, w.path, `{"theme": nord}`)
+		w.does(keys.Settings)
+		w.settle()
+		if w.m.settingsPage.broken == nil {
+			t.Fatal("the page doesn't know it's broken")
+		}
+		writeSettings(t, w.path, good)
+		key, want := "layout", `"compact"`
+		if typed {
+			key, want = "scrollback", "4321"
+			row := w.m.settingsRows()[slices.IndexFunc(w.m.settingsRows(), func(r settingRow) bool { return r.key == key })]
+			goToRow(t, w.harness, row.label)
+			w.keys("enter", "ctrl+u")
+			for _, c := range "4321" {
+				w.keys(string(c))
+			}
+			w.keys("enter")
+		} else {
+			goToRow(t, w.harness, "Layout")
+			w.keys("right")
+		}
+		w.settle()
+		if got := fileValue(t, w.path, key); got != want || w.m.settingsPage.input != nil || w.m.settingsPage.broken != nil {
+			t.Errorf("%s is %s, want %s, saying %q", key, got, want, w.m.notice)
+		}
+	}
+}
+
+// A toggle still waiting behind a save as the window is left reaches the
+// server, after the save.
+func TestLeavingTellsOfTheSide(t *testing.T) {
+	w := realHarness(t, `{"theme": {"light": "sunny", "dark": "mine"}}`)
+	w.does(keys.ChangeLayout)
+	w.does(keys.ToggleTheme)
+	w.m.Left()
+	sent := w.srv.take()
+	saved := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeSettingsChanged })
+	side := slices.IndexFunc(sent, func(m protocol.Message) bool { return m.Type == protocol.TypeThemeSide && m.Light })
+	if saved < 0 || side < saved {
+		t.Errorf("sent %+v", sent)
+	}
+}
+
 // reloadSettings reads the files again now, for a test that has changed them.
 func (m *Model) reloadSettings(tellServer bool) error {
 	m.filesTaken = false

@@ -540,6 +540,7 @@ func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
 	// What was read is for the place it was asked for in.
 	p := m.themes
 	if p == nil || m.mode != modeThemes || p != msg.pop || p.edit != msg.edit || p.name != nil ||
+		p.waiting && p.edit != nil || // being saved without it
 		p.edit != nil && (p.edit.input != nil || p.edit.sel != msg.colour) {
 		return nil
 	}

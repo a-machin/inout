@@ -16,7 +16,7 @@ Changing a setting used to rewrite settings.json and read every theme's file bef
 - An answer isn't taken while a later change is waiting, so an old one can't put a value back.
 - A save that fails says so, under the settings page's rows or in the strip, and what the file has comes back.
 - A settings.json that won't read is never written over. The change is refused and the line is said.
-- What's waiting is written as the window ends: the person leaving it, or its terminal closing. The server finds that change by its own look at the file.
+- What's waiting is written as the window ends: the person leaving it, or its terminal closing. When it's left the server is told; when the terminal closes it finds the change by its own look at the file.
 - A bare Model in a test does the work at the end of each Update. `NewPaced`, the real program, does it in the background.
 
 ## Left as it is
