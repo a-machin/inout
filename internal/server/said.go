@@ -237,6 +237,12 @@ func (ts *Tabs) readSignal(id string) {
 	ts.mu.Unlock()
 	ends := tm.TurnEnds() // first, so an end is never without its state
 	s := tm.Signal()
+	ts.mu.Lock()
+	quiet := len(ends) == 0 && (e.tab.Term != tm || s.Seq <= e.signal.Seq)
+	ts.mu.Unlock()
+	if quiet {
+		return // as nearly always: every print comes here, and say copies the record
+	}
 	ts.say(id, func(e *entry) []claudeNews {
 		if e.tab.Term != tm {
 			return nil
