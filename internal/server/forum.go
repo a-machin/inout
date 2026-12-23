@@ -201,10 +201,15 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	return true
 }
 
+// lookAgain is how long after finding a question up, in a Claude with only
+// work in the background going, the server looks whether it has gone. A var
+// so tests can shorten it.
+var lookAgain = 5 * time.Second
+
 // typeWake types the prompt for p into r, claimed by claimWake, and says
 // so in the forum. It looks again just before typing, on the tab's input
 // goroutine: if a window has started showing the tab, A has started typing
-// in it, or its Claude is no longer done (something else started it) or
+// in it, or its Claude is in a turn (something else started it) or
 // doesn't have the terminal (Ctrl+Z gave it to the shell),
 // nothing is typed and the claim is let go, so the post waits for the
 // hook, and a card that waited because of the claim is sent.
@@ -219,8 +224,13 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
-		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
+		if t == nil || t.Record.Claude == nil || !t.Record.Claude.TurnOver() || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
 			release()
+			return
+		}
+		if backgroundAsks(t) {
+			release()
+			s.lookLater(r.ID)
 			return
 		}
 		in.withTerm(s, func(tm *term.Term) {
@@ -238,6 +248,32 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	if !queued {
 		release()
 	}
+}
+
+// backgroundAsks reports whether tab's Claude, its turn over but with work in
+// the background, has anything but its empty prompt box up: that work can ask
+// a permission at any time, which Enter would answer. A Claude that is done
+// has none.
+func backgroundAsks(tab *Tab) bool {
+	return claudeState(tab.Record) == claude.Working && typingHeld(tab, false) != nil
+}
+
+// lookLater has tab given what waits for it after lookAgain, as no hook says
+// that a question has gone. One look at a time is enough.
+func (s *Server) lookLater(tab string) {
+	first := false
+	s.setWakeFact(tab, func(f *wakeFacts) { first, f.Looking = !f.Looking, true })
+	if !first {
+		return
+	}
+	go func() {
+		select {
+		case <-time.After(lookAgain):
+			s.setWakeFact(tab, func(f *wakeFacts) { f.Looking = false })
+			s.stopped(tab)
+		case <-s.done:
+		}
+	}()
 }
 
 // wakeFactsOf is what the server keeps in memory about tab for waking:
@@ -317,12 +353,17 @@ func (s *Server) drafting(tab string, on bool) {
 // before (was) and after (now). A prompt sent means nothing A typed is
 // left unsent. A answering what it asked doesn't: text A typed before the
 // prompt may still be waiting under it. Any change of state but to done
-// means what was typed to start it has been taken up; one to done may come
-// after a wake has already claimed that stop. A Claude that is now done is
-// given what waited for it (stopped), away from the hook's goroutine.
+// means what was typed to start it has been taken up, as does a prompt; one
+// to done may come after a wake has already claimed that stop. A Claude whose
+// turn is now over is given what waited for it (stopped), away from the
+// hook's goroutine. One with work in the background stays working through
+// every turn, so its Stop says that, or no hook at all (see checkTurns).
 func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) {
 	stateChanged := was != now
-	if e.Name != "UserPromptSubmit" && !stateChanged {
+	t := s.tabs.Get(tab)
+	idle := now == claude.Working && t != nil && t.Record.Claude != nil && t.Record.Claude.TurnOver()
+	ended := idle && (stateChanged || e.Name == "Stop" || e.Name == "")
+	if e.Name != "UserPromptSubmit" && !stateChanged && !ended {
 		return
 	}
 	if e.Name == "UserPromptSubmit" {
@@ -334,11 +375,11 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 		})
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
-		if stateChanged && now != claude.Done {
+		if stateChanged && now != claude.Done || e.Name == "UserPromptSubmit" || ended {
 			f.Starting = false
 		}
 	})
-	if stateChanged && now == claude.Done {
+	if stateChanged && now == claude.Done || ended {
 		go s.stopped(tab)
 	}
 }

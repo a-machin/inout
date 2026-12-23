@@ -148,6 +148,8 @@ type wakeFacts struct {
 	// being given its Claude back, and Settling that one, up again, being
 	// given a moment before anything is typed (see sleep.go).
 	Sleeping, Rousing, Settling bool
+	// Looking is lookLater being about to see whether it can be typed into.
+	Looking bool
 }
 
 // clearedAt is which Claude A cleared with /clear, by its process, when, and
@@ -164,7 +166,7 @@ func (c clearedAt) settling() bool { return time.Now().Before(c.settled) }
 // post, a post in project, and why not when it may not. Whether the post
 // names target is the caller's to work out (work.Names); the rest of the
 // rule lives here (d39): only a Claude tab in the post's project, only when
-// its Claude is done and not already on its way to starting from an
+// its Claude's turn is over and it isn't already on its way to starting from an
 // earlier wake, never while a window shows it or while it holds something
 // A typed and didn't send (so A's words are never typed into or sent),
 // never its own post, and at most once per post. A session the rule turns
@@ -181,7 +183,7 @@ func mayWake(target store.TabRecord, post work.Post, project string, f wakeFacts
 		return errOwnPost
 	case target.Claude.State == claude.NeedsYou:
 		return errWaitsOnA
-	case target.Claude.State != claude.Done:
+	case !target.Claude.TurnOver():
 		return errNotStopped
 	case f.Starting:
 		return errStarting

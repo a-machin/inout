@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // tailBytes is the most of a transcript ReadContext reads, from its end.
@@ -41,7 +42,7 @@ type transcriptLine struct {
 // reads at most the last 4 MB. It reports false when the file can't be read
 // or has no usable message in that tail (a half-written last line is skipped).
 func ReadContext(path, model string, windows map[string]int) (Context, bool) {
-	tail, ok := readTail(path)
+	tail, ok := readTail(path, tailBytes)
 	if !ok {
 		return Context{}, false
 	}
@@ -107,9 +108,43 @@ func TranscriptExists(home, session string) bool {
 	return false
 }
 
-// readTail is the last tailBytes of the file, starting at a line start. When
+// endBytes is the most of a transcript TranscriptTurnEnded reads: what Claude
+// Code writes after a turn has ended is short.
+const endBytes = 64 << 10
+
+// TranscriptTurnEnded reports whether the transcript at path leaves off with
+// a turn over, and when it ended: Claude Code writes a line as each one does,
+// and nothing of the conversation has come after it. Notes it adds meanwhile
+// (a summary for the user being away, say) don't count.
+func TranscriptTurnEnded(path string) (time.Time, bool) {
+	tail, ok := readTail(path, endBytes)
+	if !ok {
+		return time.Time{}, false
+	}
+	lines := bytes.Split(bytes.TrimSpace(tail), []byte("\n"))
+	for i := len(lines) - 1; i >= 0; i-- {
+		var l struct {
+			Type        string    `json:"type"`
+			Subtype     string    `json:"subtype"`
+			IsSidechain bool      `json:"isSidechain"`
+			Timestamp   time.Time `json:"timestamp"`
+		}
+		switch err := json.Unmarshal(lines[i], &l); {
+		case err != nil:
+			return time.Time{}, false // half written: something is going on
+		case l.IsSidechain:
+		case l.Type == "system" && (l.Subtype == "turn_duration" || l.Subtype == "stop_hook_summary"):
+			return l.Timestamp, true
+		case l.Type == "user", l.Type == "assistant", l.Type == "attachment":
+			return time.Time{}, false
+		}
+	}
+	return time.Time{}, false
+}
+
+// readTail is the last most bytes of the file, starting at a line start. When
 // the file is longer, the first (probably cut) line is dropped.
-func readTail(path string) ([]byte, bool) {
+func readTail(path string, most int64) ([]byte, bool) {
 	// Checked before opening: opening a pipe would wait for a writer.
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
 		return nil, false
@@ -124,7 +159,7 @@ func readTail(path string) ([]byte, bool) {
 		return nil, false
 	}
 	size := info.Size()
-	start := max(size-tailBytes, 0)
+	start := max(size-most, 0)
 	buf := make([]byte, size-start)
 	n, err := f.ReadAt(buf, start)
 	if err != nil && err != io.EOF {
