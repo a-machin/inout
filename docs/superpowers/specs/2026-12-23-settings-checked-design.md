@@ -28,6 +28,9 @@
 - With `improvements.enabled` unreadable the weekly run is off at a start, as Ash may have switched it off.
 - Two actions with the same key: one has it, always the same one, and it's said. Taking a key from another action's default isn't a mistake.
 - `$schema` isn't added to Ash's file. The README says how.
+- A dotted name at the top of the file (`"keyPopup.corner"`) isn't read: InOut says which object it goes inside.
+- A window opened while a setting is wrong uses that setting's default, though the windows already open keep what they had.
+- `agent` and `model` have no rows yet. They're read as every project's default, and aren't called mistakes.
 - Without nvim, `view` and `edit` fall back to `vi` (`$EDITOR` first for `edit`).
 
 ## Left out

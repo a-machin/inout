@@ -1286,8 +1286,30 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info.Attention = append(info.Attention, attention[r.ID]...)
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects)),
-		Topbar: decorations[""]}
+	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
+	countPluginFlags(facts, infos)
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""]}
+}
+
+// countPluginFlags adds to each project's counts the tabs only a plugin has
+// flagged (a session blocked on a decision), so its row counts what the
+// window's own count of every session does. projectInfos has counted the rest.
+func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) {
+	at := map[string]int{}
+	for i := range projects {
+		at[projects[i].ID] = i
+	}
+	for i := range tabs {
+		t := &tabs[i]
+		p, ok := at[t.ProjectID]
+		if !ok || len(t.Attention) == 0 || t.Look != "" || t.FloatOf != "" || t.FloatShell {
+			continue
+		}
+		projects[p].Flagged++
+		if t.State != "needs_you" {
+			projects[p].Waiting++
+		}
+	}
 }
 
 // inTreeOrder is list in tree order: the top level's tabs in the bar,

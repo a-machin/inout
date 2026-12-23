@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -171,6 +172,32 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	}
 	if testing.Verbose() {
 		t.Log("\n" + h.plain())
+	}
+}
+
+// A page too short for its rows says how many are past each end.
+func TestSettingsPageSaysThereAreMore(t *testing.T) {
+	h, _ := settingsHarness(t, `{}`)
+	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	h.press("ctrl+b", ",")
+	foot := func() string { lines := pageLines(t, h); return strings.Trim(lines[len(lines)-1], "╰─╯ ") }
+	past := len(h.m.settingsRows()) - h.m.settingsShown()
+	if want := fmt.Sprintf("%d more below", past); foot() != want {
+		t.Errorf("at the top it says %q, want %q", foot(), want)
+	}
+	for range h.m.settingsShown() {
+		h.press("j")
+	}
+	if want := fmt.Sprintf("1 more above · %d more below", past-1); foot() != want {
+		t.Errorf("a row down it says %q, want %q", foot(), want)
+	}
+	h.press("G")
+	if want := fmt.Sprintf("%d more above", past); foot() != want {
+		t.Errorf("at the end it says %q, want %q", foot(), want)
+	}
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 70})
+	if foot() != "" {
+		t.Errorf("with room for them all it says %q", foot())
 	}
 }
 

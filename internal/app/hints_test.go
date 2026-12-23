@@ -788,7 +788,7 @@ func TestNoticeLeavesTheMainKey(t *testing.T) {
 	h.answer()
 	for _, w := range []int{200, 120} {
 		h.resize(w, 50)
-		if !strings.HasPrefix(h.m.notice, "folders seen: ") {
+		if !strings.HasPrefix(h.m.notice, "? InOut isn't sure of this project's repo. Tell the harness: ") {
 			t.Fatalf("the notice is %q", h.m.notice)
 		}
 		row := shellBarText(h)

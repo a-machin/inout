@@ -399,7 +399,7 @@ func TestRepoAgentHasOneName(t *testing.T) {
 	h.m.goToRepoAgent("in")
 	h.repoFollow()
 	p := h.plain()
-	if !strings.Contains(p, "InOut › inout main agent") || strings.Count(p, "inout main agent") != 3 || strings.Count(p, "Project harness") != 1 {
+	if !strings.Contains(p, "╭ inout › inout main agent") || strings.Count(p, "inout main agent") != 3 || strings.Count(p, "Project harness") != 1 {
 		t.Fatalf("the names differ:\n%s", p)
 	}
 }

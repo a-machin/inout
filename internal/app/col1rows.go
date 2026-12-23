@@ -7,7 +7,6 @@ package app
 
 import (
 	"image/color"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,7 +25,7 @@ type col1Kind int
 const (
 	col1Harness         col1Kind = iota // ✳ Main harness
 	col1Top                             // ⌂ Top level
-	col1Repo                            // a repo's heading, or No repo's
+	col1Repo                            // a repo's heading, which is its own project's row when it has one, or No repo's
 	col1Project                         // a project that isn't archived
 	col1Archived                        // the heading over the archived projects
 	col1ArchivedProject                 // a project in it
@@ -42,15 +41,16 @@ type col1Counts struct{ Working, NeedsYou, Flagged, Done int }
 type col1Row struct {
 	Kind    col1Kind
 	ID      string      // project id, "repo:<path>" ("repo:" = No repo), "archived", "harness", "top"
-	Project string      // project id; "" for Top level and headings
-	Label   string      // project name, repo base name, "Main harness", "Top level"
+	Project string      // project id, a repo's heading's its home; "" for Top level and headings with none
+	Label   string      // project name, repo's name, "Main harness", "Top level"
 	Num     int         // 1 Harness, 2-9 projects, 0 none
 	Repo    string      // repo root path, "" = No repo
 	Colour  color.Color // repo colour, nil when unknown
 	Indent  bool        // under a heading
 	Folded  bool        // headings
+	Alone   bool        // a repo's heading with no projects under it, so nothing to fold
 	Unsure  bool        // trailing ?
-	Counts  col1Counts  // a row's own; a repo heading's NeedsYou and Flagged are its projects' (purple climbs)
+	Counts  col1Counts  // a row's own; a folded heading's are everything's under it too
 	Open    bool        // the project the window is in (Top level when ""; Harness instead while it's the open tab), and Harness when it's up
 }
 
@@ -71,6 +71,15 @@ func projectRow(id string) string {
 		return topLevelRow
 	}
 	return "p:" + id
+}
+
+// rowOf is the cursor key of the row project id has: its repo's heading for a
+// repo's home.
+func (m *Model) rowOf(id string) string {
+	if p := m.projectInfo(id); isHome(p) && !p.Archived {
+		return repoRow(p.Home)
+	}
+	return projectRow(id)
 }
 
 // onMainHarness reports whether the main area shows the main harness, with
@@ -94,6 +103,12 @@ func (r col1Row) key() string {
 
 // heading reports whether the row folds what's under it.
 func (r col1Row) heading() bool { return r.Kind == col1Repo || r.Kind == col1Archived }
+
+// isProject reports whether the row is a project's that isn't archived: its
+// own, or the heading of the repo it's the home of.
+func (r col1Row) isProject() bool {
+	return r.Kind == col1Project || r.Kind == col1Repo && r.Project != ""
+}
 
 // col1Rows is the Projects block's rows, the projects under a folded
 // heading left out.
@@ -123,15 +138,15 @@ func (m *Model) col1Build(all bool) []col1Row {
 	addHeading := func(repo string) {
 		label := "No repo"
 		if repo != "" {
-			label = filepath.Base(repo)
+			label = repoLabel(m.projects, repo)
 		}
 		heading = len(rows)
-		rows = append(rows, col1Row{Kind: col1Repo, ID: repoRow(repo), Label: label, Repo: repo, Colour: colours[repo], Folded: m.col1Folded[repoRow(repo)]})
+		rows = append(rows, col1Row{Kind: col1Repo, ID: repoRow(repo), Label: label, Repo: repo, Colour: colours[repo], Folded: m.col1Folded[repoRow(repo)], Alone: true})
 	}
 	for i, id := range barorder.ProjectRows(m.projects) {
 		p := byID[id]
-		if heading < 0 || rows[heading].Repo != p.Repo {
-			addHeading(p.Repo)
+		if heading < 0 || rows[heading].Repo != repoOf(p) {
+			addHeading(repoOf(p))
 		}
 		r := col1Row{
 			Kind: col1Project, ID: id, Project: id, Label: cleanLine(p.Name), Repo: p.Repo, Colour: colours[p.Repo],
@@ -142,11 +157,21 @@ func (m *Model) col1Build(all bool) []col1Row {
 			r.Num = i + 2
 		}
 		m.countShells(&r.Counts, id)
-		rows[heading].Counts.NeedsYou += r.Counts.NeedsYou
-		rows[heading].Counts.Flagged += r.Counts.Flagged
-		if all || !rows[heading].Folded {
+		head := &rows[heading]
+		switch {
+		case isHome(p): // the heading itself, the first of its repo
+			head.Project, head.Num, head.Open, head.Counts = id, r.Num, r.Open, r.Counts
+			continue
+		case head.Folded && !all:
+			head.Counts = head.Counts.add(r.Counts)
+		}
+		head.Alone = false
+		if all || !head.Folded {
 			rows = append(rows, r)
 		}
+	}
+	for i := range rows {
+		rows[i].Folded = rows[i].Folded && !rows[i].Alone
 	}
 	// A project being named goes last under No repo, where it will land,
 	// which shows for it whether or not it's there or folded.
@@ -154,6 +179,7 @@ func (m *Model) col1Build(all bool) []col1Row {
 		if heading < 0 || rows[heading].Repo != "" {
 			addHeading("")
 		}
+		rows[heading].Alone = false
 		rows = append(rows, col1Row{Kind: col1Edit, ID: newRow, Indent: true})
 	} else if heading < 0 {
 		for _, line := range emptyColumn(m.shellLayout().Col1.W - 4) {
@@ -269,16 +295,19 @@ var decisionsCount = regexp.MustCompile(`◆\s*(\d+)`)
 // everythingCounts counts every session in every project and none: those
 // working, needing A and flagged, and the decisions waiting on A.
 func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
-	var c col1Counts
-	for _, t := range m.allTabs {
-		c.countTab(t)
-	}
-	for _, t := range m.floats {
-		// A float waiting on A is listed, as its tab, so it counts.
-		if t.NeedsAttention() {
-			c.countTab(t)
+	c := col1Counts{Working: m.sessionsWorking()}
+	waits := func(tabs []protocol.TabInfo) {
+		for i := range tabs {
+			if tabs[i].State == "needs_you" {
+				c.NeedsYou++
+			}
+			if len(tabs[i].Attention) > 0 {
+				c.Flagged++
+			}
 		}
 	}
+	waits(m.allTabs)
+	waits(m.floats) // one that waits is listed, as its tab, so it counts
 	if found := decisionsCount.FindStringSubmatch(m.PluginTopbar(decisionsPlugin)); found != nil {
 		decisions, _ = strconv.Atoi(found[1])
 	}

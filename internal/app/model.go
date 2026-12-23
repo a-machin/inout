@@ -489,6 +489,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.refocus() // the Session block may have gone
+		if p := m.settingsPage; p != nil {
+			p.clamp(len(m.settingsRows()), m.settingsShown())
+		}
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		m.hover.on = false // the keys move the cursor now
@@ -1016,7 +1019,7 @@ func (m *Model) projectName(project string) string {
 	}
 	for _, p := range m.projects {
 		if p.ID == project {
-			return cleanLine(p.Name)
+			return projectLabel(m.projects, p)
 		}
 	}
 	return project

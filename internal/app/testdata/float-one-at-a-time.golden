@@ -1,24 +1,24 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││> send the ready answers with s                                                                                                  │
-│ ✦ R1 release.sh · book-clu 9m││ Harness: idle                     ││  ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  │
-│ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││⏺ │Tally                                                                                                                      │  │
-╰──────────────────────────────╯│                                   ││  │                                                                                                                           │  │
-╭ PROJECTS ────────────────────╮│ REPO                              ││⏺ │  shipped   12                                                                                                             │  │
-│ 1 ✳ Main harness     ^space ✓││ + No main agent · add one         ││  │  waiting    3                                                                                                             │  │
-│ ⌂ Top level                ◌1││ ☐ Board                           ││  │  blocked    1                                                                                                             │  │
-│ ▾ inout                    ●1││                                   ││  │                                                                                                                           │  │
-│   2 InOut                  ◌1││ PROJECT                           ││  │  r refresh   q close                                                                                                      │  │
-│▎  3 Decisions revamp    ◌3 ●1││ ✳ Project harness              ^⇧s││  │  row 8                                                                                                                    │  │
-│   4 InOut plugins          ◌1││ ✎ Notes                        ^⇧e││  │  row 9                                                                                                                    │  │
-│   5 InOut redesign         ◌1││ # Forum                       ^b f││  │  row 10                                                                                                                   │  │
-│ ▾ kitchen-timer              ││                                   ││  │  row 11                                                                                                                   │  │
-│   6 AB-616 Session policy  ◌1││ SESSIONS 2                 ^t +new││  │  row 12                                                                                                                   │  │
-│   7 RFC-117 Shopping API   ◌1││ 1 5J1 Esc back to Claude         ●││  │  row 13                                                                                                                   │  │
-│   8 AB-478 PR 65 review    ◌1││▎2 1A1 Sending                    ◌││  │  row 14                                                                                                                   │  │
-│   9 Dev Env tooling         ✓││                                   ││  │  row 15                                                                                                                   │  │
-│ ▾ factory-game-cyberpunk     ││                                   ││  │  row 16                                                                                                                   │  │
+│ ✦ R1 release.sh · book-clu 9m││ No description yet. Ask its main  ││  ╭───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  │
+│ ● 5J1 Esc back… · Decision 2m││ agent for one.                    ││⏺ │Tally                                                                                                                      │  │
+╰──────────────────────────────╯│ Main agent: idle                  ││  │                                                                                                                           │  │
+╭ PROJECTS ────────────────────╮│ ◌3 ●1                             ││⏺ │  shipped   12                                                                                                             │  │
+│ 1 ✳ Main harness     ^space ✓││                                   ││  │  waiting    3                                                                                                             │  │
+│ ⌂ Top level                ◌1││ REPO                              ││  │  blocked    1                                                                                                             │  │
+│ ▾ inout                      ││ + No main agent · add one         ││  │                                                                                                                           │  │
+│   2 InOut                  ◌1││ ☐ Board                           ││  │  r refresh   q close                                                                                                      │  │
+│▎  3 Decisions revamp    ◌3 ●1││                                   ││  │  row 8                                                                                                                    │  │
+│   4 InOut plugins          ◌1││ PROJECT                           ││  │  row 9                                                                                                                    │  │
+│   5 InOut redesign         ◌1││ ✳ Project harness              ^⇧s││  │  row 10                                                                                                                   │  │
+│ ▾ kitchen-timer              ││ ✎ Notes                        ^⇧e││  │  row 11                                                                                                                   │  │
+│   6 AB-616 Session policy  ◌1││ # Forum                       ^b f││  │  row 12                                                                                                                   │  │
+│   7 RFC-117 Shopping API   ◌1││                                   ││  │  row 13                                                                                                                   │  │
+│   8 AB-478 PR 65 review    ◌1││ SESSIONS 2                 ^t +new││  │  row 14                                                                                                                   │  │
+│   9 Dev Env tooling         ✓││ 1 5J1 Esc back to Claude         ●││  │  row 15                                                                                                                   │  │
+│ ▾ factory-game-cyberpunk     ││▎2 1A1 Sending                    ◌││  │  row 16                                                                                                                   │  │
 │   Factory game             ◌2││                                   ││  │  row 17                                                                                                                   │  │
-│ ▾ No repo                  ✦1││                                   ││  │  row 18                                                                                                                   │  │
+│ ▾ No repo                    ││                                   ││  │  row 18                                                                                                                   │  │
 │   General                   ✓││                                   ││  │  row 19                                                                                                                   │  │
 │   book-clue-dev catch-up   ✦1││                                   ││  │  row 20                                                                                                                   │  │
 │   AB-430 runbook            ✓││                                   ││  │  row 21                                                                                                                   │  │

@@ -171,7 +171,7 @@ func (m *Model) foundLabel(f protocol.FoundSession) (label, project string) {
 	label, project = tabLabel(protocol.TabInfo{Name: f.Name, Key: f.Key, Title: f.Title, RoleLabel: f.RoleLabel}), "Top level"
 	for _, p := range m.projects {
 		if p.ID == f.ProjectID && f.ProjectID != "" {
-			project = projectShort(p)
+			project = m.projectShort(p)
 		}
 	}
 	return label, project

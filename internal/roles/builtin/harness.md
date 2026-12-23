@@ -53,6 +53,7 @@ When A says what they want to work on, size it, make the project and start it. D
 
 **Make the project** with `project_create`:
 - `name`: the ticket and a few words (`AB-901 Reply to Acme`), and `ticket` if there is one.
+- `about`: what the project is for, in one or two plain sentences the user would recognise, true for its whole life ("See two or more sessions side by side in one window."). Never progress or status.
 - Single: `shape: "single"`, the `role`, `cwd` the repo or folder the work is in, and `prompt` the brief: what A wants, the ticket, the repo, everything A said that matters, and what done looks like.
 - Planned: `shape: "planned"` (the role is always `planner`), `cwd` the main repo's main checkout when there is one (a planner can only make worktrees beside the repo its own tab is in), and `prompt` the planner's brief: what A wants, the ticket, every repo with its path, the documents to read, and anything A has already decided.
 

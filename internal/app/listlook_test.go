@@ -267,7 +267,7 @@ func TestScrollBarDrawn(t *testing.T) {
 	}
 	// The harness's words are wrapped clear of the bar, not cut by it.
 	h.press("g", "g")
-	if text := col2Text(h); !strings.Contains(text, "Harness: 9 of 12 workstreams") || strings.Contains(text, "workstreams do…") {
+	if text := col2Text(h); !strings.Contains(text, "Now: esc back to Claude") || !strings.Contains(text, "the text box (5K1)") || strings.Contains(text, "and…") {
 		t.Errorf("the summary under the bar:\n%s", text)
 	}
 	h = decisionsWindow(t, boardSessions(), "1A1")

@@ -364,6 +364,11 @@ func (s *Server) registerLaneCalls() {
 			return nil, err
 		}
 		out := s.boardLanes(r.ProjectID, "", "", a.Archived)
+		for i, l := range out.Lanes {
+			if l.Home {
+				out.Lanes[i].Name = s.projectLabel(l.Project)
+			}
+		}
 		s.whatTheyDo(out.Lanes)
 		s.changeBoardNotes(func(n *boardNotes) bool {
 			for i, l := range out.Lanes {

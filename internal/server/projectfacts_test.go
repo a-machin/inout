@@ -25,7 +25,10 @@ func TestGuessRepo(t *testing.T) {
 		seen   []string
 	}{
 		{"stored wins, never unsure", "/s", []repoTab{g("/a"), g("/b")}, "/s", false, []string{"/a", "/b"}},
-		{"main's git repo beats a commoner one", "", []repoTab{main("/m", true), g("/a"), g("/a")}, "/m", true, []string{"/a", "/m"}},
+		{"main's git repo beats a commoner one", "", []repoTab{main("/m", true), g("/a"), g("/a")}, "/m", false, []string{"/a", "/m"}},
+		{"the home folder gives way to a repo in it", "", []repoTab{main("/home", true), g("/home"), g("/home/a")}, "/home/a", false, nil},
+		{"and doesn't make up for two others", "", []repoTab{main("/home", true), g("/home/a"), g("/home/b")}, "/home/a", true, []string{"/home/a", "/home/b"}},
+		{"but is the repo when there's no other", "", []repoTab{main("/home", true), g("/home")}, "/home", false, nil},
 		{"main not git falls to the commonest", "", []repoTab{main("/harness", false), g("/a"), g("/b"), g("/b")}, "/b", true, []string{"/a", "/b"}},
 		{"tie picks the first", "", []repoTab{g("/b"), g("/a")}, "/b", true, []string{"/a", "/b"}},
 		{"only non-git gives none", "", []repoTab{{Repo: "/x"}, main("/y", false)}, "", false, nil},
@@ -33,7 +36,7 @@ func TestGuessRepo(t *testing.T) {
 		{"two repos are unsure, seen sorted", "", []repoTab{g("/z"), g("/a")}, "/z", true, []string{"/a", "/z"}},
 	}
 	for _, c := range cases {
-		repo, unsure, seen := guessRepo(c.stored, c.tabs)
+		repo, unsure, seen := guessRepo(c.stored, "/home", c.tabs)
 		if repo != c.repo || unsure != c.unsure || !reflect.DeepEqual(seen, c.seen) {
 			t.Errorf("%s: got (%q, %v, %v), want (%q, %v, %v)", c.name, repo, unsure, seen, c.repo, c.unsure, c.seen)
 		}
@@ -67,6 +70,25 @@ func TestProjectInfoCounts(t *testing.T) {
 	got = projectInfos([]work.Project{{ID: "p", Repo: "/s"}}, list, nil, nil)[0]
 	if got.Repo != "/s" || !got.RepoStored {
 		t.Fatalf("stored repo = %+v", got)
+	}
+}
+
+// A project's forum, notes and board tabs start in the home folder, whatever
+// repo its sessions are in, so they say nothing of its repo.
+func TestOnlySessionsAndShellsGiveARepo(t *testing.T) {
+	tab := func(id, kind, repo string) *Tab {
+		return &Tab{Record: store.TabRecord{ID: id, ProjectID: "p", Kind: kind, Repo: repo}, RepoGit: true}
+	}
+	list := []*Tab{tab("1", "claude", "/r"), tab("2", "forum", "/other"), tab("3", "notes", "/other"), tab("4", "board", "/other")}
+	panel := tab("5", "command", "/other")
+	panel.Record.PanelOf = "1"
+	list = append(list, panel)
+	if got := projectInfos([]work.Project{{ID: "p"}}, list, nil, nil)[0]; got.Repo != "/r" || got.RepoUnsure || got.RepoSeen != nil {
+		t.Fatalf("got %+v", got)
+	}
+	list = append(list, tab("6", "shell", "/s"))
+	if got := projectInfos([]work.Project{{ID: "p"}}, list, nil, nil)[0]; !got.RepoUnsure {
+		t.Fatalf("a shell in another repo: %+v", got)
 	}
 }
 

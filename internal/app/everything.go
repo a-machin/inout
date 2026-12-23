@@ -211,7 +211,7 @@ func (m *Model) waitingText(t protocol.TabInfo, w int) string {
 		return mainHarnessName
 	}
 	if p := m.projectInfo(t.ProjectID); isHome(p) {
-		return ansi.Truncate(repoAgentName(p.Home), w, "…")
+		return ansi.Truncate(repoAgentName(m.projects, p.Home), w, "…")
 	}
 	return nameAndProject(projectHarnessName, m.projectName(t.ProjectID), w, 1)
 }
