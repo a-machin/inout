@@ -46,6 +46,37 @@ It never waits for more to arrive, so with one quiet tab nothing is different.
 
 A screen that names the focused tab moves the window, and `Update` works out where the keys were once per message. So such a screen always ends a batch, as does every message that isn't a screen (agreed with 0A).
 
+## Results with the quicker drawing
+
+On split-panes at 36890a98, which spaces its drawings out and keeps the parts that haven't changed (InOut performance's work). 24 December 2026, 01:37 to 01:44, 1 minute load average 23 falling to 7. The build from the day before (ef95cc19) and this one ran in turns, three rounds of 40 keys, that one first each time. 81 to 84 tabs open in a 220x60 window. The figures are laid out as in the results below, which are the first column.
+
+| Panes, the others printing | Day before, load 25-34 | Its build again, load 11-23 | With the quicker drawing, load 9-21 |
+|---|---|---|---|
+| 1 (no split) | 27-29 (35-43) | 22-29 (29-42) | 11-14 (19-21) |
+| 2, streaming | 29-31 (41-43) | 24-28 (31-42) | 13-14 (19-20) |
+| 3, streaming | 31-34 (49-55) | 24-27 (34-38) | 12-14 (20-23) |
+| 4, streaming | 34-45 (56-80) | 27-30 (37-54) | 12-13 (20-21) |
+| 2, flat out | 30-38 (47-95) | 27 (35-38) | 13 (21-22) |
+| 3, flat out | 43-47 (72-89) | 26-39 (39-70) | 12-13 (20-21) |
+| 4, flat out | 49-58 (71-130) | 32-41 (46-55) | 13-14 (22-23) |
+| 2, the other scrolled back while it streams | | | 13-14 (19-22) |
+
+- Typing beside one, two or three busy panes takes as long as with one session on screen. What's left between them, 1 to 3 ms either way, is no more than one pane's own rounds differ by.
+- It's about half what it was, at the median and for the slow keys. That's more than the runs vary by: the new build's slowest round of any case is quicker than the old build's quickest.
+- The window spends 2% of its time drawing with one pane, 4-5% with the others streaming and 7-8% with them flat out. The old build, in the same rounds, spent 11-15%, 29-72% and 50-96%.
+
+One drawing after a line changes in the pane with the keys, the fastest of 20 runs of 40, in ms, load 7:
+
+| Panes | Old, 10 tabs | Old, 80 tabs | New, 10 tabs | New, 80 tabs |
+|---|---|---|---|---|
+| 1 | 3.4 | 4.5 | 0.30 | 0.34 |
+| 2 | 3.8 | 4.8 | 0.55 | 0.58 |
+| 3 | 3.8 | 5.0 | 0.57 | 0.60 |
+| 4 | 3.8 | 5.6 | 0.60 | 0.63 |
+
+- A second pane adds about 0.25 ms, and a third and fourth 0.02 to 0.03 each. It doesn't grow with the number of tabs, and 70 more tabs now add about 0.04 ms.
+- The new figures are the `kept` cases, as the real program draws. Without the keeping, a drawing with 80 tabs takes 1.4 to 1.6 ms.
+
 ## Results with real panes
 
 On split-panes at d61f3cb5, 81 to 84 tabs open, a 220x60 window, 1 minute load average 25 to 34 as each run started. Three rounds of 40 keys, with and without the gathering in turns. The figures are the range of the three medians, with the range of the three 95th percentiles in brackets, in ms from key to drawn.
@@ -109,5 +140,4 @@ What a window with no split can meet, with everything named flat out:
 
 ## Not done
 
-- The window still draws more often than the 60 times a second the terminal gets. That's wasted work, not lateness.
-- The pane with the keys isn't drawn ahead of the others. With several busy panes the window draws most of the time, so a cheaper or rarer drawing is what would help next, and that belongs to the InOut performance project.
+- Nothing here measures Warp's own time to draw, or a program slower to answer than `cat`.
