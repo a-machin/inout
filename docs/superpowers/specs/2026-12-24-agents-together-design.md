@@ -20,5 +20,5 @@ A session on another agent has no conversation InOut can read. Each place that n
 ## Not covered
 
 - A real Codex.
-- `session_notes` from another agent is refused, with a reason that isn't the real one.
+- Notes from another agent (`session_notes`) are refused, not shown.
 - Some of Claude's flags are still named outside its own packages, in the code that starts and resumes a Claude.
