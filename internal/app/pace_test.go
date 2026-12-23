@@ -21,7 +21,8 @@ type pacedRun struct {
 	cost  time.Duration // what one drawing takes
 	drawn []time.Duration
 	start time.Time
-	ticks []time.Time
+	ticks []paceTickMsg // the ticks Update handed back
+	asked int           // how many it has asked for
 	shown string
 }
 
@@ -46,11 +47,13 @@ func pacedWindowRun(t *testing.T, cost time.Duration) *pacedRun {
 	m.set.Motion = "off"
 	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: append(m.allTabs, m.floats...), Projects: m.projects, Project: "p3"}}) // the open tab's
 	r := &pacedRun{t: t, cost: cost, at: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
+	close(waitingScreens(m).msgs) // so a command that listens comes back at once
 	r.p = NewPaced(drawnWindow{m, r})
 	r.p.now = func() time.Time { return r.at }
-	r.p.tick = func(d time.Duration, _ func(time.Time) tea.Msg) tea.Cmd {
-		r.ticks = append(r.ticks, r.at.Add(d))
-		return nil
+	r.p.tick = func(d time.Duration, f func(time.Time) tea.Msg) tea.Cmd {
+		r.asked++
+		at := r.at.Add(d)
+		return func() tea.Msg { return handedBack{f(at).(paceTickMsg)} }
 	}
 	r.view()
 	r.wait(time.Second)
@@ -61,8 +64,33 @@ func pacedWindowRun(t *testing.T, cost time.Duration) *pacedRun {
 func (r *pacedRun) view() { r.shown = r.p.View().Content }
 
 func (r *pacedRun) send(msg tea.Msg) {
-	r.p.Update(msg)
+	_, cmd := r.p.Update(msg)
+	r.run(cmd)
 	r.view()
+}
+
+// handedBack marks a pace tick among the window's own commands.
+type handedBack struct{ tick paceTickMsg }
+
+// run keeps the pace ticks in cmd. The window's own timers are left to run.
+func (r *pacedRun) run(cmd tea.Cmd) {
+	if cmd == nil {
+		return
+	}
+	got := make(chan tea.Msg, 1)
+	go func() { got <- cmd() }()
+	select {
+	case msg := <-got:
+		switch msg := msg.(type) {
+		case handedBack:
+			r.ticks = append(r.ticks, msg.tick)
+		case tea.BatchMsg:
+			for _, c := range msg {
+				r.run(c)
+			}
+		}
+	case <-time.After(20 * time.Millisecond):
+	}
 }
 
 // wait lets d pass, with the ticks due in it.
@@ -70,19 +98,20 @@ func (r *pacedRun) wait(d time.Duration) {
 	end := r.at.Add(d)
 	for {
 		next := -1
-		for i, at := range r.ticks {
-			if !at.After(end) && (next < 0 || at.Before(r.ticks[next])) {
+		for i, tick := range r.ticks {
+			if !tick.at.After(end) && (next < 0 || tick.at.Before(r.ticks[next].at)) {
 				next = i
 			}
 		}
 		if next < 0 {
 			break
 		}
-		if r.ticks[next].After(r.at) {
-			r.at = r.ticks[next]
+		tick := r.ticks[next]
+		if tick.at.After(r.at) {
+			r.at = tick.at
 		}
 		r.ticks = append(r.ticks[:next], r.ticks[next+1:]...)
-		r.send(paceTickMsg{})
+		r.send(tick)
 	}
 	if end.After(r.at) {
 		r.at = end
@@ -250,5 +279,74 @@ func TestFilterSeesThroughPaced(t *testing.T) {
 	p.Update(tea.MouseMotionMsg{X: 100, Y: 20})
 	if got := Filter(p, tea.MouseMotionMsg{X: 101, Y: 20}); got != nil {
 		t.Errorf("a move that changes nothing came through as %#v", got)
+	}
+}
+
+// Keys coming faster than the ticks they ask for, with another tab printing:
+// a tick a sooner one has replaced doesn't ask for another.
+func TestTicksDontPileUp(t *testing.T) {
+	r := pacedWindowRun(t, 10*time.Millisecond)
+	r.asked = 0
+	const keys = 60
+	for range keys {
+		r.send(tea.KeyPressMsg{Code: 'a', Text: "a"})
+		r.rows("t1", "noise")
+		r.wait(2 * time.Millisecond)
+		r.rows(r.open(), "echo")
+		r.rows("t1", "noise")
+		r.wait(4 * time.Millisecond)
+	}
+	if r.asked > 3*keys {
+		t.Errorf("%d keys started %d ticks", keys, r.asked)
+	}
+}
+
+// Something else coming between a key and its echo doesn't take its place.
+func TestOtherNewsDoesntHoldUpTheEcho(t *testing.T) {
+	r := pacedWindowRun(t, 5*time.Millisecond)
+	r.send(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	r.wait(frame) // the key's own drawing
+	r.send(serverMsg{gen: r.p.window.model().gen, msg: protocol.Message{Type: protocol.TypeInfo, Text: "news"}})
+	r.rows(r.open(), "echo")
+	if !r.shows("echo") {
+		t.Error("the echo waited")
+	}
+}
+
+// The first screen of a tab Ash has just gone to is drawn as it comes, though
+// what he typed last went to another, and so is a program's at a new size.
+func TestTheFirstScreenAfterASwitchOrAResizeIsDrawnAtOnce(t *testing.T) {
+	r := pacedWindowRun(t, 5*time.Millisecond)
+	was := r.open()
+	r.send(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	r.rows(was, "echo")
+	r.send(tea.KeyPressMsg{Code: 'b', Mod: tea.ModCtrl})
+	r.send(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if r.open() == was {
+		t.Fatal("ctrl+b n stayed on the tab")
+	}
+	r.rows(r.open(), "arrived")
+	if !r.shows("arrived") {
+		t.Error("the new tab's first screen waited")
+	}
+	r.wait(time.Second)
+	r.send(tea.WindowSizeMsg{Width: 200, Height: 50})
+	r.rows(r.open(), "resized")
+	if !r.shows("resized") {
+		t.Error("the program's screen at the new size waited")
+	}
+}
+
+// Dragging in a program goes on being answered a frame apart, however long
+// the button is held.
+func TestALongDragKeepsUp(t *testing.T) {
+	r := pacedWindowRun(t, 5*time.Millisecond)
+	r.send(tea.MouseClickMsg{X: 100, Y: 20, Button: tea.MouseLeft})
+	r.wait(2 * inputFor)
+	r.send(tea.MouseMotionMsg{X: 101, Y: 20, Button: tea.MouseLeft})
+	r.rows(r.open(), "marked")
+	r.wait(frame)
+	if !r.shows("marked") {
+		t.Error("the program's answer to the drag waited for more than a frame")
 	}
 }

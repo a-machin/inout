@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -43,7 +44,7 @@ type Paced struct {
 	began, ended time.Time
 
 	input time.Time // when Ash last did something
-	owed  bool      // and its first answer hasn't been drawn
+	owed  string    // the tab whose rows are the answer, "" once they are drawn
 
 	draw bool      // the next View draws
 	due  time.Time // when what isn't drawn yet is to be, zero when all is
@@ -63,12 +64,17 @@ func NewPaced(window pacedWindow) *Paced {
 	return &Paced{window: window, now: time.Now, tick: tea.Tick, draw: true}
 }
 
-type paceTickMsg struct{}
+// paceTickMsg is the tick asked for at a time: one that a sooner tick has
+// taken the place of does nothing.
+type paceTickMsg struct{ at time.Time }
 
 func (p *Paced) Init() tea.Cmd { return p.window.Init() }
 
 func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if _, ok := msg.(paceTickMsg); ok {
+	if t, ok := msg.(paceTickMsg); ok {
+		if !t.at.Equal(p.wake) {
+			return p, nil
+		}
 		p.wake = time.Time{}
 		if p.due.IsZero() {
 			return p, nil // drawn meanwhile
@@ -92,21 +98,29 @@ func (p *Paced) drawFor(msg tea.Msg, passed bool) time.Time {
 	rest := p.ended.Add(min(max(restEvery, 3*took), restMax))
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg:
-		p.input, p.owed = now, true
+		m := p.window.model()
+		p.input, p.owed = now, m.termID()
 		if passed {
+			p.owed = m.inputTab
 			return now.Add(frame)
 		}
 		return now
 	case tea.WindowSizeMsg:
+		p.input, p.owed = now, p.window.model().termID() // which draws again at its new size
 		return now
-	case tea.MouseMotionMsg, motionTickMsg: // a drag, what the pointer is on, something sliding
+	case tea.MouseMotionMsg: // a drag, or what the pointer is on
+		if msg.Button != tea.MouseNone {
+			p.input = now
+		}
+		return soon
+	case motionTickMsg: // something sliding
 		return soon
 	case serverMsg:
 		if now.Sub(p.input) >= inputFor || !p.window.model().mayAnswer(msg) {
 			return rest
 		}
-		if p.owed {
-			p.owed = false
+		if p.owed != "" && msg.has(func(m protocol.Message) bool { return m.Type == protocol.TypeScreen && m.Tab == p.owed }) {
+			p.owed = ""
 			return now
 		}
 		return soon
@@ -127,7 +141,7 @@ func (p *Paced) drawBy(at time.Time) tea.Cmd {
 		return nil // one comes by then
 	}
 	p.wake = at
-	return p.tick(wait, func(time.Time) tea.Msg { return paceTickMsg{} })
+	return p.tick(wait, func(time.Time) tea.Msg { return paceTickMsg{at} })
 }
 
 // View is the window, or the last drawing of it when the next isn't due.
@@ -160,13 +174,16 @@ func (m *Model) tookInput(msg protocol.Message) {
 }
 
 // mayAnswer reports whether msg may be the answer to what Ash just did:
-// anything but rows of tabs that didn't get it.
+// anything but rows of tabs that neither got it nor have the keys now. A tab
+// Ash has just gone to has been given nothing yet.
 func (m *Model) mayAnswer(msg serverMsg) bool {
-	may := func(msg protocol.Message) bool { return !onlyRows(msg) || msg.Tab == m.inputTab }
-	for _, b := range msg.before {
-		if may(b) {
-			return true
-		}
-	}
-	return may(msg.msg)
+	term, strip := m.termID(), m.stripIn()
+	return msg.has(func(msg protocol.Message) bool {
+		return !onlyRows(msg) || msg.Tab == m.inputTab || msg.Tab == term || msg.Tab == strip
+	})
+}
+
+// has reports whether is holds for any of the messages taken together in s.
+func (s serverMsg) has(is func(protocol.Message) bool) bool {
+	return slices.ContainsFunc(s.before, is) || is(s.msg)
 }
