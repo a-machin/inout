@@ -45,7 +45,7 @@ var mine = map[string]string{
 func TestCopyThenPasteIsTheSameTheme(t *testing.T) {
 	dir := own(t, mine)
 	for _, e := range Files(dir).List() {
-		text, err := Share(dir, e.ID)
+		text, err := Share(Files(dir), e.ID)
 		if err != nil {
 			t.Fatalf("%s: %v", e.ID, err)
 		}
@@ -60,7 +60,7 @@ func TestCopyThenPasteIsTheSameTheme(t *testing.T) {
 			"from a chat":   strings.NewReplacer(`"`, "“", "  ", "\u00a0 ").Replace(string(text)),
 		} {
 			to := t.TempDir()
-			got, err := ReadShared(to, sent)
+			got, err := ReadShared(Files(to), sent)
 			if err != nil {
 				t.Errorf("%s %s: %v", e.ID, how, err)
 				continue
@@ -84,7 +84,7 @@ func TestCopyThenPasteIsTheSameTheme(t *testing.T) {
 func TestPasteNeverTakesAnothersName(t *testing.T) {
 	dir := own(t, mine)
 	before := themeText(t, dir, "ocean")
-	got, err := ReadShared(dir, `{"name": "Ocean", "colours": {"background": "#000000", "text": "#ffffff"}}`)
+	got, err := ReadShared(Files(dir), `{"name": "Ocean", "colours": {"background": "#000000", "text": "#ffffff"}}`)
 	if err != nil || got.Asked != "Ocean" || got.Name != "Ocean 2" {
 		t.Fatalf("%q %q %v", got.Asked, got.Name, err)
 	}
@@ -95,7 +95,7 @@ func TestPasteNeverTakesAnothersName(t *testing.T) {
 		t.Error("the theme that had the name was written over")
 	}
 	// A shipped one's name would hide it.
-	if got, _ := ReadShared(dir, `{"name": "Nord", "extends": "nord"}`); got.ID == "nord" || got.Name == "Nord" {
+	if got, _ := ReadShared(Files(dir), `{"name": "Nord", "extends": "nord"}`); got.ID == "nord" || got.Name == "Nord" {
 		t.Errorf("took a shipped theme's: %q %q", got.ID, got.Name)
 	}
 }
@@ -110,7 +110,7 @@ func TestBadPastedTextSaysWhatAndWhere(t *testing.T) {
 		"{\n\"extends\": \"nowhere\"}":           `line 2: extends "nowhere"`,
 		"{\n\"colours\": {\n\"text\" \"#fff\"}}": "line 3: invalid character",
 	} {
-		_, err := ReadShared(t.TempDir(), text)
+		_, err := ReadShared(Files(t.TempDir()), text)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q gave %v, want %q", text, err, want)
 		}
@@ -118,13 +118,13 @@ func TestBadPastedTextSaysWhatAndWhere(t *testing.T) {
 }
 
 func TestAccentsLeaveAFileNameReadable(t *testing.T) {
-	if id, name := Free(t.TempDir(), "Rosé Straße"); id != "rose-strasse" || name != "Rosé Straße" {
+	if id, name := Free(Files(t.TempDir()), "Rosé Straße"); id != "rose-strasse" || name != "Rosé Straße" {
 		t.Errorf("got %q, %q", id, name)
 	}
 }
 
 func TestNamesAreSafeToDraw(t *testing.T) {
-	got, err := ReadShared("", `{"name": "Bad\u001b[31m\nname\u202e", "extends": "dark"}`)
+	got, err := ReadShared(Files(""), `{"name": "Bad\u001b[31m\nname\u202e", "extends": "dark"}`)
 	if err != nil || strings.ContainsAny(got.Name, "\x1b\n\u202e") {
 		t.Errorf("%q, %v", got.Name, err)
 	}
@@ -135,7 +135,7 @@ func TestNamesAreSafeToDraw(t *testing.T) {
 
 func TestDraftOfAShippedThemeIsACopyWithWhatDiffers(t *testing.T) {
 	dir := t.TempDir()
-	d, err := Edit(dir, "nord")
+	d, err := Edit(Files(dir), "nord")
 	if err != nil || !d.New || d.Name != "My Nord" {
 		t.Fatalf("%+v, %v", d, err)
 	}
@@ -178,7 +178,7 @@ func mustLoad(t *testing.T, dir, id string) Resolved {
 // takes the panels that were made for the old one with it.
 func TestDraftOfTheirOwnTheme(t *testing.T) {
 	dir := own(t, map[string]string{"mine": `{"later": {"x": 1}, "name": "Mine", "appearance": "dark", "extends": "dark", "overrides": {"surface": "#111111", "open": "#222222"}}`})
-	d, err := Edit(dir, "mine")
+	d, err := Edit(Files(dir), "mine")
 	if err != nil || d.New {
 		t.Fatal(err)
 	}
@@ -209,20 +209,20 @@ func TestDraftOfTheirOwnTheme(t *testing.T) {
 
 func TestRenameUsersAndOrigin(t *testing.T) {
 	dir := own(t, mine)
-	if err := Rename(dir, "ocean", " Sea "); err != nil {
+	if err := Rename(Files(dir), "ocean", " Sea "); err != nil {
 		t.Fatal(err)
 	}
 	if r := mustLoad(t, dir, "ocean"); r.Name != "Sea" || r.ID != "ocean" {
 		t.Errorf("%q %q", r.ID, r.Name)
 	}
-	if err := Rename(dir, "nord", "Mine now"); err == nil {
+	if err := Rename(Files(dir), "nord", "Mine now"); err == nil {
 		t.Error("renamed a shipped theme")
 	}
-	if got := Users(dir, "ocean"); len(got) != 1 || got[0] != "Deep" {
+	if got := Users(Files(dir), "ocean"); len(got) != 1 || got[0] != "Deep" {
 		t.Errorf("used by %v", got)
 	}
 	for id, want := range map[string]string{"deep": "nord", "plain": "dark", "noname": "dark", "light": "light"} {
-		if got := Origin(dir, id); got != want {
+		if got := Origin(Files(dir), id); got != want {
 			t.Errorf("%s was made from %s", id, got)
 		}
 	}
@@ -233,7 +233,7 @@ func TestRenameUsersAndOrigin(t *testing.T) {
 func TestNearestCanBeReadAndToldApart(t *testing.T) {
 	for _, e := range Files("").List() {
 		for _, pair := range [][2]string{{"done", "accent"}, {"working", "error"}, {"needsYou", "done"}} {
-			d, err := Edit("", e.ID)
+			d, err := Edit(Files(""), e.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -295,7 +295,7 @@ func TestSavingKeepsWhatWasWrittenMeanwhile(t *testing.T) {
 		}
 	}
 	write(`{"extends":"nord"}`)
-	d, err := Edit(dir, "mine")
+	d, err := Edit(Files(dir), "mine")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,14 +327,14 @@ func TestUsersOfAThemeThatCantBeRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := Users(dir, "base"); len(got) != 1 {
+	if got := Users(Files(dir), "base"); len(got) != 1 {
 		t.Errorf("got %v", got)
 	}
 }
 
 func TestAPastedThemeWithListsInListsIsRefused(t *testing.T) {
 	text := `{"extends":"dark","x":` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`
-	if _, err := ReadShared(t.TempDir(), text); err == nil {
+	if _, err := ReadShared(Files(t.TempDir()), text); err == nil {
 		t.Error("it was taken")
 	}
 }
@@ -359,7 +359,7 @@ func themesIn(t *testing.T, own map[string]string) string {
 func TestSavingKeepsAnOverrideWrittenMeanwhile(t *testing.T) {
 	dir := themesIn(t, map[string]string{"mine": `{"extends":"nord","overrides":{"open":"#111111","bar":"#222222"}}`})
 	path := filepath.Join(Files(dir).Own, "mine.json")
-	d, err := Edit(dir, "mine")
+	d, err := Edit(Files(dir), "mine")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +382,7 @@ func TestSavingKeepsAnOverrideWrittenMeanwhile(t *testing.T) {
 func TestSavingAThemeWhoseFileHasGone(t *testing.T) {
 	dir := themesIn(t, map[string]string{"mine": `{"extends":"nord","author":"me"}`})
 	path := filepath.Join(Files(dir).Own, "mine.json")
-	d, err := Edit(dir, "mine")
+	d, err := Edit(Files(dir), "mine")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestUsersOfBrokenThemes(t *testing.T) {
 		"bad": `{`, "bom": "\ufeff" + `{"extends":"bad"}`,
 	})
 	for id, want := range map[string]int{"a": 0, "b": 0, "base": 1, "bad": 1, "bom": 0} {
-		if got := Users(dir, id); len(got) != want {
+		if got := Users(Files(dir), id); len(got) != want {
 			t.Errorf("%s: %v, want %d", id, got, want)
 		}
 	}
