@@ -754,12 +754,28 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		}
 		rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 	}
-	box, x, y = m.dropBox(" Settings ", inner, rows)
+	box, x, y = m.dropBoxFoot(" Settings ", settingsPast(p.top, len(all)-end), inner, rows)
 	// The rule runs from edge to edge, as the box's own edges do.
 	lines := strings.Split(box, "\n")
 	e := t.Edge
 	lines[1+rule] = base.Foreground(t.Focus).Render(e.Left + strings.Repeat(e.Top, inner+2) + e.Right)
 	return strings.Join(lines, "\n"), x, y
+}
+
+// settingsPast says how many rows are past the page's top and bottom, for
+// its bottom edge, and is "" with none.
+func settingsPast(above, below int) string {
+	var out []string
+	if above > 0 {
+		out = append(out, strconv.Itoa(above)+" more above")
+	}
+	if below > 0 {
+		out = append(out, strconv.Itoa(below)+" more below")
+	}
+	if out == nil {
+		return ""
+	}
+	return " " + strings.Join(out, " · ") + " "
 }
 
 // settingsValue is row r's value as the page draws it in room cells.

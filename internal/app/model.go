@@ -485,6 +485,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.refocus() // the Session block may have gone
+		if p := m.settingsPage; p != nil {
+			p.clamp(len(m.settingsRows()), m.settingsShown())
+		}
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		m.hover.on = false // the keys move the cursor now
@@ -672,8 +675,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pluginFloats, m.pausedFor = nil, nil // their plugins start afresh, and ask again
 		m.forumAsked = ""
 		_, strip := m.dockPanel()
-		m.dock = dockState{coming: strip} // the new server has no strip: ask for it again
-		m.plugInputs = nil                // the server sends them again on the tab
+		m.dock = m.dock.kept() // the new server has no strip: ask for it again
+		m.dock.coming = strip
+		m.plugInputs = nil // the server sends them again on the tab
 		m.screens = map[string]*screen{}
 		m.redock = m.openPanelFloat() != nil
 		m.settled() // the new server was going nowhere
