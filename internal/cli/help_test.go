@@ -124,6 +124,7 @@ func TestEveryCommandHelpAndUnknownFlag(t *testing.T) {
 	t.Setenv("INOUT_TAB_ID", "")
 	run := map[string]func(args []string, out, errOut *bytes.Buffer) int{
 		"look":       func(a []string, o, e *bytes.Buffer) int { return Look(a, o, e, envOf(nil)) },
+		"report":     func(a []string, o, e *bytes.Buffer) int { return Report(a, o, e, envOf(nil)) },
 		"offer":      func(a []string, o, e *bytes.Buffer) int { return Offer(a, o, e, envOf(nil)) },
 		"tab":        func(a []string, o, e *bytes.Buffer) int { return Tab(a, o, e, envOf(nil)) },
 		"goto":       func(a []string, o, e *bytes.Buffer) int { return Goto(a, o, e, envOf(nil)) },
