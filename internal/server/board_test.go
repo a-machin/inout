@@ -1399,7 +1399,8 @@ func TestHeldCardWaitsOutADraft(t *testing.T) {
 	if !cardNow(t, srv, tab, card.ID).Waiting {
 		t.Fatal("the card no longer waits")
 	}
-	begin(t, srv, ts, main) // A sent it
+	srv.keyTyped(main, uv.Key{Code: uv.KeyEnter}) // A sent it
+	begin(t, srv, ts, main)
 	stop(t, srv, ts, main)
 	eventually(t, 10*time.Second, "the card at the next stop", func() bool { return typed(out) == boardPrompt(card)+"\n" })
 }
