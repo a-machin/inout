@@ -152,16 +152,16 @@ func (m *Model) layOut(from listFrom) *list {
 	if len(needs)+len(picks) > 0 {
 		also = "ALSO NEW"
 	}
-	m.section(l, "NEEDS YOU", needs)
-	m.section(l, "NEW DECISIONS AND QUESTIONS", picks)
-	m.section(l, also, news)
+	m.section(l, "NEEDS YOU", needs, true)
+	m.section(l, "NEW DECISIONS AND QUESTIONS", picks, true)
+	m.section(l, also, news, true)
 	for len(rest) > 0 {
 		day := m.day(m.posts[rest[0].last].At)
 		n := slices.IndexFunc(rest, func(c *conversation) bool { return m.day(m.posts[c.last].At) != day })
 		if n < 0 {
 			n = len(rest)
 		}
-		m.section(l, day, rest[:n])
+		m.section(l, day, rest[:n], false)
 		rest = rest[n:]
 	}
 	for i := range l.rows {
@@ -171,15 +171,20 @@ func (m *Model) layOut(from listFrom) *list {
 	return l
 }
 
-// section adds a heading and the conversations under it, if there are any.
-func (m *Model) section(l *list, name string, cs []*conversation) {
+// section adds a heading, with how many there are when counted, and the
+// conversations under it, if there are any.
+func (m *Model) section(l *list, name string, cs []*conversation, counted bool) {
 	if len(cs) == 0 {
 		return
 	}
 	if len(l.rows) > 0 {
 		l.rows = append(l.rows, row{kind: rowBlank})
 	}
-	l.rows = append(l.rows, row{kind: rowHead, text: name})
+	heading := name
+	if counted {
+		heading += fmt.Sprintf(" %d", len(cs))
+	}
+	l.rows = append(l.rows, row{kind: rowHead, text: heading})
 	for _, c := range cs {
 		l.order = append(l.order, c.posts...)
 		first, replies := c.posts[0], c.posts[1:]
