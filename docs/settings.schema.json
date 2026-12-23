@@ -292,7 +292,7 @@
     },
     "scrollback": {
       "default": 10000,
-      "description": "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good.",
+      "description": "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good. Tabs already open take a change when InOut next restarts.",
       "maximum": 100000,
       "minimum": 1000,
       "title": "How far back you can scroll",

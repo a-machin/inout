@@ -184,7 +184,7 @@ func TestAThemeThatIsNotThere(t *testing.T) {
 func TestShellSaysOpenTabsKeepTheirs(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	for _, r := range h.m.settingsRows() {
-		if restart := strings.Contains(r.about, "restarts"); restart != (r.key == "scrollback") {
+		if restart := strings.Contains(r.about, "InOut next restarts"); restart != (r.key == "scrollback") {
 			t.Errorf("%s: %q", r.key, r.about)
 		}
 	}
