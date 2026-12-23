@@ -512,7 +512,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.hover.on = false
 		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
-		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
 		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {

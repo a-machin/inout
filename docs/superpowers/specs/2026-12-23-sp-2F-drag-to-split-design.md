@@ -35,6 +35,7 @@ A press opens the tab at once today, so dragging one would first replace the pan
 Picked the second. The press is kept, and letting go on the same row carries it out just as it is today, so a click still does everything it did. If the list has moved meanwhile, it's still the row that was pressed, and nothing happens if that has gone.
 
 - A drag starts when the pointer leaves the row, not at the first movement. Otherwise a click with a small slip along the row would open nothing.
+- The row looks chosen from the press on, so a click doesn't feel slower.
 - Only rows that can be dragged wait. Headings, +new, a decision mark and rows with no tab yet act on the press as now.
 - If a pop-up or a float opens while the button is down, letting go does nothing, as the press was for what was there before.
 - A float that's open stays open while the button is down, as its closing is part of the press. What's under it takes no drop.
@@ -72,7 +73,7 @@ A pane can also be dragged by its title, to another side or another pane of its 
 
 - The keys, the list's cursor and the screen haven't changed, so ending one only forgets it.
 - esc ends it and does nothing else: it doesn't reach the program. The button coming up afterwards does nothing.
-- The window losing focus or a new press ends it, as now.
+- The window losing focus or a new press ends it, as now. So does the pointer moving with no button down: Warp doesn't report a release outside its terminal area, going by its source.
 
 ## What changes for someone who never splits
 
@@ -84,6 +85,7 @@ A click on a tab opens it when the button comes up instead of when it goes down,
 - `shellmouse.go`: motion and the release go to a kept press first.
 - `listblock.go`: which rows can be dragged, and the kept press.
 - `mouse.go`, `model.go`, `keypress.go`: keeping a press, and forgetting one.
+- `listdraw.go`: the pressed row's look.
 - `strip.go`: the bar's words. `view.go`: one call for the lit area, over the panes and under the columns and floats.
 
 Only a dragged session is given to the code that drops on Projects, so that needs no change.
