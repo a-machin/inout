@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/work"
@@ -20,11 +22,11 @@ import (
 // does: it takes a message once Enter is pressed after it, and works on it.
 // What it does goes in <dir>/<tab id>.heard, a line each.
 //
-// With says set it's Codex as far as InOut can tell: it turns on pasting, prints
-// the signal, gives its conversation's id with inout report at its first
+// With says set it's Codex as far as InOut can tell: it turns on pasting, as it
+// does with paste alone, prints the signal, gives its conversation's id with inout report at its first
 // message, and can be started with "resume <id>". "ask me" in a message has it
 // ask a question, and "take your time" has it work until <tab id>.go is there.
-func actor(t *testing.T, dir, name string, says bool) {
+func actor(t *testing.T, dir, name string, paste, says bool) {
 	t.Helper()
 	bin := filepath.Join(dir, "bin")
 	must(t, os.MkdirAll(bin, 0o700))
@@ -68,15 +70,17 @@ turn() {
 	esac
 	say state=done
 }
-[ -z "$SAYS" ] || printf '\033[?2004h'
+[ -z "$PASTE" ] || printf '\033[?2004h'
 say state=idle
 echo READY
 [ -z "$first" ] || turn "$first"
 while :; do hear; turn "$msg"; done
 `
-	flag := "SAYS=\n"
+	flag := "SAYS= PASTE=\n"
 	if says {
-		flag = "SAYS=1\n"
+		flag = "SAYS=1 PASTE=1\n"
+	} else if paste {
+		flag = "SAYS= PASTE=1\n"
 	}
 	script = strings.Replace(script, "\n", "\n"+flag, 1)
 	must(t, os.WriteFile(filepath.Join(bin, name), []byte(script), 0o700))
@@ -189,7 +193,7 @@ func TestCodexFromStartToEnd(t *testing.T) {
 	for _, how := range []string{"from the window", "by start_session"} {
 		t.Run(how, func(t *testing.T) {
 			j, stop := newJourney(t)
-			actor(t, j.dir, "codex", true)
+			actor(t, j.dir, "codex", true, true)
 			writeRole(t, "digger", "", "Dig.")
 
 			if how == "by start_session" {
@@ -291,7 +295,9 @@ func TestCodexFromStartToEnd(t *testing.T) {
 			j.id = back.ID
 			carriesOn("it was reopened")
 
-			// Everything it was ever told, once each, over all of its tabs.
+			// Everything it was ever told, once each, over all of its tabs. A
+			// post given again would come now that it's finished.
+			time.Sleep(500 * time.Millisecond)
 			files, _ := filepath.Glob(filepath.Join(j.dir, "*.heard"))
 			var all string
 			for _, f := range files {
@@ -313,8 +319,13 @@ func TestCodexFromStartToEnd(t *testing.T) {
 // An agent described by a name and a command says nothing. It's never shown,
 // or taken, as idle or finished, and nothing is sent to it.
 func TestTheSmallestAgentFromStartToEnd(t *testing.T) {
+	t.Run("pasting on", func(t *testing.T) { smallestAgent(t, true) })
+	t.Run("pasting off", func(t *testing.T) { smallestAgent(t, false) })
+}
+
+func smallestAgent(t *testing.T, paste bool) {
 	j, stop := newJourney(t)
-	actor(t, j.dir, "goose", false)
+	actor(t, j.dir, "goose", paste, false)
 	writeAgent(t, "goose", `{"name": "Goose", "command": ["goose"]}`)
 	j.id = windowNewTab(t, j.win, j.ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "goose"})
 	inProject(j.ts, j.id, j.project, "", "1B2", "Dig")
@@ -340,6 +351,8 @@ func TestTheSmallestAgentFromStartToEnd(t *testing.T) {
 		if _, fail := j.call("project-close", nil); !strings.Contains(fail, "may be working") {
 			t.Errorf("%s closing the project: %q", when, fail)
 		}
+		// With pasting on the text is left for Ash, who clears it.
+		j.win.send(protocol.Message{Type: protocol.TypeKey, Tab: j.id, Key: &protocol.Key{Code: 'u', Mod: int(uv.ModCtrl)}})
 		j.srv.drafting(j.id, false)
 	}
 	unknown("before it's used")
