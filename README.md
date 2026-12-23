@@ -886,7 +886,7 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | `model` | That agent's model. `""` is the agent's own default | The one in your `settings.json`, unless the project has an agent of its own |
 | `notify` | Whether its sessions send desktop notifications | The one in your `settings.json` |
 | `sleepAfterHours` | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
-| `archiveAfterHours` | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | 24 hours |
+| `archiveAfterHours` | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
 
 What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and `e` on the page opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 
