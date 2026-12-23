@@ -4,7 +4,6 @@ package app
 // of rows to the clipboard or pinning it.
 
 import (
-	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -278,12 +277,16 @@ func (m *Model) finishTake(job *copyJob, text string) {
 		m.send(protocol.Message{Type: protocol.TypeCommand, Name: job.command, Tab: job.owner, Text: text, Source: job.source})
 		return
 	}
-	if m.writeClipboard(text) && job.use == takeDrag && job.owner != "" {
-		m.lastCopy = &copied{tab: job.owner, text: text}
-		if k := m.keymap.KeyFor(keys.Pins); k != "" {
-			m.notice += " · " + shortPrefixKey(k) + " to pin"
+	var pinnable func()
+	if job.use == takeDrag && job.owner != "" {
+		pinnable = func() {
+			m.lastCopy = &copied{tab: job.owner, text: text}
+			if k := m.keymap.KeyFor(keys.Pins); k != "" {
+				m.notice += " · " + shortPrefixKey(k) + " to pin"
+			}
 		}
 	}
+	m.writeClipboard(text, pinnable)
 }
 
 // shortPrefixKey writes a key as the strip does, the prefix part and all:
@@ -322,33 +325,26 @@ func regionText(r region, rows []protocol.PlainLine) string {
 	return strings.Join(lines, "\n")
 }
 
-// writeClipboard puts text on the clipboard and says so in the strip,
-// reporting whether it worked. A mouse copy offered for pinning is
-// forgotten.
-func (m *Model) writeClipboard(text string) bool {
+// writeClipboard has text put on the clipboard, and says so in the strip once
+// it is. A mouse copy offered for pinning is forgotten; then, when there is
+// one, runs once this has worked.
+func (m *Model) writeClipboard(text string, then func()) {
 	m.lastCopy = nil
-	if err := m.copyText(text); err != nil {
-		m.notice = "Couldn't copy: " + err.Error()
-		return false
-	}
-	n := strings.Count(text, "\n") + 1
-	if n == 1 {
-		m.notice = "Copied 1 line"
-	} else {
-		m.notice = "Copied " + strconv.Itoa(n) + " lines"
-	}
-	return true
-}
-
-// copyText sends text to the clipboard. With no clipboard tool installed it
-// goes through the terminal as OSC 52 instead, which the next Update returns.
-func (m *Model) copyText(text string) error {
-	err := m.clipboard(text)
-	if errors.Is(err, clipboard.ErrNoTool) {
-		m.osc52 = tea.SetClipboard(text)
-		return nil
-	}
-	return err
+	m.copyText(text, func(err error) {
+		if err != nil {
+			m.notice = "Couldn't copy: " + err.Error()
+			return
+		}
+		n := strings.Count(text, "\n") + 1
+		if n == 1 {
+			m.notice = "Copied 1 line"
+		} else {
+			m.notice = "Copied " + strconv.Itoa(n) + " lines"
+		}
+		if then != nil {
+			then()
+		}
+	})
 }
 
 // systemCopy writes text to the system clipboard: pbcopy on macOS, wl-copy,

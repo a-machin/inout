@@ -640,7 +640,7 @@ func (f *recordFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "d":
 		return true, f.decisions(m)
 	case "y":
-		m.writeClipboard(f.text(m))
+		m.writeClipboard(f.text(m), nil)
 		return true, nil
 	case "esc":
 		return false, nil
