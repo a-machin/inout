@@ -38,14 +38,15 @@ func TestAListSentDuringAMoveIsFromBeforeIt(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	srv.sendTabsTo([]*client{w})
+	during := c.inProjectNow("ab-616") // before the next list can take its place
 	srv.focus.mu.Unlock()
+	if during.Asked > 2 {
+		t.Errorf("a list from the project left has Asked %d, as if it were from after move 2", during.Asked)
+	}
 
 	c.next("the list saying the window has moved", func(m protocol.Message) bool {
 		if m.Type != protocol.TypeTabs {
 			return false
-		}
-		if m.Project == "ab-616" && m.Asked > 2 {
-			t.Errorf("a list from the project left has Asked %d, as if it were from after move 2", m.Asked)
 		}
 		if m.Project == "ab-700" && m.Asked != 3 {
 			t.Errorf("the list from after the move has Asked %d, want 3", m.Asked)

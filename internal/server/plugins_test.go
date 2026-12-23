@@ -2725,7 +2725,6 @@ func TestTabNotesMakesFile(t *testing.T) {
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
 }
 
-// tab/update's note attaches a note, taking it off any tab that had it.
 // A tab's repo can be known by a link to it, or by the folder itself (on a Mac
 // /tmp is a link): it's one repo, so only one of its tabs has a note.
 func TestANoteMovesBetweenTabsOfARepoWithTwoPaths(t *testing.T) {
@@ -2762,6 +2761,7 @@ func TestANoteMovesBetweenTabsOfARepoWithTwoPaths(t *testing.T) {
 	}
 }
 
+// tab/update's note attaches a note, taking it off any tab that had it.
 func TestTabUpdateNoteMovesIt(t *testing.T) {
 	dir := setup(t)
 	installFakeWith(t, "fake", []string{"tabs.write"}, []string{"startup"}, nil, sidePanel)
