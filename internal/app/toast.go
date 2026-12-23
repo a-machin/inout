@@ -570,6 +570,19 @@ func waitingFor(t protocol.TabInfo) string {
 	return cmp.Or(cleanWhole(t.NeedsYou), stopped, cleanWhole(t.Look), cleanWhole(called))
 }
 
+// underState is waitingFor under t's state line, w cells wide: that has why t
+// stopped already, when there is room for it.
+func underState(t protocol.TabInfo, w int) string {
+	has := "✗ " + stoppedText(t)
+	if t.Look != "" {
+		has = "✦ " + has
+	}
+	if t.State == "error" && ansi.StringWidth(has) < w { // how long ago comes after it, or "…"
+		t.State = ""
+	}
+	return waitingFor(t)
+}
+
 // pluginCall is the first plugin's call for A on t: its mark and its line.
 func pluginCall(t protocol.TabInfo) (mark, text string) {
 	for _, a := range t.Attention {
