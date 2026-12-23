@@ -97,3 +97,66 @@ func TestTabsDoNotKeepAskingASlowGit(t *testing.T) {
 		t.Errorf("four tabs asked %d times in three refreshes, want 1 to 3", n)
 	}
 }
+
+// A tab whose repo is known keeps it, and its colour, while git can't say. One
+// that has moved folder doesn't keep the last folder's.
+func TestTabKeepsItsRepoWhileGitCannotSay(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	repo, tree := repoIn(t, "shop"), resolved(t)
+	var well atomic.Bool
+	well.Store(true)
+	ts.rootOf = func(string) (string, bool) { return repo, well.Load() }
+	tab, err := ts.New("command", tree, "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	eventually(t, 5*time.Second, "its repo", func() bool { return ts.Get(id).Colour != "" })
+	colour := ts.Get(id).Colour
+
+	// As after a restart: nothing looked up yet, and git runs out of time.
+	well.Store(false)
+	ts.roots = newRepoRoots(ts.rootOf)
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	e.repoCwd, e.tab.Colour, e.tab.RepoGit = "", "", false
+	ts.mu.Unlock()
+	ts.resolveRepo(id, tree)
+	if got := ts.Get(id); got.Record.Repo != repo || got.Colour != colour || !got.RepoGit {
+		t.Errorf("repo %q, colour %q, git %v; want %q, %q as before", got.Record.Repo, got.Colour, got.RepoGit, repo, colour)
+	}
+	other := resolved(t)
+	ts.resolveRepo(id, other)
+	if got := ts.Get(id); got.Record.Repo != other || got.Colour != "" {
+		t.Errorf("in another folder: repo %q, colour %q; want the folder and none", got.Record.Repo, got.Colour)
+	}
+}
+
+// Someone waiting on an answer doesn't queue behind other folders' lookups.
+func TestALookupSomeoneWaitsForDoesNotQueue(t *testing.T) {
+	release := make(chan struct{})
+	r := newRepoRoots(func(dir string) (string, bool) {
+		if dir != "/well" {
+			<-release
+		}
+		return dir, true
+	})
+	var all sync.WaitGroup
+	for i := range repoLookups * 3 {
+		all.Go(func() { r.of(fmt.Sprint("/stuck", i)) })
+	}
+	eventually(t, 5*time.Second, "every slot to be taken", func() bool { return len(r.slots) == repoLookups })
+	got := make(chan string, 1)
+	go func() { root, _ := r.atOnce("/well"); got <- root }()
+	select {
+	case root := <-got:
+		if root != "/well" {
+			t.Errorf("got %q", root)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("it waited for the others")
+	}
+	close(release)
+	all.Wait()
+}

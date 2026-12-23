@@ -105,7 +105,7 @@ Why: upstream gives every emulator a 4 MB buffer for what an OSC, DCS, SOS,
 PM or APC sequence holds, and InOut's server has an emulator for each tab.
 Most of it is never touched, so it takes little real memory itself, but Go
 counts it as in use and lets the heap reach twice that before it collects.
-90 tabs with full histories peaked at 1,182 MB while working and 894 MB
+90 tabs with full histories peaked at 1,182 MB while working and about 890 MB
 without it. The buffer now starts at 1 KB and doubles as a string fills it.
 
 The limit is the same: a string is read whole up to 4 MB, and a longer one is

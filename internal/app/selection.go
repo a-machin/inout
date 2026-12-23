@@ -225,7 +225,7 @@ func (m *Model) sourceOf(id string) string {
 	return ""
 }
 
-// runningCommand is the whole command a tab runs, or "" when nothing runs
+// runningCommand is the command a tab runs, a long one cut, or "" when nothing runs
 // in it (an idle shell) or the server hasn't said.
 func runningCommand(tab protocol.TabInfo) string {
 	if !tab.Running {

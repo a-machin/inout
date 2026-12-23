@@ -143,7 +143,7 @@ func (ts *Tabs) repoOf(rec store.TabRecord) string {
 	if rec.Repo != "" {
 		return rec.Repo
 	}
-	if root, _ := ts.roots.of(rec.Cwd); root != "" {
+	if root, _ := ts.roots.atOnce(rec.Cwd); root != "" {
 		return root
 	}
 	return rec.Cwd

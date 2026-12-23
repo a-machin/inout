@@ -14,11 +14,11 @@ A list with no changes is still sent: a window may be waiting for one after aski
 
 ## Finding a tab's repo
 
-Git finds a tab's repo with a 2 s limit. One that ran out was asked again every 2 s, by every tab in the folder. Now tabs in one folder share one lookup, and a folder git couldn't answer for waits 4 s, then twice as long each time up to 2 minutes. At most four lookups run at once.
+Git finds a tab's repo with a 2 s limit. One that ran out was asked again every 2 s, by every tab in the folder. Now tabs in one folder share one lookup, and a folder git couldn't answer for waits 4 s, then twice as long each time up to 2 minutes. At most four lookups run at once. A tab keeps the repo it's known to be in while git can't say.
 
 ## Quiet tabs
 
-Every tab was refreshed (its program, folder, branch and session record) every 2 s. One whose screen hasn't changed for 10 s is now refreshed every 10 s. A hook that says a record changed still refreshes it at once.
+Every tab was refreshed (its program, folder, branch and session record) every 2 s. One whose screen hasn't changed for 10 s now has its holder asked for its program and folder every 10 s. Its branch and record are still read every 2 s, as they can change with nothing on its screen.
 
 ## Memory
 

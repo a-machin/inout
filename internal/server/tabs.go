@@ -40,19 +40,16 @@ const saveDelay = 250 * time.Millisecond
 // infoEvery is how often a tab's program name and folder are refreshed.
 const infoEvery = 2 * time.Second
 
-// A tab whose screen hasn't changed for quietAfter is refreshed at one tick in
-// quietTicks, as each refresh asks its holder and reads files. A branch changed
-// from another tab can then take 10 s to show.
+// A tab whose screen hasn't changed for quietAfter has its holder asked at one
+// tick in quietTicks. Its branch and record, which can change with nothing on
+// its screen, are still read from their files at every one.
 const (
 	quietAfter = 10 * time.Second
 	quietTicks = 5
 )
 
-// infoDue is whether a tab whose screen last changed quiet ago is refreshed at
-// its tick'th tick.
-func infoDue(tick int, quiet time.Duration) bool {
-	return quiet < quietAfter || tick%quietTicks == 0
-}
+// infoDue is whether a tab's holder is asked at its tick'th tick.
+func infoDue(tick int, quiet bool) bool { return !quiet || tick%quietTicks == 0 }
 
 // closeAllWait is how long CloseAll waits for the programs to exit.
 const closeAllWait = 3 * time.Second
@@ -148,6 +145,7 @@ type entry struct {
 	contextAt      time.Time       // when the transcript was last read for the context figure
 	readingContext bool            // a read of it is going
 	repoCwd        string          // the folder Record.Repo and the colour were worked out for
+	repoFor        string          // the folder Record.Repo is for, git's answer or not
 	repoBusy       bool            // a repo lookup for this tab is running
 	recordPath     string          // the session record file found for the tab's Claude, "" when none
 	recordMod      time.Time       // the record file's mod time when it was last read
@@ -185,12 +183,14 @@ type Tabs struct {
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
+	looks  atomic.Int64 // how many times watch asked a holder, for tests
 
 	events *eventQueue
 
 	// claudeGap and notesEnd are the variables of those names (notesEndWait)
 	// as this Tabs was made, so a test can change one for the next.
 	claudeGap, notesEnd time.Duration
+	quietAfter          time.Duration // the constant, but for tests
 	// rootOf finds a folder's repo root; repos.Root, which runs git,
 	// unless a test says otherwise. roots asks it, and keeps its answers.
 	rootOf      func(dir string) (root string, answered bool)
@@ -287,6 +287,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		retried:     map[string]bool{},
 		claudeGap:   claudeGap,
 		notesEnd:    notesEndWait,
+		quietAfter:  quietAfter,
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
 	ts.roots = newRepoRoots(func(dir string) (string, bool) { return ts.rootOf(dir) })
@@ -1419,6 +1420,11 @@ func (ts *Tabs) setDraft(id string, on bool) {
 func (ts *Tabs) watch(e *entry) {
 	defer close(e.done)
 	id, tm := e.tab.Record.ID, e.tab.Term
+	ts.mu.Lock()
+	if e.repoFor == "" && e.tab.Record.Repo != "" {
+		e.repoFor = e.tab.Record.Cwd // as they were saved
+	}
+	ts.mu.Unlock()
 	go ts.refreshRepo(id) // git can be slow; never on this goroutine
 	tick := time.NewTicker(infoEvery)
 	defer tick.Stop()
@@ -1446,8 +1452,11 @@ func (ts *Tabs) watch(e *entry) {
 			}
 			tm = next
 		case <-tick.C:
-			if ticks++; infoDue(ticks, time.Since(changed)) {
+			if ticks++; infoDue(ticks, time.Since(changed) >= ts.quietAfter) {
+				ts.looks.Add(1)
 				ts.refreshInfo(id, tm)
+			} else {
+				go ts.refreshFacts(id, false)
 			}
 		}
 	}
@@ -1683,7 +1692,8 @@ func (ts *Tabs) refreshRepo(id string) {
 
 // resolveRepo sets the tab's repo for cwd. Outside git a folder is not
 // a repo: the tab is named for the folder, takes no colour (the app draws
-// it muted) and nothing is saved in repos.json.
+// it muted) and nothing is saved in repos.json. While git can't say, a tab
+// keeps the repo it's known to be in.
 func (ts *Tabs) resolveRepo(id, cwd string) {
 	root, answered := ts.roots.of(cwd)
 	ts.mu.Lock()
@@ -1696,12 +1706,17 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 		return
 	}
 	repo, colour, picked := cwd, "", false
+	ts.coloursOnce.Do(func() { ts.colours = repos.Load(paths.ReposFile()) })
+	// A folder with a colour is a repo's root.
+	if known := e.tab.Record.Repo; !answered && e.repoFor == cwd && slices.Contains(ts.colours.Roots(), known) {
+		root = known
+	}
 	if root != "" {
-		ts.coloursOnce.Do(func() { ts.colours = repos.Load(paths.ReposFile()) })
 		repo = root
 		colour, picked = ts.colours.For(root)
 	}
 	notGit := answered && root == ""
+	e.repoFor = cwd
 	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour || e.tab.RepoGit != (root != "") || e.tab.NotGit != notGit
 	e.tab.Record.Repo, e.tab.Colour, e.tab.RepoGit, e.tab.NotGit = repo, colour, root != "", notGit
 	if answered {

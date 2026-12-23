@@ -40,8 +40,8 @@ func newRepoRoots(find func(string) (string, bool)) *repoRoots {
 }
 
 // of is dir's repo root, "" outside git. answered is false when git couldn't
-// say, or couldn't last time and isn't due to be asked again. It can take as
-// long as git does.
+// say, or couldn't last time and isn't due to be asked again. With git slow it
+// can wait for other folders' lookups as well as its own.
 func (r *repoRoots) of(dir string) (root string, answered bool) {
 	r.mu.Lock()
 	f := r.by[dir]
@@ -78,4 +78,16 @@ func (r *repoRoots) of(dir string) (root string, answered bool) {
 	close(f.looking)
 	f.looking = nil
 	return f.root, answered
+}
+
+// atOnce is of for a caller something waits on: when dir isn't known it asks
+// git itself, so it takes no longer than git does.
+func (r *repoRoots) atOnce(dir string) (root string, answered bool) {
+	r.mu.Lock()
+	if f := r.by[dir]; f != nil && (f.answered || r.now().Before(f.next)) {
+		defer r.mu.Unlock()
+		return f.root, f.answered
+	}
+	r.mu.Unlock()
+	return r.find(dir)
 }
