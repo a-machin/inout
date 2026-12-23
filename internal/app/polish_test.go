@@ -49,7 +49,7 @@ func TestLightThemeCoversEveryColour(t *testing.T) {
 		f := v.Field(i)
 		name := v.Type().Field(i).Name
 		switch name {
-		case "Edge":
+		case "Edge", "Paint":
 		case "Symbols":
 			for j := range f.Len() {
 				if f.Index(j).IsNil() {
@@ -70,7 +70,7 @@ func TestThemeAndLayoutSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := settings.Load(path)
-	if err != nil || s.Theme != "dark" || s.Layout != "full" {
+	if err != nil || s.Theme.Name != "sepia" || s.Layout != "full" {
 		t.Fatalf("unknown values: %v %q %q", err, s.Theme, s.Layout)
 	}
 	h := sessionWindow(t, "a", sessionTabs())
@@ -81,7 +81,7 @@ func TestThemeAndLayoutSettings(t *testing.T) {
 		h.press("enter")
 	}
 	s, err = settings.Load(path)
-	if err != nil || s.Theme != "light" || s.Layout != "compact" || s.Motion != "on" || s.Scrollback != 2000 {
+	if err != nil || s.Theme.Name != "light" || s.Layout != "compact" || s.Motion != "on" || s.Scrollback != 2000 {
 		t.Fatalf("written: %v %+v", err, s)
 	}
 	if h.m.theme.Background != theme.Light().Background {

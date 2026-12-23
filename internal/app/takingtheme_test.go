@@ -1,0 +1,213 @@
+package app
+
+import (
+	"fmt"
+	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+func loaded(t *testing.T, id string) theme.Theme {
+	t.Helper()
+	r, err := theme.Load("", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r.Theme
+}
+
+// ink is how c is written in what's drawn, as the colour of words.
+func ink(c color.Color) string {
+	r, g, b, _ := c.RGBA()
+	return fmt.Sprintf("38;2;%d;%d;%d", r>>8, g>>8, b>>8)
+}
+
+// themeHarness is settingsHarness with the settings taken from the file.
+func themeHarness(t *testing.T, text string) (*harness, string) {
+	t.Helper()
+	h, path := settingsHarness(t, text)
+	if err := h.m.reloadSettings(false); err != nil {
+		t.Fatal(err)
+	}
+	return h, path
+}
+
+func writeTheme(t *testing.T, settingsFile, id, text string) {
+	t.Helper()
+	dir := filepath.Join(filepath.Dir(settingsFile), "themes")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".json"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Name a theme in settings.json, reload, and the window is that theme.
+func TestReloadTakesTheThemeNamed(t *testing.T) {
+	h, path := settingsHarness(t, `{}`)
+	if h.m.theme != theme.Default() || h.m.View().BackgroundColor != nil {
+		t.Fatal("with nothing set it isn't dark over the terminal's background")
+	}
+	writeSettings(t, path, `{"theme":"nord"}`)
+	if err := h.m.reloadSettings(true); err != nil {
+		t.Fatal(err)
+	}
+	nord := loaded(t, "nord")
+	v := h.m.View()
+	if h.m.theme != nord || v.BackgroundColor != nord.Background || v.ForegroundColor != nord.Text || h.m.notice != "" {
+		t.Errorf("background %v, notice %q", v.BackgroundColor, h.m.notice)
+	}
+	if !strings.Contains(v.Content, ink(nord.Focus)) || strings.Contains(v.Content, ink(theme.Default().Focus)) {
+		t.Error("what's drawn isn't in Nord's colours")
+	}
+
+	writeTheme(t, path, "mine", `{"extends":"nord","colours":{"accent":"#ffcc00"}}`)
+	writeSettings(t, path, `{"theme":{"dark":"mine"}}`)
+	if err := h.m.reloadSettings(true); err != nil {
+		t.Fatal(err)
+	}
+	if theme.Keys(h.m.theme)["accent"] != "#ffcc00" {
+		t.Errorf("a pair's dark side: %v", theme.Keys(h.m.theme))
+	}
+}
+
+func TestAWrongThemeKeepsTheOneThatShows(t *testing.T) {
+	h, path := themeHarness(t, `{"theme":"nord"}`)
+	nord := loaded(t, "nord")
+	writeTheme(t, path, "mine", "{\"extends\":\"nord\",\n\"colours\":{\"accent\":\"blue\"}}")
+	for name, want := range map[string]string{
+		"nrod": `Theme: there is no theme called "nrod". Showing Nord`,
+		"mine": `Theme: mine.json line 2: "blue" isn't a colour: write it as "#rrggbb". Showing Nord`,
+	} {
+		writeSettings(t, path, `{"theme":"`+name+`","vim":false}`)
+		if err := h.m.reloadSettings(true); err != nil {
+			t.Fatal(err)
+		}
+		if h.m.theme != nord || h.m.notice != want || h.m.set.Vim {
+			t.Errorf("%s: %q, vim %v", name, h.m.notice, h.m.set.Vim)
+		}
+	}
+	// The settings page says so beside the setting.
+	h.m.openSettings()
+	for i, r := range h.m.settingsRows() {
+		if r.key == "theme" {
+			h.m.settingsPage.sel = i
+		}
+	}
+	if box, _, _ := h.m.settingsBox(); !strings.Contains(ansi.Strip(box), "Showing Nord") {
+		t.Errorf("the page doesn't say:\n%s", ansi.Strip(box))
+	}
+	h.m.closeSettings()
+	writeSettings(t, path, `{"theme":"dark"}`)
+	if err := h.m.reloadSettings(true); err != nil || h.m.notice != "" || h.m.theme != theme.Default() {
+		t.Errorf("put right: %v %q", err, h.m.notice)
+	}
+}
+
+// At the start there's nothing to keep: the shipped one of the name, or dark.
+func TestAWrongThemeAtTheStart(t *testing.T) {
+	for _, c := range []struct{ name, shows string }{{"nord", "nord"}, {"gone", "dark"}} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		writeTheme(t, path, "nord", `{`)
+		set := testSettings(t)
+		set.Theme = settings.NamedTheme(c.name)
+		h := startWith(t, Options{Settings: set, SettingsFile: path}, 120, 30, threeTabs)
+		if h.m.theme != loaded(t, c.shows) || !strings.HasPrefix(h.m.notice, "Theme: ") {
+			t.Errorf("%s: %q", c.name, h.m.notice)
+		}
+	}
+}
+
+func TestToggleLightAndDarkGoesBackToTheThemeYouHad(t *testing.T) {
+	h, path := themeHarness(t, `{"theme":"nord"}`)
+	for _, want := range []string{"light", "nord", "light"} {
+		h.m.toggleTheme()
+		if s, _ := settings.Load(path); s.Theme.Name != want || h.m.look.id != want {
+			t.Fatalf("%+v, showing %s, want %s", s.Theme, h.m.look.id, want)
+		}
+	}
+	writeSettings(t, path, `{"theme":{"light":"solarized-light","dark":"dracula"}}`)
+	if err := h.m.reloadSettings(true); err != nil {
+		t.Fatal(err)
+	}
+	h.m.toggleTheme()
+	if h.m.look.id != "solarized-light" {
+		t.Errorf("a pair toggled to %s", h.m.look.id)
+	}
+}
+
+func TestSettingsPageStepsThroughEveryTheme(t *testing.T) {
+	h, path := themeHarness(t, `{"theme":{"dark":"nord"}}`)
+	writeTheme(t, path, "zz-mine", `{"extends":"nord","name":"Mine"}`)
+	writeTheme(t, path, "zz-bad", `{`)
+	h.m.openSettings()
+	for i, r := range h.m.settingsRows() {
+		if r.key == "theme" {
+			h.m.settingsPage.sel = i
+		}
+	}
+	if box, _, _ := h.m.settingsBox(); !strings.Contains(ansi.Strip(box), "nord (light in light)") {
+		t.Errorf("a pair:\n%s", ansi.Strip(box))
+	}
+	var been []string
+	for range len(theme.Files(filepath.Dir(path)).List()) {
+		h.m.settingsSide(true, 1)
+		been = append(been, h.m.look.id)
+	}
+	all := strings.Join(been, " ")
+	if !strings.Contains(all, "dark ") || !strings.Contains(all, "nord ") || !strings.HasSuffix(all, "zz-mine zz-mine") || strings.Contains(all, "zz-bad") {
+		t.Errorf("went through %s", all)
+	}
+}
+
+// What's kept already drawn is drawn again in the new colours.
+func TestNothingKeepsTheOldColours(t *testing.T) {
+	h := sideHarness(t)
+	h.sideOpens("Plan", "# Heading\n\nSome `code` here", 1)
+	h.m.View()
+	old := ink(h.m.theme.Text)
+	nord := loaded(t, "nord")
+	h.m.takeTheme(settings.NamedTheme("nord"))
+	h.m.set.Theme = settings.NamedTheme("nord")
+	got := h.m.View().Content
+	if !strings.Contains(got, "Heading") || strings.Contains(got, old) || !strings.Contains(got, ink(nord.Text)) {
+		t.Error("the side view, or something else, is in the old colours")
+	}
+
+	h2, _ := settingsHarness(t, `{}`)
+	h2.press("ctrl+b", "?")
+	if h2.m.help == nil {
+		t.Fatal("no help")
+	}
+	h2.m.helpLines()
+	h2.m.takeTheme(settings.NamedTheme("nord"))
+	if lines := strings.Join(h2.m.helpLines().lines, "\n"); strings.Contains(lines, ink(theme.Default().Text)) || !strings.Contains(lines, ink(nord.Text)) {
+		t.Error("help is in the old colours")
+	}
+}
+
+// Drawing in a theme that was worked out makes no more than in dark: nothing
+// about the theme is done while drawing.
+func TestThemesCostNothingToDraw(t *testing.T) {
+	count := func(id string) float64 {
+		m := busyWindow(t, 50)
+		m.takeTheme(settings.NamedTheme(id))
+		m.View()
+		return testing.AllocsPerRun(20, func() { m.View() })
+	}
+	dark, light, nord := count("dark"), count("light"), count("nord")
+	t.Logf("a drawing makes %v allocations in dark, %v in light, %v in nord", dark, light, nord)
+	// Nord's colours and light's painted background are other strings, so the
+	// counts differ a little.
+	if nord > max(dark, light)*1.02 {
+		t.Errorf("Nord makes %v, dark %v, light %v", nord, dark, light)
+	}
+}

@@ -105,6 +105,7 @@ type Model struct {
 	pluginKeys []keys.PluginKey
 	nav        *keys.Nav
 	theme      theme.Theme
+	look       look
 	home       string
 
 	w, h int

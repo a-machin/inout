@@ -94,8 +94,8 @@ var inoutRows = []settingRow{
 		about: "How long after the prefix the list of keys shows, 0 to 2000 ms." + appliesNow},
 	{key: "motion", label: "Motion", kind: rowChoice, choices: words("auto", "on", "off"),
 		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
-	{key: "theme", label: "Theme", kind: rowChoice, choices: words("dark", "light"),
-		about: "The window's colours." + appliesNow + " Plugins, the forum, board and notes take them the next time they start."},
+	{key: "theme", label: "Theme", kind: rowChoice, // its choices are read as the page opens
+		about: "The window's colours. Your own go in the themes folder beside settings.json." + appliesNow + " Plugins, the forum, board and notes take them the next time they start."},
 	{key: "frames", label: "Frames", kind: rowChoice, choices: words("focused", "all"),
 		about: "A frame round only the place your keys go to, with space between the rest, or round every block." + appliesNow},
 	{key: "layout", label: "Layout", kind: rowChoice, choices: words("full", "compact"),
@@ -125,11 +125,15 @@ var inoutRows = []settingRow{
 // settingsRows is every row the page shows, in order: InOut's own, with
 // the plugins' after Edit program and Harness fresh after, before Keys.
 func (m *Model) settingsRows() []settingRow {
-	if len(m.plugins.Settings) == 0 {
-		return inoutRows
-	}
 	at := slices.IndexFunc(inoutRows, func(r settingRow) bool { return r.key == "keys" })
 	rows := slices.Clone(inoutRows[:at])
+	if p := m.settingsPage; p != nil {
+		i := slices.IndexFunc(rows, func(r settingRow) bool { return r.key == "theme" })
+		rows[i].choices = p.themes
+		if m.look.wrong != "" {
+			rows[i].about = m.look.wrong
+		}
+	}
 	for _, ps := range m.plugins.Settings {
 		rows = append(rows, pluginRow(ps))
 	}
@@ -298,7 +302,8 @@ func settingValue(s settings.Settings, key string) any {
 type settingsPage struct {
 	dropList
 	set     settings.Settings
-	broken  error  // why settings.json won't read, or nil
+	broken  error // why settings.json won't read, or nil
+	themes  []choice
 	input   *Input // the text box on the selected row
 	capture bool   // the next key is the new prefix
 }
@@ -322,10 +327,12 @@ func (m *Model) openSettings() {
 func (m *Model) settingsRead() {
 	p := m.settingsPage
 	if m.settingsFile == "" {
+		p.themes = m.themeChoices(p.set.Theme)
 		return
 	}
 	s, err := settings.Load(m.settingsFile)
 	p.set, p.broken = s, err
+	p.themes = m.themeChoices(s.Theme)
 }
 
 // closeSettings takes the page down.
@@ -533,6 +540,7 @@ func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 		return nil
 	}
 	p.set = m.set
+	p.themes = m.themeChoices(p.set.Theme)
 	return m.motionRead()
 }
 

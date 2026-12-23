@@ -96,8 +96,9 @@ type Settings struct {
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
 	Motion string `json:"motion"`
-	// Theme is the window's colours: "dark" or "light".
-	Theme string `json:"theme"`
+	// Theme is the window's colours: a theme's name, or one for light and one
+	// for dark.
+	Theme ThemeChoice `json:"theme"`
 	// Layout is how column 1 shows: "full", or "compact" for its narrow strip.
 	Layout string `json:"layout"`
 	// Frames is what has a frame round it: "focused" for only the place the
@@ -148,8 +149,6 @@ var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
 
 var tabIcons = map[string]bool{"emoji": true, "symbols": true, "off": true}
 
-var themes = map[string]bool{"dark": true, "light": true}
-
 var layouts = map[string]bool{"full": true, "compact": true}
 
 var motions = map[string]bool{"auto": true, "on": true, "off": true}
@@ -174,7 +173,7 @@ func defaults() Settings {
 		TabIcons:    "emoji",
 		Notify:      true,
 		Motion:      "auto",
-		Theme:       "dark",
+		Theme:       NamedTheme("dark"),
 		Layout:      "full",
 		Frames:      "focused",
 		Harness:     Harness{FreshAfterMinutes: 30},
@@ -241,9 +240,6 @@ func Load(path string) (Settings, error) {
 	}
 	if !motions[s.Motion] {
 		s.Motion = def.Motion
-	}
-	if !themes[s.Theme] {
-		s.Theme = def.Theme
 	}
 	if s.Frames != "focused" && s.Frames != "all" {
 		s.Frames = def.Frames

@@ -8,6 +8,9 @@ import (
 // ReadableRatio is the least contrast text needs with what's behind it.
 const ReadableRatio = 4.5
 
+// middling is the brightness above which black reads better than white.
+const middling = 0.18
+
 // Contrast is how far a and b are apart in brightness, from 1 to 21, as the
 // web's guidelines measure it.
 func Contrast(a, b color.Color) float64 {
@@ -32,7 +35,7 @@ func brightness(c color.Color) float64 {
 // still looks like c.
 func Readable(c, on color.Color) color.Color {
 	step := 4
-	if brightness(on) > 0.18 { // black reads better on it than white
+	if brightness(on) > middling {
 		step = -4
 	}
 	r, g, b, _ := c.RGBA()
