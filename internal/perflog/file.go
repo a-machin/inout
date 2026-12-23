@@ -1,0 +1,274 @@
+package perflog
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/machine"
+)
+
+// The kinds of line.
+const (
+	KindSlow   = "slow"   // one slow moment
+	KindMinute = "minute" // all the figures of a minute that had one
+	KindHour   = "hour"   // those of the hour's other minutes, added up
+)
+
+// Entry is a line of the log. Times are in milliseconds.
+type Entry struct {
+	At   time.Time `json:"at"` // when it ended
+	From string    `json:"from"`
+	PID  int       `json:"pid"`
+	Kind string    `json:"kind"`
+
+	// slow
+	What string  `json:"what,omitempty"`
+	Name string  `json:"name,omitempty"` // which, of its sort: InOut's own name for it
+	Ms   float64 `json:"ms,omitempty"`
+	// CPU is what this process used of the processor meanwhile, all of its
+	// threads together, and PageIns what it had to read back from the disk.
+	// Measured says they were asked for.
+	CPU      float64 `json:"cpu,omitempty"`
+	PageIns  int64   `json:"pageIns,omitempty"`
+	Measured bool    `json:"measured,omitempty"`
+	// The parts of what Ash felt: handling it, waiting for the server or the
+	// program to answer, waiting to draw, drawing, and the terminal taking it.
+	Handle float64 `json:"handle,omitempty"`
+	Answer float64 `json:"answer,omitempty"`
+	Hold   float64 `json:"hold,omitempty"`
+	Draw   float64 `json:"draw,omitempty"`
+	Write  float64 `json:"write,omitempty"`
+	// Unanswered is that Ash did something else before it was on screen.
+	Unanswered bool `json:"unanswered,omitempty"`
+
+	// slow and minute
+	Mac *Mac `json:"mac,omitempty"`
+
+	// minute and hour
+	Secs     float64          `json:"secs,omitempty"`
+	Swapping bool             `json:"swapping,omitempty"`
+	Times    map[string]Times `json:"times,omitempty"`
+	Sent     map[string]Count `json:"sent,omitempty"`
+}
+
+// began is when it started.
+func (e Entry) began() time.Time {
+	return e.At.Add(-time.Duration(e.Ms * float64(time.Millisecond)))
+}
+
+// Mac is the computer at the time. Sizes are in MB, In and Out a second.
+type Mac struct {
+	Load     float64 `json:"load"`
+	Cores    int     `json:"cores"`
+	Free     int     `json:"free"` // percent
+	Pressure string  `json:"pressure"`
+	SwapUsed float64 `json:"swapUsed"`
+	In       float64 `json:"swapIn"`
+	Out      float64 `json:"swapOut"`
+}
+
+func macOf(r, before machine.Reading) *Mac {
+	in, out := r.Swapping(before)
+	return &Mac{Load: round(r.Load), Cores: r.Cores, Free: r.Free, Pressure: r.Pressure, SwapUsed: round(float64(r.SwapUsed) / 1e6), In: round(in / 1e6), Out: round(out / 1e6)}
+}
+
+// Count is how many messages of a type went, and their size together.
+type Count struct {
+	N     int   `json:"n"`
+	Bytes int64 `json:"bytes"`
+}
+
+// ranges are the ends of the ranges times are counted in; the last has none.
+var ranges = [...]float64{1, 2, 4, 8, 16, 25, 33, 50, 75, 100, 150, 200, 300, 500, 1000, 2000, 5000}
+
+// Times is how long one sort of thing took: how many, all together, the
+// longest, and how many in each range, so that two can be added.
+type Times struct {
+	N   int                  `json:"n"`
+	Sum float64              `json:"sum"`
+	Max float64              `json:"max"`
+	In  [len(ranges) + 1]int `json:"in"`
+}
+
+func (t *Times) add(d time.Duration) {
+	v := float64(d) / float64(time.Millisecond)
+	i := 0
+	for i < len(ranges) && v > ranges[i] {
+		i++
+	}
+	t.N++
+	t.Sum += v
+	t.Max = max(t.Max, v)
+	t.In[i]++
+}
+
+// Add adds what o counted.
+func (t *Times) Add(o Times) {
+	t.N += o.N
+	t.Sum += o.Sum
+	t.Max = max(t.Max, o.Max)
+	for i := range t.In {
+		t.In[i] += o.In[i]
+	}
+}
+
+// Under is the end of the range that share of them were done by, or the
+// longest if that is less.
+func (t Times) Under(share float64) float64 {
+	left := int(math.Ceil(share * float64(t.N)))
+	for i, n := range t.In {
+		if left -= n; left <= 0 && t.N > 0 && i < len(ranges) {
+			return ranges[i]
+		}
+	}
+	return t.Max
+}
+
+// Half is what half of them took at most.
+func (t Times) Half() float64 { return t.Under(0.5) }
+
+// MarshalJSON rounds, and leaves out the ranges after the last with any.
+func (t Times) MarshalJSON() ([]byte, error) {
+	in := t.In[:]
+	for len(in) > 0 && in[len(in)-1] == 0 {
+		in = in[:len(in)-1]
+	}
+	return json.Marshal(struct {
+		N   int     `json:"n"`
+		Sum float64 `json:"sum"`
+		Max float64 `json:"max"`
+		In  []int   `json:"in"`
+	}{t.N, round(t.Sum), round(t.Max), in})
+}
+
+func ms(d time.Duration) float64 { return round(float64(d) / float64(time.Millisecond)) }
+
+func round(f float64) float64 { return math.Round(f*10) / 10 }
+
+// caller is who called what called this: a function of InOut's, without the
+// folder of its package.
+func caller() string {
+	pc, _, _, ok := runtime.Caller(2)
+	if !ok {
+		return ""
+	}
+	name := runtime.FuncForPC(pc).Name()
+	return name[strings.LastIndexByte(name, '/')+1:]
+}
+
+// Files are named after the hour they're for, in UTC so that none comes
+// twice, and go after keepFor, or once there are over keepBytes of them.
+const (
+	fileName  = "2006-01-02T15.jsonl"
+	keepFor   = 7 * 24 * time.Hour
+	keepBytes = 8 << 20
+)
+
+func fileFor(at time.Time) string { return at.UTC().Format(fileName) }
+
+// write adds list to the hour's file in one go, so that lines from two
+// processes never mix.
+func (l *Log) write(at time.Time, list []Entry) {
+	if len(list) == 0 {
+		return
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	for _, e := range list {
+		e.At, e.From, e.PID = e.At.UTC().Truncate(time.Millisecond), l.o.Who, os.Getpid()
+		if err := enc.Encode(e); err != nil {
+			log.Printf("perflog: %v", err)
+			return
+		}
+	}
+	name := fileFor(at)
+	err := os.MkdirAll(l.o.Dir, 0o700)
+	if err == nil && name != l.file {
+		clean(l.o.Dir, at)
+		l.file = name
+	}
+	if err == nil {
+		var f *os.File
+		if f, err = os.OpenFile(filepath.Join(l.o.Dir, name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			_, err = f.Write(b.Bytes())
+			err = errors.Join(err, f.Close())
+		}
+	}
+	if err != nil && !l.failed {
+		log.Printf("perflog: %v", err) // once: a full disk would have it say so all day
+		l.failed = true
+	}
+}
+
+// files are the log's in dir, oldest first, by the hour each is for.
+func files(dir string) (names []string, hours []time.Time, err error) {
+	all, err := os.ReadDir(dir) // in order of name, so of time
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	for _, f := range all {
+		if hour, err := time.Parse(fileName, f.Name()); err == nil {
+			names, hours = append(names, f.Name()), append(hours, hour)
+		}
+	}
+	return names, hours, err
+}
+
+// clean removes the files that are too old, and the oldest of too many.
+func clean(dir string, now time.Time) {
+	names, hours, _ := files(dir)
+	size := int64(0)
+	for i, name := range slices.Backward(names) {
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil {
+			size += info.Size()
+		}
+		if now.Sub(hours[i]) > keepFor || size > keepBytes {
+			os.Remove(path)
+		}
+	}
+}
+
+// Load is every line in dir that ended between from and to, in order. One
+// it can't read is passed over: the last may be half written.
+func Load(dir string, from, to time.Time) ([]Entry, error) {
+	names, hours, err := files(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Entry
+	for i, name := range names {
+		if hours[i].After(to) || hours[i].Add(time.Hour).Before(from) {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // it has just been cleared away
+		}
+		if err != nil {
+			return nil, err
+		}
+		lines := bufio.NewScanner(f)
+		lines.Buffer(nil, 1<<20)
+		for lines.Scan() {
+			var e Entry
+			if json.Unmarshal(lines.Bytes(), &e) == nil && !e.At.Before(from) && !e.At.After(to) {
+				out = append(out, e)
+			}
+		}
+		f.Close()
+	}
+	slices.SortStableFunc(out, func(a, b Entry) int { return a.At.Compare(b.At) })
+	return out, nil
+}

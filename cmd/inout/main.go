@@ -26,6 +26,7 @@ import (
 	"github.com/AaronMachin/inout/internal/holder"
 	"github.com/AaronMachin/inout/internal/mcp"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/server"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -156,7 +157,9 @@ func runApp() error {
 		needsYou = c.NeedsYou()
 	}
 	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState(), SettingsFile: paths.Settings()})
-	_, err = tea.NewProgram(app.NewPaced(m), tea.WithFilter(app.Filter)).Run()
+	defer perflog.Start(paths.Perf(), perflog.Window)()
+	window := app.NewPaced(m)
+	_, err = tea.NewProgram(window, tea.WithFilter(app.Filter), tea.WithOutput(window.Terminal(os.Stdout))).Run()
 	m.Left()
 	return err
 }
@@ -185,6 +188,7 @@ func serve() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer perflog.Start(paths.Perf(), perflog.Server)()
 	return server.Run(ctx, paths.Socket(), s, version.Version)
 }
 
