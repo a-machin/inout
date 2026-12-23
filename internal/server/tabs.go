@@ -178,10 +178,9 @@ type Tabs struct {
 	// as this Tabs was made, so a test can change one for the next.
 	claudeGap, notesEnd time.Duration
 	// rootOf finds a folder's repo root; repos.Root, which runs git,
-	// unless a test says otherwise. Its answers are kept per folder.
+	// unless a test says otherwise. roots asks it, and keeps its answers.
 	rootOf      func(dir string) (root string, answered bool)
-	projMu      sync.Mutex
-	roots       map[string]string
+	roots       *repoRoots
 	coloursOnce sync.Once
 	colours     *repos.Colours
 	// saveColours writes repos.json; colours.Save unless a test says
@@ -265,7 +264,6 @@ func NewTabs(s settings.Settings) *Tabs {
 		floatLocks:  map[string]*floatLock{},
 		events:      newEventQueue(),
 		rootOf:      repos.Root,
-		roots:       map[string]string{},
 		finished:    make(chan struct{}),
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
@@ -277,6 +275,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		notesEnd:    notesEndWait,
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
+	ts.roots = newRepoRoots(func(dir string) (string, bool) { return ts.rootOf(dir) })
 	ts.setSettings(s)
 	return ts
 }
@@ -1668,7 +1667,7 @@ func (ts *Tabs) refreshRepo(id string) {
 // a repo: the tab is named for the folder, takes no colour (the app draws
 // it muted) and nothing is saved in repos.json.
 func (ts *Tabs) resolveRepo(id, cwd string) {
-	root, answered := ts.repoRoot(cwd)
+	root, answered := ts.roots.of(cwd)
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	// A lookup that finishes after the tab went, or the server began
@@ -1688,7 +1687,7 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour || e.tab.RepoGit != (root != "") || e.tab.NotGit != notGit
 	e.tab.Record.Repo, e.tab.Colour, e.tab.RepoGit, e.tab.NotGit = repo, colour, root != "", notGit
 	if answered {
-		e.repoCwd = cwd // otherwise it is asked again at the next refresh
+		e.repoCwd = cwd // otherwise it is asked again once roots will
 	}
 	ts.mu.Unlock()
 	if picked {
@@ -1714,24 +1713,6 @@ func (ts *Tabs) saveRepoColours() {
 	if err := ts.saveColours(); err != nil {
 		log.Printf("server: %v", err)
 	}
-}
-
-// repoRoot is the repo root of dir. Real answers are kept per folder,
-// so git runs once for each; a lookup git couldn't answer is not kept.
-func (ts *Tabs) repoRoot(dir string) (string, bool) {
-	ts.projMu.Lock()
-	root, ok := ts.roots[dir]
-	ts.projMu.Unlock()
-	if ok {
-		return root, true
-	}
-	root, answered := ts.rootOf(dir)
-	if answered {
-		ts.projMu.Lock()
-		ts.roots[dir] = root
-		ts.projMu.Unlock()
-	}
-	return root, answered
 }
 
 // exited drops a tab whose program has exited, as how says, with its exit

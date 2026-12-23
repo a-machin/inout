@@ -1,0 +1,81 @@
+package server
+
+import (
+	"sync"
+	"time"
+)
+
+const (
+	// repoWaitFirst is how long a folder git couldn't answer for is left before
+	// it's asked again. Each time after is twice as long, up to repoWaitMost.
+	repoWaitFirst, repoWaitMost = 4 * time.Second, 2 * time.Minute
+	// repoLookups is how many lookups run at once. After a restart every tab
+	// wants one, and enough at once make each other run out of time.
+	repoLookups = 4
+)
+
+// repoRoots finds the repo root of folders, asking git once for each. Every
+// tab asks at each refresh, so what git couldn't answer is kept for a while
+// too, and tabs in one folder share a lookup.
+type repoRoots struct {
+	find  func(dir string) (root string, answered bool) // repos.Root, which runs git
+	now   func() time.Time
+	slots chan struct{} // one held by each lookup running
+
+	mu sync.Mutex
+	by map[string]*repoRoot
+}
+
+// repoRoot is what is known of one folder.
+type repoRoot struct {
+	root     string
+	answered bool          // for good: git isn't asked again
+	wait     time.Duration // how long it was last left, 0 before git has failed
+	next     time.Time     // when git may be asked again
+	looking  chan struct{} // closed when the lookup running ends, nil for none
+}
+
+func newRepoRoots(find func(string) (string, bool)) *repoRoots {
+	return &repoRoots{find: find, now: time.Now, slots: make(chan struct{}, repoLookups), by: map[string]*repoRoot{}}
+}
+
+// of is dir's repo root, "" outside git. answered is false when git couldn't
+// say, or couldn't last time and isn't due to be asked again. It can take as
+// long as git does.
+func (r *repoRoots) of(dir string) (root string, answered bool) {
+	r.mu.Lock()
+	f := r.by[dir]
+	if f == nil {
+		f = &repoRoot{}
+		r.by[dir] = f
+	}
+	if looking := f.looking; looking != nil {
+		r.mu.Unlock()
+		<-looking
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return f.root, f.answered
+	}
+	if f.answered || r.now().Before(f.next) {
+		defer r.mu.Unlock()
+		return f.root, f.answered
+	}
+	f.looking = make(chan struct{})
+	r.mu.Unlock()
+
+	r.slots <- struct{}{}
+	root, answered = r.find(dir)
+	<-r.slots
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if f.answered = answered; answered {
+		f.root = root
+	} else {
+		f.wait = min(max(2*f.wait, repoWaitFirst), repoWaitMost)
+		f.next = r.now().Add(f.wait)
+	}
+	close(f.looking)
+	f.looking = nil
+	return f.root, answered
+}
