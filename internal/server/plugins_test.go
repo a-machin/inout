@@ -984,7 +984,7 @@ func TestDecorateFlood(t *testing.T) {
 		t.Fatal(err)
 	}
 	dec := protocol.NewDecoder(ours)
-	for _, want := range []string{protocol.TypeWelcome, protocol.TypeTabs} {
+	for _, want := range []string{protocol.TypeWelcome, protocol.TypeSplits, protocol.TypeTabs} {
 		if m, err := dec.Next(); err != nil || m.Type != want {
 			t.Fatalf("got %+v %v, want %s", m, err, want)
 		}
@@ -1439,10 +1439,10 @@ func TestPluginsMessage(t *testing.T) {
 	c := pipeClient(t, srv)
 	c.send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
 	var first []protocol.Message
-	for range 3 {
+	for range 4 {
 		first = append(first, c.next("a message", func(protocol.Message) bool { return true }))
 	}
-	if first[0].Type != protocol.TypeWelcome || first[1].Type != protocol.TypeTabs || !isPlugins(first[2]) {
+	if first[0].Type != protocol.TypeWelcome || first[1].Type != protocol.TypeSplits || first[2].Type != protocol.TypeTabs || !isPlugins(first[3]) {
 		t.Fatalf("first messages %+v", first)
 	}
 	want := &protocol.PluginsInfo{
@@ -1453,8 +1453,8 @@ func TestPluginsMessage(t *testing.T) {
 		Keys:   []protocol.PluginKey{{Key: "ctrl+shift+y", Command: "fake.reset", When: []string{"float", "tab.claude"}}},
 		Panels: []protocol.PluginPanel{{ID: "fake", Title: "Fake", Width: "48", Plugin: "fake", PluginName: "Fake"}},
 	}
-	if !reflect.DeepEqual(first[2].Plugins, want) {
-		t.Fatalf("plugins %+v\nwant %+v", first[2].Plugins, want)
+	if !reflect.DeepEqual(first[3].Plugins, want) {
+		t.Fatalf("plugins %+v\nwant %+v", first[3].Plugins, want)
 	}
 
 	// A plugin that crashes three times: its commands come again, stopped.

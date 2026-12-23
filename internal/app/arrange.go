@@ -124,8 +124,7 @@ func (m *Model) resizePane(split layout.Panes, side layout.Side) {
 func (m *Model) rearrange(split layout.Panes) {
 	splits := slices.Clone(m.splits)
 	splits[m.splitWith(m.focused)] = split
-	m.splits = splits
-	m.syncShow()
+	m.changeSplits(splits)
 }
 
 // fills is whether tab, a pane, has the session panel to itself when it's the

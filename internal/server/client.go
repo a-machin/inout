@@ -129,7 +129,8 @@ type client struct {
 	// what afterMoves runs uses it, one at a time.
 	notMoved map[string]time.Time
 	// sentSide is the revision of the last side view it was sent for each tab.
-	sentSide map[string]int64
+	sentSide    map[string]int64
+	splitsAsked int // the last change to the splits taken from it
 	// closing is set by closeWith: the client is dropped once its queue
 	// is written.
 	closing bool
@@ -253,11 +254,8 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, NeedsYou: c.srv.tabs.needsYou()})
-		c.mu.Lock()
-		c.greeted = true
-		c.build = m.Build
-		c.mu.Unlock()
+			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou()})
+		c.srv.sendFirstSplits(c, m.Build)
 		c.srv.greeted(c)
 		c.srv.sendTabsTo([]*client{c})
 		c.srv.sendPluginsTo([]*client{c})
@@ -420,6 +418,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.srv.tabs.Move(m.Tab, m.To)
 	case protocol.TypePick:
 		c.pick(m)
+	case protocol.TypeSplits:
+		c.srv.takeSplits(c, m)
 	case protocol.TypeSideClose:
 		c.srv.used(c)
 		c.closeSide(m)
