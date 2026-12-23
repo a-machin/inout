@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bufio"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -215,7 +216,7 @@ func (s *Server) registerHarnessCalls() {
 		if r.Claude != nil && r.Claude.ID != "" {
 			current = r.Claude.ID
 		}
-		found := searchTranscripts(claudeTranscripts(home, paths.Harness()), query, current)
+		found := searchConversations(readers.Claude(home), paths.Harness(), query, current)
 		if len(found) == 0 {
 			return fmt.Sprintf("Nothing in the harness's earlier conversations has %q.", query), nil
 		}
@@ -1130,44 +1131,21 @@ func (s *Server) closeMains() {
 	}
 }
 
-// claudeTranscripts is the folder Claude Code keeps the transcripts of
-// sessions started in folder in: ~/.claude/projects/ then folder's path with
-// every character that isn't a letter or digit as "-".
-func claudeTranscripts(home, folder string) string {
-	enc := []rune(folder)
-	for i, c := range enc {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
-			enc[i] = '-'
-		}
-	}
-	return filepath.Join(home, ".claude", "projects", string(enc))
-}
-
-// searchTranscripts is the lines of A's prompts and Claude's replies in the
-// transcripts in dir that have query (any case), each as "<date> A: <line>"
-// or "<date> harness: <line>" with the date the conversation started:
-// newest conversation first, leaving out session current, at most
-// historyMatches lines.
-func searchTranscripts(dir, query, current string) []string {
-	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	type transcript struct {
-		path string
-		mod  time.Time
-	}
-	var list []transcript
-	for _, f := range files {
-		if strings.TrimSuffix(filepath.Base(f), ".jsonl") == current {
-			continue
-		}
-		if fi, err := os.Stat(f); err == nil {
-			list = append(list, transcript{f, fi.ModTime()})
-		}
-	}
-	slices.SortFunc(list, func(a, b transcript) int { return b.mod.Compare(a.mod) })
+// searchConversations is the lines of A's prompts and the harness's replies
+// in the conversations of sessions started in folder that have query (any
+// case), each as "<date> A: <line>" or "<date> harness: <line>" with the date
+// the conversation started: newest conversation first, leaving out session
+// current, at most historyMatches lines.
+func searchConversations(r conversation.Reader, folder, query, current string) []string {
+	list, _, _ := r.List(conversation.Query{Cwd: folder})
+	slices.SortFunc(list, func(a, b conversation.Source) int { return b.Modified.Compare(a.Modified) })
 	query = strings.ToLower(query)
 	var out []string
-	for _, t := range list {
-		out = searchTranscript(t.path, query, out)
+	for _, src := range list {
+		if src.ID == current {
+			continue
+		}
+		out = searchConversation(r, src.Path, query, out)
 		if len(out) >= historyMatches {
 			return out[:historyMatches]
 		}
@@ -1175,68 +1153,27 @@ func searchTranscripts(dir, query, current string) []string {
 	return out
 }
 
-// searchTranscript adds to out the matching lines of one transcript (see
-// searchTranscripts), query being in lower case.
-func searchTranscript(path, query string, out []string) []string {
-	f, err := os.Open(path)
-	if err != nil {
-		return out
-	}
-	defer f.Close()
-	rd := bufio.NewReader(f)
+// searchConversation adds to out the matching lines of one conversation (see
+// searchConversations), query being in lower case.
+func searchConversation(r conversation.Reader, path, query string, out []string) []string {
 	date := ""
-	for len(out) < historyMatches {
-		line, err := rd.ReadBytes('\n')
-		if len(line) > 0 {
-			var e struct {
-				Type      string `json:"type"`
-				Timestamp string `json:"timestamp"`
-				Message   struct {
-					Content json.RawMessage `json:"content"`
-				} `json:"message"`
-			}
-			if json.Unmarshal(line, &e) == nil {
-				if date == "" && len(e.Timestamp) >= 10 {
-					date = e.Timestamp[:10]
-				}
-				who := map[string]string{"user": "A", "assistant": "harness"}[e.Type]
-				if who != "" {
-					for _, l := range strings.Split(messageText(e.Message.Content), "\n") {
-						if l = strings.TrimSpace(l); l != "" && strings.Contains(strings.ToLower(l), query) {
-							out = append(out, date+" "+who+": "+cut(l, historyWidth))
-						}
-					}
-				}
+	// What can't be read has nothing to give.
+	_, _ = r.Read(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
+		if date == "" && !e.Time.IsZero() {
+			date = e.Time.Format(time.DateOnly)
+		}
+		who := map[conversation.Role]string{conversation.RoleUser: "A", conversation.RoleAgent: "harness"}[e.Role]
+		if who == "" || e.Queued {
+			return true
+		}
+		for _, l := range strings.Split(e.Words(), "\n") {
+			if l = strings.TrimSpace(l); l != "" && strings.Contains(strings.ToLower(l), query) {
+				out = append(out, date+" "+who+": "+cut(l, historyWidth))
 			}
 		}
-		if err != nil {
-			break
-		}
-	}
+		return len(out) < historyMatches
+	})
 	return out
-}
-
-// messageText is a transcript message's text: the content when it is a
-// string, else its text blocks (not thinking, tool calls or tool results).
-func messageText(content json.RawMessage) string {
-	var s string
-	if json.Unmarshal(content, &s) == nil {
-		return s
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(content, &blocks) != nil {
-		return ""
-	}
-	var parts []string
-	for _, b := range blocks {
-		if b.Type == "text" {
-			parts = append(parts, b.Text)
-		}
-	}
-	return strings.Join(parts, "\n")
 }
 
 // cut is s cut to at most n characters, with "..." when cut.

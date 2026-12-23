@@ -6,6 +6,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -738,10 +739,8 @@ func recordsOf(ts *Tabs) []store.TabRecord {
 func TestHarnessHistory(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t)
 	withSession(ts, ids["harness"], "current")
-	dir := claudeTranscripts(os.Getenv("HOME"), paths.Harness())
-	if !strings.HasSuffix(dir, "-harness") || strings.ContainsAny(filepath.Base(dir), "/.") {
-		t.Fatalf("transcripts folder %s", dir)
-	}
+	// Where Claude Code keeps the conversations of sessions started there.
+	dir := filepath.Join(os.Getenv("HOME"), ".claude", "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(paths.Harness(), "-"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
