@@ -1,0 +1,153 @@
+package settings
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// names is every setting in the struct, dotted inside an object that has
+// settings of its own.
+func names(t reflect.Type, under string) []string {
+	var out []string
+	for f := range t.Fields() {
+		name := f.Tag.Get("json")
+		if name == "-" {
+			continue
+		}
+		if f.Type.Kind() == reflect.Struct && f.Type.Name() != "ThemeChoice" {
+			out = append(out, names(f.Type, under+name+".")...)
+			continue
+		}
+		out = append(out, under+name)
+	}
+	return out
+}
+
+func TestEveryFieldIsInTheList(t *testing.T) {
+	want := map[string]bool{}
+	for _, name := range names(reflect.TypeFor[Settings](), "") {
+		want[name] = true
+	}
+	groups, last := map[string]bool{}, ""
+	for _, s := range List() {
+		if !want[s.Name] {
+			t.Errorf("%s is listed but isn't a field, or is listed twice", s.Name)
+		}
+		delete(want, s.Name)
+		if s.Label == "" || s.Group == "" || !strings.HasSuffix(s.About, ".") || s.Applies == "" {
+			t.Errorf("%s has something left out: %+v", s.Name, s)
+		}
+		if s.Group != last && groups[s.Group] {
+			t.Errorf("%s is away from the rest of %s", s.Name, s.Group)
+		}
+		last = s.Group
+		groups[s.Group] = true
+		// Which themes there are is for package theme to say.
+		if s.Kind == Pick && s.Name != "theme" && len(s.Choices()) < 2 {
+			t.Errorf("%s has no choices", s.Name)
+		}
+		if s.Kind == Number && (s.Min >= s.Max || s.Step == 0 || s.Unit == "") {
+			t.Errorf("%s has no limits, step or unit", s.Name)
+		}
+	}
+	for name := range want {
+		t.Errorf("%s isn't in the list", name)
+	}
+}
+
+// Every default is one the setting's own checks pass.
+func TestDefaultsAreAllowed(t *testing.T) {
+	for _, s := range List() {
+		if err := s.Check(s.Default()); err != nil {
+			t.Errorf("%s: %v", s.Name, err)
+		}
+	}
+}
+
+func TestCommandsAreNeverAProjects(t *testing.T) {
+	for _, name := range []string{"shell", "view", "edit"} {
+		if s, ok := Named(name); !ok || s.Project {
+			t.Errorf("%s: %+v", name, s)
+		}
+	}
+}
+
+// The README's table has every setting with its default.
+func TestReadmeHasEverySetting(t *testing.T) {
+	data, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(data), "| Setting | Default | Applies |")
+	table, _, _ = strings.Cut(table, "\n\n")
+	rows, applies := map[string]string{}, map[string]string{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (.*?) \\| (.*?) \\|$").FindAllStringSubmatch(table, -1) {
+		rows[m[1]], applies[m[1]] = m[2], m[3]
+	}
+	for _, s := range List() {
+		want := s.DefaultIs
+		if want == "" {
+			var b bytes.Buffer
+			enc := json.NewEncoder(&b)
+			if err := enc.Encode(s.Default()); err != nil {
+				t.Fatal(err)
+			}
+			want = "`" + strings.TrimSpace(b.String()) + "`"
+		}
+		if got, ok := rows[s.Name]; !ok || got != want {
+			t.Errorf("the README says %s is %q, want %q", s.Name, got, want)
+		}
+		if applies[s.Name] != string(s.Applies) {
+			t.Errorf("the README says %s applies %q, want %q", s.Name, applies[s.Name], s.Applies)
+		}
+		delete(rows, s.Name)
+	}
+	for name := range rows {
+		t.Errorf("the README has %s, which isn't a setting", name)
+	}
+}
+
+// docs/settings.schema.json is Schema's output. To write it again:
+// UPDATE_SCHEMA=1 scripts/test ./internal/settings -run Schema
+func TestSchemaFileIsUpToDate(t *testing.T) {
+	const file = "../../docs/settings.schema.json"
+	want := Schema()
+	if os.Getenv("UPDATE_SCHEMA") != "" {
+		if err := os.WriteFile(file, want, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("it's out of date (%v): run UPDATE_SCHEMA=1 scripts/test ./internal/settings -run Schema", err)
+	}
+	var v struct {
+		Properties map[string]struct {
+			Type       any
+			Enum       []any
+			Properties map[string]struct{ Maximum int }
+		}
+	}
+	if err := json.Unmarshal(want, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Properties["motion"].Enum) != 3 || v.Properties["keyPopup"].Properties["delayMs"].Maximum != MaxKeyPopupDelay {
+		t.Errorf("the schema is %s", want)
+	}
+}
+
+// A setting whose choices come from elsewhere takes anything until they do.
+func TestChoicesFromElsewhere(t *testing.T) {
+	t.Cleanup(func() { SetChoices("motion", nil) })
+	SetChoices("motion", func() []Choice { return []Choice{{"slow", "Slow"}, {"fast", "Fast"}} })
+	if s := load(t, `{"motion": "fast"}`); s.Motion != "fast" || len(s.Problems) != 0 {
+		t.Errorf("got %q, %v", s.Motion, s.Problems)
+	}
+	if s := load(t, `{"motion": "auto"}`); len(s.Problems) != 1 {
+		t.Errorf("one that isn't there: %v", s.Problems)
+	}
+}

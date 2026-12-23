@@ -209,7 +209,7 @@ The process is started in its folder with the server's environment, less every `
 | `INOUT_PLUGIN_API` | The API level the server speaks |
 | `INOUT_SETTINGS` | InOut's settings file, for panels and space tabs, to read a setting such as `vim` as it stands. Read it, never write it |
 
-A plugin's own settings live in InOut's `settings.json` under `plugins.<id>`, passed through untouched in `initialize` as `settings` (`{}` when there are none). The ones it declares in `[[settings]]` are rows on InOut's settings page, and each change there is saved straight away. Whenever `settings.json` changes (from the settings page, or edited and then Reload settings), a running plugin whose `plugins.<id>` object changed is sent `settings/changed` with the whole object again, so a change applies without a restart.
+A plugin's own settings live in InOut's `settings.json` under `plugins.<id>`, passed through untouched in `initialize` as `settings` (`{}` when there are none). The ones it declares in `[[settings]]` are rows on InOut's settings page, and each change there is saved straight away. Whenever `settings.json` changes (from the settings page or by hand), a running plugin whose `plugins.<id>` object changed is sent `settings/changed` with the whole object again, so a change applies without a restart.
 
 The server's first message is `initialize`. Until the plugin answers, nothing else is sent and its own calls are refused with `-32005`. No answer in 5 s counts as a crash.
 

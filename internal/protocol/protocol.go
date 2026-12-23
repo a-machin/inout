@@ -9,6 +9,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -238,6 +239,9 @@ const (
 	// TypePlugins is what the plugins add (Plugins), sent after welcome and
 	// again whenever the plugins change.
 	TypePlugins = "plugins"
+	// TypeProjectSettings is every project's own settings (ProjectSettings),
+	// sent after welcome and again whenever one really changed.
+	TypeProjectSettings = "project-settings"
 	// TypeNotified is one new entry of the notification history, in
 	// Notifications, sent to every window as it is recorded.
 	TypeNotified = "notified"
@@ -468,6 +472,9 @@ type Message struct {
 
 	// plugins: what the plugins add.
 	Plugins *PluginsInfo `json:"plugins,omitempty"`
+
+	// project-settings: every project's settings.
+	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`
 
 	// list-rows, list-close, list-chosen: a plugin's list, its rows, and
 	// the row picked with which key.
@@ -882,6 +889,16 @@ type ProjectInfo struct {
 	BoardDoing int `json:"boardDoing,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
+}
+
+// ProjectSettings is a project's settings: each one a project can have, with
+// what counts and where it came from, and what is wrong in the project's file,
+// a line each ("settings.json line 3: ...").
+type ProjectSettings struct {
+	ID       string           `json:"id"`
+	Name     string           `json:"name"`
+	Settings []settings.Value `json:"settings"`
+	Problems []string         `json:"problems,omitempty"`
 }
 
 // ProjectPost is a forum post and the id of the project whose forum it is in.
