@@ -6,6 +6,10 @@
 #   scripts/perf bin/inout                      10, 50 and 100 tabs, about 21 minutes and 2 GB
 #   scripts/perf -tabs 50 bin/inout             one size
 #   scripts/perf compare before.json after.json
+#   scripts/perf hold sh rounds.sh              several runs, with nothing let in between
+#
+# While it runs scripts/test starts nothing new, for up to 45 minutes. What is
+# already running carries on.
 #
 # It prints a table and saves the same figures as JSON in bin/. Compare runs
 # taken one after the other at much the same load: it prints the load.
@@ -20,7 +24,8 @@ if [ "${1:-}" = compare ]; then
 	exit
 fi
 # In the background, as sh only acts on a signal once what it waits for ends.
-PERF_REPO=$repo PERF_FOLDER_IN=$build/folder "$build/perfrun" -standin "$build/standin" "$@" &
+[ "${1:-}" = hold ] || set -- -standin "$build/standin" "$@"
+PERF_REPO=$repo PERF_FOLDER_IN=$build/folder "$build/perfrun" "$@" &
 run=$!
 
 # check says what is left of the run, which should be nothing.

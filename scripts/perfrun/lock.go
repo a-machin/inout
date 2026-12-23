@@ -1,0 +1,86 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+// timingLock is held while a build is being timed, and scripts/test waits for
+// it. The system lets it go when its holder ends, however it ends.
+const timingLock = "/tmp/inout-timing.lock"
+
+// holdsEnv tells a run that `scripts/perf hold` has the lock for it.
+const holdsEnv = "INOUT_TIMING_HOLDS"
+
+// lockTiming takes the lock at path and keeps it until this process ends or
+// the file is closed. While another timing has it, it says so and waits.
+func lockTiming(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	how := syscall.LOCK_EX | syscall.LOCK_NB
+	for {
+		switch err := syscall.Flock(int(f.Fd()), how); {
+		case err == nil:
+			return f, nil
+		case errors.Is(err, syscall.EWOULDBLOCK):
+			fmt.Fprintln(os.Stderr, "Another timing is going: waiting for it to end.")
+			how = syscall.LOCK_EX
+		case errors.Is(err, syscall.EINTR):
+		default:
+			f.Close()
+			return nil, fmt.Errorf("locking %s: %w", path, err)
+		}
+	}
+}
+
+// hold runs a command with the lock held throughout, so nothing starts
+// between the rounds of a comparison, and is its exit code. The command is
+// told to stop when this is, or when what started this has gone.
+func hold(path string, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "usage: scripts/perf hold <command> [its arguments]")
+		return 2
+	}
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGHUP)
+	parent := os.Getppid()
+	lock, err := lockTiming(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "perf:", err)
+		return 1
+	}
+	defer lock.Close()
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Env = append(os.Environ(), holdsEnv+"=1")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "perf:", err)
+		return 1
+	}
+	done := make(chan struct{})
+	go func() { cmd.Wait(); close(done) }()
+	look := time.NewTicker(time.Second)
+	defer look.Stop()
+	for {
+		select {
+		case <-done:
+			if code := cmd.ProcessState.ExitCode(); code >= 0 {
+				return code
+			}
+			return 1
+		case <-stop:
+			cmd.Process.Signal(syscall.SIGTERM)
+		case <-look.C:
+			if os.Getppid() != parent {
+				cmd.Process.Signal(syscall.SIGTERM)
+			}
+		}
+	}
+}

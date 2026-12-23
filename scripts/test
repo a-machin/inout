@@ -10,7 +10,8 @@
 # waits for up to ten minutes and then goes anyway. While it waits a run says
 # what's ahead of it, so a long queue doesn't look stuck: don't go round it
 # with go test. While memory is short those small runs go one at a time, and
-# while it is nearly out every run waits, for up to five minutes.
+# while it is nearly out every run waits, for up to five minutes. Every run
+# also waits while scripts/perf is timing a build, for up to 45 minutes.
 set -u
 
 full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
@@ -19,6 +20,8 @@ small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock} # .1 and .2
 queue=${INOUT_TEST_QUEUE:-/tmp/inout-tests-queue}
 small_wait=${INOUT_TEST_SMALL_WAIT:-600}   # seconds
 memory_wait=${INOUT_TEST_MEMORY_WAIT:-300} # seconds
+timing=${INOUT_TEST_TIMING_LOCK:-/tmp/inout-timing.lock} # scripts/perf holds it
+timing_wait=${INOUT_TEST_TIMING_WAIT:-2700} # seconds
 limit=90m # internal/server takes 25 minutes with -race on a busy Mac
 
 cd "$(dirname "$0")/.." || exit 1
@@ -134,6 +137,25 @@ if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 		exec $wait "$lock" "$PWD/scripts/test" "$@"
 	fi
 fi
+
+# timed is whether scripts/perf is timing a build. The lock goes when it ends.
+timed() {
+	[ -e "$timing" ] || return 1
+	if command -v lockf >/dev/null 2>&1; then
+		lockf -s -k -t 0 "$timing" true
+	elif command -v flock >/dev/null 2>&1; then
+		flock -n -E 75 "$timing" true
+	fi
+	[ $? -eq 75 ]
+}
+
+# Before this run counts as running, which a timing refuses to start beside.
+waited=0
+while [ $waited -lt "$timing_wait" ] && timed; do
+	[ $waited -gt 0 ] || echo "scripts/perf is timing a build, which tests would slow: waiting for it to end, for up to $((timing_wait / 60)) minutes."
+	sleep 2
+	waited=$((waited + 2))
+done
 
 if [ -n "${INOUT_TEST_ENTRY:-}" ]; then
 	trap 'rm -f "$INOUT_TEST_ENTRY"' EXIT
