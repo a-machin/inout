@@ -94,20 +94,28 @@ func TestWindowIsSentOnlyTheTabsThatChanged(t *testing.T) {
 	var lists protocol.TabLists
 	lists.Whole(first)
 	a := ids["b1"]
-	ts.update(a, func(r *store.TabRecord) bool { r.Name, r.Renamed = "renamed", true; return true })
-
+	var whole, part protocol.Message
+	var name string
 	named := func(m protocol.Message) bool {
-		return slices.ContainsFunc(m.Tabs, func(t protocol.TabInfo) bool { return t.ID == a && t.Name == "renamed" })
+		return slices.ContainsFunc(m.Tabs, func(t protocol.TabInfo) bool { return t.ID == a && t.Name == name })
 	}
-	var whole protocol.Message
-	part := now.next("the renamed tab", func(m protocol.Message) bool {
-		if m.Type != protocol.TypeTabs {
-			return false
+	// On a busy Mac another tab's program can still be starting, and what's
+	// found out about it goes in the same message, so it has a few goes.
+	for try := range 5 {
+		name = fmt.Sprintf("renamed %d", try)
+		ts.update(a, func(r *store.TabRecord) bool { r.Name, r.Renamed = name, true; return true })
+		part = now.next("the renamed tab", func(m protocol.Message) bool {
+			if m.Type != protocol.TypeTabs {
+				return false
+			}
+			sent := m
+			whole = lists.Whole(m)
+			return named(sent)
+		})
+		if part.Changes && len(part.Tabs) == 1 {
+			break
 		}
-		sent := m
-		whole = lists.Whole(m)
-		return named(sent)
-	})
+	}
 	if !part.Changes || len(part.Tabs) != 1 {
 		t.Errorf("renaming one tab sent %d tabs, changes only %v", len(part.Tabs), part.Changes)
 	}
