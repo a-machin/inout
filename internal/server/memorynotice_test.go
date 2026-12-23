@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/AaronMachin/inout/internal/machine"
 )
 
@@ -45,13 +47,14 @@ func TestTheMemoryNoticeSaysWhatWouldFreeTheMost(t *testing.T) {
 		f            freeable
 		brief, whole string
 	}{
-		{freeable{9, 4.2e9, "Browser", 3e9}, "Memory very short. 9 idle tabs: 4.2 GB", "Memory is very short. 9 sessions idle for two hours or more take 4.2 GB. Closing them would free the most."},
-		{freeable{1, 4.2e9, "Browser", 3e9}, "Memory very short. 1 idle tab: 4.2 GB", "Memory is very short. A session idle for two hours or more takes 4.2 GB. Closing it would free the most."},
-		{freeable{2, 1e9, "Browser", 6e9}, "Memory very short. Browser: 6.0 GB", "Memory is very short. Browser takes 6.0 GB, the most of anything outside InOut."},
-		{freeable{0, 0, "a virtual machine", 17.3e9}, "Memory very short. A virtual machine: 17.3 GB", "Memory is very short. A virtual machine takes 17.3 GB, the most of anything outside InOut."},
+		{freeable{9, 4.2e9, "Browser", 3e9}, "Memory short. 9 idle tabs: 4.2 GB", "Memory is very short. 9 sessions idle for two hours or more take 4.2 GB. Closing them would free the most."},
+		{freeable{1, 4.2e9, "Browser", 3e9}, "Memory short. 1 idle tab: 4.2 GB", "Memory is very short. A session idle for two hours or more takes 4.2 GB. Closing it would free the most."},
+		{freeable{2, 1e9, "Browser", 6e9}, "Memory short. Browser: 6.0 GB", "Memory is very short. Browser takes 6.0 GB, the most of anything outside InOut."},
+		{freeable{0, 0, "a virtual machine", 17.3e9}, "Memory short. A virtual machine: 17.3 GB", "Memory is very short. A virtual machine takes 17.3 GB, the most of anything outside InOut."},
+		{freeable{0, 0, "A Program With Quite A Long Name", 117.3e9}, "Memory short. A Program With Quit…: 117.3 GB", "Memory is very short. A Program With Quite A Long Name takes 117.3 GB, the most of anything outside InOut."},
 		{freeable{}, "Memory is very short", "Memory is very short, which can make everything slow."},
 	} {
-		if brief, whole := memoryText(c.f); brief != c.brief || whole != c.whole || len(brief) > 46 {
+		if brief, whole := memoryText(c.f); brief != c.brief || whole != c.whole || ansi.StringWidth(brief) > 44 {
 			t.Errorf("%q\n%q", brief, whole)
 		}
 	}

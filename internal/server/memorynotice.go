@@ -154,7 +154,7 @@ func (s *Server) wouldFree(list []machine.Process, memory func(int) (uint64, boo
 	return f
 }
 
-// memoryText is the notice, short enough for a toast, and for the list of
+// memoryText is the notice, short enough for a toast's 44 columns, and for the list of
 // notifications, where a narrow window shows only the start.
 func memoryText(f freeable) (brief, whole string) {
 	gb := func(n uint64) string { return fmt.Sprintf("%.1f GB", float64(n)/1e9) }
@@ -164,10 +164,10 @@ func memoryText(f freeable) (brief, whole string) {
 		if f.idle == 1 {
 			tabs, sessions, them = "tab", "A session idle for two hours or more takes", "it"
 		}
-		return fmt.Sprintf("Memory very short. %d idle %s: %s", f.idle, tabs, gb(f.idleBytes)),
+		return fmt.Sprintf("Memory short. %d idle %s: %s", f.idle, tabs, gb(f.idleBytes)),
 			fmt.Sprintf("Memory is very short. %s %s. Closing %s would free the most.", sessions, gb(f.idleBytes), them)
 	case f.other != "":
-		return fmt.Sprintf("Memory very short. %s: %s", upperFirst(ansi.Truncate(f.other, 17, "…")), gb(f.otherSize)),
+		return fmt.Sprintf("Memory short. %s: %s", upperFirst(ansi.Truncate(f.other, 20, "…")), gb(f.otherSize)),
 			fmt.Sprintf("Memory is very short. %s takes %s, the most of anything outside InOut.", upperFirst(f.other), gb(f.otherSize))
 	}
 	return "Memory is very short", "Memory is very short, which can make everything slow."
