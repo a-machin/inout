@@ -278,3 +278,34 @@ func TestTheWindowsLogNeverHasWhatWasSaid(t *testing.T) {
 		t.Error("it has the word")
 	}
 }
+
+// What the log adds to one key: taken, answered, drawn and written, with the
+// real clock and this process's real processor time.
+func BenchmarkTimingAKeyToTheScreen(b *testing.B) {
+	b.Cleanup(perflog.Use(perflog.New(perflog.Options{Dir: b.TempDir(), Who: perflog.Window})))
+	m, t := busyWindow(b, 0), &timing{}
+	open := m.termID()
+	m.inputTab = open
+	press := tea.Msg(key("a"))
+	rows := tea.Msg(serverMsg{gen: m.gen, came: time.Now(), msg: protocol.Message{Type: protocol.TypeScreen, Tab: open}})
+	b.ReportAllocs()
+	for b.Loop() {
+		t.updated(m, press, t.begin(), open, m.sentShown, true)
+		t.updated(m, rows, t.begin(), open, m.sentShown, false)
+		t.drew(t.drawing())
+		t.wrote(100, t.write())
+	}
+}
+
+// And to one message that is only drawn, such as a session printing.
+func BenchmarkTimingADrawing(b *testing.B) {
+	b.Cleanup(perflog.Use(perflog.New(perflog.Options{Dir: b.TempDir(), Who: perflog.Window})))
+	m, t := busyWindow(b, 0), &timing{}
+	msg := tea.Msg(serverMsg{gen: m.gen, came: time.Now(), msg: protocol.Message{Type: protocol.TypeInfo, Text: "news"}})
+	b.ReportAllocs()
+	for b.Loop() {
+		t.updated(m, msg, t.begin(), "", nil, false)
+		t.drew(t.drawing())
+		t.wrote(100, t.write())
+	}
+}

@@ -371,3 +371,50 @@ func BenchmarkMutex(b *testing.B) {
 		mu.Unlock()
 	}
 }
+
+// size is how much is in the log's files.
+func (b *bench) size() (n int64) {
+	list, _ := files(b.dir)
+	for _, f := range list {
+		if info, err := os.Stat(f.path); err == nil {
+			n += info.Size()
+		}
+	}
+	return n
+}
+
+// The most a minute can come to, with every sort of thing slow over and over,
+// and what an hour with nothing slow does.
+func TestHowMuchIsWritten(t *testing.T) {
+	busy := newBench(t, Server)
+	for range 20 {
+		for w := range whats {
+			busy.takes(w, "server.(*Server).something", sorts[w].slow, 0)
+			busy.at = busy.at.Add(-sorts[w].slow) // so that it's all in one minute
+		}
+	}
+	busy.pass(time.Minute + every)
+	quiet := newBench(t, Server)
+	for range 60 {
+		for w := range whats {
+			quiet.takes(w, "", time.Millisecond, 0)
+		}
+		quiet.pass(time.Minute)
+	}
+	quiet.pass(every)
+	t.Logf("a bad minute: %d bytes, %d lines; a quiet hour: %d bytes, %d lines", busy.size(), len(busy.entries()), quiet.size(), len(quiet.entries()))
+	if n := busy.size(); n < 10_000 || n > 30_000 {
+		t.Errorf("a bad minute is %d bytes", n)
+	}
+	if n := quiet.size(); n == 0 || n > 3_000 {
+		t.Errorf("a quiet hour is %d bytes", n)
+	}
+}
+
+// The timer's own work, every two seconds, with the real computer read.
+func BenchmarkTheTimer(b *testing.B) {
+	l := New(Options{Dir: b.TempDir(), Who: Window})
+	for b.Loop() {
+		l.tick()
+	}
+}
