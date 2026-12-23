@@ -192,7 +192,7 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		say("Setup made %d changes.", changes)
 	}
 	if e.fresh {
-		say("To bring your settings, themes and roles from another computer, save them there with inout config save, then run inout config load here.")
+		say("To bring your settings, themes, agents and roles from another computer, save them there with inout config save, then run inout config load here.")
 	}
 	return exit
 }

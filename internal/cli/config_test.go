@@ -72,7 +72,7 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 	a, b := newConfigRun(t), newConfigRun(t)
 	a.write(filepath.Join(a.computer.ConfigDir, "settings.json"), `{"vim": false, "edit": ["code", "--wait"]}`)
 	a.write(filepath.Join(a.computer.ConfigDir, "roles", "critic.md"), "---\nname: critic\ndescription: Says what is weak.\n---\nBe blunt.\n")
-	if code, out := a.run(nil, "save"); code != 0 || !strings.Contains(out, "Saved this setup to ~/inout-setup.json: 2 settings, no themes and 1 role.") {
+	if code, out := a.run(nil, "save"); code != 0 || !strings.Contains(out, "Saved this setup to ~/inout-setup.json: 2 settings, no themes, no agents and 1 role.") {
 		t.Fatalf("%d %s", code, out)
 	}
 	file := filepath.Join(a.computer.Home, setupName)

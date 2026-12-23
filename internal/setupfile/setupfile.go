@@ -1,5 +1,5 @@
 // Package setupfile moves an InOut setup between computers: the user's
-// settings, themes and roles as one JSON file, what loading one would change
+// settings, themes, agents and roles as one JSON file, what loading one would change
 // here, and putting back what was here before.
 package setupfile
 
@@ -86,8 +86,66 @@ type folder struct {
 	unpack func(raw json.RawMessage) ([]byte, error)
 	// about describes a file in a line.
 	about func(id string, data []byte) string
-	// runs reports whether a file says what something InOut starts does.
-	runs bool
+	// needs, when set, is what a file that will do still lacks in config
+	// folder dir. It stops one being loaded, not saved.
+	needs func(dir, id string, data []byte) error
+	// run, when set, is what a file has InOut start, or tell what it starts,
+	// with config folder dir.
+	run func(c Computer, dir, id string, data []byte) Run
+}
+
+// packJSON, unpackJSON and aboutJSON are for files that are JSON already.
+func packJSON(data []byte) (json.RawMessage, error) {
+	return bytes.TrimPrefix(data, []byte("\ufeff")), nil
+}
+
+func unpackJSON(raw json.RawMessage) ([]byte, error) {
+	var out bytes.Buffer
+	if !bytes.HasPrefix(raw, []byte("{")) {
+		return nil, errors.New("this has to be an object, { ... }")
+	}
+	if err := json.Indent(&out, raw, "", "  "); err != nil {
+		return nil, err
+	}
+	out.WriteByte('\n')
+	return out.Bytes(), nil
+}
+
+func aboutJSON(id string, data []byte) string {
+	var named struct{ Name string }
+	_ = json.Unmarshal(data, &named) // it was checked
+	if named.Name == "" {
+		return ""
+	}
+	return quoted(named.Name)
+}
+
+// roleRun is a role in a line, and all of its text.
+func roleRun(c Computer, dir, id string, data []byte) Run {
+	r, err := roles.Parse(id, string(data))
+	if err != nil {
+		return Run{} // it was checked
+	}
+	text := cleanText(string(data))
+	does := fmt.Sprintf("Claude can be started as this. %s", roleAbout(id, r))
+	if r.Agent != "" {
+		does = fmt.Sprintf("the agent %s can be started as this. %s", clean(r.Agent), roleAbout(id, r))
+		if d, _, err := agentsIn(dir).Get(r.Agent); err == nil && c.notHere(d) != "" {
+			does += " It can't start yet: " + c.notHere(d) + "."
+		}
+	}
+	return Run{Does: fmt.Sprintf("%s (%d lines of instructions)", does, strings.Count(strings.TrimSpace(text), "\n")+1), Text: text}
+}
+
+func roleAbout(id string, r roles.Role) string {
+	about := quoted(r.Description)
+	if r.Model != "" {
+		about += " Model: " + clean(r.Model) + "."
+	}
+	if id == roles.Harness {
+		about += " This is the main harness, which can read every tab."
+	}
+	return about
 }
 
 var folders = []folder{
@@ -98,36 +156,25 @@ var folders = []folder{
 			return err
 		},
 		ours: func(string, []byte) bool { return false }, // InOut's aren't in the folder
-		pack: func(data []byte) (json.RawMessage, error) {
-			return bytes.TrimPrefix(data, []byte("\ufeff")), nil
-		},
-		unpack: func(raw json.RawMessage) ([]byte, error) {
-			var out bytes.Buffer
-			if !bytes.HasPrefix(raw, []byte("{")) {
-				return nil, errors.New("a theme has to be an object, { ... }")
-			}
-			if err := json.Indent(&out, raw, "", "  "); err != nil {
-				return nil, err
-			}
-			out.WriteByte('\n')
-			return out.Bytes(), nil
-		},
-		about: func(id string, data []byte) string {
-			var named struct{ Name string }
-			_ = json.Unmarshal(data, &named) // it was checked
-			if named.Name == "" {
-				return ""
-			}
-			return quoted(named.Name)
-		},
+		pack: packJSON, unpack: unpackJSON,
+		about: aboutJSON,
+	},
+	{ // before the roles, as one can be for one of these
+		name: "agents", one: "agent", ext: ".json", mode: 0o644,
+		check: checkAgent,
+		ours:  func(string, []byte) bool { return false }, // as with themes
+		pack:  packJSON, unpack: unpackJSON,
+		about: aboutJSON,
+		run:   Computer.agentRun,
 	},
 	{
-		name: "roles", one: "role", ext: ".md", mode: 0o600, runs: true,
+		name: "roles", one: "role", ext: ".md", mode: 0o600,
 		check: func(_, id string, data []byte) error {
 			_, err := roles.Parse(id, string(data))
 			return err
 		},
-		ours: roles.Shipped,
+		needs: roleNeeds,
+		ours:  roles.Shipped,
 		// Its lines, as one long string couldn't be read or compared.
 		pack: func(data []byte) (json.RawMessage, error) {
 			if !utf8.Valid(data) {
@@ -147,15 +194,9 @@ var folders = []folder{
 			if err != nil {
 				return ""
 			}
-			about := quoted(r.Description)
-			if r.Model != "" {
-				about += " Model: " + clean(r.Model) + "."
-			}
-			if id == roles.Harness {
-				about += " This is the main harness, which can read every tab."
-			}
-			return about
+			return roleAbout(id, r)
 		},
+		run: roleRun,
 	},
 }
 
@@ -210,6 +251,11 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 		}
 		if line := secretLine(string(data)); line > 0 {
 			left = append(left, Left{what, fmt.Sprintf("line %d looks like it has a password, key or token in it", line)})
+			continue
+		}
+		var v any
+		if f.ext == ".json" && json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &v) == nil && secretIn(v) {
+			left = append(left, Left{what, "it looks like it has a password, key or token in it"})
 			continue
 		}
 		items = append(items, Item{id, data})

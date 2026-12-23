@@ -25,7 +25,7 @@ One JSON file, readable and editable:
 - An archive of the files as they are was the other choice. It can't be read before it's trusted, can hold paths and links that lead out of the folder, and needs a list of what's in it anyway.
 - A role is a list of its lines, so it can be read and compared.
 - `inoutSetup` goes up only when an older InOut would get the file wrong. A higher one is refused. Within a version, a setting, a kind of file or a choice this InOut doesn't know is left out and said.
-- The folders (`themes`, `roles`) are one list in the code. `agents` is one more entry.
+- The folders (`themes`, `agents`, `roles`) are one list in the code, so another kind is one more entry.
 
 ## What's in it
 
@@ -44,6 +44,13 @@ One JSON file, readable and editable:
 - Without a terminal to ask on, it only shows.
 - Every file it will touch is copied to `~/.local/share/inout/setups/<time>/` first. A write that fails puts the others back. A file that changed while the question was up stops it.
 - Undo puts those files back and saves what it replaced, so a second undo loads the setup again. If one was edited since, it says which and asks.
+
+## Agents
+
+- Ash's own agent files are carried, with any of Ash's own they extend. What each would run is shown in full: its command, and every list of arguments that isn't just what the shipped agent it extends has. One that takes the place of a shipped agent says so. One with a character that doesn't show is left out, at saving too.
+- The `agent` setting is left out when that agent has no file there or its program isn't installed, as new sessions would then refuse to start. The file is still loaded in the second case.
+- A model belongs to an agent. One chosen for an agent that isn't used is left out, and one set here is cleared when the setup changes the agent and has no model.
+- A role for an agent that isn't there is left out whole. Without its agent line it would tell another program, perhaps one allowed more, to do what was written for the first.
 
 ## My calls
 

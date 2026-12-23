@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -74,6 +75,9 @@ func (c Computer) Plan(f File) (Plan, error) {
 	if err := c.files(&plan, f, staged); err != nil {
 		return Plan{}, err
 	}
+
+	given, left := c.agentAndModel(given, here, staged)
+	plan.Left = append(plan.Left, left...)
 
 	var use []settings.Part
 	for _, p := range given {
@@ -193,6 +197,9 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 			again = false
 			for i, item := range items {
 				err := kind.check(staged, item.ID, item.Data)
+				if err == nil && kind.needs != nil {
+					err = kind.needs(staged, item.ID, item.Data)
+				}
 				if err == nil {
 					continue
 				}
@@ -223,10 +230,10 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 				change.Was = "yours here"
 			}
 			plan.Files = append(plan.Files, change)
-			if kind.runs {
-				text := cleanText(string(item.Data))
-				lines := strings.Count(strings.TrimSpace(text), "\n") + 1
-				plan.Runs = append(plan.Runs, Run{What: change.What, Does: fmt.Sprintf("Claude can be started as this. %s (%d lines of instructions)", about, lines), Text: text})
+			if kind.run != nil {
+				run := kind.run(c, staged, item.ID, item.Data)
+				run.What = change.What
+				plan.Runs = append(plan.Runs, run)
 			}
 			plan.writes = append(plan.writes, write{Path: path, Existed: existed, Was: was, Now: item.Data, mode: kind.mode})
 		}
@@ -357,6 +364,12 @@ func show(p settings.Part, v any) string {
 		}
 		return "InOut's default"
 	case string:
+		if v == "" && p.Setting.Name == "model" {
+			return "the agent's own"
+		}
+		if v == "" && p.Setting.Name == "agent" {
+			return agent.Default
+		}
 		if v == "" {
 			return "none"
 		}

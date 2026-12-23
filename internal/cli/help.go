@@ -142,7 +142,7 @@ var commands = []command{
 	{"notes-path", "Print the full path of this tab's notes file"},
 	{"plugin", "Install, list, remove or check plugins"},
 	{"setup", "Check InOut's setup and fix what's wrong, saying what changed"},
-	{"config", "Save your settings, themes and roles as one file, or load one from another computer"},
+	{"config", "Save your settings, themes, agents and roles as one file, or load one from another computer"},
 	{"improve", "Keep the history of your instruction files, and apply what a weekly run proposes"},
 	{"update", "Build and install the newest release from InOut's own clone"},
 	{"install-claude", "Another name for setup"},
