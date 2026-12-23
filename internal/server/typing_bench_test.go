@@ -18,6 +18,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/app"
 	"github.com/AaronMachin/inout/internal/layout"
@@ -56,6 +57,10 @@ func BenchmarkTyping(b *testing.B) {
 			})
 		}
 	}
+	// The other pane stays where Ash was reading while its session prints on.
+	b.Run("streaming/panes=2/scrolledback", func(b *testing.B) {
+		benchTyping(b, scene{beside: 1, back: true, script: `$|=1; print "earlier line $_\r\n" for 1..200; ` + streaming})
+	})
 }
 
 // BenchmarkTypingNoSplit is BenchmarkTyping with what a window with no split
@@ -81,6 +86,7 @@ func BenchmarkTypingNoSplit(b *testing.B) {
 type scene struct {
 	script string
 	beside int  // panes beside the one typed into
+	back   bool // the one pane beside is scrolled back
 	away   int  // tabs not on screen
 	itself bool // the program typed into
 	float  bool // keys go to a shell in a float, over a busy session
@@ -91,6 +97,9 @@ func benchTyping(b *testing.B, s scene) {
 		b.Fatalf("%d keys, and there are %d that differ: use -benchtime %dx", b.N, maxKeys, maxKeys)
 	}
 	w := typingWindow(b, s)
+	if s.back {
+		w.scrollBack(b)
+	}
 	time.Sleep(500 * time.Millisecond) // the busy tabs are under way
 	took := make([]time.Duration, 0, b.N)
 	b.ResetTimer()
@@ -103,7 +112,12 @@ func benchTyping(b *testing.B, s scene) {
 	secs := time.Since(start).Seconds()
 	b.StopTimer()
 	drawings, drawn = w.model.count.Load()-drawings, w.model.spent.Load()-drawn
-	w.printing(b, s.beside) // the panes were busy to the end
+	if s.back {
+		w.goesUp(b, linesBack)
+		w.showsEarlier(b)
+	} else {
+		w.printing(b, s.beside) // the panes were busy to the end
+	}
 	slices.Sort(took)
 	ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 	b.ReportMetric(ms(took[len(took)/2]), "p50-ms")
@@ -399,26 +413,60 @@ func (w *typingBench) ask(b *testing.B, do func(*app.Model) string) string {
 // count goes up there.
 func (w *typingBench) printing(b *testing.B, n int) {
 	b.Helper()
-	end := time.Now().Add(10 * time.Second)
 	for i := range n {
-		count := regexp.MustCompile(paneMark(i) + `(?:word|line )(\d+)`)
-		first := 0
-		for {
-			top := 0
-			for _, found := range count.FindAllStringSubmatch(w.ask(b, func(m *app.Model) string { return m.View().Content }), -1) {
-				at, _ := strconv.Atoi(found[1])
-				top = max(top, at)
-			}
-			if first > 0 && top > first {
-				break
-			}
-			if first == 0 {
-				first = top
-			}
-			if time.Now().After(end) {
-				b.Fatalf("pane %d is not on screen and printing", i)
-			}
-			time.Sleep(20 * time.Millisecond)
+		w.goesUp(b, paneMark(i)+`(?:word|line )(\d+)`)
+	}
+}
+
+// linesBack is what the title of a pane scrolled back says. It goes up as its
+// session prints.
+const linesBack = `(\d+) lines back`
+
+// scrollBack turns the wheel over the pane on the right, past all of its live
+// screen, until it shows earlier lines and its session prints on below.
+func (w *typingBench) scrollBack(b *testing.B) {
+	b.Helper()
+	for range 20 { // three lines each, in a pane of 57
+		w.program.Send(tea.MouseWheelMsg{X: 200, Y: 30, Button: tea.MouseWheelUp})
+	}
+	w.goesUp(b, linesBack)
+	w.showsEarlier(b)
+}
+
+// showsEarlier waits until lines from before the session streamed are drawn,
+// which the server has to send.
+func (w *typingBench) showsEarlier(b *testing.B) {
+	b.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if earlierLine.MatchString(ansi.Strip(w.ask(b, func(m *app.Model) string { return m.View().Content }))) {
+			return
+		}
+		if time.Now().After(end) {
+			b.Fatal("the pane scrolled back shows none of its earlier lines")
+		}
+	}
+}
+
+var earlierLine = regexp.MustCompile(`earlier line \d+`)
+
+// goesUp waits until the number that pattern finds on screen goes up.
+func (w *typingBench) goesUp(b *testing.B, pattern string) {
+	b.Helper()
+	count, first := regexp.MustCompile(pattern), 0
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		top := 0
+		for _, found := range count.FindAllStringSubmatch(ansi.Strip(w.ask(b, func(m *app.Model) string { return m.View().Content })), -1) {
+			at, _ := strconv.Atoi(found[1])
+			top = max(top, at)
+		}
+		if first > 0 && top > first {
+			return
+		}
+		if first == 0 {
+			first = top
+		}
+		if time.Now().After(end) {
+			b.Fatalf("nothing on screen counts up as %q", pattern)
 		}
 	}
 }

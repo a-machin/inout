@@ -36,11 +36,6 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	if info != nil {
 		m.plugins = *info
 	}
-	m.saySettingsProblems()
-	if m.placeShowing() {
-		m.pageWrong()
-		m.placeTook()
-	}
 	pk := []keys.PluginKey{}
 	for _, k := range m.plugins.Keys {
 		c, ok := m.pluginCommand(k.Command)
@@ -53,6 +48,11 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
 	m.rebuildKeymap()
+	m.saySettingsProblems()
+	if m.placeShowing() {
+		m.pageWrong()
+		m.placeTook()
+	}
 	m.pluginListsChanged()
 	m.pluginTabsGone(shown)
 }
@@ -67,9 +67,11 @@ func (m *Model) reloadKeysSetting() {
 		return
 	}
 	file, was := m.settingsFile, m.set
+	var now settings.File
 	var s settings.Settings
 	m.later(fileWork{apart: true, do: func() (err error) {
-		s, err = settings.Reload(file, was)
+		now = settings.Read(file)
+		s, err = now.Settings(was)
 		return err
 	}, then: func(m *Model, err error) tea.Cmd {
 		if err != nil {
@@ -77,8 +79,18 @@ func (m *Model) reloadKeysSetting() {
 			return nil
 		}
 		m.set.Keys, m.setOnDisk.Keys = s.Keys, s.Keys
+		if !m.worker.changeWaits() {
+			m.files.settings = now // which has the lines the keys are on
+		}
+		m.filesTaken = false // the rest of it is still to be taken
 		m.rebuildKeymap()
-		m.filesTaken = false // the copy hasn't got them
+		if m.help != nil {
+			m.help.lines = nil
+		}
+		m.saySettingsProblems()
+		if m.placeShowing() {
+			m.settingsRead()
+		}
 		return nil
 	}})
 }

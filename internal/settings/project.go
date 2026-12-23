@@ -96,12 +96,7 @@ var projectOnly = []Setting{
 		About: "What the project is for, in a sentence or two. It shows in column 2, and new sessions are told it."},
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
 		About: "A mark beside the project in column 1, and its name at the top of column 2. On a repo's own project it colours the heading."},
-	{Name: "archiveAfterHours", Label: "Archive after", Kind: Number, Max: MaxArchiveAfter, Step: 24, Unit: "hours", Zero: "never", Applies: Now, def: 24,
-		About: "How long the project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do."},
 }
-
-// MaxArchiveAfter is the most hours a quiet project can wait to be archived.
-const MaxArchiveAfter = 720
 
 // ProjectList is every setting a project can have, in the order its page
 // shows them: those only a project has, and those of the main ones it can
@@ -118,9 +113,6 @@ func ProjectList() []Setting {
 	for _, s := range projectOnly {
 		if slices.ContainsFunc(out, func(o Setting) bool { return o.Name == s.Name }) {
 			continue // the main list has it now
-		}
-		if s.Name == "archiveAfterHours" {
-			at = len(out) // after how long its sessions stay awake
 		}
 		elsewhereMu.Lock()
 		if f := elsewhere[s.Name]; f != nil {

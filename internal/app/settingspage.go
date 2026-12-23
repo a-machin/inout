@@ -386,11 +386,12 @@ func (m *Model) changeInPlace(c placeChange) error {
 		}
 		m.projectAsk(c.Project, c.Name, text, clear)
 		return nil
-	case p.broken != nil:
-		m.later(fileWork{}) // it may have been put right
-		return errors.New(settingsUnreadable(p.broken))
 	case m.settingsFile == "":
 		return errors.New("This window has no settings.json to write.")
+	case p.broken != nil && c.To == nil: // it may have been put right, so it's tried
+		return m.clearSetting(c.Name)
+	case p.broken != nil:
+		return m.changeSetting(c.Name, c.To)
 	}
 	next, err := m.files.settings.Without(c.Name)
 	if c.To != nil {
@@ -465,7 +466,7 @@ func (m *Model) settingsTyped(r settingRow) {
 			return
 		}
 	}
-	if m.settingsSave(r, v); p.said == "" || p.kept {
+	if m.settingsSave(r, v); p.broken == nil && (p.said == "" || p.kept) {
 		p.input = nil
 	}
 }
@@ -483,8 +484,8 @@ func (m *Model) settingsSave(r settingRow, v any) {
 		p.said = sentence(err.Error())
 		return
 	}
-	if r.when != "" {
-		p.said, p.kept = "Saved. It counts "+r.when+".", true
+	if r.when != "" && p.broken == nil {
+		p.said, p.kept = "Saved. It takes effect "+r.when+".", true
 	}
 }
 

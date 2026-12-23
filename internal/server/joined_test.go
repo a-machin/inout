@@ -147,7 +147,7 @@ func join(t *testing.T, fresh bool) *joined {
 	if err := roles.InstallBuiltins(paths.Roles()); err != nil {
 		t.Fatal(err)
 	}
-	set := settings.Settings{Shell: "/bin/sh", Scrollback: 1000, Harness: settings.Harness{FreshAfterMinutes: 30}}
+	set := settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ArchiveAfterHours: 24, Harness: settings.Harness{FreshAfterMinutes: 30}}
 	if fresh {
 		set.Harness.FreshAfterMinutes = 0
 	}

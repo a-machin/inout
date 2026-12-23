@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // blockRect is where block id is drawn, border included, and whether it
@@ -359,7 +360,7 @@ func (m *Model) dragTo(msg tea.MouseMsg) tea.Cmd {
 }
 
 // blockWheel is a wheel notch msg over a block: the block scrolls
-// wheelLines rows, focus staying where it is. It reports whether the wheel
+// as far as the setting says, focus staying where it is. It reports whether the wheel
 // was anywhere but the terminal, or the session that would get it is covered.
 func (m *Model) blockWheel(msg tea.MouseWheelMsg) bool {
 	if m.dockWheel(msg) {
@@ -379,9 +380,9 @@ func (m *Model) blockWheel(msg tea.MouseWheelMsg) bool {
 	}
 	switch msg.Button {
 	case tea.MouseWheelDown:
-		blk.Wheel(m, wheelLines)
+		blk.Wheel(m, wheelstep.Lines())
 	case tea.MouseWheelUp:
-		blk.Wheel(m, -wheelLines)
+		blk.Wheel(m, -wheelstep.Lines())
 	}
 	return true
 }

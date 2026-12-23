@@ -77,7 +77,7 @@ type paceTickMsg struct{ at time.Time }
 
 func (p *Paced) Init() tea.Cmd {
 	m := p.window.model()
-	m.saver.onHangup(m.worker.finish)
+	m.saver.onHangup(func() { m.worker.finish() }) // the server looks at settings.json itself
 	return p.window.Init()
 }
 

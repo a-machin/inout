@@ -24,6 +24,7 @@ import (
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 const (
@@ -311,7 +312,7 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 // be copied copied.
 func (m *Model) Left() {
 	m.saver.save()
-	m.worker.finish()
+	m.finishWork()
 	m.copier.finish()
 	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
 		if c, ok := f.(*changesFloat); ok {
@@ -494,9 +495,9 @@ func (f *changesFloat) list(m *Model, w int) []changeLine {
 			}
 			stamp := ""
 			if !e.At.IsZero() {
-				stamp = e.At.Local().Format("15:04")
+				stamp = timetext.Time(e.At.Local())
 				if y, mo, d := e.At.Local().Date(); fmt.Sprint(y, mo, d) != fmt.Sprint(m.now().Date()) {
-					stamp = e.At.Local().Format("2 Jan 15:04")
+					stamp = timetext.DayTime(e.At.Local())
 				}
 			}
 			name = ansi.Truncate(name, max(w-len(stamp)-3, 1), "…")

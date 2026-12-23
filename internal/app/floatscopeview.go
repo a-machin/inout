@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 func (f *scopeFloat) Rect(m *Model, window, term Rect) Rect { return f.frame(m, window) }
@@ -342,11 +343,11 @@ func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 // wheel is a wheel notch with the float up: the column's, the page's or the
 // terminal's, whichever it's over.
 func (f *scopeFloat) wheel(m *Model, msg tea.MouseWheelMsg) {
-	delta := wheelLines
+	delta := wheelstep.Lines()
 	switch msg.Button {
 	case tea.MouseWheelDown:
 	case tea.MouseWheelUp:
-		delta = -wheelLines
+		delta = -wheelstep.Lines()
 	default:
 		delta = 0 // sideways is only a program's
 	}

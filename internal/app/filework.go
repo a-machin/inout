@@ -121,17 +121,29 @@ func (f *fileWorker) changeWaits() bool {
 	return false
 }
 
-// finish does all that's waiting, as the window ends. Nobody is told: the
-// server looks at settings.json itself.
-func (f *fileWorker) finish() {
+// finish does all that's waiting, as the window ends, and reports whether
+// there was anything.
+func (f *fileWorker) finish() (any bool) {
 	for {
 		msg, ok := f.next(func() files { return files{} })
 		if !ok {
-			return
+			return any
 		}
+		any = true
 		if msg.err != nil {
 			log.Printf("app: saving as the window closed: %v", msg.err)
 		}
+	}
+}
+
+// finishWork is finish as the window is left, with the server told.
+func (m *Model) finishWork() {
+	if !m.worker.finish() {
+		return
+	}
+	m.settingSaved(nil)
+	if m.turning != "" { // it may have been waiting behind a save
+		m.send(protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light})
 	}
 }
 
@@ -220,6 +232,9 @@ func (m *Model) settingChange(next settings.File, err error, write func() error)
 	}
 	if err != nil {
 		m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
+			if err == nil && m.settingsPage != nil {
+				m.settingsPage.input = nil // what was typed in it is saved
+			}
 			m.settingSaved(err)
 			return nil
 		}})
@@ -242,9 +257,19 @@ func (m *Model) settingChange(next settings.File, err error, write func() error)
 	if m.placeShowing() {
 		m.settingsRead()
 	}
-	m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
+	file := m.settingsFile
+	var now settings.File
+	m.later(fileWork{do: func() error {
+		err := write()
+		now = settings.Read(file)
+		return err
+	}, then: func(m *Model, err error) tea.Cmd {
 		if err == nil && m.worker.changeWaits() {
-			m.setOnDisk = s // what was read after it wasn't taken
+			// What was read after it isn't taken yet, but it's what there is to go
+			// back to: s may have a change that was refused.
+			if s, err := now.Settings(m.setOnDisk); err == nil {
+				m.setOnDisk = s
+			}
 		}
 		m.settingSaved(err)
 		return nil
@@ -266,6 +291,9 @@ func (m *Model) settingSaved(err error) {
 // page's rows while it's open, or in the strip. For a file that won't read
 // it's what's wrong in it, with its line.
 func (m *Model) sayNotSaved(err error) {
+	if m.themes != nil {
+		m.themes.said = "" // that it worked
+	}
 	if bad := m.files.settings.Err(); bad != nil && errors.Is(err, settings.ErrUnreadable) {
 		m.sayUnreadable(bad)
 		return
@@ -282,7 +310,4 @@ func (m *Model) sayNotSaved(err error) {
 		return
 	}
 	m.notice = why
-	if m.themes != nil {
-		m.themes.said = "" // that it worked
-	}
 }
