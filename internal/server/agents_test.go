@@ -381,14 +381,12 @@ func TestTheFirstMessageIsSentOnce(t *testing.T) {
 		r := ts.Get(id).Record
 
 		// A move to a newer build that can't swap its holder.
+		// With no conversation known, that's a shell.
 		must(t, ts.Renew(id, restartRecord))
-		again := strings.Join(startsOf(t, dir, id, 2)[1], " ")
-		if strings.Contains(again, "ONCE") || name == "talker" && strings.Contains(again, "Dig.") {
-			t.Errorf("%s was started again with %q", name, again)
+		if now := ts.Get(id).Record; now.Kind != "shell" || now.RanBefore != name {
+			t.Errorf("%s came back as %+v", name, now)
 		}
-		if now := ts.Get(id).Record; now.Kind != "agent" {
-			t.Errorf("%s came back as a %s", name, now.Kind)
-		}
+		startsOf(t, dir, id, 1)
 
 		// A Mac restart, a lost holder and reopening from the history.
 		back, _ := ts.restored(r)

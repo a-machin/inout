@@ -247,6 +247,9 @@ func (b *projectsBlock) RowAt(m *Model, key string, _ int) (int, bool) {
 }
 
 func (r listRow) pressKey() string {
+	if r.Kind == lrText && r.Bold {
+		return "name"
+	}
 	if !r.Selectable {
 		return ""
 	}

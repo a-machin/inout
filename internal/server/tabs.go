@@ -147,6 +147,7 @@ type entry struct {
 	listed         time.Time             // when this server listed it
 	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time             // when a restored Claude tab was started with --resume
+	agentResumedAt time.Time             // when another agent was started on the conversation it had, zero when it wasn't
 	atStart        bool                  // a start started its program again
 	typedIn        bool                  // something has been typed in it since its program started or the server did
 	hungUp         bool                  // the server asked its program to stop
@@ -537,13 +538,14 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	switch {
 	case o.Kind == "claude" && o.Resume != "":
 		// It carries on with what it had: no default model is given to it.
-		rec.ClaudeSession, rec.Agent = o.Resume, nil
+		rec.ClaudeSession, rec.Agent = o.Resume, ts.sessionsOwnClaude(o.Resume)
 		rec.Role = ts.sessionRole(o.Resume)
 		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
 		if !slices.Contains(o.ClaudeArgs, "--model") {
 			rec.ClaudeArgs = append(ts.sessionModel(o.Resume), o.ClaudeArgs...)
 		}
-		rec.Argv = append(resumeArgv(rec.Role, o.Resume), rec.ClaudeArgs...)
+		role, _ := loadRole(rec.Role)
+		rec.Argv, _ = resumeCommand(rec, role) // a Claude's doesn't fail
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
 		}
@@ -562,30 +564,36 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	return ts.add(rec, after, false)
 }
 
-// sessionRole is the role of a tab InOut knows of (open, waiting to be
-// brought back, or held aside) that runs or ran Claude session, or "" for
-// none. It is never the harness's role: that role may read every tab, so a
-// plugin naming the harness's session must not get a tab with it.
+// sessionRole is the role of a tab InOut knows of that runs or ran Claude
+// session (see tabOfSession), or "" for none. It is never the harness's role:
+// that role may read every tab, so a plugin naming the harness's session must
+// not get a tab with it.
 func (ts *Tabs) sessionRole(session string) string {
+	r, _ := ts.tabOfSession(session, func(r store.TabRecord) bool { return r.Role != "" && r.Role != roles.Harness })
+	return r.Role
+}
+
+// tabOfSession is a tab InOut knows of (open, waiting to be brought back, or
+// held aside) that runs or ran Claude session and is as ok says.
+func (ts *Tabs) tabOfSession(session string, ok func(store.TabRecord) bool) (store.TabRecord, bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	runs := func(r store.TabRecord) bool {
-		return r.Role != "" && r.Role != roles.Harness &&
-			(r.ClaudeSession == session || r.Resume == session || (r.Claude != nil && r.Claude.ID == session))
+		return (r.ClaudeSession == session || r.Resume == session || r.Claude != nil && r.Claude.ID == session) && ok(r)
 	}
 	for _, e := range ts.tabs {
 		if runs(e.tab.Record) {
-			return e.tab.Record.Role
+			return cloneRecord(e.tab.Record), true
 		}
 	}
 	for _, m := range []map[string]store.TabRecord{ts.pending, ts.heldAside} {
 		for _, r := range m {
 			if runs(r) {
-				return r.Role
+				return cloneRecord(r), true
 			}
 		}
 	}
-	return ""
+	return store.TabRecord{}, false
 }
 
 // sessionModel is the arguments that give Claude session the model chosen for
@@ -601,6 +609,17 @@ func (ts *Tabs) sessionModel(session string) []string {
 		}
 	}
 	return nil
+}
+
+// sessionsOwnClaude is the person's own Claude that a tab InOut knows of runs
+// or ran session with (see tabOfSession), nil for InOut's. Its model is left to
+// the arguments (see sessionModel).
+func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
+	r, found := ts.tabOfSession(session, func(r store.TabRecord) bool { return ownClaude(r) && resumable(r) })
+	if !found {
+		return nil
+	}
+	return &agent.Choice{Agent: r.Agent.Agent, AgentFrom: r.Agent.AgentFrom}
 }
 
 // NewFloatShell starts a shell in cwd that belongs to project's float, or
@@ -765,7 +784,21 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	if first != nil {
 		starting.Argv = first
 	}
-	tm, err := ts.launch(starting, "")
+	var tm *term.Term
+	var err error
+	if first != nil {
+		tm, err = ts.launch(starting, "")
+	} else {
+		tm, rec, err = ts.launchAgain(rec, "")
+		if rec.Kind != starting.Kind { // a shell instead, which a server taking over has to know
+			ts.mu.Lock()
+			if p, ok := ts.pending[rec.ID]; ok {
+				rec.Emoji = p.Emoji
+				ts.pending[rec.ID] = rec
+			}
+			ts.mu.Unlock()
+		}
+	}
 	if f := addLaunched.Load(); err == nil && f != nil {
 		(*f)(rec.ID)
 	}
@@ -791,7 +824,7 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	rec.Emoji = ts.pending[rec.ID].Emoji // icons may have been turned on meanwhile
 	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, true) // its program was just started
-	e.tab.NewSession = isNewSession(rec)
+	e.tab.NewSession = isNewSession(rec) && e.resumedAt.IsZero() && e.agentResumedAt.IsZero()
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1
@@ -924,12 +957,24 @@ func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) 
 		newRun(&rec)
 	}
 	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, listed: time.Now(), leftHalf: rec.Replacing != "", stop: make(chan struct{}), done: make(chan struct{})}
-	if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
-		e.resumedAt = time.Now()
+	if launched {
+		e.resumedLocked(rec)
 	}
 	ts.savedRepoLocked(&e.tab)
 	ts.tabs[rec.ID] = e
 	return e
+}
+
+// resumedLocked notes when rec's program, just started, was if it carries on a
+// conversation. ts.mu must be held.
+func (e *entry) resumedLocked(rec store.TabRecord) {
+	if resumesClaude(rec) {
+		e.resumedAt = time.Now()
+	}
+	e.agentResumedAt = time.Time{}
+	if c := agentConversation(rec); c != "" && agentIn(rec).Resumes(rec.Argv, c) {
+		e.agentResumedAt = time.Now()
+	}
 }
 
 // savedRepoLocked gives a tab the colour of the repo it was saved with, if it
@@ -1594,6 +1639,10 @@ func (ts *Tabs) watch(e *entry) {
 				tm = next // a reload ended the program to start it again
 				continue
 			}
+			if next, ok := ts.shellInstead(id, code); ok {
+				tm = next // it couldn't carry on its conversation
+				continue
+			}
 			ts.exited(id, exitedWith(code))
 			return
 		case <-tm.Detached():
@@ -2078,6 +2127,9 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
+			if r.Kind != agentKind {
+				r.AgentSession = "" // else it may have given another since it started
+			}
 			newRun(r)
 			r.Said, e.report, e.tab.Reported = nil, nil, false
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
@@ -2092,8 +2144,8 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		if launched {
 			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
 		}
-		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
-			e.resumedAt = time.Now()
+		if launched {
+			e.resumedLocked(rec)
 		}
 	}
 	ts.mu.Unlock()

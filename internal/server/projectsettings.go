@@ -203,12 +203,67 @@ func (s *Server) projectSettingsCall(caller string, raw json.RawMessage) (any, e
 	return out, nil
 }
 
+// setForProject is what a project's settings page asks for: text for name, or
+// name cleared. The name and the repo are the project's record's, changed as
+// anywhere else, and the rest its own settings.
+func (s *Server) setForProject(id, name, text string, clear bool) error {
+	p, err := s.project(id)
+	if err != nil {
+		return err
+	}
+	switch {
+	case name == "name" && clear:
+		return errors.New("a project always has a name")
+	case name == "name":
+		if err := s.work.Rename(p.ID, text); err != nil {
+			return err
+		}
+		s.resendTabs()
+		return nil
+	case name == "repo":
+		if clear {
+			text = ""
+		}
+		_, err := s.setProjectRepo(p, text)
+		return err
+	case clear:
+		return s.changeProjectSettings(p.ID, name, nil)
+	}
+	return s.changeProjectSettings(p.ID, name, &text)
+}
+
+// ownOr is project id's own number for the setting called name, or main when
+// it has none.
+func (s *Server) ownOr(id, name string, main int) int {
+	if id != "" && s.work != nil {
+		if n, set := s.projectSettings(id).OwnNumber(name); set {
+			return n
+		}
+	}
+	return main
+}
+
+// notifies is whether news of a session in project id, "" for none, is shown
+// on the desktop.
+func (s *Server) notifies(id string, set settings.Settings) bool {
+	if id != "" && s.work != nil {
+		if on, own := s.projectSettings(id).OwnBool("notify"); own {
+			return on
+		}
+	}
+	return set.Notify
+}
+
 // changeProjectSettings sets name in project id's settings, or takes it out
 // when value is nil, and tells the windows.
 func (s *Server) changeProjectSettings(id, name string, value *string) error {
 	set, clear := map[string]any{}, []string{}
 	if value != nil {
-		set[name] = *value
+		v, err := settings.ParseProject(name, *value)
+		if err != nil {
+			return err
+		}
+		set[name] = v
 	} else {
 		clear = append(clear, name)
 	}

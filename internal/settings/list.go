@@ -65,7 +65,9 @@ type Setting struct {
 	DefaultIs      string // the default in the README's words, when it depends on the computer
 	Runs           bool   // it's a program InOut starts, which someone taking another's settings is told
 
-	field func(*Settings) any // a pointer to it in a Settings
+	field func(*Settings) any // a pointer to it in a Settings, nil for one only a project has
+	def   any                 // the default of one with no field
+	main  bool                // for a project's: whether the main settings.json can have it for every project
 	check func(any) error     // what else it has to be, beyond its kind
 	read  func(*reader, Setting, placed)
 }
@@ -146,7 +148,7 @@ var list = []Setting{
 		About: "How far one step of the mouse's wheel scrolls, 1 to 20 lines. Programs that read the wheel, such as Claude, decide for themselves.",
 		field: func(s *Settings) any { return &s.WheelLines }},
 
-	{Name: "notify", Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+	{Name: "notify", Project: true, Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
 		field: func(s *Settings) any { return &s.Notify }},
 	{Name: "notifications.needsYou", Group: "Notifications", Label: "Notify: needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
@@ -178,7 +180,7 @@ var list = []Setting{
 		Unit: "lines", Applies: NewTabs,
 		About: "How many lines each tab keeps to scroll back through, 1000 to 100000. Open tabs take it when InOut's server restarts.",
 		field: func(s *Settings) any { return &s.Scrollback }},
-	{Name: "sleepAfterHours", Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
+	{Name: "sleepAfterHours", Project: true, Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
 		Unit: "hours", Zero: "never", Applies: Now,
 		About: "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it.",
 		field: func(s *Settings) any { return &s.SleepAfterHours }},
@@ -280,10 +282,20 @@ func (s Setting) isOld(name string) bool {
 }
 
 // Value is what s is in from.
-func (s Setting) Value(from Settings) any { return deref(s.field(&from)) }
+func (s Setting) Value(from Settings) any {
+	if s.field == nil {
+		return s.def
+	}
+	return deref(s.field(&from))
+}
 
 // Default is what s is when settings.json doesn't have it.
-func (s Setting) Default() any { return s.Value(defaults()) }
+func (s Setting) Default() any {
+	if s.Name == "view" || s.Name == "edit" {
+		return s.Value(defaults())
+	}
+	return s.Value(plainDefaults())
+}
 
 // deref is what p, a pointer from a Setting's field, points at.
 func deref(p any) any { return reflect.ValueOf(p).Elem().Interface() }

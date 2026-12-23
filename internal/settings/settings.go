@@ -216,20 +216,31 @@ const MaxArchiveAfter = 720
 const MaxWheelLines = 20
 
 func defaults() Settings {
+	s := plainDefaults()
+	if !hasNvim() {
+		s.View, s.Edit = withoutNvim(true), withoutNvim(false)
+	}
+	return s
+}
+
+// hasNvim looks through PATH, so nothing that draws may ask it.
+var hasNvim = func() bool {
+	_, err := exec.LookPath("nvim")
+	return err == nil
+}
+
+// plainDefaults is the defaults of a computer with nvim, without looking.
+func plainDefaults() Settings {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/zsh"
-	}
-	view, edit := []string{"nvim", "-R"}, []string{"nvim"}
-	if _, err := exec.LookPath("nvim"); err != nil {
-		view, edit = withoutNvim(true), withoutNvim(false)
 	}
 	return Settings{
 		Prefix:      "ctrl+b",
 		Shell:       shell,
 		Scrollback:  10000,
-		View:        view,
-		Edit:        edit,
+		View:        []string{"nvim", "-R"},
+		Edit:        []string{"nvim"},
 		Keys:        map[string]string{},
 		Vim:         true,
 		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},

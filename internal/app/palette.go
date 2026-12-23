@@ -27,17 +27,18 @@ const tabNumberScore = 100000
 type palKind int
 
 const (
-	palProject palKind = iota // a project: go into it
-	palSession                // a session (a tab): open it
-	palAction                 // an action: run it
-	palTyped                  // a plugin command offered with what was typed
-	palHarness                // open a project's harness
-	palForum                  // open a project's forum
-	palBoard                  // open a project's board
-	palNotes                  // open a project's notes
-	palChanges                // open a project's Changes page
-	palFound                  // a session the server found: go to it, or resume it
-	palTakeOut                // take a tab out of the split (see splitpick.go)
+	palProject  palKind = iota // a project: go into it
+	palSession                 // a session (a tab): open it
+	palAction                  // an action: run it
+	palTyped                   // a plugin command offered with what was typed
+	palHarness                 // open a project's harness
+	palForum                   // open a project's forum
+	palBoard                   // open a project's board
+	palNotes                   // open a project's notes
+	palChanges                 // open a project's Changes page
+	palSettings                // open a project's settings page
+	palFound                   // a session the server found: go to it, or resume it
+	palTakeOut                 // take a tab out of the split (see splitpick.go)
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -675,6 +676,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
 		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
 		add(palItem{kind: palChanges, project: id, label: "Open " + possessive(short) + " changes", right: keyHere(keys.Changes)}, "changes")
+		add(palItem{kind: palSettings, project: id, label: "Open " + possessive(short) + " settings", right: keyHere(keys.ProjectSettings)}, "settings")
 	}
 	return items
 }
@@ -1005,6 +1007,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.GoToFixed(it.project, "notes")
 	case palChanges:
 		return m.goToChanges(it.project)
+	case palSettings:
+		m.openProjectSettings(it.project)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:
