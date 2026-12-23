@@ -1033,14 +1033,14 @@ func (c *client) vanished(gone, next string, left []string) {
 	pane := slices.IndexFunc(c.panes, func(id string) bool { return slices.Contains(left, id) && c.views[id] != nil })
 	if c.base == "" {
 		next = ""
-	} else if c.base == gone && pane >= 0 {
-		next = c.panes[pane]
-		v = c.views[next]
 	} else if c.base != gone && slices.Contains(left, c.base) {
 		next = c.base
 		if under := c.views[next]; under != nil {
 			v = under
 		}
+	} else if pane >= 0 {
+		next = c.panes[pane]
+		v = c.views[next]
 	}
 	if next == "" {
 		c.moving = ""

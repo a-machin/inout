@@ -291,11 +291,14 @@ func TestSteppingIntoAStripOfOneRowEndsCopyMode(t *testing.T) {
 	}
 }
 
-// Going to an empty project from a split with a strip sends no show, as it
-// doesn't from one session: the server knows.
+// Going to an empty project sends no show, from a split or one session, with a
+// strip under it and from inside that: the server knows.
 func TestAnEmptyProjectFromASplitWithAStrip(t *testing.T) {
-	for _, in := range []bool{false, true} {
+	for i, in := range []bool{false, true, false, true} {
 		h, _ := stripSplit(t, layout.SideRight)
+		if i >= 2 {
+			h = dockWindow(t) // one session with a strip, and no split
+		}
 		if in && !h.m.dockEnter() {
 			t.Fatal("not in the strip")
 		}
@@ -304,7 +307,7 @@ func TestAnEmptyProjectFromASplitWithAStrip(t *testing.T) {
 		h.m.syncShow() // as the next thing to change size would
 		for _, m := range h.srv.take() {
 			if m.Type == protocol.TypeShow {
-				t.Fatalf("in the strip %v: sent %+v", in, m)
+				t.Fatalf("case %d, in the strip %v: sent %+v", i, in, m.Shown)
 			}
 		}
 		if !h.m.nothingOpen() {

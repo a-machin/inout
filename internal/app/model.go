@@ -805,7 +805,7 @@ func (m *Model) syncShow() {
 	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip {
 		return
 	}
-	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && (len(m.sentShown) == 1 || m.sentSplit()) {
+	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && m.sentNothingOver() {
 		// The window has just gone to an empty project, or is about to. The
 		// server knows, and a show now would undo a move of its own already
 		// on the way. Nothing stays open when someone else opens a tab there.

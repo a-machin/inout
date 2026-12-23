@@ -171,17 +171,10 @@ func notPanes(shown []protocol.ShownTab) []protocol.ShownTab {
 	return slices.DeleteFunc(slices.Clone(shown), func(s protocol.ShownTab) bool { return s.Pane })
 }
 
-// sentSplit reports whether the last show had panes beside the tab with the
-// keys, and nothing over them: no float, just the strip under them perhaps.
-func (m *Model) sentSplit() bool {
-	split := false
-	for _, s := range m.sentShown[1:] {
-		if !s.Pane && s.Tab != m.dock.tab {
-			return false
-		}
-		split = split || s.Pane
-	}
-	return split
+// sentNothingOver reports whether the last show had nothing over the tab with
+// the keys: no float, just other panes and the strip perhaps.
+func (m *Model) sentNothingOver() bool {
+	return !slices.ContainsFunc(m.sentShown[1:], func(s protocol.ShownTab) bool { return !s.Pane && s.Tab != m.dock.tab })
 }
 
 // SplitBeside puts tab in a pane on a side of the one showing tab at, taking
