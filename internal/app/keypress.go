@@ -584,6 +584,8 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	body := "Its program stops. This can't be undone."
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
+	} else if otherAgent(tab) {
+		body = "Its program stops. Reopening the tab carries on the conversation if InOut knows which it was."
 	}
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
@@ -602,6 +604,8 @@ func (m *Model) reloadTab(at int) {
 	}
 	if hasClaude(tab) {
 		body += " Claude resumes the same session."
+	} else if otherAgent(tab) && tab.OldHolder {
+		body += " It carries on the conversation if InOut knows which it was."
 	}
 	m.ask("Reload tab "+n+"?", body, "reload", "keep it", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})

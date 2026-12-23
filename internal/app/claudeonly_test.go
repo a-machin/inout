@@ -52,3 +52,22 @@ func TestChangesWithOnlyOtherAgents(t *testing.T) {
 		t.Errorf("Changes shows\n%s", p)
 	}
 }
+
+func TestQuestionsAboutAnotherAgentsTab(t *testing.T) {
+	old := func(t *protocol.TabInfo) { t.OldHolder = true }
+	for _, tt := range []struct {
+		change func(*protocol.TabInfo)
+		key    string
+		want   string
+	}{
+		{nil, "x", "Its program stops. Reopening the tab carries on the conversation if InOut knows which it was."},
+		{nil, "L", "It moves onto the newer InOut build and keeps running."},
+		{old, "L", "Its program is from an older InOut and has to restart. It carries on the conversation if InOut knows which it was."},
+	} {
+		h := codexWindow(t, tt.change)
+		h.press("ctrl+b", tt.key)
+		if got := boxText(h); !strings.Contains(got, tt.want) || strings.Contains(got, "Claude") {
+			t.Errorf("%s asks %q", tt.key, got)
+		}
+	}
+}
