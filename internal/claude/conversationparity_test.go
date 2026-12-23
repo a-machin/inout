@@ -1,11 +1,7 @@
 package claude_test
 
 import (
-	"bytes"
-	"cmp"
-	"encoding/json"
 	"fmt"
-	"io"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
@@ -13,17 +9,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/conversation"
 )
 
-// These tests show that the shared reader gives each of today's nine readers
-// what it gets now. Each has a small stand-in here, written on the shared
-// reader. Where today's can be called from here, both read the same made-up
-// conversations and have to agree. The rest (links, digest, harness_history
-// and sleep) are private to their packages, so their stand-ins are held to what
-// those packages' own tests expect.
+// These tests show that the shared reader gives the readers that haven't moved
+// onto it what they get now. Each has a small stand-in here, written on the
+// shared reader. Context % can be called from here, so both read the same
+// made-up conversations and have to agree. Sleep is private to its package, so
+// its stand-in is held to what that package's own tests expect. The features
+// that have moved are in features_test.go.
 
 // made is a made-up conversation of n steps, of every kind of record the
 // readers treat differently, in an order picked by r.
@@ -149,150 +144,7 @@ func conversations(t *testing.T, each func(body string)) {
 	}
 }
 
-// 6: Claude's record and Ask cards (record.ReadTurn).
-
-func turn(t *testing.T, path string) (string, bool) {
-	t.Helper()
-	var after []conversation.Entry
-	prompt, branch, found := "", "", false
-	_, err := claude.NewReader("").ReadBack(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
-		if e.Bad || e.Queued || e.Role == conversation.RoleSystem {
-			return true
-		}
-		branch = cmp.Or(branch, e.Branch)
-		if prompt, found = asPrompt(e); found {
-			return false
-		}
-		after = append(after, *e)
-		return true
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !found {
-		return "", false
-	}
-	var lines []string
-	tools := map[string]string{}
-	edited := map[string]string{"Edit": "Edited", "MultiEdit": "Edited", "Write": "Wrote", "NotebookEdit": "Edited"}
-	quiet := []string{"Read", "Grep", "Glob", "LS", "TodoWrite", "ToolSearch"}
-	for _, e := range slices.Backward(after) {
-		if e.Subagent {
-			continue
-		}
-		for _, p := range e.Parts {
-			switch {
-			case p.Kind == conversation.Message && e.Role == conversation.RoleAgent && strings.TrimSpace(p.Text) != "":
-				lines = append(lines, "Claude: "+strings.TrimSpace(record.Redact(p.Text)))
-			case p.Kind == conversation.ToolCall:
-				tools[p.Call.ID] = p.Call.Name
-				switch name := p.Call.Name; {
-				case p.Call.Kind == conversation.Shell:
-					lines = append(lines, "$ "+short(p.Call.Command, 400))
-				case edited[name] != "":
-					lines = append(lines, edited[name]+" "+cmp.Or(p.Call.Path, "?"))
-				case !slices.Contains(quiet, name):
-					lines = append(lines, "Tool "+name+": "+short(sorted(t, p.Call.Input), 200))
-				}
-			case p.Kind == conversation.ToolResult:
-				name, known := tools[p.Result.CallID]
-				failed, text := p.Result.Status != conversation.OK, strings.TrimSpace(p.Result.Text)
-				switch {
-				case name == "Bash" && failed:
-					lines = append(lines, "  -> failed: "+text)
-				case name == "Bash":
-					lines = append(lines, "  -> ok: "+text)
-				case failed:
-					if !known {
-						name = "tool"
-					}
-					lines = append(lines, "  -> "+name+" failed: "+text)
-				case known && edited[name] == "" && !slices.Contains(quiet, name):
-					lines = append(lines, "  -> "+short(text, 200))
-				}
-			}
-		}
-	}
-	head := "User: " + short(strings.TrimSpace(prompt), record.MaxPrompt)
-	if branch != "" {
-		head = "Branch: " + branch + "\n" + head
-	}
-	body := strings.Join(lines, "\n")
-	if len(head)+len(body) > record.MaxTurn {
-		body = "(earlier part of the turn left out)\n…" + body[len(body)-(record.MaxTurn-len(head)):]
-	}
-	return head + "\n" + body, true
-}
-
-// asPrompt is what the record takes for a prompt today: also a slash command, a
-// compaction's summary and a teammate's message, which the origin would let it
-// pass over.
-func asPrompt(e *conversation.Entry) (string, bool) {
-	if e.Role != conversation.RoleUser || e.Subagent || e.Has(conversation.ToolResult) || len(e.Parts) == 0 {
-		return "", false
-	}
-	for _, p := range e.Parts {
-		if !p.Guessed && slices.Contains([]conversation.Origin{conversation.Session, conversation.TaskNotice, conversation.Injected}, p.Origin) {
-			return "", false
-		}
-	}
-	text := e.Words()
-	start := strings.TrimSpace(text)
-	return text, !strings.HasPrefix(start, "[Request interrupted") && !strings.HasPrefix(start, "<task-notification>")
-}
-
-func short(s string, n int) string {
-	if s = record.Redact(s); len(s) <= n {
-		return s
-	}
-	return s[:n] + " …"
-}
-
-// sorted is a call's input as the record shows it.
-func sorted(t *testing.T, input json.RawMessage) string {
-	t.Helper()
-	dec := json.NewDecoder(bytes.NewReader(input))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil && err != io.EOF {
-		t.Fatal(err)
-	}
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSuffix(b.String(), "\n")
-}
-
-func TestRecordGetsWhatItGetsToday(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	n := 0
-	check := func(body string) {
-		put(t, body, path)
-		today, ok, err := record.ReadTurn(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, found := turn(t, path)
-		if found != ok || got != today {
-			t.Fatalf("got %v\n%s\ntoday %v\n%s", found, got, ok, today)
-		}
-		if ok {
-			n++
-		}
-	}
-	conversations(t, check)
-	// A turn longer than the 4 MB read first, and longer than is kept.
-	reply := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + strings.Repeat("f", 1000) + `"}]}}` + "\n"
-	check(`{"type":"user","message":{"content":"early prompt"}}` + "\n" + strings.Repeat(reply, 5<<10))
-	if n < 60 {
-		t.Fatalf("only %d turns compared", n)
-	}
-}
-
-// 7: context % (claude.ReadContext).
+// Context % (claude.ReadContext).
 
 func TestContextGetsWhatItGetsToday(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
@@ -327,55 +179,7 @@ func TestContextGetsWhatItGetsToday(t *testing.T) {
 	}
 }
 
-// 8: harness_history.
-
-func TestHarnessHistoryGetsWhatItGetsToday(t *testing.T) {
-	root := t.TempDir()
-	put(t, `{"type":"mode","mode":"normal"}
-{"type":"mode","timestamp":"2026-12-01T09:00:00Z"}
-{"type":"user","timestamp":"2026-12-02T09:00:00Z","message":{"content":"What's happening with AB-616?"}}
-{"type":"assistant","timestamp":"2026-12-02T09:00:05Z","message":{"content":[{"type":"thinking","thinking":"ab-616 is in the thinking"},{"type":"text","text":"Nothing yet.\n  AB-616 has two sessions waiting."}]}}
-{"type":"user","timestamp":"2026-12-02T09:01:00Z","message":{"content":[{"type":"tool_result","content":"AB-616 tool output"},{"type":"text","text":"ab-616 beside it"}]}}
-{"type":"attachment","attachment":{"type":"queued_command","prompt":"ab-616 queued"}}
-{"type":"user","isMeta":true,"message":{"content":"ab-616 in a skill"}}
-{"type":"assistant","message":{"content":"ab-616, not ended"}}`, root, "-work-harness", "old.jsonl")
-	r := claude.NewReader(root)
-	list, _, err := r.List(conversation.Query{Cwd: "/work/harness"})
-	if err != nil || len(list) != 1 {
-		t.Fatal(list, err)
-	}
-	var got []string
-	date := ""
-	if _, err := r.Read(list[0].Path, 0, conversation.Everything, func(e *conversation.Entry) bool {
-		if date == "" && !e.Time.IsZero() {
-			date = e.Time.Format(time.DateOnly)
-		}
-		who := map[conversation.Role]string{conversation.RoleUser: "A", conversation.RoleAgent: "harness"}[e.Role]
-		if who == "" || e.Queued {
-			return true
-		}
-		for _, l := range strings.Split(e.Words(), "\n") {
-			if l = strings.TrimSpace(l); strings.Contains(strings.ToLower(l), "ab-616") {
-				got = append(got, date+" "+who+": "+l)
-			}
-		}
-		return true
-	}); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"2026-12-01 A: What's happening with AB-616?",
-		"2026-12-01 harness: AB-616 has two sessions waiting.",
-		"2026-12-01 A: ab-616 beside it",
-		"2026-12-01 A: ab-616 in a skill",
-		"2026-12-01 harness: ab-616, not ended",
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("got  %q\nwant %q", got, want)
-	}
-}
-
-// 9: whether an idle session may sleep.
+// Whether an idle session may sleep.
 
 func TestSleepGetsWhatItGetsToday(t *testing.T) {
 	line := func(tool string) string {

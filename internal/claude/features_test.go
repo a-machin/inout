@@ -93,7 +93,7 @@ func TestFeaturesShowTheSame(t *testing.T) {
 			t.Fatal(err)
 		}
 		shown(&changes, s, got)
-		turn, ok, err := record.ReadTurn(paths[i])
+		turn, ok, err := record.ReadTurn(reader, paths[i])
 		if err != nil {
 			t.Fatal(err)
 		}
