@@ -3,8 +3,8 @@ package digest
 import (
 	_ "embed"
 	"path"
-	"regexp"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -30,7 +30,7 @@ const pastedTag = "<pasted"
 //go:embed words.txt
 var wordsFile string
 
-var ordinary = wordSet(wordsFile)
+var ordinary = sync.OnceValue(func() map[string]bool { return wordSet(wordsFile) })
 
 // knownNames are the capitalised names an excerpt may show, as written.
 var knownNames = wordSet(`Claude Code InOut Jira Confluence Slack GitHub GitLab Postman Figma Chrome Obsidian
@@ -87,7 +87,7 @@ func wordSet(list string) map[string]bool {
 func isListed(word, seps string) bool {
 	parts := strings.FieldsFunc(strings.ToLower(word), func(r rune) bool { return strings.ContainsRune(seps, r) })
 	for _, p := range parts {
-		if !ordinary[p] && !ordinary[strings.TrimSuffix(p, "'s")] {
+		if !ordinary()[p] && !ordinary()[strings.TrimSuffix(p, "'s")] {
 			return false
 		}
 	}
@@ -106,11 +106,11 @@ func spellsNumber(parts []string) bool {
 }
 
 var (
-	address = regexp.MustCompile(`[^\s@]@[^\s@]`)
+	address = onUse(`[^\s@]@[^\s@]`)
 	// A secret given in words has no = or : for record.Redact to find, and
 	// can be before or after what names it, so a message about a password is
 	// never quoted.
-	saidSecret = regexp.MustCompile(`(?i)\b(` + strings.Join([]string{
+	saidSecret = onUse(`(?i)\b(` + strings.Join([]string{
 		`pass[\s-]*(words?|phrases?|codes?)|passwd|pwd|pw|passkeys?|pins?|credentials?|creds`,
 		`my pass|(the|your|our) pass (is|was)`,
 		`(seed|recovery|backup) (phrase|code|key)s?`,
@@ -128,7 +128,7 @@ var (
 // tellsSecret says text may give a secret in words. The words can be on
 // separate lines, or have a space between them that doesn't break.
 func tellsSecret(text string) bool {
-	return saidSecret.MatchString(strings.Join(strings.Fields(text), " "))
+	return saidSecret().MatchString(strings.Join(strings.Fields(text), " "))
 }
 
 // excerpt is what may be shown of a message Ash typed: one line of ordinary
@@ -143,7 +143,7 @@ func excerpt(text string) string {
 		}
 		return r
 	}, text)
-	if address.MatchString(text) || tellsSecret(text) || record.Redact(text) != text {
+	if address().MatchString(text) || tellsSecret(text) || record.Redact(text) != text {
 		return ""
 	}
 	for _, paste := range []string{"```", "~~~", pastedTag} {
@@ -265,9 +265,9 @@ func mayShow(word string, startsSentence bool) bool {
 }
 
 var (
-	safeChars = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9 ._+-]{0,79}$`)
+	safeChars = onUse(`^[A-Za-z0-9_][A-Za-z0-9 ._+-]{0,79}$`)
 	// Each in a group of its own, so (?i) stays in the one it is for.
-	riskyName = regexp.MustCompile(`(?:` + strings.Join([]string{
+	riskyName = onUse(`(?:` + strings.Join([]string{
 		`[0-9]{1,3}([._ +-]+[0-9]{1,3}){3}`,                                 // an IP address, whatever is between
 		`[0-9]([._ +-]*[0-9]){6}`,                                           // a phone or account number
 		`(?i)[0-9a-f]{8}[_-][0-9a-f]{4}[_-]`,                                // a UUID
@@ -283,8 +283,8 @@ var (
 		`^(-?Users|-home)-`, // a path with its slashes swapped
 	}, `)|(?:`) + `)`)
 	// A date in a name isn't a phone number.
-	datePart  = regexp.MustCompile(`20[0-9]{2}-[01][0-9]-[0-3][0-9]`)
-	namePiece = regexp.MustCompile(`[A-Za-z0-9]{8,}`)
+	datePart  = onUse(`20[0-9]{2}-[01][0-9]-[0-3][0-9]`)
+	namePiece = onUse(`[A-Za-z0-9]{8,}`)
 )
 
 // fileEndings are the endings a name with a dot in it can have: anything
@@ -294,7 +294,7 @@ var fileEndings = wordSet(`js ts nvim vim md`)
 // safeName is the name of a folder or tool as it is, or instead when it
 // could be an address, a host, a number or a key.
 func safeName(name, instead string) string {
-	if !safeChars.MatchString(name) || riskyName.MatchString(datePart.ReplaceAllString(name, "date")) || record.Redact(name) != name {
+	if !safeChars().MatchString(name) || riskyName().MatchString(datePart().ReplaceAllString(name, "date")) || record.Redact(name) != name {
 		return instead
 	}
 	if parts := strings.Split(name, "."); len(parts) > 2 || len(parts) == 2 && !fileEndings[parts[1]] {
@@ -302,7 +302,7 @@ func safeName(name, instead string) string {
 	}
 	// A long run of letters and digits together is a key or a hash, and so is
 	// a shorter one in both cases.
-	for _, p := range namePiece.FindAllString(name, -1) {
+	for _, p := range namePiece().FindAllString(name, -1) {
 		if strings.ContainsAny(p, "0123456789") && (len(p) >= 12 || strings.ToLower(p) != p && strings.ToUpper(p) != p) {
 			return instead
 		}

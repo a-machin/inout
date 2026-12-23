@@ -12,13 +12,14 @@ import (
 )
 
 // keyed is a view whose one hint is the last key pressed in it.
-type keyed struct{ key string }
+type keyed struct{ key, keys string }
 
 func (k *keyed) Init() tea.Cmd  { return nil }
 func (k *keyed) View() tea.View { return tea.NewView("") }
 func (k *keyed) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if p, ok := msg.(tea.KeyPressMsg); ok {
 		k.key = p.String()
+		k.keys += k.key
 	}
 	return k, nil
 }

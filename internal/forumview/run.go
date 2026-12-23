@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -32,10 +34,13 @@ func Run(args []string, getenv func(string) string) error {
 	m.Vim = func() bool { return now().Vim }
 	m.Clock = func() string { return now().Clock }
 	wheelstep.Use(func() int { return now().WheelLines })
-	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
-	defer tabprog.FollowTheme(tab, p)()
-	_, err := p.Run()
-	return err
+	var at place
+	if tabprog.Carried(&at) {
+		m.resume(at)
+	}
+	swap := tabprog.NewSwap(tab, m.carry)
+	swap.Starting = func() bool { return m.resuming != nil }
+	return swap.Run(tabprog.WithHints(m, tabprog.SendHints(tab)), func(p *tea.Program) func() { return tabprog.FollowTheme(tab, p) }, nil)
 }
 
 // socketServer reaches the forum through the server's socket

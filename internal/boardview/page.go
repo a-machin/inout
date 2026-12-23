@@ -108,9 +108,13 @@ func (m *Model) pageRows(w, h int) []string {
 	if !ok {
 		return make([]string, h)
 	}
-	m.page.Open(reader.Page{ID: c.ref, Tag: m.say(c.ref), Title: c.Title, Text: c.Notes, Empty: "No notes yet.",
-		Facts: []string{m.columnLine(c), m.whence(c)}})
+	m.page.Open(m.pageOf(c))
 	return m.page.Rows(w, h)
+}
+
+func (m *Model) pageOf(c entry) reader.Page {
+	return reader.Page{ID: c.ref, Tag: m.say(c.ref), Title: c.Title, Text: c.Notes, Empty: "No notes yet.",
+		Facts: []string{m.columnLine(c), m.whence(c)}}
 }
 
 // columnLabel is column i as the line of them has it.
