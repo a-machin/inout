@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/improve/digest"
 	search "github.com/AaronMachin/inout/internal/said"
 )
@@ -80,14 +81,15 @@ func TestFeaturesShowTheSame(t *testing.T) {
 		}
 	}
 
+	reader := claude.NewReader(root)
 	var timeline, changes, turns strings.Builder
 	for i, s := range sessions {
-		got, err := activity.Read(t.Context(), root, s)
+		got, err := activity.Read(t.Context(), reader, s)
 		if err != nil {
 			t.Fatal(err)
 		}
 		shown(&timeline, s, got)
-		if got, err = activity.ReadEdits(t.Context(), root, s); err != nil {
+		if got, err = activity.ReadEdits(t.Context(), reader, s); err != nil {
 			t.Fatal(err)
 		}
 		shown(&changes, s, got)
