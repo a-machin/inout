@@ -7,6 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/side"
 )
 
 func shown(v *View, w, h int) string { return ansi.Strip(strings.Join(v.Rows(w, h), "\n")) }
@@ -149,5 +151,15 @@ func TestCheapWhenStill(t *testing.T) {
 	v.Rows(100, 40)
 	if n := testing.AllocsPerRun(20, func() { v.Open(p); v.Rows(100, 40) }); n > 0 {
 		t.Errorf("%v allocations for a page that is as it was", n)
+	}
+}
+
+// Text just short enough, whose line breaks make it too long as markdown,
+// still shows.
+func TestManyShortLines(t *testing.T) {
+	v := New(nil)
+	v.Open(Page{ID: "1", Text: strings.Repeat("a\n", side.MaxText/2-1)})
+	if got := shown(v, 40, 10); !strings.Contains(got, "a") {
+		t.Fatalf("nothing shown:\n%s", got)
 	}
 }
