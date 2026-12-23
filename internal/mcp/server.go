@@ -172,11 +172,11 @@ type (
 		New     bool   `json:"new,omitempty" jsonschema:"true when the work is separate from a project that looks like the same work (the same ticket, or a name that starts the same), which project_create otherwise refuses"`
 		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as AB-901 Reply to Acme (not needed with project)"`
 		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as AB-901"`
-		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status"`
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
 		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
 		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
+		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status"`
 	}
 	moveTabArgs struct {
 		ID      string `json:"id" jsonschema:"the tab's id, from list_tabs"`
@@ -250,7 +250,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a tabArgs) (string, any) { return "goto", a })
 	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
-	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it, with confirmed needed when it has something half typed or a question up, and never this tab itself.",
+	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when a tab this session didn't open has something half typed or a question up, and never this tab itself.",
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })

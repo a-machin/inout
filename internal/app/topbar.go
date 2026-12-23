@@ -39,7 +39,7 @@ func (m *Model) topShown() bool { return m.shellLayout().Top.H > 0 }
 
 // topButtons are the bar's buttons where they go in w columns, the last of
 // them against the right edge. Short of room they lose their words first, then
-// the ones that have a row or key elsewhere go.
+// the ones that have a row or key elsewhere go, then the keys on the rest.
 func (m *Model) topButtons(w int) []topButton {
 	atWork := m.sessionsWorking()
 	for level := 0; ; level++ {
@@ -73,7 +73,7 @@ func (m *Model) topButtons(w int) []topButton {
 }
 
 // topLevels is how many times the bar can shrink.
-const topLevels = 4
+const topLevels = 6
 
 func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 	page, up := m.pageShowing()
@@ -117,8 +117,16 @@ func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 		right = append(right, count)
 	}
 	right = append(right, notes)
-	if level < topLevels {
+	if level < 4 {
 		right = append(right, help)
+	}
+	if level >= 5 {
+		right[len(right)-1].key = ""
+	}
+	if level >= 6 {
+		for i := range left {
+			left[i].key = ""
+		}
 	}
 	return left, right
 }
@@ -126,16 +134,18 @@ func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 // openWorking opens the overview on the sessions at work, and closes it when
 // that's what shows.
 func (m *Model) openWorking() tea.Cmd {
-	at := overviewWorking
 	if p, ok := m.shell.float.(*overviewPage); ok {
-		if m.overviewFilter == at {
+		if m.overviewFilter == overviewWorking {
 			return m.CloseFloat()
 		}
-		p.filter(m, at)
+		p.lend(m)
 		return nil
 	}
-	m.overviewFilter = at
-	return m.openOverview()
+	cmd := m.openOverview()
+	if p, ok := m.shell.float.(*overviewPage); ok {
+		p.lend(m)
+	}
+	return cmd
 }
 
 // words is the button's text before its key.

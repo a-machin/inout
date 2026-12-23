@@ -41,6 +41,10 @@ type overviewPage struct {
 	sel   string   // the session highlighted
 	at    int      // its place in cards(), for when its card goes
 	picks overviewPicks
+	// lent is that the top bar's working button set the filter, which goes
+	// back to was as the page closes.
+	lent bool
+	was  int
 }
 
 func (m *Model) openOverview() tea.Cmd {
@@ -142,7 +146,13 @@ func overviewShows(filter int, t protocol.TabInfo, waits []string) bool {
 func (p *overviewPage) Name() string                       { return "overview" }
 func (p *overviewPage) Dims() bool                         { return false }
 func (p *overviewPage) Rect(_ *Model, window, _ Rect) Rect { return pageRect(window) }
-func (p *overviewPage) Closed(*Model)                      {}
+
+// Closed puts back the filter the working button borrowed.
+func (p *overviewPage) Closed(m *Model) {
+	if p.lent {
+		m.overviewFilter = p.was
+	}
+}
 
 // columns is how many cards go across.
 func (p *overviewPage) columns(m *Model) int {
@@ -200,7 +210,21 @@ func (p *overviewPage) move(m *Model, by int) {
 	}
 }
 
+// filter is a filter picked on the page, which later openings keep.
 func (p *overviewPage) filter(m *Model, to int) {
+	p.lent = false
+	p.show(m, to)
+}
+
+// lend shows the sessions at work for as long as the page is up.
+func (p *overviewPage) lend(m *Model) {
+	if !p.lent {
+		p.lent, p.was = true, m.overviewFilter
+	}
+	p.show(m, overviewWorking)
+}
+
+func (p *overviewPage) show(m *Model, to int) {
 	was := p.selected(m)
 	m.overviewFilter = (to + len(overviewFilters)) % len(overviewFilters)
 	p.held, p.sel, p.at = nil, was, 0
@@ -250,6 +274,9 @@ func (p *overviewPage) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 func (p *overviewPage) Hints(m *Model) []Hint {
+	if list, _ := p.picked(m); list != pickNone {
+		return p.listHints(m, list)
+	}
 	hints := []Hint{{Key: "⏎", Label: "open", Press: "enter"}, {Key: "space", Label: "peek", Press: "space"},
 		{Key: "f", Label: "filter", Press: "f"}, {Key: "pgdn", Label: "more", Press: "pgdown"}, {Key: "esc", Label: "close", Press: "esc"}}
 	return slices.Insert(hints, len(hints)-1, p.pickHints(m)...)

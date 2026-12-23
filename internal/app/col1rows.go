@@ -266,19 +266,6 @@ func (m *Model) countShells(c *col1Counts, project string) {
 // plugin's topbar text ("◆3 ◇2").
 var decisionsCount = regexp.MustCompile(`◆\s*(\d+)`)
 
-// sessionsWorking is how many sessions are at work, main agents and those that
-// also wait on the person included: what every count of them says, and how many the
-// overview shows under Working. A float's shell isn't one.
-func (m *Model) sessionsWorking() int {
-	n := 0
-	for i := range m.allTabs {
-		if t := &m.allTabs[i]; t.State == "working" && isSession(t.Kind) {
-			n++
-		}
-	}
-	return n
-}
-
 // everythingCounts counts every session in every project and none: those
 // working, needing A and flagged, and the decisions waiting on A.
 func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {

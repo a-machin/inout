@@ -172,3 +172,54 @@ func TestTopBarMovesTheTerminal(t *testing.T) {
 		t.Fatalf("%d rows from %d don't end at the bar", rows, y)
 	}
 }
+
+// The button borrows the overview's filter: the next opening has the one
+// chosen on the page again.
+func TestTopBarWorkingIsForOneLook(t *testing.T) {
+	h := topWindow(t, 160, 44)
+	filter := func() string { return overviewFilters[h.m.overviewFilter] }
+	h.clickTop("1 session working")
+	h.press("esc", "ctrl+b", "w")
+	overview(h)
+	if filter() != "All" {
+		t.Errorf("opened again on %s", filter())
+	}
+	// Clicked with the page up, and closed by going to a session.
+	h.press("f")
+	chosen := filter()
+	h.clickTop("1 session working")
+	if filter() != "Working" {
+		t.Fatalf("the click shows %s", filter())
+	}
+	h.press("enter", "ctrl+b", "w")
+	if filter() != chosen {
+		t.Errorf("it was on %s, now %s", chosen, filter())
+	}
+	// One picked after the click stays.
+	h.press("esc")
+	h.clickTop("1 session working")
+	h.press("f")
+	picked := filter()
+	h.press("esc", "ctrl+b", "w")
+	if filter() != picked {
+		t.Errorf("picked %s, now %s", picked, filter())
+	}
+}
+
+// With notifications to count and little room, keys go before a button is cut.
+func TestTopBarFitsACount(t *testing.T) {
+	m := busyWindow(t, 500)
+	if m.notesUnread() < 100 {
+		t.Fatalf("only %d unread", m.notesUnread())
+	}
+	for w := 50; w <= 130; w++ {
+		for _, b := range m.topButtons(w) {
+			if b.x+b.w > w || b.x < 0 {
+				t.Errorf("%d columns: %s ends at %d", w, b.name, b.x+b.w)
+			}
+		}
+		if row := ansi.Strip(m.topRow(w)); strings.Contains(row, "…") || !strings.Contains(row, " new") {
+			t.Errorf("%d columns: %q", w, row)
+		}
+	}
+}

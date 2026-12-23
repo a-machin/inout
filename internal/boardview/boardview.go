@@ -6,17 +6,16 @@ package boardview
 import (
 	"errors"
 	"image/color"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/reader"
 	"github.com/AaronMachin/inout/internal/textbox"
 )
 
@@ -41,7 +40,11 @@ const lateKeys = 400 * time.Millisecond
 type Server interface {
 	List(archived bool) (board.Lanes, error)
 	Add(project, title, notes, column string) (board.Card, error)
-	Update(ref string, column, title, notes *string, take *bool) (board.Card, error)
+	Update(ref string, column *string, take *bool) (board.Card, error)
+	// Edit changes the title or the notes, or both, of a card that says was. It
+	// is refused, with board.ErrChanged's text, when what it changes has
+	// changed by then.
+	Edit(ref string, was board.Text, title, notes *string) (board.Card, error)
 	Move(ref, project, column string) (board.Card, error)
 	Delete(ref string) error
 	Send(ref string) (board.Sent, error)
@@ -51,16 +54,17 @@ type Server interface {
 	EscUnused() error
 }
 
-// Colours are the theme's colours by name (text, muted, border, selected,
-// working, done), as #rrggbb; one missing is drawn in the terminal's own
-// colour.
+// Colours are the theme's colours by name (see colourNames), as #rrggbb; one
+// missing is drawn in the terminal's own colour.
 type Colours map[string]string
+
+var colourNames = []string{"text", "muted", "border", "selected", "working", "done", "needs_you", "raised", "button", "hover", "hover_row"}
 
 // ColoursFrom reads the colours InOut gives a board tab, as it gives a
 // plugin panel: INOUT_COLOUR_<NAME>.
 func ColoursFrom(getenv func(string) string) Colours {
 	c := Colours{}
-	for _, name := range []string{"text", "muted", "border", "selected", "working", "done"} {
+	for _, name := range colourNames {
 		if v := getenv("INOUT_COLOUR_" + strings.ToUpper(name)); v != "" {
 			c[name] = v
 		}
@@ -101,7 +105,9 @@ func (m doneMsg) Failed() bool   { return m.err != nil }
 // Model is the board tab's view.
 type Model struct {
 	// Vim says whether vim keys are on, as the settings have it now; nil is on.
-	Vim     func() bool
+	Vim func() bool
+	// Drafts is where what's typed is kept until it's on a card.
+	Drafts  Drafts
 	srv     Server
 	colours Colours
 	now     func() time.Time
@@ -129,13 +135,18 @@ type Model struct {
 	top      [3]int // the first line of each column drawn, for scrolling
 	pendingG bool   // a g waits for the second
 
-	box     *textbox.Box // the box at the bottom, while one is up
-	boxKind boxKind      // what the box is for
-	boxID   string       // the ref of the card the edit box is for
-	boxText string       // what the edit box opened with
-	boxCard board.Card   // the card as it was then, but for what A has been told changed
-	boxCol  int          // the column the add box adds to
-	boxLane string       // and the project
+	reading  string           // the ref of the card that is open, or "" (see page.go)
+	page     *reader.View     // what it is drawn on
+	openedAt time.Time        // when it was opened
+	edit     *editor          // the editor, while it is up (see edit.go)
+	discard  bool             // the question is up whether to throw away what's in it
+	kept     map[string]Draft // what was typed and isn't on its card, by Draft.key
+	drafted  map[string]bool  // the projects whose drafts are in kept
+
+	hover    string // the card or heading under the pointer, or ""
+	hoverCol int    // the column under it on an open card, or -1
+
+	box     *textbox.Box // the search box at the bottom, while it is up
 	filter  string       // the words the cards shown must have, or ""
 	confirm string       // the card the delete question is about, or ""
 	focus   string       // the card the cursor goes to at the next read
@@ -156,22 +167,18 @@ type Model struct {
 	lastID         string    // the card the last press was on, for a double click
 	lastAt         time.Time // when
 	wraps          int       // how many titles have been wrapped, for the tests
+	stale          bool      // something may show that didn't when drawn was drawn
+	drawn          string    // the last View
+	drawnAt        int64     // the minute it was drawn in, as the ages go by that
+	got            board.Lanes
 	followed       cursorKey // where follow last took the cursor, so it only follows it when it moves
 }
-
-// boxKind is what the text box at the bottom is for.
-type boxKind int
-
-const (
-	boxAdd boxKind = iota + 1
-	boxEdit
-	boxSearch
-)
 
 // New is the view of the board srv reaches, drawn in colours; now says what
 // time it is, for the ages on the cards.
 func New(srv Server, colours Colours, now func() time.Time) *Model {
-	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24, drag: -1, allDone: map[string]bool{}}
+	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24, drag: -1, hoverCol: -1, allDone: map[string]bool{}, kept: map[string]Draft{}, drafted: map[string]bool{},
+		Drafts: noDrafts{}, page: reader.New(colours), stale: true}
 }
 
 func (m *Model) Init() tea.Cmd { return m.read() }
@@ -202,7 +209,21 @@ func (m *Model) call(status string, f func() (string, error)) tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	was := m.stale
+	m.stale = true
 	switch msg := msg.(type) {
+	case draftMsg:
+		m.keepDraft()
+		return m, nil
+	case tea.MouseMotionMsg:
+		if msg.Button == tea.MouseNone {
+			m.stale = m.point(msg.X, msg.Y) || was
+			return m, nil
+		}
+		m.touched = m.now()
+		cmd := m.mouse(msg)
+		m.follow()
+		return m, cmd
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 	case readMsg:
@@ -210,11 +231,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// would use up focus. One asked for before that and answered after it
 		// would take the new card away again.
 		if !m.busy && msg.n >= m.shown {
-			m.took(msg)
-			m.follow()
+			if msg.err == nil && m.loaded && m.failed == "" && !m.held() && reflect.DeepEqual(msg.board, m.got) {
+				m.shown, m.stale = msg.n, was // as it was a second ago
+			} else {
+				m.took(msg)
+				m.follow()
+			}
 		}
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })
 	case tickMsg:
+		m.stale = was
 		return m, m.read()
 	case reloadMsg:
 		m.took(readMsg(msg))
@@ -233,6 +259,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.closeBox()
+		if m.edit != nil {
+			m.dropDraft(m.edit.draft())
+			m.closeEditor()
+		}
+		if m.reading != "" {
+			m.reading = msg.id // one moved to another project has a new name there
+		}
 		m.status = msg.status
 		if m.waiting, m.waitingSays = "", ""; msg.waits {
 			m.waiting, m.waitingSays = msg.id, msg.status
@@ -245,7 +278,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.typed(msg)
 		m.follow()
 		return m, cmd
-	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg:
+	case tea.MouseClickMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg:
 		m.touched = m.now()
 		cmd := m.mouse(msg)
 		if _, ok := msg.(tea.MouseWheelMsg); ok {
@@ -271,9 +304,11 @@ func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	switch {
 	case isKey && key.String() == "ctrl+c":
 		return m.interrupt()
-	case m.busy && len(m.queue) < queueMost && (len(m.queue) > 0 || !late && opensBox(msg)):
+	case m.reading != "" && !m.typing() && !m.asking() && isKey && m.onlyReads(key.String()):
+		return m.act(msg)
+	case m.busy && len(m.queue) < queueMost && (len(m.queue) > 0 || !late && m.reading == "" && opensBox(msg)):
 		m.queue = append(m.queue, msg)
-	case m.busy, late && m.box == nil:
+	case m.busy, late && !m.typing():
 		if isKey {
 			m.dropped = m.now()
 		}
@@ -286,6 +321,18 @@ func (m *Model) typed(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// onlyReads reports whether k only reads the open card, so it works while a call
+// is out.
+func (m *Model) onlyReads(k string) bool {
+	switch k {
+	case "esc":
+		return true
+	case "ctrl+c", "left", "right", "h", "l", "e", "enter", "m", "s", "t", "d", "H", "L", "shift+left", "shift+right":
+		return false
+	}
+	return true
+}
+
 // interrupt is ctrl+c: it puts away the box, the question or what was typed
 // for a box still to come, and quits only with none of them. A box whose text
 // is on its way to the server stays.
@@ -293,14 +340,23 @@ func (m *Model) interrupt() tea.Cmd {
 	switch {
 	case m.box != nil:
 		if !m.busy {
-			if m.boxKind == boxSearch {
-				m.filter = ""
-				m.show()
-			}
+			m.filter = ""
+			m.show()
 			m.closeBox()
+		}
+	case m.discard:
+		m.discard = false
+	case m.edit != nil:
+		if !m.busy {
+			if m.discard = m.edit.changed(); !m.discard {
+				m.dropDraft(m.edit.draft())
+				m.closeEditor()
+			}
 		}
 	case m.asking():
 		m.confirm, m.pick = "", nil
+	case m.reading != "":
+		m.back()
 	case len(m.queue) > 1: // more than the key that opens the box
 		m.dropQueue()
 	default:
@@ -314,8 +370,7 @@ func (m *Model) act(msg tea.Msg) tea.Cmd {
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		return m.key(key)
 	}
-	m.paste(msg)
-	return nil
+	return m.paste(msg)
 }
 
 // dropQueue drops what was kept during a call.
@@ -337,38 +392,43 @@ func opensBox(msg tea.Msg) bool {
 // with all that follows, so none of it acts on a card. Once it makes a call of
 // its own, the rest is as if typed during that.
 func (m *Model) runQueue() tea.Cmd {
+	var cmds []tea.Cmd
 	for len(m.queue) > 0 {
 		msg := m.queue[0]
-		if m.box == nil && !opensBox(msg) {
+		if !m.typing() && (m.reading != "" || !opensBox(msg)) {
 			m.dropQueue()
-			return nil
+			break
 		}
 		m.queue = m.queue[1:]
 		cmd := m.act(msg)
 		m.follow()
-		if cmd != nil {
+		if m.busy {
 			later := m.queue
 			m.queue = nil
 			for _, msg := range later {
 				m.typed(msg)
 			}
-			return cmd
+			return tea.Batch(append(cmds, cmd)...)
 		}
+		cmds = append(cmds, cmd)
 	}
-	return nil
+	return tea.Batch(cmds...)
 }
 
-// paste puts what was pasted in the box, if one is up.
-func (m *Model) paste(msg tea.Msg) {
-	if m.box == nil {
-		return
+// paste puts what was pasted in the box or the editor, if one is up.
+func (m *Model) paste(msg tea.Msg) tea.Cmd {
+	paste, ok := msg.(tea.PasteMsg)
+	if !ok || !m.typing() || m.discard {
+		return nil
 	}
 	m.status = ""
-	m.box.Update(msg)
-	if m.boxKind == boxSearch {
-		m.filter = strings.TrimSpace(m.box.Value())
-		m.show()
+	if m.edit != nil {
+		return m.editPaste(paste)
 	}
+	m.box.Update(paste)
+	m.filter = strings.TrimSpace(m.box.Value())
+	m.show()
+	return nil
 }
 
 // note is the status line: what A needs to know, else why the board can't be
@@ -401,10 +461,15 @@ func (m *Model) took(msg readMsg) {
 	moved := msg.board.From != m.from
 	if moved {
 		m.touched = time.Time{} // it has just been opened, so the lanes may change places
+		if m.reading != "" {
+			m.back() // to the lane it was opened for
+		}
 	}
 	m.from = msg.board.From
 	m.unfinished, m.archivedIn = msg.board.Unfinished, msg.board.Archived
+	m.got = msg.board
 	m.setLanes(msg.board.Lanes)
+	m.sortDrafts()
 	// What was said of a card that waits goes once it no longer does.
 	if c, _ := m.card(m.waiting); m.waiting != "" && !c.Waiting {
 		if m.status == m.waitingSays {
@@ -413,6 +478,12 @@ func (m *Model) took(msg readMsg) {
 		m.waiting, m.waitingSays = "", ""
 	}
 	m.show()
+	if m.reading != "" && !m.has(m.reading) {
+		if m.edit == nil || m.edit.ref != m.reading {
+			m.status = m.say(m.reading) + " is no longer on the board."
+		}
+		m.reading = ""
+	}
 	if moved {
 		m.goToLane(m.from)
 	}
@@ -435,7 +506,7 @@ func (m *Model) show() {
 		}
 	}
 	m.placed = false
-	typing := m.box != nil && m.boxKind == boxSearch // from a heading it goes to a match
+	typing := m.box != nil // from a heading it goes to a match
 	if ref != "" && !(typing && m.filter != "" && strings.HasSuffix(ref, "/")) && m.find(ref) {
 		return
 	}
@@ -486,7 +557,7 @@ func (m *Model) selected() (entry, bool) {
 }
 
 // asking reports whether a question is up: a delete, or where to move a card.
-func (m *Model) asking() bool { return m.confirm != "" || m.pick != nil }
+func (m *Model) asking() bool { return m.confirm != "" || m.pick != nil || m.discard }
 
 // key does what key msg does: move about the board, or work the box or the
 // question if one is up. Any key clears the status first.
@@ -496,10 +567,18 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case m.box != nil:
 		return m.boxKey(msg)
+	case m.discard:
+		m.discardKey(k)
+		return nil
+	case m.edit != nil:
+		return m.editKey(msg)
 	case m.confirm != "":
 		return m.confirmKey(k)
 	case m.pick != nil:
 		return m.pickKey(k)
+	}
+	if m.reading != "" && m.pageKey(k) {
+		return nil
 	}
 	g := m.pendingG
 	m.pendingG = false
@@ -534,11 +613,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "G":
 		m.row = max(len(m.cols[m.col])-1, 0)
 	case "a", "n":
-		m.boxCol, m.boxLane = m.col, ""
-		if l := m.laneAt(); l != nil {
-			m.boxLane = l.Project
-		}
-		m.open(boxAdd, "")
+		m.addCard()
 	case "z":
 		return m.fold(m.laneAt())
 	case "D":
@@ -552,7 +627,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return m.reread()
 		}
 	case "m":
-		if c, ok := m.selected(); ok {
+		if c, ok := m.current(); ok {
 			if to := m.targets(c.lane); len(to) > 0 {
 				m.pick = &picker{ref: c.ref, to: to}
 			} else {
@@ -560,40 +635,41 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 	case "e", "enter":
-		if e, ok := m.at(); ok && e.head && k == "enter" {
+		if e, ok := m.at(); ok && e.head && k == "enter" && m.reading == "" {
 			return m.fold(&m.lanes[e.lane])
 		}
-		if c, ok := m.selected(); ok {
-			m.open(boxEdit, c.Title)
-			if c.Notes != "" {
-				m.box.SetValue(c.Title + "\n" + c.Notes)
+		if c, ok := m.current(); ok {
+			if k == "enter" && m.reading == "" {
+				m.openCard(c)
+			} else {
+				m.editCard(c)
 			}
-			m.boxID, m.boxCard, m.boxText = c.ref, c.Card, m.box.Value()
 		}
 	case "L", "shift+right":
 		return m.move(1)
 	case "H", "shift+left":
 		return m.move(-1)
 	case "t":
-		if c, ok := m.selected(); ok {
+		if c, ok := m.current(); ok {
 			// A card A added may read the same either way, so it is said.
 			take, status := c.On != "A", "You're off "+m.say(c.ref)+"."
 			if take {
 				status = "You're on " + m.say(c.ref) + "."
 			}
 			return m.call(status, func() (string, error) {
-				_, err := m.srv.Update(c.ref, nil, nil, nil, &take)
+				_, err := m.srv.Update(c.ref, nil, &take)
 				return c.ref, err
 			})
 		}
 	case "s":
-		if c, ok := m.selected(); ok {
+		if c, ok := m.current(); ok {
 			return m.send(c.ref)
 		}
 	case "/":
-		m.open(boxSearch, m.filter)
+		m.box = textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "})
+		m.box.SetValue(m.filter)
 	case "d":
-		if c, ok := m.selected(); ok {
+		if c, ok := m.current(); ok {
 			m.confirm = c.ref
 		}
 	}
@@ -604,32 +680,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 // search, and no box coming with the keys kept for it. One that failed is let
 // go, as an older InOut doesn't know the call.
 func (m *Model) escUnused() tea.Cmd {
-	if m.box != nil || m.asking() || m.filter != "" || len(m.queue) > 0 {
+	if m.typing() || m.reading != "" || m.asking() || m.filter != "" || len(m.queue) > 0 {
 		return nil
 	}
 	return func() tea.Msg {
 		m.srv.EscUnused()
 		return nil
-	}
-}
-
-// open puts up the box for kind, holding text.
-func (m *Model) open(kind boxKind, text string) {
-	switch kind {
-	case boxSearch:
-		m.box = textbox.New(textbox.Opts{SingleLine: true, Prompt: "/ "})
-	case boxEdit:
-		m.box = textbox.New(textbox.Opts{Prompt: "edit " + m.say(m.cardID()) + " › "})
-	default:
-		prompt := "new card › "
-		if l := m.laneAt(); m.multi() && l != nil {
-			prompt = "new " + board.Columns[m.boxCol] + " card in " + ansi.Truncate(laneName(l), 40, "…") + " › "
-		}
-		m.box = textbox.New(textbox.Opts{Prompt: prompt})
-	}
-	m.boxKind = kind
-	if text != "" {
-		m.box.SetValue(text)
 	}
 }
 
@@ -639,123 +695,31 @@ func (m *Model) cardID() string {
 	return c.ref
 }
 
-// closeBox takes the box down.
-func (m *Model) closeBox() {
-	m.box, m.boxKind = nil, 0
-}
+// closeBox takes the search box down.
+func (m *Model) closeBox() { m.box = nil }
 
-// boxKey sends a key to the box: enter and esc are the board's, the rest
-// edit the text. In the search box the filter follows the text.
+// boxKey sends a key to the search box: enter and esc are the board's, the
+// rest edit the text, which the filter follows.
 func (m *Model) boxKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
-		if m.boxKind == boxSearch {
-			m.filter = ""
-			m.show()
-		}
+		m.filter = ""
+		m.show()
 		m.closeBox()
 	case "enter":
-		return m.submit()
+		m.closeBox()
 	default:
 		m.box.Update(msg)
-		if m.boxKind == boxSearch {
-			m.filter = strings.TrimSpace(m.box.Value())
-			m.show()
-		}
+		m.filter = strings.TrimSpace(m.box.Value())
+		m.show()
 	}
 	return nil
 }
 
-// submit does what enter does in the box. A card with no title, or one
-// that has gone from the board, leaves the box up with what was typed.
-func (m *Model) submit() tea.Cmd {
-	if m.boxKind == boxSearch {
-		m.closeBox()
-		return nil
-	}
-	title, notes := boxParts(m.box.Value())
-	if title == "" {
-		m.status = "A card needs a title."
-		return nil
-	}
-	// The board would cut what's over, so it's refused while A still has it.
-	switch {
-	case utf8.RuneCountInString(strings.Join(strings.Fields(title), " ")) > board.MaxTitle:
-		m.status = "Not saved: a title holds " + strconv.Itoa(board.MaxTitle) + " characters."
-		return nil
-	case utf8.RuneCountInString(notes) > board.MaxNotes:
-		m.status = "Not saved: notes hold " + strconv.Itoa(board.MaxNotes) + " characters."
-		return nil
-	}
-	if m.boxKind == boxAdd {
-		col, project, filter := board.Columns[m.boxCol], m.boxLane, m.filter
-		m.busy = true
-		multi := m.multi()
-		return func() tea.Msg {
-			c, err := m.srv.Add(project, title, notes, col)
-			status, ref, name := "", refOf(project, c.ID), c.ID
-			if multi {
-				name = ref
-			}
-			if !board.Matches(c, filter) {
-				status = "Added " + name + ", hidden by the search."
-			}
-			return doneMsg{err: err, status: status, id: ref}
-		}
-	}
-	// Only what A changed is sent, so what others changed meanwhile stays.
-	oldTitle, oldNotes := boxParts(m.boxText)
-	if title == oldTitle && notes == oldNotes {
-		m.closeBox()
-		return nil
-	}
-	now, found := m.card(m.boxID)
-	if !found {
-		m.status = m.say(m.boxID) + " was deleted, so the edit wasn't saved."
-		return nil
-	}
-	var t, n *string
-	clash := false
-	if title != oldTitle && title != now.Title {
-		t = &title
-		clash = now.Title != m.boxCard.Title
-		m.boxCard.Title = now.Title
-	}
-	if notes != oldNotes && notes != now.Notes {
-		n = &notes
-		clash = clash || now.Notes != m.boxCard.Notes
-		m.boxCard.Notes = now.Notes
-	}
-	switch {
-	case clash:
-		m.status = m.say(m.boxID) + " changed while you were editing. Enter again saves yours."
-		return nil
-	case t == nil && n == nil: // someone else made the same change
-		m.closeBox()
-		return nil
-	}
-	return m.change(m.boxID, nil, t, n, nil)
-}
-
-// boxParts is the title and the notes in text, what is in the add or edit
-// box: its first line and the rest.
-func boxParts(text string) (title, notes string) {
-	first, rest, _ := strings.Cut(text, "\n")
-	return strings.TrimSpace(first), strings.TrimSpace(rest)
-}
-
 // card is the card called ref as last read, whether or not it is shown.
 func (m *Model) card(ref string) (board.Card, bool) {
-	for i := range m.lanes {
-		for _, col := range m.lanes[i].cards {
-			for _, e := range col {
-				if e.ref == ref {
-					return e.Card, true
-				}
-			}
-		}
-	}
-	return board.Card{}, false
+	e, ok := m.entry(ref)
+	return e.Card, ok
 }
 
 // doneTooMany reports whether l has more done cards than it shows unless
@@ -777,19 +741,19 @@ func (m *Model) confirmKey(k string) tea.Cmd {
 
 // move moves the selected card one column over, if there is one.
 func (m *Model) move(by int) tea.Cmd {
-	c, ok := m.selected()
-	if !ok || m.col+by < 0 || m.col+by >= len(board.Columns) {
+	c, ok := m.current()
+	to := slices.Index(board.Columns, c.Column) + by
+	if !ok || to < 0 || to >= len(board.Columns) {
 		return nil
 	}
-	col := board.Columns[m.col+by]
-	return m.change(c.ref, &col, nil, nil, nil)
+	return m.change(c.ref, &board.Columns[to], nil)
 }
 
 // change updates card id with only what is given, then reads the board with
 // the cursor on the card.
-func (m *Model) change(id string, column, title, notes *string, take *bool) tea.Cmd {
+func (m *Model) change(id string, column *string, take *bool) tea.Cmd {
 	return m.call("", func() (string, error) {
-		_, err := m.srv.Update(id, column, title, notes, take)
+		_, err := m.srv.Update(id, column, take)
 		return id, err
 	})
 }

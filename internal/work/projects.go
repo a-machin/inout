@@ -203,6 +203,16 @@ func (s *Store) SetRepo(id, repo string) error {
 	return s.change(id, func(p *Project) { p.Repo, p.LastRepo = repo, "" })
 }
 
+// KeepRepo is SetRepo for a project with no repo chosen that isn't a repo's
+// home, and does nothing to another.
+func (s *Store) KeepRepo(id, repo string) error {
+	return s.change(id, func(p *Project) {
+		if p.Repo == "" && p.Home == "" {
+			p.Repo, p.LastRepo = repo, ""
+		}
+	})
+}
+
 // SetLastRepo records the git root the project's tabs were in.
 func (s *Store) SetLastRepo(id, repo string) error {
 	return s.change(id, func(p *Project) { p.LastRepo = repo })
