@@ -277,9 +277,11 @@ Whatever a click would act on lights up under the pointer.
 | Action | Result |
 | --- | --- |
 | Click in a block | Focus it |
-| Click a row | Select and open it, as `enter` does |
+| Click a row | Select and open it, as `enter` does. An open tab's opens as the button comes up |
 | Wheel | Scroll the block under the pointer, without moving focus |
 | Drag a session onto a project in column 1 | Move it there |
+| Drag a row with an open tab onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
+| Drag a pane by its title | Move it to another side of a pane |
 | Click `◫` and the name after it in the session's title | Go to its side view |
 | Click an answer in a yes/no question | Answer it, as its key does |
 | Click a hint on the bottom bar | Do what its key does, without taking focus |
