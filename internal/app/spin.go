@@ -119,7 +119,11 @@ func (m *Model) toggleTheme() tea.Cmd {
 		return nil
 	}
 	s := m.set
-	s.Theme = m.otherTheme()
+	var err error
+	if s.Theme, err = m.otherTheme(); err != nil {
+		m.notice = "Theme: " + err.Error()
+		return nil
+	}
 	return m.changeSetting("theme", s.Theme, s)
 }
 
