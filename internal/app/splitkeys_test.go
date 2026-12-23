@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -520,4 +521,89 @@ func TestNewTabInAPaneFromAnOlderServer(t *testing.T) {
 	if h.m.focused != "new" {
 		t.Errorf("on %s", h.m.focused)
 	}
+}
+
+// While typing is stopped, what's typed is sent once Ash pauses. A pane key
+// isn't typing, so it's never among that.
+func TestPaneKeysWhileTypingIsStopped(t *testing.T) {
+	h := apart(splitWindow(t))
+	step := h.clock()
+	h.m.stopTyping("Copying stopped")
+	h.m.stopped.tab = h.m.focused
+	h.press("ctrl+alt+h", "x", "ctrl+alt+f")
+	step(typingPause + time.Second)
+	h.m.stopTicking = false
+	h.update(stopOverMsg{})
+	var sent []rune
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeKey {
+			sent = append(sent, msg.Key.Code)
+		}
+	}
+	if string(sent) != "x" {
+		t.Errorf("sent %q, want only the x", string(sent))
+	}
+	h.wantWidths("held", 65, 66)
+}
+
+// A new tab asked for in a pane is in a split when it comes, so a pane key
+// pressed before then isn't its program's.
+func TestPaneKeysWhileAPanesTabIsComing(t *testing.T) {
+	h := apart(builderWindow(t, 200, 50))
+	h.srv.silent = true // the answer is the test's to give
+	h.press("ctrl+b", "%")
+	ask := h.srv.last(t, protocol.TypeNew)
+	h.press("ctrl+alt+h", "l")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Project: "p", Tabs: append(slices.Clone(h.m.allTabs), protocol.TabInfo{ID: "new", Name: "zsh", Kind: "shell", ProjectID: "p"}), Projects: h.m.projects})
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "new"})
+	h.wantTabs("%", "b", "new")
+	n := 0
+	for _, msg := range h.srv.take() {
+		if msg.Type == protocol.TypeKey {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the new shell got %d keys, want only the l", n)
+	}
+}
+
+// Going to the last pane while arranging leaves you arranging, as the keys
+// that move between panes do.
+func TestLastPaneWhileArranging(t *testing.T) {
+	h := arranging(t)
+	from := h.m.focused
+	h.m.splitKey(keys.LastPane)
+	if h.m.focused == from || h.m.mode != modeArrange {
+		t.Errorf("on %s from %s, mode %v", h.m.focused, from, h.m.mode)
+	}
+}
+
+// Column 2 can list another project than the open session's. A new tab in a
+// pane is still the open session's neighbour, in its project and folder.
+func TestNewTabInAPaneIsInThatPanesProject(t *testing.T) {
+	h := repoWindow(t, "b1", 200, 60)
+	h.m.goToRepoAgent("in")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: repoTabs, Projects: repoProjects, Project: "in"})
+	if h.m.focused != "inm" || h.m.viewed() != "pb" {
+		t.Fatalf("on %q listing %q, want inm listing Beta", h.m.focused, h.m.viewed())
+	}
+	h.srv.silent = true
+	h.press("ctrl+b", "%")
+	if ask := h.srv.last(t, protocol.TypeNew); ask.Tab != "inm" || ask.Project != "" {
+		t.Errorf("asks for %+v, want it opened from inm", ask)
+	}
+}
+
+// With no split, the prefix then a pane key does nothing, as before there were
+// any. In one it's how the key gets to the program.
+func TestPrefixThenAPaneKey(t *testing.T) {
+	h := apart(builderWindow(t, 200, 50))
+	h.press("ctrl+b", "ctrl+alt+l")
+	h.wantNoKeys()
+	h.wantSaid("no split", "Prefix then ctrl+alt+l does nothing")
+	h = apart(splitWindow(t))
+	h.press("ctrl+b", "ctrl+alt+l")
+	h.srv.last(t, protocol.TypeKey)
+	h.wantWidths("sent on", 65, 66)
 }

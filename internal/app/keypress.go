@@ -112,6 +112,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
+		if d, direct := m.keymap.Direct(k); a == keys.SendToTab && direct && d.InSplitOnly() && !m.inSplit() {
+			ok = false // it's the program's without the prefix
+		}
 		if !ok {
 			if k != "esc" { // esc is how you let go of the prefix
 				m.notice = "Prefix then " + k + " does nothing"

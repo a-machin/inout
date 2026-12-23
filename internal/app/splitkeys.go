@@ -28,10 +28,17 @@ const (
 // are those a terminal may send for another key (soundsLike).
 func (m *Model) direct(k string) (keys.Action, bool) {
 	a, ok := m.keymap.Direct(k)
-	if ok && a.InSplitOnly() && (!m.inSplit() || !m.namesKeys && soundsLike(k)) {
+	if ok && a.InSplitOnly() && (!m.inSplit() || !m.paneKey(k)) {
 		return "", false
 	}
 	return a, ok
+}
+
+// paneKey reports whether k is a key that's InOut's while in a split, in this
+// terminal.
+func (m *Model) paneKey(k string) bool {
+	a, ok := m.keymap.Direct(k)
+	return ok && a.InSplitOnly() && (m.namesKeys || !soundsLike(k))
 }
 
 // soundsLike reports whether k may be another key's bytes in a terminal that
@@ -260,7 +267,7 @@ func (m *Model) newBeside(kind string, sides ...layout.Side) {
 		return
 	}
 	at := m.focused
-	m.askNewTab(protocol.Message{Kind: kind})
+	m.askNewTab(protocol.Message{Kind: kind, Tab: at}) // its project and folder, whatever column 2 lists
 	m.newAsks[len(m.newAsks)-1].beside = &besidePane{at, side}
 }
 
@@ -295,6 +302,10 @@ func (m *Model) lastPane() {
 	to := m.paneAfter(split)
 	if i := slices.IndexFunc(m.visited, func(id string) bool { return id != m.focused && split.Has(id) }); i >= 0 {
 		to = m.visited[i]
+	}
+	if m.mode == modeArrange {
+		m.focusAsInput(to) // still arranging, as the focus keys leave it
+		return
 	}
 	m.goToTab(to)
 }
