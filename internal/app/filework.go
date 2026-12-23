@@ -231,9 +231,14 @@ func (m *Model) settingChange(next settings.File, err error, write func() error)
 		return errors.New("this window has none")
 	}
 	if err != nil {
+		var box *Input // the one it was typed in, if it was
+		typed := ""
+		if p := m.settingsPage; p != nil && p.input != nil {
+			box, typed = p.input, p.input.Value()
+		}
 		m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
-			if err == nil && m.settingsPage != nil {
-				m.settingsPage.input = nil // what was typed in it is saved
+			if p := m.settingsPage; err == nil && box != nil && p != nil && p.input == box && box.Value() == typed {
+				p.input = nil // saved
 			}
 			m.settingSaved(err)
 			return nil

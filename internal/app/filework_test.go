@@ -598,6 +598,33 @@ func TestPutRightOnThePage(t *testing.T) {
 	}
 }
 
+// A save that lands late doesn't take down a box opened since, or one with
+// more typed in it.
+func TestALateSaveLeavesTheBoxBeingTypedIn(t *testing.T) {
+	for _, more := range []bool{false, true} {
+		const good = `{"theme": "nord"}`
+		w := realHarness(t, good)
+		writeSettings(t, w.path, `{"theme": nord}`)
+		w.does(keys.Settings)
+		w.settle()
+		writeSettings(t, w.path, good)
+		goToRow(t, w.harness, "Shell")
+		w.keys("enter", "x", "enter")
+		saved := w.held()
+		if !more {
+			w.keys("esc", "esc") // vim's, then the box's
+			goToRow(t, w.harness, "Scrollback")
+			w.keys("enter")
+		}
+		w.keys("7")
+		w.send(saved)
+		w.settle()
+		if p := w.m.settingsPage; p.input == nil || !strings.HasSuffix(p.input.Value(), "7") {
+			t.Errorf("more typed in the same box %v: the box is gone", more)
+		}
+	}
+}
+
 // A toggle still waiting behind a save as the window is left reaches the
 // server, after the save.
 func TestLeavingTellsOfTheSide(t *testing.T) {
