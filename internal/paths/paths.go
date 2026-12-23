@@ -120,6 +120,10 @@ func Search() string { return filepath.Join(StateDir(), "search") }
 // a JSON object to a line.
 func MainAgentActs() string { return filepath.Join(StateDir(), "main-agent-acts.jsonl") }
 
+// SettingChanges is the list of the last changes to settings, one JSON object
+// a line, for undoing them.
+func SettingChanges() string { return filepath.Join(StateDir(), "setting-changes.jsonl") }
+
 // TabCopies is the folder with the dated copies of tabs.json.
 func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }
 

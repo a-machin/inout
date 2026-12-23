@@ -1,0 +1,338 @@
+// Package settingslog is the list of changes made to settings, and undoing
+// them. The settings page, the server and the agents it changes settings for
+// all add to the one list, so each can undo what another did.
+package settingslog
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
+)
+
+// kept is how many changes the list keeps.
+const kept = 200
+
+// Change is one change to one setting. A whole table, such as keys, is one.
+type Change struct {
+	ID      string    `json:"id"`
+	At      time.Time `json:"at"`
+	By      string    `json:"by,omitempty"`      // the name of the agent's tab, "" for the person
+	Tab     string    `json:"tab,omitempty"`     // the agent's tab, "" for the person
+	Project string    `json:"project,omitempty"` // whose settings, "" for the main ones
+	settings.Move
+	// With is what went with it, in the same step: the model that was chosen
+	// for the agent that changed.
+	With   []settings.Move `json:"with,omitempty"`
+	Hidden bool            `json:"hidden,omitempty"` // a value looked like a key, so it has no values
+	Undoes string          `json:"undoes,omitempty"` // the change this one undid
+
+	Recorded bool `json:"recorded,omitempty"` // it isn't in a settings file (see Record)
+
+	Undone bool `json:"-"` // it has been undone, and that hasn't been undone
+}
+
+var (
+	// ErrUndone is Undo's error for a change that has been undone already.
+	ErrUndone = errors.New("it has been undone already")
+	// ErrHidden is Undo's error for a change whose values weren't kept.
+	ErrHidden = errors.New("a value in it looked like a password or key, so it wasn't kept to put back")
+	// ErrRecorded is Undo's error for a change that isn't in a settings file.
+	ErrRecorded = errors.New("it isn't in the settings, so it can't be put back from here")
+	// ErrNotNoted is wrapped by the error for a change that was made and
+	// couldn't be added to the list, so it can't be undone.
+	ErrNotNoted = errors.New("saved, but it can't be undone")
+)
+
+// Since is Undo's error when the setting Name has been changed again. Change
+// is the change that did it, nil when it was made in the file itself.
+type Since struct {
+	Name   string
+	Change *Change
+}
+
+func (s *Since) Error() string {
+	switch {
+	case s.Change == nil:
+		return s.Name + " has been changed since, in its file"
+	case s.Change.By == "":
+		return s.Name + " has been changed since, by you"
+	}
+	return fmt.Sprintf("%s has been changed since, by %s", s.Name, s.Change.By)
+}
+
+// moves is all that c changed.
+func (c Change) moves() []settings.Move { return append([]settings.Move{c.Move}, c.With...) }
+
+// setMoves makes ms all that c changed.
+func (c *Change) setMoves(ms []settings.Move) { c.Move, c.With = ms[0], slices.Clone(ms[1:]) }
+
+// Make gives c's setting its To in the settings file (or takes it out, when To
+// is nil), with whatever is in With, and adds the change to the list in log,
+// From being what the file had just before. The caller has checked the value.
+// When the file has it already nothing is written or noted, and the Change
+// has no ID. A project's agent takes the model chosen for the one before it
+// out, unless With has a model.
+func Make(file, log string, c Change) (Change, error) {
+	ms := c.moves()
+	for i := range ms {
+		if err := named(&ms[i]); err != nil {
+			return c, err
+		}
+	}
+	agent := c.Project != "" && ms[0].Name == "agent"
+	given := slices.ContainsFunc(ms, isModel)
+	if agent && !given {
+		ms = append(ms, settings.Move{Name: "model"})
+	}
+	err := locked(log, func() error {
+		now, err := settings.RawValue(file, ms[0].Name)
+		if err != nil {
+			return err
+		}
+		if agent && !given && settings.SameValue(now, ms[0].To) {
+			return nil // the model is still that agent's
+		}
+		made, err := settings.Put(file, ms)
+		if err != nil || len(made) == 0 {
+			return err
+		}
+		if agent && !slices.ContainsFunc(made, isModel) {
+			// Noted as it was, so the agent isn't put back under a model
+			// chosen since.
+			m := ms[slices.IndexFunc(ms, isModel)]
+			made = append(made, settings.Move{Name: m.Name, From: m.To, To: m.To})
+		}
+		c.setMoves(made)
+		c, err = noted(log, c)
+		return err
+	})
+	return c, err
+}
+
+func isModel(m settings.Move) bool { return m.Name == "model" }
+
+// named gives m the name its setting has in the list, and nil for a null To.
+func named(m *settings.Move) error {
+	if s, ok := settings.Named(m.Name); ok {
+		m.Name = s.Name
+	}
+	for _, s := range settings.List() {
+		if s.Kind == settings.Table && s.Name != "plugins" && strings.HasPrefix(m.Name, s.Name+".") {
+			return fmt.Errorf("%s is changed as a whole", s.Name)
+		}
+	}
+	if string(bytes.TrimSpace(m.To)) == "null" {
+		m.To = nil
+	}
+	return nil
+}
+
+// Record adds c to the list in log, for a change that isn't in a settings
+// file, such as a project's name. It is c with its ID and time. Undo can't put
+// it back: whoever recorded it does, and records that with Undoes set.
+func Record(log string, c Change) (Change, error) {
+	c.Recorded = true
+	err := locked(log, func() (err error) {
+		c, err = noted(log, c)
+		return err
+	})
+	return c, err
+}
+
+// noted adds c to the list, less its values when one looks like a password or
+// key. The list must be locked.
+func noted(log string, c Change) (Change, error) {
+	id := make([]byte, 8)
+	rand.Read(id)
+	c.ID, c.At, c.Undone = hex.EncodeToString(id), time.Now(), false
+	ms := c.moves()
+	if slices.ContainsFunc(ms, func(m settings.Move) bool {
+		return setupfile.LooksSecret(m.Name, m.From) || setupfile.LooksSecret(m.Name, m.To)
+	}) {
+		c.Hidden = true
+		for i := range ms {
+			ms[i].From, ms[i].To = nil, nil
+		}
+		c.setMoves(ms)
+	}
+	var line bytes.Buffer
+	enc := json.NewEncoder(&line)
+	enc.SetEscapeHTML(false) // an undo writes the text as it was
+	err := enc.Encode(c)
+	if err == nil {
+		err = add(log, line.Bytes())
+	}
+	if err != nil {
+		return c, fmt.Errorf("%w: %w", ErrNotNoted, err)
+	}
+	return c, nil
+}
+
+// add puts line at the end of the list, and drops the oldest over kept.
+func add(log string, line []byte) error {
+	data, err := os.ReadFile(log)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		line = append([]byte{'\n'}, line...) // one cut short mustn't take this one with it
+	}
+	if lines := slices.Collect(bytes.Lines(append(data, line...))); len(lines) > kept {
+		tmp := log + ".tmp" // the lock keeps it to one writer
+		if err := os.WriteFile(tmp, bytes.Join(lines[len(lines)-kept:], nil), 0o600); err != nil {
+			return err
+		}
+		return os.Rename(tmp, log)
+	}
+	f, err := os.OpenFile(log, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(line)
+	return errors.Join(err, f.Close())
+}
+
+// Changes is the last n changes in log, newest first, or all there are for 0.
+func Changes(log string, n int) ([]Change, error) {
+	data, err := os.ReadFile(log)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var out []Change
+	for line := range bytes.Lines(data) {
+		var c Change
+		if json.Unmarshal(line, &c) == nil && c.ID != "" {
+			out = append(out, c)
+		}
+	}
+	slices.Reverse(out)
+	// Newest first, so whether an undo still counts is known before the
+	// change it undid is met.
+	undone := map[string]bool{}
+	for i := range out {
+		out[i].Undone = undone[out[i].ID]
+		if out[i].Undoes != "" && !out[i].Undone {
+			undone[out[i].Undoes] = true
+		}
+	}
+	if n > 0 && len(out) > n {
+		out = out[:n]
+	}
+	return out, nil
+}
+
+// ToUndo is the change an undo takes: the newest that isn't undone, isn't an
+// undo itself, has its values and isn't in skip, the ids of those Undo has
+// refused. ok is false when there is none.
+func ToUndo(newestFirst []Change, skip ...string) (c Change, ok bool) {
+	for _, c := range newestFirst {
+		if !c.Undone && c.Undoes == "" && !c.Hidden && !slices.Contains(skip, c.ID) {
+			return c, true
+		}
+	}
+	return Change{}, false
+}
+
+// Undo puts back in the settings file what change id in log changed, for the
+// agent called by in tab, or for the person when both are "". file is the one
+// the change was made in. It does nothing when any of it has been changed
+// since, and says so with a *Since. The undo is a change in the list as any
+// other, and is what it returns.
+func Undo(file, log, id, by, tab string) (undo Change, err error) {
+	err = locked(log, func() error {
+		undo, err = undone(file, log, id, by, tab)
+		return err
+	})
+	return undo, err
+}
+
+// undone is Undo with the list locked.
+func undone(file, log, id, by, tab string) (Change, error) {
+	changes, err := Changes(log, 0)
+	if err != nil {
+		return Change{}, err
+	}
+	at := slices.IndexFunc(changes, func(c Change) bool { return c.ID == id })
+	if at < 0 {
+		return Change{}, fmt.Errorf("there is no change %s to undo", id)
+	}
+	c := changes[at]
+	switch {
+	case c.Undone:
+		return Change{}, ErrUndone
+	case c.Hidden:
+		return Change{}, ErrHidden
+	case c.Recorded:
+		return Change{}, ErrRecorded
+	}
+	if c.Project != "" {
+		if _, err := os.Stat(filepath.Dir(file)); err != nil {
+			return Change{}, errors.New("its project has gone")
+		}
+	}
+	back := c.moves()
+	for i, m := range back {
+		back[i].From, back[i].To = m.To, m.From
+	}
+	if err := settings.Swap(file, back); err != nil {
+		var moved *settings.MovedOn
+		if errors.As(err, &moved) {
+			return Change{}, &Since{moved.Name, lastOf(changes[:at], c.Project, moved)}
+		}
+		return Change{}, err
+	}
+	u := Change{By: by, Tab: tab, Project: c.Project, Undoes: id}
+	u.setMoves(back)
+	return noted(log, u)
+}
+
+// lastOf is the newest of changes that left project's setting as moved says it
+// is now, by itself or in a table with others, nil when the file was changed
+// after it.
+func lastOf(changes []Change, project string, moved *settings.MovedOn) *Change {
+	for _, c := range changes {
+		if c.Project != project {
+			continue
+		}
+		for _, m := range c.moves() {
+			switch {
+			case m.Name == moved.Name:
+				if !c.Hidden && !settings.SameValue(m.To, moved.Now) {
+					return nil
+				}
+				return &c
+			case strings.HasPrefix(m.Name, moved.Name+".") || strings.HasPrefix(moved.Name, m.Name+"."):
+				return &c
+			}
+		}
+	}
+	return nil
+}
+
+// locked runs do with the list in log, and the settings files changed through
+// it, to itself: one at a time across every window and the server.
+func locked(log string, do func() error) error {
+	if err := os.MkdirAll(filepath.Dir(log), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(log+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := settings.Lock(f); err != nil {
+		return err
+	}
+	return do()
+}

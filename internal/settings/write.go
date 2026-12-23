@@ -139,12 +139,17 @@ func Set(path, key string, value any) error {
 		return err
 	}
 	return change(path, func(entries []entry) ([]entry, error) {
-		entries, err := putPath(entries, strings.Split(key, "."), raw)
-		if s, ok := Named(key); err == nil && ok && s.Name == key {
-			entries = without(entries, func(name string) bool { return name != key && s.called(name) })
-		}
-		return entries, err
+		return withValue(entries, key, raw)
 	})
+}
+
+// withValue is entries with key at value, under that name only.
+func withValue(entries []entry, key string, value json.RawMessage) ([]entry, error) {
+	entries, err := putPath(entries, strings.Split(key, "."), value)
+	if s, ok := Named(key); err == nil && ok && s.Name == key {
+		entries = without(entries, func(name string) bool { return name != key && s.called(name) })
+	}
+	return entries, err
 }
 
 // Clear takes the setting called key out of the file at path, by any name it
@@ -155,11 +160,14 @@ func Clear(path, key string) error {
 		return nil
 	}
 	return change(path, func(entries []entry) ([]entry, error) {
-		return without(entries, func(name string) bool {
-			s, ok := Named(key)
-			return name == key || ok && s.called(name)
-		}), nil
+		return withoutKey(entries, key), nil
 	})
+}
+
+// withoutKey is entries without key, by any name it goes by.
+func withoutKey(entries []entry, key string) []entry {
+	s, ok := Named(key)
+	return without(entries, func(name string) bool { return name == key || ok && s.called(name) })
 }
 
 // called reports whether name is one s goes by, whatever its case.
@@ -201,6 +209,19 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	// The folder is locked, so of two programs changing the file at once the
+	// second reads what the first wrote.
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := Lock(dir); err != nil {
+		return err
+	}
 	var entries []entry
 	mode := os.FileMode(0o644)
 	data, err := os.ReadFile(path)
@@ -221,9 +242,6 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 	}
 	text, err := fileText(entries)
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	// A temporary file of its own, so two writers at once never share one.
