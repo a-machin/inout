@@ -166,6 +166,9 @@ func (s *Server) unwatch(tab string, w *watcher) {
 	s.takeBackLocked(tab)
 	s.watchers.mu.Unlock()
 	s.backAfterClose(tab)
+	if s.deliveries.hasVisible(tab) {
+		s.wakeAsleep(tab) // it went to sleep before taking it
+	}
 }
 
 // unwatchClosed closes the watcher of tab, which has closed, and returns
@@ -190,8 +193,8 @@ func (s *Server) feed(tab string) []delivery {
 	s.watchers.mu.Lock()
 	w := s.watchers.byTab[tab]
 	s.watchers.mu.Unlock()
-	if w == nil {
-		return nil
+	if w == nil || s.wakeFactsOf(tab).Sleeping {
+		return nil // a Claude being ended would take it and do nothing
 	}
 	// The tab is looked at without watchers.mu held.
 	stale := true

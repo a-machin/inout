@@ -661,10 +661,17 @@ func (s *Server) homeName(id string) string {
 const notTakingInput = "the tab isn't taking input"
 
 // typeInto types text into tab id, pressing Enter after it if enter, through
-// the tab's input queue so it lands in order with A's keys. It reports
-// false when the tab isn't taking input.
-func (s *Server) typeInto(id, text string, enter bool) bool {
-	return s.input(id, "text from Claude", func(in *tabInput) { in.typeText(s, text, enter) })
+// the tab's input queue so it lands in order with A's keys. It fails when
+// the tab isn't taking input, or is asleep, which wakes it.
+func (s *Server) typeInto(id, text string, enter bool) error {
+	if !s.up(id) {
+		s.wakeAsleep(id)
+		return errAsleep
+	}
+	if !s.input(id, "text from Claude", func(in *tabInput) { in.typeText(s, text, enter) }) {
+		return errors.New(notTakingInput)
+	}
+	return nil
 }
 
 // typeText is typeInto on the tab's input goroutine.
@@ -866,6 +873,9 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		l.State = string(r.Claude.State)
 		if r.Claude.State == claude.NeedsYou {
 			l.NeedsYou = r.Claude.NeedsYou
+		}
+		if r.Asleep {
+			l.State = "asleep"
 		}
 	}
 	if r.NoteID != "" {

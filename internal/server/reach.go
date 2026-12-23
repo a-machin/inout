@@ -42,6 +42,10 @@ func (s *Server) typeFor(caller, id, text string, enter bool) error {
 	if _, err := s.touch("send-tab", caller, id); err != nil {
 		return err
 	}
+	if !s.up(id) {
+		s.wakeAsleep(id)
+		return errAsleep
+	}
 	var settled atomic.Bool // typed, refused or given up on
 	done := make(chan error, 1)
 	queued := s.input(id, "text from Claude", func(in *tabInput) {
@@ -49,6 +53,9 @@ func (s *Server) typeFor(caller, id, text string, enter bool) error {
 			return
 		}
 		tab, err := s.touch("send-tab", caller, id)
+		if err == nil && !s.up(id) {
+			err = errAsleep // it began to go to sleep meanwhile
+		}
 		if err == nil {
 			from, _ := s.callerRecord("send-tab", caller)
 			if why := typingHeld(tab, openedBy(from, tab.Record)); why != nil {

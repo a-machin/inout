@@ -187,7 +187,14 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	facts := s.wakeFactsOf(r.ID)
 	facts.Shown = s.shownInWindow(r.ID)
 	facts.Woken = pf.has(r.ID, p.ID, true) || pf.has(r.ID, p.ID, false)
-	if mayWake(r, p, r.ProjectID, facts) != nil || s.cardFirst(r) || !s.claimStart(r.ID) {
+	if facts.Sleeping || r.Waking || mayWake(r, p, r.ProjectID, facts) != nil {
+		return false
+	}
+	if r.Asleep {
+		s.wakeAsleep(r.ID) // awoken looks for the post again once it is up
+		return false
+	}
+	if s.cardFirst(r) || !s.claimStart(r.ID) {
 		return false
 	}
 	pf.markWoken(r.ID, p.ID)
@@ -212,7 +219,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
 		t := s.tabs.Get(r.ID)
-		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft {
+		if t == nil || claudeState(t.Record) != claude.Done || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
 			release()
 			return
 		}
@@ -242,6 +249,7 @@ func (s *Server) wakeFactsOf(tab string) wakeFacts {
 	if t := s.tabs.Get(tab); t != nil {
 		f.Draft = t.Record.Draft // kept there, over a server swap
 	}
+	f.Sleeping = f.Sleeping || s.tabs.wasLeftHalf(tab) // by the server before
 	return f
 }
 
@@ -263,7 +271,10 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 // typed for one stop.
 func (s *Server) claimStart(tab string) bool {
 	claimed := false
-	s.setWakeFact(tab, func(f *wakeFacts) { claimed, f.Starting = !f.Starting, true })
+	s.setWakeFact(tab, func(f *wakeFacts) {
+		claimed = !f.Starting && !f.Sleeping
+		f.Starting = f.Starting || claimed
+	})
 	return claimed
 }
 
@@ -316,6 +327,11 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 	}
 	if e.Name == "UserPromptSubmit" {
 		s.drafting(tab, false)
+		s.tabs.update(tab, func(r *store.TabRecord) bool {
+			changed := r.Replacing != "" || r.Waking // it is up, and in use
+			r.Replacing, r.Waking = "", false
+			return changed
+		})
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
 		if stateChanged && now != claude.Done {
