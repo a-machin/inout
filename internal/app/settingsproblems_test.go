@@ -35,7 +35,7 @@ func TestAMistakeInSettingsIsSaid(t *testing.T) {
 	}
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Animation")
-	if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, "settings.json line 3: motion has to be") {
+	if text := foot(t, h); !strings.Contains(text, "settings.json line 3: motion has to be") {
 		t.Errorf("not beside the setting:\n%s", text)
 	}
 	goToRow(t, h, "Buttons along the top")
@@ -65,7 +65,7 @@ func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 		t.Fatal("the box lost what was typed")
 	}
 	h.press("enter")
-	if said := h.m.settingsPage.said; said != `Improvements time has to be a 24-hour time, such as "09:00"` {
+	if said := h.m.settingsPage.said; said != `"Time for weekly improvements" has to be a 24-hour time, such as "09:00"` {
 		t.Errorf("it says %q", said)
 	}
 	typeText(h, "30")
@@ -89,6 +89,7 @@ func TestSettingsSentencesFit(t *testing.T) {
 
 func TestNumbersSayWhatTheyCount(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"harness": {"freshAfterMinutes": 0}, "sleepAfterHours": 0}`)
+	wide(h)
 	for label, want := range map[string]string{"Start a new harness conversation": "each time you open it", "Put sessions to sleep": "never", "How far back you can scroll": "10,000 lines"} {
 		goToRow(t, h, label)
 		if r := pageRow(t, h, label); !strings.Contains(r, want) {
@@ -110,7 +111,7 @@ func TestAPluginsBadValueIsSaid(t *testing.T) {
 	}
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Claude's record model")
-	if text := strings.Join(strings.Fields(strings.ReplaceAll(strings.Join(pageLines(t, h), " "), "│", " ")), " "); !strings.Contains(text, want) {
+	if text := foot(t, h); !strings.Contains(text, want) {
 		t.Errorf("not beside the setting:\n%s", text)
 	}
 	h.press("esc")
@@ -164,7 +165,7 @@ func TestThePageFindsMistakesAgain(t *testing.T) {
 	}
 	for label, want := range map[string]string{"Your own shortcuts": "settings.json line 5: ", "Start a new harness conversation": "settings.json line 3: harness has to be"} {
 		goToRow(t, h, label)
-		if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, want) {
+		if text := foot(t, h); !strings.Contains(text, want) {
 			t.Errorf("%s doesn't say %q:\n%s", label, want, text)
 		}
 	}
@@ -182,10 +183,9 @@ func TestAThemeThatIsNotThere(t *testing.T) {
 
 func TestShellSaysOpenTabsKeepTheirs(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	for _, r := range h.m.settingsPage.rows {
-		if restart := strings.Contains(r.about, "restarts"); restart != (r.key == "scrollback") {
-			t.Errorf("%s: %q", r.key, r.about)
-		}
+	for _, label := range []string{"Program for a shell tab", "How far back you can scroll"} {
+		goToRow(t, h, label)
+		wantSaid(t, label, foot(t, h), "Takes effect", "tabs")
 	}
 }
 
@@ -195,7 +195,7 @@ func TestThePageLooksAtTheThemeAgain(t *testing.T) {
 	themeRow := func(h *harness) string {
 		h.press("ctrl+b", ",")
 		goToRow(t, h, "Theme")
-		return strings.Join(pageLines(t, h), "\n")
+		return foot(t, h)
 	}
 	h, path := settingsHarness(t, `{}`)
 	writeSettings(t, path, `{"theme": "mine"}`)

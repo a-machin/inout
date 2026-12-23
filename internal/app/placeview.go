@@ -551,7 +551,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	case r.kind == rowFixed:
 		wrapped(m.placeValue(r), text)
 	default:
-		label := map[rowKind]string{rowKey: "Press a new key", rowShown: "Open settings.json"}[r.kind]
+		label := map[rowKind]string{rowKey: "Set a new key", rowShown: "Open settings.json"}[r.kind]
 		if label == "" {
 			label = "Change it"
 		}

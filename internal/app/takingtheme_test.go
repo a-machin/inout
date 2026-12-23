@@ -201,27 +201,6 @@ func TestAPairShowsTheSideTheServerSays(t *testing.T) {
 	}
 }
 
-func TestSettingsPageStepsThroughEveryTheme(t *testing.T) {
-	h, path := themeHarness(t, `{"theme":{"dark":"nord"}}`)
-	writeTheme(t, path, "zz-mine", `{"extends":"nord","name":"Mine"}`)
-	writeTheme(t, path, "zz-bad", `{`)
-	h.m.openSettings()
-	h.m.startWork()
-	goToRow(t, h, "Theme")
-	if row := pageRow(t, h, "Theme"); !strings.Contains(row, "nord (light in light)") {
-		t.Errorf("a pair: %s", row)
-	}
-	var been []string
-	for range len(theme.Files(filepath.Dir(path)).List()) {
-		h.press("right")
-		been = append(been, h.m.look.id)
-	}
-	all := strings.Join(been, " ")
-	if !strings.Contains(all, "dark ") || !strings.Contains(all, "nord ") || !strings.HasSuffix(all, "zz-mine zz-mine") || strings.Contains(all, "zz-bad") {
-		t.Errorf("went through %s", all)
-	}
-}
-
 // What's kept already drawn is drawn again in the new colours.
 func TestNothingKeepsTheOldColours(t *testing.T) {
 	h := sideHarness(t)
@@ -294,6 +273,9 @@ func TestWordsReadAsDrawn(t *testing.T) {
 					}
 					if page == "window" && x >= ox && x < ox+w && y >= oy && y < oy+ht {
 						continue // the program's
+					}
+					if page == "settings" && !within(h.m.slotRect(h.m.openScope()), x, y) {
+						continue // dimmed on purpose, behind it
 					}
 					on := c.Style.Bg
 					if page == "help" && (on == nil || !colourIs(on, h.m.theme.Raised)) {

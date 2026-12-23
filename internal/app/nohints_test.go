@@ -300,7 +300,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 		{name: "the Session block, vim off", open: vimOff(focused(BlockSession)), bar: "⏎ open · o record · x close · ↑ back to list · esc terminal"},
 		{name: "pins, vim off", open: vimOff(pinsOpen), bar: "⏎ open · d delete · ↑/↓ move · esc close"},
 		{name: "tab history, vim off", open: vimOff(historyHarness), bar: "⏎ reopen · ↑/↓ move · esc close"},
-		{name: "settings, vim off", open: vimOff(settingsOn("Icons in notifications and history")), bar: "⏎ next · ←/→ change · e settings.json · ↑/↓ move · esc close"},
+		{name: "settings, vim off", open: vimOff(settingsOn("Icons in notifications and history")), bar: "type to find · ↑/↓ move · ←/→ change · ⏎ go into it"},
 
 		{name: "scrolled back, the terminal", open: scrolled(BlockTerminal), bar: "↑ 3 lines back · any key returns"},
 		{name: "scrolled back, Everything", open: scrolled(BlockEverything), bar: back + everything},
@@ -361,7 +361,7 @@ func TestNoHintIsDrawnOutsideTheBar(t *testing.T) {
 			return h
 		}},
 	}
-	for _, s := range modeStates() {
+	for _, s := range append(modeStates(), placeStates()...) {
 		st := state{name: s.name, open: s.open, bar: s.want}
 		switch s.name {
 		case "question":

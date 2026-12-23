@@ -19,7 +19,7 @@ func wantWholeRows(t *testing.T, h *harness) {
 	for _, r := range p.rows {
 		h.m.placeGroup(groupOf(r))
 		h.m.placeSelect(r.id())
-		if value := strings.TrimSpace(h.m.placeValue(r)); value == "none" || value == "" && r.kind != rowOpens {
+		if value := strings.TrimSpace(h.m.placeValue(r)); value == "none" || value == "" && r.kind != rowOpens && r.kind != rowReset && r.kind != rowChange {
 			t.Errorf("%q shows as %q", r.label, value)
 		}
 		if name, _ := placeCells(r, h.m.placeListValue(r), h.m.placeLayout().list.W); name != r.label && r.project == "" {

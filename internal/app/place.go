@@ -384,7 +384,8 @@ func (p *settingsPage) relist(best bool) {
 // it's by its own name that it was found.
 func (p *settingsPage) lastSwitch(found []int) {
 	at := slices.IndexFunc(found, func(i int) bool { return p.rows[i].key == "notify" })
-	if at < 0 || strings.Contains(strings.ToLower(p.rows[found[at]].label), strings.ToLower(strings.TrimSpace(p.find.Value()))) {
+	typed := strings.ToLower(strings.TrimSpace(p.find.Value()))
+	if at < 0 || typed == p.rows[found[at]].key || strings.Contains(strings.ToLower(p.rows[found[at]].label), typed) {
 		return
 	}
 	all := found[at]

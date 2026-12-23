@@ -92,8 +92,8 @@ func waitWindow(t *testing.T) *harness {
 // block under it.
 func closeTyping(t *testing.T, h *harness) {
 	t.Helper()
-	for i := 0; h.m.typing() || h.m.mode != modeTab; i++ {
-		if i > 4 {
+	for i := 0; h.m.typing() || h.m.mode != modeTab || h.m.placeShowing(); i++ {
+		if i > 7 {
 			t.Fatal("esc doesn't close it")
 		}
 		h.press("esc")

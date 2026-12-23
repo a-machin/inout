@@ -25,7 +25,7 @@ func TestChoosingASoundPlaysIt(t *testing.T) {
 	goToRow(t, h, "Notification sound")
 	soundsPlayed = nil
 	h.press("right", "left")
-	if len(soundsPlayed) != 1 || soundsPlayed[0] == "" {
+	if len(soundsPlayed) != 1 || soundsPlayed[0] != "Basso" {
 		t.Errorf("it played %q", soundsPlayed)
 	}
 }
@@ -67,7 +67,7 @@ func TestTypingFindsAndEscGoesBack(t *testing.T) {
 	if text := pageText(t, h); !strings.Contains(text, "No setting is like that.") {
 		t.Errorf("nothing found:\n%s", text)
 	}
-	h.press("enter", "right", "down", "u", "tab") // nothing to act on
+	h.press("enter", "right", "down", "u") // nothing to act on
 	if h.m.settingsPage.moving {
 		t.Fatal("moving before esc")
 	}
@@ -187,7 +187,7 @@ func TestChoosingThePrefix(t *testing.T) {
 	h.press("x")
 	wantSaid(t, "x", foot(t, h), "ctrl or alt")
 	h.press("enter", "ctrl+t")
-	wantSaid(t, "ctrl+t", foot(t, h), "ctrl+t is New tab's key")
+	wantSaid(t, "ctrl+t", foot(t, h), "ctrl+t is New shell tab's key")
 	if v := fileValue(t, path, "prefix"); v != "" {
 		t.Fatalf("it wrote %s", v)
 	}
@@ -455,7 +455,7 @@ func TestAPluginsSettingsAreInThePlace(t *testing.T) {
 	h.press("enter", "enter", "ctrl+u")
 	typeText(h, "30")
 	h.press("enter")
-	wantSaid(t, "30", foot(t, h), "Asks' hours must be 1 to 24")
+	wantSaid(t, "30", foot(t, h), "\"Asks' hours\" must be 1 to 24")
 	h.press("esc", "esc")
 	goToRow(t, h, "Claude's record")
 	h.press("right")
@@ -599,7 +599,7 @@ func TestSpaceShowsTheWindow(t *testing.T) {
 	if p := h.m.settingsPage; p.aside || !p.inside {
 		t.Error("space should bring the settings back")
 	}
-	h.press("esc", "i")
+	h.press("esc", "ctrl+u")
 	typeText(h, "wheel faster")
 	if got := h.m.settingsPage.find.Value(); got != "wheel faster" {
 		t.Errorf("in the list a space types: %q", got)

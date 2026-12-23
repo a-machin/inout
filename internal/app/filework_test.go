@@ -159,7 +159,11 @@ func TestNoKeyTouchesAFile(t *testing.T) {
 		"reload":               {nord, func(w *realWindow) { w.does(keys.ReloadSettings) }, ""},
 		"open settings":        {nord, func(w *realWindow) { w.does(keys.Settings) }, ""},
 		"settings from themes": {nord, func(w *realWindow) { w.does(keys.Settings); w.does(keys.Themes); w.keys("down", "esc") }, ""},
-		"a row's next choice":  {nord, func(w *realWindow) { w.does(keys.Settings); goToRow(w.t, w.harness, "Layout"); w.keys("right") }, ""},
+		"a row's next choice": {nord, func(w *realWindow) {
+			w.does(keys.Settings)
+			goToRow(w.t, w.harness, "Projects column")
+			w.keys("right")
+		}, ""},
 		"look through themes":  {nord, list("deep", "down", "up", "up", "esc"), ""},
 		"enter":                {nord, list("deep", "enter"), `"deep"`},
 		"a":                    {nord, list("sunny", "a"), `{"light":"sunny","dark":"nord"}`},
@@ -629,13 +633,13 @@ func TestALateSaveLeavesTheBoxBeingTypedIn(t *testing.T) {
 		w.does(keys.Settings)
 		w.settle()
 		writeSettings(t, w.path, good)
-		goToRow(t, w.harness, "Shell")
-		w.keys("enter", "x", "enter")
+		goToRow(t, w.harness, "Program for a shell tab")
+		w.keys("enter", "enter", "x", "enter")
 		saved := w.held()
 		if !more {
 			w.keys("esc", "esc") // vim's, then the box's
-			goToRow(t, w.harness, "Scrollback")
-			w.keys("enter")
+			goToRow(t, w.harness, "How far back you can scroll")
+			w.keys("enter", "enter")
 		}
 		w.keys("7")
 		w.send(saved)

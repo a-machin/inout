@@ -340,7 +340,7 @@ func (m *Model) placeAct(r settingRow) {
 func (m *Model) placePick(r settingRow, i int) {
 	if i < len(r.choices) && r.choices[i].value != m.settingsPage.now(r) {
 		m.settingsSave(r, r.choices[i].value)
-		if name, _ := r.choices[i].value.(string); r.key == "notifications.sound" && name != "" {
+		if name, _ := r.choices[i].value.(string); r.key == "notifications.sound" && name != "" && name != "off" {
 			playSound(name) // so that A hears what was chosen
 		}
 	}
@@ -555,6 +555,9 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 			return placeHit{at, wide, func(m *Model) tea.Cmd { return m.placeValueClick(r.id()) }}, true
 		}
 		return placeHit{l.list.X, max(l.list.W-1-wide, 1), func(m *Model) tea.Cmd {
+			if r.key == olderKey {
+				return m.placeValueClick(r.id()) // it isn't a setting to read about
+			}
 			if p := m.settingsPage; r.id() != p.sel {
 				m.placeSelect(r.id())
 			} else if !p.typing() {
@@ -652,7 +655,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		case r.kind == rowNumber:
 			out = []Hint{{Key: "←/→", Label: "change"}, {Key: "⏎", Label: "type it", Press: "enter"}}
 		case r.kind == rowKey:
-			out = []Hint{{Key: "⏎", Label: "press a new key", Press: "enter"}}
+			out = []Hint{{Key: "⏎", Label: "set a new key", Press: "enter"}}
 		case r.kind != rowFixed && r.kind != rowShown:
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}}
 		}

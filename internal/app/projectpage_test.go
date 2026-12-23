@@ -270,7 +270,7 @@ func TestProjectPageOfARepoAndTheTopLevel(t *testing.T) {
 	if h.m.settingsPage.typing() || len(h.srv.take()) != 0 {
 		t.Error("a repo's own project can be renamed")
 	}
-	h.press("esc", "esc", "ctrl+b", ".")
+	h.press("esc", "esc", "esc", "ctrl+b", ".")
 	if h.m.placeShowing() {
 		t.Fatal("prefix . didn't close it")
 	}
@@ -302,7 +302,7 @@ func TestColumn1MarksAProjectsColour(t *testing.T) {
 
 func TestProjectSettingsIsInTheMenuAndThePalette(t *testing.T) {
 	h := projectPage(t)
-	h.press("esc")
+	h.press("esc", "esc")
 	if a, _ := h.m.keymap.AfterPrefix("."); a != keys.ProjectSettings {
 		t.Errorf("prefix . is %q", a)
 	}
@@ -469,7 +469,7 @@ func TestDotOnRowsThatArentProjects(t *testing.T) {
 // Unset, the agent and model say what a session gets, on both pages.
 func TestAnUnsetAgentSaysWhatSessionsGet(t *testing.T) {
 	h := projectPage(t)
-	wantSaid(t, "the project's agent", ownRow(t, h, "Agent for new sessions"), "Claude Code")
+	wantSaid(t, "the project's agent", ownRow(t, h, "Agent for new sessions"), "claude")
 	wantSaid(t, "the project's model", ownRow(t, h, "Model for new sessions"), "the agent's own choice")
 	h.press("esc", "ctrl+b", ",")
 	for label, want := range map[string]string{"Agent for new sessions": "claude", "Model for new sessions": "the agent's own choice"} {

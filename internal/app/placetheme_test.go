@@ -75,7 +75,7 @@ func TestOneEscTooManyIsDropped(t *testing.T) {
 	esc := func(h *harness) int {
 		n := 0
 		for _, m := range h.srv.take() {
-			if strings.Contains(string(m.Data), "\x1b") {
+			if m.Type == protocol.TypeKey && m.Key != nil && m.Key.Code == 27 {
 				n++
 			}
 		}
@@ -130,7 +130,7 @@ func TestEachWayOutKeepsWhatsTyped(t *testing.T) {
 		}{
 			{"a click on another row", func(h *harness) { clickOn(t, h, "Desktop notifications", 2) }, nil},
 			{"a click on a group", func(h *harness) { clickOn(t, h, "Look", 1) }, nil},
-			{"a click on the finding line", func(h *harness) { clickOn(t, h, "Find a setting", 3) }, nil},
+			{"a click on the finding line", func(h *harness) { clickOn(t, h, "⌕", 3) }, nil},
 			{"a click outside", func(h *harness) { h.clicked(0, h.m.h-3) }, func(h *harness) { h.press("ctrl+b", ".") }},
 			{"its key", func(h *harness) { h.press("ctrl+shift+,") }, nil},
 			{"the main settings' key and back", func(h *harness) { h.press("ctrl+b", ",") }, nil},

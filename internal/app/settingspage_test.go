@@ -110,6 +110,7 @@ func fileValue(t *testing.T, path, key string) string {
 
 func TestSettingsChangeWritesFile(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"topBar": false, "tabBarWidth": 40}`)
+	wide(h)
 	goToRow(t, h, "Wait before the shortcut list")
 	h.press("right")
 	if got := fileValue(t, path, "keyPopup.delayMs"); got != "400" {
@@ -169,6 +170,7 @@ func TestSettingsChoiceStopsAtEnds(t *testing.T) {
 // Another window saved: the open page steps from the file's new value.
 func TestSettingsChangedElsewhereRereads(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
+	wide(h)
 	goToRow(t, h, "Wait before the shortcut list")
 	writeSettings(t, path, `{"keyPopup": {"delayMs": 500}}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
@@ -230,7 +232,7 @@ func TestShowSaysCoveredUnderSettings(t *testing.T) {
 	if s := h.srv.last(t, protocol.TypeShow); !s.Covered {
 		t.Fatalf("under settings: %+v", s)
 	}
-	h.press("esc")
+	h.press("esc", "esc")
 	if s := h.srv.last(t, protocol.TypeShow); s.Covered {
 		t.Fatalf("settings closed: %+v", s)
 	}
