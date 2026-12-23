@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
@@ -246,6 +247,42 @@ func (s *Server) boardLanes(project, search, column string, archived bool) board
 	return out
 }
 
+// whatTheyDo puts in each lane which of the sessions on its cards in progress
+// are working or need A.
+func (s *Server) whatTheyDo(lanes []board.Lane) {
+	states := map[string]string{}
+	for _, t := range s.tabs.List() {
+		r := t.Record
+		if r.Key == "" || r.ProjectID == "" {
+			continue
+		}
+		switch claudeState(r) {
+		case claude.Working:
+			states[board.Ref(r.ProjectID, r.Key)] = board.OnWorking
+		case claude.NeedsYou:
+			states[board.Ref(r.ProjectID, r.Key)] = board.OnNeedsYou
+		}
+	}
+	for i := range lanes {
+		l := &lanes[i]
+		for _, c := range l.Cards {
+			if c.Column != board.Doing || c.On == "" {
+				continue
+			}
+			who := c.On
+			if !strings.Contains(who, "/") { // one of another project has its name already
+				who = board.Ref(l.Project, who)
+			}
+			if state := states[who]; state != "" {
+				if l.Now == nil {
+					l.Now = map[string]string{}
+				}
+				l.Now[c.On] = state
+			}
+		}
+	}
+}
+
 // isBoardTab reports whether an op from tab caller, speaking for r, is the
 // board's own: A's, that is, and not a float's over it.
 func isBoardTab(caller string, r store.TabRecord) bool { return r.Kind == "board" && r.ID == caller }
@@ -327,6 +364,7 @@ func (s *Server) registerLaneCalls() {
 			return nil, err
 		}
 		out := s.boardLanes(r.ProjectID, "", "", a.Archived)
+		s.whatTheyDo(out.Lanes)
 		s.changeBoardNotes(func(n *boardNotes) bool {
 			for i, l := range out.Lanes {
 				out.Lanes[i].Folded = n.Folded[l.Project]

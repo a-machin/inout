@@ -307,15 +307,63 @@ func (b *Box) SetPrompt(p string) { b.opts.Prompt = p }
 // as text.
 func (b *Box) SetImageDir(dir string) { b.opts.ImageDir = dir }
 
+// SetMaxLines changes the most rows the box grows to.
+func (b *Box) SetMaxLines(n int) {
+	b.opts.MaxLines = max(n, 1)
+	b.ta.MaxHeight = b.opts.MaxLines
+}
+
+// AtTop and AtBottom report whether the cursor is on the first or the last
+// row of the text, where up and down have nowhere to go.
+func (b *Box) AtTop() bool { return b.ta.Line() == 0 && b.ta.LineInfo().RowOffset == 0 }
+func (b *Box) AtBottom() bool {
+	li := b.ta.LineInfo()
+	return b.ta.Line() == b.ta.LineCount()-1 && li.RowOffset >= li.Height-1
+}
+
+// ToStart puts the cursor before the first character.
+func (b *Box) ToStart() { b.ta.MoveToBegin() }
+
+// Scroll moves the cursor n rows down, or up for less than 0, and the text
+// with it.
+func (b *Box) Scroll(n int) {
+	for ; n < 0; n++ {
+		b.ta.CursorUp()
+	}
+	for ; n > 0; n-- {
+		b.ta.CursorDown()
+	}
+}
+
+// ClickAt puts the cursor at the character View last drew at column x of
+// row y. Under the last row it's as if that had been clicked.
+func (b *Box) ClickAt(x, y int) {
+	at := 0
+	if c := b.ta.Cursor(); c != nil {
+		at = c.Position.Y
+	}
+	if y = max(min(y, b.rows()-1), 0); y == at {
+		b.Click(x)
+		return
+	}
+	b.Scroll(y - at)
+	b.toColumn(x - ansi.StringWidth(b.opts.Prompt))
+}
+
 // Click puts the cursor at the character View last drew at column x of the
 // row the cursor is on: before the first for a click on the prompt, after
 // the last for one past the end.
 func (b *Box) Click(x int) {
-	li := b.ta.LineInfo()
 	x -= ansi.StringWidth(b.opts.Prompt)
-	if x > li.CharOffset {
+	if x > b.ta.LineInfo().CharOffset {
 		x-- // the cursor has a cell of its own, ahead of these
 	}
+	b.toColumn(x)
+}
+
+// toColumn puts the cursor at the character at cell x of its row.
+func (b *Box) toColumn(x int) {
+	li := b.ta.LineInfo()
 	line := []rune(strings.Split(b.ta.Value(), "\n")[b.ta.Line()])
 	end := min(li.StartColumn+li.Width, len(line))
 	if li.RowOffset+1 < li.Height {
