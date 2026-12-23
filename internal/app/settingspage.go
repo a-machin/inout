@@ -96,7 +96,7 @@ var rowKinds = map[settings.Kind]rowKind{settings.Pick: rowChoice, settings.Swit
 
 // inoutRow is the row of InOut's own setting set.
 func inoutRow(set settings.Setting) settingRow {
-	r := settingRow{key: set.Name, label: set.Label, about: set.About + whenApplies[set.Applies], kind: rowKinds[set.Kind],
+	r := settingRow{key: set.Name, label: set.Label, about: strings.TrimSpace(set.About+" "+set.How) + whenApplies[set.Applies], kind: rowKinds[set.Kind],
 		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset}
 	if set.Kind == settings.Table {
 		r.about = set.About + " Press e to change it in settings.json. If you slip, InOut says where and keeps what it had." + whenApplies[set.Applies]
@@ -113,7 +113,7 @@ func inoutRow(set settings.Setting) settingRow {
 }
 
 // settingsRows is every row the page shows, in order: InOut's own, from the
-// list of settings, with the plugins' before Plugins' settings. A project's
+// list of settings, with the plugins' before Extra plugin settings. A project's
 // page has the project's instead.
 func (m *Model) settingsRows() []settingRow {
 	if p := m.settingsPage; p != nil && p.project != "" {
@@ -130,9 +130,33 @@ func (m *Model) settingsRows() []settingRow {
 		if p := m.settingsPage; p != nil && set.Name == "theme" {
 			r.choices = p.themes // read as the page opens
 		}
+		if set.Name == "plugins" {
+			r.value = m.extraPlugins()
+		}
 		rows = append(rows, r)
 	}
 	return rows
+}
+
+// extraPlugins is how many plugins have something set that no row shows.
+func (m *Model) extraPlugins() (n int) {
+	s := m.set
+	if m.settingsPage != nil {
+		s = m.settingsPage.set
+	}
+	for id, raw := range s.Plugins {
+		var obj map[string]json.RawMessage
+		json.Unmarshal(raw, &obj)
+		for _, ps := range m.plugins.Settings {
+			if ps.Plugin == id {
+				delete(obj, ps.Key)
+			}
+		}
+		if len(obj) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // settingsRowsChanged keeps the open page on the row with key selected
@@ -769,9 +793,11 @@ func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 		text = wrong
 	}
 	lines = wrap(text)
+	_, tabH := m.tabArea()
 	if p.broken != nil {
 		keep = max(keep, min(len(lines), settingsAboutMost))
 	}
+	keep = max(min(keep, tabH-4), 1) // the box's edges, the rule and a row go first
 	if len(lines) > keep {
 		lines = append(lines[:keep-1], ansi.Truncate(strings.Join(lines[keep-1:], " "), inner, "…"))
 	}

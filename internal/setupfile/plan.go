@@ -140,7 +140,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
-var pluginsRun = Run{What: "Plugins' settings", Does: "a plugin does what its settings above say, which can include starting a program"}
+var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings above say, which can include starting a program"}
 
 func samePart(a, b settings.Part) bool {
 	if a.Setting.Name == "standingProjects" { // which go by name whatever its case

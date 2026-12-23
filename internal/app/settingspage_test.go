@@ -129,7 +129,7 @@ func TestSettingsPageRows(t *testing.T) {
 	}
 	h.press("G")
 	inOrder(strings.Join(pageLines(t, h), "\n"), want[len(want)-shown:])
-	if r := pageRow(t, h, "Extra plugin settings"); !strings.Contains(r, "nothing to set") {
+	if r := pageRow(t, h, "Extra plugin settings"); !strings.Contains(r, "nothing extra set") {
 		t.Errorf("plugins row %q", r)
 	}
 	h.press("g", "g")
@@ -630,7 +630,7 @@ func TestSettingsPageShowsPluginRows(t *testing.T) {
 	if !strings.Contains(text, "A plugin is an add-on to InOut") {
 		t.Errorf("plugins' settings about in\n%s", text)
 	}
-	if r := pageRow(t, h, "Extra plugin settings"); !strings.Contains(r, "1 plugin set") {
+	if r := pageRow(t, h, "Extra plugin settings"); !strings.Contains(r, "nothing extra set") {
 		t.Errorf("plugins' settings row %q", r)
 	}
 }

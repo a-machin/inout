@@ -108,6 +108,9 @@ func ProjectList() []Setting {
 	for _, s := range List() {
 		if s.Project {
 			s.main = true
+			if s.Own != "" {
+				s.About = s.Own
+			}
 			out = append(out, s)
 		}
 	}
