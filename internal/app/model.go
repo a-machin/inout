@@ -681,6 +681,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))
+		case protocol.TypeAct:
+			cmds = append(cmds, m.actAsked(msg.msg))
 		case protocol.TypeSettingsChanged:
 			cmds = append(cmds, m.motionRead())
 		case protocol.TypeTabs:

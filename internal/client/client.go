@@ -229,7 +229,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 	defer stop()
 	c.nc.SetDeadline(time.Now().Add(helloWait))
 	defer c.nc.SetDeadline(time.Time{})
-	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version, TakesTabChanges: true}); err != nil {
+	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version, TakesTabChanges: true, TakesActs: true}); err != nil {
 		return err
 	}
 	dec := protocol.NewDecoder(c.nc)
