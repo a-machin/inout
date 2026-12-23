@@ -581,7 +581,7 @@ func (s *Server) shownInWindow(id string) bool {
 		base, hidden := c.base, c.hidden
 		c.mu.Unlock()
 		for _, v := range shown {
-			if v == id || id != hidden && s.onTab(v, base) == id {
+			if v == id || !hidden[id] && s.onTab(v, base) == id {
 				return true
 			}
 		}

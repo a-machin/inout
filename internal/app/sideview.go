@@ -287,9 +287,18 @@ func (m *Model) sideCovers() bool {
 }
 
 // mainSplit is where the open session and its view go. With no view the
-// session has the whole main area. The strip's box is under the session's.
+// session has the whole main area, less the strip's box under it. In a split it
+// has its pane, and its view the whole main area once Ash goes to it, as with
+// no room for both.
 func (m *Model) mainSplit() layout.Split {
 	main := m.shellLayout().Term
+	if m.panes() != nil {
+		s := layout.Split{Term: m.paneRect(m.focused)}
+		if m.sideCovers() {
+			s.Side = main
+		}
+		return s
+	}
 	split := layout.Split{Term: main}
 	if m.openSide() != nil {
 		split = layout.SplitMain(main, m.sideCovers())
@@ -304,14 +313,23 @@ func (m *Model) sessionArea() (w, h int) {
 	return m.inFrame(m.mainSplit().Term)
 }
 
-// sessionOrigin is where the session's top left cell is. It's at the main
-// area's left whatever is beside it.
-func (m *Model) sessionOrigin() (x, y int) { return m.tabOrigin() }
+// sessionOrigin is where the session's top left cell is: at the main area's
+// left whatever view is beside it, or in its pane.
+func (m *Model) sessionOrigin() (x, y int) {
+	if m.panes() == nil {
+		return m.tabOrigin()
+	}
+	r := m.paneRect(m.focused)
+	return r.X + 1, r.Y + 1
+}
 
 // sessionAreaOf is sessionArea for tab id, which the window may be on the
 // way to, with nothing open until it's there.
 func (m *Model) sessionAreaOf(id string) (w, h int) {
-	main := m.shellLayout().Term
+	main := m.paneRect(id)
+	if m.panesWith(id) != nil {
+		return m.inFrame(main)
+	}
 	if st := m.sides[id]; st != nil && st.shown != nil && m.framed() {
 		main = layout.SplitMain(main, false).Term
 	}
@@ -658,8 +676,11 @@ func (m *Model) moveSide(down, right int) {
 }
 
 // sideCanGrow reports whether there's room for the view beside the session,
-// so that making it bigger or smaller changes something.
-func (m *Model) sideCanGrow() bool { return layout.SplitMain(m.shellLayout().Term, false).Beside }
+// so that making it bigger or smaller changes something. In a split there never
+// is.
+func (m *Model) sideCanGrow() bool {
+	return m.panes() == nil && layout.SplitMain(m.shellLayout().Term, false).Beside
+}
 
 // growSide makes the open view fill the main area, or go back beside the
 // session. With no room there it fills it already.
