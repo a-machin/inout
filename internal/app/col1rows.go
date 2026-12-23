@@ -295,16 +295,19 @@ var decisionsCount = regexp.MustCompile(`◆\s*(\d+)`)
 // everythingCounts counts every session in every project and none: those
 // working, needing A and flagged, and the decisions waiting on A.
 func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
-	var c col1Counts
-	for _, t := range m.allTabs {
-		c.countTab(t)
-	}
-	for _, t := range m.floats {
-		// A float waiting on A is listed, as its tab, so it counts.
-		if t.NeedsAttention() {
-			c.countTab(t)
+	c := col1Counts{Working: m.sessionsWorking()}
+	waits := func(tabs []protocol.TabInfo) {
+		for i := range tabs {
+			if tabs[i].State == "needs_you" {
+				c.NeedsYou++
+			}
+			if len(tabs[i].Attention) > 0 {
+				c.Flagged++
+			}
 		}
 	}
+	waits(m.allTabs)
+	waits(m.floats) // one that waits is listed, as its tab, so it counts
 	if found := decisionsCount.FindStringSubmatch(m.PluginTopbar(decisionsPlugin)); found != nil {
 		decisions, _ = strconv.Atoi(found[1])
 	}

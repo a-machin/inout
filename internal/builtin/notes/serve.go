@@ -321,6 +321,11 @@ func (p *plugin) setOptions(raw json.RawMessage) {
 	setIf(in["askHours"], &o.AskHours)
 	setIf(in["claude"], &o.Claude)
 	setIf(in["floattermAsks"], &o.FloattermAsks)
+	// As the settings page shows them, from inout-plugin.toml.
+	if o.Model != "haiku" && o.Model != "sonnet" {
+		o.Model = defaultOptions().Model
+	}
+	o.AskHours = min(max(o.AskHours, 1), 48)
 	p.mu.Lock()
 	p.opts, p.optsSet = o, true
 	p.mu.Unlock()
