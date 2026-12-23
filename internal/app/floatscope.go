@@ -509,7 +509,12 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		}
 		m.notice = notInAFloat
 		return true
-	case keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane, keys.ArrangePanes:
+	case keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane, keys.ArrangePanes,
+		keys.SplitLast, keys.SplitMain, keys.ShellRight, keys.ShellBelow, keys.ClaudeBeside:
+		m.notice = notInAFloat
+		return true
+	}
+	if a.InSplitOnly() {
 		m.notice = notInAFloat
 		return true
 	}

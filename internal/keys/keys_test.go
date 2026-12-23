@@ -883,6 +883,8 @@ func TestKeysPageMap(t *testing.T) {
 		{"ctrl+t", NewTab}, {"ctrl+shift+t", ReopenTab}, {"ctrl+alt+p", Palette},
 		{"ctrl+shift+?", Help}, {`ctrl+\`, Float}, {"ctrl+x", CopyMode},
 		{"ctrl+shift+e", Notes}, {"ctrl+shift+o", RecordFloat}, {"ctrl+alt+up", MoveTabEarlier},
+		{"ctrl+alt+h", ResizeLeft}, {"ctrl+alt+j", ResizeDown}, {"ctrl+alt+k", ResizeUp}, {"ctrl+alt+l", ResizeRight},
+		{"ctrl+alt+f", FillPanel},
 	}
 	for _, r := range direct {
 		if got, ok := km.Direct(r.key); !ok || got != r.want {
@@ -972,5 +974,30 @@ func TestReadmeNamesEveryAction(t *testing.T) {
 	}
 	for a := range named {
 		t.Errorf("the README names %s, which isn't an action", a)
+	}
+}
+
+// The keys that change a split are InOut's only in one, so whoever asks must be
+// able to tell them from the rest, whatever keys the settings give them.
+func TestInSplitOnly(t *testing.T) {
+	for _, a := range []Action{ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext} {
+		if !a.InSplitOnly() {
+			t.Errorf("%s works without a split", a)
+		}
+	}
+	for _, a := range []Action{SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, FocusLeft, NewTab, MoveTabEarlier} {
+		if a.InSplitOnly() {
+			t.Errorf("%s needs a split", a)
+		}
+	}
+}
+
+// A plugin's command Ash had already put on one of the keys keeps it.
+func TestSplitKeysLeaveAPluginsOwn(t *testing.T) {
+	s := defaults(t)
+	s.Keys = map[string]string{"x.y": "ctrl+alt+h"}
+	km := Resolve(s).WithPlugins(nil, PluginCommand{ID: "x.y", Label: "Mine", Plugin: "x"})
+	if a, _ := km.Direct("ctrl+alt+h"); a != "x.y" {
+		t.Errorf("ctrl+alt+h is %q", a)
 	}
 }

@@ -149,7 +149,43 @@ const (
 	// ArrangePanes starts arranging the open session's split: resizing,
 	// swapping, filling the panel with a pane and taking one out.
 	ArrangePanes Action = "arrange-panes"
+
+	// SplitLast puts the session Ash was last in beside this one, and SplitMain
+	// the project's main agent, or takes that out again.
+	SplitLast Action = "split-with-last"
+	SplitMain Action = "split-with-main"
+	// ShellRight, ShellBelow and ClaudeBeside open a new tab in a pane beside
+	// this session.
+	ShellRight   Action = "new-shell-right"
+	ShellBelow   Action = "new-shell-below"
+	ClaudeBeside Action = "new-claude-beside"
+
+	// The rest need a split (InSplitOnly). ResizeLeft, ResizeDown, ResizeUp and
+	// ResizeRight move an edge of the pane that way, as arranging does.
+	ResizeLeft  Action = "resize-left"
+	ResizeDown  Action = "resize-down"
+	ResizeUp    Action = "resize-up"
+	ResizeRight Action = "resize-right"
+	// FillPanel fills the session panel with the pane, or shows them all again.
+	FillPanel   Action = "fill-panel"
+	TakeOutPane Action = "take-out-pane"
+	EvenPanes   Action = "even-panes"
+	// LastPane goes to the pane Ash was in before this one.
+	LastPane Action = "last-pane"
+	// SwapPrevious and SwapNext swap the pane with the one before or after it.
+	SwapPrevious Action = "swap-pane-previous"
+	SwapNext     Action = "swap-pane-next"
 )
+
+// InSplitOnly reports whether a does something only in a split. Its direct key
+// goes to the program anywhere else.
+func (a Action) InSplitOnly() bool {
+	switch a {
+	case ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext:
+		return true
+	}
+	return false
+}
 
 // The actions of the keys inside a list block (Keymap.List and the moves
 // keys.Nav reads), given to the focused block's Do. A block that doesn't
@@ -284,6 +320,21 @@ var labels = map[Action]string{
 	SideView:         "Side view",
 	SplitPane:        "Split with another tab",
 	ArrangePanes:     "Arrange panes",
+	SplitLast:        "Split with the last session",
+	SplitMain:        "Split with the main agent",
+	ShellRight:       "New shell on the right",
+	ShellBelow:       "New shell below",
+	ClaudeBeside:     "New Claude beside this",
+	ResizeLeft:       "Move edge left",
+	ResizeDown:       "Move edge down",
+	ResizeUp:         "Move edge up",
+	ResizeRight:      "Move edge right",
+	FillPanel:        "Fill the panel with this pane",
+	TakeOutPane:      "Take this pane out",
+	EvenPanes:        "Make the panes even",
+	LastPane:         "Last pane",
+	SwapPrevious:     "Swap pane before",
+	SwapNext:         "Swap pane after",
 	PrevSession:      "Previous session",
 	Overview:         "Session overview",
 	CatchUp:          "Catch me up",
@@ -306,7 +357,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, ArrangePanes, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, SplitLast, SplitMain, ShellRight, ShellBelow, ClaudeBeside, ArrangePanes, ResizeLeft, ResizeDown, ResizeUp, ResizeRight, FillPanel, TakeOutPane, EvenPanes, LastPane, SwapPrevious, SwapNext, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -343,6 +394,11 @@ var defaultDirect = []struct {
 	{FocusUp, []string{"ctrl+shift+k", "ctrl+shift+up"}, "block above"},
 	{FocusRight, []string{"ctrl+shift+l", "ctrl+shift+right"}, "block right"},
 	{FocusList, []string{"ctrl+shift+b"}, "column 2"},
+	{ResizeLeft, []string{added("ctrl+alt+h")}, "edge left"},
+	{ResizeDown, []string{added("ctrl+alt+j")}, "edge down"},
+	{ResizeUp, []string{added("ctrl+alt+k")}, "edge up"},
+	{ResizeRight, []string{added("ctrl+alt+l")}, "edge right"},
+	{FillPanel, []string{added("ctrl+alt+f")}, "fill"},
 	{Palette, []string{"ctrl+alt+p", added("super+k")}, "palette"},
 	// Terminals name ctrl+shift+/ differently: as typed, or as the ? it makes.
 	{Help, []string{"ctrl+shift+?", "ctrl+?", "ctrl+shift+/"}, "help"},
@@ -362,11 +418,12 @@ const (
 	GroupProject Group = "Project"
 	GroupSession Group = "Session"
 	GroupView    Group = "View"
+	GroupSplit   Group = "Split"
 	GroupPlugins Group = "Plugins"
 )
 
 // groups are the menu's groups, in its order.
-var groups = []Group{GroupGlobal, GroupProject, GroupSession, GroupView, GroupPlugins}
+var groups = []Group{GroupGlobal, GroupProject, GroupSession, GroupView, GroupSplit, GroupPlugins}
 
 // afterPrefix is every key after the prefix, in the order the prefix menu
 // shows them. The keymap and the menu are both built from it, so a key is
@@ -414,13 +471,20 @@ var afterPrefix = map[Group][]prefixItem{
 		on("W", "improve prompt", ImprovePrompt),
 		on("P", "pins", Pins),
 		on("v", "side view", SideView),
-		on("s", "split with a tab", SplitPane),
 	},
 	GroupView: {
 		on("b", "column 2", FocusList),
 		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
 		on("[", "copy mode", CopyMode),
 		on("z", "zoom", Zoom),
+	},
+	GroupSplit: {
+		on("s", "split with a tab", SplitPane),
+		on("- M", "last tab, main", SplitLast, SplitMain),
+		on(`% "`, "new shell beside", ShellRight, ShellBelow),
+		on("+", "Claude beside", ClaudeBeside),
+		on("F ! =", "fill, out, even", FillPanel, TakeOutPane, EvenPanes),
+		on("; { }", "last pane, swap", LastPane, SwapPrevious, SwapNext),
 		on("Z", "arrange panes", ArrangePanes),
 	},
 }
@@ -950,6 +1014,8 @@ func noKeyGroup(a Action) Group {
 		return GroupView
 	case PinCopied:
 		return GroupSession
+	case ResizeLeft, ResizeDown, ResizeUp, ResizeRight:
+		return GroupSplit
 	}
 	return GroupGlobal
 }
@@ -995,9 +1061,23 @@ func (km Keymap) menuItems(it prefixItem) []MenuItem {
 	return out
 }
 
+// menuNames are the menu's words for actions whose own name, cut to fit, would
+// read like another's or say too little.
+var menuNames = map[Action]string{
+	SplitPane:    "split with a tab",
+	SplitLast:    "split, last tab",
+	SplitMain:    "split, main",
+	ShellRight:   "new shell right",
+	ClaudeBeside: "Claude beside",
+	FillPanel:    "fill the panel",
+	TakeOutPane:  "take pane out",
+	EvenPanes:    "even panes",
+}
+
 // ownItem is the menu's line for key k, which does a, by a's own name.
 func ownItem(k string, a Action) MenuItem {
-	return MenuItem{Shown: shownKeys([]string{k}), Keys: []string{k}, Label: cutLabel(strings.ToLower(a.Label()))}
+	label := cmp.Or(menuNames[a], strings.ToLower(a.Label()))
+	return MenuItem{Shown: shownKeys([]string{k}), Keys: []string{k}, Label: cutLabel(label)}
 }
 
 // shownKeys is ks as the menu writes them: three or more numbers in a row as
