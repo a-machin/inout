@@ -106,6 +106,7 @@ func (m *Model) toggleTheme() tea.Cmd {
 	if m.set.Theme.Pair() {
 		m.light = !m.light
 		m.takeTheme(m.set.Theme)
+		m.saySettingsProblems()
 		m.send(protocol.Message{Type: protocol.TypeThemeSide, Light: m.light})
 		return nil
 	}

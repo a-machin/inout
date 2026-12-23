@@ -29,7 +29,7 @@ const computerEvery = 30
 type themeState struct {
 	files string // the themes folder's files when last read (see themeStamps)
 	doubt string // and when the theme was then found broken, "" for not
-	bad   bool   // the theme the settings name couldn't be read
+	bad   bool   // the theme the settings name, or a pair's other one, couldn't be read
 	light bool   // the side of a pair that shows
 	// computer is whether the computer was light when last asked, which it's
 	// been once asked is set. stamps is the files its settings are in as they
@@ -64,6 +64,15 @@ func (s *Server) themeStamps() string {
 	return b.String()
 }
 
+// themeError is why the theme c names can't be read, or either of a pair.
+func (s *Server) themeError(c settings.ThemeChoice) error {
+	_, err := theme.Load(s.themeDir(), c.For(s.themed.light))
+	if err == nil && c.Pair() {
+		_, err = theme.Load(s.themeDir(), c.For(!s.themed.light))
+	}
+	return err
+}
+
 // startTheme takes the theme at the start. The window says what's wrong with
 // one that can't be read.
 func (s *Server) startTheme(c settings.ThemeChoice) {
@@ -75,7 +84,7 @@ func (s *Server) startTheme(c settings.ThemeChoice) {
 	if err != nil {
 		log.Printf("server: reading the theme: %v", err)
 	}
-	s.themed.bad = err != nil
+	s.themed.bad = s.themeError(c) != nil
 	theme.Use(r.Theme)
 }
 
@@ -86,7 +95,7 @@ func (s *Server) changeTheme(c settings.ThemeChoice) bool {
 		s.askComputer()
 	}
 	r, err := theme.Load(s.themeDir(), c.For(s.themed.light))
-	if s.themed.bad = err != nil; err != nil {
+	if s.themed.bad = s.themeError(c) != nil; err != nil {
 		log.Printf("server: reading the theme again: %v", err)
 		return false
 	}
@@ -160,7 +169,7 @@ func (s *Server) checkThemes() {
 		return
 	}
 	set, wasBad := s.tabs.cfg(), s.themed.bad
-	_, err := theme.Load(s.themeDir(), set.Theme.For(s.themed.light))
+	err := s.themeError(set.Theme)
 	if s.themeStamps() != now {
 		return // being saved: read at the next look
 	}

@@ -101,11 +101,13 @@ type Model struct {
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
 	light        bool // a light and dark pair of themes shows its light side, as the server says
-	// settingsWrong is what is wrong in settings.json, and settingsSaid the
-	// notice that last said so.
-	settingsWrong []settings.Problem
-	settingsSaid  string
-	keymap        keys.Keymap
+	// settingsWrong is what is wrong in settings.json, settingsKnown the same
+	// with the theme's own file, settingsSaid the notice that last said so and
+	// settingsTold what was in it.
+	settingsWrong               []settings.Problem
+	settingsKnown, settingsTold []mistake
+	settingsSaid                string
+	keymap                      keys.Keymap
 	// plugins is what the last plugins message said; pluginKeys its keys in
 	// install order, nil until the first message.
 	plugins protocol.PluginsInfo
@@ -650,6 +652,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if c, ok := msg.srv.(interface{ Light() bool }); ok && c.Light() != m.light {
 			m.light = c.Light()
 			m.takeTheme(m.set.Theme)
+			m.saySettingsProblems()
 		}
 		m.activeSent = time.Time{}
 		m.gen++

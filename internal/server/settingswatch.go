@@ -22,7 +22,7 @@ func (s *Server) checkSettings() {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	now := stampOf(s.settingsFile)
-	if now == s.settingsRead {
+	if now == s.settingsRead && s.settingsDoubt == nil {
 		return
 	}
 	set, err := settings.Reload(s.settingsFile, s.tabs.cfg())
@@ -60,9 +60,10 @@ func (s *Server) settingsChanged(from *client) {
 		log.Printf("server: reading the settings again: %v", err)
 		return
 	}
+	broken := s.settingsDoubt != nil // as in checkSettings
 	s.settingsRead, s.settingsDoubt = now, nil
 	s.themed.files, s.themed.doubt = files, "" // read again below
-	s.useSettings(set, from, false)
+	s.useSettings(set, from, broken)
 }
 
 // useSettings makes set the settings of the tabs and the plugins, and tells
@@ -75,8 +76,11 @@ func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 	if !recoloured && !always && reflect.DeepEqual(s.tabs.cfg(), set) {
 		// Two windows can save at once: the first one's message then found
 		// what the second wrote, and the first wasn't told, as it was its own.
+		// Which of the two messages comes first isn't known, so both are told.
 		if w := s.notTold; w != nil && from != nil && w != from {
-			w.send(protocol.Message{Type: protocol.TypeSettingsChanged, Light: s.themed.light})
+			for _, w := range []*client{w, from} {
+				w.send(protocol.Message{Type: protocol.TypeSettingsChanged, Light: s.themed.light})
+			}
 		}
 		if from != nil {
 			s.notTold = from

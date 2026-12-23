@@ -173,3 +173,90 @@ func TestAChangedColourReachesTheOtherWindows(t *testing.T) {
 	one.send(protocol.Message{Type: protocol.TypeSettingsChanged})
 	two.next("the new colour", isType(protocol.TypeSettingsChanged))
 }
+
+// watched is a server on a file holding text, already looked at, and two
+// windows, as told says whether the second is told.
+func watched(t *testing.T, text string) (srv *Server, file string, one, two *testClient) {
+	t.Helper()
+	file = filepath.Join(setup(t), "my-settings.json")
+	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set, _ := settings.Load(file)
+	ts := NewTabs(set)
+	t.Cleanup(ts.CloseAll)
+	srv = newServer(ts, "", withSettingsFile(file))
+	t.Cleanup(srv.close)
+	srv.startTheme(set.Theme)
+	go srv.readEvents()
+	one, two = pipeClient(t, srv), pipeClient(t, srv)
+	one.hello()
+	two.hello()
+	srv.checkSettings()
+	return srv, file, one, two
+}
+
+// A window opened while the file was bad has the defaults, so once it's good
+// again the windows are told, though the server has had the same all along.
+func TestWindowsAreToldAfterABadLook(t *testing.T) {
+	const good = `{"shell": "/bin/sh"}`
+	changed := isType(protocol.TypeSettingsChanged)
+	put := func(file, text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("mended", func(t *testing.T) {
+		srv, file, _, two := watched(t, good)
+		put(file, `{"shell"`)
+		srv.checkSettings()
+		put(file, good)
+		srv.checkSettings()
+		two.next("mended", changed)
+	})
+	t.Run("moved away and back", func(t *testing.T) {
+		srv, file, _, two := watched(t, good)
+		if err := os.Rename(file, file+".x"); err != nil {
+			t.Fatal(err)
+		}
+		srv.checkSettings()
+		if err := os.Rename(file+".x", file); err != nil {
+			t.Fatal(err)
+		}
+		srv.checkSettings()
+		two.next("back as it was", changed)
+		srv.checkSettings()
+		two.none("told once", 100*time.Millisecond, changed)
+	})
+	t.Run("mended and reloaded from another window", func(t *testing.T) {
+		srv, file, one, two := watched(t, good)
+		put(file, `{"shell"`)
+		srv.checkSettings()
+		put(file, good)
+		one.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+		two.next("mended", changed)
+	})
+}
+
+// A file saved again while it was being read is left for the next look.
+func TestAFileSavedWhileItIsRead(t *testing.T) {
+	srv, file, _, _ := watched(t, `{}`)
+	t.Cleanup(func() { settings.SetChoices("motion", nil) })
+	settings.SetChoices("motion", func() []settings.Choice { // asked for while the file is read
+		os.WriteFile(file, []byte(`{"shell": "/bin/bash", "motion": "on"}`), 0o644)
+		return []settings.Choice{{Value: "on", Label: "on"}, {Value: "off", Label: "off"}}
+	})
+	if err := os.WriteFile(file, []byte(`{"shell": "/bin/dash", "motion": "off"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv.checkSettings()
+	if got := srv.tabs.cfg().Shell; got == "/bin/dash" {
+		t.Error("what was replaced as it was read was used")
+	}
+	settings.SetChoices("motion", nil)
+	srv.checkSettings()
+	if got := srv.tabs.cfg().Shell; got != "/bin/bash" {
+		t.Errorf("shell %q at the next look", got)
+	}
+}

@@ -21,6 +21,7 @@ type Runs struct {
 	Late      bool   // turned on, one starts before the next is due
 	Excerpts  bool   // the digest may quote the user
 	Broken    bool   // the settings can't be read, so the rest isn't known
+	Wrong     string // a mistake in them, so what InOut goes by isn't known here
 }
 
 // Weekly reads the weekly run's settings, and turns it on.
@@ -38,6 +39,9 @@ func (weeklySettings) Runs() Runs {
 	if err != nil {
 		return Runs{Broken: true}
 	}
+	if p := set.WeeklyWrong(); p != nil {
+		return Runs{Wrong: p.Error()}
+	}
 	i := set.Improvements
 	day, hour, minute := i.When()
 	return Runs{
@@ -51,7 +55,9 @@ func (weeklySettings) TurnOn() error {
 }
 
 // canTurnOn says the weekly run is off and M can turn it on.
-func (m *Model) canTurnOn() bool { return m.runs != nil && !m.runs.On && !m.runs.Broken }
+func (m *Model) canTurnOn() bool {
+	return m.runs != nil && !m.runs.On && !m.runs.Broken && m.runs.Wrong == ""
+}
 
 // offLine is the line about the weekly run being off, "" when it's on or that
 // isn't known yet.
@@ -59,6 +65,8 @@ func (m *Model) offLine() string {
 	switch {
 	case m.runs != nil && m.runs.Broken:
 		return "settings.json can't be read, so no weekly run starts until it's put right."
+	case m.runs != nil && m.runs.Wrong != "":
+		return m.runs.Wrong + ". Until that's put right the weekly run goes by what InOut had before."
 	case m.canTurnOn():
 		return m.runs.Day + " runs are off. Press M to turn them on."
 	}
