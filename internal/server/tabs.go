@@ -828,8 +828,31 @@ func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) 
 	if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 		e.resumedAt = time.Now()
 	}
+	ts.savedRepoLocked(&e.tab)
 	ts.tabs[rec.ID] = e
 	return e
+}
+
+// savedRepoLocked gives a tab the colour of the repo it was saved with, if it
+// was in one, so it and its project aren't in no repo until git answers. ts.mu
+// must be held.
+func (ts *Tabs) savedRepoLocked(tab *Tab) {
+	if tab.Record.Repo != "" && ts.hasColourLocked(tab.Record.Repo) {
+		tab.Colour, _ = ts.colours.For(tab.Record.Repo)
+		tab.RepoGit = true
+	}
+}
+
+// hasColourLocked reports whether dir has a colour, as only a repo's root
+// does. ts.mu must be held.
+func (ts *Tabs) hasColourLocked(dir string) bool {
+	ts.readColoursLocked()
+	return slices.Contains(ts.colours.Roots(), dir)
+}
+
+// readColoursLocked reads repos.json the first time. ts.mu must be held.
+func (ts *Tabs) readColoursLocked() {
+	ts.coloursOnce.Do(func() { ts.colours = repos.Load(paths.ReposFile()) })
 }
 
 // started watches a newly listed tab and announces it.
@@ -1208,7 +1231,9 @@ func (ts *Tabs) Listed() []*Tab {
 	}
 	for id := range ts.returning {
 		if ts.comingLocked(id) {
-			out = append(out, &Tab{Record: ts.pending[id], Returning: true})
+			tab := &Tab{Record: ts.pending[id], Returning: true}
+			ts.savedRepoLocked(tab)
+			out = append(out, tab)
 		}
 	}
 	slices.SortFunc(out, func(a, b *Tab) int { return byOrder(a.Record, b.Record) })
@@ -1717,13 +1742,12 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 		return
 	}
 	repo, colour, picked := cwd, "", false
-	ts.coloursOnce.Do(func() { ts.colours = repos.Load(paths.ReposFile()) })
-	// A folder with a colour is a repo's root.
-	if known := e.tab.Record.Repo; !answered && e.repoFor == cwd && slices.Contains(ts.colours.Roots(), known) {
+	if known := e.tab.Record.Repo; !answered && e.repoFor == cwd && ts.hasColourLocked(known) {
 		root = known
 	}
 	if root != "" {
 		repo = root
+		ts.readColoursLocked()
 		colour, picked = ts.colours.For(root)
 	}
 	notGit := answered && root == ""
