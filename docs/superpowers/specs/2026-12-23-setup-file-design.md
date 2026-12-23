@@ -38,8 +38,8 @@ One JSON file, readable and editable:
 
 - It joins. The file wins where both have something, one entry at a time in `keys`, `contextWindows`, `plugins` and `standingProjects`. What only this computer has stays, and is listed.
 - What doesn't fit is left as it is here, with the reason: a program that isn't installed, a standing project whose folder or role isn't there, a plugin that isn't installed, a theme that can't be read, a value this InOut can't use.
-- A new `Runs` on a setting in the list marks one that starts a program. Those, standing projects (with their first message in full) and roles are shown apart, under what it could run. Roles can be read in full before answering.
-- The file may be from someone else, so all of its text is stripped of control characters before it's shown.
+- A new `Runs` on a setting in the list marks one that starts a program. Those, standing projects (with their first message in full), roles, and a line on what plugins' settings can do are shown apart, under what it could run. Roles can be read in full before answering.
+- The file may be from someone else, so its words are in quotes, and a character that wouldn't show is written out, such as `<U+E0072>`: Claude would still read it.
 - Refused whole, changing nothing: a file that isn't JSON or stops halfway, one from a newer version, a name that isn't a plain file name, and a settings.json here that can't be read.
 - Without a terminal to ask on, it only shows.
 - Every file it will touch is copied to `~/.local/share/inout/setups/<time>/` first. A write that fails puts the others back. A file that changed while the question was up stops it.
@@ -48,6 +48,6 @@ One JSON file, readable and editable:
 ## My calls
 
 1. No option to replace everything. Join, and a list of what stayed, does the same with less to get wrong.
-2. No `--yes`. A person says yes.
+2. No `--yes`, and no answer taken from anything but a terminal. `undo` only asks when a file has changed since.
 3. `inout setup` asks nothing new. On a computer with no settings.json it ends with one line naming `inout config load`.
 4. Keeping `~/.config/inout` in a dotfiles repo already works, links included, so that's a line in the README.

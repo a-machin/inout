@@ -34,26 +34,41 @@ const keptName = "before.json"
 
 func (c Computer) keptDir() string { return filepath.Join(c.StateDir, "setups") }
 
+// resolved is where path really is, through links to links, and one to a file
+// that isn't there yet. The folder is resolved at each step, as a link in it
+// is relative to where the folder really is.
+func resolved(path string) (string, error) {
+	for range 20 {
+		if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+			path = filepath.Join(dir, filepath.Base(path))
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		to, err := os.Readlink(path)
+		if err != nil {
+			return path, nil // it isn't a link
+		}
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(filepath.Dir(path), to)
+		}
+		path = to
+	}
+	return "", fmt.Errorf("%s is a link that goes round in a loop", path)
+}
+
 // put is the file w leaves, or takes away. It is one step, and a file kept
 // as a link stays a link.
 func (c Computer) put(w write, data []byte, gone bool) error {
-	path := filepath.Join(c.ConfigDir, w.Path)
+	path, err := resolved(filepath.Join(c.ConfigDir, w.Path))
+	if err != nil {
+		return err
+	}
 	if gone {
 		err := os.Remove(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		return err
-	}
-	for range 10 { // a link can be to a link, or to a file not there yet
-		to, err := os.Readlink(path)
-		if err != nil {
-			break
-		}
-		if !filepath.IsAbs(to) {
-			to = filepath.Join(filepath.Dir(path), to)
-		}
-		path = to
 	}
 	mode := w.mode
 	if mode == 0 {
@@ -170,7 +185,7 @@ func (c Computer) keptNames() ([]string, error) {
 
 // Back is what undoing the last load, or the last undo, would do.
 type Back struct {
-	Files []string // what would be put back or taken away, in words
+	Files []string // what is put back or taken away, in words
 	// Edited is the files that have changed since, whose changes would go.
 	Edited []string
 	writes []write
@@ -212,13 +227,16 @@ func (c Computer) Back() (Back, error) {
 		if !c.is(w, w.Now, !w.Gone) {
 			out.Edited = append(out.Edited, w.Path)
 		}
-		does := "put back " + w.Path
+		does := w.Path + " put back"
 		if !w.Existed {
-			does = "take away " + w.Path
+			does = w.Path + " taken away"
 		}
 		out.Files = append(out.Files, does)
 		out.writes = append(out.writes, write{Path: w.Path, Existed: err == nil, Was: now, Gone: !w.Existed, Now: w.Was, mode: modeOf(w.Path)})
 	}
+	// The other way round, so the settings never name a theme that has gone.
+	slices.Reverse(out.Files)
+	slices.Reverse(out.writes)
 	return out, nil
 }
 

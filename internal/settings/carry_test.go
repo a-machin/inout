@@ -223,3 +223,27 @@ func TestAProjectHasNoCommandOfItsOwn(t *testing.T) {
 		}
 	}
 }
+
+func TestJoinOntoWhatIsOddlyWritten(t *testing.T) {
+	for here, want := range map[string]string{
+		`{"keys": null, "keyPopup": null, "plugins": {"notes": null}}`:                                 "f9",
+		`{"keys": {"help": "f1"}, "Keys": {"help": "f2", "zoom": "f3"}}`:                               "f9 f3",
+		`{"keyPopup": {"corner": "top-left"}, "KeyPopup": {"delayMs": 100}, "PLUGINS": {"notes": {}}}`: "f9",
+	} {
+		out, err := Join([]byte(here), parts(t, `{"keys": {"help": "f9"}, "keyPopup": {"delayMs": 700}, "plugins": {"notes": {"a": 1}}}`))
+		if err != nil {
+			t.Errorf("%s: %v", here, err)
+			continue
+		}
+		s, _ := read("settings.json", out, nil, nil)
+		if len(s.Problems) > 0 || s.KeyPopup.DelayMs != 700 || strings.TrimSpace(s.Keys["help"]+" "+s.Keys["zoom"]) != want || string(s.Plugins["notes"]) == "" {
+			t.Errorf("%s became %s", here, out)
+		}
+		if strings.Contains(here, "top-left") && s.KeyPopup.Corner != "top-left" {
+			t.Errorf("lost the corner: %s", out)
+		}
+	}
+	if ps := parts(t, `{"plugins": {"a": {"x": 1}, "a": {"y": 2}}}`); len(ps) != 1 || ps[0].Name() != "plugins.a.y" {
+		t.Errorf("a plugin there twice: %+v", ps)
+	}
+}

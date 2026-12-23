@@ -96,7 +96,7 @@ func putPath(entries []entry, path []string, value json.RawMessage) ([]entry, er
 	}
 	var inner []entry
 	for _, e := range entries {
-		if e.key != path[0] {
+		if e.key != path[0] || string(e.value) == "null" { // null is not set
 			continue
 		}
 		var err error

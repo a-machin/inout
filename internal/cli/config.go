@@ -145,7 +145,8 @@ func (c configCmd) fail(sub string, err error) int {
 // put prints text on w with prefix in front, folded to the window with the
 // lines after the first set in as far.
 func (c configCmd) put(w io.Writer, prefix, text string) {
-	in := strings.Repeat(" ", ansi.StringWidth(prefix))
+	// Further in than a row, so the end of one can't be taken for another.
+	in := strings.Repeat(" ", 2*len(prefix))
 	lines := strings.Split(ansi.Wrap(text, max(c.width-len(in), 20), " "), "\n")
 	fmt.Fprintln(w, prefix+strings.Join(lines, "\n"+in))
 }
@@ -281,7 +282,7 @@ func (c configCmd) load(file string) int {
 	}
 	fmt.Fprintln(c.out)
 	if c.ask == nil {
-		c.say("Nothing was changed. To load it, run this in a terminal, where it can ask you.")
+		c.say("Nothing was changed. This only showed what loading it would do, as there is no terminal here to ask you on.")
 		return 0
 	}
 	texts := slices.ContainsFunc(plan.Runs, func(r setupfile.Run) bool { return r.Text != "" })
@@ -289,7 +290,7 @@ func (c configCmd) load(file string) int {
 	if texts {
 		q = "Load it? y loads it, r shows the roles in full first, enter leaves everything as it is:"
 	}
-	c.say("Nothing has changed yet. What is here now is kept, and inout config undo puts it back.")
+	c.say("Nothing has changed yet. If you load it, what is here now is kept and inout config undo puts it back. Open tabs carry on.")
 	answer := c.ask(q)
 	for texts && strings.EqualFold(answer, "r") {
 		for _, r := range plan.Runs {
@@ -358,19 +359,19 @@ func (c configCmd) show(p setupfile.Plan) {
 		}
 	}
 	if len(p.Runs) > 0 {
-		c.heading("These start programs, or tell Claude what to do. Only load them if you trust where the file came from:")
+		c.heading("These start programs, or tell Claude what to do. Only say yes if you trust where the file came from:")
 		for _, r := range p.Runs {
 			c.row(upperFirst(r.What), r.Does)
 		}
 	}
 	if len(p.Left) > 0 {
-		c.heading("These don't fit here, so they're left out, and what this computer has stays:")
+		c.heading("These don't fit here, so what this computer has stays. To get one, put right what's missing and load the file again:")
 		for _, l := range p.Left {
 			c.row(upperFirst(l.What), l.Why)
 		}
 	}
 	if len(p.Kept) > 0 {
-		c.heading("Only this computer has these, and they stay:")
+		c.heading("These are only set on this computer, and stay:")
 		for _, k := range p.Kept {
 			c.row(upperFirst(k.What), k.Now)
 		}
@@ -396,7 +397,7 @@ func (c configCmd) undo() int {
 	if len(back.Edited) > 0 {
 		c.say("Changed since the setup was loaded: %s. Undoing it takes those changes out too.", strings.Join(back.Edited, ", "))
 		if c.ask == nil {
-			c.say("Nothing was changed. To go on, run this in a terminal, where it can ask you.")
+			c.say("Nothing was changed. There is no terminal here to ask you on.")
 			return 1
 		}
 		if !yes(c.ask("Undo it anyway? [y/N]")) {

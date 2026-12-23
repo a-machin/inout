@@ -95,12 +95,18 @@ func (c Computer) Plan(f File) (Plan, error) {
 		}
 		use = append(use, p)
 		change := Change{What: label(p), Was: show(p, now), Now: show(p, p.Value()), Applies: p.Setting.Applies}
+		if change.Was == change.Now { // a standing project's prompt, say
+			change.Now += ", with other details than here"
+		}
 		plan.Settings = append(plan.Settings, change)
 		if p.Setting.Runs {
 			plan.Runs = append(plan.Runs, Run{What: change.What, Does: change.Now})
 		}
 		if p.Setting.Name == "standingProjects" {
 			plan.Runs = append(plan.Runs, standingRun(p))
+		}
+		if p.Setting.Name == "plugins" && !slices.Contains(plan.Runs, pluginsRun) {
+			plan.Runs = append(plan.Runs, pluginsRun)
 		}
 	}
 	for _, name := range unknown {
@@ -127,6 +133,10 @@ func (c Computer) Plan(f File) (Plan, error) {
 	}
 	return plan, nil
 }
+
+// pluginsRun is there when a plugin's settings change, as only the plugin
+// knows what they do.
+var pluginsRun = Run{What: "Plugins' settings", Does: "a plugin does what its settings above say, which can include starting a program"}
 
 func samePart(a, b settings.Part) bool {
 	if a.Setting.Name == "standingProjects" { // which go by name whatever its case
@@ -216,7 +226,7 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 			if kind.runs {
 				text := cleanText(string(item.Data))
 				lines := strings.Count(strings.TrimSpace(text), "\n") + 1
-				plan.Runs = append(plan.Runs, Run{What: change.What, Does: fmt.Sprintf("%s (%d lines)", about, lines), Text: text})
+				plan.Runs = append(plan.Runs, Run{What: change.What, Does: fmt.Sprintf("Claude can be started as this. %s (%d lines of instructions)", about, lines), Text: text})
 			}
 			plan.writes = append(plan.writes, write{Path: path, Existed: existed, Was: was, Now: item.Data, mode: kind.mode})
 		}
@@ -266,7 +276,7 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 		}
 	case "plugins":
 		if !c.Plugin(p.Entry[0]) {
-			return "that plugin isn't installed here: install it, then load this again"
+			return "that plugin isn't installed here"
 		}
 	case "standingProjects":
 		var e settings.StandingProject
@@ -292,15 +302,18 @@ func (c Computer) misfit(p settings.Part, staged string) string {
 func standingRun(p settings.Part) Run {
 	var e settings.StandingProject
 	_ = json.Unmarshal(p.Raw, &e)
-	does := "InOut starts a Claude session for it whenever it starts and there isn't one"
+	does := "each time InOut's server starts, it starts a Claude session for this if there isn't one"
 	if e.Cwd != "" {
 		does += ", in " + clean(e.Cwd)
+	}
+	if e.Cwd != "" && (e.Home == nil || *e.Home) {
+		does += " as the main agent of the repo there, if it's in one that has none"
 	}
 	if e.Role != "" {
 		does += ", as the role " + clean(e.Role)
 	}
 	if e.Prompt != "" {
-		does += ". Its first message is: " + clean(e.Prompt)
+		does += ". The session is first told: " + quoted(e.Prompt)
 	}
 	return Run{What: label(p), Does: does}
 }
@@ -318,7 +331,7 @@ func label(p settings.Part) string {
 	case "contextWindows":
 		return "Context window of " + entry
 	case "plugins":
-		return "Plugin " + entry
+		return "Plugin " + strings.TrimSpace(clean(p.Entry[0])+"'s "+clean(strings.Join(p.Entry[1:], " ")))
 	case "standingProjects":
 		return "Standing project " + entry
 	}
@@ -340,9 +353,9 @@ func show(p settings.Part, v any) string {
 		case "standingProjects":
 			return "none"
 		case "plugins":
-			return "the plugin's own"
+			return "the plugin's default"
 		}
-		return "InOut's own"
+		return "InOut's default"
 	case string:
 		if v == "" {
 			return "none"
@@ -373,7 +386,7 @@ func show(p settings.Part, v any) string {
 			if e.Cwd != "" {
 				return "in " + clean(e.Cwd)
 			}
-			return "in a folder of its own"
+			return "in a new folder InOut makes for it"
 		}
 	}
 	raw, err := marshal(v)
@@ -389,17 +402,31 @@ func clean(s string) string {
 	return strings.Join(strings.Fields(cleanText(s)), " ")
 }
 
-// cleanText is clean, keeping its lines.
+// quoted is text from a file that says what it likes, marked off from
+// InOut's own words.
+func quoted(s string) string { return `"` + strings.ReplaceAll(clean(s), `"`, "'") + `"` }
+
+// cleanText is clean, keeping its lines. A character that wouldn't show is
+// written out, as Claude would still read it.
 func cleanText(s string) string {
-	return strings.Map(func(r rune) rune {
+	var b strings.Builder
+	var before rune
+	for _, r := range s {
 		switch {
 		case r == '\n':
-			return r
+			b.WriteRune(r)
+		case r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) && r != '\ufe0f',
+			r == '\ufe0f' && before < 0x80 && !strings.ContainsRune("#*0123456789", before),
+			r == '\u200d' && !unicode.In(before, unicode.So, unicode.Sk, unicode.Variation_Selector):
+			fmt.Fprintf(&b, "<U+%04X>", r)
 		case unicode.IsSpace(r):
-			return ' '
-		case !unicode.IsPrint(r):
-			return -1
+			b.WriteByte(' ')
+		case !unicode.IsPrint(r) && r != '\u200d': // which joins two emoji into one
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		default:
+			b.WriteRune(r)
 		}
-		return r
-	}, s)
+		before = r
+	}
+	return b.String()
 }

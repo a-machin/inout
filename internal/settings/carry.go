@@ -132,6 +132,7 @@ func split(s Setting, raw json.RawMessage) []Part {
 		return out
 	}
 	for _, e := range entries {
+		out = slices.DeleteFunc(out, func(p Part) bool { return p.Entry[0] == e.key }) // the last counts
 		inner, err := parseObject(e.value)
 		if s.Name != "plugins" || err != nil {
 			add(e.value, e.key)
@@ -190,7 +191,7 @@ func Join(data []byte, parts []Part) ([]byte, error) {
 	}
 	for _, p := range parts {
 		path := strings.Split(p.Setting.Name, ".")
-		renamed(entries, path[0])
+		entries = oneOf(entries, path[0], p.Setting.Kind == Table)
 		raw := p.Raw
 		if p.Setting.Name == "standingProjects" && p.Entry != nil {
 			var err error
@@ -211,18 +212,48 @@ func Join(data []byte, parts []Part) ([]byte, error) {
 	return fileText(entries)
 }
 
-// renamed gives the entry that is key but for its case the name key, which is
-// where a value for it is put.
-func renamed(entries []entry, key string) {
-	if slices.ContainsFunc(entries, func(e entry) bool { return e.key == key }) {
-		return
-	}
-	for i := len(entries) - 1; i >= 0; i-- {
-		if strings.EqualFold(entries[i].key, key) {
-			entries[i].key = key
-			return
+// oneOf is entries with one called key, where those called that whatever
+// their case are read as one: a table's last, and what is in all of any other
+// object. A value for it can then be put there and count.
+func oneOf(entries []entry, key string, table bool) []entry {
+	var all []entry
+	last := -1
+	for i, e := range entries {
+		if strings.EqualFold(e.key, key) {
+			all, last = append(all, e), i
 		}
 	}
+	if last < 0 || len(all) == 1 && all[0].key == key {
+		return entries
+	}
+	one := all[len(all)-1]
+	one.key = key
+	if len(all) > 1 && !table {
+		var merged []entry
+		for _, e := range all {
+			inner, err := parseObject(e.value)
+			if err != nil {
+				continue // not an object, so not read either
+			}
+			for _, i := range inner {
+				merged = slices.DeleteFunc(merged, func(m entry) bool { return strings.EqualFold(m.key, i.key) })
+				merged = append(merged, i)
+			}
+		}
+		if merged != nil {
+			one.value, _ = encodeObject(merged) // names and values that were read encode
+		}
+	}
+	var out []entry
+	for i, e := range entries {
+		switch {
+		case i == last:
+			out = append(out, one)
+		case !strings.EqualFold(e.key, key):
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // joinStanding is the standing projects among entries with p's in place of

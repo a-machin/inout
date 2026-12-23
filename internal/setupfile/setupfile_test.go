@@ -187,7 +187,7 @@ func TestAMacsSetupOnLinux(t *testing.T) {
 	for what, why := range map[string]string{
 		"Shell": "/opt/fish isn't on this computer", "Edit program": "mate isn't on this computer",
 		"Standing project Ops": "there is no folder ~/ops here", "Standing project Lab": "there is no role chemist here",
-		"Plugin tally step": "that plugin isn't installed here: install it, then load this again",
+		"Plugin tally's step": "that plugin isn't installed here",
 	} {
 		if got := leftFor(p.Left, what); got != why {
 			t.Errorf("%s: %q, not %q", what, got, why)
@@ -201,7 +201,7 @@ func TestAMacsSetupOnLinux(t *testing.T) {
 	for _, r := range p.Runs {
 		runs += r.What + ": " + r.Does + "\n"
 	}
-	for _, want := range []string{"Standing project Read: InOut starts a Claude session", "as the role critic. Its first message is: Hello", "role critic: Reads a draft"} {
+	for _, want := range []string{"Standing project Read: each time InOut's server starts, it starts a Claude session", "as the role critic. The session is first told: \"Hello\"", "role critic: Claude can be started as this. \"Reads a draft"} {
 		if !strings.Contains(runs, want) {
 			t.Errorf("what it could run doesn't say %q:\n%s", want, runs)
 		}

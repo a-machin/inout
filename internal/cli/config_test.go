@@ -82,7 +82,7 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 
 	// Nobody to ask: it's shown, and nothing changes.
 	code, out := b.run(nil, "load", file)
-	if code != 0 || b.settings() != "" || !strings.Contains(out, "Vim keys: on → off") || !strings.Contains(out, "Nothing was changed. To load it, run this in a terminal") {
+	if code != 0 || b.settings() != "" || !strings.Contains(out, "Vim keys: on → off") || !strings.Contains(out, "Nothing was changed. This only") {
 		t.Errorf("%d %s", code, out)
 	}
 	if code, out = b.run([]string{""}, "load", file); code != 0 || b.settings() != "" || !strings.Contains(out, "Nothing was changed.") {
@@ -91,12 +91,12 @@ func TestConfigSaveLoadUndo(t *testing.T) {
 	if code, out = b.run([]string{"r", "y"}, "load", file); code != 0 || !strings.Contains(b.settings(), `"vim": false`) {
 		t.Errorf("%d %s", code, out)
 	}
-	for _, want := range []string{"Edit program: code --wait", "Role critic: Says what is weak.", "Be blunt.", "Loaded."} {
+	for _, want := range []string{"Edit program: code --wait", "Role critic: Claude can be started as this. \"Says", "Be blunt.", "Loaded."} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
 	}
-	if code, out = b.run(nil, "undo"); code != 0 || b.settings() != "" || !strings.Contains(out, "take away settings.json") {
+	if code, out = b.run(nil, "undo"); code != 0 || b.settings() != "" || !strings.Contains(out, "settings.json taken away") {
 		t.Errorf("%d %s", code, out)
 	}
 	if code, _ = b.run(nil, "undo"); code != 0 || !strings.Contains(b.settings(), `"vim": false`) {

@@ -115,7 +115,10 @@ var folders = []folder{
 		about: func(id string, data []byte) string {
 			var named struct{ Name string }
 			_ = json.Unmarshal(data, &named) // it was checked
-			return named.Name
+			if named.Name == "" {
+				return ""
+			}
+			return quoted(named.Name)
 		},
 	},
 	{
@@ -144,9 +147,9 @@ var folders = []folder{
 			if err != nil {
 				return ""
 			}
-			about := r.Description
+			about := quoted(r.Description)
 			if r.Model != "" {
-				about += " Model: " + r.Model + "."
+				about += " Model: " + clean(r.Model) + "."
 			}
 			if id == roles.Harness {
 				about += " This is the main harness, which can read every tab."
@@ -251,8 +254,35 @@ func secretPart(p settings.Part) bool {
 	if secretLine(fmt.Sprintf("%q: %s", name, p.Raw)) > 0 {
 		return true
 	}
-	words, _ := p.Value().([]string) // a program's --token abc
-	return secretLine(strings.Join(words, " ")) > 0
+	var v any
+	return json.Unmarshal(p.Raw, &v) == nil && secretIn(v)
+}
+
+// secretIn looks in each text of v, as it is and not as JSON writes it, and
+// at a list's as one line, for a program's --token abc.
+func secretIn(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return secretLine(v) > 0
+	case []any:
+		var words []string
+		for _, item := range v {
+			if secretIn(item) {
+				return true
+			}
+			if w, ok := item.(string); ok {
+				words = append(words, w)
+			}
+		}
+		return secretLine(strings.Join(words, " ")) > 0
+	case map[string]any:
+		for _, item := range v {
+			if secretIn(item) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Save is this computer's setup as a file, and what was left out of it. The
