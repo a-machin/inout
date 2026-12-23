@@ -168,7 +168,7 @@ func TestSystemReduceMotionLinux(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "disabled:") // left empty, the real one is looked for
 	if !systemReduceMotion() {
 		t.Error("Reduce motion should read as on from kdeglobals")
 	}

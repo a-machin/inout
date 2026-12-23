@@ -16,7 +16,8 @@ func TestReachChild(t *testing.T) {
 	if os.Getenv(reachChildEnv) == "" {
 		t.Skip("TestARunThatReachesOutsideFails runs this")
 	}
-	exec.Command("pbcopy", "words").Run()
+	// A login shell, which macOS has put the system's folders first on PATH.
+	exec.Command("/bin/sh", "-lc", "pbcopy words").Run()
 }
 
 func TestARunThatReachesOutsideFails(t *testing.T) {
