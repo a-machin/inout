@@ -58,3 +58,7 @@ Picked the second.
 | 10. No split | From panes, only a tab opening as the button comes up, and the new keys in the menus |
 
 InOut now types a post only into a Claude whose screen shows its empty prompt box, so a stand-in has to draw one.
+
+On a450b27a, with two panes open, the theme went from `dark` to `light`, `nord` and back: both titles, the lit border and the decisions box changed together, and a half-typed line stayed. A session stopped at a made-up usage limit said "stopped: usage limit until 10:30pm" in red on its pane without the keys, and the title went back to normal when the session carried on.
+
+A fresh reader could make a split, move in it and undo it from the README alone. The README was wrong about getting back from a filled pane, and is corrected.
