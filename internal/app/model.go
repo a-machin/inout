@@ -244,6 +244,7 @@ type Model struct {
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
 	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string
+	saver        *stateSaver // writes to it
 
 	zoomed      bool                // only the tab and the strip show
 	dock        dockState           // the plugin strip under the open session's terminal
@@ -402,12 +403,9 @@ func New(srv Server, o Options) *Model {
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(), light: o.Light,
 	}
+	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState, held: true}
 	saved := loadAppState(o.AppState)
 	m.look.last.dark, m.look.last.light = saved.LastDark, saved.LastLight
-	m.applySettings(o.Settings)
-	m.settingsAtStart()
-	m.OnSelect(m.notesOnSelect)
-	m.OnSelect(m.toastOnSelect)
 	m.col1Folded, m.archivedOpen = map[string]bool{}, saved.ArchivedOpen
 	for _, id := range saved.Col1Folded {
 		m.col1Folded[id] = true
@@ -418,6 +416,11 @@ func New(srv Server, o Options) *Model {
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
 	m.recent = saved.Recent
+	m.applySettings(o.Settings)
+	m.saver.held = false
+	m.settingsAtStart()
+	m.OnSelect(m.notesOnSelect)
+	m.OnSelect(m.toastOnSelect)
 	// Leaving Everything for a project starts "finished since you looked"
 	// from now.
 	m.OnSelect(func(prev, now Selection) {

@@ -168,10 +168,10 @@ func TestToggleAfterARestart(t *testing.T) {
 		return startWith(t, Options{Settings: set, SettingsFile: path, AppState: state}, 120, 30, threeTabs)
 	}
 	writeSettings(t, path, `{"theme":"solarized-light"}`)
-	window()
+	window().m.Left()
 	writeSettings(t, path, `{"theme":"nord"}`)
 	h := window()
-	h.m.rememberState() // what's folded, which leaves the themes alone
+	h.m.col1Fold(archivedRow) // which leaves the themes alone
 	h.m.toggleTheme()
 	if h.m.look.id != "solarized-light" {
 		t.Errorf("from Nord to %s", h.m.look.id)

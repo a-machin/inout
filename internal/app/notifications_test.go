@@ -738,7 +738,7 @@ func TestNotificationsFloorIsSharedBetweenWindows(t *testing.T) {
 	h := startWith(t, o, 120, 30, waitTabs())
 	now := time.Now().Add(time.Hour).UnixMilli() // the floor only moves forward
 	h.m.reads.Seen = now
-	h.m.rememberState()
+	h.m.saveReads()
 	// A second window starting later counts from that floor.
 	h2 := startWith(t, o, 120, 30, waitTabs())
 	if h2.m.reads.Seen != now {

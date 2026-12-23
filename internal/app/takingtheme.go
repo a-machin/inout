@@ -5,7 +5,6 @@ package app
 
 import (
 	"errors"
-	"log"
 	"path/filepath"
 	"strconv"
 
@@ -52,13 +51,15 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 	if r.ID != "" {
 		m.wear(r.Theme)
 		m.look.id, m.look.name = r.ID, r.Name
-		last := &m.look.last.dark
-		if theme.IsLight(r.Theme) {
-			last = &m.look.last.light
-		}
-		if *last != r.ID {
-			*last = r.ID
-			m.saveLastThemes()
+		// The next window has these too.
+		if last := &m.look.last; theme.IsLight(r.Theme) {
+			if last.light != r.ID {
+				last.light = r.ID
+				m.save(toSave{lastLight: r.ID})
+			}
+		} else if last.dark != r.ID {
+			last.dark = r.ID
+			m.save(toSave{lastDark: r.ID})
 		}
 	}
 	m.look.wrong, m.look.missing = m.themeSays(c, r, err)
@@ -108,21 +109,6 @@ func (m *Model) dropDrawn() {
 			again := *st.shown
 			st.shown = &again
 		}
-	}
-}
-
-// saveLastThemes keeps the last dark and light themes for the next window.
-func (m *Model) saveLastThemes() {
-	if m.appStatePath == "" {
-		return
-	}
-	st := loadAppState(m.appStatePath)
-	if st.LastDark == m.look.last.dark && st.LastLight == m.look.last.light {
-		return
-	}
-	st.LastDark, st.LastLight = m.look.last.dark, m.look.last.light
-	if err := saveAppState(m.appStatePath, st); err != nil {
-		log.Printf("app: saving %s: %v", m.appStatePath, err)
 	}
 }
 
