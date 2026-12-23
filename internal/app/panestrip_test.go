@@ -80,6 +80,31 @@ func TestTheStripNamesAMainAgentAsItsPaneDoes(t *testing.T) {
 	}
 }
 
+// Two projects' main agents in one split are told apart by their project, as
+// long as the count still fits.
+func TestTheStripSaysWhichProjectsPaneItIsFor(t *testing.T) {
+	h, other := stripSplit(t, layout.SideDown)
+	at := func(id string) *protocol.TabInfo {
+		return &h.m.allTabs[slices.IndexFunc(h.m.allTabs, func(t protocol.TabInfo) bool { return t.ID == id })]
+	}
+	a, b := at("a1"), at(other)
+	a.Key, b.Key, b.Role = "main", "main", ""
+	title := func() string { s, _ := h.m.dockTitle(); return s }
+
+	b.ProjectID = a.ProjectID
+	if got := title(); strings.Contains(got, "Alpha") {
+		t.Fatalf("both of one project: %q", got)
+	}
+	b.ProjectID = "elsewhere"
+	if got := title(); !strings.Contains(got, " · Alpha"+crumbSep+projectHarnessName) {
+		t.Fatalf("of two projects: %q", got)
+	}
+	h.m.projects[slices.IndexFunc(h.m.projects, func(p protocol.ProjectInfo) bool { return p.ID == a.ProjectID })].Name = strings.Repeat("long ", 40)
+	if got := title(); strings.Contains(got, "long") || !strings.Contains(got, " · "+projectHarnessName) {
+		t.Fatalf("without room: %q", got)
+	}
+}
+
 // Opened, the strip takes no more than leaves every pane its least.
 func TestTheOpenStripLeavesThePanesTheirLeast(t *testing.T) {
 	h, other := stripSplit(t, layout.SideDown)

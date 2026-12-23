@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
@@ -484,8 +485,8 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 func (m *Model) dockTitle() (title, right string) {
 	title = "◆ " + m.dockName()
 	if t, ok := m.tabInfo(m.focused); ok {
-		if _, split := m.shownSplit(); split {
-			title += " · " + cmp.Or(harnessWord(m.projects, t), t.Key, tabTitle(t))
+		if split, ok := m.shownSplit(); ok {
+			title += " · " + m.dockWhose(split, t)
 		}
 		if n := decisionCount(m, []protocol.TabInfo{t}); n > 0 {
 			title += " · " + strconv.Itoa(n) + " waiting"
@@ -501,6 +502,24 @@ func (m *Model) dockTitle() (title, right string) {
 		return title, key + " to answer"
 	}
 	return title, ""
+}
+
+// dockWhose is which pane of split the strip is for: t, as its pane's title
+// has it, with its project in front when the split has another project's tab
+// too and there's room for that beside the rest of the border.
+func (m *Model) dockWhose(split layout.Panes, t protocol.TabInfo) string {
+	const rest = 60 // the plugin, the count and the key at the right
+	name := cmp.Or(harnessWord(m.projects, t), t.Key, tabTitle(t))
+	if !slices.ContainsFunc(split.Tabs(), func(id string) bool {
+		o, ok := m.tabInfo(id)
+		return ok && o.ProjectID != t.ProjectID
+	}) {
+		return name
+	}
+	if whole := m.projectName(t.ProjectID) + crumbSep + name; ansi.StringWidth(whole)+rest <= m.shellLayout().Term.W {
+		return whole
+	}
+	return name
 }
 
 // dockName is the strip's plugin, as the box names it.
