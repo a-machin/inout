@@ -113,7 +113,7 @@ func (m *Model) notesWatched(list []protocol.Notification) bool {
 		for _, n := range list {
 			tab := n.Tab
 			if i := tabIndex(m.floats, tab); i >= 0 {
-				tab = standsFor(m.floats[i])
+				tab = standsFor(&m.floats[i])
 			}
 			if tab == open {
 				at = max(at, n.At, m.now().UnixMilli())

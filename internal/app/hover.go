@@ -43,11 +43,15 @@ type hoverState struct {
 // A program under the pointer that wants its moves gets them here, as passing
 // one on changes nothing of the window's own.
 func Filter(model tea.Model, msg tea.Msg) tea.Msg {
+	if p, ok := model.(*Paced); ok {
+		model = p.window.model()
+	}
 	m, ok := model.(*Model)
 	move, moved := msg.(tea.MouseMotionMsg)
 	if !ok || !moved || !m.freeMove(move) {
 		return msg
 	}
+	defer m.keepAnswers()() // where the pointer is depends on them, asked here twice
 	m.moveProgram(move)
 	if m.hover.on && m.hoverAt(move.X, move.Y) == m.hover.spot {
 		return nil
@@ -96,6 +100,7 @@ func (s hoverSpot) moved(dx, dy int) hoverSpot {
 
 // hoverAt is what a click at window cell x, y would act on, in window cells.
 func (m *Model) hoverAt(x, y int) hoverSpot {
+	defer m.keepAnswers()()
 	if m.w <= 0 || m.h <= 0 || m.link != linkUp || m.overPrefixMenu(x, y) {
 		return hoverSpot{}
 	}
