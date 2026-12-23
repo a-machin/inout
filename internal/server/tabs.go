@@ -543,30 +543,36 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	return ts.add(rec, after, false)
 }
 
-// sessionRole is the role of a tab InOut knows of (open, waiting to be
-// brought back, or held aside) that runs or ran Claude session, or "" for
-// none. It is never the harness's role: that role may read every tab, so a
-// plugin naming the harness's session must not get a tab with it.
+// sessionRole is the role of a tab InOut knows of that runs or ran Claude
+// session (see tabOfSession), or "" for none. It is never the harness's role:
+// that role may read every tab, so a plugin naming the harness's session must
+// not get a tab with it.
 func (ts *Tabs) sessionRole(session string) string {
+	r, _ := ts.tabOfSession(session, func(r store.TabRecord) bool { return r.Role != "" && r.Role != roles.Harness })
+	return r.Role
+}
+
+// tabOfSession is a tab InOut knows of (open, waiting to be brought back, or
+// held aside) that runs or ran Claude session and is as ok says.
+func (ts *Tabs) tabOfSession(session string, ok func(store.TabRecord) bool) (store.TabRecord, bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	runs := func(r store.TabRecord) bool {
-		return r.Role != "" && r.Role != roles.Harness &&
-			(r.ClaudeSession == session || r.Resume == session || (r.Claude != nil && r.Claude.ID == session))
+		return (r.ClaudeSession == session || r.Resume == session || r.Claude != nil && r.Claude.ID == session) && ok(r)
 	}
 	for _, e := range ts.tabs {
 		if runs(e.tab.Record) {
-			return e.tab.Record.Role
+			return cloneRecord(e.tab.Record), true
 		}
 	}
 	for _, m := range []map[string]store.TabRecord{ts.pending, ts.heldAside} {
 		for _, r := range m {
 			if runs(r) {
-				return r.Role
+				return cloneRecord(r), true
 			}
 		}
 	}
-	return ""
+	return store.TabRecord{}, false
 }
 
 // sessionModel is the arguments that give Claude session the model chosen for
@@ -584,16 +590,15 @@ func (ts *Tabs) sessionModel(session string) []string {
 	return nil
 }
 
-// sessionsOwnClaude is the person's own Claude that an open tab InOut knows
-// runs or ran session with, nil for InOut's. Its model is left to the arguments
-// (see sessionModel).
+// sessionsOwnClaude is the person's own Claude that a tab InOut knows of runs
+// or ran session with (see tabOfSession), nil for InOut's. Its model is left to
+// the arguments (see sessionModel).
 func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
-	for _, t := range ts.List() {
-		if r := t.Record; (r.ClaudeSession == session || r.Resume == session) && ownClaude(r) && resumable(r) {
-			return &agent.Choice{Agent: r.Agent.Agent, AgentFrom: r.Agent.AgentFrom}
-		}
+	r, found := ts.tabOfSession(session, func(r store.TabRecord) bool { return ownClaude(r) && resumable(r) })
+	if !found {
+		return nil
 	}
-	return nil
+	return &agent.Choice{Agent: r.Agent.Agent, AgentFrom: r.Agent.AgentFrom}
 }
 
 // NewFloatShell starts a shell in cwd that belongs to project's float, or
@@ -764,6 +769,14 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 		tm, err = ts.launch(starting, "")
 	} else {
 		tm, rec, err = ts.launchAgain(rec, "")
+		if rec.Kind != starting.Kind { // a shell instead, which a server taking over has to know
+			ts.mu.Lock()
+			if p, ok := ts.pending[rec.ID]; ok {
+				rec.Emoji = p.Emoji
+				ts.pending[rec.ID] = rec
+			}
+			ts.mu.Unlock()
+		}
 	}
 	if f := addLaunched.Load(); err == nil && f != nil {
 		(*f)(rec.ID)
@@ -790,7 +803,7 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	rec.Emoji = ts.pending[rec.ID].Emoji // icons may have been turned on meanwhile
 	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, true) // its program was just started
-	e.tab.NewSession = isNewSession(rec)
+	e.tab.NewSession = isNewSession(rec) && e.agentResumedAt.IsZero()
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1

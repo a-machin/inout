@@ -139,7 +139,7 @@ Codex doesn't give InOut its conversation's id by itself, so out of the box a Co
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$INOUT_TAB_ID\" ] || inout report --session \"$(jq -r .session_id)\" >/dev/null"
+            "command": "[ -z \"$INOUT_TAB_ID\" ] || [ -n \"$CODEX_THREAD_ID\" ] || inout report --session \"$(jq -r '.session_id // empty')\" >/dev/null 2>&1 || true"
           }
         ]
       }
@@ -150,7 +150,7 @@ Codex doesn't give InOut its conversation's id by itself, so out of the box a Co
 
 2. In Codex, type `/hooks`, read the hook and trust it. Codex skips it until you do, and asks again if the command changes.
 
-It needs `inout` and `jq` on your PATH. It does nothing outside InOut. The `>/dev/null` matters, as Codex adds whatever a hook prints to the conversation. The hook runs with the first message, so a Codex you never typed anything to has no id, and nothing to carry on.
+It needs `inout` and `jq` on your PATH. It does nothing outside InOut, and nothing in a Codex that another Codex started (`CODEX_THREAD_ID` is set there), whose conversation isn't the tab's. In a shell or Claude tab InOut doesn't take the id, and the hook ends quietly. The `>/dev/null` matters, as Codex adds whatever a hook prints to the conversation. The hook runs with the first message, so a Codex you never typed anything to has no id, and nothing to carry on.
 
 This comes from Codex's documentation and the source of 0.178.0. It hasn't been tried with a real Codex session.
 

@@ -35,12 +35,14 @@ InOut can't see whether another agent's conversation still exists, so it tries, 
 
 The resume counts as failed when the program ends without InOut or the person having closed it, and either:
 
-- nothing had been typed in the tab since it started, or
-- it ended within 5 seconds with an error.
+- it ended within 5 seconds, with an error or with nothing typed in the tab, or
+- it ended within a minute with an error and nothing typed, as an agent can be slow to start on a Mac that has just come up.
+
+One ended by a signal doesn't count: that's a Mac shutting down, or someone stopping it. Its tab closes as any does, and the tab history has its conversation.
 
 The tab then stays where it is and becomes a shell in the same folder. The shell says what ran, and the window says "<tab> is a shell: Codex couldn't carry on". From then on it's an ordinary shell: nothing tries the resume again, at a restart or a reload. That's what stops a loop.
 
-Quitting Codex straight after a restart ends it without an error and after something was typed, so the tab closes as it does now.
+Any later end closes the tab, as it does now.
 
 ## Taking turns
 
@@ -66,4 +68,6 @@ Codex doesn't give its id by itself. A hook of the person's own has to run `inou
 
 - Main agents stay on Claude.
 - An agent that lets InOut pick the id (`session` in its file) is resumed only once it has reported the id, as the id comes only from the agent.
+- Resuming from search builds a new record without the agent, so a person's own Claude resumes there with plain `claude`. That's in `find.go`, which this doesn't change.
+- If InOut's own `claude.json` changes its command or arguments one day, Claudes saved before that keep the lines they were saved with, as a person's own does.
 - What the failed program printed isn't kept.

@@ -69,9 +69,10 @@ func freshClaude(rec store.TabRecord, role roles.Role) []string {
 }
 
 // ownClaude reports whether rec's Claude is a person's own version that is
-// started differently from InOut's.
+// started differently from InOut's. One saved in a form this build can't read
+// is taken for InOut's, which can still carry on its conversation.
 func ownClaude(rec store.TabRecord) bool {
-	return rec.Kind == "claude" && rec.Agent != nil && isClaude(rec.Agent.Agent) && !rec.Agent.Agent.StartsLike(shippedClaude())
+	return rec.Kind == "claude" && rec.Agent != nil && isClaude(rec.Agent.Agent) && rec.Agent.Agent.Readable() && !rec.Agent.Agent.StartsLike(shippedClaude())
 }
 
 // resumable reports whether rec's Claude can carry on a conversation: any can
@@ -151,6 +152,7 @@ func (ts *Tabs) leftShell(rec store.TabRecord) store.TabRecord {
 func (ts *Tabs) launchAgain(rec store.TabRecord, restarted string) (*term.Term, store.TabRecord, error) {
 	tm, err := ts.launch(rec, restarted)
 	if errors.Is(err, errGone) && agentConversation(rec) != "" {
+		untilHolderGone(rec.ID)
 		ts.sayNotResumed(rec)
 		rec = ts.leftShell(rec)
 		tm, err = ts.launch(rec, restarted)
@@ -169,15 +171,31 @@ func (ts *Tabs) sayNotResumed(rec store.TabRecord) {
 	ts.tellRestore(fmt.Sprintf("%s is a shell: %s couldn't carry on", where, name))
 }
 
-// shellInstead starts a shell in tab id when the agent resumed in it, one other
-// than Claude, has ended without carrying on: nothing had been typed in it, or
-// it failed within quickExit. It reports false for any other exit, and when the
-// tab is closing.
+// slowResume is how long an agent may take to find it can't carry on, on a Mac
+// that has just started and is busy.
+const slowResume = time.Minute
+
+// resumeFailed reports whether code, how e's program has just exited, means the
+// agent resumed in it, one other than Claude, never carried on. That's an exit
+// within quickExit with an error or with nothing typed, or an error within
+// slowResume with nothing typed. One ended by a signal was stopped, by the Mac
+// shutting down say, and keeps its conversation for next time. ts.mu must be
+// held.
+func (e *entry) resumeFailed(code int) bool {
+	if e.agentResumedAt.IsZero() || e.tab.Record.Kind != agentKind || code > 128 && code < 160 {
+		return false
+	}
+	took := time.Since(e.agentResumedAt)
+	return took < quickExit && (code != 0 || !e.typedIn) || took < slowResume && code != 0 && !e.typedIn
+}
+
+// shellInstead starts a shell in tab id when the agent resumed in it has ended
+// without carrying on (see resumeFailed). It reports false for any other exit,
+// and when the tab is closing.
 func (ts *Tabs) shellInstead(id string, code int) (*term.Term, bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	failed := e != nil && !ts.closed && !e.hungUp && e.why == "" && e.tab.Record.Kind == agentKind && !e.agentResumedAt.IsZero() &&
-		(!e.typedIn || code != 0 && time.Since(e.agentResumedAt) < quickExit)
+	failed := e != nil && !ts.closed && !e.hungUp && e.why == "" && e.resumeFailed(code)
 	if !failed {
 		ts.mu.Unlock()
 		return nil, false

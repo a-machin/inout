@@ -343,3 +343,98 @@ func TestAPersonsOwnClaudeThatChangesLittleOrCannotResume(t *testing.T) {
 		t.Errorf("after a reload it runs %q", r.Argv)
 	}
 }
+
+// Once it has carried on, its end is like any other's: the tab closes, and
+// the tab history has its conversation. Only one that fails to start on it is
+// a shell instead. Nothing is typed in any of these.
+func TestTheEndOfAnAgentNobodyTypedIn(t *testing.T) {
+	for what, tc := range map[string]struct {
+		ends  string
+		after time.Duration
+		shell bool
+	}{
+		"stopped by a signal":       {"kill -TERM $$", 0, false},
+		"quit":                      {"exit 0", 10 * time.Second, false},
+		"failed hours later":        {"exit 1", 3 * time.Hour, false},
+		"slow to fail":              {"exit 1", 20 * time.Second, true},
+		"gave up without an error":  {"exit 0", 0, true},
+		"ended by a signal, slowly": {"kill -HUP $$", 20 * time.Second, false},
+	} {
+		t.Run(what, func(t *testing.T) {
+			_, ts, dir, id, _ := digging(t)
+			must(t, os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte("#!/bin/sh\necho ready\nread x\n"+tc.ends+"\n"), 0o700))
+			must(t, ts.Renew(id, restartRecord))
+			ts.mu.Lock()
+			e := ts.tabs[id]
+			e.agentResumedAt = e.agentResumedAt.Add(-tc.after)
+			ts.mu.Unlock()
+			ts.Get(id).Term.Paste("\r")
+			if tc.shell {
+				isLeftShell(t, ts, id, "codex")
+				return
+			}
+			eventually(t, 10*time.Second, "the tab to close", func() bool { return ts.Get(id) == nil })
+			if c := ts.ClosedTabs(); len(c) == 0 || c[0].Record.ID != id || c[0].Record.AgentSession != "conv-1" {
+				t.Errorf("the tab history has %+v", c)
+			}
+		})
+	}
+}
+
+// A Claude whose saved definition this build can't read, as after going back
+// to an older one, is resumed with plain claude: its conversation is still
+// there.
+func TestAClaudeSavedByANewerBuildCarriesOn(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	transcripts(t, ts, "s1")
+	var c agent.Choice
+	must(t, c.UnmarshalJSON([]byte(`{"agent": {"id": "claude", "file": {"command": ["my-claude"], "resume": {"new": 1}}}}`)))
+	if !isClaude(c.Agent) {
+		t.Fatalf("it's read as %q", c.Agent.ID())
+	}
+	rec := store.TabRecord{Kind: "claude", ClaudeSession: "s1", Agent: &c}
+	again, fresh := ts.restored(rec)
+	for how, r := range map[string]store.TabRecord{"restart": again, "reload": withRole(restartRecord(rec)), "wake": withRole(awakeRecord(rec))} {
+		if want := []string{"claude", "--resume", "s1"}; fresh || r.ClaudeSession != "s1" || !slices.Equal(r.Argv, want) {
+			t.Errorf("after a %s it runs %q (fresh %v)", how, r.Argv, fresh)
+		}
+	}
+}
+
+// Plugins are told of a new session, and one that carries on isn't one.
+func TestAnotherAgentReopenedIsNotANewSession(t *testing.T) {
+	_, ts, _, id, _ := digging(t)
+	if !ts.Get(id).NewSession {
+		t.Error("the first wasn't new")
+	}
+	ts.Close(id)
+	eventually(t, 10*time.Second, "the tab to close", func() bool { return ts.Get(id) == nil })
+	got, err := ts.Reopen(id, 0, "")
+	must(t, err)
+	if got.Tab.NewSession {
+		t.Error("the reopened one is said to be new")
+	}
+}
+
+// A plugin that resumes a session gets the person's own Claude it runs in,
+// wherever InOut has its tab, and whatever conversation the tab began with.
+func TestAPluginResumesAPersonsOwnClaude(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-claude"]}`)
+	c, err := agent.Open(paths.Agents()).Choose(agent.Levels{})
+	must(t, err)
+	rec := store.TabRecord{ID: "waiting", Kind: "claude", ClaudeSession: "s1", Agent: &c, Claude: &claude.Session{ID: "s2"}}
+	ts.mu.Lock()
+	ts.pending["waiting"] = rec
+	ts.mu.Unlock()
+	for _, session := range []string{"s1", "s2"} {
+		if own := ts.sessionsOwnClaude(session); own == nil || !ownClaude(store.TabRecord{Kind: "claude", Agent: own}) {
+			t.Errorf("%s has %+v", session, own)
+		}
+	}
+	if own := ts.sessionsOwnClaude("s3"); own != nil {
+		t.Errorf("another's has %+v", own)
+	}
+}

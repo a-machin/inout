@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/charmbracelet/x/ansi"
@@ -650,7 +651,7 @@ type timerCheck struct {
 // ever set a timer or a watch, which end with its process. A transcript is read
 // again only once it has changed. One that can't be read is taken to have.
 func (s *Server) setsTimers(transcript string) bool {
-	r := claude.NewReader("")
+	r := readers.Claude(s.tabs.homeOfClaude())
 	theirs, unread, err := r.Subagents(transcript)
 	if err != nil || unread > 0 {
 		return true

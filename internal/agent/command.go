@@ -147,6 +147,10 @@ func join(a, b string) string {
 	return strings.TrimRight(a, "\n") + "\n\n" + b
 }
 
+// Readable is whether this build can use d. One saved by another build may be in
+// a form it can't.
+func (d Definition) Readable() bool { return d.err == nil && d.odd == nil }
+
 // StartsLike is whether d is started and resumed just as o is, whatever else
 // their files say.
 func (d Definition) StartsLike(o Definition) bool {
