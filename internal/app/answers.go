@@ -84,7 +84,7 @@ func (m *Model) keepAnswers() (done func()) {
 	if m.answers != nil || m.kept.none {
 		return func() {}
 	}
-	m.answers = m.look()
+	m.answers = m.lastLook()
 	return func() { m.answers = nil }
 }
 

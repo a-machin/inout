@@ -67,8 +67,8 @@ func (m *Model) lookedAt() lookedAt {
 	}
 }
 
-// look is the last look while it still holds, else a new one.
-func (m *Model) look() *oneLook {
+// lastLook is the last look while it still holds, else a new one.
+func (m *Model) lastLook() *oneLook {
 	if !m.kept.on {
 		return &oneLook{}
 	}
