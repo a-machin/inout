@@ -22,6 +22,7 @@ import (
 
 // keptLook is the last look and what the window was like then.
 type keptLook struct {
+	none    bool // nothing is kept, even within a drawing: what a test compares with
 	on      bool // set for the real program: a test that changes a Model by hand sees it at once
 	look    *oneLook
 	when    lookedAt
@@ -47,12 +48,19 @@ type lookedAt struct {
 	overlays       int
 	term, side     Rect
 	asking, naming bool
+	early          int64 // now to the millisecond while a notification is stamped later, as it's read once its time comes
 }
 
 func (m *Model) lookedAt() lookedAt {
-	split := m.mainSplit()
+	split, now, early := m.mainSplit(), m.now(), int64(0)
+	for i := range m.notesAll {
+		if m.notesAll[i].At > now.UnixMilli() {
+			early = now.UnixMilli()
+			break
+		}
+	}
 	return lookedAt{
-		second: m.now().Unix(), w: m.w, h: m.h, mode: m.mode, link: m.link,
+		early: early, second: now.Unix(), w: m.w, h: m.h, mode: m.mode, link: m.link,
 		focus: m.shell.focus, float: m.shell.float, col1: m.shell.col1, slide: m.slide, dragged: m.shell.dragged,
 		selection: m.Selection(), focused: m.focused, zoomed: m.zoomed, overlays: len(m.shell.overlays), term: split.Term, side: split.Side,
 		asking: m.shell.session.asking, naming: m.shell.projects.edit != nil,
@@ -116,7 +124,10 @@ type columnsDrawn struct {
 // columnsAsDrawn is columnLayers and the top bar's layer, if it shows: the
 // last drawing's while they hold.
 func (m *Model) columnsAsDrawn(sh layout.Shell) (columns, top []*lipgloss.Layer) {
-	c := m.answers.columns
+	var c *columnsDrawn
+	if m.answers != nil {
+		c = m.answers.columns
+	}
 	if c == nil {
 		m.working(askColumns)
 		m.kept.drawing = m.kept.on
@@ -126,7 +137,9 @@ func (m *Model) columnsAsDrawn(sh layout.Shell) (columns, top []*lipgloss.Layer)
 			c.layers = append(c.layers, lipgloss.NewLayer(m.topRow(sh.Top.W)).Z(1))
 		}
 		m.kept.drawing = false
-		m.answers.columns = c
+		if m.answers != nil {
+			m.answers.columns = c
+		}
 	}
 	if mark := m.workingMark(); mark != c.mark {
 		c.mark, c.shown = mark, slices.Clone(c.layers)

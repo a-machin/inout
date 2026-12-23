@@ -25,10 +25,10 @@ About two thirds is columns 1 and 2, which a session printing doesn't change. Co
 
 **What one look keeps (`answers.go`).** Column 2's rows, column 1's, Everything's and where each block goes are worked out once per drawing or pointer move, as who is waiting already is.
 
-**The kept columns (`kept.go`).** A drawing uses the last one's columns, and what one look worked out, when all of these hold:
+**The kept columns (`kept.go`).** A drawing uses the last one's columns and top bar, and what one look worked out, when all of these hold:
 
 - every message since was one of three: rows of a tab's screen, a turn of the spinner, or the pointer moving with nothing held;
-- the clock is in the same second, as ages count in seconds;
+- the clock is in the same second, as ages count in seconds (the same millisecond while a notification is stamped later than now, as it can go from unread to read part way through a second);
 - the window's own state that those messages could still move (focus, float, mode, size, project and so on) is the same, compared as one value.
 
 Any other message, including a kind added later, draws the columns afresh. No column slides or is dragged over while kept. The spinner's mark goes in last, so a turn of it redraws only the rows that have it.
@@ -39,8 +39,8 @@ It's on in the real program (`NewPaced`), as drawing less often is. A bare Model
 
 ## How we know it's right
 
-- The canvas gives what lipgloss's gives, over thousands of random stacks of layers.
-- Two windows get the same long run of random messages, one keeping and one drawing afresh. Every drawing has to be the same, byte for byte.
+- The canvas gives what lipgloss's gives, over thousands of random stacks of layers. Three cases differ and are left: more than 12 layers of mixed heights, where lipgloss's order for equal ones isn't fixed and ours is; a row that starts with a combining mark; and 8-bit or APC escape codes.
+- Two windows get the same long run of random messages, one keeping and one drawing afresh with nothing remembered even within a drawing. Every drawing has to be the same, byte for byte.
 - Counts: column 2's rows built once a drawing, none for a screen or a spinner turn, and allocations the same at 10 and 100 tabs.
 
 ## Not in scope

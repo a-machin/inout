@@ -125,6 +125,36 @@ func TestADrawingCostsTheSameWithMoreTabs(t *testing.T) {
 	}
 }
 
+// The open session counts as visited now. A notification of its stamped a
+// moment later, which came before it was opened, goes from unread to read part
+// way through a second.
+func TestAnEarlyNotificationIsReadInItsTime(t *testing.T) {
+	m := keepingWindow(t, 10)
+	now := m.now().Truncate(time.Second) // so all of it is in one second
+	m.now = func() time.Time { return now }
+	other := "t4"
+	if m.focused == other {
+		t.Fatal("the notification's session is open already")
+	}
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{
+		{At: now.UnixMilli() + 300, Tab: other, Name: "Session", Kind: protocol.NotifyDone, Text: "done"},
+	}}})
+	m.SelectTab(other)
+	m.Update(workingTickMsg{})
+	m.View()
+	was := m.countNotesUnread()
+	now = now.Add(600 * time.Millisecond)
+	if is := m.countNotesUnread(); is != was-1 {
+		t.Fatalf("%d unread before its time and %d after, want one fewer", was, is)
+	}
+	m.Update(spinTickMsg{})
+	got := m.View().Content
+	m.kept.look = nil
+	if want := m.View().Content; got != want {
+		t.Fatal("the drawing kept a count from before the notification's time")
+	}
+}
+
 // Two windows get the same messages, one keeping what it has drawn and one
 // drawing everything afresh. What's on screen is always the same.
 func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
@@ -140,12 +170,38 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 func keptAsFresh(t *testing.T, seed int64, steps int) {
 	r := rand.New(rand.NewSource(seed))
 	kept, fresh := keepingWindow(t, 30), keepingWindow(t, 30)
-	fresh.kept = keptLook{}
+	fresh.kept = keptLook{none: true}
 	now := kept.now()
 	clock := func() time.Time { return now }
 	kept.now, fresh.now = clock, clock
 	tabs := scaledTabs(now, 30)
 	projects := slices.Clone(kept.projects)
+	for i := range tabs {
+		if run := i % 10; run < 6 {
+			tabs[i].Repo, tabs[i].Colour = "/r/"+strconv.Itoa(run/2), "#7dcfff"
+		}
+		if i >= 10 && i < 15 {
+			tabs[i].Key, projects[i-10].Main = "main", tabs[i].ID
+		}
+	}
+	for i := range projects {
+		if i < 6 {
+			projects[i].Repo = "/r/" + strconv.Itoa(i/2)
+		}
+	}
+	for i := range 3 {
+		tabs = append(tabs, protocol.TabInfo{ID: "f" + strconv.Itoa(i), Name: "shell", Kind: "shell", ProjectID: "p" + strconv.Itoa(i), FloatShell: true, State: "done"})
+	}
+	for _, m := range []*Model{kept, fresh} {
+		m.set.TopBar = seed%2 == 0
+		if seed%3 == 1 {
+			m.set.Frames = "all"
+		}
+		if seed%4 == 2 {
+			m.set.Layout = "compact"
+		}
+		m.kept.look = nil // as the settings changed by hand
+	}
 	reused, did := 0, []string{}
 
 	direct := []string{"ctrl+shift+h", "ctrl+shift+j", "ctrl+shift+k", "ctrl+shift+l", "ctrl+shift+g", "ctrl+tab", "ctrl+shift+tab", "j", "k", "h", "l", "z", "a", "enter", "esc", "esc", "down", "up", "tab", "x", "n", "r", "/"}
@@ -155,7 +211,10 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 	}
 	pick := func() string { return "t" + strconv.Itoa(r.Intn(30)) }
 	next := func() tea.Msg {
-		switch n := r.Intn(40); {
+		if kept.link != linkUp {
+			return reconnectedMsg{srv: newFake()}
+		}
+		switch n := r.Intn(44); {
 		case n < 12:
 			return server(rowOf(kept.focused, r.Intn(3), randomRow(r)))
 		case n < 15:
@@ -181,7 +240,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 			m.Focused = on
 			return server(m)
 		case n < 32:
-			return server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: now.UnixMilli(), Tab: pick(), Name: "Session", Kind: protocol.NotifyDone, Text: "done"}}})
+			return server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: now.UnixMilli() + int64(r.Intn(1500)), Tab: pick(), Name: "Session", Kind: protocol.NotifyDone, Text: "done"}}})
 		case n < 33:
 			return tea.WindowSizeMsg{Width: 60 + r.Intn(180), Height: 20 + r.Intn(50)}
 		case n < 34:
@@ -192,11 +251,22 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 			return tea.MouseReleaseMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h), Button: tea.MouseLeft}
 		case n < 37:
 			return key("ctrl+b")
+		case n < 39:
+			return drag(r.Intn(kept.w), r.Intn(kept.h))
+		case n < 40:
+			return []tea.Msg{tea.BlurMsg{}, tabLateMsg{}, typingOverMsg{}, movedMsg{}, motionTickMsg{}}[r.Intn(5)]
+		case n < 41 && kept.toast != nil:
+			return []tea.Msg{toastGoneMsg{kept.toast.seq}, toastFadeMsg{kept.toast.seq}}[r.Intn(2)]
+		case n < 42 && r.Intn(8) == 0:
+			return serverGoneMsg{gen: kept.gen}
 		}
 		return key(direct[r.Intn(len(direct))])
 	}
 	for step := range steps {
 		now = now.Add(time.Duration(r.Intn(180)) * time.Millisecond)
+		if r.Intn(60) == 0 {
+			now = now.Add(time.Duration(r.Intn(100)) * time.Second)
+		}
 		msg := next()
 		did = append(did, fmt.Sprintf("%T %.120v", msg, msg))
 		for _, m := range []*Model{kept, fresh} {
@@ -204,7 +274,11 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 				m.Update(through)
 			}
 		}
+		if r.Intn(3) == 0 {
+			continue // several messages to a drawing, as Paced has it
+		}
 		look := kept.kept.look
+		fresh.canvas, fresh.under = nil, nil
 		a, b := kept.View(), fresh.View()
 		if look != nil && look == kept.kept.look && look.columns != nil {
 			reused++
@@ -222,7 +296,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 			t.Fatalf("step %d: the cursor is at %v kept, %v fresh", step, a.Cursor, b.Cursor)
 		}
 	}
-	if reused < steps/5 {
+	if reused < steps/8 {
 		t.Fatalf("%d of %d drawings used kept columns: too few to show anything", reused, steps)
 	}
 }

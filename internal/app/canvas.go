@@ -146,9 +146,12 @@ func splitAs(content string, last splitLayer) splitLayer {
 // closesStyle reports whether a row that starts plain plainly ends plain: it
 // has no escape codes, or colours only and a reset after the last of them.
 func closesStyle(row string) bool {
+	if strings.Contains(row, "\u009b") || strings.Contains(row, "\u009d") {
+		return false // codes as one character
+	}
 	at := strings.LastIndexByte(row, ansi.ESC)
 	if at < 0 {
-		return !strings.ContainsAny(row, "\u009b\u009d")
+		return true
 	}
 	end := row[at:]
 	return (strings.HasPrefix(end, "\x1b[m") || strings.HasPrefix(end, "\x1b[0m")) && !strings.Contains(row, "\x1b]")

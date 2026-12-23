@@ -81,7 +81,7 @@ const (
 // called, going on with the last look's while that still holds. Inside another
 // keepAnswers it goes on with that one's.
 func (m *Model) keepAnswers() (done func()) {
-	if m.answers != nil {
+	if m.answers != nil || m.kept.none {
 		return func() {}
 	}
 	m.answers = m.look()
