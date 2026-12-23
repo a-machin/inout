@@ -193,3 +193,29 @@ func TestWaitingFromBeforeARestartComesLast(t *testing.T) {
 		t.Errorf("order %v", got)
 	}
 }
+
+// Text a plugin sends has only the look just before typing to go by.
+func TestAPluginsTextWaitsForAQuestion(t *testing.T) {
+	srv, ts, _, dir, id := talking(t, true)
+	signals(t, dir, id, "state=idle")
+	saidIs(t, ts, id, true, "")
+	gate := make(chan struct{})
+	if !srv.input(id, "a test's hold", func(*tabInput) { <-gate }) {
+		t.Fatal("the tab isn't taking input")
+	}
+	must(t, srv.typeInto(id, "hi", true))
+	signals(t, dir, id, "state=blocked")
+	saidIs(t, ts, id, true, claude.NeedsYou)
+	ts.mu.Lock() // as if this server hadn't got to it
+	e := ts.tabs[id]
+	e.tab.Record.Said, e.signal.Seq = &store.Said{}, 0
+	ts.mu.Unlock()
+	close(gate)
+	after := make(chan struct{})
+	srv.input(id, "a test's end", func(*tabInput) { close(after) })
+	<-after
+	time.Sleep(100 * time.Millisecond)
+	if got := typedAt(dir, id); got != "" {
+		t.Errorf("%q was typed at a question", got)
+	}
+}
