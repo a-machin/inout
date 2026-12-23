@@ -1,12 +1,13 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › Text box ──────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects            ◌4 ●1││ Decisions revamp                  ││                                                                                                                                 │
-│ ● Esc back to Cl… · Decision ││ Harness: 9 of 12 workstreams done.││                                                                                                                                 │
-╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
-│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ inout                      ││ REPO                              ││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
+│ ● Esc back to Cl… · Decision ││ No description yet. Ask its main  ││                                                                                                                                 │
+╰──────────────────────────────╯│ agent for one.                    ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ the text box (5K1).               ││                                                                                                                                 │
+│ ⌂ Top level                  ││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
+│ ▾ inout                      ││                                   ││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ REPO                              ││                                                                                                                                 │
+│                              ││ + No main agent · add one         ││                                                                                                                                 │
 │                              ││ ☐ Board                           ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ PROJECT                           ││                                                                                                                                 │
@@ -25,7 +26,6 @@
 │                              ││ 8 2F1 Dashboard                  ✓││                                                                                                                                 │
 │                              ││ 9 3G1 Floating panel             ✓││                                                                                                                                 │
 │                              ││   4H1 Integration                ✓││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │

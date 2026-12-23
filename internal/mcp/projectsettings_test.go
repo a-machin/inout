@@ -1,0 +1,28 @@
+package mcp
+
+import "testing"
+
+// project_settings tells an empty value, which is one, from none given.
+func TestProjectSettingsToolSendsWhatIsGiven(t *testing.T) {
+	f := startFake(t)
+	f.answers["project-settings"] = "ok"
+	cs := connect(t, "tab1")
+	for _, tc := range []struct {
+		args map[string]any
+		sent string
+	}{
+		{nil, `{}`},
+		{map[string]any{"name": "colour", "value": "#88c0d0"}, `{"name":"colour","value":"#88c0d0"}`},
+		{map[string]any{"name": "model", "value": ""}, `{"name":"model","value":""}`},
+		{map[string]any{"project": "one", "name": "agent", "clear": true}, `{"project":"one","name":"agent","clear":true}`},
+	} {
+		before := len(f.got())
+		if _, isErr := callTool(t, cs, "project_settings", tc.args); isErr {
+			t.Errorf("%v failed", tc.args)
+			continue
+		}
+		if calls := f.got(); len(calls) != before+1 || calls[before].Op != "project-settings" || string(calls[before].Args) != tc.sent {
+			t.Errorf("%v: the server got %+v, want %s", tc.args, calls[before:], tc.sent)
+		}
+	}
+}

@@ -160,6 +160,12 @@ type (
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it; empty to go back to InOut's guess"`
 	}
+	projectSettingsArgs struct {
+		Project string  `json:"project,omitempty" jsonschema:"the project's id, from projects_list (this tab's own project by default)"`
+		Name    string  `json:"name,omitempty" jsonschema:"colour (#rrggbb), about (a sentence or two on what the project is for, at most 500 characters), agent (an agent's id) or model (a model of that agent, empty for its own default)"`
+		Value   *string `json:"value,omitempty" jsonschema:"what to set it to"`
+		Clear   bool    `json:"clear,omitempty" jsonschema:"true to take it out, so the main settings count again"`
+	}
 	repoHomeCreateArgs struct {
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`
 		Project string `json:"project,omitempty" jsonschema:"an existing project to make its home, by id or name"`
@@ -174,6 +180,7 @@ type (
 		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
 		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
+		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status (a project that already has one keeps it)"`
 	}
 	moveTabArgs struct {
 		ID      string `json:"id" jsonschema:"the tab's id, from list_tabs"`
@@ -274,7 +281,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
-	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
+	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
@@ -286,6 +293,8 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-set-repo", a
 		})
+	add(m, s, "project_settings", "This project's own settings (colour, about, agent and model), each with its value and whether that came from the project, the main settings or the default, and for the harness or the project's main agent a way to set one with name and value, or put it back with name and clear.",
+		func(a projectSettingsArgs) (string, any) { return "project-settings", a })
 	add(m, s, "repo_home_create", "The harness only, when the user asks for a repo to have a main agent: makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {

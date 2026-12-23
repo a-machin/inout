@@ -222,7 +222,7 @@ func TestStripColumn2(t *testing.T) {
 	}
 	h.resize(120, 50)
 	view := h.plain()
-	for _, want := range []string{"Nine of 12", "^⇧s", "3 new"} {
+	for _, want := range []string{"Now: nine of 12", "^⇧s", "3 new"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("no %q in column 2:\n%s", want, view)
 		}

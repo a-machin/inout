@@ -4,9 +4,11 @@ package app
 // settings are taken, never while drawing.
 
 import (
+	"errors"
 	"path/filepath"
 	"strconv"
 
+	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -17,6 +19,9 @@ type look struct {
 	// wrong is what's wrong with the one the settings name, or worth knowing
 	// about it, "" for nothing.
 	wrong string
+	// missing is wrong when the settings name a theme that isn't there, which
+	// saySettingsProblems says with its line, "" otherwise.
+	missing string
 	// last is the last dark theme and the last light one that showed, which
 	// "Toggle light and dark" goes between.
 	last struct{ dark, light string }
@@ -51,22 +56,39 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 			m.look.last.dark = r.ID
 		}
 	}
-	was := m.look.wrong
-	m.look.wrong = ""
-	if err != nil {
-		m.look.wrong = "Theme: " + err.Error() + ". Showing " + m.look.name
-	} else if len(r.Warnings) > 0 {
-		m.look.wrong = "Theme: " + r.Warnings[0].Error()
-		if more := len(r.Warnings) - 1; more > 0 {
-			m.look.wrong += " (and " + strconv.Itoa(more) + " more)"
+	m.look.wrong, m.look.missing = m.themeSays(c, r, err)
+}
+
+// themeSays is what is wrong with the theme c names, read as r and err, or
+// worth knowing about it, and missing the same when it's that there's no such
+// theme.
+func (m *Model) themeSays(c settings.ThemeChoice, r theme.Resolved, err error) (wrong, missing string) {
+	showing := ". Showing " + m.look.name
+	if err == nil && c.Pair() {
+		if _, lightErr := theme.Load(m.themeDir(), c.For(true)); lightErr != nil {
+			err, showing = lightErr, ". It's for when the computer is light"
 		}
 	}
 	switch {
-	case m.look.wrong != "" && (err != nil || m.look.wrong != was):
-		m.notice = m.look.wrong
-	case was != "" && m.notice == was:
-		m.notice = ""
+	case errors.Is(err, configfile.ErrMissing):
+		missing = err.Error() + showing
+		return "Theme: " + missing, missing
+	case err != nil:
+		return "Theme: " + err.Error() + showing, ""
+	case len(r.Warnings) > 0:
+		wrong = "Theme: " + r.Warnings[0].Error()
+		if more := len(r.Warnings) - 1; more > 0 {
+			wrong += " (and " + strconv.Itoa(more) + " more)"
+		}
 	}
+	return wrong, ""
+}
+
+// themeWrong is themeSays for the theme c names as its file is now, without
+// taking it.
+func (m *Model) themeWrong(c settings.ThemeChoice) (wrong, missing string) {
+	r, err := theme.Load(m.themeDir(), c.For(false))
+	return m.themeSays(c, r, err)
 }
 
 // dropDrawn lets go of what's kept already drawn in the theme's colours.

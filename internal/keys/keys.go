@@ -10,9 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -527,8 +526,8 @@ func Resolve(s settings.Settings) Keymap {
 			}
 		}
 	}
-	for name, key := range s.Keys {
-		a, key := Action(name), CanonKey(key)
+	for _, name := range slices.Sorted(maps.Keys(s.Keys)) { // in order, so a key two have goes to the same one each time
+		a, key := Action(name), CanonKey(s.Keys[name])
 		if !known[a] {
 			km.unknown[name] = key // a plugin's command, maybe; WithPlugins logs it if not
 			continue
@@ -942,76 +941,12 @@ func (km Keymap) DirectKey(a Action) string {
 
 // modifiers are the names of the modifiers, in the order the decoder writes
 // them.
-var modifiers = []string{"ctrl", "alt", "shift", "meta", "hyper", "super"}
+// CanonKey is k as a key press is named (see keyname.Canon).
+func CanonKey(k string) string { return keyname.Canon(k) }
 
-// cutModifier is k's first modifier, with cmd read as super, and what comes
-// after it. ok is false when k starts with none.
-func cutModifier(k string) (mod, rest string, ok bool) {
-	mod, rest, found := strings.Cut(k, "+")
-	if mod == "cmd" {
-		mod = "super"
-	}
-	if !found || rest == "" || !slices.Contains(modifiers, mod) {
-		return "", k, false
-	}
-	return mod, rest, true
-}
-
-// CanonKey is k as a key press is named: its modifiers in the decoder's order
-// (ctrl, alt, shift, meta, hyper, super), cmd read as super. Settings and
-// manifests may have them in any order.
-func CanonKey(k string) string {
-	has := map[string]bool{}
-	for {
-		mod, rest, ok := cutModifier(k)
-		if !ok {
-			break
-		}
-		has[mod], k = true, rest
-	}
-	out := ""
-	for _, mod := range modifiers {
-		if has[mod] {
-			out += mod + "+"
-		}
-	}
-	return out + k
-}
-
-var namedKeys = func() map[string]bool {
-	m := map[string]bool{}
-	for _, n := range []string{"tab", "enter", "esc", "space", "backspace", "delete", "insert", "up", "down", "left", "right", "home", "end", "pgup", "pgdown"} {
-		m[n] = true
-	}
-	for i := 1; i <= 20; i++ {
-		m["f"+strconv.Itoa(i)] = true
-	}
-	return m
-}()
-
-// ValidName reports whether k is a key name the keys setting accepts: any
-// modifiers (ctrl, alt, shift, super or cmd, meta, hyper, each once, in any
-// order) joined with "+",
-// then one printable character or a named key such as "tab" or "f12".
-func ValidName(k string) bool {
-	seen := map[string]bool{}
-	for {
-		mod, rest, ok := cutModifier(k)
-		if !ok {
-			break
-		}
-		if seen[mod] {
-			return false
-		}
-		seen[mod] = true
-		k = rest
-	}
-	if namedKeys[k] {
-		return true
-	}
-	r, size := utf8.DecodeRuneInString(k)
-	return k != "" && size == len(k) && r != utf8.RuneError && unicode.IsPrint(r) && r != ' '
-}
+// ValidName reports whether k is a key name the keys setting accepts (see
+// keyname.Valid).
+func ValidName(k string) bool { return keyname.Valid(k) }
 
 // pluginOfCommand is the plugin of the command with id, or "" when it isn't
 // in commands.

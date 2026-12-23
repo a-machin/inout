@@ -64,7 +64,7 @@ func TestReviewingBackByClickOrByHand(t *testing.T) {
 func TestDraggingASessionShowsWhereItGoes(t *testing.T) {
 	h := listWindow(t, "a1")
 	x, y := cellOf(t, h, "3 Beta")
-	h.update(click(40, 11))
+	h.update(click(40, 12))
 	h.update(drag(x, y))
 	if !strings.Contains(h.plain(), "Move alpha two to Beta") {
 		t.Fatalf("no word of where it goes:\n%s", h.plain())

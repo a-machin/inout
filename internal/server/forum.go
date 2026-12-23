@@ -759,8 +759,9 @@ func (s *Server) refreshForumFacts(project string) bool {
 // and board file haven't changed under it (it watches boards as well as
 // forums), and sends the windows the tab list when a project's latest post
 // or count, or its to do or doing count, has. It also notes each project's
-// repo for the boards, and sees that a repo has one board tab. It stops with
-// the server.
+// repo for the boards, sees that a repo has one board tab, and tells the
+// windows of settings that changed, theirs and each project's own. It stops
+// with the server.
 func (s *Server) watchForums() {
 	if !s.begin() {
 		return
@@ -781,6 +782,8 @@ func (s *Server) watchForums() {
 		if changed {
 			s.resendTabs()
 		}
+		s.checkSettings()
+		s.checkProjectSettings()
 		s.boardRepos(s.projects()) // while the tabs that say are open
 		s.tidyBoardTabs()
 		select {
