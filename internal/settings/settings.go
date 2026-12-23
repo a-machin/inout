@@ -166,6 +166,12 @@ type Settings struct {
 	// SleepAfterHours is how long a Claude session can sit idle before its
 	// Claude is ended, to be resumed when the session is needed. 0 is never.
 	SleepAfterHours int `json:"sleepAfterHours"`
+	// Agent is the agent a new session runs when nothing nearer chose one, by
+	// its id ("codex"). Empty is Claude. Model is the model it starts on,
+	// empty for the agent's own default. One that can't be used is in
+	// Problems, so starting a session says what's wrong.
+	Agent string `json:"agent"`
+	Model string `json:"model"`
 
 	// Problems is what is wrong in the file these were read from. Not a
 	// setting.

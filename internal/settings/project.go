@@ -96,10 +96,6 @@ var projectOnly = []Setting{
 		About: "What the project is for, in a sentence or two. It shows in column 2, and new sessions are told it."},
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
 		About: "A mark beside the project in column 1, and its name at the top of column 2. On a repo's own project it colours the heading."},
-	{Name: "agent", Label: "Agent", Kind: Text, Applies: NewTabs, def: "claude", main: true, check: checkArgument,
-		About: "The agent the project's sessions run. It's kept for when InOut can start others: they all run Claude now."},
-	{Name: "model", Label: "Model", Kind: Text, Applies: NewTabs, def: "", main: true, check: checkArgument,
-		About: "The model for that agent, empty for the agent's own choice. It's kept for when InOut can use it."},
 	{Name: "archiveAfterHours", Label: "Archive after", Kind: Number, Max: MaxArchiveAfter, Step: 24, Unit: "hours", Zero: "never", Applies: Now, def: 24,
 		About: "How long the project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do."},
 }
@@ -161,19 +157,6 @@ func checkAbout(v any) error {
 	}
 	if utf8.RuneCountInString(value) > MaxAbout {
 		return fmt.Errorf("can't be longer than %d characters", MaxAbout)
-	}
-	return nil
-}
-
-// checkArgument is for text that ends up in a command: it can't be taken for
-// an option.
-func checkArgument(v any) error {
-	value, _ := v.(string)
-	switch {
-	case strings.HasPrefix(strings.TrimSpace(value), "-"):
-		return errors.New("can't start with -")
-	case strings.ContainsFunc(value, unicode.IsControl):
-		return errors.New("has to be one line of text")
 	}
 	return nil
 }

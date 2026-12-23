@@ -78,10 +78,15 @@ type client struct {
 	// previews another ("" when it doesn't).
 	searchFrom string
 	// took is A's last move it has taken, and listed the Asked of the last list
-	// it was sent (see protocol.Message.Asked).
-	took, listed int
-	newFrom      map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
-	shown        bool              // it has said what it shows
+	// it was sent (see protocol.Message.Asked). placed is the last move project
+	// is right for: it's behind took while the window is being taken there, as
+	// a list sent then still names the project before.
+	took, placed, listed int
+	// picking is the move by which A is switching project, counted as taken
+	// once the window is in that one.
+	picking int
+	newFrom map[string]string // the new tabs A asked for and hasn't pressed enter in, and the tab they asked from
+	shown   bool              // it has said what it shows
 	// base is the tab the window shows full size, under any
 	// float: the first its last show named, or the one it was moved to.
 	base string
@@ -392,7 +397,26 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
+		if m.Agent != "" {
+			project := ""
+			if t := c.srv.tabs.Get(on); t != nil {
+				project = t.Record.ProjectID
+			}
+			choice, err := c.srv.startListed(m.Agent, project)
+			if err != nil {
+				c.fail(m.ID, err.Error())
+				return true
+			}
+			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, choice, cwd, m.Name))
+			return true
+		}
 		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
+	case protocol.TypeAgents:
+		project := m.Project
+		if project == "" && !m.Global {
+			project = c.projectNow()
+		}
+		c.send(protocol.Message{Type: m.Type, ID: m.ID, Agents: c.srv.agentChoices(project)})
 	case protocol.TypeSpaceTab:
 		tab, err := c.srv.openSpaceTab(m.Project, m.Space)
 		if err != nil {
@@ -449,9 +473,12 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeProject:
 		c.srv.used(c)
 		c.mu.Lock()
-		c.took = max(c.took, m.Asked)
+		c.picking = m.Asked
 		c.mu.Unlock()
 		c.switchProject(m)
+		c.mu.Lock()
+		c.takePickLocked() // it may have been refused
+		c.mu.Unlock()
 		c.listTaken()
 	case protocol.TypeNext, protocol.TypePrevious:
 		c.srv.used(c)
@@ -698,6 +725,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 			c.followTo(r, func() bool { return c.base == base })
 		}
 	}
+	c.nowPlaced()
 	c.srv.stoppedShowing(left, baseWas)
 	c.srv.letGo(let)
 	for id, st := range want {
@@ -922,6 +950,14 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 		cwd, _, _ = projectRepo(p, c.srv.tabs.List())
 	}
 	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
+	if m.Agent != "" {
+		choice, err := c.srv.startListed(m.Agent, p.ID)
+		if err != nil {
+			c.fail(m.ID, err.Error())
+			return
+		}
+		o.Choice = &choice
+	}
 	c.openedFrom("", m.ID)(c.srv.tabs.Open("", o))
 }
 
@@ -1204,6 +1240,7 @@ func (c *client) showShell(r store.TabRecord) {
 // between would have the window follow it back (see followMoved).
 func (c *client) leaveTab(project string) {
 	c.mu.Lock()
+	c.takePickLocked()
 	if c.project != project {
 		c.project = project
 		defer c.srv.sendTabsTo([]*client{c})
@@ -1376,7 +1413,7 @@ func (c *client) followTo(r store.TabRecord, still func() bool) {
 	}
 	c.followed = project
 	changed := c.project != project
-	c.project = project
+	c.project, c.placed = project, c.took
 	c.mu.Unlock()
 	c.remember(r)
 	if changed {
@@ -1422,10 +1459,26 @@ func (c *client) setProject(project string) {
 	c.mu.Lock()
 	changed := c.project != project
 	c.project = project
+	c.takePickLocked()
 	c.mu.Unlock()
 	if changed {
 		c.srv.sendTabsTo([]*client{c})
 	}
+}
+
+// takePickLocked counts the switch of project going on, if any, as taken and
+// done. c.mu must be held.
+func (c *client) takePickLocked() {
+	c.took, c.picking = max(c.took, c.picking), 0
+	c.placed = c.took
+}
+
+// nowPlaced notes that every move taken has put the window in its project, or
+// left it where it was.
+func (c *client) nowPlaced() {
+	c.mu.Lock()
+	c.placed = c.took
+	c.mu.Unlock()
 }
 
 // bar is the window's project's tabs in the bar, in tree order.

@@ -23,6 +23,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"gopkg.in/yaml.v3"
 )
 
@@ -30,6 +31,7 @@ import (
 type Role struct {
 	Name, Description, Model string
 	Plugins                  []string // inout.plugins: plugins left on; nil leaves every plugin as it is
+	Agent                    string   // agent: the agent it's for, by id; "" for none named, which is Claude
 	Label                    string   // inout.label: the name shown on the tab
 	Prompt                   string   // the body
 	Path                     string
@@ -50,6 +52,7 @@ type frontmatter struct {
 	Name        string `yaml:"name"`
 	Description string `yaml:"description"`
 	Model       string `yaml:"model"`
+	Agent       string `yaml:"agent"`
 	InOut       struct {
 		Plugins []string `yaml:"plugins"`
 		Label   string   `yaml:"label"`
@@ -57,14 +60,14 @@ type frontmatter struct {
 }
 
 // fields is every frontmatter field a role may have: the ones InOut uses
-// (name, description, model, inout), then the other fields of a Claude Code
+// (name, description, model, agent, inout), then the other fields of a Claude Code
 // agent file. Those others are accepted, so an agent file can be used as a
 // role as it is, but they stay in the file only: the command is built from
 // InOut's fields alone, and a role written by Claude can't give itself
 // hooks or a permission mode that way. tools and disallowedTools are
 // ignored the same way: every role is a full agent, and its prompt says
 // what it mustn't do.
-var fields = []string{"name", "description", "model", "inout",
+var fields = []string{"name", "description", "model", "agent", "inout",
 	"tools", "disallowedTools", "color", "permissionMode", "maxTurns", "skills", "mcpServers",
 	"hooks", "memory", "background", "effort", "isolation", "initialPrompt"}
 
@@ -128,7 +131,7 @@ func parse(content string) (Role, error) {
 		}
 	}
 	r := Role{
-		Name: fm.Name, Description: strings.TrimSpace(fm.Description), Model: fm.Model,
+		Name: fm.Name, Description: strings.TrimSpace(fm.Description), Model: fm.Model, Agent: strings.TrimSpace(fm.Agent),
 		Plugins: fm.InOut.Plugins, Label: fm.InOut.Label,
 		Prompt: strings.TrimSpace(body),
 	}
@@ -311,6 +314,34 @@ func (r Role) keeps(id string) bool {
 	return slices.Contains(r.Plugins, id) || slices.Contains(r.Plugins, name)
 }
 
+// pluginsOff is the plugins on now that the role doesn't keep. A role that
+// lists none leaves them all as they are, and Claude isn't asked.
+func (r Role) pluginsOff() []string {
+	if r.Plugins == nil {
+		return nil
+	}
+	var off []string
+	for _, id := range InstalledPlugins() {
+		if !r.keeps(id) {
+			off = append(off, id)
+		}
+	}
+	return off
+}
+
+// Pick is the agent and model the role asks for.
+func (r Role) Pick() agent.Pick { return agent.Pick{Agent: r.Agent, Model: r.Model} }
+
+// ForAgent is the role as d is given it. Claude is only asked for its plugins
+// when d can turn them off, as that can take seconds.
+func (r Role) ForAgent(d agent.Definition) agent.Role {
+	out := agent.Role{Agent: r.Agent, Name: r.Name, Description: r.Description, Text: r.Prompt, Model: r.Model}
+	if d.Can(agent.RolePlugins) {
+		out.PluginsOff = r.pluginsOff()
+	}
+	return out
+}
+
 // marshal is v as JSON without HTML escaping, so a prompt's < and & stay
 // readable in the saved command.
 func marshal(v any) string {
@@ -331,25 +362,27 @@ func marshal(v any) string {
 //
 // The agent is the role's description, prompt and model only: every role is
 // a full agent, with no tools taken away on top of what Claude Code gives.
+//
+// A model the role gives for another agent is left out.
 func (r Role) Argv(resume string) []string {
+	model := r.Model
+	if r.Agent != "" && r.Agent != agent.Default {
+		model = ""
+	}
 	type agent struct {
 		Description string `json:"description"`
 		Prompt      string `json:"prompt"`
 		Model       string `json:"model,omitempty"`
 	}
-	agents := marshal(map[string]agent{r.Name: {r.Description, r.Prompt, r.Model}})
+	agents := marshal(map[string]agent{r.Name: {r.Description, r.Prompt, model}})
 	argv := []string{"claude", "--agents", agents, "--agent", r.Name}
 	settings := map[string]any{}
-	if r.Plugins != nil {
+	if ids := r.pluginsOff(); len(ids) > 0 {
 		off := map[string]bool{}
-		for _, id := range InstalledPlugins() {
-			if !r.keeps(id) {
-				off[id] = false
-			}
+		for _, id := range ids {
+			off[id] = false
 		}
-		if len(off) > 0 {
-			settings["enabledPlugins"] = off
-		}
+		settings["enabledPlugins"] = off
 	}
 	if len(settings) > 0 {
 		argv = append(argv, "--settings", marshal(settings))

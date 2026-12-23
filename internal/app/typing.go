@@ -75,7 +75,7 @@ func (m *Model) opensAnew(name string) bool {
 		return false
 	}
 	switch a {
-	case keys.NewTab, keys.NewClaudeTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
+	case keys.NewTab, keys.NewClaudeTab, keys.NewAgentTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
 		return true
 	}
 	return m.keymap.IsPlugin(a)

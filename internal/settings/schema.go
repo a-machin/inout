@@ -22,11 +22,6 @@ func Schema() []byte {
 		}
 		o["properties"].(map[string]any)[name] = s.schema()
 	}
-	for _, p := range projectOnly {
-		if p.main {
-			top[p.Name] = map[string]any{"type": "string", "description": "The " + p.Name + " of every project that has none of its own."}
-		}
-	}
 	out, err := json.MarshalIndent(map[string]any{
 		"$schema": "http://json-schema.org/draft-07/schema#", "title": "InOut's settings.json",
 		"type": "object", "properties": top, "additionalProperties": false,

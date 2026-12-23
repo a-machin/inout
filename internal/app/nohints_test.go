@@ -96,6 +96,8 @@ func drawnBoxes(h *harness) []drawnBox {
 		pop, _, _ = m.pinsBox()
 	case modeTabHistory:
 		pop, _, _ = m.tabHistoryBox()
+	case modeAgentPicker:
+		pop, _, _ = m.agentPickerBox()
 	case modeProjectPicker:
 		pop, _, _ = m.pickerBox()
 	case modePluginList:

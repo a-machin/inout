@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-// TestMain keeps every test off A's live InOut.
+// TestMain keeps every test off the live InOut and the home folder of whoever
+// runs it, and fails the run when a test runs what reaches their clipboard,
+// notifications, browser or Claude. internal/testprocs does the same for
+// InOut's own packages, which this module doesn't use.
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "tally-test")
 	if err != nil {
@@ -24,7 +27,24 @@ func TestMain(m *testing.M) {
 	os.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state"))
 	os.Setenv("INOUT_SOCKET", "")
 	os.Setenv("INOUT_TAB_ID", "")
+	home, bin, log := filepath.Join(dir, "home"), filepath.Join(dir, "outside"), filepath.Join(dir, "reached")
+	for _, d := range []string{home, bin} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			panic(err)
+		}
+	}
+	for _, name := range []string{"pbcopy", "pbpaste", "wl-copy", "wl-paste", "xclip", "xsel", "osascript", "notify-send", "open", "xdg-open", "claude"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho \"${0##*/} $*\" >> '"+log+"'\nexit 1\n"), 0o700); err != nil {
+			panic(err)
+		}
+	}
+	os.Setenv("HOME", home)
+	os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	code := m.Run()
+	if reached, err := os.ReadFile(log); err == nil {
+		fmt.Printf("FAIL: tests ran these, which reach outside:\n%s", reached)
+		code = max(code, 1)
+	}
 	os.RemoveAll(dir)
 	os.Exit(code)
 }

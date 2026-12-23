@@ -272,14 +272,6 @@ func (r *reader) unknown(v placed) {
 		r.problem(v.line, v.name, fmt.Errorf("%s goes inside %s", shown(v.name), shown(in)))
 		return
 	}
-	for _, p := range projectOnly {
-		if p.main && p.Name == v.name { // used by ReadProject, which leaves saying what's wrong to this
-			if _, err := p.taken(v.value); err != nil {
-				r.problem(v.line, v.name, err)
-			}
-			return
-		}
-	}
 	if slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, v.name) }) {
 		return
 	}
@@ -293,11 +285,6 @@ func (r *reader) unknown(v placed) {
 			names = append(names, top)
 		case dotted && top == object:
 			names = append(names, s.Name)
-		}
-	}
-	for _, p := range projectOnly {
-		if p.main && !inside {
-			names = append(names, p.Name)
 		}
 	}
 	text := shown(v.name) + " isn't a setting"
