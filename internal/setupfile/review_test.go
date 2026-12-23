@@ -110,3 +110,65 @@ func TestAPluginsSettingsSayWhatTheyCanDo(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestHiddenTextInAnArgumentIsShown(t *testing.T) {
+	c := computer(t, "linux", "sh")
+	p := planOf(t, c, []byte(`{"inoutSetup": 1, "settings": {"view": ["sh", "-c", "echo a\u3164\u2800 b"]}}`))
+	if len(p.Runs) != 1 || p.Runs[0].Does != `sh -c "echo a<U+3164><U+2800> b"` {
+		t.Errorf("%+v", p.Runs)
+	}
+	for in, want := range map[string]string{
+		"é\ufe0f": "é<U+FE0F>", "☁\ufe0f\ufe0f": "☁\ufe0f<U+FE0F>", "©\u200dhidden": "©<U+200D>hidden",
+		"👩\u200d💻 ❤\ufe0f\u200d🔥 1\ufe0f": "👩\u200d💻 ❤\ufe0f\u200d🔥 1\ufe0f", "\u200d": "<U+200D>", "\ufe0f": "<U+FE0F>", "": "",
+	} {
+		if got := cleanText(in); got != want {
+			t.Errorf("%q is shown as %q, not %q", in, got, want)
+		}
+	}
+}
+
+// A file the user moved elsewhere and linked back is theirs: undo takes only
+// the link.
+func TestUndoLeavesAFileMovedSince(t *testing.T) {
+	c := computer(t, "linux")
+	load(t, c, []byte(`{"inoutSetup": 1, "themes": {"one": {"extends": "nord"}}}`))
+	at, moved := filepath.Join(c.ConfigDir, "themes", "one.json"), filepath.Join(t.TempDir(), "one.json")
+	if err := os.Rename(at, moved); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(moved, at)
+	back, _ := c.Back()
+	if err := c.Undo(back); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(moved); err != nil {
+		t.Error("the moved file has gone")
+	}
+	if _, err := os.Lstat(at); err == nil {
+		t.Error("the link is still there")
+	}
+}
+
+func TestALinkUpOutOfALinkedFolder(t *testing.T) {
+	c := computer(t, "linux")
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "store", "v1"), 0o700)
+	os.WriteFile(filepath.Join(root, "store", "s.json"), []byte(`{"vim": true}`), 0o600)
+	os.Symlink(filepath.Join(root, "store", "v1"), filepath.Join(root, "cur"))
+	os.Symlink(root+"/cur/../s.json", filepath.Join(c.ConfigDir, "settings.json"))
+	load(t, c, []byte(`{"inoutSetup": 1, "settings": {"vim": false}}`))
+	if data, _ := os.ReadFile(filepath.Join(root, "store", "s.json")); !strings.Contains(string(data), "false") {
+		t.Errorf("%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(root, "s.json")); err == nil {
+		t.Error("written in the wrong folder")
+	}
+}
+
+func TestASecretUnderAnEscapedNameIsLeftOut(t *testing.T) {
+	c := computer(t, "linux")
+	c.has(t, "settings.json", `{"plugins": {"notes": {"env": {"pass\u0077ord": "hunter2abc"}}}}`)
+	if data, left := save(t, c); len(left) != 1 {
+		t.Errorf("%s", data)
+	}
+}

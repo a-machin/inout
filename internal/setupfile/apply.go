@@ -20,9 +20,12 @@ type write struct {
 	Existed bool   `json:"existed"`
 	Was     []byte `json:"was,omitempty"`
 	// Gone is a file that isn't there afterwards.
-	Gone bool   `json:"gone,omitempty"`
-	Now  []byte `json:"now,omitempty"`
-	mode os.FileMode
+	Gone bool `json:"gone,omitempty"`
+	// Linked is a link that was there before the file it is to. Taking the
+	// file away again leaves the link.
+	Linked bool   `json:"linked,omitempty"`
+	Now    []byte `json:"now,omitempty"`
+	mode   os.FileMode
 }
 
 // kept is what was here before a setup was loaded, as before.json has it.
@@ -38,6 +41,9 @@ func (c Computer) keptDir() string { return filepath.Join(c.StateDir, "setups") 
 // that isn't there yet. The folder is resolved at each step, as a link in it
 // is relative to where the folder really is.
 func resolved(path string) (string, error) {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real, nil
+	}
 	for range 20 {
 		if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
 			path = filepath.Join(dir, filepath.Base(path))
@@ -59,9 +65,12 @@ func resolved(path string) (string, error) {
 // put is the file w leaves, or takes away. It is one step, and a file kept
 // as a link stays a link.
 func (c Computer) put(w write, data []byte, gone bool) error {
-	path, err := resolved(filepath.Join(c.ConfigDir, w.Path))
-	if err != nil {
-		return err
+	path := filepath.Join(c.ConfigDir, w.Path)
+	if !gone || w.Linked {
+		var err error
+		if path, err = resolved(path); err != nil {
+			return err
+		}
 	}
 	if gone {
 		err := os.Remove(path)
@@ -120,6 +129,12 @@ func (c Computer) write(writes []write) error {
 	for _, w := range writes {
 		if !c.is(w, w.Was, w.Existed) {
 			return fmt.Errorf("%s %w", w.Path, ErrMoved)
+		}
+	}
+	writes = slices.Clone(writes)
+	for i, w := range writes {
+		if st, err := os.Lstat(filepath.Join(c.ConfigDir, w.Path)); !w.Existed && err == nil && st.Mode()&os.ModeSymlink != 0 {
+			writes[i].Linked = true
 		}
 	}
 	dir, err := c.keep(writes)
@@ -232,7 +247,7 @@ func (c Computer) Back() (Back, error) {
 			does = w.Path + " taken away"
 		}
 		out.Files = append(out.Files, does)
-		out.writes = append(out.writes, write{Path: w.Path, Existed: err == nil, Was: now, Gone: !w.Existed, Now: w.Was, mode: modeOf(w.Path)})
+		out.writes = append(out.writes, write{Path: w.Path, Existed: err == nil, Was: now, Gone: !w.Existed, Linked: w.Linked, Now: w.Was, mode: modeOf(w.Path)})
 	}
 	// The other way round, so the settings never name a theme that has gone.
 	slices.Reverse(out.Files)

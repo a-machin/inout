@@ -276,8 +276,8 @@ func secretIn(v any) bool {
 		}
 		return secretLine(strings.Join(words, " ")) > 0
 	case map[string]any:
-		for _, item := range v {
-			if secretIn(item) {
+		for key, item := range v {
+			if text, ok := item.(string); ok && secretLine(key+": "+strings.Join(strings.Fields(text), " ")) > 0 || secretIn(item) {
 				return true
 			}
 		}

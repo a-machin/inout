@@ -247,3 +247,20 @@ func TestJoinOntoWhatIsOddlyWritten(t *testing.T) {
 		t.Errorf("a plugin there twice: %+v", ps)
 	}
 }
+
+// null is not set, so the one before it counts, and what is in it stays.
+func TestJoinLooksPastANull(t *testing.T) {
+	for _, here := range []string{`{"keys": {"quit": "f1"}, "keys": null}`, `{"Keys": {"quit": "f1"}, "keys": null}`, `{"keys": null, "keys": {"quit": "f1"}}`} {
+		out, err := Join([]byte(here), parts(t, `{"keys": {"help": "f9"}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, _ := read("settings.json", out, nil, nil); s.Keys["quit"] != "f1" || s.Keys["help"] != "f9" {
+			t.Errorf("%s became %s", here, out)
+		}
+	}
+	out, err := Join([]byte(`{"standingProjects": [{"name": "A"}], "standingProjects": null}`), parts(t, `{"standingProjects": [{"name": "B"}]}`))
+	if s, _ := read("settings.json", out, nil, nil); err != nil || len(s.StandingProjects) != 2 {
+		t.Errorf("%v %s", err, out)
+	}
+}

@@ -370,7 +370,7 @@ func show(p settings.Part, v any) string {
 		quoted := make([]string, len(v))
 		for i, w := range v {
 			if quoted[i] = clean(w); w == "" || strings.ContainsFunc(w, unicode.IsSpace) {
-				quoted[i] = strconv.Quote(w)
+				quoted[i] = cleanText(strconv.Quote(w))
 			}
 		}
 		return strings.Join(quoted, " ")
@@ -410,18 +410,23 @@ func quoted(s string) string { return `"` + strings.ReplaceAll(clean(s), `"`, "'
 // written out, as Claude would still read it.
 func cleanText(s string) string {
 	var b strings.Builder
+	rs := append([]rune(s), 0)
 	var before rune
-	for _, r := range s {
+	for i, r := range rs[:len(rs)-1] {
+		// The two that emoji are made with: one FE0F after a symbol, and a
+		// joiner between two.
+		emoji := r == '\ufe0f' && (unicode.In(before, unicode.So, unicode.Sk, unicode.Sm) || before != 0 && strings.ContainsRune("#*0123456789", before)) ||
+			r == '\u200d' && (unicode.In(before, unicode.So, unicode.Sk) || before == '\ufe0f') && unicode.In(rs[i+1], unicode.So, unicode.Sm)
 		switch {
+		case emoji:
+			b.WriteRune(r)
 		case r == '\n':
 			b.WriteRune(r)
-		case r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) && r != '\ufe0f',
-			r == '\ufe0f' && before < 0x80 && !strings.ContainsRune("#*0123456789", before),
-			r == '\u200d' && !unicode.In(before, unicode.So, unicode.Sk, unicode.Variation_Selector):
+		case r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector):
 			fmt.Fprintf(&b, "<U+%04X>", r)
 		case unicode.IsSpace(r):
 			b.WriteByte(' ')
-		case !unicode.IsPrint(r) && r != '\u200d': // which joins two emoji into one
+		case !unicode.IsPrint(r):
 			fmt.Fprintf(&b, "<U+%04X>", r)
 		default:
 			b.WriteRune(r)

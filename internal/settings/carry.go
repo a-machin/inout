@@ -216,10 +216,12 @@ func Join(data []byte, parts []Part) ([]byte, error) {
 // their case are read as one: a table's last, and what is in all of any other
 // object. A value for it can then be put there and count.
 func oneOf(entries []entry, key string, table bool) []entry {
+	called := func(e entry) bool { return strings.EqualFold(e.key, key) }
+	entries = slices.DeleteFunc(slices.Clone(entries), func(e entry) bool { return called(e) && string(e.value) == "null" }) // not set
 	var all []entry
 	last := -1
 	for i, e := range entries {
-		if strings.EqualFold(e.key, key) {
+		if called(e) {
 			all, last = append(all, e), i
 		}
 	}
@@ -249,7 +251,7 @@ func oneOf(entries []entry, key string, table bool) []entry {
 		switch {
 		case i == last:
 			out = append(out, one)
-		case !strings.EqualFold(e.key, key):
+		case !called(e):
 			out = append(out, e)
 		}
 	}
