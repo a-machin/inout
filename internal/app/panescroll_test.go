@@ -486,7 +486,9 @@ func TestAClickInAScrolledFloatIsTheSameOverASplit(t *testing.T) {
 	for _, split := range []bool{false, true} {
 		h := listWindow(t, "a1")
 		if split {
-			h.m.SplitBeside("a2", "a1", layout.SideRight)
+			if why := h.m.SplitBeside("a2", "a1", layout.SideRight); why != "" {
+				t.Fatal(why)
+			}
 		}
 		m := paneScreen("fa")
 		m.History = 100
@@ -520,7 +522,9 @@ func TestLineNumbersTurnedOnEndsEveryPlace(t *testing.T) {
 	r := readTwo(t, "copy")
 	r.wheelOver("a", true, 2)
 	r.wheelOver("b", true, 4)
-	r.m.set.LineNumbers = "always"
+	set := r.m.set
+	set.LineNumbers = "always"
+	r.m.applySettings(set) // as the settings page and a reload do
 	r.update(nil)
 	r.wantTop("numbers on for good", "a", liveTop)
 	r.wantTop("numbers on for good", "b", liveTop)
