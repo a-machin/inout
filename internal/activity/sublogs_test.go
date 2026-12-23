@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 // With more subagent logs than are read, the newest by time are kept,
@@ -32,7 +34,7 @@ func TestReadEditsKeepsTheNewestSubagentLogs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := ReadEdits(t.Context(), root, "s")
+	got, err := ReadEdits(t.Context(), claude.NewReader(root), "s")
 	if err != nil {
 		t.Fatal(err)
 	}

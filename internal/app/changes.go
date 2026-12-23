@@ -23,6 +23,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/readers"
 )
 
 const (
@@ -256,7 +257,7 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 				missing++
 				continue
 			}
-			result, err := activity.ReadEdits(ctx, filepath.Join(home, ".claude", "projects"), s.session)
+			result, err := activity.ReadEdits(ctx, readers.Claude(home), s.session)
 			if err != nil {
 				missing++
 				continue

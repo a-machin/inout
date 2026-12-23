@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -285,7 +286,7 @@ type contextRead struct {
 // Claude. It reads with ts.mu released (the file can be big or slow), and
 // keeps the last figure when there is nothing usable to read.
 func (ts *Tabs) readContext(r contextRead, en *entry) {
-	c, ok := claude.ReadContext(r.transcript, r.model, ts.cfg().ContextWindows)
+	c, ok := claude.ReadContext(readers.Claude(ts.homeOfClaude()), r.transcript, r.model, ts.cfg().ContextWindows)
 	ts.mu.Lock()
 	en.readingContext = false
 	ts.mu.Unlock()

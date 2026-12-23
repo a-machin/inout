@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 // fake is a job whose claude is testdata/fakeclaude.sh, with its note in a temp
@@ -35,6 +37,7 @@ func fake(t *testing.T, kind Kind, reply string) (Job, string) {
 		Kind:       kind,
 		Tab:        "7",
 		NotePath:   filepath.Join(notes, "20261205-abcd.md"),
+		Reader:     claude.NewReader(""),
 		Transcript: transcript,
 		Cwd:        notes,
 		Model:      "sonnet",
