@@ -151,6 +151,8 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
+The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the box under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The box says how many are waiting in its border, and whichever of the two has the keys has the blue border.
+
 ### In a split
 
 These go to the program when the session isn't in a split. The first four do too in a terminal that can't tell them from other keys, such as macOS's Terminal.
@@ -159,8 +161,6 @@ These go to the program when the session isn't in a split. The first four do too
 | --- | --- |
 | `ctrl+alt+h` / `ctrl+alt+j` / `ctrl+alt+k` / `ctrl+alt+l` | Move the pane's edge left / down / up / right. Hold it to go on |
 | `ctrl+alt+f` | Fill the panel with this pane; again to show them all |
-
-The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the box under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The box says how many are waiting in its border, and whichever of the two has the keys has the blue border.
 
 ### Everything else
 
@@ -335,28 +335,28 @@ Press `ctrl+b`, let go, then one of these:
 
 | Key | What it does |
 | --- | --- |
-| `M` | Puts this project's main agent on the left of the session you're in. Again takes it out |
-| `-` | Puts the session you were in before this one beside it, as `cd -` goes back to the last folder |
+| `M` | Puts this project's main agent on the left of the session you're in, or on another side if there's no room. Again from that session takes it out |
+| `-` | Puts the session you were in before this one beside it. You stay where you are |
 | `%` / `"` | Opens a new shell on the right / below, and you type in it |
 | `+` | Opens a new Claude beside this session, and you type in it |
 | `;` | Goes to the pane you were in before this one. Again comes back |
 | `{` / `}` | Swaps this pane with the one before / after it |
 | `=` | Makes the panes even |
-| `!` | Takes this pane out of the split. Its tab stays open |
+| `!` | Takes this pane out of the split. Its tab stays open. With two panes that ends the split |
 
 In a split these need no `ctrl+b`:
 
 | Key | What it does |
 | --- | --- |
 | `ctrl+shift+h` / `j` / `k` / `l` | Goes to the pane on the left / below / above / on the right |
-| `ctrl+alt+h` / `j` / `k` / `l` | Moves the pane's edge left / down / up / right. Hold it to go on |
+| `ctrl+alt+h` / `j` / `k` / `l` | Moves the edge between this pane and the next one left / down / up / right. In the last pane it's the edge before it. Hold it to go on |
 | `ctrl+alt+f` | Fills the panel with this pane. Again shows them all |
 
 Example: you're in a builder. `ctrl+b` `M` puts its main agent on the left, `ctrl+shift+h` goes to it, `ctrl+alt+l` makes it wider, and `ctrl+b` `!` takes it out again.
 
-`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `ctrl+alt+backspace`. There, `ctrl+b` `Z` moves the edges (see Arranging the panes) and `ctrl+b` `F` fills the panel.
+`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `ctrl+alt+backspace`. There, use `ctrl+b` `Z` to move the edges (see Arranging the panes). `ctrl+b` `F` fills the panel in any terminal.
 
-With no split the `ctrl+alt` keys go to the program too. In a split, `ctrl+b` first sends one to the program.
+With no split the `ctrl+alt` keys go to the program too. To send one to the program in a split, press `ctrl+b` and then the key.
 
 ### Adding any tab and taking one out
 
@@ -375,7 +375,7 @@ A pane needs 42 columns and 8 rows, so in a small window there may be room on so
 
 ### Moving between panes
 
-One pane has your keys, and only that one gets what you type. It has the blue border. `ctrl+shift+h` / `j` / `k` / `l` go to the pane that way, and from the outermost pane to the block beside it. A click in a pane goes there too.
+One pane has your keys, and only that one gets what you type. It has the blue border. `ctrl+shift+h` / `j` / `k` / `l` go to the pane that way, and from the outermost pane to the block beside it. `ctrl+b` then an arrow does the same, for a terminal that doesn't pass those on. A click in a pane goes there too.
 
 In column 2, `◧` marks a tab that's in a split. Going to one shows its whole split, with your keys in that tab. Going to any other tab shows that tab alone, and the split is there when you go back.
 
