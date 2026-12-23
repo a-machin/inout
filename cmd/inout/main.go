@@ -151,11 +151,11 @@ func runApp() error {
 		return fmt.Errorf("couldn't reach the InOut server: %w", err)
 	}
 	home, _ := os.UserHomeDir()
-	needsYou := ""
+	needsYou, light := "", false
 	if c, ok := conn.(*client.Conn); ok {
-		needsYou = c.NeedsYou()
+		needsYou, light = c.NeedsYou(), c.Light()
 	}
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState(), SettingsFile: paths.Settings()})
+	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, Light: light, AppState: paths.AppState(), SettingsFile: paths.Settings()})
 	_, err = tea.NewProgram(app.NewPaced(m), tea.WithFilter(app.Filter)).Run()
 	m.Left()
 	return err

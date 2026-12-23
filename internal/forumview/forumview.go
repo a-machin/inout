@@ -19,6 +19,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -110,7 +111,7 @@ type Model struct {
 }
 
 // laidOut is a layout of the posts, which stays right while from does: posts
-// are only ever added, and the colours never change.
+// are only ever added, and new colours drop it.
 type laidOut struct {
 	from   laidFrom
 	lines  []string
@@ -164,6 +165,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+	case tabprog.Theme:
+		m.colours, m.laid = ColoursFrom(msg.Getenv), laidOut{}
 	case readMsg:
 		m.took(msg)
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })

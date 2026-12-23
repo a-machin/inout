@@ -5,6 +5,7 @@ package app
 
 import (
 	"errors"
+	"log"
 	"path/filepath"
 	"strconv"
 
@@ -39,7 +40,7 @@ func (m *Model) themeDir() string {
 // leaves the theme that shows, or at the start the shipped one of its name or
 // dark, and says why.
 func (m *Model) takeTheme(c settings.ThemeChoice) {
-	id := c.For(false) // following the computer's light and dark is to come
+	id := c.For(m.light)
 	r, err := theme.Load(m.themeDir(), id)
 	if err != nil && m.look.id == "" {
 		r, _ = theme.Start(m.themeDir(), id)
@@ -50,10 +51,13 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 			m.dropDrawn()
 		}
 		m.look.id, m.look.name = r.ID, r.Name
+		last := &m.look.last.dark
 		if theme.IsLight(r.Theme) {
-			m.look.last.light = r.ID
-		} else {
-			m.look.last.dark = r.ID
+			last = &m.look.last.light
+		}
+		if *last != r.ID {
+			*last = r.ID
+			m.saveLastThemes()
 		}
 	}
 	was := m.look.wrong
@@ -93,13 +97,25 @@ func (m *Model) dropDrawn() {
 	}
 }
 
-// otherTheme is what "Toggle light and dark" goes to: the pair's other side,
-// or the last light theme that showed from a dark one, and the other way.
+// saveLastThemes keeps the last dark and light themes for the next window.
+func (m *Model) saveLastThemes() {
+	if m.appStatePath == "" {
+		return
+	}
+	st := loadAppState(m.appStatePath)
+	if st.LastDark == m.look.last.dark && st.LastLight == m.look.last.light {
+		return
+	}
+	st.LastDark, st.LastLight = m.look.last.dark, m.look.last.light
+	if err := saveAppState(m.appStatePath, st); err != nil {
+		log.Printf("app: saving %s: %v", m.appStatePath, err)
+	}
+}
+
+// otherTheme is what "Toggle light and dark" goes to from one theme: the last
+// light one that showed from a dark one, and the other way.
 func (m *Model) otherTheme() settings.ThemeChoice {
 	light := !theme.IsLight(m.theme)
-	if m.set.Theme.Pair() {
-		return settings.NamedTheme(m.set.Theme.For(light))
-	}
 	id, last := "dark", m.look.last.dark
 	if light {
 		id, last = "light", m.look.last.light

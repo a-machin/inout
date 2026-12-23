@@ -44,6 +44,7 @@ type Conn struct {
 	dec      *protocol.Decoder
 	build    string // the server's build, from welcome
 	needsYou string // the tab waiting longest on A, from welcome
+	light    bool   // a pair of themes shows its light side, from welcome
 	active   bool   // the server takes active messages, from welcome
 	find     bool   // and find messages
 	msgs     chan protocol.Message
@@ -52,6 +53,10 @@ type Conn struct {
 // NeedsYou is the tab that was waiting longest on A when the connection was
 // made, from the server's welcome, or "".
 func (c *Conn) NeedsYou() string { return c.needsYou }
+
+// Light says a light and dark pair of themes shows its light side, as of the
+// server's welcome.
+func (c *Conn) Light() bool { return c.light }
 
 // TakesActive says the server understands active messages.
 func (c *Conn) TakesActive() bool { return c.active }
@@ -236,6 +241,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 		switch m.Type {
 		case protocol.TypeWelcome:
 			c.build, c.needsYou, c.active, c.find = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind
+			c.light = m.Light
 			return nil
 		case protocol.TypeError:
 			return errRefused{m.Text}

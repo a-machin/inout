@@ -43,6 +43,8 @@ type Options struct {
 	// NeedsYou is the tab waiting longest on A when the window connected
 	// (from the server's welcome): the window opens on it.
 	NeedsYou string
+	// Light is whether a light and dark pair of themes starts on its light side.
+	Light bool
 	// ReduceMotion reads macOS Reduce motion, for motion "auto"; the
 	// defaults command when nil.
 	ReduceMotion func() bool
@@ -98,6 +100,7 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
+	light        bool // a light and dark pair of themes shows its light side, as the server says
 	// settingsWrong is what is wrong in settings.json, and settingsSaid the
 	// notice that last said so.
 	settingsWrong []settings.Problem
@@ -376,13 +379,14 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
-		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
+		settingsFile: o.SettingsFile, starting: true, shell: newShellState(), light: o.Light,
 	}
+	saved := loadAppState(o.AppState)
+	m.look.last.dark, m.look.last.light = saved.LastDark, saved.LastLight
 	m.applySettings(o.Settings)
 	m.settingsAtStart()
 	m.OnSelect(m.notesOnSelect)
 	m.OnSelect(m.toastOnSelect)
-	saved := loadAppState(o.AppState)
 	m.col1Folded, m.archivedOpen = map[string]bool{}, saved.ArchivedOpen
 	for _, id := range saved.Col1Folded {
 		m.col1Folded[id] = true
@@ -643,6 +647,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
+		if c, ok := msg.srv.(interface{ Light() bool }); ok && c.Light() != m.light {
+			m.light = c.Light()
+			m.takeTheme(m.set.Theme)
+		}
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false

@@ -23,6 +23,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -343,6 +344,13 @@ type Server struct {
 	settingsMu    sync.Mutex
 	settingsRead  fileStamp
 	settingsDoubt *fileStamp
+	notTold       *client // the last window to save, which isn't told of its own save
+	themed        themeState
+	// computerLight asks the computer whether it's light, and computerFiles
+	// are where it keeps that; tests have their own.
+	computerLight func() (light, ok bool)
+	computerFiles []string
+	themeMu       sync.Mutex    // held while a program starts to follow the theme, and while those that do are told
 	stopping      chan int      // a client asked to restart or shut down
 	done          chan struct{} // closed when the server stops serving
 	wg            sync.WaitGroup
@@ -593,6 +601,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
 		drafts:         map[string]*draftSwap{},
+		computerLight:  desktop.Light,
+		computerFiles:  desktop.LightFiles(),
 	}
 	for _, opt := range opts {
 		opt(s)

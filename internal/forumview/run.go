@@ -25,7 +25,9 @@ func Run(args []string, getenv func(string) string) error {
 		return errors.New("inout forum runs in a project's forum tab, which InOut opens")
 	}
 	m := New(socketServer{tab: tab}, ColoursFrom(getenv))
-	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
+	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
+	defer tabprog.FollowTheme(tab, p)()
+	_, err := p.Run()
 	return err
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -139,9 +140,67 @@ func TestToggleLightAndDarkGoesBackToTheThemeYouHad(t *testing.T) {
 	if err := h.m.reloadSettings(true); err != nil {
 		t.Fatal(err)
 	}
+	// A pair stays one: the other side shows, and the server is told, which
+	// has every window show it.
+	h.srv.take()
+	h.m.toggleTheme()
+	if s, _ := settings.Load(path); h.m.look.id != "solarized-light" || !s.Theme.Pair() {
+		t.Errorf("a pair toggled to %s, and the file has %+v", h.m.look.id, s.Theme)
+	}
+	if sent := h.srv.take(); len(sent) != 1 || sent[0].Type != protocol.TypeThemeSide || !sent[0].Light {
+		t.Errorf("sent %+v", sent)
+	}
+	h.m.toggleTheme()
+	if h.m.look.id != "dracula" {
+		t.Errorf("and back to %s", h.m.look.id)
+	}
+}
+
+// The last dark and light themes are known to the next window.
+func TestToggleAfterARestart(t *testing.T) {
+	dir := t.TempDir()
+	path, state := filepath.Join(dir, "settings.json"), filepath.Join(dir, "app.json")
+	window := func() *harness {
+		set, err := settings.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return startWith(t, Options{Settings: set, SettingsFile: path, AppState: state}, 120, 30, threeTabs)
+	}
+	writeSettings(t, path, `{"theme":"solarized-light"}`)
+	window()
+	writeSettings(t, path, `{"theme":"nord"}`)
+	h := window()
+	h.m.rememberState() // what's folded, which leaves the themes alone
 	h.m.toggleTheme()
 	if h.m.look.id != "solarized-light" {
-		t.Errorf("a pair toggled to %s", h.m.look.id)
+		t.Errorf("from Nord to %s", h.m.look.id)
+	}
+	window().m.toggleTheme()
+	if s, _ := settings.Load(path); s.Theme.Name != "nord" {
+		t.Errorf("then to %+v", s.Theme)
+	}
+}
+
+// The server says which side of a pair shows, and a window half way through
+// typing keeps what's typed.
+func TestAPairShowsTheSideTheServerSays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	writeSettings(t, path, `{"theme":{"light":"solarized-light","dark":"nord"}}`)
+	set, _ := settings.Load(path)
+	h := startWith(t, Options{Settings: set, SettingsFile: path, Light: true}, 120, 30, threeTabs)
+	if h.m.look.id != "solarized-light" {
+		t.Fatalf("starts on %s", h.m.look.id)
+	}
+	h.press("ctrl+alt+p")
+	h.press("h", "a", "l", "f")
+	typed := ansi.Strip(h.m.View().Content)
+	if !strings.Contains(typed, "half") {
+		t.Fatalf("nothing typed:\n%s", typed)
+	}
+	h.m.fromServer(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if now := h.m.View(); h.m.look.id != "nord" || ansi.Strip(now.Content) != typed || now.BackgroundColor != h.m.theme.Background {
+		t.Errorf("shows %s:\n%s", h.m.look.id, ansi.Strip(now.Content))
 	}
 }
 

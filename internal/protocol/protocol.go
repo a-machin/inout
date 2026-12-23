@@ -133,8 +133,13 @@ const (
 	TypeClosedTabs = "closed-tabs"
 	// TypeSettingsChanged says settings.json changed. From a window, the
 	// server reads it again; the server then sends it on to every other
-	// window, so each reads it again too.
+	// window, so each reads it again too. The server also sends it when a
+	// theme's file changed, and when Light did.
 	TypeSettingsChanged = "settings-changed"
+	// TypeThemeSide has every window show the light side of a light and dark
+	// pair of themes, or with no Light the dark one, until the computer next
+	// changes between them.
+	TypeThemeSide = "theme-side"
 	// TypeProject switches the window to project Project ("" the top
 	// level): it moves to the project's first tab in tree order, unless
 	// it is on one of the project's tabs already.
@@ -242,6 +247,9 @@ const (
 	// TypeProjectSettings is every project's own settings (ProjectSettings),
 	// sent after welcome and again whenever one really changed.
 	TypeProjectSettings = "project-settings"
+	// TypeTheme is InOut's colours (Data, a Theme), for a program that made the
+	// theme-watch call: once at first, and again whenever one changes.
+	TypeTheme = "theme"
 	// TypeNotified is one new entry of the notification history, in
 	// Notifications, sent to every window as it is recorded.
 	TypeNotified = "notified"
@@ -316,6 +324,14 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// Theme is InOut's colours as a program is told them: #rrggbb by the names a
+// plugin knows them by (accent, needs_you), and whether they're dark words on
+// a light background.
+type Theme struct {
+	Light   bool              `json:"light"`
+	Colours map[string]string `json:"colours"`
+}
+
 // SideInfo names a tab's side view. Rev goes up each time the view is set.
 type SideInfo struct {
 	Title string `json:"title"`
@@ -360,6 +376,9 @@ type Message struct {
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
+	// welcome, settings-changed, theme-side: a pair of themes shows its light
+	// side.
+	Light bool `json:"light,omitempty"`
 
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`

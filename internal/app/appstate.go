@@ -32,6 +32,10 @@ type appState struct {
 	ArchivedOpen bool     `json:"archivedOpen,omitempty"`
 	// Recent is the sessions last visited, by tab id, newest first.
 	Recent []string `json:"recent,omitempty"`
+	// LastDark and LastLight are the last dark theme and the last light one
+	// that showed, by id, which "Toggle light and dark" goes between.
+	LastDark  string `json:"lastDark,omitempty"`
+	LastLight string `json:"lastLight,omitempty"`
 }
 
 // loadAppState reads the state at path. A missing file is the defaults; a
@@ -97,7 +101,7 @@ func (m *Model) rememberState() {
 	reads.prune(m.now(), m.everyTab())
 	st := appState{NotesSeen: reads.Seen, NotesVisited: reads.Visited, NotesShown: reads.Shown,
 		EverythingSeen: m.everythingSeen, Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen,
-		Recent: mergeRecent(m.recent, disk.Recent)}
+		Recent: mergeRecent(m.recent, disk.Recent), LastDark: disk.LastDark, LastLight: disk.LastLight}
 	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
 	}
