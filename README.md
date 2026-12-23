@@ -707,9 +707,11 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project, with what each is about |
-| `project_create` | harness | Makes a project, with what it's about, and starts its first session |
+| `project_create` | harness, main agents | Makes a project, with what it's about, and starts its first session |
+| `project_close`, `project_restore` | harness, main agents | Archives a project, closing its tabs, or brings an archived one back |
 | `move_tab` | harness, main agent | Moves a tab, and those under it, to a project or the top level |
-| `roles_list`, `role_write` | harness | Lists roles, writes a new one |
+| `roles_list` | harness, main agents | Lists roles |
+| `role_write` | harness | Writes a new role |
 | `harness_history` | harness | Searches its earlier conversations |
 | `open_side_view`, `close_side_view` | anyone in a tab in the bar | Opens a read-only view beside the session from some text or a file (up to 256 KB), or replaces the one there; closes it |
 
@@ -719,7 +721,8 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 
 - **Your answers stay yours.** No session types into a tab with a permission prompt or a question up. In a tab it didn't open, a main agent doesn't type while you have something half typed either, or while the shell is running a program, which may be asking something. The tool says which it was. The forum, board, notes and plugins' panels are never typed into.
 - **Closing** works on any tab but the agent's own, working ones included. One with something half typed, or a question up, is only closed when the agent passes a short quote of what you said to allow it. A closed tab is in the tab history, where `ctrl+shift+t` reopens it: a Claude in its conversation, anything else as a fresh shell in its folder. A float, and the forum, board and notes, aren't in the history (the last three open again from their own keys with everything in them).
-- **There's a log.** `main-agent-acts.jsonl` in the state folder has a line for each thing a main agent did to a tab it didn't open: when, who, what and which tab, never what was typed. The Session block shows the last one after the session's state or context ("InOut typed 14:02") when there's room.
+- **Projects** too: any of them can make, archive or restore one when you ask, so you needn't go to the main harness for it. Archiving refuses while a session there is working or waiting on you, and with something half typed in another tab there until you've said it's fine. When an agent only closes a project's main agent, the project stays open, and InOut asks before starting that agent again.
+- **There's a log.** `main-agent-acts.jsonl` in the state folder has a line for each thing a main agent did to a tab it didn't open, or to a project: when, who, what and which one, never what was typed. The Session block shows the last one after the session's state or context ("InOut typed 14:02") when there's room.
 
 The harness, planners, repos' main agents and standing projects' main agents direct work and never do it. They read anything, brief sessions, check what comes back and keep their own notes, plans and board. Edits, commits, merges, builds and tests go to a session under them, and several small jobs can share one. They close the sessions they started once those have finished: merged or handed on, with nothing running, half typed, uncommitted or waiting on you. InOut tells them this each time they start or compact, so it holds even if your own role files are older. It goes by the main agent's role (`harness`, `planner`, `repo` or `standing`), so one you gave another role isn't told. A one-session project's session does its own work, so it isn't told to direct.
 
