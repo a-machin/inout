@@ -318,15 +318,19 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 }
 
 // paneTitleLeast is how much of a stopped pane's title stays, its symbol
-// included, however long the reason after it is.
+// included, however long the reason after it is. A longer key stays whole.
 const paneTitleLeast = 9
 
 // paneFrame is the border of a pane without the keys, with its session's title
 // on it and how far back it's scrolled, all dimmed. When the session needs A
 // its symbol and title are purple, and when it stopped on an error they're red
-// and say why.
+// and say why. Without room for that the title loses its repo, then its
+// project, and only then the end of the session's name.
 func (m *Model) paneFrame(p layout.Pane) string {
-	title, why, colour := "", "", m.theme.Muted
+	w := p.W - 2
+	back := m.paneBack(p.Tab)
+	room := w - 2 - ansi.StringWidth(back)
+	title, why, least, colour := "", "", paneTitleLeast, m.theme.Muted
 	if t, ok := m.tabInfo(p.Tab); ok {
 		title = m.titleOf(t)
 		symbol, _ := stateRight(t, m.now())
@@ -336,14 +340,19 @@ func (m *Model) paneFrame(p layout.Pane) string {
 		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
 			title, colour = symbol+" "+title, c
 		} else if t.State == "error" {
-			title, why, colour = symbol+" "+title, " · "+stoppedText(t), c
+			why, colour = " · "+stoppedText(t), c
+			parts := m.titleParts(t)
+			for len(parts) > 1 && ansi.StringWidth(symbol+" "+strings.Join(parts, crumbSep)+why) > room {
+				parts = parts[1:]
+			}
+			title = symbol + " " + strings.Join(parts, crumbSep)
+			if key := cleanLine(t.Key); key != "" && strings.HasPrefix(parts[len(parts)-1], key+" ") {
+				least = max(least, ansi.StringWidth(symbol+" "+key+"…"))
+			}
 		}
 	}
-	w := p.W - 2
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
-	back := m.paneBack(p.Tab)
-	room := w - 2 - ansi.StringWidth(back)
-	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), paneTitleLeast), 0), "…") // the title is cut before it
+	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), least), 0), "…") // the title is cut before it
 	text := " " + ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why + " "
 	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
 		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) +

@@ -139,20 +139,62 @@ func TestAPaneThatStoppedSaysWhyInItsTitle(t *testing.T) {
 		t.State, t.Stopped, t.Name = "error", "usage limit", strings.Repeat("a long title ", 8)
 	})
 	top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: 50, H: 10}}), "\n")
-	if row := ansi.Strip(top); ansi.StringWidth(row) != 50 || !strings.Contains(row, "✗ Top level › a") || !strings.Contains(row, "… · stopped: usage limit ") {
+	if row := ansi.Strip(top); ansi.StringWidth(row) != 50 || !strings.Contains(row, "✗ a long title a") || !strings.Contains(row, "… · stopped: usage limit ") {
 		t.Errorf("with a long title the top edge is %d wide: %q", ansi.StringWidth(row), row)
 	}
 }
 
-// The time a limit ends is at the end of the reason, so the title gives way.
+// The time a limit ends is at the end of the reason, so the title gives way,
+// where the tab is first.
 func TestAStoppedPaneKeepsItsReasonWhole(t *testing.T) {
 	for width, reason := range map[int]string{66: "usage limit until Dec 8 at 7pm", 50: "usage limit until 9pm", 42: "usage limit"} {
 		h := splitAt(t)
 		change(h, threeTabs, "b", func(t *protocol.TabInfo) { t.State, t.Stopped = "error", reason })
 		top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: width, H: 10}}), "\n")
-		if row := ansi.Strip(top); ansi.StringWidth(row) != width || !strings.Contains(row, "✗ Top le") || !strings.Contains(row, " · stopped: "+reason+" ") {
+		if row := ansi.Strip(top); ansi.StringWidth(row) != width || !strings.Contains(row, "claude · stopped") || !strings.Contains(row, " · stopped: "+reason+" ") {
 			t.Errorf("%d wide: %q", width, row)
 		}
+	}
+}
+
+// Side by side, two that stopped could be told apart only by the list.
+func TestTwoStoppedPanesSayWhichTheyAre(t *testing.T) {
+	h := splitAt(t)
+	stop := func(id, key, name, why string) {
+		h.m.allTabs = change(h, h.m.allTabs, id, func(t *protocol.TabInfo) {
+			t.ProjectID, t.Repo, t.Role = "p", "inout", "builder"
+			t.Key, t.Name, t.State, t.Stopped = key, key+" "+name, "error", why
+		})
+		h.m.projects = []protocol.ProjectInfo{{ID: "p", Name: "Decisions revamp"}}
+	}
+	const limit = "usage limit until 10:30pm"
+	stop("a", "1A1", "Sending you can see from here", limit)
+	stop("b", "1C1", "Popover float", limit)
+	row := func(id string, width int) string {
+		top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: id, Rect: layout.Rect{W: width, H: 10}}), "\n")
+		if w := ansi.StringWidth(top); w != width {
+			t.Errorf("%s at %d is drawn %d wide", id, width, w)
+		}
+		return ansi.Strip(top)
+	}
+	for _, c := range []struct {
+		id    string
+		width int
+		want  string
+	}{
+		{"a", rightPane.W, " ✗ 1A1 Sending you can se… · stopped: " + limit + " "},
+		{"b", rightPane.W, " ✗ 1C1 Popover float · stopped: " + limit + " "},
+		{"b", 100, " ✗ inout › Decisions revamp › 1C1 Popover float · stopped: " + limit + " "}, // it fits
+		{"b", 85, " ✗ Decisions revamp › 1C1 Popover float · stopped: " + limit + " "},
+		{"b", 42, " ✗ 1C1 Po… · stopped: "},
+	} {
+		if got := row(c.id, c.width); !strings.Contains(got, c.want) {
+			t.Errorf("%s at %d: %q, want %q", c.id, c.width, got, c.want)
+		}
+	}
+	stop("b", "10B12-long", "Popover float", limit)
+	if got := row("b", 42); !strings.Contains(got, " ✗ 10B12-long… · stopped: ") {
+		t.Errorf("a long key: %q", got)
 	}
 }
 
