@@ -243,7 +243,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a tabArgs) (string, any) { return "goto", a })
 	add(m, s, "update_tab", "Changes a tab's name, group or place in the bar: this tab or one this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), when the user asks and never to tidy their tabs unasked.",
 		func(a updateArgs) (string, any) { return "update-tab", a })
-	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when a tab this session didn't open has something half typed or a question up, and never this tab itself.",
+	add(m, s, "close_tab", "Closes a tab this session opened, or for the harness and a project's main agent any tab in any project (list_tabs with all true gives them), a working one included, when the user asks for it or once a session you started has finished (read it first), with confirmed needed when the user has something half typed in it, or when a tab this session didn't open has a question up, and never this tab itself.",
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
