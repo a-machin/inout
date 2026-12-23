@@ -2,6 +2,7 @@ package setupfile
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -378,6 +380,9 @@ func show(p settings.Part, v any) string {
 		if v == "" && p.Setting.Name == "agent" {
 			return agent.Default
 		}
+		if p.Setting.Name == "keys" && p.Entry != nil {
+			return clean(keyWords(v))
+		}
 		if v == "" {
 			return "none"
 		}
@@ -415,6 +420,30 @@ func show(p settings.Part, v any) string {
 		return "?"
 	}
 	return clean(string(raw))
+}
+
+// keyWords is an entry of the keys setting, with a key it takes away said
+// rather than written "none".
+func keyWords(text string) string {
+	o, err := keyname.ParseOwn(text)
+	switch {
+	case err != nil:
+		return text
+	case o.HasDirect && o.HasAfter && o.Direct == "" && o.After == "":
+		return "no key"
+	case !o.HasAfter && o.Direct == "":
+		return "no direct key"
+	}
+	var out []string
+	if o.HasDirect {
+		out = append(out, cmp.Or(o.Direct, "no direct key"))
+	}
+	if o.HasAfter && o.After == "" {
+		out = append(out, "no key after the prefix")
+	} else if o.HasAfter {
+		out = append(out, "prefix "+o.After)
+	}
+	return strings.Join(out, ", ")
 }
 
 // clean is text from a file on one line, with nothing a terminal would act on

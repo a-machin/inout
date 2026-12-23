@@ -1,0 +1,494 @@
+package keys
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/AaronMachin/inout/internal/keyname"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+// This file says what changing a key would do before it's changed, for the
+// keys editor. It makes the change on a copy of the settings and asks the
+// keymap the window would make from it, so it can't disagree with a hand edit
+// of the file.
+
+// Kind is which of an action's two keys is meant.
+type Kind int
+
+const (
+	DirectKey Kind = iota // works by itself, at any time
+	AfterKey              // pressed after the prefix
+)
+
+// Why a key can't be had.
+const (
+	WhyPrefix     = "it's the prefix"
+	WhyLetsGo     = "it lets go of the prefix"
+	WhyPalette    = "the palette always keeps it"
+	WhyTyping     = "it's ordinary typing, which would no longer reach your sessions"
+	WhyStops      = "it's what stops a running program, which would no longer reach your sessions"
+	WhyNoModifier = "the prefix needs ctrl or alt in it"
+	WhyYours      = "you gave it to something else"
+	WhyUnknown    = "it isn't a key InOut knows"
+)
+
+// neverDirect is why nothing should have k as its direct key, "" when it's
+// fine. A function key types nothing, so it needs no ctrl, alt or cmd.
+func neverDirect(k string) string {
+	if k == "" {
+		return ""
+	}
+	if k == "ctrl+c" {
+		return WhyStops
+	}
+	parts := strings.Split(k, "+")
+	for _, mod := range parts[:len(parts)-1] {
+		if mod != "shift" && mod != "" {
+			return ""
+		}
+	}
+	if last := parts[len(parts)-1]; len(last) > 1 && last[0] == 'f' {
+		return ""
+	}
+	return WhyTyping
+}
+
+// neverAfter is why a can't have k after the prefix, whoever has it now.
+func (km Keymap) neverAfter(a Action, k string) string {
+	switch {
+	case k == km.prefix:
+		return WhyPrefix
+	case k == "esc":
+		return WhyLetsGo
+	case k == paletteKey && a != Palette:
+		return WhyPalette
+	}
+	return ""
+}
+
+// Setup is what the keymap is made from.
+type Setup struct {
+	Settings settings.Settings
+	Plugins  []PluginKey // nil until the plugins are known
+	Commands []PluginCommand
+}
+
+// Keymap is the keymap the window makes from u.
+func (u Setup) Keymap() Keymap {
+	km := Resolve(u.Settings)
+	km.quiet = true
+	return km.WithPlugins(u.Plugins, u.Commands...)
+}
+
+// Edit is one entry of the keys setting to write, or to take out when Gone.
+type Edit struct {
+	Name, Text string
+	Gone       bool
+}
+
+// Loss is a key an action has now and wouldn't have. Keys are as the keys
+// setting writes them: "ctrl+t", "prefix t".
+type Loss struct {
+	Action Action
+	Key    string
+	Left   []string // the keys it would still have
+}
+
+// Way is one way to make a change: what to write, and what it does.
+type Way struct {
+	Edits  []Edit
+	Keymap Keymap   // as it would be
+	Loses  []Loss   // what other actions lose
+	Drops  []string // the action's own keys that go as well as the one replaced
+}
+
+// Trial is what giving an action a key would do.
+type Trial struct {
+	Action Action
+	Kind   Kind
+	Key    string // "" for none
+	Same   bool   // it's how things are already
+	Why    string // why it can't be, "" when it can
+	Holder Action // what has the key now, "" when it's free
+	Use    *Way   // take it, from Holder if it has one
+	Swap   *Way   // Holder gets the key this gives up; nil when that's no use
+	// Leave, for Default, puts back what can be and leaves Holder its key.
+	Leave *Way
+}
+
+// Try is what giving a the key k would do. An empty k leaves it without a key
+// of that kind.
+func (u Setup) Try(a Action, kind Kind, k string) Trial {
+	km := u.Keymap()
+	t := Trial{Action: a, Kind: kind, Key: CanonKey(k)}
+	if k != "" {
+		own, err := keyname.ParseOwn(entryOf(kind, t.Key).String())
+		if err != nil {
+			t.Why = WhyUnknown
+			return t
+		}
+		if t.Key = own.Direct; kind == AfterKey {
+			t.Key = own.After
+		}
+		if t.Why = km.never(a, kind, t.Key); t.Why != "" {
+			return t
+		}
+	}
+	had := km.keysOf(a, kind)
+	if t.Same = t.Key == "" && len(had) == 0 || t.Key != "" && km.has(a, kind, t.Key); t.Same {
+		return t
+	}
+	then := u.with(a, kind, t.Key)
+	if t.Key != "" {
+		if t.Holder = km.holder(kind, t.Key); t.Holder != "" {
+			then = then.without(km, t.Holder, kind, t.Key).free(a, kind, t.Key)
+		}
+	}
+	then = then.settle(km, a)
+	if got := then.Keymap(); t.Key != "" && !got.has(a, kind, t.Key) {
+		// Only a plugin's command gets here: InOut's own actions take any key.
+		if t.Why = got.noAfter(t.Key); kind == DirectKey || t.Why == "" {
+			t.Why = "something else has it"
+		}
+		return t
+	}
+	t.Use = u.way(km, then, a, kind)
+	if t.Holder == "" || len(had) == 0 || len(others(km.keysOf(t.Holder, kind), t.Key)) > 0 || km.never(t.Holder, kind, had[0]) != "" {
+		return t
+	}
+	swapped := u.with(a, kind, t.Key).with(t.Holder, kind, had[0]).free(a, kind, t.Key).settle(km, a, t.Holder)
+	if got := swapped.Keymap(); got.has(a, kind, t.Key) && got.has(t.Holder, kind, had[0]) {
+		t.Swap = u.way(km, swapped, a, kind)
+	}
+	return t
+}
+
+// Default is what putting a back to the keys it comes with would do. Holder is
+// what you gave one of them to since: Use takes it back.
+func (u Setup) Default(a Action) Trial {
+	km, t := u.Keymap(), Trial{Action: a}
+	plain := u
+	plain.Settings.Keys = nil
+	usual := plain.Keymap()
+	then := u.set(a, keyname.Own{})
+	if t.Same = maps.Equal(then.Settings.Keys, u.Settings.Keys); t.Same {
+		return t
+	}
+	got, back := then.Keymap(), then
+	for _, kind := range []Kind{DirectKey, AfterKey} {
+		for _, k := range usual.keysOf(a, kind) {
+			if holder := got.holder(kind, k); holder != "" && holder != a {
+				t.Holder = cmp.Or(t.Holder, holder)
+				back = back.without(got, holder, kind, k)
+			}
+		}
+	}
+	t.Use = u.way(km, back.settle(km, a), a, -1)
+	if t.Holder != "" {
+		t.Leave = u.way(km, then.settle(km, a), a, -1)
+	}
+	return t
+}
+
+// PrefixTrial is what changing the prefix would do.
+type PrefixTrial struct {
+	Key    string
+	Same   bool
+	Why    string // why it can't be, "" when it can
+	Holder Action // with WhyYours, what you gave it to
+	Loses  []Loss // the actions that have it as a direct key
+	Keymap Keymap
+}
+
+// TryPrefix is what making k the prefix would do. cmd alone won't do: many
+// terminals keep those keys, and with the prefix gone so is prefix : for the
+// palette, which is the way back from any other change.
+func (u Setup) TryPrefix(k string) PrefixTrial {
+	km := u.Keymap()
+	t := PrefixTrial{Key: CanonKey(k)}
+	if t.Same = t.Key == km.prefix; t.Same {
+		return t
+	}
+	switch {
+	case !ValidName(k):
+		t.Why = WhyUnknown
+	case neverDirect(t.Key) != "":
+		t.Why = neverDirect(t.Key)
+	case !strings.Contains(t.Key, "ctrl+") && !strings.Contains(t.Key, "alt+"):
+		t.Why = WhyNoModifier
+	}
+	if t.Why != "" {
+		return t
+	}
+	own := renamed(u.Settings.Keys)
+	for _, name := range slices.Sorted(maps.Keys(own)) {
+		if o := ownKey(own[name]); o.Direct == t.Key || o.After == t.Key {
+			t.Why, t.Holder = WhyYours, Action(name)
+			return t
+		}
+	}
+	then := u
+	then.Settings.Prefix = t.Key
+	t.Keymap = then.Keymap()
+	t.Loses = km.losses(t.Keymap, "", "")
+	return t
+}
+
+// never is why a can't have k, whoever has it now.
+func (km Keymap) never(a Action, kind Kind, k string) string {
+	if kind == AfterKey {
+		return km.neverAfter(a, k)
+	}
+	if k == km.prefix {
+		return WhyPrefix
+	}
+	return neverDirect(k)
+}
+
+// entryOf is an entry with only the one key.
+func entryOf(kind Kind, k string) keyname.Own {
+	if kind == AfterKey {
+		return keyname.Own{After: k, HasAfter: true}
+	}
+	return keyname.Own{Direct: k, HasDirect: true}
+}
+
+// entry is what the settings say of a, under an old name too.
+func (u Setup) entry(a Action) keyname.Own {
+	text, ok := renamed(u.Settings.Keys)[string(a)]
+	if !ok {
+		return keyname.Own{}
+	}
+	return ownKey(text)
+}
+
+// set is u with a's entry as o, or without one when o has nothing.
+func (u Setup) set(a Action, o keyname.Own) Setup {
+	own := map[string]string{}
+	for name, text := range u.Settings.Keys {
+		if name != string(a) && oldNames[name] != a {
+			own[name] = text
+		}
+	}
+	if o.HasDirect || o.HasAfter {
+		own[string(a)] = o.String()
+	}
+	u.Settings.Keys = own
+	return u
+}
+
+// with is u with k as a's key of that kind, the other kind as it was.
+func (u Setup) with(a Action, kind Kind, k string) Setup {
+	o := u.entry(a)
+	if kind == AfterKey {
+		o.After, o.HasAfter = k, true
+	} else {
+		o.Direct, o.HasDirect = k, true
+	}
+	return u.set(a, o)
+}
+
+// without is u with k taken from a, which keeps another it has of that kind.
+func (u Setup) without(km Keymap, a Action, kind Kind, k string) Setup {
+	return u.with(a, kind, cmp.Or(append(others(km.keysOf(a, kind), k), "")...))
+}
+
+// free is u with k off the action that has it by default, for a plugin's
+// command a, which can't take one from InOut: with zoom moved off ctrl+t,
+// that's a new tab's again.
+func (u Setup) free(a Action, kind Kind, k string) Setup {
+	now := u.Keymap()
+	if holder := now.holder(kind, k); holder != "" && holder != a {
+		return u.without(now, holder, kind, k)
+	}
+	return u
+}
+
+// settle is u with nothing in it that no longer holds: an entry of another
+// action for a key it has just lost, and what the entries of changed say that
+// is so without them. The file then has only what differs.
+func (u Setup) settle(was Keymap, changed ...Action) Setup {
+	for _, l := range was.losses(u.Keymap(), "", "") {
+		if slices.Contains(changed, l.Action) {
+			continue
+		}
+		kind, k := DirectKey, l.Key
+		if after, ok := strings.CutPrefix(k, "prefix "); ok {
+			kind, k = AfterKey, after
+		}
+		if o := u.entry(l.Action); kind == DirectKey && o.Direct == k || kind == AfterKey && o.After == k {
+			u = u.without(was, l.Action, kind, k)
+		}
+		changed = append(changed, l.Action)
+	}
+	now := u.Keymap().bindings()
+	for _, a := range changed {
+		for _, kind := range []Kind{DirectKey, AfterKey} {
+			o := u.entry(a)
+			if kind == DirectKey {
+				o.Direct, o.HasDirect = "", false
+			} else {
+				o.After, o.HasAfter = "", false
+			}
+			if less := u.set(a, o); maps.Equal(less.Keymap().bindings(), now) {
+				u = less
+			}
+		}
+	}
+	return u
+}
+
+// way is going from u, whose keymap is km, to then, which is a change to a's
+// key of that kind.
+func (u Setup) way(km Keymap, then Setup, a Action, kind Kind) *Way {
+	w := &Way{Keymap: then.Keymap()}
+	was, now := u.Settings.Keys, then.Settings.Keys
+	for _, name := range slices.Sorted(maps.Keys(was)) {
+		if _, ok := now[name]; !ok {
+			w.Edits = append(w.Edits, Edit{Name: name, Gone: true})
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(now)) {
+		if text, ok := was[name]; !ok || text != now[name] {
+			w.Edits = append(w.Edits, Edit{Name: name, Text: now[name]})
+		}
+	}
+	w.Loses = km.losses(w.Keymap, a, "")
+	for i, l := range km.losses(w.Keymap, "", a) {
+		if i > 0 && kind >= 0 { // the first is the one replaced
+			w.Drops = append(w.Drops, l.Key)
+		}
+	}
+	return w
+}
+
+// losses is the keys that actions have in km and not in then, leaving out
+// those of the action but, or with only given, just that action's.
+func (km Keymap) losses(then Keymap, but, only Action) []Loss {
+	var out []Loss
+	for _, a := range km.actions() {
+		if a == but || only != "" && a != only {
+			continue
+		}
+		for _, kind := range []Kind{DirectKey, AfterKey} {
+			for _, k := range km.keysOf(a, kind) {
+				if len(then.keysOf(a, kind)) > len(others(then.keysOf(a, kind), k)) {
+					continue
+				}
+				l := Loss{Action: a, Key: entryOf(kind, k).String(), Left: then.keysOf(a, DirectKey)}
+				for _, left := range then.keysOf(a, AfterKey) {
+					l.Left = append(l.Left, "prefix "+left)
+				}
+				out = append(out, l)
+			}
+		}
+	}
+	return out
+}
+
+// actions is every action there is, InOut's and then the plugins'.
+func (km Keymap) actions() []Action {
+	out := All()
+	for _, p := range km.plugins {
+		out = append(out, p.action)
+	}
+	return out
+}
+
+// keysOf is a's keys of that kind that work, each press once: help's direct
+// key has three names, as terminals differ.
+func (km Keymap) keysOf(a Action, kind Kind) []string {
+	all := km.DirectKeysOf(a)
+	if kind == AfterKey {
+		all = nil
+		if k, ok := km.ownAfter[a]; ok {
+			all = append(all, k)
+		}
+		for _, g := range groups {
+			for _, it := range afterPrefix[g] {
+				for i, does := range it.actions {
+					if does == a {
+						all = append(all, it.keys[i])
+					}
+				}
+			}
+		}
+		for _, p := range km.menu {
+			all = append(all, p.item.Keys...)
+		}
+		all = slices.DeleteFunc(all, func(k string) bool { return km.after[k] != a })
+	}
+	var out []string
+	for _, k := range all {
+		if len(others(out, k)) == len(out) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// others is ks without any that is the same press as k.
+func others(ks []string, k string) []string {
+	return slices.DeleteFunc(slices.Clone(ks), func(o string) bool { return press(o) == press(k) })
+}
+
+// has reports whether k does a.
+func (km Keymap) has(a Action, kind Kind, k string) bool {
+	if kind == AfterKey {
+		return km.after[k] == a
+	}
+	return km.direct[k] == a
+}
+
+// holder is the action that has k, under any name of the same press.
+func (km Keymap) holder(kind Kind, k string) Action {
+	if kind == AfterKey {
+		return km.after[k]
+	}
+	if a, ok := km.direct[k]; ok {
+		return a
+	}
+	for _, name := range km.DirectKeys() {
+		if press(name) == press(k) {
+			return km.direct[name]
+		}
+	}
+	return ""
+}
+
+// bindings is who has each press.
+func (km Keymap) bindings() map[[2]string]bool {
+	out := map[[2]string]bool{}
+	for k, a := range km.direct {
+		out[[2]string{press(k), string(a)}] = true
+	}
+	for k, a := range km.after {
+		out[[2]string{"prefix " + k, string(a)}] = true
+	}
+	return out
+}
+
+// shifted is the character shift makes of one on the keys InOut has by
+// default. Terminals name such a press by either, with or without the shift.
+var shifted = map[string]string{`\`: "|", "/": "?", ",": "<"}
+
+// press is one name for a direct key that terminals name differently.
+func press(k string) string {
+	i := strings.LastIndex(k, "shift+")
+	if i < 0 {
+		return k
+	}
+	mods, last := k[:i], k[i+len("shift+"):]
+	if s, ok := shifted[last]; ok {
+		return mods + s
+	}
+	for _, s := range shifted {
+		if s == last {
+			return mods + s
+		}
+	}
+	return k
+}

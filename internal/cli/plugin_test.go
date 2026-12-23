@@ -623,8 +623,8 @@ func TestKeyClashAfterThePrefix(t *testing.T) {
 func TestKeyClashAnsweredWithAPrefixKey(t *testing.T) {
 	pluginEnv(t)
 	dir := keyFiles("tally", "Tally", "prefix t").folder(t)
-	code, out, _ := runPlugin(t, "y\nprefix f\nprefix esc\nprefix U\n", "install", dir)
-	if code != 0 || strings.Count(out, "is already") != 2 {
+	code, out, _ := runPlugin(t, "y\nprefix f\nprefix esc\nprefix none\nnone\nprefix U\n", "install", dir)
+	if code != 0 || strings.Count(out, "is already") != 2 || strings.Count(out, "isn't a key name") != 2 {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	if a, _ := appKeymap(t).AfterPrefix("U"); a != "tally.show" {

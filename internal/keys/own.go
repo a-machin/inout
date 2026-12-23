@@ -33,6 +33,13 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 	plugins := map[string]string{} // the keys plugins' commands are given
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		given := ownKey(own[name])
+		if why := neverDirect(given.Direct); why != "" { // it works, and gets in the way
+			text := fmt.Sprintf("%s has %s, so you can't type %s in a session any more: add ctrl, alt or cmd to it, or put prefix before it", name, given.Direct, given.Direct)
+			if why == WhyStops {
+				text = name + " has ctrl+c, so ctrl+c no longer stops what runs in a session: give it another key"
+			}
+			out = append(out, OwnProblem{name, text})
+		}
 		if !slices.Contains(known, name) {
 			if !strings.Contains(name, ".") {
 				text := name + " isn't an action"
@@ -46,7 +53,7 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 				holder, held := km.direct[k]
 				switch {
 				case k == km.prefix:
-					refuse(name, k, "it's the prefix")
+					refuse(name, k, WhyPrefix)
 				case held && km.added[k] != holder: // an added one the settings may give to a command
 					refuse(name, k, string(holder)+" has it")
 				case plugins[k] != "":
@@ -55,7 +62,7 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 					plugins[k] = name
 				}
 			}
-			if key := "prefix " + given.After; given.HasAfter {
+			if key := "prefix " + given.After; given.After != "" {
 				switch why := km.noAfter(given.After); {
 				case why != "":
 					refuse(name, key, why)
@@ -68,7 +75,7 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 			continue
 		}
 		if key := given.Direct; key == km.prefix && key != "" {
-			refuse(name, key, "it's the prefix")
+			refuse(name, key, WhyPrefix)
 		} else if key != "" && km.direct[key] != Action(name) {
 			refuse(name, key, string(km.direct[key])+" has it")
 		}
@@ -84,7 +91,10 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 // gives it, or usual, its manifest's. It's "" when it can have neither.
 func CommandKey(s settings.Settings, id, usual string) string {
 	km := Resolve(s)
-	if given, ok := km.override(id); ok && given.HasAfter && km.noAfter(given.After) == "" {
+	if given, ok := km.override(id); ok && given.HasAfter && (given.After == "" || km.noAfter(given.After) == "") {
+		if given.After == "" {
+			return ""
+		}
 		return km.prefix + " " + given.After
 	}
 	if km.noAfter(usual) == "" {
