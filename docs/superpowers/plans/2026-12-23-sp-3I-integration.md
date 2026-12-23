@@ -9,4 +9,4 @@ Spec: `docs/superpowers/specs/2026-12-23-sp-3I-integration-design.md`.
 - [x] 5. (1E) Merge the `split-panes` commit that has quicker drawing. Run the tests for panes, the strip, arranging and the README.
 - [x] 6. Try all ten cases on that build.
 - [x] 7. A fresh agent reads the diff. Fix what it finds.
-- [ ] 8. `status` to `main`, with the steps only a person can check.
+- [x] 8. `status` to `main`, with the steps only a person can check.

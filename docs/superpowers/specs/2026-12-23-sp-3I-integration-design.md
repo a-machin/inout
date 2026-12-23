@@ -49,7 +49,7 @@ Picked the second.
 | 1. Type to the main agent while its builder prints | Every key went to the main agent, none to the builder |
 | 2. Split by key and by drag | Side by side, stacked, three and four panes. The lit area was where the tab landed |
 | 3. Arranging with a key held | 49 presses resized two heavy stand-ins, which settled within the second. Panes stopped at 42 by 8. No key reached a program |
-| 4. A forum post to a builder in view | In at once with the keys elsewhere. Held with the keys in it, and in once they left. Held with half a line typed, and delivered with the next prompt |
+| 4. A forum post to a builder in view | In at once with the keys elsewhere. Held with the keys in it, and in once they left. Held with half a line typed. That it then arrives with the next prompt was seen on 3025b39f only |
 | 5. Reading back while the other prints | The lines stayed put while typing in the other pane, moving the keys, moving an edge of other panes and dropping a tab in. Resizing the pane itself returned it to live |
 | 6. The decisions box | Closed and open under three stacked panes, which kept their 8 rows |
 | 7. Windows and restarts | The split came back in a new window, after a restart and after the server was killed. Old windows from a35a7c70 and 205fb7d5 went on working on the new server, and the split was kept |
