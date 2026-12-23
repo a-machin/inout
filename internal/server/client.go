@@ -385,8 +385,8 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		if m.Kind == "claude" && m.Agent == "" {
-			if err := c.srv.tabs.claudeKey(); err != nil {
-				c.fail(m.ID, err.Error())
+			if err := c.srv.tabs.plainClaude(); err != nil {
+				c.fail(m.ID, err.Error()+". The prefix then C has others.")
 				return true
 			}
 		}

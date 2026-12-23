@@ -27,7 +27,8 @@ Once InOut opened, it still led someone with only Codex to Claude first.
 - A tab starts a program from the PATH InOut's server has, and nowhere else. Setup looks for Claude in more folders (`~/.local/bin`, Homebrew's and so on). So the list of agents looks at PATH only: a Claude that isn't there is "not installed" and goes below those that can start.
 - When setup's search does find that Claude, the list says which folder it's in and that it isn't on PATH, as "not installed" would be wrong.
 - The prefix then `c` says the same, and that the prefix then `C` has others. No tab is tried.
-- `start_session`, and a new tab that names its agent, now says so before it makes anything. `inout tab new --claude` still says that claude exited.
+- `start_session`, `new_tab` and `inout tab new` say so before they make anything.
+- When it finds Codex, setup points to the hook in docs/agents.md that lets a conversation carry on after a restart.
 - Only the first word of a command is looked for, so `["env", "claude"]` counts as there.
 - The empty window names both keys, and `scripts/setup` ends with "Set up InOut".
 - The harness and the weekly look for improvements still try Claude. That's later work.
