@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -342,10 +343,8 @@ func (ts *Tabs) newRecord(kind, cwd, name, prompt string, argv []string) (store.
 	case "shell":
 		rec.Argv = ts.shellArgv()
 	case "claude":
-		rec.ClaudeSession = newUUID()
-		rec.Argv = []string{"claude", "--session-id", rec.ClaudeSession}
-		if prompt != "" {
-			rec.Argv = append(rec.Argv, "--", prompt)
+		if err := startOnClaude(&rec, ts.claudeChoice(roles.Role{}), roles.Role{}, nil, prompt); err != nil {
+			return rec, err
 		}
 	case "command":
 		if len(argv) == 0 {
@@ -384,6 +383,9 @@ type Opening struct {
 	ClaudeArgs []string
 	// First puts the tab first among its project's tabs (OpenFor only).
 	First bool
+	// Choice, when set, is the agent and model to start, whatever Kind says:
+	// chooseAgent's (Open only). A Claude tab without it runs claudeChoice's.
+	Choice *agent.Choice
 }
 
 // Open starts the tab o asks for from tab opener (a float stands for its
@@ -414,22 +416,15 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	if cwd == "" && from != nil {
 		cwd = from.Record.Cwd
 	}
-	rec, err := ts.newRecord(o.Kind, cwd, o.Name, o.Prompt, o.Argv)
+	rec, first, err := ts.openingRecord(o, cwd)
 	if err != nil {
 		return nil, err
-	}
-	if o.Role.Name != "" && rec.Kind == "claude" {
-		rec.Role = o.Role.Name
-		rec.Argv = append(o.Role.Argv(""), "--session-id", rec.ClaudeSession)
-		if o.Prompt != "" {
-			rec.Argv = append(rec.Argv, "--", o.Prompt)
-		}
 	}
 	rec.Key, rec.Title = o.Key, o.Title
 	rec.Group = o.Group
 	if place == nil {
 		rec.ProjectID = o.Project
-		return ts.add(rec, "", false)
+		return ts.addFirst(rec, first, "", false)
 	}
 	rec.ProjectID = place.Record.ProjectID
 	if o.Project != "" {
@@ -448,7 +443,28 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 			rec.OpenedBy.Session = c.ID
 		}
 	}
-	return ts.add(rec, place.Record.ID, true)
+	return ts.addFirst(rec, first, place.Record.ID, true)
+}
+
+// openingRecord is the record of the tab o asks for, in cwd, and the command
+// to start it with this once when that isn't the record's own (see startOnAgent).
+func (ts *Tabs) openingRecord(o Opening, cwd string) (rec store.TabRecord, first []string, err error) {
+	if o.Choice == nil && o.Kind != "claude" {
+		rec, err = ts.newRecord(o.Kind, cwd, o.Name, o.Prompt, o.Argv)
+		return rec, nil, err
+	}
+	rec = store.TabRecord{ID: newID(), Cwd: usableDir(cwd), Name: o.Name, Renamed: o.Name != ""}
+	c := o.Choice
+	if c == nil {
+		pinned := ts.claudeChoice(o.Role)
+		c = &pinned
+	}
+	if isClaude(c.Agent) {
+		err = startOnClaude(&rec, *c, o.Role, nil, o.Prompt)
+		return rec, nil, err
+	}
+	first, err = startOnAgent(&rec, *c, o.Role, o.Prompt)
+	return rec, first, err
 }
 
 // OpenFor starts the tab o asks for from plugin (tab/open): right after tab
@@ -462,16 +478,23 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	if o.Kind == "claude" {
-		if o.Resume != "" {
-			rec.ClaudeSession = o.Resume
-			rec.Role = ts.sessionRole(o.Resume)
-			rec.Argv = resumeArgv(rec.Role, o.Resume)
-		}
+	switch {
+	case o.Kind == "claude" && o.Resume != "":
+		// It carries on with what it had: no default model is given to it.
+		rec.ClaudeSession, rec.Agent = o.Resume, nil
+		rec.Role = ts.sessionRole(o.Resume)
 		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
-		rec.Argv = append(rec.Argv, rec.ClaudeArgs...)
+		rec.Argv = append(resumeArgv(rec.Role, o.Resume), rec.ClaudeArgs...)
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
+		}
+	case o.Kind == "claude":
+		c := ts.claudeChoice(roles.Role{})
+		if slices.Contains(o.ClaudeArgs, "--model") { // the plugin's, in its arguments
+			c.Model, c.ModelFrom = "", ""
+		}
+		if err := startOnClaude(&rec, c, roles.Role{}, o.ClaudeArgs, o.Prompt); err != nil {
+			return nil, err
 		}
 	}
 	rec.Group = o.Group
@@ -626,18 +649,29 @@ func (ts *Tabs) lockFloat(owner string) (unlock func()) {
 // included) has it. A restart in that time keeps the tab for the next server;
 // a CloseAll ends its program.
 func (ts *Tabs) add(rec store.TabRecord, after string, family bool) (*Tab, error) {
+	return ts.addFirst(rec, nil, after, family)
+}
+
+// addFirst is add for a tab whose program is started with the command first
+// this once, when it isn't nil: rec keeps its own for any later start.
+func (ts *Tabs) addFirst(rec store.TabRecord, first []string, after string, family bool) (*Tab, error) {
 	ts.mu.Lock()
 	if a := ts.tabs[after]; a != nil && rec.ProjectID == "" && rec.InBar() && a.tab.Record.InBar() {
 		rec.ProjectID = a.tab.Record.ProjectID
 	}
 	ts.mu.Unlock()
-	return ts.addIn(rec, after, family)
+	return ts.addInFirst(rec, first, after, family)
 }
 
 // addIn is add for a tab whose project is settled: one at the top level stays
 // there, whatever project tab after is in.
 func (ts *Tabs) addIn(rec store.TabRecord, after string, family bool) (*Tab, error) {
-	if !rec.Renamed {
+	return ts.addInFirst(rec, nil, after, family)
+}
+
+// addInFirst is addIn, with first as addFirst has it.
+func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, family bool) (*Tab, error) {
+	if !rec.Renamed && rec.Kind != agentKind { // which is named after its agent
 		rec.Name = filepath.Base(rec.Argv[0])
 	}
 	ts.mu.Lock()
@@ -653,7 +687,11 @@ func (ts *Tabs) addIn(rec store.TabRecord, after string, family bool) (*Tab, err
 	ts.giveEmojiLocked(&rec)
 	ts.pending[rec.ID] = rec
 	ts.mu.Unlock()
-	tm, err := ts.launch(rec, "")
+	starting := rec
+	if first != nil {
+		starting.Argv = first
+	}
+	tm, err := ts.launch(starting, "")
 	if f := addLaunched.Load(); err == nil && f != nil {
 		(*f)(rec.ID)
 	}
@@ -1903,6 +1941,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		if launched {
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
+			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
 			r.Draft = false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false
