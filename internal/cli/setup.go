@@ -71,6 +71,8 @@ type setupEnv struct {
 	osRelease string // the text of /etc/os-release
 	exists    func(string) bool
 	lookPath  func(string) (string, error)
+	// fresh is whether InOut has no settings.json here yet.
+	fresh bool
 }
 
 func (e setupEnv) has(path string) bool {
@@ -187,6 +189,9 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 	} else {
 		say("Setup made %d changes.", changes)
 	}
+	if e.fresh {
+		say("To bring your settings, themes and roles from another computer, save them there with inout config save, then run inout config load here.")
+	}
 	return exit
 }
 
@@ -302,6 +307,7 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 	}
 	osRelease, _ := os.ReadFile("/etc/os-release")
 	s, _ := settings.Load(paths.Settings()) // the defaults when it can't be read
+	_, noSettings := os.Stat(paths.Settings())
 	return setupEnv{
 		getenv:    getenv,
 		home:      home,
@@ -312,6 +318,7 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 		ask:       askOnTerminal(stdout),
 		osRelease: string(osRelease),
 		lookPath:  exec.LookPath,
+		fresh:     os.IsNotExist(noSettings),
 		fcList: func() (string, error) {
 			out, err := exec.Command("fc-list", ":", "family").Output()
 			return string(out), err

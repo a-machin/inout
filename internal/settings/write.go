@@ -219,15 +219,10 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 	if entries, err = edit(entries); err != nil {
 		return fmt.Errorf("settings %s: %w", path, err)
 	}
-	flat, err := encodeObject(entries)
+	text, err := fileText(entries)
 	if err != nil {
 		return err
 	}
-	var out bytes.Buffer
-	if err := json.Indent(&out, flat, "", "  "); err != nil {
-		return err
-	}
-	out.WriteByte('\n')
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -237,7 +232,7 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 		return err
 	}
 	tmp := f.Name()
-	_, err = f.Write(out.Bytes())
+	_, err = f.Write(text)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -251,4 +246,18 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 		os.Remove(tmp)
 	}
 	return err
+}
+
+// fileText is entries as settings.json has them, two spaces in for each level.
+func fileText(entries []entry) ([]byte, error) {
+	flat, err := encodeObject(entries)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	if err := json.Indent(&out, flat, "", "  "); err != nil {
+		return nil, err
+	}
+	out.WriteByte('\n')
+	return out.Bytes(), nil
 }

@@ -1,0 +1,416 @@
+package cli
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/term"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/setupfile"
+	"github.com/AaronMachin/inout/internal/version"
+)
+
+// This file is `inout config`: a setup saved as one file, loaded on another
+// computer, and undone there.
+
+var (
+	configFlags = []flagDoc{{"--wait", "", "Wait for enter before ending, for a tab that closes when its program does"}}
+
+	configSaveUsage = usage{
+		what:     "Saves your settings, your own themes and the roles you wrote or changed as one file, to load on another computer with inout config load. It says what it left out, such as anything that looks like a password. With no file it is ~/" + setupName + ". Projects, sessions, notes and which plugins you have aren't in it.",
+		forms:    []string{"inout config save [<file>] " + synopsis(configFlags)},
+		flags:    configFlags,
+		examples: []string{"inout config save", "inout config save ~/Desktop/mac.json"},
+	}
+	configLoadUsage = usage{
+		what:     "Shows what a saved setup would change on this computer, what it could then run and what doesn't fit here, and asks before changing anything. What only this computer has stays. With no file it asks for one. Without a terminal to ask on, it only shows.",
+		forms:    []string{"inout config load [<file>] " + synopsis(configFlags)},
+		flags:    configFlags,
+		examples: []string{"inout config load ~/Downloads/" + setupName},
+	}
+	configUndoUsage = usage{
+		what:     "Puts back the settings, themes and roles that were here before the last setup was loaded. Run it again to have the loaded setup back.",
+		forms:    []string{"inout config undo " + synopsis(configFlags)},
+		flags:    configFlags,
+		examples: []string{"inout config undo"},
+	}
+	configUsage = usage{
+		what:     "Moves your InOut settings, themes and roles to another computer as one file. (inout setup is something else: it checks that InOut works on this one.)",
+		forms:    []string{"inout config save [<file>]", "inout config load [<file>]", "inout config undo"},
+		examples: []string{"inout config save", "inout config load ~/Downloads/" + setupName},
+	}
+)
+
+// setupName is the file a setup is saved as when none is named.
+const setupName = "inout-setup.json"
+
+// configCmd is one run of inout config.
+type configCmd struct {
+	computer setupfile.Computer
+	out, err io.Writer
+	width    int
+	// ask puts a question to the user and gives the line they answered. Nil
+	// when there's nobody to ask.
+	ask func(question string) string
+}
+
+// Config is `inout config save|load|undo`.
+func Config(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	home, _ := os.UserHomeDir()
+	c := configCmd{out: stdout, err: stderr, width: 80, computer: setupfile.Computer{
+		ConfigDir: paths.ConfigDir(), StateDir: paths.StateDir(), Home: home,
+		OS: runtime.GOOS, Version: version.Version, Now: time.Now,
+		Program: func(name string) bool { _, err := exec.LookPath(name); return err == nil },
+		Plugin: func(id string) bool {
+			reg, _ := plugin.LoadRegistry(paths.PluginsFile())
+			_, installed := reg.Plugins[id]
+			return installed || plugin.IsBuiltin(id)
+		},
+	}}
+	if out, ok := stdout.(*os.File); ok && term.IsTerminal(out.Fd()) && stdinIsTerminal() {
+		in := bufio.NewReader(stdin)
+		c.ask = func(q string) string {
+			fmt.Fprint(stdout, q+" ")
+			line, _ := in.ReadString('\n')
+			return strings.TrimSpace(line)
+		}
+		if w, _, err := term.GetSize(out.Fd()); err == nil && w > 0 {
+			c.width = min(w, 100)
+		}
+	}
+	return c.run(args)
+}
+
+func (c configCmd) run(args []string) int {
+	which := configUsage
+	if len(args) > 0 {
+		if u, ok := usages["config "+args[0]]; ok {
+			which = u
+		}
+	}
+	if hasHelp(args) {
+		return showHelp(c.out, which)
+	}
+	if len(args) == 0 {
+		return refuse(c.err, "config", "", which)
+	}
+	sub, rest := args[0], slices.Clone(args[1:])
+	wait := slices.Contains(rest, "--wait")
+	rest = slices.DeleteFunc(rest, func(a string) bool { return a == "--wait" })
+	for _, a := range rest {
+		if strings.HasPrefix(a, "-") {
+			return refuse(c.err, "config "+sub, "don't know "+a, which)
+		}
+	}
+	file := ""
+	if len(rest) > 0 {
+		file = rest[0]
+	}
+	var code int
+	switch {
+	case sub == "save" && len(rest) < 2:
+		code = c.save(file)
+	case sub == "load" && len(rest) < 2:
+		code = c.load(file)
+	case sub == "undo" && len(rest) == 0:
+		code = c.undo()
+	default:
+		return refuse(c.err, "config", "", which)
+	}
+	if wait && c.ask != nil {
+		c.ask("\nPress enter to close this.")
+	}
+	return code
+}
+
+// fail says why nothing was done.
+func (c configCmd) fail(sub string, err error) int {
+	c.put(c.err, "", "inout config "+sub+": "+err.Error())
+	return 1
+}
+
+// put prints text on w with prefix in front, folded to the window with the
+// lines after the first set in as far.
+func (c configCmd) put(w io.Writer, prefix, text string) {
+	in := strings.Repeat(" ", ansi.StringWidth(prefix))
+	lines := strings.Split(ansi.Wrap(text, max(c.width-len(in), 20), " "), "\n")
+	fmt.Fprintln(w, prefix+strings.Join(lines, "\n"+in))
+}
+
+func (c configCmd) say(format string, a ...any) { c.put(c.out, "", fmt.Sprintf(format, a...)) }
+
+// row is one thing under a heading: its name, and what there is to say of it.
+func (c configCmd) row(name, text string) {
+	if text == "" {
+		c.put(c.out, "  ", name)
+		return
+	}
+	c.put(c.out, "  ", name+": "+text)
+}
+
+func (c configCmd) heading(text string) { fmt.Fprintln(c.out); c.say("%s", text) }
+
+// path is file as typed or dropped on a terminal, which quotes it or puts a \
+// before a space, in full.
+func (c configCmd) path(file string) string {
+	file = strings.TrimSpace(file)
+	if n := len(file); n > 1 && (file[0] == '\'' || file[0] == '"') && file[n-1] == file[0] {
+		file = file[1 : n-1]
+	} else if _, err := os.Stat(file); err != nil {
+		var b strings.Builder
+		for i := 0; i < len(file); i++ {
+			if file[i] == '\\' && i+1 < len(file) {
+				i++
+			}
+			b.WriteByte(file[i])
+		}
+		file = b.String()
+	}
+	if strings.HasPrefix(file, "~/") {
+		file = filepath.Join(c.computer.Home, file[2:])
+	}
+	return file
+}
+
+func (c configCmd) save(file string) int {
+	data, f, left, err := c.computer.Save()
+	if err != nil {
+		return c.fail("save", err)
+	}
+	if file = c.path(file); file == "" {
+		file = filepath.Join(c.computer.Home, setupName)
+	}
+	shown := tilde(file, c.computer.Home)
+	if _, err := os.Lstat(file); err == nil {
+		// Only a setup is ever written over, and only after a yes.
+		if _, err := setupfile.Read(file); err != nil {
+			return c.fail("save", fmt.Errorf("%s is already there and isn't a setup, so it was left alone. Give another name", shown))
+		}
+		if c.ask == nil {
+			return c.fail("save", fmt.Errorf("%s is already there. Give another name", shown))
+		}
+		if !yes(c.ask(shown + " is a setup saved before. Replace it? [y/N]")) {
+			c.say("Nothing was saved.")
+			return 0
+		}
+	}
+	if err := writeSetup(file, data); err != nil {
+		return c.fail("save", err)
+	}
+	parts, _, _ := settings.Parts(f.Settings)
+	c.say("Saved this setup to %s: %s, %s and %s.", shown, count(len(parts), "setting"),
+		count(len(f.Folders["themes"]), "theme"), count(len(f.Folders["roles"]), "role"))
+	if len(left) > 0 {
+		c.heading("Left out:")
+		for _, l := range left {
+			c.row(l.What, l.Why)
+		}
+	}
+	fmt.Fprintln(c.out)
+	c.say("Copy it to the other computer, then choose \"Load a setup from a file\" in InOut's palette there, or run inout config load with it. It's text: read it through before you give it to anyone, as a password written in words wouldn't be noticed.")
+	return 0
+}
+
+// writeSetup writes the file in one step, only for its owner to read.
+func writeSetup(file string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(file), ".inout-setup-*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Close()); err == nil {
+		err = os.Rename(tmp.Name(), file)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
+}
+
+func count(n int, what string) string {
+	switch n {
+	case 0:
+		return "no " + what + "s"
+	case 1:
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
+
+func yes(answer string) bool {
+	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+}
+
+func (c configCmd) load(file string) int {
+	if file == "" {
+		if c.ask == nil {
+			return refuse(c.err, "config load", "it needs the file to load", configLoadUsage)
+		}
+		c.say("Which file has the setup? Type its path, or drag the file here.")
+		if file = c.ask(">"); file == "" {
+			c.say("Nothing was changed.")
+			return 0
+		}
+	}
+	file = c.path(file)
+	f, err := setupfile.Read(file)
+	if err != nil {
+		return c.fail("load", fmt.Errorf("%s: %w. Nothing was changed", tilde(file, c.computer.Home), err))
+	}
+	plan, err := c.computer.Plan(f)
+	if err != nil {
+		return c.fail("load", fmt.Errorf("%w. Nothing was changed", err))
+	}
+	c.show(plan)
+	if plan.Nothing() {
+		c.heading("There is nothing to change: this computer already has the rest.")
+		return 0
+	}
+	fmt.Fprintln(c.out)
+	if c.ask == nil {
+		c.say("Nothing was changed. To load it, run this in a terminal, where it can ask you.")
+		return 0
+	}
+	texts := slices.ContainsFunc(plan.Runs, func(r setupfile.Run) bool { return r.Text != "" })
+	q := "Load it? [y/N]"
+	if texts {
+		q = "Load it? y loads it, r shows the roles in full first, enter leaves everything as it is:"
+	}
+	c.say("Nothing has changed yet. What is here now is kept, and inout config undo puts it back.")
+	answer := c.ask(q)
+	for texts && strings.EqualFold(answer, "r") {
+		for _, r := range plan.Runs {
+			if r.Text != "" {
+				c.heading("--- " + r.What + " ---")
+				fmt.Fprintln(c.out, strings.TrimSpace(r.Text))
+			}
+		}
+		fmt.Fprintln(c.out)
+		answer = c.ask(q)
+	}
+	if !yes(answer) {
+		c.say("Nothing was changed.")
+		return 0
+	}
+	if err := c.computer.Load(plan); err != nil {
+		return c.fail("load", err)
+	}
+	c.say("Loaded. An open InOut takes it in a few seconds.")
+	for _, when := range []struct {
+		applies settings.Applies
+		says    string
+	}{{settings.NewTabs, "For tabs opened from now on"}, {settings.NextStart, "When InOut's server next starts"}} {
+		var names []string
+		for _, s := range plan.Settings {
+			if s.Applies == when.applies {
+				names = append(names, s.What)
+			}
+		}
+		if len(names) > 0 {
+			c.say("%s: %s.", when.says, strings.Join(names, ", "))
+		}
+	}
+	c.say("To put back what was here, choose \"Undo the last setup loaded\" in the palette, or run inout config undo.")
+	return 0
+}
+
+// show is the plan in words.
+func (c configCmd) show(p setupfile.Plan) {
+	from := "A setup"
+	if p.From.OS != "" {
+		from += " from " + p.From.OS
+	}
+	if p.From.Saved != "" {
+		from += ", saved " + p.From.Saved
+	}
+	c.say("%s.", from)
+	if len(p.Settings)+len(p.Files) > 0 {
+		c.heading("It would change these here:")
+		for _, s := range p.Settings {
+			c.row(s.What, s.Was+" → "+s.Now)
+		}
+		for _, f := range p.Files {
+			says := "new"
+			switch f.Was {
+			case "":
+			case "yours here":
+				says = "replaces the different one you have here"
+			default:
+				says = "replaces " + f.Was
+			}
+			if strings.HasPrefix(f.What, "theme ") && f.Now != "" {
+				says += " (" + f.Now + ")"
+			}
+			c.row(upperFirst(f.What), says)
+		}
+	}
+	if len(p.Runs) > 0 {
+		c.heading("These start programs, or tell Claude what to do. Only load them if you trust where the file came from:")
+		for _, r := range p.Runs {
+			c.row(upperFirst(r.What), r.Does)
+		}
+	}
+	if len(p.Left) > 0 {
+		c.heading("These don't fit here, so they're left out, and what this computer has stays:")
+		for _, l := range p.Left {
+			c.row(upperFirst(l.What), l.Why)
+		}
+	}
+	if len(p.Kept) > 0 {
+		c.heading("Only this computer has these, and they stay:")
+		for _, k := range p.Kept {
+			c.row(upperFirst(k.What), k.Now)
+		}
+	}
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func (c configCmd) undo() int {
+	back, err := c.computer.Back()
+	if err != nil {
+		return c.fail("undo", err)
+	}
+	if len(back.Files) == 0 {
+		c.say("Everything is already as it was before the last setup was loaded.")
+		return 0
+	}
+	if len(back.Edited) > 0 {
+		c.say("Changed since the setup was loaded: %s. Undoing it takes those changes out too.", strings.Join(back.Edited, ", "))
+		if c.ask == nil {
+			c.say("Nothing was changed. To go on, run this in a terminal, where it can ask you.")
+			return 1
+		}
+		if !yes(c.ask("Undo it anyway? [y/N]")) {
+			c.say("Nothing was changed.")
+			return 0
+		}
+	}
+	if err := c.computer.Undo(back); err != nil {
+		return c.fail("undo", err)
+	}
+	c.say("Done:")
+	for _, f := range back.Files {
+		c.row(f, "")
+	}
+	c.say("To have the loaded setup again, run this once more.")
+	return 0
+}
