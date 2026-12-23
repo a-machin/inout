@@ -186,30 +186,95 @@ func (p Panes) Rects(area Rect) (panes []Pane, fits bool) {
 	if len(p.Kids) == 0 {
 		return []Pane{{p.Tab, area}}, true
 	}
-	shares, mins := make([]int, len(p.Kids)), make([]int, len(p.Kids))
-	for i, k := range p.Kids {
-		w, h := k.Least()
-		if shares[i], mins[i] = share(k), w; p.Stacked {
-			mins[i] = h
-		}
-	}
-	room := area.W
-	if p.Stacked {
-		room = area.H
-	}
-	for i, n := range shareOut(room, shares, mins) {
-		r := area
-		if p.Stacked {
-			r.H = n
-			area.Y += n
-		} else {
-			r.W = n
-			area.X += n
-		}
+	for i, r := range p.rooms(area) {
 		got, _ := p.Kids[i].Rects(r)
 		panes = append(panes, got...)
 	}
 	return panes, true
+}
+
+// rooms is each kid's share of area, which p fits in.
+func (p Panes) rooms(area Rect) []Rect {
+	shares, mins := make([]int, len(p.Kids)), make([]int, len(p.Kids))
+	for i, k := range p.Kids {
+		shares[i], mins[i] = share(k), p.along(k.Least())
+	}
+	out := make([]Rect, len(p.Kids))
+	for i, n := range shareOut(p.along(area.W, area.H), shares, mins) {
+		out[i] = area
+		if p.Stacked {
+			out[i].H = n
+			area.Y += n
+		} else {
+			out[i].W = n
+			area.X += n
+		}
+	}
+	return out
+}
+
+// along is whichever of w and h p's kids share.
+func (p Panes) along(w, h int) int {
+	if p.Stacked {
+		return h
+	}
+	return w
+}
+
+// Resized is p, shown in area, with an edge of the pane at moved cells towards
+// side: the one after it that way, or the one before it when it's last. It
+// stops where a pane by the edge would go under its minimum. The sizes hold in
+// area, and in proportion in any other. It's p, and false, with no such edge.
+func (p Panes) Resized(area Rect, at string, side Side, cells int) (Panes, bool) {
+	i := slices.IndexFunc(p.Kids, func(k Panes) bool { return k.Has(at) })
+	if w, h := p.Least(); i < 0 || area.W < w || area.H < h {
+		return p, false
+	}
+	rooms, kids := p.rooms(area), slices.Clone(p.Kids)
+	if kid, found := kids[i].Resized(rooms[i], at, side, cells); found {
+		kids[i], p.Kids = kid, kids
+		return p, true
+	}
+	if p.Stacked != (side == SideDown || side == SideUp) {
+		return p, false
+	}
+	i = min(i, len(kids)-2) // the edge is between i and i+1
+	if side == SideLeft || side == SideUp {
+		cells = -cells
+	}
+	size := func(i int) int { return p.along(rooms[i].W, rooms[i].H) }
+	spare := func(i int) int { return size(i) - p.along(kids[i].Least()) }
+	if cells = max(min(cells, spare(i+1)), -spare(i)); cells == 0 {
+		return p, true
+	}
+	for j := range kids {
+		kids[j].Share = size(j)
+	}
+	kids[i].Share += cells
+	kids[i+1].Share -= cells
+	p.Kids = kids
+	return p, true
+}
+
+// Swapped is p with the tabs a and b in each other's place, or p as it was
+// unless it has both.
+func (p Panes) Swapped(a, b string) Panes {
+	if !p.Has(a) || !p.Has(b) {
+		return p
+	}
+	return p.renamed(map[string]string{a: b, b: a})
+}
+
+// renamed is p with each tab that's in to as the one it gives.
+func (p Panes) renamed(to map[string]string) Panes {
+	if tab, ok := to[p.Tab]; ok {
+		p.Tab = tab
+	}
+	p.Kids = slices.Clone(p.Kids)
+	for i, k := range p.Kids {
+		p.Kids[i] = k.renamed(to)
+	}
+	return p
 }
 
 // shareOut divides room by shares, giving each at least its mins, which room

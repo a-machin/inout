@@ -62,8 +62,9 @@ func TestPrefixLetters(t *testing.T) {
 		"space": {TopHarness, GroupGlobal}, "S": {Harness, GroupProject}, "B": {Board, GroupProject},
 		"f": {Forum, GroupProject}, "e": {Notes, GroupProject}, "u": {ReopenTab, GroupSession}, "R": {RecordFloat, GroupSession},
 		`\`: {Float, GroupProject}, "|": {GlobalFloat, GroupGlobal},
-		"v":    {"side-view", GroupSession},
-		"s":    {"split-pane", GroupSession},
+		"v": {"side-view", GroupSession},
+		"s": {"split-pane", GroupSession},
+		"Z": {"arrange-panes", GroupView}, "z": {Zoom, GroupView},
 		"left": {FocusLeft, GroupView}, "down": {FocusDown, GroupView}, "up": {FocusUp, GroupView}, "right": {FocusRight, GroupView},
 	} {
 		if a, _ := km.AfterPrefix(k); a != want.action {
