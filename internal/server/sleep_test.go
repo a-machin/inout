@@ -369,7 +369,7 @@ func TestTypingIntoASlowWake(t *testing.T) {
 // What is typed after a wake that failed gets a wait of its own.
 func TestTypingAfterAFailedWake(t *testing.T) {
 	was := startWait
-	startWait = 2 * time.Second
+	startWait = 8 * time.Second
 	t.Cleanup(func() { startWait = was })
 	srv, _, id, _ := sleeper(t)
 	wakesInto(t, drawBox+"; "+wokenCat())
@@ -381,7 +381,7 @@ func TestTypingAfterAFailedWake(t *testing.T) {
 	c.hello()
 	c.show(id, 80, 24, id)
 	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "lost "})
-	time.Sleep(3 * time.Second)
+	time.Sleep(startWait + time.Second)
 	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
 	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "later "})
 	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "bird\n"})
