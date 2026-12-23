@@ -443,7 +443,7 @@ The context Claude has used shows after it (`38%`). The figure comes from the se
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 
-When Claude is actually stuck on you (a question it needs answered, something held for your OK, something only you can do, a failure it can't fix) it runs `inout look "<what it is>"` and the session turns purple with a `✦`, and a toast shows that line. Going to the session clears it and shows the line in a "Claude found" box at the top right for 6 s. If you're already on it, you just get the box. Claude is told not to flag progress updates, status reports or work still running in the background.
+When Claude is actually stuck on you (a question it needs answered, something held for your OK, something only you can do, a failure it can't fix) it runs `inout look "<what it is>"` and the session turns purple with a `✦`, and a toast shows that line. Going to the session clears it and shows the line in a "Claude found" box at the top right for 6 s. If you're already on it, you just get the box. A session clears its own flag with `inout look --clear` once it's settled some other way, and a main agent can clear one on any session. Claude is told not to flag progress updates, status reports or work still running in the background.
 
 When Claude wants to show you a file (a plan to approve, say) it runs `inout offer <file>` rather than opening it itself. On the tab you get a pop-up over the dimmed screen with `v` View, `e` Edit, `y` Copy full path and `n` Don't open (Esc is `n`). Keys do nothing for its first 0.4 s, so you can't pick something while still typing. View and Edit open the file in a new tab after this one, with the `view` and `edit` settings. An offer from a session you're not on waits until you go there.
 
@@ -620,7 +620,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | Command | What it does |
 | --- | --- |
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
-| `inout look "<line>"` | Lights the tab up purple with that line |
+| `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id |
 | `inout goto <id>` | Takes the window you last typed in to that tab |

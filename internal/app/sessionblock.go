@@ -40,7 +40,8 @@ type keptFlag struct {
 
 // keepFlags keeps what a flag said as it goes out, which it does as A opens
 // its session: the Session block goes on saying it until they type there, or
-// its Claude works again, answered some other way. old is the tabs before.
+// its Claude works again, answered some other way, or a session clears the
+// flag as settled. old is the tabs before.
 func (m *Model) keepFlags(old []protocol.TabInfo) {
 	kept := map[string]keptFlag{}
 	for _, t := range m.allTabs {
@@ -50,6 +51,9 @@ func (m *Model) keepFlags(old []protocol.TabInfo) {
 		f := m.shell.flags[t.ID]
 		if i := tabIndex(old, t.ID); i >= 0 && old[i].Look != "" {
 			f = keptFlag{old[i].Look, old[i].LookAt}
+		}
+		if t.LookCleared != 0 && t.LookCleared >= f.at {
+			continue
 		}
 		if f.text != "" && !(t.State == "working" && t.Since > f.at) {
 			kept[t.ID] = f

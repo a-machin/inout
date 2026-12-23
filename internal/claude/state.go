@@ -47,7 +47,9 @@ type Context struct {
 // working but is at its prompt, and Background is how many commands and agents
 // that was: both zero once it starts on something. Stopped is why, in a few
 // words, while State is Error ("usage limit until 9pm"). LookAt is when Claude
-// last lit the tab up with Look.
+// last lit the tab up with Look, LookOwn and LookTold what of Look
+// the tab's own session said and a main agent raised on it, and LookCleared
+// when a session last put it out again.
 type Session struct {
 	ID          string    `json:"id,omitempty"`
 	Transcript  string    `json:"transcript,omitempty"`
@@ -67,8 +69,29 @@ type Session struct {
 	Context     Context   `json:"context,omitzero"`
 	Look        string    `json:"look,omitempty"`
 	LookAt      time.Time `json:"lookAt,omitzero"`
+	LookOwn     string    `json:"lookOwn,omitempty"`
+	LookTold    string    `json:"lookTold,omitempty"`
+	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
+}
+
+// Flags is what Look holds, taken apart: what the tab's own session said, and
+// what a main agent raised on the tab.
+func (s Session) Flags() (own, told string) {
+	if s.LookOwn == "" && s.LookTold == "" {
+		return s.Look, "" // from an InOut that didn't keep them apart
+	}
+	return s.LookOwn, s.LookTold
+}
+
+// SetFlags puts Look together again, a main agent's first.
+func (s *Session) SetFlags(own, told string) {
+	s.LookOwn, s.LookTold, s.Look = own, told, told
+	if own != "" && told != "" {
+		s.Look += " · "
+	}
+	s.Look += own
 }
 
 // TurnOver reports whether s has finished its turn: it is done, or only

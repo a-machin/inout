@@ -651,6 +651,9 @@ type TabInfo struct {
 	Attention []Attention `json:"attention,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
+	// LookCleared is when a session last put the tab's flag out, as it was
+	// settled (unix seconds): not when A went to the tab.
+	LookCleared int64 `json:"lookCleared,omitempty"`
 	// Emoji, Group and Parent are how the tab is shown and grouped.
 	// Offering is set while the tab offers a file to open; Found is how
 	// many found files A hasn't acted on (none picked, or "not opened");

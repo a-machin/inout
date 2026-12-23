@@ -320,6 +320,12 @@ func loadProjects() (*work.Store, error) {
 func loadRecords() ([]store.TabRecord, error) {
 	records, err := store.LoadTabs(paths.Tabs())
 	if err == nil {
+		// An older InOut let a flag of nothing but quotes through.
+		for i := range records {
+			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
+				c.Look, c.LookFlagged = "", false
+			}
+		}
 		return records, nil
 	}
 	aside, rerr := moveAside(paths.Tabs())
@@ -1274,6 +1280,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
+			}
+			if !c.LookCleared.IsZero() {
+				info.LookCleared = c.LookCleared.Unix()
 			}
 		}
 		info.Attention = append(info.Attention, attention[r.ID]...)
