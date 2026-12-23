@@ -116,6 +116,134 @@ func TestAKeptDockStaysWhileItsProgramRestarts(t *testing.T) {
 	}
 }
 
+// A strip whose plugin last said not to keep its box has none to say that it
+// stopped, but its key starts it again all the same.
+func TestTheKeyStartsAGivenUpDockWithNoBox(t *testing.T) {
+	h := keepWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Focused: "a1"})
+	gone := protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true}
+	for range dockRestarts {
+		h.server(gone)
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+	}
+	h.srv.take()
+	h.server(gone)
+	for _, s := range h.srv.take() {
+		if s.Type == protocol.TypePanel && s.Open {
+			t.Fatal("it wasn't given up on")
+		}
+	}
+	if got := h.m.dockRows(); got != 0 {
+		t.Errorf("%d rows for a strip that keeps none", got)
+	}
+	h.press("ctrl+shift+d")
+	if open := h.srv.last(t, protocol.TypePanel); open.Name != "strip" || !open.Open {
+		t.Fatalf("sent %+v, want the strip open", open)
+	}
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt2"})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"})
+	if !h.m.dockKeys() {
+		t.Error("it came back without the keys")
+	}
+}
+
+// A size sent before the plugin hid its strip can land after it. It brings no
+// box back, and is what the strip has once it is shown again.
+func TestALateSizeLeavesAHiddenDockHidden(t *testing.T) {
+	h := keepWindow(t)
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip"})
+	_, chat := h.m.sessionArea()
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 4, Keep: true, Focused: "a1"})
+	if _, now := h.m.sessionArea(); h.m.dockRows() != 0 || now != chat {
+		t.Fatalf("hidden, it has %d rows and the chat went from %d to %d", h.m.dockRows(), chat, now)
+	}
+	land(h, "a2")
+	if got := h.m.dockRows(); got != 0 {
+		t.Errorf("hidden, it has %d rows on the next session", got)
+	}
+	land(h, "a1")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true})
+	if h.m.dockRows() != 1 || h.m.dockCapacity() != 4 {
+		t.Errorf("shown again, %d rows of %d, want 1 of 4", h.m.dockRows(), h.m.dockCapacity())
+	}
+}
+
+// A strip its plugin hid stays hidden though its program ends by itself, or a
+// start asked for earlier is answered, at the same moment. Only the plugin
+// showing it, or the person, brings it back.
+func TestAHiddenDockStaysHidden(t *testing.T) {
+	size := protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 4, Keep: true, Focused: "a1"}
+	for name, late := range map[string]protocol.Message{
+		"its program ends":     {Type: protocol.TypePanel, Name: "strip", Exited: true},
+		"a start is answered":  {Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt2", Started: true},
+		"it couldn't be begun": {Type: protocol.TypePanel, Name: "strip"},
+	} {
+		h := keepWindow(t)
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip"})
+		h.server(size)
+		h.srv.take()
+		h.server(late)
+		h.server(size)
+		if got := h.m.dockRows(); got != 0 {
+			t.Errorf("%s: %d rows once hidden", name, got)
+		}
+		for _, s := range h.srv.take() {
+			if s.Type == protocol.TypePanel && s.Open {
+				t.Errorf("%s: the window asked for it again", name)
+			}
+		}
+		// The plugin's own word may name the tab that is on its way out.
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+		if open := h.srv.last(t, protocol.TypePanel); !open.Open || h.m.dockRows() != 1 {
+			t.Errorf("%s: shown again it sent %+v and has %d rows", name, open, h.m.dockRows())
+		}
+	}
+}
+
+// Every key that steps into a strip starts one that was given up on, though
+// it has no box to say that it stopped, and whether or not its plugin has a
+// command for it.
+func TestEveryKeyInStartsAGivenUpDock(t *testing.T) {
+	for name, press := range map[string]func(*harness){
+		"ctrl+shift+j":               func(h *harness) { h.press("ctrl+shift+j") },
+		"prefix i":                   func(h *harness) { h.press("ctrl+b", "i") },
+		"prefix i from a column":     func(h *harness) { h.m.Focus(BlockList); h.press("ctrl+b", "i") },
+		"prefix i without a command": func(h *harness) { h.m.plugins.Commands = nil; h.press("ctrl+b", "i") },
+	} {
+		h := keepWindow(t)
+		h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Focused: "a1"})
+		for range dockRestarts + 1 {
+			h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
+		}
+		h.srv.take()
+		press(h)
+		var opened bool
+		for _, s := range h.srv.take() {
+			opened = opened || s.Type == protocol.TypePanel && s.Name == "strip" && s.Open
+		}
+		if !opened {
+			t.Errorf("%s: it wasn't started", name)
+		}
+		if strings.Contains(h.plain(), "No decisions for this session") {
+			t.Errorf("%s: says there are none", name)
+		}
+	}
+}
+
+// With no tab open there is no session to step into the strip of, so the key
+// doesn't go to the plugin's global tab instead.
+func TestAGivenUpDockHasNoWayInWithNoTabs(t *testing.T) {
+	h := keepWindow(t)
+	for range dockRestarts + 1 {
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
+	}
+	h.m.plugins.Spaces = []protocol.PluginSpace{{ID: "decisions/all", Plugin: "decisions", Scope: "global"}}
+	h.m.focused = ""
+	if h.m.dockOpens() {
+		t.Error("it can be stepped into with no session")
+	}
+}
+
 func TestAKeptDockStaysWhileTheServerRestarts(t *testing.T) {
 	h := keepWindow(t)
 	h.update(serverGoneMsg{h.m.gen})

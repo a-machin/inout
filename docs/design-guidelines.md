@@ -62,6 +62,16 @@ The rules InOut's window follows, so that something new behaves like what's alre
 26. **What an agent adds is marked as the agent's and A can clear it.**
 27. **Summaries say what A can't already see.** The branch, the last prompt and links have their own places, so the Session block leaves them out. One exception: with no summary yet (and nothing it says it's doing now), the block shows the last prompt in quotes, so there is something to know the session by.
 
+## Themes
+
+28. **Draw in the theme's colours by what they mean, never a colour of your own.** `theme.Theme` has a name for each use. A colour that isn't the theme's, such as a repo's, is made to read on `Theme.Hardest` as it's drawn.
+29. **The needs-you colour is used for nothing else.** It's purple in `dark`, and a theme can choose another. What's active, needs you, working, done and gone wrong can be told from each other in every theme InOut comes with.
+30. **A state never relies on its colour alone.** The symbols stay: `●` needs you, `◌` working, `✓` done.
+31. **Words have at least 4.5:1 contrast with everything they're drawn on**, in every theme InOut comes with. New words on a new background go in `rows` or `drawnOn` in `internal/theme/make.go`, which the tests go by.
+32. **A theme sets colours only.** No sizes, symbols or keys.
+33. **A theme is worked out once, when it changes, and never while drawing.** Anything kept already drawn is dropped in `dropDrawn`.
+34. **What changes the look of the window leaves enough of it in view to judge by**, and doesn't dim it. Looking changes nothing for anyone else: only keeping it writes a file.
+
 ## Before calling a change done
 
 - Which level is it, and is it in that level's float and that level's group in the prefix menu?
@@ -70,4 +80,5 @@ The rules InOut's window follows, so that something new behaves like what's alre
 - Does it have a prefix key, and is it in help and the README?
 - Are its hints only in the bottom bar?
 - Is there one of it, or did a second version appear?
+- Does it look right in `dark` and `light`, and does a state show without its colour?
 - Does anything an agent or plugin does here take A's keys?

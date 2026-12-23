@@ -41,6 +41,9 @@ func (m *Model) applySettings(s settings.Settings) {
 	if m.settingsPage != nil {
 		m.settingsPage.nav = keys.NewNav(s.Vim)
 	}
+	if m.themes != nil {
+		m.themes.nav = keys.NewNav(s.Vim)
+	}
 	if m.h > 0 {
 		m.hideFloatIfTooSmall()
 	}
@@ -55,7 +58,7 @@ func (m *Model) reloadSettings(tellServer bool) error {
 	if m.settingsFile == "" {
 		return nil
 	}
-	s, err := settings.Load(m.settingsFile)
+	s, err := settings.Reload(m.settingsFile, m.set)
 	if err != nil {
 		m.notice = settingsUnreadable(err)
 		if m.settingsPage == nil {
@@ -68,6 +71,7 @@ func (m *Model) reloadSettings(tellServer bool) error {
 		m.notice = ""
 	}
 	m.applySettings(s)
+	m.saySettingsProblems()
 	if tellServer {
 		m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
 	}

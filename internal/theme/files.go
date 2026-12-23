@@ -57,6 +57,9 @@ type Resolved struct {
 	ID, Name string
 	Own      bool // from a file of the person's
 	Theme    Theme
+	// Given is the key colours the files have, #rrggbb, before any was moved
+	// to be readable.
+	Given map[string]string
 	// Warnings are what's worth telling them that didn't stop it.
 	Warnings []configfile.Problem
 }
@@ -133,7 +136,10 @@ func resolve(f configfile.File) (Resolved, error) {
 	if err != nil {
 		return Resolved{}, err
 	}
-	out := Resolved{ID: f.ID, Name: f.Name, Own: f.Own, Warnings: f.Warnings}
+	out := Resolved{ID: f.ID, Name: f.Name, Own: f.Own, Warnings: f.Warnings, Given: map[string]string{}}
+	for name, c := range s.colours {
+		out.Given[name] = hex(c)
+	}
 	if !f.Own && (f.ID == "dark" || f.ID == "light") {
 		if out.Theme = Default(); f.ID == "light" {
 			out.Theme = Light()

@@ -28,7 +28,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	c, press := msg.(tea.MouseClickMsg)
 	if press {
 		// The last press's release never came: this is a new press.
-		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endDrag()
 		m.endProgPress()
 	} else if m.progPress != nil {
 		m.progPressTo(msg)
@@ -59,10 +59,20 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return cmd // what's open stays, unless the button is its own
 		}
 	}
-	var closed tea.Cmd
 	if cmd, handled := m.overlayMouse(msg); handled {
 		return cmd // an overlay's own, and the float under it stays
 	}
+	if press && m.holdPress(c) {
+		return nil // for its release, or a drag
+	}
+	return m.mouseUnder(msg)
+}
+
+// mouseUnder is mouse for what's under the pop-ups and overlays: the float,
+// then the blocks and the terminal.
+func (m *Model) mouseUnder(msg tea.MouseMsg) tea.Cmd {
+	c, press := msg.(tea.MouseClickMsg)
+	var closed tea.Cmd
 	if m.shell.float != nil && press && c.Button == tea.MouseLeft && within(m.shellLayout().Bar, c.X, c.Y) {
 		// The bottom bar shows the float's hints: a click on one runs it,
 		// and the float stays up unless the action closes it.
@@ -126,7 +136,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modePluginList, modePluginInput, modeSettings, modeConfirm, modePins, modeSplitSide:
+	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modePluginList, modePluginInput, modeSettings, modeThemes, modeConfirm, modePins, modeSplitSide:
 		return true
 	}
 	return false
@@ -158,6 +168,8 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true // the field waits for its own keys, as the rename does
 	case modeSettings:
 		return m.settingsClick(x, y), true
+	case modeThemes:
+		return m.themesClick(x, y), true
 	case modePins:
 		m.pinsClick(x, y)
 		return nil, true

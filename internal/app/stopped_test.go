@@ -17,11 +17,14 @@ func TestStoppedAndPausedSessions(t *testing.T) {
 	h := col1Window(t, overviewProjects, tabs, "o")
 	failed, _ := h.m.tabInfo("failed")
 	held, _ := h.m.tabInfo("held")
-	if sym, right := stateRight(failed, col1Now); sym != "✗" || right != "✗" || !wantsYou(sym) || stateWord(failed) != "waiting" {
-		t.Errorf("the failed one's row has %q %q, searched by %q", sym, right, stateWord(failed))
+	if sym, right := stateRight(failed, col1Now); sym != "✗" || right != "✗" || !wantsYou(sym) || !hasState(failed, "waiting") {
+		t.Errorf("the failed one's row has %q %q, or isn't found by waiting", sym, right)
 	}
-	if sym, right := stateRight(held, col1Now); sym != "‖" || right != "‖" || wantsYou(sym) || held.NeedsAttention() || stateWord(held) != "paused" {
-		t.Errorf("the paused one's row has %q %q, searched by %q", sym, right, stateWord(held))
+	if sym, right := stateRight(held, col1Now); sym != "‖" || right != "‖" || wantsYou(sym) || held.NeedsAttention() || !hasState(held, "paused") {
+		t.Errorf("the paused one's row has %q %q, or isn't found by paused", sym, right)
+	}
+	if _, n, _, _ := h.m.everythingCounts(); n != 3 {
+		t.Errorf("All projects counts %d waiting, want the two that ask and the failed one", n)
 	}
 	h.press("ctrl+b", "y")
 	out := h.plain()
