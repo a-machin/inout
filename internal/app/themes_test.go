@@ -601,9 +601,12 @@ func TestAFromOneThemeMakesAPair(t *testing.T) {
 	if said := h.m.themes.said; said != "Light is for when your computer is light, and Dark for when it's dark." {
 		t.Error(said)
 	}
-	h.server(protocol.Message{Type: protocol.TypeSettingsChanged, Light: true})
 	if h.m.look.id != "light" {
-		t.Errorf("told the computer is light, it shows %s", h.m.look.id)
+		t.Errorf("from a light theme it went to %s", h.m.look.id)
+	}
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if h.m.look.id != "dark" {
+		t.Errorf("told the computer is dark, it shows %s", h.m.look.id)
 	}
 }
 

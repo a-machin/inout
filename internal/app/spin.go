@@ -5,6 +5,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,7 +108,9 @@ func (m *Model) toggleTheme() tea.Cmd {
 		m.light = !m.light
 		m.takeTheme(m.set.Theme)
 		m.saySettingsProblems()
-		m.send(protocol.Message{Type: protocol.TypeThemeSide, Light: m.light})
+		m.turns++
+		m.turning = strconv.Itoa(m.turns)
+		m.send(protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light})
 		return nil
 	}
 	s := m.set

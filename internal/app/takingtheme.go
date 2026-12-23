@@ -129,15 +129,22 @@ func (m *Model) saveLastThemes() {
 // otherTheme is what "Toggle light and dark" goes to from one theme: the last
 // light one that showed from a dark one, and the other way.
 func (m *Model) otherTheme() settings.ThemeChoice {
-	light := !theme.IsLight(m.theme)
+	return settings.NamedTheme(m.lastTheme(!theme.IsLight(m.theme)))
+}
+
+// lastTheme is the last light theme that showed, or dark one, or the shipped
+// one when there's none or it has gone since.
+func (m *Model) lastTheme(light bool) string {
 	id, last := "dark", m.look.last.dark
 	if light {
 		id, last = "light", m.look.last.light
 	}
 	if last != "" {
-		id = last
+		if r, err := theme.Load(m.themeDir(), last); err == nil && theme.IsLight(r.Theme) == light {
+			return last
+		}
 	}
-	return settings.NamedTheme(id)
+	return id
 }
 
 // themeChoices is every theme that can be read, for the settings page. What

@@ -71,11 +71,12 @@ func (s *Server) settingsChanged(from *client) {
 // useSettings makes set the settings of the tabs and the plugins, and tells
 // every window but from, so each reads the file too. Nothing is done when
 // they're what it has and so is the theme they name, whose own file may have
-// changed, unless always. The caller holds settingsMu.
+// changed, and what's wrong with it, which the windows say, unless always. The caller holds settingsMu.
 func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 	light, wasLight := s.themed.light, theme.IsLight(theme.Current())
+	wrong := s.themed.wrong
 	recoloured := s.changeTheme(set.Theme)
-	if !recoloured && !always && reflect.DeepEqual(s.tabs.cfg(), set) {
+	if !recoloured && !always && s.themed.wrong == wrong && reflect.DeepEqual(s.tabs.cfg(), set) {
 		// Two windows can save at once: the first one's message then found
 		// what the second wrote, and the first wasn't told, as it was its own.
 		// Which of the two messages comes first isn't known, so both are told.

@@ -138,7 +138,8 @@ const (
 	TypeSettingsChanged = "settings-changed"
 	// TypeThemeSide has every window show the light side of a light and dark
 	// pair of themes, or with no Light the dark one, until the computer next
-	// changes between them.
+	// changes between them. The window is answered with its ID and the side
+	// that then shows; the others are sent TypeSettingsChanged.
 	TypeThemeSide = "theme-side"
 	// TypeProject switches the window to project Project ("" the top
 	// level): it moves to the project's first tab in tree order, unless

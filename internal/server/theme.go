@@ -42,8 +42,12 @@ type themeState struct {
 	// were then (see computerStamps), and looks how many looks ago that was.
 	computer, asked bool
 	asking          bool // an answer is still to come
-	stamps          string
-	looks           int
+	// kept is the side the last server showed, and what the computer was then,
+	// until the computer's first answer. turned is a side picked since then.
+	kept   *savedSide
+	turned bool
+	stamps string
+	looks  int
 }
 
 // themeDir is the folder the person's themes folder is in, "" for none.
@@ -109,9 +113,14 @@ func (s *Server) startTheme(c settings.ThemeChoice) {
 // changeTheme takes the theme again, keeping the one it has when that can't
 // be read, and reports whether it's another now, in any colour.
 func (s *Server) changeTheme(c settings.ThemeChoice) bool {
+	if c.Pair() && !s.tabs.cfg().Theme.Pair() {
+		// From one theme: the side that's like it, until the computer says.
+		s.themed.light = theme.IsLight(theme.Current())
+	}
 	switch {
 	case !c.Pair():
-		s.themed.asked = false // asked afresh when there's a pair again
+		// Asked afresh when there's a pair again.
+		s.themed.asked, s.themed.kept, s.themed.turned = false, nil, false
 	case !s.themed.asked && !s.themed.asking:
 		s.themed.stamps, s.themed.looks, s.themed.asking = s.computerStamps(), 0, true
 		s.goAskComputer()
@@ -154,35 +163,49 @@ func (s *Server) saveSide() {
 }
 
 // computerSaid takes the computer's answer, and reports whether it's another
-// than it was. The caller holds settingsMu, or nothing else is running yet.
+// than it was. "Toggle light and dark" stands when the computer is what it was
+// then, also when this is its first answer since the start. The caller holds settingsMu, or nothing else is running yet.
 func (s *Server) computerSaid(light bool) bool {
 	if s.themed.asked && light == s.themed.computer {
 		return false
 	}
-	s.themed.asked, s.themed.computer, s.themed.light = true, light, light
+	switch kept := s.themed.kept; {
+	case s.themed.asked:
+		s.themed.light = light
+	case s.themed.turned: // while waiting for this answer
+	case kept != nil && kept.Computer == light:
+		s.themed.light = kept.Light
+	default:
+		s.themed.light = light
+	}
+	s.themed.asked, s.themed.computer = true, light
+	s.themed.kept, s.themed.turned = nil, false
 	return true
 }
 
 // startSide finds which side of a pair to start with. A computer slow to
-// answer isn't waited for: it's dark until the ticker has asked.
+// answer isn't waited for: the side is the last one shown, or dark, until the
+// ticker has asked.
 func (s *Server) startSide() {
 	s.themed.stamps = s.computerStamps()
-	said := make(chan bool, 1)
+	var was savedSide
+	if data, err := os.ReadFile(sideFile()); err == nil && json.Unmarshal(data, &was) == nil {
+		s.themed.kept, s.themed.computer, s.themed.light = &was, was.Computer, was.Light
+	}
+	type answer struct{ light, ok bool }
+	said := make(chan answer, 1)
 	go func() {
-		if light, ok := s.computerLight(); ok {
-			said <- light
-		}
+		light, ok := s.computerLight()
+		said <- answer{light, ok}
 	}()
 	select {
-	case light := <-said:
-		s.computerSaid(light)
+	case a := <-said:
+		if a.ok {
+			s.computerSaid(a.light)
+			s.saveSide() // a toggle from before the computer changed is over for good
+		}
 	case <-time.After(sideWait):
 		s.themed.looks = computerEvery // at its first look
-		return
-	}
-	var was savedSide
-	if data, err := os.ReadFile(sideFile()); err == nil && json.Unmarshal(data, &was) == nil && was.Computer == s.themed.computer {
-		s.themed.light = was.Light
 	}
 }
 
@@ -214,7 +237,7 @@ func (s *Server) askComputer() {
 		return
 	}
 	s.saveSide()
-	if light != was {
+	if s.themed.light != was {
 		s.useSettings(set, nil, true)
 	}
 }
@@ -231,25 +254,23 @@ func (s *Server) goAskComputer() {
 }
 
 // showSide has a pair show its light side, or its dark one, until the computer
-// next changes: window from's "Toggle light and dark". That window is told too,
-// as another may be turning it over at the same moment.
-func (s *Server) showSide(light bool, from *client) {
+// next changes: window from's "Toggle light and dark", its message id. That
+// window is answered with the side that shows, as another may be turning it
+// over at the same moment.
+func (s *Server) showSide(light bool, id string, from *client) {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
-	set := s.tabs.cfg()
-	if !set.Theme.Pair() || s.themed.light == light {
-		from.send(protocol.Message{Type: protocol.TypeSettingsChanged, Light: s.themed.light})
-		return
+	if set := s.tabs.cfg(); set.Theme.Pair() && s.themed.light != light {
+		s.themed.light, s.themed.turned = light, !s.themed.asked
+		s.saveSide()
+		s.useSettings(set, from, true)
 	}
-	s.themed.light = light
-	s.saveSide()
-	s.useSettings(set, nil, true)
+	from.send(protocol.Message{Type: protocol.TypeThemeSide, ID: id, Light: s.themed.light})
 }
 
 // checkThemes takes the theme again when a file in the themes folder changed.
 // One that can't be read may be half saved, so the windows are only told of
-// it once it's been the same twice. They're told when what's wrong changes, too,
-// as they say it.
+// it once it's been the same twice.
 func (s *Server) checkThemes() {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
@@ -257,8 +278,8 @@ func (s *Server) checkThemes() {
 	if now == s.themed.files {
 		return
 	}
-	set, was := s.tabs.cfg(), s.themed.wrong
-	wrong, err := s.themeWrong(set.Theme)
+	set := s.tabs.cfg()
+	_, err := s.themeWrong(set.Theme)
 	if s.themeStamps() != now {
 		return // being saved: read at the next look
 	}
@@ -267,7 +288,7 @@ func (s *Server) checkThemes() {
 		return
 	}
 	s.themed.files, s.themed.doubt = now, ""
-	s.useSettings(set, nil, wrong != was)
+	s.useSettings(set, nil, false)
 }
 
 // themeNow is the theme as programs are told it.

@@ -130,7 +130,7 @@ func TestAWrongThemeAtTheStart(t *testing.T) {
 
 func TestToggleLightAndDarkGoesBackToTheThemeYouHad(t *testing.T) {
 	h, path := themeHarness(t, `{"theme":"nord"}`)
-	for _, want := range []string{"light", "nord", "light"} {
+	for _, want := range []string{"light", "nord", "light", "nord"} {
 		h.m.toggleTheme()
 		if s, _ := settings.Load(path); s.Theme.Name != want || h.m.look.id != want {
 			t.Fatalf("%+v, showing %s, want %s", s.Theme, h.m.look.id, want)
@@ -321,5 +321,58 @@ func TestWordsReadAsDrawn(t *testing.T) {
 				t.Errorf("%s, %s: %s", e.ID, page, b)
 			}
 		}
+	}
+}
+
+// A remembered theme that's gone isn't gone to.
+func TestToggleWhenTheLastLightThemeHasGone(t *testing.T) {
+	h, path := themeHarness(t, `{"theme":"nord"}`)
+	writeTheme(t, path, "mine", `{"extends":"light"}`)
+	h.m.takeTheme(settings.NamedTheme("mine"))
+	h.m.takeTheme(settings.NamedTheme("nord"))
+	os.Remove(filepath.Join(filepath.Dir(path), "themes", "mine.json"))
+	h.m.toggleTheme()
+	if s, _ := settings.Load(path); s.Theme.Name != "light" || h.m.look.id != "light" {
+		t.Errorf("%+v, showing %s", s.Theme, h.m.look.id)
+	}
+}
+
+// Pressed faster than the server answers, each press turns it over once.
+func TestQuickToggles(t *testing.T) {
+	h, _ := themeHarness(t, `{"theme":{"light":"solarized-light","dark":"nord"}}`)
+	h.srv.take()
+	h.m.toggleTheme()
+	h.m.toggleTheme()
+	sent := h.srv.take()
+	h.m.fromServer(sent[0]) // as the server answers
+	h.m.fromServer(protocol.Message{Type: protocol.TypeSettingsChanged, Light: true})
+	if h.m.look.id != "nord" {
+		t.Errorf("an old answer put it on %s", h.m.look.id)
+	}
+	h.m.fromServer(sent[1])
+	h.m.fromServer(protocol.Message{Type: protocol.TypeSettingsChanged, Light: true})
+	if h.m.look.id != "solarized-light" {
+		t.Errorf("then told light, it shows %s", h.m.look.id)
+	}
+}
+
+// The side shows also while settings.json can't be read.
+func TestTheSideTurnsWithSettingsBroken(t *testing.T) {
+	h, path := themeHarness(t, `{"theme":{"light":"solarized-light","dark":"nord"}}`)
+	writeSettings(t, path, `{"theme":`)
+	h.m.fromServer(protocol.Message{Type: protocol.TypeSettingsChanged, Light: true})
+	if h.m.look.id != "solarized-light" {
+		t.Errorf("shows %s", h.m.look.id)
+	}
+}
+
+// Reconnecting reads the settings again, an open settings page's too.
+func TestReconnectingReadsTheSettings(t *testing.T) {
+	h, path := themeHarness(t, `{"theme":"nord"}`)
+	h.m.openSettings()
+	writeSettings(t, path, `{"theme":"dracula"}`)
+	h.update(reconnectedMsg{srv: h.srv})
+	if h.m.look.id != "dracula" || h.m.settingsPage == nil || h.m.settingsPage.set.Theme.Name != "dracula" {
+		t.Errorf("shows %s", h.m.look.id)
 	}
 }

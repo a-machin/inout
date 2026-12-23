@@ -104,6 +104,10 @@ type Model struct {
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
 	light        bool // a light and dark pair of themes shows its light side, as the server says
+	// turning is the last "Toggle light and dark" of a pair, until the server has
+	// answered it, "" for none. turns counts them.
+	turning string
+	turns   int
 	// settingsWrong is what is wrong in settings.json, settingsKnown the same
 	// with the theme's own file, settingsSaid the notice that last said so and
 	// settingsTold what was in it.
@@ -672,7 +676,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if c, ok := msg.srv.(interface{ Light() bool }); ok {
 			m.light = c.Light()
 		}
-		_ = m.reloadSettings(false) // they may have changed with nobody to say so
+		m.turning = ""    // the old server's to answer
+		m.settingsAgain() // they may have changed with nobody to say so
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false

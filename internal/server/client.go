@@ -444,7 +444,7 @@ func (c *client) handle(m protocol.Message) bool {
 	case protocol.TypeSettingsChanged:
 		c.srv.settingsChanged(c)
 	case protocol.TypeThemeSide:
-		c.srv.showSide(m.Light, c)
+		c.srv.showSide(m.Light, m.ID, c)
 	case protocol.TypeProject:
 		c.srv.used(c)
 		c.mu.Lock()

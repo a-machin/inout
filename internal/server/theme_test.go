@@ -258,7 +258,7 @@ func TestAPairFollowsTheComputer(t *testing.T) {
 		t.Error("a new window isn't told which side shows")
 	}
 	w2.send(protocol.Message{Type: protocol.TypeThemeSide, Light: false})
-	if w2.next("what came of it", isType(protocol.TypeSettingsChanged)).Light {
+	if w2.next("what came of it", isType(protocol.TypeThemeSide)).Light {
 		t.Error("the window that turned it over is told it's light")
 	}
 	if w.next("the other window's turn", isType(protocol.TypeSettingsChanged)).Light {
@@ -369,7 +369,7 @@ func TestTheSideShownIsKept(t *testing.T) {
 	w := pipeClient(t, s.Server)
 	w.hello()
 	w.send(protocol.Message{Type: protocol.TypeThemeSide, Light: true})
-	w.next("the turn", isType(protocol.TypeSettingsChanged))
+	w.next("the turn", isType(protocol.TypeThemeSide))
 	s.shows("solarized-light")
 	s.startTheme(s.tabs.cfg().Theme)
 	s.shows("solarized-light")
@@ -397,4 +397,76 @@ func TestASlowComputerHoldsNobodyUp(t *testing.T) {
 	if !w.next("the side", isType(protocol.TypeSettingsChanged)).Light {
 		t.Error("it's told dark")
 	}
+}
+
+// A toggle is over once the computer has changed, also when no server was
+// running to see it.
+func TestAnOldToggleDoesntComeBack(t *testing.T) {
+	dir := setup(t)
+	s := themedServerIn(t, dir, `{"theme": {"light": "solarized-light", "dark": "nord"}}`)
+	start := func(light bool, want string) {
+		t.Helper()
+		s.light.Store(light)
+		s.themed.asked = false
+		s.startTheme(s.tabs.cfg().Theme)
+		s.shows(want)
+	}
+	s.themed.light = true // toggled on a dark computer
+	s.saveSide()
+	start(false, "solarized-light")
+	start(true, "solarized-light")
+	start(false, "nord")
+}
+
+// A computer that answers late, or can't, doesn't undo a toggle.
+func TestAToggleOutlastsALateAnswer(t *testing.T) {
+	dir := setup(t)
+	s := themedServerIn(t, dir, `{"theme": {"light": "solarized-light", "dark": "nord"}}`)
+	s.themed.light = true
+	s.saveSide()
+	s.themed.asked = false
+	s.computerLight = func() (bool, bool) { return false, false }
+	began := time.Now()
+	s.startTheme(s.tabs.cfg().Theme)
+	s.shows("solarized-light")
+	if time.Since(began) > sideWait/2 {
+		t.Error("it waited for an answer it had")
+	}
+	s.computerLight = func() (bool, bool) { return false, true }
+	s.askComputer()
+	s.shows("solarized-light")
+	s.computerLight = func() (bool, bool) { return true, true }
+	s.askComputer()
+	s.computerLight = func() (bool, bool) { return false, true }
+	s.askComputer()
+	s.shows("nord")
+}
+
+// A pair made from a light theme starts on its light side.
+func TestAPairFromALightThemeStartsLight(t *testing.T) {
+	s := themedServer(t, `{"theme": "light"}`)
+	s.computerLight = func() (bool, bool) { return false, false }
+	w, other := pipeClient(t, s.Server), pipeClient(t, s.Server)
+	w.hello()
+	other.hello()
+	s.write("my-settings.json", `{"theme": {"light": "solarized-light", "dark": "nord"}}`)
+	w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if !other.next("the pair", isType(protocol.TypeSettingsChanged)).Light {
+		t.Error("it's told dark")
+	}
+	s.shows("solarized-light")
+}
+
+// A slip in a theme's file is told to the other windows when one of them
+// reloads before the server has looked.
+func TestAReloadTellsTheOthersOfASlip(t *testing.T) {
+	s := themedServer(t, `{"theme": "mine"}`)
+	s.write("themes/mine.json", `{"extends": "nord"}`)
+	s.checkThemes()
+	w, other := pipeClient(t, s.Server), pipeClient(t, s.Server)
+	w.hello()
+	other.hello()
+	s.write("themes/mine.json", `{"extends": "nord", "overrides": {"bordr": "#ff0000"}}`)
+	w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	other.next("the slip", isType(protocol.TypeSettingsChanged))
 }
