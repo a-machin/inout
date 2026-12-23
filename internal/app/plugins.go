@@ -39,6 +39,10 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 		m.plugins = *info
 	}
 	m.settingsRowsChanged(selected)
+	m.saySettingsProblems()
+	if m.settingsPage != nil {
+		m.pageWrong()
+	}
 	pk := []keys.PluginKey{}
 	for _, k := range m.plugins.Keys {
 		c, ok := m.pluginCommand(k.Command)
@@ -64,7 +68,7 @@ func (m *Model) reloadKeysSetting() {
 	if m.settingsFile == "" {
 		return
 	}
-	s, err := settings.Load(m.settingsFile)
+	s, err := settings.Reload(m.settingsFile, m.set)
 	if err != nil {
 		log.Printf("app: reading the keys setting again: %v", err)
 		return

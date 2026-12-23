@@ -58,3 +58,43 @@ func Copy(text string) error {
 	cmd.WaitDelay = copyWait
 	return cmd.Run()
 }
+
+// PasteWay is the command that gives what's on the clipboard, or nil when
+// there isn't one.
+func PasteWay(goos string, getenv func(string) string, lookPath func(string) (string, error)) []string {
+	if goos == "darwin" {
+		return []string{"pbpaste"}
+	}
+	has := func(name string) bool {
+		_, err := lookPath(name)
+		return err == nil
+	}
+	if getenv("WAYLAND_DISPLAY") != "" && has("wl-paste") {
+		return []string{"wl-paste", "--no-newline"}
+	}
+	if getenv("DISPLAY") != "" {
+		if has("xclip") {
+			return []string{"xclip", "-selection", "clipboard", "-o"}
+		}
+		if has("xsel") {
+			return []string{"xsel", "--clipboard", "--output"}
+		}
+	}
+	return nil
+}
+
+// Paste is the text on the clipboard. It gives up after two seconds.
+func Paste() (string, error) {
+	way := PasteWay(runtime.GOOS, os.Getenv, exec.LookPath)
+	if way == nil {
+		return "", ErrNoTool
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), copyWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, way[0], way[1:]...)
+	// Without a language pbpaste turns anything past ASCII into ?.
+	cmd.Env = append(os.Environ(), "LC_CTYPE=UTF-8")
+	cmd.WaitDelay = copyWait
+	out, err := cmd.Output()
+	return string(out), err
+}

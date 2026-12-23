@@ -109,7 +109,7 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	}
 	s.recordNews(about, news, rec)
-	seen := len(s.windowsOn(tab)) > 0 ||
+	seen := len(s.windowsOn(tab)) > 0 || s.paneSeen(tab) ||
 		slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
 	if news == newsStopped && rec.InBar() && startedAsClaude(rec.Argv) {
 		seen = false // the tab closes with its Claude, so there's nothing left to see
@@ -194,7 +194,15 @@ func (ts *Tabs) waitingOrder() []string {
 		}
 	}
 	ts.mu.Unlock()
-	slices.SortStableFunc(all, func(a, b waiting) int { return a.since.Compare(b.since) })
+	slices.SortStableFunc(all, func(a, b waiting) int {
+		if a.since.IsZero() != b.since.IsZero() { // from before a restart, so nobody knows
+			if b.since.IsZero() {
+				return -1
+			}
+			return 1
+		}
+		return a.since.Compare(b.since)
+	})
 	var out []string
 	for _, w := range all {
 		if !slices.Contains(out, w.id) {

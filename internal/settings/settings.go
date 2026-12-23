@@ -3,9 +3,8 @@ package settings
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -130,10 +129,14 @@ type Settings struct {
 	SleepAfterHours int `json:"sleepAfterHours"`
 	// Agent is the agent a new session runs when nothing nearer chose one, by
 	// its id ("codex"). Empty is Claude. Model is the model it starts on,
-	// empty for the agent's own default. One that can't be used is kept as it
-	// is, so starting a session says what's wrong.
+	// empty for the agent's own default. One that can't be used is in
+	// Problems, so starting a session says what's wrong.
 	Agent string `json:"agent"`
 	Model string `json:"model"`
+
+	// Problems is what is wrong in the file these were read from. Not a
+	// setting.
+	Problems []Problem `json:"-"`
 }
 
 // The fewest and most lines of scrollback, and the longest key popup delay
@@ -151,27 +154,21 @@ const MaxHarnessFreshAfter = 1440
 // The most hours a session can be set to sit idle before it sleeps (a week).
 const MaxSleepAfter = 168
 
-var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
-
-var tabIcons = map[string]bool{"emoji": true, "symbols": true, "off": true}
-
-var layouts = map[string]bool{"full": true, "compact": true}
-
-var motions = map[string]bool{"auto": true, "on": true, "off": true}
-
-var corners = map[string]bool{"bottom-right": true, "top-right": true, "bottom-left": true, "top-left": true}
-
 func defaults() Settings {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/zsh"
 	}
+	view, edit := []string{"nvim", "-R"}, []string{"nvim"}
+	if _, err := exec.LookPath("nvim"); err != nil {
+		view, edit = withoutNvim(true), withoutNvim(false)
+	}
 	return Settings{
 		Prefix:      "ctrl+b",
 		Shell:       shell,
 		Scrollback:  10000,
-		View:        []string{"nvim", "-R"},
-		Edit:        []string{"nvim"},
+		View:        view,
+		Edit:        edit,
 		Keys:        map[string]string{},
 		Vim:         true,
 		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},
@@ -194,64 +191,14 @@ func defaults() Settings {
 	}
 }
 
-// Load reads path over the defaults. A missing file gives the defaults. A
-// broken file gives the defaults and an error to show once, but with the weekly
-// improvement run off: it may be one the user switched off.
-func Load(path string) (Settings, error) {
-	def := defaults()
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return def, nil
+// withoutNvim is the program to read a file with (view), or to edit one, for
+// someone who hasn't nvim or left the setting empty.
+func withoutNvim(view bool) []string {
+	if view {
+		return []string{"vi", "-R"}
 	}
-	broken := def
-	broken.Improvements.Enabled = false
-	if err != nil {
-		return broken, err
+	if editor := strings.Fields(os.Getenv("EDITOR")); len(editor) > 0 {
+		return editor
 	}
-	s := defaults()
-	if err := json.Unmarshal(data, &s); err != nil {
-		return broken, fmt.Errorf("settings %s: %w", path, err)
-	}
-	if s.Keys == nil {
-		s.Keys = map[string]string{}
-	}
-	if s.ContextWindows == nil {
-		s.ContextWindows = map[string]int{}
-	}
-	if s.Plugins == nil {
-		s.Plugins = map[string]json.RawMessage{}
-	}
-	if s.StandingProjects == nil {
-		s.StandingProjects = []StandingProject{}
-	}
-	if !corners[s.KeyPopup.Corner] {
-		s.KeyPopup.Corner = def.KeyPopup.Corner
-	}
-	if s.KeyPopup.DelayMs < 0 {
-		s.KeyPopup.DelayMs = def.KeyPopup.DelayMs
-	}
-	if s.Harness.FreshAfterMinutes < 0 {
-		s.Harness.FreshAfterMinutes = def.Harness.FreshAfterMinutes
-	}
-	// The settings page's bounds, so a step from there doesn't jump.
-	s.KeyPopup.DelayMs = min(s.KeyPopup.DelayMs, MaxKeyPopupDelay)
-	s.Scrollback = min(max(s.Scrollback, MinScrollback), MaxScrollback)
-	s.Harness.FreshAfterMinutes = min(s.Harness.FreshAfterMinutes, MaxHarnessFreshAfter)
-	s.SleepAfterHours = min(max(s.SleepAfterHours, 0), MaxSleepAfter)
-	if !lineNumbers[s.LineNumbers] {
-		s.LineNumbers = def.LineNumbers
-	}
-	if !tabIcons[s.TabIcons] {
-		s.TabIcons = def.TabIcons
-	}
-	if !motions[s.Motion] {
-		s.Motion = def.Motion
-	}
-	if s.Frames != "focused" && s.Frames != "all" {
-		s.Frames = def.Frames
-	}
-	if !layouts[s.Layout] {
-		s.Layout = def.Layout
-	}
-	return s, nil
+	return []string{"vi"}
 }

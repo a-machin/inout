@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -38,7 +39,8 @@ type projectSummary struct {
 	Sessions int    `json:"sessions"`
 	Waiting  int    `json:"waiting"`
 	Archived bool   `json:"archived,omitempty"`
-	Home     string `json:"home,omitempty"` // the repo it is the home of
+	Home     string `json:"home,omitempty"`  // the repo it is the home of
+	About    string `json:"about,omitempty"` // what it's about, from its settings
 }
 
 // projectStatus is what project-status gives: the project and its tabs in
@@ -49,6 +51,7 @@ type projectStatus struct {
 	Name   string      `json:"name"`
 	Ticket string      `json:"ticket,omitempty"`
 	Main   string      `json:"main,omitempty"`
+	About  string      `json:"about,omitempty"`
 	Tabs   []statusTab `json:"tabs"`
 
 	Repo         string          `json:"repo,omitempty"`
@@ -78,7 +81,8 @@ type statusTab struct {
 // is the first session's first prompt; cwd defaults to the project's folder.
 // Project, when set, is an existing project's id to carry on in rather than
 // making one; then name may be empty. New says the work is separate even
-// though project_create would take it for a duplicate (see sameWork).
+// though project_create would take it for a duplicate (see sameWork). About is
+// what the project is about, kept in its settings unless they have one.
 type projectCreateArgs struct {
 	Project string `json:"project"`
 	New     bool   `json:"new"`
@@ -88,6 +92,9 @@ type projectCreateArgs struct {
 	Role    string `json:"role"`
 	Prompt  string `json:"prompt"`
 	Cwd     string `json:"cwd"`
+	About   string `json:"about"`
+	Agent   string `json:"agent"` // what its sessions but the main agent run
+	Model   string `json:"model"`
 }
 
 // projectCreated is project-create's answer.
@@ -96,6 +103,49 @@ type projectCreated struct {
 	Tab     string `json:"tab"`
 	// Note is what the caller should know about the session made, "" for nothing.
 	Note string `json:"note,omitempty"`
+}
+
+// setProjectAgent saves the agent and model project id's sessions run, "" for
+// one that wasn't asked for. A model already there goes with its old agent.
+func (s *Server) setProjectAgent(id, agentID, model string) error {
+	if agentID == "" && model == "" {
+		return nil
+	}
+	set, clear := map[string]any{}, []string{}
+	if agentID != "" {
+		set["agent"] = agentID
+	}
+	if model != "" {
+		set["model"] = model
+	} else {
+		clear = append(clear, "model")
+	}
+	s.projectSetMu.Lock()
+	defer s.projectSetMu.Unlock()
+	if err := settings.ChangeProject(paths.ProjectSettings(id), set, clear); err != nil {
+		return err
+	}
+	if s.readProjectSettings(id) {
+		s.tellProjectSettings(s.windows())
+	}
+	return nil
+}
+
+// createdNote is what project-create says beside the ids: what a's agent and
+// model are for, and mainNote.
+func (s *Server) createdNote(role roles.Role, project string, a projectCreateArgs) string {
+	if a.Agent == "" && a.Model == "" {
+		return mainNote(role)
+	}
+	c, err := s.chooseAgent(agent.Pick{}, roles.Role{}, project)
+	if err != nil {
+		return "The project's agent can't be started: " + err.Error()
+	}
+	runs := c.Agent.Name()
+	if c.Model != "" {
+		runs += " on " + c.Model
+	}
+	return "Sessions started in this project run " + runs + ", unless their role or start_session says otherwise. Its main agent always runs Claude."
 }
 
 // mainNote says that a main agent started as role is on Claude, when the role
@@ -140,6 +190,7 @@ func (s *Server) registerHarnessCalls() {
 	}
 	s.calls["project-status"] = s.projectStatusCall
 	s.calls["project-set-repo"] = s.projectSetRepo
+	s.calls["project-settings"] = s.projectSettingsCall
 	s.calls["project-create"] = s.projectCreate
 	s.calls["move-tab"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -272,6 +323,7 @@ func (s *Server) projectsList() []projectSummary {
 	list := s.tabs.List()
 	for _, p := range s.work.List() {
 		sum := projectSummary{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Archived: p.Archived, Home: p.Home}
+		sum.About, _ = s.projectAbout(p.ID)
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() {
@@ -442,6 +494,7 @@ func (s *Server) repoNamed(name string) (string, error) {
 // projectStatus is project p's tabs at now in tree order.
 func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 	st := projectStatus{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Main: s.mainOf(p.ID), Tabs: []statusTab{}}
+	st.About, _ = s.projectAbout(p.ID)
 	byID := map[string]*Tab{}
 	var records []store.TabRecord
 	for _, tab := range s.tabs.List() {
@@ -530,12 +583,25 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 			return projectCreated{}, fmt.Errorf("no folder %s", a.Cwd)
 		}
 	}
+	a.About = strings.TrimSpace(strings.ReplaceAll(a.About, "\r\n", "\n"))
+	if err := settings.CheckAbout(a.About); err != nil {
+		return projectCreated{}, err
+	}
+	if a.Agent != "" || a.Model != "" {
+		if _, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
+			return projectCreated{}, err
+		}
+	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
 	}
 	p, err := s.work.Create(name, claude.OneLine(a.Ticket), time.Now())
 	if err != nil {
 		return projectCreated{}, err
+	}
+	s.setAbout(p.ID, a.About)
+	if err := s.setProjectAgent(p.ID, a.Agent, a.Model); err != nil {
+		return projectCreated{}, fmt.Errorf("made project %s but couldn't save its agent, so its session wasn't started: %w", p.ID, err)
 	}
 	cwd := a.Cwd
 	if cwd == "" {
@@ -557,7 +623,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if a.Shape == "planned" {
 		s.openForumFor(p.ID)
 	}
-	return projectCreated{Project: p.ID, Tab: tab.Record.ID, Note: mainNote(role)}, nil
+	return projectCreated{Project: p.ID, Tab: tab.Record.ID, Note: s.createdNote(role, p.ID, a)}, nil
 }
 
 // carryOnIn is makeProject for an existing project a.Project, already
@@ -583,6 +649,10 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 		return projectCreated{}, fmt.Errorf("%s's main agent is still coming back; try again shortly", p.ID)
 	}
 	if err := s.restoreProject(p.ID); err != nil {
+		return projectCreated{}, err
+	}
+	s.setAbout(p.ID, a.About)
+	if err := s.setProjectAgent(p.ID, a.Agent, a.Model); err != nil {
 		return projectCreated{}, err
 	}
 	if name == "" {
@@ -615,7 +685,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	if a.Shape == "planned" {
 		s.openForumFor(p.ID)
 	}
-	return projectCreated{Project: p.ID, Tab: tab.ID, Note: mainNote(role)}, nil
+	return projectCreated{Project: p.ID, Tab: tab.ID, Note: s.createdNote(role, p.ID, a)}, nil
 }
 
 // putMainAbove opens project p's new main agent as role, as o says, above
@@ -996,6 +1066,9 @@ func (s *Server) closeBlocked(project, caller string, confirmed bool) (why []str
 			why = append(why, name+" may be working, as InOut can't see what it's doing (ask the user, then pass confirmed, a short quote of what they said to allow it)")
 		}
 		for _, c := range running {
+			if t := s.tabs.Get(c.ID); t != nil && c.Kind != "claude" && c.Kind != agentKind && c.Said != nil && ended(c.Said) && shellAtPrompt(c, t.Term) {
+				continue // a command that failed, with the shell waiting for the next
+			}
 			if doing := sessionBusy(c); doing != "" && !slices.Contains(why, name+doing) {
 				why = append(why, name+doing)
 			}

@@ -41,6 +41,17 @@ const saveDelay = 250 * time.Millisecond
 // infoEvery is how often a tab's program name and folder are refreshed.
 const infoEvery = 2 * time.Second
 
+// A tab whose screen hasn't changed for quietAfter has its holder asked at one
+// tick in quietTicks. Its branch and record, which can change with nothing on
+// its screen, are still read from their files at every one.
+const (
+	quietAfter = 10 * time.Second
+	quietTicks = 5
+)
+
+// infoDue is whether a tab's holder is asked at its tick'th tick.
+func infoDue(tick int, quiet bool) bool { return !quiet || tick%quietTicks == 0 }
+
 // closeAllWait is how long CloseAll waits for the programs to exit.
 const closeAllWait = 3 * time.Second
 
@@ -78,9 +89,18 @@ type Tab struct {
 	Returning bool
 	// Entered is when Enter was last pressed in it, by anyone. Not saved.
 	Entered time.Time
+	// Started is when an agent other than Claude last said something that
+	// shows it at work, or a turn of it ending. Not saved.
+	Started time.Time
+	// Reported is whether what is in the tab's shell has said what it's doing,
+	// as only an agent does. False again once the shell has its terminal back.
+	Reported bool
 	// Typed is when something was last typed in it and left unsent, zero
 	// when that was before the server started.
 	Typed time.Time
+	// Keyed is when A last pressed any key in it, zero when that was before
+	// the server started.
+	Keyed time.Time
 	// Busy is true when the pty's foreground process is not the tab's own
 	// program (a shell running a command). From the periodic info refresh.
 	Busy bool
@@ -122,36 +142,37 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	listed         time.Time                // when this server listed it
-	leftHalf       bool                     // an earlier server ended its program and hadn't started the next (see finishReplacing)
-	resumedAt      time.Time                // when a restored Claude tab was started with --resume
-	agentResumedAt time.Time                // when another agent was started on the conversation it had, zero when it wasn't
-	atStart        bool                     // a start started its program again
-	typedIn        bool                     // something has been typed in it since its program started or the server did
-	hungUp         bool                     // the server asked its program to stop
-	why            string                   // why the tab is closing, once something asked for it
-	claudeEnd      *claudeEnd               // how its last Claude ended, until another starts
-	leaving        bool                     // a notes tab, told to close: windows aren't sent it (see leaveLocked)
-	closes         int                      // how often a notes tab was told to close
-	reloading      bool                     // a reload of the tab is going
-	restart        *pendingRestart          // a reload ended the program: start it again when it exits
-	contextAt      time.Time                // when the transcript was last read for the context figure
-	readingContext bool                     // a read of it is going
-	promptedAt     time.Time                // when its Claude last started on a prompt, one of its own included
-	turnLook       time.Time                // the transcript's mod time when it was last looked at for its turn being over
-	repoCwd        string                   // the folder Record.Repo and the colour were worked out for
-	repoBusy       bool                     // a repo lookup for this tab is running
-	recordPath     string                   // the session record file found for the tab's Claude, "" when none
-	recordMod      time.Time                // the record file's mod time when it was last read
-	recordLook     time.Time                // when the folder was last searched for the record file
-	auto           autoState                // the account InOut writes after each turn, as last read
-	factsBusy      bool                     // a read of the tab's branch and record is going
-	factsForce     bool                     // a forced read was asked for while one was going
-	signal         term.Signal              // what its program last printed that it's doing (said.go)
-	report         *report                  // what inout report last said in it, nil for nothing
-	saidNews       map[claudeNews]time.Time // when each was last told of it, for an agent that isn't Claude
-	stop           chan struct{}            // closed to stop watch
-	done           chan struct{}            // closed when watch returns
+	listed         time.Time             // when this server listed it
+	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
+	resumedAt      time.Time             // when a restored Claude tab was started with --resume
+	agentResumedAt time.Time             // when another agent was started on the conversation it had, zero when it wasn't
+	atStart        bool                  // a start started its program again
+	typedIn        bool                  // something has been typed in it since its program started or the server did
+	hungUp         bool                  // the server asked its program to stop
+	why            string                // why the tab is closing, once something asked for it
+	claudeEnd      *claudeEnd            // how its last Claude ended, until another starts
+	leaving        bool                  // a notes tab, told to close: windows aren't sent it (see leaveLocked)
+	closes         int                   // how often a notes tab was told to close
+	reloading      bool                  // a reload of the tab is going
+	restart        *pendingRestart       // a reload ended the program: start it again when it exits
+	contextAt      time.Time             // when the transcript was last read for the context figure
+	readingContext bool                  // a read of it is going
+	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
+	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
+	repoCwd        string                // the folder Record.Repo and the colour were worked out for
+	repoFor        string                // the folder Record.Repo is for, git's answer or not
+	repoBusy       bool                  // a repo lookup for this tab is running
+	recordPath     string                // the session record file found for the tab's Claude, "" when none
+	recordMod      time.Time             // the record file's mod time when it was last read
+	recordLook     time.Time             // when the folder was last searched for the record file
+	auto           autoState             // the account InOut writes after each turn, as last read
+	factsBusy      bool                  // a read of the tab's branch and record is going
+	factsForce     bool                  // a forced read was asked for while one was going
+	signal         term.Signal           // what its program last printed that it's doing (said.go)
+	report         *report               // what inout report last said in it, nil for nothing
+	saidNews       map[newsKey]time.Time // when each was last told of it, for an agent that isn't Claude
+	stop           chan struct{}         // closed to stop watch
+	done           chan struct{}         // closed when watch returns
 }
 
 // Tabs is every tab the server has.
@@ -180,17 +201,18 @@ type Tabs struct {
 
 	saveMu sync.Mutex   // one write of tabs.json at a time
 	saves  atomic.Int64 // how many saves, for tests
+	looks  atomic.Int64 // how many times watch asked a holder, for tests
 
 	events *eventQueue
 
 	// claudeGap and notesEnd are the variables of those names (notesEndWait)
 	// as this Tabs was made, so a test can change one for the next.
 	claudeGap, notesEnd time.Duration
+	quietAfter          time.Duration // the constant, but for tests
 	// rootOf finds a folder's repo root; repos.Root, which runs git,
-	// unless a test says otherwise. Its answers are kept per folder.
+	// unless a test says otherwise. roots asks it, and keeps its answers.
 	rootOf      func(dir string) (root string, answered bool)
-	projMu      sync.Mutex
-	roots       map[string]string
+	roots       *repoRoots
 	coloursOnce sync.Once
 	colours     *repos.Colours
 	// saveColours writes repos.json; colours.Save unless a test says
@@ -277,7 +299,6 @@ func NewTabs(s settings.Settings) *Tabs {
 		floatLocks:  map[string]*floatLock{},
 		events:      newEventQueue(),
 		rootOf:      repos.Root,
-		roots:       map[string]string{},
 		finished:    make(chan struct{}),
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
@@ -287,8 +308,10 @@ func NewTabs(s settings.Settings) *Tabs {
 		retried:     map[string]bool{},
 		claudeGap:   claudeGap,
 		notesEnd:    notesEndWait,
+		quietAfter:  quietAfter,
 	}
 	ts.saveColours = func() error { return ts.colours.Save() }
+	ts.roots = newRepoRoots(func(dir string) (string, bool) { return ts.rootOf(dir) })
 	ts.setSettings(s)
 	return ts
 }
@@ -903,6 +926,7 @@ func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) 
 	if launched {
 		e.resumedLocked(rec)
 	}
+	ts.savedRepoLocked(&e.tab)
 	ts.tabs[rec.ID] = e
 	return e
 }
@@ -917,6 +941,28 @@ func (e *entry) resumedLocked(rec store.TabRecord) {
 	if c := agentConversation(rec); c != "" && agentIn(rec).Resumes(rec.Argv, c) {
 		e.agentResumedAt = time.Now()
 	}
+}
+
+// savedRepoLocked gives a tab the colour of the repo it was saved with, if it
+// was in one, so it and its project aren't in no repo until git answers. ts.mu
+// must be held.
+func (ts *Tabs) savedRepoLocked(tab *Tab) {
+	if tab.Record.Repo != "" && ts.hasColourLocked(tab.Record.Repo) {
+		tab.Colour, _ = ts.colours.For(tab.Record.Repo)
+		tab.RepoGit = true
+	}
+}
+
+// hasColourLocked reports whether dir has a colour, as only a repo's root
+// does. ts.mu must be held.
+func (ts *Tabs) hasColourLocked(dir string) bool {
+	ts.readColoursLocked()
+	return slices.Contains(ts.colours.Roots(), dir)
+}
+
+// readColoursLocked reads repos.json the first time. ts.mu must be held.
+func (ts *Tabs) readColoursLocked() {
+	ts.coloursOnce.Do(func() { ts.colours = repos.Load(paths.ReposFile()) })
 }
 
 // started watches a newly listed tab and announces it.
@@ -1299,7 +1345,9 @@ func (ts *Tabs) Listed() []*Tab {
 	}
 	for id := range ts.returning {
 		if ts.comingLocked(id) {
-			out = append(out, &Tab{Record: ts.pending[id], Returning: true})
+			tab := &Tab{Record: ts.pending[id], Returning: true}
+			ts.savedRepoLocked(tab)
+			out = append(out, tab)
 		}
 	}
 	slices.SortFunc(out, func(a, b *Tab) int { return byOrder(a.Record, b.Record) })
@@ -1518,19 +1566,35 @@ func (ts *Tabs) markDraft(id string, on, left bool) {
 	}
 }
 
+// keyed notes that A has just pressed a key in tab id.
+func (ts *Tabs) keyed(id string) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		e.tab.Keyed = time.Now()
+	}
+}
+
 // watch follows one tab's Term until stop is closed or the tab goes.
 func (ts *Tabs) watch(e *entry) {
 	defer close(e.done)
 	id, tm := e.tab.Record.ID, e.tab.Term
+	ts.mu.Lock()
+	if e.repoFor == "" && e.tab.Record.Repo != "" {
+		e.repoFor = e.tab.Record.Cwd // as they were saved
+	}
+	ts.mu.Unlock()
 	go ts.refreshRepo(id) // git can be slow; never on this goroutine
 	tick := time.NewTicker(infoEvery)
 	defer tick.Stop()
+	ticks, changed := 0, time.Now()
 	for {
 		select {
 		case <-e.stop:
 			return
 		case <-tm.Changed():
-			ts.outputAt(e, time.Now())
+			changed = time.Now()
+			ts.outputAt(e, changed)
 			ts.readSignal(id)
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
@@ -1552,7 +1616,13 @@ func (ts *Tabs) watch(e *entry) {
 			}
 			tm = next
 		case <-tick.C:
-			ts.refreshInfo(id, tm)
+			if ticks++; infoDue(ticks, time.Since(changed) >= ts.quietAfter) {
+				ts.looks.Add(1)
+				ts.refreshInfo(id, tm)
+			} else {
+				go ts.refreshFacts(id, false)
+				go ts.refreshRepo(id) // git may be due to be asked again
+			}
 		}
 	}
 }
@@ -1792,9 +1862,10 @@ func (ts *Tabs) refreshRepo(id string) {
 
 // resolveRepo sets the tab's repo for cwd. Outside git a folder is not
 // a repo: the tab is named for the folder, takes no colour (the app draws
-// it muted) and nothing is saved in repos.json.
+// it muted) and nothing is saved in repos.json. While git can't say, a tab
+// keeps the repo it's known to be in.
 func (ts *Tabs) resolveRepo(id, cwd string) {
-	root, answered := ts.repoRoot(cwd)
+	root, answered := ts.roots.of(cwd)
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	// A lookup that finishes after the tab went, or the server began
@@ -1805,16 +1876,21 @@ func (ts *Tabs) resolveRepo(id, cwd string) {
 		return
 	}
 	repo, colour, picked := cwd, "", false
+	if known := e.tab.Record.Repo; !answered && e.repoFor == cwd && ts.hasColourLocked(known) {
+		root = known
+	}
 	if root != "" {
-		ts.coloursOnce.Do(func() { ts.colours = repos.Load(paths.ReposFile()) })
 		repo = root
+		ts.readColoursLocked()
 		colour, picked = ts.colours.For(root)
 	}
 	notGit := answered && root == ""
+	e.repoFor = cwd
 	changed := e.tab.Record.Repo != repo || e.tab.Colour != colour || e.tab.RepoGit != (root != "") || e.tab.NotGit != notGit
 	e.tab.Record.Repo, e.tab.Colour, e.tab.RepoGit, e.tab.NotGit = repo, colour, root != "", notGit
+	e.repoCwd = "" // asked again once roots will, or back in the last folder
 	if answered {
-		e.repoCwd = cwd // otherwise it is asked again at the next refresh
+		e.repoCwd = cwd
 	}
 	ts.mu.Unlock()
 	if picked {
@@ -1840,24 +1916,6 @@ func (ts *Tabs) saveRepoColours() {
 	if err := ts.saveColours(); err != nil {
 		log.Printf("server: %v", err)
 	}
-}
-
-// repoRoot is the repo root of dir. Real answers are kept per folder,
-// so git runs once for each; a lookup git couldn't answer is not kept.
-func (ts *Tabs) repoRoot(dir string) (string, bool) {
-	ts.projMu.Lock()
-	root, ok := ts.roots[dir]
-	ts.projMu.Unlock()
-	if ok {
-		return root, true
-	}
-	root, answered := ts.rootOf(dir)
-	if answered {
-		ts.projMu.Lock()
-		ts.roots[dir] = root
-		ts.projMu.Unlock()
-	}
-	return root, answered
 }
 
 // exited drops a tab whose program has exited, as how says, with its exit
@@ -2037,7 +2095,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 				r.AgentSession = "" // else it may have given another since it started
 			}
 			newRun(r)
-			r.Said, e.report = nil, nil
+			r.Said, e.report, e.tab.Reported = nil, nil, false
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false

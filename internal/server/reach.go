@@ -132,7 +132,7 @@ func typingHeld(tab *Tab, opened bool) error {
 // runsClaude reports whether a Claude runs in tab, or is starting in it.
 // Another agent's tab can have a Claude's record, for a look, with no Claude.
 func runsClaude(tab *Tab) bool {
-	return tab.Record.Kind == "claude" || tab.Record.Claude != nil && tab.Record.Kind != agentKind && tab.Record.Said == nil
+	return tab.Record.Kind == "claude" || tab.Record.Claude != nil && tab.Record.Kind != agentKind && !otherAgent(tab)
 }
 
 // asking reports whether tab's agent has a permission prompt or a question
@@ -359,7 +359,7 @@ func appendLine(path string, line []byte) error {
 var asMainAgent = map[string]bool{
 	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
 	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
-	"project-set-repo": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
+	"project-set-repo": true, "project-settings": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
 }
 
 // notItsTab is why call m is refused when it says it's from a main agent's

@@ -26,6 +26,8 @@ A Claude's tab never takes the last two, so nothing about it changes. A `claude`
 | idle | nothing, but known to be idle |
 | nothing | nothing, and never taken for idle |
 
+Parts of an agent that are still working when its own turn is over (the signal's child records) show as `working` with a count, as a Claude's background work does. It's told as finished once they are.
+
 A turn that ends as "stopped" (Codex after Esc goes straight to idle) shows nothing and makes no news, as nothing says whether it was cancelled or finished.
 
 ## Where it's kept
@@ -46,7 +48,7 @@ An agent's own tab closes when the agent exits, as now.
 
 ## No wait before showing finished
 
-There isn't one. Codex reports only when its state changes and says done once a turn. A wait would delay every notification to guard against something Codex doesn't do. Instead the same news from one tab isn't told twice in 5 seconds, so an agent that flickers can't spam notifications.
+There isn't one. Codex reports only when its state changes and says done once a turn. A wait would delay every notification to guard against something Codex doesn't do. Instead the same news from one tab (the same question, for needs you) isn't told twice in 5 seconds, so an agent that flickers can't spam notifications.
 
 ## Does InOut answer "do you support this?"
 
@@ -67,11 +69,13 @@ In a Claude's tab and a plain shell nothing changes. In another agent's tab, and
 
 - its state is idle, done, error or paused
 - it said so since this InOut started, not in replayed output
-- it isn't within 2 seconds of the last Enter with nothing said since, as it may not have caught up yet
+- what it said isn't from before the last Enter. A state from `inout report` has to have been sent since, however long that takes. The signal comes by itself, so there it's enough that the agent has been seen at work since, or that 2 seconds have passed. Going from done to idle doesn't count as being at work, as Codex does that when it takes the result as seen
 - nothing is half typed there
 - it has bracketed paste on
 
-It's checked on the tab's input goroutine, reading the terminal's own state there rather than the server's copy. When one doesn't hold, the text is typed without Enter and the answer says why. Two cases type nothing at all: the agent is asking something, or it has no bracketed paste and isn't known to be idle or finished, as one letter could answer a menu. Ash's own keys aren't held back by any of this.
+It's checked on the tab's input goroutine, reading the terminal's own state there rather than the server's copy. When one doesn't hold, the text is typed without Enter and the answer says why. A program in a shell counts as an agent from the first time it says something until the shell has the terminal again, even if it takes its state back, as Codex does while an editor is open. Before that it's a program like any other.
+
+Two cases type nothing at all: the agent is asking something, or it has no bracketed paste and isn't known to be idle or finished, as one letter could answer a menu. Ash's own keys aren't held back by any of this.
 
 Forum posts wake another agent's session under the same rules. If they don't hold, the post waits until the state next changes to one where they do.
 
@@ -81,7 +85,7 @@ Each start of an agent's program gets `TabRecord.Run`, a new id. A tab it opens 
 
 ## Closing a project
 
-An agent that's working or asking holds `project_close` back as a Claude does. One whose state isn't known needs `confirmed`. `projects_list` counts these sessions, and those waiting.
+An agent that's working, asking, failed or paused holds `project_close` back as a Claude does. A command that failed in a shell now at its prompt doesn't. One whose state isn't known needs `confirmed`. `projects_list` counts these sessions, and those waiting.
 
 ## Not in this
 
