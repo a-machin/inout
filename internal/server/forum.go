@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
 
@@ -131,15 +132,21 @@ func (s *Server) sayStopped(r store.TabRecord) {
 	if main == "" {
 		return // nobody to tell
 	}
-	why := r.Claude.Stopped
+	why, prompt := stoppedWhy(r), time.Time{}
+	if r.Claude != nil {
+		prompt = r.Claude.PromptAt
+	}
+	if r.Said != nil {
+		prompt = r.Said.Since // it doesn't say when it was given a prompt
+	}
 	s.wakeMu.Lock()
 	last, said := s.saidStopped[r.ID]
 	if s.saidStopped == nil {
 		s.saidStopped = map[string]time.Time{}
 	}
-	s.saidStopped[r.ID] = r.Claude.PromptAt
+	s.saidStopped[r.ID] = prompt
 	s.wakeMu.Unlock()
-	if said && last.Equal(r.Claude.PromptAt) {
+	if said && last.Equal(prompt) {
 		return
 	}
 	limit := strings.HasPrefix(why, claude.UsageLimit)
@@ -252,7 +259,7 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 		return false
 	}
 	if t := s.tabs.Get(r.ID); t != nil && boxHeld(t) {
-		if claudeAtPrompt(t) { // a suspended one would be looked at for ever
+		if t.Record.Kind == agentKind || claudeAtPrompt(t) { // a suspended one would be looked at for ever
 			s.lookLater(r.ID)
 		}
 		return false
@@ -290,8 +297,9 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 		go s.sendHeld(r.ID)
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
+		s.tabs.readSignal(r.ID)
 		t := s.tabs.Get(r.ID)
-		if t == nil || t.Record.Claude == nil || !t.Record.Claude.TurnOver() || !claudeAtPrompt(t) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
+		if t == nil || !takesWake(t) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
 			release()
 			return
 		}
@@ -307,6 +315,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 		}
 		in.withTerm(s, func(tm *term.Term) {
 			tm.Paste(text)
+			s.tabs.entered(r.ID)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
 		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock())
@@ -412,8 +421,11 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 		s.ownEditorKey(tab)
 	}
 	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
+	if enter && mod == 0 {
+		s.tabs.entered(tab)
+	}
 	if enter || stop || k.Text != "" {
-		if t := s.tabs.Get(tab); t != nil && claudeState(t.Record) == claude.NeedsYou {
+		if t := s.tabs.Get(tab); t != nil && doing(t.Record) != nil && doing(t.Record).State == claude.NeedsYou {
 			return
 		}
 	}
@@ -662,6 +674,12 @@ func wakeText(p work.Post) string {
 		from = "the user" // the key their posts are stored under
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(p.Text), "\n")
+	first = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) { // one could end the paste, and the next press Enter
+			return ' '
+		}
+		return r
+	}, first)
 	first = strings.TrimRight(strings.TrimSpace(first), ".")
 	end := "."
 	if r := []rune(first); len(r) > wakeLine {

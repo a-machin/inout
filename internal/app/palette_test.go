@@ -60,7 +60,7 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	}
 	rows := rowsOf(h)
 	zsh, claude, logs := indexOfRow(rows, "zsh"), indexOfRow(rows, "claude"), indexOfRow(rows, "logs")
-	newTab := indexOfRow(rows, "New tab")
+	newTab := indexOfRow(rows, "New shell tab")
 	if zsh < 0 || claude < 0 || logs < 0 || newTab < 0 {
 		t.Fatalf("missing rows:\n%s", h.plain())
 	}
@@ -72,8 +72,8 @@ func TestPaletteListsSessionsThenActions(t *testing.T) {
 	}
 	h.m.paletteWheel(10) // further down than the box shows at first
 	below := rowsOf(h)
-	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New tab"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
-		t.Fatalf("an action with no direct key shows the prefix form, after New tab:\n%s", h.plain())
+	if at, tab := indexOfRow(below, "Close tab"), indexOfRow(below, "New shell tab"); at < 0 || at < tab || !strings.Contains(below[at], "^b x") {
+		t.Fatalf("an action with no direct key shows the prefix form, after New shell tab:\n%s", h.plain())
 	}
 	h.m.paletteWheel(-99)
 	if !strings.Contains(rows[zsh], "· Top level") {
@@ -102,7 +102,7 @@ func TestPaletteShowsOverriddenKeys(t *testing.T) {
 	h := start(t, s, 120, 40, threeTabs)
 	h.press("ctrl+alt+p")
 	rows := rowsOf(h)
-	if r := rows[indexOfRow(rows, "New tab")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
+	if r := rows[indexOfRow(rows, "New shell tab")]; !strings.Contains(r, "^n") || strings.Contains(r, "^t") {
 		t.Fatalf("the user's key: %q", r)
 	}
 }
@@ -156,13 +156,31 @@ func TestPaletteEnterRunsAction(t *testing.T) {
 	typeText(h, "new tab")
 	h.press("enter")
 	if n := h.srv.last(t, protocol.TypeNew); n.Kind != "shell" {
-		t.Fatalf("New tab: %+v", n)
+		t.Fatalf("New shell tab: %+v", n)
 	}
 	h.press("ctrl+alt+p")
 	typeText(h, "new cl")
 	h.press("enter")
 	if n := h.srv.last(t, protocol.TypeNew); n.Kind != "claude" {
 		t.Fatalf("New Claude tab: %+v", n)
+	}
+}
+
+// "new tab" finds the action by its name from before, over a session whose
+// name has the words in it.
+func TestPaletteNewTabIsAShell(t *testing.T) {
+	tabs := slices.Clone(threeTabs)
+	tabs[1].Name = "Fix new tab keys"
+	h := start(t, testSettings(t), 120, 40, tabs)
+	h.srv.take()
+	for _, words := range []string{"new tab", "new shell", "shell"} {
+		h.press("ctrl+alt+p")
+		typeText(h, words)
+		h.press("enter")
+		if n := h.srv.last(t, protocol.TypeNew); n.Kind != "shell" {
+			t.Fatalf("%q: %+v", words, n)
+		}
+		h.srv.take()
 	}
 }
 

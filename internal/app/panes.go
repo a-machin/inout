@@ -30,10 +30,10 @@ func (m *Model) splitWith(tab string) int {
 }
 
 // panesWith is the panes of tab's split and where they go, nil when tab is in
-// none or the session panel has no room for them all.
+// none, fills the session panel, or that has no room for them all.
 func (m *Model) panesWith(tab string) []layout.Pane {
 	i := m.splitWith(tab)
-	if i < 0 || !m.splitFits(m.splits[i]) {
+	if i < 0 || m.fills(tab) || !m.splitFits(m.splits[i]) {
 		return nil
 	}
 	area := m.splitArea()
@@ -68,7 +68,7 @@ func (m *Model) shownSplit() (layout.Panes, bool) {
 		return layout.Panes{}, false
 	}
 	i := m.splitWith(m.focused)
-	if i < 0 || !m.splitFits(m.splits[i]) {
+	if i < 0 || m.fills(m.focused) || !m.splitFits(m.splits[i]) {
 		return layout.Panes{}, false
 	}
 	return m.splits[i], true
@@ -186,6 +186,7 @@ func (m *Model) SplitBeside(tab, at string, side layout.Side) string {
 	if !m.splitFits(split) {
 		return noPaneRoom
 	}
+	delete(m.filled, at) // what was added is to show
 	rest := slices.DeleteFunc(withoutPane(m.splits, tab), func(p layout.Panes) bool { return p.Has(at) })
 	m.changeSplits(append(rest, split))
 	return ""
@@ -287,8 +288,9 @@ func (m *Model) prunePanes() {
 	}
 }
 
-// paneLayers is layers with the panes without the keys drawn over them, each
-// cut to its own size, as its tab may be another size in another window.
+// paneLayers is layers with the panes without the keys drawn over them, live or
+// where they're scrolled back to (panescroll.go), each cut to its own size, as
+// its tab may be another size in another window.
 func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	for _, p := range m.otherPanes() {
 		w, h := m.inFrame(p.Rect)
@@ -301,31 +303,59 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 		if s == nil {
 			continue
 		}
-		g := m.shrinkFor(w, h)
+		g := m.paneGutter(p.Tab, w, h)
 		if g > 0 {
 			layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(p.Tab, g, h)).X(p.X+1).Y(p.Y+1))
 		}
-		lines := strings.Join(s.lines[:min(h, len(s.lines))], "\n")
+		rows := s.lines[:min(h, len(s.lines))]
+		if sb := m.parked[p.Tab]; sb != nil {
+			rows = sb.rows(s, h)
+		}
+		lines := strings.Join(rows, "\n")
 		layers = append(layers, lipgloss.NewLayer(boxed(lines, w-g, h)).X(p.X+1+g).Y(p.Y+1))
 	}
 	return layers
 }
 
+// paneTitleLeast is how much of a stopped pane's title stays, its symbol
+// included, however long the reason after it is. A longer key stays whole.
+const paneTitleLeast = 9
+
 // paneFrame is the border of a pane without the keys, with its session's title
-// on it, all dimmed. When the session needs A its symbol and title are purple.
+// on it and how far back it's scrolled, all dimmed. When the session needs A
+// its symbol and title are purple, and when it stopped on an error they're red
+// and say why. Without room for that the title loses its repo, then its
+// project, and only then the end of the session's name.
 func (m *Model) paneFrame(p layout.Pane) string {
-	title, colour := "", m.theme.Muted
+	w := p.W - 2
+	back := m.paneBack(p.Tab)
+	room := w - 2 - ansi.StringWidth(back)
+	title, why, least, colour := "", "", paneTitleLeast, m.theme.Muted
 	if t, ok := m.tabInfo(p.Tab); ok {
 		title = m.titleOf(t)
 		symbol, _ := stateRight(t, m.now())
+		if symbol == "◌" && t.Look != "" {
+			symbol = "✦" // flagged in the middle of a turn
+		}
 		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
 			title, colour = symbol+" "+title, c
+		} else if t.State == "error" {
+			why, colour = " · "+stoppedText(t), c
+			parts := m.titleParts(t)
+			for len(parts) > 1 && ansi.StringWidth(symbol+" "+strings.Join(parts, crumbSep)+why) > room {
+				parts = parts[1:]
+			}
+			title = symbol + " " + strings.Join(parts, crumbSep)
+			if key := cleanLine(t.Key); key != "" && strings.HasPrefix(parts[len(parts)-1]+" ", key+" ") {
+				least = max(least, ansi.StringWidth(symbol+" "+key+"…"))
+			}
 		}
 	}
-	w := p.W - 2
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
-	text := " " + ansi.Truncate(title, w-2, "…") + " "
+	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), least), 0), "…") // the title is cut before it
+	text := " " + ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why + " "
 	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
-		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text)))
+		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) +
+		lipgloss.NewStyle().Foreground(m.theme.Muted).Render(back)
 	return m.frameRound(top, w, p.H-2, m.theme.Border)
 }

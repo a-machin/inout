@@ -178,7 +178,7 @@ type (
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
 		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
-		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
+		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (a main agent's own repo by default, else the project's folder)"`
 		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status (a project that already has one keeps it)"`
 		Agent   string `json:"agent,omitempty" jsonschema:"the agent the project's other sessions run, by its id, such as codex (its main agent always runs Claude)"`
 		Model   string `json:"model,omitempty" jsonschema:"the model those sessions start on"`
@@ -306,7 +306,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "repo_memory", "What the main agent of this project's repo keeps about the repo (rules, decisions and why, lessons), to read before a choice that could go against it, and to add to it post to its project with forum_post (whoami's repoHome names it).",
 		func(noArgs) (string, any) { return "repo-memory", nil })
-	add(m, s, "project_create", "The harness or a project's main agent, when the user asks for one (never pass it on to the harness): makes a project, in your repo unless cwd says otherwise, or carries on in an existing one, and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
+	add(m, s, "project_create", "The harness or a project's main agent, when the user asks for one (never pass it on to the harness): makes a project, in your repo unless cwd says otherwise, or carries on in an existing one (only the harness can when it has a main agent), and starts a session there as its main agent (a planner for planned, the role given for single), and gives the project's id and the tab's id.",
 		func(a projectCreateArgs) (string, any) {
 			if a.Cwd != "" {
 				a.Cwd = absolute(a.Cwd)

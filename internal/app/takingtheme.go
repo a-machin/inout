@@ -114,23 +114,29 @@ func (m *Model) dropDrawn() {
 
 // otherTheme is what "Toggle light and dark" goes to from one theme: the last
 // light one that showed from a dark one, and the other way.
-func (m *Model) otherTheme() settings.ThemeChoice {
-	return settings.NamedTheme(m.lastTheme(!theme.IsLight(m.theme)))
+func (m *Model) otherTheme() (settings.ThemeChoice, error) {
+	id, err := m.lastTheme(!theme.IsLight(m.theme))
+	return settings.NamedTheme(id), err
 }
 
 // lastTheme is the last light theme that showed, or dark one, or the shipped
-// one when there's none or it has gone since.
-func (m *Model) lastTheme(light bool) string {
+// one when there's none or it has gone since. err is why its file can't be
+// read, when it's there.
+func (m *Model) lastTheme(light bool) (string, error) {
 	id, last := "dark", m.look.last.dark
 	if light {
 		id, last = "light", m.look.last.light
 	}
 	if last != "" {
-		if r, err := theme.Load(m.themeDir(), last); err == nil && theme.IsLight(r.Theme) == light {
-			return last
+		r, err := theme.Load(m.themeDir(), last)
+		switch {
+		case err == nil && theme.IsLight(r.Theme) == light:
+			return last, nil
+		case err != nil && !errors.Is(err, configfile.ErrMissing):
+			return last, err
 		}
 	}
-	return id
+	return id, nil
 }
 
 // themeChoices is every theme that can be read, for the settings page. What

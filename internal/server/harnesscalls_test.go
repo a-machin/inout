@@ -252,7 +252,7 @@ func TestProjectCreateByAMainAgent(t *testing.T) {
 	var got projectCreated
 	opAnswer(t, srv, "project-create", ids["main"], args, &got)
 	p, _ := srv.work.Get(got.Project)
-	if rec := ts.Get(got.Tab).Record; p.Repo != repo || p.Main != got.Tab || rec.Key != "main" || rec.ProjectID != p.ID {
+	if rec := ts.Get(got.Tab).Record; p.Repo != repo || p.Main != got.Tab || rec.Key != "main" || rec.ProjectID != p.ID || rec.Cwd != repo {
 		t.Fatalf("project %+v, record %+v", p, rec)
 	}
 	if about, _ := srv.projectAbout(p.ID); about != args["about"] {
@@ -265,7 +265,7 @@ func TestProjectCreateByAMainAgent(t *testing.T) {
 	if log, err := os.ReadFile(paths.MainAgentActs()); err != nil || strings.Count(string(log), `"did":"made","project":"`+p.ID+`"`) != 1 {
 		t.Fatalf("the log has %s (%v)", log, err)
 	}
-	if _, fail := opCall(t, srv, "roles-list", ids["main"], nil); fail != "" {
+	if _, fail := opCallAny(t, srv, "roles-list", ids["main"], nil); fail != "" {
 		t.Fatalf("roles-list failed with %q", fail)
 	}
 }
@@ -1204,26 +1204,73 @@ func TestProjectCloseByAnotherMainAgent(t *testing.T) {
 // other way round.
 func TestProjectNamedPrefersTheOneAskedFor(t *testing.T) {
 	srv, _, _, _, _ := harnessServer(t)
-	old, err := srv.work.Create("garden", "", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.work.Archive(old.ID); err != nil {
-		t.Fatal(err)
-	}
-	open, err := srv.work.Create("Garden", "", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for archived, want := range map[bool]string{true: old.ID, false: open.ID} {
-		for _, named := range []string{"garden", " Garden "} {
-			if p, err := srv.projectNamed(named, archived); err != nil || p.ID != want {
-				t.Errorf("%q, archived %v, gave %q, %v, want %q", named, archived, p.ID, err, want)
+	make := func(name string, archived bool) string {
+		p, err := srv.work.Create(name, "", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if archived {
+			if err := srv.work.Archive(p.ID); err != nil {
+				t.Fatal(err)
 			}
 		}
+		return p.ID
+	}
+	old, open := make("Back garden", true), make("Back Garden", false)
+	for archived, want := range map[bool]string{true: old, false: open} {
+		if p, err := srv.projectNamed(" back garden ", archived); err != nil || p.ID != want {
+			t.Errorf("archived %v gave %q, %v, want %q", archived, p.ID, err, want)
+		}
+		// An id is that project, whatever another is called.
+		if p, err := srv.projectNamed(old, archived); err != nil || p.ID != old {
+			t.Errorf("its id, archived %v, gave %q, %v", archived, p.ID, err)
+		}
+	}
+	second := make("Back garden", false)
+	if _, err := srv.projectNamed("back garden", false); err == nil || !strings.Contains(err.Error(), open) || !strings.Contains(err.Error(), second) {
+		t.Errorf("two of one name gave %v", err)
 	}
 	if _, err := srv.projectNamed("shed", false); err == nil || err.Error() != `no project "shed"` {
 		t.Errorf("an unknown one gave %v", err)
+	}
+}
+
+// A main agent doesn't put another above a project's own: only the harness
+// does.
+func TestAMainAgentLeavesAnothersMainAgentInCharge(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "mine", "theirs")
+	p, _ := srv.work.Create("Garden", "", time.Now())
+	q, _ := srv.work.Create("Shed", "", time.Now())
+	inProject(ts, ids["mine"], p.ID, "builder", "main", "Garden")
+	inProject(ts, ids["theirs"], q.ID, "planner", "main", "Shed")
+	args := map[string]any{"project": q.ID, "shape": "single", "role": "builder"}
+	if _, fail := opCallAny(t, srv, "project-create", ids["mine"], args); !strings.Contains(fail, "has a main agent already") {
+		t.Fatalf("carrying on there failed with %q", fail)
+	}
+	if srv.mainOf(q.ID) != ids["theirs"] {
+		t.Fatal("its main agent was replaced")
+	}
+}
+
+// Archiving what was closed twice says so.
+func TestProjectCloseOfAnArchivedProject(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t)
+	p, _ := srv.work.Create("Garden", "", time.Now())
+	must(t, srv.work.Archive(p.ID))
+	if _, fail := opCall(t, srv, "project-close", ids["harness"], map[string]any{"project": "Garden"}); fail != p.ID+" is archived already" {
+		t.Fatalf("it failed with %q", fail)
+	}
+}
+
+// A closed main agent that's opened again from the tab history is its
+// project's again, so nothing says it was finished.
+func TestReopeningAMainAgentClearsTheMark(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "m", "s")
+	p, _ := closingProject(t, srv, ts, ids["m"], ids["s"])
+	must(t, srv.work.FinishMain(p))
+	srv.reopened(Reopened{Tab: ts.Get(ids["m"]), Was: "before"})
+	if got, _ := srv.work.Get(p); got.MainFinished || got.Main != ids["m"] {
+		t.Fatalf("the project is %+v", got)
 	}
 }
 

@@ -7,6 +7,7 @@ package app
 // line out: no line is filled with a guess.
 
 import (
+	"cmp"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -471,6 +472,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	head := []styledLine{name}
 
 	if kind == kindShell {
+		if state := stateLine(th, f); t.OtherAgent != "" && len(state) > 0 {
+			head = append(head, state)
+			if ask := cmp.Or(cleanWhole(t.NeedsYou), cleanWhole(t.Look)); ask != "" {
+				head = append(head, plain(ask, questionRows, purple)...)
+			}
+		}
 		if c := runningCommand(t); c != "" {
 			head = append(head, styledLine{{text: "$ " + c, style: text}})
 		}

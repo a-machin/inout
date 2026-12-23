@@ -199,6 +199,7 @@ func TestRunSetupNoClaude(t *testing.T) {
 	r.env.getenv = envOf(map[string]string{
 		"CLAUDE_SETTINGS_FILE": r.settings, "HOME": r.home, "PATH": empty, "SHELL": "/bin/bash",
 	})
+	r.env.lookPath = func(name string) (string, error) { return "", exec.ErrNotFound }
 	out, code := r.run(t)
 	if code != 1 {
 		t.Errorf("exit %d, want 1", code)

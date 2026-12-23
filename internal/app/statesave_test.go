@@ -162,21 +162,34 @@ func TestTwoWindowsKeepEachOthersFolds(t *testing.T) {
 	folded("the same one", c)
 }
 
-// A save that fails is made with the next one.
-func TestAFailedSaveIsTriedAgain(t *testing.T) {
+// The visits in a save that failed are saved with the next one. Its folds
+// aren't: another window may have changed the same heading since.
+func TestAFailedSaveIsTriedAgainWithoutItsFolds(t *testing.T) {
 	h, _ := savingWindow(t, time.Hour)
-	works := h.m.saver.write
+	works, path, a := h.m.saver.write, h.m.appStatePath, repoRow("/src/a")
 	h.m.saver.write = func(string, appState) error { return errors.New("no room") }
 	visit(h, "2")
-	h.m.col1Fold(repoRow("/src/a"))
-	h.m.col1Fold(repoRow("/src/b"))
+	h.m.col1Fold(a)
+	h.m.col1Fold(archivedRow)
 	h.m.saver.save()
 	h.m.saver.write = works
-	h.m.col1Fold(repoRow("/src/b")) // changed since
+
+	other := New(newFake(), Options{Settings: testSettings(t), AppState: path})
+	other.saver.after = time.Hour
+	other.col1Fold(a)
+	other.col1Fold(a) // folds it and unfolds it again
+	other.recent = []string{"newer"}
+	other.saveRecent()
+	other.Left()
+
+	h.m.col1Fold(repoRow("/src/b"))
 	h.m.Left()
-	st := loadAppState(h.m.appStatePath)
-	if !slices.Equal(st.Col1Folded, []string{repoRow("/src/a")}) || len(st.Recent) == 0 || st.Recent[0] != h.m.focused {
-		t.Fatalf("saved %+v", st)
+	st := loadAppState(path)
+	if !slices.Equal(st.Col1Folded, []string{repoRow("/src/b")}) || st.ArchivedOpen {
+		t.Errorf("a fold that failed to save came back: %+v", st)
+	}
+	if len(st.Recent) < 2 || st.Recent[0] != "newer" || st.Recent[1] != h.m.focused || st.NotesVisited[h.m.focused] == 0 {
+		t.Errorf("the visit that failed to save is lost: %+v", st)
 	}
 }
 
@@ -206,11 +219,11 @@ func TestASaveWithNoGoodFileWritesEverything(t *testing.T) {
 	reads := h.m.saver.read
 	h.m.saver.read = func(string) (appState, bool, error) { return appState{}, false, errors.New("too many open files") }
 	h.m.saver.write = func(string, appState) error { t.Error("a file that couldn't be read was written over"); return nil }
-	h.m.col1Fold(repoRow("/src/a"))
+	visit(h, "2")
 	h.m.saver.save()
 	h.m.saver.read, h.m.saver.write = reads, saveAppState
 	h.m.Left()
-	if st := loadAppState(h.m.appStatePath); !slices.Equal(st.Col1Folded, []string{repoRow("/src/a")}) {
+	if st := loadAppState(h.m.appStatePath); !slices.Equal(st.Recent, h.m.recent) {
 		t.Errorf("once it could be read, saved %+v", st)
 	}
 }

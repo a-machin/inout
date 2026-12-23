@@ -74,7 +74,7 @@ func (s *Server) settingsChanged(from *client) {
 // changed, and what's wrong with it, which the windows say, unless always. The caller holds settingsMu.
 func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 	light, wasLight := s.themed.light, theme.IsLight(theme.Current())
-	wrong := s.themed.wrong
+	wrong, paired := s.themed.wrong, set.Theme.Pair() && !s.tabs.cfg().Theme.Pair()
 	recoloured := s.changeTheme(set.Theme)
 	if !recoloured && !always && s.themed.wrong == wrong && reflect.DeepEqual(s.tabs.cfg(), set) {
 		// Two windows can save at once: the first one's message then found
@@ -90,7 +90,7 @@ func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
 		}
 		return
 	}
-	if s.themed.light != light {
+	if s.themed.light != light || paired {
 		from = nil // it doesn't know which side of the pair it's on
 	}
 	s.notTold, s.notToldAt = from, time.Now()
