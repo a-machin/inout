@@ -1,6 +1,10 @@
 package boardview
 
-import "github.com/AaronMachin/inout/internal/protocol"
+import (
+	"slices"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
 
 // Hints are the keys that work in the board now, for InOut's bottom bar: the
 // ones for the card under the cursor only while there is one, and while A
@@ -8,37 +12,31 @@ import "github.com/AaronMachin/inout/internal/protocol"
 func (m *Model) Hints() []protocol.TabHint {
 	switch {
 	case m.box != nil:
-		enter := protocol.TabHint{Key: "⏎", Label: "add", Press: "enter"}
-		esc := protocol.TabHint{Key: "esc", Label: "cancel", Press: "esc"}
-		switch m.boxKind {
-		case boxEdit:
-			enter.Label = "save"
-		case boxSearch:
-			enter.Label, esc.Label = "done", "clear search"
-		}
-		return []protocol.TabHint{enter, esc}
+		return []protocol.TabHint{{Key: "⏎", Label: "done", Press: "enter"}, {Key: "esc", Label: "clear search", Press: "esc"}}
+	case m.discard:
+		return []protocol.TabHint{{Key: "y", Label: "throw away", Press: "y"}, {Key: "n", Label: "go on typing", Press: "n"}}
+	case m.edit != nil:
+		return m.editHints()
 	case m.confirm != "":
 		return []protocol.TabHint{{Key: "y", Label: "delete", Press: "y"}, {Key: "n", Label: "keep", Press: "n"}}
 	case m.pick != nil:
 		return []protocol.TabHint{{Key: "↑/↓", Label: "project"}, {Key: "⏎", Label: "move", Press: "enter"}, {Key: "esc", Label: "cancel", Press: "esc"}}
 	}
-	c, card := m.selected()
-	lane := m.laneAt()
-	hints := []protocol.TabHint{{Key: "a", Label: "add", Press: "a"}}
-	if card {
-		hints = append(hints, protocol.TabHint{Key: "e", Label: "edit", Press: "e"},
-			protocol.TabHint{Key: "s", Label: "send to main", Press: "s"}, protocol.TabHint{Key: "d", Label: "delete", Press: "d"})
+	if m.reading != "" {
+		return m.pageHints()
 	}
-	hints = append(hints, protocol.TabHint{Key: "/", Label: "search", Press: "/"})
+	_, card := m.selected()
+	lane := m.laneAt()
+	add := protocol.TabHint{Key: "a", Label: "add", Press: "a"}
+	if m.draftLine() != "" {
+		add.Label = "go on with draft"
+	}
+	// The rest of a card's keys (delete, to project, take) are with it open.
+	search := protocol.TabHint{Key: "/", Label: "search", Press: "/"}
+	hints := []protocol.TabHint{add, search}
 	if card {
-		move := "H/L"
-		if m.Vim != nil && !m.Vim() {
-			move = "⇧←/→"
-		}
-		hints = append(hints, protocol.TabHint{Key: move, Label: "move"})
-		if len(m.targets(c.lane)) > 0 {
-			hints = append(hints, protocol.TabHint{Key: "m", Label: "to project", Press: "m"})
-		}
+		hints = []protocol.TabHint{{Key: "⏎", Label: "open", Press: "enter"}, add, {Key: "e", Label: "edit", Press: "e"},
+			{Key: "s", Label: "send to main", Press: "s"}, m.moveHint(), search}
 	}
 	if m.multi() && m.filter == "" && lane.matches() > 0 {
 		label := "fold"
@@ -62,5 +60,53 @@ func (m *Model) Hints() []protocol.TabHint {
 	if m.filter != "" {
 		hints = append(hints, protocol.TabHint{Key: "esc", Label: "clear search", Press: "esc"})
 	}
+	if len(hints) > mostHints { // folding has its arrow to click too
+		hints = slices.DeleteFunc(hints, func(h protocol.TabHint) bool { return h.Key == "z" })
+	}
 	return hints
+}
+
+// mostHints is how many the server takes: any more would be cut from the end.
+const mostHints = 8
+
+// moveHint is the keys that move a card between columns.
+func (m *Model) moveHint() protocol.TabHint {
+	if m.vim() {
+		return protocol.TabHint{Key: "H/L", Label: "move"}
+	}
+	return protocol.TabHint{Key: "⇧←/→", Label: "move"}
+}
+
+// pageHints are the keys with a card open.
+func (m *Model) pageHints() []protocol.TabHint {
+	c, _ := m.current()
+	take := "take"
+	if c.On == "A" {
+		take = "let go"
+	}
+	hints := []protocol.TabHint{{Key: "e", Label: "edit", Press: "e"}, m.moveHint()}
+	if len(m.targets(c.lane)) > 0 {
+		hints = append(hints, protocol.TabHint{Key: "m", Label: "to project", Press: "m"})
+	}
+	return append(hints, protocol.TabHint{Key: "s", Label: "send to main", Press: "s"}, protocol.TabHint{Key: "t", Label: take, Press: "t"},
+		protocol.TabHint{Key: "d", Label: "delete", Press: "d"}, protocol.TabHint{Key: "←/→", Label: "next card"},
+		protocol.TabHint{Key: "esc", Label: "back", Press: "esc"})
+}
+
+// editHints are the keys in the editor that aren't typing.
+func (m *Model) editHints() []protocol.TabHint {
+	save, esc := protocol.TabHint{Key: "^s", Label: "save", Press: "ctrl+s"}, "save and go back"
+	if m.edit.ref == "" {
+		if save.Label, esc = "add", "back"; m.edit.changed() {
+			esc = "keep as draft"
+		}
+	}
+	other := "notes"
+	if m.edit.inNotes {
+		other = "title"
+	} else {
+		save.Key, save.Press = "⏎", "enter"
+	}
+	return []protocol.TabHint{save, {Key: "tab", Label: other, Press: "tab"}, {Key: "^c", Label: "throw away", Press: "ctrl+c"},
+		{Key: "esc", Label: esc, Press: "esc"}}
 }

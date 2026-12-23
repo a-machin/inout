@@ -369,13 +369,19 @@ The tabs are down the left, with their numbers and keys. Next and previous tab (
 
 New tab (`ctrl+t`, or `+ New shell` under the tabs) opens a shell in the float, and the prefix then `x` closes the one showing, asking first when something runs in it. The tabs above the shells can't be closed from here. A shell belongs to the float, not to a session, so it keeps running with the float closed, when sessions close, and after a restart. Archiving a project closes its shells, and says which have something running before it does. A note left open in nvim by an InOut from before notes were the project's shows beside the shells as `Notes (old)`. It closes with the session it was opened from.
 
-`esc` goes to the program in a harness or a shell. In the notes it closes the float, and what you've typed is saved. In the forum and board it first leaves a box you're typing in, and otherwise closes the float.
+`esc` goes to the program in a harness or a shell. In the notes it closes the float, and what you've typed is saved. In the forum and board it first leaves what you're typing or the card you have open, and otherwise closes the float.
 
 A plugin's panel or space opens in the same box with its own title and no tabs, and a pop-up at the size it asks for. Opened over one of the two floats, it goes back to that float when it closes.
 
 The board is the repo's, whichever of its projects you open it from: To do, In progress and Done across the top, and a lane for each project under them. The repo's home project is first, then the ones whose cards changed last (they hold still while you're working on them), and the cursor starts in the lane of the project you opened it from. A repo has one board tab, which goes to the project you open it from. A project that's in no repo has a board of its own.
 
 The up and down arrows (or `j`/`k` with vim on) go through the cards and the lanes' headings, and left and right (or `h`/`l`) change column in the same lane. On a heading `a` adds a card to that project and enter folds the lane, as `z` does anywhere in it. `shift` with left or right (or `H`/`L`) moves a card between columns, and `m` moves it to another project, picked from a list with enter or its number. Dragging a card does both. It gets that project's next id and says what it was called ("was inout/b5"). `s` sends a card to its own project's main agent. A lane with a long Done shows the newest and how many more there are, and `D` shows them all. `v` shows archived projects that still have unfinished cards. A search looks in every lane, folded or not.
+
+Enter or a click opens a card over the board: its title, its column, who's on it, where it came from and all its notes. The arrows left and right (or `h`/`l`) open the one before and after it in the column, a click on another column moves it there, and `esc` or `esc ×` goes back to where you were. `H`/`L`, `m`, `s`, `t` (take it, or let it go), `e` and `d` (delete, which asks) all work on the open card too.
+
+`e` edits a card, and `a` adds one: the title, and the notes under it. Enter in the title saves, and in the notes starts a new line. `tab` goes between them, `ctrl+s` saves from either, and `esc` saves an edit and goes back. What you type is never lost. A new card you leave with `esc` is a draft, shown under the board, and `a` goes on with it. An edit cut off by a restart is kept too: its card has `✎`, and `e` goes on with it. If an agent adds to the notes meanwhile, both are kept. If it wrote them again, its version is put under yours for you to choose. Only `ctrl+c` throws away what you've typed, and it asks first.
+
+On the board `≡` is a card with notes. On a card in progress, `◌` before the name is an agent working now, and `●` one that needs you.
 
 ### Pins
 

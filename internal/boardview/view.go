@@ -2,6 +2,7 @@ package boardview
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,6 +38,12 @@ func (m *Model) bottom() []string {
 	text := lipgloss.NewStyle().Foreground(m.colour("text"))
 	var lines []string
 	switch {
+	case m.discard:
+		lines = append(lines, text.Render("throw away what you've typed? y/n"))
+	case m.edit != nil:
+		if m.note() != "" { // whole, as it says what to do
+			lines = append(lines, strings.Split(text.Render(ansi.Wrap(clean(m.note()), max(m.w, 1), "")), "\n")...)
+		}
 	case m.box != nil:
 		if m.note() != "" {
 			lines = append(lines, text.Render(m.note()))
@@ -48,8 +55,11 @@ func (m *Model) bottom() []string {
 		lines = append(lines, m.pickLines(text, muted)...)
 	case m.note() != "":
 		lines = append(lines, text.Render(m.note()))
+	case m.reading != "":
 	case m.filter != "":
 		lines = append(lines, muted.Render("/ "+clean(m.filter)))
+	case m.draftLine() != "":
+		lines = append(lines, muted.Render(m.draftLine()))
 	case m.foot() != "":
 		lines = append(lines, muted.Render(m.foot()))
 	}
@@ -182,22 +192,34 @@ func (m *Model) span(col, row int) (start, end int) {
 
 // meta is the line under a card's title: who is on it, else who added it,
 // and how long ago it moved, or that it waits for main.
-func (m *Model) meta(c board.Card) string {
-	who := clean(c.On)
+// Before it goes the mark of what the one on it is doing, given apart as it
+// has a colour of its own, and after it those of its notes and of an edit that
+// isn't saved.
+func (m *Model) meta(c entry) (mark doing, line string) {
+	who := you(clean(c.On))
 	if who == "" {
-		who = clean(c.By.Key)
-	}
-	if who == "A" { // the stored key of the user's own cards
-		who = "you"
+		who = you(clean(c.By.Key))
 	}
 	if who == "" {
 		who = "someone"
 	}
+	mark = m.doing(c)
 	meta := who + " · " + age(m.now().Sub(time.Unix(c.Moved, 0)))
 	if c.Waiting {
-		meta = "to main when it stops"
+		mark, meta = doing{}, "to main when it stops"
 	}
-	return ansi.Truncate(meta, m.textWidth(), "…")
+	marks := ""
+	if c.Notes != "" {
+		marks += " " + notesMark
+	}
+	if _, ok := m.kept[c.ref]; ok {
+		marks += " " + draftMark
+	}
+	w := m.textWidth() - ansi.StringWidth(marks)
+	if mark.mark != "" {
+		w -= 2
+	}
+	return mark, ansi.Truncate(ansi.Truncate(meta, max(w, 0), "…")+marks, m.textWidth(), "")
 }
 
 // age is how long ago, as now, 5m, 2h or 3d.
@@ -229,8 +251,14 @@ func (m *Model) block(col, sel, rows int) []string {
 		text := lipgloss.NewStyle().Foreground(m.colour("text"))
 		muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
 		pad := lipgloss.NewStyle()
+		behind := ""
 		if i == sel {
-			text, muted, pad = text.Background(m.colour("selected")), muted.Background(m.colour("selected")), pad.Background(m.colour("selected"))
+			behind = "selected"
+		} else if m.hover != "" && m.hover == m.cols[col][i].ref {
+			behind = "hover_row"
+		}
+		if behind != "" {
+			text, muted, pad = text.Background(m.colour(behind)), muted.Background(m.colour(behind)), pad.Background(m.colour(behind))
 		}
 		add := func(at int, line string) {
 			if at >= top && at < top+rows {
@@ -244,7 +272,13 @@ func (m *Model) block(col, sel, rows int) []string {
 			}
 			add(c.y+j, before+text.Render(t))
 		}
-		add(c.y+len(c.title), pad.Render(indent)+muted.Render(m.meta(m.cols[col][i].Card)))
+		mark, meta := m.meta(m.cols[col][i])
+		if mark.mark != "" {
+			meta = pad.Foreground(m.colour(mark.colour)).Render(mark.mark) + pad.Render(" ") + muted.Render(meta)
+		} else {
+			meta = muted.Render(meta)
+		}
+		add(c.y+len(c.title), pad.Render(indent)+meta)
 		for j, w := range c.was {
 			add(c.y+len(c.title)+1+j, pad.Render(indent)+muted.Render(w))
 		}
@@ -269,7 +303,36 @@ func clean(s string) string {
 	}, s)
 }
 
+// View draws again only when something may show that didn't, or an age may
+// have changed.
 func (m *Model) View() tea.View {
+	if at := m.now().Unix() / 60; m.stale || at != m.drawnAt {
+		m.drawn, m.drawnAt, m.stale = m.draw(), at, false
+	}
+	v := tea.NewView(m.drawn)
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeAllMotion // for what's under the pointer
+	return v
+}
+
+// draw is the open card or the editor when there is one, else the board.
+func (m *Model) draw() string {
+	if m.edit == nil && m.reading == "" {
+		return m.drawBoard()
+	}
+	bottom := m.bottom()
+	h := max(m.h-len(bottom), 0)
+	rows := []string{}
+	if m.edit != nil {
+		rows = m.editRows(m.w, h)
+	} else {
+		rows = m.pageRows(m.w, h)
+	}
+	lines := append(slices.Clone(rows), bottom...)
+	return strings.Join(lines[:max(min(len(lines), m.h), 0)], "\n")
+}
+
+func (m *Model) drawBoard() string {
 	muted := lipgloss.NewStyle().Foreground(m.colour("muted"))
 	border := lipgloss.NewStyle().Foreground(m.colour("border"))
 	cw, rows := m.colWidth(), m.bodyRows()
@@ -311,7 +374,7 @@ func (m *Model) View() tea.View {
 	on, _ := m.at()
 	for i := range m.lanes {
 		if l := &m.lanes[i]; m.multi() && l.shown && l.y >= m.top[0] && l.y < m.top[0]+rows {
-			across[l.y-m.top[0]] = m.headLine(i, on.head && on.lane == i || m.dragLane != "" && m.dragLane == l.Project)
+			across[l.y-m.top[0]] = m.headLine(i, on.head && on.lane == i || m.dragLane != "" && m.dragLane == l.Project, m.hover == board.Ref(l.Project, ""))
 		}
 	}
 	lines := []string{strings.Join(heads, " "), m.rule(cw)}
@@ -338,12 +401,7 @@ func (m *Model) View() tea.View {
 	lines = append(lines, bottom...)
 	// Under 5 rows the headings, rules and a row of cards don't all fit: the
 	// top of the board is kept.
-	lines = lines[:max(min(len(lines), m.h), 0)]
-
-	v := tea.NewView(strings.Join(lines, "\n"))
-	v.AltScreen = true
-	v.MouseMode = tea.MouseModeCellMotion
-	return v
+	return strings.Join(lines[:max(min(len(lines), m.h), 0)], "\n")
 }
 
 // record notes where View drew the cards and the lanes, for the mouse.

@@ -37,19 +37,17 @@ func (m *Model) PluginTopbar(plugin string) string {
 // TabBadges is tab id's tab.badge decorations, in the order the plugins
 // sent them; nil for a tab the window doesn't know.
 func (m *Model) TabBadges(id string) []protocol.Decoration {
-	for _, t := range m.allTabs {
-		if t.ID != id {
-			continue
-		}
-		out := []protocol.Decoration{}
-		for _, d := range t.Decorations {
-			if d.Slot == "tab.badge" {
-				out = append(out, d)
-			}
-		}
-		return out
+	i := tabIndex(m.allTabs, id)
+	if i < 0 {
+		return nil
 	}
-	return nil
+	out := []protocol.Decoration{}
+	for _, d := range m.allTabs[i].Decorations {
+		if d.Slot == "tab.badge" {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // barBadge is one plugin badge in the bottom bar: its text as drawn, in
