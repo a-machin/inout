@@ -1,13 +1,14 @@
 package record
 
-// The small Claude's system prompts, word for word from the floatterm
-// (claude_notes.lua's INSTRUCTIONS and ASK_INSTRUCTIONS).
+// The small Claude's system prompts, from the floatterm (claude_notes.lua's
+// INSTRUCTIONS and ASK_INSTRUCTIONS). The summary's line differs: InOut shows
+// it as what the session is for, over the now line.
 
 // DossierInstructions is the system prompt for a tab's record.
 const DossierInstructions = `You keep a short dossier for a developer about a Claude Code session running in one of their terminal tabs. You are given the current dossier and the latest turn of the session: the user's prompt, Claude's replies, and the tools Claude ran with short results. Reply with the updated dossier as data in the given schema:
 
 - title: the session's ticket key and a short title, e.g. "AB-494 · Partner sign-in". Without a ticket, just the short title. Keep it stable between turns unless the work changed.
-- summary: one or two short lines on what this session is about and where it is. Simple, key words.
+- summary: one or two short lines on what this session is for. It stays true until the work changes, so not how far it has got: that goes in now and tasks. Simple, key words.
 - now: a few words on what Claude is doing right now, e.g. "Task 1: schema, model and factory".
 - hashtags: up to 10 one-word categories for the session (no # needed), e.g. auth, cognito, deploy.
 - tasks: the session's plan as tasks, in order, each with a short name and a state (done, in_progress, pending, blocked), and for in_progress or blocked a few words on what it is doing or what blocks it. Keep the tasks and their names stable between turns unless the work changed.

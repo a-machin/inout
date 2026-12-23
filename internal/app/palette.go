@@ -498,7 +498,7 @@ func (m *Model) paletteRecentRows(sessions []palItem) (recent, rest []palItem) {
 
 // hasState reports whether q starts a word for what a session is doing, which
 // it can be searched by besides its name. One at work, or finished, that waits
-// on A has two.
+// on the person has two.
 func hasState(t protocol.TabInfo, q string) bool {
 	return t.NeedsAttention() && strings.HasPrefix("waiting", q) ||
 		(t.State == "working" || t.State == "done") && strings.HasPrefix(t.State, q)
@@ -539,7 +539,8 @@ func sessionScore(q string, t protocol.TabInfo, project []string) int {
 }
 
 // palettePreview is the line under the list about the highlighted row: what
-// its session, or its project's harness, is doing or asking.
+// its project is about, or what its session, or the main agent of a project
+// nobody has described, is doing or asking.
 func (m *Model) palettePreview(res []palItem) styledLine {
 	if m.palette.sel < 0 || m.palette.sel >= len(res) {
 		return nil
@@ -554,6 +555,9 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 		return styledLine{{text: does, style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
 	if it.kind == palProject {
+		if about := m.projectAbout(it.project); about != "" {
+			return styledLine{{text: about, style: lipgloss.NewStyle().Foreground(m.theme.Text)}}
+		}
 		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == it.project }); i >= 0 {
 			id = m.projects[i].Main
 		}

@@ -283,13 +283,24 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 	} else {
 		// A session starting is told the plugins' instructions first, less
 		// the blank lines above the first heading, and a main agent before
-		// that what it may do that other sessions may not.
+		// that what it may do that other sessions may not. A session in a
+		// project is told what the project is about.
 		if e.Name == "SessionStart" {
 			if rules := strings.TrimLeft(s.pluginInstructions(), "\n"); rules != "" {
 				texts = append([]string{rules}, texts...)
 			}
-			if t := s.tabs.Get(caller); t != nil && mainAgent(t.Record, s.mainOf) {
-				texts = append([]string{mainAgentNote}, texts...)
+			if t := s.tabs.Get(caller); t != nil {
+				if about := s.aboutNote(t.Record); about != "" {
+					texts = append([]string{about}, texts...)
+				}
+				if mainAgent(t.Record, s.mainOf) {
+					texts = append([]string{mainAgentNote}, texts...)
+				}
+			}
+		}
+		if t := s.tabs.Get(caller); t != nil && e.Name == "UserPromptSubmit" {
+			if ask := s.aboutAsk(t.Record); ask != "" {
+				texts = append(texts, ask)
 			}
 		}
 		ans.Context = strings.Join(texts, "\n\n")

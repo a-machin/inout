@@ -51,7 +51,7 @@ func (m *Model) openOverview() tea.Cmd {
 
 // sessionIDs is every session, main agents and the main harness included: as
 // the columns list them, then those no list has, and the floats' shells that
-// wait on A. They're the ones the counts count, so a count and what a click on
+// wait on the person. They're the ones the counts count, so a count and what a click on
 // it shows agree.
 func (m *Model) sessionIDs() []string {
 	var out []string
@@ -125,7 +125,7 @@ func (p *overviewPage) cards(m *Model) []string {
 }
 
 // overviewShows reports whether t is under a filter, waits being the tabs
-// waiting on A. One can be at work, or have finished, and wait on A as well:
+// waiting on the person. One can be at work, or have finished, and wait too:
 // it's under both.
 func overviewShows(filter int, t protocol.TabInfo, waits []string) bool {
 	switch overviewFilters[filter] {
@@ -417,8 +417,14 @@ func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
 		what = a.Summary
 	}
 	body := []string{" " + stateLine(m.theme, sessionFacts{Tab: t, Now: now}).fit(inner).render()}
-	ask := wrapTo(what, inner, 2)
-	for i := range 2 {
+	says := 2
+	if about := m.projectAbout(t.ProjectID); about != "" && m.isHarness(t) && !t.NeedsAttention() {
+		// A main agent's card is where the page says what its project is.
+		body = append(body, " "+muted.Render(ansi.Truncate(about, inner, "…")))
+		says = 1
+	}
+	ask := wrapTo(what, inner, says)
+	for i := range says {
 		line := ""
 		if i < len(ask) {
 			line = " " + text.Render(ask[i])

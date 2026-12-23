@@ -172,6 +172,7 @@ type (
 		New     bool   `json:"new,omitempty" jsonschema:"true when the work is separate from a project that looks like the same work (the same ticket, or a name that starts the same), which project_create otherwise refuses"`
 		Name    string `json:"name,omitempty" jsonschema:"the project's name, such as AB-901 Reply to Acme (not needed with project)"`
 		Ticket  string `json:"ticket,omitempty" jsonschema:"its ticket, such as AB-901"`
+		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status"`
 		Shape   string `json:"shape" jsonschema:"single for one session, planned for a main agent in the planner role"`
 		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
@@ -276,7 +277,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a boardUpdateArgs) (string, any) { return "board-update", a })
 	add(m, s, "project_path", "This project's folder, where its forum and briefs live.",
 		func(noArgs) (string, any) { return "project-path", nil })
-	add(m, s, "projects_list", "Every project with its id, name, ticket, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
+	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
 		func(noArgs) (string, any) { return "projects-list", nil })
 	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })

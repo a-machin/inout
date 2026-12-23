@@ -1,0 +1,122 @@
+package server
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// A main agent is asked what its project is about once, with a prompt it was
+// given anyway, and never when somebody has said.
+func TestAMainAgentIsAskedOnceWhatItsProjectIsAbout(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main", "worker", "float")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["main"], p.ID, "planner", "main", "")
+	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "")
+	ts.update(ids["float"], func(r *store.TabRecord) bool { r.FloatOf = ids["main"]; return true })
+	asked := func(who, event string) bool {
+		t.Helper()
+		return strings.Contains(srv.handOver(ids[who], claude.Event{Name: event}).Context, askAbout)
+	}
+	for _, who := range []string{"worker", "float", "harness"} {
+		if asked(who, "UserPromptSubmit") {
+			t.Errorf("%s was asked", who)
+		}
+	}
+	for _, event := range []string{"SessionStart", "PostToolUse", "Stop"} {
+		if asked("main", event) {
+			t.Errorf("asked at %s", event)
+		}
+	}
+	// Its tools are those of the InOut that started it, so not until they're
+	// this one's.
+	srv.build = "newer"
+	if asked("main", "UserPromptSubmit") {
+		t.Error("asked for a tool it may not have")
+	}
+	srv.build = ts.Get(ids["main"]).Term.Build()
+	if !asked("main", "UserPromptSubmit") {
+		t.Fatal("the main agent wasn't asked")
+	}
+	if asked("main", "UserPromptSubmit") {
+		t.Error("asked twice")
+	}
+	if got, _ := srv.work.Get(p.ID); !got.AboutAsked {
+		t.Error("a restart would ask again")
+	}
+
+	// One that has it, or was told to have none, isn't asked.
+	for _, about := range []string{"Rings when the eggs are done.", ""} {
+		q, err := srv.work.Create("Said "+about, "", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		inProject(ts, ids["worker"], q.ID, "builder", "main", "")
+		if err := srv.changeProjectSettings(q.ID, "about", &about); err != nil {
+			t.Fatal(err)
+		}
+		if asked("worker", "UserPromptSubmit") {
+			t.Errorf("asked though it says %q", about)
+		}
+	}
+}
+
+// Each session in a project is told as it starts what the project is about.
+func TestASessionIsToldWhatItsProjectIsAbout(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "worker", "loose")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "")
+	start := func(who string) string {
+		return srv.handOver(ids[who], claude.Event{Name: "SessionStart", Source: "startup"}).Context
+	}
+	if got := start("worker"); strings.Contains(got, "about") && strings.Contains(got, "Kitchen timer") {
+		t.Errorf("told before anybody said: %q", got)
+	}
+	about := "Rings when\nthe eggs are done."
+	if err := srv.changeProjectSettings(p.ID, "about", &about); err != nil {
+		t.Fatal(err)
+	}
+	const want = `This session is in the InOut project "Kitchen timer". What the project is about: Rings when the eggs are done.`
+	if got := start("worker"); !strings.Contains(got, want) {
+		t.Errorf("told %q", got)
+	}
+	if got := start("loose"); strings.Contains(got, "Kitchen") {
+		t.Errorf("one at the top level was told %q", got)
+	}
+}
+
+func TestProjectCreateTakesAnAbout(t *testing.T) {
+	srv, _, ids, _, _ := harnessServer(t)
+	create := func(args map[string]any) string {
+		raw, _ := json.Marshal(args)
+		return srv.call(protocol.Message{Type: protocol.TypeCall, Op: "project-create", Caller: ids["harness"], Args: raw}).Error
+	}
+	before := len(srv.work.List())
+	if got := create(map[string]any{"name": "Too long", "shape": "planned", "about": strings.Repeat("é", 501)}); !strings.Contains(got, "500") {
+		t.Errorf("a long one gave %q", got)
+	}
+	if len(srv.work.List()) != before {
+		t.Error("it made the project all the same")
+	}
+	const about = "Rings when the eggs are done."
+	if got := create(map[string]any{"name": "Kitchen timer", "shape": "planned", "about": about}); got != "" {
+		t.Fatal(got)
+	}
+	for _, p := range srv.projectsList() {
+		if p.ID == "kitchen-timer" && p.About == about {
+			return
+		}
+	}
+	t.Errorf("projects_list has %+v", srv.projectsList())
+}

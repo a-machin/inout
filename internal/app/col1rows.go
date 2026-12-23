@@ -267,7 +267,7 @@ func (m *Model) countShells(c *col1Counts, project string) {
 var decisionsCount = regexp.MustCompile(`◆\s*(\d+)`)
 
 // sessionsWorking is how many sessions are at work, main agents and those that
-// also wait on A included: what every count of them says, and how many the
+// also wait on the person included: what every count of them says, and how many the
 // overview shows under Working. A float's shell isn't one.
 func (m *Model) sessionsWorking() int {
 	n := 0
@@ -294,7 +294,7 @@ func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
 		}
 	}
 	waits(m.allTabs)
-	waits(m.floats) // one waiting on A is listed, as its tab, so it counts
+	waits(m.floats) // one that waits is listed, as its tab, so it counts
 	if found := decisionsCount.FindStringSubmatch(m.PluginTopbar(decisionsPlugin)); found != nil {
 		decisions, _ = strconv.Atoi(found[1])
 	}

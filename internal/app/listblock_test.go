@@ -83,11 +83,9 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[0]; r.Left != "Decisions revamp" || !r.Bold {
 		t.Errorf("first row %+v, want the project's name in bold", r)
 	}
-	i := 1
-	for ; rows[i].Kind == lrText && strings.HasPrefix(rows[i].Left, "Harness:"); i++ {
-	}
-	if i < 2 {
-		t.Fatalf("no harness text rows: %q", colLefts(rows))
+	i := 1 + len(harnessTexts(rows)) + 2 // two say nobody has said what it's about
+	if i < 4 {
+		t.Fatalf("nothing on what the main agent is doing: %q", colLefts(rows))
 	}
 	if r := rows[i]; r.Left != "◌1 ●1" {
 		t.Errorf("counts row %+v, want ◌1 ●1", r)
@@ -148,37 +146,42 @@ func TestCountsDoneOnlyWhenIdle(t *testing.T) {
 	}
 }
 
-func TestHarnessLine(t *testing.T) {
+func TestMainAgentLine(t *testing.T) {
+	prompted := colNow.Add(-time.Minute).Unix()
 	cases := []struct {
 		name string
 		tab  *protocol.TabInfo
 		want string
 	}{
-		{"now alone", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x"}}, "Harness: fixing x"},
-		{"both", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x", Summary: "s"}}, "Harness: s"},
-		{"summary", &protocol.TabInfo{Record: &protocol.SessionRecord{Summary: "s"}}, "Harness: s"},
-		{"working", &protocol.TabInfo{State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Harness: working 4m"},
-		{"empty record", &protocol.TabInfo{Record: &protocol.SessionRecord{}, State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Harness: working 4m"},
-		{"needs you", &protocol.TabInfo{State: "needs_you"}, "Harness: waiting on you"},
-		{"done", &protocol.TabInfo{State: "done", Since: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))}, "Harness: idle, last spoke 11:42"},
-		{"none", nil, "No harness running."},
+		{"now alone", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x"}}, "Now: fixing x"},
+		{"both", &protocol.TabInfo{Record: &protocol.SessionRecord{Now: "fixing x", Summary: "s"}}, "Now: fixing x"},
+		{"an old now", &protocol.TabInfo{PromptAt: prompted, Record: &protocol.SessionRecord{Now: "fixing x", UpdatedAt: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))}}, "At 11:42: fixing x"},
+		{"summary", &protocol.TabInfo{Record: &protocol.SessionRecord{Summary: "s"}}, "Main agent: s"},
+		{"working", &protocol.TabInfo{State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Main agent: working 4m"},
+		{"empty record", &protocol.TabInfo{Record: &protocol.SessionRecord{}, State: "working", Since: sec(colNow.Add(-4 * time.Minute))}, "Main agent: working 4m"},
+		{"needs you", &protocol.TabInfo{State: "needs_you"}, "Main agent: waiting on you"},
+		{"done", &protocol.TabInfo{State: "done", Since: sec(time.Date(2026, 12, 15, 11, 42, 0, 0, time.Local))}, "Main agent: idle, last spoke 11:42"},
+		{"none", nil, "No main agent running."},
 	}
 	for _, c := range cases {
-		if got := harnessLine(c.tab, colNow); got != c.want {
+		if got := mainAgentLine(c.tab, colNow); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }
 
-// harnessTexts is the Harness: lines (and the "No harness"/"No plan" ones)
-// before the counts.
+// harnessTexts is the rows on what the main agent is doing (and the "No main
+// agent"/"No plan" ones), between the one saying nobody has said what the
+// project is about and the counts.
 func harnessTexts(rows []listRow) []listRow {
 	var out []listRow
 	for _, r := range rows[1:] {
 		if r.Kind != lrText || strings.HasPrefix(r.Left, "◌") || strings.HasPrefix(r.Left, "●") || strings.HasPrefix(r.Left, "✓") {
 			break
 		}
-		out = append(out, r)
+		if !strings.HasPrefix(r.Left, noAbout) && r.Left != "agent for one." {
+			out = append(out, r)
+		}
 	}
 	return out
 }
@@ -188,7 +191,7 @@ func TestHarnessLineRows(t *testing.T) {
 	// No record: the state in words.
 	tabs[1].Record = nil
 	h := colWindow(t, tabs, projects, "p")
-	if got := harnessTexts(colRows(h)); len(got) != 1 || got[0].Left != "Harness: working 4m" {
+	if got := harnessTexts(colRows(h)); len(got) != 1 || got[0].Left != "Main agent: working 4m" {
 		t.Errorf("%+v", got)
 	}
 	// Main isn't in the tabs, and Main empty.
@@ -196,7 +199,7 @@ func TestHarnessLineRows(t *testing.T) {
 		projects[0].Main = main
 		h = colWindow(t, tabs, projects, "p")
 		rows := colRows(h)
-		if got := harnessTexts(rows); len(got) != 1 || got[0].Left != "No harness running." {
+		if got := harnessTexts(rows); len(got) != 1 || got[0].Left != "No main agent running." {
 			t.Errorf("Main %q: %+v", main, got)
 		}
 		for _, r := range rows {
@@ -1013,9 +1016,9 @@ func TestRowMarksEachAttentionSource(t *testing.T) {
 	}
 }
 
-// Canvas S11 draws the summary and then what the harness is doing now, and
-// S12's strip has the summary alone, without "Harness:".
-func TestProjectSummaryHasTheSummaryThenNow(t *testing.T) {
+// What the main agent is doing now is there, and its summary isn't, as that
+// was read as what the project is about. The strip gives it one row.
+func TestProjectSaysWhatItsMainAgentIsDoing(t *testing.T) {
 	tabs, projects := planned()
 	tabs[1].Record = &protocol.SessionRecord{Summary: "9 of 12 workstreams done.", Now: "esc back to Claude (5J1) and the text box (5K1)."}
 	h := colWindow(t, tabs, projects, "p")
@@ -1023,7 +1026,7 @@ func TestProjectSummaryHasTheSummaryThenNow(t *testing.T) {
 	for _, r := range harnessTexts(colRows(h)) {
 		got = append(got, r.Left)
 	}
-	want := []string{"Harness: 9 of 12 workstreams done.", "Now: esc back to Claude (5J1) and", "the text box (5K1)."}
+	want := []string{"Now: esc back to Claude (5J1) and", "the text box (5K1)."}
 	if !slices.Equal(got, want) {
 		t.Errorf("wide: %q, want %q", got, want)
 	}
@@ -1031,7 +1034,7 @@ func TestProjectSummaryHasTheSummaryThenNow(t *testing.T) {
 	if !h.m.narrow() {
 		t.Fatal("130 wide isn't the strip")
 	}
-	if rows := harnessTexts(colRows(h)); len(rows) != 1 || !strings.HasPrefix(rows[0].Left, "9 of 12 workstreams") {
+	if rows := harnessTexts(colRows(h)); len(rows) != 1 || !strings.HasPrefix(rows[0].Left, "Now: esc back") {
 		t.Errorf("strip: %+v", rows)
 	}
 }

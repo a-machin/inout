@@ -50,7 +50,7 @@ func (m *Model) catchupRows() []catchupRow {
 		case ok && listed[id] && t.State == "working":
 			above++
 		case !ok || listed[id]:
-		case t.State == "done" && t.Role == "harness": // it finishes each time A talks to it
+		case t.State == "done" && t.Role == "harness": // it finishes each time it is talked to
 		case t.State == "done" && t.Since*1000 > m.reads.Visited[id]:
 			finished = append(finished, catchupRow{id: id, mark: "✓", since: t.Since, tab: t})
 		case t.State == "working":

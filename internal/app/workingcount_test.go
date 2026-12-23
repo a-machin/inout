@@ -41,7 +41,7 @@ func countWindow(t *testing.T) *harness {
 }
 
 // Every number of sessions at work is the same one, main agents and those
-// that wait on A as well included, and the overview shows that many.
+// that also wait included, and the overview shows that many.
 func TestOneNumberForWorking(t *testing.T) {
 	h := countWindow(t)
 	const want = 5
