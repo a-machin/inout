@@ -33,9 +33,9 @@ type settingsArgs struct {
 	Clear   bool    `json:"clear,omitempty"`
 }
 
-// readSettings is args as the settings op takes them, or why they make no
+// readSettingsArgs is args as the settings op takes them, or why they make no
 // sense. The value may be several words, or "" for an empty one.
-func readSettings(args []string) (a settingsArgs, why string) {
+func readSettingsArgs(args []string) (a settingsArgs, why string) {
 	var words []string
 	for i := 0; i < len(args); i++ {
 		switch {
@@ -76,7 +76,7 @@ func Settings(args []string, stdout, stderr io.Writer, env func(string) string) 
 	if hasHelp(args) {
 		return showHelp(stdout, settingsUsage)
 	}
-	a, why := readSettings(args)
+	a, why := readSettingsArgs(args)
 	if why != "" {
 		return refuse(stderr, "settings", why, settingsUsage)
 	}

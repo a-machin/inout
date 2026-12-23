@@ -55,10 +55,6 @@ func TestProjectSettingsSetReadAndClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := srv.work.Create("Tidy up", "", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
 	inProject(ts, ids["main"], p.ID, "planner", "main", "Kitchen timer")
 	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "Bell")
 
