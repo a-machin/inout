@@ -616,7 +616,7 @@ func claudeInShell(t *testing.T, ts *Tabs, dir, key string) (id string, pid int,
 	}
 	id, out = shell.Record.ID, filepath.Join(dir, "typed-"+key)
 	program := shell.Term.ProgramPID()
-	typeInShell(t, ts, id, "cat > "+out)
+	typeInShell(t, ts, id, "cat "+file(t, dir, "box-"+key, emptyBox+"\n")+"; cat > "+out)
 	eventually(t, 10*time.Second, "the program in the foreground", func() bool {
 		pid, _, _ = ts.Get(id).Term.Info()
 		return pid != 0 && pid != program
@@ -1539,7 +1539,9 @@ func TestCardHeldJustAfterTheStopIsSent(t *testing.T) {
 // Sends as main stops, at any moment, are typed once each stop and never
 // left behind.
 func TestSendsAsMainStops(t *testing.T) {
-	srv, ts, tab, main, out := heldServer(t)
+	srv, ts, dir := forumServer(t)
+	tab := boardTab(t, ts, dir)
+	main, out := boxedTab(t, ts, dir, "main", emptyBox) // so 15 cards don't push the box off its screen
 	want := 0
 	for n := range 15 {
 		card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
