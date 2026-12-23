@@ -77,6 +77,7 @@ const (
 	modePluginInput               // a plugin's text field shows
 	modeSettings                  // the settings page shows
 	modeProjectPicker             // the project picker shows
+	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
 )
 
@@ -255,6 +256,8 @@ type Model struct {
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
 	listNotes      map[string]string             // each plugin list's note after its title
 	picker         *projectPicker                // the project picker, while it shows
+	agents         *agentPicker                  // the list of agents, while it shows
+	agentsSeq      int                           // counts the asks for them
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
@@ -437,6 +440,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
 	}
+	if m.agents != nil && m.agents.came && len(m.agents.typed) > 0 {
+		cmd = tea.Batch(cmd, m.agentsTyped())
+		was = m.keysNow() // Ash's own keys moved them, not the server
+	}
 	m.syncTabTyped()
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
@@ -519,7 +526,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.drag, m.shell.dragged = BlockNone, nil
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -548,6 +555,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.link != linkUp:
 			m.typedOffline(msg)
 		case m.typingStopped(msg):
+		case m.keepForAgents(msg):
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
@@ -567,7 +575,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -647,6 +655,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
+		if m.agentsComing() {
+			m.askAgents() // the old server won't say
+		}
 		m.recordReconnected()
 		m.improveReconnected()
 		m.historyReconnected()

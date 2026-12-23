@@ -225,6 +225,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerArrived(msg)
 	case protocol.TypePick:
 		m.offerPicked(msg)
+	case protocol.TypeAgents:
+		m.agentsCame(msg.ID, msg.Agents)
 	case protocol.TypeNew:
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:

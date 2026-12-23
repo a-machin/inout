@@ -126,7 +126,7 @@ func (m *Model) overPrefixMenu(x, y int) bool {
 // popupMode reports whether a pop-up that takes every key and click is up.
 func (m *Model) popupMode() bool {
 	switch m.mode {
-	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modePluginList, modePluginInput, modeSettings, modeConfirm, modePins, modeSplitSide:
+	case modeOffer, modePluginPopup, modeTabHistory, modeProjectPicker, modeAgentPicker, modePluginList, modePluginInput, modeSettings, modeConfirm, modePins, modeSplitSide:
 		return true
 	}
 	return false
@@ -147,6 +147,9 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		return nil, true
 	case modeTabHistory:
 		m.tabHistoryClick(x, y)
+		return nil, true
+	case modeAgentPicker:
+		m.agentPickerClick(x, y)
 		return nil, true
 	case modeProjectPicker:
 		m.pickerClick(x, y)
