@@ -31,7 +31,7 @@ func (m *Model) nameTheme(n *themeName, name string) tea.Cmd {
 	}
 	n.input = NewInput(name, m.set.Vim)
 	m.themes.name = n
-	return m.previewTheme(m.themes.themeShown())
+	return m.previewTheme(m.themeShown())
 }
 
 // themeRename is r: another name for one of the person's themes.
@@ -55,7 +55,7 @@ func (m *Model) themeNameKey(k, text string) tea.Cmd {
 	switch n.input.Feed(k, text) {
 	case Cancelled:
 		m.themeUnname()
-		return m.previewTheme(p.themeShown())
+		return m.previewTheme(m.themeShown())
 	case Editing:
 		return nil
 	}

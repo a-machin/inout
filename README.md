@@ -711,7 +711,7 @@ With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the c
 | `a` | uses a light theme for when the computer is light, or a dark one for when it's dark (the pair below) |
 | `r`, `x` | rename or delete one of yours |
 
-When two colours are hard to tell apart, or one can't be read, the list of colours says so and `f` uses the nearest that works. It needs a window of about 20 rows or more.
+When two colours are hard to tell apart, or one can't be read, the list of colours says so and `f` uses the nearest that works. In a window too small for the list, the theme you had shows until there's room again.
 
 `theme` in `settings.json` names one of the themes InOut comes with, or one of your own:
 

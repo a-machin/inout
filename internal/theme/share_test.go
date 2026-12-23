@@ -280,3 +280,61 @@ func TestToneThereAndBack(t *testing.T) {
 		}
 	}
 }
+
+// A file changed by hand while its colours are up keeps what was written.
+func TestSavingKeepsWhatWasWrittenMeanwhile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(Files(dir).Own, "mine.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"extends":"nord"}`)
+	d, err := Edit(dir, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Set("accent", "#ffcc00")
+	write(`{"extends":"nord","author":"me","colours":{"done":"#88cc88"}}`)
+	if _, err := d.Save(""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	for _, want := range []string{"author", "#88cc88", "#ffcc00"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("%s went: %s", want, got)
+		}
+	}
+	write(`{"extends":`)
+	d.Set("accent", "#00ccff")
+	if _, err := d.Save(""); err == nil {
+		t.Error("saved over a file that can't be read")
+	}
+}
+
+func TestUsersOfAThemeThatCantBeRead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(Files(dir).Own, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"base": `{"extends":`, "child": `{"extends":"base"}`} {
+		if err := os.WriteFile(filepath.Join(Files(dir).Own, name+".json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := Users(dir, "base"); len(got) != 1 {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestAPastedThemeWithListsInListsIsRefused(t *testing.T) {
+	text := `{"extends":"dark","x":` + strings.Repeat("[", 9000) + strings.Repeat("]", 9000) + `}`
+	if _, err := ReadShared(t.TempDir(), text); err == nil {
+		t.Error("it was taken")
+	}
+}

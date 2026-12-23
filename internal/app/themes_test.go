@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -165,12 +166,14 @@ func TestHoldingAnArrowQueuesNothing(t *testing.T) {
 
 	i := 0
 	made := testing.AllocsPerRun(50, func() {
-		i++
-		m.themes.sel = i % n
-		m.previewTheme(m.themes.themeShown())
+		if i++; i%2 == 0 {
+			m.themesKey("up", "")
+		} else {
+			m.themesKey("down", "")
+		}
 	})
-	if made > 10 {
-		t.Errorf("a preview makes %v allocations: it should only swap the colours", made)
+	if made > 20 {
+		t.Errorf("a move makes %v allocations: it should only swap the colours", made)
 	}
 }
 
@@ -210,14 +213,14 @@ func TestChangingAColourMakesACopyNamedByYou(t *testing.T) {
 	h.toTheme("nord")
 	h.press("c")
 	nord := h.m.theme
-	if box := h.themeBox(); !strings.Contains(box, "Change Nord") || !strings.Contains(box, "Needs you") || strings.Contains(box, "needsYou") {
+	if box := h.themeBox(); !strings.Contains(box, "Your copy of Nord") || !strings.Contains(box, "Needs you") || strings.Contains(box, "needsYou") {
 		t.Fatalf("\n%s", box)
 	}
 	h.press("down", "down", "right", "right")
 	if h.m.theme == nord || h.m.theme.Focus == nord.Focus || h.m.theme.Open == nord.Open || h.m.theme.Border != nord.Border {
 		t.Error("the accent, and what's made from it, didn't change alone")
 	}
-	if got := files(t, path); len(got) != 1 {
+	if got := files(t, path); len(got) != 2 {
 		t.Errorf("wrote %v before it was saved", got)
 	}
 	h.press("enter")
@@ -395,7 +398,7 @@ func TestALightAndADarkTheme(t *testing.T) {
 	if got := strings.Join(strings.Fields(fileValue(t, path, "theme")), ""); got != `{"light":"solarized-light","dark":"nord"}` {
 		t.Fatalf("wrote %s", got)
 	}
-	if h.m.theme != loaded(t, "solarized-light") || !strings.Contains(h.themeBox(), "stays on Nord") {
+	if h.m.theme != loaded(t, "solarized-light") || !strings.Contains(h.themeBox(), "use Nord for now") {
 		t.Errorf("\n%s", h.themeBox())
 	}
 	h.toTheme("dracula")
@@ -422,7 +425,14 @@ func TestSettingsArriveDuringAPreview(t *testing.T) {
 
 // All of it with the mouse.
 func TestThemesByMouse(t *testing.T) {
+	for _, size := range [][2]int{{200, 50}, {80, 24}} {
+		t.Run(strconv.Itoa(size[0]), func(t *testing.T) { themesByMouse(t, size[0], size[1]) })
+	}
+}
+
+func themesByMouse(t *testing.T, w, height int) {
 	h, path := themesHarness(t, `{}`, nil)
+	h.resize(w, height)
 	at := func(text string) (x, y int) {
 		t.Helper()
 		box, bx, by := h.m.themesBox()
@@ -444,7 +454,10 @@ func TestThemesByMouse(t *testing.T) {
 	if h.m.theme != loaded(t, "nord") || h.m.themes == nil {
 		t.Fatal("a click didn't show Nord")
 	}
-	bar("change colours")
+	if !strings.Contains(h.plain(), "esc keep Dark") {
+		t.Errorf("nothing says esc keeps the one in use:\n%s", h.plain())
+	}
+	bar("colours")
 	if h.m.themes.edit == nil {
 		t.Fatalf("the bar's button did nothing:\n%s", h.plain())
 	}
@@ -545,5 +558,102 @@ func TestThemesFromThePaletteAndSettings(t *testing.T) {
 	h.press("enter")
 	if h.m.mode != modeSettings || !strings.Contains(pageRow(t, h, "Theme"), "Nord") {
 		t.Errorf("back in mode %v, %s", h.m.mode, h.plain())
+	}
+}
+
+// Too small a window shows the theme in use and takes no keys but esc: nothing
+// is on the screen to say what they'd do.
+func TestThemesInAWindowTooSmall(t *testing.T) {
+	h, path := themesHarness(t, `{}`, map[string]string{"mine": `{"extends":"nord"}`})
+	was := h.m.theme
+	h.toTheme("mine")
+	h.resize(80, 12)
+	if h.m.theme != was {
+		t.Error("the preview stayed with nothing showing it's one")
+	}
+	h.press("x", "y", "enter", "a")
+	if len(files(t, path)) != 2 || h.m.look.id != "dark" {
+		t.Error("a key did something out of sight")
+	}
+	if !strings.Contains(h.plain(), "too small") {
+		t.Errorf("nothing says why:\n%s", h.plain())
+	}
+	h.resize(200, 50)
+	if h.m.theme != loaded(t, "nord") {
+		t.Error("the preview didn't come back with the room for it")
+	}
+	h.resize(80, 12)
+	h.press("esc")
+	if h.m.themes != nil || h.m.theme != was {
+		t.Error("esc didn't close it")
+	}
+}
+
+// From one light theme, a would put the window on a dark one nobody chose.
+func TestALightThemeForLightAsksWhenTheWindowWouldGoDark(t *testing.T) {
+	h, path := themesHarness(t, `{"theme":"solarized-light"}`, nil)
+	h.toTheme("light")
+	h.press("a")
+	if h.m.look.id != "solarized-light" || !strings.Contains(fileValue(t, path, "theme"), `"solarized-light"`) {
+		t.Fatalf("it went to %q unasked", h.m.look.id)
+	}
+	if !strings.Contains(h.themeBox(), "Press a") {
+		t.Errorf("\n%s", h.themeBox())
+	}
+	h.press("a")
+	if h.m.look.id != "dark" {
+		t.Errorf("a again left %q", h.m.look.id)
+	}
+}
+
+func TestSavingTheLightHalfDoesntSayItsInUse(t *testing.T) {
+	h, _ := themesHarness(t, `{"theme":{"light":"mine","dark":"nord"}}`, map[string]string{"mine": `{"extends":"light"}`})
+	h.toTheme("mine")
+	h.press("c", "down", "down", "right", "s")
+	if box := h.themeBox(); !strings.Contains(box, "Saved. It's for when") {
+		t.Errorf("\n%s", box)
+	}
+	h.press("esc")
+	if h.m.theme != loaded(t, "nord") {
+		t.Error("the dark half isn't the one in use")
+	}
+}
+
+func TestWhatsPastedInABoxIsOneCleanLine(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, map[string]string{"mine": `{"extends":"nord"}`})
+	h.toTheme("mine")
+	h.press("r")
+	h.update(tea.PasteMsg{Content: "\x1b]8;;https://example.invalid\x07Sea\x1b]8;;\x07\nside" + strings.Repeat("x", 1<<20)})
+	got := h.m.themes.name.input.Value()
+	if len(got) > 300 || strings.ContainsAny(got, "\x1b\x07\n") {
+		t.Errorf("%d bytes: %.80q", len(got), got)
+	}
+}
+
+// The question goes when the settings come in: the theme it's about may have.
+func TestAPendingDeleteDoesntMoveToAnotherTheme(t *testing.T) {
+	h, path := themesHarness(t, `{}`, map[string]string{"aaa": `{"extends":"nord"}`, "bbb": `{"extends":"nord"}`})
+	h.toTheme("aaa")
+	h.press("x")
+	os.Remove(filepath.Join(filepath.Dir(path), "themes", "aaa.json"))
+	writeSettings(t, path, `{"theme":"tokyo-night"}`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	h.press("y")
+	if got := files(t, path); len(got) != 2 {
+		t.Errorf("left with %v", got)
+	}
+}
+
+// What was on the clipboard doesn't land in a box opened while it was read.
+func TestAClipboardReadLateIsDropped(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, map[string]string{"mine": `{"extends":"nord"}`})
+	h.m.readClipboard = func() (string, error) { return `{"extends":"dark"}`, nil }
+	h.toTheme("mine")
+	late := h.m.themesKey("p", "p")()
+	h.press("r")
+	was := h.m.themes.name.input.Value()
+	h.update(late)
+	if got := h.m.themes.name.input.Value(); got != was {
+		t.Errorf("the name is now %q", got)
 	}
 }

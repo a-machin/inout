@@ -6,6 +6,8 @@ package theme
 import (
 	"encoding/json"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -142,6 +144,16 @@ func (d *Draft) Save(name string) (id string, err error) {
 	id = d.id
 	if d.New {
 		id, name = Free(d.dir, name)
+	} else {
+		// What's been written to the file since stays.
+		f, err := Files(d.dir).Read(id)
+		if err != nil {
+			return "", err
+		}
+		if !f.Own {
+			return "", errShipped
+		}
+		d.text = f.Layers[len(f.Layers)-1].JSON
 	}
 	text, err := d.Text(name)
 	if err != nil {
@@ -173,11 +185,19 @@ func Users(dir, id string) []string {
 	files := Files(dir)
 	var out []string
 	for _, e := range files.List() {
-		if !e.Own || e.ID == id || e.Err != nil {
+		if !e.Own || e.ID == id {
 			continue
 		}
 		f, err := files.Read(e.ID)
-		if err == nil && slices.ContainsFunc(f.Layers, func(l configfile.Layer) bool {
+		if err != nil { // such as when the one it's made from can't be read
+			var on struct{ Extends string }
+			text, _ := os.ReadFile(filepath.Join(files.Own, e.ID+".json"))
+			if json.Unmarshal(text, &on) == nil && on.Extends == id {
+				out = append(out, CleanName(e.Name))
+			}
+			continue
+		}
+		if slices.ContainsFunc(f.Layers, func(l configfile.Layer) bool {
 			return l.Own && strings.HasSuffix(l.Path, string('/')+id+".json")
 		}) {
 			out = append(out, CleanName(e.Name))

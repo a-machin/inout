@@ -30,7 +30,7 @@ Below 124 columns InOut shows only the session, so the box carries its own sampl
 `c` opens the seven colours in the same box, named by what they're for:
 
 ```
-╭ Change Nord ─────────────────────────────╮
+╭ Your copy of Nord ───────────────────────╮
 │ Background       ██ #2e3440              │
 │ Words            ██ #d8dee9              │
 │ What's active    ██ #88c0d0              │

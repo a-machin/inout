@@ -477,7 +477,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// One that waits for a copy's rows or the program's mouse still does.
 		m.takeSides()
 		if m.themes != nil {
-			m.themesClamp()
+			m.themesResized()
 		}
 		m.sendShow()
 		if had && !m.shellLayout().Columns() {

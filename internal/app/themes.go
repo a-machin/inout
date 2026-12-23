@@ -52,6 +52,7 @@ type themesPop struct {
 	from     mode        // what to go back to
 	said     string      // what the last key did, or why it couldn't
 	deleting bool        // y deletes the selected one
+	asked    string      // the theme a needs pressing again on
 	moves    int         // previews so far
 	edit     *themeEdit
 	name     *themeName
@@ -76,7 +77,7 @@ var keyLabels = map[string][2]string{
 	"background": {"Background", "Behind everything. Panels, rows and buttons are worked out from it."},
 	"text":       {"Words", "Ordinary words. Quieter ones are worked out from it."},
 	"accent":     {"What's active", "The frame your keys go to, what's open, and the keys to press."},
-	"needsYou":   {"Needs you", "A session waiting for you. Nothing else has this colour."},
+	"needsYou":   {"Needs you", "A session waiting for you. Nothing else uses this."},
 	"working":    {"Working", "A session that's working."},
 	"done":       {"Done", "A session that has finished."},
 	"error":      {"Gone wrong", "Something that failed or is stuck."},
@@ -88,6 +89,8 @@ type (
 	themePastedMsg  struct {
 		text string
 		err  error
+		pop  *themesPop // where it was asked for
+		edit *themeEdit
 	}
 )
 
@@ -262,17 +265,32 @@ func (p *themesPop) themeShown() theme.Theme {
 	return p.base
 }
 
+// themeShown is the theme the window is in: the one in use when it's too small
+// for the pop-up, as a preview with nothing to say so would look kept.
+func (m *Model) themeShown() theme.Theme {
+	if _, _, ok := m.themesSize(); !ok {
+		return m.themes.base
+	}
+	return m.themes.themeShown()
+}
+
+// themesResized follows the window's size.
+func (m *Model) themesResized() {
+	m.themesClamp()
+	m.wear(m.themeShown())
+}
+
 // themesTook follows the settings being taken while the pop-up is up, here or
 // in another window: they may name another theme, or one that has changed.
 func (m *Model) themesTook() {
 	p := m.themes
-	p.base = m.theme
+	p.base, p.deleting, p.asked = m.theme, false, "" // the theme asked about may have gone
 	id := ""
 	if p.sel < len(p.all) {
 		id = p.all[p.sel].ID
 	}
 	m.themesRead(id)
-	m.wear(p.themeShown())
+	m.wear(m.themeShown())
 }
 
 // closeThemes takes the pop-up down and puts back the theme in use.
@@ -297,6 +315,14 @@ func (m *Model) closeThemes() {
 func (m *Model) themesKey(k, text string) tea.Cmd {
 	p := m.themes
 	p.said = ""
+	asked := p.asked
+	p.asked = ""
+	if _, _, ok := m.themesSize(); !ok { // nothing shows what a key would do
+		if k == "esc" {
+			m.closeThemes()
+		}
+		return nil
+	}
 	switch {
 	case p.name != nil:
 		return m.themeNameKey(k, text)
@@ -318,7 +344,7 @@ func (m *Model) themesKey(k, text string) tea.Cmd {
 		case "p", "ctrl+v", "super+v":
 			return m.themeReadClipboard()
 		case "a":
-			return m.themeForSide()
+			return m.themeForSide(asked)
 		case "r":
 			m.themeRename()
 			return nil
@@ -334,7 +360,7 @@ func (m *Model) themesKey(k, text string) tea.Cmd {
 		return cmd
 	}
 	m.themesClamp()
-	return tea.Batch(cmd, m.previewTheme(p.themeShown()))
+	return tea.Batch(cmd, m.previewTheme(m.themeShown()))
 }
 
 // themesClamp keeps the selection on a theme, and its line in view with the
@@ -378,8 +404,10 @@ func (m *Model) useTheme(c settings.ThemeChoice) (cmd tea.Cmd, ok bool) {
 }
 
 // themeForSide uses the selected theme for when the computer is light, if
-// it's a light one, or else dark.
-func (m *Model) themeForSide() tea.Cmd {
+// it's a light one, or else dark. When that puts the window in a theme that
+// isn't the selected one or the one it had, it asks first: asked is the theme
+// that a has been pressed on already.
+func (m *Model) themeForSide(asked string) tea.Cmd {
 	p := m.themes
 	r := p.all[p.sel]
 	if r.err != nil {
@@ -401,9 +429,15 @@ func (m *Model) themeForSide() tea.Cmd {
 	} else {
 		c.Dark = r.ID
 	}
+	uses := themeNamed(m.themeDir(), c.For(false))
+	if now := c.For(false); now != m.look.id && now != r.ID && asked != r.ID {
+		p.asked = r.ID
+		p.said = "InOut can't follow your computer's light and dark yet, so this puts your windows on " + uses + " for now. Press a again to do it."
+		return nil
+	}
 	cmd, ok := m.useTheme(c)
 	if ok {
-		p.said = r.Name + " is for when your computer is " + when + ". InOut can't follow that yet, so it stays on " + themeNamed(m.themeDir(), c.Dark) + "."
+		p.said = r.Name + " is for when your computer is " + when + ". InOut can't follow that yet, so your windows use " + uses + " for now."
 	}
 	return cmd
 }
@@ -425,15 +459,18 @@ func (m *Model) themeCopy() {
 
 // themeReadClipboard is p: the theme on the clipboard.
 func (m *Model) themeReadClipboard() tea.Cmd {
-	read := m.readClipboard
+	read, p := m.readClipboard, m.themes
+	edit := p.edit
 	return func() tea.Msg {
 		text, err := read()
-		return themePastedMsg{text, err}
+		return themePastedMsg{text, err, p, edit}
 	}
 }
 
 func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
-	if m.themes == nil || m.mode != modeThemes {
+	// What was read is for the place it was asked for in.
+	p := m.themes
+	if p == nil || m.mode != modeThemes || p != msg.pop || p.edit != msg.edit || p.name != nil || p.edit != nil && p.edit.input != nil {
 		return nil
 	}
 	if msg.err != nil {
@@ -451,7 +488,13 @@ func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
 // name to accept.
 func (m *Model) themesPaste(text string) tea.Cmd {
 	p := m.themes
-	p.said, p.deleting = "", false
+	if _, _, ok := m.themesSize(); !ok {
+		return nil
+	}
+	p.said, p.deleting, p.asked = "", false, ""
+	if p.name != nil || p.edit != nil {
+		text = pastedLine(text)
+	}
 	switch {
 	case p.name != nil:
 		p.name.input.Insert(text)
@@ -475,6 +518,16 @@ func (m *Model) themesPaste(text string) tea.Cmd {
 		title: "A theme someone sent", note: note + alikeNote(got.Theme), shows: &got.Theme,
 		save: got.Save, use: true,
 	}, got.Name)
+}
+
+// pastedLine is pasted text for a box of one line: a name's length at most, with
+// nothing in it that a terminal acts on.
+func pastedLine(text string) string {
+	const most = 200 // bytes, well over any name or colour
+	if len(text) > most {
+		text = strings.ToValidUTF8(text[:most], "")
+	}
+	return theme.CleanName(text)
 }
 
 // themeAskDelete is x: whether the selected theme goes is y's to say.
@@ -517,12 +570,15 @@ func (m *Model) themeDelete() tea.Cmd {
 	}
 	p.said = "Deleted " + r.Name + "."
 	m.themesRead(then)
-	return tea.Batch(cmd, m.previewTheme(p.themeShown()))
+	return tea.Batch(cmd, m.previewTheme(m.themeShown()))
 }
 
 // themesHints are the bottom bar's buttons while the pop-up is up.
 func (m *Model) themesHints() []Hint {
 	p := m.themes
+	if _, _, ok := m.themesSize(); !ok {
+		return []Hint{{Key: "esc", Label: "close Themes: the window is too small for it", Press: "esc"}}
+	}
 	switch {
 	case p.name != nil:
 		return fieldHints("save")
@@ -532,14 +588,18 @@ func (m *Model) themesHints() []Hint {
 		return []Hint{{Key: "y", Label: "delete it", Press: "y"}, {Key: "esc", Label: "keep it", Press: "esc"}}
 	}
 	r := p.all[p.sel]
-	var out []Hint
+	out := []Hint{{Key: m.dropMoves(), Label: "move"}}
 	if r.err == nil {
-		when := "use when dark"
+		when := "use in dark mode"
 		if theme.IsLight(r.Theme) {
-			when = "use when light"
+			when = "use in light mode"
 		}
-		out = []Hint{{Key: "⏎", Label: "use", Press: "enter"}, {Key: "c", Label: "change colours", Press: "c"},
-			{Key: "y", Label: "copy", Press: "y"}, {Key: "p", Label: "paste", Press: "p"}, {Key: "a", Label: when, Press: "a"}}
+		change, copies, paste := "change colours", "copy as text", "paste one"
+		if m.w < 100 {
+			change, copies, paste = "colours", "copy", "paste"
+		}
+		out = append([]Hint{{Key: "⏎", Label: "use", Press: "enter"}}, append(out, Hint{Key: "c", Label: change, Press: "c"},
+			Hint{Key: "y", Label: copies, Press: "y"}, Hint{Key: "p", Label: paste, Press: "p"}, Hint{Key: "a", Label: when, Press: "a"})...)
 	}
 	if r.Own {
 		if r.err == nil {
@@ -547,7 +607,16 @@ func (m *Model) themesHints() []Hint {
 		}
 		out = append(out, Hint{Key: "x", Label: "delete", Press: "x"})
 	}
-	return append(out, Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+	esc := "close"
+	if r.ID != m.look.id { // it's only being looked at
+		esc = "go back"
+		for _, u := range p.all {
+			if u.ID == m.look.id && ansi.StringWidth(u.Name) <= 16 {
+				esc = "keep " + u.Name
+			}
+		}
+	}
+	return append(out, Hint{Key: "esc", Label: esc, Press: "esc"})
 }
 
 // themesSize is the width the rows are drawn to, how many lines of the list
@@ -730,7 +799,7 @@ func (m *Model) themesClick(x, y int) tea.Cmd {
 	case p.name != nil:
 		if !in {
 			m.themeUnname()
-			return m.previewTheme(p.themeShown())
+			return m.previewTheme(m.themeShown())
 		}
 		return nil
 	case p.edit != nil:
@@ -754,7 +823,7 @@ func (m *Model) themesClick(x, y int) tea.Cmd {
 	}
 	p.sel = i
 	m.themesClamp()
-	return m.previewTheme(p.themeShown())
+	return m.previewTheme(m.themeShown())
 }
 
 // themeRowAt is which theme is on a row of the box, or -1.
@@ -778,7 +847,7 @@ func (m *Model) themesWheel(up bool) tea.Cmd {
 	}
 	p.said = ""
 	m.themesClamp()
-	return m.previewTheme(p.themeShown())
+	return m.previewTheme(m.themeShown())
 }
 
 // themesHover is what a click at x, y would act on. The colours beside a name

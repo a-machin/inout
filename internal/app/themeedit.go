@@ -22,7 +22,8 @@ type themeEdit struct {
 	dropList // the key colours
 	draft    *theme.Draft
 	title    string
-	of       string // the id of the theme it started as
+	dropped  []string // overrides that saving clears
+	of       string   // the id of the theme it started as
 	dials    colourDials
 	input    *Input // the box a colour is typed in
 	leaving  bool   // esc again drops the changes
@@ -56,7 +57,11 @@ func (m *Model) themeChange() tea.Cmd {
 		p.said = sentence(err.Error())
 		return nil
 	}
-	p.edit = &themeEdit{dropList: newDropList(m.set.Vim), draft: d, title: " Change " + r.Name + " ", of: r.ID}
+	title := " Change " + r.Name + " "
+	if d.New {
+		title = " Your copy of " + r.Name + " "
+	}
+	p.edit = &themeEdit{dropList: newDropList(m.set.Vim), draft: d, title: title, of: r.ID}
 	p.edit.pick(0)
 	return m.themeWork()
 }
@@ -79,6 +84,7 @@ func (m *Model) themeWork() tea.Cmd {
 		m.themes.said = sentence(err.Error())
 		return nil
 	}
+	e.dropped = e.draft.Dropped()
 	e.now, e.drawn, e.alike, e.strip = r, theme.Keys(r.Theme), theme.Alike(r.Theme), nil
 	for _, k := range theme.KeyNames() {
 		e.strip = append(e.strip, lipgloss.NewStyle().Foreground(lipgloss.Color(e.drawn[k])))
@@ -201,7 +207,7 @@ func (m *Model) themeUnedit() tea.Cmd {
 		return nil
 	}
 	p.edit = nil
-	return m.previewTheme(p.themeShown())
+	return m.previewTheme(m.themeShown())
 }
 
 // themeSave is s: a changed shipped theme asks for a name, and the person's
@@ -233,12 +239,15 @@ func (m *Model) themeSaved(id, said string) tea.Cmd {
 		c = settings.NamedTheme(id)
 	}
 	cmd, ok := m.useTheme(c)
-	if ok {
+	switch {
+	case ok && m.look.id == id:
 		said += " It's what your windows use now."
+	case ok:
+		said += " It's for when your computer is light."
 	}
 	m.themesRead(id)
 	p.said = said
-	return tea.Batch(cmd, m.previewTheme(p.themeShown()))
+	return tea.Batch(cmd, m.previewTheme(m.themeShown()))
 }
 
 func (m *Model) themeEditHints() []Hint {
@@ -287,6 +296,8 @@ func (m *Model) themeEditRows(inner int) (title string, rows []string, notes str
 			row += words.Render("! too alike")
 		case e.draft.Changed(k):
 			row += muted.Render("changed")
+		case e.drawn[k] != e.draft.Colour(k):
+			row += muted.Render("shown " + e.drawn[k])
 		}
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}
@@ -305,22 +316,27 @@ func (m *Model) themeEditNote() string {
 		return p.said
 	}
 	var out []string
+	about := keyLabels[k][1]
 	moved := e.drawn[k] != e.draft.Colour(k)
 	if with := e.alike[k]; len(with) > 0 {
 		if moved {
 			out = append(out, "Shown as "+e.drawn[k]+" so it can be read.")
 		}
 		out = append(out, "It's hard to tell apart from \""+keyLabels[with[0]][0]+"\". f uses the nearest colour that isn't.")
+		about = ""
 	} else if moved {
 		out = append(out, "Shown as "+e.drawn[k]+" so it can be read. f makes that the colour.")
 	}
-	if n := len(e.draft.Dropped()); n > 0 && e.draft.Changed(k) {
+	if n := len(e.dropped); n > 0 && e.draft.Changed(k) {
 		out = append(out, "Saving also clears "+strconv.Itoa(n)+" colours the file set to match the old one.")
 	}
 	if k == "background" && e.of == "dark" && e.draft.New {
 		out = append(out, "InOut's Dark keeps your terminal's own background, and a copy has this one.")
 	}
-	return strings.Join(append(out, keyLabels[k][1]), " ")
+	if about != "" {
+		out = append(out, about)
+	}
+	return strings.Join(out, " ")
 }
 
 // themeEditClick is a click in the box while the colours show: a colour is
