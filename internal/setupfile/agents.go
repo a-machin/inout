@@ -113,7 +113,13 @@ func (c Computer) agentNeeds(staged, id string, _ []byte, items []Item) error {
 	there, _ := agentsIn(c.ConfigDir).Agents()
 	// Its own agent first, as that's the plainest thing to say.
 	slices.SortStableFunc(there, func(a, b agent.Option) int {
-		return cmp.Compare(strings.Compare(a.ID, id)&1, strings.Compare(b.ID, id)&1)
+		switch {
+		case a.ID == id && b.ID != id:
+			return -1
+		case b.ID == id && a.ID != id:
+			return 1
+		}
+		return 0
 	})
 	for _, a := range there {
 		if c.cantStart(c.ConfigDir, a.ID) != "" {
