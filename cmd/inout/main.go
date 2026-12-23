@@ -88,6 +88,8 @@ func main() {
 		os.Exit(cli.Tab(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "act":
 		os.Exit(cli.Act(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "settings":
+		os.Exit(cli.Settings(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "goto":
 		os.Exit(cli.Goto(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	case "notes-path":

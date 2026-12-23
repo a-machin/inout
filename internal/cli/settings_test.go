@@ -1,0 +1,41 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestSettingsArguments(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		sent string
+	}{
+		{nil, `{}`},
+		{[]string{"--project", "this"}, `{"project":"this"}`},
+		{[]string{"about", "Rings", "when", "done", "--project", "Kitchen timer"}, `{"project":"Kitchen timer","name":"about","value":"Rings when done"}`},
+		{[]string{"model", "", "--project", "p"}, `{"project":"p","name":"model","value":""}`},
+		{[]string{"agent", "--clear", "--project", "p"}, `{"project":"p","name":"agent","clear":true}`},
+	} {
+		a, why := readSettings(tc.args)
+		if got, _ := json.Marshal(a); why != "" || string(got) != tc.sent {
+			t.Errorf("%q: %s, %q; want %s", tc.args, got, why, tc.sent)
+		}
+	}
+	for _, args := range [][]string{{"--loud"}, {"--project"}, {"--clear"}, {"agent", "codex", "--clear"}} {
+		if a, why := readSettings(args); why == "" {
+			t.Errorf("%q was taken: %+v", args, a)
+		}
+	}
+}
+
+func TestSettingsOutsideInOut(t *testing.T) {
+	var out, errs bytes.Buffer
+	if code := Settings(nil, &out, &errs, func(string) string { return "" }); code != 1 || errs.Len() == 0 || out.Len() != 0 {
+		t.Errorf("code %d, said %q and %q", code, out.String(), errs.String())
+	}
+	if code := Settings([]string{"--help"}, &out, &errs, func(string) string { return "" }); code != 0 || !strings.Contains(out.String(), "inout settings") {
+		t.Errorf("help: code %d, %q", code, out.String())
+	}
+}

@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"reflect"
@@ -11,11 +12,11 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
-// This file is projects' own settings on the server: the project-settings
+// This file is projects' own settings on the server: the settings
 // call, and telling the windows when one changed. What's in the file and
 // what a project can have is internal/settings' (project.go).
 
@@ -40,11 +41,18 @@ type projectSet struct {
 	set       settings.Project
 }
 
-// projectSettingsAnswer is what project-settings gives.
+// projectSettingsAnswer is what settings gives.
 type projectSettingsAnswer struct {
 	Project  string           `json:"project"`
-	Settings []settings.Value `json:"settings"`
+	Settings []projectSetting `json:"settings"`
 	Problems []string         `json:"problems,omitempty"`
+}
+
+// projectSetting is one setting in that answer.
+type projectSetting struct {
+	settings.Value
+	About string `json:"about,omitempty"` // what it's for, when they're listed
+	Undo  string `json:"undo,omitempty"`  // how to put back what it was, once it's changed
 }
 
 // projectSettings is project id's settings as they are now. While its file
@@ -141,12 +149,12 @@ func (s *Server) tellProjectSettings(windows []*client) {
 	}
 }
 
-// projectSettingsCall is project-settings: with no name it gives a project's
-// settings, with a name and a value it sets one, and with a name and clear it
-// takes one out so the main settings count again. Any session in the project
-// reads them, and a main agent any project's. The harness changes any
-// project's, a main agent its own.
-func (s *Server) projectSettingsCall(caller string, raw json.RawMessage) (any, error) {
+// settingsCall is settings, for the project named, by id or name, or "this"
+// for the caller's own. With no setting's name it lists them, with a name and
+// a value it sets one, and with a name and clear it takes one out so the main
+// settings count again. Any session in the project reads them, and main
+// agents read and change any project's.
+func (s *Server) settingsCall(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Project string  `json:"project"`
 		Name    string  `json:"name"`
@@ -158,43 +166,59 @@ func (s *Server) projectSettingsCall(caller string, raw json.RawMessage) (any, e
 			return nil, err
 		}
 	}
-	r, err := s.callerRecord("project-settings", caller)
-	if err != nil {
-		return nil, err
-	}
-	own := s.lookTab(caller) // a float's Claude reads its tab's project
-	if t, ok := s.tabs.listedRecord(own); ok && a.Project == "" {
-		a.Project = t.ProjectID
-	}
-	if a.Project == "" {
-		return nil, errors.New("this session isn't in a project, so name the project")
-	}
-	p, err := s.project(a.Project)
-	if err != nil {
-		return nil, err
-	}
 	changes := a.Value != nil || a.Clear
 	switch {
+	case a.Project == "":
+		return nil, errors.New(`say which project, by id or name, or "this" for this session's own: InOut's own settings can't be changed from here yet`)
 	case a.Value != nil && a.Clear:
 		return nil, errors.New("give a value or clear, not both")
 	case changes && a.Name == "":
-		return nil, errors.New("project-settings needs the setting's name to change it")
-	case changes && r.Role != roles.Harness && !(r.ProjectID == p.ID && mainAgent(r, s.mainOf)):
-		return nil, errors.New("only the harness or this project's main agent can change its settings")
-	case !changes && !mainAgent(r, s.mainOf):
-		if t, ok := s.tabs.listedRecord(own); !ok || t.ProjectID != p.ID {
-			return nil, errors.New("only sessions in the project, the harness and main agents can read its settings")
+		return nil, errors.New("say which setting to change, by its name")
+	}
+	r, err := s.callerRecord("settings", caller)
+	if err != nil {
+		return nil, err
+	}
+	var own string // a float's Claude reads its tab's project
+	if t, ok := s.tabs.listedRecord(s.lookTab(caller)); ok {
+		own = t.ProjectID
+	}
+	if a.Project == "this" {
+		if a.Project = own; own == "" {
+			return nil, errors.New("this session isn't in a project, so name the project")
 		}
 	}
+	p, err := s.projectNamed(a.Project, false)
+	if err != nil {
+		return nil, err
+	}
+	switch main := mainAgent(r, s.mainOf); {
+	case changes && !main:
+		return nil, errors.New("only the harness and main agents can change a project's settings")
+	case !main && own != p.ID:
+		return nil, errors.New("only sessions in the project, the harness and main agents can read its settings")
+	}
+	var undo string
 	if changes {
-		if err := s.changeProjectSettings(p.ID, a.Name, a.Value); err != nil {
+		undo = undoOf(s.settingsOf(p), a.Name)
+		text := ""
+		if a.Value != nil {
+			text = *a.Value
+		}
+		if err := s.setForProject(p.ID, a.Name, text, a.Clear); err != nil {
+			return nil, err
+		}
+		s.logAct(r, loggedAct{Did: "set " + a.Name, Project: p.ID})
+		if p, err = s.project(p.ID); err != nil {
 			return nil, err
 		}
 	}
-	set := s.projectSettings(p.ID)
-	out := projectSettingsAnswer{Project: p.ID, Settings: []settings.Value{}, Problems: problemTexts(set)}
-	for _, v := range set.Values {
-		if a.Name == "" || changes || v.Name == a.Name {
+	out := projectSettingsAnswer{Project: p.ID, Settings: []projectSetting{}, Problems: problemTexts(s.projectSettings(p.ID))}
+	for _, v := range s.settingsOf(p) {
+		if a.Name == "" || v.Name == a.Name {
+			if v.Undo = undo; changes {
+				v.About = ""
+			}
 			out.Settings = append(out.Settings, v)
 		}
 	}
@@ -202,6 +226,51 @@ func (s *Server) projectSettingsCall(caller string, raw json.RawMessage) (any, e
 		return nil, errors.New(a.Name + " isn't a setting a project can have")
 	}
 	return out, nil
+}
+
+// settingsOf is everything that can be set for p: its name and repo, and its
+// settings.
+func (s *Server) settingsOf(p work.Project) []projectSetting {
+	record := func(name, value, about string) projectSetting {
+		v := settings.Value{Name: name, Value: value, From: settings.FromDefault}
+		if value != "" {
+			v.Project, v.From = value, settings.FromProject
+		}
+		return projectSetting{Value: v, About: about}
+	}
+	out := []projectSetting{
+		record("name", p.Name, "The project's name. Its id stays the same."),
+		record("repo", p.Repo, "The repo it's about, by name or as a folder in it. Without one InOut works it out."),
+	}
+	about := map[string]string{}
+	for _, set := range settings.ProjectList() {
+		about[set.Name] = set.About
+	}
+	for _, v := range s.projectSettings(p.ID).Values {
+		out = append(out, projectSetting{Value: v, About: about[v.Name]})
+	}
+	return out
+}
+
+// undoOf is how to put name back to what it is in was, before it's changed.
+// Changing the agent takes the model out too.
+func undoOf(was []projectSetting, name string) string {
+	own := func(name string) any {
+		for _, v := range was {
+			if v.Name == name {
+				return v.Project
+			}
+		}
+		return nil
+	}
+	back := "clear " + name
+	if v := own(name); v != nil {
+		back = fmt.Sprintf("set %s to %#v", name, v)
+	}
+	if model := own("model"); name == "agent" && model != nil {
+		back += fmt.Sprintf(", then set model to %#v", model)
+	}
+	return back
 }
 
 // setForProject is what a project's settings page asks for: text for name, or
