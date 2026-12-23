@@ -549,10 +549,20 @@ func hasClaude(tab protocol.TabInfo) bool { return tab.Kind == "claude" || tab.S
 // closeTab closes tab at, asking first when something runs in it. A fixed
 // tab stays (staysPut).
 func (m *Model) closeTab(at int) {
-	if at < 0 || at >= len(m.tabs) || m.staysPut(m.tabs[at].ID) {
+	if at < 0 || at >= len(m.tabs) {
 		return
 	}
 	tab := m.tabs[at]
+	if m.staysPut(tab.ID) {
+		if key := m.keymap.PrefixKeyFor(keys.ReloadTab); isView(tab) && key != "" {
+			it := "it"
+			if tab.Kind == "notes" {
+				it = "them"
+			}
+			m.notice += ". " + key + " starts " + it + " again"
+		}
+		return
+	}
 	close := func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeClose, Tab: tab.ID})
 		return nil
@@ -562,6 +572,11 @@ func (m *Model) closeTab(at int) {
 		return
 	}
 	m.askClose(tab, close)
+}
+
+// isView reports whether tab is a view of InOut's own that a reload starts again.
+func isView(tab protocol.TabInfo) bool {
+	return tab.Kind == "forum" || tab.Kind == "board" || tab.Kind == "notes"
 }
 
 // askClose asks whether to close tab, which has something running in it.
@@ -580,15 +595,27 @@ func (m *Model) reloadTab(at int) {
 	if at < 0 || at >= len(m.tabs) {
 		return
 	}
-	tab, n := m.tabs[at], strconv.Itoa(m.tabNumber(m.tabs[at].ID))
+	tab := m.tabs[at]
+	m.askReload(tab, "Reload tab "+strconv.Itoa(m.tabNumber(tab.ID))+"?", false)
+}
+
+// askReload is reloadTab for tab, with title as its question. plugins is
+// whether it's a plugin's permanent tab.
+func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	body := "It moves onto the newer InOut build and keeps running."
 	if tab.OldHolder {
 		body = "Its program is from an older InOut and has to restart."
 	}
+	switch {
+	case isView(tab):
+		body = "It starts again on the InOut now installed, unless something is half written in it."
+	case plugins:
+		body = "Its program starts again, as it's now installed."
+	}
 	if hasClaude(tab) {
 		body += " Claude resumes the same session."
 	}
-	m.ask("Reload tab "+n+"?", body, "reload", "keep it", func() tea.Cmd {
+	m.ask(title, body, "reload", "keep it", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})
 		return nil
 	})

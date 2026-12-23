@@ -22,7 +22,7 @@ type place struct {
 	Unfolded []string
 	Read     []string
 	Writing  bool
-	Kind     int
+	Kind     string
 	Status   string
 }
 
@@ -32,7 +32,7 @@ func (m *Model) carry() (at any, ok bool) {
 	if !m.loaded || m.resuming != nil || strings.TrimSpace(m.box.Value()) != "" || len(m.failed) > 0 || m.sending > 0 {
 		return nil, false
 	}
-	p := place{W: m.w, H: m.h, Cursor: m.cursor, Top: m.top, Open: m.open, NewFrom: m.newFrom, Writing: m.writing, Kind: m.kind, Status: m.status}
+	p := place{W: m.w, H: m.h, Cursor: m.cursor, Top: m.top, Open: m.open, NewFrom: m.newFrom, Writing: m.writing, Kind: kinds[m.kind], Status: m.status}
 	if strings.HasPrefix(p.Status, "Can't read") {
 		p.Status = "" // the new one says so itself, while it's so
 	}
@@ -55,7 +55,9 @@ func (m *Model) carry() (at any, ok bool) {
 
 // resume has the view go on at p, once the posts have been read (goOn).
 func (m *Model) resume(p place) {
-	m.w, m.h = p.W, p.H
+	if p.W > 0 && p.H > 0 {
+		m.w, m.h = p.W, p.H
+	}
 	m.resuming = &p
 	for _, id := range p.Unfolded {
 		m.unfolded[id] = true
@@ -66,7 +68,7 @@ func (m *Model) resume(p place) {
 	if m.writing = p.Writing; m.writing {
 		m.box.Focus()
 	}
-	m.setKind(p.Kind)
+	m.setKind(max(slices.Index(kinds, p.Kind), 0)) // a note, for a kind there no longer is
 }
 
 // goOn goes to the place to go on at, now that the posts are there, and gives

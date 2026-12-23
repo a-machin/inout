@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -33,16 +35,8 @@ func Run(args []string, getenv func(string) string) error {
 		m.resume(at)
 	}
 	swap := tabprog.NewSwap(tab, m.carry)
-	for {
-		p := tabprog.New(swap.Watch(tabprog.WithHints(m, tabprog.SendHints(tab))))
-		stop := tabprog.FollowTheme(tab, p)
-		_, err := p.Run()
-		stop()
-		if err != nil || !swap.Due() {
-			return err
-		}
-		swap.Go() // it comes back only if it couldn't: the forum goes on
-	}
+	swap.Starting = func() bool { return m.resuming != nil }
+	return swap.Run(tabprog.WithHints(m, tabprog.SendHints(tab)), func(p *tea.Program) func() { return tabprog.FollowTheme(tab, p) }, nil)
 }
 
 // vimFrom reads the vim setting from the settings file at path each time it

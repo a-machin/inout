@@ -2,77 +2,99 @@ package server
 
 import (
 	"log"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
-// The program of a forum or board tab moves to a new build by itself
+// The program of a forum, board or notes tab moves to a new build by itself
 // (tabprog.Swap). One started by a build from before it could goes on with
 // the old one for as long as its tab is open, so the server starts it again,
 // once. It can't ask such a program whether Ash has something half written in
 // it, so it goes by the keys the program last said work, and by its screen,
-// and leaves it alone unless both say there's nothing.
+// and leaves it alone unless both say there's nothing. Notes save what's typed
+// in them as they end, and open where the cursor was, so they're free at any
+// time.
 
-// oldViewsEvery is how often the server looks at them. A var for the tests.
-var oldViewsEvery = 30 * time.Second
+// oldViewsEvery is how often the server looks at them. One that is on its plain
+// list or board has to be so for restLooks looks in a row: a post that was on
+// its way comes back to be written again if it didn't go. One that is scrolled,
+// or has a post or card open, loses that place, so it has to be out of sight
+// for placeLooks of them, ten minutes.
+const (
+	oldViewsEvery = 30 * time.Second
+	restLooks     = 2
+	placeLooks    = 20
+)
 
-// renewOldViews renews every such tab, each as soon as it may be, and ends
-// when there are none.
+// renewOldViews renews every such tab, each as soon as it may be, and the
+// permanent tabs of plugins whose program has been built again.
 func (s *Server) renewOldViews() {
 	tick := time.NewTicker(oldViewsEvery)
 	defer tick.Stop()
-	rested, told := map[string]bool{}, map[string]bool{}
+	looks, changed, told := map[string]int{}, map[string]int{}, map[string]bool{}
 	for {
 		select {
 		case <-s.done:
 			return
 		case <-tick.C:
 		}
+		changed = s.renewPluginTabs(changed)
 		old := s.tabs.oldViews()
-		if len(old) == 0 {
-			return
-		}
 		for _, r := range old {
-			if len(r.Hints) == 0 && !told[r.ID] {
+			if r.Kind != "notes" && len(r.Hints) == 0 && !told[r.ID] {
 				told[r.ID] = true
 				log.Printf("server: tab %s (%s) runs an older build, and doesn't say whether anything is half written in it, so it's left as it is", r.ID, r.Name)
 			}
 		}
-		rested = s.renewRested(old, rested)
+		looks = s.renewRested(old, looks)
 	}
 }
 
-// renewRested renews those of old that were at rest the last time too, and
-// gives those that are for the first time. Once isn't enough: a post that was
-// on its way comes back to be written again if it didn't go.
-func (s *Server) renewRested(old []store.TabRecord, before map[string]bool) (rested map[string]bool) {
-	rested = map[string]bool{}
+// renewRested renews those of old that have had nothing begun in them for long
+// enough. looks is how many looks in a row that was so of each, and it gives
+// the same for the next.
+func (s *Server) renewRested(old []store.TabRecord, looks map[string]int) map[string]int {
+	next := map[string]int{}
 	for _, r := range old {
-		if !s.nothingBegun(r) {
+		tab := s.tabs.Get(r.ID)
+		if tab == nil || s.shownInWindow(r.ID) || begunIn(tab) {
 			continue
 		}
-		if !before[r.ID] {
-			rested[r.ID] = true
+		n, enough := looks[r.ID]+1, placeLooks
+		if viewAt(r) == viewPlain {
+			enough = restLooks
+		}
+		if n < enough {
+			next[r.ID] = n
 			continue
 		}
 		if err := s.renewView(r.ID); err != nil {
 			log.Printf("server: tab %s (%s) stays on an older build for now: %v", r.ID, r.Name, err)
 		}
 	}
-	return rested
+	return next
 }
 
-// oldViews is the forum and board tabs whose programs don't move to a new
+// isView reports whether r is a tab of a view InOut has itself, whose
+// program can be started again with nothing lost: a forum, a board or notes.
+func isView(r store.TabRecord) bool {
+	return r.Kind == "forum" || r.Kind == "board" || r.Kind == "notes"
+}
+
+// oldViews is the views' tabs whose programs don't move to a new
 // build by themselves, those still to be brought back too.
 func (ts *Tabs) oldViews() []store.TabRecord {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	var out []store.TabRecord
-	is := func(r store.TabRecord) bool { return (r.Kind == "forum" || r.Kind == "board") && !r.MovesItself }
+	is := func(r store.TabRecord) bool { return isView(r) && !r.MovesItself }
 	for _, e := range ts.tabs {
 		if is(e.tab.Record) && !e.hungUp {
 			out = append(out, cloneRecord(e.tab.Record))
@@ -89,47 +111,131 @@ func (ts *Tabs) oldViews() []store.TabRecord {
 // renewView starts tab id's program again as this build's.
 func (s *Server) renewView(id string) error {
 	return s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
-		if !atRest(r) || r.MovesItself {
+		if viewAt(r) == viewBegun || r.MovesItself {
 			return store.TabRecord{} // something was begun in it meanwhile
 		}
 		return restartRecord(r)
 	})
 }
 
-// nothingBegun reports whether the program of r, a forum or board tab on an
-// older build, can be ended with nothing lost: no window shows it, and it's
-// at rest. A draft left in a forum's box isn't in its keys, but shows under
-// the rule that is otherwise the last row.
-func (s *Server) nothingBegun(r store.TabRecord) bool {
-	tab := s.tabs.Get(r.ID)
-	if tab == nil || tab.Term == nil || !atRest(r) || s.shownInWindow(r.ID) {
+// begunIn reports whether something is, or may be, half written in tab, one of
+// a view (isView), so that ending its program would lose it. A draft left in a
+// forum's box isn't in its keys, but shows as its last row, where the list
+// has a rule and an open post its text.
+func begunIn(tab *Tab) bool {
+	r := tab.Record
+	switch at := viewAt(r); {
+	case r.Kind == "notes":
 		return false
+	case at == viewBegun:
+		return true
+	case r.Kind == "board":
+		return false // it keeps its drafts in files, or an older one had none
+	case tab.Term == nil:
+		return true
 	}
-	if r.Kind != "forum" {
-		return true // a board keeps its drafts in files, or an older one had none
+	last := ""
+	if rows := tab.Term.SolidLines(); len(rows) > 0 {
+		last = strings.TrimSpace(rows[len(rows)-1])
 	}
-	rows := tab.Term.SolidLines()
-	last := strings.TrimSpace(rows[len(rows)-1])
-	return strings.HasPrefix(last, "──") && strings.HasSuffix(last, "─")
+	if hinted(r, "type", "to reply") {
+		return strings.HasPrefix(last, "draft ›")
+	}
+	return !strings.HasPrefix(last, "──") || !strings.HasSuffix(last, "─")
 }
 
-// atRest reports whether the keys r's program last sent are those of the
-// plain list or board, at the top: every build that sends them sends others
-// while a box, an editor or a question is up, or an item is open.
-func atRest(r store.TabRecord) bool {
-	has := func(key string, labels ...string) bool {
-		return slices.ContainsFunc(r.Hints, func(h protocol.TabHint) bool {
-			return h.Key == key && (len(labels) == 0 || slices.Contains(labels, h.Label))
-		})
+// hinted reports whether r's program last said that key does label.
+func hinted(r store.TabRecord, key, label string) bool {
+	return slices.ContainsFunc(r.Hints, func(h protocol.TabHint) bool { return h.Key == key && h.Label == label })
+}
+
+// What the keys a forum or board last sent say of it.
+type viewState int
+
+const (
+	viewBegun viewState = iota // something may be half written, or it can't be told
+	viewPlace                  // only a place to lose: scrolled, searched, or a post or card open
+	viewPlain                  // the plain list or board
+)
+
+// viewAt is how r's program is by the keys it last sent. Every build that sends
+// them sends others while a box, an editor or a question is up.
+func viewAt(r store.TabRecord) viewState {
+	has := func(key, label string) bool { return hinted(r, key, label) }
+	switch r.Kind {
+	case "notes":
+		return viewPlain
+	case "forum":
+		switch {
+		case has("type", "to reply"):
+			return viewPlace
+		case !has("type", "to post"):
+			return viewBegun
+		case has("home", "newest") || has("end", "newest"):
+			return viewPlace
+		}
+		return viewPlain
+	case "board":
+		switch {
+		case has("e", "edit") && has("d", "delete") && has("esc", "back"):
+			return viewPlace // a card is open
+		case !has("a", "add") || !has("/", "search"):
+			return viewBegun
+		case has("esc", "clear search") || has("v", "hide archived"):
+			return viewPlace
+		}
+		return viewPlain
 	}
-	if has("esc") {
+	return viewBegun
+}
+
+// pluginTabQuiet is how long nothing must have been typed in a plugin's tab.
+const pluginTabQuiet = time.Minute
+
+// renewPluginTabs starts the permanent tabs of plugins again whose program's file is
+// newer than the program: a plugin's own service starts again with InOut, and
+// after an update these are closed (closeOldSpaceTabs), but one built again in
+// its folder would go on as it was. Such a tab is one a plugin has to be ready
+// to lose, so it keeps what's typed in it itself. InOut can't see that it does,
+// so after a key that no Enter followed it waits until the tab has been out of
+// sight for as long as a scrolled forum. A plugin's other tabs, a space of a
+// tab's or a panel, are left: an editor may be open in one. looks is as
+// renewRested's.
+func (s *Server) renewPluginTabs(looks map[string]int) map[string]int {
+	next := map[string]int{}
+	for _, tab := range s.tabs.List() {
+		r := tab.Record
+		if !r.SpaceTab() || tab.Term == nil || !programChanged(tab) || s.shownInWindow(r.ID) || time.Since(tab.Typed) < pluginTabQuiet {
+			continue
+		}
+		n, enough := looks[r.ID]+1, restLooks
+		if r.Draft {
+			enough = placeLooks
+		}
+		if n < enough {
+			next[r.ID] = n
+			continue
+		}
+		if err := s.tabs.Renew(r.ID, restartRecord); err != nil {
+			log.Printf("server: tab %s (%s) stays on the program it started with for now: %v", r.ID, r.Name, err)
+		}
+	}
+	return next
+}
+
+// programChanged reports whether a file in the command of tab's program, the
+// program itself or a script it was given, has changed since it started. One
+// changed in the last few seconds may still be being written.
+func programChanged(tab *Tab) bool {
+	started := proc.Started(tab.Term.ProgramPID())
+	if started.IsZero() {
 		return false
 	}
-	switch r.Kind {
-	case "forum":
-		return has("type", "to post") && !has("home") && !has("end")
-	case "board":
-		return has("a", "add") && has("/", "search") && !has("v", "hide archived")
-	}
-	return false
+	return slices.ContainsFunc(tab.Record.Argv, func(arg string) bool {
+		if !filepath.IsAbs(arg) {
+			arg = filepath.Join(tab.Record.Cwd, arg)
+		}
+		st, err := os.Stat(arg)
+		return err == nil && st.Mode().IsRegular() && st.ModTime().After(started) && time.Since(st.ModTime()) > 5*time.Second
+	})
 }

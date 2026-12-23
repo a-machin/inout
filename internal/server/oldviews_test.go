@@ -14,6 +14,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/testprocs"
@@ -29,34 +30,35 @@ func hints(keysAndLabels ...string) (out []protocol.TabHint) {
 
 // The keys here are those that the forums and boards of every build since they
 // began to send them do, from 16 December on.
-func TestAtRest(t *testing.T) {
+func TestWhatAnOldViewsKeysSay(t *testing.T) {
 	for _, c := range []struct {
 		name, kind string
 		hints      []protocol.TabHint
-		want       bool
+		want       viewState
 	}{
-		{"a list", "forum", hints("⏎", "open", "type", "to post", "tab", "kind (note)", "↑/↓", "move"), true},
-		{"an older list", "forum", hints("type", "to post", "tab", "kind (note)", "↑/↓", "move"), true},
-		{"an older list on a decision", "forum", hints("⏎", "open d12", "type", "to post", "tab", "kind (note)", "↑/↓", "move"), true},
-		{"an empty forum", "forum", hints("type", "to post", "tab", "kind (note)"), true},
-		{"scrolled", "forum", hints("⏎", "open", "type", "to post", "tab", "kind (note)", "↑/↓", "move", "home", "newest"), false},
-		{"an older one scrolled", "forum", hints("type", "to post", "tab", "kind (note)", "↑/↓", "move", "end", "newest"), false},
-		{"writing", "forum", hints("⏎", "post", "tab", "kind (note)", "@1B", "who it affects", "esc", "back to posts"), false},
-		{"a post open", "forum", hints("type", "to reply", "←/→", "previous/next", "esc", "back"), false},
-		{"no hints", "forum", nil, false},
-		{"a board", "board", hints("⏎", "open", "a", "add", "e", "edit", "s", "send to main", "H/L", "move", "/", "search"), true},
-		{"an older board", "board", hints("a", "add", "e", "edit", "s", "send to main", "d", "delete", "/", "search", "H/L", "move"), true},
-		{"an empty board", "board", hints("a", "add", "/", "search"), true},
-		{"a new card's draft", "board", hints("a", "go on with draft", "/", "search"), false},
-		{"an older new card", "board", hints("⏎", "add", "esc", "cancel"), false},
-		{"the editor", "board", hints("⏎", "save", "tab", "notes", "^c", "throw away", "esc", "save and go back"), false},
-		{"a question", "board", hints("y", "delete", "n", "keep"), false},
-		{"searched", "board", hints("a", "add", "/", "search", "esc", "clear search"), false},
-		{"a card open", "board", hints("e", "edit", "H/L", "move", "s", "send to main", "esc", "back"), false},
-		{"no board hints", "board", nil, false},
+		{"a list", "forum", hints("⏎", "open", "type", "to post", "tab", "kind (note)", "↑/↓", "move"), viewPlain},
+		{"an older list", "forum", hints("type", "to post", "tab", "kind (note)", "↑/↓", "move"), viewPlain},
+		{"an older list on a decision", "forum", hints("⏎", "open d12", "type", "to post", "tab", "kind (note)", "↑/↓", "move"), viewPlain},
+		{"an empty forum", "forum", hints("type", "to post", "tab", "kind (note)"), viewPlain},
+		{"scrolled", "forum", hints("⏎", "open", "type", "to post", "tab", "kind (note)", "↑/↓", "move", "home", "newest"), viewPlace},
+		{"an older one scrolled", "forum", hints("type", "to post", "tab", "kind (note)", "↑/↓", "move", "end", "newest"), viewPlace},
+		{"writing", "forum", hints("⏎", "post", "tab", "kind (note)", "@1B", "who it affects", "esc", "back to posts"), viewBegun},
+		{"a post open", "forum", hints("type", "to reply", "←/→", "previous/next", "esc", "back"), viewPlace},
+		{"no hints", "forum", nil, viewBegun},
+		{"a board", "board", hints("⏎", "open", "a", "add", "e", "edit", "s", "send to main", "H/L", "move", "/", "search"), viewPlain},
+		{"an older board", "board", hints("a", "add", "e", "edit", "s", "send to main", "d", "delete", "/", "search", "H/L", "move"), viewPlain},
+		{"an empty board", "board", hints("a", "add", "/", "search"), viewPlain},
+		{"a new card's draft", "board", hints("a", "go on with draft", "/", "search"), viewBegun},
+		{"an older new card", "board", hints("⏎", "add", "esc", "cancel"), viewBegun},
+		{"the editor", "board", hints("⏎", "save", "tab", "notes", "^c", "throw away", "esc", "save and go back"), viewBegun},
+		{"a question", "board", hints("y", "delete", "n", "keep"), viewBegun},
+		{"searched", "board", hints("a", "add", "/", "search", "esc", "clear search"), viewPlace},
+		{"a card open", "board", hints("e", "edit", "H/L", "move", "m", "to project", "s", "send to main", "t", "take", "d", "delete", "←/→", "next card", "esc", "back"), viewPlace},
+		{"no board hints", "board", nil, viewBegun},
+		{"notes", "notes", hints("^⏎", "type line in session"), viewPlain},
 	} {
-		if got := atRest(store.TabRecord{Kind: c.kind, Hints: c.hints}); got != c.want {
-			t.Errorf("%s: at rest is %v", c.name, got)
+		if got := viewAt(store.TabRecord{Kind: c.kind, Hints: c.hints}); got != c.want {
+			t.Errorf("%s: it says %d, want %d", c.name, got, c.want)
 		}
 	}
 }
@@ -84,13 +86,13 @@ func oldView(t *testing.T, ts *Tabs, dir, kind string, rows ...string) string {
 	return id
 }
 
-var rule = strings.Repeat("─", 40)
+var forumRule = strings.Repeat("─", 40)
 
 // A forum or board from before this is started again as this build's program,
 // in the same tab, once it has been at rest twice. It isn't looked at again.
 func TestOldViewsAreRenewedAtRest(t *testing.T) {
 	srv, ts, dir := forumServer(t)
-	forum := oldView(t, ts, dir, "forum", "a post", rule)
+	forum := oldView(t, ts, dir, "forum", "a post", forumRule)
 	boardTab := oldView(t, ts, dir, "board", "TODO")
 	old := ts.oldViews()
 	if len(old) != 2 {
@@ -98,7 +100,7 @@ func TestOldViewsAreRenewedAtRest(t *testing.T) {
 	}
 	before := ts.Get(forum).Term.ProgramPID()
 	rested := srv.renewRested(old, nil)
-	if !rested[forum] || !rested[boardTab] || ts.Get(forum).Term.ProgramPID() != before {
+	if rested[forum] != 1 || rested[boardTab] != 1 || ts.Get(forum).Term.ProgramPID() != before {
 		t.Fatalf("after one look, at rest %v and the program is %d, was %d", rested, ts.Get(forum).Term.ProgramPID(), before)
 	}
 	srv.renewRested(old, rested)
@@ -112,6 +114,25 @@ func TestOldViewsAreRenewedAtRest(t *testing.T) {
 	}
 }
 
+// One that is scrolled is Ash's place in it, so it goes only once it has been
+// out of sight for long enough.
+func TestAScrolledOldViewIsRenewedLater(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id := oldView(t, ts, dir, "forum", "a post", forumRule)
+	ts.SetHints(id, hints("type", "to post", "tab", "kind (note)", "↑/↓", "move", "end", "newest"), "", "")
+	pid := ts.Get(id).Term.ProgramPID()
+	var looks map[string]int
+	for range placeLooks - 1 {
+		looks = srv.renewRested(ts.oldViews(), looks)
+	}
+	if ts.Get(id).Term.ProgramPID() != pid {
+		t.Fatal("it was ended too soon")
+	}
+	if srv.renewRested(ts.oldViews(), looks); len(ts.oldViews()) != 0 {
+		t.Error("it's still old")
+	}
+}
+
 func TestOldViewsLeftAlone(t *testing.T) {
 	srv, ts, dir := forumServer(t)
 	twice := func(id string) bool {
@@ -120,15 +141,25 @@ func TestOldViewsLeftAlone(t *testing.T) {
 		srv.renewRested(ts.oldViews(), srv.renewRested(ts.oldViews(), nil))
 		return ts.Get(id).Term.ProgramPID() == pid
 	}
-	if !twice(oldView(t, ts, dir, "forum", "a post", rule, "draft › half a post")) {
+	if !twice(oldView(t, ts, dir, "forum", "a post", forumRule, "draft › half a post")) {
 		t.Error("a forum with a draft under its rule was ended")
 	}
-	writing := oldView(t, ts, dir, "forum", "a post", rule)
+	writing := oldView(t, ts, dir, "forum", "a post", forumRule)
 	ts.SetHints(writing, hints("⏎", "post", "esc", "back to posts"), "", "")
 	if !twice(writing) {
 		t.Error("a forum that's being written in was ended")
 	}
-	shown := oldView(t, ts, dir, "forum", "a post", rule)
+	replying := oldView(t, ts, dir, "forum", "a post", "draft › half a reply")
+	ts.SetHints(replying, hints("type", "to reply", "esc", "back"), "", "")
+	if !begunIn(ts.Get(replying)) {
+		t.Error("a draft under an open post isn't seen")
+	}
+	open := oldView(t, ts, dir, "forum", "a post", "its last reply")
+	ts.SetHints(open, hints("type", "to reply", "esc", "back"), "", "")
+	if begunIn(ts.Get(open)) {
+		t.Error("an open post with replies and no draft counts as begun")
+	}
+	shown := oldView(t, ts, dir, "forum", "a post", forumRule)
 	windowOn(t, srv, shown)
 	if !twice(shown) {
 		t.Error("a forum on screen was ended")
@@ -141,10 +172,127 @@ func TestOldViewsLeftAlone(t *testing.T) {
 	}
 }
 
-// After an install, an open forum and board run the new build by themselves,
+// Reloading a view starts its program again, on screen or not, and leaves one
+// with something half written, saying so.
+func TestReloadStartsAViewAgain(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	reload := func(id string) (how string, again bool) {
+		t.Helper()
+		pid := ts.Get(id).Term.ProgramPID()
+		how, err := ts.Reload(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return how, ts.Get(id).Term.ProgramPID() != pid
+	}
+	forum := oldView(t, ts, dir, "forum", "a post", forumRule)
+	w := windowOn(t, srv, forum)
+	if how, again := reload(forum); how != Restarted || !again || !slices.Equal(ts.Get(forum).Record.Argv, forumArgv(forumProject)) {
+		t.Errorf("a forum at rest: %s, started again %v, running %q", how, again, ts.Get(forum).Record.Argv)
+	}
+	drafted := oldView(t, ts, dir, "forum", "a post", forumRule, "draft › half a post")
+	if how, again := reload(drafted); how != Unsent || again {
+		t.Errorf("a forum with a draft: %s, started again %v", how, again)
+	}
+	w.send(protocol.Message{Type: protocol.TypeReload, Tab: drafted})
+	if m := w.next("why it wasn't", isType(protocol.TypeInfo)); !strings.HasPrefix(m.Text, "Something is half written in ") {
+		t.Errorf("it said %q", m.Text)
+	}
+}
+
+// The permanent tab of a plugin whose program has been built again runs the
+// new one, once it's out of sight and nothing has been typed in it lately.
+func TestAPluginsTabRunsItsNewProgram(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	bin := filepath.Join(dir, "tab.sh")
+	build := func(at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 600\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(bin, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	build(time.Now().Add(-time.Hour))
+	tab, err := ts.OpenSpaceTab("", "fake", dir, plugin.Space{ID: "fake.all", Title: "All", Command: []string{bin}, Kind: plugin.SpaceKindTab, Scope: plugin.ScopeGlobal}, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, pid := tab.Record.ID, tab.Term.ProgramPID()
+	again := func(looks int) bool {
+		t.Helper()
+		var seen map[string]int
+		for range looks {
+			seen = srv.renewPluginTabs(seen)
+		}
+		now := ts.Get(id).Term.ProgramPID()
+		was := pid
+		pid = now
+		return now != was
+	}
+	if again(placeLooks) {
+		t.Fatal("it was started again with its program as it was")
+	}
+	time.Sleep(6 * time.Second) // so that its file can be newer than it, and not just written
+	build(time.Now().Add(-5500 * time.Millisecond))
+	ts.setDraft(id, true)
+	if again(placeLooks) {
+		t.Fatal("it was started again as it was typed in")
+	}
+	ts.setDraft(id, false)
+	ts.mu.Lock()
+	ts.tabs[id].tab.Typed = time.Now().Add(-time.Hour)
+	ts.tabs[id].tab.Record.Draft = true
+	ts.mu.Unlock()
+	if again(restLooks) {
+		t.Fatal("it was started again soon after a key with no Enter")
+	}
+	ts.setDraft(id, false)
+	if !again(restLooks) {
+		t.Fatal("it goes on with the old program")
+	}
+	if again(placeLooks) {
+		t.Error("it was started again twice")
+	}
+}
+
+// Notes are started again with what was being typed in them saved.
+func TestReloadStartsTheNotesAgain(t *testing.T) {
+	srv, ts, _ := notesProjects(t)
+	f := openedNotes(t, srv, "beta")
+	id, pid := f.Record.ID, f.Term.ProgramPID()
+	typeKeys(windowOn(t, srv, id), id, "half a li")
+	showsNotes(t, f, "half a li")
+	if how, err := ts.Reload(id); err != nil || how != Restarted {
+		t.Fatalf("Reload = %q, %v", how, err)
+	}
+	notesSaved(t, "beta", "half a li")
+	if now := ts.Get(id); now.Term.ProgramPID() == pid {
+		t.Error("the editor wasn't started again")
+	} else {
+		showsNotes(t, now, "half a li")
+	}
+}
+
+// A key in a board is mostly a command, so it leaves nothing typed there.
+func TestAKeyInAViewIsntADraft(t *testing.T) {
+	_, ts, dir := forumServer(t)
+	id := oldView(t, ts, dir, "board", "TODO")
+	ts.setDraft(id, true) // as any key typed there does
+	if halfTyped(ts.Get(id)) {
+		t.Error("a key on a plain board counts as something typed")
+	}
+	ts.SetHints(id, hints("⏎", "add", "esc", "cancel"), "", "")
+	if !halfTyped(ts.Get(id)) {
+		t.Error("a card being written doesn't count")
+	}
+}
+
+// After an install, an open forum, board and notes run the new build by themselves,
 // in the same process, where they were. One with a draft waits until it's
 // cleared.
-func TestOpenForumAndBoardMoveToANewBuild(t *testing.T) {
+func TestOpenViewsMoveToANewBuild(t *testing.T) {
 	dir := setup(t)
 	bin := filepath.Join(dir, "bin", "inout")
 	install := func(build string) {
@@ -199,8 +347,12 @@ func TestOpenForumAndBoardMoveToANewBuild(t *testing.T) {
 	boardTab := open(protocol.TypeBoard, "ab-616")
 	c.waitScreen(boardTab, "the board", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "TODO") })
 
+	notes := open(protocol.TypeNotes, "ab-616")
+	c.waitScreen(notes, "the notes", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "saved") })
+	c.typeText(notes, "a line")
+
 	program := map[string]int{}
-	for _, id := range []string{forum, drafted, boardTab} {
+	for _, id := range []string{forum, drafted, boardTab, notes} {
 		program[id] = childOf(holderPID(t, id))
 	}
 	c.send(protocol.Message{Type: protocol.TypeRestart})
@@ -208,7 +360,7 @@ func TestOpenForumAndBoardMoveToANewBuild(t *testing.T) {
 	install("two")
 	start("two")
 	c = dial(t)
-	c.helloRestored(forum, drafted, boardTab)
+	c.helloRestored(forum, drafted, boardTab, notes)
 
 	// The new build takes the place out of its environment as it starts, so the
 	// old one's has none and the new one's process was started with it.
@@ -220,19 +372,21 @@ func TestOpenForumAndBoardMoveToANewBuild(t *testing.T) {
 		}
 		return strings.Contains(string(env), "INOUT_CARRIED=")
 	}
-	eventually(t, 60*time.Second, "the forum and the board to move to the new build", func() bool { return moved(forum) && moved(boardTab) })
+	eventually(t, 120*time.Second, "the forum, the board and the notes to move to the new build", func() bool { return moved(forum) && moved(boardTab) && moved(notes) })
 	if moved(drafted) {
 		t.Fatal("the forum with a draft moved")
 	}
-	for _, id := range []string{forum, boardTab} {
+	for _, id := range []string{forum, boardTab, notes} {
 		if now := childOf(holderPID(t, id)); now != program[id] {
 			t.Errorf("its program was %d and is %d", program[id], now)
 		}
 	}
 	c.show(forum, 80, 24, forum)
 	c.waitScreen(forum, "the post in the new build", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "first post") })
+	c.show(notes, 80, 24, notes)
+	c.waitScreen(notes, "the line in the new build", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "a line") })
 	c.show(drafted, 80, 24, drafted)
 	c.waitScreen(drafted, "the draft kept", func(rows []string) bool { return strings.Contains(strings.Join(rows, "\n"), "half a post") })
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: drafted, Key: &protocol.Key{Code: 'c', Mod: int(uv.ModCtrl)}})
-	eventually(t, 60*time.Second, "the other to move once its draft is cleared", func() bool { return moved(drafted) })
+	eventually(t, 120*time.Second, "the other to move once its draft is cleared", func() bool { return moved(drafted) })
 }

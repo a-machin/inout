@@ -29,6 +29,7 @@ import (
 const (
 	Swapped   = "swapped"   // the holder swapped itself; the program kept running
 	Restarted = "restarted" // the program was ended and started again
+	Unsent    = "unsent"    // the holder swapped itself, and the program was left as something is half written in it
 )
 
 // reexecWait is how long a holder has to answer a swap request, and
@@ -91,8 +92,10 @@ type ReloadSplit struct {
 
 // Reload moves tab id onto the build now installed: its holder swaps
 // itself in place when it knows how (Swapped), otherwise the program is
-// ended and started again in the same folder (Restarted). It returns once
-// the tab is back.
+// ended and started again in the same folder (Restarted). The program of a
+// forum, board or notes tab is InOut's own, so it's started again too, on the
+// new build, unless something is half written in it (Unsent), and so is a
+// plugin's permanent tab. It returns once the tab is back.
 func (ts *Tabs) Reload(id string) (string, error) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
@@ -122,6 +125,22 @@ func (ts *Tabs) Reload(id string) (string, error) {
 	if ts.holdInput != nil {
 		defer ts.holdInput(id)() // the holder drops what comes during the swap
 	}
+	how := Swapped
+	tab := ts.Get(id)
+	if tab != nil && tab.Record.SpaceTab() {
+		return ts.restart(e, tm, program, restartRecord) // it keeps what's typed in it (renewPluginTabs)
+	}
+	if tab != nil && isView(tab.Record) {
+		if !begunIn(tab) {
+			return ts.restart(e, tm, program, func(r store.TabRecord) store.TabRecord {
+				if viewAt(r) == viewBegun {
+					return store.TabRecord{} // something was begun in it meanwhile
+				}
+				return restartRecord(r)
+			})
+		}
+		how = Unsent
+	}
 	// A swap keeps the program, which may be a Claude left waiting for a
 	// SIGCONT after Ctrl+Z (see carryOn): continue it, so a reload brings it
 	// back. It's done first, as the swap waits for the program to read what
@@ -146,7 +165,7 @@ func (ts *Tabs) Reload(id string) (string, error) {
 				log.Printf("server: tab %s's holder didn't come back from its swap; its program was started again", id)
 				return Restarted, nil
 			}
-			return Swapped, nil
+			return how, nil
 		}
 		if time.Now().After(deadline) {
 			return "", fmt.Errorf("it didn't come back within %v", reloadWait)
@@ -274,7 +293,7 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 			case err != nil:
 				log.Printf("server: reloading tab %s: %v", tab.Record.ID, err)
 				split.Failed = append(split.Failed, tab.Record.Name+": "+err.Error())
-			case outcome == Swapped:
+			case outcome == Swapped, outcome == Unsent:
 				split.Swapped++
 			default:
 				split.Restarted++
@@ -466,6 +485,8 @@ func (c *client) reload(id string) {
 	switch {
 	case err != nil:
 		c.send(protocol.Message{Type: protocol.TypeError, Tab: id, Text: "Couldn't reload " + name + ": " + err.Error()})
+	case outcome == Unsent:
+		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Something is half written in " + name + ", so it wasn't started again. Send it or clear it first"})
 	case outcome == Swapped:
 		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Reloaded " + name + " - it kept running"})
 	default:

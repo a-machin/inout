@@ -3,19 +3,24 @@ package tabprog
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/creack/pty"
 )
 
 // moving is a Swap in a test: what the server and the installed file say is
 // their build, and the time.
 type moving struct {
 	*Swap
-	server, file string
+	server, file string // the version of each
+	from, there  string // and which file: the server was started from, and is there now
 	place        any
 	busy         bool
 	now          time.Time
@@ -25,17 +30,18 @@ type moving struct {
 }
 
 func newMoving(t *testing.T) *moving {
-	s := &moving{server: "old", file: "old", now: time.Unix(1000, 0), place: map[string]int{"top": 3}}
+	s := &moving{server: "old", file: "old", from: "1", there: "1", now: time.Unix(1000, 0), place: map[string]int{"top": 3}}
 	s.Swap = NewSwap("t1", func() (any, bool) { return s.place, !s.busy })
-	s.Swap.mine = "old"
+	s.Swap.mine = Build{"old", "1"}
 	s.Swap.now = func() time.Time { return s.now }
-	s.Swap.serverBuild = func() (string, error) { s.asked++; return s.server, nil }
+	s.Swap.serverBuild = func() (Build, error) { s.asked++; return Build{s.server, s.from}, nil }
+	s.Swap.file = func() string { return s.there }
 	s.Swap.fileBuild = func() (string, error) { s.ran++; return s.file, nil }
 	s.Swap.after = func(d time.Duration, msg tea.Msg) tea.Cmd {
 		s.waits = append(s.waits, d)
 		return func() tea.Msg { return msg }
 	}
-	s.view = s.Watch(&keyed{})
+	s.view = s.watch(&keyed{})
 	return s
 }
 
@@ -49,14 +55,14 @@ func (s *moving) look() bool {
 func (s *moving) lookNow() bool {
 	var msg tea.Msg = swapLookMsg{}
 	for {
+		if msg = swapFilter(s.view, msg); msg == (tea.QuitMsg{}) {
+			return true
+		}
 		_, cmd := s.view.Update(msg)
 		if cmd == nil {
 			return false
 		}
-		switch msg = cmd(); msg.(type) {
-		case tea.QuitMsg:
-			return true
-		case swapLookMsg:
+		if msg = cmd(); msg == (swapLookMsg{}) {
 			return false // the next look
 		}
 	}
@@ -75,8 +81,131 @@ func TestSwapsOnceTheServerRunsTheInstalledBuild(t *testing.T) {
 	if !s.look() {
 		t.Fatal("it doesn't swap")
 	}
-	if !s.Due() {
-		t.Error("the view ended to be swapped, and Due says not")
+}
+
+// Two development builds of one commit have the same version, and are told
+// apart by their file.
+func TestSwapsToAnotherBuildOfTheSameVersion(t *testing.T) {
+	s := newMoving(t)
+	s.there = "2" // installed, and the server not restarted yet
+	if s.look() || s.ran != 0 {
+		t.Fatal("it swaps before the server has")
+	}
+	s.from = "2"
+	if !s.look() {
+		t.Fatal("it doesn't swap")
+	}
+	s = newMoving(t)
+	s.from = "2" // the server's was put back since
+	if s.look() || s.ran != 0 {
+		t.Fatal("it swaps to a file the server wasn't started from")
+	}
+}
+
+// A good build is tried soon, however long one before it was refused.
+func TestAnotherBuildIsTriedSoon(t *testing.T) {
+	s := newMoving(t)
+	s.server = "bad"
+	for range 8 {
+		s.look()
+	}
+	s.server = "new"
+	if s.look(); s.wait != 2*swapEvery {
+		t.Errorf("after another build it waits %v, want %v", s.wait, 2*swapEvery)
+	}
+}
+
+// swaps runs s's view in a terminal until it ends, and gives what it was
+// told. each is called as each program is made.
+func (s *moving) run(t *testing.T, view tea.Model, each func(int, *tea.Program)) error {
+	t.Helper()
+	ptmx, tty, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ptmx.Close(); tty.Close() })
+	go io.Copy(io.Discard, ptmx) // what it draws has to be read
+	s.Swap.program = func(m tea.Model) *tea.Program {
+		return newOn(tty, m, tea.WithInput(nil), tea.WithOutput(tty), tea.WithEnvironment([]string{"TERM=xterm-256color"}))
+	}
+	n := 0
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Run(view, func(p *tea.Program) func() { n++; each(n, p); return func() {} }, nil)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(20 * time.Second):
+		t.Fatal("it doesn't end")
+		return nil
+	}
+}
+
+// When the new build can't be started, the view goes on where it was, and
+// what is typed then reaches it.
+func TestTheViewGoesOnWhenTheNewBuildDoesntStart(t *testing.T) {
+	s := newMoving(t)
+	s.server, s.file = "new", "new"
+	s.now = s.now.Add(time.Minute)
+	tried := 0
+	s.Swap.exec = func(string, []string, []string) error { tried++; return errors.New("no") }
+	s.Swap.after = func(d time.Duration, msg tea.Msg) tea.Cmd {
+		if tried > 0 {
+			return nil // one look is enough
+		}
+		return func() tea.Msg { return msg }
+	}
+	view := &keyed{}
+	err := s.run(t, view, func(n int, p *tea.Program) {
+		if n == 2 {
+			go func() {
+				p.Send(tea.KeyPressMsg{Code: 'j', Text: "j"})
+				p.Send(HangUp{})
+			}()
+		}
+	})
+	if err != nil || tried != 1 || view.keys != "j" {
+		t.Errorf("it ended with %v, tried the new build %d times, and was then typed %q", err, tried, view.keys)
+	}
+}
+
+// A tab that closes as a new build is found isn't started again in it.
+func TestNoNewBuildInATabThatCloses(t *testing.T) {
+	s := newMoving(t)
+	s.server, s.file = "new", "new"
+	s.now = s.now.Add(time.Minute)
+	started := false
+	s.Swap.exec = func(string, []string, []string) error { started = true; return nil }
+	var once sync.Once
+	s.Swap.fileBuild = func() (string, error) {
+		once.Do(func() { syscall.Kill(os.Getpid(), syscall.SIGHUP); time.Sleep(100 * time.Millisecond) })
+		return "new", nil
+	}
+	if err := s.run(t, &keyed{}, func(int, *tea.Program) {}); err != nil || started {
+		t.Errorf("it ended with %v, and the new build was started: %v", err, started)
+	}
+}
+
+// What is typed before the new build has gone back to where the older one
+// was waits until it has, and then comes in order.
+func TestTypedBeforeThePlaceIsBack(t *testing.T) {
+	s := newMoving(t)
+	view, back := &keyed{}, false
+	s.Starting = func() bool { return !back }
+	s.view = s.watch(view)
+	for _, k := range "de" {
+		s.view.Update(tea.KeyPressMsg{Code: k, Text: string(k)})
+	}
+	if view.keys != "" {
+		t.Fatalf("it was given %q before", view.keys)
+	}
+	back = true
+	s.view.Update(swapLookMsg{}) // whatever comes next
+	s.view.Update(tea.WindowSizeMsg{})
+	s.view.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	if view.keys != "def" {
+		t.Errorf("it was given %q, want def", view.keys)
 	}
 }
 
@@ -117,7 +246,8 @@ func TestSwapWaitsForWhatIsHalfWritten(t *testing.T) {
 	}
 }
 
-// Something begun while the installed file was being asked stops the swap.
+// Something begun while the installed file was being asked, or once it has
+// answered, stops the swap.
 func TestSwapStoppedAtTheLastMoment(t *testing.T) {
 	for name, begin := range map[string]func(*moving){
 		"half written": func(s *moving) { s.busy = true },
@@ -126,8 +256,15 @@ func TestSwapStoppedAtTheLastMoment(t *testing.T) {
 		s := newMoving(t)
 		s.server = "new"
 		s.Swap.fileBuild = func() (string, error) { begin(s); return "new", nil }
-		if s.look() || s.Due() {
+		if s.look() || s.carried != nil {
 			t.Errorf("%s: swapped all the same", name)
+		}
+		s = newMoving(t)
+		s.now = s.now.Add(time.Minute)
+		_, cmd := s.view.Update(swapFoundMsg{moved: Build{"new", "1"}})
+		begin(s)
+		if msg := swapFilter(s.view, cmd()); msg != (swapNowMsg{}) || s.carried != nil {
+			t.Errorf("%s, once it had answered: swapped all the same", name)
 		}
 	}
 }
@@ -160,8 +297,8 @@ func TestTheNewBuildIsGivenThePlace(t *testing.T) {
 	}
 	var argv, env []string
 	s.Swap.exec = func(_ string, a, e []string) error { argv, env = a, e; return errors.New("no") }
-	if err := s.Go(); err == nil {
-		t.Fatal("Go says it went")
+	if err := s.start(); err == nil {
+		t.Fatal("start says it went")
 	}
 	if len(argv) != len(os.Args) || argv[0] != os.Args[0] {
 		t.Errorf("started as %q, want %q", argv, os.Args)
@@ -180,8 +317,8 @@ func TestTheNewBuildIsGivenThePlace(t *testing.T) {
 	if _, left := os.LookupEnv(carriedEnv); left || Carried(&place) {
 		t.Error("the place stays in the environment")
 	}
-	if s.Due() || s.wait <= swapEvery {
-		t.Errorf("after a failure it's due %v, and waits %v", s.Due(), s.wait)
+	if s.carried != nil || s.wait <= swapEvery {
+		t.Errorf("after a failure it still carries %q, and waits %v", s.carried, s.wait)
 	}
 }
 

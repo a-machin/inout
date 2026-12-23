@@ -142,7 +142,7 @@ type TabRecord struct {
 	// Crumb and Aside are the title it sends with them.
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
-	// MovesItself is a forum or board tab whose program moves to a new build
+	// MovesItself is a forum, board or notes tab whose program moves to a new build
 	// of InOut by itself. One started before they could doesn't have it.
 	MovesItself bool `json:"movesItself,omitempty"`
 }

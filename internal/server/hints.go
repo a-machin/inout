@@ -16,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/tabprog"
 )
 
 // maxTabHints is the most hints a tab has, tabHintLength the most
@@ -28,7 +29,8 @@ const maxTabHints, tabHintLength, tabTitleLength = 8, 24, 80
 func (s *Server) registerHintCalls() {
 	// The build the server runs, for a tab's program to see that it's an older
 	// one (tabprog.Swap).
-	s.calls["build"] = func(string, json.RawMessage) (any, error) { return s.build, nil }
+	build := tabprog.Installed(s.build, inoutBin())
+	s.calls["build"] = func(string, json.RawMessage) (any, error) { return build, nil }
 	s.calls["tab-hints"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
 			Hints []protocol.TabHint `json:"hints"`

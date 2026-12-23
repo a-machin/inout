@@ -23,7 +23,7 @@ func newOn(tty *os.File, m tea.Model, opts ...tea.ProgramOption) *tea.Program {
 	// The size read at the start is sent on its own, so it can come after a
 	// newer one: once it has come the size is told again.
 	first := true
-	p := tea.NewProgram(m, append(opts, tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
+	p := tea.NewProgram(m, append(opts, tea.WithFilter(func(m tea.Model, msg tea.Msg) tea.Msg {
 		if _, ok := msg.(tea.WindowSizeMsg); ok && first {
 			first = false
 			select {
@@ -31,8 +31,13 @@ func newOn(tty *os.File, m tea.Model, opts ...tea.ProgramOption) *tea.Program {
 			default: // one is waiting already
 			}
 		}
-		return msg
+		return swapFilter(m, msg)
 	}))...)
+	go func() { // a program can be run again in the same process (Swap.Run)
+		p.Wait()
+		signal.Stop(resized)
+		close(resized)
+	}()
 	go func() {
 		for range resized {
 			if size, err := pty.GetsizeFull(tty); err == nil {

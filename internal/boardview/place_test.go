@@ -3,6 +3,7 @@ package boardview
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +113,11 @@ func TestNoSwapWhileSomethingIsUp(t *testing.T) {
 	m.Update(tea.KeyPressMsg{Code: 'L', Text: "L"}) // its call is out
 	if free(m) {
 		t.Error("free with a call out")
+	}
+	// Lanes that keep their places a while would be in others in the new one.
+	m = view(t, &fakeServer{cards: sample()}, 100, 24)
+	if m.got.Lanes = append(slices.Clone(m.got.Lanes), board.Lane{Project: "another"}); free(m) {
+		t.Error("free with the lanes in places they had before")
 	}
 	// A draft in its file stays there, and is there for the new build. One that
 	// couldn't be written is only here.

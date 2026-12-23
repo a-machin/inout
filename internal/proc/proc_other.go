@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // stat is pid's /proc stat line after the command (which may hold spaces
@@ -37,6 +38,15 @@ func Parent(pid int) int {
 	}
 	ppid, _ := strconv.Atoi(f[1])
 	return ppid
+}
+
+// Started is when pid started, the zero time when it isn't running.
+func Started(pid int) time.Time {
+	st, err := os.Stat("/proc/" + strconv.Itoa(pid))
+	if err != nil || !Alive(pid) {
+		return time.Time{}
+	}
+	return st.ModTime()
 }
 
 // Alive reports whether pid is running: it exists and hasn't exited.

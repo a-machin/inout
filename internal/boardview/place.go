@@ -26,9 +26,11 @@ type place struct {
 
 // carry gives where Ash is, ok only when nothing is half written or half
 // done: a box, the editor or a question up, a card being dragged, a call out,
-// keys waiting for one, or a draft that couldn't be put in its file.
+// keys waiting for one, or a draft that couldn't be put in its file. Nor is it
+// while the lanes keep the places they had when Ash last used the board, as
+// the new one would show them in others.
 func (m *Model) carry() (at any, ok bool) {
-	if !m.loaded || m.resuming != nil || m.typing() || m.asking() || m.busy || len(m.queue) > 0 || m.pressID != "" || m.pendingG || !m.draftsKept() {
+	if !m.loaded || m.resuming != nil || m.typing() || m.asking() || m.busy || len(m.queue) > 0 || m.pressID != "" || m.pendingG || m.held() || !m.draftsKept() {
 		return nil, false
 	}
 	p := place{W: m.w, H: m.h, From: m.from, Col: m.col, Row: m.row, Top: m.top, Reading: m.reading, Filter: m.filter, Archived: m.archived,
@@ -66,13 +68,16 @@ func (m *Model) draftsKept() bool {
 
 // resume has the view go on at p, once the board has been read (goOn).
 func (m *Model) resume(p place) {
-	m.w, m.h, m.archived = p.W, p.H, p.Archived // the first read is asked for with the archived projects
+	if p.W > 0 && p.H > 0 {
+		m.w, m.h = p.W, p.H
+	}
+	m.archived = p.Archived // the first read is asked for with the archived projects
 	m.resuming = &p
 }
 
 // goOn goes to p, as far as it can before the cards are there.
 func (m *Model) goOn(p *place) {
-	m.from, m.col, m.row, m.focus = p.From, min(max(p.Col, 0), len(m.cols)-1), p.Row, p.Ref
+	m.from, m.col, m.row, m.focus = p.From, min(max(p.Col, 0), len(m.cols)-1), max(p.Row, 0), p.Ref
 	m.reading, m.filter = p.Reading, p.Filter
 	m.status, m.waiting, m.waitingSays = p.Status, p.Waiting, p.WaitingSays
 	for _, project := range p.AllDone {

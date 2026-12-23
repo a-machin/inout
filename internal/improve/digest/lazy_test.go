@@ -2,6 +2,7 @@ package digest
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,11 +21,15 @@ func TestEveryPatternCompiles(t *testing.T) {
 		e.re()
 	}
 	made := 0
-	for _, file := range []string{"signals.go", "redact.go", "commands.go", "said.go", "scan.go", "digest.go", "render.go", "similar.go"} {
-		b, err := os.ReadFile(file)
-		if os.IsNotExist(err) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file == "lazy.go" || strings.HasSuffix(file, "_test.go") {
 			continue
 		}
+		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
