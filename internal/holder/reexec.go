@@ -74,9 +74,10 @@ func (h *holder) reexec(c *client) error {
 	if err := canResume(bin); err != nil {
 		return err
 	}
-	if !h.input.typedWithin(time.Second) {
+	if !h.input.pause(time.Second) {
 		return errors.New("its program hasn't read what was typed yet, and that would be lost")
 	}
+	defer h.input.resume()
 	h.readMu.Lock()
 	defer h.readMu.Unlock()
 	h.mu.Lock()

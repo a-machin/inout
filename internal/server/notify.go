@@ -240,10 +240,11 @@ func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 const agentFlag = "agent"
 
 // waitsNews tells A that tab id, which no window is on, is waiting on A, as
-// by called for A on it with why. Just after another such call it's left out.
+// by called for A on it with why, unless A can see it in another pane. Just
+// after another such call it's left out.
 func (s *Server) waitsNews(id, by, why string) {
 	tab, set := s.tabs.Get(id), s.tabs.cfg()
-	if tab == nil {
+	if tab == nil || s.paneSeen(id) {
 		return
 	}
 	r := tab.Record

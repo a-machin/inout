@@ -81,6 +81,7 @@ const (
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeThemes                    // the themes pop-up shows
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
+	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 )
 
 type linkState int
@@ -224,7 +225,10 @@ type Model struct {
 	newSeq      int
 	notice      string
 
-	scroll     scrollback // how far the focused tab is scrolled back
+	scroll scrollback // how far the focused tab is scrolled back
+	// parked is where the other panes of the split are scrolled back to, by
+	// tab, those on their live screens left out.
+	parked     map[string]*scrollback
 	copy       *copyMode  // copy mode, while it's on
 	progPress  *progPress // a press a program got, until its release (progmouse.go)
 	gutter     int        // the line number gutter's width
@@ -232,7 +236,8 @@ type Model struct {
 	clipboard  func(string) error
 	// readClipboard is what's on it, swapped by tests.
 	readClipboard func() (string, error)
-	osc52         tea.Cmd  // a copy for the terminal to do, taken by the next Update
+	copier        copier
+	copyCmd       tea.Cmd  // makes the copy just asked for, taken by this Update
 	reqSeq        int      // numbers history requests
 	pendingCopy   *copyJob // a copy waiting for history rows
 	lastCopy      *copied  // the last mouse copy, to pin, until something else is copied
@@ -240,6 +245,7 @@ type Model struct {
 
 	palette      *palette               // the command palette, while its float is open
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
+	filled       map[string]bool        // the panes that fill the session panel, one of a split at most (arrange.go)
 	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
@@ -466,11 +472,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clickEndsTyping(click)
 	}
 	defer m.changedBy(msg)()
-	was := m.keysNow()
+	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
-	if m.osc52 != nil {
-		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
+	if m.copyCmd != nil {
+		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}
 	if m.agents != nil && m.agents.came && len(m.agents.typed) > 0 {
 		cmd = tea.Batch(cmd, m.agentsTyped())
@@ -499,6 +505,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.paletteKeep(held)
 	m.followPins()
 	m.scrollPalette()
+	m.followFilled()
+	m.keepPlaces(was.focused, place)
 	m.syncGutter()
 	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick(), m.spinTick())
 }
@@ -552,6 +560,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return msg.apply()
 	case themeSettledMsg:
 		m.themeSettled(msg)
+	case copiedMsg:
+		m.copied(msg)
 	case themePastedMsg:
 		return m.themeClipboard(msg)
 	case sideFormatted:
@@ -568,7 +578,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeThemes {
 			return m.themesWheel(msg.Button == tea.MouseWheelUp)
 		}
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -623,7 +633,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -736,6 +746,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.dropHeld()
 		m.leaveCopy()
+		m.parked = nil
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.pluginPops = nil
@@ -1027,6 +1038,7 @@ func (m *Model) setFocus(id string) {
 	m.pluginListFollow() // its project may show other rows
 	if m.openTabFloat() == nil {
 		m.leaveCopy() // one that stays up keeps its own
+		m.takePlace(id)
 	}
 	m.sendShow()
 }
