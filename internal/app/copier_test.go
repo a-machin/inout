@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -90,6 +91,11 @@ func TestTheLaterCopyIsLeftOnTheClipboard(t *testing.T) {
 	second := ask(h, "two\nlines")
 	third := going(ask(h, "three\nlines\nlong")) // two is never made
 	late := going(second)
+	select {
+	case text := <-c.started:
+		t.Fatalf("%q was being copied while the first still was, so either could be left there", text)
+	case <-time.After(50 * time.Millisecond): // long enough to start, if it's going to
+	}
 	c.let <- nil
 	if got := <-c.started; got != "three\nlines\nlong" {
 		t.Fatalf("then copied %q", got)
