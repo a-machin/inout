@@ -368,6 +368,9 @@ func finished(r store.TabRecord, f wakeFacts) bool {
 // finishedAt is when r, a Claude that has finished, did: which stop, or
 // which clear, it is at.
 func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
+	if r.Said != nil {
+		return r.Said.Since
+	}
 	switch claudeState(r) {
 	case claude.Done:
 		return r.Claude.Since

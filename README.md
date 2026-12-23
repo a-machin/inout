@@ -66,7 +66,7 @@ The prefix then `space` also brings up the top-level harness, and the prefix the
 
 ### Moving between blocks
 
-Six blocks can have focus: Everything and Projects (column 1), column 2, the Session block under it, the terminal, and the session's side view when it has one. The focused block has a blue border. In the terminal every key goes to the program, so you leave it with the `ctrl+shift` keys.
+Six blocks can have focus: Everything and Projects (column 1), column 2, the Session block under it, the terminal, and the session's side view when it has one. The focused block has a blue border. In the terminal every key goes to the program, so you leave it with the `ctrl+shift` keys. In a split they go to the next pane that way first.
 
 | Key | Action |
 | --- | --- |
@@ -108,7 +108,7 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 
 ### Side view
 
-An agent can open a side view beside its own session, with a plan or a diagram for you to read. It never takes the keys. With no room beside the session, the session's title shows `◫` and the view's name, and a click on that or the prefix then `v` puts the view over the session until you go back. Nothing you type in it reaches the session.
+An agent can open a side view beside its own session, with a plan or a diagram for you to read. It never takes the keys. With no room beside the session, the session's title shows `◫` and the view's name, and a click on that or the prefix then `v` puts the view over the session until you go back. It's the same in a split. Nothing you type in it reaches the session.
 
 A view goes when you or the agent closes it, when its tab closes, or when you exit Claude or log out there. `/clear` keeps it, and so does InOut restarting. Long markdown can show as it was sent for a moment before it's formatted, and stays like that, saying so, when formatting takes over a second.
 
@@ -302,14 +302,28 @@ InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your e
 
 ## Two tabs side by side
 
-Press `ctrl+b` then `s` ("Split with another tab" in the palette) to see another open tab beside the session you're in, such as a builder's main agent beside the builder.
+Two or more open tabs can share the session panel, side by side or one above the other. Example: a main agent on the left and its builder on the right, so you can type to the main agent while you watch the builder work. The tabs shown together are a split, and each one's part of the panel is a pane. They're still ordinary tabs, so taking one out of the split leaves it running.
+
+### Adding a tab and taking one out
+
+With the keyboard, press `ctrl+b` then `s` ("Split with another tab" in the palette):
 
 1. Pick the tab. Every other open tab is listed, main agents, forums, boards and notes too.
 2. Choose its side with an arrow, or `h` `j` `k` `l` as in vim. `enter` takes the first side with room, and `esc` cancels.
 
-You carry on typing where you were. A tab that's already in another split leaves that one.
+With the mouse, drag the tab's row from column 2 onto the panel. The part it will take lights up, and it goes there when you let go. `esc` cancels. In a split, drag a pane by its title to move it.
 
-To take a tab out, press `ctrl+b` then `s` in the split and pick its "Take out" row at the top, or type its name, or press `x` while arranging (below). It goes on running as a normal tab. A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
+You carry on typing where you were. A tab is in one split at a time, so one that's already in another leaves it.
+
+To take a tab out, press `ctrl+b` then `s` in the split and pick its "Take out" row at the top, or type its name. While arranging (below), `x` does it too.
+
+A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
+
+### Moving between panes
+
+One pane has your keys, and only that one gets what you type. It has the blue border. `ctrl+shift+h` / `j` / `k` / `l` go to the pane that way, and from the outermost pane to the block beside it. A click in a pane goes there too.
+
+In column 2, `◧` marks a tab that's in a split. Going to one shows its whole split, with your keys in that tab. Going to any other tab shows that tab alone, and the split is there when you go back.
 
 ### Arranging the panes
 
@@ -325,6 +339,18 @@ Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you p
 | `esc` / `enter` | Done |
 
 A pane that fills the panel still does when you go to another tab and come back. Going to another pane of its split, or adding one, shows them all again.
+
+### While you type in another pane
+
+- **Reading back:** the wheel scrolls the pane under the pointer, and it stays on those lines while its session prints (see Copy mode and scrolling back).
+- **Forum posts** wake a session you can see, as long as your keys aren't in it and nothing is half typed there.
+- **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you haven't used InOut for a minute, or something covers the pane.
+- **Decisions:** with the decisions plugin, one box runs under the whole split. It's for the pane with your keys, and its border says which that is.
+- **A side view** doesn't show beside its session. The session's title has `◫` and the view's name, and going to it puts it over the whole split until you go back.
+
+### What's kept
+
+A split stays when you close the window, restart InOut or install a new build. Every window shows the same splits, so a change in one shows in the others. Filling the panel with one pane is the exception: it's only for that window, and isn't kept. In a window too small for a split you see only the pane with your keys, and its border says how many are hidden. They come back when there's room.
 
 ## Session timeline and project changes
 
@@ -424,7 +450,7 @@ The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top
 
 The wheel scrolls back through a tab's history. Copy mode freezes the view and moves a cursor through it.
 
-With tabs side by side in a split, the wheel scrolls the one under the pointer, and each stays where you left it while the others print or you type in them. Going to another pane ends copy mode and leaves the first on the lines you were reading. Changing a pane's size takes it back to its live screen.
+In a split, the wheel scrolls the pane under the pointer, and each stays where you left it while the others print or you type in them. Going to another pane ends copy mode and leaves the first on the lines you were reading. Changing a pane's size takes it back to its live screen, and so does opening the decisions box under it.
 
 | Key (vim on) | Action |
 | --- | --- |
@@ -615,7 +641,7 @@ The role shows after the session's name in the Session block, and restoring or r
 
 Each project has a forum where its sessions tell each other what they've decided and changed. Sessions post with a kind (`decision`, `contract`, `status`, `question`, `challenge` or `note`) and say which workstreams they affect: a key such as `1B` (the newest open session on that workstream), `1B1` (only that session), `main` (the main agent) or `all`.
 
-A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1". It never types into a session waiting on you, one a window is showing or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
+A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1". It never types into a session waiting on you, one your keys are in or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
 
 The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you.
 
@@ -642,6 +668,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | --- | --- |
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line; `inout look --clear` puts it out |
+| `inout report working\|needs_you\|done\|error\|paused\|idle ["<message>"] [--session <id>]` | For agents other than Claude: says what the one in this tab is doing, so it shows in the lists (see [docs/agents.md](docs/agents.md#saying-what-its-doing)) |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
@@ -833,7 +860,7 @@ What was there before a load is kept in `setups/` in the state folder.
 
 If you keep `~/.config` in a dotfiles repo, that works too: `settings.json` and the files in `themes/` and `roles/` can be links, and InOut writes through them. Leave `inout.sock` out of the repo. Changes then go both ways, without the checks above.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ### A project's own settings
 

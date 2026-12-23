@@ -120,9 +120,11 @@ func (m *Model) offerKey(k string) tea.Cmd {
 		m.offerDone[o.id] = true
 		m.dropOffer(o.id)
 		if c.choice == "copy" {
-			if err := m.copyText(o.path); err != nil {
-				m.notice = "Couldn't copy the path: " + err.Error()
-			}
+			m.copyText(o.path, func(err error) {
+				if err != nil {
+					m.notice = "Couldn't copy the path: " + err.Error()
+				}
+			})
 		}
 		// View and Edit go to the tab they open.
 		m.closeOffer()

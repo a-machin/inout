@@ -236,7 +236,8 @@ type Model struct {
 	clipboard  func(string) error
 	// readClipboard is what's on it, swapped by tests.
 	readClipboard func() (string, error)
-	osc52         tea.Cmd  // a copy for the terminal to do, taken by the next Update
+	copier        copier
+	copyCmd       tea.Cmd  // makes the copy just asked for, taken by this Update
 	reqSeq        int      // numbers history requests
 	pendingCopy   *copyJob // a copy waiting for history rows
 	lastCopy      *copied  // the last mouse copy, to pin, until something else is copied
@@ -474,8 +475,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
-	if m.osc52 != nil {
-		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
+	if m.copyCmd != nil {
+		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}
 	if m.agents != nil && m.agents.came && len(m.agents.typed) > 0 {
 		cmd = tea.Batch(cmd, m.agentsTyped())
@@ -559,6 +560,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return msg.apply()
 	case themeSettledMsg:
 		m.themeSettled(msg)
+	case copiedMsg:
+		m.copied(msg)
 	case themePastedMsg:
 		return m.themeClipboard(msg)
 	case sideFormatted:
