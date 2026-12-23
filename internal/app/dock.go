@@ -381,15 +381,18 @@ func (m *Model) dockSplit(area Rect) (above, box Rect) {
 	return above, box
 }
 
+// dockOpens is whether the strip can be stepped into, or may be once its plugin
+// answers. The box of a split with nothing for the open session can't.
+func (m *Model) dockOpens() bool {
+	return m.dockRows() > 0 && (m.dockHas() || m.dockUnsaid() || m.dock.stopped)
+}
+
 // dockEnter steps into the strip from the terminal: keys then go to its
 // program. False when there is no strip to step into. One that can't take them
 // yet is asked for as its own key asks, and gets them once it can.
 func (m *Model) dockEnter() bool {
-	if m.dockRows() == 0 || m.shell.focus != BlockTerminal || m.dock.in {
+	if !m.dockOpens() || m.shell.focus != BlockTerminal || m.dock.in {
 		return false
-	}
-	if !m.dockHas() && !m.dockUnsaid() && !m.dock.stopped {
-		return false // a split's, with nothing in it for this session
 	}
 	if m.dock.of != m.focused || !m.dockReady() {
 		c, ok := m.stripCommand()
