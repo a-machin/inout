@@ -601,6 +601,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
+| `project_settings` | anyone in the project to read; harness, main agent to change | Lists the project's own settings and where each value came from, sets one or puts it back (see [A project's own settings](#a-projects-own-settings)) |
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project |
@@ -706,6 +707,19 @@ With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the c
 The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows the defaults and says why. `keys`, `contextWindows` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them, and "Reload settings" in the palette applies a hand edit. `esc`, the prefix then `,` again, or a click outside closes the page.
 
 State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, and which notifications you've read), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+
+### A project's own settings
+
+A project can have a `settings.json` in its own folder (the one `project_path` gives) with only what differs from yours:
+
+| Setting | What it is | When it's left out |
+| --- | --- | --- |
+| `colour` | The project's colour, as `"#rrggbb"`. Kept for now: nothing draws it yet | No colour of its own |
+| `about` | A sentence or two on what the project is for, at most 500 characters | Nothing |
+| `agent` | The id of the agent its sessions run, for example `"claude"`. Kept for now: sessions don't use it yet | The one in your `settings.json`, else `claude` |
+| `model` | That agent's model. `""` is the agent's own default. Kept for now, as `agent` is | The one in your `settings.json`, unless the project has an agent of its own |
+
+The project's main agent changes them with the `project_settings` tool, and so can the harness, for any project. Changing the agent takes out the model chosen for the old one. You can edit the file by hand too: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had. An archived project keeps its settings.
 
 ## Commands
 

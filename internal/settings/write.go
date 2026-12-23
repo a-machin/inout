@@ -19,6 +19,7 @@ var ErrUnreadable = errors.New("settings file can't be read")
 type entry struct {
 	key   string
 	value json.RawMessage
+	at    int // where the key ends in what was parsed
 }
 
 // parseObject reads a JSON object into its entries, in file order.
@@ -37,11 +38,12 @@ func parseObject(data []byte) ([]entry, error) {
 		if err != nil {
 			return nil, err
 		}
+		at := int(dec.InputOffset())
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
 			return nil, err
 		}
-		out = append(out, entry{k.(string), v})
+		out = append(out, entry{k.(string), v, at})
 	}
 	if _, err := dec.Token(); err != nil {
 		return nil, err
@@ -80,7 +82,7 @@ func put(entries []entry, key string, value json.RawMessage) []entry {
 			return entries
 		}
 	}
-	return append(entries, entry{key, value})
+	return append(entries, entry{key: key, value: value})
 }
 
 // putPath sets the value at path inside entries, each name but the last an
@@ -133,6 +135,14 @@ func Set(path, key string, value any) error {
 	if err != nil {
 		return err
 	}
+	return change(path, func(entries []entry) ([]entry, error) {
+		return putPath(entries, strings.Split(key, "."), raw)
+	})
+}
+
+// change rewrites the settings file at path as edit leaves its entries, in
+// one step, as Set says.
+func change(path string, edit func([]entry) ([]entry, error)) error {
 	// A settings file kept as a link (a dotfiles setup) stays a link: the
 	// change goes to the file it points at.
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
@@ -153,7 +163,7 @@ func Set(path, key string, value any) error {
 			return fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
 		}
 	}
-	if entries, err = putPath(entries, strings.Split(key, "."), raw); err != nil {
+	if entries, err = edit(entries); err != nil {
 		return fmt.Errorf("settings %s: %w", path, err)
 	}
 	flat, err := encodeObject(entries)

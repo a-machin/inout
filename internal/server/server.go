@@ -443,6 +443,10 @@ type Server struct {
 	// count as last read, so a tabs message needs no I/O to say them.
 	factsMu    sync.Mutex
 	forumState map[string]forumState
+	// projectSet is each project's own settings as last read, under
+	// projectSetMu, which is held while the windows are told.
+	projectSetMu sync.Mutex
+	projectSet   map[string]projectSet
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
 	boardMu sync.Mutex
@@ -573,6 +577,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		closingPanels:  map[string]bool{},
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
+		projectSet:     map[string]projectSet{},
 		boards:         map[string]*board.Board{},
 		held:           map[string]*heldCards{},
 		boardState:     map[string]boardState{},
