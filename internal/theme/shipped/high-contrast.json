@@ -1,0 +1,15 @@
+{
+  "name": "High Contrast",
+  "appearance": "dark",
+  "author": "GitHub",
+  "source": "Based on GitHub's dark high contrast theme, https://github.com/primer/primitives (MIT)",
+  "colours": {
+    "background": "#010409",
+    "text": "#ffffff",
+    "accent": "#74b9ff",
+    "needsYou": "#d3abff",
+    "working": "#f0b72f",
+    "done": "#2bd853",
+    "error": "#ff9492"
+  }
+}

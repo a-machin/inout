@@ -1,0 +1,15 @@
+{
+  "name": "Catppuccin Mocha",
+  "appearance": "dark",
+  "author": "Catppuccin",
+  "source": "Based on Catppuccin, https://github.com/catppuccin/palette (MIT)",
+  "colours": {
+    "background": "#1e1e2e",
+    "text": "#cdd6f4",
+    "accent": "#89b4fa",
+    "needsYou": "#cba6f7",
+    "working": "#f9e2af",
+    "done": "#a6e3a1",
+    "error": "#f38ba8"
+  }
+}

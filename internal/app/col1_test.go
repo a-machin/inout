@@ -183,11 +183,11 @@ func TestCol1RowsOrderAndNumbers(t *testing.T) {
 		if r.Label == "AB-616 Session policy" && r.Num != 6 {
 			t.Errorf("AB-616 is %d with inout folded, want 6", r.Num)
 		}
-		// Purple climbs to the heading; what's working doesn't.
-		if r.Label == "inout" && (r.Counts != col1Counts{NeedsYou: 1} || !r.Folded) {
+		// Folded, the heading adds up what's under it; unfolded, that shows itself.
+		if r.Label == "inout" && (r.Counts != col1Counts{Working: 6, NeedsYou: 1} || !r.Folded) {
 			t.Errorf("inout's heading: %+v", r)
 		}
-		if r.Label == "No repo" && r.Counts.Flagged != 1 {
+		if r.Label == "No repo" && r.Counts != (col1Counts{}) {
 			t.Errorf("No repo's heading: %+v", r.Counts)
 		}
 		if r.Label == "factory-game-cyberpunk" && r.Colour != nil {
@@ -252,7 +252,7 @@ func TestCol1Goldens(t *testing.T) {
 		h.press("8")
 		h.answer()
 		col1Golden(t, h, "col1-unsure")
-		if h.m.notice != "folders seen: inout, book-clue-dev" {
+		if h.m.notice != "? InOut isn't sure of this project's repo. Tell the harness: inout or book-clue-dev" {
 			t.Errorf("notice %q", h.m.notice)
 		}
 	})
@@ -326,10 +326,10 @@ func TestCol1Colours(t *testing.T) {
 	for y, row := range h.col1() {
 		switch {
 		case strings.Contains(row, "▾ inout"):
-			wantCell(t, buf, "inout's ●", 29, y, h.m.theme.NeedsYou, nil)
 			wantCell(t, buf, "inout's arrow", 2, y, h.m.repoColour(protocol.TabInfo{Colour: "#4fc1c9"}), nil)
 		case strings.Contains(row, "Decisions revamp "):
 			wantCell(t, buf, "Decisions' ◌", 26, y, h.m.theme.Working, nil)
+			wantCell(t, buf, "Decisions' ●", 29, y, h.m.theme.NeedsYou, nil)
 			wantCell(t, buf, "Decisions' open mark", 1, y, h.m.theme.Focus, h.m.theme.Open)
 		}
 	}
@@ -356,10 +356,10 @@ func TestCol1StickyHeading(t *testing.T) {
 			t.Fatalf("the cursor (%d) is under the heading at %d", b.cur, b.top)
 		}
 	}
-	// A click on it is a click on that heading.
+	// A click on its arrow is a click on that heading's.
 	h.press("G")
 	h.plain()
-	h.clicked(5, 5)
+	h.clicked(2, 5)
 	if !h.m.col1Folded["repo:/src/inout"] {
 		t.Error("a click on the heading drawn over the first row didn't fold it")
 	}
@@ -376,7 +376,7 @@ func TestCol1FoldKeys(t *testing.T) {
 		t.Fatalf("the cursor is on %q, want inout", got)
 	}
 	folded := func() bool { return h.m.col1Folded["repo:/src/inout"] }
-	for _, k := range [][]string{{"enter"}, {"space"}, {"z", "a"}} {
+	for _, k := range [][]string{{"space"}, {"z", "a"}, {"space"}} {
 		was := folded()
 		h.press(k...)
 		if folded() == was {

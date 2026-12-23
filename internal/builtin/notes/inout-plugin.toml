@@ -129,7 +129,7 @@ default = "haiku"
 
 [[settings]]
 key = "askHours"
-title = "Asks close after (hours)"
+title = "Asks last (hours)"
 about = "How long after its last answer an Ask closes itself, 1 to 48 hours."
 type = "number"
 min = 1

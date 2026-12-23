@@ -129,6 +129,9 @@ func (m *Model) historyReconnected() {
 // paletteFilter puts filter only on, or takes it off.
 func (m *Model) paletteFilter(only string) {
 	h := &m.palette.history
+	if m.palette.split != nil {
+		return // only an open tab can be a pane
+	}
 	if h.only == only {
 		only = ""
 	}
@@ -171,7 +174,7 @@ func (m *Model) foundLabel(f protocol.FoundSession) (label, project string) {
 	label, project = tabLabel(protocol.TabInfo{Name: f.Name, Key: f.Key, Title: f.Title, RoleLabel: f.RoleLabel}), "Top level"
 	for _, p := range m.projects {
 		if p.ID == f.ProjectID && f.ProjectID != "" {
-			project = projectShort(p)
+			project = m.projectShort(p)
 		}
 	}
 	return label, project

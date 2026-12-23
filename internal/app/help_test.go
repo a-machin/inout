@@ -302,7 +302,7 @@ func TestHelpGroups(t *testing.T) {
 		"IN COLUMNS 1 AND 2": {
 			{Keys: "j k / arrows", What: "move (into the next block at the end)"},
 			{Keys: "enter / click", What: "open"},
-			{Keys: "enter / space / za", What: "fold a group"},
+			{Keys: "space / za", What: "fold a repo or group"},
 			{Keys: "1-9", What: "that project or session"},
 			{Keys: "/", What: "search"},
 			{Keys: "n", What: "new project"},
@@ -526,7 +526,7 @@ func TestHelpVimOff(t *testing.T) {
 		},
 		"IN COLUMNS 1 AND 2": {
 			{Keys: "arrows", What: "move (into the next block at the end)"},
-			{Keys: "enter / space", What: "fold a group"},
+			{Keys: "space", What: "fold a repo or group"},
 			{Keys: "J K", What: "move a session"},
 		},
 		"SIDE VIEW": {

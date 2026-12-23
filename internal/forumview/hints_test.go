@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -24,50 +23,36 @@ func hintText(m *Model) string {
 	return strings.Join(out, " · ")
 }
 
-// linked is a forum whose last post names a decision.
-var linked = append(slices.Clone(samplePosts), work.Post{ID: "p5", At: at(11, 40), From: work.From{Key: "main"}, Kind: "decision", Text: "see d201"})
-
 // Each state of the forum sends the keys that work in it, which aren't drawn
-// in the forum itself, with no line left empty for them.
+// in the forum itself. The open post's "esc ×" is the way back to click.
 func TestHints(t *testing.T) {
-	const writing = "⏎ post · tab kind (note) · @1B who it affects · esc back to posts"
 	for _, tt := range []struct {
-		name  string
-		posts []work.Post
-		keys  []string
-		want  string
-		rule  bool // the last line is the rule
+		name string
+		keys []string
+		want string
 	}{
-		{"the posts", samplePosts, nil, "type to post · tab kind (note) · ↑/↓ move", true},
-		{"a post with a decision", linked, nil, "⏎ open d201 · type to post · tab kind (note) · ↑/↓ move", true},
-		{"scrolled up", samplePosts, []string{"up", "up", "up"}, "type to post · tab kind (note) · ↑/↓ move · end newest", true},
-		{"another kind", samplePosts, []string{"tab"}, "type to post · tab kind (decision) · ↑/↓ move", true},
-		{"no posts", nil, nil, "type to post · tab kind (note)", true},
-		{"writing", samplePosts, []string{"Go with 409"}, writing, false},
-		{"writing with a decision's post behind", linked, []string{"Go with 409"}, writing, false},
-		{"back to the posts", samplePosts, []string{"Go", "esc"}, "type to post · tab kind (note) · ↑/↓ move", false},
+		{"the list", nil, "⏎ open · type to post · tab kind (note) · ↑/↓ move"},
+		{"further down", []string{"end"}, "⏎ open · type to post · tab kind (note) · ↑/↓ move · home newest"},
+		{"another kind", []string{"tab"}, "⏎ open · type to post · tab kind (decision) · ↑/↓ move"},
+		{"writing", []string{"Go with 409"}, "⏎ post · tab kind (note) · @1B who it affects · esc back to posts"},
+		{"back to the list", []string{"Go", "esc"}, "⏎ open · type to post · tab kind (note) · ↑/↓ move"},
+		{"a post", []string{"down", "enter"}, "type to reply · ←/→ previous/next · esc back"},
+		{"a post with a decision", []string{"enter"}, "⏎ open d202 · type to reply · ←/→ previous/next · esc back"},
+		{"replying", []string{"enter", "ok"}, "⏎ post · tab kind (note) · @1B who it affects · esc back to the post"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			m := view(t, &fakeServer{posts: slices.Clone(tt.posts)}, 60, 8)
+			m, _ := busyView(t, 80, 10)
 			press(m, tt.keys...)
 			if got := hintText(m); got != tt.want {
 				t.Errorf("hints %q, want %q", got, tt.want)
 			}
-			lines := strings.Split(plain(m), "\n")
-			if last := lines[len(lines)-1]; len(lines) != 8 || strings.HasPrefix(last, "──") != tt.rule {
-				t.Errorf("%d lines, the last %q; want 8, the last the rule %v", len(lines), last, tt.rule)
-			}
-			text := strings.Join(strings.Fields(plain(m)), " ")
-			for _, h := range m.Hints() {
-				verb, _, _ := strings.Cut(h.Label, " ")
-				if found := regexp.MustCompile(`(^|\W)` + regexp.QuoteMeta(h.Key) + ` (to )?` + verb).FindString(text); found != "" {
-					t.Errorf("it draws %q, which is the bar's", found)
-				}
-			}
-			if found := regexp.MustCompile(`⏎|\besc\b|\benter\b|\btab\b|\bend to\b`).FindString(text); found != "" {
+			if found := regexp.MustCompile(`⏎|\benter\b|\btab\b|\bend to\b`).FindString(plain(m)); found != "" {
 				t.Errorf("it draws %q, which is the bar's", found)
 			}
 		})
+	}
+	if got := hintText(view(t, &fakeServer{}, 60, 8)); got != "type to post · tab kind (note)" {
+		t.Errorf("an empty forum's hints are %q", got)
 	}
 }
 
@@ -75,7 +60,11 @@ func TestHints(t *testing.T) {
 // hints fit what the server takes.
 func TestHintsPress(t *testing.T) {
 	press1 := func(m *Model, name string) {
+		t.Helper()
 		for _, h := range m.Hints() {
+			if len([]rune(h.Key)) > 20 || len([]rune(h.Label)) > 20 {
+				t.Errorf("%q is too long for the server", h)
+			}
 			if h.Key == name {
 				if h.Press == "" || !keys.ValidName(h.Press) {
 					t.Errorf("%q presses %q", name, h.Press)
@@ -86,44 +75,37 @@ func TestHintsPress(t *testing.T) {
 		}
 		t.Errorf("no hint %q in %q", name, hintText(m))
 	}
-	open := func(posts []work.Post, keys ...string) (*Model, *fakeServer) {
-		srv := &fakeServer{posts: slices.Clone(posts)}
-		m := view(t, srv, 60, 8)
-		press(m, keys...)
-		for _, h := range m.Hints() {
-			if len([]rune(h.Key)) > 20 || len([]rune(h.Label)) > 20 {
-				t.Errorf("%q is too long for the server", h)
-			}
-		}
-		return m, srv
-	}
-
-	m, _ := open(samplePosts)
-	if press1(m, "type"); !m.writing || m.box.Value() != "" {
-		t.Errorf("type: writing %v with %q", m.writing, m.box.Value())
-	}
-	press1(m, "tab")
-	if kinds[m.kind] != "decision" {
+	m, srv := busyView(t, 80, 10)
+	if press1(m, "tab"); kinds[m.kind] != "decision" {
 		t.Errorf("tab: the kind is %s", kinds[m.kind])
 	}
-	if press1(m, "esc"); m.writing {
-		t.Error("esc: still writing")
+	if press1(m, "⏎"); m.open != "p13" {
+		t.Errorf("⏎ opened %q", m.open)
 	}
-	m, srv := open(samplePosts, "Looks right")
-	if press1(m, "⏎"); len(srv.posted) != 1 {
-		t.Error("⏎ didn't post")
-	}
-	m, srv = open(linked)
 	if press1(m, "⏎"); len(srv.opened) != 1 {
 		t.Error("⏎ didn't open the decision")
 	}
-	// Enter opens the decision there, so nothing a click can press writes.
-	if i := slices.IndexFunc(m.Hints(), func(h protocol.TabHint) bool { return h.Key == "type" }); m.Hints()[i].Press != "" {
-		t.Errorf("type presses %q on a post with a decision", m.Hints()[i].Press)
+	press(m, "right")
+	if press1(m, "type"); !m.writing || m.replyTo != "p12" {
+		t.Errorf("type: writing %v, answering %q", m.writing, m.replyTo)
 	}
-	m, _ = open(samplePosts, "up", "up", "up")
-	if press1(m, "end"); m.scroll != 0 {
-		t.Error("end didn't go to the newest")
+	press(m, "ok")
+	if press1(m, "⏎"); len(srv.posted) != 1 {
+		t.Error("⏎ didn't post")
+	}
+	if press1(m, "esc"); m.writing || m.open == "" {
+		t.Error("esc didn't go back to the post")
+	}
+	if press1(m, "esc"); m.open != "" {
+		t.Error("esc didn't go back to the list")
+	}
+	press(m, "end")
+	if press1(m, "home"); m.top != 0 {
+		t.Error("home didn't go to the newest")
+	}
+	m = view(t, &fakeServer{}, 60, 8)
+	if press1(m, "type"); !m.writing {
+		t.Error("type didn't start a post in an empty forum")
 	}
 }
 
@@ -133,7 +115,7 @@ type deaf struct {
 	err error
 }
 
-func (d deaf) Read(string) ([]work.Post, error) { return nil, d.err }
+func (d deaf) Read(string) (work.ForumView, error) { return work.ForumView{}, d.err }
 
 // A read or a post the server didn't answer says so to WithHints, which then
 // sends the hints again.
@@ -147,7 +129,7 @@ func TestFailedCallsAreAnswers(t *testing.T) {
 			_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			return cmd
 		}
-		for name, cmd := range map[string]tea.Cmd{"a read": m.read(false), "a read after a post": m.read(true), "a post": post()} {
+		for name, cmd := range map[string]tea.Cmd{"a read": m.fetch(false), "a read after a post": m.fetch(true), "a post": post()} {
 			if a, ok := cmd().(tabprog.Answer); !ok || a.Failed() != (fail != nil) {
 				t.Errorf("%s with the error %v: an answer %v", name, fail, ok)
 			}
