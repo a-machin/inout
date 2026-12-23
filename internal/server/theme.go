@@ -30,12 +30,14 @@ func (s *Server) startTheme(c settings.ThemeChoice) {
 }
 
 // changeTheme takes the theme again, keeping the one it has when that can't
-// be read.
-func (s *Server) changeTheme(c settings.ThemeChoice) {
+// be read, and reports whether it's another now, in any colour.
+func (s *Server) changeTheme(c settings.ThemeChoice) bool {
 	r, err := theme.Load(s.themeDir(), c.For(false))
 	if err != nil {
 		log.Printf("server: reading the theme again: %v", err)
-		return
+		return false
 	}
+	was := theme.Current()
 	theme.Use(r.Theme)
+	return theme.Current() != was
 }

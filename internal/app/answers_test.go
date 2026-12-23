@@ -24,7 +24,7 @@ func TestADrawingWorksEachAnswerOutOnce(t *testing.T) {
 	m := fullWindow(t)
 	n := countWork(m)
 	m.View()
-	for _, what := range []string{askWaitingOrder, askWaitingSessions, askNotesUnread} {
+	for _, what := range []string{askWaitingOrder, askWaitingSessions, askNotesUnread, askSessionsWorking} {
 		if n[what] != 1 {
 			t.Errorf("one drawing worked %s out %d times, want once", what, n[what])
 		}
