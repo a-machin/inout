@@ -134,9 +134,10 @@ var (
 type wakeFacts struct {
 	Held  bool // a window holds it from being typed into (see heldByWindow)
 	Draft bool // A has typed into it since its last Enter or prompt
-	// Typed is A having typed into it since the last enter of any kind, so
-	// what's there isn't in a prompt its Claude has just started on.
-	Typed    bool
+	// Entered is A having pressed an enter that may have sent the draft or
+	// only started a new line, with nothing typed since. After a server swap
+	// it's false, so a draft that was kept waits for the next enter.
+	Entered  bool
 	Starting bool // it was woken or sent a card and its Claude hasn't started on it
 	Woken    bool // it was already woken for (or given) this post
 	// Cleared is A having just cleared its Claude, with nothing heard from it

@@ -609,14 +609,15 @@ func (s *Server) paneSeen(id string) bool {
 	}
 	return slices.ContainsFunc(s.windows(), func(c *client) bool {
 		c.mu.Lock()
-		defer c.mu.Unlock()
-		return c.focused == c.base && slices.Contains(c.panes, id) && slices.Contains(c.inViewLocked(), id)
+		over := c.focused != c.base
+		c.mu.Unlock()
+		return !over && c.hasPane(id)
 	})
 }
 
 // notOnTab is why nothing can open over tab id: no window is on it.
 func (s *Server) notOnTab(id string) error {
-	if s.shownInWindow(id) {
+	if slices.ContainsFunc(s.windows(), func(c *client) bool { return c.hasPane(id) }) {
 		return errors.New("that tab is on screen, but the keys are in another pane")
 	}
 	return errors.New("no window is showing that tab")

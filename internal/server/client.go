@@ -1242,6 +1242,13 @@ func (c *client) heldLocked() []string {
 	})
 }
 
+// hasPane is whether A can see tab id in a pane without the keys.
+func (c *client) hasPane(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.panes, id) && slices.Contains(c.inViewLocked(), id)
+}
+
 // without is ids less those in less, in a slice of its own.
 func without(ids, less []string) []string {
 	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return slices.Contains(less, id) })

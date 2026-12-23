@@ -98,3 +98,18 @@ func TestKeypadEnterSendsADraft(t *testing.T) {
 		t.Fatal("still a draft after the keypad's enter")
 	}
 }
+
+// The same as a queued prompt starting, with the server swapped in between.
+func TestAQueuedPromptStartingAfterASwapKeepsWhatWasTyped(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.keyTyped(id, uv.Key{Code: 't', Text: "t"})
+	ts.DetachAll()
+
+	next, tabs := startAgain(t)
+	eventually(t, 10*time.Second, "1B1 to be back", func() bool { return tabs.Get(id) != nil })
+	next.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Working, claude.Working)
+	if !next.wakeFactsOf(id).Draft {
+		t.Fatal("the queued prompt starting let go of what was typed before the swap")
+	}
+}

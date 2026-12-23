@@ -188,3 +188,36 @@ func TestASuspendedPaneIsntTriedOverAndOver(t *testing.T) {
 		t.Fatalf("typed into: %q", got)
 	}
 }
+
+// A goto to the pane that already has the keys leaves the others panes.
+func TestAGotoToThePaneWithTheKeysStillLetsTheOtherBeWoken(t *testing.T) {
+	p := newPaneWake(t, claude.Done)
+	p.c.showPanes(p.other, p.id)
+	window(p.srv).goTo(p.other)
+	p.woken("after a goto to the pane with the keys", p.post())
+}
+
+func TestASleepingPaneIsGivenItsPostOnceItIsUp(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; "+wokenCat())
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	other, err := ts.New("command", t.TempDir(), "", []string{"sleep", "60"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	on := other.Record.ID
+	c.send(protocol.Message{Type: protocol.TypeShow, Focused: on, Input: true, Shown: []protocol.ShownTab{
+		{Tab: on, Cols: 80, Rows: 24}, {Tab: id, Cols: 80, Rows: 24, Pane: true}}})
+	c.took()
+	post, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "note", Text: "One thing", Affects: []string{"1B1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 15*time.Second, "it to wake", func() bool { return !asleep(ts, id) })
+	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	waitWoken(t, wakeText(post))
+}

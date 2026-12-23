@@ -155,3 +155,14 @@ func TestAskingForASpaceFromAPane(t *testing.T) {
 		t.Errorf("the window went to %s", on)
 	}
 }
+
+// With no split there's no other pane to speak of: b1 is under a float that
+// shows a2.
+func TestAskingForASpaceFromUnderAFloat(t *testing.T) {
+	srv, _, ids, c := projectWindow(t)
+	c.show(ids["a2"], 60, 20, ids["b1"], ids["a2"])
+	c.took()
+	if err := srv.openNotesFrom(ids["b1"]); err == nil || err.Error() != "no window is showing that tab" {
+		t.Errorf("refused with %v", err)
+	}
+}
