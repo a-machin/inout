@@ -89,7 +89,7 @@ func TestSavedReadsSurviveRestart(t *testing.T) {
 	at := time.Now().UnixMilli()
 	h.m.reads.visit("t1", at)
 	h.m.reads.Shown = at
-	h.m.rememberState()
+	h.m.saveReads()
 	h2 := startWith(t, o, 120, 30, waitTabs())
 	if h2.m.reads.Visited["t1"] != at || h2.m.reads.Shown != at {
 		t.Fatalf("reloaded %+v", h2.m.reads)
@@ -103,7 +103,7 @@ func TestSavingKeepsAnotherWindowsVisit(t *testing.T) {
 	at := time.Now().UnixMilli()
 	saveAppState(paths.AppState(), appState{NotesVisited: map[string]int64{"other": at}})
 	h.m.reads.visit("mine", at)
-	h.m.rememberState()
+	h.m.saveReads()
 	st := loadAppState(paths.AppState())
 	if st.NotesVisited["other"] != at || st.NotesVisited["mine"] != at {
 		t.Fatalf("saved %+v", st.NotesVisited)
@@ -306,8 +306,8 @@ func TestAQuestionLookedAtStaysReadOverAWeekend(t *testing.T) {
 	}
 	h := secondWindow(t, o, "d", tabs, history)
 	check(h, "on Monday")
-	h.m.SelectTab("b")  // saves
-	h.m.rememberState() // and so does this
+	h.m.SelectTab("b") // saves
+	h.m.saveReads()    // and so does this
 	check(secondWindow(t, o, "d", tabs, history), "after a save")
 	if st := loadAppState(paths.AppState()); st.NotesVisited["closed"] != 0 {
 		t.Errorf("a closed session's old visit was kept: %v", st.NotesVisited)
@@ -322,7 +322,7 @@ func TestSavingBeforeTheTabsComeKeepsVisits(t *testing.T) {
 	h := startWith(t, Options{Settings: testSettings(t), AppState: paths.AppState()}, 120, 30, nil)
 	h.m.now = func() time.Time { return claudeNow }
 	h.m.saveReads()
-	h.m.rememberState()
+	h.m.saveReads()
 	if st := loadAppState(paths.AppState()); st.NotesVisited["a"] != old {
 		t.Fatalf("saved %v", st.NotesVisited)
 	}

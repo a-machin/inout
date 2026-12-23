@@ -237,6 +237,7 @@ type Model struct {
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
 	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string
+	saver        *stateSaver // writes to it
 
 	zoomed      bool                // only the tab and the strip show
 	dock        dockState           // the plugin strip under the open session's terminal
@@ -395,6 +396,7 @@ func New(srv Server, o Options) *Model {
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
 	}
+	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState}
 	m.applySettings(o.Settings)
 	m.settingsAtStart()
 	m.OnSelect(m.notesOnSelect)
