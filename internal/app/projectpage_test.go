@@ -158,18 +158,18 @@ func TestProjectPageTypedColour(t *testing.T) {
 	if got := h.srv.take(); len(got) != 0 {
 		t.Fatalf("it sent %+v", got)
 	}
-	wantSaid(t, "the refusal", foot(t, h), "Colour has to be a colour")
+	wantSaid(t, "the refusal", foot(t, h), `"teal" isn't a colour`)
 	wantSaid(t, "the box", pageRow(t, h, "Colour"), "teal")
 	h.press("ctrl+u")
 	h.typed("88C0D0")
 	h.press("enter")
-	m := wantSet(t, h, "colour", "#88C0D0", false)
+	m := wantSet(t, h, "colour", "#88c0d0", false)
 	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID})
-	projectSays(t, h, "p", own("colour", "#88C0D0"))
+	projectSays(t, h, "p", own("colour", "#88c0d0"))
 	if h.m.settingsPage.typing() {
 		t.Error("the box stayed up")
 	}
-	wantSaid(t, "the row", pageRow(t, h, "Colour"), "■ #88C0D0", "this project")
+	wantSaid(t, "the row", pageRow(t, h, "Colour"), "■ #88c0d0", "this project")
 }
 
 func TestProjectPageWarnsOfAStateColour(t *testing.T) {
@@ -347,4 +347,34 @@ func TestClickOnAProjectsNameOpensItsSettings(t *testing.T) {
 	if h.m.shell.focus != had {
 		t.Errorf("the keys went from %v to %v", had, h.m.shell.focus)
 	}
+}
+
+// Enter on Colour has dials under the rows. They follow what's typed, and the
+// box follows them.
+func TestProjectPageMixesAColour(t *testing.T) {
+	h := projectPage(t, own("colour", "#88c0d0"))
+	goToRow(t, h, "Colour")
+	h.press("enter")
+	p := h.m.settingsPage
+	if got := foot(t, h); !strings.Contains(ansi.Strip(got), "Hue") || !strings.Contains(ansi.Strip(got), "Strength") {
+		t.Fatalf("under the rows: %q", got)
+	}
+	h.press("tab", "right")
+	if got := p.input.Value(); got == "#88c0d0" || got != p.mix.hex() || p.mix.on != dialLight {
+		t.Errorf("the box has %q with the dials at %s", got, p.mix.hex())
+	}
+	h.press("ctrl+u")
+	h.typed(theme.Keys(theme.Default())["needsYou"])
+	if got := ansi.Strip(foot(t, h)); !strings.Contains(got, `"needs you"`) {
+		t.Errorf("nothing warns of it: %q", got)
+	}
+	// By mouse: a cell of the first dial.
+	_, bx, by := h.m.settingsBox()
+	h.m.settingsClick(bx+2+dialLabelW+3, by+1+len(h.m.settingsRows())+1)
+	if p.mix.on != dialHue || p.mix.at[dialHue] != 3 || p.input.Value() != p.mix.hex() {
+		t.Errorf("the click left dial %d at %v, and the box %q", p.mix.on, p.mix.at, p.input.Value())
+	}
+	want := p.mix.hex()
+	h.press("enter")
+	wantSet(t, h, "colour", want, false)
 }

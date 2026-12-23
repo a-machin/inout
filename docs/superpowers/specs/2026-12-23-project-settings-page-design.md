@@ -28,7 +28,9 @@ It is the main settings page with a project's rows in it, so there's one drawing
 ## Calls made
 
 - **Where the colour shows.** A `▪` before the project in column 1, in the cells its indent already has, so nothing moves and it lines up. The name at the top of column 2 takes it. Nowhere else. A repo's own project is its heading, so its colour is the heading's.
-- **How it's chosen.** `←`/`→` through none and the eight colours repos already use, or typed. It's drawn as near to what was chosen as reads on every row background of the theme, worked out once per colour and theme. One that looks like needs you, working, done or an error in the theme is allowed, and the page says so.
+- **How it's chosen.** `←`/`→` through none and the eight colours repos already use. `enter` has a box to type one in, with the theme picker's dials under the rows; each follows the other. It's drawn as near to what was chosen as reads on every row background of the theme, worked out once per colour and theme. One that looks like needs you, working, done or an error in the theme is allowed, and the page says so.
+- **By mouse** the project's name at the top of column 2 opens the page, as a click on its row in column 1 takes the keys to column 2.
+- **A project with no description** says "^b . adds one", rather than to ask its main agent.
 - **Its own or not** is said in words at the right of the row, and in full under the rows. Something with no main setting behind it (a description, a colour) says none.
 - **Added:** `notify` (one noisy project), `sleepAfterHours` (one you come back to) and `archiveAfterHours` (one that mustn't put itself away). Each works where it's used.
 - **The top level** has the main settings, and says why. A repo with no project of its own says it has none.

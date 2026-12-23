@@ -28,6 +28,8 @@ func (m *Model) typing() bool {
 		return true
 	case modeCopy:
 		return m.copy != nil && m.copy.search != nil
+	case modeThemes:
+		return m.themesField() != nil
 	case modeSettings:
 		return m.settingsPage.typing()
 	}

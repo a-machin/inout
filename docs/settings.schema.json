@@ -251,7 +251,7 @@
         }
       ],
       "default": "dark",
-      "description": "The window's colours. Your own go in the themes folder beside settings.json. The forum, board and notes take them as they next start."
+      "description": "The window's colours. Enter lists themes to pick, change or paste. The forum, board and notes take one as they next start."
     },
     "topBar": {
       "default": true,

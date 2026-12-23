@@ -281,6 +281,8 @@ type settingsPage struct {
 	box     *textbox.Box // the text box under the rows, for one too long for a row
 	asked   string       // the change the server has been sent and not yet answered
 	said    string       // why the last one was refused, until the next key
+	mix     colourDials  // the dials under the rows while a colour is typed
+	mixLike string       // the state the colour on them could be taken for
 }
 
 // typing reports whether a text box is up.
@@ -358,11 +360,16 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		return nil
 	}
 	if p.input != nil {
+		if r.kind == rowColour && m.mixKey(k) {
+			return nil
+		}
 		switch p.input.Feed(k, text) {
 		case Accepted:
 			return m.settingsTyped(r)
 		case Cancelled:
 			p.input, p.asked = nil, ""
+		default:
+			m.mixTyped(r)
 		}
 		return nil
 	}
@@ -391,6 +398,9 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 // prefix.
 func (m *Model) settingsHints() []Hint {
 	p := m.settingsPage
+	if p.mixing(m.settingsRows()[p.sel]) {
+		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
+	}
 	if p.typing() {
 		return fieldHints("save")
 	}
@@ -402,12 +412,14 @@ func (m *Model) settingsHints() []Hint {
 	r := m.settingsRows()[p.sel]
 	switch r.kind {
 	case rowChoice, rowBool:
-		enter.Label = "next"
+		if enter.Label = "next"; m.settingsRows()[p.sel].key == "theme" {
+			enter.Label = "choose"
+		}
 		out = []Hint{enter, side}
 	case rowNumber:
 		out = []Hint{enter, side}
 	case rowColour:
-		enter.Label = "type one"
+		enter.Label = "mix one"
 		out = []Hint{side, enter}
 	case rowText, rowWords, rowKey, rowLong:
 		out = []Hint{enter}
@@ -424,14 +436,20 @@ func (m *Model) settingsHints() []Hint {
 func (m *Model) settingsEnter() tea.Cmd {
 	p := m.settingsPage
 	r := m.settingsRows()[p.sel]
+	if r.key == "theme" {
+		m.openThemes()
+		return nil
+	}
 	v := rowValue(p.set, r)
 	switch r.kind {
 	case rowChoice, rowBool:
 		return m.settingsSave(r, r.choices[(choiceAt(r, v)+1)%len(r.choices)].value)
 	case rowNumber:
 		p.input = NewInput(strconv.Itoa(v.(int)), m.set.Vim)
-	case rowText, rowColour:
+	case rowText:
 		p.input = NewInput(v.(string), m.set.Vim)
+	case rowColour:
+		m.mixOpen(v.(string))
 	case rowLong:
 		p.box = aboutBox(v.(string))
 	case rowWords:
@@ -598,6 +616,9 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 		return nil
 	}
 	j := y - by - 1
+	if p.mixing(m.settingsRows()[p.sel]) && m.mixClick(x-bx-2, j-min(m.settingsShown(), len(m.settingsRows())-p.top)-1) {
+		return nil
+	}
 	if j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+lipgloss.Width(box)-1 {
 		return nil
 	}
@@ -607,6 +628,10 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	p.sel, p.input, p.capture = p.top+j, nil, false
 	p.box, p.asked, p.said = nil, "", ""
 	r := m.settingsRows()[p.sel]
+	if r.key == "theme" {
+		m.openThemes()
+		return nil
+	}
 	if !r.picks() {
 		return nil
 	}
@@ -799,6 +824,10 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		line := ""
 		if i < len(about) {
 			line = about[i]
+		}
+		if strings.Contains(line, "\x1b") { // a dial, in its own colours
+			rows = append(rows, fitStyled(line, inner, base))
+			continue
 		}
 		rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 	}

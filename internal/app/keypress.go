@@ -73,6 +73,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			return m.settingsBoxKey(msg)
 		}
 		return m.settingsKey(k, msg.Text)
+	case modeThemes:
+		return m.themesKey(k, msg.Text)
 	case modePins:
 		return m.pinsKey(k)
 	case modePluginPopup:
@@ -504,6 +506,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.openSettings()
 	case keys.ProjectSettings:
 		m.openProjectSettings(m.pageProject())
+	case keys.Themes:
+		m.openThemes()
 	case keys.ReopenTab:
 		m.askReopen("")
 	case keys.Pins:

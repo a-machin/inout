@@ -223,14 +223,6 @@ func colourChoices(v any) []choice {
 	return out
 }
 
-// typedColour is a colour as typed, with the # it may have been left without.
-func typedColour(s string) string {
-	if s = strings.TrimSpace(s); !strings.HasPrefix(s, "#") {
-		s = "#" + s
-	}
-	return s
-}
-
 // underHome is path with the home folder written ~.
 func underHome(path string) string {
 	home, err := os.UserHomeDir()
@@ -276,7 +268,12 @@ func (m *Model) projectTyped(r settingRow, typed string) {
 		}
 	default:
 		if r.kind == rowColour && !empty {
-			typed = typedColour(typed)
+			hex, err := theme.ReadColour(typed)
+			if err != nil {
+				p.said = err.Error()
+				return
+			}
+			typed = hex
 		}
 		if !empty {
 			if _, err := settings.ParseProject(r.key, typed); err != nil {
@@ -362,6 +359,12 @@ func (m *Model) projectFoot(r settingRow, inner, keep int) []string {
 	case p.box != nil:
 		p.box.SetMaxLines(keep - 1)
 		return append(strings.Split(ansi.Strip(p.box.View(inner)), "\n"), wrap(p.said, 1)...)
+	case p.mixing(r):
+		note := p.said
+		if note == "" && p.mixLike != "" {
+			note = "Looks like the theme's colour for \"" + p.mixLike + "\"."
+		}
+		return append(p.mix.rows(m.theme, inner), wrap(note, keep-dials)...)
 	case p.said != "":
 		return wrap(p.said, keep)
 	}
@@ -435,4 +438,81 @@ func (m *Model) settingsFromName() tea.Cmd {
 	m.unpress()
 	m.openProjectSettings(m.viewed())
 	return nil
+}
+
+// mixing reports whether a colour is being chosen on row r: typed in its box,
+// or turned to on the dials under the rows. Each follows the other.
+func (p *settingsPage) mixing(r settingRow) bool { return p.input != nil && r.kind == rowColour }
+
+// mixOpen starts choosing, from hex or from none.
+func (m *Model) mixOpen(hex string) {
+	p := m.settingsPage
+	p.input = NewInput(hex, m.set.Vim)
+	if hex == "" {
+		hex = theme.RepoColours[0]
+	}
+	p.mix = newColourDials(hex)
+	m.mixLook()
+}
+
+// mixKey is a key for the dials, and reports whether it was one: arrows and
+// tab, as every other key types.
+func (m *Model) mixKey(k string) bool {
+	d := &m.settingsPage.mix
+	switch k {
+	case "tab", "down":
+		d.next(1)
+	case "shift+tab", "up":
+		d.next(-1)
+	case "right":
+		d.turn(1)
+		m.mixTurned()
+	case "left":
+		d.turn(-1)
+		m.mixTurned()
+	default:
+		return false
+	}
+	return true
+}
+
+// mixClick is a click at column x of line line under the rows, and reports
+// whether it was on a dial.
+func (m *Model) mixClick(x, line int) bool {
+	d := &m.settingsPage.mix
+	if line < 0 || line >= dials {
+		return false
+	}
+	d.on = line
+	if i := d.cellAt(x); i >= 0 {
+		d.put(line, i)
+		m.mixTurned()
+	}
+	return true
+}
+
+// mixTurned types the colour the dials are at.
+func (m *Model) mixTurned() {
+	m.settingsPage.said = ""
+	m.settingsPage.input = NewInput(m.settingsPage.mix.hex(), m.set.Vim)
+	m.mixLook()
+}
+
+// mixTyped puts the dials on what's typed, once it's a colour.
+func (m *Model) mixTyped(r settingRow) {
+	p := m.settingsPage
+	if !p.mixing(r) {
+		return
+	}
+	if hex, err := theme.ReadColour(p.input.Value()); err == nil && hex != p.mix.hex() {
+		on := p.mix.on
+		p.mix = newColourDials(hex)
+		p.mix.on = on
+		m.mixLook()
+	}
+}
+
+func (m *Model) mixLook() {
+	p := m.settingsPage
+	p.mixLike = theme.LikeState(m.theme, lipgloss.Color(p.mix.hex()))
 }

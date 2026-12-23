@@ -87,3 +87,43 @@ func TestCopyWithNoToolIsErrNoTool(t *testing.T) {
 		t.Errorf("err = %v, want ErrNoTool", err)
 	}
 }
+
+func TestPasteWay(t *testing.T) {
+	has := func(names ...string) func(string) (string, error) {
+		return func(n string) (string, error) {
+			for _, h := range names {
+				if h == n {
+					return n, nil
+				}
+			}
+			return "", errors.New("not found")
+		}
+	}
+	env := func(name string) func(string) string {
+		return func(k string) string {
+			if k == name {
+				return ":0"
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		goos, display string
+		look          func(string) (string, error)
+		want          string
+	}{
+		{"darwin", "", has(), "pbpaste"},
+		{"linux", "WAYLAND_DISPLAY", has("wl-paste", "xclip"), "wl-paste"},
+		{"linux", "DISPLAY", has("xclip"), "xclip"},
+		{"linux", "DISPLAY", has("xsel"), "xsel"},
+		{"linux", "", has("xclip"), ""},
+	} {
+		got := ""
+		if way := PasteWay(c.goos, env(c.display), c.look); way != nil {
+			got = way[0]
+		}
+		if got != c.want {
+			t.Errorf("%s with %s: %q, want %q", c.goos, c.display, got, c.want)
+		}
+	}
+}
