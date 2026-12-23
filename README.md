@@ -632,7 +632,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | Tool | Who | What it does |
 | --- | --- | --- |
 | `start_session` | anyone | Starts a Claude in a role under the caller, in its project, with a first prompt, key and title, in a folder or a new git worktree |
-| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum, with a one-line `summary` for you and `needsUser` when you have something to do; reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each |
+| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum, with a one-line `summary` for you and `needsUser` when you have something to do; reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each, for the newest 100 of them, and a note says how many more there are and how to read them (`before` a post) |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |

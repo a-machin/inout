@@ -13,6 +13,9 @@ import (
 // forum would otherwise cost a session its whole context to look at.
 const forumReadMax = 20_000
 
+// forumReadLines is the most posts forum-read gives as a line each.
+const forumReadLines = 100
+
 // shortPost is a post forum-read gives as one line.
 type shortPost struct {
 	ID        string   `json:"id"`
@@ -26,15 +29,26 @@ type shortPost struct {
 	Whole     string   `json:"whole"` // the call that gives all of it
 }
 
+// leftOut stands in forum-read's answer for the posts it leaves out.
+type leftOut struct {
+	LeftOut int    `json:"leftOut"` // how many
+	Posts   string `json:"posts"`   // the first and the last of them
+	Read    string `json:"read"`    // the call that gives the newest of them
+	Else    string `json:"else"`    // for a session whose tool is from before it had before
+}
+
 // forumRead answers forum_read, oldest first: the posts asked for, without
 // the notes of who was woken. The newest are whole, up to forumReadMax, and
 // so is the first after since, which is how a session is told to read one
-// post (work.ReadFrom). The rest are a line each. With an id it's that post
+// post (work.ReadFrom). The newest forumReadLines of the rest are a line each,
+// and a leftOut stands for any older. Before gives the posts before one, the
+// same way. With an id it's that post
 // and the ones in its conversation, all whole. The forum's own tab gets every
 // post as it is: one still running an older build asks this.
 func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 	var a struct {
 		Since     string `json:"since"`
+		Before    string `json:"before"`
 		Affecting string `json:"affecting"`
 		Project   string `json:"project"`
 		ID        string `json:"id"`
@@ -53,7 +67,7 @@ func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	if a.ID != "" {
-		a.Since, a.Affecting = "", ""
+		a.Since, a.Before, a.Affecting = "", "", ""
 	}
 	posts, err := pf.forum.Read(a.Since, a.Affecting)
 	if err != nil {
@@ -62,6 +76,11 @@ func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 	if r.Kind == "forum" {
 		return append([]work.Post{}, posts...), nil
 	}
+	if a.Before != "" {
+		if posts, err = postsBefore(pf.forum, posts, a.Before); err != nil {
+			return nil, err
+		}
+	}
 	posts = slices.DeleteFunc(posts, work.Post.Woke)
 	if a.ID != "" {
 		if posts = work.Conversation(posts, a.ID); len(posts) == 0 {
@@ -69,18 +88,56 @@ func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 		}
 		return posts, nil
 	}
-	return shortPosts(posts), nil
+	asked := ""
+	if a.Since != "" {
+		asked += " since " + a.Since
+	}
+	if a.Affecting != "" {
+		asked += " affecting " + a.Affecting
+	}
+	project := ""
+	if a.Project != "" {
+		project = " project " + a.Project
+	}
+	return shortPosts(posts, asked, project), nil
+}
+
+// postsBefore is those of posts that come before the post called id in forum.
+func postsBefore(forum *work.Forum, posts []work.Post, id string) ([]work.Post, error) {
+	all, err := forum.Read("", "")
+	if err != nil {
+		return nil, err
+	}
+	at := map[string]int{}
+	for i, p := range all {
+		at[p.ID] = i
+	}
+	end, ok := at[id]
+	if !ok {
+		return nil, errors.New("no post is called " + id)
+	}
+	return slices.DeleteFunc(posts, func(p work.Post) bool { return at[p.ID] >= end }), nil
 }
 
 // shortPosts is posts with all but the newest forumReadMax characters of them,
-// and the first, as a line each.
-func shortPosts(posts []work.Post) []any {
+// and the first, as a line each, and all but the newest forumReadLines of
+// those left out. asked is what else was asked for, for the call that gives
+// the ones left out, and project the project named, for every call.
+func shortPosts(posts []work.Post, asked, project string) []any {
 	out := make([]any, len(posts))
-	left := forumReadMax
+	left, lines := forumReadMax, 0
 	for i, p := range slices.Backward(posts) {
 		left -= len(p.Text)
+		if left < 0 && i < len(posts)-1 {
+			lines++
+		}
+		if i > 0 && lines > forumReadLines {
+			note := leftOut{LeftOut: i, Posts: posts[1].ID + " to " + p.ID, Read: "forum_read before " + posts[i+1].ID + asked + project,
+				Else: "if your forum_read has no before: since a post's id gives the one after it whole"}
+			return append([]any{posts[0], note}, out[i+1:]...)
+		}
 		short := shortPost{ID: p.ID, At: p.At, From: p.From.Name(), Kind: p.Kind, Summary: p.Headline(),
-			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
+			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + project + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
 		if left >= 0 || i == 0 || i == len(posts)-1 || len(p.Text) <= len(short.Summary) {
 			out[i] = p
 		} else {
