@@ -1,22 +1,22 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ───────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects         ◌9 ●1 ✦1││ Decisions revamp                  ││                                                                                ▎──────────────────────────────────────────────╮ │
-│ ✦ R1 release.sh · book-clu 9m││ Harness: idle                     ││                                                                                ▎ ● 5J1 Esc back to Claude · needs you         │ │
-│ ● 5J1 Esc back… · Decision 2m││ ◌3 ●1                             ││                                                                                ▎ Allow Bash(make test)?                ^⇧g go │ │
-╰──────────────────────────────╯│                                   ││                                                                                ▎──────────────────────────────────────────────╯ │
-╭ PROJECTS ────────────────────╮│ REPO                              ││                                                                                                                                 │
-│ 1 ✳ Main harness     ^space ✓││ + No main agent · add one         ││                                                                                                                                 │
-│ ⌂ Top level                ◌1││ ☐ Board                           ││                                                                                                                                 │
-│ ▾ inout                      ││                                   ││                                                                                                                                 │
-│   2 InOut                  ◌1││ PROJECT                           ││                                                                                                                                 │
-│▎  3 Decisions revamp    ◌3 ●1││ ✳ Project harness              ^⇧s││                                                                                                                                 │
-│   4 InOut plugins          ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│   5 InOut redesign         ◌1││ # Forum                       ^b f││                                                                                                                                 │
-│ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
-│   6 AB-616 Session policy  ◌1││ SESSIONS 2                 ^t +new││                                                                                                                                 │
-│   7 RFC-117 Shopping API   ◌1││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
-│   8 AB-478 PR 65 review    ◌1││▎2 1A1 Sending                    ◌││                                                                                                                                 │
-│   9 Dev Env tooling         ✓││                                   ││                                                                                                                                 │
-│ ▾ factory-game-cyberpunk     ││                                   ││                                                                                                                                 │
+│ ✦ R1 release.sh · book-clu 9m││ No description yet. Ask its main  ││                                                                                ▎ ● 5J1 Esc back to Claude · needs you         │ │
+│ ● 5J1 Esc back… · Decision 2m││ agent for one.                    ││                                                                                ▎ Allow Bash(make test)?                ^⇧g go │ │
+╰──────────────────────────────╯│ Main agent: idle                  ││                                                                                ▎──────────────────────────────────────────────╯ │
+╭ PROJECTS ────────────────────╮│ ◌3 ●1                             ││                                                                                                                                 │
+│ 1 ✳ Main harness     ^space ✓││                                   ││                                                                                                                                 │
+│ ⌂ Top level                ◌1││ REPO                              ││                                                                                                                                 │
+│ ▾ inout                      ││ + No main agent · add one         ││                                                                                                                                 │
+│   2 InOut                  ◌1││ ☐ Board                           ││                                                                                                                                 │
+│▎  3 Decisions revamp    ◌3 ●1││                                   ││                                                                                                                                 │
+│   4 InOut plugins          ◌1││ PROJECT                           ││                                                                                                                                 │
+│   5 InOut redesign         ◌1││ ✳ Project harness              ^⇧s││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│   6 AB-616 Session policy  ◌1││ # Forum                       ^b f││                                                                                                                                 │
+│   7 RFC-117 Shopping API   ◌1││                                   ││                                                                                                                                 │
+│   8 AB-478 PR 65 review    ◌1││ SESSIONS 2                 ^t +new││                                                                                                                                 │
+│   9 Dev Env tooling         ✓││ 1 5J1 Esc back to Claude         ●││                                                                                                                                 │
+│ ▾ factory-game-cyberpunk     ││▎2 1A1 Sending                    ◌││                                                                                                                                 │
 │   Factory game             ◌2││                                   ││                                                                                                                                 │
 │ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   General                   ✓││                                   ││                                                                                                                                 │

@@ -173,7 +173,11 @@ func (s *Server) savedSettings() (settings.Settings, error) {
 	if s.settingsFile == "" {
 		return s.tabs.cfg(), nil
 	}
-	return settings.Load(s.settingsFile)
+	set, err := settings.Reload(s.settingsFile, s.tabs.cfg())
+	if err != nil {
+		set.Improvements.Enabled = false // it may be one just switched off
+	}
+	return set, err
 }
 
 // othersFiles is why this server mustn't touch the instruction files or read
@@ -278,7 +282,7 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 func (s *Server) closeImprover(id string) {
 	id = s.tabs.record.Now(id)
 	tab := s.tabs.Get(id)
-	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 {
+	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 || s.shownInWindow(id) {
 		return
 	}
 	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou) {

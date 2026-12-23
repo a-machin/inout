@@ -64,6 +64,10 @@ func Projects() string { return filepath.Join(StateDir(), "projects") }
 // ProjectDir is a project's own folder.
 func ProjectDir(id string) string { return filepath.Join(Projects(), id) }
 
+// ProjectSettings is a project's own settings, with only what differs from
+// Settings.
+func ProjectSettings(id string) string { return filepath.Join(ProjectDir(id), "settings.json") }
+
 // MoveOldReposFile renames projects.json to repos.json when repos.json is
 // not there yet and projects.json is the old colours file (a JSON object of
 // repo root to colour). Anything else in projects.json is left alone. Call

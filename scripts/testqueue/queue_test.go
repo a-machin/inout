@@ -1,0 +1,264 @@
+// Package testqueue tests how runs of scripts/test take turns.
+package testqueue
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// script is scripts/test with a go of its own, which sleeps while the file
+// "hold" is there, and queues nobody else uses.
+type script struct {
+	dir string
+	env []string
+}
+
+func newScript(t *testing.T) *script {
+	t.Helper()
+	// Read so that go test doesn't answer from its cache once it changes.
+	if _, err := os.ReadFile("../test"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	goes := "#!/bin/sh\necho \"go $*\"\nwhile [ -e " + dir + "/hold ]; do sleep 0.05; done\nexit 7\n"
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(goes), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := &script{dir: dir}
+	s.env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
+		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=",
+		"INOUT_TEST_FULL_LOCK="+dir+"/full", "INOUT_TEST_SERVER_LOCK="+dir+"/server",
+		"INOUT_TEST_SMALL_LOCK="+dir+"/small", "INOUT_TEST_QUEUE="+dir+"/queue",
+		"INOUT_TEST_MEMORY="+dir+"/memory")
+	return s
+}
+
+func (s *script) memory(t *testing.T, level string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(s.dir, "memory"), []byte(level+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s *script) touch(t *testing.T, name string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(s.dir, name), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (s *script) remove(name string) { os.Remove(filepath.Join(s.dir, name)) }
+
+// turn is one run of the script, writing to a file as it goes.
+type turn struct {
+	cmd *exec.Cmd
+	out string
+}
+
+func (s *script) start(t *testing.T, env ...string) *turn {
+	t.Helper()
+	f, err := os.CreateTemp(s.dir, "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	r := &turn{cmd: exec.Command("../test", "./internal/some", "-run", "X"), out: f.Name()}
+	r.cmd.Env = append(s.env[:len(s.env):len(s.env)], env...)
+	r.cmd.Stdout, r.cmd.Stderr = f, f
+	r.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := r.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(-r.cmd.Process.Pid, syscall.SIGKILL) })
+	return r
+}
+
+func (r *turn) said(what string) bool {
+	b, _ := os.ReadFile(r.out)
+	return bytes.Contains(b, []byte(what))
+}
+
+func (r *turn) wait(t *testing.T, what string) {
+	t.Helper()
+	for end := time.Now().Add(time.Minute); !r.said(what); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			b, _ := os.ReadFile(r.out)
+			t.Fatalf("never said %q, only:\n%s", what, b)
+		}
+	}
+}
+
+func (r *turn) code() int {
+	r.cmd.Wait()
+	return r.cmd.ProcessState.ExitCode()
+}
+
+func needsLock(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"lockf", "flock"} {
+		if _, err := exec.LookPath(name); err == nil {
+			return
+		}
+	}
+	t.Skip("neither lockf nor flock is here, so runs don't take turns")
+}
+
+func TestScriptThirdSmallRunWaits(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	one := s.start(t)
+	one.wait(t, "go test")
+	two := s.start(t)
+	two.wait(t, "go test")
+	three := s.start(t)
+	three.wait(t, "Waiting for a turn")
+	three.wait(t, "running since") // what's ahead of it
+	if three.said("go test") {
+		t.Error("the third run didn't wait")
+	}
+
+	// The first dies without tidying up. Its go ends when the group does.
+	syscall.Kill(-one.cmd.Process.Pid, syscall.SIGKILL)
+	one.cmd.Wait()
+	three.wait(t, "go test")
+
+	s.remove("hold")
+	if a, b := two.code(), three.code(); a != 7 || b != 7 {
+		t.Errorf("exit codes %d and %d, want go's 7", a, b)
+	}
+}
+
+// Several that start together never settle for a lock that is held while the
+// other is free.
+func TestScriptSmallRunsStartingTogether(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	var runs []*turn
+	for range 4 {
+		runs = append(runs, s.start(t))
+	}
+	going := func() (n int) {
+		for _, r := range runs {
+			if r.said("go test") {
+				n++
+			}
+		}
+		return n
+	}
+	for end := time.Now().Add(time.Minute); going() < 2; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d of 4 are going, want 2", going())
+		}
+	}
+	for _, r := range runs {
+		if !r.said("go test") {
+			r.wait(t, "Waiting for a turn")
+		}
+	}
+	if n := going(); n != 2 {
+		t.Errorf("%d of 4 are going, want 2", n)
+	}
+	s.remove("hold")
+	for _, r := range runs {
+		if code := r.code(); code != 7 {
+			t.Errorf("exit code %d, want go's 7", code)
+		}
+	}
+	if left, _ := os.ReadDir(filepath.Join(s.dir, "queue")); len(left) != 0 {
+		t.Errorf("%d entries left in the queue", len(left))
+	}
+}
+
+func TestScriptGoesAnywayAfterItsWait(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	for range 2 {
+		s.start(t).wait(t, "go test")
+	}
+	late := s.start(t, "INOUT_TEST_SMALL_WAIT=2")
+	late.wait(t, "starting anyway")
+	late.wait(t, "go test")
+	s.remove("hold")
+	if code := late.code(); code != 7 {
+		t.Errorf("exit code %d, want go's 7", code)
+	}
+}
+
+func TestScriptSaysWhenMemoryRunsShort(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	for range 2 {
+		s.start(t).wait(t, "go test")
+	}
+	late := s.start(t)
+	late.wait(t, "Waiting for a turn, for up to")
+	s.memory(t, "warning")
+	late.wait(t, "one at a time as memory is short")
+}
+
+func TestScriptGoesWithoutALockItCantOpen(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	if code := s.start(t, "INOUT_TEST_SMALL_LOCK="+s.dir+"/none/small").code(); code != 7 {
+		t.Errorf("exit code %d, want go's 7", code)
+	}
+}
+
+func TestScriptOneAtATimeWhenMemoryIsShort(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.memory(t, "warning")
+	s.touch(t, "hold")
+	one := s.start(t)
+	one.wait(t, "go test")
+	two := s.start(t)
+	two.wait(t, "one at a time as memory is short")
+	s.memory(t, "ok") // there's room for two again
+	two.wait(t, "go test")
+	s.memory(t, "warning")
+	// The first ends, leaving the one that has the second lock.
+	syscall.Kill(-one.cmd.Process.Pid, syscall.SIGKILL)
+	one.cmd.Wait()
+	three := s.start(t)
+	three.wait(t, "one at a time as memory is short")
+	if three.said("go test") {
+		t.Error("the third started beside the second")
+	}
+	s.remove("hold")
+	if a, b := two.code(), three.code(); a != 7 || b != 7 {
+		t.Errorf("exit codes %d and %d, want go's 7", a, b)
+	}
+}
+
+func TestScriptWaitsForMemory(t *testing.T) {
+	s := newScript(t)
+	s.memory(t, "critical")
+	r := s.start(t)
+	r.wait(t, "nearly out of memory")
+	if r.said("go test") {
+		t.Error("it didn't wait")
+	}
+	s.memory(t, "warning")
+	r.wait(t, "go test")
+	if code := r.code(); code != 7 {
+		t.Errorf("exit code %d, want go's 7", code)
+	}
+
+	s.memory(t, "critical")
+	r = s.start(t, "INOUT_TEST_MEMORY_WAIT=5")
+	r.wait(t, "go test") // it doesn't wait for ever
+	b, _ := os.ReadFile(r.out)
+	if !strings.Contains(string(b), "nearly out of memory") {
+		t.Error("it didn't say it was waiting")
+	}
+}

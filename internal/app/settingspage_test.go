@@ -13,6 +13,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // settingsPageHarness is a window on a settings file holding text, with
@@ -90,10 +91,9 @@ func fileValue(t *testing.T, path, key string) string {
 
 func TestSettingsPageRows(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	want := []string{
-		"Vim keys", "Prefix", "Reopen tabs on start", "Top bar", "Key hints", "Tab icons",
-		"Line numbers", "Key popup corner", "Key popup delay (ms)", "Motion", "Theme", "Frames", "Layout", "Desktop notifications",
-		"Shell", "Scrollback lines", "View program", "Edit program", "Harness fresh after", "Sleep after (hours)", "Keys", "Context windows", "Plugins' settings",
+	var want []string
+	for _, set := range settings.List() {
+		want = append(want, set.Label)
 	}
 	var got []string
 	for _, r := range h.m.settingsRows() {
@@ -129,18 +129,18 @@ func TestSettingsPageRows(t *testing.T) {
 	}
 	h.press("G")
 	inOrder(strings.Join(pageLines(t, h), "\n"), want[len(want)-shown:])
-	if r := pageRow(t, h, "Keys"); !strings.Contains(r, "none") {
-		t.Errorf("keys row %q", r)
+	if r := pageRow(t, h, "Plugins' settings"); !strings.Contains(r, "none") {
+		t.Errorf("plugins row %q", r)
 	}
 	h.press("g", "g")
 	if r := pageRow(t, h, "Vim keys"); !strings.Contains(r, "‹ on ›  off") {
 		t.Errorf("vim row %q", r)
 	}
-	if r := pageRow(t, h, "Key popup delay (ms)"); strings.Contains(r, "‹") || !strings.Contains(r, "300") {
+	if r := pageRow(t, h, "Key popup delay"); strings.Contains(r, "‹") || !strings.Contains(r, "300") {
 		t.Errorf("an unselected number row %q", r)
 	}
-	goToRow(t, h, "Key popup delay (ms)")
-	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "‹ 300 ›") {
+	goToRow(t, h, "Key popup delay")
+	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 300 ms ›") {
 		t.Errorf("selected key popup delay %q", r)
 	}
 	// The selected row's sentence, under a rule.
@@ -154,7 +154,7 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	h, _ := settingsHarness(t, `{}`)
 	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	h.press("ctrl+b", ",")
-	goToRow(t, h, "Key popup delay (ms)")
+	goToRow(t, h, "Key popup delay")
 	box, _, _ := h.m.settingsBox()
 	tabW, _ := h.m.tabArea()
 	lines := strings.Split(ansi.Strip(box), "\n")
@@ -164,11 +164,11 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "╭ Settings ─") {
 		t.Errorf("title %q", lines[0])
 	}
-	if want := "│ Vim keys                ‹ on ›  off"; !strings.HasPrefix(lines[1], want) {
+	if want := "│ Theme                   ‹ Dark ›"; !strings.HasPrefix(lines[1], want) {
 		t.Errorf("first row %q, want it to start %q", lines[1], want)
 	}
-	if want := "│ Key popup delay (ms)    ‹ 300 ›"; !strings.HasPrefix(lines[9], want) {
-		t.Errorf("selected row %q, want it to start %q", lines[9], want)
+	if want := "│ Key popup delay         ‹ 300 ms ›"; !strings.HasPrefix(lines[12], want) {
+		t.Errorf("selected row %q, want it to start %q", lines[12], want)
 	}
 	if testing.Verbose() {
 		t.Log("\n" + h.plain())
@@ -203,7 +203,7 @@ func TestSettingsPageSaysThereAreMore(t *testing.T) {
 
 func TestSettingsChangeWritesFile(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"topBar": false, "tabBarWidth": 40}`)
-	goToRow(t, h, "Key popup delay (ms)")
+	goToRow(t, h, "Key popup delay")
 	h.press("l")
 	if got := fileValue(t, path, "keyPopup.delayMs"); got != "400" {
 		t.Fatalf("file has keyPopup.delayMs %q", got)
@@ -212,7 +212,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 		t.Errorf("the window has %d", got)
 	}
 	h.srv.last(t, protocol.TypeSettingsChanged)
-	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "‹ 400 ›") {
+	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 400 ms ›") {
 		t.Errorf("row %q", r)
 	}
 	if fileValue(t, path, "topBar") != "false" || fileValue(t, path, "tabBarWidth") != "40" {
@@ -220,7 +220,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 	}
 
 	h2, path2 := settingsPageHarness(t, `{"keyPopup": {"delayMs": 0}}`)
-	goToRow(t, h2, "Key popup delay (ms)")
+	goToRow(t, h2, "Key popup delay")
 	before, _ := os.ReadFile(path2)
 	h2.press("h")
 	if after, _ := os.ReadFile(path2); string(after) != string(before) {
@@ -279,7 +279,7 @@ func TestSettingsEnterCyclesChoice(t *testing.T) {
 
 func TestSettingsTypedNumberOutOfRange(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Key popup delay (ms)")
+	goToRow(t, h, "Key popup delay")
 	h.press("enter")
 	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "300" {
 		t.Fatalf("the box isn't open on 300: %+v", p.input)
@@ -291,13 +291,13 @@ func TestSettingsTypedNumberOutOfRange(t *testing.T) {
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
 		t.Errorf("2001 wrote %s", after)
 	}
-	if !strings.Contains(h.plain(), "Key popup delay (ms) must be 0 to 2000") {
+	if !strings.Contains(h.plain(), "Key popup delay must be 0 to 2000") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	h.press("ctrl+u")
 	typeText(h, "wide")
 	h.press("enter")
-	if !strings.Contains(h.plain(), "Key popup delay (ms) must be a number") {
+	if !strings.Contains(h.plain(), "Key popup delay must be a number") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	h.press("ctrl+u")
@@ -380,8 +380,8 @@ func TestSettingsTextRow(t *testing.T) {
 
 func TestSettingsShownRowDoesNothing(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"keys": {"copy-mode": "ctrl+s", "zoom": "ctrl+z"}}`)
-	goToRow(t, h, "Keys")
-	if r := pageRow(t, h, "Keys"); !strings.Contains(r, "2 set") {
+	goToRow(t, h, "Your own keys")
+	if r := pageRow(t, h, "Your own keys"); !strings.Contains(r, "2 set") {
 		t.Fatalf("row %q", r)
 	}
 	before, _ := os.ReadFile(path)
@@ -397,7 +397,7 @@ func TestSettingsShownRowDoesNothing(t *testing.T) {
 func TestSettingsBrokenFile(t *testing.T) {
 	h, path := settingsHarness(t, `{"scrollback": 2000`)
 	h.press("ctrl+b", ",")
-	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "300") {
+	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "300") {
 		t.Errorf("not the default: %q", r)
 	}
 	text := strings.Join(pageLines(t, h), "\n")
@@ -405,7 +405,7 @@ func TestSettingsBrokenFile(t *testing.T) {
 		t.Errorf("description in\n%s", text)
 	}
 	before, _ := os.ReadFile(path)
-	goToRow(t, h, "Key popup delay (ms)")
+	goToRow(t, h, "Key popup delay")
 	h.press("l")
 	goToRow(t, h, "Vim keys")
 	h.press("enter")
@@ -473,7 +473,7 @@ func TestSettingsVimOff(t *testing.T) {
 	if h.m.settingsPage.sel != 1 {
 		t.Fatalf("down left row %d", h.m.settingsPage.sel)
 	}
-	for range 7 {
+	for h.m.settingsRows()[h.m.settingsPage.sel].key != "keyPopup.delayMs" {
 		h.press("down")
 	}
 	h.press("l")
@@ -532,10 +532,10 @@ func TestSettingsHalfPage(t *testing.T) {
 // Another window saved: the open page steps from the file's new value.
 func TestSettingsChangedElsewhereRereads(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Key popup delay (ms)")
+	goToRow(t, h, "Key popup delay")
 	writeSettings(t, path, `{"keyPopup": {"delayMs": 500}}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
-	if r := pageRow(t, h, "Key popup delay (ms)"); !strings.Contains(r, "‹ 500 ›") {
+	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 500 ms ›") {
 		t.Errorf("row %q", r)
 	}
 	h.press("l")
@@ -595,8 +595,8 @@ func TestSettingsPageShowsPluginRows(t *testing.T) {
 	for _, r := range h.m.settingsRows() {
 		got = append(got, r.label)
 	}
-	want := []string{"Edit program", "Harness fresh after", "Sleep after (hours)", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Keys"}
-	at := slices.Index(got, "Edit program")
+	want := []string{"Standing projects", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Plugins' settings"}
+	at := slices.Index(got, "Standing projects")
 	if at < 0 || !slices.Equal(got[at:at+len(want)], want) {
 		t.Fatalf("rows %q", got)
 	}
