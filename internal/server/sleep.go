@@ -44,7 +44,8 @@ var waitingArgs = []string{"tail", "-f", "/dev/null"}
 // awakeArgv is the program a session waking up runs. A var so tests can run
 // one that isn't Claude.
 var awakeArgv = func(r store.TabRecord) []string {
-	return append([]string{"claude", "--resume", r.ClaudeSession}, r.ClaudeArgs...)
+	argv, _ := resumeCommand(r, roles.Role{}) // a Claude's doesn't fail
+	return argv
 }
 
 var errAsleep = errors.New("that session is asleep and is being woken: try again in half a minute")
@@ -179,7 +180,7 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 	switch {
 	case r.Kind != "claude" || c == nil || r.Asleep || r.Waking || r.Closing:
 		return false
-	case !r.InBar() || r.Role == roles.Harness || r.Key == "main":
+	case !r.InBar() || r.Role == roles.Harness || r.Key == "main" || !resumable(r):
 		return false
 	case r.SwitchedPID == c.PID || !firstConversation(r):
 		return false

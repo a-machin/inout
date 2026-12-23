@@ -3,6 +3,8 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -143,4 +145,25 @@ func join(a, b string) string {
 		return a + b
 	}
 	return strings.TrimRight(a, "\n") + "\n\n" + b
+}
+
+// StartsLike is whether d is started and resumed just as o is, whatever else
+// their files say.
+func (d Definition) StartsLike(o Definition) bool {
+	return d.err == nil && o.err == nil && slices.Equal(d.command, o.command) &&
+		maps.EqualFunc(d.args, o.args, slices.Equal[[]string])
+}
+
+// Resumes is whether argv, a command of d's, carries on session.
+func (d Definition) Resumes(argv []string, session string) bool {
+	if session == "" || !d.Can(Resume) {
+		return false
+	}
+	args := expand(d.args["resume"], map[string]any{"session": session})
+	for i := range argv {
+		if len(argv)-i >= len(args) && slices.Equal(argv[i:i+len(args)], args) {
+			return true
+		}
+	}
+	return false
 }

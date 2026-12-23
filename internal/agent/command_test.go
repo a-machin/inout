@@ -371,3 +371,37 @@ func TestTOMLReadsBackTheSame(t *testing.T) {
 		}
 	}
 }
+
+func TestStartsLikeAndResumes(t *testing.T) {
+	parse := func(file string) Definition {
+		d, _, err := Parse("a", []byte(file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	a := parse(`{"name": "A", "command": ["a"], "resume": ["resume", "{session}"], "model": ["-m", "{model}"]}`)
+	if !a.StartsLike(parse(`{"name": "B", "command": ["a"], "resume": ["resume", "{session}"], "model": ["-m", "{model}"], "models": [{"id": "x"}], "state": ["report"]}`)) {
+		t.Error("one that only shows differently isn't alike")
+	}
+	for _, file := range []string{
+		`{"command": ["a", "-x"], "resume": ["resume", "{session}"], "model": ["-m", "{model}"]}`,
+		`{"command": ["a"], "resume": ["-r", "{session}"], "model": ["-m", "{model}"]}`,
+		`{"command": ["a"], "resume": ["resume", "{session}"]}`,
+	} {
+		if a.StartsLike(parse(file)) || parse(file).StartsLike(a) {
+			t.Errorf("%s is alike", file)
+		}
+	}
+	for _, tc := range []struct {
+		argv []string
+		want bool
+	}{{[]string{"a", "resume", "s1", "-m", "x"}, true}, {[]string{"a", "resume", "s2"}, false}, {[]string{"a", "s1", "resume"}, false}, {[]string{"a", "resume"}, false}} {
+		if got := a.Resumes(tc.argv, "s1"); got != tc.want {
+			t.Errorf("%q resumes: %v", tc.argv, got)
+		}
+	}
+	if a.Resumes([]string{"a", "resume", ""}, "") || parse(`{"command": ["a"]}`).Resumes([]string{"a"}, "s1") {
+		t.Error("nothing to resume, yet it does")
+	}
+}

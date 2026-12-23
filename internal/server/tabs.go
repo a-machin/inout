@@ -125,6 +125,7 @@ type entry struct {
 	listed         time.Time                // when this server listed it
 	leftHalf       bool                     // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time                // when a restored Claude tab was started with --resume
+	agentResumedAt time.Time                // when another agent was started on the conversation it had, zero when it wasn't
 	atStart        bool                     // a start started its program again
 	typedIn        bool                     // something has been typed in it since its program started or the server did
 	hungUp         bool                     // the server asked its program to stop
@@ -493,13 +494,14 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	switch {
 	case o.Kind == "claude" && o.Resume != "":
 		// It carries on with what it had: no default model is given to it.
-		rec.ClaudeSession, rec.Agent = o.Resume, nil
+		rec.ClaudeSession, rec.Agent = o.Resume, ts.sessionsOwnClaude(o.Resume)
 		rec.Role = ts.sessionRole(o.Resume)
 		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
 		if !slices.Contains(o.ClaudeArgs, "--model") {
 			rec.ClaudeArgs = append(ts.sessionModel(o.Resume), o.ClaudeArgs...)
 		}
-		rec.Argv = append(resumeArgv(rec.Role, o.Resume), rec.ClaudeArgs...)
+		role, _ := loadRole(rec.Role)
+		rec.Argv, _ = resumeCommand(rec, role) // a Claude's doesn't fail
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
 		}
@@ -554,6 +556,18 @@ func (ts *Tabs) sessionModel(session string) []string {
 		}
 		if i := slices.Index(r.ClaudeArgs, "--model"); i >= 0 && i+1 < len(r.ClaudeArgs) {
 			return slices.Clone(r.ClaudeArgs[i : i+2])
+		}
+	}
+	return nil
+}
+
+// sessionsOwnClaude is the person's own Claude that an open tab InOut knows
+// runs or ran session with, nil for InOut's. Its model is left to the arguments
+// (see sessionModel).
+func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
+	for _, t := range ts.List() {
+		if r := t.Record; (r.ClaudeSession == session || r.Resume == session) && ownClaude(r) && resumable(r) {
+			return &agent.Choice{Agent: r.Agent.Agent, AgentFrom: r.Agent.AgentFrom}
 		}
 	}
 	return nil
@@ -721,7 +735,13 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	if first != nil {
 		starting.Argv = first
 	}
-	tm, err := ts.launch(starting, "")
+	var tm *term.Term
+	var err error
+	if first != nil {
+		tm, err = ts.launch(starting, "")
+	} else {
+		tm, rec, err = ts.launchAgain(rec, "")
+	}
 	if f := addLaunched.Load(); err == nil && f != nil {
 		(*f)(rec.ID)
 	}
@@ -880,11 +900,23 @@ func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) 
 		newRun(&rec)
 	}
 	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, listed: time.Now(), leftHalf: rec.Replacing != "", stop: make(chan struct{}), done: make(chan struct{})}
-	if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
-		e.resumedAt = time.Now()
+	if launched {
+		e.resumedLocked(rec)
 	}
 	ts.tabs[rec.ID] = e
 	return e
+}
+
+// resumedLocked notes when rec's program, just started, was if it carries on a
+// conversation. ts.mu must be held.
+func (e *entry) resumedLocked(rec store.TabRecord) {
+	if resumesClaude(rec) {
+		e.resumedAt = time.Now()
+	}
+	e.agentResumedAt = time.Time{}
+	if c := agentConversation(rec); c != "" && agentIn(rec).Resumes(rec.Argv, c) {
+		e.agentResumedAt = time.Now()
+	}
 }
 
 // started watches a newly listed tab and announces it.
@@ -1507,6 +1539,10 @@ func (ts *Tabs) watch(e *entry) {
 				tm = next // a reload ended the program to start it again
 				continue
 			}
+			if next, ok := ts.shellInstead(id, code); ok {
+				tm = next // it couldn't carry on its conversation
+				continue
+			}
 			ts.exited(id, exitedWith(code))
 			return
 		case <-tm.Detached():
@@ -1997,6 +2033,9 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
+			if r.Kind != agentKind {
+				r.AgentSession = "" // else it may have given another since it started
+			}
 			newRun(r)
 			r.Said, e.report = nil, nil
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
@@ -2011,8 +2050,8 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		if launched {
 			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
 		}
-		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
-			e.resumedAt = time.Now()
+		if launched {
+			e.resumedLocked(rec)
 		}
 	}
 	ts.mu.Unlock()
