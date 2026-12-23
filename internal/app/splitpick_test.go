@@ -493,3 +493,58 @@ func TestSideQuestionKeepsEverySide(t *testing.T) {
 		t.Errorf("with the tab closed: %q", bar)
 	}
 }
+
+func TestPrefixSFromStartToEnd(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.press("ctrl+b", "s")
+	typeText(h, "expired")
+	h.press("enter", "l")
+	if got := h.m.panes(); len(got) != 2 || h.m.focused != "ab1c" {
+		t.Fatalf("on %s: %v, notice %q", h.m.focused, got, h.m.notice)
+	}
+	h.press("ctrl+b", "s")
+	typeText(h, "expired")
+	h.press("enter")
+	h.wantAlone("taken out", "ab1c")
+	h.srv.none(t, protocol.TypeKey)
+}
+
+func TestPrefixSFromAColumn(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.Focus(BlockList)
+	h.press("ctrl+b", "s")
+	typeText(h, "expired")
+	h.press("enter", "l")
+	if len(h.m.splits) != 1 || h.m.shell.focus != BlockList || h.m.focused != "ab1c" {
+		t.Fatalf("splits %v, focus %v", h.m.splits, h.m.shell.focus)
+	}
+	// Taking out the open one leaves the keys in the column too.
+	h.m.TakeOutPane("ab1c")
+	if h.m.shell.focus != BlockList || h.m.focused != "ab1b" {
+		t.Fatalf("focus %v on %s", h.m.shell.focus, h.m.focused)
+	}
+}
+
+func TestPrefixSInAFloat(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.press("ctrl+\\")
+	if h.m.openScope() == nil {
+		t.Fatal("no project float")
+	}
+	h.press("ctrl+b", "s")
+	if h.m.paletteUp() || h.m.mode != modeTab || h.m.notice != "That key is for a session, not a tab of a float" {
+		t.Fatalf("notice %q", h.m.notice)
+	}
+}
+
+func TestPrefixSInANarrowWindow(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.press("ctrl+b", "s")
+	typeText(h, "expired")
+	h.press("enter")
+	if len(h.m.splits) != 0 || h.m.focused != "ab1c" {
+		t.Fatalf("splits %v on %s, notice %q", h.m.splits, h.m.focused, h.m.notice)
+	}
+}

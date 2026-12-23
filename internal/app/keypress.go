@@ -423,6 +423,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.FocusList:
 		m.dropFloats()
 		m.focusList()
+	case keys.SplitPane:
+		return m.openSplitPicker()
 	case keys.SideView:
 		if m.inSide() {
 			m.Focus(BlockTerminal)
