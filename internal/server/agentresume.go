@@ -163,9 +163,10 @@ func (ts *Tabs) sayNotResumed(rec store.TabRecord) {
 	name := agentIn(rec).Name()
 	where := claude.OneLine(rec.Name)
 	if !rec.Renamed || where == name {
-		where = "its tab"
+		where = "Its tab"
 	}
-	ts.tellRestore(fmt.Sprintf("%s couldn't carry on in %s, so it's a shell now", name, where))
+	// Short, so a toast has room for all of it.
+	ts.tellRestore(fmt.Sprintf("%s is a shell: %s couldn't carry on", where, name))
 }
 
 // shellInstead starts a shell in tab id when the agent resumed in it, one other

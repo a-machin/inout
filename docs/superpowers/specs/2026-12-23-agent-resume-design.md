@@ -38,7 +38,7 @@ The resume counts as failed when the program ends without InOut or the person ha
 - nothing had been typed in the tab since it started, or
 - it ended within 5 seconds with an error.
 
-The tab then stays where it is and becomes a shell in the same folder. The shell says what ran, and the window says "Codex couldn't carry on in <tab>, so it's a shell now". From then on it's an ordinary shell: nothing tries the resume again, at a restart or a reload. That's what stops a loop.
+The tab then stays where it is and becomes a shell in the same folder. The shell says what ran, and the window says "<tab> is a shell: Codex couldn't carry on". From then on it's an ordinary shell: nothing tries the resume again, at a restart or a reload. That's what stops a loop.
 
 Quitting Codex straight after a restart ends it without an error and after something was typed, so the tab closes as it does now.
 
