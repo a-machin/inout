@@ -16,8 +16,10 @@ import (
 	"github.com/AaronMachin/inout/internal/improve"
 	"github.com/AaronMachin/inout/internal/improve/digest"
 	"github.com/AaronMachin/inout/internal/improve/repo"
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // ProjectName is the project every run's session is in.
@@ -112,7 +114,7 @@ func (r *Runner) Tick(ctx context.Context) {
 		waits = "Weekly improvements: run " + l.Current.ID + " is still going, so no new run. Look at " + sessionKey(l.Current.ID) +
 			" in the " + ProjectName + " project: it may be waiting for you. Closing its tab gives up on it, ten minutes later"
 	case improve.Ready:
-		waits = "Weekly improvements: last week's changes are still waiting, so no new run. " + set.Prefix + " I"
+		waits = "Weekly improvements: last week's changes are still waiting, so no new run. " + openKey(set)
 	}
 	if waits != "" {
 		if slot := Slot(now, set.Improvements); !l.Told.Equal(slot) {
@@ -152,7 +154,7 @@ func (r *Runner) Start(ctx context.Context, force bool) (string, error) {
 	case state == improve.Ready:
 		return "", fmt.Errorf("run %s is still waiting for you to review it (--force starts another anyway)", l.Current.ID)
 	case !l.owed(now, set.Improvements):
-		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", l.next(now, set.Improvements).Format("Monday 2 January at 15:04"))
+		return "", fmt.Errorf("the next run isn't due until %s (--force starts one now)", dueAt(l.next(now, set.Improvements), "Monday 2 January"))
 	}
 	return r.start(ctx, &l, now, set, setErr)
 }
@@ -294,19 +296,19 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 			text = "Weekly improvements: it finished with nothing for you to answer, but InOut couldn't read what it changed"
 		case err != nil:
 			log.Printf("improve: %v", err)
-			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + set.Prefix + " I"
+			text = "Weekly improvements: ready to review, but InOut couldn't count the changes. " + openKey(set)
 		case c.changes == 0:
 			text = "Weekly improvements: nothing to change this week"
 		case run.State == improve.Ready:
-			text = fmt.Sprintf("Weekly improvements: %s to review. %s I, or Improvements in the global float (ctrl+|)",
-				plural(left(d, run.Verdicts), "change"), set.Prefix)
+			text = fmt.Sprintf("Weekly improvements: %s to review. %s, or Improvements in the global float (%s)",
+				plural(left(d, run.Verdicts), "change"), openKey(set), cmp.Or(keys.Resolve(set).KeyFor(keys.GlobalFloat), "in the palette"))
 		}
 		if err == nil && c.changes > 0 && c.accepted+c.rejected == 0 && run.State == improve.Applied {
-			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + set.Prefix + " I shows them"
+			text = "Weekly improvements: every change it made is to a file InOut doesn't keep, so they can't be applied. " + openKey(set) + " shows them"
 		}
 		if !set.Improvements.Enabled || setErr != nil {
 			day, _, _ := set.Improvements.When()
-			off := day.String() + " runs are off (" + set.Prefix + " I, then M, turns them on)"
+			off := day.String() + " runs are off (" + openKey(set) + ", then M, turns them on)"
 			if setErr != nil {
 				off = "No weekly run starts, as settings.json can't be read"
 			}
@@ -319,7 +321,7 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 				if setErr == nil {
 					off = day.String() + " runs are off: M there turns them on"
 				}
-				text = fmt.Sprintf("Weekly improvements: %s to review, with %s I. %s", plural(left(d, run.Verdicts), "change"), set.Prefix, off)
+				text = fmt.Sprintf("Weekly improvements: %s to review, with %s. %s", plural(left(d, run.Verdicts), "change"), openKey(set), off)
 			case err == nil && c.changes == 0:
 				text = off + ". " + text
 			default:
@@ -350,6 +352,15 @@ func (r *Runner) follow(ctx context.Context, l *Last, now time.Time, set setting
 	return nil
 }
 
+// openKey is the key that opens the Improvements page, as the settings have
+// it, or where to find it when it has none.
+func openKey(set settings.Settings) string {
+	return cmp.Or(keys.CommandKey(set, "improvements.show", "I"), "Improvements in the palette")
+}
+
+// dueAt is when a run is due, its day written as layout has it.
+func dueAt(t time.Time, layout string) string { return t.Format(layout) + " at " + timetext.Time(t) }
+
 // again is what a notification of a run that failed says comes next.
 func (r *Runner) again(l Last, now time.Time, set settings.Settings) string {
 	if !set.Improvements.Enabled || !l.owed(now, set.Improvements) {
@@ -360,7 +371,7 @@ func (r *Runner) again(l Last, now time.Time, set settings.Settings) string {
 	case !day.After(now):
 		return ". It's trying again now"
 	case due.Before(day):
-		return ". It tries again on " + due.Format("Monday at 15:04")
+		return ". It tries again on " + dueAt(due, "Monday")
 	}
 	return ". It tries again tomorrow"
 }

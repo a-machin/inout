@@ -28,6 +28,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // defaultCols and defaultRows size a tab until a client shows it.
@@ -2119,4 +2120,7 @@ func (ts *Tabs) cfg() settings.Settings { return *ts.set.Load() }
 
 // setSettings swaps the settings the tabs use. Tabs already open keep what
 // they started with.
-func (ts *Tabs) setSettings(s settings.Settings) { ts.set.Store(&s) }
+func (ts *Tabs) setSettings(s settings.Settings) {
+	ts.set.Store(&s)
+	timetext.Use(s.Clock) // for the notices with a time in them
+}

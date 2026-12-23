@@ -296,7 +296,7 @@ func TestWheelAltScreenSendsArrows(t *testing.T) {
 	if !tm.Modes().AltScreen {
 		t.Fatal("Modes().AltScreen = false on the alternate screen")
 	}
-	tm.Wheel(true, 1, 1, 0)
+	tm.Wheel(true, 1, 1, 0, 3)
 	waitFor(t, tm, busy, "three Up arrows", screenHas(tm, "^[[A^[[A^[[A"))
 }
 
@@ -307,7 +307,7 @@ func TestWheelMouseTrackingSendsWheel(t *testing.T) {
 	if m := tm.Modes().Mouse; len(m) != 2 || m[0] != 1000 || m[1] != 1006 {
 		t.Fatalf("Modes().Mouse = %v, want [1000 1006]", m)
 	}
-	tm.Wheel(false, 4, 2, 0)
+	tm.Wheel(false, 4, 2, 0, 3)
 	waitFor(t, tm, busy, "an SGR wheel-down report", screenHas(tm, "^[[<65;5;3M"))
 }
 

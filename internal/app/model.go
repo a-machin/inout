@@ -393,6 +393,9 @@ func New(srv Server, o Options) *Model {
 	for _, id := range saved.Col1Folded {
 		m.col1Folded[id] = true
 	}
+	for _, k := range saved.Col2Folded {
+		m.shell.list.folded[k] = true
+	}
 	if saved.NotesSeen > 0 {
 		m.reads.Seen = saved.NotesSeen
 	}

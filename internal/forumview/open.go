@@ -9,6 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/reader"
+	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -100,9 +102,9 @@ func (m *Model) post() (reader.Page, []link) {
 func (m *Model) moment(at int64) string {
 	t := time.Unix(at, 0).In(m.now().Location())
 	if sameDay(t, m.now()) {
-		return t.Format("15:04")
+		return timetext.Time(t)
 	}
-	return t.Format("Mon 2 Jan 15:04")
+	return t.Format("Mon ") + timetext.DayTime(t)
 }
 
 // replies is the posts that answer the open one, the newest repliesMost of
@@ -238,9 +240,9 @@ func (m *Model) wheel(b tea.MouseButton) {
 	}
 	switch b {
 	case tea.MouseWheelUp:
-		m.scrollBy(-reader.WheelRows)
+		m.scrollBy(-wheelstep.Lines())
 	case tea.MouseWheelDown:
-		m.scrollBy(reader.WheelRows)
+		m.scrollBy(wheelstep.Lines())
 	}
 	m.hover = spot{}
 }

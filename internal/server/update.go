@@ -85,7 +85,7 @@ func binaryProtocol(bin string) (int, error) {
 }
 
 // runUpdater checks for a release a while after the server starts and then
-// every so often, until the server stops or swaps itself for a new build.
+// every so often, unless autoUpdate is off, until the server stops or swaps itself for a new build.
 // updaterDone is closed when it returns, so Run can wait for an update
 // that was stopped part-way to have killed its build.
 func (s *Server) runUpdater() {
@@ -94,7 +94,7 @@ func (s *Server) runUpdater() {
 		return
 	}
 	for {
-		if s.checkForUpdate() {
+		if s.tabs.cfg().AutoUpdate && s.checkForUpdate() {
 			return
 		}
 		if !s.sleep(s.upd.every) {

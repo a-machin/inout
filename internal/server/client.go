@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 	"github.com/AaronMachin/inout/internal/work"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -307,7 +310,9 @@ func (c *client) handle(m protocol.Message) bool {
 			tm.Paste(m.Text)
 		})
 	case protocol.TypeWheel:
-		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
+		c.input(m, "a wheel notch", func(tm *term.Term) {
+			tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod), cmp.Or(c.srv.tabs.cfg().WheelLines, wheelstep.Usual))
+		})
 	case protocol.TypeMouse:
 		if m.Mouse == nil {
 			c.fail(m.ID, "a mouse message needs its event")
@@ -366,7 +371,7 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.FloatOf != "" {
 			// An older window's ask for a shell of that tab's, which no tab
 			// has now. Never a new tab, which is what it would be below.
-			c.fail(m.ID, "InOut was updated. Close this window (ctrl+b d) and run inout again.")
+			c.fail(m.ID, "InOut was updated. Close this window ("+cmp.Or(keys.Resolve(c.srv.tabs.cfg()).KeyFor(keys.Detach), "Detach in the palette")+") and run inout again.")
 			return true
 		}
 		// From the tab the window named (the one under the harness's

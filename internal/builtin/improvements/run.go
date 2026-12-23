@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // callWait is the longest one call waits for InOut.
@@ -31,10 +32,10 @@ func tabProgram(_ []string, _ io.Reader, _, stderr io.Writer) int {
 	}
 	m := New(filepath.Join(paths.StateDir(), "improvements", "runs"), command{bin}, window{tab}, ColoursFrom(os.Getenv), after)
 	m.Weekly = weeklySettings{}
-	m.Vim = func() bool {
-		s, _ := settings.Load(paths.Settings()) // the defaults when it can't be read
-		return s.Vim
-	}
+	now := settings.Live(paths.Settings())
+	m.Vim = func() bool { return now().Vim }
+	m.Clock = func() string { return now().Clock }
+	wheelstep.Use(func() int { return now().WheelLines })
 	if _, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1

@@ -15,7 +15,9 @@ import (
 
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // callWait is the longest the editor waits for the server to say where the
@@ -50,6 +52,8 @@ func Run(args []string, getenv func(string) string) error {
 	// The files are looked for once the editor is up, so it has the terminal,
 	// and all that's typed in it, from the start.
 	files := &foundFiles{find: func() (diskFiles, error) { return find(tab, getenv(DirEnv), socketPath) }}
+	now := settings.Live(paths.Settings())
+	wheelstep.Use(func() int { return now().WheelLines })
 	m := New(files, "project", "mine")
 	m.typeLine = func(text string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), callWait)

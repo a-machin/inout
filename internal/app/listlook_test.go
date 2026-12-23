@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // ago is n minutes before the tests' clock, in unix seconds.
@@ -151,7 +152,7 @@ func TestLookColumn2(t *testing.T) {
 		if l := h.m.shell.list; l.cursor != 20 {
 			t.Fatalf("the cursor is on row %d, want the 21st", l.cursor+1)
 		}
-		h.m.shell.list.Wheel(h.m, wheelLines)
+		h.m.shell.list.Wheel(h.m, wheelstep.Lines())
 		golden(t, h, "col2-S11-scrolled")
 	})
 	t.Run("W1", func(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -27,18 +28,12 @@ func Run(args []string, getenv func(string) string) error {
 		return errors.New("inout forum runs in a project's forum tab, which InOut opens")
 	}
 	m := New(socketServer{tab: tab}, ColoursFrom(getenv))
-	m.Vim = vimFrom(paths.Settings())
+	now := settings.Live(paths.Settings())
+	m.Vim = func() bool { return now().Vim }
+	m.Clock = func() string { return now().Clock }
+	wheelstep.Use(func() int { return now().WheelLines })
 	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
 	return err
-}
-
-// vimFrom reads the vim setting from the settings file at path each time it
-// is asked, so a change applies to a forum that's already open.
-func vimFrom(path string) func() bool {
-	return func() bool {
-		s, _ := settings.Load(path) // the defaults when it can't be read
-		return s.Vim
-	}
 }
 
 // socketServer reaches the forum through the server's socket

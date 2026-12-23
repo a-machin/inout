@@ -204,6 +204,7 @@ func TestAnOldFileStillWorks(t *testing.T) {
 		Layout: "compact", Frames: "all", Plugins: s.Plugins,
 		StandingProjects: []StandingProject{{Name: "General", Role: "standing", Cwd: "~", Prompt: "p", Home: &no}},
 		Improvements:     Improvements{Excerpts: true, Day: "friday", Time: "17:30"}, SleepAfterHours: 24,
+		ArchiveAfterHours: 24, Clock: "24h", Column1Width: 32, Column2Width: 37, WheelLines: 3, AutoUpdate: true,
 	}
 	if !reflect.DeepEqual(s, want) || string(s.Plugins["notes"]) != `{"record": false}` {
 		t.Errorf("got  %+v\nwant %+v", s, want)

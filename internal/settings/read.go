@@ -387,8 +387,10 @@ func readKeys(r *reader, s Setting, v placed) {
 			return errors.New("has to be text, such as \"ctrl+n\"")
 		}
 		// "bar x" is from the tab bar InOut used to have, and does nothing.
-		if key != "" && !strings.HasPrefix(key, "bar ") && !validKey(key) {
-			return fmt.Errorf("can't be %q, which isn't a key InOut knows", shown(key))
+		if !strings.HasPrefix(key, "bar ") {
+			if _, err := keyname.ParseOwn(key); err != nil {
+				return err
+			}
 		}
 		r.s.Keys[name] = key
 		return nil

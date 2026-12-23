@@ -206,7 +206,10 @@ func paletteKeys(km keys.Keymap) []string {
 	if slices.ContainsFunc(ks, func(k string) bool { return !strings.Contains(k, "super+") }) {
 		return ks
 	}
-	return append([]string{km.PrefixKeyFor(keys.Palette)}, ks...)
+	if k := km.PrefixKeyFor(keys.Palette); k != "" {
+		return append([]string{k}, ks...)
+	}
+	return ks
 }
 
 // shortPaletteKeys is paletteKeys as the palette's own row has them: "^⌥p/⌘k".

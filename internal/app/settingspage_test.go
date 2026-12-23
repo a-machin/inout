@@ -136,7 +136,7 @@ func TestSettingsPageRows(t *testing.T) {
 	if r := pageRow(t, h, "Vim keys"); !strings.Contains(r, "‹ on ›  off") {
 		t.Errorf("vim row %q", r)
 	}
-	if r := pageRow(t, h, "Key popup delay"); strings.Contains(r, "‹") || !strings.Contains(r, "300") {
+	if r := pageRow(t, h, "Column 2 at most"); strings.Contains(r, "‹") || !strings.Contains(r, "37") {
 		t.Errorf("an unselected number row %q", r)
 	}
 	goToRow(t, h, "Key popup delay")
@@ -154,7 +154,7 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	h, _ := settingsHarness(t, `{}`)
 	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	h.press("ctrl+b", ",")
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Column 1 at most")
 	box, _, _ := h.m.settingsBox()
 	tabW, _ := h.m.tabArea()
 	lines := strings.Split(ansi.Strip(box), "\n")
@@ -167,8 +167,8 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	if want := "│ Theme                   ‹ Dark ›"; !strings.HasPrefix(lines[1], want) {
 		t.Errorf("first row %q, want it to start %q", lines[1], want)
 	}
-	if want := "│ Key popup delay         ‹ 300 ms ›"; !strings.HasPrefix(lines[12], want) {
-		t.Errorf("selected row %q, want it to start %q", lines[12], want)
+	if want := "│ Column 1 at most        ‹ 32 characters ›"; !strings.HasPrefix(lines[10], want) {
+		t.Errorf("selected row %q, want it to start %q", lines[10], want)
 	}
 	if testing.Verbose() {
 		t.Log("\n" + h.plain())
@@ -195,7 +195,7 @@ func TestSettingsPageSaysThereAreMore(t *testing.T) {
 	if want := fmt.Sprintf("%d more above", past); foot() != want {
 		t.Errorf("at the end it says %q, want %q", foot(), want)
 	}
-	h.update(tea.WindowSizeMsg{Width: 200, Height: 70})
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 90})
 	if foot() != "" {
 		t.Errorf("with room for them all it says %q", foot())
 	}
@@ -397,7 +397,7 @@ func TestSettingsShownRowDoesNothing(t *testing.T) {
 func TestSettingsBrokenFile(t *testing.T) {
 	h, path := settingsHarness(t, `{"scrollback": 2000`)
 	h.press("ctrl+b", ",")
-	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "300") {
+	if r := pageRow(t, h, "Column 2 at most"); !strings.Contains(r, "37") {
 		t.Errorf("not the default: %q", r)
 	}
 	text := strings.Join(pageLines(t, h), "\n")

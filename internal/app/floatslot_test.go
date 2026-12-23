@@ -9,6 +9,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // testFloat stands in for a float: it records the keys, mouse events and
@@ -349,11 +350,11 @@ func TestFloatWheelScrollsTheFloat(t *testing.T) {
 	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelDown})
 	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelDown})
 	h.update(tea.MouseWheelMsg{X: r.X + 1, Y: r.Y + 1, Button: tea.MouseWheelUp})
-	if f.rows != wheelLines {
-		t.Fatalf("scrolled %d rows, want %d", f.rows, wheelLines)
+	if f.rows != wheelstep.Lines() {
+		t.Fatalf("scrolled %d rows, want %d", f.rows, wheelstep.Lines())
 	}
 	h.update(tea.MouseWheelMsg{X: 0, Y: 0, Button: tea.MouseWheelDown})
-	if f.rows != wheelLines {
+	if f.rows != wheelstep.Lines() {
 		t.Fatalf("the wheel outside the float scrolled it to %d", f.rows)
 	}
 	for _, msg := range h.srv.take() {

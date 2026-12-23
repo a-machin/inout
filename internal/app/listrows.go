@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // listRowKind is what a listRow is.
@@ -281,7 +282,7 @@ func doingNow(t protocol.TabInfo, now time.Time) (text string, said bool) {
 		}
 		return "working " + workingFor(now.Sub(time.Unix(t.Since, 0))), false
 	case t.State == "done" && t.Since != 0:
-		return "idle, last spoke " + time.Unix(t.Since, 0).In(now.Location()).Format("15:04"), false
+		return "idle, last spoke " + timetext.Time(time.Unix(t.Since, 0).In(now.Location())), false
 	}
 	return "idle", false
 }
@@ -775,7 +776,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			case g.id == "finished":
 				r.Dim = true
 				if t.Since != 0 {
-					r.Right = time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
+					r.Right = timetext.Time(time.Unix(t.Since, 0).In(now.Location()))
 				}
 			case g.id == "waiting" && waitingSince(t) != 0:
 				r.Right = workingFor(now.Sub(time.Unix(waitingSince(t), 0)))

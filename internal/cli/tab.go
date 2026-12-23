@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // commandWait is all the time inout tab new, goto and notes-path give the
@@ -199,6 +202,8 @@ func tabClosed(args []string, stdout, stderr io.Writer, env func(string) string)
 		return 0
 	}
 	home, _ := os.UserHomeDir()
+	set, _ := settings.Load(paths.Settings()) // the defaults when it can't be read
+	timetext.Use(set.Clock)
 	now := time.Now()
 	for i, c := range list {
 		name := c.Name
@@ -225,11 +230,11 @@ func closedWhen(t, now time.Time) string {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch {
 	case !t.Before(today):
-		return t.Format("15:04")
+		return timetext.Time(t)
 	case !t.Before(today.AddDate(0, 0, -1)):
-		return "yesterday " + t.Format("15:04")
+		return "yesterday " + timetext.Time(t)
 	}
-	return t.Format("02 Jan 15:04")
+	return timetext.DayTime(t)
 }
 
 // tabID is a tab's id: 16 hex digits. It may be all numbers, and no list of

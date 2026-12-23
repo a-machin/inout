@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // Float is something over the screen that takes every key while it's up:
@@ -547,9 +548,9 @@ func (m *Model) tabFloatWheel(msg tea.MouseWheelMsg) bool {
 		if within(m.slotRect(m.shell.float), msg.X, msg.Y) {
 			switch msg.Button {
 			case tea.MouseWheelDown:
-				fw.Wheel(m, wheelLines)
+				fw.Wheel(m, wheelstep.Lines())
 			case tea.MouseWheelUp:
-				fw.Wheel(m, -wheelLines)
+				fw.Wheel(m, -wheelstep.Lines())
 			}
 		}
 		return true

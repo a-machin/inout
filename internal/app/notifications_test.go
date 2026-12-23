@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // at is a time on the harness's day (3 December 2026), as a history entry's At.
@@ -414,8 +415,8 @@ func TestListWheelScrolls(t *testing.T) {
 	for range 3 {
 		h.update(tea.MouseWheelMsg{X: r.X + 5, Y: r.Y + 3, Button: tea.MouseWheelDown})
 	}
-	if h.m.notes.scroll != 3*wheelLines {
-		t.Fatalf("scrolled %d, want %d", h.m.notes.scroll, 3*wheelLines)
+	if h.m.notes.scroll != 3*wheelstep.Lines() {
+		t.Fatalf("scrolled %d, want %d", h.m.notes.scroll, 3*wheelstep.Lines())
 	}
 	if h.m.scroll.on {
 		t.Fatal("the wheel over the list scrolled the terminal under it")

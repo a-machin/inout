@@ -49,7 +49,7 @@ type listBlock struct {
 	forumAsked forumAsk
 }
 
-func newListBlock() *listBlock { return &listBlock{} }
+func newListBlock() *listBlock { return &listBlock{folded: map[string]bool{}} }
 
 // Title names what column 2 lists: Everything's lists while Everything is
 // picked, else the window's project, or the top level.
@@ -591,13 +591,33 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 	return cmd
 }
 
-// fold folds heading group, or unfolds it. The cursor stays on it.
+// fold folds heading group, or unfolds it, and remembers it for the next
+// run. The cursor stays on it.
 func (b *listBlock) fold(m *Model, group string) {
-	if b.folded == nil {
-		b.folded = map[string]bool{}
-	}
 	k := foldKey(m, group)
-	b.folded[k] = !b.folded[k]
+	if b.folded[k] {
+		delete(b.folded, k)
+	} else {
+		b.folded[k] = true
+	}
+	m.rememberState()
+}
+
+// foldedKeys is the folded headings, in order, as app.json keeps them. Those
+// of a project that has gone are left out, once the projects are known.
+func (b *listBlock) foldedKeys(m *Model) []string {
+	var out []string
+	for k := range b.folded {
+		of, _, _ := strings.Cut(k, "/")
+		id, isProject := strings.CutPrefix(of, "project:")
+		if isProject && id != "" && len(m.projects) > 0 &&
+			!slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id }) {
+			continue
+		}
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Mouse is a press on a row, which does what enter does there, and a

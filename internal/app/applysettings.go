@@ -11,6 +11,8 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // unreadableSettings starts the strip's notice when settings.json won't read.
@@ -20,9 +22,12 @@ const unreadableSettings = "settings.json can't be read: "
 // with the plugins' keys, the moves that depend on vim are made again (in
 // the lists open now too; a text field picks vim up the next time one
 // opens), and the tab is resized when line numbers changed the room it
-// has. Everything else reads m.set as it draws.
+// has. Everything else reads m.set as it draws, or the clock and the wheel,
+// which the window's code asks wherever it is.
 func (m *Model) applySettings(s settings.Settings) {
 	m.set = s
+	timetext.Use(s.Clock)
+	wheelstep.Use(func() int { return s.WheelLines })
 	m.takeTheme(s.Theme)
 	m.rebuildKeymap()
 	m.nav = keys.NewNav(s.Vim)

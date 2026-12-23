@@ -16,10 +16,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
-
-// wheelLines is how far one wheel notch scrolls the window's own view.
-const wheelLines = 3
 
 // scrollback is where the window's view of the focused tab sits when it is
 // off the live screen, and the history rows it holds to draw that: at most
@@ -147,9 +145,9 @@ func (m *Model) wheel(msg tea.MouseWheelMsg) {
 		return
 	}
 	if up {
-		m.scrollBy(wheelLines)
+		m.scrollBy(wheelstep.Lines())
 	} else {
-		m.scrollBy(-wheelLines)
+		m.scrollBy(-wheelstep.Lines())
 	}
 }
 

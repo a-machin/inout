@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // onRow is the row column 2's cursor is on.
@@ -498,7 +499,7 @@ func TestListWheel(t *testing.T) {
 		h.update(tea.MouseWheelMsg{X: 40, Y: 10, Button: tea.MouseWheelDown})
 		h.plain()
 	}
-	if l.top != 2*wheelLines && l.top != len(colRows(h))-listHeight(h) {
+	if l.top != 2*wheelstep.Lines() && l.top != len(colRows(h))-listHeight(h) {
 		t.Fatalf("two notches scrolled to %d", l.top)
 	}
 	if l.cursor != was || h.m.Selection().Tab != "1A1" {
@@ -623,12 +624,12 @@ func TestWheelFromTheTop(t *testing.T) {
 	h.plain()
 	was := l.cursor
 	wheelDown(h, 1)
-	if l.top != wheelLines {
-		t.Fatalf("one notch from gg scrolled to %d, want %d", l.top, wheelLines)
+	if l.top != wheelstep.Lines() {
+		t.Fatalf("one notch from gg scrolled to %d, want %d", l.top, wheelstep.Lines())
 	}
 	wheelDown(h, 3)
-	if l.top != 4*wheelLines || l.cursor != was {
-		t.Fatalf("four notches from gg: top %d, cursor %d (was %d), want top %d", l.top, l.cursor, was, 4*wheelLines)
+	if l.top != 4*wheelstep.Lines() || l.cursor != was {
+		t.Fatalf("four notches from gg: top %d, cursor %d (was %d), want top %d", l.top, l.cursor, was, 4*wheelstep.Lines())
 	}
 	// The cursor moving brings the list back to it.
 	h.press("j")
@@ -641,8 +642,8 @@ func TestWheelFromTheTop(t *testing.T) {
 	h = longWindow(t, "m")
 	h.plain()
 	wheelDown(h, 4)
-	if l := h.m.shell.list; l.top != 4*wheelLines {
-		t.Fatalf("four notches without focus scrolled to %d, want %d", l.top, 4*wheelLines)
+	if l := h.m.shell.list; l.top != 4*wheelstep.Lines() {
+		t.Fatalf("four notches without focus scrolled to %d, want %d", l.top, 4*wheelstep.Lines())
 	}
 	wantFocus(t, h, BlockTerminal, "the wheel")
 }

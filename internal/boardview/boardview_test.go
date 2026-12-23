@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -1613,7 +1614,8 @@ func TestLettersDoNothingWithVimOff(t *testing.T) {
 // that's already open.
 func TestVimFollowsTheSettingsFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	vim := vimFrom(path)
+	now := settings.Live(path)
+	vim := func() bool { return now().Vim }
 	if !vim() {
 		t.Error("vim is on by default")
 	}

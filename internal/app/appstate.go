@@ -1,7 +1,7 @@
 package app
 
 // This file is what the app window remembers between runs: what's folded in
-// column 1, and when the notification list was last closed.
+// columns 1 and 2, and when the notification list was last closed.
 
 import (
 	"encoding/json"
@@ -30,6 +30,8 @@ type appState struct {
 	// ArchivedOpen whether its Archived heading is open.
 	Col1Folded   []string `json:"col1Folded,omitempty"`
 	ArchivedOpen bool     `json:"archivedOpen,omitempty"`
+	// Col2Folded is the headings folded in column 2, by foldKey.
+	Col2Folded []string `json:"col2Folded,omitempty"`
 	// Recent is the sessions last visited, by tab id, newest first.
 	Recent []string `json:"recent,omitempty"`
 }
@@ -96,7 +98,7 @@ func (m *Model) rememberState() {
 	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
 	reads.prune(m.now(), m.everyTab())
 	st := appState{NotesSeen: reads.Seen, NotesVisited: reads.Visited, NotesShown: reads.Shown,
-		EverythingSeen: m.everythingSeen, Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen,
+		EverythingSeen: m.everythingSeen, Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen, Col2Folded: m.shell.list.foldedKeys(m),
 		Recent: mergeRecent(m.recent, disk.Recent)}
 	if err := saveAppState(m.appStatePath, st); err != nil {
 		log.Printf("app: saving %s: %v", m.appStatePath, err)
