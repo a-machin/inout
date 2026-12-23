@@ -1495,7 +1495,6 @@ func (s *Server) typedLost(id string) {
 		return
 	default:
 	}
-	log.Printf("server: tab %s isn't reading, and something typed in it was lost", id)
 	msg := protocol.Message{Type: protocol.TypeInfo, Tab: id,
 		Text: claude.OneLine(tab.Record.Name) + " has stopped reading, so what you typed there last was lost."}
 	for _, w := range s.windows() {

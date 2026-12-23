@@ -2,6 +2,7 @@ package holder
 
 import (
 	"bytes"
+	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -34,8 +35,8 @@ func newInputQueue() *inputQueue {
 
 // add has p wait its turn. With no room left the moves waiting go first. Then
 // what's typed is dropped, up to where there's plenty of room again, as an
-// enter that came without its text would run something else. lost is true for
-// the first of it.
+// enter that came without its text would run something else. lost is whether p
+// is typing that was dropped.
 func (q *inputQueue) add(p []byte) (lost bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -48,7 +49,7 @@ func (q *inputQueue) add(p []byte) (lost bool) {
 		}
 	} else if q.losing {
 		if q.size > inputRoom/2 {
-			return false
+			return true
 		}
 		q.losing = false
 	}
@@ -56,6 +57,7 @@ func (q *inputQueue) add(p []byte) (lost bool) {
 		q.dropMoves()
 	}
 	if q.full(p) {
+		log.Print("holder: the program is not reading input, and what's typed is now dropped")
 		q.losing = true
 		return true
 	}

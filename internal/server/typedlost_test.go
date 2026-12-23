@@ -33,14 +33,7 @@ func TestTypedLostIsSaidInTheWindow(t *testing.T) {
 		return m.Type == protocol.TypeInfo && m.Tab == id && strings.Contains(m.Text, "fixer has stopped reading")
 	}
 
-	for range 5 { // more than a holder keeps for a program that isn't reading
-		ts.Get(id).Term.Paste(strings.Repeat("x", 4<<20))
-	}
-	c.next("the program's", said)
-	other.next("the program's, in another window", said)
-
 	stuck, began := make(chan struct{}), make(chan struct{})
-	defer close(stuck)
 	srv.input(id, "a key", func(*tabInput) { close(began); <-stuck })
 	<-began
 	for srv.input(id, "a key", func(*tabInput) {}) {
@@ -50,4 +43,12 @@ func TestTypedLostIsSaidInTheWindow(t *testing.T) {
 	k := protocol.Key{Text: "x", Code: 'x'}
 	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &k})
 	c.next("the server's", said)
+	other.next("the server's, in another window", said)
+	close(stuck)
+
+	for range 5 { // more than a holder keeps for a program that isn't reading
+		ts.Get(id).Term.Paste(strings.Repeat("x", 4<<20))
+	}
+	c.next("the program's", said)
+	other.next("the program's, in another window", said)
 }

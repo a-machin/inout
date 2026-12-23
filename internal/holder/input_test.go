@@ -96,7 +96,8 @@ func TestTypedAcrossAServerRestart(t *testing.T) {
 	}
 }
 
-// Typing that is lost, with no room left for it, is said once.
+// Typing that is lost, with no room left for it, is said, and again for a key
+// after that: the window's line about it goes at the next key.
 func TestTypedLostIsSaid(t *testing.T) {
 	r, _ := stalled(t)
 	c := dial(t, r.opts.Socket)
@@ -104,20 +105,28 @@ func TestTypedLostIsSaid(t *testing.T) {
 	for range inputRoom>>20 + 4 {
 		sendInput(t, c, chunk)
 	}
-	said := 0
-	for deadline := time.After(2 * time.Second); ; {
-		select {
-		case f := <-c.Frames():
-			if f.Type == InputLost {
-				said++
+	said := func(within time.Duration) (n int) {
+		for deadline := time.After(within); ; {
+			select {
+			case f := <-c.Frames():
+				if f.Type == InputLost {
+					n++
+				}
+			case <-deadline:
+				return n
 			}
-			continue
-		case <-deadline:
 		}
-		break
 	}
-	if said != 1 {
-		t.Fatalf("said %d times, want once", said)
+	if said(2*time.Second) == 0 {
+		t.Fatal("nothing was said")
+	}
+	sendInput(t, c, "k")
+	if n := said(time.Second); n != 1 {
+		t.Fatalf("a key lost after that was said %d times, want once", n)
+	}
+	sendInput(t, c, "\x1b[<35;10;10M")
+	if said(300*time.Millisecond) != 0 {
+		t.Fatal("a move of the pointer counts as typing")
 	}
 }
 
@@ -144,7 +153,7 @@ func TestInputQueue(t *testing.T) {
 		t.Fatal("nothing was said of what was lost")
 	}
 	size = q.size
-	if q.add([]byte("\r")) || q.size != size {
+	if !q.add([]byte("\r")) || q.size != size {
 		t.Fatal("an enter was kept after its text was lost")
 	}
 	q.done(q.next())

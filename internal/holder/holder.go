@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -76,6 +77,8 @@ type holder struct {
 type client struct {
 	conn net.Conn
 	wmu  sync.Mutex // keeps the replay ahead of live output
+	// saying is an InputLost about to be sent, which covers all lost so far.
+	saying atomic.Bool
 }
 
 // send writes one frame, giving up after sendTimeout.
@@ -353,9 +356,9 @@ func (h *holder) serve(c *client) {
 		}
 		switch t {
 		case Input:
-			if len(p) > 0 && h.input.add(p) {
-				log.Printf("holder: the program is not reading input, and what's typed is now dropped")
+			if len(p) > 0 && h.input.add(p) && c.saying.CompareAndSwap(false, true) {
 				go func() {
+					c.saying.Store(false) // one lost from here on is said again
 					if c.send(InputLost, nil) != nil {
 						h.drop(c)
 					}
