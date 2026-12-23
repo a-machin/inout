@@ -277,7 +277,7 @@ func TestASetupCarriesTheAgentButNothingOfAProjects(t *testing.T) {
 			t.Errorf("%s is carried as %+v", name, p)
 		}
 	}
-	if len(ps) != 2 || len(unknown) != 3 {
+	if len(ps) != 3 || len(unknown) != 2 {
 		t.Errorf("carried %d, and left out %v", len(ps), unknown)
 	}
 	out, err := Join([]byte(`{}`), ps)

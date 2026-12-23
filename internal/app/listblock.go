@@ -49,7 +49,7 @@ type listBlock struct {
 	forumAsked forumAsk
 }
 
-func newListBlock() *listBlock { return &listBlock{} }
+func newListBlock() *listBlock { return &listBlock{folded: map[string]bool{}} }
 
 // Title names what column 2 lists: Everything's lists while Everything is
 // picked, else the window's project, or the top level.
@@ -591,13 +591,33 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 	return cmd
 }
 
-// fold folds heading group, or unfolds it. The cursor stays on it.
+// fold folds heading group, or unfolds it, and has it saved for the next run,
+// with the folds of projects that have gone taken out. The cursor stays on it.
 func (b *listBlock) fold(m *Model, group string) {
-	if b.folded == nil {
-		b.folded = map[string]bool{}
-	}
 	k := foldKey(m, group)
-	b.folded[k] = !b.folded[k]
+	changed := map[string]bool{k: !b.folded[k]}
+	for x := range b.folded {
+		if foldGone(m, x) {
+			changed[x] = false
+		}
+	}
+	for x, folded := range changed {
+		if folded {
+			b.folded[x] = true
+		} else {
+			delete(b.folded, x)
+		}
+	}
+	m.save(toSave{folds2: changed})
+}
+
+// foldGone reports whether k, a foldKey, is of a project that has gone, once
+// the projects are known.
+func foldGone(m *Model, k string) bool {
+	of, _, _ := strings.Cut(k, "/")
+	id, isProject := strings.CutPrefix(of, "project:")
+	return isProject && id != "" && len(m.projects) > 0 &&
+		!slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 }
 
 // dragAt is the tab of the row at x, y, "" for one that can't be dragged: any

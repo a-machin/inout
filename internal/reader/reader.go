@@ -21,6 +21,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/side"
 	"github.com/AaronMachin/inout/internal/side/draw"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 const (
@@ -37,8 +38,6 @@ const (
 	// formatWait is how long a text has to be formatted before it is shown as
 	// it is.
 	formatWait = 150 * time.Millisecond
-	// WheelRows is how far a notch of the wheel scrolls.
-	WheelRows = 3
 )
 
 // Page is what is open.
@@ -197,9 +196,9 @@ func (v *View) Wheel(b tea.MouseButton) {
 	v.lay()
 	switch b {
 	case tea.MouseWheelUp:
-		v.scroll(-WheelRows)
+		v.scroll(-wheelstep.Lines())
 	case tea.MouseWheelDown:
-		v.scroll(WheelRows)
+		v.scroll(wheelstep.Lines())
 	}
 }
 

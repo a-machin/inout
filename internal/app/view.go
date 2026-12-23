@@ -1,10 +1,13 @@
 package app
 
 import (
+	"cmp"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/AaronMachin/inout/internal/keys"
 )
 
 func (m *Model) View() tea.View {
@@ -37,7 +40,7 @@ func (m *Model) View() tea.View {
 	case covered:
 		// The side view is over all of it.
 	case m.focused == "" && len(m.tabs) == 0:
-		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
+		empty := m.noTabsText()
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
 	case m.openTabFloat() != nil:
 		// The tab under the float stays live.
@@ -273,4 +276,11 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 		return lipgloss.NewLayer(box).X(x).Y(y), true
 	}
 	return nil, false
+}
+
+// noTabsText is what an empty window says: how to open something in it.
+func (m *Model) noTabsText() string {
+	key := func(a keys.Action) string { return cmp.Or(m.keymap.KeyFor(a), "the palette") }
+	k := []rune(key(keys.NewTab))
+	return "No tabs. " + strings.ToUpper(string(k[:1])) + string(k[1:]) + " for a new tab, or " + key(keys.NewClaudeTab) + " for Claude."
 }

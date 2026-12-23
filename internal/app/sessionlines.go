@@ -20,6 +20,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // sessionFacts is what the block and the record say a session by.
@@ -174,9 +175,9 @@ func sinceFor(t protocol.TabInfo, now time.Time) string {
 func clockTime(at int64, now time.Time) string {
 	t := time.Unix(at, 0).In(now.Location())
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
-		return t.Format("15:04")
+		return timetext.Time(t)
 	}
-	return t.Format("2 Jan 15:04")
+	return timetext.DayTime(t)
 }
 
 // stateLine is what the session's Claude is doing and since when, with the

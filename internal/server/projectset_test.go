@@ -138,6 +138,9 @@ func TestAProjectsOwnArchiveTime(t *testing.T) {
 	srv, ts, ids, _, at, p := lifeServer(t, "w")
 	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
 	withState(ts, ids["w"], "s1", claude.Done)
+	cfg := ts.cfg()
+	cfg.ArchiveAfterHours = 0 // its own counts all the same
+	ts.setSettings(cfg)
 	for _, step := range []struct {
 		own   string
 		quiet time.Duration

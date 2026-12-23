@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // arranging is splitWindow, a with the keys and b on its right, being arranged.
@@ -595,7 +596,7 @@ func TestHiddenPanesShowBesideALongTitle(t *testing.T) {
 	}
 	withHistory(h, h.m.focused)
 	h.update(tea.MouseWheelMsg{X: 150, Y: 20, Button: tea.MouseWheelUp})
-	if want := "2 panes hidden · " + linesBack(wheelLines); !strings.Contains(top(), want) || !strings.Contains(top(), "long name") {
+	if want := "2 panes hidden · " + linesBack(wheelstep.Lines()); !strings.Contains(top(), want) || !strings.Contains(top(), "long name") {
 		t.Fatalf("scrolled back, want %q: %q", want, top())
 	}
 }

@@ -201,13 +201,17 @@ func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {
 
 // paletteKeys is the keys the palette is shown with: its direct keys, so cmd+k
 // is beside ctrl+alt+p. Many terminals keep the cmd keys for themselves, so
-// with no other direct key the one after the prefix goes first.
+// with no other direct key the one after the prefix goes first. There is always
+// one, as nothing else can have the palette's own after the prefix.
 func paletteKeys(km keys.Keymap) []string {
 	ks := km.DirectKeysOf(keys.Palette)
 	if slices.ContainsFunc(ks, func(k string) bool { return !strings.Contains(k, "super+") }) {
 		return ks
 	}
-	return append([]string{km.PrefixKeyFor(keys.Palette)}, ks...)
+	if k := km.PrefixKeyFor(keys.Palette); k != "" {
+		return append([]string{k}, ks...)
+	}
+	return ks
 }
 
 // shortPaletteKeys is paletteKeys as the palette's own row has them: "^⌥p/⌘k".

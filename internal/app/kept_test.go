@@ -217,7 +217,9 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 // keptAsFresh counts in seen the drawings from kept columns with each thing on
 // screen, and the keys that went where the columns or the panes change.
 func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
+	putBack(t)
 	r := rand.New(rand.NewSource(seed))
+	look := rand.New(rand.NewSource(seed)) // its own, so a setting more doesn't change what else comes up
 	kept, fresh := keepingWindow(t, 30), keepingWindow(t, 30)
 	fresh.kept = keptLook{none: true}
 	now := kept.now()
@@ -257,7 +259,9 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 		if seed%4 == 2 {
 			layout = "compact"
 		}
-		text := fmt.Sprintf(`{"theme": %q, "topBar": %v, "frames": %q, "layout": %q, "motion": "on"}`, colours, seed%2 == 0, frames, layout)
+		text := fmt.Sprintf(`{"theme": %q, "topBar": %v, "frames": %q, "layout": %q, "motion": "on",
+			"clock": %q, "column1Width": %d, "column2Width": %d}`, colours, seed%2 == 0, frames, layout,
+			[]string{"24h", "12h"}[look.Intn(2)], 27+look.Intn(10), 28+look.Intn(16))
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}

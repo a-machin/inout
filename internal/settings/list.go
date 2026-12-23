@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/AaronMachin/inout/internal/layout"
 )
 
 // This file is the one list of settings. The settings page, the checks on
@@ -111,6 +113,19 @@ var list = []Setting{
 		About: "Relative line numbers beside a tab: in copy mode and scrolled back, always, or never.",
 		field: func(s *Settings) any { return &s.LineNumbers }},
 
+	{Name: "clock", Group: "Look", Label: "Clock", Kind: Pick, Applies: Now,
+		Choices: words("24h", "12h"),
+		About:   "How times are written, 15:04 or 3:04pm. Notes and times you type stay on the 24-hour clock.",
+		field:   func(s *Settings) any { return &s.Clock }},
+	{Name: "column1Width", Group: "Look", Label: "Column 1 at most", Kind: Number, Min: layout.Col1Least, Max: layout.Col1Most, Step: 1,
+		Unit: "characters", Applies: Now,
+		About: "The widest the projects column gets, 27 to 60. The session keeps 80, so a narrow window shows less.",
+		field: func(s *Settings) any { return &s.Column1Width }},
+	{Name: "column2Width", Group: "Look", Label: "Column 2 at most", Kind: Number, Min: layout.Col2Min, Max: layout.Col2Most, Step: 1,
+		Unit: "characters", Applies: Now,
+		About: "The widest the sessions column gets, 28 to 80. The session keeps 80, so a narrow window shows less.",
+		field: func(s *Settings) any { return &s.Column2Width }},
+
 	{Name: "vim", Group: "Keys", Label: "Vim keys", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "h/j/k/l, gg and G in lists, copy mode and text fields.",
 		field: func(s *Settings) any { return &s.Vim }},
@@ -126,8 +141,12 @@ var list = []Setting{
 		About: "How long after the prefix the list of keys shows, 0 to 2000 ms.",
 		field: func(s *Settings) any { return &s.KeyPopup.DelayMs }},
 	{Name: "keys", Group: "Keys", Label: "Your own keys", Kind: Table, Applies: Now,
-		About: "Your own keys for InOut's actions and plugins' commands.",
+		About: "Your own keys for InOut's actions and plugins' commands, direct or after the prefix.",
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
+	{Name: "wheelLines", Group: "Keys", Label: "Wheel", Kind: Number, Min: 1, Max: MaxWheelLines, Step: 1,
+		Unit: "lines", Applies: Now,
+		About: "How far one step of the mouse's wheel scrolls, 1 to 20 lines. Programs that read the wheel, such as Claude, decide for themselves.",
+		field: func(s *Settings) any { return &s.WheelLines }},
 
 	{Name: "notify", Project: true, Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
@@ -165,6 +184,10 @@ var list = []Setting{
 		Unit: "hours", Zero: "never", Applies: Now,
 		About: "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it.",
 		field: func(s *Settings) any { return &s.SleepAfterHours }},
+	{Name: "archiveAfterHours", Project: true, Group: "Sessions", Label: "Archive after", Kind: Number, Max: MaxArchiveAfter, Step: 24,
+		Unit: "hours", Zero: "never", Applies: Now,
+		About: "How long a project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do.",
+		field: func(s *Settings) any { return &s.ArchiveAfterHours }},
 	{Name: "harness.freshAfterMinutes", Group: "Sessions", Label: "Harness fresh after", Kind: Number, Max: MaxHarnessFreshAfter, Step: 5,
 		Unit: "minutes", Zero: "every time", Applies: Now,
 		About: "How long the harness can sit idle before opening it starts a fresh Claude in its tab, 0 to 1440 minutes.",
@@ -196,6 +219,9 @@ var list = []Setting{
 	{Name: "improvements.excerpts", Group: "InOut", Label: "Quote what you typed", Kind: Switch, Choices: onOff("yes", "no"), Applies: Now,
 		About: "Whether the weekly run reads short redacted lines of what you typed to Claude, or only counts.",
 		field: func(s *Settings) any { return &s.Improvements.Excerpts }},
+	{Name: "autoUpdate", Group: "InOut", Label: "Update by itself", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "Whether InOut looks for a new release every 6 hours and installs it. `inout update` works either way.",
+		field: func(s *Settings) any { return &s.AutoUpdate }},
 	{Name: "standingProjects", Group: "InOut", Label: "Standing projects", Kind: Table, Applies: NextStart,
 		About: "Projects that are always there, each with a main agent.",
 		field: func(s *Settings) any { return &s.StandingProjects }, read: readStanding},
