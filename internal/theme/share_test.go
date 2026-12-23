@@ -117,6 +117,12 @@ func TestBadPastedTextSaysWhatAndWhere(t *testing.T) {
 	}
 }
 
+func TestAccentsLeaveAFileNameReadable(t *testing.T) {
+	if id, name := Free(t.TempDir(), "Rosé Straße"); id != "rose-strasse" || name != "Rosé Straße" {
+		t.Errorf("got %q, %q", id, name)
+	}
+}
+
 func TestNamesAreSafeToDraw(t *testing.T) {
 	got, err := ReadShared("", `{"name": "Bad\u001b[31m\nname\u202e", "extends": "dark"}`)
 	if err != nil || strings.ContainsAny(got.Name, "\x1b\n\u202e") {

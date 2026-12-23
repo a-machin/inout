@@ -219,6 +219,19 @@ func CleanName(name string) string {
 	}
 }
 
+// plainLetters writes the accented letters of European names without their
+// accents, for a file's name.
+var plainLetters = func() *strings.Replacer {
+	var pairs []string
+	for plain, accented := range map[string]string{"a": "àáâãäåā", "c": "çćč", "e": "èéêëēę", "i": "ìíîïī", "l": "ł", "n": "ñńň",
+		"o": "òóôõöøō", "s": "śš", "u": "ùúûüūů", "y": "ýÿ", "z": "źżž", "ae": "æ", "oe": "œ", "ss": "ß"} {
+		for _, r := range accented {
+			pairs = append(pairs, string(r), plain)
+		}
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
 // Free is an id and a name for a new theme that no theme has, from the name
 // asked for: with a number after it when that's taken.
 func Free(dir, name string) (id, free string) {
@@ -226,7 +239,7 @@ func Free(dir, name string) (id, free string) {
 		name = "My theme"
 	}
 	var b strings.Builder
-	for _, r := range strings.ToLower(name) {
+	for _, r := range plainLetters.Replace(strings.ToLower(name)) {
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
 			b.WriteRune(r)
 		} else if s := b.String(); s != "" && !strings.HasSuffix(s, "-") {

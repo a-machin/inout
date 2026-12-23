@@ -249,7 +249,7 @@ func (m *Model) themeEditHints() []Hint {
 	if e.leaving {
 		return []Hint{{Key: "s", Label: "save", Press: "s"}, {Key: "esc", Label: "drop the changes", Press: "esc"}}
 	}
-	out := []Hint{{Key: "⏎", Label: "type a colour", Press: "enter"}, {Key: m.settingsSideKeys(), Label: "turn " + strings.ToLower(dialNames[e.dials.on])},
+	out := []Hint{{Key: "⏎", Label: "type a colour", Press: "enter"}, {Key: m.settingsSideKeys(), Label: strings.ToLower(dialNames[e.dials.on])},
 		{Key: "⇥", Label: strings.ToLower(dialNames[(e.dials.on+1)%dials]), Press: "tab"}}
 	esc := "back"
 	if e.draft.Changed("") {

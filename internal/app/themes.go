@@ -14,6 +14,7 @@ import (
 	"errors"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -463,7 +464,7 @@ func (m *Model) themesPaste(text string) tea.Cmd {
 	}
 	got, err := theme.ReadShared(m.themeDir(), text)
 	if err != nil {
-		p.said = "Can't use what you pasted: " + sentence(err.Error())
+		p.said = "Can't use what you pasted. " + sentence(err.Error())
 		return nil
 	}
 	note := ""
@@ -573,6 +574,7 @@ func (m *Model) themesBox() (box string, x, y int) {
 		return "", 0, 0
 	}
 	title, rows, notes := " Themes ", []string(nil), ""
+	more := "" // the themes out of view
 	switch {
 	case p.name != nil:
 		title, rows, notes = m.themeNameRows(inner)
@@ -580,6 +582,7 @@ func (m *Model) themesBox() (box string, x, y int) {
 		title, rows, notes = m.themeEditRows(inner)
 	default:
 		rows, notes = m.themesRows(inner, shown), m.themesNote()
+		more = moreThemes("↑", p.lines[:p.top]) + moreThemes("↓", p.lines[min(p.top+shown, len(p.lines)):])
 	}
 	t := m.theme
 	base := lipgloss.NewStyle().Background(t.Raised)
@@ -595,12 +598,32 @@ func (m *Model) themesBox() (box string, x, y int) {
 	box = m.raisedBox(ansi.Truncate(title, inner, "…"), "", rows)
 	lines := strings.Split(box, "\n")
 	w := lipgloss.Width(box)
-	for _, at := range rules {
-		lines[1+at] = base.Foreground(t.Focus).Render(t.Edge.Left + strings.Repeat(t.Edge.Top, w-2) + t.Edge.Right)
+	for i, at := range rules {
+		say := ""
+		if i == 0 {
+			say = more
+		}
+		edge := base.Foreground(t.Focus)
+		lines[1+at] = edge.Render(t.Edge.Left+strings.Repeat(t.Edge.Top, w-3-ansi.StringWidth(say))) +
+			base.Foreground(t.Muted).Render(say) + edge.Render(t.Edge.Top+t.Edge.Right)
 	}
 	tabW, _ := m.tabArea()
 	ox, oy := m.tabOrigin()
 	return strings.Join(lines, "\n"), ox + max(tabW-w, 0), oy
+}
+
+// moreThemes says how many themes the lines out of view hold, or nothing.
+func moreThemes(way string, lines []themeLine) string {
+	n := 0
+	for _, l := range lines {
+		if l.row >= 0 {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return " " + way + " " + strconv.Itoa(n) + " more "
 }
 
 // noteLines is text on n lines of w cells, the last cut when there's more.

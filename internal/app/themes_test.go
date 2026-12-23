@@ -510,6 +510,24 @@ func TestThemesFits(t *testing.T) {
 	}
 }
 
+// With more themes than fit, the rule under them says how many are where.
+func TestThemesSaysThereAreMore(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, nil)
+	h.resize(200, 50)
+	if box := h.themeBox(); strings.Contains(box, "more ") {
+		t.Errorf("they all fit:\n%s", box)
+	}
+	h.resize(80, 24)
+	h.press("home")
+	if box := h.themeBox(); !strings.Contains(box, "↓ ") || strings.Contains(box, "↑ ") {
+		t.Errorf("at the top:\n%s", box)
+	}
+	h.press("end")
+	if box := h.themeBox(); !strings.Contains(box, "↑ ") || strings.Contains(box, "↓ ") {
+		t.Errorf("at the end:\n%s", box)
+	}
+}
+
 func TestThemesFromThePaletteAndSettings(t *testing.T) {
 	h, _ := themeHarness(t, `{}`)
 	h.palettePick("theme")
