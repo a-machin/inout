@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -166,13 +168,51 @@ func canStart(c agent.Choice, role roles.Role) error {
 	if err != nil {
 		return err
 	}
-	// Claude's tab says so itself when there's no claude, as it always has.
-	if program := cmd.Argv[0]; program != "claude" {
-		if _, err := exec.LookPath(program); err != nil {
-			return fmt.Errorf("%s can't be started: %w", c.Agent.Name(), err)
+	return cantRun(c.Agent.Name(), cmd.Argv[0])
+}
+
+// cantRun is why a tab can't start program, which is name's, nil when it can.
+// The tab's holder has the server's PATH and looks nowhere else, so neither
+// does this. The error is exec.ErrNotFound for one that isn't on the
+// computer. inout setup looks for claude in more folders, and one it knows of
+// that a tab can't start is said to be there.
+func cantRun(name, program string) error {
+	_, err := exec.LookPath(program)
+	if err == nil {
+		return nil
+	}
+	if program == "claude" {
+		home, _ := os.UserHomeDir()
+		if at, err := claudewire.FindClaude(os.Getenv, home, claudewire.DefaultSystemDirs); err == nil {
+			return fmt.Errorf("%s is in %s, which isn't on the PATH InOut's server started with", name, tildePath(filepath.Dir(at), home))
 		}
 	}
-	return nil
+	return fmt.Errorf("%s can't be started: %w", name, err)
+}
+
+// notInstalled reports whether err, from canStart, is for a program that isn't
+// on the computer.
+func notInstalled(err error) bool {
+	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
+}
+
+// claudeKey is why a window's key for Claude can't start one, nil when it can.
+func (ts *Tabs) claudeKey() error {
+	c := ts.claudeChoice(roles.Role{})
+	err := canStart(c, roles.Role{})
+	if err == nil {
+		return nil
+	}
+	why := err.Error()
+	var missing *exec.Error
+	switch {
+	case !notInstalled(err):
+	case errors.As(err, &missing) && missing.Name != "claude": // a person's own claude.json names it
+		why = fmt.Sprintf("%s runs %s, which isn't installed", c.Agent.Name(), missing.Name)
+	default:
+		why = c.Agent.Name() + " isn't installed"
+	}
+	return errors.New(why + ". The prefix then C lists the other agents.")
 }
 
 // agentChoices is every agent for a window to list: the one a new session in
@@ -189,7 +229,7 @@ func (s *Server) agentChoices(project string) []protocol.AgentChoice {
 		row := protocol.AgentChoice{ID: a.ID, Name: a.Name, Default: a.ID == def}
 		c, err := s.startListed(a.ID, project)
 		switch {
-		case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+		case notInstalled(err):
 			row.Why = "not installed"
 		case err != nil:
 			row.Why = err.Error()
