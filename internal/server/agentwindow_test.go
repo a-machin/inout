@@ -115,23 +115,34 @@ func TestWindowAsksForAClaudeThatIsntThere(t *testing.T) {
 			t.Errorf("%d tabs, want %d", got, tabs)
 		}
 	}
-	refused("Claude isn't installed. The prefix then C lists the other agents.")
+	refused("Claude isn't installed. The prefix then C has others.")
 
 	writeAgent(t, "claude", `{"extends": "claude", "command": ["my-wrap"]}`)
-	refused("Claude runs my-wrap, which isn't installed. The prefix then C lists the other agents.")
+	refused("Claude runs my-wrap, which isn't installed. The prefix then C has others.")
+	writeAgent(t, "claude", `{"extends": "claude", "command": 3}`)
+	c.send(protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
+	if m := c.next("why not", func(m protocol.Message) bool { return m.Type == protocol.TypeError }); !strings.Contains(m.Text, "claude.json line 1") {
+		t.Errorf("with a mistake in claude.json it says %q", m.Text)
+	}
 	must(t, os.Remove(filepath.Join(paths.Agents(), "claude.json")))
 
 	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
 	must(t, os.MkdirAll(bin, 0o700))
 	must(t, os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nsleep 60\n"), 0o700))
-	off := "Claude is in ~/.local/bin, which isn't on the PATH InOut's server started with"
-	refused(off + ". The prefix then C lists the other agents.")
+	off := "Claude is in ~/.local/bin, not on InOut's PATH"
+	refused(off + ". The prefix then C has others.")
 	if got := agentsFor(c, ""); !slices.ContainsFunc(got, func(a protocol.AgentChoice) bool { return a.ID == "claude" && a.Why == off }) {
 		t.Errorf("the list has %+v", got)
 	}
 
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 	windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude"})
+
+	// A path from the tab's folder is only known there.
+	t.Setenv("PATH", "/usr/bin:/bin")
+	must(t, os.Rename(filepath.Join(bin, "claude"), filepath.Join(bin, "wrap")))
+	writeAgent(t, "claude", `{"extends": "claude", "command": ["./wrap"]}`)
+	windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: "claude", Cwd: bin})
 }
 
 func TestWindowStartsAnAgent(t *testing.T) {

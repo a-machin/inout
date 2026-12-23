@@ -173,6 +173,9 @@ func canStart(c agent.Choice, role roles.Role) error {
 // computer. inout setup looks for claude in more folders, and one it knows of
 // that a tab can't start is said to be there.
 func cantRun(name, program string) error {
+	if strings.Contains(program, "/") && !filepath.IsAbs(program) {
+		return nil // it's looked for in the tab's folder, which isn't known here
+	}
 	_, err := exec.LookPath(program)
 	if err == nil {
 		return nil
@@ -180,7 +183,7 @@ func cantRun(name, program string) error {
 	if program == "claude" {
 		home, _ := os.UserHomeDir()
 		if at, err := claudewire.FindClaude(os.Getenv, home, claudewire.DefaultSystemDirs); err == nil {
-			return fmt.Errorf("%s is in %s, which isn't on the PATH InOut's server started with", name, tildePath(filepath.Dir(at), home))
+			return fmt.Errorf("%s is in %s, not on InOut's PATH", name, tildePath(filepath.Dir(at), home))
 		}
 	}
 	return fmt.Errorf("%s can't be started: %w", name, err)
@@ -201,14 +204,17 @@ func (ts *Tabs) claudeKey() error {
 	}
 	why := err.Error()
 	var missing *exec.Error
+	_, _, wrong := agent.Open(paths.Agents()).Get(agent.Default)
 	switch {
+	case wrong != nil: // so InOut's own was tried, and isn't there
+		why = wrong.Error()
 	case !notInstalled(err):
 	case errors.As(err, &missing) && missing.Name != "claude": // a person's own claude.json names it
 		why = fmt.Sprintf("%s runs %s, which isn't installed", c.Agent.Name(), missing.Name)
 	default:
 		why = c.Agent.Name() + " isn't installed"
 	}
-	return errors.New(why + ". The prefix then C lists the other agents.")
+	return errors.New(why + ". The prefix then C has others.")
 }
 
 // agentChoices is every agent for a window to list: the one a new session in
