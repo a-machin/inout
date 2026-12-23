@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/AaronMachin/inout/internal/keys"
@@ -40,5 +41,14 @@ func TestWhatOnlyClaudeHasSaysSo(t *testing.T) {
 		if h.m.notice != tt.want || h.m.shell.float != nil {
 			t.Errorf("%s: %q, with %T up", tt.key, h.m.notice, h.m.shell.float)
 		}
+	}
+}
+
+// Changes still shows what git has, and says why there are no edits.
+func TestChangesWithOnlyOtherAgents(t *testing.T) {
+	h := codexWindow(t, nil)
+	loadActivity(h, h.m.openChanges(""))
+	if p := h.plain(); !strings.Contains(p, "Edits are listed for Claude sessions only") || strings.Contains(p, "connected") {
+		t.Errorf("Changes shows\n%s", p)
 	}
 }
