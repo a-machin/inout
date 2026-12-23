@@ -59,7 +59,7 @@ func (m *Model) splitArea() Rect {
 // would come and go with it.
 func (m *Model) splitFits(split layout.Panes) bool {
 	area := m.splitArea()
-	if _, ok := m.dockPanel(); ok && m.dock.tab == "" && !m.dock.hidden && m.framed() {
+	if m.dock.coming && m.framed() {
 		area.H -= 1 + 2
 	}
 	_, fits := split.Rects(area)

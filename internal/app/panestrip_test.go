@@ -294,16 +294,22 @@ func TestSteppingIntoAStripOfOneRowEndsCopyMode(t *testing.T) {
 // Going to an empty project from a split with a strip sends no show, as it
 // doesn't from one session: the server knows.
 func TestAnEmptyProjectFromASplitWithAStrip(t *testing.T) {
-	h, _ := stripSplit(t, layout.SideRight)
-	h.srv.take()
-	h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pc", Tabs: listTabs})
-	for _, m := range h.srv.take() {
-		if m.Type == protocol.TypeShow {
-			t.Fatalf("sent %+v", m.Shown)
+	for _, in := range []bool{false, true} {
+		h, _ := stripSplit(t, layout.SideRight)
+		if in && !h.m.dockEnter() {
+			t.Fatal("not in the strip")
 		}
-	}
-	if !h.m.nothingOpen() {
-		t.Fatal("something is open")
+		h.srv.take()
+		h.server(protocol.Message{Type: protocol.TypeTabs, Projects: listProjects, Project: "pc", Tabs: listTabs})
+		h.m.syncShow() // as the next thing to change size would
+		for _, m := range h.srv.take() {
+			if m.Type == protocol.TypeShow {
+				t.Fatalf("in the strip %v: sent %+v", in, m)
+			}
+		}
+		if !h.m.nothingOpen() {
+			t.Fatal("something is open")
+		}
 	}
 }
 
@@ -344,20 +350,76 @@ func TestPointerMovesReachOnlyThePaneWithTheKeys(t *testing.T) {
 	}
 }
 
-// The strip's program exits and is started again: the panes stay.
+// The strip's program exits and is started again: the panes stay, and none is
+// added that would have no room once it's back.
 func TestTheSplitStaysAsTheStripRestarts(t *testing.T) {
+	exits := protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true}
+	least := 2*layout.PaneMinH + 3 // the strip's closed box under them
+	for _, room := range []int{0, 1} {
+		h := dockWindow(t)
+		h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
+		h.update(tea.WindowSizeMsg{Width: 200, Height: 50 - h.m.shellLayout().Term.H + least - 1 + room})
+		want := noPaneRoom
+		if room == 1 {
+			want = ""
+		}
+		other := h.otherTab("a1")
+		if room == 0 {
+			h.server(exits)
+			if h.m.dock.tab != "" {
+				t.Fatal("the strip is still there")
+			}
+		}
+		if why := h.m.SplitBeside(other, "a1", layout.SideDown); why != want {
+			t.Fatalf("%d rows spare: said %q, want %q", room, why, want)
+		}
+		if room == 0 {
+			continue
+		}
+		both := func(when string) {
+			t.Helper()
+			if got := h.shownSizes(); got["a1"] == [2]int{} || got[other] == [2]int{} {
+				t.Fatalf("%s: shown %v", when, got)
+			}
+		}
+		both("before")
+		h.server(exits)
+		both("as it restarts")
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+		both("once it's back")
+	}
+}
+
+// A strip whose program keeps exiting isn't started again, so no room is kept
+// for it.
+func TestAStripGivenUpOnKeepsNoRoom(t *testing.T) {
 	h := dockWindow(t)
-	h.update(tea.WindowSizeMsg{Width: 200, Height: 2*layout.PaneMinH + 2})
-	if why := h.m.SplitBeside(h.otherTab("a1"), "a1", layout.SideDown); why != noPaneRoom {
-		t.Fatalf("said %q", why)
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 50 - h.m.shellLayout().Term.H + 2*layout.PaneMinH})
+	for i := range dockRestarts {
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
+		if why := h.m.SplitBeside(h.otherTab("a1"), "a1", layout.SideDown); why != noPaneRoom {
+			t.Fatalf("exit %d, and it's being started again: said %q", i+1, why)
+		}
 	}
 	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
-	if h.m.dock.tab != "" {
-		t.Fatal("the strip is still there")
+	if why := h.m.SplitBeside(h.otherTab("a1"), "a1", layout.SideDown); why != "" {
+		t.Fatalf("given up on, and said %q", why)
 	}
-	if why := h.m.SplitBeside(h.otherTab("a1"), "a1", layout.SideDown); why != noPaneRoom {
-		t.Fatalf("while it restarts: said %q", why)
+}
+
+// Nothing is below the strip: prefix and down does no more there than
+// ctrl+shift+j, which its program gets.
+func TestDownFromTheStripStaysInIt(t *testing.T) {
+	h, _ := stripSplit(t, layout.SideDown)
+	h.m.dockEnter()
+	h.press("ctrl+b", "down")
+	if h.m.focused != "a1" || !h.m.dockKeys() {
+		t.Fatalf("on %s, in the strip %v", h.m.focused, h.m.dockKeys())
 	}
+	h.srv.take()
+	h.press("ctrl+shift+j")
+	h.wantSent("ctrl+shift+j", "key:dt")
 }
 
 // With the top bar on, the panes start under it and a click lands in its cell.
