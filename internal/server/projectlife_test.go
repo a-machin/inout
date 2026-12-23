@@ -803,6 +803,17 @@ func TestOutsidePostRestoresProjectThatArchivedItself(t *testing.T) {
 	}
 }
 
+// So does a post from one of its own tabs.
+func TestOwnPostRestoresProjectThatArchivedItself(t *testing.T) {
+	srv, _, ids, p := archivedItself(t)
+	if _, fail := opCall(t, srv, "forum-post", ids["w"], map[string]any{"kind": "status", "text": "The login route is done."}); fail != "" {
+		t.Fatal(fail)
+	}
+	if storedProject(t, srv, p.ID).Archived {
+		t.Fatal("the project stayed archived")
+	}
+}
+
 // Going to a tab of a project that archived itself brings it back.
 func TestGoingToATabRestoresProjectThatArchivedItself(t *testing.T) {
 	srv, _, ids, p := archivedItself(t)

@@ -18,7 +18,12 @@ import (
 type tabSeen struct {
 	project string
 	state   claude.State
+	own     bool // it's one of the project's own (projectsOwn)
 }
+
+// projectsOwn is whether r is a tab that belongs to its project and to no
+// session: its forum, board or notes, or a shell or plugin's tab of its float.
+func projectsOwn(r store.TabRecord) bool { return ownKind(r) || r.FloatShell || r.SpaceTab() }
 
 // seenOf is r as noteActivity sees it. A tab's float has its tab's project.
 func (s *Server) seenOf(r store.TabRecord) tabSeen {
@@ -26,7 +31,7 @@ func (s *Server) seenOf(r store.TabRecord) tabSeen {
 		owner, _ := s.tabs.listedRecord(r.FloatOf)
 		r.ProjectID = owner.ProjectID
 	}
-	ts := tabSeen{project: r.ProjectID}
+	ts := tabSeen{project: r.ProjectID, own: projectsOwn(r)}
 	// What was said before a restart is no activity.
 	if c := doing(r); c != nil && (r.Said == nil || !r.Said.Replayed) {
 		ts.state = c.State
@@ -73,7 +78,9 @@ func (s *Server) seedSeen() {
 // changing state is activity in the project it was in and the one it is
 // in, unless that project is archived. A session that starts working or
 // needing A, or a tab opened in it, brings its archived project back,
-// unless that tab is being closed with the project.
+// unless that tab is being closed with the project. The project's own tabs
+// (projectsOwn) don't as they open: an archived project has none, so one was
+// on its way as the project was archived, and what opened it closes it.
 // Output isn't noted here, and a change to anything else (a title, say)
 // isn't activity.
 func (s *Server) noteActivity(e Event) {
@@ -125,7 +132,7 @@ func (s *Server) noteActivity(e Event) {
 	}
 	// A session starting work or needing A, or a tab opened in it, brings an
 	// archived project back.
-	opened := e.Kind == EventAdded && !seen
+	opened := e.Kind == EventAdded && !seen && !now.own
 	if opened || now.state == claude.Working || now.state == claude.NeedsYou {
 		if err := s.bringBackProject(now.project); err != nil {
 			log.Printf("server: can't bring back %s for tab %s: %v", now.project, e.Tab, err)
