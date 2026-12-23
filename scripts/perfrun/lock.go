@@ -17,6 +17,9 @@ const timingLock = "/tmp/inout-timing.lock"
 // testsWait is how long scripts/test waits for a timing.
 const testsWait = 45 * time.Minute
 
+// tidyWait is the longest a stopped hold waits for its round to tidy up.
+const tidyWait = 30 * time.Second
+
 // holdsEnv tells a run that `scripts/perf hold` has the lock for it.
 const holdsEnv = "INOUT_TIMING_HOLDS"
 
@@ -62,8 +65,11 @@ func hold(path string, args []string) int {
 			fmt.Fprintln(os.Stderr, "perf:", err)
 			return 1
 		}
-		// Let go for every copy: something the command left running has one.
-		defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		defer func() {
+			// For every copy: something the command left running has one.
+			syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+			lock.Close()
+		}()
 		// The command has it too, so if this is killed the lock stays until
 		// the round it was in has ended.
 		cmd.ExtraFiles = []*os.File{lock}
@@ -79,13 +85,22 @@ func hold(path string, args []string) int {
 	}
 	done := make(chan struct{})
 	go func() { cmd.Wait(); close(done) }()
-	end := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	stopped := false
+	end := func() {
+		stopped = true
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	}
 	long := time.After(testsWait)
 	look := time.NewTicker(time.Second)
 	defer look.Stop()
 	for {
 		select {
 		case <-done:
+			// A script told to stop ends before the round it was running has
+			// tidied up, which the lock is kept for.
+			for until := time.Now().Add(tidyWait); stopped && time.Now().Before(until) && syscall.Kill(-cmd.Process.Pid, 0) == nil; {
+				time.Sleep(50 * time.Millisecond)
+			}
 			if code := cmd.ProcessState.ExitCode(); code >= 0 {
 				return code
 			}
