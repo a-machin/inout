@@ -486,7 +486,9 @@ func TestAClickInAScrolledFloatIsTheSameOverASplit(t *testing.T) {
 	for _, split := range []bool{false, true} {
 		h := listWindow(t, "a1")
 		if split {
-			h.m.SplitBeside("a2", "a1", layout.SideRight)
+			if why := h.m.SplitBeside("a2", "a1", layout.SideRight); why != "" {
+				t.Fatal(why)
+			}
 		}
 		m := paneScreen("fa")
 		m.History = 100
@@ -520,7 +522,9 @@ func TestLineNumbersTurnedOnEndsEveryPlace(t *testing.T) {
 	r := readTwo(t, "copy")
 	r.wheelOver("a", true, 2)
 	r.wheelOver("b", true, 4)
-	r.m.set.LineNumbers = "always"
+	set := r.m.set
+	set.LineNumbers = "always"
+	r.m.applySettings(set) // as the settings page and a reload do
 	r.update(nil)
 	r.wantTop("numbers on for good", "a", liveTop)
 	r.wantTop("numbers on for good", "b", liveTop)
@@ -582,4 +586,60 @@ func TestSteppingIntoTheStripEndsPlaces(t *testing.T) {
 	if len(h.m.parked) != 0 {
 		t.Fatal("a shorter pane kept its place")
 	}
+}
+
+// A drag that comes to nothing leaves every pane on the lines it was on, the
+// one with the keys too, also when more is printed meanwhile.
+func TestACancelledDragLeavesThePanesPlaces(t *testing.T) {
+	r := readTwo(t, "never")
+	r.wheelOver("a", true, 3)
+	r.wheelOver("b", true, 5)
+	topA, topB := r.topOf("a"), r.topOf("b")
+	if topA >= 154 || topB >= 154 {
+		t.Fatalf("not scrolled back: a on %d, b on %d", topA, topB)
+	}
+	over := r.m.paneRect("b")
+	title := r.m.paneRect("a")
+	bar := r.m.shellLayout().Bar
+	drags := map[string]func(){
+		"c from the list": func() { r.dragTab("c", over.X+over.W-3, over.Y+10) },
+		"a by its title": func() {
+			r.update(click(title.X+2, title.Y))
+			r.update(drag(over.X+over.W-3, over.Y+10))
+		},
+	}
+	ends := map[string]func(){
+		"let go outside": func() { r.update(release(10, bar.Y)) },
+		"esc":            func() { r.press("esc"); r.update(release(over.X+over.W-3, over.Y+10)) },
+		"window's focus": func() { r.update(tea.BlurMsg{}); r.update(release(over.X+over.W-3, over.Y+10)) },
+	}
+	for from, start := range drags {
+		for how, end := range ends {
+			when := from + ", " + how
+			start()
+			if _, ok := r.m.dropPane(); !ok {
+				t.Fatalf("%s: it isn't being dragged over a pane", when)
+			}
+			r.print("a", 2)
+			r.print("b", 2)
+			end()
+			r.settle()
+			r.wantTop(when, "a", topA)
+			r.wantTop(when, "b", topB)
+			if r.m.focused != "a" || len(r.m.splits) != 1 || len(r.m.splits[0].Tabs()) != 2 {
+				t.Fatalf("%s: open %s, splits %v", when, r.m.focused, r.m.splits)
+			}
+		}
+	}
+}
+
+// topOf is the line at the top of tab's pane, from 1.
+func (r *readers) topOf(tab string) int {
+	r.t.Helper()
+	var line int
+	row, _, _ := strings.Cut(r.inside(r.m.paneRect(tab)), "\n")
+	if _, err := fmt.Sscanf(strings.TrimSpace(row), tab+"%d", &line); err != nil {
+		r.t.Fatalf("top row of %s is %q", tab, row)
+	}
+	return line
 }
