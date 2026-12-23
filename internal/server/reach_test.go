@@ -245,19 +245,11 @@ func TestTextAfterAKeySeesIt(t *testing.T) {
 	w := pipeClient(t, srv)
 	w.hello()
 	w.show(id, 80, 24, id)
-	eventually(t, busy, "the window to show it", func() bool { return srv.shownInWindow(id) })
 	hold, held := make(chan bool), make(chan bool)
 	srv.input(id, "a wait", func(*tabInput) { close(held); <-hold })
 	<-held
-	srv.mu.Lock()
-	queued := len(srv.inputs[id].ops)
-	srv.mu.Unlock()
 	w.typeText(id, "h")
-	eventually(t, busy, "the key to queue", func() bool {
-		srv.mu.Lock()
-		defer srv.mu.Unlock()
-		return len(srv.inputs[id].ops) > queued
-	})
+	w.took() // so the key is in the queue
 	fail := make(chan string, 1)
 	go func() {
 		raw, _ := json.Marshal(map[string]any{"id": id, "text": "MAIN", "enter": true})
