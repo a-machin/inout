@@ -139,9 +139,8 @@ func TestResizeKeys(t *testing.T) {
 }
 
 // The bytes a terminal sends, read as the window reads them. One that hasn't
-// said it names each key may send option+backspace and a new line in Claude's
-// box as ctrl+alt+h and j, so the resize keys are the program's there. One that
-// has sends each of them as itself.
+// said it names each key may send ctrl+alt+backspace as ctrl+alt+h, so the resize
+// keys are the program's there. One that has sends each of them as itself.
 func TestResizeKeysByTheirBytes(t *testing.T) {
 	press := func(h *harness, raw string) string {
 		t.Helper()
@@ -172,7 +171,7 @@ func TestResizeKeysByTheirBytes(t *testing.T) {
 	press(named, "\x1b[108;7u")
 	named.wantWidths("ctrl+alt+l", 69, 62)
 	named.wantNoKeys()
-	for _, raw := range []string{"\x1b[127;3u", "\x1b\x7f", "\x1b[13;3u", "\x1b[13;2u"} {
+	for _, raw := range []string{"\x1b[127;3u", "\x1b\x7f", "\x1b[13;3u", "\x1b[13;2u", "\x1b[127;7u"} {
 		named.srv.take()
 		name := press(named, raw)
 		named.srv.last(t, protocol.TypeKey)

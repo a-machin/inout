@@ -354,7 +354,7 @@ In a split these need no `ctrl+b`:
 
 Example: you're in a builder. `ctrl+b` `M` puts its main agent on the left, `ctrl+shift+h` goes to it, `ctrl+alt+l` makes it wider, and `ctrl+b` `!` takes it out again.
 
-`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `option+backspace`. There, `ctrl+b` `Z` moves the edges (see Arranging the panes) and `ctrl+b` `F` fills the panel.
+`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `ctrl+alt+backspace`. There, `ctrl+b` `Z` moves the edges (see Arranging the panes) and `ctrl+b` `F` fills the panel.
 
 With no split the `ctrl+alt` keys go to the program too. In a split, `ctrl+b` first sends one to the program.
 

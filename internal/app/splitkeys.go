@@ -35,9 +35,8 @@ func (m *Model) direct(k string) (keys.Action, bool) {
 }
 
 // soundsLike reports whether k may be another key's bytes in a terminal that
-// doesn't name each key it sends: some send option+backspace as ctrl+alt+h does,
-// and a new line in Claude's box as ctrl+alt+j does. K and l go with them, as
-// half of the four would be no use.
+// doesn't name each key it sends: some send ctrl+alt+backspace as ctrl+alt+h.
+// The other three go with h, as they'd be little use without it.
 func soundsLike(k string) bool {
 	return slices.Contains([]string{"ctrl+alt+h", "ctrl+alt+j", "ctrl+alt+k", "ctrl+alt+l"}, keys.CanonKey(k))
 }

@@ -74,9 +74,21 @@ They can be changed with `keys` in `settings.json` like the other direct keys, a
 
 ### Terminals that send the same thing for two keys
 
-A terminal without the newer key reporting sends `ctrl+alt+h` as esc then ctrl+h, which some also send for option+backspace, and `ctrl+alt+j` as esc then a line feed, which some set-ups send for a new line in Claude's box. In a split, deleting a word would then move an edge.
+Without the newer key reporting, `ctrl+alt+h` is sent as esc then ctrl+h. VS Code's terminal and Ghostty send `ctrl+alt+backspace` as that too with it off, and InOut can't tell which was pressed. In a split, deleting a word would then move an edge.
 
-So the four resize keys are InOut's only once the terminal has said it names every key, which InOut asks as its window opens. Until then they're the program's, `k` and `l` too, as half of the four would be no use. Prefix `Z` still resizes. `ctrl+alt+f` works in every terminal that sends it, as nothing else is sent that way.
+So the four resize keys are InOut's only once the terminal has said it names every key, which InOut asks as its window opens. Until then they're the program's, `j`, `k` and `l` too, as they'd be little use without `h`. Prefix `Z` still resizes. `ctrl+alt+f` works in every terminal that sends it, as nothing else is sent that way.
+
+None of option+backspace, option+enter or shift+enter reaches any of the five, in any terminal checked. This is from the terminals' source and InOut's own decoder, not from pressing keys:
+
+| Terminal | option+backspace | option+enter | shift+enter | ctrl+alt+backspace |
+|---|---|---|---|---|
+| Warp, iTerm2 and Ghostty, naming keys | itself | itself | itself | itself |
+| Warp on Linux, not naming them | alt+backspace | alt+enter | enter | alt+backspace |
+| Ghostty, not naming them | alt+backspace | alt+enter | itself | **ctrl+alt+h** |
+| VS Code, not naming them | ctrl+w | alt+enter | alt+enter | **ctrl+alt+h** |
+| tmux | alt+backspace | alt+enter | enter | **ctrl+alt+h**, if the terminal round it sends that |
+
+Warp answers InOut's question, so the resize keys work there. tmux doesn't, even when it could tell the keys apart, so inside tmux it's prefix `Z`.
 
 ## What each says when it can't
 
