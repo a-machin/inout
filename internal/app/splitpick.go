@@ -89,7 +89,7 @@ func (m *Model) paneName(t protocol.TabInfo) string {
 	}
 	project := "Top level"
 	if t.ProjectID != "" {
-		project = projectShort(m.projectInfo(t.ProjectID))
+		project = m.projectShort(m.projectInfo(t.ProjectID))
 	}
 	return name + " · " + project
 }
