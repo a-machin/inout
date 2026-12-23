@@ -1,0 +1,37 @@
+{
+  "name": "Dark",
+  "appearance": "dark",
+  "author": "InOut",
+  "colours": {
+    "background": "#101118",
+    "text": "#d7d9e6",
+    "accent": "#6cb6ff",
+    "needsYou": "#c79bff",
+    "working": "#e5b567",
+    "done": "#9ece6a",
+    "error": "#f7768e"
+  },
+  "overrides": {
+    "surface": "#14151e",
+    "raised": "#171826",
+    "border": "#2a2d3c",
+    "muted": "#969bb2",
+    "pluginAccent": "#a98bff",
+    "selected": "#2f3349",
+    "highlight": "#2c2250",
+    "copyBadge": "#e0af68",
+    "running": "#e0af68",
+    "look": "#c79bff",
+    "plan": "#4fc1c9",
+    "bar": "#1a1c28",
+    "button": "#282b3b",
+    "keyCap": "#35394f",
+    "came": "#1a2b20",
+    "gone": "#361d27",
+    "waits": "#231d36",
+    "hover": "#4a5070",
+    "hoverRow": "#232636",
+    "open": "#1a2c41",
+    "symbols": ["#a98bff", "#e0af68", "#ff9e64", "#7aa2f7", "#9ece6a", "#f7768e", "#7dcfff", "#ff7eb6"]
+  }
+}

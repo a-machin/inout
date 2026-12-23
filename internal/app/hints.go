@@ -174,6 +174,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.pinsHints(), true
 	case modeTabHistory:
 		return m.dropHints("reopen", len(m.closed)), true
+	case modeSplitSide:
+		return m.splitSideHints(), true
 	case modeProjectPicker:
 		return m.dropHints("switch", len(m.picker.rows)), true
 	case modePluginList:
@@ -182,6 +184,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return fieldHints("ok"), true
 	case modeSettings:
 		return m.settingsHints(), true
+	case modeThemes:
+		return m.themesHints(), true
 	}
 	return nil, false
 }
@@ -476,6 +480,8 @@ func (m *Model) openField() *Input {
 		return m.plugInput.input
 	case m.mode == modeSettings:
 		return m.settingsPage.input
+	case m.mode == modeThemes:
+		return m.themesField()
 	case m.mode != modeTab:
 		return nil
 	case m.paletteUp():

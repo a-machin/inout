@@ -224,6 +224,8 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 		box, bx, by := m.pinsBox()
 		n := len(m.pinRows())
 		return rows(box, bx, by+1, min(m.pinsShown(n), n-m.pins.top))
+	case modeThemes:
+		return m.themesHover(x, y)
 	case modeSettings:
 		return m.settingsHover(x, y)
 	case modePluginPopup:

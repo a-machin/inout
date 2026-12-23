@@ -1,20 +1,21 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › Text box ────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects            ◌4 ●1││ Decisions revamp                  ││                                                                                                                                 │
-│ ● Esc back to Cl… · Decision ││ Harness: 9 of 12 workstreams done.││                                                                                                                                 │
-╰──────────────────────────────╯│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ the text box (5K1).               ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
-│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ inout                    ●1││ REPO                              ││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ + No main agent · add one         ││                                                                                                                                 │
-│   3 InOut                    ││ ☐ Board                           ││                                                                                                                                 │
-│ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
-│   4 AB-616 Session policy    ││ PROJECT                           ││                                                                                                                                 │
-│   5 RFC-117 Shopping API     ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│   6 AB-478 PR 65 review      ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
-│ ▾ No repo                    ││ # Forum                       ^b f││                                                                                                                                 │
-│   7 AB-478/AB-887 tickets    ││                                   ││                                                                                                                                 │
-│ ▸ Archived (1)               ││ SESSIONS 10                ^t +new││                                                                                                                                 │
+│ ● Esc back to Cl… · Decision ││ No description yet. Ask its main  ││                                                                                                                                 │
+╰──────────────────────────────╯│ agent for one.                    ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ the text box (5K1).               ││                                                                                                                                 │
+│ ⌂ Top level                  ││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
+│ ▾ inout                      ││                                   ││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ REPO                              ││                                                                                                                                 │
+│   3 InOut                    ││ + No main agent · add one         ││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ ☐ Board                           ││                                                                                                                                 │
+│   4 AB-616 Session policy    ││                                   ││                                                                                                                                 │
+│   5 RFC-117 Shopping API     ││ PROJECT                           ││                                                                                                                                 │
+│   6 AB-478 PR 65 review      ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│ ▾ No repo                    ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│   7 AB-478/AB-887 tickets    ││ # Forum                       ^b f││                                                                                                                                 │
+│ ▸ Archived (1)               ││                                   ││                                                                                                                                 │
+│                              ││ SESSIONS 10                ^t +new││                                                                                                                                 │
 │                              ││ 1 1A1 Sending you can see  ◌7m 41%││                                                                                                                                 │
 │                              ││ 2 1C1 Popover float              ◌││                                                                                                                                 │
 │                              ││ 3 5J1 Esc back to Claude      ◆1 ●│╭ Move 5J1 Esc back to Claude… ╮                                                                                                  │
@@ -27,11 +28,10 @@
 │                              ││   4H1 Integration                ✓││ RFC-117 Shopping API         │                                                                                                  │
 │                              ││                                   ││ AB-478 PR 65 review          │                                                                                                  │
 │                              ││                                   ││ No repo                      │                                                                                                  │
-│                              ││                                   ││ AB-478/AB-887 tickets        │                                                                                                  │
-│                              │╰───────────────────────────────────╯│                              │                                                                                                  │
-│                              │╭ SESSION ──────────────────────────╮│ + New project…               │                                                                                                  │
-│                              ││ 5K1 Text box                      │╰──────────────────────────────╯                                                                                                  │
-│                              ││ ◌ working 2m                      ││                                                                                                                                 │
+│                              │╰───────────────────────────────────╯│ AB-478/AB-887 tickets        │                                                                                                  │
+│                              │╭ SESSION ──────────────────────────╮│                              │                                                                                                  │
+│                              ││ 5K1 Text box                      ││ + New project…               │                                                                                                  │
+│                              ││ ◌ working 2m                      │╰──────────────────────────────╯                                                                                                  │
 │                              ││ No summary yet                    ││                                                                                                                                 │
 │                              ││ Context 38% · ◆ 1 decision        ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

@@ -31,6 +31,9 @@ func inUTF8String(s parser.State) bool {
 // advance feeds one byte to the parser.
 func (e *Emulator) advance(b byte) {
 	from := e.parser.State()
+	if inString(from) {
+		e.growStrRoom()
+	}
 	if !inUTF8String(from) {
 		action := e.parser.Advance(b)
 		if inUTF8String(e.parser.State()) {

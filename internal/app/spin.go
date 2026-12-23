@@ -101,7 +101,7 @@ func (m *Model) toggleMotion() tea.Cmd {
 
 func (m *Model) toggleTheme() tea.Cmd {
 	s := m.set
-	s.Theme = cycle(s.Theme, "dark", "light")
+	s.Theme = m.otherTheme()
 	return m.changeSetting("theme", s.Theme, s)
 }
 

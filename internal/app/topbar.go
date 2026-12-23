@@ -41,7 +41,7 @@ func (m *Model) topShown() bool { return m.shellLayout().Top.H > 0 }
 // them against the right edge. Short of room they lose their words first, then
 // the ones that have a row or key elsewhere go, then the keys on the rest.
 func (m *Model) topButtons(w int) []topButton {
-	atWork := m.overviewCounts()[overviewWorking] // what a click on it shows
+	atWork := m.sessionsWorking()
 	for level := 0; ; level++ {
 		left, right := m.topButtonsAt(level, atWork)
 		used := ansi.StringWidth(topLogoText) + 1
@@ -89,7 +89,7 @@ func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 			}
 			return m.do(keys.Palette)
 		}}
-	count := topButton{name: "working", mark: working, text: strconv.Itoa(atWork) + " working", fg: m.theme.Working, press: (*Model).openWorking}
+	count := topButton{name: "working", mark: working, text: plural(atWork, "session") + " working", fg: m.theme.Working, press: (*Model).openWorking}
 	notes := topButton{name: "notifications", mark: "🔔", text: "Notifications", key: m.rowKey(keys.Notifications), press: do(keys.Notifications),
 		on: m.notesShowing()}
 	if n := m.notesUnread(); n > 0 {
@@ -103,6 +103,7 @@ func (m *Model) topButtonsAt(level, atWork int) (left, right []topButton) {
 			return m.do(keys.Help)
 		}}
 	if level >= 1 {
+		count.text = strconv.Itoa(atWork) + " working"
 		palette.text = "Search"
 		if notes.text == "Notifications" {
 			notes.text = ""

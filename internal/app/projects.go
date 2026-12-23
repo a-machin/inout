@@ -63,12 +63,12 @@ func (b *projectsBlock) home(m *Model, rows []col1Row) bool {
 	if m.onMainHarness() {
 		return b.list.find(keys, harnessRow)
 	}
-	if b.list.find(keys, projectRow(m.viewed())) {
+	if b.list.find(keys, m.rowOf(m.viewed())) {
 		return true
 	}
 	for _, p := range m.projects {
 		if p.ID == m.viewed() && !p.Archived {
-			return b.list.find(keys, repoRow(p.Repo))
+			return b.list.find(keys, repoRow(repoOf(p)))
 		}
 	}
 	return false
@@ -145,6 +145,11 @@ func (b *projectsBlock) View(m *Model, w, h int, focused bool) string {
 		b.edit = nil // focus went elsewhere: the row goes back to what it was
 	}
 	rows := m.col1Shown()
+	if b.edit != nil && b.edit.kind == editAddAgent {
+		if _, has := m.homeOf(repoOf(m.projectInfo(b.edit.project))); has {
+			b.edit = nil // it has one now
+		}
+	}
 	b.sync(m, rows, focused)
 	if b.edit != nil && !b.list.find(cursorRows(rows), b.edit.row) {
 		b.edit = nil // its project went, or its repo's heading folded
@@ -189,6 +194,16 @@ func (m *Model) movedTick() tea.Cmd {
 // justMoved reports whether project id is still highlighted for having moved.
 func (m *Model) justMoved(id string) bool { return id == m.moved && m.now().Sub(m.movedAt) < movedFor }
 
+// foldCells is how many cells at the start of a repo's heading fold it: the
+// arrow and the one either side.
+const foldCells = 3
+
+// folds reports whether a click on cell x of row r folds it. A repo's heading
+// opens anywhere but on its arrow, and the others have nothing to open.
+func (r col1Row) folds(x int) bool {
+	return r.Kind == col1Archived || r.Kind == col1Repo && (r.Repo == "" || !r.Alone && x < foldCells)
+}
+
 func (m *Model) isDropTarget(r col1Row) bool {
 	to, ok := m.dropTarget()
 	return ok && to.key() == r.key()
@@ -200,7 +215,7 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 		return b.edit.draw(m, w)
 	}
 	t := m.theme
-	selected = selected || r.Kind == col1Project && m.justMoved(r.Project)
+	selected = selected || r.isProject() && m.justMoved(r.Project)
 	l := col1Line{open: r.Open, selected: selected, drop: m.isDropTarget(r), name: seg{text: r.Label, fg: t.Text}}
 	indent := ""
 	if r.Indent {
@@ -221,14 +236,21 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 			l.name.fg = t.Muted
 		}
 	case col1Repo, col1Archived:
+		fg := r.Colour
+		if fg == nil {
+			fg = t.Muted
+		}
 		arrow := "▾ "
 		if r.Folded {
 			arrow = "▸ "
+		} else if r.Alone {
+			arrow = "■ "
 		}
-		l.name = seg{text: arrow + r.Label, fg: r.Colour, bold: r.Kind == col1Repo}
-		if l.name.fg == nil {
-			l.name.fg = t.Muted
+		l.lead = []seg{{text: arrow, fg: fg}}
+		if r.Num > 0 {
+			l.lead = append(l.lead, seg{text: strconv.Itoa(r.Num) + " ", fg: t.Muted})
 		}
+		l.name = seg{text: r.Label, fg: fg, bold: r.Kind == col1Repo}
 		l.right = m.countSegs(r.Counts)
 	case col1Project:
 		if r.Unsure {
@@ -294,9 +316,10 @@ func (b *projectsBlock) cursor(rows []col1Row) (col1Row, bool) {
 }
 
 // Do moves the cursor, switching the screen to a project it lands on;
-// enter on a project moves focus into column 2 (the project is already
-// open), on ✳ Main harness moves it into the main harness and on a heading folds
-// it; a number goes to that row as column 1 numbers it.
+// enter on a project, a repo's heading that is one included, moves focus into
+// column 2 (the project is already open), on ✳ Main harness moves it into the
+// main harness, on a repo with no project of its own offers one, and on No repo
+// and Archived folds it; space folds any heading; a number goes to that row as column 1 numbers it.
 func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	if b.edit != nil {
 		return true, b.editDo(m, a)
@@ -317,20 +340,24 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case keys.ListFold:
-		if ok && r.heading() {
+		if ok && r.heading() && !r.Alone && !m.col1Strip() {
 			m.col1Fold(r.ID)
 		}
 		return true, nil
 	case keys.NewProject:
 		return true, b.startNew(m)
 	case keys.Archive:
-		if !ok || r.Kind != col1Project {
+		if !ok || !r.isProject() {
 			m.notice = "Only a project can be archived"
 			return true, nil
 		}
 		m.unfoldFor(r)
 		return true, b.startArchive(m, r, BlockProjects)
 	case keys.RenameTab:
+		if ok && r.Kind == col1Repo && r.isProject() {
+			m.notice = r.Label + " is named after its repo's folder"
+			return true, nil
+		}
 		if !ok || r.Kind != col1Project {
 			m.notice = "r renames a project"
 			return true, nil
@@ -354,7 +381,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 	case keys.CloseTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater:
 		// These are the open session's, so they only work from the row of
 		// the project it's in.
-		if !ok || r.Kind != col1Project && r.Kind != col1Top || r.Project != m.viewed() || m.shell.scope != ScopeProject {
+		if !ok || !r.isProject() && r.Kind != col1Top || r.Project != m.viewed() || m.shell.scope != ScopeProject {
 			return true, nil
 		}
 	}
@@ -366,12 +393,14 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 
 // open does what enter does on row r.
 func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
-	switch r.Kind {
-	case col1Harness:
+	switch {
+	case r.Kind == col1Harness:
 		return m.GoToFixed("", "harness")
-	case col1Repo, col1Archived:
+	case r.Kind == col1Archived, r.Kind == col1Repo && r.Repo == "":
 		m.col1Fold(r.ID)
-	case col1Project, col1Top:
+	case r.Kind == col1Repo && !r.isProject():
+		b.startAddAgent(m, r)
+	case r.Kind == col1Top, r.isProject():
 		// Everything may be picked still, the cursor having come down here
 		// from it by ctrl+shift+j, without landing anywhere, or the screen have moved to
 		// another project since (ctrl+shift+g).
@@ -381,7 +410,7 @@ func (b *projectsBlock) open(m *Model, r col1Row) tea.Cmd {
 		}
 		m.Focus(BlockList)
 		return cmd
-	case col1ArchivedProject:
+	case r.Kind == col1ArchivedProject:
 		m.notice = "u restores it"
 	}
 	return nil
@@ -407,7 +436,8 @@ func (b *projectsBlock) number(m *Model, num int) tea.Cmd {
 }
 
 // land switches the screen to the project the cursor landed on, or to the
-// main harness on its own row. A heading or an archived project opens nothing.
+// main harness on its own row. A heading that is no project, or an archived
+// project, opens nothing.
 // Landing on a project with a ? says what that means and how to settle it.
 func (b *projectsBlock) land(m *Model, rows []col1Row) tea.Cmd {
 	r, ok := b.cursor(rows)
@@ -415,7 +445,7 @@ func (b *projectsBlock) land(m *Model, rows []col1Row) tea.Cmd {
 		m.shell.scope = ScopeProject
 		return m.showFixed("", "harness")
 	}
-	if !ok || r.Kind != col1Project && r.Kind != col1Top {
+	if !ok || !r.isProject() && r.Kind != col1Top {
 		return nil
 	}
 	cmd := m.SelectProject(r.Project)
@@ -473,7 +503,8 @@ func (b *projectsBlock) rowAt(m *Model, rows []col1Row, y int) int {
 
 // Mouse puts the cursor on the row clicked and goes there as j/k then enter
 // would: the screen switches to a project and focus moves into column 2. A
-// click ends whatever was being typed in a row.
+// click ends whatever was being typed in a row. One on a heading's arrow only
+// folds it: the cursor stays where it is, as the screen does.
 func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind != MousePress || e.Button != tea.MouseLeft {
 		return nil
@@ -500,6 +531,13 @@ func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	}
 	m.notice = ""
 	if i < 0 {
+		return nil
+	}
+	if r := rows[i]; !m.col1Strip() && r.folds(e.X) {
+		m.col1Fold(r.ID)
+		if viewed := m.projectInfo(m.viewed()); b.list.key == r.ID && r.Repo != "" && repoOf(viewed) == r.Repo {
+			b.home(m, m.col1Shown()) // back from the heading it went to when this folded
+		}
 		return nil
 	}
 	b.list.find(cursorRows(rows), rows[i].key())
@@ -530,7 +568,7 @@ func (b *projectsBlock) target(m *Model, d Drag, y int) (col1Row, bool) {
 		return col1Row{}, false
 	}
 	r := rows[i]
-	return r, (r.Kind == col1Project || r.Kind == col1Top) && m.projectOf(d.Tab) != r.Project
+	return r, (r.isProject() || r.Kind == col1Top) && m.projectOf(d.Tab) != r.Project
 }
 
 // dropTarget is the row what's being dragged is over, if it can go there.
@@ -564,22 +602,34 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	}
 	act := Hint{Key: "⏎", Label: "into list", Action: keys.ListOpen}
 	r, _ := b.cursor(m.col1Shown())
-	switch r.Kind {
-	case col1Harness:
+	fold := Hint{Key: "space", Label: "fold", Action: keys.ListFold}
+	if r.Folded {
+		fold.Label = "unfold"
+	}
+	switch {
+	case r.Kind == col1Harness:
 		act.Label = "open"
-	case col1Repo, col1Archived:
-		act.Label = "fold"
-		if r.Folded {
-			act.Label = "unfold"
-		}
-	case col1ArchivedProject:
+	case r.Kind == col1Archived, r.Kind == col1Repo && r.Repo == "":
+		act.Label = fold.Label
+	case r.Kind == col1Repo && !r.isProject():
+		act.Label = "add main agent"
+	case r.Kind == col1ArchivedProject:
 		act = Hint{Key: "u", Label: "restore", Action: keys.Restore}
 	}
 	back := m.backHint()
-	hs := []Hint{act, {Key: "n", Label: "new", Action: keys.NewProject}}
+	hs := []Hint{act}
+	if _, archived := m.homeOf(r.Repo); archived && r.Kind == col1Repo && !r.isProject() {
+		hs = nil // enter only says it's archived
+	}
+	if r.Kind == col1Repo && r.Repo != "" && !r.Alone && !m.col1Strip() {
+		hs = append(hs, fold)
+	}
+	hs = append(hs, Hint{Key: "n", Label: "new", Action: keys.NewProject})
 	if r.Kind == col1Project {
-		hs = append(hs, Hint{Key: "r", Label: "rename", Action: keys.RenameTab, Spare: true},
-			Hint{Key: "a", Label: "archive", Action: keys.Archive, Spare: true})
+		hs = append(hs, Hint{Key: "r", Label: "rename", Action: keys.RenameTab, Spare: true})
+	}
+	if r.isProject() {
+		hs = append(hs, Hint{Key: "a", Label: "archive", Action: keys.Archive, Spare: true})
 		back.Label = "back" // as column 2's: the bar under whole columns has room for them all then
 	}
 	return append(hs, Hint{Key: m.dropMoves(), Label: "switch"}, back)

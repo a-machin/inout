@@ -14,7 +14,7 @@ git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.lo
 
 That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see Updates). If `go` isn't found it stops before building and says how to get it (`brew install go`; Bazzite ships Homebrew).
 
-For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. If the Decisions plugin's checkout is beside this one (or where `DECISIONS=<folder>` says), it's built first, and nothing is installed if that fails. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with until you reload the tab. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests, at low priority and one full run at a time; `scripts/test ./internal/app` does the same for just the packages you name), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `make release` is for whoever publishes releases (see Updates).
+For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. If the Decisions plugin's checkout is beside this one (or where `DECISIONS=<folder>` says), it's built first, and nothing is installed if that fails. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with until you reload the tab. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests, at low priority and one full run at a time; `scripts/test ./internal/app` does the same for just the packages you name, two such runs at a time or one while memory is short, and every run waits up to five minutes while it is nearly out), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `scripts/perf bin/inout` times a build in a throwaway InOut (keys, tab switches, starts, processor, memory), and `scripts/perf compare` puts two runs side by side. `make release` is for whoever publishes releases (see Updates).
 
 InOut's own yes/no questions (quitting, reloading, closing a tab from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it. A click on either answer gives it, and one outside the box says no.
 
@@ -95,9 +95,9 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 
 | Key | Action |
 | --- | --- |
-| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a heading, fold it (a click does the same) |
+| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a repo's heading, go into its own project; on any other heading, fold it. A click does the same, but on a repo's arrow it folds |
 | `1`-`9` | Jump to that numbered project (column 1) or session (column 2) |
-| `space` | Fold or unfold a group heading (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
+| `space` | Fold or unfold a repo or a group (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
 | `/` | Search (see Moving around) |
 | `n` | New project (column 1) |
 | `m` / `a` / `x` / `r` | Move, archive (a project) or close (a session), rename |
@@ -126,7 +126,7 @@ A session you've scrolled back stays where it is while you use the view beside i
 
 ### Session overview
 
-The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Each filter is a button with how many it has, a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
+The prefix then `w` (or "Session overview" in the palette, or the Overview row at the top of Everything's lists) fills the window with a card for every session of every project: what it's doing or asking, its plan, the last four lines of its screen and its branch. The one you're in comes first, then the waiting ones, the ones you were in lately and the rest, and the order stays as it is until you close the page. Main agents have a card too. Each filter is a button with how many it has (a session that works while something of it waits for you is under both Waiting and Working), a card's Peek button shows its session without leaving, and `esc ×` closes the page. Looking here focuses nothing and marks nothing read.
 
 `h` `j` `k` `l` or the arrows move between cards, `enter` goes to one and `space` peeks it, `f` and `F` step the filter (All, Waiting, Working, Done), `pgup`/`pgdn` or the wheel turn the page, and `esc` closes. A click selects a card and a second opens it.
 
@@ -143,7 +143,7 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | Key | Action |
 | --- | --- |
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
-| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
+| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project, a repo's own first |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | This session's decisions, in the box under it, and from there back to the session |
 | `ctrl+t` | New shell in this project |
@@ -241,6 +241,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `P` | Pins: the list of this tab's pinned text |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
+| `s` | Split: put another open tab beside this session, or take one out of the split |
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |
 | `a` | Ask a question |
@@ -276,9 +277,11 @@ Whatever a click would act on lights up under the pointer.
 | Action | Result |
 | --- | --- |
 | Click in a block | Focus it |
-| Click a row | Select and open it, as `enter` does |
+| Click a row | Select and open it, as `enter` does. An open tab's opens as the button comes up |
 | Wheel | Scroll the block under the pointer, without moving focus |
 | Drag a session onto a project in column 1 | Move it there |
+| Drag a row with an open tab onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
+| Drag a pane by its title | Move it to another side of a pane |
 | Click `◫` and the name after it in the session's title | Go to its side view |
 | Click an answer in a yes/no question | Answer it, as its key does |
 | Click a hint on the bottom bar | Do what its key does, without taking focus |
@@ -294,6 +297,17 @@ Type a rough prompt to a Claude, don't press enter, and press `ctrl+b` then `W` 
 The brief is written by Claude (Sonnet) from your draft, the session's project, repo, branch, summary and last few messages, and your own `~/.claude/CLAUDE.md` for how you like things written. If it names a file, link, ticket or number that's in none of those, the float says which. A command such as `/loop` at the start stays as it is, and so do images and files you name. In a long draft, a pasted log or code is put back from your draft line for line rather than written out again. Check the crossed-out words for anything you want kept.
 
 InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your editor), so it only works in Claude tabs started with this version. An older one has to be closed and reopened (`ctrl+b` then `x`, then `ctrl+b` then `u`), which carries on its conversation but not what's in its box. Reloading the tab isn't enough, as that leaves Claude running. Your own `ctrl+g` opens your usual editor as before. A Claude you started by typing `claude` in a shell isn't covered.
+
+## Two tabs side by side
+
+Press `ctrl+b` then `s` ("Split with another tab" in the palette) to see another open tab beside the session you're in, such as a builder's main agent beside the builder.
+
+1. Pick the tab. Every other open tab is listed, main agents, forums, boards and notes too.
+2. Choose its side with an arrow, or `h` `j` `k` `l` as in vim. `enter` takes the first side with room, and `esc` cancels.
+
+You carry on typing where you were. A tab that's already in another split leaves that one.
+
+To take a tab out, press `ctrl+b` then `s` in the split and pick its "Take out" row at the top, or type its name. It goes on running as a normal tab. A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
 
 ## Session timeline and project changes
 
@@ -425,7 +439,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 
-The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
+The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you marks its project's row purple too, and its repo's heading while the repo is folded.
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 
@@ -489,7 +503,7 @@ The picker and the Asks list move, click and close like the tab history. These k
 
 A project is a piece of work you launch ("AB-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
 
-Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. A project made in a repo keeps it. Otherwise the repo is its main agent's, or failing that the one most of its sessions and shells are in, with a `?` after the project's name when they're spread over several. Going to a project with a `?` names them in the bottom bar, and telling the harness which repo it is settles it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. Moving up and down it switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
+Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. A project made in a repo keeps it. Otherwise the repo is its main agent's, or failing that the one most of its sessions and shells are in, with a `?` after the project's name when they're spread over several. Going to a project with a `?` names them in the bottom bar, and telling the harness which repo it is settles it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. A repo's heading is its own project, the one with [the repo's main agent](#a-repos-main-agent), so going to the heading opens that. Click its arrow or press `space` to fold the repo: its marks then add up everything inside, and unfolded they're only its own project's. `■` in place of the arrow means it has no other projects. A repo with no main agent yet offers one on `enter` or a click, and asks first. Moving up and down column 1 switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
 In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
@@ -557,7 +571,7 @@ SESSIONS 2          ^t +new
 2 zsh
 ```
 
-Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. Picking the home itself, in column 1, the project picker or search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
+Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. In the window the home is called what the repo's folder is, whatever its own name, and it can't be renamed in column 1. Two repos in folders of the same name show the folder above too (`work/app`). Picking the home itself, on the repo's heading in column 1, in the project picker or in search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
 
 ### Roles
 
@@ -582,7 +596,22 @@ Each project has a forum where its sessions tell each other what they've decided
 
 A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1". It never types into a session waiting on you, one a window is showing or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
 
-The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you. Posts show newest last with their kind and who they affect. Typing starts a post, `tab` changes its kind, `@1B` in the text says who it affects, and `enter` posts it as you.
+The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you.
+
+The forum is a list, a line or two for each post: who, what kind, what it means for you, and when. What came since you last looked is at the top, in up to three groups: `NEEDS YOU`, `NEW DECISIONS AND QUESTIONS`, and the rest. Earlier posts are under those by day, newest first. Replies sit under the post they answer. A conversation with more than three folds the older ones into a line that `enter` or a click unfolds. InOut's own "woke 1B1" notes aren't listed.
+
+| Key | In the list | With a post open |
+| --- | --- | --- |
+| `↑` `↓` (`k` `j`), `pgup` `pgdn` | Move | Scroll |
+| `home` `end` (`g` `G`) | Newest, oldest | Top, bottom |
+| `enter` or a click | Open the post, or unfold the replies | Open the decision it names |
+| `←` `→` (`h` `l`) | | The previous or next post in the list |
+| any other letter | Start a post | Start a reply to it |
+| `esc` | Close the float, if it's in one | Back to the list, on the same row |
+
+The letters in brackets work with vim keys on. A word that begins with one of them can still be typed straight in. A post's page has the whole text laid out, the post it answers, and its replies underneath, and a click on either goes there. While you write, `tab` changes the kind, `@1B` in the text says who it affects, and `enter` posts it as you. A reply goes to whoever wrote the post, or to the main agent if they have no key.
+
+What a post says in the list is the `summary` its session gave, one sentence written for you. A post without one shows its first sentence.
 
 ## Commands for Claude
 
@@ -603,14 +632,14 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | Tool | Who | What it does |
 | --- | --- | --- |
 | `start_session` | anyone | Starts a Claude in a role under the caller, in its project, with a first prompt, key and title, in a folder or a new git worktree |
-| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum; reads all of it, the posts after one, or those affecting a key |
+| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum, with a one-line `summary` for you and `needsUser` when you have something to do; reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each, for the newest 100 of them, and a note says how many more there are and how to read them (`before` a post) |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
-| `projects_list` | anyone | Lists every project |
-| `project_create` | harness | Makes a project and starts its first session |
+| `projects_list` | anyone | Lists every project, with what each is about |
+| `project_create` | harness | Makes a project, with what it's about, and starts its first session |
 | `move_tab` | harness, main agent | Moves a tab, and those under it, to a project or the top level |
 | `roles_list`, `role_write` | harness | Lists roles, writes a new one |
 | `harness_history` | harness | Searches its earlier conversations |
@@ -670,50 +699,111 @@ A plugin with the `tabs.decorate` permission adds a count by declaring `[[decora
 
 ## Settings and state
 
-Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults, and a broken one gives the defaults and a notice.
+Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A missing file gives the defaults. You can change them on the settings page or by hand: InOut looks at the file every few seconds and applies what you saved, in every window.
 
-| Setting | Default |
-| --- | --- |
-| `prefix` | `ctrl+b` |
-| `shell` | `$SHELL`, else `/bin/zsh` |
-| `scrollback` | 10000 |
-| `view` | `["nvim", "-R"]` |
-| `edit` | `["nvim"]` |
-| `vim` | `true` |
-| `keyPopup` | `{"corner": "bottom-left", "delayMs": 300}` |
-| `lineNumbers` | `"copy"` |
-| `tabIcons` | `"emoji"` |
-| `notify` | `true` |
-| `motion` | `"auto"` |
-| `theme` | `"dark"` |
-| `layout` | `"full"` |
-| `frames` | `"focused"` |
-| `topBar` | `true` |
-| `keyHints` | `true` |
-| `reopenTabs` | `true` |
-| `harness` | `{"freshAfterMinutes": 30}` |
-| `sleepAfterHours` | `0` |
-| `contextWindows` | `{}` |
-| `keys` | `{}` |
-| `plugins` | `{}` |
-| `standingProjects` | none (see Standing projects) |
-| `improvements` | `{"excerpts": false, "enabled": true, "day": "monday", "time": "09:00"}` |
+A mistake costs only the setting it's in, and a notice says which line it's on: `settings.json line 4: tabIcon isn't a setting: did you mean tabIcons?` A bad value leaves that setting as it was, or at its default in an InOut or a window that is just starting, a number out of range goes to the nearest end, and an unknown name is passed over. While the file isn't JSON at all, everything stays as it was, or is at its defaults after a start, with the weekly improvement run off in case you had switched it off. A file still being saved is left until it's whole.
 
-With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is `dark` or `light` (light paints its own background; plugins, the forum, board and notes take it the next time they start). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+`docs/settings.schema.json` describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`.
+
+| Setting | Default | Applies |
+| --- | --- | --- |
+| `theme` | `"dark"` | now |
+| `layout` | `"full"` | now |
+| `frames` | `"focused"` | now |
+| `topBar` | `true` | now |
+| `keyHints` | `true` | now |
+| `motion` | `"auto"` | now |
+| `tabIcons` | `"emoji"` | now |
+| `lineNumbers` | `"copy"` | now |
+| `vim` | `true` | now |
+| `prefix` | `"ctrl+b"` | now |
+| `keyPopup.corner` | `"bottom-left"` | now |
+| `keyPopup.delayMs` | `300` | now |
+| `keys` | `{}` | now |
+| `notify` | `true` | now |
+| `reopenTabs` | `true` | next start |
+| `scrollback` | `10000` | new tabs |
+| `sleepAfterHours` | `0` | now |
+| `harness.freshAfterMinutes` | `30` | now |
+| `contextWindows` | `{}` | now |
+| `shell` | `$SHELL`, else `/bin/zsh` | new tabs |
+| `view` | `["nvim", "-R"]`, else `["vi", "-R"]` | now |
+| `edit` | `["nvim"]`, else `$EDITOR`, else `["vi"]` | now |
+| `improvements.enabled` | `true` | now |
+| `improvements.day` | `"monday"` | now |
+| `improvements.time` | `"09:00"` | now |
+| `improvements.excerpts` | `false` | now |
+| `standingProjects` | `[]` | next start |
+| `plugins` | `{}` | now |
+
+A name with a dot is one inside an object: `"keyPopup": {"delayMs": 300}`.
+
+With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is the window's colours (see Themes below). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+
+**Themes.** Choose "Themes" in the palette, or press `enter` on Theme on the settings page. A list opens at the right, yours first, and the window changes to each theme as you move. `enter` keeps it in every window, and `esc` (or a click outside) puts back the one you had. A click shows a theme, and clicked again keeps it. On the selected theme:
+
+| Key | Does |
+|---|---|
+| `c` | changes its seven key colours. The arrows turn the hue, lightness or strength of one (`tab` goes between those, or click a dial), and `enter` types a colour such as `#88c0d0`. `s` saves. A theme InOut comes with is never changed: you name a copy. |
+| `y` | copies it as text to send to someone |
+| `p` | takes the theme on the clipboard, as pasting does. Words or a code fence round it are all right. It shows first, with a name to accept, and never replaces one of yours. |
+| `a` | uses a light theme for when the computer is light, or a dark one for when it's dark (the pair below) |
+| `r`, `x` | rename or delete one of yours |
+
+When two colours are hard to tell apart, or one can't be read, the list of colours says so and `f` uses the nearest that works. In a window too small for the list, the theme you had shows until there's room again.
+
+`theme` in `settings.json` names one of the themes InOut comes with, or one of your own:
+
+| Dark | Light |
+|---|---|
+| `dark`, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `nord`, `dracula`, `rose-pine`, `high-contrast`, `colour-blind` | `light`, `catppuccin-latte`, `solarized-light`, `high-contrast-light` |
+
+It applies when you pick it or save `settings.json`. After a change to a theme's own file, choose "Reload settings" in the palette. The forum, board, notes and plugins' panels take it the next time they start, and plugins themselves when InOut's server does. `dark` leaves your terminal's own background and every other theme paints its own. `theme` can also be a pair, `{"light": "solarized-light", "dark": "nord"}`: InOut doesn't follow the computer's light and dark yet, so it uses the dark one. "Toggle light and dark" goes between the last dark theme and the last light one you had in that window, and from a pair it sets one side of it.
+
+Your own theme, made there or by hand, is a file in `~/.config/inout/themes`, and its name without `.json` is what `theme` takes. This is `mine.json`, Nord with another accent:
+
+```json
+{
+  "name": "Mine",
+  "extends": "nord",
+  "colours": { "accent": "#ffcc00" }
+}
+```
+
+`colours` can have `background`, `text`, `accent` (what has the keys, what's open and the keys to press), `needsYou`, `working`, `done` and `error`. InOut works every other colour out from those. A colour that can't be read where it's drawn is made lighter or darker until it can, its hue kept, so the one you see can differ a little from the one you wrote. Without `extends`, `background` and `text` are needed. A file with the name of a shipped theme is used instead of it, and can extend it: `nord.json` with `"extends": "nord"`.
+
+`overrides` sets any other colour, used exactly as you give it: `surface`, `raised`, `border`, `muted`, `selected`, `bar`, `button`, `keyCap`, `hover`, `hoverRow`, `open`, `waits`, `came`, `gone`, `plan`, `running`, `look`, `copyBadge`, `highlight`, `pluginAccent` and `symbols` (a list of 8), or `text`, `accent`, `needsYou`, `working`, `done` and `error` as they are, without being made readable. An override in the file you extend goes when you change the key colour it was made from.
+
+A mistake keeps the theme you had (after a restart, the shipped one of that name, or `dark`), and the bottom bar and the settings page say the file, the line and what's wrong. The shipped themes based on other people's colours have their licences in `internal/theme/shipped/LICENCES.txt`, which is built into InOut.
 
 `frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are panels on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
 
-`topBar` is whether the row of buttons along the top shows: Overview, Catch me up, search (the palette), what's working, notifications and help, each with its key. It needs a window of 28 rows or more and goes while a session is zoomed; without it those are where they were, in the columns and the bottom bar.
+`topBar` is whether the row of buttons along the top shows: Overview, Catch me up, search (the palette), how many sessions are working (main agents included, the same number as All projects has; a click shows them), notifications and help, each with its key. It needs a window of 28 rows or more and goes while a session is zoomed; without it those are where they were, in the columns and the bottom bar.
 
-`keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys), the forum's and board's keys and the key that closes a plugin's pop-up, space or panel. `topBar` and `tabBarWidth`, from before the columns, do nothing now; a file that still has them loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000, and `keyPopup.delayMs` goes up to 2000 (a value outside either is brought to the nearest end, as the settings page's are, except that a negative delay gives the default 300). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `sleepAfterHours` is how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168; 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, waiting on you, flagged, showing, holding something half typed or running something it started, and neither does a project's main agent. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model. `improvements.excerpts` is whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read; off, as it is until you switch it on, the digest has only counts and labels. `improvements.enabled` is whether InOut starts a run each week that suggests changes to your instruction files, and `improvements.day` and `improvements.time` are when it's due, in local time; if InOut isn't running then, it starts when InOut next does. With it off, `inout improve run --force` still starts one. It's also off while `settings.json` can't be read.
+`keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys), the forum's and board's keys and the key that closes a plugin's pop-up, space or panel. `tabBarWidth`, from before the columns, does nothing now; a file that still has it loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000. A change is for tabs opened from then on, and for every tab once InOut's server restarts. `keyPopup.delayMs` goes up to 2000, and a negative one gives the default 300. `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether Claude tabs send desktop notifications (macOS, or Linux through D-Bus). `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `sleepAfterHours` is how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168; 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, waiting on you, flagged, showing, holding something half typed or running something it started, and neither does a project's main agent. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model. `improvements.excerpts` is whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read; off, as it is until you switch it on, the digest has only counts and labels. `improvements.enabled` is whether InOut starts a run each week that suggests changes to your instruction files, and `improvements.day` and `improvements.time` are when it's due, in local time; if InOut isn't running then, it starts when InOut next does. With it off, `inout improve run --force` still starts one. With a mistake in one of them, the Improvements page and `inout improve status` say what it is rather than when the next run is. It's also off after a start while `settings.json` can't be read, or while `improvements.enabled` itself has a mistake in it.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `themes`, `reload-settings`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key. If two of yours have the same key, a notice says which has it, and none can be the prefix.
 
-`plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched when it starts, so a change takes `inout restart`.
+`plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 
-The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows the defaults and says why. `keys`, `contextWindows` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them, and "Reload settings" in the palette applies a hand edit. `esc`, the prefix then `,` again, or a click outside closes the page.
+The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice (on Theme it opens the list of themes) or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows what InOut is using and says why. The sentence on a setting with a mistake in it says what the mistake is. `keys`, `contextWindows`, `standingProjects` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. `esc`, the prefix then `,` again, or a click outside closes the page.
 
 State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, and which notifications you've read), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+
+### A project's own settings
+
+A project can have a `settings.json` in its own folder (the one `project_path` gives) with only what differs from yours:
+
+| Setting | What it is | When it's left out |
+| --- | --- | --- |
+| `colour` | The project's colour, as `"#rrggbb"`. Kept for now: nothing draws it yet | No colour of its own |
+| `about` | A sentence or two on what the project is for, at most 500 characters | "No description yet" |
+| `agent` | The id of the agent its sessions run, for example `"claude"`. Kept for now: sessions don't use it yet | The one in your `settings.json`, else `claude` |
+| `model` | That agent's model. `""` is the agent's own default. Kept for now, as `agent` is | The one in your `settings.json`, unless the project has an agent of its own |
+
+`about` is what a project is for, true for its whole life, and never how far it has got. Column 2 has it under the project's name, with what the main agent is doing now under that, quieter (`Now: prefix s being fixed after review`). It's also beside the project in the project picker, under the list for a project in the palette, and on its main agent's card in the Overview. Each session in the project is told it when it starts. `project_create` takes it, for a project that has none. Set to `""`, it stays empty.
+
+Edit the file by hand to change them: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had, or after a restart of InOut's server follows yours. An archived project keeps its settings.
 
 ## Commands
 

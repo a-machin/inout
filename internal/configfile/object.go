@@ -217,6 +217,9 @@ func (s *source) object(at int, under string, depth int) (*object, int) {
 		} else {
 			end = s.end(at)
 			v.raw = s.data[at:end]
+			if s.deep == nil && nested(v.raw) > maxDepth {
+				s.deep = v.problem("", "there are too many lists inside each other here")
+			}
 		}
 		at = end
 		if was := o.get(key); was != nil {
@@ -227,6 +230,26 @@ func (s *source) object(at int, under string, depth int) (*object, int) {
 		o.add(key, v)
 	}
 	return o, at + 1
+}
+
+// nested is how far lists and objects are inside each other in raw.
+func nested(raw []byte) int {
+	depth, most, quoted := 0, 0, false
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '[' || c == '{':
+			depth++
+			most = max(most, depth)
+		case c == ']' || c == '}':
+			depth--
+		}
+	}
+	return most
 }
 
 // end is where the value that starts at at stops.

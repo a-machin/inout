@@ -301,7 +301,7 @@ func (s *Server) acted(caller, id, did, confirmed string) {
 	now := s.clock()
 	who := "Harness"
 	if from.Role != roles.Harness {
-		who = claude.OneLine(cmp.Or(s.projectName(from.ProjectID), from.ProjectID))
+		who = claude.OneLine(cmp.Or(s.projectLabel(from.ProjectID), from.ProjectID))
 	}
 	s.updateListed(id, func(r *store.TabRecord) bool {
 		r.Acted = &protocol.Acted{By: who, Did: did, At: now.Unix()}
@@ -334,7 +334,7 @@ func appendLine(path string, line []byte) error {
 var asMainAgent = map[string]bool{
 	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
 	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
-	"project-set-repo": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
+	"project-set-repo": true, "project-settings": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
 }
 
 // notItsTab is why call m is refused when it says it's from a main agent's

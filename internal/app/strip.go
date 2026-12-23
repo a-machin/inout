@@ -51,6 +51,8 @@ func (m *Model) barText() (string, bool) {
 		return m.reconnectNotice(), true
 	case m.link == linkUnreachable:
 		return "Couldn't reach the InOut server. q to quit.", true
+	case m.dropWords() != "":
+		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
 		return m.scrolledText() + " · any key returns", true
 	}
@@ -81,7 +83,7 @@ func (m *Model) barScrolled() string {
 // has a text in place of its hints, or a mode that takes the whole bar.
 func (m *Model) barToItself() bool {
 	switch m.mode {
-	case modeCopy, modeRename, modeOffer, modePluginPopup:
+	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide:
 		return true
 	}
 	_, ok := m.barText()
@@ -115,7 +117,9 @@ func (m *Model) barLead() (text, gap string) {
 			parts = append(parts, plain.Render("Move "+cleanWhole(sessionName(m.projects, t))+" to "+cleanWhole(name)))
 		}
 	}
-	if notice := m.barNotice(); notice != "" {
+	if words := m.dropWords(); words != "" {
+		parts = append(parts, plain.Render(words))
+	} else if notice := m.barNotice(); notice != "" {
 		parts = append(parts, plain.Render(notice))
 	}
 	gap = "  "
@@ -130,6 +134,8 @@ func (m *Model) barLead() (text, gap string) {
 			s += " " + muted.Render("↑ "+strconv.Itoa(back))
 		}
 		parts = append(parts, s)
+	case modeSplitSide:
+		parts = append(parts, m.splitSideAsks(mode, plain))
 	case modeOffer:
 		parts = append(parts, mode.Render("Offer"))
 	case modePluginPopup:

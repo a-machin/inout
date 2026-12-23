@@ -60,7 +60,8 @@ func within(r Rect, x, y int) bool {
 // BlockAt is the block under window cell x, y and the cell inside it: for
 // a block from inside its border (so -1 on its left or top border),
 // for the terminal from the top left of what its program draws, the strip's
-// box under it included. The bottom bar, column 1's foot and anything else are
+// box under it included. The bottom bar, column 1's foot, a pane without the
+// keys (paneAt) and anything else are
 // BlockNone.
 func (m *Model) BlockAt(x, y int) (id BlockID, ix, iy int) {
 	for _, b := range []BlockID{BlockEverything, BlockProjects, BlockList, BlockSession, BlockSide} {
@@ -100,12 +101,17 @@ func (m *Model) blockMouse(id BlockID, msg tea.MouseMsg, kind BlockMouseKind) Bl
 
 // shellPress is a press outside a pop-up at c: inside a column block it
 // focuses the block and, inside its border, gives the press to it (a
-// press on its border or title only focuses); on a bottom bar hint it runs
+// press on its border or title only focuses); in another pane it gives that
+// the keys and goes on as one in the terminal; on a bottom bar hint it runs
 // the hint; on the foot's help it opens help; in the terminal it focuses
 // the terminal (putting away a column that had slid out) and leaves the rest to the terminal's own handling, which
 // handled false says, but for its hidden side view's title, which goes to that.
 func (m *Model) shellPress(c tea.MouseClickMsg) (cmd tea.Cmd, handled bool) {
 	id, ix, iy := m.BlockAt(c.X, c.Y)
+	if id == BlockNone && m.pressPane(c.X, c.Y) {
+		m.Focus(BlockTerminal)
+		return nil, false // nothing on its border is a button until it has the keys
+	}
 	switch id {
 	case BlockTerminal:
 		if c.Button == tea.MouseLeft && m.onSideMark(c.X, c.Y) {
@@ -314,8 +320,12 @@ func (m *Model) footButton() int {
 // dragTo gives motion or a release to the block the press went to, X/Y
 // from inside it (wherever the mouse is now). A release ends the press,
 // and when the block started a drag (StartDrag) and the mouse is over
-// another block that takes drops, that block gets it.
+// another block that takes drops, that block gets it. A press that was kept is
+// heldTo's (panedrop.go).
 func (m *Model) dragTo(msg tea.MouseMsg) tea.Cmd {
+	if m.shell.list.held != nil {
+		return m.heldTo(msg)
+	}
 	id := m.shell.drag
 	kind := MouseMotion
 	_, released := msg.(tea.MouseReleaseMsg)

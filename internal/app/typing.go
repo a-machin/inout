@@ -165,6 +165,10 @@ func (m *Model) textBoxNow() textBox {
 		if m.copy != nil && m.copy.search != nil {
 			return textBox{box: m.copy.search, name: "Copy mode", tab: m.termID()}
 		}
+	case modeThemes:
+		if in := m.themesField(); in != nil {
+			return textBox{box: in, name: "The theme"}
+		}
 	case modeSettings:
 		if p := m.settingsPage; p != nil && p.input != nil {
 			return textBox{box: p.input, name: "The setting"}
@@ -316,12 +320,16 @@ func (m *Model) keysGone(was keysAt) {
 		stop(why)
 	}
 
-	if was.strip != "" && m.focused == was.focused && !gone && (m.dock.tab != was.strip || m.dockRows() == 0) {
+	if was.strip != "" && m.focused == was.focused && !gone && (m.dock.tab != was.strip || m.dockRows() == 0 || !m.dockHas()) {
 		// The strip has gone from under them. A key that answers what it shows
 		// may well be why.
 		if k := was.typed.key; typing && !(lately && (endedIt(k) || len(k) == 1 && k >= "0" && k <= "9")) {
 			stop("The strip closed")
 		}
+		return
+	}
+	if was.copying && m.mode == modeTab && !gone && m.focused == was.focused && m.shell.float == was.in {
+		stop("Copying stopped: the session has redrawn") // its keys would be the program's
 		return
 	}
 	if b := was.box.box; b != nil && b == m.textBoxNow().box || b == nil && !was.program {

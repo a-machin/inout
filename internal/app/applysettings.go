@@ -11,7 +11,6 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
-	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // unreadableSettings starts the strip's notice when settings.json won't read.
@@ -24,7 +23,7 @@ const unreadableSettings = "settings.json can't be read: "
 // has. Everything else reads m.set as it draws.
 func (m *Model) applySettings(s settings.Settings) {
 	m.set = s
-	m.theme = theme.For(s.Theme)
+	m.takeTheme(s.Theme)
 	m.rebuildKeymap()
 	m.nav = keys.NewNav(s.Vim)
 	if m.help != nil {
@@ -42,6 +41,9 @@ func (m *Model) applySettings(s settings.Settings) {
 	if m.settingsPage != nil {
 		m.settingsPage.nav = keys.NewNav(s.Vim)
 	}
+	if m.themes != nil {
+		m.themes.nav = keys.NewNav(s.Vim)
+	}
 	if m.h > 0 {
 		m.hideFloatIfTooSmall()
 	}
@@ -56,7 +58,7 @@ func (m *Model) reloadSettings(tellServer bool) error {
 	if m.settingsFile == "" {
 		return nil
 	}
-	s, err := settings.Load(m.settingsFile)
+	s, err := settings.Reload(m.settingsFile, m.set)
 	if err != nil {
 		m.notice = settingsUnreadable(err)
 		if m.settingsPage == nil {
@@ -69,6 +71,7 @@ func (m *Model) reloadSettings(tellServer bool) error {
 		m.notice = ""
 	}
 	m.applySettings(s)
+	m.saySettingsProblems()
 	if tellServer {
 		m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
 	}

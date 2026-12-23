@@ -59,6 +59,7 @@ type dockState struct {
 	keep    bool     // it always has a line for a session Claude runs in
 	stopped bool     // its program kept ending, so it isn't started again
 	hidden  bool     // its plugin hid it
+	coming  bool     // asked for, and its tab not here yet
 	pending string   // session whose strip should receive the keys after a jump
 	in      bool     // A's keys go to the strip
 	card    []string // the details card's lines, drawn over the bottom of the chat
@@ -119,7 +120,7 @@ func (m *Model) stepToStrip(c protocol.PluginCommand) {
 		m.CloseFloat()
 	}
 	if m.dock.hidden {
-		m.dock.hidden = false
+		m.dock.hidden, m.dock.coming = false, true
 		m.sendPanel(c.Panel, true, false)
 	}
 	m.Focus(BlockTerminal)
@@ -130,7 +131,7 @@ func (m *Model) stepToStrip(c protocol.PluginCommand) {
 // dockAgain starts the strip's program again once it was given up on.
 func (m *Model) dockAgain() {
 	if m.dock.stopped {
-		m.dock.stopped, m.dockExits = false, []time.Time{m.now()}
+		m.dock.stopped, m.dock.coming, m.dockExits = false, true, []time.Time{m.now()}
 		m.sendPanel(m.dock.panel, true, false)
 	}
 }
@@ -178,7 +179,7 @@ func (m *Model) dockArrived() {
 		m.dock = dockState{}
 	case m.dock.panel != p.ID:
 		m.dock = m.dock.kept()
-		m.dock.panel = p.ID
+		m.dock.panel, m.dock.coming = p.ID, true
 		m.sendPanel(p.ID, true, false)
 	}
 }
@@ -193,6 +194,11 @@ func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 		return false
 	}
 	switch {
+	case m.dock.hidden && (msg.Exited || msg.Started):
+		// Its program ended, or an earlier start was answered, just as the
+		// plugin hid it. The server has been told it's closed here, and closes
+		// any tab it has.
+		return true
 	case !msg.Open:
 		panel, kept := m.dock.panel, m.dock.kept()
 		m.sendPanel(msg.Name, false, false) // the server still has it open here
@@ -205,17 +211,18 @@ func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 		m.dockExits = slices.DeleteFunc(m.dockExits, func(at time.Time) bool { return m.now().Sub(at) > time.Minute })
 		if len(m.dockExits) < dockRestarts {
 			m.dockExits = append(m.dockExits, m.now())
+			m.dock.coming = true
 			m.sendPanel(msg.Name, true, false)
 		} else {
-			m.dock.stopped = m.dock.keep
+			m.dock.stopped = true
 		}
 	case m.dock.hidden:
 		// A tab named here may be the one being closed: the server names
 		// the new one once told.
-		m.dock.hidden = false
+		m.dock.hidden, m.dock.coming = false, true
 		m.sendPanel(msg.Name, true, false)
 	case msg.Tab != "":
-		m.dock.tab = msg.Tab
+		m.dock.tab, m.dock.coming = msg.Tab, false
 	}
 	m.syncShow()
 	return true
@@ -278,7 +285,7 @@ func (m *Model) finishDockJump() {
 		return
 	}
 	m.dock.pending = ""
-	if m.dockCapacity() > 0 {
+	if m.dockHas() && m.dockCapacity() > 0 {
 		m.Focus(BlockTerminal)
 		m.dock.in = true
 		m.syncShow()
@@ -306,37 +313,63 @@ func (m *Model) dockRows() int {
 // This, dockOver and dockSplit work only from the area, never from where the
 // session is (mainSplit, sessionArea), which comes from them.
 func (m *Model) dockCapacity() int {
-	if m.dock.tab == "" && !m.dock.keep || m.nothingOpen() || !m.dockKept() || !m.framed() {
+	if !m.dockRoom() || m.nothingOpen() || !m.dockKept() || !m.framed() {
 		return 0
 	}
-	area := m.dockOver()
+	area, want := m.dockOver(), 0
+	if m.dockHas() {
+		want = m.dock.want
+	}
 	most := min((area.H-2)*70/100, area.H-2-m.dockAboveMin())
 	if most < 1 {
 		return 0
 	}
-	return max(min(m.dock.want, most), 1)
+	return max(min(want, most), 1)
 }
 
-// dockKept is whether the strip shows: the session on screen has one. Until
-// the plugin says, one that keeps its box is taken to have a line wherever
-// Claude runs, as hiding it would size the chat twice.
-func (m *Model) dockKept() bool {
-	if m.dock.of == m.focused || !m.dock.keep {
-		return m.dock.of == m.focused && m.dock.want > 0
-	}
+// dockHas is whether the plugin has said the open session has something for
+// the strip to show.
+func (m *Model) dockHas() bool { return m.dock.of == m.focused && m.dock.want > 0 }
+
+// dockUnsaid is whether the plugin has yet to say what the open session has,
+// and Claude runs in it, so there may be something.
+func (m *Model) dockUnsaid() bool {
 	t, ok := m.tabInfo(m.focused)
-	return ok && (t.Kind == "claude" || t.State != "")
+	return ok && m.dock.of != m.focused && (t.Kind == "claude" || t.State != "")
+}
+
+// dockKept is whether the strip's box shows: the open session has something for
+// it, or a split is on screen. Until the plugin says, a strip that keeps its box
+// is taken to have a line wherever Claude runs, as hiding it would size the chat
+// twice. A split keeps the closed box whoever has any, as it would size every
+// pane as the keys move.
+func (m *Model) dockKept() bool {
+	_, split := m.shownSplit()
+	return split || m.dockHas() || m.dock.keep && m.dockUnsaid()
+}
+
+// dockRoom is whether the strip may have a box at all: its program runs or is
+// on its way, or it keeps its box without one. One its plugin hid has none,
+// though a size sent before that may land after it.
+func (m *Model) dockRoom() bool {
+	return !m.dock.hidden && (m.dock.tab != "" || m.dock.coming || m.dock.keep)
 }
 
 // dockAboveMin is the rows always kept above the strip's box, borders
 // included.
-func (m *Model) dockAboveMin() int { return dockChatMin + 2 }
+func (m *Model) dockAboveMin() int {
+	if split, ok := m.shownSplit(); ok {
+		_, h := split.Least()
+		return h
+	}
+	return dockChatMin + 2
+}
 
 // dockOver is the area the strip's box is along the bottom of: the session's,
-// less the side view beside it.
+// less the side view beside it, or the whole of a split.
 func (m *Model) dockOver() Rect {
 	main := m.shellLayout().Term
-	if m.openSide() == nil {
+	if _, split := m.shownSplit(); split || m.openSide() == nil {
 		return main
 	}
 	return layout.SplitMain(main, false).Term
@@ -356,18 +389,29 @@ func (m *Model) dockSplit(area Rect) (above, box Rect) {
 	return above, box
 }
 
+// dockOpens is whether the strip can be stepped into, or may be once its plugin
+// answers. The box of a split with nothing for the open session can't. One that
+// was given up on can, box or not, as stepping in starts it again.
+func (m *Model) dockOpens() bool {
+	if m.dock.stopped {
+		return m.focused != "" && !m.nothingOpen()
+	}
+	return m.dockRows() > 0 && (m.dockHas() || m.dockUnsaid())
+}
+
 // dockEnter steps into the strip from the terminal: keys then go to its
 // program. False when there is no strip to step into. One that can't take them
 // yet is asked for as its own key asks, and gets them once it can.
 func (m *Model) dockEnter() bool {
-	if m.dockRows() == 0 || m.shell.focus != BlockTerminal || m.dock.in {
+	if !m.dockOpens() || m.shell.focus != BlockTerminal || m.dock.in {
 		return false
 	}
 	if m.dock.of != m.focused || !m.dockReady() {
 		c, ok := m.stripCommand()
 		if !ok {
+			again := m.dock.stopped
 			m.dockAgain()
-			return false
+			return again
 		}
 		m.stepToStrip(c)
 		return true
@@ -402,7 +446,7 @@ func (m *Model) dockLeave() bool {
 // dockLit reports whether A is in the strip, so its box is the lit one. A
 // float over it has the keys, and gives them back as it closes.
 func (m *Model) dockLit() bool {
-	return m.dock.in && m.dockRows() > 0 && m.shell.focus == BlockTerminal
+	return m.dock.in && m.dockHas() && m.dockRows() > 0 && m.shell.focus == BlockTerminal
 }
 
 // dockKeys reports whether A's keys go to the strip now.
@@ -411,7 +455,7 @@ func (m *Model) dockKeys() bool { return m.shell.float == nil && m.dockLit() }
 // stripIn is the strip's tab while A is in it, else "". A float or a page over
 // it closes back to it, so it hasn't been left.
 func (m *Model) stripIn() string {
-	if m.dock.in && m.dockRows() > 0 {
+	if m.dock.in && m.dockHas() && m.dockRows() > 0 {
 		return m.dock.tab
 	}
 	return ""
@@ -453,6 +497,9 @@ func (m *Model) dockLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 func (m *Model) dockTitle() (title, right string) {
 	title = "◆ " + m.dockName()
 	if t, ok := m.tabInfo(m.focused); ok {
+		if _, split := m.shownSplit(); split {
+			title += " · " + cmp.Or(t.Key, tabTitle(t))
+		}
 		if n := decisionCount(m, []protocol.TabInfo{t}); n > 0 {
 			title += " · " + strconv.Itoa(n) + " waiting"
 		}
@@ -463,7 +510,7 @@ func (m *Model) dockTitle() (title, right string) {
 		}
 		return title, "esc back to Claude"
 	}
-	if key := m.dockKey(); key != "" && !m.dock.keep {
+	if key := m.dockKey(); key != "" && !m.dock.keep && m.dockHas() {
 		return title, key + " to answer"
 	}
 	return title, ""
@@ -525,7 +572,7 @@ func (m *Model) dockWheel(msg tea.MouseWheelMsg) bool {
 	area, _ := m.dockArea()
 	s := m.screens[m.dock.tab]
 	up := msg.Button == tea.MouseWheelUp
-	if s != nil && s.wantsWheel && m.dockLines() != nil && within(area, msg.X, msg.Y) && (up || msg.Button == tea.MouseWheelDown) {
+	if s != nil && s.wantsWheel && m.dockHas() && m.dockLines() != nil && within(area, msg.X, msg.Y) && (up || msg.Button == tea.MouseWheelDown) {
 		m.send(protocol.Message{Type: protocol.TypeWheel, Tab: m.dock.tab, Up: up, X: msg.X - area.X, Y: msg.Y - area.Y, Mod: int(msg.Mod)})
 	}
 	return true
@@ -554,7 +601,7 @@ func (m *Model) dockArea() (Rect, bool) {
 func (m *Model) pressDock(c tea.MouseClickMsg) bool {
 	area, ok := m.dockArea()
 	s := m.screens[m.dock.tab]
-	if !ok || s == nil || m.dockLines() == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
+	if !ok || !m.dockHas() || s == nil || m.dockLines() == nil || !s.wantsMouse || !within(area, c.X, c.Y) || c.Mod.Contains(tea.ModShift) {
 		return false
 	}
 	m.progPress = &progPress{tab: m.dock.tab, area: area, last: protocol.MouseEvent{Button: int(c.Button)}}

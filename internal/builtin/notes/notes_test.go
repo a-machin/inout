@@ -368,3 +368,22 @@ func TestClientCallsAndNotifications(t *testing.T) {
 		t.Fatalf("an error answer gave %v", err)
 	}
 }
+
+// A value the settings page wouldn't show isn't used either: the page has the
+// default for a model it doesn't offer, and the nearest end for hours.
+func TestOptionsAreWhatThePageShows(t *testing.T) {
+	for in, want := range map[string]struct {
+		model string
+		hours int
+	}{
+		`{"model":"gpt","askHours":0}`:     {"haiku", 1},
+		`{"model":"","askHours":500}`:      {"haiku", 48},
+		`{"model":"sonnet","askHours":48}`: {"sonnet", 48},
+	} {
+		p := &plugin{}
+		p.setOptions(json.RawMessage(in))
+		if o := p.options(); o.Model != want.model || o.AskHours != want.hours {
+			t.Errorf("%s gave %q and %d hours, want %+v", in, o.Model, o.AskHours, want)
+		}
+	}
+}
