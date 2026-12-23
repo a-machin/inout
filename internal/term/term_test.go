@@ -65,7 +65,8 @@ func startHolder(t *testing.T, cols, rows int, argv ...string) string {
 	return o.Socket
 }
 
-// attach dials the holder at socket and attaches a Term to it.
+// attach dials the holder at socket and attaches a Term to it, as when its
+// program has just been started.
 func attach(t *testing.T, socket string, cols, rows int, m store.Modes) (*Term, *holder.Conn) {
 	t.Helper()
 	c, err := holder.Dial(socket)
@@ -73,7 +74,18 @@ func attach(t *testing.T, socket string, cols, rows int, m store.Modes) (*Term, 
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	return Attach(c, cols, rows, 1000, m), c
+	return Attach(c, cols, rows, 1000, m, true), c
+}
+
+// reattach is attach to a program that was already running.
+func reattach(t *testing.T, socket string, cols, rows int, m store.Modes) (*Term, *holder.Conn) {
+	t.Helper()
+	c, err := holder.Dial(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Close)
+	return Attach(c, cols, rows, 1000, m, false), c
 }
 
 // wrapRing is a command whose output is more than the holder's 8 MB ring, so
@@ -169,7 +181,7 @@ func TestModesSurviveReattach(t *testing.T) {
 	default:
 	}
 
-	tm2, c2 := attach(t, sock, 80, 24, saved)
+	tm2, c2 := reattach(t, sock, 80, 24, saved)
 	if !ringWrapped(c2) {
 		t.Fatal("the holder says its ring has not wrapped after 9 MB")
 	}
@@ -192,7 +204,7 @@ func TestModesNotDoubledWhenRingHasNotWrapped(t *testing.T) {
 	saved := tm.Modes()
 	tm.Detach()
 
-	tm2, c2 := attach(t, sock, 80, 24, saved)
+	tm2, c2 := reattach(t, sock, 80, 24, saved)
 	if ringWrapped(c2) {
 		t.Fatal("the holder says its ring has wrapped after a few bytes")
 	}
@@ -220,7 +232,7 @@ func TestModesNotDoubledWhenPushIsInWrappedReplay(t *testing.T) {
 	}
 	tm.Detach()
 
-	tm2, c2 := attach(t, sock, 80, 24, saved)
+	tm2, c2 := reattach(t, sock, 80, 24, saved)
 	if !ringWrapped(c2) {
 		t.Fatal("the holder says its ring has not wrapped after 9 MB")
 	}

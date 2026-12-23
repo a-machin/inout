@@ -61,6 +61,9 @@ func (r listRow) spacer() bool { return r.Kind == lrText && r.Left == "" && !r.S
 // InOut, which reloading it would move onto this one.
 const staleMark = "↻"
 
+// splitMark is before the name of a tab that's in a split, after staleMark.
+const splitMark = "◧"
+
 // listWidthDefault is the text width of column 2 (37 cells less its border
 // and the cell the open row's mark goes in) when the shell isn't showing it.
 const listWidthDefault = 34
@@ -79,10 +82,20 @@ func (m *Model) listWidth() int {
 // wrapped a cell narrower, as the scroll bar takes the last one.
 func (b *listBlock) rows(m *Model) []listRow {
 	w := m.listWidth()
-	rows := b.foldRows(m, b.rowsAt(m, w))
+	if m.answers == nil {
+		return b.fitRows(m, w)
+	}
+	return answered(&m.answers.list, func(a *listAnswer) bool { return a.fitted && a.w == w }, func() listAnswer {
+		return listAnswer{w: w, fitted: true, rows: b.fitRows(m, w)}
+	}).rows
+}
+
+func (b *listBlock) fitRows(m *Model, w int) []listRow {
+	rows := b.unfolded(m, w)
 	if h, ok := b.height(m); ok && len(rows) > h {
 		// The blank rows go before anything has to scroll, the first first,
 		// so the one over the sessions stays longest.
+		rows = slices.Clone(rows)
 		for len(rows) > h {
 			i := slices.IndexFunc(rows, listRow.spacer)
 			if i < 0 {
@@ -91,17 +104,29 @@ func (b *listBlock) rows(m *Model) []listRow {
 			rows = slices.Delete(rows, i, i+1)
 		}
 		if len(rows) > h {
-			rows = slices.DeleteFunc(b.foldRows(m, b.rowsAt(m, w-1)), listRow.spacer)
+			rows = slices.DeleteFunc(slices.Clone(b.unfolded(m, w-1)), listRow.spacer)
 		}
 	}
 	return rows
 }
 
 // Wants is how many rows the list would fill, the blank ones too.
-func (b *listBlock) Wants(m *Model) int { return len(b.foldRows(m, b.rowsAt(m, m.listWidth()))) }
+func (b *listBlock) Wants(m *Model) int { return len(b.unfolded(m, m.listWidth())) }
+
+// unfolded is the rows that aren't under a folded heading, with the text
+// wrapped to w cells, whether or not they all fit.
+func (b *listBlock) unfolded(m *Model, w int) []listRow {
+	if m.answers == nil {
+		return b.foldRows(m, b.rowsAt(m, w))
+	}
+	return answered(&m.answers.list, func(a *listAnswer) bool { return !a.fitted && a.w == w }, func() listAnswer {
+		return listAnswer{w: w, rows: b.foldRows(m, b.rowsAt(m, w))}
+	}).rows
+}
 
 // rowsAt is every row, folded or not, with the text wrapped to w cells.
 func (b *listBlock) rowsAt(m *Model, w int) []listRow {
+	m.working(askListRows)
 	switch {
 	case m.shell.scope == ScopeEverything:
 		return b.everythingRows(m, w)

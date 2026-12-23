@@ -663,6 +663,36 @@ func (s *Server) windowsOn(id string) []*client {
 	return on
 }
 
+// paneSeenFor is how long after A last used InOut a pane without the keys
+// still counts as seen. After that A may be in another app.
+const paneSeenFor = time.Minute
+
+// paneSeen is whether A can see tab id's news for itself, in a pane without
+// the keys: nothing covers it, no float is open over the panes, and A has
+// used InOut just now.
+func (s *Server) paneSeen(id string) bool {
+	s.mu.Lock()
+	last := s.lastInput
+	s.mu.Unlock()
+	if s.clock().Sub(last) >= paneSeenFor {
+		return false
+	}
+	return slices.ContainsFunc(s.windows(), func(c *client) bool {
+		c.mu.Lock()
+		over := c.focused != c.base
+		c.mu.Unlock()
+		return !over && c.hasPane(id)
+	})
+}
+
+// notOnTab is why nothing can open over tab id: no window is on it.
+func (s *Server) notOnTab(id string) error {
+	if slices.ContainsFunc(s.windows(), func(c *client) bool { return c.hasPane(id) }) {
+		return errors.New("that tab is on screen, but the keys are in another pane")
+	}
+	return errors.New("no window is showing that tab")
+}
+
 // windowsIn is the windows whose focus is on id itself, such as a shell.
 func (s *Server) windowsIn(id string) []*client {
 	return slices.DeleteFunc(s.windows(), func(c *client) bool { return c.focusedNow() != id })

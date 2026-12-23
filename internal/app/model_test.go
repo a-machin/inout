@@ -35,7 +35,11 @@ type fakeServer struct {
 	old, silent bool
 	// finds is a server that finds old sessions, which a test answers for.
 	finds bool
+	// splits is a server that keeps splits.
+	splits bool
 }
+
+func (f *fakeServer) TakesSplits() bool { return f.splits }
 
 func (f *fakeServer) TakesFind() bool { return f.finds }
 

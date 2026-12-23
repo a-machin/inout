@@ -501,7 +501,7 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 		if err := maySend(tab.Record, claudeAtPrompt(tab), s.wakeFactsOf(main)); err != nil {
 			return card, err
 		}
-		if backgroundAsks(tab) {
+		if boxHeld(tab) {
 			s.lookLater(main)
 			return card, errMainWorking
 		}

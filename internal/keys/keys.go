@@ -60,6 +60,7 @@ const (
 	// The window's looks, which the palette changes.
 	ToggleMotion Action = "toggle-motion"
 	ToggleTheme  Action = "toggle-theme"
+	Themes       Action = "themes"
 	ChangeLayout Action = "change-layout"
 	// Notifications opens the list of past toasts and notes from every tab.
 	Notifications Action = "notifications"
@@ -219,6 +220,7 @@ var labels = map[Action]string{
 	SessionDecisions: "Session decisions",
 	ToggleMotion:     "Toggle motion",
 	ToggleTheme:      "Toggle light and dark",
+	Themes:           "Themes",
 	ChangeLayout:     "Change layout",
 	Notifications:    "Notifications",
 	Pins:             "Pins",
@@ -281,7 +283,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, Themes, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
