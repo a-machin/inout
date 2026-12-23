@@ -279,6 +279,18 @@ func untypable(tab *Tab, text string) error {
 	return nil
 }
 
+// defaultAgent is the id of the agent a new session runs when nothing nearer
+// chose one, "" for Claude. A Tabs with no settings yet has Claude.
+func (ts *Tabs) defaultAgent() string {
+	if ts == nil {
+		return ""
+	}
+	if set := ts.set.Load(); set != nil {
+		return set.Agent
+	}
+	return ""
+}
+
 // shownAgent is the name of r's agent for a window to show, "" when it's the
 // default one, def.
 func shownAgent(r store.TabRecord, def string) string {

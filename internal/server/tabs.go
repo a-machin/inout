@@ -1569,6 +1569,10 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	}
 	ts.update(id, func(r *store.TabRecord) bool {
 		changed := false
+		name := name
+		if r.Kind == agentKind {
+			name = agentIn(*r).Name() // the program it runs may only be a node
+		}
 		if name != "" && !r.Renamed && !r.Asleep && r.Name != name {
 			r.Name, changed = name, true
 		}

@@ -1248,7 +1248,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	byOrder := list
 	list, depth := inTreeOrder(list, projects)
 	labels := map[string]roleLabel{}
-	defaultAgent := s.tabs.cfg().Agent
+	defaultAgent := s.tabs.defaultAgent()
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record

@@ -492,6 +492,29 @@ func TestSendToAnotherAgentLeavesOutEnter(t *testing.T) {
 	}
 }
 
+// A tab nobody named is named after its agent, whatever program that runs (the
+// stand-in becomes a cat, as Codex is a node).
+func TestAnUnnamedAgentsTabIsNamedAfterIt(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "codex", false)
+	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
+	startsOf(t, dir, id, 1)
+	eventually(t, 10*time.Second, "the stand-in to become a cat", func() bool {
+		_, name, _ := ts.Get(id).Term.Info()
+		return name == "cat"
+	})
+	ts.refreshInfo(id, ts.Get(id).Term)
+	if got := ts.Get(id).Record.Name; got != "Codex" {
+		t.Errorf("it's named %q", got)
+	}
+	ts.Rename(id, "mine")
+	ts.Rename(id, "")
+	ts.refreshInfo(id, ts.Get(id).Term)
+	if got := ts.Get(id).Record.Name; got != "Codex" {
+		t.Errorf("with its name taken off, it's named %q", got)
+	}
+}
+
 // new-tab says no to what makes no sense rather than guessing.
 func TestNewTabAgentRefusals(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "caller")
