@@ -197,6 +197,16 @@ func notInstalled(err error) bool {
 
 // claudeKey is why a window's key for Claude can't start one, nil when it can.
 func (ts *Tabs) claudeKey() error {
+	if err := ts.noClaude(); err != nil {
+		return fmt.Errorf("%w. The prefix then C has others.", err)
+	}
+	return nil
+}
+
+// noClaude is why no tab could start the Claude that main agents, the harness
+// and the weekly look run (see claudeChoice), nil when one can. It looks each
+// time, so a Claude installed since is found.
+func (ts *Tabs) noClaude() error {
 	c := ts.claudeChoice(roles.Role{})
 	err := canStart(c, roles.Role{})
 	if err == nil {
@@ -214,7 +224,7 @@ func (ts *Tabs) claudeKey() error {
 	default:
 		why = c.Agent.Name() + " isn't installed"
 	}
-	return errors.New(why + ". The prefix then C has others.")
+	return errors.New(why)
 }
 
 // agentChoices is every agent for a window to list: the one a new session in
@@ -342,7 +352,8 @@ func startOnClaude(rec *store.TabRecord, c agent.Choice, role roles.Role, extra 
 	rec.ClaudeArgs = nil
 	rolesOwn := c.ModelFrom == agent.FromRole && (role.Agent == "" || role.Agent == agent.Default)
 	if c.Model != "" && !rolesOwn {
-		rec.ClaudeArgs = []string{"--model", c.Model}
+		// In this form whichever Claude it is, as older builds have it.
+		rec.ClaudeArgs = shippedClaude().ModelArgs(c.Model)
 	}
 	rec.ClaudeArgs = append(rec.ClaudeArgs, extra...)
 	return nil

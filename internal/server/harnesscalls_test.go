@@ -191,7 +191,7 @@ func TestProjectCreatePlanned(t *testing.T) {
 		rec.OpenedBy == nil || *rec.OpenedBy != (store.Opener{Tab: ids["harness"], Session: "sess-harness"}) {
 		t.Fatalf("record %+v", rec)
 	}
-	want := append(planner.Argv("")[1:], "--session-id", rec.ClaudeSession, "--name=main AB-901 Reply", "--", "A wants the reply to AB-901 planned.")
+	want := append(roleArgv(t, planner, "")[1:], "--session-id", rec.ClaudeSession, "--name=main AB-901 Reply", "--", "A wants the reply to AB-901 planned.")
 	if got := fakeClaudeArgv(t, argvFile); !slices.Equal(got, want) {
 		t.Fatalf("claude got %q\nwant %q", got, want)
 	}

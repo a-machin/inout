@@ -37,35 +37,36 @@ func resumeCommand(rec store.TabRecord, role roles.Role) ([]string, error) {
 		cmd, err := c.Command(l)
 		return cmd.Argv, err
 	}
-	if ownClaude(rec) {
-		argv, err := ownClaudeCommand(rec, role, resumable(rec))
-		if err == nil {
-			return argv, nil
-		}
-		log.Printf("server: the person's own claude can't be started, so tab %s runs plain claude: %v", rec.ID, err)
-	}
-	argv := []string{"claude", "--resume", rec.ClaudeSession}
-	if role.Name != "" {
-		argv = role.Argv(rec.ClaudeSession)
-	}
-	return append(argv, rec.ClaudeArgs...), nil
+	return claudeCommand(rec, role, true), nil
 }
 
 // freshClaude is the command that starts a new conversation, rec's
 // ClaudeSession, in a Claude's tab as role.
 func freshClaude(rec store.TabRecord, role roles.Role) []string {
+	return claudeCommand(rec, role, false)
+}
+
+// claudeCommand is the command for a Claude's tab as role, carrying on rec's
+// ClaudeSession or starting it.
+func claudeCommand(rec store.TabRecord, role roles.Role, resume bool) []string {
 	if ownClaude(rec) {
-		argv, err := ownClaudeCommand(rec, role, false)
+		argv, err := ownClaudeCommand(rec, role, resume && resumable(rec))
 		if err == nil {
 			return argv
 		}
-		log.Printf("server: the person's own claude can't be started, so tab %s runs plain claude: %v", rec.ID, err)
+		log.Printf("server: the person's own claude can't be started, so tab %s runs InOut's: %v", rec.ID, err)
 	}
-	argv := []string{"claude"}
-	if role.Name != "" {
-		argv = role.Argv("")
+	// The choice names no model, so that the role is given with its own, and
+	// rec.ClaudeArgs has the one chosen for the session.
+	c := agent.Choice{Agent: shippedClaude()}
+	l := agent.Launch{Session: rec.ClaudeSession, Resume: resume, Role: asRole(role, c.Agent), Extra: rec.ClaudeArgs}
+	cmd, err := c.Command(l)
+	if err != nil { // only for an id that can't be an argument
+		log.Printf("server: tab %s's conversation can't be resumed, so it starts a new one: %v", rec.ID, err)
+		l.Session, l.Resume = newUUID(), false
+		cmd, _ = c.Command(l)
 	}
-	return append(append(argv, "--session-id", rec.ClaudeSession), rec.ClaudeArgs...)
+	return cmd.Argv
 }
 
 // ownClaude reports whether rec's Claude is a person's own version that is
@@ -87,10 +88,10 @@ func ownClaudeCommand(rec store.TabRecord, role roles.Role, resume bool) ([]stri
 	if resume || c.Agent.Can(agent.PicksSession) {
 		l.Session = rec.ClaudeSession
 	}
-	// The model chosen is at the front of ClaudeArgs in Claude's own flags
-	// (see startOnClaude), and c gives it in this one's.
-	if c.Model != "" && len(l.Extra) >= 2 && l.Extra[0] == "--model" && l.Extra[1] == c.Model {
-		l.Extra = l.Extra[2:]
+	// The model chosen is at the front of ClaudeArgs as InOut's Claude is given
+	// it (see startOnClaude), and c gives it in this one's own way.
+	if saved := shippedClaude().ModelArgs(c.Model); len(saved) > 0 && len(l.Extra) >= len(saved) && slices.Equal(l.Extra[:len(saved)], saved) {
+		l.Extra = l.Extra[len(saved):]
 	}
 	cmd, err := c.Command(l)
 	if err == nil && rec.Renamed && cmd.Argv[0] != "claude" { // launchArgv names that one

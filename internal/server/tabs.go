@@ -540,7 +540,7 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 		rec.ClaudeSession, rec.Agent = o.Resume, ts.sessionsOwnClaude(o.Resume)
 		rec.Role = ts.sessionRole(o.Resume)
 		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
-		if !slices.Contains(o.ClaudeArgs, "--model") {
+		if shippedClaude().ModelIn(o.ClaudeArgs) == nil {
 			rec.ClaudeArgs = append(ts.sessionModel(o.Resume), o.ClaudeArgs...)
 		}
 		role, _ := loadRole(rec.Role)
@@ -550,7 +550,7 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 		}
 	case o.Kind == "claude":
 		c := ts.claudeChoice(roles.Role{})
-		if slices.Contains(o.ClaudeArgs, "--model") { // the plugin's, in its arguments
+		if shippedClaude().ModelIn(o.ClaudeArgs) != nil { // the plugin's, in its arguments
 			c.Model, c.ModelFrom = "", ""
 		}
 		if err := startOnClaude(&rec, c, roles.Role{}, o.ClaudeArgs, o.Prompt); err != nil {
@@ -603,8 +603,8 @@ func (ts *Tabs) sessionModel(session string) []string {
 		if r.ClaudeSession != session && r.Resume != session {
 			continue
 		}
-		if i := slices.Index(r.ClaudeArgs, "--model"); i >= 0 && i+1 < len(r.ClaudeArgs) {
-			return slices.Clone(r.ClaudeArgs[i : i+2])
+		if args := shippedClaude().ModelIn(r.ClaudeArgs); args != nil {
+			return args
 		}
 	}
 	return nil
