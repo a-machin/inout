@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // This file is the one list of settings. The settings page, the checks on
@@ -128,6 +129,12 @@ var list = []Setting{
 	{Name: "notify", Group: "Sessions", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "A notification when a Claude needs you, finishes or stops and no window is on its tab.",
 		field: func(s *Settings) any { return &s.Notify }},
+	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent", Kind: Text, Applies: NewTabs, DefaultIs: "`\"claude\"`",
+		About: "The agent a new session runs, such as codex, unless its role or project says. Main agents always run Claude.",
+		field: func(s *Settings) any { return &s.Agent }, check: isArgument},
+	{Name: "model", Project: true, Group: "Sessions", Label: "Model", Kind: Text, Applies: NewTabs,
+		About: "The model a new session starts on, empty for the agent's own.",
+		field: func(s *Settings) any { return &s.Model }, check: isArgument},
 	{Name: "reopenTabs", Group: "Sessions", Label: "Reopen tabs on start", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
 		About: "Whether tabs whose program was lost (after a restart or a crash) start again.",
 		field: func(s *Settings) any { return &s.ReopenTabs }},
@@ -341,4 +348,17 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// isArgument is for text that ends up in a command: it can't be taken for an
+// option.
+func isArgument(v any) error {
+	text, _ := v.(string)
+	switch {
+	case strings.HasPrefix(strings.TrimSpace(text), "-"):
+		return errors.New("can't start with -")
+	case strings.ContainsFunc(text, unicode.IsControl):
+		return errors.New("has to be one line of text")
+	}
+	return nil
 }

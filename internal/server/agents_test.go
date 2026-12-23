@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -221,6 +222,24 @@ func TestABadDefaultIsSaid(t *testing.T) {
 		if got := startsOf(t, dir, tab.Record.ID, 1)[0]; slices.Contains(got, "--help") {
 			t.Errorf("default %q gave Claude %q", d, got)
 		}
+	}
+}
+
+// One the settings' own checks refused is said too, and not passed over.
+func TestARefusedDefaultIsSaid(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "codex", false)
+	writeRole(t, "digger", "", "Dig.")
+	file := filepath.Join(dir, "s.json")
+	must(t, os.WriteFile(file, []byte(`{"agent": "-codex"}`), 0o600))
+	set, _ := settings.Load(file)
+	set.Shell = "/bin/sh"
+	ts.setSettings(set)
+	if _, fail := opCall(t, srv, "start-session", ids["caller"], map[string]any{"role": "digger"}); !strings.Contains(fail, "agent can't start with -") {
+		t.Errorf("it failed with %q", fail)
+	}
+	if id, _ := startID(t, srv, "start-session", ids["caller"], map[string]any{"role": "digger", "agent": "codex"}); id == "" {
+		t.Error("one that names its agent didn't start")
 	}
 }
 

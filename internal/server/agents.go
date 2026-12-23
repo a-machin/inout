@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -54,10 +55,35 @@ func isClaude(d agent.Definition) bool {
 	return d.ID() == agent.Default || slices.Contains(d.StateSources(), "claude-hooks")
 }
 
-// projectPick is what project, and the home of its repo, ask for. Projects
-// have nowhere to say yet.
-func (s *Server) projectPick(project string) (own, home agent.Pick) {
-	return agent.Pick{}, agent.Pick{}
+// projectPick is what project's own settings, and those of its repo's home,
+// ask for. An agent or model there that won't do is an error.
+func (s *Server) projectPick(project string) (own, home agent.Pick, err error) {
+	if project == "" || s.work == nil {
+		return own, home, nil
+	}
+	if own, err = s.settingsPick(project); err != nil {
+		return own, home, err
+	}
+	p, ok := s.work.Get(project)
+	if !ok {
+		return own, home, nil
+	}
+	if h, ok := s.work.HomeOf(repoOfProject(p, s.tabs.List())); ok && h.ID != project {
+		home, err = s.settingsPick(h.ID)
+	}
+	return own, home, err
+}
+
+// settingsPick is the agent and model in project's own settings.
+func (s *Server) settingsPick(project string) (agent.Pick, error) {
+	set := s.projectSettings(project)
+	if err := pickProblem(set.Problems); err != nil {
+		return agent.Pick{}, fmt.Errorf("the settings of project %s: %w", project, err)
+	}
+	var pick agent.Pick
+	pick.Agent, _ = set.OwnText("agent")
+	pick.Model, _ = set.OwnText("model")
+	return pick, nil
 }
 
 // chooseAgent is the agent and model of a new session in project started as
@@ -68,7 +94,12 @@ func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) 
 	lib := agent.Open(paths.Agents())
 	set := s.tabs.cfg()
 	levels := agent.Levels{Session: asked, Role: role.Pick(), Global: agent.Pick{Agent: set.Agent, Model: set.Model}}
-	levels.Project, levels.Home = s.projectPick(project)
+	var err error
+	if asked.Agent == "" && role.Agent == "" { // else nothing further out counts
+		if levels.Project, levels.Home, err = s.projectPick(project); err != nil {
+			return agent.Choice{}, err
+		}
+	}
 	c, err := lib.Choose(levels)
 	if errors.Is(err, agent.ErrUnknown) {
 		there, _ := lib.Agents()
@@ -80,6 +111,12 @@ func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) 
 	}
 	if err != nil {
 		return agent.Choice{}, err
+	}
+	if c.AgentFrom == agent.FromGlobal || c.AgentFrom == agent.FromDefault {
+		// One the settings' checks refused isn't passed over for Claude.
+		if err := pickProblem(set.Problems); err != nil {
+			return agent.Choice{}, err
+		}
 	}
 	try := agent.Launch{Role: plainRole(role, c.Agent)}
 	if c.Agent.Can(agent.PicksSession) {
@@ -96,6 +133,17 @@ func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) 
 		}
 	}
 	return c, nil
+}
+
+// pickProblem is what's wrong with the agent or model in a settings file, nil
+// for nothing.
+func pickProblem(problems []settings.Problem) error {
+	for i := range problems {
+		if p := problems[i]; p.Key == "agent" || p.Key == "model" {
+			return &p
+		}
+	}
+	return nil
 }
 
 // claudeChoice is Claude for a session that is always on it (a main agent, the
