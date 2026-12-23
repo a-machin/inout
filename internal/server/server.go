@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -41,11 +42,18 @@ const (
 	stopUpdate          // as stopRestart, then start the newly installed build's server
 )
 
+// serverGCPercent is how much garbage the server lets build up before it
+// collects, as a share of the memory in use. Go's own is 100. With 90 tabs'
+// terminals at work, 50 took the peak from about 540 MB to 420 MB, for no more
+// processor than could be measured.
+const serverGCPercent = 50
+
 // Run is the server: it listens on socket, brings back the saved tabs and
 // serves app windows until a client asks it to restart or shut down, or ctx
 // ends (a restart). A restart leaves every holder running for the next
 // server; a shutdown closes every tab first.
 func Run(ctx context.Context, socket string, s settings.Settings, version string) error {
+	debug.SetGCPercent(serverGCPercent)
 	return run(ctx, socket, s, version, withUpdater(newUpdater(version)))
 }
 
@@ -334,13 +342,19 @@ func loadRecords() ([]store.TabRecord, error) {
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	tabs         *Tabs
-	work         *work.Store   // the projects
-	build        string        // the build, told to clients in welcome
-	settingsFile string        // read again on settings-changed
-	stopping     chan int      // a client asked to restart or shut down
-	done         chan struct{} // closed when the server stops serving
-	wg           sync.WaitGroup
-	focus        focusState // which tab each window has focused
+	work         *work.Store // the projects
+	build        string      // the build, told to clients in welcome
+	settingsFile string      // read again on settings-changed
+	// settingsRead is settings.json's time and size when it was last read, and
+	// settingsDoubt what they were if it was then found broken or gone, both
+	// under settingsMu (see checkSettings).
+	settingsMu    sync.Mutex
+	settingsRead  fileStamp
+	settingsDoubt *fileStamp
+	stopping      chan int      // a client asked to restart or shut down
+	done          chan struct{} // closed when the server stops serving
+	wg            sync.WaitGroup
+	focus         focusState // which tab each window has focused
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	clients map[*client]bool
@@ -443,6 +457,10 @@ type Server struct {
 	// count as last read, so a tabs message needs no I/O to say them.
 	factsMu    sync.Mutex
 	forumState map[string]forumState
+	// projectSet is each project's own settings as last read, under
+	// projectSetMu, which is held while the windows are told.
+	projectSetMu sync.Mutex
+	projectSet   map[string]projectSet
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
 	boardMu sync.Mutex
@@ -573,6 +591,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		closingPanels:  map[string]bool{},
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
+		projectSet:     map[string]projectSet{},
 		boards:         map[string]*board.Board{},
 		held:           map[string]*heldCards{},
 		boardState:     map[string]boardState{},
@@ -1219,7 +1238,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
-			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
+			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
 		if o := r.OpenedBy; o != nil {
@@ -1275,8 +1294,52 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		info.Attention = append(info.Attention, attention[r.ID]...)
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects)),
-		Topbar: decorations[""]}
+	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
+	countPluginFlags(facts, infos)
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""]}
+}
+
+// countPluginFlags adds to each project's counts the tabs only a plugin has
+// flagged (a session blocked on a decision), so its row counts what the
+// window's own count of every session does. projectInfos has counted the rest.
+func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) {
+	at := map[string]int{}
+	for i := range projects {
+		at[projects[i].ID] = i
+	}
+	for i := range tabs {
+		t := &tabs[i]
+		p, ok := at[t.ProjectID]
+		if !ok || len(t.Attention) == 0 || t.Look != "" || t.FloatOf != "" || t.FloatShell {
+			continue
+		}
+		projects[p].Flagged++
+		if t.State != "needs_you" {
+			projects[p].Waiting++
+		}
+	}
+}
+
+// shownCommand is the most characters of a tab's command line a window is
+// sent. It only says where copied text came from.
+const shownCommand = 200
+
+// cutCommand is command as windows are sent it, with … where it was cut.
+func cutCommand(command string) string {
+	if len(command) <= shownCommand {
+		return command
+	}
+	n, end := 0, 0
+	for i := range command {
+		if n == shownCommand-1 {
+			end = i
+		}
+		if n == shownCommand {
+			return command[:end] + "…"
+		}
+		n++
+	}
+	return command
 }
 
 // inTreeOrder is list in tree order: the top level's tabs in the bar,
@@ -1531,29 +1594,4 @@ func (in *tabInput) withTerm(s *Server, f func(*term.Term)) {
 // keeps the settings it has.
 func withSettingsFile(path string) func(*Server) {
 	return func(s *Server) { s.settingsFile = path }
-}
-
-// settingsChanged reads the settings file again for the tabs and the
-// plugins, after window from said it changed, and tells every other window
-// so each reads it too.
-// A file that won't read leaves the settings as they were, logged, and the
-// other windows aren't told.
-func (s *Server) settingsChanged(from *client) {
-	if s.settingsFile == "" {
-		return
-	}
-	set, err := settings.Load(s.settingsFile)
-	if err != nil {
-		log.Printf("server: reading the settings again: %v", err)
-		return
-	}
-	s.tabs.setSettings(set)
-	s.tabs.giveEmoji()
-	s.changeTheme(set.Theme)
-	s.host.SetSettings(set)
-	for _, w := range s.windows() {
-		if w != from {
-			w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
-		}
-	}
 }

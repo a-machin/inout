@@ -275,7 +275,7 @@ func TestValidName(t *testing.T) {
 			t.Errorf("ValidName(%q) = false, want true", k)
 		}
 	}
-	for _, k := range []string{"ctrl+", "ctrl+banana", "", "shift+shift", "ctrl+ctrl+a", "f21", "f0", "ab", "ctrl+ab"} {
+	for _, k := range []string{"ctrl+", "ctrl+banana", "", "shift+shift", "ctrl+ctrl+a", "f64", "f0", "ab", "ctrl+ab"} {
 		if ValidName(k) {
 			t.Errorf("ValidName(%q) = true, want false", k)
 		}

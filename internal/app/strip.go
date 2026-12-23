@@ -51,6 +51,8 @@ func (m *Model) barText() (string, bool) {
 		return m.reconnectNotice(), true
 	case m.link == linkUnreachable:
 		return "Couldn't reach the InOut server. q to quit.", true
+	case m.dropWords() != "":
+		return "", false // barLead has them
 	case m.mode == modeTab && m.scrolledBack() && m.terminalKeys() && m.popover() == nil:
 		return m.scrolledText() + " · any key returns", true
 	}
@@ -115,7 +117,9 @@ func (m *Model) barLead() (text, gap string) {
 			parts = append(parts, plain.Render("Move "+cleanWhole(sessionName(m.projects, t))+" to "+cleanWhole(name)))
 		}
 	}
-	if notice := m.barNotice(); notice != "" {
+	if words := m.dropWords(); words != "" {
+		parts = append(parts, plain.Render(words))
+	} else if notice := m.barNotice(); notice != "" {
 		parts = append(parts, plain.Render(notice))
 	}
 	if back := m.backBar(); back != "" {

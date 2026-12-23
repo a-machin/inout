@@ -104,15 +104,15 @@ func TestClickHarnessRowDropsMainHarness(t *testing.T) {
 // A click on a session in column 2 opens it and gives the terminal focus.
 func TestClickSessionRowOpens(t *testing.T) {
 	h := listWindow(t, "a1")
-	// Alpha's list: its name y 1, its harness's line 2, a blank row, PROJECT 4,
-	// ✳ Harness 5, ✎ Notes 6, # Forum 7, ☐ Board 8, a blank row, SESSIONS 10, a2 11,
-	// a1 12.
-	h.clicked(40, 11)
+	// Alpha's list: its name y 1, what it's about 2, its main agent's line 3, a
+	// blank row, PROJECT 5, ✳ Harness 6, ✎ Notes 7, # Forum 8, ☐ Board 9, a blank
+	// row, SESSIONS 11, a2 12, a1 13.
+	h.clicked(40, 12)
 	h.follow(listTabs)
 	wantOn(t, h, "pa", "a2", "a click on alpha two")
 	wantFocus(t, h, BlockTerminal, "a click on a session")
 	// SESSIONS is a heading: nothing opens.
-	h.clicked(40, 10)
+	h.clicked(40, 11)
 	if s := h.follow(listTabs); shown(s) != "" {
 		t.Fatalf("a click on SESSIONS showed %q", shown(s))
 	}

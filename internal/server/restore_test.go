@@ -105,6 +105,38 @@ func TestStartReattachesLiveHolder(t *testing.T) {
 	eventually(t, 5*time.Second, "the earlier output", func() bool { return screenHas(again, "before-restart") })
 }
 
+// A program asks what its terminal is as it starts, and is answered. A server
+// that takes the tab over sees the question again, and leaves it alone.
+func TestStartDoesNotAnswerOldQuestions(t *testing.T) {
+	dir := setup(t)
+	first := newTabs(t)
+	file := filepath.Join(dir, "received")
+	tab, err := first.New("command", dir, "", []string{"sh", "-c", `stty raw -echo; printf '\033[cready'; exec cat >'` + file + `'`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	received := func() string {
+		b, _ := os.ReadFile(file)
+		return string(b)
+	}
+	const answer = "\x1b[?62;1;6;22c"
+	eventually(t, 5*time.Second, "the answer", func() bool { return received() == answer })
+	first.DetachAll()
+
+	second := newTabs(t)
+	Start(second, saved(t))
+	again := second.Get(tab.Record.ID)
+	if again == nil {
+		t.Fatal("tab not reattached")
+	}
+	eventually(t, 5*time.Second, "the earlier output", func() bool { return screenHas(again, "ready") })
+	again.Term.Paste("typed")
+	eventually(t, 5*time.Second, "what was typed", func() bool { return strings.HasSuffix(received(), "typed") })
+	if got := received(); got != answer+"typed" {
+		t.Errorf("the program was sent %q, want one answer and what was typed", got)
+	}
+}
+
 func TestStartDropsExitedRecord(t *testing.T) {
 	setup(t)
 	exit := paths.HolderExit("gone1")

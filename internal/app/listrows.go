@@ -146,8 +146,12 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 	return out
 }
 
-// projectRows is the project view: its name, where the harness is up to,
-// the counts, REPO when it's in one (repocolumn.go), PROJECT with the Project
+// maxAboutRows is the most rows column 2 gives to what a project is about:
+// two sentences of the length its main agent is asked for.
+const maxAboutRows = 5
+
+// projectRows is the project view: its name, what it's about, what its main
+// agent is doing, the counts, REPO when it's in one (repocolumn.go), PROJECT with the Project
 // harness, Notes, Forum and Board, then SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
@@ -164,17 +168,15 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	list := listSessionTabs(m, barorder.Rows(m.allTabs, m.projects, m.viewed()))
 
 	rows := []listRow{{Kind: lrText, Left: m.projectName(m.viewed()), Bold: true}}
-	if harness != nil && len(list) == 0 && !hasRecordText(harness.Record) {
+	about, doing := maxAboutRows, 2
+	if m.narrow() {
+		about, doing = 1, 1
+	}
+	rows = append(rows, aboutRows(m, proj, w, about)...)
+	if harness != nil && len(list) == 0 && harness.State != "working" && !harness.NeedsAttention() && accountOf(*harness) == (account{}) {
 		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
 	} else {
-		text, lines := harnessLine(harness, now), 2
-		if m.narrow() {
-			text, lines = upperFirst(strings.TrimPrefix(text, "Harness: ")), 1
-		}
-		rows = append(rows, wrapRows(lrText, text, w, lines, false)...)
-		if now := harnessNow(harness); now != "" && !m.narrow() {
-			rows = append(rows, wrapRows(lrText, now, w, 2, false)...)
-		}
+		rows = append(rows, wrapRows(lrText, mainAgentLine(harness, now), w, doing, true)...)
 	}
 	if left := projectCounts(m, proj); left != "" {
 		rows = append(rows, listRow{Kind: lrCounts, Left: left})
@@ -261,50 +263,61 @@ func listSessionTabs(m *Model, rs []barorder.Row) []protocol.TabInfo {
 	return out
 }
 
-// hasRecordText reports whether a session's record says what it's doing.
-func hasRecordText(r *protocol.SessionRecord) bool {
-	return r != nil && (cleanLine(r.Now) != "" || cleanLine(r.Summary) != "")
-}
-
-// harnessLine is the "Harness: ..." text for the harness tab t before it's
-// wrapped: its record's summary, else what it says it's doing, else its
-// state in words. nil is no harness tab.
-func harnessLine(t *protocol.TabInfo, now time.Time) string {
-	if t == nil {
-		return "No harness running."
-	}
-	if r := t.Record; r != nil {
-		if s := cleanLine(r.Summary); s != "" {
-			return "Harness: " + s
-		}
-		if s := cleanLine(r.Now); s != "" {
-			return "Harness: " + s
-		}
-	}
+// doingNow is what main agent t is doing: its now line (said is true), else
+// what its record has instead, else its state in words. It is never what its
+// project is for, which only the project's own about says (projectAbout).
+func doingNow(t protocol.TabInfo, now time.Time) (text string, said bool) {
+	a := accountOf(t)
 	switch {
+	case a.Now != "":
+		return a.Now, true
+	case a.Summary != "":
+		return a.Summary, false
 	case t.State == "needs_you" || t.NeedsYou != "":
-		return "Harness: waiting on you"
+		return "waiting on you", false
 	case t.State == "working":
 		if t.Since == 0 {
-			return "Harness: working"
+			return "working", false
 		}
-		return "Harness: working " + workingFor(now.Sub(time.Unix(t.Since, 0)))
+		return "working " + workingFor(now.Sub(time.Unix(t.Since, 0))), false
 	case t.State == "done" && t.Since != 0:
-		return "Harness: idle, last spoke " + time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
+		return "idle, last spoke " + time.Unix(t.Since, 0).In(now.Location()).Format("15:04"), false
 	}
-	return "Harness: idle"
+	return "idle", false
 }
 
-// harnessNow is the "Now: ..." text under harnessLine's, "" when the record
-// hasn't both, as harnessLine then says all there is.
-func harnessNow(t *protocol.TabInfo) string {
-	if t == nil || t.Record == nil || cleanLine(t.Record.Summary) == "" {
-		return ""
+// mainAgentLine is what a project's main agent t is doing, under what the
+// project is about: "Now: ...", or, with no now line, "Main agent: ...". nil
+// is no main agent.
+func mainAgentLine(t *protocol.TabInfo, now time.Time) string {
+	if t == nil {
+		return "No main agent running."
 	}
-	if s := cleanLine(t.Record.Now); s != "" {
-		return "Now: " + s
+	text, said := doingNow(*t, now)
+	if said {
+		return nowLabel(accountOf(*t), now) + text
 	}
-	return ""
+	return "Main agent: " + text
+}
+
+// noAbout stands where a project's about would be when it has none.
+const noAbout = "No description yet."
+
+// aboutRows is what project p is about in w cells, at most lines rows, or
+// that nobody has said and who to ask.
+func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
+	about, set := m.projectAbout(p.ID)
+	switch {
+	case about != "":
+		return wrapRows(lrText, about, w, lines, false)
+	case set:
+		return nil
+	}
+	text := noAbout
+	if p.Main != "" {
+		text += " Ask its main agent for one."
+	}
+	return wrapRows(lrText, text, w, lines, true)
 }
 
 // wrapRows is text wrapped to w cells as rows of kind, at most max of them
@@ -670,7 +683,11 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 				break
 			}
 		}
-		line := harnessLine(top, now)
+		line := "No harness running."
+		if top != nil {
+			text, _ := doingNow(*top, now)
+			line = "Harness: " + text
+		}
 		if !strings.HasSuffix(line, ".") {
 			line += "."
 		}
@@ -678,7 +695,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	}
 
 	// A project's main agent is listed like a session (S01 shows main under
-	// WORKING and FINISHED). The top harness only shows while waiting.
+	// WORKING and FINISHED). The top harness shows while waiting or at work.
 	mains := map[string]bool{}
 	for _, p := range m.projects {
 		if p.Main != "" {
@@ -706,9 +723,9 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		switch {
 		case t.NeedsAttention() || t.NeedsYou != "" || slices.Contains(order, t.ID):
 			waiting = append(waiting, t)
-		case t.Role == "harness" && t.ProjectID == "":
 		case t.State == "working":
 			working = append(working, t)
+		case t.Role == "harness" && t.ProjectID == "": // it finishes each time it is talked to
 		// Since is whole seconds, so a tab finishing in the second A left
 		// still shows: err towards showing.
 		case t.State == "done" && (seen == 0 || (t.Since+1)*1000 > seen):
@@ -718,20 +735,12 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	if n == 0 && len(waiting)+len(working)+len(finished) == 0 {
 		return append(rows, wrapRows(lrNote, everythingNote, w, 0, true)...)
 	}
-	// The counts are the server's: by state, and a flagged tab counts as
-	// flagged whatever its state (projectInfos in the server).
-	var nw, nn, nf, nd int
+	// The counts are All projects' in column 1, so the two always agree.
+	nw, nn, nf, _ := m.everythingCounts()
+	nd := 0
 	for _, t := range all {
-		switch t.State {
-		case "working":
-			nw++
-		case "needs_you":
-			nn++
-		case "done":
+		if t.State == "done" {
 			nd++
-		}
-		if t.Look != "" {
-			nf++
 		}
 	}
 	if left := countsLine(nw, nn, nf, nd, decisionCount(m, all)); left != "" {
