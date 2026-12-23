@@ -531,6 +531,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if err := s.work.SetMain(p.ID, tab.Record.ID); err != nil {
 		return projectCreated{}, err
 	}
+	s.keepRepo(p, a.Cwd)
 	// A planned project's main agent has started, so its forum shows. A
 	// one-session project is just its session: it has no forum tab until
 	// something posts (the spec's "Main agents and workstreams", which is
@@ -589,6 +590,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 			return projectCreated{}, err
 		}
 	}
+	s.keepRepo(p, a.Cwd)
 	if err := s.work.Touch(p.ID, s.now()); err != nil {
 		log.Printf("server: can't mark %s active: %v", p.ID, err)
 	}
