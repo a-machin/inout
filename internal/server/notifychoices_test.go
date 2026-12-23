@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/work"
 )
 
 // choose changes the notification settings ts goes by.
@@ -299,7 +300,13 @@ func TestASessionHeldUpOnADecisionNotifies(t *testing.T) {
 // and the kinds. It needs a project's settings to take notify.
 func TestAProjectsNotifyKeepsQuietTime(t *testing.T) {
 	clk := noon()
-	_, ts, n, id, _ := notifyServer(t, false, atTime(clk))
+	_, ts, n, id, _ := notifyServer(t, false, atTime(clk), func(s *Server) {
+		ws, err := work.Open(paths.ProjectsFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.work = ws
+	})
 	if err := os.MkdirAll(paths.ProjectDir("ab-800"), 0o700); err != nil {
 		t.Fatal(err)
 	}
