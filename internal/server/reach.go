@@ -258,6 +258,8 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 // it and the project is marked (work.Project.MainFinished). One that always
 // has a main agent is left as it is.
 func (s *Server) closesMain(r store.TabRecord) string {
+	s.mainMu.Lock() // so a new main agent, taking over just now, isn't marked
+	defer s.mainMu.Unlock()
 	if r.ProjectID == "" || s.mainOf(r.ProjectID) != r.ID {
 		return "ok"
 	}

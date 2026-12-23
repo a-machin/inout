@@ -323,26 +323,39 @@ func (s *Server) project(id string) (work.Project, error) {
 	return p, nil
 }
 
-// projectNamed is the project with id or name named, the name in any case. One
-// that is archived, or isn't, as archived says comes first, as an archived
-// project and an open one can share a name.
+// projectNamed is the project with id or name named, the name in any case. An
+// id is only ever that project. Of those with the name, one that is archived,
+// or isn't, as archived says comes first, as an archived project and an open
+// one can share it. Two it could be are refused, with their ids.
 func (s *Server) projectNamed(named string, archived bool) (work.Project, error) {
 	p, err := s.project(named)
-	if s.work == nil || err == nil && p.Archived == archived {
+	if s.work == nil || err == nil {
 		return p, err
 	}
+	var wanted, other []work.Project
 	for _, q := range s.work.List() {
-		if !strings.EqualFold(strings.TrimSpace(q.Name), strings.TrimSpace(named)) {
-			continue
-		}
-		if q.Archived == archived {
-			return q, nil
-		}
-		if err != nil {
-			p, err = q, nil
+		switch {
+		case !strings.EqualFold(strings.TrimSpace(q.Name), strings.TrimSpace(named)):
+		case q.Archived == archived:
+			wanted = append(wanted, q)
+		default:
+			other = append(other, q)
 		}
 	}
-	return p, err
+	if len(wanted) == 0 {
+		wanted = other
+	}
+	switch len(wanted) {
+	case 0:
+		return p, err
+	case 1:
+		return wanted[0], nil
+	}
+	var ids []string
+	for _, q := range wanted {
+		ids = append(ids, q.ID)
+	}
+	return work.Project{}, fmt.Errorf("%d projects are called %q, so give the id of one: %s", len(ids), named, strings.Join(ids, ", "))
 }
 
 // projectsList is every project with its main agent as it is now (mainOf)
@@ -560,8 +573,10 @@ func sessionNow(sessionID string) string {
 	return ""
 }
 
-// projectCreate is project-create: the harness makes a project and starts
-// its first session there (see makeProject).
+// projectCreate is project-create: the harness or a main agent makes a project
+// and starts its first session there (see makeProject), in the main agent's own
+// repo when it gives no folder. Only the harness puts a new main agent above
+// one a project has.
 func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) {
 	var a projectCreateArgs
 	if err := json.Unmarshal(raw, &a); err != nil {
@@ -571,6 +586,9 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	// One at a time, or two asked for the same work at once are both made.
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	if a.Project == "" && strings.TrimSpace(a.About) == "" && r.Role != roles.Harness {
 		return nil, errors.New("say what the project is about, in a sentence or two (about)")
 	}
@@ -580,12 +598,23 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 				p.Name, p.ID, p.ID)
 		}
 	}
+	if a.Project != "" && r.Role != roles.Harness && s.tabs.mainID(a.Project) != "" {
+		return nil, fmt.Errorf("%s has a main agent already: give it the work with send_to_tab, or post it to its forum", a.Project)
+	}
+	noRepo := false
+	if a.Project == "" && a.Cwd == "" && r.Role != roles.Harness {
+		a.Cwd = s.ownRepo(r)
+		noRepo = a.Cwd == ""
+	}
 	made, err := s.makeProject(caller, a)
 	if err != nil {
+		if made.Project != "" { // it's there, though its session isn't
+			s.logAct(r, loggedAct{Did: "made", Project: made.Project})
+		}
 		return nil, err
 	}
-	if a.Project == "" && a.Cwd == "" && r.ProjectID != "" {
-		s.shareRepo(r.ProjectID, made.Project)
+	if noRepo {
+		made.Note = strings.TrimSpace(made.Note + " It started in the project's own folder, not a repo, as InOut can't tell which repo yours is in. Its main agent can set one with project_set_repo.")
 	}
 	did := "made"
 	if a.Project != "" {
@@ -595,20 +624,21 @@ func (s *Server) projectCreate(caller string, raw json.RawMessage) (any, error) 
 	return made, nil
 }
 
-// shareRepo puts project to in the repo project from is in, when that's known.
-func (s *Server) shareRepo(from, to string) {
-	p, err := s.project(from)
+// ownRepo is the repo tab r's project is in, for a project r makes, "" when
+// it isn't known for sure. The home folder isn't taken for one (see keepRepo).
+func (s *Server) ownRepo(r store.TabRecord) string {
+	p, err := s.project(r.ProjectID)
 	if err != nil {
-		return
+		return ""
+	}
+	if p.Home != "" {
+		return p.Home
 	}
 	repo, unsure, _ := projectRepo(p, s.tabs.Listed())
-	if repo == "" || unsure {
-		return
+	if unsure || repo == homeFolder() || !isFolder(repo) {
+		return ""
 	}
-	if err := s.work.KeepRepo(to, repo); err != nil {
-		log.Printf("server: can't keep %s's repo: %v", to, err)
-	}
-	s.resendTabs()
+	return repo
 }
 
 // makeProject makes the project a asks for and starts its first session
@@ -661,7 +691,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	}
 	s.setAbout(p.ID, a.About)
 	if err := s.setProjectAgent(p.ID, a.Agent, a.Model); err != nil {
-		return projectCreated{}, fmt.Errorf("made project %s but couldn't save its agent, so its session wasn't started: %w", p.ID, err)
+		return projectCreated{Project: p.ID}, fmt.Errorf("made project %s but couldn't save its agent, so its session wasn't started: %w", p.ID, err)
 	}
 	cwd := a.Cwd
 	if cwd == "" {
@@ -670,7 +700,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	tab, err := s.openSession(opener, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: "main", Title: name,
 		Project: p.ID, Root: true})
 	if err != nil {
-		return projectCreated{}, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
+		return projectCreated{Project: p.ID}, fmt.Errorf("made project %s but couldn't start its session: %w", p.ID, err)
 	}
 	if err := s.work.SetMain(p.ID, tab.Record.ID); err != nil {
 		return projectCreated{}, err

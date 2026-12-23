@@ -14,15 +14,15 @@ InOut can't tell whether Ash asked: `confirmed` is only what the agent says Ash 
 ## Piece 1: projects
 
 - `project_create`, `project_close`, `project_restore` and `roles_list` work for the harness and any main agent. Every other session is refused.
-- `project_create` keeps the check for a project that covers the same work. A main agent also has to give `about`. With no `cwd`, the new project goes in the repo of the caller's project.
-- `project_close` and `project_restore` take an id or a name. When an archived project and an open one share a name, closing means the open one and restoring the archived one. The checks before closing are unchanged.
+- `project_create` keeps the check for a project that covers the same work. A main agent also has to give `about`. With no `cwd`, the new session starts in the repo of the caller's project, when InOut knows which that is. Only the harness puts a new main agent above one a project already has.
+- `project_close` and `project_restore` take an id or a name. An id is only ever that project. When an archived project and an open one share a name, closing means the open one and restoring the archived one. When it could still be two, the call is refused with their ids. The checks before closing are unchanged.
 - Each is a line in `main-agent-acts.jsonl`, with `project` in place of `tab`.
 
 ## A closed main agent stays closed
 
 On 24 December two finished main agents were closed with `close_tab`. Their projects stayed open, and both agents started again five minutes later. The server starts one only when a window asks for that project's harness, which its row, its key and the palette all do.
 
-- Closing a project's main agent with `close_tab` marks the project (`mainFinished`), and the answer says how to archive it. A new main agent clears the mark. Standing projects and repos' homes aren't marked.
+- Closing a project's main agent with `close_tab` marks the project (`mainFinished`), and the answer says how to archive it. A new main agent clears the mark, as do reopening the old one and restoring the project. Standing projects and repos' homes aren't marked.
 - Going to the harness of a marked project asks "Start X's harness again?" first.
 
 InOut doesn't archive the project itself: an agent may have closed the main agent only to start it again.

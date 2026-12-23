@@ -401,7 +401,7 @@ func (s *Store) RestoreRenamed(id string, now time.Time) error {
 func (s *Store) restoreLocked(i int, name string, now time.Time) error {
 	old := s.list[i]
 	p := &s.list[i]
-	p.Name, p.Archived, p.ArchivedAt, p.TabsKept, p.Active = name, false, 0, false, now.Unix()
+	p.Name, p.Archived, p.ArchivedAt, p.TabsKept, p.MainFinished, p.Active = name, false, 0, false, false, now.Unix()
 	for j, other := range s.list {
 		if j != i && !other.Archived && p.Home != "" && other.Home == p.Home {
 			p.Home = "" // the repo has had another home since

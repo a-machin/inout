@@ -528,7 +528,8 @@ type Server struct {
 	// s.mu, which sending the windows the tabs takes, and
 	// forumTabMu, which project-grow, project-create and startMain take
 	// inside it to open the forum tab (never the other way round).
-	mainMu sync.Mutex
+	mainMu   sync.Mutex
+	createMu sync.Mutex // held by project-create, before mainMu
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex
