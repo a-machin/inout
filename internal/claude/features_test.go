@@ -104,7 +104,7 @@ func TestFeaturesShowTheSame(t *testing.T) {
 	same("record", turns.String())
 
 	dir := filepath.Join(t.TempDir(), "search")
-	if _, err := search.Open(dir, root).Update(t.Context(), sessions); err != nil {
+	if _, err := search.Open(dir, reader).Update(t.Context(), sessions); err != nil {
 		t.Fatal(err)
 	}
 	text, err := os.ReadFile(filepath.Join(dir, "said-0.txt"))
@@ -124,7 +124,7 @@ func TestFeaturesShowTheSame(t *testing.T) {
 	}
 	same("search", strings.Join(lines, "\n"))
 
-	week, err := digest.Build(t.Context(), digest.Options{Root: root, Since: at.Add(-7 * 24 * time.Hour), Now: at.Add(24 * time.Hour), Excerpts: true})
+	week, err := digest.Build(t.Context(), digest.Options{Reader: reader, Outputs: root, Since: at.Add(-7 * 24 * time.Hour), Now: at.Add(24 * time.Hour), Excerpts: true})
 	if err != nil {
 		t.Fatal(err)
 	}

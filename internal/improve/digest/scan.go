@@ -1,17 +1,15 @@
 package digest
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
+	"path"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/conversation"
 )
 
 // kind is what an event is a sign of.
@@ -41,176 +39,61 @@ type event struct {
 	text    string
 }
 
-// source is one transcript. session is the main session's, for a subagent's
+// source is one conversation. session is the main session's, for a subagent's
 // too.
 type source struct {
 	path, session string
 	subagent      bool
 }
 
-// found is what is under the projects folder for the week.
+// found is what there is of the week.
 type found struct {
 	files       []source
 	toolResults map[string]int // saved tool outputs, by session
 	unreadable  int
 }
 
-// findFiles lists the transcripts under root changed since then. Saved tool
-// outputs are counted and never opened, and links aren't followed.
-func findFiles(root string, since time.Time) (found, error) {
-	out := found{toolResults: map[string]int{}}
-	// The folder itself may be a link (a dotfiles setup).
-	if to, err := filepath.EvalSymlinks(root); err == nil {
-		root = to
+// findFiles lists the conversations written to since then, and counts the tool
+// outputs saved under outputs.
+func findFiles(r conversation.Reader, outputs string, since time.Time) (found, error) {
+	list, unread, err := r.List(conversation.Query{Since: since, Subagents: true})
+	if err != nil {
+		return found{}, err
 	}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if path == root {
-				return err
+	out := found{unreadable: unread, toolResults: savedOutputs(outputs, since)}
+	for _, s := range list {
+		f := source{path: s.Path, session: s.ID}
+		if s.Parent != "" {
+			f.session, f.subagent = s.Parent, true
+		}
+		out.files = append(out.files, f)
+	}
+	return out, nil
+}
+
+// savedOutputs is how many tool outputs Claude Code saved for each session
+// since then, each <project>/<session>/tool-results/<name>.txt under root.
+// They aren't conversations, are never opened, and one that's a link isn't counted.
+func savedOutputs(root string, since time.Time) map[string]int {
+	out := map[string]int{}
+	if root == "" {
+		return out
+	}
+	all := os.DirFS(root)
+	folders, _ := fs.Glob(all, "*/*/tool-results")
+	for _, folder := range folders {
+		session := path.Base(path.Dir(folder))
+		fs.WalkDir(all, folder, func(name string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() || path.Ext(name) != ".txt" {
+				return nil
 			}
-			out.unreadable++
+			if info, err := d.Info(); err == nil && !info.ModTime().Before(since) {
+				out[session]++
+			}
 			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		ext := filepath.Ext(path)
-		if ext != ".jsonl" && ext != ".txt" {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil || info.ModTime().Before(since) {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return nil
-		}
-		// <project>/<session>.jsonl, or <project>/<session>/<folder>/...
-		parts := strings.Split(rel, string(filepath.Separator))
-		switch {
-		case len(parts) == 2 && ext == ".jsonl":
-			out.files = append(out.files, source{path: path, session: strings.TrimSuffix(parts[1], ext)})
-		case len(parts) > 3 && parts[2] == "subagents" && ext == ".jsonl":
-			out.files = append(out.files, source{path: path, session: parts[1], subagent: true})
-		case len(parts) > 3 && parts[2] == "tool-results" && ext == ".txt":
-			out.toolResults[parts[1]]++
-		}
-		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil
-	}
-	return out, err
-}
-
-// origin is where a message came from. A bare string is taken as the kind.
-type origin struct{ Kind string }
-
-func (o *origin) UnmarshalJSON(data []byte) error {
-	var full struct {
-		Kind string `json:"kind"`
-	}
-	if json.Unmarshal(data, &o.Kind) != nil && json.Unmarshal(data, &full) == nil {
-		o.Kind = full.Kind
-	}
-	return nil
-}
-
-// flag is true for anything but false and null. These say a message isn't
-// Ash's, so one written in a way we don't expect has to count.
-type flag bool
-
-func (f *flag) UnmarshalJSON(data []byte) error {
-	*f = string(data) != "false" && string(data) != "null"
-	return nil
-}
-
-// line is the part of a transcript's record the digest looks at.
-type line struct {
-	Type             string          `json:"type"`
-	Subtype          string          `json:"subtype"`
-	UUID             string          `json:"uuid"`
-	Timestamp        string          `json:"timestamp"`
-	Cwd              string          `json:"cwd"`
-	IsSidechain      flag            `json:"isSidechain"`
-	IsMeta           flag            `json:"isMeta"`
-	IsSynthetic      flag            `json:"isSynthetic"`
-	IsCompactSummary flag            `json:"isCompactSummary"`
-	Origin           origin          `json:"origin"`
-	Content          json.RawMessage `json:"content"`
-	Message          struct {
-		Model   string          `json:"model"`
-		Content json.RawMessage `json:"content"`
-	} `json:"message"`
-	Attachment struct {
-		Type          string          `json:"type"`
-		Prompt        json.RawMessage `json:"prompt"`
-		CommandMode   string          `json:"commandMode"`
-		IsMeta        flag            `json:"isMeta"`
-		Origin        origin          `json:"origin"`
-		HookName      string          `json:"hookName"`
-		Command       string          `json:"command"`
-		BlockingError struct {
-			Command string `json:"command"`
-		} `json:"blockingError"`
-	} `json:"attachment"`
-}
-
-type block struct {
-	Type      string          `json:"type"`
-	Text      string          `json:"text"`
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	ToolUseID string          `json:"tool_use_id"`
-	IsError   bool            `json:"is_error"`
-	Content   json.RawMessage `json:"content"`
-	Input     struct {
-		Command string `json:"command"`
-	} `json:"input"`
-}
-
-// decode is json.Unmarshal that puts up with a field of a type we don't
-// expect: the rest of the record is still read.
-func decode(data []byte, into any) error {
-	err := json.Unmarshal(data, into)
-	var odd *json.UnmarshalTypeError
-	if errors.As(err, &odd) && odd.Field != "" {
-		return nil
-	}
-	return err
-}
-
-// blocks is a message's content as blocks, a plain string being one text
-// block.
-func blocks(content json.RawMessage) []block {
-	content = bytes.TrimSpace(content)
-	if len(content) == 0 {
-		return nil
-	}
-	if content[0] == '"' {
-		var s string
-		if json.Unmarshal(content, &s) != nil {
-			return nil
-		}
-		return []block{{Type: "text", Text: s}}
-	}
-	var out []block
-	if decode(content, &out) != nil {
-		return nil
+		})
 	}
 	return out
-}
-
-// textOf is the text blocks of content, joined.
-func textOf(content json.RawMessage) string {
-	var parts []string
-	for _, b := range blocks(content) {
-		if b.Type == "text" {
-			parts = append(parts, b.Text)
-		}
-	}
-	return strings.Join(parts, "\n")
 }
 
 // scanned is what one transcript holds for the week.
@@ -220,78 +103,52 @@ type scanned struct {
 	badLines int
 }
 
-// scanner is where a transcript has got to.
+// scanner is where a conversation has got to.
 type scanner struct {
 	scanned
 	source
 	since    time.Time
-	in       bool              // whether the record being read is from the week
-	rec      line              // that record
-	n        int               // its line
-	tools    map[string]string // each call's tool, for its result
-	doing    string            // what Claude last did
-	replied  bool              // whether Claude has done anything yet to push back on
-	rejected bool              // whether Ash turned a call down since Claude last did anything
+	in       bool                // whether the record being read is from the week
+	rec      *conversation.Entry // that record
+	tools    map[string]string   // each call's tool, for its result
+	doing    string              // what Claude last did
+	replied  bool                // whether Claude has done anything yet to push back on
+	rejected bool                // whether Ash turned a call down since Claude last did anything
 }
 
-// scan reads the transcript f. Records from before since only say what the
+// scan reads the conversation f. Records from before since only say what the
 // later ones are about: which tool a result is for, or that there was a
 // reply to push back on.
-func scan(f source, since time.Time) (scanned, error) {
-	file, err := os.Open(f.path)
-	if err != nil {
-		return scanned{}, err
-	}
-	defer file.Close()
+func scan(r conversation.Reader, f source, since time.Time) (scanned, error) {
 	s := &scanner{source: f, since: since, tools: map[string]string{}}
-	rd := bufio.NewReaderSize(file, 1<<20)
-	for {
-		data, err := rd.ReadBytes('\n')
-		if len(bytes.TrimSpace(data)) > 0 {
-			s.n++
-			s.rec = line{}
-			switch {
-			case decode(data, &s.rec) == nil:
-				s.record()
-			case err == nil:
-				s.badLines++
-			}
-			// A last line with no end is still being written: not a bad one.
+	_, err := r.Read(f.path, 0, conversation.Everything, func(e *conversation.Entry) bool {
+		switch {
+		case !e.Bad:
+			s.rec = e
+			s.record()
+		case !e.Provisional: // or it's still being written
+			s.badLines++
 		}
-		if err == io.EOF {
-			return s.scanned, nil
-		}
-		if err != nil {
-			return s.scanned, err
-		}
-	}
+		return true
+	})
+	return s.scanned, err
 }
 
 func (s *scanner) record() {
-	at, err := time.Parse(time.RFC3339, s.rec.Timestamp)
-	s.in = err == nil && !at.Before(s.since)
+	e := s.rec
+	s.in = !e.Time.IsZero() && !e.Time.Before(s.since)
 	if s.in && s.cwd == "" {
-		s.cwd = s.rec.Cwd
+		s.cwd = e.Cwd
 	}
-	switch s.rec.Type {
-	case "assistant":
-		if s.rec.Message.Model != "<synthetic>" {
-			s.assistant()
+	switch {
+	case e.Role == conversation.RoleAgent:
+		if !slices.ContainsFunc(e.Parts, func(p conversation.Part) bool { return p.Origin == conversation.Program }) {
+			s.reply()
 		}
-	case "user":
+	case e.Role == conversation.RoleUser:
 		s.user()
-	case "system":
-		switch s.rec.Subtype {
-		case "compact_boundary":
-			// A subagent's isn't the session running out of room.
-			if !s.subagent && !bool(s.rec.IsSidechain) {
-				s.emit(compaction, "", "", "")
-			}
-		case "local_command":
-			s.own(textOf(s.rec.Content))
-		}
-	case "attachment":
-		s.attachment()
+	default:
+		s.system()
 	}
 }
 
@@ -302,9 +159,9 @@ func (s *scanner) emit(k kind, id, label, text string) {
 		return
 	}
 	if !strings.HasPrefix(id, "call:") {
-		rec := s.rec.UUID
+		rec := s.rec.ID
 		if rec == "" {
-			rec = fmt.Sprintf("%s:%d", s.path, s.n)
+			rec = fmt.Sprintf("%s:%d", s.path, s.rec.Offset)
 		}
 		id = rec + ":" + id
 	}
@@ -315,113 +172,109 @@ func (s *scanner) emit(k kind, id, label, text string) {
 	s.events = append(s.events, event{kind: k, id: id, session: s.session, cwd: cwd, label: label, text: text})
 }
 
-func (s *scanner) assistant() {
+func (s *scanner) reply() {
 	s.replied, s.rejected = true, false
-	for i, b := range blocks(s.rec.Message.Content) {
-		switch b.Type {
-		case "text":
+	for i, p := range s.rec.Parts {
+		switch p.Kind {
+		case conversation.Message:
 			s.doing = "writing a reply"
-		case "tool_use":
-			s.doing = toolName(b.Name)
-			if b.Name == "Bash" {
-				ran := commandLabels(b.Input.Command)
+		case conversation.ToolCall:
+			s.doing = toolName(p.Call.Name)
+			if p.Call.Kind == conversation.Shell {
+				ran := commandLabels(p.Call.Command)
 				if len(ran) > 0 {
 					// The last is what the call was for: cd and set-up come first.
 					s.doing += " (" + ran[len(ran)-1] + ")"
 				}
 				for j, c := range ran {
 					id := fmt.Sprintf("%d:%d", i, j)
-					if b.ID != "" {
-						id = fmt.Sprintf("call:%s:%d", b.ID, j)
+					if p.Call.ID != "" {
+						id = fmt.Sprintf("call:%s:%d", p.Call.ID, j)
 					}
 					s.emit(command, id, c, "")
 				}
 			}
-			s.tools[b.ID] = s.doing
+			s.tools[p.Call.ID] = s.doing
 		}
 	}
 }
 
+// user is a record given to Claude as Ash's: a message, or what calls gave
+// back.
 func (s *scanner) user() {
-	side := s.subagent || bool(s.rec.IsSidechain)
-	results := false
-	var text []string
-	for i, b := range blocks(s.rec.Message.Content) {
-		switch b.Type {
-		case "tool_result":
-			results = true
-			s.result(b)
-		case "text":
-			if strings.HasPrefix(strings.TrimSpace(b.Text), interruptedText) {
-				// Turning a call down interrupts too: that's one act, not two.
-				if !side && !s.rejected && !bool(s.rec.IsMeta || s.rec.IsCompactSummary) {
-					doing := s.doing
-					if doing == "" {
-						doing = "starting"
-					}
-					s.emit(interruption, fmt.Sprint(i), doing, "")
-				}
+	e := s.rec
+	side := s.subagent || e.Subagent
+	if e.Queued && side {
+		return
+	}
+	for i, p := range e.Parts {
+		switch p.Kind {
+		case conversation.ToolResult:
+			s.result(p.Result)
+		case conversation.Interruption:
+			// Turning a call down interrupts too: that's one act, not two.
+			if side || e.Queued || s.rejected || p.Origin == conversation.Injected || p.Origin == conversation.Summary {
 				continue
 			}
-			text = append(text, b.Text)
+			doing := s.doing
+			if doing == "" {
+				doing = "starting"
+			}
+			s.emit(interruption, fmt.Sprint(i), doing, "")
 		}
 	}
-	if results || side || s.rec.notAsh() {
+	if side || e.Has(conversation.ToolResult) {
 		return
 	}
-	s.typed(strings.Join(text, "\n"))
-}
-
-// notAsh reports whether a user record says it isn't something Ash typed.
-func (l *line) notAsh() bool {
-	return bool(l.IsMeta || l.IsSynthetic || l.IsCompactSummary) || fromElsewhere(l.Origin)
-}
-
-// ownWords is what Ash typed of a message's text: without what Claude Code
-// put in it, and "" when all of it is Claude Code's or InOut's.
-func ownWords(text string) string {
-	text = strings.TrimSpace(reminders.ReplaceAllString(text, ""))
-	if notTyped.MatchString(text) && !strings.HasPrefix(text, pastedTag) {
-		return ""
+	s.own()
+	if e.Typed != "" {
+		s.typed(e.Typed)
 	}
-	return text
 }
 
-func fromElsewhere(o origin) bool { return o.Kind == "peer" || o.Kind == "task-notification" }
+// system is a record of Claude Code's own.
+func (s *scanner) system() {
+	for _, p := range s.rec.Parts {
+		switch p.Kind {
+		case conversation.Compaction:
+			// A subagent's isn't the session running out of room.
+			if !s.subagent && !s.rec.Subagent {
+				s.emit(compaction, "", "", "")
+			}
+		case conversation.HookError:
+			did := "failed"
+			if p.Hook.Blocked {
+				did = "blocked"
+			}
+			s.emit(hookError, "hook", hookLabel(p.Hook.Name, did, p.Hook.Command), "")
+		}
+	}
+	s.own()
+}
 
 // result is what a call gave back.
-func (s *scanner) result(b block) {
-	if !b.IsError {
-		return
-	}
-	tool := s.tools[b.ToolUseID]
+func (s *scanner) result(r *conversation.Result) {
+	tool := s.tools[r.CallID]
 	if tool == "" {
 		tool = "[tool]"
 	}
 	id := ""
-	if b.ToolUseID != "" {
-		id = "call:" + b.ToolUseID + ":result"
+	if r.CallID != "" {
+		id = "call:" + r.CallID + ":result"
 	}
-	text := textOf(b.Content)
-	if isRejection(text) {
+	switch r.Status {
+	case conversation.Rejected:
 		s.rejected = true
 		s.emit(rejection, id, tool, "")
-		return
-	}
-	if strings.HasPrefix(strings.TrimSpace(text), "The user doesn't want to") {
-		return // stopped while running: the interruption after it counts
-	}
-	if label, counted := toolErrorLabel(text); counted {
-		s.emit(toolError, id, tool+": "+label, "")
+	case conversation.Failed: // for one that was stopped, the interruption after it counts
+		if label, counted := toolErrorLabel(r.Text); counted {
+			s.emit(toolError, id, tool+": "+label, "")
+		}
 	}
 }
 
-// typed is a message Ash may have typed.
+// typed is a message Ash typed.
 func (s *scanner) typed(text string) {
-	s.own(text)
-	if text = ownWords(text); text == "" {
-		return
-	}
 	s.emit(typed, "typed", "", text)
 	if s.replied {
 		if topic := correctionTopic(text); topic != "" {
@@ -432,49 +285,15 @@ func (s *scanner) typed(text string) {
 	s.rejected, s.doing = false, ""
 }
 
-// own is the shell commands Ash ran with !, which show in a record as
-// <bash-input>.
-func (s *scanner) own(text string) {
-	if !strings.HasPrefix(strings.TrimSpace(text), "<bash-input>") {
-		return
-	}
-	for i, m := range bashInput.FindAllStringSubmatch(text, -1) {
-		for j, c := range commandLabels(m[1]) {
-			s.emit(ownCommand, fmt.Sprintf("own%d:%d", i, j), c, "")
-		}
-	}
-}
-
-func (s *scanner) attachment() {
-	a := s.rec.Attachment
-	switch a.Type {
-	case "queued_command":
-		if s.subagent || s.rec.queuedElsewhere() {
-			return
-		}
-		switch a.CommandMode {
-		case "", "prompt":
-			s.typed(textOf(a.Prompt))
-		case "bash":
-			for i, c := range commandLabels(textOf(a.Prompt)) {
-				s.emit(ownCommand, fmt.Sprintf("own%d", i), c, "")
+// own is the shell commands Ash ran in the record.
+func (s *scanner) own() {
+	n := 0
+	for _, p := range s.rec.Parts {
+		for _, ran := range p.Commands {
+			for j, c := range commandLabels(ran) {
+				s.emit(ownCommand, fmt.Sprintf("own%d:%d", n, j), c, "")
 			}
+			n++
 		}
-	case "hook_blocking_error", "hook_non_blocking_error":
-		did, run := "failed", a.Command
-		if a.Type == "hook_blocking_error" {
-			did = "blocked"
-			if run == "" {
-				run = a.BlockingError.Command
-			}
-		}
-		s.emit(hookError, "hook", hookLabel(a.HookName, did, run), "")
 	}
-}
-
-// queuedElsewhere reports whether a message queued while Claude worked came
-// from anyone but Ash.
-func (l *line) queuedElsewhere() bool {
-	a := &l.Attachment
-	return bool(l.IsSidechain || l.IsMeta || a.IsMeta) || fromElsewhere(a.Origin) || fromElsewhere(l.Origin)
 }

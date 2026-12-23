@@ -647,8 +647,8 @@ func TestSubagentEntriesAreMarked(t *testing.T) {
 	}
 }
 
-// BenchmarkReader is the shared reader and digest's Said over the same made-up
-// file of about 50 MB, 2% of it said and the rest tool output.
+// BenchmarkReader is the shared reader over a made-up file of about
+// 50 MB, 2% of it said and the rest tool output.
 //
 //	scripts/test -run '^$' -bench Reader ./internal/claude
 func BenchmarkReader(b *testing.B) {
@@ -673,16 +673,6 @@ func BenchmarkReader(b *testing.B) {
 			}
 		})
 	}
-	b.Run("said", func(b *testing.B) {
-		b.SetBytes(info.Size())
-		b.ReportAllocs()
-		for b.Loop() {
-			n := 0
-			if _, _, err := claude.ReadLines(path, 0, func(line []byte) bool { n += said(line); return true }); err != nil || n == 0 {
-				b.Fatal(n, err)
-			}
-		}
-	})
 	b.Run("last usage", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {

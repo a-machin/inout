@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 var week = now.Add(-7 * 24 * time.Hour)
@@ -16,7 +18,7 @@ func events(t *testing.T, b *transcript, k kind) []event {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	writeFile(t, path, string(b.data()))
-	got, err := scan(source{path: path, session: b.session, subagent: b.side}, week)
+	got, err := scan(claude.NewReader(""), source{path: path, session: b.session, subagent: b.side}, week)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +294,7 @@ func TestBrokenLines(t *testing.T) {
 	body += string(b.data()) + `{"type":"user","message":{"content":"half writ`
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	writeFile(t, path, body)
-	got, err := scan(source{path: path, session: "s"}, week)
+	got, err := scan(claude.NewReader(""), source{path: path, session: "s"}, week)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +317,7 @@ func TestFindFiles(t *testing.T) {
 	if err := os.Symlink(old, filepath.Join(root, "-work-inout", "link.jsonl")); err != nil {
 		t.Fatal(err)
 	}
-	got, err := findFiles(root, week)
+	got, err := findFiles(claude.NewReader(root), root, week)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,10 +339,11 @@ func TestFindFiles(t *testing.T) {
 	if err := os.Symlink(root, link); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := findFiles(link, week); err != nil || len(got.files) != 2 {
+	if got, err := findFiles(claude.NewReader(link), link, week); err != nil || len(got.files) != 2 {
 		t.Fatalf("through a link: %v %v", got, err)
 	}
-	if got, err := findFiles(filepath.Join(root, "none"), week); err != nil || len(got.files) != 0 {
+	none := filepath.Join(root, "none")
+	if got, err := findFiles(claude.NewReader(none), none, week); err != nil || len(got.files) != 0 {
 		t.Fatalf("a missing folder: %v %v", got, err)
 	}
 }

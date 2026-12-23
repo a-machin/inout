@@ -9,7 +9,6 @@ import (
 	"maps"
 	"math/rand/v2"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +17,6 @@ import (
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/conversation"
-	"github.com/AaronMachin/inout/internal/improve/digest"
 	"github.com/AaronMachin/inout/internal/linkscan"
 )
 
@@ -28,13 +26,6 @@ import (
 // conversations and have to agree. The rest (links, digest, harness_history
 // and sleep) are private to their packages, so their stand-ins are held to what
 // those packages' own tests expect.
-
-func said(line []byte) int {
-	if _, ok := digest.Said(line); ok {
-		return 1
-	}
-	return 0
-}
 
 // made is a made-up conversation of n steps, of every kind of record the
 // readers treat differently, in an order picked by r.
@@ -157,179 +148,6 @@ func conversations(t *testing.T, each func(body string)) {
 		each(body)
 		each(strings.TrimSuffix(body, "\n"))
 		each(body[:len(body)-1-r.IntN(60)])
-	}
-}
-
-// 3: palette history search (digest.Said, through internal/said).
-
-func TestSearchGetsWhatItGetsToday(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.jsonl")
-	n := 0
-	conversations(t, func(body string) {
-		put(t, body, path)
-		var today, got []digest.Message
-		end, _, err := claude.ReadLines(path, 0, func(line []byte) bool {
-			if m, ok := digest.Said(line); ok {
-				today = append(today, m)
-			}
-			return true
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		next, err := claude.NewReader("").Read(path, 0, conversation.Messages, func(e *conversation.Entry) bool {
-			m := digest.Message{At: e.Time, Text: e.Typed}
-			if e.Role == conversation.RoleAgent && e.Model != "<synthetic>" {
-				m.Claude, m.Text = true, strings.TrimSpace(e.Words())
-			}
-			if m.Text != "" && !e.Subagent && !e.Provisional {
-				got = append(got, m)
-			}
-			return true
-		})
-		if err != nil || int64(next) != end || !reflect.DeepEqual(got, today) {
-			t.Fatalf("read to %d, today %d, %v\ngot   %+v\ntoday %+v", next, end, err, got, today)
-		}
-		n += len(got)
-	})
-	if n < 200 {
-		t.Fatalf("only %d messages compared", n)
-	}
-}
-
-// 4: the weekly digest (digest's scan).
-
-// signs are what the digest counts, as "kind: detail". It works the detail out
-// further (which command, what sort of error) from the same words.
-func signs(t *testing.T, path string, subagent bool) (out []string, bad int) {
-	t.Helper()
-	tools := map[string]string{}
-	doing, rejected := "", false
-	var from string
-	add := func(kind, detail string) { out = append(out, from+kind+": "+detail) }
-	_, err := claude.NewReader("").Read(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
-		if e.Bad {
-			if !e.Provisional {
-				bad++
-			}
-			return true
-		}
-		from = ""
-		if e.ID != "" { // what it tells copies, projects and weeks apart by
-			from = fmt.Sprintf("%s %s %s ", e.ID, e.Cwd, e.Time.Format(time.DateOnly))
-		}
-		side := subagent || e.Subagent
-		if e.Queued && side {
-			return true
-		}
-		if e.Role == conversation.RoleAgent && e.Model != "<synthetic>" {
-			rejected = false
-		}
-		for _, p := range e.Parts {
-			switch p.Kind {
-			case conversation.Message:
-				if p.Origin == conversation.Agent && e.Role == conversation.RoleAgent {
-					doing = "writing a reply"
-				}
-				if !side && !e.Has(conversation.ToolResult) || e.Role == conversation.RoleSystem {
-					for _, c := range p.Commands {
-						add("own command", c)
-					}
-				}
-			case conversation.Interruption:
-				if !side && !rejected && (p.Guessed || p.Origin != conversation.Injected && p.Origin != conversation.Summary) {
-					add("interruption", cmp.Or(doing, "starting"))
-				}
-			case conversation.ToolCall:
-				doing = p.Call.Name
-				tools[p.Call.ID] = doing
-				if p.Call.Kind == conversation.Shell {
-					add("command", p.Call.Command)
-				}
-			case conversation.ToolResult:
-				switch p.Result.Status {
-				case conversation.Rejected:
-					rejected = true
-					add("rejection", tools[p.Result.CallID])
-				case conversation.Failed:
-					add("error", tools[p.Result.CallID]+", "+p.Result.Text)
-				}
-			case conversation.Compaction:
-				if !side {
-					add("compaction", "")
-				}
-			case conversation.HookError:
-				add("hook", fmt.Sprintf("%s %s %v", p.Hook.Name, p.Hook.Command, p.Hook.Blocked))
-			}
-		}
-		if e.Typed != "" && !side {
-			add("typed", e.Typed)
-			rejected, doing = false, ""
-		}
-		return true
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out, bad
-}
-
-func TestDigestGetsWhatItGetsToday(t *testing.T) {
-	const refused = "The user doesn't want to proceed with this tool use. The tool use was rejected."
-	user := func(text string) string {
-		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": text}})
-		return string(b)
-	}
-	call := func(id, name, input string) string {
-		return `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"` + id + `","name":"` + name + `","input":` + input + `}]}}`
-	}
-	result := func(id, text string) string {
-		return `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"` + id + `","is_error":true,"content":"` + text + `"}]}}`
-	}
-	const interrupted = "[Request interrupted by user for tool use]"
-	// In the shapes of digest's own scan_test.go.
-	body := strings.Join([]string{
-		`{"type":"user","uuid":"u1","cwd":"/work/app","timestamp":"2026-12-18T01:00:00Z","message":{"content":"first typed"}}`,
-		user("<system-reminder>a</system-reminder>second typed"),
-		user("<ide_selection>The user selected a"),
-		user("You are `0D1 Weekly digest`. Read the brief"),
-		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"third typed"}}`,
-		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"x","commandMode":"task-notification"}}`,
-		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"make lint","commandMode":"bash"}}`,
-		user("<bash-input>make test</bash-input>"),
-		`{"type":"system","subtype":"local_command","content":"<bash-input>git status</bash-input>"}`,
-		call("a", "Bash", `{"command":"go build"}`),
-		result("a", "Exit code 2"),
-		user(interrupted),
-		call("b", "Edit", `{}`),
-		result("b", refused),
-		user(interrupted), // part of turning the call down
-		call("c", "Write", `{}`),
-		result("c", refused+" This call was stopped while running."),
-		user(interrupted),
-		`{"type":"assistant","message":{"model":"<synthetic>","content":"API Error"}}`,
-		`{"type":"system","subtype":"compact_boundary"}`,
-		`{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued. No, that's wrong."}}`,
-		`{"type":"attachment","attachment":{"type":"hook_blocking_error","hookName":"PreToolUse:Bash","blockingError":{"command":"guard.sh"}}}`,
-		`{"type":"attachment","attachment":{"type":"hook_non_blocking_error","hookName":"Stop","command":"tidy.sh"}}`,
-		"malformed",
-		user("half a li")[:30],
-	}, "\n")
-	path := put(t, body, t.TempDir(), "s.jsonl")
-	got, bad := signs(t, path, false)
-	want := []string{
-		"u1 /work/app 2026-12-18 typed: first typed", "typed: second typed", "typed: third typed",
-		"own command: make lint", "own command: make test", "own command: git status",
-		"command: go build", "error: Bash, Exit code 2", "interruption: Bash",
-		"rejection: Edit", "interruption: Write", "compaction: ", "hook: PreToolUse:Bash guard.sh true", "hook: Stop tidy.sh false",
-	}
-	if !slices.Equal(got, want) || bad != 1 {
-		t.Fatalf("%d bad\ngot  %q\nwant %q", bad, got, want)
-	}
-	got, _ = signs(t, path, true)
-	want = []string{"own command: git status", "command: go build", "error: Bash, Exit code 2", "rejection: Edit", "hook: PreToolUse:Bash guard.sh true", "hook: Stop tidy.sh false"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("a subagent's\ngot  %q\nwant %q", got, want)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/improve/digest"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -88,7 +89,8 @@ func improveDigest(ctx context.Context, args []string, stdout, stderr io.Writer)
 	}
 	now := time.Now()
 	d, err := digest.Build(ctx, digest.Options{
-		Root:     filepath.Join(home, ".claude", "projects"),
+		Reader:   readers.Claude(home),
+		Outputs:  filepath.Join(home, ".claude", "projects"),
 		Since:    now.Add(-since),
 		Now:      now,
 		Excerpts: quote,
