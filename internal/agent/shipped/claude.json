@@ -1,0 +1,22 @@
+{
+  "name": "Claude",
+  "command": ["claude"],
+  "role": ["--agents", "{role:claude-agents}", "--agent", "{roleName}"],
+  "rolePlugins": ["--settings", "{pluginsOff:claude-plugins}"],
+  "session": ["--session-id", "{session}"],
+  "resume": ["--resume", "{session}"],
+  "tools": [],
+  "instructions": ["--append-system-prompt={instructions}"],
+  "folder": ["--add-dir", "{folder}"],
+  "model": ["--model", "{model}"],
+  "models": [
+    {"id": "opus", "name": "Opus"},
+    {"id": "sonnet", "name": "Sonnet"},
+    {"id": "haiku", "name": "Haiku"},
+    {"id": "fable", "name": "Fable"}
+  ],
+  "sessionName": ["--name={name}"],
+  "prompt": ["--", "{prompt}"],
+  "state": ["claude-hooks", "signal", "report"],
+  "conversation": "claude"
+}

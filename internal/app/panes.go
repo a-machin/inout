@@ -45,24 +45,19 @@ func (m *Model) panesWith(tab string) []layout.Pane {
 }
 
 // splitArea is what the panes of a split share: the session panel, less the
-// strip's closed box along the bottom while its program is there.
+// strip's closed box along the bottom. That has its room while its program is
+// started again too, or the panes would change size with it.
 func (m *Model) splitArea() Rect {
 	area := m.shellLayout().Term
-	if m.dock.tab != "" && m.framed() {
+	if m.dockRoom() && m.framed() {
 		area.H -= 1 + 2
 	}
 	return area
 }
 
-// splitFits is whether split has room, with the strip's box under it. While the
-// strip's program is being started again its room is still counted, or a split
-// would come and go with it.
+// splitFits is whether split has room, with the strip's box under it.
 func (m *Model) splitFits(split layout.Panes) bool {
-	area := m.splitArea()
-	if m.dock.coming && m.framed() {
-		area.H -= 1 + 2
-	}
-	_, fits := split.Rects(area)
+	_, fits := split.Rects(m.splitArea())
 	return fits
 }
 
