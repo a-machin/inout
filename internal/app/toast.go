@@ -198,8 +198,8 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	}
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
-		if !ok {
-			continue
+		if !ok || t.Replayed && t.Look == before.Look {
+			continue // new to the window, or said before the server started
 		}
 		var kind string
 		switch {
@@ -221,6 +221,9 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {
 			line = claude.OneLine(t.NeedsYou)
+		}
+		if kind == toastDone {
+			line = cmp.Or(claude.OneLine(t.OtherAgent), "Claude") + " has finished"
 		}
 		if kind == toastStopped {
 			line = cmp.Or(claude.OneLine(t.Stopped), "error")
@@ -592,7 +595,7 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 		}
 		return glyph, th.Accent, t.plugin, t.line
 	default:
-		return "✓", th.Done, "finished", "Claude has finished"
+		return "✓", th.Done, "finished", cmp.Or(t.line, "Claude has finished")
 	}
 	message = t.line
 	if message == "" {

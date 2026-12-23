@@ -1306,7 +1306,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
-		info.Replayed = r.Said != nil && r.Said.Replayed
+		if r.Said != nil && r.Kind != "claude" {
+			info.OtherAgent, info.Replayed = agentName(r), r.Said.Replayed
+		}
 		if c := doing(r); c != nil {
 			info.Stopped, info.Background = c.Stopped, c.Background
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool

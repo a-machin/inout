@@ -645,9 +645,12 @@ type TabInfo struct {
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	Look          string `json:"look,omitempty"`
-	// Replayed is set when State is from an agent other than Claude and was
-	// said before the server started: it still holds, but it isn't news.
-	Replayed bool `json:"replayed,omitempty"`
+	// OtherAgent is the name of the agent State is from when that isn't
+	// Claude: what it says it's doing, "" State included, which is then idle.
+	// Replayed is set when it said so before the server started: it still
+	// holds, but it isn't news.
+	OtherAgent string `json:"otherAgent,omitempty"`
+	Replayed   bool   `json:"replayed,omitempty"`
 	// Attention is every source that wants A on the tab: the agent's look
 	// flag as "agent", and each plugin by its id. The tab needs attention
 	// while any is set (NeedsAttention).

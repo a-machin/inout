@@ -515,7 +515,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 
 // hasClaude reports whether a Claude is in tab: a Claude tab, or a shell tab
 // one is running in (State is set while it runs and cleared when it ends).
-func hasClaude(tab protocol.TabInfo) bool { return tab.Kind == "claude" || tab.State != "" }
+func hasClaude(tab protocol.TabInfo) bool {
+	return tab.Kind == "claude" || tab.State != "" && tab.OtherAgent == ""
+}
 
 // closeTab closes tab at, asking first when something runs in it. A fixed
 // tab stays (staysPut).
