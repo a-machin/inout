@@ -23,8 +23,12 @@ func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 		out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "keys", p.Name),
 			Key: "keys." + p.Name, Text: p.Text})
 	}
-	if m.look.missing != "" && s.Theme == m.set.Theme {
-		out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "theme"), Key: "theme", Text: m.look.missing})
+	missing := m.look.missing
+	if s.Theme != m.set.Theme {
+		_, missing = m.themeWrong(s.Theme)
+	}
+	if missing != "" {
+		out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "theme"), Key: "theme", Text: missing})
 	}
 	for _, ps := range m.plugins.Settings {
 		r := pluginRow(ps)
@@ -59,28 +63,62 @@ func said(r settingRow, v any) string {
 	return fmt.Sprint(v)
 }
 
+// mistake is one thing wrong as the strip says it. id is what makes it the
+// same one again, though its line has moved.
+type mistake struct{ id, text string }
+
 // saySettingsProblems keeps what is wrong in the window's settings, and says
-// what wasn't wrong before in the strip. A notice it put there goes when
-// nothing is wrong any more.
+// what wasn't wrong before in the strip, a mistake in the theme's own file
+// included. While its notice is up, it says only what is still wrong.
 func (m *Model) saySettingsProblems() {
-	was := m.settingsWrong
 	m.settingsWrong = m.problemsIn(m.set)
-	var said []string
+	var now []mistake
 	for _, p := range m.settingsWrong {
-		if !slices.ContainsFunc(was, func(w settings.Problem) bool { return w.Key == p.Key && w.Text == p.Text }) {
-			said = append(said, p.Error())
+		now = append(now, mistake{p.Key + ": " + p.Text, p.Error()})
+	}
+	if m.look.wrong != "" && m.look.missing == "" {
+		now = append(now, mistake{m.look.wrong, m.look.wrong})
+	}
+	in := func(all []mistake, one mistake) bool {
+		return slices.ContainsFunc(all, func(x mistake) bool { return x.id == one.id })
+	}
+	var fresh, still []mistake
+	for _, x := range now {
+		if !in(m.settingsKnown, x) {
+			fresh = append(fresh, x)
+		}
+		if in(m.settingsTold, x) {
+			still = append(still, x)
 		}
 	}
+	m.settingsKnown = now
 	switch {
-	case len(said) > 0:
-		m.settingsSaid = andMore(said)
-	case len(m.settingsWrong) == 0 && m.settingsSaid != "" && m.notice == m.settingsSaid:
-		m.notice, m.settingsSaid = "", ""
-		return
+	case len(fresh) > 0:
+		m.settingsTold = fresh
+	case m.settingsSaid != "" && m.notice == m.settingsSaid && len(still) < len(m.settingsTold):
+		m.settingsTold = still
 	default:
 		return
 	}
+	m.settingsSaid = ""
+	if len(m.settingsTold) > 0 {
+		var texts []string
+		for _, x := range m.settingsTold {
+			texts = append(texts, x.text)
+		}
+		m.settingsSaid = andMore(texts)
+	}
 	m.notice = m.settingsSaid
+}
+
+// pageWrong works out again what is wrong in what the open page shows.
+func (m *Model) pageWrong() {
+	p := m.settingsPage
+	p.wrong = m.problemsIn(p.set)
+	p.themeWrong = m.look.wrong
+	if p.set.Theme != m.set.Theme {
+		p.themeWrong, _ = m.themeWrong(p.set.Theme)
+	}
 }
 
 // settingsAtStart says what is wrong in the settings the window starts with.
@@ -110,7 +148,7 @@ func (m *Model) wrongWith(key string) string {
 		}
 	}
 	if key == "theme" {
-		return m.look.wrong // a colour in the theme's own file
+		return m.settingsPage.themeWrong // a colour in the theme's own file
 	}
 	return ""
 }

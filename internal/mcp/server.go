@@ -119,10 +119,14 @@ type (
 		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
 		Text    string   `json:"text" jsonschema:"the post"`
 		Affects []string `json:"affects,omitempty" jsonschema:"the workstream keys it affects (1B for a workstream, 1B1 for one session, main for the main agent, all for everyone); only main in another project's forum"`
-		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the id of the post it answers"`
+		ReplyTo string   `json:"replyTo,omitempty" jsonschema:"the id of the post it answers or follows on from, so it shows under it"`
 		Project string   `json:"project,omitempty" jsonschema:"another project's forum to post to, by its id or name (projects_list has them); this tab's own project when left out"`
+
+		Summary   string `json:"summary,omitempty" jsonschema:"always give this: one plain sentence for the user, who reads the forum by these: what happened and what it changes for them, without ids, branches or jargon"`
+		NeedsUser bool   `json:"needsUser,omitempty" jsonschema:"true only when the user has to do or decide something (ask it in the decisions pane too)"`
 	}
 	forumReadArgs struct {
+		ID        string `json:"id,omitempty" jsonschema:"one post, whole, with the rest of its conversation"`
 		Since     string `json:"since,omitempty" jsonschema:"only posts after this post id"`
 		Affecting string `json:"affecting,omitempty" jsonschema:"only posts that affect this key"`
 		Project   string `json:"project,omitempty" jsonschema:"another project's forum to read, by its id or name (projects_list has them); this tab's own project when left out"`
@@ -155,12 +159,6 @@ type (
 	projectSetRepoArgs struct {
 		Project string `json:"project,omitempty" jsonschema:"the project's id, from projects_list (a main agent's own project by default)"`
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it; empty to go back to InOut's guess"`
-	}
-	projectSettingsArgs struct {
-		Project string  `json:"project,omitempty" jsonschema:"the project's id, from projects_list (this tab's own project by default)"`
-		Name    string  `json:"name,omitempty" jsonschema:"colour (#rrggbb), about (a sentence or two on what the project is for, at most 500 characters), agent (an agent's id) or model (a model of that agent, empty for its own default)"`
-		Value   *string `json:"value,omitempty" jsonschema:"what to set it to"`
-		Clear   bool    `json:"clear,omitempty" jsonschema:"true to take it out, so the main settings count again"`
 	}
 	repoHomeCreateArgs struct {
 		Repo    string `json:"repo" jsonschema:"the repo's name, such as kitchen-timer, or the full path of a folder in it"`
@@ -267,7 +265,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "forum_post", "Posts to this project's forum, or to another project's when you name it in project (any session may, one at the top level included), for a decision, contract, status, question or challenge as it happens, as yourself and marked with your project when it isn't the one posted to, and gives the post's id, saying which names in affects no open session has (a post to another project is for its main agent only, which it wakes to decide what to do, so affects is main there whatever you give, and a reply goes back the same way).",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
-	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key.",
+	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key (older ones in a long answer are a one-line summary, and id gives one whole).",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
 	add(m, s, "board_add", "Adds a card to this project's board, or to another project's of the same repo when you name it in project, for an idea or task that isn't being done now, and gives its id.",
 		func(a boardAddArgs) (string, any) { return "board-add", a })
@@ -289,8 +287,6 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			}
 			return "project-set-repo", a
 		})
-	add(m, s, "project_settings", "This project's own settings (colour, about, agent and model), each with its value and whether that came from the project, the main settings or the default, and for the harness or the project's main agent a way to set one with name and value, or put it back with name and clear.",
-		func(a projectSettingsArgs) (string, any) { return "project-settings", a })
 	add(m, s, "repo_home_create", "The harness only, when the user asks for a repo to have a main agent: makes a project the repo's home (an existing one, or a new one), opens its main agent if it has none, and gives the repo's folder, the project's id and the main agent's tab id, the same ones when the repo has a home already.",
 		func(a repoHomeCreateArgs) (string, any) {
 			if strings.Contains(a.Repo, "/") {

@@ -129,6 +129,9 @@ func (m *Model) historyReconnected() {
 // paletteFilter puts filter only on, or takes it off.
 func (m *Model) paletteFilter(only string) {
 	h := &m.palette.history
+	if m.palette.split != nil {
+		return // only an open tab can be a pane
+	}
 	if h.only == only {
 		only = ""
 	}

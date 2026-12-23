@@ -189,3 +189,98 @@ func TestShellSaysOpenTabsKeepTheirs(t *testing.T) {
 		}
 	}
 }
+
+// The open page says what is true of the theme in the file as it is now.
+func TestThePageLooksAtTheThemeAgain(t *testing.T) {
+	changed := protocol.Message{Type: protocol.TypeSettingsChanged}
+	themeRow := func(h *harness) string {
+		h.press("ctrl+b", ",")
+		goToRow(t, h, "Theme")
+		return strings.Join(pageLines(t, h), "\n")
+	}
+	h, path := settingsHarness(t, `{}`)
+	writeSettings(t, path, `{"theme": "mine"}`)
+	h.server(changed)
+	writeTheme(t, path, "mine", `{"name": "Mine", "extends": "nord"}`)
+	if page := themeRow(h); strings.Contains(page, "no theme called") || h.m.look.id != "mine" {
+		t.Errorf("the file is there now, showing %s:\n%s", h.m.look.id, page)
+	}
+	// Before the server has looked.
+	h, path = settingsHarness(t, `{}`)
+	writeSettings(t, path, `{"theme": "nrod"}`)
+	if page := themeRow(h); !strings.Contains(page, `line 1: there is no theme called "nrod"`) {
+		t.Errorf("not said:\n%s", page)
+	}
+	// Another theme's mistake isn't this one's.
+	h, path = settingsHarness(t, `{}`)
+	writeTheme(t, path, "mine", `{"extends": "nord", "colours": {"accent": "blue"}}`)
+	writeSettings(t, path, `{"theme": "mine"}`)
+	h.server(changed)
+	writeSettings(t, path, `{"theme": "nord"}`)
+	if page := themeRow(h); strings.Contains(page, "mine.json") {
+		t.Errorf("mine's mistake beside nord:\n%s", page)
+	}
+}
+
+func TestAPairsLightThemeIsLookedForToo(t *testing.T) {
+	h, path := settingsHarness(t, `{}`)
+	writeSettings(t, path, `{"theme": {"light": "gone", "dark": "nord"}}`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if h.m.look.id != "nord" || !strings.Contains(h.m.notice, `there is no theme called "gone"`) {
+		t.Errorf("showing %s, notice %q", h.m.look.id, h.m.notice)
+	}
+}
+
+func TestPluginsArrivingWhileThePageIsOpen(t *testing.T) {
+	h, path := settingsHarness(t, `{}`)
+	writeSettings(t, path, `{"plugins": {"notes": {"askHours": 900}}}`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	h.press("ctrl+b", ",")
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+	if got := h.m.wrongWith("plugins.notes.askHours"); got == "" {
+		t.Error("the row doesn't say what is wrong with it")
+	}
+}
+
+// The notice counts the theme's own mistakes with the rest, and says only
+// what is still wrong.
+func TestTheNoticeKeepsUpWithWhatIsWrong(t *testing.T) {
+	changed := protocol.Message{Type: protocol.TypeSettingsChanged}
+	h, path := settingsHarness(t, `{}`)
+	writeTheme(t, path, "mine", `{"extends": "nord", "colours": {"accent": "blue"}}`)
+	writeSettings(t, path, `{"tabIcon": 1, "theme": "mine"}`)
+	h.server(changed)
+	if !strings.Contains(h.m.notice, "tabIcon") || !strings.HasSuffix(h.m.notice, "(and 1 more)") {
+		t.Errorf("both: %q", h.m.notice)
+	}
+	writeSettings(t, path, `{"theme": "mine"}`)
+	h.server(changed)
+	if !strings.Contains(h.m.notice, "mine.json") || strings.Contains(h.m.notice, "tabIcon") {
+		t.Errorf("tabIcon put right: %q", h.m.notice)
+	}
+
+	h, path = settingsHarness(t, `{}`)
+	writeSettings(t, path, `{"tabIcon": 1}`)
+	h.server(changed)
+	writeSettings(t, path, `{"tabIcon": 1, "theme": "nrod"}`)
+	h.server(changed)
+	writeSettings(t, path, `{"tabIcon": 1, "theme": "nord"}`)
+	h.server(changed)
+	if strings.Contains(h.m.notice, "nrod") {
+		t.Errorf("nrod put right: %q", h.m.notice)
+	}
+}
+
+func TestATypedValueSavesWithAThemeThatIsWrong(t *testing.T) {
+	h, path := settingsHarness(t, `{}`)
+	writeTheme(t, path, "mine", `{"extends": "nord", "colours": {"accent": "blue"}}`)
+	writeSettings(t, path, `{"theme": "mine"}`) // not yet seen, so saving brings a notice
+	h.press("ctrl+b", ",")
+	goToRow(t, h, "Improvements time")
+	h.press("enter", "ctrl+u")
+	typeText(h, "17:30")
+	h.press("enter")
+	if v := fileValue(t, path, "improvements.time"); v != `"17:30"` || h.m.settingsPage.input != nil {
+		t.Errorf("saved %s, box open %v", v, h.m.settingsPage.input != nil)
+	}
+}

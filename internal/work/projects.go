@@ -49,11 +49,12 @@ type Project struct {
 	// ForumSeen is how many forum posts A had seen when a window last
 	// opened the project's forum.
 	ForumSeen int `json:"forumSeen,omitempty"`
+	// ForumNewFrom is the id of the first post that was new when A last came
+	// to the forum after some had waited, which is where its list of what's
+	// new starts.
+	ForumNewFrom string `json:"forumNewFrom,omitempty"`
 	// LastTab is the id of the project's tab A was last on.
 	LastTab string `json:"lastTab,omitempty"`
-	// AboutAsked is set once the project's main agent has been asked to say
-	// what the project is about, so it's asked only once.
-	AboutAsked bool `json:"aboutAsked,omitempty"`
 }
 
 // LastActive is when the project last had activity, or when it was created
@@ -191,14 +192,6 @@ func (s *Store) SetMain(id, tab string) error {
 	return s.change(id, func(p *Project) { p.Main = tab })
 }
 
-// SetAboutAsked records that the project's main agent has been asked what the
-// project is about, and reports whether it hadn't been: of two calls at once,
-// one is first.
-func (s *Store) SetAboutAsked(id string) (first bool, err error) {
-	err = s.change(id, func(p *Project) { first, p.AboutAsked = !p.AboutAsked, true })
-	return first, err
-}
-
 // SetRepo records the git root chosen for the project. It forgets LastRepo,
 // so clearing the repo ("") doesn't bring an old one back.
 func (s *Store) SetRepo(id, repo string) error {
@@ -258,6 +251,12 @@ func (s *Store) HomeOf(repo string) (Project, bool) {
 // SetForumSeen records how many forum posts A has seen.
 func (s *Store) SetForumSeen(id string, n int) error {
 	return s.change(id, func(p *Project) { p.ForumSeen = n })
+}
+
+// SetForumLook records how many forum posts A has seen, and the first that
+// was new to them.
+func (s *Store) SetForumLook(id string, n int, newFrom string) error {
+	return s.change(id, func(p *Project) { p.ForumSeen, p.ForumNewFrom = n, newFrom })
 }
 
 // SetLastTab records the project's tab A was last on.

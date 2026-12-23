@@ -3,7 +3,6 @@
 │                                                                                                                      │
 │⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
 │                                                                                                                      │
-│⏺ Read(docs/specs/inout-design.md)                                                                                    │
 ╭─────────────────────────────────────────────────────────────────────────╮                                            │
 │ GLOBAL                    SESSION                 VIEW                  │                                            │
 │ space   main harness      n p  next, previous     b       column 2      │                                            │
@@ -24,6 +23,7 @@
 │ B V     board, changes    W    improve prompt                           │                                            │
 │ .       its settings      P    pins                                     │                                            │
 │ \       project float     v    side view                                │                                            │
+│                           s    split with a tab                         │                                            │
 │                                                                         │                                            │
 │ ctrl+b again, or a direct key, goes to the program                      │                                            │
 ╰─────────────────────────────────────────────────────────────────────────╯────────────────────────────────────────────╯

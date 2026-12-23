@@ -109,9 +109,13 @@ type client struct {
 	// covered is the window's last show saying a page of its own covers
 	// what it shows: no tab counts as shown in it (see shownInWindow).
 	covered bool
-	// hidden is the tab under a page with a float's tab over it, which
-	// doesn't count as shown though the float's does, "" for none.
-	hidden string
+	// hidden is the tabs under a page with a float's tab over it, which
+	// don't count as shown though the float's does.
+	hidden map[string]bool
+	// panes is the other panes of the split base is in, on screen without the
+	// keys, as the last show had them: in the order they'd take the keys if
+	// base closed.
+	panes []string
 	// viewing is the project the window's last show said A is viewing from
 	// its repo's main agent, "" for none.
 	viewing string
@@ -633,12 +637,19 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 			left = append(left, id)
 		}
 	}
-	hidden := ""
-	if want[base].Hidden {
-		hidden = base
-	}
-	if hidden != "" && hidden != c.hidden && !covered && !c.covered {
-		left = append(left, hidden) // as with covered, for the one tab
+	hidden := map[string]bool{}
+	c.panes = nil
+	for _, st := range shown {
+		if st.Pane && want[st.Tab].Pane {
+			c.panes = append(c.panes, st.Tab)
+		}
+		if !st.Hidden || !want[st.Tab].Hidden {
+			continue
+		}
+		hidden[st.Tab] = true
+		if !c.hidden[st.Tab] && !covered && !c.covered {
+			left = append(left, st.Tab) // as with covered, for these alone
+		}
 	}
 	first := !c.shown
 	c.shown = true
@@ -1015,7 +1026,8 @@ func (c *client) cameBack(focused string) {
 // over another tab (a float, a panel, the harness dropped down) that's the
 // tab under it, at its own size, or nothing when nothing was open under it.
 // From a tab of the window's own, or with the one under it not among the
-// tabs left either, it's next, at the same size. With no next, the client is
+// tabs left either, it's the first of its split's other panes, at that one's
+// size, and with none next, at the same size. With no next, the client is
 // left without a focused tab.
 func (c *client) vanished(gone, next string, left []string) {
 	c.mu.Lock()
@@ -1042,6 +1054,7 @@ func (c *client) vanished(gone, next string, left []string) {
 		return
 	}
 	c.focused = ""
+	pane := slices.IndexFunc(c.panes, func(id string) bool { return slices.Contains(left, id) && c.views[id] != nil })
 	if c.base == "" {
 		next = ""
 	} else if c.base != gone && slices.Contains(left, c.base) {
@@ -1049,6 +1062,9 @@ func (c *client) vanished(gone, next string, left []string) {
 		if under := c.views[next]; under != nil {
 			v = under
 		}
+	} else if pane >= 0 {
+		next = c.panes[pane]
+		v = c.views[next]
 	}
 	if next == "" {
 		c.moving = ""
@@ -1087,13 +1103,24 @@ func (c *client) focusLocked(id string, cols, rows int) *view {
 	}
 	n.cols, n.rows, n.full, n.focus, n.claim = cols, rows, true, true, true
 	n.asked = c.took + 1
+	// Until the window says what it shows, the one it was on is a pane in place
+	// of the one it goes to, and out of the split there are none. Going to the
+	// tab under a float changes none of them.
+	if id != c.base {
+		if i := slices.Index(c.panes, id); i < 0 || c.base == "" {
+			c.panes = nil
+		} else {
+			c.panes = slices.Clone(c.panes)
+			c.panes[i] = c.base
+		}
+	}
 	c.focused, c.base = id, id
 	return n
 }
 
 // goTo moves the client's focus to tab id, at the size it shows the tab it
 // is on (the one under any float), or showed the one it left for a project
-// with none.
+// with none. Another pane of that tab's split keeps its own size.
 func (c *client) goTo(id string) {
 	c.mu.Lock()
 	if c.closed {
@@ -1105,6 +1132,9 @@ func (c *client) goTo(id string) {
 		cols, rows = v.cols, v.rows
 	} else if c.base == "" && c.leftCols > 0 {
 		cols, rows = c.leftCols, c.leftRows
+	}
+	if v := c.views[id]; v != nil && slices.Contains(c.panes, id) {
+		cols, rows = v.cols, v.rows // it's on screen already, beside that one
 	}
 	n := c.focusLocked(id, cols, rows)
 	m := c.ignoredOn(id)
@@ -1143,8 +1173,8 @@ func (c *client) showShell(r store.TabRecord) {
 }
 
 // leaveTab puts the client in project, which A has gone to and has no tabs,
-// on no tab: it stops showing the one it was on, which then counts as any
-// other tab A isn't on. The window knows, having asked, and shows nothing
+// on no tab: it stops showing the one it was on, and any panes beside it,
+// which then count as any other tab A isn't on. The window knows, having asked, and shows nothing
 // there. A float over the tab stays until the window says it's gone. The
 // project and the tab change under one lock, as a change to the tab in
 // between would have the window follow it back (see followMoved).
@@ -1166,15 +1196,21 @@ func (c *client) leaveTab(project string) {
 	if !over {
 		c.focused = ""
 	}
-	v := c.views[base]
-	if v != nil {
+	if v := c.views[base]; v != nil {
 		c.leftCols, c.leftRows = v.cols, v.rows
-		close(v.stop)
-		delete(c.views, base)
 	}
+	var left []string
+	for _, id := range append([]string{base}, c.panes...) {
+		if v := c.views[id]; v != nil && (id == base || id != c.focused) {
+			close(v.stop)
+			delete(c.views, id)
+			left = append(left, id)
+		}
+	}
+	c.panes = nil
 	// One still waiting could say the window is on the tab after all.
 	c.screens = slices.DeleteFunc(c.screens, func(q *queuedScreen) bool {
-		if q.msg.Tab != base {
+		if q.msg.Tab != base && !slices.Contains(left, q.msg.Tab) {
 			return false
 		}
 		close(q.written)
@@ -1185,8 +1221,8 @@ func (c *client) leaveTab(project string) {
 		c.srv.moveFocus(c, "")
 	}
 	c.srv.moveStrip(c, "")
-	if v != nil {
-		c.srv.stoppedShowing([]string{base}, base)
+	if len(left) > 0 {
+		c.srv.stoppedShowing(left, base)
 	}
 }
 
@@ -1198,13 +1234,13 @@ func (c *client) shows(id string) bool {
 }
 
 // inViewLocked is the tabs A can see in the window: those it shows less one
-// hidden under a page, or none while a page of its own covers them all. c.mu
+// hidden under a page (its panes too), or none while a page of its own covers them all. c.mu
 // must be held.
 func (c *client) inViewLocked() []string {
 	if c.covered {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Collect(maps.Keys(c.views)), func(id string) bool { return id == c.hidden })
+	return slices.DeleteFunc(slices.Collect(maps.Keys(c.views)), func(id string) bool { return c.hidden[id] })
 }
 
 // projectNow is the project the window is in ("" the top level).

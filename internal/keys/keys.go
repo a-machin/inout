@@ -132,6 +132,9 @@ const (
 	// SideView goes to the open session's side view, and from it back to the
 	// session.
 	SideView Action = "side-view"
+	// SplitPane puts another open tab beside the open session, or takes one out
+	// of its split.
+	SplitPane Action = "split-pane"
 )
 
 // The actions of the keys inside a list block (Keymap.List and the moves
@@ -259,6 +262,7 @@ var labels = map[Action]string{
 	RecordFloat:      "Claude's record",
 	Notes:            "Notes for this project",
 	SideView:         "Side view",
+	SplitPane:        "Split with another tab",
 	PrevSession:      "Previous session",
 	Overview:         "Session overview",
 	CatchUp:          "Catch me up",
@@ -281,7 +285,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -388,6 +392,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("W", "improve prompt", ImprovePrompt),
 		on("P", "pins", Pins),
 		on("v", "side view", SideView),
+		on("s", "split with a tab", SplitPane),
 	},
 	GroupView: {
 		on("b", "column 2", FocusList),

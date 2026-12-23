@@ -38,20 +38,23 @@ const (
 	palChanges                 // open a project's Changes page
 	palSettings                // open a project's settings page
 	palFound                   // a session the server found: go to it, or resume it
+	palTakeOut                 // take a tab out of the split (see splitpick.go)
 )
 
 // The groups the rows are listed in, each under its heading.
 const (
-	paletteRecent = iota // the last visited, while the query is empty
+	paletteTakeOut = iota // what's in the split, in its list
+	paletteRecent         // the last visited, while the query is empty
 	paletteProjects
 	paletteSessions
-	paletteOld // what the server found (see palettehistory.go)
+	palettePages // the open tabs that aren't sessions, in a split's list
+	paletteOld   // what the server found (see palettehistory.go)
 	paletteActions
 	paletteGroups
 )
 
 // paletteHeadings are the groups' headings.
-var paletteHeadings = [paletteGroups]string{"RECENT", "PROJECTS", "SESSIONS", "HISTORY", "ACTIONS"}
+var paletteHeadings = [paletteGroups]string{"IN THIS SPLIT", "RECENT", "PROJECTS", "SESSIONS", "MAIN AGENTS AND PAGES", "HISTORY", "ACTIONS"}
 
 // palette is the open palette's state.
 type palette struct {
@@ -63,6 +66,8 @@ type palette struct {
 	sel     int // the highlighted result
 	top     int // the first visible line of the list
 	history paletteHistory
+	// split is set when it's to pick a tab for a split, not to go somewhere.
+	split *splitPick
 
 	// insertNav moves for the always-keys only (letters go to the query);
 	// normalNav is vim's moves, used while the query is in normal mode.
@@ -83,6 +88,7 @@ type palItem struct {
 	arg    string // what was typed after the action's name, or a typed row's whole query
 	score  int
 	recent bool // listed under RECENT
+	page   bool // an open tab with no session row: a main agent, a forum
 	// For a found session: the id its tab had if it's closed, its Claude
 	// conversation, and what was said, on a line of its own ("" for none).
 	closed, session, said string
@@ -98,9 +104,14 @@ func (it palItem) group() int {
 	case palProject:
 		return paletteProjects
 	case palSession:
+		if it.page {
+			return palettePages
+		}
 		return paletteSessions
 	case palFound:
 		return paletteOld
+	case palTakeOut:
+		return paletteTakeOut
 	}
 	return paletteActions
 }
@@ -161,6 +172,9 @@ func (paletteFloat) Hints(m *Model) []Hint {
 	if m.palette.input.Normal() {
 		move = "j/k"
 	}
+	if m.palette.split != nil {
+		return m.splitListHints(move)
+	}
 	return []Hint{{Key: "⏎", Label: "go", Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
 		{Key: move, Label: "move"},
 		{Key: "⌥t", Label: "open only", Press: openOnlyKey}, {Key: "⌥s", Label: "closed only", Press: closedOnlyKey},
@@ -208,7 +222,10 @@ func (m *Model) shortPaletteKeys() string {
 // openPalette opens the palette over any open float, so an action picked
 // from it follows that float's rules; viaColon is set when the : key opened
 // it.
-func (m *Model) openPalette(viaColon bool) tea.Cmd {
+func (m *Model) openPalette(viaColon bool) tea.Cmd { return m.openPaletteFor(viaColon, nil) }
+
+// openPaletteFor is openPalette, to pick a tab for split when that's given.
+func (m *Model) openPaletteFor(viaColon bool, split *splitPick) tea.Cmd {
 	m.mode, m.popupShown = modeTab, false
 	if m.paletteUp() {
 		m.CloseFloat()
@@ -217,7 +234,10 @@ func (m *Model) openPalette(viaColon bool) tea.Cmd {
 	m.startEaseIn()
 	m.palette = &palette{
 		input: NewInput("", m.set.Vim), eased: m.easeStart, command: viaColon,
-		insertNav: keys.NewNav(false), normalNav: keys.NewNav(true),
+		insertNav: keys.NewNav(false), normalNav: keys.NewNav(true), split: split,
+	}
+	if split != nil {
+		m.palette.history.only = openOnly
 	}
 	m.palette.sel = m.paletteBest(m.paletteResults())
 	m.readHistory()
@@ -231,6 +251,9 @@ func (m *Model) paletteResults() []palItem {
 		return nil
 	}
 	q := m.paletteQuery()
+	if m.palette.split != nil {
+		return m.splitRows(q)
+	}
 	switch m.palette.history.only {
 	case closedOnly:
 		return m.paletteFound()
@@ -447,12 +470,8 @@ func (m *Model) paletteSessions(q string) []palItem {
 			if s < 0 {
 				continue
 			}
-			name := tabTitle(t)
-			if t.Key != "" && !strings.Contains(name, t.Key) {
-				name += " " + t.Key
-			}
 			mark, style := m.stateMark(t, now)
-			it := palItem{kind: palSession, project: project, tabID: t.ID, label: name + " · " + pname, right: mark, score: s}
+			it := palItem{kind: palSession, project: project, tabID: t.ID, label: titleAndKey(t) + " · " + pname, right: mark, score: s}
 			if mark != "" {
 				it.mark = &style
 			}
@@ -461,6 +480,16 @@ func (m *Model) paletteSessions(q string) []palItem {
 	}
 	sortByScore(items)
 	return items
+}
+
+// titleAndKey is a session's title with its key after it, unless the title has
+// it already.
+func titleAndKey(t protocol.TabInfo) string {
+	name := tabTitle(t)
+	if t.Key != "" && !strings.Contains(name, t.Key) {
+		name += " " + t.Key
+	}
+	return name
 }
 
 // paletteRecentRows splits sessions into the last visited, newest first, and
@@ -547,6 +576,9 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	}
 	it := res[m.palette.sel]
 	id := it.tabID
+	if m.palette.split != nil && it.kind != palTakeOut && m.splitWith(id) >= 0 {
+		return styledLine{{text: "In another split: it leaves that one and comes here", style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
+	}
 	var none styledLine // that nobody has said what a project is about
 	if it.kind == palFound && id == "" {
 		does := "⏎ opens it again"
@@ -921,11 +953,19 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	if sel >= 0 && sel < len(res) && res[sel].stale && !m.palette.history.moved {
 		return nil // only there until the server answers for what's typed now
 	}
+	split := m.palette.split
 	m.CloseFloat()
 	if sel < 0 || sel >= len(res) {
+		if split != nil && len(m.sidesFor("", split.at)) == 0 {
+			m.notice = noPaneRoom
+		}
 		return nil
 	}
 	it := res[sel]
+	if split != nil {
+		m.splitPicked(split.at, it)
+		return nil
+	}
 	if it.kind == palFound {
 		if !m.isTab(it.tabID) {
 			m.askReopenOf(protocol.Message{Tab: it.closed, Session: it.session})
@@ -1142,7 +1182,11 @@ func (m *Model) paletteBox() string {
 	left := base.Foreground(m.theme.Focus).Render("⌕") + base.Render(" ") + text.Render(shown)
 	if p.input.Value() == "" {
 		// The cursor is on its first cell.
-		left += muted.Render(ansi.Truncate(paletteAsks, max(room, 0), "…"))
+		asks := paletteAsks
+		if p.split != nil {
+			asks = m.splitAsks()
+		}
+		left += muted.Render(ansi.Truncate(asks, max(room, 0), "…"))
 	}
 
 	var rows []string
@@ -1181,7 +1225,11 @@ func (m *Model) paletteBox() string {
 		rows = append(rows, gap.Render(" ")+row+gap.Render(" "))
 	}
 	if len(res) == 0 {
-		rows = append(rows, base.Render(" ")+muted.Render("No matches"))
+		none := "No matches"
+		if p.split != nil && len(m.sidesFor("", p.split.at)) == 0 {
+			none = noPaneRoom
+		}
+		rows = append(rows, base.Render(" ")+muted.Render(none))
 	}
 	for len(rows) < m.paletteRows() {
 		rows = append(rows, "")

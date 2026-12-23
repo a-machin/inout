@@ -1,5 +1,4 @@
 ╭ Top level › zsh ───────────────────────────────────────────────────────── keys go to the program ╮
-│                                                                                                  │
 ╭─────────────────────────────────────────────────────────────────────────╮                        │
 │ GLOBAL                    SESSION                 VIEW                  │                        │
 │ space   main harness      n p  next, previous     b       column 2      │                        │
@@ -20,8 +19,9 @@
 │ f       forum             W    improve prompt                           │                        │
 │ B V     board, changes    P    pins                                     │                        │
 │ .       its settings      v    side view                                │                        │
-│ \       project float     l    links                                    │                        │
-│ O       all notes         E    add a note                               │                        │
+│ \       project float     s    split with a tab                         │                        │
+│ O       all notes         l    links                                    │                        │
+│                           E    add a note                               │                        │
 │                           a    ask a question                           │                        │
 │                           A    asks                                     │                        │
 │                                                                         │                        │
