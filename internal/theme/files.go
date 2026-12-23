@@ -157,7 +157,7 @@ func resolve(f configfile.File) (Resolved, error) {
 // read is what f's files say, the overrides that were made to match a key
 // colour going when a later file changes it.
 func read(f configfile.File) (spec, error) {
-	s := spec{colours: map[string]color.Color{}, overrides: map[string]color.Color{}}
+	s := spec{colours: map[string]color.Color{}, overrides: map[string]color.Color{}, theirs: map[string]bool{}}
 	for _, layer := range f.Layers {
 		var file, colours, overrides map[string]json.RawMessage
 		_ = json.Unmarshal(layer.JSON, &file) // the reader has read it, so it's an object
@@ -190,6 +190,7 @@ func read(f configfile.File) (spec, error) {
 			s.colours[name] = c
 		}
 		for name, raw := range overrides {
+			s.theirs[name] = layer.Own
 			if name == "symbols" {
 				var list []json.RawMessage
 				if json.Unmarshal(raw, &list) != nil || len(list) != len(Theme{}.Symbols) {

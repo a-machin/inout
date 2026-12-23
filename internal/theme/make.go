@@ -107,6 +107,10 @@ type spec struct {
 	colours   map[string]color.Color
 	overrides map[string]color.Color
 	symbols   []color.Color // nil when they're to be worked out
+	// theirs is the overrides from a file of the person's, which are used as
+	// they are. A shipped file's is moved like any other colour when the
+	// person has changed what it's drawn on.
+	theirs map[string]bool
 }
 
 // neutral and tinted are the surfaces: one the background's own hue, the
@@ -122,7 +126,7 @@ var tinted = []struct{ name, key string }{
 var rows = []string{keyBackground, "surface", "raised", "bar", "selected", "open", "waits", "button", "hoverRow"}
 
 var drawnOn = map[string][]string{
-	keyAccent: {"keyCap"}, keyDone: {"came"}, keyError: {"gone"}, keyText: {"highlight"}, "muted": {"highlight"},
+	keyAccent: {"keyCap"}, keyDone: {"came"}, keyError: {"gone"}, keyText: {"highlight", "hover"}, "muted": {"highlight"},
 }
 
 // words are the colours things are written in, the symbols aside.
@@ -133,6 +137,10 @@ var words = []string{keyText, "muted", keyAccent, keyNeedsYou, keyWorking, keyDo
 var tellApart = []string{keyAccent, keyNeedsYou, keyWorking, keyDone, keyError}
 
 const apartBy = 0.08
+
+// textRatio is the least contrast ordinary words have, where there's room for
+// it, on every row. It's more than the rest need so muted ones still look muted.
+const textRatio = 6
 
 // farBy is how far a colour can move to be readable without the person being
 // told. The yellow of a light theme moves 0.2.
@@ -198,14 +206,19 @@ func (s spec) make() (Theme, []remark) {
 
 	// The words, each moved until it reads on everything it's drawn on.
 	fit := func(name string, c color.Color) {
-		if o := s.overrides[name]; o != nil {
+		if o := s.overrides[name]; o != nil && !s.theirs[name] {
+			c = o
+		} else if o != nil {
 			*t.slot(name) = o
 			if on, by := t.worst(name, o); by < ReadableRatio {
 				said = append(said, remark{"overrides." + name, hex(o) + " is hard to read on " + on + ", where it's drawn as you gave it"})
 			}
 			return
 		}
-		got, ok := fitted(c, far, t.behind(name))
+		got, ok := fitted(c, far, t.behind(name), ReadableRatio)
+		if name == keyText && ok {
+			got, ok = fitted(got, far, t.behind(""), textRatio)
+		}
 		if !ok || apart(c, got) > farBy {
 			said = append(said, remark{"colours." + name, hex(c) + " can't be read on this theme's backgrounds, so it's drawn as " + hex(got)})
 		}
@@ -224,11 +237,18 @@ func (s spec) make() (Theme, []remark) {
 	near.l, near.c, near.h = near.l+a.l-n.l, near.c*a.c/n.c, near.h+a.h-n.h
 	fit("pluginAccent", near.colour())
 	for i := range t.Symbols {
+		c := model.Symbols[i]
 		if s.symbols != nil {
-			t.Symbols[i] = s.symbols[i]
+			c = s.symbols[i]
+		}
+		if !s.theirs["symbols"] {
+			t.Symbols[i], _ = fitted(c, far, t.behind("symbols"), ReadableRatio)
 			continue
 		}
-		t.Symbols[i], _ = fitted(model.Symbols[i], far, t.behind("symbols"))
+		t.Symbols[i] = c
+		if on, by := t.worst("symbols", c); by < ReadableRatio {
+			said = append(said, remark{"overrides.symbols", hex(c) + " is hard to see on " + on + ", where it's drawn as you gave it"})
+		}
 	}
 
 	t.Hardest = t.Background
@@ -252,7 +272,8 @@ var black, white color.Color = color.RGBA{A: 255}, color.RGBA{255, 255, 255, 255
 // remark is something to tell the person about the value at key.
 type remark struct{ key, text string }
 
-// behind is every colour the words called name are drawn on.
+// behind is every colour the words called name are drawn on, or for "" those
+// any words are.
 func (t *Theme) behind(name string) []color.Color {
 	var out []color.Color
 	for _, on := range append(drawnOn[name], rows...) {
@@ -273,9 +294,10 @@ func (t *Theme) worst(name string, c color.Color) (on string, by float64) {
 }
 
 // fitted is c, as much nearer to far's lightness (black or white) as it
-// takes to read on all of on, its hue kept. When not even far does, it is
-// black or white, whichever reads better, and ok is false.
-func fitted(c, far color.Color, on []color.Color) (got color.Color, ok bool) {
+// takes to have contrast want with all of on, its hue kept, or as much as
+// far has when that's less. When not even far can be read, it is black or
+// white, whichever reads better, and ok is false.
+func fitted(c, far color.Color, on []color.Color, want float64) (got color.Color, ok bool) {
 	least := func(c color.Color) float64 {
 		by := 22.0
 		for _, b := range on {
@@ -283,7 +305,8 @@ func fitted(c, far color.Color, on []color.Color) (got color.Color, ok bool) {
 		}
 		return by
 	}
-	if least(c) >= ReadableRatio {
+	want = max(min(want, least(far)), ReadableRatio)
+	if least(c) >= want {
 		return c, true
 	}
 	if least(far) < ReadableRatio {
@@ -304,7 +327,7 @@ func fitted(c, far color.Color, on []color.Color) (got color.Color, ok bool) {
 	got = far
 	for range 16 {
 		at.l = (bad + good) / 2
-		if try := at.colour(); least(try) >= ReadableRatio {
+		if try := at.colour(); least(try) >= want {
 			good, got = at.l, try
 		} else {
 			bad = at.l

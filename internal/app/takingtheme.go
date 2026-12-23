@@ -5,6 +5,7 @@ package app
 
 import (
 	"path/filepath"
+	"strconv"
 
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -56,6 +57,9 @@ func (m *Model) takeTheme(c settings.ThemeChoice) {
 		m.look.wrong = "Theme: " + err.Error() + ". Showing " + m.look.name
 	} else if len(r.Warnings) > 0 {
 		m.look.wrong = "Theme: " + r.Warnings[0].Error()
+		if more := len(r.Warnings) - 1; more > 0 {
+			m.look.wrong += " (and " + strconv.Itoa(more) + " more)"
+		}
 	}
 	switch {
 	case m.look.wrong != "" && (err != nil || m.look.wrong != was):

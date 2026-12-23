@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"charm.land/lipgloss/v2"
@@ -64,6 +65,9 @@ func TestEveryShippedThemeReads(t *testing.T) {
 		}
 		if IsLight(r.Theme) {
 			light++
+		}
+		if by := apart(r.Theme.Text, r.Theme.Muted); by < 0.05 {
+			t.Errorf("muted words look like the rest: %.3f", by)
 		}
 		if r.Name == r.ID {
 			t.Error("has no name")
@@ -164,10 +168,24 @@ func TestAnyOverridesDontFail(t *testing.T) {
 				s.overrides[name] = color.RGBA{uint8(r.IntN(256)), uint8(r.IntN(256)), uint8(r.IntN(256)), 255}
 			}
 		}
-		th, _ := s.make()
+		s.theirs = map[string]bool{}
+		for name := range s.overrides {
+			s.theirs[name] = true
+		}
+		th, remarks := s.make()
+		told := map[string]bool{}
+		for _, r := range remarks {
+			told[r.key] = true
+		}
 		for name, c := range s.overrides {
 			if hex(*th.slot(name)) != hex(c) {
 				t.Fatalf("%s is %s, given %s", name, hex(*th.slot(name)), hex(c))
+			}
+			if !slices.Contains(words, name) {
+				continue
+			}
+			if on, by := th.worst(name, c); by < ReadableRatio && !told["overrides."+name] {
+				t.Errorf("nothing says %s on %s is %.2f", name, on, by)
 			}
 		}
 	}

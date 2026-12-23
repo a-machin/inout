@@ -98,6 +98,19 @@ func TestOverridesAreUsedAsGiven(t *testing.T) {
 	}
 }
 
+// Changing what words are drawn on in a file that extends dark moves dark's
+// own words, and nothing blames the person for those.
+func TestChangingASurfaceOfDark(t *testing.T) {
+	r := preview(t, `{"extends":"dark","overrides":{"selected":"#5a6080"}}`)
+	if bad := unreadable(r.Theme); len(bad) > 0 || strings.Contains(said(r), "hard to read") {
+		t.Errorf("%v\n%s", bad, said(r))
+	}
+	r = preview(t, `{"extends":"dark","overrides":{"symbols":["#111","#111","#111","#111","#111","#111","#111","#111"]}}`)
+	if hex(r.Theme.Symbols[0]) != "#111111" || !strings.Contains(said(r), "hard to see") {
+		t.Errorf("symbols: %s", said(r))
+	}
+}
+
 func TestWhatIsWorthSaying(t *testing.T) {
 	for _, c := range []struct{ name, text, says string }{
 		{"no such colour", `{"extends":"nord","colours":{"acent":"#ffffff"}}`, "acent"},

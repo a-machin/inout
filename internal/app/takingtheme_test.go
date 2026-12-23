@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -209,5 +210,57 @@ func TestThemesCostNothingToDraw(t *testing.T) {
 	// counts differ a little.
 	if nord > max(dark, light)*1.02 {
 		t.Errorf("Nord makes %v, dark %v, light %v", nord, dark, light)
+	}
+}
+
+// Every word InOut draws reads on what's behind it, in every theme, going by
+// the cells drawn and not by a list of what's drawn where.
+func TestWordsReadAsDrawn(t *testing.T) {
+	pages := map[string]func(h *harness){
+		"window":   func(*harness) {},
+		"settings": func(h *harness) { h.m.openSettings() },
+		"help":     func(h *harness) { h.press("ctrl+b", "?") },
+		"overview": func(h *harness) { h.press("ctrl+b", "w") },
+		"catch up": func(h *harness) { h.press("ctrl+b", "y") },
+	}
+	for _, e := range theme.Files("").List() {
+		for page, open := range pages {
+			h := sessionWindow(t, "a", sessionTabs())
+			h.m.set.Theme = settings.NamedTheme(e.ID)
+			h.m.takeTheme(h.m.set.Theme)
+			open(h)
+			h.m.View()
+			checked, bad := 0, map[string]bool{}
+			ox, oy := h.m.sessionOrigin()
+			w, ht := h.m.sessionArea()
+			for y := range h.m.h {
+				for x := range h.m.w {
+					c := h.m.canvas.CellAt(x, y)
+					if c == nil || c.Style.Fg == nil || c.Content == "" || !unicode.IsLetter([]rune(c.Content)[0]) && !unicode.IsDigit([]rune(c.Content)[0]) {
+						continue
+					}
+					if page == "window" && x >= ox && x < ox+w && y >= oy && y < oy+ht {
+						continue // the program's
+					}
+					on := c.Style.Bg
+					if page == "help" && (on == nil || !colourIs(on, h.m.theme.Raised)) {
+						continue // dimmed on purpose, under the page
+					}
+					if on == nil {
+						on = h.m.theme.Background
+					}
+					checked++
+					if by := theme.Contrast(c.Style.Fg, on); by < theme.ReadableRatio {
+						bad[fmt.Sprintf("%v on %v is %.2f", c.Style.Fg, on, by)] = true
+					}
+				}
+			}
+			if checked < 100 {
+				t.Fatalf("%s %s: only %d cells", e.ID, page, checked)
+			}
+			for b := range bad {
+				t.Errorf("%s, %s: %s", e.ID, page, b)
+			}
+		}
 	}
 }

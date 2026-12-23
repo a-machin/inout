@@ -707,7 +707,7 @@ With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the c
 |---|---|
 | `dark`, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `nord`, `dracula`, `rose-pine`, `high-contrast`, `colour-blind` | `light`, `catppuccin-latte`, `solarized-light`, `high-contrast-light` |
 
-It applies when you pick it on the settings page, or save the file and choose "Reload settings" in the palette. Plugins, the forum, board and notes take it the next time they start. `dark` leaves your terminal's own background and every other theme paints its own. `theme` can also be a pair, `{"light": "solarized-light", "dark": "nord"}`: InOut doesn't follow the computer's light and dark yet, so it uses the dark one. "Toggle light and dark" goes between the last dark theme and the last light one you had.
+It applies when you pick it on the settings page, or save the file and choose "Reload settings" in the palette. The forum, board, notes and plugins' panels take it the next time they start, and plugins themselves when InOut's server does. `dark` leaves your terminal's own background and every other theme paints its own. `theme` can also be a pair, `{"light": "solarized-light", "dark": "nord"}`: InOut doesn't follow the computer's light and dark yet, so it uses the dark one. "Toggle light and dark" goes between the last dark theme and the last light one you had in that window, and from a pair it sets one side of it.
 
 Your own theme is a file in `~/.config/inout/themes`, and its name without `.json` is what `theme` takes. This is `mine.json`, Nord with another accent:
 
