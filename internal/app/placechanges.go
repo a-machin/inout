@@ -33,16 +33,12 @@ const (
 	changeKey = "(change)"
 	// placeLatest is how many changes Changed has until the older are asked for.
 	placeLatest = 4
-	// placeSteps is how soon after another a change to the same setting is
-	// a step of the same one, as when an arrow is pressed a few times.
-	placeSteps = 5 * time.Second
 )
 
 // placeMove is a change in words.
 type placeMove struct {
 	settingslog.Change
 	label, from, to string
-	steps           []string // the changes it's made of, newest first
 }
 
 // makeChange saves c in the settings file, with it added to the list in log.
@@ -60,36 +56,24 @@ func makeSetting(file, log, name string, value any) error {
 	return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: name, To: to}})
 }
 
+// sameChanges reports whether a and b are the same. One that a next step was
+// joined to keeps its ID and has a new time.
 func sameChanges(a, b []settingslog.Change) bool {
-	return slices.EqualFunc(a, b, func(x, y settingslog.Change) bool { return x.ID == y.ID && x.Undone == y.Undone })
-}
-
-// sameChange reports whether was, made just before c, is a step on the way to it, so
-// that they show, and are undone, as one.
-func sameChange(c, was settingslog.Change) bool {
-	return c.Project == was.Project && c.Name == was.Name && c.By == was.By && c.Tab == was.Tab && len(c.With)+len(was.With) == 0 &&
-		!c.Hidden && !was.Hidden && c.Undone == was.Undone && c.Recorded == was.Recorded && (c.Undoes == "") == (was.Undoes == "") &&
-		c.At.Sub(was.At) < placeSteps && settings.SameValue(c.From, was.To)
+	return slices.EqualFunc(a, b, func(x, y settingslog.Change) bool { return x.ID == y.ID && x.At.Equal(y.At) && x.Undone == y.Undone })
 }
 
 // placeMoves is every change in words, newest first.
 func (m *Model) placeMoves() []placeMove {
 	rows := map[string]settingRow{}
 	var out []placeMove
-	for i := 0; i < len(m.files.changes); i++ {
-		c := m.files.changes[i]
-		of := []string{c.ID}
-		for ; i+1 < len(m.files.changes) && sameChange(m.files.changes[i], m.files.changes[i+1]); i++ {
-			of = append(of, m.files.changes[i+1].ID)
-		}
-		c.From = m.files.changes[i].From
+	for _, c := range m.files.changes {
 		id := c.Project + "/" + c.Name
 		r, ok := rows[id]
 		if !ok {
 			r = m.changeRow(c)
 			rows[id] = r
 		}
-		move := placeMove{Change: c, label: r.label, from: m.rawWords(r, c.From), to: m.rawWords(r, c.To), steps: of}
+		move := placeMove{Change: c, label: r.label, from: m.rawWords(r, c.From), to: m.rawWords(r, c.To)}
 		switch {
 		case c.Hidden:
 			move.from, move.to = "", ""
@@ -308,12 +292,14 @@ func (m *Model) saving() bool {
 func (m *Model) savedOne() {
 	m.savesDue--
 	p := m.settingsPage
-	if p == nil || len(p.undoing) == 0 || m.saving() {
+	if p == nil {
 		return
 	}
-	id := p.undoing[0]
-	p.undoing = p.undoing[1:]
-	m.placeUndo(id)
+	for len(p.undoing) > 0 && !m.saving() { // one that starts no save lets the next go
+		id := p.undoing[0]
+		p.undoing = p.undoing[1:]
+		m.placeUndo(id)
+	}
 }
 
 // placeUndo takes back the change id, or the latest for "". It waits for what
@@ -337,7 +323,7 @@ func (m *Model) placeUndo(id string) {
 		m.askSeq++
 		a := settingAsk{id: "project-undo-" + strconv.Itoa(m.askSeq), undoes: &c}
 		p.asks = append(p.asks, a)
-		m.sendUndo(c, a.id)
+		m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: a.id, Project: c.Project, Undoes: c.ID})
 		return
 	}
 	next := m.files.settings
@@ -354,33 +340,11 @@ func (m *Model) placeUndo(id string) {
 	}
 	file, log := m.settingsFile, m.settingsLog
 	err = m.settingChange(next, err, func() error {
-		return undoSteps(file, log, c)
+		_, err := settingslog.Undo(file, log, c.ID, "", "")
+		return err
 	}, func(m *Model, err error) { m.undone(c, err) })
 	if err != nil {
 		m.undone(c, err)
-	}
-}
-
-// undoSteps takes back every step of c in the settings file, the last first.
-func undoSteps(file, log string, c placeMove) (err error) {
-	for _, id := range c.steps {
-		if _, err = settingslog.Undo(file, log, id, "", ""); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
-			return err
-		}
-	}
-	return err
-}
-
-// sendUndo asks the server to take back every step of c, a project's. The
-// answer to the last, the first one made, is id's: it's refused when one
-// before it was, as the setting then isn't what that step left.
-func (m *Model) sendUndo(c placeMove, id string) {
-	for i, step := range c.steps {
-		one := protocol.Message{Type: protocol.TypeProjectSet, Project: c.Project, Undoes: step}
-		if i == len(c.steps)-1 {
-			one.ID = id
-		}
-		m.send(one)
 	}
 }
 
@@ -405,10 +369,11 @@ func (m *Model) undoLeft() error {
 		case !ok:
 			continue
 		case c.Project != "":
-			m.sendUndo(c, "")
+			m.send(protocol.Message{Type: protocol.TypeProjectSet, Project: c.Project, Undoes: c.ID})
+			p.refused = append(p.refused, c.ID) // the list won't say so yet, and the next is another
 			continue
 		}
-		if err := undoSteps(m.settingsFile, m.settingsLog, c); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
+		if _, err := settingslog.Undo(m.settingsFile, m.settingsLog, c.ID, "", ""); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
 			return errors.New(undoWhy(c, err.Error()))
 		}
 	}
@@ -499,17 +464,22 @@ func (m *Model) placeReset() {
 	}
 	file, log := m.settingsFile, m.settingsLog
 	c := settingslog.Change{Move: moves[0], With: moves[1:]}
+	var on string // where the selection is left
 	if err := m.settingChange(next, err, func() error { return makeChange(file, log, c) }, func(m *Model, err error) {
 		m.settingSaved(err)
-		if p := m.settingsPage; err == nil && len(p.moves) > 0 && p.group == groupChanged && !p.finding() {
-			m.placeSelect(settingRow{key: changeKey + p.moves[0].ID}.id()) // with its own undo
+		q := m.settingsPage
+		if err != nil || q != p || q.group != groupChanged || q.finding() || q.inside || q.typing() || m.placeNow().id() != on {
+			return // gone on to something else
+		}
+		if i := slices.IndexFunc(q.moves, func(was placeMove) bool { return was.Undoes == "" && len(was.With) == len(names)-1 }); i >= 0 {
+			m.placeSelect(settingRow{key: changeKey + q.moves[i].ID}.id()) // with its own undo
 			m.placeScroll()
 		}
 	}); err != nil {
 		p.said = sentence(err.Error())
 		return
 	}
-	p.inside = false
+	p.inside, on = false, m.placeNow().id()
 }
 
 // placeGoTo goes to the setting c changed.

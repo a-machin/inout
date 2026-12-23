@@ -398,3 +398,101 @@ func TestUndoWritesTextAsItWas(t *testing.T) {
 		t.Errorf("the file has %s", got)
 	}
 }
+
+func TestAPersonsStepsAreOneChange(t *testing.T) {
+	home(t)
+	set(t, "vim", true)
+	first := set(t, "wheelLines", 4)
+	set(t, "wheelLines", 5)
+	if c := set(t, "wheelLines", 6); c.ID != first.ID || c.From != nil || string(c.To) != "6" {
+		t.Errorf("three steps are %+v", c)
+	}
+	if n := len(changes(t)); n != 2 {
+		t.Fatalf("%d in the list", n)
+	}
+	u, err := undo(first.ID, "", "")
+	if err != nil || value(t, "wheelLines") != "" {
+		t.Fatalf("one undo left %q, %v", value(t, "wheelLines"), err)
+	}
+	if _, err := undo(u.ID, "", ""); err != nil || value(t, "wheelLines") != "6" {
+		t.Errorf("undoing that left %q, %v", value(t, "wheelLines"), err)
+	}
+	if st, err := os.Stat(paths.SettingChanges()); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("the file's mode is %v, %v", st.Mode(), err)
+	}
+}
+
+func TestStepsThatArentOneChange(t *testing.T) {
+	put := func(by, name string, to any) func(*testing.T) {
+		return func(t *testing.T) { makes(t, Change{By: by, Tab: by, Move: move(name, to)}) }
+	}
+	for name, do := range map[string][]func(*testing.T){
+		"back where it began":  {put("", "vim", true), put("", "vim", false), put("", "vim", true)},
+		"an agent's":           {put("Helper", "wheelLines", 4), put("Helper", "wheelLines", 5), put("", "wheelLines", 6)},
+		"changed in the file":  {put("", "wheelLines", 4), func(t *testing.T) { settings.Set(paths.Settings(), "wheelLines", 9) }, put("", "wheelLines", 5), put("Helper", "vim", true)},
+		"another came between": {put("", "wheelLines", 4), put("", "vim", true), put("", "wheelLines", 5)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home(t)
+			if name == "back where it began" {
+				settings.Set(paths.Settings(), "vim", false)
+				do = do[:2]
+			}
+			for _, one := range do {
+				one(t)
+			}
+			want := 3
+			if name == "back where it began" {
+				want = 2
+			}
+			if n := len(changes(t)); n != want {
+				t.Errorf("%d in the list, not %d: %+v", n, want, changes(t))
+			}
+		})
+	}
+}
+
+func TestALaterChangeIsAnother(t *testing.T) {
+	home(t)
+	c := set(t, "wheelLines", 4)
+	was := string(must(os.ReadFile(paths.SettingChanges())))
+	at, _ := c.At.MarshalText()
+	before, _ := c.At.Add(-stepsWithin).MarshalText()
+	if err := os.WriteFile(paths.SettingChanges(), []byte(strings.Replace(was, string(at), string(before), 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set(t, "wheelLines", 5)
+	if n := len(changes(t)); n != 2 {
+		t.Errorf("%d in the list", n)
+	}
+}
+
+func TestAProjectsAgentInStepsIsOneChange(t *testing.T) {
+	home(t)
+	file, log := paths.ProjectSettings("garden"), paths.SettingChanges()
+	for _, c := range []Change{{By: "Helper", Move: move("agent", "claude")}, {By: "Helper", Move: move("model", "large")}, {Move: move("agent", "codex")}, {Move: move("agent", "other")}} {
+		c.Project = "garden"
+		if _, err := Make(file, log, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := changes(t)
+	if len(all) != 3 {
+		t.Fatalf("%+v", all)
+	}
+	if _, err := Undo(file, log, all[0].ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"agent": `"claude"`, "model": `"large"`} {
+		if got, _ := settings.RawValue(file, name); string(got) != want {
+			t.Errorf("%s is %s", name, got)
+		}
+	}
+}
+
+func must(b []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return b
+}

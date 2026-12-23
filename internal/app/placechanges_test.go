@@ -409,3 +409,76 @@ func TestASettingThatDoesNothingSaysWhy(t *testing.T) {
 		t.Error("the wheel says it too")
 	}
 }
+
+// Undos that waited for a save are all done or dropped with it, never kept for
+// a later change.
+func TestNoUndoIsLeftWaiting(t *testing.T) {
+	w := realHarness(t, `{}`)
+	w.does(keys.Settings)
+	w.settle()
+	goToRow(t, w.harness, "Mouse wheel speed")
+	w.keys("right", "ctrl+z", "ctrl+z", "ctrl+z")
+	w.settle()
+	if n := len(w.m.settingsPage.undoing); n != 0 {
+		t.Fatalf("%d undos wait", n)
+	}
+	w.keys("right")
+	w.settle()
+	if v := fileValue(t, w.path, "wheelLines"); v != "4" {
+		t.Errorf("the next change ended as %q", v)
+	}
+}
+
+// Putting everything back goes to what it did, unless you've gone on.
+func TestPuttingEverythingBackLeavesYouWhereYouWent(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		w := realHarness(t, `{"motion": "off", "vim": false}`)
+		w.does(keys.Settings)
+		w.settle()
+		goToRow(t, w.harness, "Mouse wheel speed")
+		w.keys("right")
+		w.settle()
+		w.m.placeGroup(groupChanged)
+		w.m.placeSelect("/" + resetKey)
+		w.keys("enter", "enter")
+		if on {
+			w.keys("up")
+		}
+		was := w.m.placeNow().id()
+		w.settle()
+		c, ok := w.m.settingsPage.moveOf(w.m.placeNow())
+		if on && w.m.placeNow().id() != was {
+			t.Errorf("it went from %s to %s", was, w.m.placeNow().id())
+		}
+		if !on && (!ok || len(c.With) != 2 || c.Undoes != "") {
+			t.Errorf("it went to %s", w.m.placeNow().id())
+		}
+	}
+}
+
+// Closing with two undos of a project's settings waiting asks for both.
+func TestLeavingWithTwoOfAProjectsUndosWaiting(t *testing.T) {
+	h := projectPage(t, own("colour", "#7dcfff"))
+	var ids []string
+	for _, name := range []string{"about", "colour"} {
+		to, _ := settings.Raw("#88c0d0")
+		c, err := settingslog.Record(h.m.settingsLog, settingslog.Change{Project: "p", Move: settings.Move{Name: name, To: to}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, c.ID)
+	}
+	h.m.settingsPage.undoing = []string{"", ""}
+	if err := h.m.undoLeft(); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	for _, m := range h.srv.sent {
+		if m.Undoes != "" {
+			asked = append(asked, m.Undoes)
+		}
+	}
+	if len(asked) != 2 || asked[0] != ids[1] || asked[1] != ids[0] {
+		t.Errorf("it asked for %q of %q", asked, ids)
+	}
+}

@@ -23,6 +23,10 @@ import (
 // kept is how many changes the list keeps.
 const kept = 200
 
+// stepsWithin is how soon after another the person's change to the same setting
+// is a step of the same change, as when an arrow is pressed a few times.
+const stepsWithin = 5 * time.Second
+
 // Change is one change to one setting. A whole table, such as keys, is one.
 type Change struct {
 	ID      string    `json:"id"`
@@ -156,6 +160,10 @@ func noted(log string, c Change) (Change, error) {
 	id := make([]byte, 8)
 	rand.Read(id)
 	c.ID, c.At, c.Undone = hex.EncodeToString(id), time.Now(), false
+	put := add
+	if one, ok := joined(log, c); ok {
+		c, put = one, replace
+	}
 	ms := c.moves()
 	if slices.ContainsFunc(ms, func(m settings.Move) bool {
 		return setupfile.LooksSecret(m.Name, m.From) || setupfile.LooksSecret(m.Name, m.To)
@@ -171,12 +179,63 @@ func noted(log string, c Change) (Change, error) {
 	enc.SetEscapeHTML(false) // an undo writes the text as it was
 	err := enc.Encode(c)
 	if err == nil {
-		err = add(log, line.Bytes())
+		err = put(log, line.Bytes())
 	}
 	if err != nil {
 		return c, fmt.Errorf("%w: %w", ErrNotNoted, err)
 	}
 	return c, nil
+}
+
+// joined is c as one change with the last in the list, when it's the person's
+// next step from there: the earlier one's ID, from what that was from to what c
+// is to. One that comes back to where it started is a change by itself, so
+// there's always something to undo.
+func joined(log string, c Change) (Change, bool) {
+	data, err := os.ReadFile(log)
+	if err != nil {
+		return c, false
+	}
+	var last Change
+	data = bytes.TrimRight(data, "\n")
+	if json.Unmarshal(data[bytes.LastIndexByte(data, '\n')+1:], &last) != nil || last.ID == "" {
+		return c, false
+	}
+	person := c.By == "" && c.Tab == "" && last.By == "" && last.Tab == ""
+	if ago := c.At.Sub(last.At); !person || ago < 0 || ago >= stepsWithin || c.Project != last.Project || c.Recorded != last.Recorded ||
+		c.Undoes != "" || last.Undoes != "" || last.Hidden {
+		return c, false
+	}
+	was, is := last.moves(), c.moves()
+	if len(was) != len(is) {
+		return c, false
+	}
+	for i := range is {
+		if was[i].Name != is[i].Name || !settings.SameValue(was[i].To, is[i].From) {
+			return c, false
+		}
+		is[i].From = was[i].From
+	}
+	if settings.SameValue(is[0].From, is[0].To) {
+		return c, false
+	}
+	c.ID = last.ID
+	c.setMoves(is)
+	return c, true
+}
+
+// replace puts line in place of the last in the list.
+func replace(log string, line []byte) error {
+	data, err := os.ReadFile(log)
+	if err != nil {
+		return err
+	}
+	data = bytes.TrimRight(data, "\n")
+	tmp := log + ".tmp" // the lock keeps it to one writer
+	if err := os.WriteFile(tmp, append(data[:bytes.LastIndexByte(data, '\n')+1], line...), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, log)
 }
 
 // add puts line at the end of the list, and drops the oldest over kept.
