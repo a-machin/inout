@@ -12,8 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -385,7 +387,26 @@ func (c *client) handle(m protocol.Message) bool {
 		if cwd == "" {
 			cwd = c.tabCwd(from) // New falls back to $HOME
 		}
+		if m.Agent != "" {
+			project := ""
+			if t := c.srv.tabs.Get(on); t != nil {
+				project = t.Record.ProjectID
+			}
+			choice, err := c.srv.chooseAgent(agent.Pick{Agent: m.Agent}, roles.Role{}, project)
+			if err != nil {
+				c.fail(m.ID, err.Error())
+				return true
+			}
+			c.openedFrom(on, m.ID)(c.srv.tabs.newOnFromWindow(on, choice, cwd, m.Name))
+			return true
+		}
 		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
+	case protocol.TypeAgents:
+		project := m.Project
+		if project == "" {
+			project = c.projectNow()
+		}
+		c.send(protocol.Message{Type: m.Type, ID: m.ID, Agents: c.srv.agentChoices(project)})
 	case protocol.TypeSpaceTab:
 		tab, err := c.srv.openSpaceTab(m.Project, m.Space)
 		if err != nil {
@@ -886,6 +907,14 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 		cwd, _, _ = projectRepo(p, c.srv.tabs.List())
 	}
 	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
+	if m.Agent != "" {
+		choice, err := c.srv.chooseAgent(agent.Pick{Agent: m.Agent}, roles.Role{}, p.ID)
+		if err != nil {
+			c.fail(m.ID, err.Error())
+			return
+		}
+		o.Choice = &choice
+	}
 	c.openedFrom("", m.ID)(c.srv.tabs.Open("", o))
 }
 
