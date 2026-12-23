@@ -101,6 +101,10 @@ func (s *Server) ensureForumTab(project string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if s.tabs.inArchived(project) {
+		s.tabs.Close(tab.Record.ID) // archived while it started, so nothing else closes it
+		return "", errArchivedMeanwhile
+	}
 	return tab.Record.ID, nil
 }
 
