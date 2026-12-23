@@ -475,12 +475,6 @@ func TestTheWindowMovesAtTheSide(t *testing.T) {
 	}
 }
 
-func TestAPasteAtTheSideEndsIt(t *testing.T) {
-	h := atTheSide(t)
-	h.update(tea.PasteMsg{Content: "hl"})
-	h.wantNothingAdded("a paste")
-}
-
 func TestSideQuestionKeepsEverySide(t *testing.T) {
 	h := atTheSide(t)
 	h.update(tea.WindowSizeMsg{Width: 90, Height: 40})
@@ -679,5 +673,58 @@ func TestClicksInTheListAndOnTheSides(t *testing.T) {
 	h.update(tea.MouseClickMsg{X: ansi.StringWidth(h.bar()[:strings.Index(h.bar(), "h left")]), Y: 49, Button: tea.MouseLeft})
 	if len(h.m.splits) != 1 || h.m.splits[0].Tabs()[0] != "ab1b" || h.m.focused != "ab1c" {
 		t.Fatalf("splits %+v, mode %d, notice %q", h.m.splits, h.m.mode, h.m.notice)
+	}
+}
+
+// Nothing but its own keys and hints is for the question: a paste could be
+// sent with its newline, and a press on the strip could pick an answer.
+func TestAPasteAndAPressAtTheSideReachNothing(t *testing.T) {
+	h := atTheSide(t)
+	h.update(tea.PasteMsg{Content: "hl\n"})
+	h.wantSent("a paste")
+	if h.m.mode != modeSplitSide || len(h.m.splits) != 0 {
+		t.Errorf("after a paste: mode %d, splits %v", h.m.mode, h.m.splits)
+	}
+
+	h = dockWindow(t)
+	h.takesMouse("a1", "dt")
+	h.m.openSplitPicker()
+	h.press("enter")
+	if h.m.mode != modeSplitSide {
+		t.Fatalf("mode %d, notice %q", h.m.mode, h.m.notice)
+	}
+	h.srv.take()
+	box, term := dockBox(h), h.m.mainSplit().Term
+	for _, at := range [][2]int{{box.X + 3, box.Y + 1}, {term.X + 3, term.Y + 3}} {
+		h.update(tea.MouseClickMsg{X: at[0], Y: at[1], Button: tea.MouseLeft})
+		h.update(tea.MouseReleaseMsg{X: at[0], Y: at[1], Button: tea.MouseLeft})
+	}
+	h.wantSent("two presses")
+	if h.m.dock.in || h.m.mode != modeSplitSide {
+		t.Errorf("in the strip %v, mode %d", h.m.dock.in, h.m.mode)
+	}
+	h.pointAt("PROJECTS")
+	for y := range 20 {
+		h.point(5, y)
+		if got := h.lit(); got != "" {
+			t.Errorf("row %d lights %q", y, got)
+		}
+	}
+}
+
+func TestTheSideAfterReconnecting(t *testing.T) {
+	h := atTheSide(t)
+	h.update(serverGoneMsg{h.m.gen})
+	h.press("h")
+	srv := newFake()
+	h.update(reconnectedMsg{srv})
+	h.srv = srv
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: palTabs, Projects: palProjects, Project: "sd"})
+	if len(h.m.splits) != 0 || h.m.mode != modeSplitSide {
+		t.Fatalf("a key while the server was away: splits %v, mode %d", h.m.splits, h.m.mode)
+	}
+	h.press("h")
+	if len(h.m.splits) != 1 {
+		t.Fatalf("notice %q", h.m.notice)
 	}
 }

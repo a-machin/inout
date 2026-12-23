@@ -557,7 +557,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.

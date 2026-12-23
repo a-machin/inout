@@ -30,12 +30,12 @@ Put Project harness · shop   h left  j below  k above  l right  ⏎ right  esc 
 
 3. `h`, or the left arrow. The main agent is on the left, the builder on the right, and the keys are still in the builder.
 
-In a split, the same key also lists what's in it, above the rest. The highlight still starts on the first tab to add:
+In a split, the same key also lists what's in it, above the rest. The one Ash is in comes last. The highlight still starts on the first tab to add, and typing highlights a tab to add before one to take out, unless Ash types "take out":
 
 ```
 IN THIS SPLIT
-  Take out builder · shop
   Take out Project harness · shop
+  Take out builder · shop
 ```
 
 ## Tab first or side first
@@ -83,7 +83,7 @@ A main agent matches on what the list calls it, its tab's name and `main`. `⌥t
 
 ## Choosing the side
 
-It's a mode of the window, like rename: it gets every key, so a stray letter never reaches a program. `h j k l` and the arrows pick, enter takes the first side with room, esc cancels, and anything else does nothing. A side without room isn't offered, and pressing it says "No room for another pane" and waits for another. Pasting ends it, as it ends other modes.
+It's a mode of the window, like rename: it gets every key, so a stray letter never reaches a program. `h j k l` and the arrows pick, enter takes the first side with room, esc cancels, and anything else does nothing. A side without room isn't offered, and pressing it says "No room for another pane" and waits for another. A paste goes nowhere, and neither does a click on anything but the hints: a pasted newline could send what's in the program, and a click on the decisions strip could answer something.
 
 While Ash chooses, the tab picked can close, or an agent can move the window. Then the next key adds nothing and the bar says why: a pane added to a session that's gone from the screen would be one Ash can't see.
 
@@ -95,7 +95,7 @@ Nothing in the window treats them differently: 0A cuts every tab to its pane, an
 
 ## Where it works
 
-It's about the open session, so it joins `aboutOpenTab`: with a float in front it does nothing, or says "That key is for a session, not a tab of a float" in a project's or the global float. With no session open it says "Open a session first". With the keys in a column it splits the open session and the keys stay in the column.
+It's about the open session, so it joins `aboutOpenTab`: with a float in front it does nothing, or says "That key is for a session, not a tab of a float" in a project's or the global float. With no session open it says "Open a session first". With the keys in a column it splits the open session and the keys stay in the column. From the session's side view they go to the session, as the view would cover the panes.
 
 ## The steps other workstreams use
 
