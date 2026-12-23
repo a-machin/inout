@@ -134,6 +134,8 @@ type entry struct {
 	restart        *pendingRestart // a reload ended the program: start it again when it exits
 	contextAt      time.Time       // when the transcript was last read for the context figure
 	readingContext bool            // a read of it is going
+	promptedAt     time.Time       // when its Claude last started on a prompt, one of its own included
+	turnLook       time.Time       // the transcript's mod time when it was last looked at for its turn being over
 	repoCwd        string          // the folder Record.Repo and the colour were worked out for
 	repoBusy       bool            // a repo lookup for this tab is running
 	recordPath     string          // the session record file found for the tab's Claude, "" when none
