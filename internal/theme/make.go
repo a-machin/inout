@@ -188,8 +188,12 @@ func (s spec) make() (Theme, []remark) {
 		return *model.slot(name)
 	}
 	for _, x := range tinted {
-		k, m := toLCH(key(x.key)), toLCH(*model.slot(x.name))
-		set(x.name, step(x.name, lch{c: m.c * min(k.c/toLCH(*model.slot(x.key)).c, 1), h: k.h}))
+		// The background with as much of the key colour in it as the model has.
+		much := aside(*model.slot(x.name), model.Background) / toLCH(*model.slot(x.key)).c
+		_, ka, kb := lab(key(x.key))
+		_, ba, bb := lab(bg)
+		ca, cb := ba+ka*much, bb+kb*much
+		set(x.name, step(x.name, lch{c: math.Hypot(ca, cb), h: math.Atan2(cb, ca)}))
 	}
 
 	// The words, each moved until it reads on everything it's drawn on.

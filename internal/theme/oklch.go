@@ -102,3 +102,10 @@ func apart(a, b color.Color) float64 {
 	bl, ba, bb := lab(b)
 	return math.Sqrt((al-bl)*(al-bl) + (aa-ba)*(aa-ba) + (ab-bb)*(ab-bb))
 }
+
+// aside is how different two colours are when one's lightness is left out.
+func aside(a, b color.Color) float64 {
+	_, aa, ab := lab(a)
+	_, ba, bb := lab(b)
+	return math.Hypot(aa-ba, ab-bb)
+}

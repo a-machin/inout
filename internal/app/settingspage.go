@@ -95,7 +95,7 @@ var inoutRows = []settingRow{
 	{key: "motion", label: "Motion", kind: rowChoice, choices: words("auto", "on", "off"),
 		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
 	{key: "theme", label: "Theme", kind: rowChoice, // its choices are read as the page opens
-		about: "The window's colours. Your own go in the themes folder beside settings.json." + appliesNow + " Plugins, the forum, board and notes take them the next time they start."},
+		about: "The window's colours. Your own go in the themes folder beside settings.json. Applies now, and to plugins, forum, board and notes as they next start."},
 	{key: "frames", label: "Frames", kind: rowChoice, choices: words("focused", "all"),
 		about: "A frame round only the place your keys go to, with space between the rest, or round every block." + appliesNow},
 	{key: "layout", label: "Layout", kind: rowChoice, choices: words("full", "compact"),
