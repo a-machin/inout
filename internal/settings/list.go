@@ -126,7 +126,7 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
 
 	{Name: "notify", Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "Tells you on your desktop when a session wants you and no window is on it. Off, nothing below is sent.",
+		About: "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
 		field: func(s *Settings) any { return &s.Notify }},
 	{Name: "notifications.needsYou", Group: "Notifications", Label: "Notify: needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "A session has asked you something, flagged its tab, or is held up on a decision.",
