@@ -101,11 +101,13 @@ type Model struct {
 	keymap       keys.Keymap
 	// plugins is what the last plugins message said; pluginKeys its keys in
 	// install order, nil until the first message.
-	plugins    protocol.PluginsInfo
-	pluginKeys []keys.PluginKey
-	nav        *keys.Nav
-	theme      theme.Theme
-	home       string
+	plugins protocol.PluginsInfo
+	// projectSettings is every project's own settings, as the server last sent them.
+	projectSettings []protocol.ProjectSettings
+	pluginKeys      []keys.PluginKey
+	nav             *keys.Nav
+	theme           theme.Theme
+	home            string
 
 	w, h int
 	// allTabs is every project's tabs, in tree order (floats and panels left
