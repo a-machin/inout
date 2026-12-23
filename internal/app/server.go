@@ -297,6 +297,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		}
 	}
 	m.keepFlags(old)
+	m.prunePanes()
 	m.sidesListed()
 	m.projectMoved(was, old)
 	m.tabs = tabsOf(m.allTabs, m.project)
@@ -340,7 +341,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		m.leftTab = m.focused
 		fell = m.focused != on
 	default:
-		m.fallTo(cmp.Or(m.backFrom(on), m.neighbour(old, was)))
+		m.fallTo(cmp.Or(m.nextPane(on), m.backFrom(on), m.neighbour(old, was)))
 		fell = m.focused != on
 	}
 	m.toastChanges(oldAll)

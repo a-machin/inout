@@ -89,6 +89,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.mode, m.input = modeTab, nil
 		}
 		return nil
+	case modeSplitSide:
+		m.splitSideKey(k)
+		return nil
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
@@ -403,7 +406,10 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.dropFloats()
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
-		if m.dockEnter() {
+		if m.dockKeys() {
+			return nil // nothing is below the strip, which is under every pane
+		}
+		if m.paneTowards(dirDown) == "" && m.dockEnter() {
 			return nil
 		}
 		m.dropFloats()
@@ -420,6 +426,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.FocusList:
 		m.dropFloats()
 		m.focusList()
+	case keys.SplitPane:
+		return m.openSplitPicker()
 	case keys.SideView:
 		if m.inSide() {
 			m.Focus(BlockTerminal)
@@ -470,7 +478,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.goToNeedsYou()
 	case keys.SessionDecisions:
 		m.dropFloats()
-		if m.dockRows() > 0 {
+		if m.dockOpens() {
 			m.Focus(BlockTerminal)
 		}
 		if !m.dockEnter() && !m.dock.in {

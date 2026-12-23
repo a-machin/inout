@@ -142,9 +142,13 @@ func (b drawnBox) edgeText() []string {
 // is from.
 var onEdges = []string{"^⇧g what needs you", "normal", "from the agent, 14:02", "×"}
 
+// outOfSight is how many of the settings page's rows are past its ends, which
+// is on its bottom edge.
+var outOfSight = regexp.MustCompile(`^(\d+ more above)?( · )?(\d+ more below)?$`)
+
 // hintsAbove are the hints drawn in the window above the bottom bar: any of
-// hints, any hintKeys, and anything on a box's edge but onEdges. but is what's
-// drawn there that isn't a hint.
+// hints, any hintKeys, and anything on a box's edge but onEdges
+// and outOfSight. but is what's drawn there that isn't a hint.
 func hintsAbove(h *harness, hints []Hint, but ...string) []string {
 	var found []string
 	look := func(text string) {
@@ -163,7 +167,7 @@ func hintsAbove(h *harness, hints []Hint, but ...string) []string {
 	for _, b := range drawnBoxes(h) {
 		look(oneLine(b.text))
 		for _, s := range b.edgeText() {
-			if !slices.Contains(onEdges, s) {
+			if !slices.Contains(onEdges, s) && !outOfSight.MatchString(s) {
 				found = append(found, b.name+"'s edge: "+s)
 			}
 		}

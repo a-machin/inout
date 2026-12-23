@@ -70,7 +70,7 @@ func (*projectsBlock) Wants(m *Model) int {
 }
 
 // stripRows is the strip's rows: the harness, the top level and every
-// project, those under a folded heading too, as what needs A has to stay in
+// project, a repo's own first in it, those under a folded heading too, as what needs A has to stay in
 // sight. A blank row parts the repos while they all fit.
 func (m *Model) stripRows() []col1Row {
 	var rows []col1Row
@@ -83,6 +83,9 @@ func (m *Model) stripRows() []col1Row {
 		case col1Repo:
 			rows = append(rows, col1Row{Kind: col1Empty, ID: "gap"})
 			gaps++
+			if r.isProject() {
+				rows = append(rows, r)
+			}
 		}
 	}
 	if rect, _ := m.blockRect(BlockProjects); len(rows) <= rect.H-2 {
@@ -189,7 +192,7 @@ func (m *Model) everythingStrip() []evRow {
 // with the row an arrow takes at that end: how many, and their counts.
 func hidden(rows []col1Row, top, h int) (above, below int, up, down col1Counts) {
 	for i, r := range rows {
-		if r.Kind == col1Empty || r.Kind == col1Repo {
+		if r.Kind == col1Empty || r.Kind == col1Repo && !r.isProject() {
 			continue
 		}
 		if top > 0 && i <= top {
@@ -214,8 +217,8 @@ func (b *projectsBlock) viewStrip(m *Model, rows []col1Row, w, h int, focused bo
 			out = append(out, "")
 			continue
 		}
-		l := col1Line{open: r.Open, selected: focused && r.key() == b.list.key, drop: m.isDropTarget(r), name: seg{text: stripName(r), fg: r.Colour}}
-		if r.Kind != col1Project {
+		l := col1Line{open: r.Open, selected: focused && r.key() == b.list.key, drop: m.isDropTarget(r), name: seg{text: stripName(r), fg: r.Colour, bold: r.Kind == col1Repo}}
+		if !r.isProject() {
 			l.name.fg = m.theme.Text
 		} else if r.Colour == nil {
 			l.name.fg = m.theme.Muted
@@ -264,8 +267,11 @@ func (b *projectsBlock) arrowAt(m *Model, rows []col1Row, y int) int {
 }
 
 // unfoldFor unfolds the repo project row r is under, for what has to show
-// in its own row with the column whole.
+// in its own row with the column whole. A heading always does.
 func (m *Model) unfoldFor(r col1Row) {
+	if r.heading() {
+		return
+	}
 	if id := repoRow(r.Repo); m.col1Folded[id] {
 		m.col1Fold(id)
 	}

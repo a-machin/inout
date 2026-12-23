@@ -626,6 +626,52 @@ func TestProjectCreateCarriesOnInProject(t *testing.T) {
 	}
 }
 
+// A project made in a repo keeps it as its repo, so there's nothing to guess.
+// The home folder isn't taken for one, and one already stored stays.
+func TestProjectCreateKeepsItsRepo(t *testing.T) {
+	srv, _, ids, dir, _ := harnessServer(t)
+	repo, home := filepath.Join(dir, "garden"), filepath.Join(dir, "home")
+	for _, d := range []string{filepath.Join(repo, "sub"), filepath.Join(home, "notes")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, home, "init", "-q")
+	t.Setenv("HOME", home)
+	stored := func(args map[string]any) string {
+		t.Helper()
+		args["shape"], args["role"] = "single", "builder"
+		var made projectCreated
+		opAnswer(t, srv, "project-create", ids["harness"], args, &made)
+		p, _ := srv.work.Get(made.Project)
+		return p.Repo
+	}
+	real, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(map[string]any{"name": "Beds", "cwd": filepath.Join(repo, "sub")}); got != real {
+		t.Errorf("made in the repo: %q, want %q", got, real)
+	}
+	if got := stored(map[string]any{"name": "Letters", "cwd": filepath.Join(home, "notes")}); got != "" {
+		t.Errorf("made in the home folder: %q", got)
+	}
+	p, err := srv.work.Create("Paths", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(map[string]any{"project": p.ID, "cwd": repo}); got != real {
+		t.Errorf("carried on in the repo: %q", got)
+	}
+	if err := srv.work.SetRepo(p.ID, "/chosen"); err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(map[string]any{"project": p.ID, "cwd": repo}); got != "/chosen" {
+		t.Errorf("one was chosen, now %q", got)
+	}
+}
+
 // Carrying on in a project whose main agent has closed starts one as for a
 // new project, with no other tabs.
 func TestProjectCreateCarriesOnWithNoMain(t *testing.T) {

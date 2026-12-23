@@ -1380,6 +1380,7 @@ func TestSendAfterASendWaits(t *testing.T) {
 		t.Fatal(fail)
 	}
 	holdsCard(t, srv, tab, second)
+	eventually(t, 10*time.Second, "the first card", func() bool { return typed(out) != "" })
 	stillTyped(t, srv, main, out, boardPrompt(first)+"\n")
 	begin(t, srv, ts, main)
 	stop(t, srv, ts, main)

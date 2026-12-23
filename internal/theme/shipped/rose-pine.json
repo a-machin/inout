@@ -1,0 +1,15 @@
+{
+  "name": "Rosé Pine",
+  "appearance": "dark",
+  "author": "Rosé Pine",
+  "source": "Based on Rosé Pine, https://github.com/rose-pine/palette (MIT)",
+  "colours": {
+    "background": "#191724",
+    "text": "#e0def4",
+    "accent": "#31748f",
+    "needsYou": "#c4a7e7",
+    "working": "#f6c177",
+    "done": "#9ccfd8",
+    "error": "#eb6f92"
+  }
+}
