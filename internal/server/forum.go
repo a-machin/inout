@@ -287,7 +287,8 @@ func (s *Server) claimStart(tab string) bool {
 }
 
 // keyTyped notes a key A typed into tab: Enter (with no modifier) or
-// ctrl+c leaves its prompt empty; a key that types text leaves a draft,
+// ctrl+c leaves its prompt empty, while any other enter may have sent it or
+// only started a new line, which the next prompt tells (claudeMoved); a key that types text leaves a draft,
 // unless its Claude is waiting on A, when the key answers what it asked
 // (a permission prompt's "2", say) and leaves nothing unsent.
 func (s *Server) keyTyped(tab string, k uv.Key) {
@@ -295,9 +296,12 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	if k.Code == 'g' && mod == uv.ModCtrl {
 		s.ownEditorKey(tab)
 	}
+	enter := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter
 	switch {
-	case k.Code == uv.KeyEnter && mod == 0, k.Code == 'c' && mod == uv.ModCtrl:
+	case enter && mod == 0, k.Code == 'c' && mod == uv.ModCtrl:
 		s.drafting(tab, false)
+	case enter:
+		s.setWakeFact(tab, func(f *wakeFacts) { f.Typed = false })
 	case k.Text != "":
 		if t := s.tabs.Get(tab); t != nil && claudeState(t.Record) == claude.NeedsYou {
 			return
@@ -318,12 +322,14 @@ func recalls(code rune, mod uv.KeyMod) bool {
 
 // drafting says whether tab holds something A typed and didn't send.
 func (s *Server) drafting(tab string, on bool) {
+	s.setWakeFact(tab, func(f *wakeFacts) { f.Typed = on })
 	s.tabs.setDraft(tab, on)
 }
 
 // claudeMoved is told of every hook a tab's Claude sends, with its state
 // before (was) and after (now). A prompt sent means nothing A typed is
-// left unsent. A answering what it asked doesn't: text A typed before the
+// left unsent, unless it was typed since the last enter: the prompt is then
+// one that was queued, and the words after it are still there. A answering what it asked doesn't: text A typed before the
 // prompt may still be waiting under it. Any change of state but to done
 // means what was typed to start it has been taken up; one to done may come
 // after a wake has already claimed that stop. A Claude that is now done is
@@ -334,7 +340,9 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 		return
 	}
 	if e.Name == "UserPromptSubmit" {
-		s.drafting(tab, false)
+		if !s.wakeFactsOf(tab).Typed {
+			s.drafting(tab, false)
+		}
 		s.tabs.update(tab, func(r *store.TabRecord) bool {
 			changed := r.Replacing != "" || r.Waking // it is up, and in use
 			r.Replacing, r.Waking = "", false

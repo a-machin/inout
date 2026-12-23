@@ -132,8 +132,11 @@ var (
 
 // wakeFacts is what mayWake needs to know about a tab beyond its record.
 type wakeFacts struct {
-	Held     bool // a window holds it from being typed into (see heldByWindow)
-	Draft    bool // A has typed into it since its last Enter or prompt
+	Held  bool // a window holds it from being typed into (see heldByWindow)
+	Draft bool // A has typed into it since its last Enter or prompt
+	// Typed is A having typed into it since the last enter of any kind, so
+	// what's there isn't in a prompt its Claude has just started on.
+	Typed    bool
 	Starting bool // it was woken or sent a card and its Claude hasn't started on it
 	Woken    bool // it was already woken for (or given) this post
 	// Cleared is A having just cleared its Claude, with nothing heard from it

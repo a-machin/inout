@@ -49,3 +49,52 @@ func TestARestartedProgramHasNoDraft(t *testing.T) {
 		t.Error("the new program still holds the old one's draft")
 	}
 }
+
+// A queues one prompt, types half of the next, and the first is taken up.
+func TestAQueuedPromptStartingKeepsWhatWasTypedAfterIt(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	for _, k := range []uv.Key{{Code: 'a', Text: "a"}, {Code: uv.KeyEnter}, {Code: 't', Text: "t"}} {
+		srv.keyTyped(id, k)
+	}
+	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Working, claude.Working)
+	if !srv.wakeFactsOf(id).Draft {
+		t.Fatal("the queued prompt starting let go of what was typed after it")
+	}
+	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
+	if srv.wakeFactsOf(id).Draft {
+		t.Fatal("a line that was sent is still a draft")
+	}
+}
+
+// With Claude set to send with ctrl+enter, no plain enter is ever seen.
+func TestAPromptSentWithAnotherEnterLeavesNoDraft(t *testing.T) {
+	for name, enter := range map[string]uv.Key{
+		"ctrl+enter":        {Code: uv.KeyEnter, Mod: uv.ModCtrl},
+		"ctrl+keypad enter": {Code: uv.KeyKpEnter, Mod: uv.ModCtrl},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, dir := forumServer(t)
+			id, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+			srv.keyTyped(id, uv.Key{Code: 'a', Text: "a"})
+			srv.keyTyped(id, enter)
+			if !srv.wakeFactsOf(id).Draft {
+				t.Fatal("an enter that may only be a new line cleared the draft")
+			}
+			srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Done, claude.Working)
+			if srv.wakeFactsOf(id).Draft {
+				t.Fatal("a prompt that was sent is still a draft")
+			}
+		})
+	}
+}
+
+func TestKeypadEnterSendsADraft(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Done)
+	srv.keyTyped(id, uv.Key{Code: 'a', Text: "a"})
+	srv.keyTyped(id, uv.Key{Code: uv.KeyKpEnter})
+	if srv.wakeFactsOf(id).Draft {
+		t.Fatal("still a draft after the keypad's enter")
+	}
+}
