@@ -548,3 +548,19 @@ func TestPrefixSInANarrowWindow(t *testing.T) {
 		t.Fatalf("splits %v on %s, notice %q", h.m.splits, h.m.focused, h.m.notice)
 	}
 }
+
+// A tab that's open but can't go in isn't "No matches".
+func TestSplitListWithoutRoomSaysSo(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.m.openSplitPicker()
+	typeText(h, "5K")
+	if p := h.plain(); !strings.Contains(p, noPaneRoom) || strings.Contains(p, "No matches") {
+		t.Fatalf("the list:\n%s", p)
+	}
+	h.press("enter")
+	if h.m.notice != noPaneRoom || len(h.m.splits) != 1 {
+		t.Errorf("notice %q, splits %v", h.m.notice, h.m.splits)
+	}
+}

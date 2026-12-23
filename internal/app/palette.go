@@ -946,6 +946,9 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 	split := m.palette.split
 	m.CloseFloat()
 	if sel < 0 || sel >= len(res) {
+		if split != nil && len(m.sidesFor("", split.at)) == 0 {
+			m.notice = noPaneRoom
+		}
 		return nil
 	}
 	it := res[sel]
@@ -1219,7 +1222,11 @@ func (m *Model) paletteBox() string {
 		rows = append(rows, gap.Render(" ")+row+gap.Render(" "))
 	}
 	if len(res) == 0 {
-		rows = append(rows, base.Render(" ")+muted.Render("No matches"))
+		none := "No matches"
+		if p.split != nil && len(m.sidesFor("", p.split.at)) == 0 {
+			none = noPaneRoom
+		}
+		rows = append(rows, base.Render(" ")+muted.Render(none))
 	}
 	for len(rows) < m.paletteRows() {
 		rows = append(rows, "")
