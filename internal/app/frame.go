@@ -145,8 +145,9 @@ func (m *Model) titleOf(tab protocol.TabInfo) string {
 		return topLevelHeading + crumbSep + name
 	}
 	parts := []string{m.projectName(tab.ProjectID), name}
-	if repo := repoName(m.inProjectRepo(tab)); repo != "" {
-		parts = append([]string{repo}, parts...)
+	// A repo's own project is called what the repo is, so that's said once.
+	if repo := m.inProjectRepo(tab).Repo; repo != "" && repo != m.projectInfo(tab.ProjectID).Home {
+		parts = append([]string{repoLabel(m.projects, repo)}, parts...)
 	}
 	return strings.Join(parts, crumbSep)
 }
@@ -169,7 +170,7 @@ func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
 	if tab.Colour == "" {
 		return m.theme.Muted
 	}
-	return theme.Readable(quieter(lipgloss.Color(tab.Colour), m.theme.Muted), m.theme.Selected)
+	return theme.Readable(quieter(lipgloss.Color(tab.Colour), m.theme.Muted), m.theme.Hardest)
 }
 
 // crumbSep is between the project and the session in the terminal's title.

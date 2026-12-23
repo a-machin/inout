@@ -1,0 +1,15 @@
+{
+  "name": "Solarized Light",
+  "appearance": "light",
+  "author": "Ethan Schoonover",
+  "source": "Based on Solarized, https://github.com/altercation/solarized (MIT)",
+  "colours": {
+    "background": "#fdf6e3",
+    "text": "#657b83",
+    "accent": "#2aa198",
+    "needsYou": "#6c71c4",
+    "working": "#cb4b16",
+    "done": "#859900",
+    "error": "#d33682"
+  }
+}

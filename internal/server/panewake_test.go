@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
+
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/work"
@@ -220,4 +222,61 @@ func TestASleepingPaneIsGivenItsPostOnceItIsUp(t *testing.T) {
 	eventually(t, 15*time.Second, "it to wake", func() bool { return !asleep(ts, id) })
 	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
 	waitWoken(t, wakeText(post))
+}
+
+// A builder in view without the keys ends its turn with a command still
+// running in the background, so it goes on saying working.
+func TestAPaneWithWorkInTheBackgroundIsWoken(t *testing.T) {
+	start := func(t *testing.T) (p *paneWake, show func(on, other string), hook func(claude.Event)) {
+		t.Helper()
+		srv, ts, dir := forumServer(t)
+		p = &paneWake{t: t, srv: srv, ts: ts, dir: dir}
+		p.id, p.out = boxedTab(t, ts, dir, "1B1", emptyBox)
+		p.other, _ = sessionTab(t, ts, dir, "1A1", claude.Working)
+		p.c = pipeClient(t, srv)
+		p.c.hello()
+		show = func(on, other string) {
+			p.c.send(protocol.Message{Type: protocol.TypeShow, Focused: on, Input: true, Shown: []protocol.ShownTab{
+				{Tab: on, Cols: 80, Rows: 24}, {Tab: other, Cols: 80, Rows: 24, Pane: true}}})
+			p.c.took()
+		}
+		hook = func(e claude.Event) {
+			t.Helper()
+			e.SessionID = "s-1B1"
+			hookVia(t, srv, p.id, pidOf(ts, p.id), e)
+		}
+		return p, show, hook
+	}
+	t.Run("a post that waited for its turn to end", func(t *testing.T) {
+		p, show, hook := start(t)
+		show(p.other, p.id)
+		post := p.post()
+		p.notWoken("in the middle of a turn", post)
+		hook(claude.Event{Name: "Stop", Running: 1})
+		p.woken("once its turn is over", post)
+	})
+	t.Run("the keys in it", func(t *testing.T) {
+		p, show, hook := start(t)
+		show(p.id, p.other)
+		hook(claude.Event{Name: "Stop", Running: 1})
+		post := p.post()
+		p.notWoken("with the keys in it", post)
+		show(p.other, p.id)
+		p.woken("once the keys leave", post)
+	})
+	t.Run("half a line typed", func(t *testing.T) {
+		p, show, hook := start(t)
+		show(p.other, p.id)
+		hook(claude.Event{Name: "Stop", Running: 1})
+		p.srv.keyTyped(p.id, uv.Key{Code: 'a', Text: "a"})
+		post := p.post()
+		p.notWoken("with half a line typed", post)
+		hook(claude.Event{Name: "UserPromptSubmit"}) // one Claude started itself
+		hook(claude.Event{Name: "Stop", Running: 1})
+		p.notWoken("with the half line still there", post)
+		p.srv.keyTyped(p.id, uv.Key{Code: uv.KeyEnter})
+		hook(claude.Event{Name: "UserPromptSubmit", Prompt: "a"})
+		hook(claude.Event{Name: "Stop", Running: 1})
+		p.woken("once the line was sent", post)
+	})
 }

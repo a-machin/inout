@@ -104,6 +104,8 @@ func plan(n, done int, what string) []planItem {
 type demoPost struct {
 	From, Kind, Text string
 	Affects          []string
+	Summary          string
+	ReplyTo          string // posts count from p1
 }
 
 const decisionsRevamp = "Decisions revamp"
@@ -165,11 +167,12 @@ var example = []demoProject{
 
 // posts are S04's five posts in Decisions revamp.
 var posts = []demoPost{
-	{"main", "decision", "Text box uses the palette's line editor; no second vim implementation.", []string{"all"}},
-	{"5K1", "contract", "Esc in the text box first leaves insert mode; a second esc leaves the box.", []string{"5J1"}},
-	{"5J1", "question", "Does the box swallow esc while a send is pending?", []string{"5K1"}},
-	{"5K1", "note", "No: a pending send shows its undo line and esc still leaves.", []string{"5J1"}},
-	{"main", "status", "2F1 Dashboard merged.", []string{"main"}},
+	{"main", "decision", "Text box uses the palette's line editor; no second vim implementation.", []string{"all"},
+		"The answer box will edit text just as the palette does, vim keys included.", ""},
+	{"5K1", "contract", "Esc in the text box first leaves insert mode; a second esc leaves the box.", []string{"5J1"}, "", ""},
+	{"5J1", "question", "Does the box swallow esc while a send is pending?", []string{"5K1"}, "", ""},
+	{"5K1", "note", "No: a pending send shows its undo line and esc still leaves.", []string{"5J1"}, "", "p3"},
+	{"main", "status", "2F1 Dashboard merged.", []string{"main"}, "", ""},
 }
 
 // flips are the states seed-demo state gives once everything has started:
@@ -520,7 +523,7 @@ func (s *seeder) post(p demoPost) error {
 	if p.From == "main" {
 		from = s.keys[decisionsRevamp]
 	}
-	args := map[string]any{"kind": p.Kind, "text": p.Text, "affects": p.Affects}
+	args := map[string]any{"kind": p.Kind, "text": p.Text, "affects": p.Affects, "summary": p.Summary, "replyTo": p.ReplyTo}
 	var id string
 	if err := call("forum-post", from, args, &id); err != nil {
 		return fmt.Errorf("post from %s: %w", p.From, err)

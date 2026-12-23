@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -25,26 +27,38 @@ func Run(args []string, getenv func(string) string) error {
 		return errors.New("inout forum runs in a project's forum tab, which InOut opens")
 	}
 	m := New(socketServer{tab: tab}, ColoursFrom(getenv))
+	m.Vim = vimFrom(paths.Settings())
 	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
 	return err
+}
+
+// vimFrom reads the vim setting from the settings file at path each time it
+// is asked, so a change applies to a forum that's already open.
+func vimFrom(path string) func() bool {
+	return func() bool {
+		s, _ := settings.Load(path) // the defaults when it can't be read
+		return s.Vim
+	}
 }
 
 // socketServer reaches the forum through the server's socket
 // (INOUT_SOCKET), as the forum tab tab.
 type socketServer struct{ tab string }
 
-func (s socketServer) Read(since string) ([]work.Post, error) {
+func (s socketServer) Read(since string) (work.ForumView, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), callWait)
 	defer cancel()
-	var posts []work.Post
-	err := client.Call(ctx, "forum-read", s.tab, map[string]string{"since": since}, &posts)
-	return posts, err
+	var got work.ForumView
+	err := client.Call(ctx, "forum-view", s.tab, map[string]string{"since": since}, &got)
+	return got, err
 }
 
-func (s socketServer) Post(kind, text string, affects []string) error {
+func (s socketServer) Post(kind, text string, affects []string, replyTo string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), callWait)
 	defer cancel()
-	return client.Call(ctx, "forum-post", s.tab, map[string]any{"kind": kind, "text": text, "affects": affects}, nil)
+	var said string
+	err := client.Call(ctx, "forum-post", s.tab, map[string]any{"kind": kind, "text": text, "affects": affects, "replyTo": replyTo}, &said)
+	return said, err
 }
 
 // OpenSpace asks the server to open plugin's space over this tab, in the

@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
@@ -92,6 +93,10 @@ func TestMayWake(t *testing.T) {
 	}
 	shell := session(claude.Done)
 	shell.Kind = "shell"
+	background := session(claude.Working)
+	background.Claude.TurnEnded = time.Now()
+	asked := session(claude.NeedsYou)
+	asked.Claude.TurnEnded = time.Now()
 	noClaude := session(claude.Done)
 	noClaude.Claude = nil
 	own := session(claude.Done)
@@ -106,7 +111,10 @@ func TestMayWake(t *testing.T) {
 		{"done, named, same project, not shown, not woken", session(claude.Done), "ab-616", wakeFacts{}, nil},
 		{"needs you", session(claude.NeedsYou), "ab-616", wakeFacts{}, errWaitsOnA},
 		{"working", session(claude.Working), "ab-616", wakeFacts{}, errNotStopped},
+		{"turn over, work in the background", background, "ab-616", wakeFacts{}, nil},
+		{"turn over, a question from the background", asked, "ab-616", wakeFacts{}, errWaitsOnA},
 		{"held by a window", session(claude.Done), "ab-616", wakeFacts{Held: true}, errHeld},
+		{"turn over, held by a window", background, "ab-616", wakeFacts{Held: true}, errHeld},
 		{"something A typed and didn't send", session(claude.Done), "ab-616", wakeFacts{Draft: true}, errDraft},
 		{"woken and not started yet", session(claude.Done), "ab-616", wakeFacts{Starting: true}, errStarting},
 		{"already woken for this post", session(claude.Done), "ab-616", wakeFacts{Woken: true}, errWokenAlready},

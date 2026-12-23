@@ -1,8 +1,0 @@
-
-
-
-10:12 main  decision → all
-  Text box uses the palette's line editor; no second vim implementation.
-10:40 Session  contract → 5J1 → d201
-  Esc in the text box first leaves insert mode, see d201.
-────────────────────────────────────────────────────────────────────────
