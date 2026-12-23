@@ -2,6 +2,7 @@ package settings
 
 import (
 	"bytes"
+	"errors"
 	"os"
 )
 
@@ -34,6 +35,18 @@ func (f File) With(key string, value any) (File, error) {
 	if err != nil {
 		return f, err
 	}
+	return f.edited(edit)
+}
+
+// Without is f as Clear would leave the file, which it doesn't touch.
+func (f File) Without(key string) (File, error) {
+	if errors.Is(f.err, os.ErrNotExist) {
+		return f, nil
+	}
+	return f.edited(clearing(key))
+}
+
+func (f File) edited(edit func([]entry) ([]entry, error)) (File, error) {
 	data, err := changed(f.path, f.data, f.err, edit)
 	if err != nil {
 		return f, err

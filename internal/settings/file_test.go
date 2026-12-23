@@ -48,6 +48,31 @@ func TestAChangeInMemoryIsTheOneOnTheDisk(t *testing.T) {
 	}
 }
 
+// Taking a setting out is what Clear does, by any name it goes by and with the
+// object it leaves empty.
+func TestASettingTakenOutInMemory(t *testing.T) {
+	for _, text := range []string{"", `{}`, `{"vim": false, "mine": 1, "keyPopup": {"corner": "top-left"}}`, `{"keyPopup": {"corner": "top-left", "delayMs": 5}, "theme": "nord"}`} {
+		for _, key := range []string{"vim", "theme", "keyPopup.corner", "plugins.notes.askHours"} {
+			path := filepath.Join(t.TempDir(), "settings.json")
+			if text != "" {
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := Read(path).Without(key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Clear(path, key); err != nil {
+				t.Fatal(err)
+			}
+			if !got.Same(Read(path)) {
+				t.Errorf("%q without %s: in memory\n%s, on the disk\n%s", text, key, got.data, Read(path).data)
+			}
+		}
+	}
+}
+
 // One that won't read stays as it was, and says so as Set does.
 func TestABrokenFileInMemory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
@@ -57,6 +82,9 @@ func TestABrokenFileInMemory(t *testing.T) {
 	f := Read(path)
 	if g, err := f.With("vim", true); !errors.Is(err, ErrUnreadable) || !g.Same(f) {
 		t.Errorf("changed it: %v", err)
+	}
+	if g, err := f.Without("vim"); !errors.Is(err, ErrUnreadable) || !g.Same(f) {
+		t.Errorf("took it out: %v", err)
 	}
 	if s, err := f.Settings(Settings{Vim: true}); err == nil || !s.Vim {
 		t.Errorf("vim %v, %v", s.Vim, err)

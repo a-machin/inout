@@ -199,12 +199,25 @@ func (m *Model) takeFiles(f files) {
 // nothing to show at once, but the file may have been put right since, so it's
 // tried. The error is why it can't be.
 func (m *Model) changeSetting(key string, value any) error {
+	file := m.settingsFile
+	next, err := m.files.settings.With(key, value)
+	return m.settingChange(next, err, func() error { return settings.Set(file, key, value) })
+}
+
+// clearSetting is changeSetting that takes the setting out of the file, so
+// it's its default again.
+func (m *Model) clearSetting(key string) error {
+	file := m.settingsFile
+	next, err := m.files.settings.Without(key)
+	return m.settingChange(next, err, func() error { return settings.Clear(file, key) })
+}
+
+// settingChange takes next, the copy with a change made to it, or err for one
+// it couldn't be made to, and has write make it to the file.
+func (m *Model) settingChange(next settings.File, err error, write func() error) error {
 	if m.settingsFile == "" {
 		return errors.New("this window has none")
 	}
-	file := m.settingsFile
-	write := func() error { return settings.Set(file, key, value) }
-	next, err := m.files.settings.With(key, value)
 	if err != nil {
 		m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
 			m.settingSaved(err)
