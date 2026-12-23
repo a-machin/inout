@@ -753,7 +753,7 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos
 
 ### A project's own settings
 
-The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1 and "Open ...'s settings" in the palette. It's the settings page with the project's rows in it, and the same keys work. The right of each row says where its value comes from: `this project`, `main settings` or `default`. In a narrow window only the project's own are marked, with `own`. Under the rows is a sentence on the selected one, and what putting it back would give. `u` puts it back.
+The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1, a click on its name at the top of column 2, and "Open ...'s settings" in the palette. It's the settings page with the project's rows in it, and the same keys work. The right of each row says where its value comes from: `this project`, `main settings` or `default`. In a narrow window only the project's own are marked, with `own`. Under the rows is a sentence on the selected one, and what putting it back would give. `u` puts it back.
 
 | Setting | What it is | When it's left out |
 | --- | --- | --- |

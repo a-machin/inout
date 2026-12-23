@@ -241,6 +241,15 @@ func rowValue(s settings.Settings, r settingRow) any {
 	return r.def
 }
 
+// fit is a value in room cells: a folder loses its start, as its name is at
+// the end.
+func (r settingRow) fit(v string, room int) string {
+	if over := ansi.StringWidth(v) - room; r.key == "repo" && over > 0 && room > 1 {
+		return "…" + ansi.TruncateLeft(v, over+1, "")
+	}
+	return ansi.Truncate(v, room, "…")
+}
+
 // settingValue is the value of the row with key in s: a bool, int, string,
 // []string, or for a shown row how many are set.
 func settingValue(s settings.Settings, key string) any {
@@ -776,7 +785,7 @@ func (m *Model) settingsBox() (box string, x, y int) {
 	about, keep := m.settingsAbout(inner)
 	title := " Settings "
 	if p.project != "" {
-		title = " Settings · " + m.projectName(p.project) + " "
+		title = " Settings · " + ansi.Truncate(m.projectName(p.project), max(inner-20, 1), "…") + " "
 	}
 	rule := len(rows)
 	rows = append(rows, "")
@@ -880,7 +889,7 @@ func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room
 	case rowLong:
 		return text.Render(ansi.Truncate(cleanWhole(v.(string)), room, "…"))
 	case rowFixed:
-		return muted.Render(ansi.Truncate(v.(string), room, "…"))
+		return muted.Render(r.fit(v.(string), room))
 	case rowChoice, rowBool:
 		texts, _ := choiceSpans(r, v, room)
 		cur := choiceAt(r, v)
@@ -900,7 +909,7 @@ func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room
 		}
 		return text.Render(n)
 	case rowText, rowKey:
-		return text.Render(ansi.Truncate(v.(string), room, "…"))
+		return text.Render(r.fit(v.(string), room))
 	case rowWords:
 		return text.Render(ansi.Truncate(strings.Join(v.([]string), " "), room, "…"))
 	case rowShown:

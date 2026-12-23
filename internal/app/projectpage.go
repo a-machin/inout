@@ -423,3 +423,16 @@ func (m *Model) projectColour(id string) color.Color {
 	}
 	return nil
 }
+
+// name reports whether row r is the project's name at the top of column 2: a
+// click on it opens the project's settings.
+func (r listRow) name(m *Model) bool {
+	return r.Kind == lrText && r.Bold && m.shell.scope != ScopeEverything && m.viewed() != ""
+}
+
+// settingsFromName opens them, and leaves the keys where they were.
+func (m *Model) settingsFromName() tea.Cmd {
+	m.unpress()
+	m.openProjectSettings(m.viewed())
+	return nil
+}

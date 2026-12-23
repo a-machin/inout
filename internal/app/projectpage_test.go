@@ -239,6 +239,9 @@ func TestProjectPageOfARepoAndTheTopLevel(t *testing.T) {
 	h := colWindow(t, nil, []protocol.ProjectInfo{{ID: "p", Name: "Old name", Repo: "/src/panes", Home: "/src/panes"}}, "p")
 	h.press("ctrl+b", ".")
 	wantSaid(t, "the name", pageRow(t, h, "Name"), "panes")
+	if got := (settingRow{key: "repo"}).fit("/a/long/way/down/to/panes", 9); got != "…to/panes" {
+		t.Errorf("a repo's folder is cut to %q", got)
+	}
 	wantSaid(t, "archiving", pageRow(t, h, "Archive after"), "never")
 	h.srv.take()
 	goToRow(t, h, "Name")
@@ -323,5 +326,25 @@ func TestProjectSettingsIsInTheMenuAndThePalette(t *testing.T) {
 	h.press("enter")
 	if p := h.m.settingsPage; p == nil || p.project != "p" {
 		t.Error("the palette's row didn't open it")
+	}
+}
+
+// By mouse alone, the project's name at the top of column 2 is the way in.
+func TestClickOnAProjectsNameOpensItsSettings(t *testing.T) {
+	tabs, projects := planned()
+	h := colWindow(t, tabs, projects, "p")
+	r, _ := h.m.blockRect(BlockList)
+	name := h.m.projectName("p")
+	h.point(r.X+2, r.Y+1)
+	if got := h.lit(); got != name {
+		t.Errorf("the pointer on the name lights %q", got)
+	}
+	had := h.m.shell.focus
+	h.update(tea.MouseClickMsg{X: r.X + 2, Y: r.Y + 1, Button: tea.MouseLeft})
+	if p := h.m.settingsPage; p == nil || p.project != "p" {
+		t.Fatalf("a click on %q opened %+v", name, p)
+	}
+	if h.m.shell.focus != had {
+		t.Errorf("the keys went from %v to %v", had, h.m.shell.focus)
 	}
 }
