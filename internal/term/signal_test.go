@@ -79,15 +79,16 @@ func TestSignalIsCleared(t *testing.T) {
 	socket := startHolder(t, 80, 24, "sh", "-c", saysWorking+`; exec cat`)
 	tm := attachAs(t, socket, true)
 	was := waitState(t, tm, progstatus.Working)
-	tm.SignalExit()
+	tm.SignalExit(was.Seq - 1)
+	waitState(t, tm, progstatus.Working)
+	tm.SignalExit(was.Seq)
 	if s := tm.Signal(); s.Status.State != progstatus.Unknown || s.Seq == was.Seq {
 		t.Errorf("after its program went: %+v", s)
 	}
 
 	socket = startHolder(t, 80, 24, "sh", "-c", saysDone+`; exec cat`)
 	tm = attachAs(t, socket, true)
-	waitState(t, tm, progstatus.Done)
-	tm.SignalExit()
+	tm.SignalExit(waitState(t, tm, progstatus.Done).Seq)
 	if s := tm.Signal(); s.Status.State != progstatus.Done {
 		t.Errorf("what was done is gone: %+v", s)
 	}

@@ -131,15 +131,21 @@ func (s *Server) sayStopped(r store.TabRecord) {
 	if main == "" {
 		return // nobody to tell
 	}
-	why := r.Claude.Stopped
+	why, prompt := stoppedWhy(r), time.Time{}
+	if r.Claude != nil {
+		prompt = r.Claude.PromptAt
+	}
+	if r.Said != nil {
+		prompt = r.Said.Since // it doesn't say when it was given a prompt
+	}
 	s.wakeMu.Lock()
 	last, said := s.saidStopped[r.ID]
 	if s.saidStopped == nil {
 		s.saidStopped = map[string]time.Time{}
 	}
-	s.saidStopped[r.ID] = r.Claude.PromptAt
+	s.saidStopped[r.ID] = prompt
 	s.wakeMu.Unlock()
-	if said && last.Equal(r.Claude.PromptAt) {
+	if said && last.Equal(prompt) {
 		return
 	}
 	limit := strings.HasPrefix(why, claude.UsageLimit)
@@ -284,8 +290,9 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 		go s.sendHeld(r.ID)
 	}
 	queued := s.input(r.ID, "a forum wake", func(in *tabInput) {
+		s.tabs.readSignal(r.ID)
 		t := s.tabs.Get(r.ID)
-		if t == nil || t.Record.Claude == nil || !t.Record.Claude.TurnOver() || !claudeAtPrompt(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
+		if t == nil || !takesWake(t) || s.shownInWindow(r.ID) || s.wakeFactsOf(r.ID).Draft || !s.up(r.ID) {
 			release()
 			return
 		}
@@ -296,6 +303,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 		}
 		in.withTerm(s, func(tm *term.Term) {
 			tm.Paste(text)
+			s.tabs.entered(r.ID)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		})
 		posted, err := pf.forum.Post(work.Post{From: inoutFrom, Kind: "note", Text: "woke " + r.Key}, s.clock())
@@ -399,8 +407,11 @@ func (s *Server) keyTyped(tab string, k uv.Key) {
 	switch {
 	case k.Code == uv.KeyEnter && mod == 0, k.Code == 'c' && mod == uv.ModCtrl:
 		s.drafting(tab, false)
+		if k.Code == uv.KeyEnter {
+			s.tabs.entered(tab)
+		}
 	case k.Text != "":
-		if t := s.tabs.Get(tab); t != nil && claudeState(t.Record) == claude.NeedsYou {
+		if t := s.tabs.Get(tab); t != nil && doing(t.Record) != nil && doing(t.Record).State == claude.NeedsYou {
 			return
 		}
 		s.drafting(tab, true)

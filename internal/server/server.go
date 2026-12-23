@@ -622,6 +622,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	})
 	tabs.listen(func(id string, news claudeNews, rec store.TabRecord) { s.claudeNews(id, news, rec) })
 	tabs.hooked(s.claudeEvents)
+	tabs.onSaid(s.saidMoved)
 	tabs.onClosedTabs(s.closedTabsChanged)
 	tabs.onHarness(s.ensureHarness)
 	tabs.onProjects(s.projectOpen)
@@ -631,6 +632,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onEnded(s.sideTabEnded)
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
 	s.registerClaudeCalls()
+	s.registerReport()
 	s.registerSideCalls()
 	s.registerDraft()
 	s.registerTabCalls()
@@ -1304,7 +1306,8 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
-		if c := r.Claude; c != nil {
+		info.Replayed = r.Said != nil && r.Said.Replayed
+		if c := doing(r); c != nil {
 			info.Stopped, info.Background = c.Stopped, c.Background
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
@@ -1398,10 +1401,11 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if r.ProjectID != p.ID || !r.InBar() {
 				continue
 			}
-			if r.Claude == nil {
+			c := doing(r)
+			if c == nil {
 				continue
 			}
-			switch r.Claude.State {
+			switch c.State {
 			case claude.Working:
 				info.Working++
 			case claude.NeedsYou, claude.Error:
@@ -1409,10 +1413,10 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			case claude.Done:
 				info.Done++
 			}
-			if r.Claude.Look != "" {
+			if c.Look != "" {
 				info.Flagged++
 			}
-			if waitsOnA(r.Claude) {
+			if waitsOnA(c) {
 				info.Waiting++
 			}
 		}

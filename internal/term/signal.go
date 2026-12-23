@@ -93,10 +93,14 @@ func (t *Term) TurnEnds() []progstatus.End {
 }
 
 // SignalExit says the program that was reporting has gone, though the terminal
-// hasn't. What it had done or failed is kept.
-func (t *Term) SignalExit() {
+// hasn't. What it had done or failed is kept. seq is the Signal's that was
+// there when it was seen to have gone: with one since, a new program has started.
+func (t *Term) SignalExit(seq uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.signal.seq != seq {
+		return
+	}
 	t.signal.tracker.Exit()
 	t.signal.seq++
 }

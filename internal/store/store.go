@@ -79,6 +79,17 @@ type TabRecord struct {
 	// a Claude from before it was kept. One that came back as a shell keeps
 	// it, so check the Kind first.
 	Agent *agent.Choice `json:"agent,omitempty"`
+	// Run is an id for this start of the tab's agent, which goes with the tabs
+	// it opens so that only it may type into them. It's set for the Kind
+	// "agent" alone, so check that first: a shell the tab came back as keeps it.
+	Run string `json:"run,omitempty"`
+	// AgentSession is the conversation id the tab's agent gave with inout
+	// report. A Claude's is ClaudeSession.
+	AgentSession string `json:"agentSession,omitempty"`
+	// Said is what an agent other than Claude says it's doing, nil when that
+	// isn't known. It is replaced, never changed. It isn't saved: a restart
+	// has it again from the terminal's saved output.
+	Said *Said `json:"-"`
 	// Space is a space tab's, "<plugin id>/<space id>". A notes tab has one
 	// too, for an older build to find it by, so check the Kind first.
 	Space      string   `json:"space,omitempty"`
@@ -170,6 +181,21 @@ type AgentNotes struct {
 	Cleared []string `json:"cleared,omitempty"`
 }
 
+// Said is what an agent other than Claude says it's doing: with the signal it
+// prints (internal/progstatus) or with inout report.
+type Said struct {
+	State  claude.State // "" is idle, and known to be
+	Since  time.Time    // when it went into State, zero when that isn't known
+	At     time.Time    // when it last said anything
+	Ask    string       // what it wants, with NeedsYou
+	Why    string       // why it stopped, with Error
+	Name   string       // what it calls itself, "" when it didn't say
+	Report bool         // it was inout report that said so
+	// Replayed is that it was in output saved before this server attached:
+	// it's shown, but it isn't news and nothing is done on the strength of it.
+	Replayed bool
+}
+
 // SpaceTab reports whether the tab is a plugin's permanent tab of a float:
 // its space, belonging to no tab. With a ProjectID it's in that project's
 // float, and without in the global one.
@@ -186,10 +212,12 @@ func (r TabRecord) InBar() bool {
 func (r TabRecord) InFloat() bool { return r.FloatOf != "" || r.FloatShell || r.SpaceTab() }
 
 // Opener is the tab, and the Claude session in it, that opened another tab,
-// or the plugin that did (tab/open), whose id is Plugin.
+// or the plugin that did (tab/open), whose id is Plugin. Run is in place of
+// Session for another agent: the TabRecord.Run it was opened in.
 type Opener struct {
 	Tab     string `json:"tab"`
 	Session string `json:"session"`
+	Run     string `json:"run,omitempty"`
 	Plugin  string `json:"plugin,omitempty"`
 }
 

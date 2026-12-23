@@ -1,0 +1,501 @@
+package server
+
+// This file is what an agent other than Claude says it's doing: the signal it
+// prints (internal/progstatus) and inout report. Claude says so through its
+// hooks (claude.go), and what it prints is never taken.
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/progstatus"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
+)
+
+// caughtUp is how long an agent is given to say it has taken what was sent to
+// it: until then the state it last gave may be from before.
+const caughtUp = 2 * time.Second
+
+// sameNews is how soon the same news of a tab isn't told again, so an agent
+// that goes back and forth can't fill the screen with notifications.
+const sameNews = 5 * time.Second
+
+// saidLength is the most characters kept of what an agent says.
+const saidLength = 200
+
+// doing is what r's agent is doing, whichever agent it is, nil when it has
+// none or hasn't said. For any but Claude it has only a state, what goes with
+// that and what inout look put there: no conversation and no process.
+func doing(r store.TabRecord) *claude.Session {
+	if r.Kind == "claude" || r.Said == nil {
+		return r.Claude
+	}
+	var c claude.Session
+	if r.Claude != nil {
+		c = *r.Claude // a look's
+	}
+	c.State, c.Since, c.NeedsYou, c.Stopped = r.Said.State, r.Said.Since, r.Said.Ask, r.Said.Why
+	return &c
+}
+
+// settled reports whether an agent that said said has nothing under way.
+func settled(said *store.Said) bool {
+	return said != nil && said.State != claude.Working && said.State != claude.NeedsYou
+}
+
+// otherAgent reports whether an agent other than Claude is in tab: one it was
+// opened for, or one running in its shell that says what it's doing. A shell
+// that is at its prompt again is only a shell.
+func otherAgent(tab *Tab) bool {
+	r := tab.Record
+	switch {
+	case r.Kind == agentKind:
+		return true
+	case r.Kind == "claude" || r.Said == nil:
+		return false
+	}
+	return !shellAtPrompt(r, tab.Term)
+}
+
+// shellAtPrompt reports whether r's program is a shell that has its terminal.
+func shellAtPrompt(r store.TabRecord, tm *term.Term) bool {
+	return tm != nil && hasShell(r.Argv) && proc.HasTerminal(tm.ProgramPID())
+}
+
+// claudesTab reports whether r's own program is a Claude.
+func claudesTab(r store.TabRecord) bool { return r.Kind == "claude" || startedAsClaude(r.Argv) }
+
+// agentName is what to call r's agent.
+func agentName(r store.TabRecord) string {
+	if d := agentIn(r); !d.IsZero() {
+		return d.Name()
+	}
+	if r.Said != nil && r.Kind != "claude" {
+		return cmp.Or(r.Said.Name, "The program there")
+	}
+	return "Claude"
+}
+
+// stoppedWhy is why r's agent stopped, in a few words.
+func stoppedWhy(r store.TabRecord) string {
+	if c := doing(r); c != nil && c.Stopped != "" {
+		return c.Stopped
+	}
+	return "error"
+}
+
+// enterHeld is why Enter mustn't be pressed for a session in tab, which has
+// another agent than Claude in it, nil when it may. It could answer a question
+// there, so the agent has to have said that it's at its prompt. Call readSignal
+// first: this goes by what tab has.
+func enterHeld(tab *Tab) error {
+	r, name := tab.Record, agentName(tab.Record)
+	switch said := r.Said; {
+	case said == nil:
+		return errors.New("InOut can't see what " + name + " is doing")
+	case said.State == claude.NeedsYou:
+		return errors.New(name + " is asking something")
+	case !settled(said):
+		return errors.New(name + " is working")
+	case said.Replayed:
+		return errors.New(name + " hasn't said what it's doing since InOut restarted")
+	case r.Draft:
+		return errors.New("something was typed there and not sent")
+	case tab.Term == nil || !tab.Term.Modes().BracketedPaste:
+		return errors.New(name + " hasn't turned on pasting")
+	case time.Since(tab.Entered) < caughtUp && !said.At.After(tab.Entered):
+		return errors.New(name + " was sent something a moment ago and hasn't said it has started")
+	}
+	return nil
+}
+
+// takesWake reports whether a forum post may be typed into tab and sent now:
+// its Claude's turn is over and it has the terminal, or another agent's Enter
+// isn't held.
+func takesWake(tab *Tab) bool {
+	if tab.Record.Kind == agentKind {
+		return enterHeld(tab) == nil
+	}
+	c := tab.Record.Claude
+	return c != nil && c.TurnOver() && claudeAtPrompt(tab)
+}
+
+// newRun gives r's agent, just started, an id of its own.
+func newRun(r *store.TabRecord) {
+	r.Run = ""
+	if r.Kind == agentKind {
+		r.Run = newID()
+	}
+}
+
+// report is what inout report last said in a tab.
+type report struct {
+	state   claude.State // "" is idle
+	message string
+	at      time.Time
+}
+
+// saidLocked is what e's agent says it's doing: with the signal, or with inout
+// report when that says nothing. ts.mu must be held.
+func (e *entry) saidLocked(now time.Time) *store.Said {
+	was := e.tab.Record.Said
+	var said store.Said
+	st := e.signal.Status
+	switch {
+	case e.tab.Record.Kind == "claude":
+		return nil
+	case st.State != progstatus.Unknown:
+		from := st.From
+		said = store.Said{State: signalStates[st.State], Name: shownText(from.App), Replayed: from.Replayed}
+		text := cmp.Or(shownText(from.Msg), shownText(from.Title))
+		switch st.State {
+		case progstatus.Blocked:
+			said.Ask = cmp.Or(text, wants[from.Kind])
+		case progstatus.Error:
+			said.Why = cmp.Or(text, "error")
+		}
+	case e.report != nil:
+		said = store.Said{State: e.report.state, Report: true}
+		switch said.State {
+		case claude.NeedsYou:
+			said.Ask = e.report.message
+		case claude.Error:
+			said.Why = cmp.Or(e.report.message, "error")
+		}
+	default:
+		return nil
+	}
+	said.At = now
+	switch {
+	case was != nil && was.State == said.State:
+		said.Since = was.Since
+	case !said.Replayed:
+		said.Since = now
+	}
+	return &said
+}
+
+// signalStates is each state of the signal as InOut has it.
+var signalStates = map[progstatus.State]claude.State{
+	progstatus.Idle: "", progstatus.Working: claude.Working, progstatus.Blocked: claude.NeedsYou,
+	progstatus.Done: claude.Done, progstatus.Error: claude.Error,
+}
+
+// wants is what a blocked agent that gave no message wants.
+var wants = map[progstatus.Kind]string{
+	progstatus.Permission: "wants your approval",
+	progstatus.Question:   "has a question",
+	progstatus.Auth:       "needs signing in",
+}
+
+// shownText is text from an agent, safe to show and on one line.
+func shownText(text string) string {
+	text = claude.OneLine(progstatus.Shown(text))
+	if r := []rune(text); len(r) > saidLength {
+		return string(r[:saidLength-1]) + "…"
+	}
+	return text
+}
+
+// readSignal takes what tab id's program has printed that it's doing. It's
+// called as output comes, and just before anything is typed there on the
+// strength of it.
+func (ts *Tabs) readSignal(id string) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil || e.tab.Term == nil {
+		ts.mu.Unlock()
+		return
+	}
+	tm := e.tab.Term
+	ts.mu.Unlock()
+	s, ends := tm.Signal(), tm.TurnEnds()
+	ts.say(id, func(e *entry) []claudeNews {
+		if e.tab.Term != tm {
+			return nil
+		}
+		was := e.tab.Record.Said
+		if s.Seq > e.signal.Seq { // else another reader got a later one first
+			e.signal = s
+			e.sayLocked()
+		}
+		var news []claudeNews
+		for _, end := range ends {
+			switch end {
+			case progstatus.Finished:
+				news = append(news, newsDone)
+			case progstatus.Failed:
+				news = append(news, newsFailed)
+			}
+		}
+		if now := e.tab.Record.Said; now != nil && !now.Replayed && !now.Report && now.State == claude.NeedsYou && (was == nil || was.State != claude.NeedsYou) {
+			news = append(news, newsNeedsYou)
+		}
+		return news
+	})
+}
+
+// sayLocked works out e's Said again. ts.mu must be held.
+func (e *entry) sayLocked() { e.tab.Record.Said = e.saidLocked(time.Now()) }
+
+// say has change change what tab id's agent said, giving what is news in that,
+// and tells whoever follows it. Nothing is news in a Claude's tab.
+func (ts *Tabs) say(id string, change func(e *entry) []claudeNews) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil {
+		ts.mu.Unlock()
+		return
+	}
+	was := e.tab.Record.Said
+	news := change(e)
+	after := cloneRecord(e.tab.Record)
+	if after.Kind == "claude" {
+		news = nil
+	}
+	now := time.Now()
+	news = slices.DeleteFunc(news, func(n claudeNews) bool {
+		if now.Sub(e.saidNews[n]) < sameNews {
+			return true
+		}
+		if e.saidNews == nil {
+			e.saidNews = map[claudeNews]time.Time{}
+		}
+		e.saidNews[n] = now
+		return false
+	})
+	moved := ts.onSay
+	ts.mu.Unlock()
+	if !sameSaid(was, after.Said) {
+		ts.events.push(Event{EventChanged, id})
+	}
+	if was != after.Said && moved != nil {
+		moved(id, after, was)
+	}
+	for _, n := range news {
+		ts.tell(id, n, after)
+	}
+}
+
+// sameSaid reports whether a and b show the same.
+func sameSaid(a, b *store.Said) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	x, y := *a, *b
+	x.At, y.At = time.Time{}, time.Time{}
+	return x == y
+}
+
+// onSaid has f told each time an agent other than Claude has said something,
+// or what it said is dropped, with the tab's record after and what was said
+// before.
+func (ts *Tabs) onSaid(f func(tab string, rec store.TabRecord, was *store.Said)) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.onSay = f
+}
+
+// saidMoved follows an agent other than Claude: its main agent is told when it
+// fails, and once it stops it's given what waited for that.
+func (s *Server) saidMoved(tab string, rec store.TabRecord, was *store.Said) {
+	said := rec.Said
+	if said == nil || said.Replayed {
+		return
+	}
+	changed := was == nil || was.State != said.State || was.Replayed
+	if changed && said.State == claude.Error && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
+		go s.sayStopped(rec)
+	}
+	if !settled(said) {
+		s.setWakeFact(tab, func(f *wakeFacts) { f.Starting = false })
+	} else if changed {
+		go s.stopped(tab)
+	}
+}
+
+// checkSaid drops what a program said in tab id's shell once it has gone and
+// the shell has the terminal again. What it had done or failed is kept.
+func (ts *Tabs) checkSaid(id string) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil || e.tab.Term == nil || e.tab.Record.Said == nil && e.report == nil && e.signal.Seq == 0 {
+		ts.mu.Unlock()
+		return
+	}
+	r, tm, rep := e.tab.Record, e.tab.Term, e.report
+	ts.mu.Unlock()
+	seq := tm.Signal().Seq // before the kernel is asked, so one that starts since isn't dropped
+	if r.Kind == "claude" || !shellAtPrompt(r, tm) {
+		return
+	}
+	if r.Said != nil && !ended(r.Said) {
+		tm.SignalExit(seq)
+	}
+	if rep != nil && rep.state != claude.Done && rep.state != claude.Error {
+		ts.say(id, func(e *entry) []claudeNews {
+			if e.report == rep {
+				e.report = nil
+				e.sayLocked()
+			}
+			return nil
+		})
+	}
+	ts.readSignal(id)
+}
+
+// ended reports whether said is how a turn ended, which outlasts its program.
+func ended(said *store.Said) bool { return said.State == claude.Done || said.State == claude.Error }
+
+// entered notes Enter being pressed in tab id. At a shell's prompt it's a new
+// command, so how the last one ended has been seen.
+func (ts *Tabs) entered(id string) {
+	ts.mu.Lock()
+	e := ts.tabs[id]
+	if e == nil {
+		ts.mu.Unlock()
+		return
+	}
+	e.tab.Entered = time.Now()
+	r, tm := e.tab.Record, e.tab.Term
+	ts.mu.Unlock()
+	if r.Kind != "claude" && r.Said != nil && shellAtPrompt(r, tm) {
+		ts.forgetSaid(id)
+	}
+}
+
+// forgetSaid drops everything said in tab id.
+func (ts *Tabs) forgetSaid(id string) {
+	tab := ts.Get(id)
+	if tab == nil || tab.Term == nil {
+		return
+	}
+	tab.Term.SignalForget()
+	ts.say(id, func(e *entry) []claudeNews {
+		e.report = nil
+		if e.tab.Term == tab.Term {
+			e.signal = tab.Term.Signal()
+		}
+		e.sayLocked()
+		return nil
+	})
+}
+
+// claudeWent is for a tab whose Claude has ended: what that printed was never
+// taken, and mustn't be now. Programs in the shell left there may report.
+func (ts *Tabs) claudeWent(id string) {
+	tab := ts.Get(id)
+	if tab == nil || tab.Term == nil || claudesTab(tab.Record) {
+		return
+	}
+	ts.forgetSaid(id)
+	tab.Term.AnswerSignal(true)
+}
+
+// reportArgs is what inout report sends.
+type reportArgs struct {
+	State   string `json:"state"`
+	Message string `json:"message"`
+	Session string `json:"session"`
+}
+
+// reportStates is what inout report takes.
+var reportStates = map[string]claude.State{
+	"working": claude.Working, "needs_you": claude.NeedsYou, "done": claude.Done,
+	"error": claude.Error, "paused": claude.Paused, "idle": "",
+}
+
+// What inout report answers.
+const (
+	reported       = "reported"
+	sessionNotKept = "reported, but the session id wasn't kept: InOut didn't start an agent in this tab"
+)
+
+// registerReport adds the op inout report uses. That the caller is the tab the
+// report was run in is notItsTab's to check.
+func (s *Server) registerReport() {
+	s.calls["report"] = func(caller string, raw json.RawMessage) (any, error) {
+		var a reportArgs
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, err
+		}
+		if caller == "" {
+			return nil, errors.New("a report has to come from an InOut tab")
+		}
+		return s.tabs.Report(caller, a)
+	}
+}
+
+// Report takes what inout report said in tab id.
+func (ts *Tabs) Report(id string, a reportArgs) (string, error) {
+	tab := ts.Get(id)
+	if tab == nil {
+		return "", errors.New("no such tab")
+	}
+	if claudesTab(tab.Record) {
+		return "", errors.New("this is a Claude's tab, and InOut already knows what Claude is doing")
+	}
+	state, ok := reportStates[a.State]
+	if !ok && (a.State != "" || a.Session == "") {
+		return "", errors.New("there's no state " + `"` + shownText(a.State) + `"`)
+	}
+	if a.Session != "" {
+		if err := sessionID(a.Session); err != nil {
+			return "", err
+		}
+	}
+	if ok {
+		ts.say(id, func(e *entry) []claudeNews {
+			e.report = &report{state, shownText(a.Message), time.Now()}
+			e.sayLocked()
+			if said := e.tab.Record.Said; said == nil || !said.Report {
+				return nil // the signal says it better
+			}
+			switch state {
+			case claude.NeedsYou:
+				return []claudeNews{newsNeedsYou}
+			case claude.Done:
+				return []claudeNews{newsDone}
+			case claude.Error:
+				return []claudeNews{newsFailed}
+			}
+			return nil
+		})
+	}
+	if a.Session == "" {
+		return reported, nil
+	}
+	if tab.Record.Kind != agentKind {
+		if !ok {
+			return "", errors.New("InOut didn't start an agent in this tab, so there's nothing to keep a session id for")
+		}
+		return sessionNotKept, nil
+	}
+	ts.update(id, func(r *store.TabRecord) bool {
+		changed := r.Kind == agentKind && r.AgentSession != a.Session
+		if changed {
+			r.AgentSession = a.Session
+		}
+		return changed
+	})
+	return reported, nil
+}
+
+// sessionID is what is wrong with id as a conversation's: it goes on a command
+// line when the conversation is resumed, so it can't look like an option.
+func sessionID(id string) error {
+	if len(id) > saidLength || !utf8.ValidString(id) || strings.HasPrefix(id, "-") ||
+		strings.ContainsFunc(id, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) {
+		return errors.New("that isn't a session id: it can't start with a dash, have spaces in it or be over 200 characters")
+	}
+	return nil
+}

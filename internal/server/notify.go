@@ -68,17 +68,17 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 	switch news {
 	case newsNeedsYou:
 		ask := ""
-		if r.Claude != nil {
-			ask = claude.OneLine(r.Claude.NeedsYou)
+		if c := doing(r); c != nil {
+			ask = claude.OneLine(c.NeedsYou)
 		}
 		if ask == "" {
-			ask = "Claude is waiting"
+			ask = agentName(r) + " is waiting"
 		}
 		return who + " needs you: " + ask
 	case newsDone:
 		return who + " has finished"
 	case newsFailed:
-		return who + " stopped: " + r.Claude.Stopped
+		return who + " stopped: " + stoppedWhy(r)
 	}
 	return who + ": Claude stopped unexpectedly"
 }
@@ -185,7 +185,7 @@ func (ts *Tabs) waitingOrder() []string {
 		if r.PanelOf != "" {
 			continue // a panel isn't in the bar to go to
 		}
-		if c := r.Claude; waitsOnA(c) {
+		if c := doing(r); waitsOnA(c) {
 			id := r.ID
 			if r.FloatOf != "" {
 				id = r.FloatOf
@@ -230,14 +230,14 @@ func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji, Project: rec.ProjectID}
 	switch news {
 	case newsNeedsYou:
-		n.Kind, n.Text = protocol.NotifyNeedsYou, "Claude is waiting"
-		if rec.Claude != nil {
-			if ask := claude.OneLine(rec.Claude.NeedsYou); ask != "" {
+		n.Kind, n.Text = protocol.NotifyNeedsYou, agentName(rec)+" is waiting"
+		if c := doing(rec); c != nil {
+			if ask := claude.OneLine(c.NeedsYou); ask != "" {
 				n.Text = ask
 			}
 		}
 	case newsDone:
-		n.Kind, n.Text = protocol.NotifyDone, "Claude has finished"
+		n.Kind, n.Text = protocol.NotifyDone, agentName(rec)+" has finished"
 		if rec.Claude != nil {
 			if p := claude.OneLine(rec.Claude.LastPrompt); p != "" {
 				n.Text = p
@@ -246,7 +246,7 @@ func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 	case newsStopped:
 		n.Kind, n.Text = protocol.NotifyStopped, "its program exited"
 	case newsFailed:
-		n.Kind, n.Text = protocol.NotifyStopped, rec.Claude.Stopped
+		n.Kind, n.Text = protocol.NotifyStopped, stoppedWhy(rec)
 	default:
 		return
 	}
