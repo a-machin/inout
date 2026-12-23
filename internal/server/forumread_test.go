@@ -71,6 +71,71 @@ func TestForumReadIsShort(t *testing.T) {
 	}
 }
 
+// A very long forum gives only the newest of its older posts a line, and says
+// how many it left out and how to get them. Asking that way, page by page,
+// reaches every post there is.
+func TestForumReadLeavesOutTheOldest(t *testing.T) {
+	srv, _, ids, _ := projectWindow(t)
+	reader := ids["a2"]
+	pf, err := srv.forumFor("ab-616")
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := "It happened. " + strings.Repeat("and more ", 1000) // about 9,000: two fit whole
+	for i := range 350 {
+		p := work.Post{From: work.From{Key: "1B1"}, Kind: "status", Text: long}
+		if i%2 == 0 {
+			p.Affects = []string{"1C"}
+		}
+		if _, err := pf.forum.Post(p, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := forumLines(t, srv, reader, `{}`)
+	if len(got) != 104 { // the first, the note, 100 lines and 2 whole
+		t.Fatalf("%d entries", len(got))
+	}
+	if got[0]["id"] != "p1" || got[0]["text"] != long {
+		t.Errorf("it starts with %v", got[0]["id"])
+	}
+	if n := got[1]; n["leftOut"] != 247.0 || n["posts"] != "p2 to p248" || n["read"] != "forum_read before p249" {
+		t.Errorf("the note is %v", n)
+	}
+	if got[2]["id"] != "p249" || got[103]["id"] != "p350" {
+		t.Errorf("then %v to %v", got[2]["id"], got[103]["id"])
+	}
+	// The note keeps to what was asked for.
+	n := forumLines(t, srv, reader, `{"since":"p10","affecting":"1C"}`)[1]
+	if n["read"] != "forum_read before p147 since p10 affecting 1C" {
+		t.Errorf("with since and affecting it's %v", n)
+	}
+	// Every post is reached, page by page.
+	seen, before := map[any]bool{}, ""
+	for page := 0; ; page++ {
+		if page > 5 {
+			t.Fatal("it never ends")
+		}
+		args, _ := json.Marshal(map[string]string{"before": before})
+		before = ""
+		for _, p := range forumLines(t, srv, reader, string(args)) {
+			if read, ok := p["read"].(string); ok {
+				before = strings.TrimPrefix(read, "forum_read before ")
+				continue
+			}
+			seen[p["id"]] = true
+		}
+		if before == "" {
+			break
+		}
+	}
+	if len(seen) != 350 {
+		t.Errorf("paging reached %d posts", len(seen))
+	}
+	if _, err := srv.calls["forum-read"](reader, json.RawMessage(`{"before":"p999"}`)); err == nil {
+		t.Error("before a post that isn't there wasn't refused")
+	}
+}
+
 // What a session posts keeps its summary, on one line, and a post from an
 // older session has none and goes in as before.
 func TestForumPostSummary(t *testing.T) {
