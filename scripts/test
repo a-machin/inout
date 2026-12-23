@@ -90,7 +90,7 @@ if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 		entry="$(date +%s)|$lock|waiting|$what|$(date +%H:%M)"
 		if [ "$lock" = "$small" ]; then
 			echo "$entry" >"$INOUT_TEST_ENTRY"
-			waited=0
+			waited=0 said=
 			while :; do
 				turns="1 2" why=
 				if [ "$(memory)" != ok ]; then
@@ -102,11 +102,18 @@ if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 					$try "$small.$n" "$PWD/scripts/test" "$@"
 					code=$?
 					# go test never exits 75, so that's a lock someone holds.
-					[ $code -eq 75 ] || exit $code
+					# Nor 73 or 66: a lock that can't be opened, so go without.
+					case $code in
+					75) ;;
+					73 | 66) exec "$PWD/scripts/test" "$@" ;;
+					*) exit $code ;;
+					esac
 				done
-				if [ $waited -eq 0 ]; then
+				if [ "$said" != "said$why" ]; then # and again if the reason changes
+					said="said$why"
+					before=$(ahead)
 					echo "Waiting for a turn$why, for up to $((small_wait / 60)) minutes. Ahead of this run:"
-					ahead
+					echo "${before:-  a run that was stopped, leaving its tests going}"
 				fi
 				if [ $waited -ge "$small_wait" ]; then
 					echo "Still no turn, so starting anyway."

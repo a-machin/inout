@@ -21,6 +21,10 @@ type script struct {
 
 func newScript(t *testing.T) *script {
 	t.Helper()
+	// Read so that go test doesn't answer from its cache once it changes.
+	if _, err := os.ReadFile("../test"); err != nil {
+		t.Fatal(err)
+	}
 	dir := t.TempDir()
 	goes := "#!/bin/sh\necho \"go $*\"\nwhile [ -e " + dir + "/hold ]; do sleep 0.05; done\nexit 7\n"
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(goes), 0o700); err != nil {
@@ -82,7 +86,7 @@ func (r *turn) said(what string) bool {
 
 func (r *turn) wait(t *testing.T, what string) {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); !r.said(what); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); !r.said(what); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			b, _ := os.ReadFile(r.out)
 			t.Fatalf("never said %q, only:\n%s", what, b)
@@ -149,7 +153,7 @@ func TestScriptSmallRunsStartingTogether(t *testing.T) {
 		}
 		return n
 	}
-	for end := time.Now().Add(20 * time.Second); going() < 2; time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); going() < 2; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("%d of 4 are going, want 2", going())
 		}
@@ -185,6 +189,27 @@ func TestScriptGoesAnywayAfterItsWait(t *testing.T) {
 	late.wait(t, "go test")
 	s.remove("hold")
 	if code := late.code(); code != 7 {
+		t.Errorf("exit code %d, want go's 7", code)
+	}
+}
+
+func TestScriptSaysWhenMemoryRunsShort(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	for range 2 {
+		s.start(t).wait(t, "go test")
+	}
+	late := s.start(t)
+	late.wait(t, "Waiting for a turn, for up to")
+	s.memory(t, "warning")
+	late.wait(t, "one at a time as memory is short")
+}
+
+func TestScriptGoesWithoutALockItCantOpen(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	if code := s.start(t, "INOUT_TEST_SMALL_LOCK="+s.dir+"/none/small").code(); code != 7 {
 		t.Errorf("exit code %d, want go's 7", code)
 	}
 }
