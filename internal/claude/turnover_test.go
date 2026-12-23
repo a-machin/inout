@@ -58,6 +58,7 @@ func TestTranscriptTurnEnded(t *testing.T) {
 		away      = `{"type":"system","subtype":"away_summary","timestamp":"2026-12-23T06:05:00Z"}`
 		mode      = `{"type":"mode","mode":"auto"}`
 		side      = `{"type":"assistant","isSidechain":true,"message":{"content":[]}}`
+		compact   = `{"type":"user","isCompactSummary":true,"message":{"content":"so far"}}`
 		attached  = `{"type":"attachment"}`
 	)
 	for _, tc := range []struct {
@@ -70,7 +71,9 @@ func TestTranscriptTurnEnded(t *testing.T) {
 		{"ended, notes after it", []string{user, assistant, summary, duration, away, mode, side}, "06:00:07"},
 		{"a reply with no end", []string{user, assistant}, ""},
 		{"the next turn began", []string{user, assistant, summary, duration, user}, ""},
-		{"something came in", []string{user, assistant, summary, duration, attached}, ""},
+		{"a note attached after it", []string{user, assistant, summary, duration, attached}, "06:00:07"},
+		{"compacted since", []string{user, assistant, summary, duration, compact, attached, attached}, "06:00:07"},
+		{"compacted part way through", []string{user, assistant, compact, attached}, ""},
 		{"a line half written", []string{user, assistant, summary, duration, `{"type":"us`}, ""},
 		{"nothing", nil, ""},
 	} {

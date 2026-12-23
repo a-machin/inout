@@ -194,6 +194,10 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 		s.wakeAsleep(r.ID) // awoken looks for the post again once it is up
 		return false
 	}
+	if t := s.tabs.Get(r.ID); t != nil && backgroundAsks(t) {
+		s.lookLater(r.ID)
+		return false
+	}
 	if s.cardFirst(r) || !s.claimStart(r.ID) {
 		return false
 	}
@@ -284,6 +288,7 @@ func (s *Server) wakeFactsOf(tab string) wakeFacts {
 	s.wakeMu.Unlock()
 	if t := s.tabs.Get(tab); t != nil {
 		f.Draft = t.Record.Draft // kept there, over a server swap
+		f.Starting = f.Starting && f.StartedAt.Equal(finishedAt(t.Record, f))
 	}
 	f.Sleeping = f.Sleeping || s.tabs.wasLeftHalf(tab) // by the server before
 	return f
@@ -295,6 +300,9 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 	defer s.wakeMu.Unlock()
 	f := s.wakeState[tab]
 	change(&f)
+	if !f.Starting {
+		f.StartedAt = time.Time{}
+	}
 	if f == (wakeFacts{}) {
 		delete(s.wakeState, tab)
 	} else {
@@ -306,10 +314,17 @@ func (s *Server) setWakeFact(tab string, change func(*wakeFacts)) {
 // and reports false when it already was: a wake and a card are never both
 // typed for one stop.
 func (s *Server) claimStart(tab string) bool {
+	t := s.tabs.Get(tab)
+	if t == nil {
+		return false
+	}
 	claimed := false
 	s.setWakeFact(tab, func(f *wakeFacts) {
-		claimed = !f.Starting && !f.Sleeping
-		f.Starting = f.Starting || claimed
+		stop := finishedAt(t.Record, *f)
+		claimed = !(f.Starting && f.StartedAt.Equal(stop)) && !f.Sleeping
+		if claimed {
+			f.Starting, f.StartedAt = true, stop
+		}
 	})
 	return claimed
 }
@@ -375,7 +390,7 @@ func (s *Server) claudeMoved(tab string, e claude.Event, was, now claude.State) 
 		})
 	}
 	s.setWakeFact(tab, func(f *wakeFacts) {
-		if stateChanged && now != claude.Done || e.Name == "UserPromptSubmit" || ended {
+		if stateChanged && now != claude.Done || e.Name == "UserPromptSubmit" {
 			f.Starting = false
 		}
 	})

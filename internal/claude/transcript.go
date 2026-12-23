@@ -109,13 +109,15 @@ func TranscriptExists(home, session string) bool {
 }
 
 // endBytes is the most of a transcript TranscriptTurnEnded reads: what Claude
-// Code writes after a turn has ended is short.
-const endBytes = 64 << 10
+// Code writes after a turn has ended is short, but
+// for the few hundred KB of a conversation compacted then.
+const endBytes = 1 << 20
 
 // TranscriptTurnEnded reports whether the transcript at path leaves off with
 // a turn over, and when it ended: Claude Code writes a line as each one does,
 // and nothing of the conversation has come after it. Notes it adds meanwhile
-// (a summary for the user being away, say) don't count.
+// (a summary for the user being away, say, or of the conversation when it is
+// compacted) don't count. A turn the user interrupted has no such line.
 func TranscriptTurnEnded(path string) (time.Time, bool) {
 	tail, ok := readTail(path, endBytes)
 	if !ok {
@@ -127,15 +129,16 @@ func TranscriptTurnEnded(path string) (time.Time, bool) {
 			Type        string    `json:"type"`
 			Subtype     string    `json:"subtype"`
 			IsSidechain bool      `json:"isSidechain"`
+			IsSummary   bool      `json:"isCompactSummary"`
 			Timestamp   time.Time `json:"timestamp"`
 		}
 		switch err := json.Unmarshal(lines[i], &l); {
 		case err != nil:
 			return time.Time{}, false // half written: something is going on
-		case l.IsSidechain:
+		case l.IsSidechain, l.IsSummary:
 		case l.Type == "system" && (l.Subtype == "turn_duration" || l.Subtype == "stop_hook_summary"):
 			return l.Timestamp, true
-		case l.Type == "user", l.Type == "assistant", l.Type == "attachment":
+		case l.Type == "user", l.Type == "assistant":
 			return time.Time{}, false
 		}
 	}

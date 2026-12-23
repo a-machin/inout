@@ -135,7 +135,10 @@ type wakeFacts struct {
 	Shown    bool // a window shows the tab, or a float over it
 	Draft    bool // A has typed into it since its last Enter or prompt
 	Starting bool // it was woken or sent a card and its Claude hasn't started on it
-	Woken    bool // it was already woken for (or given) this post
+	// StartedAt is the stop Starting was claimed for (finishedAt): by a later
+	// one its Claude has been through a turn, whether or not a hook said so.
+	StartedAt time.Time
+	Woken     bool // it was already woken for (or given) this post
 	// Cleared is A having just cleared its Claude, with nothing heard from it
 	// since that says it is doing anything. Only a board card asks (see finished); a wake doesn't.
 	Cleared clearedAt

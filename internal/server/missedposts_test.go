@@ -69,7 +69,7 @@ func TestPostWaitsForAQuestionFromTheBackground(t *testing.T) {
 	t.Cleanup(func() { lookAgain = old })
 	srv, ts, dir := forumServer(t)
 	asked := filepath.Join(dir, "answered")
-	id, out := boxedTab(t, ts, dir, "main", permAsk, "while [ ! -e "+asked+" ]; do sleep 0.05; done; printf '\\033[2J\\033[H'; cat "+file(t, dir, "box", emptyBox+"\n"))
+	id, out := boxedTab(t, ts, dir, "main", permAsk, "(while [ ! -e "+asked+" ]; do sleep 0.05; done; printf '\\033[2J\\033[H'; cat "+file(t, dir, "box", emptyBox+"\n")+") & true")
 	hookVia(t, srv, id, pidOf(ts, id), claude.Event{Name: "Stop", SessionID: "s-main", Running: 1})
 	p := postToMain(t, srv, "Done")
 	time.Sleep(300 * time.Millisecond)
@@ -137,4 +137,75 @@ func TestStuckSessionRecovers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A prompt taken up by a turn that says nothing of it (one a Stop hook kept
+// going, say) holds up what comes after only until that turn is over.
+func TestAWakeTakenUpUnheardHoldsNothingUp(t *testing.T) {
+	for _, running := range []int{0, 1} {
+		srv, ts, dir := forumServer(t)
+		id, out := boxedTab(t, ts, dir, "main", emptyBox)
+		hook := func(e claude.Event) {
+			t.Helper()
+			e.SessionID = "s-main"
+			hookVia(t, srv, id, pidOf(ts, id), e)
+		}
+		hook(claude.Event{Name: "Stop", Running: 1})
+		first := postToMain(t, srv, "First")
+		want := wakeText(first) + "\n"
+		eventually(t, busy, "the first wake", func() bool { return typed(out) == want })
+		hook(claude.Event{Name: "PreToolUse", ToolName: "Read"})
+		hook(claude.Event{Name: "Stop", Running: running})
+		second := postToMain(t, srv, "Second")
+		want += wakeText(second) + "\n"
+		eventually(t, busy, "the second wake", func() bool { return typed(out) == want })
+	}
+}
+
+// A post that wakes main as it stops, before the server is told of the stop,
+// has that stop: one that waited isn't typed as well.
+func TestOneWakeForAStopWithWorkInTheBackground(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := boxedTab(t, ts, dir, "main", emptyBox)
+	postToMain(t, srv, "Waited")
+	changeClaude(ts, id, func(c *claude.Session) { c.TurnEnded = time.Now() })
+	p := postToMain(t, srv, "As it stopped")
+	want := wakeText(p) + "\n"
+	eventually(t, busy, "the wake", func() bool { return typed(out) == want })
+	srv.claudeMoved(id, claude.Event{Name: "Stop"}, claude.Working, claude.Working)
+	stillTyped(t, srv, id, out, want)
+}
+
+// A turn Claude starts itself, as its work in the background finishes, has no
+// prompt, and its hook can come before the transcript says anything of it.
+func TestATurnItStartedItselfIsNotOver(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := boxedTab(t, ts, dir, "main", emptyBox)
+	path := file(t, dir, "transcript.jsonl", `{"type":"system","subtype":"turn_duration","timestamp":"2026-12-23T06:00:07Z"}`+"\n")
+	old := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	hook := func(e claude.Event) {
+		t.Helper()
+		e.SessionID, e.TranscriptPath = "s-main", path
+		hookVia(t, srv, id, pidOf(ts, id), e)
+	}
+	hook(claude.Event{Name: "Stop", Running: 1})
+	hook(claude.Event{Name: "UserPromptSubmit"})
+	ts.checkClaudesOnce()
+	if ts.Get(id).Record.Claude.TurnOver() {
+		t.Fatal("the turn it has just started was taken as over")
+	}
+}
+
+// A server that takes over from one that was waiting for a question to go
+// looks for itself.
+func TestPostStillWaitsAfterAServerSwap(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, out := boxedTab(t, ts, dir, "main", emptyBox)
+	p := postToMain(t, srv, "Done")
+	changeClaude(ts, id, func(c *claude.Session) { c.TurnEnded = time.Now() })
+	srv.cameBackAsleep(id)
+	eventually(t, busy, "the wake", func() bool { return typed(out) == wakeText(p)+"\n" })
 }

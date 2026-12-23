@@ -653,7 +653,7 @@ func (s *Server) sendHeld(tab string) {
 			s.dropHeld(project, id)
 			continue
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, errMainWorking) {
 			log.Printf("server: card %s in %s, waiting for the main agent: %v", id, project, err)
 		}
 		break
