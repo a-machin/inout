@@ -47,6 +47,7 @@ func TestRoundTripEveryType(t *testing.T) {
 		{Type: TypeTabs, Tabs: []TabInfo{{ID: "s", Name: "zsh", Kind: "shell", ProjectID: "ab-616", FloatShell: true}}},
 		{Type: TypeNew, ID: "new-1", Kind: "agent", Agent: "codex"},
 		{Type: TypeAgents, ID: "agents-1", Project: "ab-616"},
+		{Type: TypeAgents, ID: "agents-2", Global: true},
 		{Type: TypeAgents, ID: "agents-1", Agents: []AgentChoice{{ID: "claude", Name: "Claude", Default: true, Models: []AgentModel{{ID: "opus", Name: "Opus"}}},
 			{ID: "codex", Name: "Codex", Why: "not installed"}}},
 		{Type: TypeClose, Tab: "a"},

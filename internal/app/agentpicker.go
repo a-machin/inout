@@ -48,7 +48,7 @@ func (m *Model) askAgents() {
 	m.agentsSeq++
 	p := m.agents
 	p.ask, p.at = agentsAsk+strconv.Itoa(m.agentsSeq), m.now()
-	m.send(protocol.Message{Type: protocol.TypeAgents, ID: p.ask, Project: m.viewed()})
+	m.send(protocol.Message{Type: protocol.TypeAgents, ID: p.ask, Project: m.viewed(), Global: m.viewed() == ""})
 }
 
 // closeAgentPicker takes the list down.

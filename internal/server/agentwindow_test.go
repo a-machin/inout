@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -191,6 +192,13 @@ func TestAProjectsAgentIsTheListsDefault(t *testing.T) {
 	}
 	if got, want := idsOf(agentsFor(c, "ab-800")), []string{"claude*", "codex"}; !slices.Equal(got, want) {
 		t.Errorf("in another: %q, want %q", got, want)
+	}
+	// The settings page asks from inside a project, for what they all share.
+	eventually(t, 5*time.Second, "the window's project", func() bool { return window(srv).projectNow() == "ab-700" })
+	c.send(protocol.Message{Type: protocol.TypeAgents, ID: "agents-2", Global: true})
+	all := c.next("the agents", func(m protocol.Message) bool { return m.Type == protocol.TypeAgents && m.ID == "agents-2" }).Agents
+	if want := []string{"claude*", "codex"}; !slices.Equal(idsOf(all), want) {
+		t.Errorf("for every project: %q, want %q", idsOf(all), want)
 	}
 	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "codex"})
 	if r := ts.Get(added).Record; r.Agent == nil || r.Agent.Model != "some-model" {

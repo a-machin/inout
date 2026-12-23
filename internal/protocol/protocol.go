@@ -133,7 +133,8 @@ const (
 	// the server sends one with no ID to every window whenever they change.
 	TypeClosedTabs = "closed-tabs"
 	// TypeAgents asks for the agents a session can run, and which one a new
-	// session in Project (else the one the window is in) does. The answer has
+	// session in Project (else the one the window is in) does. With Global
+	// it's the one settings.json gives, whatever project the window is in. The answer has
 	// the same type and ID, with Agents: that one first, and those that can't
 	// start last.
 	TypeAgents = "agents"
@@ -554,6 +555,8 @@ type Message struct {
 	// then "agent". Agents answers agents.
 	Agent  string        `json:"agent,omitempty"`
 	Agents []AgentChoice `json:"agents,omitempty"`
+	// Global, in agents, asks for the default outside any project.
+	Global bool `json:"global,omitempty"`
 	// Session, in reopen, is the Claude conversation to open.
 	Session string `json:"session,omitempty"`
 	// find: the sessions found.

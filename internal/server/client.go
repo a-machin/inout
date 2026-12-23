@@ -407,7 +407,7 @@ func (c *client) handle(m protocol.Message) bool {
 		c.openedFrom(on, m.ID)(c.srv.tabs.NewFromWindow(on, m.Kind, cwd, m.Name, m.Argv))
 	case protocol.TypeAgents:
 		project := m.Project
-		if project == "" {
+		if project == "" && !m.Global {
 			project = c.projectNow()
 		}
 		c.send(protocol.Message{Type: m.Type, ID: m.ID, Agents: c.srv.agentChoices(project)})

@@ -51,8 +51,13 @@ func agentLines(t *testing.T, h *harness) []string {
 func TestAgentPickerLists(t *testing.T) {
 	h := pickerWindow(t, "1b1")
 	h.press("ctrl+b", "C")
-	if ask := agentsAsked(t, h); ask.Project != projectOf("1b1") {
+	if ask := agentsAsked(t, h); ask.Project != projectOf("1b1") || ask.Global {
 		t.Errorf("it asked about project %q, want the one Ash is in", ask.Project)
+	}
+	top := pickerWindow(t, "loose")
+	top.press("ctrl+b", "C")
+	if ask := agentsAsked(t, top); ask.Project != "" || !ask.Global {
+		t.Errorf("at the top level it asked %+v", ask)
 	}
 	answerAgents(t, h, someAgents)
 	rows := agentLines(t, h)
