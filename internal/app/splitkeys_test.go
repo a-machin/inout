@@ -607,3 +607,65 @@ func TestPrefixThenAPaneKey(t *testing.T) {
 	h.srv.last(t, protocol.TypeKey)
 	h.wantWidths("sent on", 65, 66)
 }
+
+// The decisions box has the pane keys while it has the rest, and a column takes
+// them without changing the split.
+func TestPaneKeysAwayFromThePanes(t *testing.T) {
+	h, _ := stripSplit(t, layout.SideRight)
+	apart(h)
+	h.press("ctrl+shift+j")
+	if !h.m.dockKeys() {
+		t.Fatal("the decisions box hasn't the keys")
+	}
+	for _, k := range paneKeys {
+		h.srv.take()
+		h.press(k)
+		if got := h.srv.last(t, protocol.TypeKey); got.Tab != h.m.dock.tab {
+			t.Errorf("%s went to %+v", k, got)
+		}
+	}
+	h = apart(splitWindow(t))
+	h.m.Focus(BlockList)
+	h.srv.take()
+	h.press(paneKeys...)
+	h.wantNoKeys()
+	h.wantWidths("in column 2", 65, 66)
+	if len(h.m.filled) != 0 {
+		t.Errorf("filled %v", h.m.filled)
+	}
+}
+
+// With no room on the side a key asks for first, it takes the next that has some.
+func TestAddingOnAnotherSide(t *testing.T) {
+	h := builderWindow(t, 80, 50)
+	h.press("ctrl+b", "M")
+	h.wantTabs("M", "m", "b")
+	if !h.m.splits[0].Stacked {
+		t.Errorf("M in a narrow window: %+v", h.m.splits)
+	}
+	h = builderWindow(t, 80, 50)
+	h.srv.silent = true
+	h.press("ctrl+b", "+")
+	if at := h.m.newAsks[0].beside; at == nil || at.side != layout.SideDown {
+		t.Errorf("+ in a narrow window is for %+v", at)
+	}
+	h.press("esc")
+	h = builderWindow(t, 80, 50)
+	h.press("ctrl+b", "%")
+	h.wantSaid("%", noPaneRoom) // it says right, so it's right or not at all
+	h.srv.none(t, protocol.TypeNew)
+}
+
+// Filling the panel before a new pane's tab comes doesn't hide what was asked for.
+func TestNewTabWhosePaneWasFilled(t *testing.T) {
+	h := apart(splitWindow(t))
+	h.srv.silent = true
+	h.press("ctrl+b", "%")
+	ask := h.srv.last(t, protocol.TypeNew)
+	h.m.fillPanel()
+	h.server(protocol.Message{Type: protocol.TypeTabs, Project: "p", Tabs: append(slices.Clone(h.m.allTabs), protocol.TabInfo{ID: "new", Name: "zsh", Kind: "shell", ProjectID: "p"}), Projects: h.m.projects})
+	h.server(protocol.Message{Type: protocol.TypeNew, ID: ask.ID, Tab: "new"})
+	if len(h.m.panes()) != 3 || h.m.focused != "new" {
+		t.Errorf("on %s, %d panes show", h.m.focused, len(h.m.panes()))
+	}
+}

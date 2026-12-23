@@ -45,7 +45,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 
 16. **A key that acts on what's selected shows in the bottom bar and nowhere else.** Nothing inside a block or on its border repeats it.
 17. **A key that opens something from anywhere shows beside that thing**, such as the harness's on its row and each permanent tab's on its tab. The most used are buttons in the top bar, which show their key too, and the bottom bar doesn't say again what the top bar has. What waits on A is at the bottom right. The rows under REPO show none.
-18. **The prefix menu lists every key, grouped by level**: Global, Project, Session, then View and plugins. The repo has no group or keys of its own yet. The main harness is under Global and the project's harness is under Project. A key that works but isn't in the menu is a fault.
+18. **The prefix menu lists every key, grouped by level**: Global, Project, Session, then View, Split and plugins. The repo has no group or keys of its own yet. The main harness is under Global and the project's harness is under Project. A key that works but isn't in the menu is a fault.
 19. **Two things with the same name always say which they are** when they can show together: "Main harness", "Project harness" and "<repo> main agent". In a repo's home the two are one agent, so it shows once, under REPO. A repo's own project is called what the repo is, in every list.
 20. **The project float lists what column 2 does, in the same order.** Change one and the other follows.
 21. **Nothing starts a Claude but A asking for it.** A row that offers to waits for enter or a click, and moving onto it does nothing.
@@ -75,11 +75,11 @@ The rules InOut's window follows, so that something new behaves like what's alre
 ## Split panes
 
 35. **Panes divide the session panel and nothing else.** Floats, Overview, Catch me up and the columns don't split, and a pane is never a place of its own: it's an ordinary tab that others are showing beside. A page that fills the session panel, such as Changes, covers the whole split.
-36. **One pane has the keys, and only it is lit.** Typing, paste, the cursor and the decisions box belong to it. Every other pane is live but never sent a key. The wheel is the one thing that goes by the pointer.
+36. **One pane has the keys, and only it is lit.** Typing, paste, the cursor and the decisions box belong to it. Every other pane is live but never sent a key A presses. The wheel is the one thing that goes by the pointer.
 37. **On screen and having the keys are different.** Ask which one a feature means. A forum post can wake a session that's only on screen. A pop-up, an offer or a flag's line waits until the keys get there, and until then the pane's title shows the mark its row does.
-38. **Moving the keys never resizes a program.** Whatever shows for the pane with the keys, such as the decisions box, keeps its room when they move to another pane. Sizes change when A changes the layout or opens that box, and when a pane goes.
+38. **Moving the keys never resizes a program.** Whatever shows for the pane with the keys, such as the decisions box, keeps its room when they move to another pane. Sizes change when A changes the layout, zooms, opens that box or resizes the window, and when a pane goes. Going to another pane from one that fills the panel shows them all again, so that counts as a change of layout.
 39. **Going to a tab shows its split, as it was left.** Taking a tab out, or closing the window, never ends a session or loses the rest of the split. When panes can't all show, the border says how many are hidden.
-40. **With no split, nothing shows that panes exist** but their keys in the menus, and the drop area while a tab is dragged. Something new for panes changes nothing for someone who never splits.
+40. **With no split, nothing shows that panes exist** but their keys in the menus, and the drop area while a tab is dragged. Something new for panes changes nothing for someone who never splits. A direct key for panes is InOut's only while the keys are in a split, and the program's everywhere else, including in a terminal that may send another key as it.
 
 ## Before calling a change done
 

@@ -60,7 +60,7 @@ Differences to know about: tmux's `z` fills the panel, but here it hides the col
 | prefix, then keys that repeat for half a second (tmux) | Works in every terminal | A letter typed too soon after resizes instead of being typed |
 | `ctrl+alt+arrows` | | They move a tab in the list |
 
-**Filling with one press.** `ctrl+shift+f` was the other choice, but Claude Code may use it for a search. `ctrl+alt+f` is used by none of the four, and sits with the resize keys.
+**Filling with one press.** `ctrl+shift+f` was the other choice, but Claude Code may use it for a search (I haven't checked that). `ctrl+alt+f` is used by none of the four, and sits with the resize keys.
 
 **A Split group only while there's a split?** No, it's always in the prefix menu. The first five keys are for making a split, so they'd have to be somewhere else without one, and lines that come and go are harder to learn. It also keeps the menu, help and README the same list.
 
@@ -69,6 +69,10 @@ Differences to know about: tmux's `z` fills the panel, but here it hides the col
 The five `ctrl+alt` keys are InOut's only while the session is in a split and has the keys itself. In a session with no split, a float, a column or the decisions box they go where they went before. So someone who never splits loses nothing, and zsh in emacs mode still has them. In a split, the prefix first sends one through, as with every direct key.
 
 In a split they're taken even when nothing can change (the pane is as small as it goes, or fills the panel), and the bottom bar says why. Otherwise a held key would resize and then start deleting words.
+
+Two more places where InOut keeps what's typed and sends it on later: after something ended under Ash's typing, and while a new tab is on its way. A pane key pressed then is dropped, never kept, when the program it would reach is in a split.
+
+With no split, the prefix then one of the five says it does nothing, as before. In a split it sends the key to the program.
 
 They can be changed with `keys` in `settings.json` like the other direct keys, and the same rule holds for the new ones. If Ash has already given one to a plugin's command, the plugin keeps it.
 
@@ -107,11 +111,15 @@ A tab that `-` or `M` brings from another split leaves that one, and the bar say
 
 ## A new tab in a pane
 
-The window asks for a tab as it does today and remembers which pane and side it was for. When the server says which tab it is, the window adds it there and gives it the keys. What Ash types meanwhile is kept for it, as now. If the pane it was for has closed or the room has gone, the tab opens on its own and the bar says why.
+The window asks for a tab opened from this session, so it has the same project and folder even while column 2 lists another project, and remembers which pane and side it was for. When the server says which tab it is, the window adds it there and gives it the keys. What Ash types meanwhile is kept for it, as now. If the pane it was for has closed or the room has gone, the tab opens on its own and the bar says why.
 
 ## The pane before this one
 
 Prefix `;` goes to the newest pane of this split Ash has had the keys in, and pressing it again comes back. Boards and notes count, which the recent sessions leave out. Each window keeps its own list, up to 20, not saved. If Ash hasn't been in another pane of the split yet, it goes to the next one, so it works straight after `M`.
+
+## Moving from a pane that fills the panel
+
+`ctrl+shift+h/j/k/l` and prefix `;` go to the hidden panes too, which shows them all again. Before, the four did nothing there, or left the panel for column 2 with a pane hidden on that side.
 
 ## The prefix menu at 80 by 24
 
@@ -128,7 +136,7 @@ F ! =  fill, out, even
 Z      arrange panes
 ```
 
-"new Claude beside" is 17 letters and the limit is 16, so it's "Claude beside" in the menu. At 80x24 the blank lines between groups go when that's what makes everything fit.
+"new Claude beside" is 17 letters and the limit is 16, so it's "Claude beside" in the menu. At 80x24 the blank lines between groups go when that's what makes everything fit. When that isn't enough, as with a plugin's own keys added, the groups run on from one column to the next, with the title repeated at the top.
 
 ## In the code
 
