@@ -243,6 +243,8 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.tell(tabID, newsDone, after)
 		case effect.Ended && !effect.EndedByUser:
 			ts.tell(tabID, newsStopped, after)
+		case e.Name == "UserPromptSubmit":
+			ts.tell(tabID, newsGoesOn, after)
 		}
 		if watch {
 			ts.checkClaudes()
@@ -635,6 +637,7 @@ func (s *Server) look(id, line string) (string, error) {
 		}
 		return "shown", nil
 	}
+	s.waitsNews(id, agentFlag, line)
 	return "flagged", nil
 }
 
@@ -797,6 +800,7 @@ func (c *client) arrived(focused string) {
 		}
 	}
 	for _, id := range lit {
+		c.srv.told.forget(id)
 		if line := c.srv.tabs.takeLook(id); line != "" {
 			c.note(id, line)
 		}

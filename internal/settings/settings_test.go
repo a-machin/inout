@@ -31,7 +31,8 @@ func TestLoadDefaults(t *testing.T) {
 		Vim: true, KeyPopup: KeyPopup{Corner: "bottom-left", DelayMs: 300}, LineNumbers: "copy", TabIcons: "emoji",
 		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", Theme: NamedTheme("dark"), Layout: "full", Frames: "focused", TopBar: true, KeyHints: true, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 		Harness: Harness{FreshAfterMinutes: 30}, StandingProjects: []StandingProject{},
-		Improvements: Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
+		Improvements:  Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
+		Notifications: Notifications{NeedsYou: true, Finished: true, Stopped: true, Sound: "off", Quiet: "off"},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)

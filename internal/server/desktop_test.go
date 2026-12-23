@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
+
 	"github.com/AaronMachin/inout/internal/desktop"
 )
 
@@ -74,10 +76,24 @@ func TestLinuxNotifyStartsScopeAndShowsNeedsYou(t *testing.T) {
 	}
 }
 
+func TestLinuxNotifyWithASound(t *testing.T) {
+	bus := &fakeDesktopBus{}
+	notify, wait := linuxNotify(bus, 7)
+	notify("InOut", "hello", "Glass")
+	wait(5 * time.Second)
+	got := bus.called(notifyMethod)
+	if len(got) != 1 {
+		t.Fatalf("notify calls = %v", got)
+	}
+	if hints, _ := got[0].args[6].(map[string]dbus.Variant); len(hints) != 1 {
+		t.Fatalf("hints = %v", got[0].args[6])
+	}
+}
+
 func TestLinuxNotifyScopeErrorKeepsNotifying(t *testing.T) {
 	bus := &fakeDesktopBus{errs: map[string]error{startUnitMethod: errors.New("denied")}}
 	notify, _ := linuxNotify(bus, 7)
-	notify("InOut", "hello")
+	notify("InOut", "hello", "")
 	deadline := time.Now().Add(5 * time.Second)
 	for len(bus.called(notifyMethod)) == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
@@ -90,9 +106,9 @@ func TestLinuxNotifyScopeErrorKeepsNotifying(t *testing.T) {
 func TestLinuxNotifyBusErrorOnNotifyDoesNotPanic(t *testing.T) {
 	bus := &fakeDesktopBus{errs: map[string]error{notifyMethod: errors.New("gone")}}
 	notify, wait := linuxNotify(bus, 7)
-	notify("InOut", "hello")
+	notify("InOut", "hello", "")
 	wait(time.Second)
-	quietNotify("InOut", "hello")
+	quietNotify("InOut", "hello", "")
 }
 
 // slowBus holds each call until release is closed.
@@ -111,7 +127,7 @@ func (s *slowBus) Call(dest, path, method string, args ...any) ([]any, error) {
 func TestLinuxNotifyWaitsForSendsInFlight(t *testing.T) {
 	bus := &slowBus{release: make(chan struct{})}
 	notify, wait := linuxNotify(bus, 7)
-	notify("InOut", "hello")
+	notify("InOut", "hello", "")
 
 	start := time.Now()
 	wait(50 * time.Millisecond) // still in flight: gives up at the limit
