@@ -10,7 +10,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 )
 
-// dir is a way focus can move.
+// dir is a way focus can move, in the order of layout.Side.
 type dir int
 
 const (
@@ -32,10 +32,15 @@ var neighbours = map[BlockID][4]BlockID{
 	BlockSide:       {BlockTerminal, BlockNone, BlockNone, BlockNone},
 }
 
-// moveFocus moves focus to the block d of the focused one. A block that
-// can't take focus now is passed over for the next one that way; with none
-// that way, focus stays where it is.
+// moveFocus moves focus to the pane d of the one with the keys, and from the
+// outermost pane, or with no split, to the block d of the focused one. A block
+// that can't take focus now is passed over for the next one that way; with
+// none that way, focus stays where it is.
 func (m *Model) moveFocus(d dir) tea.Cmd {
+	if tab := m.paneTowards(d); tab != "" {
+		m.goToTab(tab)
+		return nil
+	}
 	to := m.blockTowards(d)
 	switch {
 	case to != BlockNone:
