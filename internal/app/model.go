@@ -15,6 +15,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
@@ -120,7 +121,8 @@ type Model struct {
 	// archivedOpen whether its Archived heading is open.
 	col1Folded   map[string]bool
 	archivedOpen bool
-	focused      string // the tab: the float, when it shows, sits over it
+	focused      string         // the tab: the float, when it shows, sits over it
+	splits       []layout.Panes // the tabs that share the session panel, each in one at most (panes.go)
 	screens      map[string]*screen
 	sides        map[string]*sideState                                            // each tab's side view (sideview.go)
 	sideFormat   *sideFormat                                                      // the side view's text being formatted, nil for none
@@ -802,7 +804,7 @@ func (m *Model) syncShow() {
 	if slices.Equal(shown, m.sentShown) && focused == m.sentFocused && m.stripIn() == m.sentStrip {
 		return
 	}
-	if len(shown) == 0 && len(m.sentShown) == 1 && m.sentShown[0].Tab == m.focused {
+	if len(shown) == 0 && len(m.sentShown) > 0 && m.sentShown[0].Tab == m.focused && (len(m.sentShown) == 1 || m.sentSplit()) {
 		// The window has just gone to an empty project, or is about to. The
 		// server knows, and a show now would undo a move of its own already
 		// on the way. Nothing stays open when someone else opens a tab there.
@@ -814,8 +816,11 @@ func (m *Model) syncShow() {
 		}
 		return
 	}
-	// The program redraws at the new size, so a frozen or scrolled view is out of date.
-	m.leaveCopy()
+	// The program redraws at the new size, so a frozen or scrolled view is out
+	// of date. One that only has other panes beside it now isn't.
+	if focused != m.sentFocused || m.stripIn() != m.sentStrip || !slices.Equal(notPanes(shown), notPanes(m.sentShown)) {
+		m.leaveCopy()
+	}
 	m.sendShow()
 }
 
@@ -871,7 +876,8 @@ func (m *Model) syncCovered() {
 
 // shown is what the window shows and which has focus: the focused tab at
 // the size its side view leaves it, and after it the open float's tab at the
-// size inside its box, with focus. Each is less the gutter with lineNumbers
+// size inside its box, with focus, then the strip, and the other panes of the
+// split it's in (otherPanes). Each is less the gutter with lineNumbers
 // "always".
 // The server takes the first as the window's own tab, so a float with no
 // session open under it has an empty one before it. In an empty project the
@@ -883,6 +889,16 @@ func (m *Model) shown() ([]protocol.ShownTab, string) {
 	shown, focused := m.shownBase()
 	if d, ok := m.dockShown(); ok && focused != "" {
 		shown = append(shown, d)
+	}
+	if len(shown) == 0 || shown[0].Tab != m.focused {
+		return shown, focused
+	}
+	for _, p := range m.otherPanes() {
+		if p.Tab == focused {
+			continue // the float shows it, at its own size
+		}
+		w, h := m.inFrame(p.Rect)
+		shown = append(shown, protocol.ShownTab{Tab: p.Tab, Cols: w - m.shrinkFor(w, h), Rows: h, Hidden: shown[0].Hidden, Pane: true})
 	}
 	return shown, focused
 }
@@ -918,6 +934,9 @@ func (m *Model) setFocus(id string) {
 		return
 	}
 	m.focused = id
+	if p := m.overProg; p != nil && p.tab != id && slices.ContainsFunc(m.otherPanes(), func(o layout.Pane) bool { return o.Tab == p.tab }) {
+		m.leaveProgram() // it stays on screen, with what the pointer lit
+	}
 	m.dockOut() // a strip belongs to the session it was entered from
 	m.settled()
 	m.movedUnder(id)     // without going back to the tab under them
@@ -941,6 +960,7 @@ func (m *Model) fallTo(id string) {
 		return
 	}
 	m.focused, m.fellAway = id, ""
+	m.dock.in = false // a strip belongs to the session it was entered from
 	if m.projectOf(id) != m.project {
 		m.fellAway = id
 	}

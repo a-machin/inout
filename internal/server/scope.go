@@ -19,36 +19,71 @@ var (
 	// it shares neither the project nor the repo.
 	errOtherProjectAndRepo = errors.New("is in another project and repo")
 	errNotOpenedHere       = errors.New("wasn't opened by this session")
+	errItself              = errors.New("is this session's own tab")
+	errNotMain             = errors.New("can only be moved by the harness or a main agent")
 )
 
 // mayTouch says whether the tab caller (the tab or float whose Claude is
 // asking) may do op to target, and why not when it may not. This is the
-// only place the rule lives (decided by A, 3 December, d536):
+// only place the rule lives. A main agent (see mainAgent) may do any of them
+// to any tab, in any project and at the top level (Ash, 23 December, in
+// place of the 3 December rule, d536, which held them to tabs they opened).
+// For every other session that rule stands:
 //
 //   - read-tab: see canRead. mainOf is the id of a project's main agent
-//     tab, "" when it has none; the other ops don't use it (nil is fine).
+//     tab, "" when it has none (nil when there are no projects).
 //   - send-tab, close-tab: only a tab this session opened, which is the
 //     caller tab and its current Claude session both. A tab opened before
 //     a /clear was opened by another session.
 //   - update-tab: that, or the caller itself. A float is its own caller:
 //     its Claude never changes the tab it floats over, whose own Claude
 //     names that tab.
+//   - flag-tab: only itself. move-tab: none.
+//
+// Nobody types into or closes its own tab, and no main agent but the
+// harness (which moveTab keeps where it is) moves its own. What is typed or
+// waiting in the target is for typingHeld and closeHeld.
 func mayTouch(op string, caller, target store.TabRecord, mainOf func(project string) string) error {
+	self := target.ID == caller.ID
 	switch op {
 	case "read-tab":
 		return canRead(caller, target, mainOf)
-	case "update-tab":
-		if target.ID == caller.ID {
+	case "send-tab", "close-tab":
+		if self {
+			return errItself
+		}
+	case "update-tab", "flag-tab":
+		if self {
 			return nil
 		}
-		fallthrough
-	case "send-tab", "close-tab":
-		if !openedBy(caller, target) {
-			return errNotOpenedHere
+	case "move-tab":
+		switch {
+		case !mainAgent(caller, mainOf):
+			return errNotMain
+		case self && caller.Role != roles.Harness:
+			return errItself
 		}
 		return nil
+	default:
+		return fmt.Errorf("no rule for %s", op)
 	}
-	return fmt.Errorf("no rule for %s", op)
+	if mainAgent(caller, mainOf) || op != "flag-tab" && openedBy(caller, target) {
+		return nil
+	}
+	return errNotOpenedHere
+}
+
+// mainAgent reports whether r is the main harness or its project's main
+// agent: an ordinary project's, a repo's or a standing one's. Only the
+// server's record says so, by the role it gave the harness or the key it gave
+// the main agent; a name, title or group is nothing. A float isn't one,
+// whatever it is over.
+func mainAgent(r store.TabRecord, mainOf func(project string) string) bool {
+	if r.InFloat() || r.PanelOf != "" {
+		return false
+	}
+	return r.Role == roles.Harness ||
+		r.ProjectID != "" && r.Key == "main" && mainOf != nil && mainOf(r.ProjectID) == r.ID
 }
 
 // openedBy reports whether target was opened by caller's current Claude
@@ -63,16 +98,13 @@ func openedBy(caller, target store.TabRecord) bool {
 
 // canRead says whether caller may read target. Any of these is enough:
 // the same git repo; the same project (an empty project is never the same
-// as another); caller is the harness, which reads anything; caller is the
-// main agent of its project, which reads anything in that project. A repo
-// not yet known (git hasn't answered, just after a restart) is no one's.
+// as another); caller is a main agent, which reads anything. A repo not yet
+// known (git hasn't answered, just after a restart) is no one's.
 func canRead(caller, target store.TabRecord, mainOf func(project string) string) error {
 	switch {
-	case caller.Role == roles.Harness:
+	case mainAgent(caller, mainOf):
 		return nil
 	case caller.ProjectID != "" && caller.ProjectID == target.ProjectID:
-		return nil
-	case caller.ProjectID != "" && mainOf != nil && mainOf(caller.ProjectID) == caller.ID && target.ProjectID == caller.ProjectID:
 		return nil
 	case caller.Repo != "" && caller.Repo == target.Repo:
 		return nil
@@ -112,6 +144,10 @@ type wakeFacts struct {
 	// could have started any; 0 otherwise. A /clear leaves it, and counts only
 	// while it holds: what runs in the background goes on after one.
 	Quiet int
+	// Sleeping is its Claude being ended so the tab sleeps, Rousing the tab
+	// being given its Claude back, and Settling that one, up again, being
+	// given a moment before anything is typed (see sleep.go).
+	Sleeping, Rousing, Settling bool
 }
 
 // clearedAt is which Claude A cleared with /clear, by its process, when, and

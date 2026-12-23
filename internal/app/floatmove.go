@@ -16,6 +16,7 @@ package app
 // with the window like any float, but stay up at the end of it (staysUp).
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"time"
@@ -67,7 +68,7 @@ func (m *Model) projectMoved(was string, old []protocol.TabInfo) {
 		return
 	}
 	if !m.awaiting && m.leftTab == "" && !m.floatHasFocus() && m.focused != "" && !m.isTab(m.focused) &&
-		m.projectOf(m.neighbour(old, was)) == m.project {
+		m.projectOf(cmp.Or(m.nextPane(m.focused), m.neighbour(old, was))) == m.project {
 		return // the session under the float ended, and the server went to the next tab: so does the window
 	}
 	m.awaiting = false

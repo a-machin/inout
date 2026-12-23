@@ -648,9 +648,11 @@ func (c *client) popupAnswer(m protocol.Message) {
 	s.closePopup(pop, c)
 	s.plugMu.Unlock()
 	choice := m.Choice
-	if pop.typing != nil && choice == "y" && !s.typeInto(pop.tab, pop.typing.text, pop.typing.enter) {
-		log.Printf("server: plugin %s's text for tab %s wasn't typed: %s", pop.plugin, pop.tab, notTakingInput)
-		choice = ""
+	if pop.typing != nil && choice == "y" {
+		if err := s.typeInto(pop.tab, pop.typing.text, pop.typing.enter); err != nil {
+			log.Printf("server: plugin %s's text for tab %s wasn't typed: %v", pop.plugin, pop.tab, err)
+			choice = ""
+		}
 	}
 	s.popupAnswered(pop, choice)
 }

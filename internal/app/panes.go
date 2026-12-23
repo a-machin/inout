@@ -1,0 +1,284 @@
+package app
+
+// This file is split panes: two or more tabs sharing the session panel. The
+// one with the keys is the focused tab, as with no split, and the others are
+// on screen beside it: live, and never sent a key.
+
+import (
+	"slices"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// Why a tab can't be a pane.
+const (
+	noPaneRoom = "No room for another pane"
+	noPaneTab  = "Only an open tab can be a pane"
+	samePane   = "A tab can't go beside itself"
+)
+
+// splitWith is which split shows when Ash goes to tab, as an index in
+// m.splits, -1 for the tab alone. A split stays together: going to any of its
+// tabs shows all of it, and going to one outside shows that one alone.
+func (m *Model) splitWith(tab string) int {
+	return slices.IndexFunc(m.splits, func(p layout.Panes) bool { return p.Has(tab) })
+}
+
+// panesWith is the panes of tab's split and where they go, nil when tab is in
+// none or the session panel has no room for them all.
+func (m *Model) panesWith(tab string) []layout.Pane {
+	i := m.splitWith(tab)
+	if i < 0 || !m.splitFits(m.splits[i]) {
+		return nil
+	}
+	area := m.splitArea()
+	if shown, ok := m.shownSplit(); ok && shown.Has(tab) {
+		area, _ = m.dockSplit(m.shellLayout().Term) // Ash may be in the strip
+	}
+	panes, _ := m.splits[i].Rects(area)
+	return panes
+}
+
+// splitArea is what the panes of a split share: the session panel, less the
+// strip's closed box along the bottom while its program is there.
+func (m *Model) splitArea() Rect {
+	area := m.shellLayout().Term
+	if m.dock.tab != "" && m.framed() {
+		area.H -= 1 + 2
+	}
+	return area
+}
+
+// splitFits is whether split has room, with the strip's box under it. While the
+// strip's program is being started again its room is still counted, or a split
+// would come and go with it.
+func (m *Model) splitFits(split layout.Panes) bool {
+	area := m.splitArea()
+	if _, ok := m.dockPanel(); ok && m.dock.tab == "" && !m.dock.hidden && m.framed() {
+		area.H -= 1 + 2
+	}
+	_, fits := split.Rects(area)
+	return fits
+}
+
+// shownSplit is the split on screen. The strip's size depends on it, so it
+// doesn't go by where the panes are.
+func (m *Model) shownSplit() (layout.Panes, bool) {
+	if len(m.splits) == 0 || m.nothingOpen() {
+		return layout.Panes{}, false
+	}
+	i := m.splitWith(m.focused)
+	if i < 0 || !m.splitFits(m.splits[i]) {
+		return layout.Panes{}, false
+	}
+	return m.splits[i], true
+}
+
+// panes is the panes on screen, nil when the open tab has the session panel to
+// itself.
+func (m *Model) panes() []layout.Pane {
+	if len(m.splits) == 0 || m.nothingOpen() {
+		return nil
+	}
+	return m.panesWith(m.focused)
+}
+
+// paneRect is where tab goes in the window, its border included: its pane, or
+// the whole session panel when it has that to itself.
+func (m *Model) paneRect(tab string) Rect {
+	for _, p := range m.panesWith(tab) {
+		if p.Tab == tab {
+			return p.Rect
+		}
+	}
+	return m.shellLayout().Term
+}
+
+// paneAt is the tab whose pane is under window cell x, y, "" for none or with
+// no split on screen.
+func (m *Model) paneAt(x, y int) string {
+	for _, p := range m.panes() {
+		if within(p.Rect, x, y) {
+			return p.Tab
+		}
+	}
+	return ""
+}
+
+// paneTowards is the tab in the pane d of the one with the keys, "" for none or
+// with the keys in another block.
+func (m *Model) paneTowards(d dir) string {
+	if m.shell.focus != BlockTerminal {
+		return ""
+	}
+	return layout.Towards(m.panes(), m.focused, layout.Side(d))
+}
+
+// pressPane is a press at window cell x, y in a pane without the keys: it
+// gives that pane the keys, so the press goes on to its program. A rename and
+// anything else that waits for its own keys keeps them, and so does a pane the
+// press only takes the keys to: from the strip, as stepping out of that moves
+// the cells under the press. It reports whether the press goes on.
+func (m *Model) pressPane(x, y int) bool {
+	tab := m.paneAt(x, y)
+	if tab == "" || tab == m.focused {
+		return false
+	}
+	switch m.mode {
+	case modeTab, modeCopy, modePrefix:
+	default:
+		return false
+	}
+	strip := m.dockLit()
+	m.goToTab(tab)
+	m.gutter = m.gutterWidth() // the press is to land in this pane's cells
+	return !strip
+}
+
+// otherPanes is the panes on screen without the keys, in the order they'd take
+// them: those after the one that has them, then those before it, nearest first.
+func (m *Model) otherPanes() []layout.Pane {
+	panes := m.panes()
+	at := slices.IndexFunc(panes, func(p layout.Pane) bool { return p.Tab == m.focused })
+	if at < 0 {
+		return nil
+	}
+	before := slices.Clone(panes[:at])
+	slices.Reverse(before)
+	return append(slices.Clone(panes[at+1:]), before...)
+}
+
+// nextPane is the pane that takes the keys from tab gone, "" for none: the
+// first the last show had that's still here. The server picks the same one.
+func (m *Model) nextPane(gone string) string {
+	if len(m.sentShown) == 0 || m.sentShown[0].Tab != gone {
+		return ""
+	}
+	i := slices.IndexFunc(m.sentShown, func(s protocol.ShownTab) bool { return s.Pane && m.isTab(s.Tab) })
+	if i < 0 {
+		return ""
+	}
+	return m.sentShown[i].Tab
+}
+
+// notPanes is shown without the panes that haven't the keys.
+func notPanes(shown []protocol.ShownTab) []protocol.ShownTab {
+	return slices.DeleteFunc(slices.Clone(shown), func(s protocol.ShownTab) bool { return s.Pane })
+}
+
+// sentSplit reports whether the last show had panes beside the tab with the
+// keys, and nothing over them: no float, just the strip under them perhaps.
+func (m *Model) sentSplit() bool {
+	split := false
+	for _, s := range m.sentShown[1:] {
+		if !s.Pane && s.Tab != m.dock.tab {
+			return false
+		}
+		split = split || s.Pane
+	}
+	return split
+}
+
+// SplitBeside puts tab in a pane on a side of the one showing tab at, taking
+// half of its room and leaving any split it was in. The keys stay where they
+// are. It's "" once done, else why it can't be, to show in the bottom bar.
+func (m *Model) SplitBeside(tab, at string, side layout.Side) string {
+	switch {
+	case !m.isTab(tab) || !m.isTab(at):
+		return noPaneTab
+	case tab == at:
+		return samePane
+	}
+	split := m.besideIn(tab, at, side)
+	if !m.splitFits(split) {
+		return noPaneRoom
+	}
+	m.takeFromSplits(tab)
+	m.splits = append(slices.DeleteFunc(m.splits, func(p layout.Panes) bool { return p.Has(at) }), split)
+	m.syncShow()
+	return ""
+}
+
+// besideIn is at's split with tab on a side of it, as SplitBeside would leave
+// it.
+func (m *Model) besideIn(tab, at string, side layout.Side) layout.Panes {
+	split := layout.OnePane(at)
+	if i := m.splitWith(at); i >= 0 {
+		split = m.splits[i].Without(tab)
+	}
+	return split.Beside(at, tab, side)
+}
+
+// LeaveSplit takes tab out of its split, which gives its room to the rest. The
+// tab goes on as any other, and still shows, alone, when it has the keys.
+func (m *Model) LeaveSplit(tab string) {
+	m.takeFromSplits(tab)
+	m.syncShow()
+}
+
+// takeFromSplits is LeaveSplit without telling the server. A split of one is
+// no split.
+func (m *Model) takeFromSplits(tab string) {
+	var left []layout.Panes
+	for _, p := range m.splits {
+		if p = p.Without(tab); len(p.Tabs()) > 1 {
+			left = append(left, p)
+		}
+	}
+	m.splits = left
+}
+
+// prunePanes takes the tabs that have gone out of their splits.
+func (m *Model) prunePanes() {
+	for _, p := range slices.Clone(m.splits) {
+		for _, tab := range p.Tabs() {
+			if !m.isTab(tab) {
+				m.takeFromSplits(tab)
+			}
+		}
+	}
+}
+
+// paneLayers is layers with the panes without the keys drawn over them, each
+// cut to its own size, as its tab may be another size in another window.
+func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
+	for _, p := range m.otherPanes() {
+		w, h := m.inFrame(p.Rect)
+		layers = append(layers, lipgloss.NewLayer(m.paneFrame(p)).X(p.X).Y(p.Y))
+		if m.comesBack(p.Tab) {
+			layers = append(layers, lipgloss.NewLayer(strings.Join(m.startingBody(spaceStarting, w, 1), "\n")).X(p.X+1).Y(p.Y+1))
+			continue
+		}
+		s := m.screens[p.Tab]
+		if s == nil {
+			continue
+		}
+		g := m.shrinkFor(w, h)
+		if g > 0 {
+			layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(p.Tab, g, h)).X(p.X+1).Y(p.Y+1))
+		}
+		lines := strings.Join(s.lines[:min(h, len(s.lines))], "\n")
+		layers = append(layers, lipgloss.NewLayer(boxed(lines, w-g, h)).X(p.X+1+g).Y(p.Y+1))
+	}
+	return layers
+}
+
+// paneFrame is the border of a pane without the keys, with its session's title
+// on it, all dimmed.
+func (m *Model) paneFrame(p layout.Pane) string {
+	title := ""
+	if t, ok := m.tabInfo(p.Tab); ok {
+		title = m.titleOf(t)
+	}
+	w := p.W - 2
+	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
+	text := " " + ansi.Truncate(title, w-2, "…") + " "
+	top := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(text) +
+		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text)))
+	return m.frameRound(top, w, p.H-2, m.theme.Border)
+}

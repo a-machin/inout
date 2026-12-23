@@ -390,6 +390,29 @@ const (
 	noteTextRows = 2
 )
 
+// actedName is the fewest cells of whose main agent it was worth showing.
+const actedName = 4
+
+// withActed adds the last thing a main agent did to the session ("InOut
+// typed 14:02") to the end of the first of rows with room for it, its name
+// cut when that's what it takes. With no room it's left out: it never gets a
+// row of its own.
+func withActed(f sessionFacts, w int, muted lipgloss.Style, rows ...*styledLine) {
+	a := f.Tab.Acted
+	if a == nil {
+		return
+	}
+	by, rest := cleanWhole(a.By), " "+cleanWhole(a.Did)+" "+clockTime(a.At, f.Now)
+	need := min(ansi.StringWidth(by), actedName)
+	for _, l := range rows {
+		room := w - ansi.StringWidth(l.text()+" · "+rest)
+		if len(*l) > 0 && room >= need {
+			*l = append(*l, lineSeg{text: " · " + ansi.Truncate(by, room, "…") + rest, style: muted})
+			return
+		}
+	}
+}
+
 // blockLines is what the Session block says about a session, at most h
 // lines of at most w cells: what it is, what it's doing, what it's for,
 // what it's doing now or asking, how far through its plan, the agent's
@@ -439,17 +462,19 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			head = append(head, styledLine{{text: "Last ran: ", style: muted}, {text: ran, style: text}})
 		}
 		if t.Cwd != "" {
-			head = append(head, styledLine{{text: cleanWhole(folder(t.Cwd, f.Home, w)), style: text}})
+			where := styledLine{{text: cleanWhole(folder(t.Cwd, f.Home, w)), style: text}}
+			withActed(f, w, muted, &where)
+			head = append(head, where)
 		}
 		return cutTo(fit(head), h)
 	}
 
-	if s := stateLine(th, f); len(s) > 0 {
+	state := stateLine(th, f)
+	if len(state) > 0 {
 		const older = " · older build"
-		if t.Stale && ansi.StringWidth(s.text())+ansi.StringWidth(older) <= w {
-			s = append(s, lineSeg{text: older, style: muted})
+		if t.Stale && ansi.StringWidth(state.text())+ansi.StringWidth(older) <= w {
+			state = append(state, lineSeg{text: older, style: muted})
 		}
-		head = append(head, s)
 	}
 
 	a := accountOf(t)
@@ -471,6 +496,10 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 			style = purple
 		}
 		last = append(last, lineSeg{text: d, style: style, act: actDecisions})
+	}
+	withActed(f, w, muted, &state, &last)
+	if len(state) > 0 {
+		head = append(head, state)
 	}
 	if len(last) > 0 {
 		tail = append(tail, last)

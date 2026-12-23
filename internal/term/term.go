@@ -452,6 +452,24 @@ func (t *Term) screen() (lines []string, cursor uv.Position, cursorHidden bool) 
 	return lines, t.emu.CursorPosition(), t.emu.CursorHidden()
 }
 
+// SolidLines is the screen's rows as unstyled text, with what is drawn faint
+// left out: a prompt box's hint of what to type isn't anything typed.
+func (t *Term) SolidLines() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]string, t.emu.Height())
+	for y := range out {
+		line := t.screenLine(y)
+		for x := range line {
+			if line[x].Style.Attrs&uv.AttrFaint != 0 {
+				line[x] = uv.Cell{Content: " ", Width: 1}
+			}
+		}
+		out[y] = line.String()
+	}
+	return out
+}
+
 // History returns up to count styled lines of scrollback starting at from,
 // where 0 is the oldest.
 func (t *Term) History(from, count int) []string {

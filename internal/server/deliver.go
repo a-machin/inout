@@ -64,19 +64,34 @@ func (d *deliveries) add(tab string, x delivery) error {
 
 // take empties tab's queue. now is what is for session; back is what was
 // queued for a different session, which is handed back and dropped, so it
-// is not handed back again by the next hook.
-func (d *deliveries) take(tab, session string) (now, back []delivery) {
+// is not handed back again by the next hook. With keepVisible the visible
+// ones stay queued.
+func (d *deliveries) take(tab, session string, keepVisible bool) (now, back []delivery) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	var kept []delivery
 	for _, x := range d.byTab[tab] {
-		if x.Session != "" && x.Session != session {
+		switch {
+		case x.Session != "" && x.Session != session:
 			back = append(back, x)
-		} else {
+		case keepVisible && x.Visible:
+			kept = append(kept, x)
+		default:
 			now = append(now, x)
 		}
 	}
 	delete(d.byTab, tab)
+	if len(kept) > 0 {
+		d.byTab[tab] = kept
+	}
 	return now, back
+}
+
+// hasVisible reports whether a visible delivery waits for tab.
+func (d *deliveries) hasVisible(tab string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.ContainsFunc(d.byTab[tab], func(x delivery) bool { return x.Visible })
 }
 
 // takeVisible takes what is queued for tab to go to session's watcher: the
@@ -213,11 +228,19 @@ func (s *Server) registerDeliverMethods() {
 			// Another feed may have taken it first, so look at where it is.
 			s.feed(tab)
 			watching = s.watchers.holds(tab, x)
+			s.wakeAsleep(tab)
 		}
 		return map[string]bool{"queued": true, "watching": watching}, nil
 	}
 	s.calls["deliveries-ack"] = s.deliveriesAck
 }
+
+// mainAgentNote is what a main agent is told as it starts, after a compact
+// included. What every session is told, by the MCP server and the note this
+// follows, is the rule for the others. It goes with the hook, so only main
+// agents pay for it, and Claude Code can't cut it as it can the MCP server's
+// instructions.
+const mainAgentNote = `You're a main agent, so send_to_tab, close_tab, update_tab, move_tab and flag work on any tab in any project, whoever opened it (list_tabs with all true gives them). This takes the place of "a tab this session opened" and "Never change or close a tab you didn't open" in what InOut told you, but only for what the user asks: still never rearrange their tabs unasked.`
 
 // handOver takes what is queued for the tab that ran hook e, for the hooks
 // that can carry it: PostToolUse, UserPromptSubmit and SessionStart add it
@@ -248,7 +271,9 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 			session = t.Record.ClaudeSession
 		}
 	}
-	now, back := s.deliveries.take(tab, session)
+	// A session just woken from sleep for a visible delivery is given it by
+	// its watcher, as a prompt: in this hook's context it would start nothing.
+	now, back := s.deliveries.take(tab, session, e.Name == "SessionStart" && !s.up(tab))
 	var texts []string
 	for _, x := range now {
 		texts = append(texts, x.Text)
@@ -257,10 +282,14 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 		ans.Block = strings.Join(texts, "\n\n")
 	} else {
 		// A session starting is told the plugins' instructions first, less
-		// the blank lines above the first heading.
+		// the blank lines above the first heading, and a main agent before
+		// that what it may do that other sessions may not.
 		if e.Name == "SessionStart" {
 			if rules := strings.TrimLeft(s.pluginInstructions(), "\n"); rules != "" {
 				texts = append([]string{rules}, texts...)
+			}
+			if t := s.tabs.Get(caller); t != nil && mainAgent(t.Record, s.mainOf) {
+				texts = append([]string{mainAgentNote}, texts...)
 			}
 		}
 		ans.Context = strings.Join(texts, "\n\n")

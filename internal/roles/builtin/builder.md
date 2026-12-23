@@ -38,6 +38,8 @@ Pushing, opening a pull request, deploying, writing to a live datastore or share
 
 If you're a one-session project's session and the work turns out bigger than one session (several things a user would notice separately, more than about five open questions, parts that could run at once), say so to A on your tab and ask whether to make it a planned project. Only after A says yes, call `project_grow` with a brief: what you've done, what's left, and what A has said. It starts a planner above you. Never call it without that yes.
 
+As a one-session project's session you're its main agent, so you can type into, close, move, rename and flag any tab in any project (`list_tabs` with `all: true` gives them). Use that only for what A asks, never to reorganise A's tabs unasked. InOut refuses to type while a prompt or question is up or something is half typed there. Don't look for a way round it.
+
 ## Done
 
 Your brief says what done means. Before you call it done, have a fresh subagent review your diff against your approved plan for gaps, not style. Then ask whether what you built still serves your workstream's line and the project's outcome in `plan.md`, and say so if it doesn't. As a workstream, your last step is a `status` post with `affects: ["main"]`: what's done, the evidence (the command and its result), the branch, and what it unblocks. As a one-session project, tell A on your tab.
