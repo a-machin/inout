@@ -2,7 +2,9 @@ package app
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,5 +176,46 @@ func TestTimingAMessageCostsNoMemory(t *testing.T) {
 	})
 	if n != 0 {
 		t.Errorf("%v allocations a message", n)
+	}
+}
+
+// Everything the window times is written, with a marked word typed, pasted,
+// shown and said, and the word isn't in the log.
+func TestTheWindowsLogNeverHasWhatWasSaid(t *testing.T) {
+	const word = "xyzzyplugh"
+	r := timedWindowRun(t, 5*time.Millisecond)
+	r.log = perflog.New(perflog.Options{Dir: r.dir, Who: perflog.Window, All: true, Now: func() time.Time { return r.at }})
+	t.Cleanup(perflog.Use(r.log))
+	m := r.p.window.model()
+	for _, c := range word {
+		r.send(key(string(c)))
+	}
+	r.send(tea.PasteMsg{Content: word})
+	r.rows(r.open(), word)
+	r.written(time.Millisecond)
+	tabs := slices.Clone(m.allTabs)
+	for i := range tabs {
+		tabs[i].Name, tabs[i].Cwd, tabs[i].Look = word, "/"+word, word
+	}
+	r.send(serverMsg{gen: m.gen, came: r.at, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: m.projects, Project: "p3"}})
+	r.send(serverMsg{gen: m.gen, came: r.at, msg: protocol.Message{Type: protocol.TypeToast, Name: word, Text: word}})
+	r.written(time.Millisecond)
+	r.log.Flush()
+	files, _ := filepath.Glob(filepath.Join(r.dir, "*"))
+	all := ""
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all += string(b)
+	}
+	for _, want := range []string{`"key"`, `"paste"`, `"draw"`, `"waited"`, `"app.serverMsg"`, `"tea.PasteMsg"`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("nothing timed for %s", want)
+		}
+	}
+	if strings.Contains(all, word) {
+		t.Error("it has the word")
 	}
 }

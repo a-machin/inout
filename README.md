@@ -721,6 +721,7 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 | `keyPopup.delayMs` | `300` | now |
 | `keys` | `{}` | now |
 | `notify` | `true` | now |
+| `memoryNotice` | `true` | now |
 | `reopenTabs` | `true` | next start |
 | `scrollback` | `10000` | new tabs |
 | `sleepAfterHours` | `0` | now |
@@ -788,7 +789,7 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice (on Theme it opens the list of themes) or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows what InOut is using and says why. The sentence on a setting with a mistake in it says what the mistake is. `keys`, `contextWindows`, `standingProjects` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. `esc`, the prefix then `,` again, or a click outside closes the page.
 
-State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, and which notifications you've read), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
+State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, and which notifications you've read), `server.log`, `app.log`, a `perf/` folder with the log of slow moments (see When it's slow), a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 
 ### A project's own settings
 
@@ -808,6 +809,22 @@ Edit the file by hand to change them: the server looks at it every few seconds. 
 ## Commands
 
 `inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout setup` (also `inout install-claude`) sets up Claude Code and, on Linux, emoji and copying, with `--uninstall` and `--undo-emoji-font` (see Install), `inout update` installs a new release, with `--check` to only look and `--undo` to go back (see Install), and `inout plugin install`, `list`, `remove` and `doctor` manage plugins (see Plugins).
+
+## When it's slow
+
+`inout perf` says when InOut was slow in the last hour and what it's put down to. For a time, give one: `inout perf 15:00` looks at a quarter of an hour on each side of it, `--for 2h` at more, and `--days 3` at the last three days.
+
+```
+15:02 to 15:05: Keys took up to 180 ms. The computer was swapping, 41 MB a second in and 12 out.
+```
+
+It tells apart InOut's window, InOut's server, a computer with too much to do, one short of memory, a slow program in the tab and a slow terminal. After the words come the figures, with keys while the computer was swapping kept apart from the rest. It can't see a key before it reaches InOut, or what the terminal does with a drawing once it has it.
+
+A Claude told that InOut is slow, or was at some time, should run `inout perf <time> --json`. Each slow moment in it has a `cause` (`inout`, `server`, `memory`, `busy`, `program`, `terminal` or `not known`), a `why`, what InOut used of the processor, and `mac`, with how much was going in and out of swap at the time.
+
+The log is always kept, in `perf/` in the state folder, for 7 days or 8 MB. It has kinds, counts, sizes and times, and nothing you typed, saw or named. `INOUT_PERF_LOG=off` in the environment InOut starts in turns it off.
+
+When memory has been very short for a while, a toast says so and what would free the most: the sessions idle for two hours or more, or the biggest other program. It comes at most every four hours while InOut's server runs, and `memoryNotice` turns it off.
 
 ## What's coming
 

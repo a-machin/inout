@@ -21,6 +21,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/emoji"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/repos"
@@ -167,7 +168,7 @@ type Tabs struct {
 	// set is the settings, swapped whole when A changes them; read with cfg.
 	set atomic.Pointer[settings.Settings]
 
-	mu        sync.Mutex
+	mu        perflog.Mutex
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting
 	heldAside map[string]store.TabRecord // running, but their holders can't be spoken to

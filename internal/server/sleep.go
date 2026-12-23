@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
@@ -567,6 +568,7 @@ type process struct {
 var listProcesses = processes
 
 func processes() ([]process, error) {
+	defer perflog.Ran("ps")()
 	out, err := exec.Command("ps", "-axo", "pid=,ppid=,etime=,comm=").Output()
 	if err != nil {
 		return nil, err

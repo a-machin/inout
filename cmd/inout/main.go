@@ -107,6 +107,8 @@ func main() {
 		os.Exit(cli.Improve(os.Args[2:], os.Stdout, os.Stderr))
 	case "update":
 		os.Exit(cli.Update(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "perf":
+		os.Exit(cli.Perf(os.Args[2:], os.Stdout, os.Stderr))
 	default:
 		os.Exit(cli.UnknownCommand(cmd, os.Stderr))
 	}

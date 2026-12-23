@@ -103,6 +103,8 @@ type Options struct {
 	Now      func() time.Time
 	Usage    func() (cpu time.Duration, pageIns int64) // this process's so far
 	Read     func() (machine.Reading, error)
+	// All has everything written as slow, for the tests of what's in it.
+	All bool
 }
 
 // Log is one process's. Its methods are the package's functions, on the one
@@ -311,7 +313,7 @@ func (l *Log) count(w What, d time.Duration) bool {
 	l.mu.Lock()
 	l.now.took[w].add(d)
 	l.mu.Unlock()
-	return d >= sorts[w].slow
+	return d >= sorts[w].slow || l.o.All
 }
 
 // slow keeps e for the timer to write.
@@ -322,7 +324,7 @@ func (l *Log) slow(w What, d time.Duration, e Entry) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	seen := &l.written[w]
-	if seen.n >= aMinute && d < 2*seen.worst {
+	if seen.n >= aMinute && d < 2*seen.worst && !l.o.All {
 		return
 	}
 	seen.n++

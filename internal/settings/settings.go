@@ -91,6 +91,9 @@ type Settings struct {
 	// Notify is whether a Claude that needs A, finishes or stops on its own
 	// shows a macOS notification, when no window is on its tab.
 	Notify bool `json:"notify"`
+	// MemoryNotice is whether the window says when the computer is very short
+	// of memory, and what would free the most.
+	MemoryNotice bool `json:"memoryNotice"`
 	// Motion is whether the window moves (a column sliding out, pop-ups
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
@@ -158,25 +161,26 @@ func defaults() Settings {
 		view, edit = withoutNvim(true), withoutNvim(false)
 	}
 	return Settings{
-		Prefix:      "ctrl+b",
-		Shell:       shell,
-		Scrollback:  10000,
-		View:        view,
-		Edit:        edit,
-		Keys:        map[string]string{},
-		Vim:         true,
-		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},
-		LineNumbers: "copy",
-		TabIcons:    "emoji",
-		Notify:      true,
-		Motion:      "auto",
-		Theme:       NamedTheme("dark"),
-		Layout:      "full",
-		Frames:      "focused",
-		Harness:     Harness{FreshAfterMinutes: 30},
-		TopBar:      true,
-		KeyHints:    true,
-		ReopenTabs:  true,
+		Prefix:       "ctrl+b",
+		Shell:        shell,
+		Scrollback:   10000,
+		View:         view,
+		Edit:         edit,
+		Keys:         map[string]string{},
+		Vim:          true,
+		KeyPopup:     KeyPopup{Corner: "bottom-left", DelayMs: 300},
+		LineNumbers:  "copy",
+		TabIcons:     "emoji",
+		Notify:       true,
+		MemoryNotice: true,
+		Motion:       "auto",
+		Theme:        NamedTheme("dark"),
+		Layout:       "full",
+		Frames:       "focused",
+		Harness:      Harness{FreshAfterMinutes: 30},
+		TopBar:       true,
+		KeyHints:     true,
+		ReopenTabs:   true,
 
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},

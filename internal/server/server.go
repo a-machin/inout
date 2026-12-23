@@ -25,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -134,6 +135,8 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	go srv.runAutoArchive()
 	srv.wg.Add(1)
 	go srv.runSleep()
+	srv.wg.Add(1)
+	go srv.watchMemory()
 	go srv.watchForums()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
@@ -356,7 +359,7 @@ type Server struct {
 	wg            sync.WaitGroup
 	focus         focusState // which tab each window has focused
 
-	mu      sync.Mutex // guards the fields below; never held across a Term call
+	mu      perflog.Mutex // guards the fields below; never held across a Term call
 	clients map[*client]bool
 	nextID  int
 	order   []string             // tab ids by order, including removed tabs whose event is still to come
@@ -427,7 +430,7 @@ type Server struct {
 	// made earlier never replaces a newer one still waiting, and while a side
 	// view is read and queued (see sendSideTo); pluginsMu the same for a
 	// plugins message.
-	tabsMu    sync.Mutex
+	tabsMu    perflog.Mutex
 	pluginsMu sync.Mutex
 
 	// docked is each window's open plugin panels, as it last said (by panel id),
@@ -827,7 +830,11 @@ func (s *Server) call(m protocol.Message) protocol.Message {
 			log.Printf("server: the call %s is still running after %v", m.Op, time.Since(began).Round(time.Millisecond))
 		}
 	})
+	from := perflog.Begin()
 	out, err := h(m.Caller, m.Args)
+	if timed {
+		perflog.End(perflog.Call, m.Op, from) // one of ours: it was found
+	}
 	running.Stop()
 	if took := time.Since(began); timed && took >= s.slowCall {
 		log.Printf("server: the call %s took %v", m.Op, took.Round(time.Millisecond))
@@ -961,7 +968,9 @@ func (s *Server) readEvents() {
 		case <-s.done:
 			return
 		case e := <-s.tabs.Events():
+			from := perflog.Begin()
 			s.handle(e)
+			perflog.End(perflog.Event, e.Kind, from)
 		}
 	}
 }
@@ -1544,6 +1553,13 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 		go in.run(s.done)
 	}
 	s.mu.Unlock()
+	if name := timedInput[what]; name != "" {
+		from, do := perflog.Begin(), op
+		op = func(in *tabInput) {
+			do(in)
+			perflog.End(perflog.Typed, name, from)
+		}
+	}
 	select {
 	case in.ops <- op:
 		return true

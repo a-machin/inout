@@ -24,6 +24,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/AaronMachin/inout/internal/perflog"
 )
 
 // Role is one role file.
@@ -282,6 +284,7 @@ var InstalledPlugins = claudePlugins
 func claudePlugins() []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	defer perflog.Ran("claude")()
 	out, err := exec.CommandContext(ctx, "claude", "plugin", "list", "--json").Output()
 	if err != nil {
 		log.Printf("roles: couldn't list Claude Code's plugins, so a role's plugins aren't limited: %v", err)

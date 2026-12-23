@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -36,6 +37,7 @@ func Root(dir string) (root string, answered bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), RootTimeout)
 	defer cancel()
+	defer perflog.Ran("git")()
 	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	if err != nil {
 		var exit *exec.ExitError

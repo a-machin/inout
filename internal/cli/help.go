@@ -144,6 +144,7 @@ var commands = []command{
 	{"setup", "Check InOut's setup and fix what's wrong, saying what changed"},
 	{"improve", "Keep the history of your instruction files, and apply what a weekly run proposes"},
 	{"update", "Build and install the newest release from InOut's own clone"},
+	{"perf", "Say when InOut was slow, and why"},
 	{"install-claude", "Another name for setup"},
 	{"help", "Show this list, or the usage of one command"},
 }
@@ -207,6 +208,7 @@ var usages = map[string]usage{
 	"install-claude":   setupUsage,
 	"setup":            setupUsage,
 	"update":           updateUsage,
+	"perf":             perfUsage,
 	"restart":          restartUsage,
 	"keys":             keysUsage,
 	"version":          versionUsage,

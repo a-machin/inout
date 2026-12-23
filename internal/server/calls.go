@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/AaronMachin/inout/internal/barorder"
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"io/fs"
 	"os/exec"
@@ -521,6 +522,7 @@ func addWorktree(repo, branch string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), worktreeWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", repo, "worktree", "add", dir, "-b", branch)
+	defer perflog.Ran("git")()
 	cmd.WaitDelay = time.Second // a child holding git's output open doesn't hold the call
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
