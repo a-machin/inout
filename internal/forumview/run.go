@@ -28,10 +28,21 @@ func Run(args []string, getenv func(string) string) error {
 	}
 	m := New(socketServer{tab: tab}, ColoursFrom(getenv))
 	m.Vim = vimFrom(paths.Settings())
-	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
-	defer tabprog.FollowTheme(tab, p)()
-	_, err := p.Run()
-	return err
+	var at place
+	if tabprog.Carried(&at) {
+		m.resume(at)
+	}
+	swap := tabprog.NewSwap(tab, m.carry)
+	for {
+		p := tabprog.New(swap.Watch(tabprog.WithHints(m, tabprog.SendHints(tab))))
+		stop := tabprog.FollowTheme(tab, p)
+		_, err := p.Run()
+		stop()
+		if err != nil || !swap.Due() {
+			return err
+		}
+		swap.Go() // it comes back only if it couldn't: the forum goes on
+	}
 }
 
 // vimFrom reads the vim setting from the settings file at path each time it

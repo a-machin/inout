@@ -138,6 +138,9 @@ type Model struct {
 	kind    int     // index in kinds
 	replyTo string  // the post the box answers
 	failed  []draft // posts that didn't go, waiting for the box to be empty
+	sending int     // posts on their way, which come back if they don't go
+
+	resuming *place // where an older build left off, until the first read
 }
 
 // slip is a letter that moved, and where from: when another letter follows at
@@ -239,6 +242,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pathMsg:
 		m.box.SetImageDir(msg.dir)
 	case postedMsg:
+		m.sending--
 		if msg.err != nil {
 			m.status = "Not posted: " + msg.err.Error()
 			// Put it back to try again: above anything begun since that
@@ -302,7 +306,7 @@ func (m *Model) took(msg readMsg) {
 	if strings.HasPrefix(m.status, "Can't read") {
 		m.status = ""
 	}
-	if len(msg.Posts) == 0 && msg.NewFrom == m.newFrom {
+	if len(msg.Posts) == 0 && msg.NewFrom == m.newFrom && m.resuming == nil {
 		return
 	}
 	above := 0 // lines from the top of the window to the cursor's row
@@ -317,6 +321,9 @@ func (m *Model) took(msg readMsg) {
 		}
 		m.at[p.ID] = len(m.posts)
 		m.posts = append(m.posts, p)
+	}
+	if m.resuming != nil {
+		above = m.goOn()
 	}
 	back := m.newFrom != "" && msg.NewFrom != m.newFrom && !m.writing
 	m.newFrom = msg.NewFrom
@@ -534,6 +541,7 @@ func (m *Model) send() tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	m.sending++
 	d := draft{kinds[m.kind], text, m.replyTo}
 	affects := Mentions(text)
 	if at, ok := m.at[d.replyTo]; ok {

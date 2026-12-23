@@ -37,21 +37,36 @@ func Run(args []string, getenv func(string) string) error {
 	m := New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)
 	m.Vim = vimFrom(paths.Settings())
 	m.Drafts = draftDir(filepath.Join(paths.StateDir(), "board-drafts"))
-	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
-	defer tabprog.FollowTheme(tab, p)()
+	var at place
+	if tabprog.Carried(&at) {
+		m.resume(at)
+	}
 	// The tab closing hangs the program up, which Bubble Tea doesn't listen
 	// for, and what was typed last is still to be kept.
 	hung := make(chan os.Signal, 1)
 	signal.Notify(hung, syscall.SIGHUP)
 	defer signal.Stop(hung)
-	go func() {
-		if _, ok := <-hung; ok {
-			p.Quit()
+	swap := tabprog.NewSwap(tab, m.carry)
+	for {
+		p := tabprog.New(swap.Watch(tabprog.WithHints(m, tabprog.SendHints(tab))))
+		stop := tabprog.FollowTheme(tab, p)
+		ended := make(chan struct{})
+		go func() {
+			select {
+			case <-hung:
+				p.Quit()
+			case <-ended:
+			}
+		}()
+		_, err := p.Run()
+		close(ended)
+		stop()
+		m.Close()
+		if err != nil || !swap.Due() {
+			return err
 		}
-	}()
-	_, err := p.Run()
-	m.Close()
-	return err
+		swap.Go() // it comes back only if it couldn't: the board goes on
+	}
 }
 
 // vimFrom reads the vim setting from the settings file at path each time it

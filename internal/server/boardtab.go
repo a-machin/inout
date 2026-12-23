@@ -39,6 +39,7 @@ func asBoard(rec store.TabRecord) store.TabRecord {
 	rec.Argv = boardArgv(rec.ProjectID)
 	rec.Env = theme.Env(theme.Current())
 	rec.Name, rec.Renamed = boardTabName, true
+	rec.MovesItself = true
 	return rec
 }
 

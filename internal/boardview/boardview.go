@@ -173,6 +173,7 @@ type Model struct {
 	drawnAt        int64     // the minute it was drawn in, as the ages go by that
 	got            board.Lanes
 	followed       cursorKey // where follow last took the cursor, so it only follows it when it moves
+	resuming       *place    // where an older build left off, until the first read
 }
 
 // New is the view of the board srv reaches, drawn in colours; now says what
@@ -462,6 +463,11 @@ func (m *Model) took(msg readMsg) {
 		}
 		return
 	}
+	from := m.resuming
+	if from != nil {
+		m.resuming = nil
+		m.goOn(from)
+	}
 	moved := msg.board.From != m.from
 	if moved {
 		m.touched = time.Time{} // it has just been opened, so the lanes may change places
@@ -490,6 +496,8 @@ func (m *Model) took(msg readMsg) {
 	}
 	if moved {
 		m.goToLane(m.from)
+	} else if from != nil {
+		m.scrollBack(from)
 	}
 }
 

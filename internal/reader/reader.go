@@ -203,6 +203,12 @@ func (v *View) Wheel(b tea.MouseButton) {
 	}
 }
 
+// Top is how many rows of the page have gone off the top.
+func (v *View) Top() int { return v.top }
+
+// ScrollTo has n rows of the page off the top, as far as it goes.
+func (v *View) ScrollTo(n int) { v.top, v.laid = n, false }
+
 func (v *View) scroll(by int) {
 	was := v.top
 	v.top += by
