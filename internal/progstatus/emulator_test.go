@@ -3,6 +3,7 @@ package progstatus
 import (
 	"bytes"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,14 +16,19 @@ type terminal struct {
 	*vt.Emulator
 	Tracker
 	replay  bool
+	ends    []End       // how each turn ended
 	replies chan string // everything sent to the program, once closed
 }
 
 func newTerminal(t *testing.T) *terminal {
 	term := &terminal{Emulator: vt.NewEmulator(80, 24), replies: make(chan string, 1)}
 	term.RegisterOscHandler(7501, func(data []byte) bool {
-		if reply := term.Handle(data, term.replay); reply != "" {
+		reply, end := term.Handle(data, term.replay)
+		if reply != "" {
 			io.WriteString(term.InputPipe(), reply)
+		}
+		if end != NotEnded {
+			term.ends = append(term.ends, end)
 		}
 		return true
 	})
@@ -141,7 +147,6 @@ func TestTerminalEvents(t *testing.T) {
 // its exit.
 func TestCodexSequence(t *testing.T) {
 	term := newTerminal(t)
-	var ends []End
 	for _, step := range []struct {
 		body string
 		want State
@@ -161,17 +166,22 @@ func TestCodexSequence(t *testing.T) {
 		{"state=error:app=codex", Error, ""},
 		{"state=clear", Unknown, ""},
 	} {
-		before := term.Status().Main
 		term.WriteString("\x1b]7501;" + step.body + "\x1b\\")
 		got := term.Status()
 		if got.State != step.want || got.From.Kind != step.kind {
 			t.Errorf("%s: %+v, want %q %q", step.body, got, step.want, step.kind)
 		}
-		if e := TurnEnd(before, got.Main); e != NotEnded {
-			ends = append(ends, e)
-		}
 	}
-	if len(ends) != 3 || ends[0] != Finished || ends[1] != Stopped || ends[2] != Failed {
-		t.Errorf("turns ended %q, want finished, stopped, failed", ends)
+	if want := []End{Finished, Stopped, Failed}; !slices.Equal(term.ends, want) {
+		t.Errorf("turns ended %q, want %q", term.ends, want)
+	}
+}
+
+// One write can hold several reports, and no turn's end is lost in it.
+func TestSeveralReportsInOneWrite(t *testing.T) {
+	term := newTerminal(t)
+	term.WriteString("\x1b]7501;state=working\x07\x1b]7501;state=done\x07\x1b]7501;state=idle\x07\x1b]7501;state=working\x07\x1b]7501;state=error\x07\x1b]7501;state=clear\x07")
+	if want := []End{Finished, Failed}; !slices.Equal(term.ends, want) {
+		t.Errorf("turns ended %q, want %q", term.ends, want)
 	}
 }

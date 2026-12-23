@@ -78,37 +78,51 @@ const queryReply = "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=per
 
 // Handle takes one OSC 7501 as the emulator's parser gives it: from the 7501
 // to before the terminator. It returns what to write back to the program, ""
-// for nothing.
+// for nothing, and how the main record's turn ended, if this report ended it.
+// One write from a program can hold several reports, so comparing Status
+// before and after a write can miss an end that this gives.
 //
 // replay says the sequence is from output saved earlier, so a question in it
-// gets no reply, as it had one then. The first output of a program that has
+// gets no reply, as it had one then, and no turn ends in it. The first output of a program that has
 // only just been started isn't replay, even when it was saved before the
 // terminal was joined to it: nobody has answered it.
-func (t *Tracker) Handle(data []byte, replay bool) (reply string) {
+func (t *Tracker) Handle(data []byte, replay bool) (reply string, end End) {
 	if len(data) > maxData {
-		return ""
+		return "", NotEnded
 	}
 	body, ok := strings.CutPrefix(string(data), "7501;")
 	if !ok {
-		return ""
+		return "", NotEnded
 	}
 	if trim(body) == "?" {
 		if replay {
-			return ""
+			return "", NotEnded
 		}
-		return queryReply
+		return queryReply, NotEnded
 	}
 	r, ok := parse(body)
 	if !ok {
-		return ""
+		return "", NotEnded
 	}
+	before := t.main()
 	if r.State == clearState {
 		t.clear(r.ID)
-		return ""
+	} else {
+		r.Replayed = replay
+		t.keep(r)
 	}
-	r.Replayed = replay
-	t.keep(r)
-	return ""
+	if replay {
+		return "", NotEnded
+	}
+	return "", turnEnd(before, t.main())
+}
+
+// main is the main record's state.
+func (t *Tracker) main() State {
+	if h := t.records[""]; h != nil {
+		return h.State
+	}
+	return Unknown
 }
 
 func (t *Tracker) keep(r Record) {
@@ -203,9 +217,7 @@ func (t *Tracker) Status() Status {
 	case main == nil:
 		from = working
 	}
-	if main != nil {
-		s.Main = main.State
-	}
+	s.Main = t.main()
 	if from != nil {
 		s.State, s.From = from.State, t.withApp(from)
 	}
@@ -224,11 +236,10 @@ const (
 	Stopped End = "stopped"
 )
 
-// TurnEnd is how a turn ended when the main record (Status.Main) goes from
-// one state to another. Status.State won't do: a child's question going away
-// would look like a turn ending. A program that goes, or clears its record,
-// part way through says nothing about how its turn ended: NotEnded.
-func TurnEnd(from, to State) End {
+// turnEnd is how a turn ended when the main record goes from one state to
+// another. A program that goes, or clears its record, part way through says
+// nothing about how its turn ended: NotEnded.
+func turnEnd(from, to State) End {
 	switch {
 	case from == to:
 		return NotEnded
@@ -244,11 +255,15 @@ func TurnEnd(from, to State) End {
 
 // Shown is a record's title or msg made safe to show outside the terminal's
 // own screen: without the characters that can't be seen but change what is,
-// such as those that turn text right to left. The joiner that makes one emoji
-// of several stays.
+// such as those that turn text right to left. The two joiners stay, as Persian
+// spelling and emoji made of several need them, and so do signs that are drawn.
 func Shown(text string) string {
 	return strings.Map(func(r rune) rune {
-		if r != '\u200d' && unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+		switch {
+		case r == '\u200c', r == '\u200d', unicode.Is(unicode.Prepended_Concatenation_Mark, r):
+			return r
+		case unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point),
+			r >= 0xE0100 && r <= 0xE01EF: // variation selectors that emoji don't use
 			return -1
 		}
 		return r

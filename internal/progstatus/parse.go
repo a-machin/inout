@@ -3,6 +3,7 @@ package progstatus
 import (
 	"encoding/base64"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -20,6 +21,7 @@ const (
 	maxApp       = 32
 	maxID        = 128
 	maxIDDepth   = 8
+	maxIDSegment = 32
 	maxMsgCoded  = 2732
 	maxMsg       = 2048
 	maxTitleCode = 256
@@ -33,16 +35,17 @@ var (
 	keyForm   = regexp.MustCompile(`^[a-z]+$`)
 	valueForm = regexp.MustCompile(`^[A-Za-z0-9_.,+/=-]*$`)
 	appForm   = regexp.MustCompile(`^[A-Za-z0-9_.+-]+$`)
-	idForm    = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}(/[A-Za-z0-9_.+-]{1,32})*$`)
+	idForm    = regexp.MustCompile(`^[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*$`)
 )
 
 func trim(s string) string { return strings.Trim(s, " \t\r\n\v\f") }
 
 // parse reads a report's pairs. It isn't ok when the report is to be dropped.
-// Every pair is checked, also one a later pair with its key replaces.
+// A malformed pair is skipped. Any other is checked against the limits, and
+// its text decoded, also when a later pair with its key replaces it.
 func parse(body string) (r Record, ok bool) {
 	var kind Kind
-	progress, hasProgress := 0, false
+	progress, hasProgress, hasID := 0, false, false
 	for pair := range strings.SplitSeq(body, ":") {
 		key, value, found := strings.Cut(pair, "=")
 		key, value = trim(key), trim(value)
@@ -56,10 +59,10 @@ func parse(body string) (r Record, ok bool) {
 		case "state":
 			r.State = State(value)
 		case "id":
-			if len(value) > maxID || !idForm.MatchString(value) || strings.Count(value, "/") >= maxIDDepth {
+			if !idFits(value) {
 				return r, false
 			}
-			r.ID = value
+			r.ID, hasID = value, true
 		case "kind":
 			kind = Kind(value)
 		case "progress":
@@ -82,6 +85,9 @@ func parse(body string) (r Record, ok bool) {
 			}
 		}
 	}
+	if hasID && !idForm.MatchString(r.ID) {
+		return r, false
+	}
 	switch r.State {
 	case Idle, Working, Blocked, Done, Error, clearState:
 	default:
@@ -94,6 +100,13 @@ func parse(body string) (r Record, ok bool) {
 		r.Progress, r.HasProgress = progress, hasProgress
 	}
 	return r, true
+}
+
+// idFits reports whether an id is within the limits.
+func idFits(id string) bool {
+	segments := strings.Split(id, "/")
+	return len(id) <= maxID && len(segments) <= maxIDDepth &&
+		!slices.ContainsFunc(segments, func(s string) bool { return len(s) > maxIDSegment })
 }
 
 // percent reads a whole number from 0 to 100, in digits alone.

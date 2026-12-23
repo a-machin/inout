@@ -140,7 +140,7 @@ func TestSyntax(t *testing.T) {
 func TestOtherSequences(t *testing.T) {
 	for _, data := range []string{"", "7501", "7501x;state=idle", "07501;state=idle", "75011;state=idle", "state=idle"} {
 		tr := new(Tracker)
-		if reply := tr.Handle([]byte(data), false); reply != "" {
+		if reply, _ := tr.Handle([]byte(data), false); reply != "" {
 			t.Errorf("%q got the reply %q", data, reply)
 		}
 		wantRecords(t, tr)
@@ -366,12 +366,12 @@ func TestReset(t *testing.T) {
 func TestQuery(t *testing.T) {
 	tr := tracked("state=working")
 	for _, q := range []string{"7501;?", "7501; ? "} {
-		if got := tr.Handle([]byte(q), false); got != wantReply {
+		if got, _ := tr.Handle([]byte(q), false); got != wantReply {
 			t.Errorf("%q: reply %q, want %q", q, got, wantReply)
 		}
 	}
 	for _, q := range []string{"7501;", "7501;??", "7501;?;", "7501;state=idle", strings.Trim(wantReply, "\x1b]\\")} {
-		if got := tr.Handle([]byte(q), false); got != "" {
+		if got, _ := tr.Handle([]byte(q), false); got != "" {
 			t.Errorf("%q: reply %q, want none", q, got)
 		}
 	}
@@ -385,7 +385,7 @@ func TestQuery(t *testing.T) {
 func TestReplay(t *testing.T) {
 	tr := new(Tracker)
 	for _, body := range []string{"?", "state=idle", "state=working", "state=blocked:id=a"} {
-		if got := tr.Handle([]byte("7501;"+body), true); got != "" {
+		if got, _ := tr.Handle([]byte("7501;"+body), true); got != "" {
 			t.Errorf("replayed %q got the reply %q", body, got)
 		}
 	}
@@ -409,10 +409,50 @@ func TestTurnEnd(t *testing.T) {
 	all := []State{Unknown, Idle, Working, Blocked, Done, Error}
 	for _, from := range all {
 		for _, to := range all {
-			if got := TurnEnd(from, to); got != want[[2]State{from, to}] {
+			if got := turnEnd(from, to); got != want[[2]State{from, to}] {
 				t.Errorf("%q to %q: %q, want %q", from, to, got, want[[2]State{from, to}])
 			}
 		}
+	}
+}
+
+// Handle says how the main record's turn ended, for live reports alone.
+func TestHandleSaysHowATurnEnded(t *testing.T) {
+	tr := new(Tracker)
+	for _, step := range []struct {
+		body   string
+		replay bool
+		want   End
+	}{
+		{"state=working", true, NotEnded},
+		{"state=done", true, NotEnded},
+		{"state=done", false, NotEnded}, // said again, so not news
+		{"state=working", false, NotEnded},
+		{"state=blocked:id=a", false, NotEnded},
+		{"state=done:id=a", false, NotEnded}, // a child's
+		{"state=clear:id=a", false, NotEnded},
+		{"state=done", false, Finished},
+		{"state=idle", false, NotEnded},
+		{"state=working", false, NotEnded},
+		{"state=idle", false, Stopped},
+		{"state=working", true, NotEnded},
+		{"state=error", false, Failed}, // it was working when it was replayed
+		{"state=working", false, NotEnded},
+		{"state=clear", false, NotEnded},
+	} {
+		if _, got := tr.Handle([]byte("7501;"+step.body), step.replay); got != step.want {
+			t.Errorf("%s, replay %v: %q, want %q", step.body, step.replay, got, step.want)
+		}
+	}
+}
+
+// Syntax: "If a key repeats, the last value wins", an id's too.
+func TestLastIDWins(t *testing.T) {
+	wantRecords(t, tracked("state=done:id=/:id=a"), Record{ID: "a", State: Done})
+	wantRecords(t, tracked("state=done:id=a:id=/"))
+	long := strings.Repeat("s", 33)
+	for _, over := range []string{long, "a/" + long, "1/2/3/4/5/6/7/8/9", strings.Repeat("s/", 64) + "s"} {
+		wantRecords(t, tracked("state=done:id="+over+":id=a")) // a broken limit counts anywhere
 	}
 }
 
@@ -425,6 +465,11 @@ func TestShown(t *testing.T) {
 		"\u2066x\u2069\u200b\ufeff": "x",
 		"tag\U000e0041":             "tag",
 		"one\u2028two\u2029":        "onetwo",
+		"\u3164\u115f\u034f":        "", // fillers that draw as nothing
+		"a\U000e0101":               "a",
+		"می\u200cخواهم":             "می\u200cخواهم", // Persian spelling needs it
+		"\u0600":                    "\u0600",        // a sign that is drawn
+		"❤\ufe0f":                   "❤\ufe0f",
 		"👩\u200d💻":                  "👩\u200d💻", // the joiner that makes one emoji of two
 	} {
 		if got := Shown(in); got != want {
@@ -451,9 +496,12 @@ func FuzzHandle(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, data []byte, event byte) {
 		tr := tracked("state=working:app=a", "state=blocked:id=a/b")
-		reply := tr.Handle(data, event&1 != 0)
+		reply, end := tr.Handle(data, event&1 != 0)
 		if reply != "" && (reply != wantReply || event&1 != 0) {
 			t.Fatalf("reply %q", reply)
+		}
+		if end != NotEnded && event&1 != 0 {
+			t.Fatalf("a replayed turn ended: %q", end)
 		}
 		switch event >> 1 & 3 {
 		case 1:
