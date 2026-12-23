@@ -83,13 +83,13 @@ func TestAChangedPrefixKeyShowsEverywhere(t *testing.T) {
 func TestAnEmptyWindowNamesTheKeysSet(t *testing.T) {
 	putBack(t)
 	h := start(t, testSettings(t), 120, 30, nil)
-	if got := h.m.noTabsText(); got != "No tabs. Ctrl+t for a new tab, or ctrl+b c for Claude." {
+	if got := h.m.noTabsText(); got != "No tabs. Ctrl+t for a new tab, ctrl+b c for Claude, or ctrl+b C for another agent." {
 		t.Errorf("%q", got)
 	}
 	s := h.m.set
 	s.Keys = map[string]string{"new-tab": "ctrl+n", "new-claude-tab": "prefix C"}
 	h.m.applySettings(s)
-	if got := h.m.noTabsText(); got != "No tabs. Ctrl+n for a new tab, or ctrl+b C for Claude." {
+	if got := h.m.noTabsText(); got != "No tabs. Ctrl+n for a new tab, ctrl+b C for Claude, or the palette for another agent." {
 		t.Errorf("%q", got)
 	}
 }

@@ -318,7 +318,8 @@ func (s *Server) autoArchive(now time.Time) []string {
 		switch c := doing(r); {
 		case c != nil:
 			// One with no state is idle: brought back after its program had
-			// gone (forgetClaudeProcess), or never given a prompt.
+			// gone (forgetClaudeProcess), or never given a prompt. One that
+			// had stopped part way still has its state (stillStopped).
 			if c.State != claude.Done && c.State != "" || c.Look != "" {
 				busy[r.ProjectID] = true
 			}
@@ -362,6 +363,9 @@ func (s *Server) autoArchive(now time.Time) []string {
 		last := p.LastActive()
 		if out := latest[p.ID]; out.After(last) {
 			last = out
+		}
+		if s.archiveUnsure(p.ID) {
+			continue
 		}
 		after := time.Duration(s.ownOr(p.ID, "archiveAfterHours", s.tabs.cfg().ArchiveAfterHours)) * time.Hour
 		if after <= 0 || now.Sub(last) < after {

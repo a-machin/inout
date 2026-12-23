@@ -185,6 +185,16 @@ func Join(data []byte, parts []Part) ([]byte, error) {
 	return fileText(entries)
 }
 
+// Names is the names in the JSON object data, in order, as they are written.
+func Names(data []byte) ([]string, error) {
+	entries, err := parseObject(data)
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.key)
+	}
+	return out, err
+}
+
 // oneOf is entries with one called key, where those called that whatever
 // their case are read as one: a table's last, and what is in all of any other
 // object. A value for it can then be put there and count.

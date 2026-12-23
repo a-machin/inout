@@ -553,7 +553,7 @@ func TestSettingsPrefixTaken(t *testing.T) {
 	if v := fileValue(t, path, "prefix"); v != "" {
 		t.Fatalf("ctrl+t wrote %s", v)
 	}
-	if !strings.Contains(h.plain(), "ctrl+t is New tab's key") {
+	if !strings.Contains(h.plain(), "ctrl+t is New shell tab's key") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 }
