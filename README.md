@@ -75,10 +75,10 @@ The tables are the keys as they come. A direct key you've remapped in `keys` is 
 
 | Key | Action |
 | --- | --- |
-| `ctrl+space` | The top-level harness as a float; again to put it away |
+| `ctrl+shift+space` / `ctrl+space` | The top-level harness as a float; again to put it away |
 | `ctrl+shift+s` | Go to this project's harness (its main agent) in the main area; again to go back |
 
-The prefix then `space` also brings up the top-level harness, and the prefix then `S` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
+The prefix then `space` also brings up the top-level harness, and the prefix then `S` this project's. `ctrl+space` doesn't always reach InOut: macOS can take it to switch keyboard input source (System Settings, Keyboard, Keyboard Shortcuts, Input Sources turns that off), and Warp opens its own agent with it unless you clear that in Warp's keyboard shortcuts. Warp also uses `ctrl+shift+space` while you have something selected with Warp's own selection.
 
 ### Moving between blocks
 
@@ -168,6 +168,15 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
 The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the box under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The box says how many are waiting in its border, and whichever of the two has the keys has the blue border.
+
+### In a split
+
+These go to the program when the session isn't in a split. The first four do too in a terminal that can't tell them from other keys, such as macOS's Terminal.
+
+| Key | Action |
+| --- | --- |
+| `ctrl+alt+h` / `ctrl+alt+j` / `ctrl+alt+k` / `ctrl+alt+l` | Move the pane's edge left / down / up / right. Hold it to go on |
+| `ctrl+alt+f` | Fill the panel with this pane; again to show them all |
 
 ### Everything else
 
@@ -259,7 +268,6 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `P` | Pins: the list of this tab's pinned text |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
-| `s` | Split: put another open tab beside this session, or take one out of the split |
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |
 | `a` | Ask a question |
@@ -273,7 +281,24 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `z` | Zoom |
-| `Z` | Arrange the panes of a split: resize, swap, fill the panel with one, or take one out |
+
+#### Split
+
+Two or more tabs side by side: see [Two tabs side by side](#two-tabs-side-by-side).
+
+| Key | Action |
+| --- | --- |
+| `s` | Put another open tab beside this session, or take one out of the split |
+| `-` | Put the session you were in before this one beside it |
+| `M` | Put this project's main agent on the left; again to take it out |
+| `%` / `"` | New shell in a pane on the right / below |
+| `+` | New Claude in a pane beside this one |
+| `F` | Fill the panel with this pane; again to show them all |
+| `!` | Take this pane out of the split. Its tab stays open |
+| `=` | Make the panes even |
+| `;` | Back to the pane you were in before this one; again to come back |
+| `{` / `}` | Swap this pane with the one before / after it |
+| `Z` | Arrange the panes: resize, swap, fill the panel with one, or take one out |
 
 #### Plugins
 
@@ -285,7 +310,7 @@ The keys of plugins you've installed. The decisions plugin has one, which the me
 
 Any other direct key after the prefix is sent to the tab. While the project float or the global float is open, the prefix then `x` closes the shell or pin showing in it, not the tab under it.
 
-Wait after the prefix and a menu of every key that works after it pops up, in groups: Global, Project, Session, View, and Plugins when a plugin has one. `esc` cancels it, and the bar says `prefix › waiting for a key · esc cancel` while it's up. In a window too small for all of it, the menu's last line says `?` has every key. `prefix` in `settings.json` changes the prefix and `keys` the keys after it, and the menu, help and hints show what you set. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
+Wait after the prefix and a menu of every key that works after it pops up, in groups: Global, Project, Session, View, Split, and Plugins when a plugin has one. `esc` cancels it, and the bar says `prefix › waiting for a key · esc cancel` while it's up. In a window too small for all of it, the menu's last line says `?` has every key. `prefix` in `settings.json` changes the prefix and `keys` the keys after it, and the menu, help and hints show what you set. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
 
 Help lists the keys after the prefix in the menu's groups and words. Plugins' direct keys and their keys after the prefix are listed there with their whole titles too (other plugins' under PLUGIN KEYS, see Plugins; the decisions plugin's under FLOATS).
 
@@ -321,7 +346,36 @@ InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your e
 
 Two or more open tabs can share the session panel (the part of the window beside the columns, where the open tab shows), side by side or one above the other. Example: a project's main agent (Project harness in column 2) on the left and its builder on the right, so you can type to the main agent while you watch the builder work. The tabs shown together are a split, and each one's part of the panel is a pane. They're still ordinary tabs, so taking one out of the split leaves it running.
 
-### Adding a tab and taking one out
+### The quick keys
+
+Press `ctrl+b`, let go, then one of these:
+
+| Key | What it does |
+| --- | --- |
+| `M` | Puts this project's main agent on the left of the session you're in, or on another side if there's no room. Again from that session takes it out |
+| `-` | Puts the session you were in before this one beside it. You stay where you are |
+| `%` / `"` | Opens a new shell on the right / below, and you type in it |
+| `+` | Opens a new Claude beside this session, and you type in it |
+| `;` | Goes to the pane you were in before this one. Again comes back |
+| `{` / `}` | Swaps this pane with the one before / after it |
+| `=` | Makes the panes even |
+| `!` | Takes this pane out of the split. Its tab stays open. With two panes that ends the split |
+
+In a split these need no `ctrl+b`:
+
+| Key | What it does |
+| --- | --- |
+| `ctrl+shift+h` / `j` / `k` / `l` | Goes to the pane on the left / below / above / on the right |
+| `ctrl+alt+h` / `j` / `k` / `l` | Moves the edge between this pane and the next one left / down / up / right. In the last pane it's the edge before it. Hold it to go on |
+| `ctrl+alt+f` | Fills the panel with this pane. Again shows them all |
+
+Example: you're in a builder. `ctrl+b` `M` puts its main agent on the left, `ctrl+shift+h` goes to it, `ctrl+alt+l` makes it wider, and `ctrl+b` `!` takes it out again.
+
+`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `ctrl+alt+backspace`. There, use `ctrl+b` `Z` to move the edges (see Arranging the panes). `ctrl+b` `F` fills the panel in any terminal.
+
+With no split the `ctrl+alt` keys go to the program too. To send one to the program in a split, press `ctrl+b` and then the key.
+
+### Adding any tab and taking one out
 
 With the keyboard, press `ctrl+b` then `s` ("Split with another tab" in the palette):
 
@@ -332,19 +386,19 @@ With the mouse, drag the tab's row from column 2 onto the panel. The part it wil
 
 You carry on typing where you were. A tab is in one split at a time, so one that's already in another leaves it.
 
-To take a tab out, press `ctrl+b` then `s` in the split and pick its "Take out" row at the top, or type its name. While arranging (below), `x` does it too.
+To take out the pane you're in, press `ctrl+b` then `!`. For another one, press `ctrl+b` then `s` and pick its "Take out" row at the top, or type its name.
 
 A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
 
 ### Moving between panes
 
-One pane has your keys, and only that one gets what you type. It has the blue border. `ctrl+shift+h` / `j` / `k` / `l` go to the pane that way, and from the outermost pane to the block beside it. A click in a pane goes there too.
+One pane has your keys, and only that one gets what you type. It has the blue border. `ctrl+shift+h` / `j` / `k` / `l` go to the pane that way, and from the outermost pane to the block beside it. `ctrl+b` then an arrow does the same, for a terminal that doesn't pass those on. A click in a pane goes there too.
 
 In column 2, `◧` marks a tab that's in a split. Going to one shows its whole split, with your keys in that tab. Going to any other tab shows that tab alone, and the split is there when you go back.
 
 ### Arranging the panes
 
-Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you press `esc` or `enter`, these keys are for the pane you're in and nothing you press reaches a program:
+The quick keys do most of this. To change several things in a row, press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you press `esc` or `enter`, these keys are for the pane you're in and nothing you press reaches a program:
 
 | Key | Action |
 | --- | --- |
@@ -355,7 +409,7 @@ Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you p
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+b` then `Z`, then `z`. Going to another of the split's tabs in column 2, or adding one, does it too. Until then the keys that move between panes, resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z` (Zoom), which hides the columns and leaves every pane showing.
+A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+alt+f`, or `ctrl+b` then `F`. Going to another pane of its split does it too, with `ctrl+shift+h` / `j` / `k` / `l`, `ctrl+b` `;` or a click in column 2, and so does adding one. Until then the keys that resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z` (Zoom), which hides the columns and leaves every pane showing.
 
 ### While you type in another pane
 
@@ -581,7 +635,7 @@ Each project has a folder, `projects/<id>/` in the state folder, with its forum 
 
 ### The harness
 
-The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. If it isn't running, that key, or `enter` or a click on its row, starts it again in the conversation it was in. After the prefix, `space` and `S` do the same two things. They also have rows, ✳ Main harness in column 1 and ✳ Project harness in column 2, which show them in the main area. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+shift+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. If it isn't running, that key, or `enter` or a click on its row, starts it again in the conversation it was in. After the prefix, `space` and `S` do the same two things. They also have rows, ✳ Main harness in column 1 and ✳ Project harness in column 2, which show them in the main area. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
 
 Tell it what you want to work on ("I want to do AB-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
@@ -691,10 +745,11 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
+| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act fold control-plane`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
-`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness and main agents read any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). The harness and main agents aren't held to that: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs). `whoami` and `list_tabs` give each tab's project, role and key, `whoami` also says which project is the repo's home and its main agent, and `list_tabs` lists the project's tabs and any the session opened, or with `all: true` (and always at the top level) every tab in every project.
+`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `run_action`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness and main agents read any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). The harness and main agents aren't held to that: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs). `whoami` and `list_tabs` give each tab's project, role and key, `whoami` also says which project is the repo's home and its main agent, and `list_tabs` lists the project's tabs and any the session opened, or with `all: true` (and always at the top level) every tab in every project.
 
 | Tool | Who | What it does |
 | --- | --- | --- |
@@ -706,9 +761,11 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project, with what each is about |
-| `project_create` | harness | Makes a project, with what it's about, and starts its first session |
+| `project_create` | harness, main agents | Makes a project, with what it's about, and starts its first session |
+| `project_close`, `project_restore` | harness, main agents | Archives a project, closing its tabs, or brings an archived one back |
 | `move_tab` | harness, main agent | Moves a tab, and those under it, to a project or the top level |
-| `roles_list`, `role_write` | harness | Lists roles, writes a new one |
+| `roles_list` | harness, main agents | Lists roles |
+| `role_write` | harness | Writes a new role |
 | `harness_history` | harness | Searches its earlier conversations |
 | `open_side_view`, `close_side_view` | anyone in a tab in the bar | Opens a read-only view beside the session from some text or a file (up to 256 KB), or replaces the one there; closes it |
 
@@ -718,7 +775,8 @@ The main harness and every main agent (a project's, a repo's or a standing proje
 
 - **Your answers stay yours.** No session types into a tab with a permission prompt or a question up. In a tab it didn't open, a main agent doesn't type while you have something half typed either, or while the shell is running a program, which may be asking something. The tool says which it was. The forum, board, notes and plugins' panels are never typed into.
 - **Closing** works on any tab but the agent's own, working ones included. One with something half typed, or a question up, is only closed when the agent passes a short quote of what you said to allow it. A closed tab is in the tab history, where `ctrl+shift+t` reopens it: a Claude in its conversation, anything else as a fresh shell in its folder. A float, and the forum, board and notes, aren't in the history (the last three open again from their own keys with everything in them).
-- **There's a log.** `main-agent-acts.jsonl` in the state folder has a line for each thing a main agent did to a tab it didn't open: when, who, what and which tab, never what was typed. The Session block shows the last one after the session's state or context ("InOut typed 14:02") when there's room.
+- **Projects** too: any of them can make, archive or restore one when you ask, so you needn't go to the main harness for it. Archiving refuses while a session there is working or waiting on you, and with something half typed in another tab there until you've said it's fine. When an agent only closes a project's main agent, the project stays open, and InOut asks before starting that agent again.
+- **There's a log.** `main-agent-acts.jsonl` in the state folder has a line for each thing a main agent did to a tab it didn't open, or to a project: when, who, what and which one, never what was typed. The Session block shows the last one after the session's state or context ("InOut typed 14:02") when there's room.
 
 The harness, planners, repos' main agents and standing projects' main agents direct work and never do it. They read anything, brief sessions, check what comes back and keep their own notes, plans and board. Edits, commits, merges, builds and tests go to a session under them, and several small jobs can share one. They close the sessions they started once those have finished: merged or handed on, with nothing running, half typed, uncommitted or waiting on you. InOut tells them this each time they start or compact, so it holds even if your own role files are older. It goes by the main agent's role (`harness`, `planner`, `repo` or `standing`), so one you gave another role isn't told. A one-session project's session does its own work, so it isn't told to direct.
 
@@ -866,7 +924,7 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `clock` is how InOut writes a time, `"24h"` (15:04) or `"12h"` (3:04pm). The times in your notes, and those you type in settings, stay on the 24-hour clock. `column1Width` (27 to 60) and `column2Width` (28 to 80) are the widest the columns get. The session always keeps 80 columns, so in a window without the room the columns are narrower than that. Wider columns also leave less for a side view or panes beside the session: 200 characters wide has room for them at the usual widths, but not with both columns at their widest. `wheelLines` is how many lines one step of the mouse's wheel scrolls, 1 to 20, in InOut and in full-screen programs that don't read the mouse, such as `less`. One that does, such as Claude, decides for itself. `archiveAfterHours` is how many hours a project has to be finished and quiet before it archives itself, up to 720; 0 is never. A repo's own project and standing projects never do. `autoUpdate` is whether a released build updates itself (see Updates); `inout update` works either way. If InOut starts while `settings.json` can't be read, it neither updates nor archives by itself, and the same goes for either one alone when what it's set to can't be read. A project with its own `archiveAfterHours` still goes by that. One whose own can't be read isn't archived, and in the same way its sessions aren't put to sleep while its `sleepAfterHours` can't be read.
 
-`keys` changes an action's keys by its name. `{"new-tab": "ctrl+n"}` gives it another direct key, and an empty string leaves it without one. `{"forum": "prefix F"}` gives it another key after the prefix, in place of the one it had, and `"ctrl+n prefix F"` does both. `none` stands for no key: `"none prefix F"` takes the direct key away and changes the other, and `"prefix none"` leaves it without one after the prefix. A key you give an action is taken from the one that has it by default, which then has none after the prefix until you give it one: it's still in the palette. For a character shift makes, write the character: `prefix !`, not `prefix shift+1`. The prefix then `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything after the prefix either. A key after the prefix that can't be had is said in a notice, and the action keeps the one it had. A direct key needs ctrl, alt or cmd, or to be a function key. One that's ordinary typing, such as `g`, works, but you can't type it in a session any more, and a notice says so. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `arrange-panes`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has. If two of yours have the same key, a notice says which has it, and none can be the prefix.
+`keys` changes an action's keys by its name. `{"new-tab": "ctrl+n"}` gives it another direct key, and an empty string leaves it without one. `{"forum": "prefix F"}` gives it another key after the prefix, in place of the one it had, and `"ctrl+n prefix F"` does both. `none` stands for no key: `"none prefix F"` takes the direct key away and changes the other, and `"prefix none"` leaves it without one after the prefix. A key you give an action is taken from the one that has it by default, which then has none after the prefix until you give it one: it's still in the palette. For a character shift makes, write the character: `prefix !`, not `prefix shift+1`. The prefix then `:` is always the palette's (unless `:` is the prefix), and the prefix itself and `esc` can't be given to anything after the prefix either. A key after the prefix that can't be had is said in a notice, and the action keeps the one it had. A direct key needs ctrl, alt or cmd, or to be a function key. One that's ordinary typing, such as `g`, works, but you can't type it in a session any more, and a notice says so. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `carry-on`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `project-settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has. If two of yours have the same key, a notice says which has it, and none can be the prefix.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 

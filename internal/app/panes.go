@@ -106,12 +106,17 @@ func (m *Model) paneAt(x, y int) string {
 }
 
 // paneTowards is the tab in the pane d of the one with the keys, "" for none or
-// with the keys in another block.
+// with the keys in another block. A pane that fills the panel has those it
+// hides round it, as going to one shows them all.
 func (m *Model) paneTowards(d dir) string {
 	if m.shell.focus != BlockTerminal {
 		return ""
 	}
-	return layout.Towards(m.panes(), m.focused, layout.Side(d))
+	panes := m.panes()
+	if i := m.splitWith(m.focused); panes == nil && i >= 0 && m.filled[m.focused] && !m.nothingOpen() {
+		panes, _ = m.splits[i].Rects(m.splitArea()) // none when they wouldn't fit
+	}
+	return layout.Towards(panes, m.focused, layout.Side(d))
 }
 
 // pressPane is a press at window cell x, y in a pane without the keys: it

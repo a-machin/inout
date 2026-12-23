@@ -437,7 +437,7 @@ func (p *movePicker) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return true, nil
 	}
-	if _, direct := m.keymap.Direct(s); direct || s == m.keymap.Prefix() {
+	if _, direct := m.direct(s); direct || s == m.keymap.Prefix() {
 		return false, nil
 	}
 	return true, p.typed(k)
