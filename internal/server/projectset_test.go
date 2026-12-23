@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -150,6 +152,29 @@ func TestAProjectsOwnArchiveTime(t *testing.T) {
 		quietFor(at, step.quiet)
 		if got := srv.autoArchive(srv.now()); (len(got) == 1) != step.goes {
 			t.Errorf("own %s, quiet for %s: archived %v", step.own, step.quiet, got)
+		}
+	}
+}
+
+// A project's file that can't be read may have said never.
+func TestAProjectWithAMistakeInItsArchiveTimeStays(t *testing.T) {
+	for _, tt := range []struct {
+		file string
+		goes bool
+	}{{`{"archiveAfterHours": 0,`, false}, {`{"archiveAfterHours": "never"}`, false}, {`{"notify": "never"}`, true}} {
+		srv, ts, ids, _, at, p := lifeServer(t, "w")
+		inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+		withState(ts, ids["w"], "s1", claude.Done)
+		file := paths.ProjectSettings(p.ID)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(tt.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		quietFor(at, 25*time.Hour)
+		if got := srv.autoArchive(srv.now()); (len(got) == 1) != tt.goes {
+			t.Errorf("%s: archived %v", tt.file, got)
 		}
 	}
 }

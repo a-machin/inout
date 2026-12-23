@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/paths"
@@ -241,6 +242,18 @@ func (s *Server) ownOr(id, name string, main int) int {
 		}
 	}
 	return main
+}
+
+// archiveUnsure is whether project id's own file has a mistake that may hide
+// its own archiveAfterHours, such as 0 for never: then it isn't archived.
+func (s *Server) archiveUnsure(id string) bool {
+	set := s.projectSettings(id)
+	if _, own := set.OwnNumber("archiveAfterHours"); own {
+		return false
+	}
+	return slices.ContainsFunc(set.Problems, func(p settings.Problem) bool {
+		return p.Key == "" || p.Key == "archiveAfterHours"
+	})
 }
 
 // notifies is whether news of a session in project id, "" for none, is shown
