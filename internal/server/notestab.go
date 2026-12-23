@@ -335,7 +335,7 @@ func (s *Server) openNotesFrom(caller string) error {
 	}
 	windows := showing(from.ID)
 	if len(windows) == 0 {
-		return errors.New("no window is showing that tab")
+		return s.notOnTab(from.ID)
 	}
 	tab, err := s.notesTabFor(from.ProjectID)
 	if err != nil {

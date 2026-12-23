@@ -541,7 +541,7 @@ func (s *Server) watchWaking(id string) {
 			}
 			return was
 		})
-		if !s.shownInWindow(id) {
+		if !s.heldByWindow(id) {
 			s.wakeWaiting(id)
 		}
 	}()

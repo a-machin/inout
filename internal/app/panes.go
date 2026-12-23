@@ -233,8 +233,8 @@ func (m *Model) prunePanes() {
 }
 
 // paneLayers is layers with the panes without the keys drawn over them, live or
-// where they're scrolled back to (panescroll.go), each
-// cut to its own size, as its tab may be another size in another window.
+// where they're scrolled back to (panescroll.go), each cut to its own size, as
+// its tab may be another size in another window.
 func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	for _, p := range m.otherPanes() {
 		w, h := m.inFrame(p.Rect)
@@ -262,18 +262,23 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 }
 
 // paneFrame is the border of a pane without the keys, with its session's title
-// on it and how far back it's scrolled, all dimmed.
+// on it and how far back it's scrolled, all dimmed. When the session needs A
+// its symbol and title are purple.
 func (m *Model) paneFrame(p layout.Pane) string {
-	title := ""
+	title, colour := "", m.theme.Muted
 	if t, ok := m.tabInfo(p.Tab); ok {
 		title = m.titleOf(t)
+		symbol, _ := stateRight(t, m.now())
+		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
+			title, colour = symbol+" "+title, c
+		}
 	}
 	w := p.W - 2
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
-	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	back := m.paneBack(p.Tab)
 	text := " " + ansi.Truncate(title, w-2-ansi.StringWidth(back), "…") + " "
-	top := muted.Render(text) +
-		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) + muted.Render(back)
+	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
+		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) +
+		lipgloss.NewStyle().Foreground(m.theme.Muted).Render(back)
 	return m.frameRound(top, w, p.H-2, m.theme.Border)
 }
