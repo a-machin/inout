@@ -390,7 +390,7 @@ func TestAClaudesSignalIsIgnored(t *testing.T) {
 	shell, err := ts.New("shell", dir, "sh", nil)
 	must(t, err)
 	id := shell.Record.ID
-	shell.Term.Paste("claude\r")
+	shell.Term.Paste(filepath.Join(dir, "bin", "claude") + "\r") // by its path, as a login shell has its own order
 	ready(t, ts, id)
 	pid := 0
 	eventually(t, 10*time.Second, "claude's process", func() bool {
