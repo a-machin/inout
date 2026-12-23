@@ -3,6 +3,10 @@ package boardview
 import (
 	"context"
 	"errors"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/board"
@@ -32,7 +36,20 @@ func Run(args []string, getenv func(string) string) error {
 	}
 	m := New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)
 	m.Vim = vimFrom(paths.Settings())
-	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
+	m.Drafts = draftDir(filepath.Join(paths.StateDir(), "board-drafts"))
+	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
+	// The tab closing hangs the program up, which Bubble Tea doesn't listen
+	// for, and what was typed last is still to be kept.
+	hung := make(chan os.Signal, 1)
+	signal.Notify(hung, syscall.SIGHUP)
+	defer signal.Stop(hung)
+	go func() {
+		if _, ok := <-hung; ok {
+			p.Quit()
+		}
+	}()
+	_, err := p.Run()
+	m.Close()
 	return err
 }
 
@@ -90,9 +107,15 @@ func (s socketServer) Add(project, title, notes, column string) (board.Card, err
 	return card, err
 }
 
-func (s socketServer) Update(id string, column, title, notes *string, take *bool) (board.Card, error) {
+func (s socketServer) Update(id string, column *string, take *bool) (board.Card, error) {
 	var card board.Card
-	err := s.call("board-update", updateArgs(id, column, title, notes, take), &card)
+	err := s.call("board-update", updateArgs(id, column, take), &card)
+	return card, err
+}
+
+func (s socketServer) Edit(id string, was board.Text, title, notes *string) (board.Card, error) {
+	var card board.Card
+	err := s.call("board-update", editArgs(id, was, title, notes), &card)
 	return card, err
 }
 
@@ -110,19 +133,26 @@ func (s socketServer) EscUnused() error { return s.call("esc-unused", nil, nil) 
 
 // updateArgs are the arguments of board-update: the id and only the fields
 // that are set, so the server leaves the others as they are.
-func updateArgs(id string, column, title, notes *string, take *bool) map[string]any {
+func updateArgs(id string, column *string, take *bool) map[string]any {
 	args := map[string]any{"id": id}
 	if column != nil {
 		args["column"] = *column
 	}
+	if take != nil {
+		args["take"] = *take
+	}
+	return args
+}
+
+// editArgs are those for a change to what the card says, made to one that
+// said was.
+func editArgs(id string, was board.Text, title, notes *string) map[string]any {
+	args := map[string]any{"id": id, "was": was}
 	if title != nil {
 		args["title"] = *title
 	}
 	if notes != nil {
 		args["notes"] = *notes
-	}
-	if take != nil {
-		args["take"] = *take
 	}
 	return args
 }

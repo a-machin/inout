@@ -24,7 +24,7 @@ func hintText(m *Model) string {
 // Each state of the board sends the keys that work in it, which aren't drawn
 // in the board itself, with no line left empty for them.
 func TestHints(t *testing.T) {
-	const list = "a add · e edit · s send to main · d delete · / search · H/L move"
+	const list = "⏎ open · a add · e edit · s send to main · H/L move · / search"
 	for _, tt := range []struct {
 		name   string
 		keys   []string
@@ -33,8 +33,13 @@ func TestHints(t *testing.T) {
 	}{
 		{"the list", nil, list, ""},
 		{"a column with no cards", []string{"/", "Retry", "enter", "l"}, "a add · / search · esc clear search", "/ Retry"},
-		{"a new card", []string{"a"}, "⏎ add · esc cancel", "new card › ▏"},
-		{"an edit", []string{"e"}, "⏎ save · esc cancel", "edit b14 › Retry on socket close▏"},
+		{"a new card", []string{"a"}, "⏎ add · tab notes · ^c throw away · esc back", ""},
+		{"a new card with text", []string{"a", "x"}, "⏎ add · tab notes · ^c throw away · esc keep as draft", ""},
+		{"a draft", []string{"a", "x", "esc"}, strings.Replace(list, "a add", "a go on with draft", 1), "draft › x"},
+		{"an edit", []string{"e"}, "⏎ save · tab notes · ^c throw away · esc save and go back", ""},
+		{"an edit's notes", []string{"e", "tab"}, "^s save · tab title · ^c throw away · esc save and go back", ""},
+		{"throwing it away", []string{"e", "!", "ctrl+c"}, "y throw away · n go on typing", "throw away what you've typed? y/n"},
+		{"an open card", []string{"enter"}, "e edit · H/L move · s send to main · t take · d delete · ←/→ next card · esc back", ""},
 		{"typing a search", []string{"/", "sock"}, "⏎ done · esc clear search", "/ sock▏"},
 		{"a search", []string{"/", "sock", "enter"}, list + " · esc clear search", "/ sock"},
 		{"the delete question", []string{"d"}, "y delete · n keep", "delete b14? y/n"},
@@ -76,7 +81,7 @@ func drawsNoHint(t *testing.T, m *Model) {
 			t.Errorf("it draws %q, which is the bar's", found)
 		}
 	}
-	if found := regexp.MustCompile(`⏎|\besc\b|\benter\b`).FindString(text); found != "" {
+	if found := regexp.MustCompile(`⏎|\besc\b|\benter\b`).FindString(strings.Replace(text, "esc ×", "", 1)); found != "" {
 		t.Errorf("it draws %q, which is the bar's", found)
 	}
 }
@@ -90,29 +95,44 @@ func TestHintsPress(t *testing.T) {
 		does  map[string]func(*Model, *fakeServer) bool // each hint, and whether it did it
 	}{
 		{"the list", nil, map[string]func(*Model, *fakeServer) bool{
-			"a":   func(m *Model, _ *fakeServer) bool { return m.boxKind == boxAdd && m.box.Value() == "" },
-			"e":   func(m *Model, _ *fakeServer) bool { return m.boxKind == boxEdit && m.boxID == "b14" },
+			"⏎":   func(m *Model, _ *fakeServer) bool { return m.reading == "b14" },
+			"a":   func(m *Model, _ *fakeServer) bool { return m.edit != nil && m.edit.ref == "" },
+			"e":   func(m *Model, _ *fakeServer) bool { return m.edit != nil && m.edit.ref == "b14" },
 			"s":   func(_ *Model, srv *fakeServer) bool { return srv.last() == "Send(b14)" },
-			"d":   func(m *Model, srv *fakeServer) bool { return m.confirm == "b14" && len(srv.calls) == 0 },
-			"/":   func(m *Model, _ *fakeServer) bool { return m.boxKind == boxSearch },
+			"/":   func(m *Model, _ *fakeServer) bool { return m.box != nil },
 			"H/L": nil, // two keys, so a click does nothing
 		}},
 		{"a new card", []string{"a", "Try it"}, map[string]func(*Model, *fakeServer) bool{
-			"⏎":   func(m *Model, srv *fakeServer) bool { return m.box == nil && srv.last() == "Add(Try it||todo)" },
-			"esc": func(m *Model, srv *fakeServer) bool { return m.box == nil && len(srv.calls) == 0 },
+			"⏎":   func(m *Model, srv *fakeServer) bool { return m.edit == nil && srv.last() == "Add(Try it||todo)" },
+			"tab": func(m *Model, _ *fakeServer) bool { return m.edit.inNotes },
+			"^c":  func(m *Model, _ *fakeServer) bool { return m.discard },
+			"esc": func(m *Model, srv *fakeServer) bool {
+				return m.edit == nil && len(srv.calls) == 0 && m.kept[""].Title == "Try it"
+			},
 		}},
 		{"an edit", []string{"e", "!"}, map[string]func(*Model, *fakeServer) bool{
 			"⏎": func(m *Model, srv *fakeServer) bool {
-				return m.box == nil && srv.last() == "Update(b14 title=Retry on socket close!)"
+				return m.edit == nil && srv.last() == "Update(b14 title=Retry on socket close!)"
 			},
-			"esc": func(m *Model, srv *fakeServer) bool { return m.box == nil && len(srv.calls) == 0 },
+			"tab": nil, "^c": nil, // as for a new card
+			"esc": func(m *Model, srv *fakeServer) bool {
+				return m.edit == nil && srv.last() == "Update(b14 title=Retry on socket close!)"
+			},
+		}},
+		{"an open card", []string{"enter"}, map[string]func(*Model, *fakeServer) bool{
+			"e":   func(m *Model, _ *fakeServer) bool { return m.edit != nil && m.edit.ref == "b14" },
+			"s":   func(_ *Model, srv *fakeServer) bool { return srv.last() == "Send(b14)" },
+			"t":   func(_ *Model, srv *fakeServer) bool { return srv.last() == "Update(b14 take=true)" },
+			"d":   func(m *Model, _ *fakeServer) bool { return m.confirm == "b14" },
+			"esc": func(m *Model, _ *fakeServer) bool { return m.reading == "" },
+			"H/L": nil, "←/→": nil,
 		}},
 		{"typing a search", []string{"/", "sock"}, map[string]func(*Model, *fakeServer) bool{
 			"⏎":   func(m *Model, _ *fakeServer) bool { return m.box == nil && m.filter == "sock" },
 			"esc": func(m *Model, _ *fakeServer) bool { return m.box == nil && m.filter == "" },
 		}},
 		{"a search", []string{"/", "sock", "enter"}, map[string]func(*Model, *fakeServer) bool{
-			"a": nil, "e": nil, "s": nil, "d": nil, "/": nil, "H/L": nil, // as in the list
+			"⏎": nil, "a": nil, "e": nil, "s": nil, "/": nil, "H/L": nil, // as in the list
 			"esc": func(m *Model, _ *fakeServer) bool { return m.filter == "" },
 		}},
 		{"the delete question", []string{"d"}, map[string]func(*Model, *fakeServer) bool{
@@ -139,7 +159,7 @@ func TestHintsPress(t *testing.T) {
 			if len([]rune(h.Key)) > 20 || len([]rune(h.Label)) > 20 {
 				t.Errorf("%s: %q is too long for the server", tt.name, h)
 			}
-			if (h.Press == "") != (h.Key == "H/L") || h.Press != "" && !keys.ValidName(h.Press) {
+			if (h.Press == "") != (h.Key == "H/L" || h.Key == "←/→") || h.Press != "" && !keys.ValidName(h.Press) {
 				t.Errorf("%s: %q presses %q", tt.name, h.Key, h.Press)
 			}
 			if did == nil {
@@ -147,7 +167,7 @@ func TestHintsPress(t *testing.T) {
 			}
 			m, srv := open()
 			if press(m, h.Press); !did(m, srv) {
-				t.Errorf("%s: %s %s didn't: box %d, question %q, search %q, calls %q", tt.name, h.Key, h.Label, m.boxKind, m.confirm, m.filter, srv.calls)
+				t.Errorf("%s: %s %s didn't: box %v, question %q, search %q, calls %q", tt.name, h.Key, h.Label, m.typing(), m.confirm, m.filter, srv.calls)
 			}
 		}
 	}
