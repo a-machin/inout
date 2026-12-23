@@ -15,6 +15,9 @@ import (
 // repliesMost is the most replies listed under an open post.
 const repliesMost = 3
 
+// textMost is the most bytes of a post that are laid out to be read.
+const textMost = 100_000
+
 // link is what a line of the open post's heading goes to: a post, or a
 // decision.
 type link struct{ post, decision string }
@@ -67,7 +70,7 @@ func (m *Model) post() (reader.Page, []link) {
 		kind += st.muted.Render(" · ") + st.needs.Render("needs you")
 	}
 	facts := []string{kind + st.muted.Render(" · ") + st.text.Render(poster(p.From)) +
-		st.muted.Render(" → "+affects+" · "+m.moment(p.At)+" · "+p.ID)}
+		st.muted.Render(" → "+affects+" · "+m.moment(p.At)+" · "+work.OneLine(p.ID))}
 	links := []link{{}}
 	fact := func(label, said string, to link) {
 		s := st
@@ -86,6 +89,9 @@ func (m *Model) post() (reader.Page, []link) {
 	page := reader.Page{ID: p.ID, Title: m.headline(at), Facts: facts, Text: p.Text, Empty: "Nothing more was said."}
 	if work.OneLine(p.Text) == page.Title {
 		page.Text = "" // the title says all of it
+	}
+	if len(page.Text) > textMost {
+		page.Text = strings.ToValidUTF8(page.Text[:textMost], "") + "\n\n(cut here: the rest is in the project's forum.jsonl)"
 	}
 	return page, links
 }

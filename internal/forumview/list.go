@@ -111,9 +111,7 @@ func (m *Model) conversations(needs map[int]bool) []*conversation {
 	for _, c := range all {
 		for n, i := range c.posts {
 			p := &m.posts[i]
-			// What needs the user has been dealt with once there's a word
-			// after it.
-			if p.NeedsUser && n == len(c.posts)-1 {
+			if p.NeedsUser && !m.dealtWith(p, c.posts[n+1:]) {
 				needs[i] = true
 			}
 			if isNew && i >= newFrom && !own(p.From) {
@@ -125,6 +123,16 @@ func (m *Model) conversations(needs map[int]bool) []*conversation {
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].last > all[j].last })
 	return all
+}
+
+// dealtWith is whether p, which needed the user, no longer does: they have
+// answered in its conversation, or its author has said something since.
+// Anyone else's word on it isn't the user's.
+func (m *Model) dealtWith(p *work.Post, later []int) bool {
+	return slices.ContainsFunc(later, func(i int) bool {
+		f := m.posts[i].From
+		return own(f) || f == p.From
+	})
 }
 
 // stands is whether a post of kind stands out from the news: something was

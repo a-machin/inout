@@ -80,7 +80,7 @@ func shortPosts(posts []work.Post) []any {
 	for i, p := range slices.Backward(posts) {
 		left -= len(p.Text)
 		short := shortPost{ID: p.ID, At: p.At, From: p.From.Name(), Kind: p.Kind, Summary: p.Headline(),
-			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID}
+			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
 		if left >= 0 || i == 0 || i == len(posts)-1 || len(p.Text) <= len(short.Summary) {
 			out[i] = p
 		} else {

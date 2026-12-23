@@ -57,7 +57,7 @@ func TestForumReadIsShort(t *testing.T) {
 	if whole != 6 || all[0]["text"] == nil || all[11]["text"] == nil { // five of the newest, and the first
 		t.Errorf("%d are whole", whole)
 	}
-	if p := all[1]; p["summary"] != "A summary." || p["whole"] != "forum_read id p3" || p["from"] != "1B1 Emails" || p["replyTo"] != "p1" {
+	if p := all[1]; p["summary"] != "A summary." || p["whole"] != "forum_read id p3 (or since p2)" || p["from"] != "1B1 Emails" || p["replyTo"] != "p1" {
 		t.Errorf("a short one is %v", p)
 	}
 	if p := forumLines(t, srv, reader, `{"since":"p4"}`)[0]; p["id"] != "p5" || p["text"] != long {
@@ -95,13 +95,17 @@ func TestForumPostSummary(t *testing.T) {
 // waited again. A woke note is never news.
 func TestForumNewFrom(t *testing.T) {
 	srv, ts, _, _ := projectWindow(t)
-	now := time.Unix(1_000_000, 0)
-	srv.clock = func() time.Time { return now }
-	post := func(p work.Post) {
+	pf, err := srv.forumFor("ab-616")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// post makes a post that was made ago.
+	post := func(p work.Post, ago time.Duration) {
 		t.Helper()
-		if _, err := srv.postToForum("ab-616", p); err != nil {
+		if _, err := pf.forum.Post(p, time.Now().Add(-ago)); err != nil {
 			t.Fatal(err)
 		}
+		srv.refreshForumFacts("ab-616")
 	}
 	real, woke := work.Post{From: work.From{Key: "1B1"}, Kind: "note", Text: "x"}, work.Post{From: inoutFrom, Kind: "note", Text: "woke main"}
 	want := func(when, from string, unread int) {
@@ -121,26 +125,23 @@ func TestForumNewFrom(t *testing.T) {
 		}
 	}
 	want("with no posts", "", 0)
-	post(real) // p1
-	post(woke) // p2
-	post(real) // p3
-	now = now.Add(time.Minute)
+	post(real, 3*time.Hour) // p1
+	post(woke, 3*time.Hour) // p2
+	post(real, 3*time.Hour) // p3
 	want("before the first look", "p1", 2)
 	look()
 	want("while reading", "p1", 0)
-	post(real) // p4, seen as it comes
+	post(real, -time.Hour) // p4, seen as it comes, however slow the machine
 	want("a post under their eyes", "p1", 1)
 	look()
 	want("still reading", "p1", 0)
-	post(woke) // p5
-	now = now.Add(time.Hour)
+	post(woke, time.Hour) // p5
 	want("only a woke note since", "p1", 0)
 	if got := forumInfoOf(t, srv, ts, "ab-616").ForumLatest; got == nil || got.ID != "p4" {
 		t.Errorf("the latest post is %+v", got)
 	}
-	post(real) // p6
-	post(real) // p7
-	now = now.Add(time.Hour)
+	post(real, time.Hour) // p6
+	post(real, time.Hour) // p7
 	want("away for an hour", "p6", 2)
 	look()
 	want("back again", "p6", 0)

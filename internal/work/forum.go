@@ -242,10 +242,10 @@ func (f *Forum) readAll() ([]Post, error) {
 // forget has the next read take the file from its start.
 func (f *Forum) forget() { f.posts, f.size, f.done, f.last = nil, 0, 0, nil }
 
-// onlyGrew is whether file, now size long, still has the last line that was
+// onlyGrew is whether file, now size long, is longer than was read and still has the last line that was
 // read where it was, so nothing before it has changed.
 func (f *Forum) onlyGrew(file *os.File, size int64) bool {
-	if f.posts == nil || size < f.done || f.done == 0 {
+	if f.posts == nil || size <= f.done || f.done == 0 {
 		return false
 	}
 	was := make([]byte, len(f.last)+1)
@@ -318,8 +318,8 @@ func isSessionOf(key, workstream string) bool {
 }
 
 // ReadFrom is the forum_read call that gives post id and those after it:
-// `forum_read since p16` for p17, and `forum_read` for the first post. The
-// tool can't read one post by its id.
+// `forum_read since p16` for p17, and `forum_read` for the first post. Every
+// session's tool takes it, where one from an older InOut has no id.
 func ReadFrom(id string) string {
 	if n, err := strconv.Atoi(strings.TrimPrefix(id, "p")); err == nil && n > 1 && strings.HasPrefix(id, "p") {
 		return "forum_read since p" + strconv.Itoa(n-1)

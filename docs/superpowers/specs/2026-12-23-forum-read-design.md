@@ -46,6 +46,7 @@ YESTERDAY
 - "New" is what came since Ash last looked. It stays on show while he reads, and until something newer has come while he was away.
 - "Woke" notes aren't shown, or counted as new.
 - An opened post loses its dot.
+- A post that needs Ash says so until he answers it, or the session that asked says something more in the conversation. Another session's reply doesn't clear it.
 
 ## The open post
 

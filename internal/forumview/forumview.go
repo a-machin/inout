@@ -134,8 +134,9 @@ type Model struct {
 
 	writing bool
 	box     *textbox.Box
-	kind    int    // index in kinds
-	replyTo string // the post the box answers
+	kind    int     // index in kinds
+	replyTo string  // the post the box answers
+	failed  []draft // posts that didn't go, waiting for the box to be empty
 }
 
 // slip is a letter that moved, and where from: when another letter follows at
@@ -229,13 +230,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case postedMsg:
 		if msg.err != nil {
 			m.status = "Not posted: " + msg.err.Error()
-			// Put it back to try again, above anything begun since.
-			if since := m.box.Value(); strings.TrimSpace(since) != "" {
+			// Put it back to try again: above anything begun since that
+			// answers the same post, else once the box is empty.
+			switch since := m.box.Value(); {
+			case strings.TrimSpace(since) == "":
+				m.box.Reset()
+				m.failed = append(m.failed, msg.draft)
+				m.writing = true
+				m.settle()
+			case m.replyTo == msg.replyTo:
 				m.box.SetValue(msg.text + "\n" + since)
-			} else {
-				m.box.SetValue(msg.text)
-				m.writing, m.replyTo = true, msg.replyTo
-				m.setKind(max(slices.Index(kinds, msg.kind), 0))
+			default:
+				m.failed = append(m.failed, msg.draft)
+				m.status += " (it comes back after this one)"
 			}
 			return m, nil
 		}
@@ -244,7 +251,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if more != "" { // nobody has the name it was for
 			m.status = "Posted, " + more
 		}
-		m.goTo = id
+		if _, came := m.at[id]; came { // the poll was quicker
+			m.landOn(id)
+		} else {
+			m.goTo = id
+		}
 		return m, m.fetch(true)
 	case tea.PasteMsg:
 		m.write()
@@ -300,10 +311,7 @@ func (m *Model) took(msg readMsg) {
 	m.newFrom = msg.NewFrom
 	switch _, came := m.at[m.goTo]; {
 	case came && m.goTo != "":
-		if m.open == "" {
-			m.cursor = m.goTo
-			m.setCursor(m.cursorRow())
-		}
+		m.landOn(m.goTo)
 		m.goTo = ""
 	case back || m.cursor == "":
 		m.open = ""
@@ -313,6 +321,14 @@ func (m *Model) took(msg readMsg) {
 			m.top = m.laid().rows[i].y - above
 		}
 		m.scrollBy(0)
+	}
+}
+
+// landOn puts the list's cursor on a post A has just made, unless one is open.
+func (m *Model) landOn(id string) {
+	if m.open == "" {
+		m.cursor = id
+		m.setCursor(m.cursorRow())
 	}
 }
 
@@ -328,10 +344,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+c":
 		if m.box.Value() != "" { // a draft left with esc is lost too
 			m.box.Reset()
-			if !m.writing {
-				m.replyTo = ""
-				m.setKind(m.kind)
-			}
+			m.settle()
 			return nil
 		}
 		return tea.Quit
@@ -346,10 +359,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		switch k {
 		case "esc":
 			m.writing = false
-			if m.box.Value() == "" {
-				m.replyTo = ""
-				m.setKind(m.kind)
-			}
+			m.settle()
 		case "enter":
 			return m.send()
 		case "pgup", "pgdown":
@@ -357,7 +367,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		case "ctrl+v":
 			// Pasting from the clipboard is the terminal's job: it sends a paste.
 		default:
+			m.settle()
 			m.box.Update(msg)
+			m.settle()
 		}
 		return nil
 	}
@@ -477,12 +489,31 @@ func (m *Model) openDecision(d string) {
 // write starts writing, or carries on with what was left in the box. With
 // nothing in it, what is written answers the open post, if there is one.
 func (m *Model) write() {
-	if m.box.Value() == "" && m.replyTo != m.open {
+	m.settle()
+	m.writing = true
+	m.box.Focus()
+}
+
+// settle says what the box is for while there's nothing in it: a post that
+// didn't go and couldn't be put back before, else an answer to the open post,
+// if there is one. What has been begun stays an answer to the post it was
+// begun on.
+func (m *Model) settle() {
+	if m.box.Value() != "" {
+		return
+	}
+	if len(m.failed) > 0 {
+		d := m.failed[0]
+		m.failed = m.failed[1:]
+		m.box.SetValue(d.text)
+		m.replyTo = d.replyTo
+		m.setKind(max(slices.Index(kinds, d.kind), 0))
+		return
+	}
+	if m.replyTo != m.open {
 		m.replyTo = m.open
 		m.setKind(m.kind)
 	}
-	m.writing = true
-	m.box.Focus()
 }
 
 // send posts the box's text as its kind, affecting whoever it answers and each
@@ -502,8 +533,8 @@ func (m *Model) send() tea.Cmd {
 		}
 	}
 	m.box.Reset()
-	m.replyTo = m.open
 	m.setKind(0)
+	m.settle()
 	srv := m.srv
 	return func() tea.Msg {
 		said, err := srv.Post(d.kind, d.text, affects, d.replyTo)

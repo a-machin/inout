@@ -81,12 +81,23 @@ func TestForumReadsOnlyWhatWasAdded(t *testing.T) {
 	if got := texts(); got != "one two three four five six" {
 		t.Fatal(got)
 	}
-	// Edited by hand, and longer than it was.
+	// Edited by hand, and as long as it was.
 	data, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, []byte(strings.Replace(string(data), `"two"`, `"TWO"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := texts(); got != "one TWO three four five six" {
+		t.Fatal(got)
+	}
+	// Edited by hand, and longer than it was.
+	data, _ = os.ReadFile(path)
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), `"six"`, `"six, put right"`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := texts(); got != "one two three four five six, put right" {
+	if got := texts(); got != "one TWO three four five six, put right" {
 		t.Fatal(got)
 	}
 }
