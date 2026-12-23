@@ -180,7 +180,7 @@ func (m *Model) windowKey(k string) bool {
 	if k == m.keymap.Prefix() {
 		return true
 	}
-	a, ok := m.keymap.Direct(k)
+	a, ok := m.direct(k)
 	return ok && (!m.keymap.IsPlugin(a) || m.pluginKeyHolds(m.contextTab(), string(a), k))
 }
 

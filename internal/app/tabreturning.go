@@ -113,6 +113,7 @@ func (m *Model) sendBackHeld() {
 			m.notice = "That tab didn't come back, so what you typed for it was dropped"
 		case m.isReturning(msg.Tab):
 			m.backHeld = append(m.backHeld, msg)
+		case msg.Key != nil && m.notForPane(msg.Tab, msg.Key.UV().String()):
 		default:
 			m.send(msg)
 		}

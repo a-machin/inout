@@ -102,31 +102,31 @@ func wantSaid(t *testing.T, what, got string, want ...string) {
 func TestProjectPageSaysWhereEachValueComesFrom(t *testing.T) {
 	h := projectPage(t, own("agent", "codex"), ofMain("notify", false), own("sleepAfterHours", float64(0)))
 	wantSaid(t, "the title", pageLines(t, h)[0], "Settings · ")
-	wantSaid(t, "agent", pageRow(t, h, "Agent"), "codex", "this project")
+	wantSaid(t, "agent", pageRow(t, h, "Agent for new sessions"), "codex", "this project")
 	wantSaid(t, "notify", pageRow(t, h, "Desktop notifications"), "‹ off ›", "main settings")
-	wantSaid(t, "archive", pageRow(t, h, "Archive after"), "24 hours", "default")
+	wantSaid(t, "archive", pageRow(t, h, "Archive projects"), "after 24 idle hours", "default")
 	// With no main setting behind them, these have nothing rather than a default.
-	for _, label := range []string{"About", "Colour"} {
-		if l := pageRow(t, h, label); !strings.Contains(l, "none") || strings.Contains(l, "default") {
+	for label, want := range map[string]string{"What it's for": "nothing written yet", "Colour": "‹ off ›"} {
+		if l := pageRow(t, h, label); !strings.Contains(l, want) || strings.Contains(l, "default") {
 			t.Errorf("%s reads %q", label, l)
 		}
 	}
-	goToRow(t, h, "Sleep after")
-	wantSaid(t, "under sleep", foot(t, h), "This project's own.", "u puts it back to 0, never, the default")
+	goToRow(t, h, "Put sessions to sleep")
+	wantSaid(t, "under sleep", foot(t, h), "This project's own.", "u puts back \"never\", the default")
 	goToRow(t, h, "Desktop notifications")
-	wantSaid(t, "under notify", foot(t, h), "comes from the main settings")
+	wantSaid(t, "under notify", foot(t, h), "From the main settings")
 }
 
 func TestProjectPagePutsOneBack(t *testing.T) {
 	v := own("sleepAfterHours", float64(6))
 	v.Main = float64(48)
 	h := projectPage(t, v)
-	goToRow(t, h, "Sleep after")
-	wantSaid(t, "under it", foot(t, h), "u puts it back to 48 hours, from the main settings")
+	goToRow(t, h, "Put sessions to sleep")
+	wantSaid(t, "under it", foot(t, h), "u puts back \"after 48 idle hours\", from the main settings")
 	h.press("u")
 	wantSet(t, h, "sleepAfterHours", "", true)
 	projectSays(t, h, "p", ofMain("sleepAfterHours", float64(48)))
-	wantSaid(t, "once back", pageRow(t, h, "Sleep after"), "48 hours", "main settings")
+	wantSaid(t, "once back", pageRow(t, h, "Put sessions to sleep"), "after 48 idle hours", "main settings")
 	h.press("u")
 	if got := h.srv.take(); len(got) != 0 {
 		t.Errorf("u on one that isn't its own sent %+v", got)
@@ -138,13 +138,13 @@ func TestProjectPageChangesEachKind(t *testing.T) {
 	goToRow(t, h, "Desktop notifications")
 	h.press("l")
 	wantSet(t, h, "notify", "false", false)
-	goToRow(t, h, "Archive after")
+	goToRow(t, h, "Archive projects")
 	h.press("h")
 	wantSet(t, h, "archiveAfterHours", "0", false)
 	goToRow(t, h, "Colour")
 	h.press("l")
 	wantSet(t, h, "colour", theme.RepoColours[0], false)
-	goToRow(t, h, "Model")
+	goToRow(t, h, "Model for new sessions")
 	h.press("enter")
 	h.typed("fast")
 	h.press("enter")
@@ -202,7 +202,7 @@ func TestProjectPageRefusedName(t *testing.T) {
 
 func TestProjectPageAboutIsTypedUnderTheRows(t *testing.T) {
 	h := projectPage(t, own("about", "Panes."))
-	goToRow(t, h, "About")
+	goToRow(t, h, "What it's for")
 	h.press("enter")
 	long := " " + strings.Repeat("Side by side in one window. ", 6)
 	h.typed(long)
@@ -223,7 +223,7 @@ func TestProjectPageAboutIsTypedUnderTheRows(t *testing.T) {
 // Emptied, it's meant to be empty, which isn't the same as not set.
 func TestProjectPageEmptiedAbout(t *testing.T) {
 	h := projectPage(t, own("about", "P"))
-	goToRow(t, h, "About")
+	goToRow(t, h, "What it's for")
 	h.press("enter", "backspace", "enter")
 	wantSet(t, h, "about", "", false)
 }
@@ -232,7 +232,7 @@ func TestProjectPageEmptiedAbout(t *testing.T) {
 func TestProjectPageFollowsAChangeElsewhere(t *testing.T) {
 	h := projectPage(t)
 	projectSays(t, h, "p", own("colour", "#7dcfff"), own("agent", "codex"))
-	wantSaid(t, "agent", pageRow(t, h, "Agent"), "codex", "this project")
+	wantSaid(t, "agent", pageRow(t, h, "Agent for new sessions"), "codex", "this project")
 	if h.m.projectColour("p") == nil {
 		t.Error("the project has no colour")
 	}
@@ -245,7 +245,7 @@ func TestProjectPageOfARepoAndTheTopLevel(t *testing.T) {
 	if got := (settingRow{key: "repo"}).fit("/a/long/way/down/to/panes", 9); got != "…to/panes" {
 		t.Errorf("a repo's folder is cut to %q", got)
 	}
-	wantSaid(t, "archiving", pageRow(t, h, "Archive after"), "never")
+	wantSaid(t, "archiving", pageRow(t, h, "Archive projects"), "never")
 	h.srv.take()
 	goToRow(t, h, "Name")
 	h.press("enter")
@@ -394,7 +394,7 @@ func setAnswered(h *harness, m protocol.Message) {
 // An answer only closes the box it's about, as it was sent.
 func TestALateAnswerKeepsWhatsTyped(t *testing.T) {
 	h := projectPage(t, own("model", "fast"), own("about", "x"))
-	goToRow(t, h, "Model")
+	goToRow(t, h, "Model for new sessions")
 	h.press("u")
 	first := sentSet(t, h)
 	h.press("enter")
@@ -404,7 +404,7 @@ func TestALateAnswerKeepsWhatsTyped(t *testing.T) {
 		t.Fatal("the answer to u closed the box opened since")
 	}
 	h.press("esc", "esc")
-	goToRow(t, h, "About")
+	goToRow(t, h, "What it's for")
 	h.press("enter")
 	h.typed(" one")
 	h.press("enter")
@@ -423,7 +423,7 @@ func TestALateAnswerKeepsWhatsTyped(t *testing.T) {
 
 func TestEnterOnAnUntouchedBoxChangesNothing(t *testing.T) {
 	h := projectPage(t)
-	for _, label := range []string{"Name", "About", "Colour", "Repo", "Agent", "Model", "Sleep after"} {
+	for _, label := range []string{"Name", "What it's for", "Colour", "Git repo", "Agent for new sessions", "Model for new sessions", "Put sessions to sleep"} {
 		goToRow(t, h, label)
 		h.press("enter", "enter")
 		for _, m := range h.srv.take() {
@@ -439,7 +439,7 @@ func TestEnterOnAnUntouchedBoxChangesNothing(t *testing.T) {
 
 func TestEscKeepsADescriptionUntilTheSecond(t *testing.T) {
 	h := projectPage(t)
-	goToRow(t, h, "About")
+	goToRow(t, h, "What it's for")
 	h.press("enter")
 	h.typed("Two sentences.")
 	h.press("esc")
@@ -456,7 +456,7 @@ func TestEscKeepsADescriptionUntilTheSecond(t *testing.T) {
 // Steps taken faster than the server answers all count.
 func TestQuickStepsAllCount(t *testing.T) {
 	h := projectPage(t, ofMain("sleepAfterHours", float64(0)))
-	goToRow(t, h, "Sleep after")
+	goToRow(t, h, "Put sessions to sleep")
 	h.press("l")
 	first := sentSet(t, h)
 	h.press("l")
@@ -491,10 +491,10 @@ func TestDotOnRowsThatArentProjects(t *testing.T) {
 // Unset, the agent and model say what a session gets, on both pages.
 func TestAnUnsetAgentSaysWhatSessionsGet(t *testing.T) {
 	h := projectPage(t)
-	wantSaid(t, "the project's agent", pageRow(t, h, "Agent"), "Claude Code", "default")
-	wantSaid(t, "the project's model", pageRow(t, h, "Model"), "the agent's own choice", "default")
+	wantSaid(t, "the project's agent", pageRow(t, h, "Agent for new sessions"), "claude", "default")
+	wantSaid(t, "the project's model", pageRow(t, h, "Model for new sessions"), "the agent's own choice", "default")
 	h.press("esc", "ctrl+b", ",")
-	for label, want := range map[string]string{"Agent": "Claude Code", "Model": "the agent's own choice"} {
+	for label, want := range map[string]string{"Agent for new sessions": "claude", "Model for new sessions": "the agent's own choice"} {
 		found := false
 		for _, r := range h.m.settingsRows() {
 			found = found || r.label == label && r.empty == want
@@ -514,11 +514,11 @@ func TestClickKeepsWhatsTypedUntilTheSecond(t *testing.T) {
 		project bool
 		outside bool
 	}{
-		{"a description, on another row", "About", true, false},
-		{"a description, outside", "About", true, true},
+		{"a description, on another row", "What it's for", true, false},
+		{"a description, outside", "What it's for", true, true},
 		{"a name, on another row", "Name", true, false},
-		{"a main setting, outside", "Shell", false, true},
-		{"a main setting, on another row", "Shell", false, false},
+		{"a main setting, outside", "Program for a shell tab", false, true},
+		{"a main setting, on another row", "Program for a shell tab", false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var h *harness
@@ -567,7 +567,7 @@ func TestClickKeepsWhatsTypedUntilTheSecond(t *testing.T) {
 
 func TestClickLeavesAnUntouchedBoxAtOnce(t *testing.T) {
 	h := projectPage(t)
-	goToRow(t, h, "About")
+	goToRow(t, h, "What it's for")
 	h.press("enter")
 	_, bx, by := h.m.settingsBox()
 	h.clicked(bx-1, by+1)

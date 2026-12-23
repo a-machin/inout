@@ -3,7 +3,7 @@
 │ Nothing waiting on you       ││ No projects yet.                  ││                                                                                                                                 │
 ╰──────────────────────────────╯│ Once there is work, this lists    ││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│ what is waiting on you, what is   ││                                                                                                                                 │
-│ 1 ✳ Main harness     ^space ✓││ working and what finished since   ││                                                                                                                                 │
+│ 1 ✳ Main harness    ^⇧space ✓││ working and what finished since   ││                                                                                                                                 │
 │ ⌂ Top level                  ││ you last looked.                  ││                                                                                                                                 │
 │ No projects yet.             ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

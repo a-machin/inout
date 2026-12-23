@@ -1723,9 +1723,9 @@ title = "Tally: hide"
 		bound          map[string]string // key to command
 	}{
 		{"a key the settings give its other command", `{"keys": {"tally.hide": "prefix U"}}`, twoCommands(""),
-			"prefix U\nprefix M\n", "prefix U is already Tally's hide", map[string]string{"prefix U": "tally.hide", "prefix M": "tally.show"}},
-		{"a key the settings took its other command off", `{"keys": {"tally.hide": "prefix M"}}`, twoCommands("prefix U"),
-			"prefix U\n", "", map[string]string{"prefix U": "tally.show", "prefix M": "tally.hide"}},
+			"prefix U\nprefix @\n", "prefix U is already Tally's hide", map[string]string{"prefix U": "tally.hide", "prefix @": "tally.show"}},
+		{"a key the settings took its other command off", `{"keys": {"tally.hide": "prefix @"}}`, twoCommands("prefix U"),
+			"prefix U\n", "", map[string]string{"prefix U": "tally.show", "prefix @": "tally.hide"}},
 		{"keys in another case", `{"Keys": {"new-tab": "ctrl+n"}}`, twoCommands(""),
 			"prefix U\n", "", map[string]string{"prefix U": "tally.show", "ctrl+n": "new-tab"}},
 		{"a direct key that comes back", `{"keys": {"tally.show": ""}}`, twoKeys("ctrl+shift+y"),
@@ -1761,7 +1761,7 @@ func TestAnUpdatesAnswerDoesNotTakeALaterPluginsKey(t *testing.T) {
 			t.Fatalf("%d %s %s", code, out, errOut)
 		}
 	}
-	code, out, errOut := runPlugin(t, "y\nprefix U\nprefix M\n", "install", keyFiles("tally", "Tally", "prefix t").folder(t))
+	code, out, errOut := runPlugin(t, "y\nprefix U\nprefix @\n", "install", keyFiles("tally", "Tally", "prefix t").folder(t))
 	if code != 0 || !strings.Contains(out, "prefix U is already Other's Show panel") {
 		t.Fatalf("exit %d, %s:\n%s", code, errOut, out)
 	}
@@ -1769,7 +1769,7 @@ func TestAnUpdatesAnswerDoesNotTakeALaterPluginsKey(t *testing.T) {
 	if a, _ := km.AfterPrefix("U"); a != "other.show" {
 		t.Errorf("prefix U is %q", a)
 	}
-	if a, _ := km.AfterPrefix("M"); a != "tally.show" {
-		t.Errorf("prefix M is %q", a)
+	if a, _ := km.AfterPrefix("@"); a != "tally.show" {
+		t.Errorf("prefix @ is %q", a)
 	}
 }

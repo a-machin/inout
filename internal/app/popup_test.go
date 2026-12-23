@@ -87,7 +87,10 @@ func TestPopupShowsTheWholeMenu(t *testing.T) {
 	tally := builtinsOn(t)
 	tally.Commands = append(tally.Commands, protocol.PluginCommand{ID: "tally.reset", Title: "Tally: Reset the count", Plugin: "tally", PluginName: "Tally"})
 	tally.Keys = append(tally.Keys, protocol.PluginKey{Key: "prefix T", Command: "tally.reset"})
-	for name, info := range map[string]*protocol.PluginsInfo{"built-ins": builtinsOn(t), "and another": tally} {
+	decisions := builtinsOn(t)
+	decisions.Commands = append(decisions.Commands, protocol.PluginCommand{ID: "decisions.all", Title: "Decisions: Show all", Plugin: "decisions", PluginName: "Decisions"})
+	decisions.Keys = append(decisions.Keys, protocol.PluginKey{Key: "prefix D", Command: "decisions.all", Group: "Global", Label: "decisions"})
+	for name, info := range map[string]*protocol.PluginsInfo{"built-ins": builtinsOn(t), "and another": tally, "and decisions": decisions} {
 		for _, size := range [][2]int{{80, 24}, {100, 30}, {200, 50}} {
 			for _, corner := range []string{"", "top-right"} {
 				if corner != "" && size[0] < 200 {

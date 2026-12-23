@@ -88,7 +88,8 @@ func (s *Server) settingsPick(project string) (agent.Pick, error) {
 	}
 	var pick agent.Pick
 	pick.Agent, _ = set.OwnText("agent")
-	pick.Model, _ = set.OwnText("model")
+	model, own := set.OwnText("model")
+	pick.Model, pick.NoModel = model, own && model == "" // cleared, it's the agent's own choice
 	return pick, nil
 }
 

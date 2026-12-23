@@ -264,6 +264,17 @@ func helpKeyLines(km keys.Keymap, plugins []protocol.PluginCommand, vim bool) []
 		helpRow{Keys: direct(keys.ReopenTab), What: "reopen the last closed"},
 		helpRow{Keys: arrowsOf(moves), What: "move a session"})
 
+	var edges []string
+	for _, a := range []keys.Action{keys.ResizeLeft, keys.ResizeDown, keys.ResizeUp, keys.ResizeRight} {
+		edges = append(edges, km.DirectKeysOf(a)...)
+	}
+	for _, k := range edges {
+		shown[k] = true
+	}
+	group("IN A SPLIT",
+		helpRow{Keys: joinKeys(" ", edges...), What: "move the pane's edge (hold it)"},
+		helpRow{Keys: direct(keys.FillPanel), What: "fill the panel, and back"})
+
 	// The view's own keys are sideBlock's: the moves, and z, x and esc.
 	scroll, across := "up down", "left right"
 	if vim {

@@ -218,10 +218,11 @@ func (s *Server) isStanding(p work.Project) bool {
 // repo's home.
 func (s *Server) staysOpen(p work.Project) bool { return p.Home != "" || s.isStanding(p) }
 
-// projectRestoreCall is the harness's project-restore: it brings archived
-// project {project} back.
+// projectRestoreCall is project-restore, for the harness and main agents: it
+// brings archived project {project}, an id or a name, back.
 func (s *Server) projectRestoreCall(caller string, raw json.RawMessage) (any, error) {
-	if _, err := s.harnessCaller("project-restore", caller, "restore a project"); err != nil {
+	r, err := s.mainCaller("project-restore", caller, "restore a project")
+	if err != nil {
 		return nil, err
 	}
 	var a struct {
@@ -235,10 +236,17 @@ func (s *Server) projectRestoreCall(caller string, raw json.RawMessage) (any, er
 	if a.Project == "" {
 		return nil, errors.New("project-restore needs a project")
 	}
-	if err := s.restoreProject(a.Project); err != nil {
+	p, err := s.projectNamed(a.Project, true)
+	if err != nil {
 		return nil, err
 	}
-	return "restored " + a.Project, nil
+	if err := s.restoreProject(p.ID); err != nil {
+		return nil, err
+	}
+	if p.Archived {
+		s.logAct(r, loggedAct{Did: "restored", Project: p.ID})
+	}
+	return "restored " + p.ID, nil
 }
 
 // isHeldAside is whether tab id runs but its holder can't be spoken to.
