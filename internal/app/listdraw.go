@@ -97,7 +97,8 @@ func (m *Model) listBar(n, h, top int) []string {
 
 // drawListRow is row r, w cells wide: the open session's mark (a blank
 // cell on the others), its number when any row in the list has one, its
-// text cut to fit, after ↻ when its tab is on an older build, and what's at
+// text cut to fit, after ↻ when its tab is on an older build and ◧ when it's
+// in a split, and what's at
 // its right against the edge. cursor gives it the selected background.
 func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) string {
 	base := lipgloss.NewStyle()
@@ -125,19 +126,28 @@ func (m *Model) drawListRow(r listRow, w int, numbered, open, cursor bool) strin
 	most := max(w-listRightMin, 0) // what the right may take
 	// Short of room the mark goes before anything at the right is cut, and on
 	// a project's own harness row before its name is, which says which it is.
-	taken := ansi.StringWidth(right) + ansi.StringWidth(staleMark) + 1
-	fits := taken <= most
-	if r.Kind == lrRepoAgent || r.Kind == lrHarness && r.Group == "" {
-		fits = fits && 1+ansi.StringWidth(left)+ansi.StringWidth(r.Left)+1+taken <= w
+	fits := func(marks string) bool {
+		taken := ansi.StringWidth(right) + ansi.StringWidth(marks)
+		if r.Kind == lrRepoAgent || r.Kind == lrHarness && r.Group == "" {
+			return taken <= most && 1+ansi.StringWidth(left)+ansi.StringWidth(r.Left)+1+taken <= w
+		}
+		return taken <= most
 	}
-	if t, _ := m.tabInfo(r.Tab); t.Stale && fits {
+	marks := ""
+	if t, _ := m.tabInfo(r.Tab); t.Stale && fits(staleMark+" ") {
+		marks = staleMark + " "
+	}
+	if m.splitWith(r.Tab) >= 0 && fits(marks+splitMark+" ") {
+		marks += splitMark + " "
+	}
+	if marks != "" {
 		// The forum's # is in its text: the mark goes after it, as it does
 		// after the others' symbols.
 		if name, ok := strings.CutPrefix(r.Left, "# "); ok && r.Kind == lrForum {
 			left += base.Foreground(m.theme.Text).Render("# ")
 			r.Left = name
 		}
-		left += muted.Render(staleMark + " ")
+		left += muted.Render(marks)
 	}
 	left += m.listText(r, base.Bold(open))
 

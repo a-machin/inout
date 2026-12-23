@@ -366,6 +366,7 @@ type Server struct {
 	windowLeft  chan struct{}
 
 	sides    sides    // the side view of each tab that has one
+	splits   splits   // the tabs that share the session panel
 	lastTabs lastTabs // each project's last tab, still to be saved
 
 	// history is what would have shown as a toast or note, for the
@@ -618,8 +619,12 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onArchived(s.projectArchived)
 	tabs.onProjectClosed(s.projectClosed)
 	tabs.onRestoreNews(s.toastWhenSeen)
-	tabs.onEnded(s.sideTabEnded)
+	tabs.onEnded(func(id string) {
+		s.sideTabEnded(id)
+		s.splitTabEnded(id)
+	})
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
+	s.loadSplits()
 	s.registerClaudeCalls()
 	s.registerSideCalls()
 	s.registerDraft()
