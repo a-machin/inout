@@ -576,3 +576,26 @@ func TestTheFrameWithoutRoomForTheSplit(t *testing.T) {
 		t.Errorf("with room again: %q", top())
 	}
 }
+
+// The title is cut to leave room for the count of hidden panes, and a pane
+// that's scrolled back says both.
+func TestHiddenPanesShowBesideALongTitle(t *testing.T) {
+	h := arrangingThree(t)
+	h.press("z", "esc")
+	h.m.allTabs = slices.Clone(h.m.allTabs) // other tests' too
+	i := slices.IndexFunc(h.m.allTabs, func(t protocol.TabInfo) bool { return t.ID == h.m.focused })
+	h.m.allTabs[i].Name = strings.Repeat("long name ", 30)
+	top := func() string { return ansi.Strip(h.view()[0]) }
+	if !strings.Contains(top(), "long name") || !strings.Contains(top(), "2 panes hidden") {
+		t.Fatalf("with the keys: %q", top())
+	}
+	h.m.Focus(BlockList)
+	if !strings.Contains(top(), "long name") || !strings.Contains(top(), "2 panes hidden") {
+		t.Fatalf("with the keys in a column: %q", top())
+	}
+	withHistory(h, h.m.focused)
+	h.update(tea.MouseWheelMsg{X: 150, Y: 20, Button: tea.MouseWheelUp})
+	if want := "2 panes hidden · " + linesBack(wheelLines); !strings.Contains(top(), want) || !strings.Contains(top(), "long name") {
+		t.Fatalf("scrolled back, want %q: %q", want, top())
+	}
+}

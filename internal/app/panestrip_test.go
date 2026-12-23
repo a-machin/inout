@@ -72,6 +72,7 @@ func TestTheStripRunsUnderTheWholeSplit(t *testing.T) {
 // "main", which wouldn't say whose decisions these are.
 func TestTheStripNamesAMainAgentAsItsPaneDoes(t *testing.T) {
 	h, _ := stripSplit(t, layout.SideRight)
+	h.m.allTabs = slices.Clone(h.m.allTabs) // other tests' too
 	i := slices.IndexFunc(h.m.allTabs, func(t protocol.TabInfo) bool { return t.ID == "a1" })
 	h.m.allTabs[i].Key = "main"
 	title, _ := h.m.dockTitle()
@@ -84,6 +85,7 @@ func TestTheStripNamesAMainAgentAsItsPaneDoes(t *testing.T) {
 // long as the count still fits.
 func TestTheStripSaysWhichProjectsPaneItIsFor(t *testing.T) {
 	h, other := stripSplit(t, layout.SideDown)
+	h.m.allTabs, h.m.projects = slices.Clone(h.m.allTabs), slices.Clone(h.m.projects) // other tests' too
 	at := func(id string) *protocol.TabInfo {
 		return &h.m.allTabs[slices.IndexFunc(h.m.allTabs, func(t protocol.TabInfo) bool { return t.ID == id })]
 	}

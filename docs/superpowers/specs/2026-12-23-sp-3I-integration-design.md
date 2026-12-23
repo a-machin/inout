@@ -22,8 +22,8 @@ Picked the second.
 
 | Found | What was done |
 |---|---|
-| In a window too small for a split, the open pane fills the panel with nothing to say the others are still there. A pane filled on purpose already says "1 pane hidden" | The border says it in both cases |
-| The box under a split says "Decisions · main" for every main agent, where the pane's title says "Project harness" (guideline 19) | It uses the pane's name for it |
+| In a window too small for a split, the open pane fills the panel with nothing to say the others are still there. A pane filled on purpose already says "1 pane hidden" | The border says it in both cases. The title is cut to leave room, and a pane that's scrolled back says both |
+| The box under a split says "Decisions · main" for every main agent, where the pane's title says "Project harness" (guideline 19) | It uses the pane's name for it, with the project in front when another project's pane has the same name |
 | The README said a post never wakes a session a window is showing. One in a pane without the keys is woken | Corrected |
 | The README had no word on moving between panes, the `◧` mark, needing Ash in a pane, or what's kept | The section is rewritten as one piece |
 | The design guidelines had nothing on panes | Rules 28 to 33, and a line in the checklist |

@@ -344,12 +344,12 @@ A pane that fills the panel still does when you go to another tab and come back.
 - **Reading back:** the wheel scrolls the pane under the pointer, and it stays on those lines while its session prints (see Copy mode and scrolling back).
 - **Forum posts** wake a session you can see, as long as your keys aren't in it and nothing is half typed there.
 - **When a session needs you**, its pane's title turns purple with the same mark as its row. No notice pops up over the panel. A desktop notification comes only if you haven't used InOut for a minute, or something covers the pane.
-- **Decisions:** one box runs under the whole split. It's for the pane with your keys, and its border says which that is.
-- **A side view** opens over the panel rather than beside the session.
+- **Decisions:** with the decisions plugin, one box runs under the whole split. It's for the pane with your keys, and its border says which that is.
+- **A side view** doesn't show beside its session. The session's title has `◫` and the view's name, and going to it puts it over the whole split until you go back.
 
 ### What's kept
 
-A split stays when you close the window, restart InOut or install a new build. Every window shows the same splits, so a change in one shows in the others. In a window too small for a split you see only the pane with your keys, and its border says how many are hidden. They come back when there's room.
+A split stays when you close the window, restart InOut or install a new build. Every window shows the same splits, so a change in one shows in the others. Filling the panel with one pane is the exception: it's only for that window, and isn't kept. In a window too small for a split you see only the pane with your keys, and its border says how many are hidden. They come back when there's room.
 
 ## Session timeline and project changes
 

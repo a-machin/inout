@@ -19,7 +19,7 @@ The rules InOut's window follows, so that something new behaves like what's alre
 5. **A project's things never show in the global float.** Going to another project's harness takes A to that project and shows it there. A repo's main agent is the exception: it belongs to every project of its repo, so its row, next and previous take A to it from any of them and column 2 stays on the project A was in.
 6. **Content goes in a float or the session panel.** The session panel is where a session's terminal shows. A page that isn't a session, such as Changes, fills that panel and no more: the columns and the bars stay, and next and previous go on from the session under it. A page that takes work to fill gets a key and a palette row, not a row in column 2, so stepping past never opens it. Overview and Catch me up are the only pages over the whole window between the two bars, and no other page is added there unless A asks for it. Only these go anywhere else:
    - the columns, for lists to pick from and the Session block
-   - the side view, beside a session (over the session panel while a split is showing)
+   - the side view, beside a session (in a split it stays hidden until A goes to it, then covers the session panel)
    - the bottom bar and toasts, for hints, counts and notices
    - the top bar, for buttons that open something from anywhere
    - small pop-ups, for picking or answering one thing, such as the palette, a rename, a move or a yes/no, and for looking a key up in help
@@ -67,9 +67,9 @@ The rules InOut's window follows, so that something new behaves like what's alre
 28. **Panes divide the session panel and nothing else.** Floats, Overview, Catch me up and the columns don't split, and a pane is never a place of its own: it's an ordinary tab that others are showing beside. A page that fills the session panel, such as Changes, covers the whole split.
 29. **One pane has the keys, and only it is lit.** Typing, paste, the cursor and the decisions box belong to it. Every other pane is live but never sent a key. The wheel is the one thing that goes by the pointer.
 30. **On screen and having the keys are different.** Ask which one a feature means. A forum post can wake a session that's only on screen. A pop-up, an offer or a flag's line waits until the keys get there, and until then the pane's title shows the mark its row does.
-31. **Moving the keys never resizes a program.** Whatever shows for the pane with the keys, such as the decisions box, keeps its room when they move to another pane. Only what Ash does to the layout, opening that box included, changes a size.
+31. **Moving the keys never resizes a program.** Whatever shows for the pane with the keys, such as the decisions box, keeps its room when they move to another pane. Sizes change when A changes the layout or opens that box, and when a pane goes.
 32. **Going to a tab shows its split, as it was left.** Taking a tab out, or closing the window, never ends a session or loses the rest of the split. When panes can't all show, the border says how many are hidden.
-33. **With no split, nothing shows that panes exist** but their keys in the menus. Something new for panes changes nothing for someone who never splits.
+33. **With no split, nothing shows that panes exist** but their keys in the menus, and the drop area while a tab is dragged. Something new for panes changes nothing for someone who never splits.
 
 ## Before calling a change done
 
