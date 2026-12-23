@@ -9,7 +9,9 @@ Ash: "If startup load time takes time to get non-laggy, a loading screen is fine
 - What a window shows comes back first, and the tab with the keys before the rest. Going to a tab that isn't back moves it to the front.
 - Then panels and plugins' own tabs, the main harness, and the rest by when Ash was last in them (the window's app.json has that), then by their place in the list.
 - The first tab on screen doesn't wait for a turn. Others that are put on screen start at least half a gap apart, so holding down "next" can't start ten Claudes at once.
-- While a Claude waits for its turn, tabs that need none (shells, and programs still running) come back.
+- While a Claude waits for its turn, tabs that need none (shells, sleeping sessions, and programs still running) come back. Another agent that carries on its conversation, such as Codex, takes a turn as a Claude does.
+- A reload's Claudes take their turns from the same clock, and wait without holding up the hooks of those already running.
+- Tabs that aren't started again still go in the tab history in the order of the list.
 - The gap stays at 1.5 seconds, or half that once the Claude before has said its session started. On a busy Mac that takes longer than the gap, so nothing changes there. A reload keeps the full gap.
 - The toast "Reopening 34 Claude tabs, one every 1.5 s" goes: the count below says it, and the gap is no longer fixed.
 
@@ -29,6 +31,8 @@ Ash: "If startup load time takes time to get non-laggy, a loading screen is fine
 
 - It goes when the first list of tabs comes. The window then shows, and a tab that isn't back says "Bringing this tab back…" in its place. Everything else in the window works meanwhile.
 - The bottom bar says "34 of 90 tabs back" while the rest come back, if that takes over a second.
+
+- On a computer set to light, the loading screen is still in the dark side of a light and dark theme: the server says which side it is, and hasn't answered yet. The window has the right one from the start.
 
 **3. What's typed before the tab shows.** Ash can't see yet which tab he'll land on, so text is kept (up to 4 KB) and put in that tab in one go, and enter isn't passed on: "yes" and enter mustn't answer a question he hasn't seen, or run something in a shell. The window says so. If the tab is asking him something, or no tab is open, what he typed is dropped, and the window says that. ctrl+c leaves.
 
