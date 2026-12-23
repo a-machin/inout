@@ -185,6 +185,7 @@ func dedupeEmoji(records []store.TabRecord, r *mrand.Rand) {
 // even with reopenTabs off, as a float of theirs still runs.
 type restoreRun struct {
 	keep            map[string]bool
+	shown           bool // the one it's bringing back is on screen
 	reopened, fresh int
 	ended           int // tabs in the bar whose programs had ended, or that couldn't be brought back
 }
@@ -313,7 +314,7 @@ func (ts *Tabs) startOne(saved store.TabRecord, after string, run *restoreRun) b
 	if ts.isClosed() {
 		return false
 	}
-	turn := func() { ts.claudeStarted(saved.ID, time.Now()) } // nextBack has waited for it
+	turn := func() { ts.claudeStarted(saved.ID, run.shown, time.Now()) } // nextBack has waited for it
 	tm, rec, launched, fresh, err := ts.bringBack(saved, ts.reopens(run, saved), turn)
 	ts.mu.Lock()
 	if p, ok := ts.pending[saved.ID]; ok {
@@ -554,7 +555,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 	})
 	forgetPrompts(&rec)
 	rec.Draft, rec.DraftLeft = false, false // what was half typed went with the old program
-	if rec.Kind == "claude" {
+	if rec.Kind == "claude" && !rec.Asleep {
 		turn()
 	}
 	// Its turn can be many seconds away, and it may have been closed since, or
@@ -610,7 +611,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	rec.Cwd = usableDir(rec.Cwd)
 	rec.Modes = store.Modes{}
 	rec = asClaude(rec)
-	if rec.Asleep && rec.Claude != nil && ts.hasConversation(rec) {
+	if ts.staysAsleep(rec) {
 		return asleepRecord(rec), false
 	}
 	rec.Asleep, rec.Waking = false, false
@@ -792,15 +793,18 @@ func asClaude(rec store.TabRecord) store.TabRecord {
 	return rec
 }
 
-// waitClaudeTurn blocks until claudeGap has passed since the last restored
-// Claude tab started.
+// waitClaudeTurn takes the next turn to start a Claude, claudeGap after the
+// last one taken, and blocks until it comes. It sleeps with claudeMu released,
+// as a hook takes that too.
 func (ts *Tabs) waitClaudeTurn() {
 	ts.claudeMu.Lock()
-	defer ts.claudeMu.Unlock()
-	if wait := ts.claudeGap - time.Since(ts.lastClaude); wait > 0 {
-		time.Sleep(wait)
+	turn := time.Now()
+	if next := ts.lastClaude.Add(ts.claudeGap); next.After(turn) {
+		turn = next
 	}
-	ts.lastClaude, ts.lastClaudeTab, ts.lastUp = time.Now(), "", false
+	ts.lastClaude, ts.lastClaudeTab, ts.lastUp = turn, "", false
+	ts.claudeMu.Unlock()
+	time.Sleep(time.Until(turn))
 }
 
 // launch starts rec's program in a new holder, with rec.Env added to its

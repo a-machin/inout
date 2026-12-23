@@ -239,7 +239,7 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 		w, h := m.inFrame(p.Rect)
 		layers = append(layers, lipgloss.NewLayer(m.paneFrame(p)).X(p.X).Y(p.Y))
 		if m.comesBack(p.Tab) {
-			layers = append(layers, lipgloss.NewLayer(strings.Join(m.startingBody(spaceStarting, w, 1), "\n")).X(p.X+1).Y(p.Y+1))
+			layers = append(layers, lipgloss.NewLayer(strings.Join(m.startingBody(tabComingBack, w, 1), "\n")).X(p.X+1).Y(p.Y+1))
 			continue
 		}
 		s := m.screens[p.Tab]

@@ -10,6 +10,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -110,7 +111,7 @@ func TestTabsPassedOnTheWayDoNotStartAtOnce(t *testing.T) {
 	if got := ts.turnIn(true, now); got != 0 {
 		t.Errorf("the first waits %v", got)
 	}
-	ts.jumped(now)
+	ts.claudeStarted("a", true, now)
 	if got := ts.turnIn(true, now); got != 500*time.Millisecond {
 		t.Errorf("the second waits %v, want 500ms", got)
 	}
@@ -146,7 +147,7 @@ func TestAShellDoesNotWaitBehindClaudes(t *testing.T) {
 func TestTheGapHalvesOnceTheLastClaudeIsUp(t *testing.T) {
 	ts := &Tabs{claudeGap: time.Second}
 	now := time.Now()
-	ts.claudeStarted("a", now)
+	ts.claudeStarted("a", false, now)
 	if got := ts.turnIn(false, now); got != time.Second {
 		t.Errorf("waits %v before it's up, want 1s", got)
 	}
@@ -202,5 +203,93 @@ func TestTheTabWithTheKeysComesFirst(t *testing.T) {
 	got := shownOrder([]protocol.ShownTab{{Tab: "under"}, {Tab: ""}, {Tab: "float"}, {Tab: "pane"}}, "float")
 	if want := []string{"float", "under", "pane"}; !slices.Equal(got, want) {
 		t.Errorf("%v, want %v", got, want)
+	}
+}
+
+// The restore itself starts the next Claude early once the last one is up.
+func TestTheNextClaudeStartsOnceTheLastIsUp(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	ts.claudeGap = 40 * time.Second
+	left := prepareStart(ts, lostClaudes(dir, "a", "b"))
+	done := make(chan struct{})
+	go func() { ts.restore(left); close(done) }()
+	t.Cleanup(func() { ts.CloseAll(); <-done })
+	eventually(t, 10*time.Second, "the first", func() bool { return ts.Get("a") != nil })
+	began := time.Now()
+	ts.claudeMu.Lock()
+	ts.lastClaude = began.Add(-20 * time.Second) // half the gap ago
+	ts.claudeMu.Unlock()
+	time.Sleep(200 * time.Millisecond)
+	if !ts.isReturning("b") {
+		t.Fatal("the second started before the first was up")
+	}
+	if !ts.Hook("a", ts.Get("a").Term.ProgramPID(), claude.Event{Name: "SessionStart", SessionID: "sess-a", Cwd: dir}) {
+		t.Fatal("the hook wasn't taken")
+	}
+	eventually(t, 10*time.Second, "the second", func() bool { return !ts.isReturning("b") })
+}
+
+// Two panes on screen don't start their Claudes together, though the first had
+// its turn.
+func TestTwoOnScreenDoNotStartTogether(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	ts.claudeGap = time.Hour
+	left := prepareStart(ts, lostClaudes(dir, "a", "b", "c"))
+	ts.onScreen("c", "b")
+	done := make(chan struct{})
+	go func() { ts.restore(left); close(done) }()
+	t.Cleanup(func() { ts.CloseAll(); <-done })
+	eventually(t, 10*time.Second, "the one with the keys", func() bool { return !ts.isReturning("c") })
+	time.Sleep(300 * time.Millisecond)
+	if !ts.isReturning("b") || !ts.isReturning("a") {
+		t.Error("another started with it")
+	}
+}
+
+// A sleeping session starts no Claude, so it needs no turn.
+func TestASleepingSessionNeedsNoTurn(t *testing.T) {
+	dir := setup(t)
+	fakeClaude(t, dir)
+	ts := newTabs(t)
+	transcripts(t, ts, "sess-z")
+	recs := lostClaudes(dir, "a", "z")
+	recs[1].Asleep, recs[1].Claude = true, &claude.Session{ID: "sess-z"}
+	waitingForTurn(t, ts, recs...)
+	eventually(t, 10*time.Second, "the sleeping one", func() bool { return !ts.isReturning("z") })
+	if !ts.isReturning("a") {
+		t.Error("the other started without its turn")
+	}
+}
+
+// Claudes queueing for a turn don't hold up a hook.
+func TestAQueueForTurnsDoesNotHoldUpAHook(t *testing.T) {
+	ts := &Tabs{claudeGap: 3 * time.Second, lastClaude: time.Now()}
+	go ts.waitClaudeTurn()
+	time.Sleep(100 * time.Millisecond)
+	done := make(chan struct{})
+	go func() { ts.claudeUp("x"); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("it waited for the turn")
+	}
+}
+
+// Tabs that aren't started again are in the tab history in the bar's order,
+// whatever order they were reached in.
+func TestLostTabsKeepTheBarsOrderInTheHistory(t *testing.T) {
+	dir := setup(t)
+	if err := os.WriteFile(paths.AppState(), []byte(`{"recent":["c","a"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: false})
+	t.Cleanup(ts.CloseAll)
+	Start(ts, lostClaudes(dir, "a", "b", "c"))
+	if got := closedIDs(ts); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Errorf("the history has %v", got)
 	}
 }

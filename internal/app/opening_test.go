@@ -250,3 +250,32 @@ func TestTheBottomBarCountsTabsComingBack(t *testing.T) {
 		t.Errorf("with all of them back it says %q", got)
 	}
 }
+
+// Text the harness is to have, with the harness not back: closing its float
+// says that it has gone.
+func TestClosingTheHarnessBeforeItIsBackSaysWhatWasDropped(t *testing.T) {
+	o := newOpened(t)
+	o.types("h", "i")
+	tabs := quietTabs()
+	tabs[tabIndex(tabs, "h")].Returning = true
+	o.lists(tabs)
+	if !o.m.openHeld {
+		t.Fatalf("nothing is held for the harness; the notice is %q", o.m.notice)
+	}
+	o.types("ctrl+space")
+	if !strings.Contains(o.m.notice, "wasn't back yet") {
+		t.Errorf("the notice is %q", o.m.notice)
+	}
+}
+
+// The pointer moving over the loading screen reaches no window.
+func TestThePointerOverTheLoadingScreen(t *testing.T) {
+	o := newOpened(t)
+	move := tea.MouseMotionMsg{X: 3, Y: 3}
+	if got := Filter(o.Opening, move); got != move {
+		t.Errorf("the filter gives %v", got)
+	}
+	o.Update(move)
+	o.lists(quietTabs())
+	Filter(o.Opening, move)
+}

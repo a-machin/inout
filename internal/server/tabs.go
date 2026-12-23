@@ -196,11 +196,11 @@ type Tabs struct {
 	claudeMu   sync.Mutex
 	lastClaude time.Time
 	// lastClaudeTab is whose Claude that was, lastUp whether it has said its
-	// session started, and lastJump when a tab on screen last started before
-	// its turn (see turnIn); under claudeMu.
+	// session started, and lastShown when one on screen last started (see
+	// turnIn); under claudeMu.
 	lastClaudeTab string
 	lastUp        bool
-	lastJump      time.Time
+	lastShown     time.Time
 
 	// wanted is the tabs still to be brought back that windows have shown, the
 	// first shownNow of them on screen now; under mu. wake tells the restore.

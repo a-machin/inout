@@ -149,7 +149,7 @@ func (m *Model) sendHeld() {
 	m.dropHeld()
 }
 
-func (m *Model) dropHeld() { m.floatHeld, m.heldBytes = nil, 0 }
+func (m *Model) dropHeld() { m.floatHeld, m.heldBytes, m.openHeld = nil, 0, false }
 
 // tabFloatMouse is the mouse at e in the open tab float: copy mode's
 // drag-select in its terminal, as in the tab's.

@@ -1126,6 +1126,7 @@ func (c *client) goTo(id string) {
 	m := c.ignoredOn(id)
 	c.mu.Unlock()
 	n.redraw()
+	c.srv.tabs.onScreen(id)
 	c.srv.focusMoved(c, id)
 	c.follow(id)
 	c.backTo(id, m)

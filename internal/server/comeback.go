@@ -95,17 +95,22 @@ func (ts *Tabs) onScreen(ids ...string) {
 	before := slices.DeleteFunc(ts.wanted, func(id string) bool { return !ts.returning[id] || slices.Contains(ids, id) })
 	ts.wanted, ts.shownNow = append(ids, before...), len(ids)
 	if len(ids) > 0 {
-		select {
-		case ts.wake <- struct{}{}:
-		default: // it's to look again already
-		}
+		ts.wakeRestore()
+	}
+}
+
+// wakeRestore has a restore that's waiting for a turn look again.
+func (ts *Tabs) wakeRestore() {
+	select {
+	case ts.wake <- struct{}{}:
+	default: // it's to look again already
 	}
 }
 
 // nextBack takes the record to bring back next out of left, waiting for a
-// Claude's turn when all that's left needs one. shown is that it's on screen.
-// ok is false once the Tabs is finished with. starts keeps what startsClaude
-// said of each record.
+// Claude's turn when all that's left needs one. run.shown says whether it's on
+// screen. ok is false once the Tabs is finished with. starts keeps what
+// startsClaude said of each record.
 func (ts *Tabs) nextBack(left *[]store.TabRecord, run *restoreRun, starts map[string]bool) (rec store.TabRecord, ok bool) {
 	take := func(i int) (store.TabRecord, bool) {
 		r := (*left)[i]
@@ -152,9 +157,7 @@ func (ts *Tabs) nextBack(left *[]store.TabRecord, run *restoreRun, starts map[st
 				wait = min(wait, turn)
 				continue
 			}
-			if n < onNow && ts.turnIn(false, now) > 0 && needsTurn((*left)[i]) {
-				ts.jumped(now)
-			}
+			run.shown = n < onNow
 			return take(i)
 		}
 		select {
@@ -179,39 +182,43 @@ func (ts *Tabs) startsClaude(run *restoreRun, rec store.TabRecord) bool {
 	if _, err := os.Stat(paths.HolderExit(rec.ID)); err == nil && rec.Replacing == "" {
 		return false
 	}
-	return !answers(paths.HolderSocket(rec.ID))
+	return !ts.staysAsleep(rec) && !answers(paths.HolderSocket(rec.ID))
+}
+
+// staysAsleep reports whether rec comes back asleep, with no Claude started.
+func (ts *Tabs) staysAsleep(rec store.TabRecord) bool {
+	return rec.Asleep && rec.Claude != nil && ts.hasConversation(rec)
 }
 
 // turnIn is how long it is from now until a Claude may be started again: the
 // gap after the last, or half that once the last one's session has started. On
 // a busy Mac that takes longer than the gap. One on screen has no turn to wait
-// for, but for half a gap after the last that jumped the queue.
+// for, but for half a gap after the last one started that was.
 func (ts *Tabs) turnIn(onScreen bool, now time.Time) time.Duration {
 	ts.claudeMu.Lock()
 	defer ts.claudeMu.Unlock()
 	gap, since := ts.claudeGap, ts.lastClaude
 	switch {
 	case onScreen:
-		gap, since = gap/2, ts.lastJump
+		gap, since = gap/2, ts.lastShown
 	case ts.lastUp:
 		gap /= 2
 	}
 	return max(gap-now.Sub(since), 0)
 }
 
-// jumped notes that a tab on screen is starting before its turn.
-func (ts *Tabs) jumped(now time.Time) {
-	ts.claudeMu.Lock()
-	defer ts.claudeMu.Unlock()
-	ts.lastJump = now
-}
-
 // claudeStarted notes that tab id's Claude is being started, for the next one's
-// turn.
-func (ts *Tabs) claudeStarted(id string, now time.Time) {
+// turn. shown is that it's on screen.
+func (ts *Tabs) claudeStarted(id string, shown bool, now time.Time) {
 	ts.claudeMu.Lock()
 	defer ts.claudeMu.Unlock()
-	ts.lastClaude, ts.lastClaudeTab, ts.lastUp = now, id, false
+	if now.After(ts.lastClaude) { // else a reload has taken a turn still to come
+		ts.lastClaude = now
+	}
+	ts.lastClaudeTab, ts.lastUp = id, false
+	if shown {
+		ts.lastShown = now
+	}
 }
 
 // claudeUp notes that tab id's Claude says its session has started.
@@ -220,6 +227,7 @@ func (ts *Tabs) claudeUp(id string) {
 	defer ts.claudeMu.Unlock()
 	if id == ts.lastClaudeTab {
 		ts.lastUp = true
+		ts.wakeRestore() // the next one's turn is sooner
 	}
 }
 

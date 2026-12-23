@@ -23,6 +23,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// typedOpening starts what the window says of what was typed before it showed.
+const typedOpening = "What you typed while InOut started "
+
 // openingAfter is how long starting takes before the loading screen shows: a
 // quick start goes from nothing to the window.
 const openingAfter = 300 * time.Millisecond
@@ -208,11 +211,9 @@ func (o *Opening) join(srv Server) tea.Cmd {
 func (o *Opening) give() tea.Cmd {
 	t, m := o.typed, o.m
 	o.typed = openingTyped{}
-	const typed = "What you typed while InOut started "
-	var cmd tea.Cmd
 	switch {
 	case t.over:
-		m.notice = typed + "was too much to keep, so none of it was sent"
+		m.notice = typedOpening + "was too much to keep, so none of it was sent"
 		return nil
 	case t.text == "" && !t.keys && !t.lines:
 		return nil
@@ -220,18 +221,21 @@ func (o *Opening) give() tea.Cmd {
 		m.notice = "Nothing you pressed while InOut started was passed on"
 		return nil
 	case m.shell.float == nil && (m.focused == "" || m.keysNowhere()):
-		m.notice = typed + "was dropped, as no session is open"
+		m.notice = typedOpening + "was dropped, as no session is open"
 		return nil
 	case slices.Contains(m.waitingOrder(), cmp.Or(m.termID(), m.topHarnessID())):
-		m.notice = typed + "was dropped, as this session is asking you something"
+		m.notice = typedOpening + "was dropped, as this session is asking you something"
 		return nil
 	}
-	_, cmd = o.window.Update(tea.PasteMsg{Content: t.text})
+	was := m.notice
+	_, cmd := o.window.Update(tea.PasteMsg{Content: t.text})
+	m.openHeld = len(m.floatHeld) > 0
 	switch {
+	case m.notice != was: // it couldn't go in, and that says why
 	case t.lines:
-		m.notice = typed + "is here, but not the paste of several lines"
+		m.notice = typedOpening + "is kept, but not the paste of several lines"
 	case t.keys:
-		m.notice = typed + "is here, but enter and other keys weren't passed on"
+		m.notice = typedOpening + "is kept, but enter and other keys weren't passed on"
 	}
 	return cmd
 }
