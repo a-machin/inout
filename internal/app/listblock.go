@@ -144,13 +144,10 @@ func nearest(rows []listRow, i int) int {
 }
 
 // openRow is the place of the open session's row (the forum's, the board's
-// and the notes' too), or Changes' while its page is in the panel, -1 for none. A
+// and the notes' too), -1 for none. The Changes page leaves it as it was. A
 // harness, forum, board or notes A has asked for that isn't here yet counts
 // as open, so its row is highlighted at once.
 func openRow(m *Model, rows []listRow) int {
-	if m.changesUp() {
-		return slices.IndexFunc(rows, func(r listRow) bool { return r.Kind == lrChanges })
-	}
 	if project, which, ok := m.fixedComing(); ok {
 		i := slices.IndexFunc(rows, func(r listRow) bool {
 			kind := fixedRow(r.Kind)
@@ -565,7 +562,7 @@ func (b *listBlock) harnessProject(m *Model, r listRow) string {
 	return m.viewed()
 }
 
-// open is enter on the cursor's row: a heading folds, Global float or Changes opens
+// open is enter on the cursor's row: a heading folds, Global float opens
 // as a float, and a session, a harness, the forum, the board or the notes open in the
 // terminal, which takes focus. With Everything picked column 2 stays on
 // Everything's lists, but for a harness, whose project it goes to.
@@ -584,8 +581,6 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 		return nil
 	case r.Kind == lrHarness:
 		return m.GoToFixed(b.harnessProject(m, r), "harness")
-	case r.Kind == lrChanges:
-		return m.openActivity(keys.Changes)
 	case r.global():
 		return m.openPage(r.Kind)
 	case r.Kind == lrText:
@@ -647,8 +642,8 @@ func (b *listBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 		return nil
 	}
 	b.put(rows, i)
-	// Global float, Changes and a float's shell open as floats.
-	if r := rows[i]; r.Kind == lrText || r.Kind == lrChanges || r.Float {
+	// Global float and a float's shell open as floats.
+	if r := rows[i]; r.Kind == lrText || r.Float {
 		m.unpress()
 	}
 	return b.open(m, rows)

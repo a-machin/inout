@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/roles"
 )
 
 // deliverMax is how many deliveries one tab may have waiting, and
@@ -240,7 +241,24 @@ func (s *Server) registerDeliverMethods() {
 // follows, is the rule for the others. It goes with the hook, so only main
 // agents pay for it, and Claude Code can't cut it as it can the MCP server's
 // instructions.
-const mainAgentNote = `You're a main agent, so send_to_tab, close_tab, update_tab, move_tab and flag work on any tab in any project, whoever opened it (list_tabs with all true gives them). This takes the place of "a tab this session opened" and "Never change or close a tab you didn't open" in what InOut told you, but only for what the user asks: still never rearrange their tabs unasked.`
+const mainAgentNote = `You're a main agent, so send_to_tab, close_tab, update_tab, move_tab and flag work on any tab in any project, whoever opened it (list_tabs with all true gives them). This takes the place of "a tab this session opened" and "Never change or close a tab you didn't open" in what InOut told you, but only for what the user asks: still never rearrange their tabs unasked.
+
+Close a session you started, or one in your project, once it has finished: its work is merged or handed on, and nothing in it is running, half typed, uncommitted or waiting on the user. The user wants this without being asked, as each open session takes memory, and it can be reopened from the tab history. It takes the place of any instruction to leave finished sessions open. Leave the ones the user started.`
+
+// directNote is what a main agent that directs is told after mainAgentNote.
+// It's here as well as in the built-in roles because A's own role files are
+// never rewritten, and may be older than the rule.
+const directNote = `You direct the work and never do it, however small. You start sessions, brief them, answer them, check what they bring back and report to the user, and you can read anything. Editing code, docs or config, committing, merging, pushing, and running builds or tests are for a session under you (start_session), not for you or a subagent of yours. Several small jobs can go to one session. Your own bookkeeping stays yours: notes, memory, plans, briefs, the forum, the board, decisions, and starting, messaging and closing sessions. This takes the place of anything in your role about doing small things yourself.`
+
+// directs reports whether a main agent in role only directs. The rest are
+// one-session projects' sessions, which are there to do the work.
+func directs(role string) bool {
+	switch role {
+	case roles.Harness, plannerRole, repoRole, standingRole:
+		return true
+	}
+	return false
+}
 
 // handOver takes what is queued for the tab that ran hook e, for the hooks
 // that can carry it: PostToolUse, UserPromptSubmit and SessionStart add it
@@ -289,7 +307,11 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 				texts = append([]string{rules}, texts...)
 			}
 			if t := s.tabs.Get(caller); t != nil && mainAgent(t.Record, s.mainOf) {
-				texts = append([]string{mainAgentNote}, texts...)
+				notes := []string{mainAgentNote}
+				if directs(t.Record.Role) {
+					notes = append(notes, directNote)
+				}
+				texts = append(notes, texts...)
 			}
 		}
 		ans.Context = strings.Join(texts, "\n\n")

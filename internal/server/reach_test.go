@@ -549,6 +549,30 @@ func TestAMainAgentIsToldWhatItMayDo(t *testing.T) {
 	}
 }
 
+// A main agent whose role is to direct is told to leave the work to the
+// sessions under it. A one-session project's session is its main agent too,
+// but it's there to do the work, so it isn't told.
+func TestOnlyMainAgentsThatDirectAreToldNotToDoTheWork(t *testing.T) {
+	srv, ts, ids, _, _ := harnessServer(t, "main", "worker")
+	inProject(ts, ids["worker"], forumProject, "planner", "1B1", "")
+	told := func(id string) bool {
+		return strings.Contains(srv.handOver(id, claude.Event{Name: "SessionStart", Source: "compact"}).Context, directNote)
+	}
+	for role, want := range map[string]bool{"planner": true, "repo": true, "standing": true,
+		"builder": false, "writer": false, "scout": false, "reviewer": false, "improver": false, "gardener": false, "": false} {
+		inProject(ts, ids["main"], forumProject, role, "main", "")
+		if got := told(ids["main"]); got != want {
+			t.Errorf("main agent with role %q: told %v", role, got)
+		}
+	}
+	if !told(ids["harness"]) {
+		t.Error("the harness isn't told")
+	}
+	if told(ids["worker"]) {
+		t.Error("a workstream's session is told")
+	}
+}
+
 // Something typed and deleted again leaves the mark on, but the box is empty.
 func TestADeletedDraftIsntHalfTyped(t *testing.T) {
 	_, ts, dir, _, _ := reachServer(t)

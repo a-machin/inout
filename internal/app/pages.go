@@ -42,9 +42,6 @@ func (m *Model) pageCloseHover(p Float, x, y int) hoverSpot {
 
 // pageShowing is the column 2 row of the page that's up.
 func (m *Model) pageShowing() (listRowKind, bool) {
-	if m.onChanges() {
-		return lrChanges, true
-	}
 	switch m.shell.float.(type) {
 	case *overviewPage:
 		return lrOverview, true
