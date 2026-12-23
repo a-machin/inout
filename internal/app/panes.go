@@ -232,7 +232,8 @@ func (m *Model) prunePanes() {
 	}
 }
 
-// paneLayers is layers with the panes without the keys drawn over them, each
+// paneLayers is layers with the panes without the keys drawn over them, live or
+// where they're scrolled back to (panescroll.go), each
 // cut to its own size, as its tab may be another size in another window.
 func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	for _, p := range m.otherPanes() {
@@ -246,18 +247,22 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 		if s == nil {
 			continue
 		}
-		g := m.shrinkFor(w, h)
+		g := m.paneGutter(p.Tab, w, h)
 		if g > 0 {
 			layers = append(layers, lipgloss.NewLayer(m.liveGutterRows(p.Tab, g, h)).X(p.X+1).Y(p.Y+1))
 		}
-		lines := strings.Join(s.lines[:min(h, len(s.lines))], "\n")
+		rows := s.lines[:min(h, len(s.lines))]
+		if sb := m.parked[p.Tab]; sb != nil {
+			rows = sb.rows(s, h)
+		}
+		lines := strings.Join(rows, "\n")
 		layers = append(layers, lipgloss.NewLayer(boxed(lines, w-g, h)).X(p.X+1+g).Y(p.Y+1))
 	}
 	return layers
 }
 
 // paneFrame is the border of a pane without the keys, with its session's title
-// on it, all dimmed.
+// on it and how far back it's scrolled, all dimmed.
 func (m *Model) paneFrame(p layout.Pane) string {
 	title := ""
 	if t, ok := m.tabInfo(p.Tab); ok {
@@ -265,8 +270,10 @@ func (m *Model) paneFrame(p layout.Pane) string {
 	}
 	w := p.W - 2
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
-	text := " " + ansi.Truncate(title, w-2, "…") + " "
-	top := lipgloss.NewStyle().Foreground(m.theme.Muted).Render(text) +
-		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text)))
+	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
+	back := m.paneBack(p.Tab)
+	text := " " + ansi.Truncate(title, w-2-ansi.StringWidth(back), "…") + " "
+	top := muted.Render(text) +
+		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) + muted.Render(back)
 	return m.frameRound(top, w, p.H-2, m.theme.Border)
 }

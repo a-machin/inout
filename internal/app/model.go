@@ -201,7 +201,10 @@ type Model struct {
 	newSeq      int
 	notice      string
 
-	scroll      scrollback // how far the focused tab is scrolled back
+	scroll scrollback // how far the focused tab is scrolled back
+	// parked is where the other panes of the split are scrolled back to, by
+	// tab, those on their live screens left out.
+	parked      map[string]*scrollback
 	copy        *copyMode  // copy mode, while it's on
 	progPress   *progPress // a press a program got, until its release (progmouse.go)
 	gutter      int        // the line number gutter's width
@@ -430,7 +433,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
 	}
-	was := m.keysNow()
+	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
 	if m.osc52 != nil {
@@ -459,6 +462,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.paletteKeep(held)
 	m.followPins()
 	m.scrollPalette()
+	m.keepPlaces(was.focused, place)
 	m.syncGutter()
 	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick(), m.spinTick())
 }
@@ -666,6 +670,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.dropHeld()
 		m.leaveCopy()
+		m.parked = nil
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.pluginPops = nil
@@ -957,6 +962,7 @@ func (m *Model) setFocus(id string) {
 	m.pluginListFollow() // its project may show other rows
 	if m.openTabFloat() == nil {
 		m.leaveCopy() // one that stays up keeps its own
+		m.takePlace(id)
 	}
 	m.sendShow()
 }

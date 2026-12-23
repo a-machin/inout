@@ -135,13 +135,14 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 		}
 		switch m.mode {
 		case modeTab:
-			bare := m.gutter == 0
+			// In a split a click is how a pane gets the keys: Ash is still reading.
+			bare, back := m.gutter == 0, m.scroll.on && m.panes() != nil
 			m.startCopy()
 			if m.copy == nil {
 				return
 			}
 			// The text stays where it is under the pointer.
-			m.copy.mouse, m.copy.bare, m.copy.pan = true, bare, 0
+			m.copy.mouse, m.copy.bare, m.copy.back, m.copy.pan = true, bare, back, 0
 		case modeCopy:
 		default:
 			return
@@ -161,6 +162,8 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 		c.dragging = false
 		if r, ok := c.region(); ok {
 			m.takeRegion(r, takeDrag)
+		} else if c.back {
+			m.leaveCopyHere()
 		} else if c.mouse {
 			m.leaveCopy()
 		}
