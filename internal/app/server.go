@@ -299,6 +299,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.keepFlags(old)
 	m.prunePanes()
 	m.sidesListed()
+	going := m.goingEmpty() // this list may be the answer
 	m.projectMoved(was, old)
 	m.tabs = tabsOf(m.allTabs, m.project)
 	m.reattached(oldGens)
@@ -332,11 +333,11 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		fell = m.focused != on
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
-	case m.goingEmpty():
+	case going:
 		// The server takes the pick first and then what the window says, so
 		// saying it's on the next tab would bring A back from there.
 		m.dockOut()
-		m.focused = cmp.Or(m.backFrom(on), m.neighbour(old, was))
+		m.focused = cmp.Or(m.nextPane(on), m.backFrom(on), m.neighbour(old, was))
 		m.settled()
 		m.leftTab = m.focused
 		fell = m.focused != on

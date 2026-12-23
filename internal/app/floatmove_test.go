@@ -847,7 +847,7 @@ func TestTheSessionLeftForAnEmptyProjectEnds(t *testing.T) {
 		keys[name] = open
 	}
 	for over, open := range keys {
-		going := func() *harness {
+		going := func(gone bool) *harness {
 			h := spaceWindow(t, "a1")
 			bring(h, a9)
 			h.m.focusAsInput("a9")
@@ -860,21 +860,25 @@ func TestTheSessionLeftForAnEmptyProjectEnds(t *testing.T) {
 				t.Fatalf("not on the way to pc: %+v", h.m.Selection())
 			}
 			h.srv.take()
-			bring(h) // a9 has gone, and the pick is still on its way
-			wantNotPulledTo(t, h.srv.take())
+			if gone {
+				bring(h) // a9 has gone, and the pick is still on its way
+				wantNotPulledTo(t, h.srv.take())
+			}
 			return h
 		}
 
-		h := going()
-		moveTo(h, "pc")
-		wantNotPulledTo(t, h.srv.take())
-		if at := h.m.Selection(); at.Project != "pc" || !h.m.nothingOpen() {
-			t.Fatalf("with %s over it the window is at %+v, want pc with nothing open", over, at)
+		for _, gone := range []bool{true, false} { // or one list says both
+			h := going(gone)
+			moveTo(h, "pc")
+			wantNotPulledTo(t, h.srv.take())
+			if at := h.m.Selection(); at.Project != "pc" || !h.m.nothingOpen() {
+				t.Fatalf("with %s over it the window is at %+v, want pc with nothing open", over, at)
+			}
 		}
 
 		// Never answered, or refused, A is on the next session.
 		for _, no := range []func(*Model){(*Model).pickLate, (*Model).projectRefused} {
-			h = going()
+			h := going(true)
 			no(h.m)
 			if !slices.ContainsFunc(h.srv.take(), func(m protocol.Message) bool {
 				return m.Type == protocol.TypeShow && len(m.Shown) > 0 && m.Shown[0].Tab == h.m.focused
