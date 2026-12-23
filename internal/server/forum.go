@@ -587,7 +587,7 @@ func (s *Server) shownInWindow(id string) bool {
 		base, hidden := c.base, c.hidden
 		c.mu.Unlock()
 		for _, v := range shown {
-			if v == id || id != hidden && s.onTab(v, base) == id {
+			if v == id || !hidden[id] && s.onTab(v, base) == id {
 				return true
 			}
 		}
@@ -596,13 +596,28 @@ func (s *Server) shownInWindow(id string) bool {
 }
 
 // forumState is a project's forum as a tabs message says it: its latest
-// post and how many posts it has, with the file's time and size when they
+// post, how many posts it has and which are for reading, with the file's time and size when they
 // were read, so the file is read again only when either changes.
 type forumState struct {
 	latest *protocol.ForumPost
 	count  int
+	real   []realPost // all but InOut's own "woke" notes, oldest first
 	mod    time.Time
 	size   int64
+}
+
+// realPost is a post that is for reading: where it is among all the posts,
+// from 0, its id and when it was made.
+type realPost struct {
+	at   int
+	id   string
+	made int64
+}
+
+// unseen is the posts for reading after the first seen of all the posts.
+func (f forumState) unseen(seen int) []realPost {
+	i := sort.Search(len(f.real), func(i int) bool { return f.real[i].at >= seen })
+	return f.real[i:]
 }
 
 // forumFile is the file project's forum is kept in (see work.OpenForum).
@@ -610,14 +625,33 @@ func forumFile(project string) string {
 	return filepath.Join(paths.ProjectDir(project), "forum.jsonl")
 }
 
-// forumFacts is project's latest forum post and how many posts it has, as
-// last read by refreshForumFacts: nil and 0 for a forum with none, or not
-// read yet. It does no I/O, so a tabs message can ask for it.
-func (s *Server) forumFacts(project string) (*protocol.ForumPost, int) {
+// forumFacts is p's latest forum post and how many are new to A, as last read
+// by refreshForumFacts: nil and 0 for a forum with none, or not read yet. It
+// does no I/O, so a tabs message can ask for it.
+func (s *Server) forumFacts(p work.Project) (*protocol.ForumPost, int) {
+	st := s.forumStateOf(p.ID)
+	return st.latest, len(st.unseen(p.ForumSeen))
+}
+
+func (s *Server) forumStateOf(project string) forumState {
 	s.factsMu.Lock()
 	defer s.factsMu.Unlock()
-	st := s.forumState[project]
-	return st.latest, st.count
+	return s.forumState[project]
+}
+
+// forumWaited is how long the first new post has to have waited for A to have
+// been away. A forum on show has its posts marked as seen as they come.
+const forumWaited = 10 * time.Second
+
+// forumNewFrom is the id of the first post of p's forum that is new to A, or
+// was when they last came to it: "" for none. It stays while they read, and
+// as posts come under their eyes, until some have waited for them.
+func (s *Server) forumNewFrom(p work.Project) string {
+	new := s.forumStateOf(p.ID).unseen(p.ForumSeen)
+	if len(new) > 0 && (p.ForumNewFrom == "" || s.clock().Sub(time.Unix(new[0].made, 0)) >= forumWaited) {
+		return new[0].id
+	}
+	return p.ForumNewFrom
 }
 
 // refreshForumFacts reads project's forum again when its file's time or
@@ -647,8 +681,15 @@ func (s *Server) refreshForumFacts(project string) bool {
 		return false
 	}
 	next.count = len(posts)
-	if n := len(posts); n > 0 {
-		last := forumPostInfo(posts[n-1])
+	for i, p := range posts {
+		if !p.Woke() {
+			next.real = append(next.real, realPost{i, p.ID, p.At})
+		}
+	}
+	if n := len(next.real); n > 0 {
+		p := posts[next.real[n-1].at]
+		last := forumPostInfo(p)
+		last.Text = p.Headline()
 		next.latest = &last
 	}
 	s.factsMu.Lock()
@@ -701,7 +742,7 @@ func (s *Server) markForumSeen(project string) error {
 		return errors.New("projects aren't loaded")
 	}
 	s.refreshForumFacts(project)
-	_, count := s.forumFacts(project)
+	count := s.forumStateOf(project).count
 	p, ok := s.work.Get(project)
 	if !ok {
 		return fmt.Errorf("no project %q", project)
@@ -709,7 +750,7 @@ func (s *Server) markForumSeen(project string) error {
 	if p.ForumSeen == count {
 		return nil
 	}
-	if err := s.work.SetForumSeen(project, count); err != nil {
+	if err := s.work.SetForumLook(project, count, s.forumNewFrom(p)); err != nil {
 		return err
 	}
 	s.resendTabs()

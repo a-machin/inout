@@ -114,16 +114,18 @@ func (m *Model) railRows() []col1Row {
 func (m *Model) railTop(rows []col1Row, h int) int {
 	at := 0
 	for i, r := range rows {
-		if r.Kind == col1Project && r.ID == m.viewed() {
+		if r.isProject() && r.Project == m.viewed() {
 			at = i
 		}
 	}
 	return max(min(at-h/2, len(rows)-h), 0)
 }
 
-// railCell is the rail's row r: its symbol and colour.
+// railCell is the rail's row r: its symbol and colour. A repo's bar is its own
+// project too, and gives way to a symbol only when that waits on A, as ✳ and ⌂
+// do, so the repos stay apart.
 func (m *Model) railCell(r col1Row) (string, color.Color) {
-	if r.Kind == col1Repo {
+	if r.Kind == col1Repo && r.Counts.NeedsYou == 0 && r.Counts.Flagged == 0 {
 		if r.Colour == nil {
 			return "━", m.theme.Muted
 		}
@@ -210,10 +212,10 @@ func (m *Model) railPress(c tea.MouseClickMsg) (tea.Cmd, bool) {
 	above, below, _, _ := hidden(rows, top, h)
 	arrow := h > 2 && (y == 0 && above > 0 || y == h-1 && below > 0)
 	if i := top + y; y >= 0 && y < h && i < len(rows) && !arrow {
-		switch r := rows[i]; r.Kind {
-		case col1Harness:
+		switch r := rows[i]; {
+		case r.Kind == col1Harness:
 			return m.GoToFixed("", "harness"), true
-		case col1Top, col1Project:
+		case r.Kind == col1Top, r.isProject():
 			cmd := m.SelectProject(r.Project)
 			m.Focus(BlockList)
 			return cmd, true

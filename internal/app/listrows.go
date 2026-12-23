@@ -247,7 +247,7 @@ func harnessWord(projects []protocol.ProjectInfo, t protocol.TabInfo) string {
 		return mainHarnessName
 	case t.ProjectID != "" && t.Key == "main":
 		if p := projectNamed(projects, t.ProjectID); isHome(p) {
-			return repoAgentName(p.Home)
+			return repoAgentName(projects, p.Home)
 		}
 		return projectHarnessName
 	}
@@ -262,7 +262,7 @@ func (m *Model) harnessName(t protocol.TabInfo) string {
 		return mainHarnessName
 	}
 	if p := m.projectInfo(t.ProjectID); isHome(p) {
-		return repoAgentName(p.Home)
+		return repoAgentName(m.projects, p.Home)
 	}
 	return projectHarnessName + " · " + m.projectName(t.ProjectID)
 }

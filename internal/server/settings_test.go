@@ -11,6 +11,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // settings-changed from one window reloads the server's settings from the
@@ -170,6 +171,39 @@ func TestTurningTabIconsOnGivesEmoji(t *testing.T) {
 		srv.settingsChanged(nil)
 		if emojiOf(a) != first {
 			t.Errorf("%s: turned off and on, %q became %q", icons, first, emojiOf(a))
+		}
+	}
+}
+
+// The programs the server starts are told the theme the settings name, and
+// keep it when the next one can't be read.
+func TestProgramsAreToldTheTheme(t *testing.T) {
+	dir := setup(t)
+	was := theme.Current()
+	t.Cleanup(func() { theme.Use(was) })
+	file := filepath.Join(dir, "my-settings.json")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"theme":"nord"}`)
+	set, err := settings.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := NewTabs(set)
+	t.Cleanup(ts.CloseAll)
+	srv := newServer(ts, "", withSettingsFile(file))
+	t.Cleanup(srv.close)
+	for _, c := range []struct{ text, background string }{
+		{`{"theme":"nord"}`, "#2e3440"}, {`{"theme":"dracula"}`, "#282a36"}, {`{"theme":"gone"}`, "#282a36"}, {`{}`, "#101118"},
+	} {
+		write(c.text)
+		srv.settingsChanged(nil)
+		if !slices.Contains(theme.Env(theme.Current()), "INOUT_COLOUR_BACKGROUND="+c.background) {
+			t.Errorf("%s: %v", c.text, theme.Env(theme.Current()))
 		}
 	}
 }
