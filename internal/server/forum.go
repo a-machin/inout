@@ -195,7 +195,9 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 		return false
 	}
 	if t := s.tabs.Get(r.ID); t != nil && boxHeld(t) {
-		s.lookLater(r.ID)
+		if claudeAtPrompt(t) { // a suspended one would be looked at for ever
+			s.lookLater(r.ID)
+		}
 		return false
 	}
 	if s.cardFirst(r) || !s.claimStart(r.ID) {
@@ -266,8 +268,12 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 // boxHeld reports whether tab's Claude, its turn over, has anything but its
 // empty prompt box up: work in the background can ask a permission at any
 // time, and A can have a menu open, either of which Enter would answer, and
-// what is typed in the box would go with what InOut types.
-func boxHeld(tab *Tab) bool { return typingHeld(tab, false) != nil }
+// what is typed in the box would go with what InOut types. So would what a
+// key A has just pressed brings up (an old prompt, a menu), which Claude
+// takes a moment to draw.
+func boxHeld(tab *Tab) bool {
+	return time.Since(tab.Keyed) < drawWait || typingHeld(tab, false) != nil
+}
 
 // lookLater has tab given what waits for it after lookAgain, as no hook says
 // that a question or a menu has gone. One look at a time is enough.

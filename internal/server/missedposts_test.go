@@ -263,8 +263,8 @@ func TestNothingIsTypedOverADoneSessionsScreen(t *testing.T) {
 	}
 }
 
-// The same for a session that is done, whose menu was open as the server was
-// swapped.
+// A session that is done and had a post waiting as the server was swapped is
+// looked at again by the new one.
 func TestPostForADoneSessionStillWaitsAfterAServerSwap(t *testing.T) {
 	old := lookAgain
 	lookAgain = 200 * time.Millisecond
@@ -346,5 +346,29 @@ func TestHalfTypedWordsAreSeenWithoutTheirMark(t *testing.T) {
 				eventually(t, busy, "it once the words have gone", func() bool { return strings.HasSuffix(typed(out), want) })
 			})
 		}
+	}
+}
+
+// Up brings an old prompt back into the box, which Claude takes a moment to
+// draw. A leaving at once isn't a reason to type a post on the end of it.
+func TestNothingIsTypedStraightAfterAKey(t *testing.T) {
+	old := lookAgain
+	lookAgain = 200 * time.Millisecond
+	t.Cleanup(func() { lookAgain = old })
+	srv, ts, dir := forumServer(t)
+	id, out := boxedTab(t, ts, dir, "main", emptyBox)
+	other, _ := sessionTab(t, ts, dir, "1Z1", claude.Working)
+	changeClaude(ts, id, func(c *claude.Session) { c.State, c.Since = claude.Done, time.Now() })
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, busy, "the window to show main", func() bool { return srv.shownInWindow(id) })
+	p := postToMain(t, srv, "Done")
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: uv.KeyUp}})
+	pressed := time.Now()
+	c.show(other, 80, 24, other)
+	eventually(t, busy, "the post", func() bool { return strings.HasSuffix(typed(out), wakeText(p)+"\n") })
+	if took := time.Since(pressed); took < drawWait {
+		t.Fatalf("typed %s after the key", took)
 	}
 }

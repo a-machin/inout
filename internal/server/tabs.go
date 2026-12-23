@@ -78,6 +78,9 @@ type Tab struct {
 	// Typed is when something was last typed in it and left unsent, zero
 	// when that was before the server started.
 	Typed time.Time
+	// Keyed is when A last pressed any key in it, zero when that was before
+	// the server started.
+	Keyed time.Time
 	// Busy is true when the pty's foreground process is not the tab's own
 	// program (a shell running a command). From the periodic info refresh.
 	Busy bool
@@ -1410,6 +1413,15 @@ func (ts *Tabs) markDraft(id string, on, left bool) {
 	ts.mu.Unlock()
 	if changed {
 		ts.markDirty()
+	}
+}
+
+// keyed notes that A has just pressed a key in tab id.
+func (ts *Tabs) keyed(id string) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if e := ts.tabs[id]; e != nil {
+		e.tab.Keyed = time.Now()
 	}
 }
 
