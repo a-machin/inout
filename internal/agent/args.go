@@ -11,7 +11,7 @@ import (
 
 // placeholder is {name} or {name:translator} in an argument. Braces round
 // anything else are only text.
-var placeholder = regexp.MustCompile(`\{([A-Za-z]+)(?::([A-Za-z0-9-]+))?\}`)
+var placeholder = regexp.MustCompile(`\{([A-Za-z][A-Za-z0-9_-]*)(?::([A-Za-z0-9_-]+))?\}`)
 
 // translators put a value into another format, by the names a file uses.
 // Each takes the values it's given a case for.

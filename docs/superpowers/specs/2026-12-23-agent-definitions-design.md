@@ -42,9 +42,9 @@ Text at the start of an argument that begins with `-` could be read as an option
 
 A role's text goes through `role`, else `instructions`, else the top of the first message, else the caller is told it was left out. In a message it isn't sent again on resume, as it's in the conversation. With no message to go on top of, it is the message.
 
-A role file today is a Claude agent file, and Scout's says `model: haiku`. So a role's model with no agent named beside it counts only for an agent that takes Claude's roles (has `role`), which includes one that extends claude.
+A role file today is a Claude agent file, and Scout's says `model: haiku`. So a role's model with no agent named beside it counts only for Claude or an agent that takes Claude's roles (has `role`), which includes one that extends claude. A role that names `claude` is treated the same. This is checked again at every start, so a role edited to another agent doesn't send its model to this one.
 
-The role's model is read from the role at every start, as it is now. If the role or its model has since gone, the session goes back to the agent's own default, as it does now, not to one from further out. A model chosen for the session takes its place inside the role, rather than being sent beside it: Claude's docs don't say which would win.
+The role's model is read from the role at every start, as it is now. If the role or its model has since gone, the session goes back to the agent's own default, as it does now, not to one from further out. A model chosen for the session is sent as `--model`, and the role's is taken out of the role, so the two are never sent together: Claude's docs don't say which would win.
 
 ## Choosing
 
@@ -58,4 +58,4 @@ A session saves its `Choice`, with the merged definition as written in it. Field
 
 ## Files on disk
 
-`Open(folder)` reads a person's files over the shipped ones, with `internal/configfile`. A mistake is given with its file and line.
+`Open(folder)` reads a person's files over the shipped ones, with `internal/configfile`. A mistake is given with its file and the line its field's value starts on.

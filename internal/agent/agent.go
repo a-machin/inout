@@ -113,6 +113,9 @@ func read(id string, data []byte) (Definition, []error) {
 	slices.Sort(keys)
 	for _, k := range keys {
 		if string(m[k]) == "null" {
+			if !known(k) {
+				warnings = append(warnings, unknownField(k))
+			}
 			continue // takes away what it extends had
 		}
 		unknown, err := d.set(k, m[k])
@@ -128,6 +131,15 @@ func read(id string, data []byte) (Definition, []error) {
 		d.err = errs[0]
 	}
 	return d, warnings
+}
+
+// known is whether this build reads a field.
+func known(key string) bool {
+	return argFields[key] != nil || slices.Contains([]string{"name", "command", "models", "state", "conversation", "extends"}, key)
+}
+
+func unknownField(key string) error {
+	return wrong(key, "InOut doesn't know this field, so it does nothing")
 }
 
 // set reads one field, and gives what in it this build doesn't know.
@@ -150,6 +162,14 @@ func (d *Definition) set(key string, raw json.RawMessage) (unknown []error, err 
 		}
 		if err := checkArgs(key, args, own, append(slices.Clone(own), also[key]...)); err != nil {
 			return nil, err
+		}
+		if key == "tools" {
+			// A command without its arguments would run the wrong thing.
+			all := strings.Join(args, " ")
+			command, rest := strings.Contains(all, "{toolsCommand"), strings.Contains(all, "{toolsArgs")
+			if command != rest {
+				return nil, wrong(key, "this has to use both {toolsCommand} and {toolsArgs}, or neither")
+			}
 		}
 		d.args[key] = args
 		return nil, nil
@@ -186,6 +206,15 @@ func (d *Definition) set(key string, raw json.RawMessage) (unknown []error, err 
 		if json.Unmarshal(raw, &models) != nil {
 			return nil, wrong(key, "this has to be a list such as [{\"id\": \"opus\", \"name\": \"Opus\"}]")
 		}
+		var keys []map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &keys) // objects, as they've just been read
+		for _, m := range keys {
+			for k := range m {
+				if k != "id" && k != "name" {
+					unknown = append(unknown, wrong(key, "InOut doesn't know %q in a model, so it does nothing", k))
+				}
+			}
+		}
 		var out []Option
 		for _, m := range models {
 			if m.ID == "" || !plain(m.ID) {
@@ -221,7 +250,7 @@ func (d *Definition) set(key string, raw json.RawMessage) (unknown []error, err 
 	case "extends":
 		return nil, wrong(key, "what it extends hasn't been merged in")
 	default:
-		return []error{wrong(key, "InOut doesn't know this field, so it does nothing")}, nil
+		return []error{unknownField(key)}, nil
 	}
 	return unknown, nil
 }
@@ -241,10 +270,20 @@ func (d Definition) ModelChoices() []Option { return slices.Clone(d.models) }
 // StateSources is where its state comes from, the most trusted first:
 // "claude-hooks", "signal" (OSC 7501) and "report" (inout report). None is
 // an agent whose state is never known.
-func (d Definition) StateSources() []string { return slices.Clone(d.state) }
+func (d Definition) StateSources() []string {
+	if d.err != nil {
+		return nil
+	}
+	return slices.Clone(d.state)
+}
 
 // Conversation is the name of the reader for its conversations, "" for none.
-func (d Definition) Conversation() string { return d.conversation }
+func (d Definition) Conversation() string {
+	if d.err != nil {
+		return ""
+	}
+	return d.conversation
+}
 
 // saved is a definition in a session's record.
 type saved struct {
@@ -271,8 +310,7 @@ func (d *Definition) UnmarshalJSON(b []byte) error {
 	}
 	var s saved
 	if err := json.Unmarshal(b, &s); err != nil || s.ID == "" || s.File == nil {
-		d.name, d.odd = "This agent", bytes.Clone(b)
-		d.err = errors.New("it was saved in a way this InOut can't read")
+		*d = unreadable(bytes.Clone(b))
 		return nil
 	}
 	*d, _ = read(s.ID, s.File)

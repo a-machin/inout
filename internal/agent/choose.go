@@ -1,6 +1,11 @@
 package agent
 
-import "fmt"
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+)
 
 // Level is where a choice was made.
 type Level string
@@ -30,22 +35,60 @@ type Pick struct {
 type Levels struct{ Session, Role, Project, Home, Global Pick }
 
 // Choice is the agent and model a session got, and where each came from. A
-// session saves it whole, and every start of it goes by it.
+// session saves it whole, and every start of it goes by it. A saved one
+// always loads, as Definition does. A field a later build adds here is lost
+// when this one saves it, so what's new about an agent goes in its file.
 type Choice struct {
-	Agent     Definition `json:"agent"`
-	AgentFrom Level      `json:"agentFrom,omitempty"`
-	Model     string     `json:"model,omitempty"` // "" is the agent's own default
-	ModelFrom Level      `json:"modelFrom,omitempty"`
-	// RoleModel is whether a model in the session's role counts, as one
-	// written for another agent doesn't.
-	RoleModel bool `json:"roleModel,omitempty"`
+	Agent     Definition      `json:"agent"`
+	AgentFrom Level           `json:"agentFrom,omitempty"`
+	Model     string          `json:"model,omitempty"` // "" is the agent's own default
+	ModelFrom Level           `json:"modelFrom,omitempty"`
+	odd       json.RawMessage // a saved one this build can't read, as it was
+}
+
+func (c Choice) MarshalJSON() ([]byte, error) {
+	if c.odd != nil {
+		return c.odd, nil
+	}
+	type fields Choice
+	return json.Marshal(fields(c))
+}
+
+func (c *Choice) UnmarshalJSON(b []byte) error {
+	type fields Choice
+	var f fields
+	if err := json.Unmarshal(b, &f); err != nil {
+		whole := bytes.Clone(b)
+		*c = Choice{Agent: unreadable(whole), odd: whole}
+		return nil
+	}
+	*c = Choice(f)
+	return nil
+}
+
+// unreadable stands for a saved agent in a shape this build can't read.
+func unreadable(b json.RawMessage) Definition {
+	d := Definition{odd: b, err: errors.New("it was saved in a way this InOut can't read")}
+	d.name = "This agent"
+	return d
+}
+
+// isRoles is whether d is the agent a role was written for, going by the
+// agent its file names. One that names none is for Claude, and so for any
+// agent that takes roles the way Claude does.
+func (d Definition) isRoles(named string) bool {
+	if named == "" {
+		named = Default
+	}
+	return named == d.id || named == Default && d.args["role"] != nil
 }
 
 // Choose is the agent and model for a new session. The nearest agent wins.
 // A model counts only from the same level or a nearer one, as further out
 // it was chosen for another agent. A role's also counts whenever the agent is
 // the one the role was written for, whoever chose it. An agent with no file is ErrUnknown,
-// never another agent.
+// never another agent. Get has the
+// warnings about a file.
 func (l Library) Choose(levels Levels) (Choice, error) {
 	list := []struct {
 		at Level
@@ -63,12 +106,10 @@ func (l Library) Choose(levels Levels) (Choice, error) {
 		return Choice{}, err
 	}
 	c := Choice{Agent: d, AgentFrom: list[at].at}
-	// A role file with no agent in it is one for Claude, and so is its model.
-	c.RoleModel = levels.Role.Agent == d.id || levels.Role.Agent == "" && d.args["role"] != nil
 	for i, p := range list {
 		counts := i <= at
 		if p.at == FromRole {
-			counts = c.RoleModel
+			counts = d.isRoles(p.Agent)
 		}
 		if !counts || p.Model == "" && !p.NoModel {
 			continue

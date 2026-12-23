@@ -73,7 +73,7 @@ A field is left out of the command when there's nothing to put in it, so `["--mo
 
 An agent with no `role` gets a role's text in `instructions`. With no `instructions` either, it goes at the top of the first message.
 
-In every field but `command`, a word in braces has to be one of the placeholders above, so a typo is an error rather than a missing option. Write a shell variable there as `$NAME`, not `${NAME}`.
+In every field but `command`, a word in braces has to be one of the placeholders above, so a typo is an error rather than a missing option. Write a shell variable there as `$NAME`, not `${NAME}`. In `command`, braces are left as they are, unless they hold one of those placeholders, which is an error.
 
 ## Values in another format
 

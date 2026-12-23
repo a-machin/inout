@@ -17,10 +17,10 @@ func TestARolesModelStaysWithItsAgent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.RoleModel || c.Model != "" {
-			t.Errorf("%+v: chose %q, role model %v", role, c.Model, c.RoleModel)
+		if c.Model != "" {
+			t.Errorf("%+v: chose %q", role, c.Model)
 		}
-		if got := argv(t, c, agent.Launch{Role: &agent.Role{Name: "scout", Text: "t", Model: "haiku"}}); slices.Contains(got, "haiku") {
+		if got := argv(t, c, agent.Launch{Role: &agent.Role{Agent: role.Agent, Name: "scout", Text: "t", Model: "haiku"}}); slices.Contains(got, "haiku") {
 			t.Errorf("%+v: %q", role, got)
 		}
 	}
@@ -51,8 +51,8 @@ func TestAnOddModelInARoleStillStarts(t *testing.T) {
 	if got[2] != `{"r":{"description":"d","prompt":"t","model":"opus\n"}}` {
 		t.Errorf("%q", got)
 	}
-	c = agent.Choice{Agent: get(t, "codex"), RoleModel: true}
-	if _, err := c.Command(agent.Launch{Role: &agent.Role{Name: "r", Text: "t", Model: "-x"}}); err == nil {
+	c = agent.Choice{Agent: get(t, "codex")}
+	if _, err := c.Command(agent.Launch{Role: &agent.Role{Agent: "codex", Name: "r", Text: "t", Model: "-x"}}); err == nil {
 		t.Error("Codex was given -x as its model")
 	}
 }

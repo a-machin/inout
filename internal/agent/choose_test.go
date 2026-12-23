@@ -72,7 +72,7 @@ func TestARolesModel(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	c, _ = agent.Shipped().Choose(agent.Levels{Role: agent.Pick{Agent: "codex", Model: "gpt-9"}})
-	if got := argv(t, c, agent.Launch{Role: &agent.Role{Name: "x", Text: "t", Model: "gpt-9"}}); !slices.Contains(got, "gpt-9") {
+	if got := argv(t, c, agent.Launch{Role: &agent.Role{Agent: "codex", Name: "x", Text: "t", Model: "gpt-9"}}); !slices.Contains(got, "gpt-9") {
 		t.Errorf("%q", got)
 	}
 
@@ -129,6 +129,7 @@ func TestARolesModelWithTheAgentNamedOnTheSession(t *testing.T) {
 		"claude, the role names none":     {agent.Levels{Session: pick("claude"), Role: haiku("")}, "haiku", agent.FromRole},
 		"claude, the role names it":       {agent.Levels{Session: pick("claude"), Role: haiku("claude")}, "haiku", agent.FromRole},
 		"one that extends claude":         {agent.Levels{Session: pick("mine"), Role: haiku("")}, "haiku", agent.FromRole},
+		"one that extends claude, named":  {agent.Levels{Session: pick("mine"), Role: haiku("claude")}, "haiku", agent.FromRole},
 		"codex, the role names none":      {agent.Levels{Session: pick("codex"), Role: haiku("")}, "", ""},
 		"codex, the role names claude":    {agent.Levels{Session: pick("codex"), Role: haiku("claude")}, "", ""},
 		"claude, the role names another":  {agent.Levels{Session: pick("claude"), Role: haiku("other")}, "", ""},
@@ -142,7 +143,7 @@ func TestARolesModelWithTheAgentNamedOnTheSession(t *testing.T) {
 			t.Errorf("%s: %q from %q, %v", what, got.Model, got.ModelFrom, err)
 			continue
 		}
-		launch := agent.Launch{Role: &agent.Role{Name: "scout", Description: "d", Text: "t", Model: c.levels.Role.Model}}
+		launch := agent.Launch{Role: &agent.Role{Name: "scout", Description: "d", Text: "t", Agent: c.levels.Role.Agent, Model: c.levels.Role.Model}}
 		if got.Agent.Can(agent.PicksSession) {
 			launch.Session = "s"
 		}

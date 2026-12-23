@@ -8,6 +8,7 @@ import (
 
 // Role is a role as a session is given it.
 type Role struct {
+	Agent             string // the agent its file names, "" for none
 	Name, Description string
 	Text              string
 	Model             string   // the role's own, whether or not it's used
@@ -120,7 +121,7 @@ func (c Choice) Command(l Launch) (Command, error) {
 
 // fromRole is whether the model to start on is the role's own.
 func (c Choice) fromRole(r *Role) bool {
-	return c.ModelFrom != FromSession && c.RoleModel && r != nil && r.Model != ""
+	return c.ModelFrom != FromSession && r != nil && r.Model != "" && c.Agent.isRoles(r.Agent)
 }
 
 // model is the model to start on. The role's is read from the role as it is

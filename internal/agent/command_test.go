@@ -303,7 +303,7 @@ func TestMistakesInAFile(t *testing.T) {
 
 func TestAChoiceReadsBackTheSame(t *testing.T) {
 	d := parse(t, `{"name":"A & <b>","command":["a"],"later":{"n":12345678901234567890,"list":[1, 2]},"prompt":["{prompt}"]}`)
-	was := agent.Choice{Agent: d, AgentFrom: agent.FromRole, Model: "m", ModelFrom: agent.FromProject, RoleModel: true}
+	was := agent.Choice{Agent: d, AgentFrom: agent.FromRole, Model: "m", ModelFrom: agent.FromProject}
 	b, err := json.MarshalIndent(was, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -317,7 +317,7 @@ func TestAChoiceReadsBackTheSame(t *testing.T) {
 	}
 	again, _ := json.MarshalIndent(got, "", "  ")
 	if string(again) != string(b) || got.Agent.ID() != "mine" || got.Agent.Name() != "A & <b>" ||
-		got.AgentFrom != was.AgentFrom || got.Model != "m" || got.ModelFrom != was.ModelFrom || !got.RoleModel {
+		got.AgentFrom != was.AgentFrom || got.Model != "m" || got.ModelFrom != was.ModelFrom {
 		t.Errorf("read back %s\nfrom      %s", again, b)
 	}
 	same(t, argv(t, got, agent.Launch{Prompt: "hi"}), []string{"a", "hi"})

@@ -68,7 +68,7 @@ func (l Library) Get(id string) (Definition, []error, error) {
 }
 
 // Agents is every agent that can be chosen, and an error for each file that
-// can't be used.
+// can't be used. Get has the warnings about a file.
 func (l Library) Agents() (list []Option, errs []error) {
 	for _, e := range l.folder().List() {
 		d, _, err := l.Get(e.ID)
