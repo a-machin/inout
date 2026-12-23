@@ -129,7 +129,7 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 // stray click mustn't. Where its project is archived it says that instead.
 func (b *projectsBlock) startAddAgent(m *Model, r col1Row) {
 	if home, ok := m.homeOf(r.Repo); ok {
-		m.notice = "Its own project, " + cleanLine(home.Name) + ", is archived: u on it restores it"
+		m.notice = cleanLine(home.Name) + " is archived: u on it under Archived restores it"
 		return
 	}
 	if m.shell.repoAsk.repo == r.Repo {
@@ -301,7 +301,8 @@ func (m *Model) projectMade() tea.Cmd {
 // draw is the row, w cells wide, on the selected background.
 func (e *rowEdit) draw(m *Model, w int) string {
 	if e.kind == editAddAgent {
-		return col1Line{selected: true, name: seg{text: "Add a main agent? y / n", fg: m.theme.Text}}.draw(m, w)
+		room := w - ansi.StringWidth(" Main agent for ? y / n")
+		return col1Line{selected: true, name: seg{text: "Main agent for " + ansi.Truncate(e.name, max(room, 1), "…") + "? y / n", fg: m.theme.Text}}.draw(m, w)
 	}
 	if e.kind == editArchive {
 		// Its answers are part of the question, as in a yes/no box.

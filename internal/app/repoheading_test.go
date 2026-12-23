@@ -179,7 +179,7 @@ func TestRepoHeadingWithNoProject(t *testing.T) {
 	}
 	h.srv.take()
 	h.press("enter")
-	if !strings.Contains(h.plain(), "Add a main agent? y / n") {
+	if !strings.Contains(h.plain(), "Main agent for solo? y / n") {
 		t.Fatal("enter doesn't ask")
 	}
 	h.press("n")
@@ -202,11 +202,14 @@ func TestRepoHeadingWithNoProject(t *testing.T) {
 	if h.m.shell.projects.list.key != "repo:/src/solo" {
 		t.Errorf("the cursor went to %q", h.m.shell.projects.list.key)
 	}
-	// One whose project is archived says so.
+	// One whose project is archived says so, and offers nothing.
 	_, i = headingRow(t, h, "/src/kept")
 	pressRow(h, 6, i)
 	if h.m.shell.projects.edit != nil || !strings.Contains(h.m.notice, "Old") {
 		t.Errorf("archived: %q", h.m.notice)
+	}
+	if hs := h.m.shell.projects.Hints(h.m); hs[0].Label != "fold" {
+		t.Errorf("archived, the bar starts with %+v", hs[0])
 	}
 }
 

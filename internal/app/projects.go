@@ -610,6 +610,9 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 	}
 	back := m.backHint()
 	hs := []Hint{act}
+	if _, archived := m.homeOf(r.Repo); archived && r.Kind == col1Repo && !r.isProject() {
+		hs = nil // enter only says it's archived
+	}
 	if r.Kind == col1Repo && r.Repo != "" && !r.Alone && !m.col1Strip() {
 		hs = append(hs, fold)
 	}

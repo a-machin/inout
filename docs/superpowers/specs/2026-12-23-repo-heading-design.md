@@ -15,7 +15,7 @@ before                        after
 - A click on the arrow folds the repo, and so does `space` (`za` with vim on). The arrow is three cells wide to click and lights by itself under the pointer. A fold by mouse moves neither the cursor nor the screen. Enter no longer folds a repo.
 - Unfolded, its marks are its own project's. Folded, they add up everything inside. In the strip and the rail nothing is folded, so they're always its own.
 - A repo with only its own project has `■` in place of the arrow, and nothing to fold.
-- A repo with no project of its own keeps its heading, with no number, and moving onto it opens nothing. Enter or a click asks "Add a main agent? y / n". If its project is archived, the bottom bar says which one it is.
+- A repo with no project of its own keeps its heading, with no number, and moving onto it opens nothing. Enter or a click asks "Main agent for solo? y / n". If its project is archived, the bottom bar says which one it is.
 - No repo and Archived have nothing to open, so enter and a click anywhere on them still fold.
 - `a` archives the repo's project and says the projects under it stay. A session can be dropped on the heading.
 
