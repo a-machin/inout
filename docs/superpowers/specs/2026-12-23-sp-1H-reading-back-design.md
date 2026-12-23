@@ -51,7 +51,7 @@ A press on a pane that's scrolled back doesn't reach its program, as with no spl
 
 ## A selection dragged past the edge
 
-It stops at the pane's edge and never takes in the next pane's text. It doesn't scroll by itself. My brief said it does at the panel's edge today, but the code only stops there, so scrolling by itself would be new for everyone, split or not. The wheel scrolls during a drag, and while the button is held it's for the pane the drag started in, wherever the pointer is.
+It stops at the pane's edge and never takes in the next pane's text. It doesn't scroll by itself. My brief said it does at the panel's edge today, but the code only stops there, so scrolling by itself would be new for everyone, split or not. The wheel scrolls during a drag, and over any pane it's for the one the drag started in. Over a column or the decisions strip it's theirs, as today.
 
 ## The wheel over a pane without the keys
 
@@ -74,5 +74,6 @@ With `lineNumbers` on `copy`, a scrolled-back pane shows them whether or not it 
 
 ## Left as it is
 
+- A key that goes somewhere other than a pane, such as to a column or the palette, returns the pane with the keys to live first, as today. So going to another pane that way loses the first one's place. The other panes keep theirs.
 - The pointer's moves still reach only the program with the keys.
 - A float ends scrolling back in the pane under it that has the keys, as today. The other panes keep theirs.

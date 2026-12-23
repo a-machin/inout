@@ -136,7 +136,7 @@ func (m *Model) termMouse(msg tea.MouseMsg) {
 		switch m.mode {
 		case modeTab:
 			// In a split a click is how a pane gets the keys: Ash is still reading.
-			bare, back := m.gutter == 0, m.scroll.on && m.panes() != nil
+			bare, back := m.gutter == 0, m.scroll.on && m.openTabFloat() == nil && m.panes() != nil
 			m.startCopy()
 			if m.copy == nil {
 				return

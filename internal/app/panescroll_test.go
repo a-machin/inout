@@ -328,8 +328,8 @@ func TestPanesThatChangeSizeGoBackToLive(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := back(t)
 			change(r)
-			if len(r.m.parked) != 0 {
-				t.Fatalf("still holds places: %v", r.m.parked)
+			if len(r.m.parked) != 0 || r.m.offLive() != (name == "a rebuilt history") { // b's own: a keeps its place
+				t.Fatalf("still holds places: %v, and the pane with the keys is off its live screen: %v", r.m.parked, r.m.offLive())
 			}
 		})
 	}
@@ -420,8 +420,12 @@ func TestCopyingInOnePaneWhileAnotherPrints(t *testing.T) {
 func TestSearchingInOnePane(t *testing.T) {
 	r := readTwo(t, "off")
 	r.wheelOver("b", true, 4)
-	r.copyKeys("ctrl+x", "/", "0", "2", "0", "enter")
-	r.print("b", 30)
+	r.copyKeys("ctrl+x", "/", "0", "2", "0")
+	r.update(key("enter"))
+	if r.m.find == nil {
+		t.Fatal("the search isn't waiting for history")
+	}
+	r.print("b", 30) // before the search is answered
 	r.settle()
 	if c := r.m.copy; c == nil || c.cur.row != 19 {
 		t.Fatalf("the search in a went to %+v", c)
@@ -475,4 +479,107 @@ func TestNoPlaceIsKeptWithNoSplit(t *testing.T) {
 	r.press("ctrl+shift+n", "ctrl+shift+p")
 	r.srv.none(t, protocol.TypeHistory)
 	r.wantTop("back in a", "a", liveTop)
+}
+
+// Only a pane keeps its place: a float over a split is as with no split.
+func TestAClickInAScrolledFloatIsTheSameOverASplit(t *testing.T) {
+	for _, split := range []bool{false, true} {
+		h := listWindow(t, "a1")
+		if split {
+			h.m.SplitBeside("a2", "a1", layout.SideRight)
+		}
+		m := paneScreen("fa")
+		m.History = 100
+		h.server(m)
+		h.press(`ctrl+\`)
+		h.press(fixedKeys["forum"]...)
+		in := h.m.openTabFloat().Inner(h.m)
+		h.update(wheel(true, in.X+5, in.Y+5))
+		if h.m.termID() != "fa" || !h.m.scrolledBack() {
+			t.Fatalf("split %v: the float isn't scrolled back", split)
+		}
+		h.clicked(in.X+15, in.Y+5)
+		if h.m.offLive() {
+			t.Errorf("split %v: a click left the float scrolled back", split)
+		}
+	}
+}
+
+func TestAFloatLeavesTheOtherPanesPlaces(t *testing.T) {
+	r := readTwo(t, "off")
+	r.wheelOver("b", true, 4)
+	openFloat(t, r.harness)
+	r.print("b", 10)
+	if sb := r.m.parked["b"]; sb == nil || sb.top != liveTop-1-12 {
+		t.Fatalf("under a float b is at %+v", sb)
+	}
+}
+
+// Line numbers for good make each program narrower, so it draws again.
+func TestLineNumbersTurnedOnEndsEveryPlace(t *testing.T) {
+	r := readTwo(t, "copy")
+	r.wheelOver("a", true, 2)
+	r.wheelOver("b", true, 4)
+	r.m.set.LineNumbers = "always"
+	r.update(nil)
+	r.wantTop("numbers on for good", "a", liveTop)
+	r.wantTop("numbers on for good", "b", liveTop)
+	r.wheelOver("a", true, 2)
+	r.wheelOver("b", true, 4)
+	r.press("ctrl+shift+l")
+	r.wantTop("scrolled back with numbers", "a", liveTop-6)
+	r.wantTop("scrolled back with numbers", "b", liveTop-12)
+}
+
+func TestTheServerMovingTheKeysKeepsPlaces(t *testing.T) {
+	r := readTwo(t, "off")
+	r.wheelOver("a", true, 2)
+	r.wheelOver("b", true, 4)
+	r.server(protocol.Message{Type: protocol.TypeScreen, Tab: "c", Rows: paneRows, Focused: "b"})
+	if r.m.focused != "b" {
+		t.Fatalf("on %s, want b", r.m.focused)
+	}
+	r.wantTop("moved to b", "a", liveTop-6)
+	r.wantTop("moved to b", "b", liveTop-12)
+}
+
+func TestAPressInAScrolledPaneIsntItsPrograms(t *testing.T) {
+	r := readTwo(t, "off")
+	r.wheelOver("b", true, 4)
+	r.takes["b"] = true
+	r.print("b", 1)
+	r.srv.take()
+	r.clicked(rightPane.X+10, 10)
+	r.wantSent("a click in b, scrolled back")
+	r.wantTop("a click in b", "b", liveTop-12)
+}
+
+func TestTooNarrowForTheSplitEndsPlaces(t *testing.T) {
+	r := readTwo(t, "off")
+	r.wheelOver("b", true, 4)
+	r.update(tea.WindowSizeMsg{Width: 80, Height: 50})
+	r.update(tea.WindowSizeMsg{Width: 200, Height: 50})
+	r.wantTop("wide again", "a", liveTop)
+	r.wantTop("wide again", "b", liveTop)
+}
+
+// Opening the strip makes the panes shorter, and their programs draw again.
+func TestSteppingIntoTheStripEndsPlaces(t *testing.T) {
+	h, other := stripSplit(t, layout.SideRight)
+	m := paneScreen(other)
+	m.History = 100
+	h.server(m)
+	at := h.m.paneRect(other)
+	h.update(wheel(true, at.X+5, at.Y+5))
+	if h.m.parked[other] == nil {
+		t.Fatal("the wheel didn't scroll the other pane")
+	}
+	was := h.m.paneRect(other)
+	h.press("ctrl+shift+j")
+	if now := h.m.paneRect(other); now == was {
+		t.Fatalf("the strip didn't open: the pane is still %v", now)
+	}
+	if len(h.m.parked) != 0 {
+		t.Fatal("a shorter pane kept its place")
+	}
 }

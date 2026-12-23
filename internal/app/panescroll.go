@@ -84,8 +84,8 @@ func (m *Model) takePlace(tab string) {
 }
 
 // keepPlaces is the end of every Update. When the keys have gone from tab from
-// to another pane, from stays on the lines Ash was reading, place, whatever
-// moved them. A pane that's gone, has another size (its program draws again)
+// to another pane, from stays on the lines Ash was reading, place, whether a
+// key, a click or the server moved them. A pane that's gone, has another size (its program draws again)
 // or is the open float's tab too goes back to its live screen.
 func (m *Model) keepPlaces(from string, place scrollback) {
 	left := place.on && place.tab == from && from != m.focused

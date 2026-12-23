@@ -78,6 +78,10 @@ func (m *Model) shrinkFor(w, h int) int {
 func (m *Model) syncGutter() {
 	m.gutter = m.gutterWidth()
 	if m.shrink() != m.sentShrink {
+		if m.openTabFloat() == nil && m.panes() != nil {
+			m.leaveCopy() // as the other panes do at a new size (keepPlaces)
+			m.gutter = m.gutterWidth()
+		}
 		m.sendShow()
 	}
 }
