@@ -163,8 +163,8 @@ func (m *Model) openChanges(project string) tea.Cmd {
 	return tea.Batch(m.OpenFloat(f), f.load(m))
 }
 
-// goToChanges goes to project and shows its Changes page, so column 2 marks
-// that project's row. A already there stays on the session they're on.
+// goToChanges goes to project and shows its Changes page, so column 2 lists
+// that project. A already there stays on the session they're on.
 func (m *Model) goToChanges(project string) tea.Cmd {
 	cmd := m.openChanges(project)
 	if project != m.viewed() || m.shell.scope != ScopeProject {
