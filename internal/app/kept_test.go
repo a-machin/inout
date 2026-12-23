@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -315,7 +316,22 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			tabs[i].Look, tabs[i].Attention = "", nil
 			return list()
 		case n < 29:
-			projects[r.Intn(len(projects))].ForumNew = r.Intn(9)
+			// A project's own settings or its name, changed in any window.
+			i := r.Intn(len(projects))
+			switch r.Intn(3) {
+			case 0:
+				var all []protocol.ProjectSettings
+				for _, p := range projects {
+					colour := []string{"", "#e8955a", "#73daca"}[r.Intn(3)]
+					about := []string{"", "What it's for " + strconv.Itoa(r.Intn(99))}[r.Intn(2)]
+					all = append(all, protocol.ProjectSettings{ID: p.ID, Name: p.Name, Settings: []settings.Value{own("colour", colour), own("about", about)}})
+				}
+				return server(protocol.Message{Type: protocol.TypeProjectSettings, ProjectSettings: all})
+			case 1:
+				projects[i].Name = "Project " + strconv.Itoa(r.Intn(99))
+			default:
+				projects[i].ForumNew = r.Intn(9)
+			}
 			return list()
 		case n < 30:
 			return workingTickMsg{}

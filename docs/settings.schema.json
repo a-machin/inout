@@ -152,9 +152,57 @@
       ],
       "type": "string"
     },
+    "notifications": {
+      "additionalProperties": false,
+      "properties": {
+        "finished": {
+          "default": true,
+          "description": "A session has finished what you gave it.",
+          "type": "boolean"
+        },
+        "needsYou": {
+          "default": true,
+          "description": "A session has asked you something, flagged its tab, or is held up on a decision.",
+          "type": "boolean"
+        },
+        "quiet": {
+          "default": "off",
+          "description": "A time of day, such as 22:00-07:00, or off. Nothing is sent then, even when a session needs you.",
+          "type": "string"
+        },
+        "sound": {
+          "default": "off",
+          "description": "One of the Mac's own sounds with each notification. On Linux any of them is the desktop's message sound.",
+          "enum": [
+            "off",
+            "Basso",
+            "Blow",
+            "Bottle",
+            "Frog",
+            "Funk",
+            "Glass",
+            "Hero",
+            "Morse",
+            "Ping",
+            "Pop",
+            "Purr",
+            "Sosumi",
+            "Submarine",
+            "Tink"
+          ],
+          "type": "string"
+        },
+        "stopped": {
+          "default": true,
+          "description": "A session's Claude stopped unexpectedly, not because you ended it.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "notify": {
       "default": true,
-      "description": "A notification when a Claude needs you, finishes or stops and no window is on its tab.",
+      "description": "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
       "type": "boolean"
     },
     "plugins": {

@@ -384,7 +384,7 @@ func TestProjectPageMixesAColour(t *testing.T) {
 	wantSet(t, h, "colour", want, false)
 }
 
-func answered(h *harness, m protocol.Message) {
+func setAnswered(h *harness, m protocol.Message) {
 	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID})
 }
 
@@ -396,7 +396,7 @@ func TestALateAnswerKeepsWhatsTyped(t *testing.T) {
 	first := sentSet(t, h)
 	h.press("enter")
 	h.typed("er")
-	answered(h, first)
+	setAnswered(h, first)
 	if in := h.m.settingsPage.input; in == nil || in.Value() != "faster" {
 		t.Fatal("the answer to u closed the box opened since")
 	}
@@ -407,12 +407,12 @@ func TestALateAnswerKeepsWhatsTyped(t *testing.T) {
 	h.press("enter")
 	sent := sentSet(t, h)
 	h.typed(" and more")
-	answered(h, sent)
+	setAnswered(h, sent)
 	if box := h.m.settingsPage.box; box == nil || box.Value() != "x one and more" {
 		t.Fatal("what was typed after enter went")
 	}
 	h.press("enter")
-	answered(h, wantSet(t, h, "about", "x one and more", false))
+	setAnswered(h, wantSet(t, h, "about", "x one and more", false))
 	if h.m.settingsPage.typing() {
 		t.Error("the box stayed open")
 	}
@@ -461,7 +461,7 @@ func TestQuickStepsAllCount(t *testing.T) {
 	if first.Text == second.Text {
 		t.Fatalf("both sent %s", first.Text)
 	}
-	answered(h, first)
+	setAnswered(h, first)
 	h.press("l")
 	if third := sentSet(t, h); third.Text == second.Text {
 		t.Errorf("an older answer lost a step: %s again", third.Text)
