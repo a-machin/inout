@@ -52,7 +52,7 @@ var namedKeys = func() map[string]bool {
 	for _, n := range []string{"tab", "enter", "esc", "space", "backspace", "delete", "insert", "up", "down", "left", "right", "home", "end", "pgup", "pgdown"} {
 		m[n] = true
 	}
-	for i := 1; i <= 20; i++ {
+	for i := 1; i <= 63; i++ {
 		m["f"+strconv.Itoa(i)] = true
 	}
 	return m

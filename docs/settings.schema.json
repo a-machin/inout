@@ -5,6 +5,10 @@
     "$schema": {
       "type": "string"
     },
+    "agent": {
+      "description": "The agent of every project that has none of its own.",
+      "type": "string"
+    },
     "contextWindows": {
       "additionalProperties": {
         "minimum": 1,
@@ -134,6 +138,10 @@
       ],
       "type": "string"
     },
+    "model": {
+      "description": "The model of every project that has none of its own.",
+      "type": "string"
+    },
     "motion": {
       "default": "auto",
       "description": "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion.",
@@ -169,7 +177,7 @@
     },
     "scrollback": {
       "default": 10000,
-      "description": "How many lines each tab keeps to scroll back through, 1000 to 100000.",
+      "description": "How many lines each tab keeps to scroll back through, 1000 to 100000. Open tabs take it when InOut's server restarts.",
       "maximum": 100000,
       "minimum": 1000,
       "type": "integer"
@@ -225,13 +233,25 @@
       "type": "string"
     },
     "theme": {
-      "default": "dark",
-      "description": "The window's colours. Plugins, the forum, board and notes take them the next time they start.",
-      "enum": [
-        "dark",
-        "light"
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "type": "string"
+            },
+            "light": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
       ],
-      "type": "string"
+      "default": "dark",
+      "description": "The window's colours. Your own go in the themes folder beside settings.json. The forum, board and notes take them as they next start."
     },
     "topBar": {
       "default": true,

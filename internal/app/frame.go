@@ -153,7 +153,7 @@ func (m *Model) repoColour(tab protocol.TabInfo) color.Color {
 	if tab.Colour == "" {
 		return m.theme.Muted
 	}
-	return theme.Readable(quieter(lipgloss.Color(tab.Colour), m.theme.Muted), m.theme.Selected)
+	return theme.Readable(quieter(lipgloss.Color(tab.Colour), m.theme.Muted), m.theme.Hardest)
 }
 
 // crumbSep is between the project and the session in the terminal's title.

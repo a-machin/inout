@@ -73,11 +73,11 @@ func (s *Server) readProjectSettings(id string) bool {
 		if set = old.set; !known {
 			set, _ = settings.ReadProject(s.settingsFile, "")
 		}
-		var p settings.Problem
+		var p *settings.Problem
 		if !errors.As(err, &p) {
-			p = settings.Problem{Path: file, Text: err.Error()}
+			p = &settings.Problem{Path: file, Text: err.Error()}
 		}
-		set.Problems = []settings.Problem{p}
+		set.Problems = []settings.Problem{*p}
 		if !errors.Is(err, settings.ErrUnreadable) {
 			next.own.size = -1 // couldn't be opened: tried again next time
 		}

@@ -163,7 +163,7 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "╭ Settings ─") {
 		t.Errorf("title %q", lines[0])
 	}
-	if want := "│ Theme                   ‹ dark ›  light"; !strings.HasPrefix(lines[1], want) {
+	if want := "│ Theme                   ‹ Dark ›"; !strings.HasPrefix(lines[1], want) {
 		t.Errorf("first row %q, want it to start %q", lines[1], want)
 	}
 	if want := "│ Key popup delay         ‹ 300 ms ›"; !strings.HasPrefix(lines[12], want) {

@@ -68,10 +68,8 @@ func (*listBlock) Rows(m *Model, w, avail int) int { return 0 }
 
 // tabInfo is tab id, and whether the window knows it.
 func (m *Model) tabInfo(id string) (protocol.TabInfo, bool) {
-	for _, t := range m.allTabs {
-		if t.ID == id {
-			return t, true
-		}
+	if i := tabIndex(m.allTabs, id); i >= 0 {
+		return m.allTabs[i], true
 	}
 	return protocol.TabInfo{}, false
 }

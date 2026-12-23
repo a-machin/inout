@@ -110,11 +110,11 @@ func TestBrokenFilesSayTheLine(t *testing.T) {
 		"{\n  \"vim\": tru\n}":                       2,
 	} {
 		s, err := Load(write(t, body))
-		var p Problem
+		var p *Problem
 		if !errors.Is(err, ErrUnreadable) || !errors.As(err, &p) || p.Line != line {
 			t.Errorf("%q: got %v, want line %d", body, err, line)
 		}
-		if len(s.Problems) != 1 || s.Problems[0] != p {
+		if len(s.Problems) != 1 || s.Problems[0] != *p {
 			t.Errorf("%q: the settings don't say so: %v", body, s.Problems)
 		}
 	}
@@ -200,7 +200,7 @@ func TestAnOldFileStillWorks(t *testing.T) {
 	want := Settings{
 		Prefix: "ctrl+a", Shell: "/bin/sh", Scrollback: 20000, View: []string{"less"}, Edit: []string{"vi", "-n"},
 		Keys: map[string]string{"new-tab": "ctrl+n", "tab-bar": "ctrl+g", "notes.open": "ctrl+o"}, KeyPopup: KeyPopup{"top-right", 0},
-		LineNumbers: "always", TabIcons: "symbols", ContextWindows: map[string]int{"m": 1}, Motion: "off", Theme: "light",
+		LineNumbers: "always", TabIcons: "symbols", ContextWindows: map[string]int{"m": 1}, Motion: "off", Theme: NamedTheme("light"),
 		Layout: "compact", Frames: "all", Plugins: s.Plugins,
 		StandingProjects: []StandingProject{{Name: "General", Role: "standing", Cwd: "~", Prompt: "p", Home: &no}},
 		Improvements:     Improvements{Excerpts: true, Day: "friday", Time: "17:30"}, SleepAfterHours: 24,
@@ -291,5 +291,55 @@ func TestLineOf(t *testing.T) {
 		if got := LineOf(path, name...); got != want {
 			t.Errorf("%q is on line %d, want %d", name, got, want)
 		}
+	}
+}
+
+// agent and model are set here for every project that has none of its own.
+func TestProjectsDefaultsAreNoMistake(t *testing.T) {
+	s, err := Load(write(t, `{"agent": "claude", "model": "opus"}`))
+	if err != nil || len(s.Problems) != 0 {
+		t.Fatalf("%v, %+v", err, s.Problems)
+	}
+	if !strings.Contains(string(Schema()), `"agent"`) {
+		t.Error("the schema would mark agent as wrong")
+	}
+}
+
+// What InOut is running on never changes under it, even when a bad setting
+// that keeps its value is there again.
+func TestReloadLeavesTheOldSettingsAlone(t *testing.T) {
+	const first = `{"view": ["bat", "-p"], "keys": {"zoom": "ctrl+n"}, "contextWindows": {"a": 5}, "plugins": {"a": {}}}`
+	was, _ := Load(write(t, first))
+	same, _ := Load(write(t, first))
+	now, _ := Reload(write(t, `{"view": 5, "view": ["less", "-R"], "keys": 5, "keys": {"board": "ctrl+y"},
+"contextWindows": 5, "contextWindows": {"b": 6}, "plugins": 5, "plugins": {"b": {}}}`), was)
+	if !reflect.DeepEqual(was, same) {
+		t.Errorf("the old settings changed to %+v", was)
+	}
+	if len(now.Keys) != 1 || now.Keys["board"] == "" || len(now.ContextWindows) != 1 || len(now.Plugins) != 1 {
+		t.Errorf("the last of two should count alone: %+v", now)
+	}
+}
+
+// The README's dotted names say where a setting is, and aren't names in the
+// file. Set would write beside one, and it would go on winning.
+func TestADottedNameSaysWhereItGoes(t *testing.T) {
+	s, _ := Load(write(t, `{"keyPopup.corner": "top-left", "improvements.enabled": false}`))
+	if s.KeyPopup.Corner != "bottom-left" || len(s.Problems) != 2 ||
+		!strings.Contains(s.Problems[0].Text, `goes inside "keyPopup": {"corner": ...}`) {
+		t.Errorf("corner %q, %+v", s.KeyPopup.Corner, s.Problems)
+	}
+	if s.Improvements.Enabled {
+		t.Error("the weekly run is on for someone who meant it off")
+	}
+}
+
+func TestOddSettings(t *testing.T) {
+	s, _ := Load(write(t, `{"": 1, "edit": ["  "], "keys": {"zoom": "f21"}}`))
+	if len(s.Problems) != 2 || s.Problems[0].Key == "" || s.Problems[1].Key != "edit" {
+		t.Errorf("%+v", s.Problems)
+	}
+	if len(s.Edit) == 0 || strings.TrimSpace(s.Edit[0]) == "" || s.Keys["zoom"] != "f21" {
+		t.Errorf("edit %q, zoom %q", s.Edit, s.Keys["zoom"])
 	}
 }

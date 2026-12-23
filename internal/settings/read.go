@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -72,12 +73,12 @@ func read(path string, data []byte, err error, was *Settings) (Settings, error) 
 		was = &d
 	}
 	if err != nil {
-		var p Problem
+		var p *Problem
 		if !errors.As(err, &p) {
-			p = Problem{Path: path, Text: "it can't be opened: " + err.Error()}
+			p = &Problem{Path: path, Text: "it can't be opened: " + err.Error()}
 		}
 		out := *was
-		out.Problems = []Problem{p}
+		out.Problems = []Problem{*p}
 		return out, err
 	}
 	r := reader{path: path, data: data, s: &s, was: was, given: map[string]string{}}
@@ -90,6 +91,9 @@ func read(path string, data []byte, err error, was *Settings) (Settings, error) 
 
 // problem says what is wrong with the setting or entry called key.
 func (r *reader) problem(line int, key string, err error) {
+	if key == "" {
+		key = `""` // a Problem with no Key is about the whole file
+	}
 	r.s.Problems = append(r.s.Problems, Problem{Path: r.path, Line: line, Key: shown(key), Text: err.Error()})
 }
 
@@ -126,7 +130,7 @@ func (r *reader) object(under string, entries []entry, from int) {
 			continue
 		}
 		s, ok := Named(v.name)
-		if !ok {
+		if !ok || under == "" && strings.Contains(e.key, ".") {
 			r.unknown(v)
 			continue
 		}
@@ -197,7 +201,18 @@ func (r *reader) tidy(s Setting, field any, line int) error {
 
 // keep gives s what it was before the file was read.
 func (r *reader) keep(s Setting) {
-	reflect.ValueOf(s.field(r.s)).Elem().Set(reflect.ValueOf(s.field(r.was)).Elem())
+	switch now := s.field(r.s).(type) { // copies of those that can be written to: was is in use
+	case *[]string:
+		*now = slices.Clone(*s.field(r.was).(*[]string))
+	case *map[string]string:
+		*now = maps.Clone(*s.field(r.was).(*map[string]string))
+	case *map[string]int:
+		*now = maps.Clone(*s.field(r.was).(*map[string]int))
+	case *map[string]json.RawMessage:
+		*now = maps.Clone(*s.field(r.was).(*map[string]json.RawMessage))
+	default:
+		reflect.ValueOf(now).Elem().Set(reflect.ValueOf(s.field(r.was)).Elem())
+	}
 }
 
 // keepAll is keep for every setting in the object called name.
@@ -223,6 +238,16 @@ func objectNamed(name string) string {
 
 // unknown says v is no setting, with the one it may be a slip for.
 func (r *reader) unknown(v placed) {
+	if object, name, ok := strings.Cut(v.name, "."); ok && objectNamed(object) != "" {
+		if s, ok := Named(v.name); ok {
+			r.slip = r.slip || s.Name == "improvements.enabled"
+			r.problem(v.line, v.name, fmt.Errorf(`%s goes inside "%s": {"%s": ...}`, shown(v.name), object, name))
+			return
+		}
+	}
+	if slices.ContainsFunc(projectSettings, func(p projectSetting) bool { return p.main && p.name == v.name }) {
+		return // read by ReadProject
+	}
 	if slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, v.name) }) {
 		return
 	}
@@ -250,6 +275,10 @@ func (r *reader) unknown(v placed) {
 // wants is what a value of s's kind is, for when it's another.
 func (s Setting) wants() string {
 	switch s.Kind {
+	case Pick:
+		if s.Name == "theme" {
+			return `a theme's name, or {"light": "a name", "dark": "a name"}`
+		}
 	case Switch:
 		return "true or false"
 	case Number:
@@ -270,6 +299,8 @@ func (r *reader) each(v placed, s Setting, use func(name string, raw json.RawMes
 		r.keep(s)
 		return
 	}
+	empty := reflect.ValueOf(s.field(r.s)).Elem() // of the same name earlier in the file
+	empty.Set(reflect.MakeMap(empty.Type()))
 	for _, e := range entries {
 		at := r.place(s.Name+".", e, v.from)
 		if err := use(e.key, e.value); err != nil {

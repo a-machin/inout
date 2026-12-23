@@ -137,7 +137,7 @@ func TestProjectBadValuesCostOnlyThemselves(t *testing.T) {
 func TestProjectBrokenFileSaysTheLine(t *testing.T) {
 	main, project := projectFiles(t, "", "{\n  \"colour\": \"#88c0d0\",\n  \"agent\" \"codex\"\n}")
 	_, err := ReadProject(main, project)
-	var p Problem
+	var p *Problem
 	if !errors.Is(err, ErrUnreadable) || !errors.As(err, &p) || p.Line != 3 {
 		t.Fatalf("got %v", err)
 	}

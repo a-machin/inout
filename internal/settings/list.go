@@ -33,7 +33,7 @@ type Applies string
 
 const (
 	Now       Applies = "now"
-	NewTabs   Applies = "new tabs"   // tabs opened from then on, and every tab after a server start
+	NewTabs   Applies = "new tabs"   // tabs opened from then on
 	NextStart Applies = "next start" // when InOut's server next starts
 )
 
@@ -82,8 +82,8 @@ func words(ws ...string) func() []Choice {
 
 // list is every setting, in the page's order.
 var list = []Setting{
-	{Name: "theme", Group: "Look", Label: "Theme", Kind: Pick, Choices: words("dark", "light"), Applies: Now,
-		About: "The window's colours. Plugins, the forum, board and notes take them the next time they start.",
+	{Name: "theme", Group: "Look", Label: "Theme", Kind: Pick, Applies: Now, // which themes there are is for package theme to say
+		About: "The window's colours. Your own go in the themes folder beside settings.json. The forum, board and notes take them as they next start.",
 		field: func(s *Settings) any { return &s.Theme }},
 	{Name: "layout", Group: "Look", Label: "Layout", Kind: Pick, Choices: words("full", "compact"), Applies: Now,
 		About: "Compact keeps the projects column to its narrow strip.",
@@ -133,7 +133,7 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.ReopenTabs }},
 	{Name: "scrollback", Group: "Sessions", Label: "Scrollback", Kind: Number, Min: MinScrollback, Max: MaxScrollback, Step: 1000,
 		Unit: "lines", Applies: NewTabs,
-		About: "How many lines each tab keeps to scroll back through, 1000 to 100000.",
+		About: "How many lines each tab keeps to scroll back through, 1000 to 100000. Open tabs take it when InOut's server restarts.",
 		field: func(s *Settings) any { return &s.Scrollback }},
 	{Name: "sleepAfterHours", Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
 		Unit: "hours", Zero: "never", Applies: Now,
@@ -152,10 +152,10 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.Shell }, check: notEmpty},
 	{Name: "view", Group: "Programs", Label: "View program", Kind: Words, Applies: Now, DefaultIs: "`[\"nvim\", \"-R\"]`, else `[\"vi\", \"-R\"]`",
 		About: "The program to read in: a file Claude offers, or a pin opened in a tab. Split on spaces.",
-		field: func(s *Settings) any { return &s.View }},
+		field: func(s *Settings) any { return &s.View }, check: hasProgram},
 	{Name: "edit", Group: "Programs", Label: "Edit program", Kind: Words, Applies: Now, DefaultIs: "`[\"nvim\"]`, else `$EDITOR`, else `[\"vi\"]`",
 		About: "The program to edit in: a file Claude offers, a file found in a tab, or settings.json. Split on spaces.",
-		field: func(s *Settings) any { return &s.Edit }},
+		field: func(s *Settings) any { return &s.Edit }, check: hasProgram},
 
 	{Name: "improvements.enabled", Group: "InOut", Label: "Weekly improvements", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "Each week a session suggests changes to your instruction files. Nothing changes until you accept it.",
@@ -283,6 +283,13 @@ func (s Setting) notAChoice(value any) error {
 func notEmpty(v any) error {
 	if t, _ := v.(string); strings.TrimSpace(t) == "" {
 		return errors.New("can't be empty")
+	}
+	return nil
+}
+
+func hasProgram(v any) error {
+	if ws, _ := v.([]string); len(ws) == 0 || strings.TrimSpace(ws[0]) == "" {
+		return errors.New("has to start with a program's name")
 	}
 	return nil
 }

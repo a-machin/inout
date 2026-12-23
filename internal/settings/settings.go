@@ -95,8 +95,9 @@ type Settings struct {
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
 	Motion string `json:"motion"`
-	// Theme is the window's colours: "dark" or "light".
-	Theme string `json:"theme"`
+	// Theme is the window's colours: a theme's name, or one for light and one
+	// for dark.
+	Theme ThemeChoice `json:"theme"`
 	// Layout is how column 1 shows: "full", or "compact" for its narrow strip.
 	Layout string `json:"layout"`
 	// Frames is what has a frame round it: "focused" for only the place the
@@ -169,7 +170,7 @@ func defaults() Settings {
 		TabIcons:    "emoji",
 		Notify:      true,
 		Motion:      "auto",
-		Theme:       "dark",
+		Theme:       NamedTheme("dark"),
 		Layout:      "full",
 		Frames:      "focused",
 		Harness:     Harness{FreshAfterMinutes: 30},

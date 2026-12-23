@@ -175,9 +175,9 @@ func modeStates() []hintState {
 			return h
 		}, "⏎ ok · esc cancel"},
 		{"settings, a choice", settingsOn("Tab icons"), "⏎ next · h/l change · e settings.json · j/k move · esc close"},
-		{"settings, a number", settingsOn("Scrollback lines"), "⏎ edit · h/l change · e settings.json · j/k move · esc close"},
+		{"settings, a number", settingsOn("Scrollback"), "⏎ edit · h/l change · e settings.json · j/k move · esc close"},
 		{"settings, text", settingsOn("Shell"), "⏎ edit · e settings.json · j/k move · esc close"},
-		{"settings, the file's own", settingsOn("Keys"), "e settings.json · j/k move · esc close"},
+		{"settings, the file's own", settingsOn("Your own keys"), "e settings.json · j/k move · esc close"},
 		{"settings, typing", settingsOn("Shell", "enter"), "⏎ save · esc cancel"},
 		{"settings, a new prefix", settingsOn("Prefix", "enter"), "esc cancel"},
 	}

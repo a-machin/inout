@@ -62,7 +62,7 @@ const appliesNow = " Applies now."
 
 var whenApplies = map[settings.Applies]string{
 	settings.Now:       appliesNow,
-	settings.NewTabs:   " Applies to new tabs, and to all when InOut's server restarts.",
+	settings.NewTabs:   " Applies to new tabs.",
 	settings.NextStart: " Applies the next time InOut's server starts.",
 }
 
@@ -104,7 +104,11 @@ func (m *Model) settingsRows() []settingRow {
 				rows = append(rows, pluginRow(ps))
 			}
 		}
-		rows = append(rows, inoutRow(set))
+		r := inoutRow(set)
+		if p := m.settingsPage; p != nil && set.Name == "theme" {
+			r.choices = p.themes // read as the page opens
+		}
+		rows = append(rows, r)
 	}
 	return rows
 }
@@ -231,7 +235,9 @@ func settingValue(s settings.Settings, key string) any {
 type settingsPage struct {
 	dropList
 	set     settings.Settings
-	broken  error  // why settings.json won't read, or nil
+	broken  error              // why settings.json won't read, or nil
+	wrong   []settings.Problem // what is wrong in the file, with its lines now
+	themes  []choice
 	input   *Input // the text box on the selected row
 	capture bool   // the next key is the new prefix
 }
@@ -248,6 +254,7 @@ func (m *Model) openSettings() {
 	m.settingsPage.shown = m.settingsShown
 	m.settingsRead()
 	m.mode, m.popupShown = modeSettings, false
+	m.sayRowless()
 }
 
 // settingsRead reads settings.json into the page: the window's settings and
@@ -255,10 +262,12 @@ func (m *Model) openSettings() {
 func (m *Model) settingsRead() {
 	p := m.settingsPage
 	if m.settingsFile == "" {
+		p.themes = m.themeChoices(p.set.Theme)
 		return
 	}
 	s, err := settings.Reload(m.settingsFile, m.set)
-	p.set, p.broken = s, err
+	p.set, p.broken, p.wrong = s, err, m.problemsIn(s)
+	p.themes = m.themeChoices(s.Theme)
 }
 
 // closeSettings takes the page down.
@@ -463,7 +472,8 @@ func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 		p.broken = err
 		return nil
 	}
-	p.set = m.set
+	p.set, p.wrong = m.set, m.settingsWrong
+	p.themes = m.themeChoices(p.set.Theme)
 	return m.motionRead()
 }
 

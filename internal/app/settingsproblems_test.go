@@ -148,3 +148,44 @@ func TestABrokenFileAtTheStart(t *testing.T) {
 		t.Errorf("put right, but it still says %q", h.m.notice)
 	}
 }
+
+// Opening the page says what no row can: a name that isn't a setting. Lines
+// are the file's as it is now, and an object that isn't one is said beside
+// each setting it would hold.
+func TestThePageFindsMistakesAgain(t *testing.T) {
+	h, path := settingsHarness(t, `{}`)
+	writeSettings(t, path, "{\n\"harness\": 5,\n\"tabIcon\": 1,\n\"keys\": {\"zoom\": \"ctrl+n\", \"palette\": \"ctrl+n\"}}")
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	h.m.notice = ""
+	writeSettings(t, path, "{\n\n\"harness\": 5,\n\"tabIcon\": 1,\n\"keys\": {\"zoom\": \"ctrl+n\", \"palette\": \"ctrl+n\"}}")
+	h.press("ctrl+b", ",")
+	if !strings.HasPrefix(h.m.notice, "settings.json line 4: tabIcon isn't a setting") {
+		t.Errorf("notice %q", h.m.notice)
+	}
+	for label, want := range map[string]string{"Your own keys": "settings.json line 5: ", "Harness fresh after": "settings.json line 3: harness has to be"} {
+		goToRow(t, h, label)
+		if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, want) {
+			t.Errorf("%s doesn't say %q:\n%s", label, want, text)
+		}
+		h.press("g", "g")
+	}
+}
+
+// A theme that isn't there is said with its line, as any other mistake is.
+func TestAThemeThatIsNotThere(t *testing.T) {
+	h, path := settingsHarness(t, `{}`)
+	writeSettings(t, path, "{\n\"theme\": \"nrod\"}")
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if !strings.HasPrefix(h.m.notice, "settings.json line 2: ") || !strings.Contains(h.m.notice, "nrod") {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+func TestShellSaysOpenTabsKeepTheirs(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	for _, r := range h.m.settingsRows() {
+		if restart := strings.Contains(r.about, "restarts"); restart != (r.key == "scrollback") {
+			t.Errorf("%s: %q", r.key, r.about)
+		}
+	}
+}

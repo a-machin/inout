@@ -7,12 +7,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/configfile"
 )
 
 // This file is a project's own settings: a settings.json in the project's
@@ -63,21 +64,9 @@ func (p Project) OwnText(name string) (string, bool) {
 	return text, ok
 }
 
-// Problem is one mistake in a settings file.
-type Problem struct {
-	Path string
-	Line int    // from 1, or 0 when it isn't known
-	Key  string // the setting's name, "" when the whole file won't read
-	Text string // what is wrong, naming the setting
-}
-
-func (p Problem) Error() string {
-	name := filepath.Base(p.Path)
-	if p.Line > 0 {
-		name = fmt.Sprintf("%s line %d", name, p.Line)
-	}
-	return name + ": " + p.Text
-}
+// Problem is one mistake in a settings file, the same as in any other of
+// InOut's JSON files. Key is the setting's name, "" when it's the whole file.
+type Problem = configfile.Problem
 
 // MaxAbout is the most characters of a project's about.
 const MaxAbout = 500
@@ -214,9 +203,9 @@ func readTexts(path string, problem func(Problem)) (map[string]string, error) {
 	case err != nil:
 		return nil, err
 	case !fi.Mode().IsRegular():
-		return nil, Problem{Path: path, Text: "it isn't an ordinary file"}
+		return nil, &Problem{Path: path, Text: "it isn't an ordinary file"}
 	case fi.Size() > maxFile:
-		return nil, Problem{Path: path, Text: "it's over 1 MB, too big for settings"}
+		return nil, &Problem{Path: path, Text: "it's over 1 MB, too big for settings"}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -264,7 +253,7 @@ const NotJSON = "it isn't JSON InOut can read: "
 // unreadable is err, from parsing data, as an error that wraps ErrUnreadable
 // and the Problem with its line.
 func unreadable(path string, data []byte, err error) error {
-	p := Problem{Path: path, Text: NotJSON + err.Error()}
+	p := &Problem{Path: path, Text: NotJSON + err.Error()}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		p.Text = NotJSON + "it stops before its end"
 	}

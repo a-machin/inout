@@ -6,7 +6,6 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
-	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // This file is the server taking settings.json again: when a window says it
@@ -26,6 +25,9 @@ func (s *Server) checkSettings() {
 		return
 	}
 	set, err := settings.Reload(s.settingsFile, s.tabs.cfg())
+	if stampOf(s.settingsFile) != now {
+		return // being saved: read at the next look
+	}
 	if gone := now == (fileStamp{}); gone || err != nil {
 		if s.settingsDoubt == nil || *s.settingsDoubt != now {
 			s.settingsDoubt = &now
@@ -35,8 +37,11 @@ func (s *Server) checkSettings() {
 	if err != nil {
 		log.Printf("server: reading the settings again: %v", err)
 	}
+	// A window opened while the file was broken has the defaults, so the
+	// windows are told even if the server has what the file now says.
+	broken := s.settingsDoubt != nil
 	s.settingsRead, s.settingsDoubt = now, nil
-	s.useSettings(set, nil)
+	s.useSettings(set, nil, broken)
 }
 
 // settingsChanged reads the settings file again, after window from said it
@@ -55,19 +60,19 @@ func (s *Server) settingsChanged(from *client) {
 		return
 	}
 	s.settingsRead, s.settingsDoubt = now, nil
-	s.useSettings(set, from)
+	s.useSettings(set, from, false)
 }
 
 // useSettings makes set the settings of the tabs and the plugins, and tells
 // every window but from, so each reads the file too. Nothing is done when
-// they're what it has. The caller holds settingsMu.
-func (s *Server) useSettings(set settings.Settings, from *client) {
-	if reflect.DeepEqual(s.tabs.cfg(), set) {
+// they're what it has and so is the theme they name, whose own file may have
+// changed, unless always. The caller holds settingsMu.
+func (s *Server) useSettings(set settings.Settings, from *client, always bool) {
+	if !s.changeTheme(set.Theme) && !always && reflect.DeepEqual(s.tabs.cfg(), set) {
 		return
 	}
 	s.tabs.setSettings(set)
 	s.tabs.giveEmoji()
-	theme.Use(set.Theme)
 	s.host.SetSettings(set)
 	for _, w := range s.windows() {
 		if w != from {

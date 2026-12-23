@@ -8,11 +8,12 @@ import (
 )
 
 func (m *Model) View() tea.View {
+	defer m.keepAnswers()()
 	v := tea.NewView("")
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeAllMotion // hover.go drops the moves that change nothing
 	v.ReportFocus = true                 // so a drag whose release went to another app ends
-	if m.set.Theme == "light" {
+	if m.theme.Paint {
 		// The dark theme leaves the terminal's own background.
 		v.BackgroundColor, v.ForegroundColor = m.theme.Background, m.theme.Text
 	}

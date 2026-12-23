@@ -1,0 +1,15 @@
+{
+  "name": "Colour-blind Safe",
+  "appearance": "dark",
+  "author": "InOut",
+  "source": "State colours based on the Okabe-Ito set, https://jfly.uni-koeln.de/color/",
+  "colours": {
+    "background": "#101118",
+    "text": "#e6e8f0",
+    "accent": "#65c3f8",
+    "needsYou": "#c673a1",
+    "working": "#f0e442",
+    "done": "#65dfb0",
+    "error": "#e36a1c"
+  }
+}

@@ -47,7 +47,8 @@ func TestEveryFieldIsInTheList(t *testing.T) {
 		}
 		last = s.Group
 		groups[s.Group] = true
-		if s.Kind == Pick && len(s.Choices()) < 2 {
+		// Which themes there are is for package theme to say.
+		if s.Kind == Pick && s.Name != "theme" && len(s.Choices()) < 2 {
 			t.Errorf("%s has no choices", s.Name)
 		}
 		if s.Kind == Number && (s.Min >= s.Max || s.Step == 0 || s.Unit == "") {
