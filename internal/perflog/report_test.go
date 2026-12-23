@@ -52,14 +52,14 @@ func TestCausesAreToldApart(t *testing.T) {
 		{"a slow program on an ordinary evening", slowKey(900, func(e *Entry) { e.Answer, e.Mac = 890, some }), []Entry{quiet}, Program, "while the computer was swapping, 5 MB"},
 		{"a slow program on a computer in trouble", slowKey(900, func(e *Entry) { e.Answer, e.Mac = 890, swapping }), []Entry{quiet}, Memory, "890 ms to answer"},
 		{"a slow terminal on an ordinary evening", slowKey(300, func(e *Entry) { e.Write, e.Mac = 280, some }), nil, Terminal, "while the computer was swapping"},
-		{"no word from the server", slowKey(900, func(e *Entry) { e.Answer = 890 }), nil, Unknown, "nothing from InOut's server"},
+		{"a quiet server, which writes nothing for an hour", slowKey(900, func(e *Entry) { e.Answer = 890 }), nil, Program, "nothing slow from InOut's server"},
 		{"a slow server past its few lines", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{full}, TheServer, "a tab's screen took up to 700 ms"},
 		{"a call of someone else's", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{call}, Program, "890 ms to answer"},
 		{"a server slow for a little of it", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{short}, Program, "890 ms to answer"},
 		{"an answer the window was too busy to take", slowKey(200, func(e *Entry) { e.Answer = 190 }), []Entry{quiet, reading}, InOut, "handling app.serverMsg"},
 		{"keys in a row with nothing back", slowKey(2000, func(e *Entry) { e.What, e.Answer, e.More = "several", 1990, 12 }), []Entry{quiet}, Program, "while 12 more came"},
 		{"a slow terminal", slowKey(300, func(e *Entry) { e.Write = 280 }), nil, Terminal, "280 ms to take the drawing"},
-		{"a switch never shown", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.Unanswered = "switch", 2, true }), []Entry{quiet}, Unknown, "3.0 s coming, though the server noted nothing slow"},
+		{"a switch never shown", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.Unanswered = "switch", 2, true }), []Entry{quiet}, Unknown, "3.0 s coming, though the log has nothing slow from InOut's server"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := NewReport(append(c.also, c.key), three.Add(-time.Hour), three.Add(time.Hour))

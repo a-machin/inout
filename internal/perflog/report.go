@@ -109,7 +109,6 @@ func NewReport(list []Entry, from, to time.Time) Report {
 			case KindMinute:
 				minutes = append(minutes, e)
 			}
-			r.Server = r.Server || e.From == Server
 			continue
 		}
 		if m := e.Mac; m != nil && (r.Worst == nil || m.trouble() > r.Worst.trouble()) {
@@ -162,7 +161,7 @@ func NewReport(list []Entry, from, to time.Time) Report {
 			continue // only to explain the rest
 		}
 		m := Moment{Entry: e}
-		m.Cause, m.Why = around{slow, minutes, r.Server}.causeOf(e)
+		m.Cause, m.Why = around{slow, minutes}.causeOf(e)
 		if n := len(r.Episodes); n > 0 && e.began().Sub(r.Episodes[n-1].To) < apart {
 			last := &r.Episodes[n-1]
 			last.Moments, last.To = append(last.Moments, m), e.At
@@ -187,7 +186,6 @@ func (m *Mac) trouble() float64 {
 // around is what else there is to go by when a slow moment is explained.
 type around struct {
 	slow, minutes []Entry
-	server        bool // it has anything from the server
 }
 
 // causeOf is what e is put down to, and why.
@@ -231,7 +229,8 @@ func (l around) unanswered(e Entry, ms float64) (Cause, string) {
 	case window:
 		return waitedFor(w)
 	}
-	// Only the first few of a sort are written in a minute, so its figures
+	// A quiet server writes nothing until its hour is over, so nothing from it
+	// is a good sign. Only the first few of a sort are written in a minute, so its figures
 	// may have what the lines don't.
 	for _, m := range l.minutes {
 		if m.From != Server || m.began().After(to) || m.At.Before(from) {
@@ -244,14 +243,12 @@ func (l around) unanswered(e Entry, ms float64) (Cause, string) {
 		}
 	}
 	switch {
-	case !l.server:
-		return Unknown, fmt.Sprintf("the tab showed nothing new for %s, and there's nothing from InOut's server to say whether it was slow", length(ms))
 	case e.What == Switch.String():
-		return Unknown, fmt.Sprintf("the tab's screen was %s coming, though the server noted nothing slow", length(ms))
+		return Unknown, fmt.Sprintf("the tab's screen was %s coming, though the log has nothing slow from InOut's server", length(ms))
 	case e.More > 0:
-		return e.other(Program, fmt.Sprintf("the program in the tab showed nothing new for %s while %d more came, which some do on purpose, and InOut's server noted nothing slow", length(ms), e.More))
+		return e.other(Program, fmt.Sprintf("the program in the tab showed nothing new for %s while %d more came, which some do on purpose, and the log has nothing slow from InOut's server", length(ms), e.More))
 	}
-	return e.other(Program, fmt.Sprintf("the program in the tab took %s to answer, and InOut's server noted nothing slow", length(ms)))
+	return e.other(Program, fmt.Sprintf("the program in the tab took %s to answer, and the log has nothing slow from InOut's server", length(ms)))
 }
 
 // inServer is what the server does, in words.
