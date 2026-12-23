@@ -22,6 +22,12 @@ func Read(path string) File {
 // Settings is what f sets, as Reload gives it.
 func (f File) Settings(was Settings) (Settings, error) { return read(f.path, f.data, f.err, &was) }
 
+// Err is why f won't read, or nil.
+func (f File) Err() error {
+	_, err := f.Settings(Settings{})
+	return err
+}
+
 // With is f as Set would leave the file, which it doesn't touch.
 func (f File) With(key string, value any) (File, error) {
 	edit, err := setting(key, value)

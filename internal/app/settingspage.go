@@ -257,6 +257,7 @@ func (m *Model) openSettings() {
 	m.settingsRead()
 	m.mode, m.popupShown = modeSettings, false
 	m.sayRowless()
+	m.later(fileWork{}) // it may have changed since it was read
 }
 
 // settingsRead reads settings.json into the page: the window's settings and
@@ -267,10 +268,7 @@ func (m *Model) settingsRead() {
 		p.themes = m.themeChoices(p.set.Theme)
 		return
 	}
-	s, err := settings.Reload(m.settingsFile, m.set)
-	if s.Theme == m.set.Theme {
-		m.takeTheme(s.Theme) // its own file may have changed
-	}
+	s, err := m.files.settings.Settings(m.set)
 	p.set, p.broken = s, err
 	m.pageWrong()
 	p.themes = m.themeChoices(s.Theme)

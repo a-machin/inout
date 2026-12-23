@@ -23,6 +23,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/clipboard"
+	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -56,7 +57,13 @@ type themesPop struct {
 	moves    int         // previews so far
 	edit     *themeEdit
 	name     *themeName
+	// waiting is while a file is written, whose answer says what shows next.
+	// The keys pressed meanwhile are held for it.
+	waiting bool
+	held    []heldKey
 }
+
+type heldKey struct{ k, text string }
 
 const (
 	// themesInner is the width the rows are drawn to. themesLeast and
@@ -109,16 +116,47 @@ func (m *Model) openThemes() {
 	m.themes = p
 	m.themesRead(m.look.id)
 	m.mode, m.popupShown = modeThemes, false
+	m.later(fileWork{}) // a file may have changed since they were read
 }
 
-// themesRead reads every theme and works it out, and selects the one with id.
+// themesDo has do write a theme's file, and then calls done, once the window
+// has the files again and with the list read. The keys pressed meanwhile come
+// after it. When it fails the pop-up is as it was, and says why after failed.
+func (m *Model) themesDo(failed string, do func() error, done func() tea.Cmd) {
+	p := m.themes
+	p.waiting = true
+	m.later(fileWork{do: do, then: func(m *Model, err error) tea.Cmd {
+		keys := p.held
+		p.waiting, p.held = false, nil
+		switch {
+		case err != nil && m.themes != p:
+			m.notice = failed + sentence(err.Error())
+			return nil
+		case err != nil:
+			p.said = failed + sentence(err.Error()) // and no key pressed as if it had worked
+			return nil
+		case m.themes != p:
+			return nil
+		}
+		cmds := []tea.Cmd{done()}
+		for _, key := range keys {
+			if m.themes != p {
+				break
+			}
+			cmds = append(cmds, m.themesKey(key.k, key.text))
+		}
+		return tea.Batch(cmds...)
+	}})
+}
+
+// themesRead works every theme out from the copy of its file, and selects the one with id.
 func (m *Model) themesRead(id string) {
 	p := m.themes
 	p.all, p.lines = nil, nil
 	var groups [3][]themeRow
 	names := [3]string{"YOURS", "DARK", "LIGHT"}
-	for _, e := range theme.Files(m.themeDir()).List() {
-		r, err := theme.Load(m.themeDir(), e.ID)
+	for _, e := range m.files.themes.List() {
+		r, err := theme.LoadFrom(m.files.themes, e.ID)
 		row := themeRow{Resolved: r, err: err}
 		if row.ID, row.Name, row.Own = e.ID, theme.CleanName(e.Name), e.Own; row.Name == "" {
 			row.Name = e.ID
@@ -127,7 +165,7 @@ func (m *Model) themesRead(id string) {
 			row.strip = keyStrip(r.Theme)
 		}
 		if e.Own {
-			row.origin = theme.Origin(m.themeDir(), e.ID)
+			row.origin = theme.Origin(m.files.themes, e.ID)
 		}
 		row.notes = m.themeNotes(row)
 		at := 1
@@ -185,7 +223,7 @@ func (m *Model) themeNotes(r themeRow) []string {
 	}
 	switch {
 	case r.Own:
-		if from := theme.CleanName(themeNamed(m.themeDir(), r.origin)); r.origin != r.ID {
+		if from := theme.CleanName(themeNamed(m.files.themes, r.origin)); r.origin != r.ID {
 			out = append(out, "Yours, made from "+from+".")
 		} else {
 			out = append(out, "Yours, in place of InOut's own.")
@@ -198,8 +236,8 @@ func (m *Model) themeNotes(r themeRow) []string {
 	return out
 }
 
-func themeNamed(dir, id string) string {
-	r, err := theme.Load(dir, id)
+func themeNamed(files configfile.Folder, id string) string {
+	r, err := theme.LoadFrom(files, id)
 	if err != nil {
 		return id
 	}
@@ -318,6 +356,10 @@ func (m *Model) closeThemes() {
 // themesKey is a key while the pop-up is up.
 func (m *Model) themesKey(k, text string) tea.Cmd {
 	p := m.themes
+	if p.waiting {
+		p.held = append(p.held, heldKey{k, text})
+		return nil
+	}
 	p.said = ""
 	asked := p.asked
 	p.asked = ""
@@ -404,20 +446,19 @@ func (m *Model) themeKeep() tea.Cmd {
 		p.said = r.Name + " can't be used until its file is put right."
 		return nil
 	}
-	cmd, ok := m.useTheme(settings.NamedTheme(r.ID))
-	if ok {
+	if m.useTheme(settings.NamedTheme(r.ID)) {
 		m.closeThemes()
 	}
-	return cmd
+	return nil
 }
 
-// useTheme writes c to settings.json and takes it. When it can't, the bottom
-// bar says why and ok is false.
-func (m *Model) useTheme(c settings.ThemeChoice) (cmd tea.Cmd, ok bool) {
+// useTheme takes c, and has it written to settings.json. When it can't, the bottom
+// bar says why and it reports false.
+func (m *Model) useTheme(c settings.ThemeChoice) bool {
 	s := m.set
 	s.Theme = c
-	cmd = m.changeSetting("theme", c, s)
-	return cmd, m.set.Theme == c && m.look.id == c.For(m.light)
+	m.toggle("theme", c, s)
+	return m.set.Theme == c && m.look.id == c.For(m.light)
 }
 
 // themeForSide uses the selected theme for when the computer is light, if
@@ -444,26 +485,35 @@ func (m *Model) themeForSide() tea.Cmd {
 	} else {
 		c.Dark = r.ID
 	}
-	cmd, ok := m.useTheme(c)
-	if ok {
-		p.said = r.Name + " is for when your computer is " + when + ", and " + themeNamed(m.themeDir(), c.For(when == "dark")) + " for when it's " + other + "."
+	if m.useTheme(c) {
+		p.said = r.Name + " is for when your computer is " + when + ", and " + themeNamed(m.files.themes, c.For(when == "dark")) + " for when it's " + other + "."
 	}
-	return cmd
+	return nil
 }
 
 // themeCopy puts the selected theme on the clipboard as text.
 func (m *Model) themeCopy() {
 	p := m.themes
 	r := p.all[p.sel]
-	text, err := theme.Share(m.themeDir(), r.ID)
-	if err == nil {
-		err = m.copyText(string(text))
-	}
+	text, err := theme.Share(m.files.themes, r.ID)
 	if err != nil {
 		p.said = "Couldn't copy it: " + sentence(err.Error())
 		return
 	}
-	p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."
+	put := m.clipboard
+	m.later(fileWork{apart: true, do: func() error { return put(string(text)) }, then: func(m *Model, err error) tea.Cmd {
+		var cmd tea.Cmd
+		if errors.Is(err, clipboard.ErrNoTool) {
+			cmd, err = tea.SetClipboard(string(text)), nil // through the terminal
+		}
+		if m.themes == p && p.edit == nil && p.name == nil && !p.waiting {
+			p.deleting, p.asked = false, "" // a question this takes the place of
+			if p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."; err != nil {
+				p.said = "Couldn't copy it: " + sentence(err.Error())
+			}
+		}
+		return cmd
+	}})
 }
 
 // themeReadClipboard is p: the theme on the clipboard.
@@ -501,7 +551,7 @@ func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
 // name to accept.
 func (m *Model) themesPaste(text string) tea.Cmd {
 	p := m.themes
-	if _, _, ok := m.themesSize(); !ok {
+	if _, _, ok := m.themesSize(); !ok || p.waiting {
 		return nil
 	}
 	p.said, p.deleting, p.asked = "", false, ""
@@ -518,7 +568,7 @@ func (m *Model) themesPaste(text string) tea.Cmd {
 	case p.edit != nil:
 		return m.themeTyped(text)
 	}
-	got, err := theme.ReadShared(m.themeDir(), text)
+	got, err := theme.ReadShared(m.files.themes, text)
 	if err != nil {
 		p.said = "Can't use what you pasted. " + sentence(err.Error())
 		return nil
@@ -558,7 +608,7 @@ func (m *Model) themeAskDelete() {
 		p.said = r.Name + " comes with InOut, so it can't be deleted."
 		return
 	}
-	if by := theme.Users(m.themeDir(), r.ID); len(by) > 0 {
+	if by := theme.Users(m.files.themes, r.ID); len(by) > 0 {
 		p.said = by[0] + " is made from " + r.Name + ", so it needs it. Delete " + by[0] + " first."
 		return
 	}
@@ -574,23 +624,34 @@ func (m *Model) themeDelete() tea.Cmd {
 	if then == "dark" && r.err == nil && theme.IsLight(r.Theme) {
 		then = "light"
 	}
-	if err := theme.Files(m.themeDir()).Remove(r.ID); err != nil {
-		p.said = "Couldn't delete it: " + sentence(err.Error())
-		return nil
-	}
 	c, used := m.set.Theme, false
 	for _, side := range []*string{&c.Name, &c.Light, &c.Dark} {
 		if *side == r.ID {
 			*side, used = then, true
 		}
 	}
-	var cmd tea.Cmd
-	if used {
-		cmd, _ = m.useTheme(c)
-	}
-	p.said = "Deleted " + r.Name + "."
-	m.themesRead(then)
-	return tea.Batch(cmd, m.previewTheme(m.themeShown()))
+	disk, file := m.files.themes.Now(), m.settingsFile
+	var notSet error
+	m.themesDo("Couldn't delete it: ", func() error {
+		if by := theme.Users(disk, r.ID); len(by) > 0 { // since it was asked
+			return errors.New(by[0] + " is made from it")
+		}
+		if err := disk.Remove(r.ID); err != nil {
+			return err
+		}
+		if used {
+			notSet = settings.Set(file, "theme", c)
+		}
+		return nil
+	}, func() tea.Cmd {
+		if used {
+			m.settingSaved(notSet)
+		}
+		p.said = "Deleted " + r.Name + "."
+		m.themesRead(then)
+		return m.previewTheme(m.themeShown())
+	})
+	return nil
 }
 
 // themesHints are the bottom bar's buttons while the pop-up is up.
@@ -817,6 +878,9 @@ func (m *Model) themesClick(x, y int) tea.Cmd {
 	if _, _, ok := m.themesSize(); !ok {
 		return nil // there's no box for it to be in or out of
 	}
+	if p.waiting {
+		return nil
+	}
 	p.said, p.asked = "", ""
 	col, row, in := m.themesAt(x, y)
 	switch {
@@ -863,7 +927,7 @@ func (m *Model) themeRowAt(row int) int {
 // themesWheel moves through the list.
 func (m *Model) themesWheel(up bool) tea.Cmd {
 	p := m.themes
-	if _, _, ok := m.themesSize(); !ok || p.name != nil || p.edit != nil || p.deleting {
+	if _, _, ok := m.themesSize(); !ok || p.name != nil || p.edit != nil || p.deleting || p.waiting {
 		return nil
 	}
 	if p.sel++; up {

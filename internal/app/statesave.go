@@ -173,14 +173,15 @@ func (s *stateSaver) save() {
 	}
 }
 
-// onHangup saves what's waiting when the terminal's window is closed, which
-// ends the program where it is: Left never runs.
-func (s *stateSaver) onHangup() {
+// onHangup saves what's waiting, and calls also, when the terminal's window is
+// closed, which ends the program where it is: Left never runs.
+func (s *stateSaver) onHangup(also func()) {
 	hung := make(chan os.Signal, 1)
 	signal.Notify(hung, syscall.SIGHUP)
 	go func() {
 		<-hung
 		s.save()
+		also()
 		signal.Reset(syscall.SIGHUP)
 		_ = syscall.Kill(os.Getpid(), syscall.SIGHUP) // it ends as it would have
 	}()

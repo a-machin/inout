@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -68,12 +70,20 @@ func (m *Model) reloadKeysSetting() {
 	if m.settingsFile == "" {
 		return
 	}
-	s, err := settings.Reload(m.settingsFile, m.set)
-	if err != nil {
-		log.Printf("app: reading the keys setting again: %v", err)
-		return
-	}
-	m.set.Keys = s.Keys
+	file, was := m.settingsFile, m.set
+	var s settings.Settings
+	m.later(fileWork{apart: true, do: func() (err error) {
+		s, err = settings.Reload(file, was)
+		return err
+	}, then: func(m *Model, err error) tea.Cmd {
+		if err != nil {
+			log.Printf("app: reading the keys setting again: %v", err)
+			return nil
+		}
+		m.set.Keys, m.setOnDisk.Keys = s.Keys, s.Keys
+		m.rebuildKeymap()
+		return nil
+	}})
 }
 
 // menuGroup is the group of the prefix menu a key of command c shows in: the

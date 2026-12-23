@@ -1,0 +1,234 @@
+package app
+
+// This file keeps settings.json and the person's themes off the keys. The
+// window goes by a copy of them in memory, which a change is made to at once.
+// The files themselves are written and read again behind it, one thing at a
+// time and in the order asked, and the copy is replaced by what they have.
+
+import (
+	"errors"
+	"sync"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/configfile"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// files is the copy: as the files were last read, with the changes made here
+// since. It's replaced whole, never changed in place, as work beside Update
+// may have hold of it.
+type files struct {
+	settings settings.File
+	themes   configfile.Folder
+}
+
+func readFiles(settingsFile, themeDir string) files {
+	return files{settings.Read(settingsFile), theme.Files(themeDir).Hold()}
+}
+
+func (f files) same(g files) bool { return f.settings.Same(g.settings) && f.themes.Same(g.themes) }
+
+// fileWork is something to do to the files, off the keys.
+type fileWork struct {
+	// do runs beside Update, so it must not touch the Model. nil only reads
+	// the files again.
+	do func() error
+	// then is called in Update with what do gave, once the window has taken the
+	// files as they are now. Without one, an error is said.
+	then func(m *Model, err error) tea.Cmd
+	// apart is for work after which the window takes nothing from the files.
+	apart bool
+}
+
+// changes reports whether w leaves the files different from the copy as it
+// was when w was asked for.
+func (w fileWork) changes() bool { return w.do != nil && !w.apart }
+
+// fileWorker does the work.
+type fileWorker struct {
+	// background is on in the real program. Without it all the work is done at
+	// the end of the Update that asked, so a test finds it in the file.
+	background bool
+	out        bool // a command is on its way; Update's own
+
+	mu      sync.Mutex // for waiting
+	waiting []fileWork
+	doing   sync.Mutex // one thing at a time
+}
+
+// fileWorkMsg is one thing done, and the files after it when read is true.
+type fileWorkMsg struct {
+	work  fileWork
+	err   error
+	files files
+	read  bool
+}
+
+// later has w done, after what's waiting already.
+func (m *Model) later(w fileWork) {
+	f := &m.worker
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if n := len(f.waiting); w.do == nil && w.then == nil && n > 0 && !f.waiting[n-1].apart {
+		return // that one reads them too
+	}
+	f.waiting = append(f.waiting, w)
+}
+
+// next does the first thing waiting, if there is one, and reads the files
+// after it.
+func (f *fileWorker) next(read func() files) (msg fileWorkMsg, ok bool) {
+	f.doing.Lock()
+	defer f.doing.Unlock()
+	f.mu.Lock()
+	if len(f.waiting) == 0 {
+		f.mu.Unlock()
+		return msg, false
+	}
+	msg.work = f.waiting[0]
+	f.waiting = f.waiting[1:]
+	f.mu.Unlock()
+	if msg.work.do != nil {
+		msg.err = msg.work.do()
+	}
+	if !msg.work.apart && !f.changeWaits() {
+		msg.files, msg.read = read(), true
+	}
+	return msg, true
+}
+
+func (f *fileWorker) changeWaits() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, w := range f.waiting {
+		if w.changes() {
+			return true
+		}
+	}
+	return false
+}
+
+// finish does all that's waiting, as the window ends. Nobody is told: the
+// server looks at settings.json itself.
+func (f *fileWorker) finish() {
+	for {
+		if _, ok := f.next(func() files { return files{} }); !ok {
+			return
+		}
+	}
+}
+
+// startWork is the command for the next thing waiting, nil when there's none
+// or one is on its way.
+func (m *Model) startWork() tea.Cmd {
+	file, dir, f := m.settingsFile, m.themeDir(), &m.worker
+	read := func() files { return readFiles(file, dir) }
+	if !f.background {
+		var cmds []tea.Cmd
+		for {
+			msg, ok := f.next(read)
+			if !ok {
+				return tea.Batch(cmds...)
+			}
+			cmds = append(cmds, m.workDone(msg))
+		}
+	}
+	f.mu.Lock()
+	none := len(f.waiting) == 0
+	f.mu.Unlock()
+	if f.out || none {
+		return nil
+	}
+	f.out = true
+	return func() tea.Msg {
+		msg, _ := f.next(read) // Left may have done it
+		return msg
+	}
+}
+
+// workDone is a thing done. What was read isn't taken when a change has been
+// made here since, which it hasn't got: that one's own answer has both.
+func (m *Model) workDone(msg fileWorkMsg) tea.Cmd {
+	m.worker.out = false
+	if msg.read && !m.worker.changeWaits() {
+		m.takeFiles(msg.files)
+	}
+	switch {
+	case msg.work.then != nil:
+		return tea.Batch(msg.work.then(m, msg.err), m.motionRead())
+	case msg.err != nil:
+		m.sayNotSaved(msg.err)
+	}
+	return m.motionRead()
+}
+
+// takeFiles makes f, just read, the window's. When it's what the window has
+// already there's nothing to work out or draw again.
+func (m *Model) takeFiles(f files) {
+	if m.filesTaken && f.same(m.files) {
+		m.setOnDisk = m.set
+		return
+	}
+	m.files, m.filesTaken = f, true
+	_ = m.settingsFromFiles(m.setOnDisk) // which says it when settings.json won't read
+	if m.settingsPage != nil {
+		m.settingsRead()
+	}
+}
+
+// changeSetting makes one change to settings.json: the window has it at once,
+// and the file is written behind it, then the server told. The error is why it
+// can't be tried at all, such as a file that won't read. When the write fails
+// that's said, and the old value comes back.
+func (m *Model) changeSetting(key string, value any) error {
+	if m.settingsFile == "" {
+		return errors.New("this window has none")
+	}
+	next, err := m.files.settings.With(key, value)
+	if err != nil {
+		return err
+	}
+	pair := m.set.Theme.Pair()
+	s, err := next.Settings(m.set)
+	if err != nil {
+		return err
+	}
+	if s.Theme.Pair() && !pair {
+		// From one theme: the side that's like it, until the computer says.
+		m.light = theme.IsLight(m.theme)
+		if m.themes != nil {
+			m.light = theme.IsLight(m.themes.base)
+		}
+	}
+	m.files.settings = next
+	m.takeSettings(s)
+	file := m.settingsFile
+	m.later(fileWork{do: func() error { return settings.Set(file, key, value) }, then: func(m *Model, err error) tea.Cmd {
+		m.settingSaved(err)
+		return nil
+	}})
+	return nil
+}
+
+// settingSaved tells the server of a change once it's in the file, or says
+// why it isn't.
+func (m *Model) settingSaved(err error) {
+	if err != nil {
+		m.sayNotSaved(err)
+		return
+	}
+	m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+}
+
+// sayNotSaved says why a change isn't in settings.json. For a file that won't
+// read, what's wrong in it is said already, with its line.
+func (m *Model) sayNotSaved(err error) {
+	if bad := m.files.settings.Err(); bad != nil && errors.Is(err, settings.ErrUnreadable) {
+		m.sayUnreadable(bad)
+		return
+	}
+	m.notice = "Couldn't save settings.json: " + err.Error()
+}

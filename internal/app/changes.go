@@ -310,6 +310,7 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 // to go. What was still to be saved is saved.
 func (m *Model) Left() {
 	m.saver.save()
+	m.worker.finish()
 	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
 		if c, ok := f.(*changesFloat); ok {
 			c.Closed(m)

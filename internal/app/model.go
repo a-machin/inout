@@ -125,6 +125,10 @@ type Model struct {
 	nav             *keys.Nav
 	theme           theme.Theme
 	look            look
+	files           files             // settings.json and the themes, in memory
+	filesTaken      bool              // the settings are what files has, not only what the window started with
+	setOnDisk       settings.Settings // as they are without a change not in the file yet
+	worker          fileWorker
 	home            string
 
 	w, h int
@@ -424,6 +428,7 @@ func New(srv Server, o Options) *Model {
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
 	m.recent = saved.Recent
+	m.files, m.setOnDisk = readFiles(m.settingsFile, m.themeDir()), o.Settings
 	m.applySettings(o.Settings)
 	m.saver.held = false
 	m.settingsAtStart()
@@ -474,6 +479,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
+	if work := m.startWork(); work != nil {
+		cmd = tea.Batch(cmd, work)
+	}
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
 	}
@@ -557,6 +565,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case changesGit:
 		return msg.apply()
+	case fileWorkMsg:
+		return m.workDone(msg)
 	case themeSettledMsg:
 		m.themeSettled(msg)
 	case themePastedMsg:
@@ -678,8 +688,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		switch msg.msg.Type {
 		case protocol.TypeNote:
 			cmds = append(cmds, m.noteArrived(msg.msg))
-		case protocol.TypeSettingsChanged:
-			cmds = append(cmds, m.motionRead())
 		case protocol.TypeTabs:
 			m.shell.list.forumTabs(m)
 			m.shell.list.pickersTabs(m)
@@ -705,13 +713,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.srv, m.link = msg.srv, linkUp
 		turned, want := m.turning != "", m.light // a toggle the old server may not have taken
 		m.turning = ""
+		light := m.light
 		if c, ok := msg.srv.(interface{ Light() bool }); ok {
-			m.light = c.Light()
+			light = c.Light()
 		}
-		m.settingsAgain() // they may have changed with nobody to say so
-		if turned && m.light != want && m.set.Theme.Pair() {
+		if turned && light != want && m.set.Theme.Pair() {
+			m.light = light
 			m.toggleTheme()
+		} else {
+			m.sideIs(light)
 		}
+		m.later(fileWork{}) // they may have changed with nobody to say so
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
