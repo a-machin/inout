@@ -280,6 +280,9 @@ func (r *run) cost(w *world, state string) {
 	}
 	r.one(state, "drawings sent to the terminal", "a second", float64(drawn)/secs)
 	r.one(state, "drawings sent to the terminal: size", "KB a second", float64(bytes)/1024/secs)
+	if float64(drawn)/secs >= 1 { // with fewer, it's mostly the cost of doing nothing
+		r.one(state, "window: processor for each drawing sent", "ms", float64(cpu["window"].Milliseconds())/float64(drawn))
+	}
 }
 
 // starts times a start: how is what is done with the server first.

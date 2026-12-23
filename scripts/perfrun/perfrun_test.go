@@ -158,3 +158,19 @@ func TestCompareMatchesFiguresWhateverTheCountInTheName(t *testing.T) {
 		t.Errorf("got\n%s", out.String())
 	}
 }
+
+// A figure only one size has, or one taken late, is still under its state's
+// one heading.
+func TestTableHasEachStateOnce(t *testing.T) {
+	r := report{Results: []result{
+		{Tabs: 10, State: "start", What: "window", Unit: "ms", P50: 1},
+		{Tabs: 10, State: "quiet", What: "server", Unit: "MB", P50: 2},
+		{Tabs: 10, State: "start", What: "reboot", Unit: "ms", P50: 3},
+		{Tabs: 50, State: "quiet", What: "commands", Unit: "MB", P50: 4},
+	}}
+	var out strings.Builder
+	r.table(&out)
+	if strings.Count(out.String(), "START") != 1 || strings.Count(out.String(), "QUIET") != 1 {
+		t.Errorf("got\n%s", out.String())
+	}
+}

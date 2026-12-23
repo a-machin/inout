@@ -102,6 +102,14 @@ func (r report) table(out io.Writer) {
 		}
 		cells[l][x.Tabs] = x.String()
 	}
+	// A state's figures together, though some are taken later than others.
+	var states []string
+	for _, l := range lines {
+		if !slices.Contains(states, l.state) {
+			states = append(states, l.state)
+		}
+	}
+	slices.SortStableFunc(lines, func(a, b line) int { return slices.Index(states, a.state) - slices.Index(states, b.state) })
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	state := ""
 	for _, l := range lines {

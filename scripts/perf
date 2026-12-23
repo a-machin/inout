@@ -3,7 +3,7 @@
 # throwaway InOut with its own home, state and socket. Everything it starts is
 # stopped and removed when it ends, also when it's stopped half way.
 #
-#   scripts/perf bin/inout                      10, 50 and 100 tabs, about 15 minutes
+#   scripts/perf bin/inout                      10, 50 and 100 tabs, about 21 minutes and 2 GB
 #   scripts/perf -tabs 50 bin/inout             one size
 #   scripts/perf compare before.json after.json
 #
