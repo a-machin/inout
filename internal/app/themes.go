@@ -87,10 +87,11 @@ var keyLabels = map[string][2]string{
 type (
 	themeSettledMsg struct{ moves int }
 	themePastedMsg  struct {
-		text string
-		err  error
-		pop  *themesPop // where it was asked for
-		edit *themeEdit
+		text   string
+		err    error
+		pop    *themesPop // where it was asked for
+		edit   *themeEdit
+		colour int // the one selected in edit
 	}
 )
 
@@ -284,6 +285,9 @@ func (m *Model) themesResized() {
 // in another window: they may name another theme, or one that has changed.
 func (m *Model) themesTook() {
 	p := m.themes
+	if p.asked != "" {
+		p.said = "" // the question
+	}
 	p.base, p.deleting, p.asked = m.theme, false, "" // the theme asked about may have gone
 	id := ""
 	if p.sel < len(p.all) {
@@ -319,6 +323,10 @@ func (m *Model) themesKey(k, text string) tea.Cmd {
 	p.asked = ""
 	if _, _, ok := m.themesSize(); !ok { // nothing shows what a key would do
 		if k == "esc" {
+			if p.unsaved() && asked != askedDrop {
+				p.asked = askedDrop
+				return nil
+			}
 			m.closeThemes()
 		}
 		return nil
@@ -361,6 +369,15 @@ func (m *Model) themesKey(k, text string) tea.Cmd {
 	}
 	m.themesClamp()
 	return tea.Batch(cmd, m.previewTheme(m.themeShown()))
+}
+
+// askedDrop is asked when what's unsaved goes with another esc, in a window
+// too small to show it. No theme has an id like it.
+const askedDrop = "drop changes"
+
+// unsaved reports whether closing would lose something the person made.
+func (p *themesPop) unsaved() bool {
+	return p.name != nil || p.edit != nil && p.edit.draft.Changed("")
 }
 
 // themesClamp keeps the selection on a theme, and its line in view with the
@@ -460,17 +477,21 @@ func (m *Model) themeCopy() {
 // themeReadClipboard is p: the theme on the clipboard.
 func (m *Model) themeReadClipboard() tea.Cmd {
 	read, p := m.readClipboard, m.themes
-	edit := p.edit
+	edit, colour := p.edit, 0
+	if edit != nil {
+		colour = edit.sel
+	}
 	return func() tea.Msg {
 		text, err := read()
-		return themePastedMsg{text, err, p, edit}
+		return themePastedMsg{text, err, p, edit, colour}
 	}
 }
 
 func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
 	// What was read is for the place it was asked for in.
 	p := m.themes
-	if p == nil || m.mode != modeThemes || p != msg.pop || p.edit != msg.edit || p.name != nil || p.edit != nil && p.edit.input != nil {
+	if p == nil || m.mode != modeThemes || p != msg.pop || p.edit != msg.edit || p.name != nil ||
+		p.edit != nil && (p.edit.input != nil || p.edit.sel != msg.colour) {
 		return nil
 	}
 	if msg.err != nil {
@@ -527,7 +548,14 @@ func pastedLine(text string) string {
 	if len(text) > most {
 		text = strings.ToValidUTF8(text[:most], "")
 	}
-	return theme.CleanName(text)
+	line := theme.CleanName(text)
+	if strings.HasPrefix(text, " ") { // it goes in beside what's typed
+		line = " " + line
+	}
+	if strings.HasSuffix(text, " ") {
+		line += " "
+	}
+	return line
 }
 
 // themeAskDelete is x: whether the selected theme goes is y's to say.
@@ -577,7 +605,11 @@ func (m *Model) themeDelete() tea.Cmd {
 func (m *Model) themesHints() []Hint {
 	p := m.themes
 	if _, _, ok := m.themesSize(); !ok {
-		return []Hint{{Key: "esc", Label: "close Themes: the window is too small for it", Press: "esc"}}
+		label := "close Themes: the window is too small for it"
+		if p.asked == askedDrop {
+			label = "again drops what you haven't saved. Make the window bigger to keep it"
+		}
+		return []Hint{{Key: "esc", Label: label, Press: "esc"}}
 	}
 	switch {
 	case p.name != nil:
@@ -793,7 +825,10 @@ func (m *Model) themesAt(x, y int) (col, row int, in bool) {
 // again is kept. Outside the box is esc.
 func (m *Model) themesClick(x, y int) tea.Cmd {
 	p := m.themes
-	p.said = ""
+	if _, _, ok := m.themesSize(); !ok {
+		return nil // there's no box for it to be in or out of
+	}
+	p.said, p.asked = "", ""
 	col, row, in := m.themesAt(x, y)
 	switch {
 	case p.name != nil:
@@ -839,13 +874,13 @@ func (m *Model) themeRowAt(row int) int {
 // themesWheel moves through the list.
 func (m *Model) themesWheel(up bool) tea.Cmd {
 	p := m.themes
-	if p.name != nil || p.edit != nil || p.deleting {
+	if _, _, ok := m.themesSize(); !ok || p.name != nil || p.edit != nil || p.deleting {
 		return nil
 	}
 	if p.sel++; up {
 		p.sel -= 2
 	}
-	p.said = ""
+	p.said, p.asked = "", ""
 	m.themesClamp()
 	return m.previewTheme(m.themeShown())
 }

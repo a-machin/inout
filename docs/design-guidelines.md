@@ -64,13 +64,13 @@ The rules InOut's window follows, so that something new behaves like what's alre
 
 ## Themes
 
-25. **Draw in the theme's colours by what they mean, never a colour of your own.** `theme.Theme` has a name for each use. A colour that isn't the theme's, such as a repo's, is made to read on `Theme.Hardest` as it's drawn.
-26. **The needs-you colour is used for nothing else.** It's purple in `dark`, and a theme can choose another. What's active, needs you, working, done and gone wrong can be told from each other in every theme InOut comes with.
-27. **A state never relies on its colour alone.** The symbols stay: `●` needs you, `◌` working, `✓` done.
-28. **Words have at least 4.5:1 contrast with everything they're drawn on**, in every theme InOut comes with. New words on a new background go in `rows` or `drawnOn` in `internal/theme/make.go`, which the tests go by.
-29. **A theme sets colours only.** No sizes, symbols or keys.
-30. **A theme is worked out once, when it changes, and never while drawing.** Anything kept already drawn is dropped in `dropDrawn`.
-31. **What changes the look of the window leaves enough of it in view to judge by**, and doesn't dim it. Looking changes nothing for anyone else: only keeping it writes a file.
+28. **Draw in the theme's colours by what they mean, never a colour of your own.** `theme.Theme` has a name for each use. A colour that isn't the theme's, such as a repo's, is made to read on `Theme.Hardest` as it's drawn.
+29. **The needs-you colour is used for nothing else.** It's purple in `dark`, and a theme can choose another. What's active, needs you, working, done and gone wrong can be told from each other in every theme InOut comes with.
+30. **A state never relies on its colour alone.** The symbols stay: `●` needs you, `◌` working, `✓` done.
+31. **Words have at least 4.5:1 contrast with everything they're drawn on**, in every theme InOut comes with. New words on a new background go in `rows` or `drawnOn` in `internal/theme/make.go`, which the tests go by.
+32. **A theme sets colours only.** No sizes, symbols or keys.
+33. **A theme is worked out once, when it changes, and never while drawing.** Anything kept already drawn is dropped in `dropDrawn`.
+34. **What changes the look of the window leaves enough of it in view to judge by**, and doesn't dim it. Looking changes nothing for anyone else: only keeping it writes a file.
 
 ## Before calling a change done
 

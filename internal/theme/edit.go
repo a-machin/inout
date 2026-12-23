@@ -4,10 +4,14 @@ package theme
 // to: changing one makes a file that extends it.
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,6 +30,7 @@ type Draft struct {
 	text []byte            // the file it started as
 	was  map[string]string // each key colour as it started
 	set  map[string]string // and those that are different now
+	keep map[string]bool   // overrides written by hand since
 }
 
 // Edit starts changing the theme with an id.
@@ -81,10 +86,11 @@ func (d *Draft) Changed(name string) bool {
 // Dropped is the overrides in the file that go when it's saved, as they were
 // made to match a colour that's changed.
 func (d *Draft) Dropped() []string {
-	var file struct{ Overrides map[string]json.RawMessage }
-	_ = json.Unmarshal(d.text, &file) // it was read once already
 	var out []string
-	for name := range file.Overrides {
+	for name := range overridesIn(d.text) {
+		if d.keep[name] {
+			continue
+		}
 		goes := d.Changed(name)
 		for _, from := range madeFrom[name] {
 			goes = goes || d.Changed(from)
@@ -145,21 +151,41 @@ func (d *Draft) Save(name string) (id string, err error) {
 	if d.New {
 		id, name = Free(d.dir, name)
 	} else {
-		// What's been written to the file since stays.
-		f, err := Files(d.dir).Read(id)
-		if err != nil {
+		if err := d.again(); err != nil {
 			return "", err
 		}
-		if !f.Own {
-			return "", errShipped
-		}
-		d.text = f.Layers[len(f.Layers)-1].JSON
 	}
 	text, err := d.Text(name)
 	if err != nil {
 		return "", err
 	}
 	return id, Files(d.dir).Write(id, text)
+}
+
+// again reads the file being changed as it is now, so that what's been
+// written to it since stays. One that has gone is saved as it was.
+func (d *Draft) again() error {
+	files := Files(d.dir)
+	if _, err := os.Stat(filepath.Join(files.Own, d.id+".json")); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	f, err := files.Read(d.id)
+	if err != nil {
+		return err
+	}
+	was, goes := overridesIn(d.text), d.Dropped()
+	d.text, d.keep = f.Layers[len(f.Layers)-1].JSON, map[string]bool{}
+	for name, value := range overridesIn(d.text) {
+		// Only what saving was going to clear goes.
+		d.keep[name] = !slices.Contains(goes, name) || !bytes.Equal(value, was[name])
+	}
+	return nil
+}
+
+func overridesIn(text []byte) map[string]json.RawMessage {
+	var file struct{ Overrides map[string]json.RawMessage }
+	_ = json.Unmarshal(bytes.TrimPrefix(text, []byte("\ufeff")), &file) // it was read once already
+	return file.Overrides
 }
 
 // Rename changes the name people see. The file keeps its own, which
@@ -190,9 +216,8 @@ func Users(dir, id string) []string {
 		}
 		f, err := files.Read(e.ID)
 		if err != nil { // such as when the one it's made from can't be read
-			var on struct{ Extends string }
-			text, _ := os.ReadFile(filepath.Join(files.Own, e.ID+".json"))
-			if json.Unmarshal(text, &on) == nil && on.Extends == id {
+			// Two that extend each other are both broken, and either can go.
+			if extendsBy(files.Own, e.ID, id) && !extendsBy(files.Own, id, e.ID) {
 				out = append(out, CleanName(e.Name))
 			}
 			continue
@@ -204,6 +229,25 @@ func Users(dir, id string) []string {
 		}
 	}
 	return out
+}
+
+// saysExtends finds what a file extends, even one with a mistake in it.
+var saysExtends = regexp.MustCompile(`"extends"\s*:\s*"([^"]*)"`)
+
+// extendsBy reports whether the file of id in dir extends base, by way of
+// others too, going by its text alone.
+func extendsBy(dir, id, base string) bool {
+	for range 64 { // they may go round
+		text, err := os.ReadFile(filepath.Join(dir, id+".json"))
+		on := saysExtends.FindSubmatch(text)
+		if err != nil || on == nil || string(on[1]) == id {
+			return false
+		}
+		if id = string(on[1]); id == base {
+			return true
+		}
+	}
+	return false
 }
 
 // Origin is the shipped theme id was made from, or dark.

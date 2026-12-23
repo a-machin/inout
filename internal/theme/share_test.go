@@ -338,3 +338,73 @@ func TestAPastedThemeWithListsInListsIsRefused(t *testing.T) {
 		t.Error("it was taken")
 	}
 }
+
+// themesIn writes the person's themes and gives the config folder.
+func themesIn(t *testing.T, own map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(Files(dir).Own, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for id, text := range own {
+		if err := os.WriteFile(filepath.Join(Files(dir).Own, id+".json"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// Only the overrides that saving said it would clear go, not one written or
+// changed by hand since.
+func TestSavingKeepsAnOverrideWrittenMeanwhile(t *testing.T) {
+	dir := themesIn(t, map[string]string{"mine": `{"extends":"nord","overrides":{"open":"#111111","bar":"#222222"}}`})
+	path := filepath.Join(Files(dir).Own, "mine.json")
+	d, err := Edit(dir, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Set("accent", "#ffcc00")
+	d.Set("background", "#101010")
+	before := strings.Join(d.Dropped(), " ")
+	if !strings.Contains(before, "open") || !strings.Contains(before, "bar") {
+		t.Fatalf("this test needs both to go: %s", before)
+	}
+	os.WriteFile(path, []byte(`{"extends":"nord","overrides":{"open":"#333333","bar":"#222222","selected":"#444444"}}`), 0o600)
+	if _, err := d.Save(""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(path)
+	if s := string(got); !strings.Contains(s, "#333333") || !strings.Contains(s, "#444444") || strings.Contains(s, "#222222") {
+		t.Errorf("saved %s", s)
+	}
+}
+
+func TestSavingAThemeWhoseFileHasGone(t *testing.T) {
+	dir := themesIn(t, map[string]string{"mine": `{"extends":"nord","author":"me"}`})
+	path := filepath.Join(Files(dir).Own, "mine.json")
+	d, err := Edit(dir, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Set("accent", "#ffcc00")
+	os.Remove(path)
+	if _, err := d.Save(""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); !strings.Contains(string(got), "#ffcc00") || !strings.Contains(string(got), "author") {
+		t.Errorf("saved %s", got)
+	}
+}
+
+func TestUsersOfBrokenThemes(t *testing.T) {
+	dir := themesIn(t, map[string]string{
+		"a": `{"extends":"b"}`, "b": `{"extends":"a"}`, // round and round: either can go
+		"base": `{"extends":"nord"}`, "mid": `{"extends":"base",`,
+		"bad": `{`, "bom": "\ufeff" + `{"extends":"bad"}`,
+	})
+	for id, want := range map[string]int{"a": 0, "b": 0, "base": 1, "bad": 1, "bom": 0} {
+		if got := Users(dir, id); len(got) != want {
+			t.Errorf("%s: %v, want %d", id, got, want)
+		}
+	}
+}

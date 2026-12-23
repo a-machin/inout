@@ -657,3 +657,84 @@ func TestAClipboardReadLateIsDropped(t *testing.T) {
 		t.Errorf("the name is now %q", got)
 	}
 }
+
+// In a window too small to show them, unsaved changes go only when asked twice,
+// and the mouse does nothing.
+func TestTooSmallKeepsWhatIsntSaved(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, nil)
+	h.toTheme("nord")
+	h.press("c", "down", "down", "right")
+	made := h.m.themes.edit.draft.Colour("accent")
+	h.resize(80, 12)
+	h.m.themesClick(3, 3)
+	h.m.themesClick(3, 3)
+	h.m.themesWheel(false)
+	h.press("esc")
+	if h.m.themes == nil || h.m.themes.edit == nil {
+		t.Fatal("the change went unasked")
+	}
+	if !strings.Contains(h.plain(), "again drops") {
+		t.Errorf("nothing says so:\n%s", h.plain())
+	}
+	h.resize(200, 50)
+	if got := h.m.themes.edit.draft.Colour("accent"); got != made || !strings.Contains(h.themeBox(), made) {
+		t.Errorf("came back with %s, not %s", got, made)
+	}
+	h.resize(80, 12)
+	h.press("esc", "esc")
+	if h.m.themes != nil {
+		t.Error("esc twice didn't close it")
+	}
+
+	h.resize(200, 50)
+	h.m.openThemes()
+	h.toTheme("nord")
+	sel := h.m.themes.sel
+	h.resize(80, 12)
+	h.m.themesWheel(false)
+	h.m.themesClick(3, 3)
+	if h.m.themes == nil || h.m.themes.sel != sel {
+		t.Error("the mouse did something to a list that isn't showing")
+	}
+}
+
+// The second a counts only while its question shows.
+func TestTheQuestionAGoesWithTheMouse(t *testing.T) {
+	h, _ := themesHarness(t, `{"theme":"solarized-light"}`, nil)
+	h.toTheme("light")
+	h.press("a")
+	h.m.themesWheel(true)
+	h.m.themesWheel(false)
+	h.press("a")
+	if h.m.look.id != "solarized-light" {
+		t.Errorf("it went to %q with no question showing", h.m.look.id)
+	}
+}
+
+func TestAPastedColourIsForTheOneSelectedThen(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, nil)
+	h.toTheme("nord")
+	h.m.readClipboard = func() (string, error) { return "#ffcc00", nil }
+	h.press("c", "down", "down")
+	late := h.m.themesKey("ctrl+v", "")()
+	h.press("down")
+	h.update(late)
+	if h.m.themes.edit.draft.Changed("") {
+		t.Error("it changed another colour")
+	}
+	h.press("up")
+	h.update(h.m.themesKey("ctrl+v", "")())
+	if got := h.m.themes.edit.draft.Colour("accent"); got != "#ffcc00" {
+		t.Errorf("the accent is %s", got)
+	}
+}
+
+func TestPastingInANameKeepsTheSpaceBeforeIt(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, map[string]string{"mine": `{"name":"My","extends":"nord"}`})
+	h.toTheme("mine")
+	h.press("r")
+	h.update(tea.PasteMsg{Content: " Blue"})
+	if got := h.m.themes.name.input.Value(); got != "My Blue" {
+		t.Errorf("got %q", got)
+	}
+}
