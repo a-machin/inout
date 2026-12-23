@@ -612,7 +612,7 @@ func (m *Model) askReload(tab protocol.TabInfo, title string, plugins bool) {
 	case isView(tab):
 		body = "It starts again on the InOut now installed, unless something is half written in it."
 	case plugins:
-		body = "Its program starts again, as it's now installed."
+		body = "Its program starts again, as it's now installed. Anything typed there that it hasn't kept is lost."
 	}
 	if hasClaude(tab) {
 		body += " Claude resumes the same session."
@@ -639,6 +639,9 @@ func (m *Model) reloadAll() {
 	what := "they keep running"
 	if restarts > 0 {
 		what = strconv.Itoa(restarts) + " will restart their program"
+	}
+	if slices.ContainsFunc(m.allTabs, isView) {
+		what += ". Forum, board and notes tabs start again, unless something is half written"
 	}
 	// Floats are counted apart: the bar doesn't show them.
 	count := plural(len(m.allTabs), "tab")

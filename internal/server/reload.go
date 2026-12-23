@@ -86,6 +86,7 @@ func (e *entry) endRestartLocked(err error) {
 type ReloadSplit struct {
 	Swapped   int      `json:"swapped"`
 	Restarted int      `json:"restarted"`
+	Unsent    int      `json:"unsent,omitempty"` // of those that swapped, how many views were left as they were
 	Failed    []string `json:"failed,omitempty"`
 }
 
@@ -95,7 +96,12 @@ type ReloadSplit struct {
 // forum, board or notes tab is InOut's own, so it's started again too, on the
 // new build, unless something is half written in it (Unsent), and so is a
 // plugin's permanent tab. It returns once the tab is back.
-func (ts *Tabs) Reload(id string) (string, error) {
+func (ts *Tabs) Reload(id string) (string, error) { return ts.reload(id, true) }
+
+// reload is Reload. asked is whether it was asked for of this tab: a plugin's,
+// which InOut can't see into, is otherwise only started again when its program
+// has changed and no key was typed there without an Enter.
+func (ts *Tabs) reload(id string, asked bool) (string, error) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	if e == nil {
@@ -118,19 +124,23 @@ func (ts *Tabs) Reload(id string) (string, error) {
 		return "", errors.New("it has no holder")
 	}
 	program := tm.ProgramPID()
+	tab := ts.Get(id)
+	begun := tab != nil && isView(tab.Record) && begunIn(tab)
 	if tm.Build() == "" {
+		if begun {
+			return "", errors.New("something is half written in it, and its holder is too old to leave it running. Send it or clear it first")
+		}
 		return ts.restart(e, tm, program, restartRecord)
 	}
 	if ts.holdInput != nil {
 		defer ts.holdInput(id)() // the holder drops what comes during the swap
 	}
 	how := Swapped
-	tab := ts.Get(id)
-	if tab != nil && tab.Record.SpaceTab() {
-		return ts.restart(e, tm, program, restartRecord) // it keeps what's typed in it (renewPluginTabs)
+	if tab != nil && tab.Record.SpaceTab() && (asked || !tab.Record.Draft && programChanged(tab)) {
+		return ts.restart(e, tm, program, restartRecord)
 	}
 	if tab != nil && isView(tab.Record) {
-		if !begunIn(tab) {
+		if !begun {
 			return ts.restart(e, tm, program, func(r store.TabRecord) store.TabRecord {
 				if viewAt(r) == viewBegun {
 					return store.TabRecord{} // something was begun in it meanwhile
@@ -285,14 +295,17 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			outcome, err := ts.Reload(tab.Record.ID)
+			outcome, err := ts.reload(tab.Record.ID, false)
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
 			case err != nil:
 				log.Printf("server: reloading tab %s: %v", tab.Record.ID, err)
 				split.Failed = append(split.Failed, tab.Record.Name+": "+err.Error())
-			case outcome == Swapped, outcome == Unsent:
+			case outcome == Unsent:
+				split.Swapped++
+				split.Unsent++
+			case outcome == Swapped:
 				split.Swapped++
 			default:
 				split.Restarted++
@@ -506,6 +519,9 @@ func (c *client) reloadAll() {
 	text := "Reloaded " + plural(split.Swapped+split.Restarted, "tab")
 	if split.Restarted > 0 {
 		text += " (" + strconv.Itoa(split.Restarted) + " started their program again)"
+	}
+	if n := split.Unsent; n > 0 {
+		text += ". " + strconv.Itoa(n) + " with something half written kept the old program"
 	}
 	if n := len(split.Failed); n > 0 {
 		text += " - " + strconv.Itoa(n) + " couldn't be: " + split.Failed[0]

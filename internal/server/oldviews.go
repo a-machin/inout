@@ -1,8 +1,10 @@
 package server
 
 import (
+	"errors"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -108,8 +110,13 @@ func (ts *Tabs) oldViews() []store.TabRecord {
 	return out
 }
 
-// renewView starts tab id's program again as this build's.
+// renewView starts tab id's program again as this build's. What is typed
+// there meanwhile waits for it.
 func (s *Server) renewView(id string) error {
+	defer s.holdInput(id)()
+	if s.shownInWindow(id) {
+		return errors.New("a window has gone to it")
+	}
 	return s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
 		if viewAt(r) == viewBegun || r.MovesItself {
 			return store.TabRecord{} // something was begun in it meanwhile
@@ -216,26 +223,57 @@ func (s *Server) renewPluginTabs(looks map[string]int) map[string]int {
 			next[r.ID] = n
 			continue
 		}
-		if err := s.tabs.Renew(r.ID, restartRecord); err != nil {
+		if err := s.renewPluginTab(r.ID, r.Draft); err != nil {
 			log.Printf("server: tab %s (%s) stays on the program it started with for now: %v", r.ID, r.Name, err)
 		}
 	}
 	return next
 }
 
-// programChanged reports whether a file in the command of tab's program, the
-// program itself or a script it was given, has changed since it started. One
-// changed in the last few seconds may still be being written.
+// renewPluginTab starts tab id's program again, a plugin's. drafted is whether a
+// key with no Enter after it was there already. What is typed there meanwhile
+// waits for the new one.
+func (s *Server) renewPluginTab(id string, drafted bool) error {
+	defer s.holdInput(id)()
+	if tab := s.tabs.Get(id); tab == nil || s.shownInWindow(id) || time.Since(tab.Typed) < pluginTabQuiet {
+		return errors.New("it's being used")
+	}
+	return s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
+		if r.Draft && !drafted {
+			return store.TabRecord{}
+		}
+		return restartRecord(r)
+	})
+}
+
+// interpreters are programs whose first argument is the program they run.
+var interpreters = []string{"sh", "bash", "zsh", "node", "deno", "bun", "python", "python3", "ruby", "perl"}
+
+// programChanged reports whether the file of tab's program, or the script an
+// interpreter was given, has changed since it started. Any other file in its
+// command may be one it works on. One changed in the last few seconds may
+// still be being written.
 func programChanged(tab *Tab) bool {
 	started := proc.Started(tab.Term.ProgramPID())
-	if started.IsZero() {
+	if started.IsZero() || len(tab.Record.Argv) == 0 {
 		return false
 	}
-	return slices.ContainsFunc(tab.Record.Argv, func(arg string) bool {
-		if !filepath.IsAbs(arg) {
-			arg = filepath.Join(tab.Record.Cwd, arg)
+	argv, files := tab.Record.Argv, []string(nil)
+	if bin := argv[0]; strings.Contains(bin, "/") {
+		files = append(files, bin)
+	} else if found, err := exec.LookPath(bin); err == nil {
+		files = append(files, found)
+	}
+	if slices.Contains(interpreters, filepath.Base(argv[0])) {
+		if i := slices.IndexFunc(argv[1:], func(arg string) bool { return !strings.HasPrefix(arg, "-") }); i >= 0 {
+			files = append(files, argv[1+i])
 		}
-		st, err := os.Stat(arg)
+	}
+	return slices.ContainsFunc(files, func(file string) bool {
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(tab.Record.Cwd, file)
+		}
+		st, err := os.Stat(file)
 		return err == nil && st.Mode().IsRegular() && st.ModTime().After(started) && time.Since(st.ModTime()) > 5*time.Second
 	})
 }

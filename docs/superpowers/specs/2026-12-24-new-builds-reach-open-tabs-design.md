@@ -42,7 +42,7 @@ A tab that has sent no keys (from before 16 December) can't be told, so it is le
 
 ## Plugins' tabs
 
-A plugin's service starts again with InOut's server, but its permanent tab in a float (Decisions) went on with the old program. The server looks every 30 seconds whether a file in such a tab's command is newer than its running program, and starts it again when it's out of sight and nothing has been typed there for a minute. It goes by the file, so it works for a plugin built again when InOut wasn't.
+A plugin's service starts again with InOut's server, but its permanent tab in a float (Decisions) went on with the old program. The server looks every 30 seconds whether the program of such a tab, or the script an interpreter was given, is newer than its running program, and starts it again when it's out of sight and nothing has been typed there for a minute. It goes by the file, so it works for a plugin built again when InOut wasn't.
 
 InOut can't see whether something is half typed there. These tabs are closed already whenever their plugin is updated, so a plugin has to keep what's typed in them (Decisions writes each change to disk). After a key with no Enter it still waits ten minutes out of sight.
 
@@ -50,7 +50,9 @@ A plugin's panels, and its spaces over a tab, aren't started again: one of them 
 
 ## Reload
 
-Reload (prefix L) starts the program of a forum, board or notes tab again, and in a float a plugin's permanent tab. One with something half written only has its holder swapped, and says so.
+Reload (prefix L) starts the program of a forum, board or notes tab again, and in a float a plugin's permanent tab. A forum or board with something half written only has its holder swapped, and says so. InOut can't see into a plugin's tab, so the question warns that what it hasn't kept is lost. "Reload all tabs" starts one again only when its program has changed and no key was typed there without an Enter.
+
+`go build` gives the file a new time even when nothing changed, so each `make install` starts Decisions again once.
 
 ## What counts as typed
 

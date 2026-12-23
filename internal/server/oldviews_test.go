@@ -234,7 +234,7 @@ func TestAPluginsTabRunsItsNewProgram(t *testing.T) {
 	if again(placeLooks) {
 		t.Fatal("it was started again with its program as it was")
 	}
-	time.Sleep(6 * time.Second) // so that its file can be newer than it, and not just written
+	time.Sleep(7 * time.Second) // so that its file can be newer than it, and not just written
 	build(time.Now().Add(-5500 * time.Millisecond))
 	ts.setDraft(id, true)
 	if again(placeLooks) {
@@ -254,6 +254,73 @@ func TestAPluginsTabRunsItsNewProgram(t *testing.T) {
 	}
 	if again(placeLooks) {
 		t.Error("it was started again twice")
+	}
+}
+
+// "Reload all tabs" leaves a plugin's tab running unless its program has
+// changed and nothing may be typed in it. Asked for by itself, it starts again.
+func TestReloadOfAPluginsTab(t *testing.T) {
+	_, ts, dir := forumServer(t)
+	bin := filepath.Join(dir, "tab.sh")
+	write := func(at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(bin, []byte("exec sleep 600\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(bin, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(time.Now().Add(-time.Hour))
+	tab, err := ts.OpenSpaceTab("", "fake", dir, plugin.Space{ID: "fake.all", Title: "All", Command: []string{"sh", bin}, Kind: plugin.SpaceKindTab, Scope: plugin.ScopeGlobal}, os.Environ())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	again := func(asked bool) bool {
+		t.Helper()
+		pid := ts.Get(id).Term.ProgramPID()
+		if _, err := ts.reload(id, asked); err != nil {
+			t.Fatal(err)
+		}
+		return ts.Get(id).Term.ProgramPID() != pid
+	}
+	if again(false) {
+		t.Error("started again with its program as it was")
+	}
+	time.Sleep(7 * time.Second) // so that its file can be newer than it, and not just written
+	write(time.Now().Add(-5500 * time.Millisecond))
+	ts.setDraft(id, true)
+	if again(false) {
+		t.Error("started again with something maybe typed in it")
+	}
+	ts.setDraft(id, false)
+	if !again(false) {
+		t.Error("it goes on with the old script")
+	}
+	if !again(true) {
+		t.Error("asked for by itself, it wasn't started again")
+	}
+}
+
+// A file a program works on isn't its program.
+func TestAFileItWorksOnIsntItsProgram(t *testing.T) {
+	_, ts, dir := forumServer(t)
+	notes := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(notes, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tab, err := ts.New("command", dir, "", []string{"tail", "-f", notes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(7 * time.Second)
+	at := time.Now().Add(-5500 * time.Millisecond)
+	if err := os.Chtimes(notes, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if programChanged(ts.Get(tab.Record.ID)) {
+		t.Error("a change to a file it reads counts as another program")
 	}
 }
 

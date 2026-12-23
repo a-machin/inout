@@ -188,6 +188,11 @@ func (s *Swap) Run(m tea.Model, start func(*tea.Program) (stop func()), ended fu
 		if err != nil || closing || s.carried == nil {
 			return err
 		}
+		select {
+		case <-hung:
+			return nil // the tab closed just now
+		default:
+		}
 		s.start() // it comes back only if it couldn't: the view goes on
 	}
 }
