@@ -1,0 +1,54 @@
+package repos
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// inTime runs Root on dir and fails if it takes as long as a hang.
+func inTime(t *testing.T, dir string) (root string, answered bool) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { root, answered = Root(dir); close(done) }()
+	select {
+	case <-done:
+		return root, answered
+	case <-time.After(20 * time.Second):
+		t.Fatal("the lookup never ended")
+		return "", false
+	}
+}
+
+// A git that has ended has answered, even when something else still holds the
+// pipe it wrote to, as a program that never finished starting does.
+func TestRootWhenSomethingElseHoldsGitsPipe(t *testing.T) {
+	bin := t.TempDir()
+	script := "#!/bin/sh\nsleep 60 &\necho $! > " + filepath.Join(bin, "pid") + "\necho /work/shop/.git\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { exec.Command("/bin/sh", "-c", "kill $(cat "+filepath.Join(bin, "pid")+")").Run() })
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	was := RootTimeout
+	RootTimeout = 15 * time.Second // for a busy Mac: the pipe is held for longer
+	t.Cleanup(func() { RootTimeout = was })
+	if root, answered := inTime(t, t.TempDir()); root != "/work/shop" || !answered {
+		t.Errorf("got %q, %v; want what git said", root, answered)
+	}
+}
+
+// A git that macOS never finishes starting is no answer, not a wait for ever.
+func TestRootWhenGitNeverStarts(t *testing.T) {
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	was, wait := output, RootTimeout
+	output = func(*exec.Cmd) ([]byte, error) { <-release; return nil, os.ErrClosed }
+	RootTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { output, RootTimeout = was, wait })
+	if root, answered := inTime(t, t.TempDir()); root != "" || answered {
+		t.Errorf("got %q, %v; want no answer", root, answered)
+	}
+}

@@ -34,10 +34,41 @@ func Root(dir string) (root string, answered bool) {
 	if dir == "" {
 		return "", true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), RootTimeout)
+	type said struct {
+		root     string
+		answered bool
+	}
+	got, run, limit := make(chan said, 1), output, RootTimeout
+	go func() {
+		root, answered := askGit(dir, limit, run)
+		got <- said{root, answered}
+	}()
+	late := time.NewTimer(limit + 2*pipeWait)
+	defer late.Stop()
+	select {
+	case s := <-got:
+		return s.root, s.answered
+	case <-late.C:
+		return "", false // git never started: its own time limit begins once it has
+	}
+}
+
+// pipeWait is how long git's output is read for once git has ended. Another
+// program starting at the same moment can hold the pipe open, for ever if it
+// never finishes starting.
+const pipeWait = 500 * time.Millisecond
+
+// output runs git, or is a test's.
+var output = (*exec.Cmd).Output
+
+// askGit is Root's question to git, run with output and stopped after limit.
+func askGit(dir string, limit time.Duration, output func(*exec.Cmd) ([]byte, error)) (root string, answered bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
-	if err != nil {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	cmd.WaitDelay = pipeWait
+	out, err := output(cmd)
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) { // that's all git said, with the pipe still held
 		var exit *exec.ExitError
 		// git ran and said no (exit 128): not a repository. Anything else is no answer.
 		return "", errors.As(err, &exit) && ctx.Err() == nil
