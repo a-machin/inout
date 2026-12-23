@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/reader"
 	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/textbox"
+	"github.com/AaronMachin/inout/internal/timetext"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -107,6 +108,8 @@ type Model struct {
 	now     func() time.Time
 	// Vim says whether vim keys are on, as the settings have it now; nil is on.
 	Vim func() bool
+	// Clock is the clock setting as it is now; nil leaves the clock alone.
+	Clock func() string
 
 	posts   []work.Post // for reading: the notes of who was woken are left out
 	heads   []string    // their headlines, as far as they've been asked for
@@ -222,6 +225,9 @@ func (m *Model) fetch(reload bool) tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.Clock != nil && timetext.Use(m.Clock()) {
+		m.list = nil // its rows have times in them
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height

@@ -1,0 +1,37 @@
+package timetext
+
+import (
+	"testing"
+	"time"
+)
+
+func TestTimes(t *testing.T) {
+	t.Cleanup(func() { Use("24h") })
+	at := func(d, h, m int) time.Time { return time.Date(2026, 1, d, h, m, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		setting                       string
+		at                            time.Time
+		time, dayTime, col, dayColumn string
+	}{
+		{"24h", at(2, 15, 4), "15:04", "2 Jan 15:04", "15:04", " 2 Jan 15:04"},
+		{"24h", at(12, 0, 5), "00:05", "12 Jan 00:05", "00:05", "12 Jan 00:05"},
+		{"12h", at(2, 15, 4), "3:04pm", "2 Jan 3:04pm", " 3:04pm", " 2 Jan  3:04pm"},
+		{"12h", at(12, 0, 5), "12:05am", "12 Jan 12:05am", "12:05am", "12 Jan 12:05am"},
+	} {
+		Use(c.setting)
+		if Time(c.at) != c.time || DayTime(c.at) != c.dayTime || Column(c.at) != c.col || DayColumn(c.at) != c.dayColumn {
+			t.Errorf("%s: %q, %q, %q, %q", c.setting, Time(c.at), DayTime(c.at), Column(c.at), DayColumn(c.at))
+		}
+	}
+	if Pad("--:--") != "  --:--" {
+		t.Errorf("%q", Pad("--:--"))
+	}
+}
+
+func TestUseSaysWhenItChanges(t *testing.T) {
+	t.Cleanup(func() { Use("24h") })
+	Use("24h")
+	if Use("24h") || !Use("12h") || Use("12h") || !Use("") {
+		t.Error("wrong about a change")
+	}
+}

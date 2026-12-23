@@ -9,6 +9,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // testPage is a page that notes what it gets and takes every key but those
@@ -710,8 +711,8 @@ func TestPageInAFloat(t *testing.T) {
 	}
 	h.update(tea.MouseWheelMsg{X: in.X, Y: in.Y, Button: tea.MouseWheelDown})
 	h.update(tea.MouseWheelMsg{X: in.X - 2, Y: in.Y, Button: tea.MouseWheelDown}) // the column's
-	if p.rows != wheelLines {
-		t.Errorf("the page scrolled %d, want %d", p.rows, wheelLines)
+	if p.rows != wheelstep.Lines() {
+		t.Errorf("the page scrolled %d, want %d", p.rows, wheelstep.Lines())
 	}
 	h.update(tea.PasteMsg{Content: "pasted"})
 	if sent := h.srv.take(); len(sent) != 0 {

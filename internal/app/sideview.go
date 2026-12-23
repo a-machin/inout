@@ -23,6 +23,7 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/side"
 	"github.com/AaronMachin/inout/internal/side/draw"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // sideMark goes before a view's title, and is on the row of a session whose
@@ -719,7 +720,7 @@ func (sideBlock) Title(m *Model) (left, right string) {
 	if st == nil {
 		return "", ""
 	}
-	at := st.shown.At.In(m.now().Location()).Format("15:04")
+	at := timetext.Time(st.shown.At.In(m.now().Location()))
 	return sideEdge(cleanWhole(st.shown.Title), at, m.mainSplit().Side.W-2)
 }
 

@@ -253,3 +253,105 @@ func TestProjectRefusedAgentTakesItsModel(t *testing.T) {
 	wantValue(t, p, "agent", "claude", FromDefault)
 	wantValue(t, p, "model", "", FromDefault)
 }
+
+func TestProjectCanHaveASwitchAndANumber(t *testing.T) {
+	p := readTwo(t, `{"notify": false, "sleepAfterHours": 12}`, `{"sleepAfterHours": 0, "archiveAfterHours": 48}`)
+	wantValue(t, p, "notify", false, FromMain)
+	wantValue(t, p, "sleepAfterHours", 0, FromProject) // never, which isn't the same as not set
+	wantValue(t, p, "archiveAfterHours", 48, FromProject)
+	if n, set := p.OwnNumber("sleepAfterHours"); n != 0 || !set {
+		t.Errorf("its own sleepAfterHours is %d, %v", n, set)
+	}
+	if _, set := p.OwnBool("notify"); set {
+		t.Error("notify counts as the project's own")
+	}
+	p = readTwo(t, "", "")
+	wantValue(t, p, "notify", defaults().Notify, FromDefault)
+	wantValue(t, p, "sleepAfterHours", defaults().SleepAfterHours, FromDefault)
+	wantValue(t, p, "archiveAfterHours", 24, FromDefault)
+}
+
+func TestProjectSwitchAndNumberHaveToBeThat(t *testing.T) {
+	p := readTwo(t, "", `{"notify": "loud", "sleepAfterHours": 9999, "archiveAfterHours": 1.5}`)
+	if len(p.Problems) != 3 {
+		t.Fatalf("problems: %v", p.Problems)
+	}
+	for i, want := range []string{"notify has to be true or false", "sleepAfterHours has to be 0 to 168", "archiveAfterHours has to be a whole number"} {
+		if !strings.Contains(p.Problems[i].Text, want) {
+			t.Errorf("problem %d is %q, want %q", i, p.Problems[i].Text, want)
+		}
+	}
+}
+
+func TestParseProject(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		want       any
+	}{{"notify", "off", false}, {"notify", "true", true}, {"sleepAfterHours", " 24 ", 24}, {"colour", "#88c0d0", "#88c0d0"}, {"model", "", ""}} {
+		if got, err := ParseProject(tc.name, tc.text); err != nil || got != tc.want {
+			t.Errorf("%s %q is %v, %v", tc.name, tc.text, got, err)
+		}
+	}
+	for name, text := range map[string]string{"notify": "maybe", "sleepAfterHours": "a day", "archiveAfterHours": "-1", "shell": "/bin/sh"} {
+		if got, err := ParseProject(name, text); err == nil {
+			t.Errorf("%s %q gave %v", name, text, got)
+		}
+	}
+}
+
+// A project's folder is somewhere agents write, so nothing there is run.
+func TestProjectNeverHasACommand(t *testing.T) {
+	seen := map[string]bool{}
+	for _, s := range ProjectList() {
+		if s.Kind == Words || s.Name == "shell" || s.Label == "" || s.About == "" || seen[s.Name] {
+			t.Errorf("%+v", s)
+		}
+		seen[s.Name] = true
+	}
+	for _, name := range []string{"about", "colour", "agent", "model", "notify", "sleepAfterHours", "archiveAfterHours"} {
+		if !seen[name] {
+			t.Errorf("%s isn't in the list", name)
+		}
+	}
+}
+
+// Drawing asks for defaults, so they can't look through PATH for a program.
+func TestAProjectsDefaultsLookForNoProgram(t *testing.T) {
+	was, looked := hasNvim, 0
+	t.Cleanup(func() { hasNvim = was })
+	hasNvim = func() bool { looked++; return true }
+	for _, s := range ProjectList() {
+		s.Default()
+	}
+	if looked != 0 {
+		t.Errorf("looked %d times", looked)
+	}
+}
+
+// The main settings count here as InOut reads them.
+func TestAProjectSeesTheMainSettingsAsInOutDoes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	for _, c := range []struct {
+		text, name string
+		want       any
+		from       Level
+	}{
+		{`{"Notify": false}`, "notify", false, FromMain},
+		{`{"sleepAfterHours": 9000}`, "sleepAfterHours", MaxSleepAfter, FromMain},
+		{`{"notify": "maybe"}`, "notify", true, FromDefault},
+		{`{}`, "notify", true, FromDefault},
+	} {
+		if err := os.WriteFile(path, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := ReadProject(path, filepath.Join(t.TempDir(), "none.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range p.Values {
+			if v.Name == c.name && (v.Value != c.want || v.From != c.from) {
+				t.Errorf("%s gives %+v", c.text, v)
+			}
+		}
+	}
+}

@@ -40,7 +40,7 @@ func (b *listBlock) HoverAt(m *Model, x, y int) hoverSpot {
 	r, _ := m.blockRect(BlockList)
 	rows := b.rows(m)
 	i := b.top + y
-	if y < 0 || i >= len(rows) || !rows[i].Selectable || b.renaming(m) {
+	if y < 0 || i >= len(rows) || !rows[i].Selectable && !rows[i].name(m) || b.renaming(m) {
 		return hoverSpot{}
 	}
 	w := r.W - 2
