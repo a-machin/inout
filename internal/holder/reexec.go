@@ -61,8 +61,8 @@ func probeResume(path string) error {
 	return nil
 }
 
-// reexec swaps this holder for the inout binary installed now, as c asks. c
-// sends nothing more meanwhile, as it's c's serve that calls this. It only
+// reexec swaps this holder for the inout binary installed now, as c asks. What
+// c sends meanwhile is lost, so a server holds the tab's input. It only
 // returns when the swap didn't happen, with why; the holder then carries on
 // exactly as before. Output reads stop while it runs (readMu), so nothing
 // read from the pty is lost, and no new connection attaches (mu).

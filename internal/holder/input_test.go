@@ -178,14 +178,20 @@ func TestInputQueue(t *testing.T) {
 	}
 }
 
-// Moves of the pointer waiting, or the one being written, aren't typing.
+// Moves of the pointer waiting aren't typing. The one being written counts, as
+// the program may have been given the start of it.
 func TestTypingWaits(t *testing.T) {
 	q := newInputQueue()
 	q.add([]byte("\x1b[<35;10;10M"))
 	q.add([]byte("\x1b[<35;11;10M"))
-	if q.next(); !q.typedWithin(0) {
+	if !q.typedWithin(0) {
 		t.Fatal("moves count as typing")
 	}
+	move := q.next()
+	if q.typedWithin(0) {
+		t.Fatal("a move being written doesn't count")
+	}
+	q.done(move)
 	q.add([]byte("k"))
 	if q.typedWithin(0) {
 		t.Fatal("a key waiting doesn't count")

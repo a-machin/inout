@@ -168,6 +168,10 @@ type Tabs struct {
 	// set is the settings, swapped whole when A changes them; read with cfg.
 	set atomic.Pointer[settings.Settings]
 
+	// holdInput has what's typed in a tab wait until the func it returns is
+	// called. The server sets it; nil in tests without one.
+	holdInput func(id string) (release func())
+
 	mu        sync.Mutex
 	tabs      map[string]*entry
 	pending   map[string]store.TabRecord // Start's records it hasn't reached yet, and new tabs still starting

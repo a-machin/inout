@@ -113,11 +113,12 @@ func (q *inputQueue) close() {
 }
 
 // typedWithin waits up to d for the program to be given everything typed, and
-// reports whether it was. Moves of the pointer may still wait.
+// reports whether it was. Moves of the pointer may still wait, but not one it
+// may have been given the start of.
 func (q *inputQueue) typedWithin(d time.Duration) bool {
 	for deadline := time.Now().Add(d); ; time.Sleep(5 * time.Millisecond) {
 		q.mu.Lock()
-		waits := q.now != nil && !isMove(q.now) || slices.ContainsFunc(q.frames, func(p []byte) bool { return !isMove(p) })
+		waits := q.now != nil || slices.ContainsFunc(q.frames, func(p []byte) bool { return !isMove(p) })
 		q.mu.Unlock()
 		if !waits || time.Now().After(deadline) {
 			return !waits
