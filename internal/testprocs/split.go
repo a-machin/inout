@@ -142,7 +142,7 @@ func (r *Run) workerDir(n int) (string, error) {
 		return "", err
 	}
 	for _, e := range built {
-		if e.Type().IsRegular() {
+		if e.Type().IsRegular() && e.Name() != filepath.Base(reachedFile("")) {
 			if err := os.Link(filepath.Join(r.Dir, e.Name()), filepath.Join(dir, e.Name())); err != nil {
 				return "", err
 			}
@@ -161,6 +161,7 @@ func absolute(p string) string {
 // batch runs the tests called names in the worker whose folder is dir, and is
 // what they printed without the verdict at the end.
 func (r *Run) batch(dir string, args, names []string) ([]byte, error) {
+	os.Remove(reachedFile(dir)) // the batch before this one has said it
 	// Started from Dir, so it goes with the rest if this process does.
 	cmd := exec.Command(filepath.Join(dir, filepath.Base(os.Args[0])),
 		append(slices.Clone(args), "-test.run=^("+strings.Join(names, "|")+")$")...)

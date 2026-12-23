@@ -21,7 +21,7 @@ That's a tab that starts Aider. InOut can't give it a first message, resume it o
 
 | Where | How |
 | --- | --- |
-| A session | `start_session` or `new_tab` with `agent` and `model`, or `inout tab new --agent codex --model <name> --prompt "<text>"` |
+| A session | In the window, the prefix then `C` and pick one, `start_session` or `new_tab` with `agent` and `model`, or `inout tab new --agent codex --model <name> --prompt "<text>"` |
 | A role | `agent: codex` in the role file, with `model` for that agent's model |
 | A project | `agent` and `model` in the project's settings, or given to `project_create`. Its main agent still runs Claude |
 | A repo | The same, in the settings of the repo's home project |

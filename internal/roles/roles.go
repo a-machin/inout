@@ -6,6 +6,7 @@ package roles
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -202,6 +203,21 @@ func List(dir string) ([]Role, error) {
 	return list, errors.Join(errs...)
 }
 
+// Parse reads content as the role called name, which has no Path.
+func Parse(name, content string) (Role, error) {
+	if err := checkName(name); err != nil {
+		return Role{}, err
+	}
+	r, err := parse(content)
+	if err != nil {
+		return Role{}, err
+	}
+	if r.Name != name {
+		return Role{}, fmt.Errorf("its name field says %q, not %q", r.Name, name)
+	}
+	return r, nil
+}
+
 // Harness is the harness's role. A tab with it may read every tab, so only
 // InstallBuiltins writes its file: Write refuses the name even when the file
 // has gone.
@@ -210,18 +226,12 @@ const Harness = "harness"
 // Write saves content as role name in dir, once it parses as a role of that
 // name. It never replaces a role that is there, and never writes Harness.
 func Write(dir, name, content string) (Role, error) {
-	if err := checkName(name); err != nil {
-		return Role{}, err
-	}
 	if name == Harness {
 		return Role{}, errors.New("the harness role is InOut's own and can't be written")
 	}
-	r, err := parse(content)
+	r, err := Parse(name, content)
 	if err != nil {
 		return Role{}, err
-	}
-	if r.Name != name {
-		return Role{}, fmt.Errorf("its name field says %q, not %q", r.Name, name)
 	}
 	if err := writeNew(dir, file(dir, name), []byte(content)); err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -271,6 +281,23 @@ func InstallBuiltins(dir string) error {
 		}
 	}
 	return nil
+}
+
+// shipped has a line for every version of each role InOut has shipped: its
+// name and the SHA-256 of its file. InstallBuiltins never replaces a file, so
+// one nobody changed can be any of them.
+//
+//go:embed shipped.txt
+var shipped string
+
+// Shipped reports whether content is a version of role name that InOut
+// shipped, so not one the user wrote or changed.
+func Shipped(name string, content []byte) bool {
+	return slices.Contains(strings.Split(shipped, "\n"), shippedLine(name, content))
+}
+
+func shippedLine(name string, content []byte) string {
+	return fmt.Sprintf("%s %x", name, sha256.Sum256(content))
 }
 
 // InstalledPlugins is the ids of the Claude Code plugins turned on now

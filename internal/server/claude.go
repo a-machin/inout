@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -249,6 +250,8 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.tell(tabID, newsFailed, after)
 		case effect.Ended && !effect.EndedByUser:
 			ts.tell(tabID, newsStopped, after)
+		case e.Name == "UserPromptSubmit":
+			ts.tell(tabID, newsGoesOn, after)
 		}
 		if watch {
 			ts.checkClaudes()
@@ -289,7 +292,7 @@ type contextRead struct {
 // Claude. It reads with ts.mu released (the file can be big or slow), and
 // keeps the last figure when there is nothing usable to read.
 func (ts *Tabs) readContext(r contextRead, en *entry) {
-	c, ok := claude.ReadContext(r.transcript, r.model, ts.cfg().ContextWindows)
+	c, ok := claude.ReadContext(readers.Claude(ts.homeOfClaude()), r.transcript, r.model, ts.cfg().ContextWindows)
 	ts.mu.Lock()
 	en.readingContext = false
 	ts.mu.Unlock()
@@ -652,6 +655,7 @@ func (s *Server) look(id, line string, told bool) (string, error) {
 		}
 		return "shown", nil
 	}
+	s.waitsNews(id, agentFlag, line)
 	return "flagged", nil
 }
 
@@ -711,6 +715,9 @@ func (s *Server) clearFlag(caller, id string) (string, error) {
 	})
 	if refused {
 		return "", errFlagNotOwn
+	}
+	if said != noFlag {
+		s.waitOver(id, agentFlag) // so the next flag is told, however soon
 	}
 	return said, nil
 }
@@ -894,6 +901,7 @@ func (c *client) arrived(focused string) {
 		}
 	}
 	for _, id := range lit {
+		c.srv.told.forget(id)
 		if line := c.srv.tabs.takeLook(id); line != "" {
 			c.note(id, line)
 		}

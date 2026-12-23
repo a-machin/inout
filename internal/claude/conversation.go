@@ -29,8 +29,8 @@ type wireEntry struct {
 	Origin           wireOrigin      `json:"origin"`
 	Content          json.RawMessage `json:"content"`
 	Message          struct {
-		Model   string          `json:"model"`
-		Content json.RawMessage `json:"content"`
+		Model   string     `json:"model"`
+		Content wireBlocks `json:"content"`
 		Usage   *struct {
 			Input         int `json:"input_tokens"`
 			CacheCreation int `json:"cache_creation_input_tokens"`
@@ -60,7 +60,18 @@ type wireBlock struct {
 	Input     json.RawMessage `json:"input"`
 	ToolUseID string          `json:"tool_use_id"`
 	IsError   bool            `json:"is_error"`
-	Content   json.RawMessage `json:"content"`
+	// Content is a result's, decoded with the block: it's most of a transcript,
+	// and as a RawMessage it would be copied and gone over once more.
+	Content any `json:"content"`
+}
+
+// wireBlocks is a message's content, decoded where it is in the line rather
+// than copied out of it first.
+type wireBlocks []wireBlock
+
+func (c *wireBlocks) UnmarshalJSON(data []byte) error {
+	*c = blocksOf(data)
+	return nil
 }
 
 // wireInput is what the tools we know take.
@@ -162,7 +173,7 @@ func addReply(e *conversation.Entry, w *wireEntry) {
 	if said == "" {
 		said = conversation.Agent
 	}
-	for _, b := range blocksOf(w.Message.Content) {
+	for _, b := range w.Message.Content {
 		switch b.Type {
 		case "text":
 			e.Parts = append(e.Parts, conversation.Part{Kind: conversation.Message, Origin: said, Text: b.Text})
@@ -176,14 +187,13 @@ func addReply(e *conversation.Entry, w *wireEntry) {
 
 // addUser adds what a user record, or a message queued for one, says. whole is
 // the origin of its words when something other than its flags or they say.
-func addUser(e *conversation.Entry, w *wireEntry, content json.RawMessage, whole conversation.Origin) {
+func addUser(e *conversation.Entry, w *wireEntry, list []wireBlock, whole conversation.Origin) {
 	recorded := recordedOrigin(w)
 	if recorded != "" {
 		whole = recorded
 	} else if whole == "" && e.Subagent {
 		whole = conversation.Agent // what the session asked of it
 	}
-	list := blocksOf(content)
 	results := slices.ContainsFunc(list, func(b wireBlock) bool { return b.Type == "tool_result" })
 	var said []string
 	for _, b := range list {
@@ -234,7 +244,7 @@ func addAttachment(e *conversation.Entry, w *wireEntry) {
 		default:
 			whole = conversation.Injected
 		}
-		addUser(e, w, a.Prompt, whole)
+		addUser(e, w, blocksOf(a.Prompt), whole)
 		for i := range e.Parts {
 			if p := &e.Parts[i]; whole == conversation.Command && p.Origin == whole && p.Kind == conversation.Message {
 				p.Commands = []string{p.Text}
@@ -302,6 +312,7 @@ var starts = []struct {
 	{"<local-command-", conversation.CommandOutput},
 	{"<task-notification", conversation.TaskNotice},
 	{"<teammate-message", conversation.Session},
+	{interruptedText, conversation.Program}, // after a reminder: a block that starts with it is an Interruption
 	{"Caveat: ", conversation.Injected},
 	{"This session is being continued from a previous conversation", conversation.Summary},
 }
@@ -391,6 +402,23 @@ func blockText(content json.RawMessage) string {
 	return strings.Join(parts, "\n")
 }
 
+// resultText is the text of what a call gave back: a string, or blocks.
+func resultText(content any) string {
+	list, blocks := content.([]any)
+	if !blocks {
+		text, _ := content.(string)
+		return text
+	}
+	var parts []string
+	for _, b := range list {
+		if b, _ := b.(map[string]any); b["type"] == "text" {
+			text, _ := b["text"].(string)
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 func callOf(b *wireBlock) *conversation.Call {
 	c := &conversation.Call{ID: b.ID, Name: b.Name, Kind: callKind(b.Name), Input: b.Input}
 	var in wireInput
@@ -442,7 +470,7 @@ func callKind(tool string) conversation.CallKind {
 }
 
 func resultOf(b *wireBlock) *conversation.Result {
-	r := &conversation.Result{CallID: b.ToolUseID, Status: conversation.OK, Text: blockText(b.Content)}
+	r := &conversation.Result{CallID: b.ToolUseID, Status: conversation.OK, Text: resultText(b.Content)}
 	if !b.IsError {
 		return r
 	}
@@ -476,7 +504,9 @@ func mayHave(line []byte, want conversation.Want) bool {
 	case want&conversation.Messages == 0:
 		return false
 	case has(`"type":"assistant"`): // before results: a call's input can look like one
-		return has(`"text"`) || has(`"content":"`)
+		// A reply in plain text has no calls beside it, but a call's input can
+		// have a content of its own.
+		return has(`"text"`) || has(`"content":"`) && !has(`"tool_use"`)
 	case has(`"type":"tool_result"`):
 		return false
 	}

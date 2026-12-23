@@ -135,12 +135,10 @@ func (s *Server) registerImprove() *weekly.Runner {
 }
 
 // tellImprove tells the user something about the improvements, on the desktop
-// too when that's on.
+// too when that's on and it isn't quiet time.
 func (s *Server) tellImprove(text string) {
 	s.toast(text)
-	if s.tabs.cfg().Notify {
-		s.notify(notifyTitle, text)
-	}
+	s.tellDesktop("", text)
 }
 
 // untilClosed is a context that ends when the server stops.

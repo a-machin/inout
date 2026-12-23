@@ -3,94 +3,60 @@ package links
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/linkscan"
 )
 
-// transcripts reads the links in Claude Code's session transcripts,
-// <root>/<folder>/<session>.jsonl. Each file is read on from where the
-// last read stopped, and its links are kept, so a long transcript is read
-// once.
+// transcripts reads the links in sessions' conversations. Each is read on
+// from where the last read stopped, and its links are kept, so a long one is
+// read once.
 type transcripts struct {
-	root     string                     // ~/.claude/projects; tests use a temp dir
+	reader   conversation.Reader
 	files    map[string]*transcriptFile // by path
-	lastRead int64                      // bytes the last links call read, for tests
-	// paths remembers where each session's transcript was found, and
+	lastRead int64                      // how much the last links call read, for tests
+	// paths remembers where each session's conversation was found, and
 	// missed when one was last searched for and not found, so neither
 	// search runs on every open.
 	paths  map[string]string
 	missed map[string]time.Time
-	glob   func(pattern string) ([]string, error) // filepath.Glob; tests count calls
 	now    func() time.Time
 }
 
-// searchAgain is how long a session whose transcript wasn't found goes
+// searchAgain is how long a session whose conversation wasn't found goes
 // before it's searched for again.
 const searchAgain = time.Minute
 
-// claudeFolder is the folder under root Claude Code keeps the transcripts
-// of sessions started in dir: dir with every character but a letter, a
-// digit or - made a - ("/Users/a/.claude" is "-Users-a--claude").
-func claudeFolder(dir string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' {
-			return r
-		}
-		return '-'
-	}, dir)
-}
-
-// transcriptFile is what's been read of one transcript.
+// transcriptFile is what's been read of one conversation.
 type transcriptFile struct {
-	offset int64            // where the next read starts: just after the last whole line
-	links  map[string]entry // by id, each seen at the latest line that had it
-	order  []string         // ids, in the order they first appeared
+	next  conversation.Cursor // where the next read starts
+	links map[string]entry    // by id, each seen at the latest record that had it
+	order []string            // ids, in the order they first appeared
 }
 
-// claudeProjects is where Claude Code keeps its transcripts, or "" when
-// there's no home folder.
-func claudeProjects() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(home, ".claude", "projects")
-}
-
-// path is session's transcript, or "" when there's none. It looks where
-// it was found last time, then in the folder for cwd (the tab's
-// directory, where Claude usually started), and only then through every
-// project's folder, which with a few hundred of them can take seconds.
+// path is session's conversation, or "" when there's none. It looks where
+// it was found last time, then among those of sessions started in cwd (the
+// tab's directory, where Claude usually started), and only then through all
+// of them, which with a few hundred folders can take seconds.
 func (t *transcripts) path(session, cwd string) string {
-	if t.root == "" || session == "" || session != filepath.Base(session) || strings.ContainsAny(session, `*?[\`) || strings.HasPrefix(session, ".") {
+	if session == "" {
 		return ""
 	}
-	regular := func(path string) bool {
-		info, err := os.Stat(path)
-		return err == nil && info.Mode().IsRegular()
-	}
-	if path := t.paths[session]; path != "" && regular(path) {
-		return path
+	if path := t.paths[session]; path != "" {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return path
+		}
 	}
 	if cwd != "" {
-		// Claude names the folder after the real directory: /tmp/x on a
-		// Mac is /private/tmp/x.
-		dirs := []string{cwd}
-		if real, err := filepath.EvalSymlinks(cwd); err == nil && real != cwd {
-			dirs = append(dirs, real)
-		}
-		for _, dir := range dirs {
-			if path := filepath.Join(t.root, claudeFolder(dir), session+".jsonl"); regular(path) {
-				t.remember(session, path)
-				return path
-			}
+		if found, _, _ := t.reader.List(conversation.Query{IDs: []string{session}, Cwd: cwd}); len(found) > 0 {
+			t.remember(session, found[0].Path)
+			return found[0].Path
 		}
 	}
 	now := time.Now
@@ -100,16 +66,9 @@ func (t *transcripts) path(session, cwd string) string {
 	if at, ok := t.missed[session]; ok && now().Sub(at) < searchAgain {
 		return ""
 	}
-	glob := filepath.Glob
-	if t.glob != nil {
-		glob = t.glob
-	}
-	found, _ := glob(filepath.Join(t.root, "*", session+".jsonl"))
-	for _, path := range found {
-		if regular(path) {
-			t.remember(session, path)
-			return path
-		}
+	if found, err := t.reader.Find(session, ""); err == nil {
+		t.remember(session, found.Path)
+		return found.Path
 	}
 	if t.missed == nil {
 		t.missed = map[string]time.Time{}
@@ -118,7 +77,7 @@ func (t *transcripts) path(session, cwd string) string {
 	return ""
 }
 
-// remember notes where session's transcript is.
+// remember notes where session's conversation is.
 func (t *transcripts) remember(session, path string) {
 	if t.paths == nil {
 		t.paths = map[string]string{}
@@ -127,9 +86,9 @@ func (t *transcripts) remember(session, path string) {
 	delete(t.missed, session)
 }
 
-// links are the links in session's transcript, in the order they first
-// appeared, each seen at the latest line that had it. nil when the
-// session has no transcript. cwd is the tab's directory, "" for none.
+// links are the links in session's conversation, in the order they first
+// appeared, each seen at the latest record that had it. nil when the
+// session has none. cwd is the tab's directory, "" for none.
 func (t *transcripts) links(session, cwd string) []entry {
 	t.lastRead = 0
 	path := t.path(session, cwd)
@@ -144,7 +103,7 @@ func (t *transcripts) links(session, cwd string) []entry {
 		tf = &transcriptFile{links: map[string]entry{}}
 		t.files[path] = tf
 	}
-	t.lastRead = tf.read(path)
+	t.lastRead = tf.read(t.reader, path)
 	out := make([]entry, 0, len(tf.order))
 	for _, id := range tf.order {
 		out = append(out, tf.links[id])
@@ -152,71 +111,48 @@ func (t *transcripts) links(session, cwd string) []entry {
 	return out
 }
 
-// read reads the whole lines added to path since the last read, and says
-// how many bytes it read. A file that shrank was rewritten, so it's read
-// again from the start. A last line with no newline yet is left for next
-// time.
-func (tf *transcriptFile) read(path string) int64 {
-	info, err := os.Stat(path)
-	if err != nil {
-		return 0
-	}
-	if info.Size() < tf.offset {
+// read reads what was added to the conversation at path since the last read,
+// and says how much that was. One that was written again is read again from
+// the start. A last record that isn't finished is left for next time.
+func (tf *transcriptFile) read(r conversation.Reader, path string) int64 {
+	want := conversation.Messages | conversation.Calls | conversation.Results
+	add := func(e *conversation.Entry) bool { tf.add(e); return true }
+	from := tf.next
+	next, err := r.Read(path, from, want, add)
+	if errors.Is(err, conversation.ErrRewritten) {
 		*tf = transcriptFile{links: map[string]entry{}}
+		from = 0
+		next, _ = r.Read(path, from, want, add)
 	}
-	end, n, _ := claude.ReadLines(path, tf.offset, func(line []byte) bool { tf.add(line); return true })
-	tf.offset = end
-	return n
+	tf.next = next
+	return int64(next - from)
 }
 
-// transcriptLine is the part of a transcript line read for links. The
-// content is decoded as any so each line, tool results and all, is
-// decoded in one go rather than once per level.
-type transcriptLine struct {
-	Type      string          `json:"type"`
-	Timestamp json.RawMessage `json:"timestamp"`
-	Message   struct {
-		Content any `json:"content"`
-	} `json:"message"`
-}
-
-// add takes the links in one line. What Claude and the user say is read
+// add takes the links in one record. What the agent and the user say is read
 // for files as well as URLs; tool input and output only for URLs, as a
-// grep's output is full of paths nobody asked for. A line with a missing
-// or unreadable timestamp still counts, seen at the zero time.
-func (tf *transcriptFile) add(raw []byte) {
-	// Only a line with a URL or a / in it can have a link.
-	if !bytes.Contains(raw, []byte("http")) && !bytes.Contains(raw, []byte("/")) {
+// grep's output is full of paths nobody asked for. A record that doesn't say
+// when it was still counts, seen at the zero time.
+func (tf *transcriptFile) add(e *conversation.Entry) {
+	if e.Provisional || e.Queued || e.Role == conversation.RoleSystem {
 		return
 	}
-	var l transcriptLine
-	if json.Unmarshal(raw, &l) != nil || (l.Type != "assistant" && l.Type != "user") {
-		return
-	}
-	var when time.Time
-	var ts string
-	if json.Unmarshal(l.Timestamp, &ts) == nil {
-		when, _ = time.Parse(time.RFC3339Nano, ts)
-	}
-	switch content := l.Message.Content.(type) {
-	case string:
-		tf.found(findAll(content), when)
-	case []any:
-		for _, b := range content {
-			b, _ := b.(map[string]any)
-			switch b["type"] {
-			case "text":
-				text, _ := b["text"].(string)
-				tf.found(findAll(text), when)
-			case "tool_use":
-				for _, s := range stringsIn(b["input"]) {
-					tf.found(findURLs(s), when)
-				}
-			case "tool_result":
-				for _, s := range resultTexts(b["content"]) {
-					tf.found(findURLs(s), when)
-				}
+	for _, p := range e.Parts {
+		switch p.Kind {
+		case conversation.Message, conversation.Interruption:
+			tf.found(findAll(p.Text), e.Time)
+		case conversation.ToolCall:
+			if !bytes.Contains(p.Call.Input, []byte("http")) {
+				continue
 			}
+			var input any
+			if json.Unmarshal(p.Call.Input, &input) != nil {
+				continue
+			}
+			for _, s := range stringsIn(input) {
+				tf.found(findURLs(s), e.Time)
+			}
+		case conversation.ToolResult:
+			tf.found(findURLs(p.Result.Text), e.Time)
 		}
 	}
 }
@@ -235,26 +171,6 @@ func findURLs(s string) []linkscan.Link {
 		return nil
 	}
 	return linkscan.FindURLs(s)
-}
-
-// resultTexts is a tool result's text: the string itself, or the text of
-// each of its text blocks.
-func resultTexts(content any) []string {
-	switch content := content.(type) {
-	case string:
-		return []string{content}
-	case []any:
-		var out []string
-		for _, b := range content {
-			if b, ok := b.(map[string]any); ok && b["type"] == "text" {
-				if text, ok := b["text"].(string); ok {
-					out = append(out, text)
-				}
-			}
-		}
-		return out
-	}
-	return nil
 }
 
 // found keeps links seen at when, the later time when one is seen again.

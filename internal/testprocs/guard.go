@@ -1,10 +1,13 @@
 package testprocs
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -20,7 +23,8 @@ type Run struct {
 	Worker bool
 
 	sweeper *exec.Cmd
-	alive   io.Closer // the sweeper's stdin: it reads its end when this process goes
+	alive   io.Closer    // the sweeper's stdin: it reads its end when this process goes
+	reached bytes.Buffer // what the sweeper says reached outside
 }
 
 // sweepEnv tells a test binary it is the sweeper for the folder it names.
@@ -32,17 +36,25 @@ const sweepEnv = "INOUT_TEST_SWEEP"
 // and whatever those started, and removes the folder. So a test starts its
 // holders, servers and plugins from a binary in Dir. Call it first in
 // TestMain, and end TestMain with Exit.
+//
+// The run has a home folder of its own, and stand-ins on PATH for what reaches
+// the clipboard, notifications, browser or Claude of whoever runs it: see
+// keepIn. A program run by its full path isn't caught.
 func Guard() *Run {
 	if dir := os.Getenv(sweepEnv); dir != "" {
 		signal.Ignore(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		io.Copy(io.Discard, os.Stdin)
-		sweep(dir)
+		lines := sweep(dir)
+		fmt.Print(strings.Join(lines, "\n")) // last, as the run may be gone
 		os.Exit(0)
 	}
 	takeInterrupts()
 	if dir := os.Getenv(workerEnv); dir != "" {
 		os.Unsetenv(workerEnv) // a program it starts isn't one
 		os.Setenv("TMPDIR", dir)
+		if err := keepIn(dir); err != nil { // not shared with the others
+			panic(err)
+		}
 		return &Run{Dir: dir, Worker: true}
 	}
 	dir, err := os.MkdirTemp("/tmp", "io")
@@ -53,6 +65,7 @@ func Guard() *Run {
 	r.sweeper = exec.Command(os.Args[0])
 	r.sweeper.Env = append(os.Environ(), sweepEnv+"="+dir)
 	r.sweeper.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // a Ctrl-C isn't for it
+	r.sweeper.Stdout = &r.reached
 	stdin, err := r.sweeper.StdinPipe()
 	if err == nil {
 		err = r.sweeper.Start()
@@ -63,6 +76,9 @@ func Guard() *Run {
 	}
 	r.alive = stdin
 	os.Setenv("TMPDIR", dir)
+	if err := keepIn(dir); err != nil {
+		panic(err) // the sweeper removes dir
+	}
 	return r
 }
 
@@ -81,19 +97,21 @@ func takeInterrupts() {
 	}()
 }
 
-// Exit has the sweeper clean up, waits for it, and exits with code.
+// Exit has the sweeper clean up, waits for it, and exits with code, or with a
+// failure when a test reached outside.
 func (r *Run) Exit(code int) {
 	if r.Worker {
-		os.Exit(code) // the run it is part of has the sweeper
+		os.Exit(sayReached(reached(r.Dir), code)) // the run it is part of has the sweeper
 	}
 	r.alive.Close()
 	r.sweeper.Wait()
-	os.Exit(code)
+	os.Exit(sayReached(lines(r.reached.Bytes()), code))
 }
 
 // sweep stops what was started from dir until nothing is left, as a server
-// may start a holder while it's being stopped, then removes dir.
-func sweep(dir string) {
+// may start a holder while it's being stopped, then removes dir. It gives what
+// reached outside, which is only sure once nothing is running.
+func sweep(dir string) []string {
 	for range 50 {
 		all := List()
 		pids := startedFrom(dir, all)
@@ -106,7 +124,13 @@ func sweep(dir string) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	all := reached(dir)
+	workers, _ := filepath.Glob(filepath.Join(dir, "w[0-9]*"))
+	for _, w := range workers {
+		all = append(all, reached(w)...)
+	}
 	os.RemoveAll(dir)
+	return all
 }
 
 // startedFrom is the processes whose program is in dir, and every process

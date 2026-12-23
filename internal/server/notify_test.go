@@ -16,7 +16,7 @@ import (
 
 func init() {
 	// No test ever shows a real notification.
-	macNotify = func(title, text string) {}
+	macNotify = func(title, text, sound string) {}
 }
 
 // notified is a fake notify that keeps what it was asked to show.
@@ -25,9 +25,12 @@ type notified struct {
 	got []string
 }
 
-func (n *notified) notify(title, text string) {
+func (n *notified) notify(title, text, sound string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if sound != "" {
+		text += " (" + sound + ")"
+	}
 	n.got = append(n.got, title+": "+text)
 }
 
@@ -39,14 +42,18 @@ func (n *notified) take() []string {
 	return out
 }
 
+// everyKind is the notifications someone has who changed nothing.
+var everyKind = settings.Notifications{NeedsYou: true, Finished: true, Stopped: true, Sound: "off", Quiet: "off"}
+
 // notifyServer is a server with settings notify set as given, notify
 // faked, and two tabs running sleep: the first named "deploy".
-func notifyServer(t *testing.T, notify bool) (*Server, *Tabs, *notified, string, string) {
+func notifyServer(t *testing.T, notify bool, opts ...func(*Server)) (*Server, *Tabs, *notified, string, string) {
 	t.Helper()
 	dir := setup(t)
-	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, Notify: notify})
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, Notify: notify,
+		Notifications: everyKind})
 	t.Cleanup(ts.CloseAll)
-	srv := newServer(ts, "")
+	srv := newServer(ts, "", opts...)
 	n := &notified{}
 	srv.notify = n.notify
 	t.Cleanup(srv.close)
@@ -202,10 +209,13 @@ func TestNotifyOff(t *testing.T) {
 
 // The notification goes to osascript as AppleScript strings.
 func TestNotifyScriptEscapes(t *testing.T) {
-	got := notifyScript("InOut", `🐳 "ship" \ it`)
+	got := notifyScript("InOut", `🐳 "ship" \ it`, "")
 	want := `display notification "🐳 \"ship\" \\ it" with title "InOut"`
 	if got != want {
 		t.Fatalf("script %s\nwant   %s", got, want)
+	}
+	if got := notifyScript("InOut", "hello", "Glass"); got != `display notification "hello" with title "InOut" sound name "Glass"` {
+		t.Fatalf("with a sound: %s", got)
 	}
 }
 

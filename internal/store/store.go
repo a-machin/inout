@@ -23,6 +23,9 @@ type Modes struct {
 	// FocusEvents is DECSET 1004, which a popover sets once at start to be
 	// told when it is shown and hidden.
 	FocusEvents bool `json:"focusEvents,omitempty"`
+	// ThemeNews is DECSET 2031, which a program sets to be told when its
+	// terminal turns light or dark.
+	ThemeNews bool `json:"themeNews,omitempty"`
 }
 
 // TabRecord is one saved tab. Repo is the git root of Cwd (the main

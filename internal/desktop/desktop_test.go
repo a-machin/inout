@@ -37,7 +37,7 @@ const (
 
 func TestNotifyCall(t *testing.T) {
 	b := &fakeBus{}
-	if err := Notify(b, "Title", "Body"); err != nil {
+	if err := Notify(b, "Title", "Body", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(b.calls) != 1 {
@@ -58,6 +58,18 @@ func TestNotifyCall(t *testing.T) {
 	}
 	if c.args[7] != int32(-1) {
 		t.Fatalf("timeout = %#v", c.args[7])
+	}
+}
+
+// The desktop picks the sound: its own for a message.
+func TestNotifyWithASound(t *testing.T) {
+	b := &fakeBus{}
+	if err := Notify(b, "Title", "Body", true); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]dbus.Variant{"sound-name": dbus.MakeVariant("message-new-instant")}
+	if got := b.calls[0].args[6]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("hints = %#v", got)
 	}
 }
 
@@ -201,7 +213,7 @@ func TestUnwrapVariants(t *testing.T) {
 }
 
 func TestNilBusErrors(t *testing.T) {
-	if err := Notify(nil, "a", "b"); err == nil {
+	if err := Notify(nil, "a", "b", false); err == nil {
 		t.Fatal("Notify on a nil bus should error")
 	}
 	if _, err := StartScope(nil, 1); err == nil {

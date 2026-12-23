@@ -482,3 +482,49 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 		t.Fatalf("%d of %d drawings used kept columns: too few to show anything", reused, steps)
 	}
 }
+
+// A theme that changes from outside the window is in what it keeps drawn: the
+// computer turning light, a theme's own file, another window's pick, and the
+// answer to a toggle.
+func TestAThemeFromOutsideIsntKeptOld(t *testing.T) {
+	m := keepingWindow(t, 10)
+	now := m.now()
+	m.now = func() time.Time { return now }
+	dir := t.TempDir()
+	m.settingsFile = filepath.Join(dir, "settings.json")
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := protocol.Message{Type: protocol.TypeSettingsChanged}
+	light := protocol.Message{Type: protocol.TypeSettingsChanged, Light: true}
+	pair := `{"motion": "on", "theme": {"light": "solarized-light", "dark": "mine"}}`
+	for _, c := range []struct {
+		what, file, text string
+		msg              protocol.Message
+	}{
+		{"another window's pair", "settings.json", pair, changed},
+		{"the computer turning light", "settings.json", pair, light},
+		{"and dark", "settings.json", pair, changed},
+		{"a theme's own file", "themes/mine.json", `{"extends": "dracula"}`, changed},
+		{"a toggle's answer", "settings.json", pair, protocol.Message{Type: protocol.TypeThemeSide, Light: true}},
+	} {
+		if c.what == "another window's pair" {
+			write("themes/mine.json", `{"extends": "nord"}`)
+		}
+		write(c.file, c.text)
+		m.Update(spinTickMsg{})
+		was := m.View().Content
+		m.Update(serverMsg{gen: m.gen, msg: c.msg})
+		got := m.View().Content
+		m.kept.look = nil
+		if want := m.View().Content; got != want || got == was {
+			t.Errorf("%s: fresh %v, changed %v", c.what, got == want, got != was)
+		}
+	}
+}

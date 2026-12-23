@@ -351,12 +351,27 @@ func (ts *Tabs) NewFromWindow(on, kind, cwd, name string, argv []string) (*Tab, 
 	if err != nil {
 		return nil, err
 	}
+	return ts.addFromWindow(on, rec, nil)
+}
+
+// newOnFromWindow is NewFromWindow for a session on the agent c is.
+func (ts *Tabs) newOnFromWindow(on string, c agent.Choice, cwd, name string) (*Tab, error) {
+	rec, first, err := ts.openingRecord(Opening{Kind: agentKind, Cwd: cwd, Name: name, Choice: &c}, cwd)
+	if err != nil {
+		return nil, err
+	}
+	return ts.addFromWindow(on, rec, first)
+}
+
+// addFromWindow adds rec where NewFromWindow says, started with first as
+// addFirst has it.
+func (ts *Tabs) addFromWindow(on string, rec store.TabRecord, first []string) (*Tab, error) {
 	if t := ts.Get(on); t != nil {
 		if r := t.Record; r.InBar() && r.ProjectID != "" && r.Key != "main" && r.Kind != "forum" && r.Kind != "board" && r.Kind != "notes" {
 			rec.Parent = r.ID
 		}
 	}
-	return ts.add(rec, on, true)
+	return ts.addFirst(rec, first, on, true)
 }
 
 func (ts *Tabs) newAfter(after string, family bool, kind, cwd, name string, argv []string) (*Tab, error) {

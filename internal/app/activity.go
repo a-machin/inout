@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/readers"
 )
 
 type activityRow struct {
@@ -112,7 +113,7 @@ func (f *activityFloat) load(m *Model) tea.Cmd {
 				missing++
 				continue
 			}
-			result, err := activity.Read(ctx, filepath.Join(home, ".claude", "projects"), s.id)
+			result, err := activity.Read(ctx, readers.Claude(home), s.id)
 			if err != nil {
 				missing++
 				continue

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/conversation"
 )
 
 func TestReadContext(t *testing.T) {
@@ -30,11 +32,28 @@ func TestReadContext(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := ReadContext(filepath.Join("testdata", c.file), c.model, c.windows)
+			got, ok := ReadContext(NewReader(""), filepath.Join("testdata", c.file), c.model, c.windows)
 			if ok != c.ok || got.Used != c.used || got.Window != c.window {
 				t.Fatalf("got %+v, %v; want used %d window %d ok %v", got, ok, c.used, c.window, c.ok)
 			}
 		})
+	}
+}
+
+// sized is a reader whose conversations say how big the window is.
+type sized struct{ conversation.Reader }
+
+func (sized) ReadBack(_ string, _ int64, _ conversation.Want, entry func(*conversation.Entry) bool) (bool, error) {
+	entry(&conversation.Entry{Model: "m", Usage: &conversation.Usage{Context: 10, Window: 400_000}})
+	return false, nil
+}
+
+func TestReadContextTakesTheRecordedWindow(t *testing.T) {
+	if got, ok := ReadContext(sized{}, "", "", nil); !ok || got != (Context{Used: 10, Window: 400_000}) {
+		t.Fatalf("%+v %v", got, ok)
+	}
+	if got, _ := ReadContext(sized{}, "", "", map[string]int{"m": 5}); got.Window != 5 {
+		t.Fatalf("a setting doesn't win: %+v", got)
 	}
 }
 
@@ -51,7 +70,7 @@ func TestReadContextOfHugeTranscript(t *testing.T) {
 	f.WriteString(`{"type":"assistant","isSidechain":false,"message":{"model":"m","usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3}}}` + "\n")
 	f.Close()
 	start := time.Now()
-	got, ok := ReadContext(path, "", nil)
+	got, ok := ReadContext(NewReader(""), path, "", nil)
 	if took := time.Since(start); took > 100*time.Millisecond {
 		t.Fatalf("took %v", took)
 	}
@@ -67,7 +86,7 @@ func TestReadContextIgnoresMessagesBeyondTheTail(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ReadContext(path, "", nil); ok {
+	if _, ok := ReadContext(NewReader(""), path, "", nil); ok {
 		t.Fatal("found a message outside the last 4 MB")
 	}
 }

@@ -69,6 +69,43 @@ func (i Improvements) When() (day time.Weekday, hour, minute int) {
 	return day, hour, minute
 }
 
+// Notifications is what the desktop is told of while Notify is on, and how.
+type Notifications struct {
+	// NeedsYou is a session that asked something, flagged its tab or is held
+	// up by a plugin's call, as for a decision. Finished is one whose turn
+	// ended, and Stopped one whose Claude stopped without being ended.
+	NeedsYou bool `json:"needsYou"`
+	Finished bool `json:"finished"`
+	Stopped  bool `json:"stopped"`
+	// Sound is "off" or one of macOS's own sounds. Linux has one for them all.
+	Sound string `json:"sound"`
+	// Quiet is when nothing is sent, as "22:00-07:00", or "off".
+	Quiet string `json:"quiet"`
+}
+
+// QuietAt reports whether t, by the clock on the wall there, is in quiet time.
+func (n Notifications) QuietAt(t time.Time) bool {
+	from, until, ok := quietTimes(n.Quiet)
+	if !ok {
+		return false
+	}
+	now := t.Hour()*60 + t.Minute()
+	if from > until { // over midnight
+		return now >= from || now < until
+	}
+	return now >= from && now < until
+}
+
+// quietTimes is quiet's two times in minutes past midnight, or false when it
+// isn't two different ones.
+func quietTimes(quiet string) (from, until int, ok bool) {
+	a, b, _ := strings.Cut(strings.ReplaceAll(quiet, "–", "-"), "-")
+	start, err1 := time.Parse("15:04", strings.TrimSpace(a))
+	end, err2 := time.Parse("15:04", strings.TrimSpace(b))
+	from, until = start.Hour()*60+start.Minute(), end.Hour()*60+end.Minute()
+	return from, until, err1 == nil && err2 == nil && from != until
+}
+
 type Settings struct {
 	Prefix     string            `json:"prefix"`
 	Shell      string            `json:"shell"`
@@ -88,9 +125,11 @@ type Settings struct {
 	// context figure of a live Claude row. A model not listed gets 200k, or 1M
 	// for a 1M-context model.
 	ContextWindows map[string]int `json:"contextWindows"`
-	// Notify is whether a Claude that needs A, finishes or stops on its own
-	// shows a macOS notification, when no window is on its tab.
-	Notify bool `json:"notify"`
+	// Notify is whether the desktop is told of anything at all: a session that
+	// needs A, finishes or stops, when no window is on its tab, and the weekly
+	// improvements. Notifications has which of them.
+	Notify        bool          `json:"notify"`
+	Notifications Notifications `json:"notifications"`
 	// Motion is whether the window moves (a column sliding out, pop-ups
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
@@ -187,6 +226,7 @@ func defaults() Settings {
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},
 		StandingProjects: []StandingProject{},
+		Notifications:    Notifications{NeedsYou: true, Finished: true, Stopped: true, Sound: "off", Quiet: "off"},
 		Improvements:     Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
 	}
 }
