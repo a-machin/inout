@@ -116,3 +116,33 @@ func TestLookGivesUp(t *testing.T) {
 		t.Fatalf("look waits %v for the server, want 3s", oldWait)
 	}
 }
+
+// inout look --clear puts the tab's flag out; an empty line still doesn't,
+// as that is more likely a mistake in the command.
+func TestLookClear(t *testing.T) {
+	calls := answering(t, "cleared", nil)
+	var out, errOut bytes.Buffer
+	if code := Look([]string{"--clear"}, &out, &errOut, inTab); code != 0 || out.String() != "cleared\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out.String(), errOut.String())
+	}
+	if len(*calls) != 1 || string((*calls)[0].args) != `{"text":""}` {
+		t.Fatalf("calls %+v", *calls)
+	}
+}
+
+// What the server says against a clear is passed on: the session has to know
+// that the flag isn't its own.
+func TestLookClearRefused(t *testing.T) {
+	answering(t, "", errors.New("a main agent raised this flag"))
+	var out, errOut bytes.Buffer
+	if code := Look([]string{"--clear"}, &out, &errOut, inTab); code != 1 || errOut.String() != "inout look: the flag isn't cleared: a main agent raised this flag\n" {
+		t.Fatalf("exit %d, stderr %q", code, errOut.String())
+	}
+	errOut.Reset()
+	calls := answering(t, "flagged", nil)
+	for _, args := range [][]string{{"--clear", "settled"}, {"settled", "--clear"}, {"--clear settled"}} {
+		if code := Look(args, &out, &errOut, inTab); code != 2 || len(*calls) != 0 {
+			t.Fatalf("%q: exit %d, calls %+v", args, code, *calls)
+		}
+	}
+}

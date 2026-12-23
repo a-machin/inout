@@ -64,8 +64,8 @@ const sessionNotesAbout = "Puts up to 5 short notes in your session's summary in
 type (
 	noArgs   struct{}
 	flagArgs struct {
-		Text string `json:"text" jsonschema:"one short line saying what you're stuck on"`
-		ID   string `json:"id,omitempty" jsonschema:"another tab to flag, from list_tabs (the harness and main agents only; this tab when left out)"`
+		Text string `json:"text" jsonschema:"one short line saying what you're stuck on, or empty to clear the flag"`
+		ID   string `json:"id,omitempty" jsonschema:"another tab to flag or clear, from list_tabs (the harness and main agents only; this tab when left out)"`
 	}
 	sessionNotesArgs struct {
 		Notes []string `json:"notes" jsonschema:"every note that's still true, at most 5 of up to 160 characters each; an empty list clears them"`
@@ -75,9 +75,11 @@ type (
 		Line int    `json:"line,omitempty" jsonschema:"the line to open it at"`
 	}
 	newTabArgs struct {
-		Kind   string   `json:"kind,omitempty" jsonschema:"claude, shell (the default) or command"`
+		Kind   string   `json:"kind,omitempty" jsonschema:"claude, shell (the default), command, or agent for the user's default agent"`
 		Cwd    string   `json:"cwd,omitempty" jsonschema:"the folder to start in (this tab's by default)"`
-		Prompt string   `json:"prompt,omitempty" jsonschema:"a Claude tab's first prompt"`
+		Prompt string   `json:"prompt,omitempty" jsonschema:"a Claude's or another agent's first prompt"`
+		Agent  string   `json:"agent,omitempty" jsonschema:"start this agent, by its id: codex, or one the user has a file for (leave out kind)"`
+		Model  string   `json:"model,omitempty" jsonschema:"the model to start the agent on, or Claude with kind claude"`
 		Argv   []string `json:"argv,omitempty" jsonschema:"a command tab's program and its arguments"`
 		Name   string   `json:"name,omitempty" jsonschema:"the tab's name"`
 		Group  string   `json:"group,omitempty" jsonschema:"the group to put it in: made if there is none by that name, joined if there is"`
@@ -114,6 +116,8 @@ type (
 		Title    string `json:"title,omitempty" jsonschema:"a few words on what it's doing, such as Expired sign-in"`
 		Cwd      string `json:"cwd,omitempty" jsonschema:"the folder to start in (this tab's by default)"`
 		Worktree string `json:"worktree,omitempty" jsonschema:"a new branch to start on, in a git worktree made beside this repo (instead of cwd)"`
+		Agent    string `json:"agent,omitempty" jsonschema:"the agent to run, by its id: claude, codex, or one the user has a file for (the role's, or the user's default, when left out)"`
+		Model    string `json:"model,omitempty" jsonschema:"the model to start it on (the role's, or the default, when left out)"`
 	}
 	forumPostArgs struct {
 		Kind    string   `json:"kind" jsonschema:"decision, contract, status, question, challenge or note"`
@@ -176,6 +180,8 @@ type (
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
 		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
 		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status (a project that already has one keeps it)"`
+		Agent   string `json:"agent,omitempty" jsonschema:"the agent the project's other sessions run, by its id, such as codex (its main agent always runs Claude)"`
+		Model   string `json:"model,omitempty" jsonschema:"the model those sessions start on"`
 	}
 	moveTabArgs struct {
 		ID      string `json:"id" jsonschema:"the tab's id, from list_tabs"`
@@ -218,9 +224,9 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
 	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state, and the repo's home project with its main agent when it has one (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
-	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
+	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state (working, needs_you, done, error for a turn that stopped without finishing with why in stopped, or paused for one the user stopped), how many commands and agents it left running in the background (working with a background count is waiting on those, with no turn under way), seconds since it last printed anything, and whether this session opened it.",
 		func(a listArgs) (string, any) { return "list", map[string]bool{"own": !a.All} })
-	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user (the harness and main agents can light up another tab, with id).",
+	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (the harness and main agents can light up or clear another tab, with id).",
 		func(a flagArgs) (string, any) {
 			if a.ID != "" && a.ID != s.tab {
 				return "flag-tab", a
@@ -235,9 +241,12 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 			return "session-notes", a
 		})
 	s.addSideTools(m)
-	add(m, s, "new_tab", "Opens a Claude, shell or command tab in a folder (with a first prompt for Claude), optionally in a group you name, without moving the user's focus.",
+	add(m, s, "new_tab", "Opens a Claude, shell or command tab, or one running another agent, in a folder (with a first prompt for Claude or the agent), optionally in a group you name, without moving the user's focus.",
 		func(a newTabArgs) (string, any) {
-			if a.Kind == "" {
+			switch {
+			case a.Kind == "" && (a.Agent != "" || a.Model != ""):
+				a.Kind = "agent"
+			case a.Kind == "":
 				a.Kind = "shell"
 			}
 			if a.Cwd != "" {
@@ -253,11 +262,11 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(a closeArgs) (string, any) { return "close-tab", a })
 	add(m, s, "read_tab", "The last lines of a tab's screen and scrollback as plain text, for a tab in this project or repo, or for the harness and a project's main agent any tab in any project.",
 		func(a readArgs) (string, any) { return "read-tab", a })
-	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab), or for the harness and a project's main agent into any session or shell in any project (list_tabs with all true gives them), and types nothing while a permission prompt or question is up there or, in a tab this session didn't open, while something is half typed or a program is running in the shell.",
+	add(m, s, "send_to_tab", "Types text into a tab this session opened (for example, runs the tests in a shell tab to read the result back with read_tab), or for the harness and a project's main agent into any session or shell in any project (list_tabs with all true gives them), and types nothing while a permission prompt or question is up there or, in a tab this session didn't open, while something is half typed or a program is running in the shell, and leaves out Enter, saying so, in a tab running an agent other than Claude.",
 		func(a sendArgs) (string, any) { return "send-tab", a })
 	add(m, s, "notes_path", "Where this tab's notes file lives.",
 		func(noArgs) (string, any) { return "notes-path", nil })
-	addWithin(m, s, "start_session", "Starts a Claude session as a role in a tab under this one, in this project, and gives its tab id (send_to_tab and close_tab work on it).",
+	addWithin(m, s, "start_session", "Starts a session as a role in a tab under this one, in this project, on Claude or another agent, and gives its tab id (send_to_tab and close_tab work on it) and, on the lines after it, anything that agent couldn't be given.",
 		startWait, func(a startArgs) (string, any) {
 			if a.Cwd != "" {
 				a.Cwd = absolute(a.Cwd)
@@ -278,7 +287,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "project-path", nil })
 	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
 		func(noArgs) (string, any) { return "projects-list", nil })
-	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
+	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state (as list_tabs has it, with stopped and background), seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
 	add(m, s, "project_set_repo", "The harness, or a project's main agent for its own: sets which git repo a project belongs in, when the user says which, and gives the repo's folder.",
 		func(a projectSetRepoArgs) (string, any) {

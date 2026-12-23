@@ -414,7 +414,7 @@ func TestPanelNotRemembered(t *testing.T) {
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: panelsInfo()})
 	h.press("ctrl+shift+u")
 	bring(h, tallyPanelTab)
-	h.m.rememberState()
+	h.m.saveReads()
 	if data, _ := os.ReadFile(paths.AppState()); strings.Contains(string(data), "tally") {
 		t.Fatalf("app.json remembers the panel: %q", data)
 	}

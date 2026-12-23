@@ -258,7 +258,7 @@ func (b *listBlock) Highlighted(m *Model) (tab string, harness bool) {
 	// Which row it is doesn't depend on how the text wraps, so this doesn't
 	// ask for the list's height: that asks for the Session block's, which
 	// asks which row is highlighted, and the list would be built twice.
-	rows := b.foldRows(m, b.rowsAt(m, m.listWidth()))
+	rows := b.unfolded(m, m.listWidth())
 	c := *b // sync puts the cursor on a row; on a copy, so the real one stays
 	c.sync(m, rows)
 	r, ok := c.row(rows)
@@ -591,33 +591,33 @@ func (b *listBlock) open(m *Model, rows []listRow) tea.Cmd {
 	return cmd
 }
 
-// fold folds heading group, or unfolds it, and remembers it for the next
-// run. The cursor stays on it.
+// fold folds heading group, or unfolds it, and has it saved for the next run,
+// with the folds of projects that have gone taken out. The cursor stays on it.
 func (b *listBlock) fold(m *Model, group string) {
 	k := foldKey(m, group)
-	if b.folded[k] {
-		delete(b.folded, k)
-	} else {
-		b.folded[k] = true
+	changed := map[string]bool{k: !b.folded[k]}
+	for x := range b.folded {
+		if foldGone(m, x) {
+			changed[x] = false
+		}
 	}
-	m.rememberState()
+	for x, folded := range changed {
+		if folded {
+			b.folded[x] = true
+		} else {
+			delete(b.folded, x)
+		}
+	}
+	m.save(toSave{folds2: changed})
 }
 
-// foldedKeys is the folded headings, in order, as app.json keeps them. Those
-// of a project that has gone are left out, once the projects are known.
-func (b *listBlock) foldedKeys(m *Model) []string {
-	var out []string
-	for k := range b.folded {
-		of, _, _ := strings.Cut(k, "/")
-		id, isProject := strings.CutPrefix(of, "project:")
-		if isProject && id != "" && len(m.projects) > 0 &&
-			!slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id }) {
-			continue
-		}
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
+// foldGone reports whether k, a foldKey, is of a project that has gone, once
+// the projects are known.
+func foldGone(m *Model, k string) bool {
+	of, _, _ := strings.Cut(k, "/")
+	id, isProject := strings.CutPrefix(of, "project:")
+	return isProject && id != "" && len(m.projects) > 0 &&
+		!slices.ContainsFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 }
 
 // dragAt is the tab of the row at x, y, "" for one that can't be dragged: any

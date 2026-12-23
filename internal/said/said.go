@@ -24,7 +24,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/improve/digest"
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -54,21 +54,21 @@ type state struct {
 	Convs map[string]place `json:"convs"`
 }
 
-// place is how far a conversation's transcript has been read: its number in
-// the text, the file, and the byte the next read starts at.
+// place is how far a conversation has been read: its number in the text, the
+// file, and where the next read starts.
 type place struct {
-	N    int    `json:"n"`
-	Path string `json:"path"`
-	Read int64  `json:"read"`
-	Last int64  `json:"last"` // when something was last said in it, unix seconds
+	N    int                 `json:"n"`
+	Path string              `json:"path"`
+	Read conversation.Cursor `json:"read"`
+	Last int64               `json:"last"` // when something was last said in it, unix seconds
 }
 
 // Index is the text and what's in it, in dir.
 type Index struct {
-	dir  string
-	root string // where Claude Code keeps its transcripts
-	rest int    // how long Update rests, in times what it worked
-	read int64  // bytes of transcripts read, for tests
+	dir    string
+	reader conversation.Reader
+	rest   int   // how long Update rests, in times what it worked
+	read   int64 // how much of the conversations was read, for tests
 
 	updating sync.Mutex // one Update at a time
 	mu       sync.Mutex // guards what's below, never held over reading
@@ -77,13 +77,10 @@ type Index struct {
 	unsaved  bool // st has changed since index.json was written
 }
 
-// Open is the index in dir of the transcripts under root (~/.claude/projects).
-// It reads nothing yet.
-func Open(dir, root string) *Index { return &Index{dir: dir, root: root, rest: 1} }
-
-// plainName reports whether session can name a file.
-func plainName(session string) bool {
-	return session != "" && !strings.HasPrefix(session, ".") && !strings.ContainsAny(session, `/\*?[`)
+// Open is the index in dir of the conversations reader reads. It reads nothing
+// yet.
+func Open(dir string, reader conversation.Reader) *Index {
+	return &Index{dir: dir, reader: reader, rest: 1}
 }
 
 // loadLocked reads index.json the first time. One that's missing or doesn't
@@ -124,9 +121,9 @@ func (x *Index) Update(ctx context.Context, sessions []string) (changed bool, er
 	if err != nil {
 		return false, err
 	}
-	paths := map[string]string{}
+	var sources map[string]conversation.Source
 	if len(sessions) > 0 {
-		if paths, err = x.transcripts(sessions); err != nil {
+		if sources, err = x.sources(sessions); err != nil {
 			return false, err
 		}
 	}
@@ -137,7 +134,7 @@ func (x *Index) Update(ctx context.Context, sessions []string) (changed bool, er
 			err = serr
 		}
 	}()
-	todo, gone := x.compare(paths)
+	todo, gone := x.compare(sources)
 	if gone {
 		if err := x.rewrite(); err != nil {
 			return false, err
@@ -174,63 +171,58 @@ func (x *Index) Update(ctx context.Context, sessions []string) (changed bool, er
 	return changed, unread
 }
 
-// transcripts is the transcript of each of sessions that has one.
-func (x *Index) transcripts(sessions []string) (map[string]string, error) {
-	want := map[string]bool{}
-	for _, s := range sessions {
-		if plainName(s) {
-			want[s] = true
-		}
-	}
-	out := map[string]string{}
-	folders, err := os.ReadDir(x.root)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+// sources is the conversation of each of sessions that has one.
+func (x *Index) sources(sessions []string) (map[string]conversation.Source, error) {
+	list, _, err := x.reader.List(conversation.Query{IDs: sessions})
+	if err != nil {
 		return nil, err
 	}
-	for _, d := range folders {
-		files, _ := os.ReadDir(filepath.Join(x.root, d.Name()))
-		for _, f := range files {
-			s, ok := strings.CutSuffix(f.Name(), ".jsonl")
-			if ok && want[s] && f.Type().IsRegular() && out[s] == "" {
-				out[s] = filepath.Join(x.root, d.Name(), f.Name())
-			}
+	out := map[string]conversation.Source{}
+	for _, src := range list {
+		// One kept in two folders is always read from the same one.
+		if was, ok := out[src.ID]; !ok || filepath.Dir(src.Path) < filepath.Dir(was.Path) {
+			out[src.ID] = src
 		}
 	}
 	return out, nil
 }
 
-// compare puts the index in step with paths, the transcripts there now: todo
-// is the conversations with something to read, and gone whether the text has
-// something that's now nobody's.
-func (x *Index) compare(paths map[string]string) (todo []string, gone bool) {
+// compare puts the index in step with sources, the conversations there now:
+// todo is those with something to read, and gone whether the text has something
+// that's now nobody's.
+func (x *Index) compare(sources map[string]conversation.Source) (todo []string, gone bool) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	for s := range x.st.Convs {
-		if paths[s] == "" {
+		if _, ok := sources[s]; !ok {
 			delete(x.st.Convs, s)
 			x.st.Stale, x.unsaved = true, true
 		}
 	}
-	for s, path := range paths {
-		info, err := os.Stat(path)
-		if err != nil {
-			continue // gone since it was listed: the next Update forgets it
-		}
+	for s, src := range sources {
 		at, known := x.st.Convs[s]
 		switch {
-		case known && at.Path == path && at.Read == info.Size():
+		case known && at.Path == src.Path && int64(at.Read) == src.Size:
 			continue
-		case known && at.Path == path && at.Read < info.Size():
+		case known && at.Path == src.Path && int64(at.Read) < src.Size:
 		default: // new, or written again from the start
 			x.st.Stale = x.st.Stale || known
-			x.st.Convs[s] = place{N: x.st.Next, Path: path}
-			x.st.Next++
-			x.unsaved = true
+			x.startLocked(s, src.Path)
 		}
 		todo = append(todo, s)
 	}
 	slices.Sort(todo)
 	return todo, x.st.Stale
+}
+
+// startLocked has session's conversation, at path, read from the start, under
+// a number of its own. x.mu must be held.
+func (x *Index) startLocked(session, path string) place {
+	at := place{N: x.st.Next, Path: path}
+	x.st.Convs[session] = at
+	x.st.Next++
+	x.unsaved = true
+	return at
 }
 
 // rewrite writes the text again without what's nobody's, in a file of another
@@ -301,8 +293,8 @@ func (x *Index) save() error {
 	return err
 }
 
-// catchUp adds what session's transcript has gained to the text, f. unread is
-// why the transcript couldn't be read, and err why Update has to stop.
+// catchUp adds what session's conversation has gained to the text, f. unread is
+// why the conversation couldn't be read, and err why Update has to stop.
 func (x *Index) catchUp(p *pace, f *os.File, session string) (changed bool, unread, err error) {
 	x.mu.Lock()
 	at := x.st.Convs[session]
@@ -310,31 +302,43 @@ func (x *Index) catchUp(p *pace, f *os.File, session string) (changed bool, unre
 	for {
 		var text []byte
 		more := false
-		end, n, err := claude.ReadLines(at.Path, at.Read, func(line []byte) bool {
-			if m, ok := digest.Said(line); ok {
+		next, err := x.reader.Read(at.Path, at.Read, conversation.Messages, func(e *conversation.Entry) bool {
+			if e.Provisional {
+				return true // read once it's finished
+			}
+			if m, ok := messageIn(e); ok {
 				text = appendMessage(text, at.N, m)
-				if !m.At.IsZero() {
-					at.Last = m.At.Unix()
+				if !m.at.IsZero() {
+					at.Last = m.at.Unix()
 				}
 			}
 			more = p.due()
 			return !more
 		})
-		x.read += n
 		if errors.Is(err, fs.ErrNotExist) {
 			return changed, nil, nil // the next Update forgets it
+		}
+		if errors.Is(err, conversation.ErrRewritten) && at.Read > 0 {
+			// What it had goes the next time the text is written again.
+			x.mu.Lock()
+			at = x.startLocked(session, at.Path)
+			x.st.Stale = true
+			x.mu.Unlock()
+			changed = true
+			continue
 		}
 		if err != nil {
 			return changed, err, nil
 		}
-		if end == at.Read {
+		x.read += int64(next - at.Read)
+		if next == at.Read {
 			return changed, nil, nil // only a line still being written
 		}
 		if _, err := f.Write(text); err != nil {
 			// What got in is cut off by the next Update.
 			return changed, nil, err
 		}
-		at.Read = end
+		at.Read = next
 		x.mu.Lock()
 		x.st.Convs[session] = at
 		x.st.Size += int64(len(text))
@@ -350,11 +354,35 @@ func (x *Index) catchUp(p *pace, f *os.File, session string) (changed bool, unre
 	}
 }
 
+// message is something said in a session, by A or by the agent. It is as
+// written, so it needs redacting before it's kept.
+type message struct {
+	at    time.Time // zero when the record doesn't say
+	agent bool
+	text  string
+}
+
+// messageIn is what e says, and false when neither A nor the agent says
+// anything in it: a subagent's, and what the agent's program or InOut put in.
+func messageIn(e *conversation.Entry) (message, bool) {
+	if e.Subagent {
+		return message{}, false
+	}
+	m := message{at: e.Time, text: e.Typed}
+	if e.Role == conversation.RoleAgent {
+		if slices.ContainsFunc(e.Parts, func(p conversation.Part) bool { return p.Origin == conversation.Program }) {
+			return message{}, false
+		}
+		m.agent, m.text = true, strings.TrimSpace(e.Words())
+	}
+	return m, m.text != ""
+}
+
 // appendMessage adds m, of conversation n, to text as a line: n, when it was
 // said (unix seconds), a for A or c for Claude, and the words.
-func appendMessage(text []byte, n int, m digest.Message) []byte {
+func appendMessage(text []byte, n int, m message) []byte {
 	// Redacted before it's cut, so a secret cut part-way can't slip through.
-	words := claude.OneLineWhole(record.Redact(m.Text))
+	words := claude.OneLineWhole(record.Redact(m.text))
 	if len(words) > maxMessage {
 		words = strings.ToValidUTF8(words[:maxMessage], "")
 	}
@@ -362,12 +390,12 @@ func appendMessage(text []byte, n int, m digest.Message) []byte {
 		return text
 	}
 	who := byte('a')
-	if m.Claude {
+	if m.agent {
 		who = 'c'
 	}
 	at := int64(0)
-	if !m.At.IsZero() {
-		at = m.At.Unix()
+	if !m.at.IsZero() {
+		at = m.at.Unix()
 	}
 	text = strconv.AppendInt(text, int64(n), 10)
 	text = append(text, '\t')

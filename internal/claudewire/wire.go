@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,33 @@ import (
 // HookEvents are the Claude Code events inout hook is installed for: the
 // floatterm's, and PreToolUse for the tool running now.
 var HookEvents = []string{"SessionStart", "UserPromptSubmit", "Notification", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"}
+
+// StopHookEvents are the other events inout hook is installed for, that say a
+// turn stopped without finishing, on an error (StopFailure) or by esc
+// (Interrupt). They're only for a Claude Code that knows them (KnowsStops): one
+// that doesn't asks about its settings each time it starts, and waits there.
+var StopHookEvents = []string{"StopFailure", "Interrupt"}
+
+// stopsSince is the first Claude Code with both StopHookEvents.
+var stopsSince = [3]int{2, 1, 335}
+
+// KnowsStops reports whether the claude at the given path knows
+// StopHookEvents. One that doesn't say its version in wait doesn't.
+func KnowsStops(claude string, wait time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, claude, "--version")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	var v [3]int
+	if _, err := fmt.Sscanf(string(out), "%d.%d.%d", &v[0], &v[1], &v[2]); err != nil {
+		return false
+	}
+	return slices.Compare(v[:], stopsSince[:]) >= 0
+}
 
 // PluginHookEvents are the events inout plugin-hook is installed for: the
 // ones a plugin's claudeHooks can name.
@@ -166,13 +194,30 @@ func FindClaude(getenv func(string) string, home string, systemDirs []string) (s
 	return "", exec.ErrNotFound
 }
 
-// UpdateSettings makes each of HookEvents run command (see addHook) and
+// hasHook reports whether event e has a hook of kind.
+func hasHook(hooks *JSONObject, kind hookKind, e string) (bool, error) {
+	groups, err := hookGroups(hooks, e)
+	if err != nil {
+		return false, err
+	}
+	for _, g := range groups {
+		for _, h := range groupHooks(g) {
+			if kind.is(hookCommandOf(h)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// UpdateSettings makes each of HookEvents, and with stops each of
+// StopHookEvents, run command (see addHook) and
 // each of PluginHookEvents run command's plugin-hook form, or with uninstall
 // takes out every hook whose command ends in inout" hook or inout"
 // plugin-hook. command is the quoted path to inout and " hook". It returns a
 // line for each event it changed, and writes the file only when there are
 // some. A link is written through to the file it points at.
-func UpdateSettings(path, command string, uninstall bool) ([]string, error) {
+func UpdateSettings(path, command string, uninstall, stops bool) ([]string, error) {
 	target, err := FollowLinks(path)
 	if err != nil {
 		return nil, err
@@ -190,6 +235,17 @@ func UpdateSettings(path, command string, uninstall bool) ([]string, error) {
 	}
 	updated, changed, err := editHooks(data, func(hooks *JSONObject) ([]string, error) {
 		hookKind, pluginKind := hookKinds[0], hookKinds[1]
+		hookKind.events = slices.Clone(HookEvents)
+		for _, e := range StopHookEvents {
+			// One already there is moved whatever claude knows.
+			has, err := hasHook(hooks, hookKind, e)
+			if err != nil {
+				return nil, err
+			}
+			if stops || has {
+				hookKind.events = append(hookKind.events, e)
+			}
+		}
 		if uninstall {
 			a, err := removeInoutHooks(hooks, hookKind)
 			if err != nil {

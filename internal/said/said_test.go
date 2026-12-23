@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/conversation"
 )
 
 const day = 24 * time.Hour
@@ -34,7 +37,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, dir: filepath.Join(t.TempDir(), "search"), root: t.TempDir()}
-	f.x = Open(f.dir, f.root)
+	f.x = Open(f.dir, claude.NewReader(f.root))
 	f.x.rest = 0
 	return f
 }
@@ -125,7 +128,7 @@ func TestReadsOnAndRestarts(t *testing.T) {
 	if f.update("s1") {
 		t.Fatal("nothing new is no change")
 	}
-	f.x = Open(f.dir, f.root) // a server restart
+	f.x = Open(f.dir, claude.NewReader(f.root)) // a server restart
 	f.x.rest = 0
 	f.add("s1", user(start, "second thing"))
 	f.x.read = 0
@@ -242,5 +245,97 @@ func TestCarriesOnPastOneItCantRead(t *testing.T) {
 	}
 	if _, ok := f.find("two things", "", "s2"); !ok {
 		t.Error("the one after it isn't read")
+	}
+}
+
+// The place the build before the shared reader saved is where this one carries
+// on: nothing is skipped, and nothing is there twice.
+func TestCarriesOnFromTheBuildBefore(t *testing.T) {
+	f := newFixture(t)
+	read := user(start, "first thing")
+	f.add("s1", read, reply(start, "second thing"), user(start, "third thing"))
+	if err := os.MkdirAll(f.dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	text := "0\t1796810400\ta\tfirst thing\n"
+	index := fmt.Sprintf(`{"text":"said-0.txt","size":%d,"next":1,"convs":{"s1":{"n":0,"path":%q,"read":%d,"last":1796810400}}}`, len(text), f.path("s1"), len(read))
+	for name, body := range map[string]string{"said-0.txt": text, "index.json": index} {
+		if err := os.WriteFile(filepath.Join(f.dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.update("s1")
+	got, err := os.ReadFile(filepath.Join(f.dir, "said-0.txt"))
+	if want := text + "0\t1796810400\tc\tsecond thing\n0\t1796810400\ta\tthird thing\n"; err != nil || string(got) != want {
+		t.Fatalf("%v, kept\n%s\nwant\n%s", err, got, want)
+	}
+}
+
+// One written again that's longer than what was read is read from the start,
+// when there's no line end where the last read stopped.
+func TestWrittenAgainAndLonger(t *testing.T) {
+	f := newFixture(t)
+	f.add("s1", user(start, "first thing"))
+	f.update("s1")
+	if err := os.WriteFile(f.path("s1"), []byte(user(start, "anew, and rather longer than it was before")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.update("s1")
+	if _, ok := f.find("rather longer", "", "s1"); !ok {
+		t.Error("the new text isn't found")
+	}
+	if _, ok := f.find("first thing", "", "s1"); ok {
+		t.Error("the old text is still found")
+	}
+	f.update("s1")
+	files, _ := filepath.Glob(filepath.Join(f.dir, "said-*.txt"))
+	if len(files) != 1 {
+		t.Fatalf("kept %v", files)
+	}
+	if b, _ := os.ReadFile(files[0]); strings.Contains(string(b), "first thing") {
+		t.Error("the old text is still kept")
+	}
+}
+
+func TestWhatALineSays(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	say := func(line string) (m message, ok bool) {
+		if err := os.WriteFile(path, []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := claude.NewReader("").Read(path, 0, conversation.Messages, func(e *conversation.Entry) bool {
+			m, ok = messageIn(e)
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return m, ok
+	}
+	for _, c := range []struct {
+		name, line, want string
+		claude           bool
+	}{
+		{"typed", `{"type":"user","timestamp":"2026-12-09T10:00:00Z","message":{"role":"user","content":"move the certificate"}}`, "move the certificate", false},
+		{"typed in blocks, with a reminder", `{"type":"user","message":{"content":[{"type":"text","text":"look<system-reminder>secret</system-reminder>"}]}}`, "look", false},
+		{"Claude", `{"type":"assistant","message":{"model":"m","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"It has to be in us-east-1."},{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}`, "It has to be in us-east-1.", true},
+		{"typed while Claude worked", `{"type":"attachment","attachment":{"type":"queued_command","prompt":"and the docs"}}`, "and the docs", false},
+		{"a tool's output", `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"certificate"}]}}`, "", false},
+		{"only a tool call", `{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}`, "", false},
+		{"a skill's text", `{"type":"user","isMeta":true,"message":{"content":"certificate"}}`, "", false},
+		{"a compaction summary", `{"type":"user","isCompactSummary":true,"message":{"content":"certificate"}}`, "", false},
+		{"a subagent", `{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"certificate"}]}}`, "", false},
+		{"another session", `{"type":"user","origin":{"kind":"peer"},"message":{"content":"certificate"}}`, "", false},
+		{"Claude Code's own", `{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"API error"}]}}`, "", false},
+		{"an interruption", `{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}`, "", false},
+		{"not JSON", `{"type":"user"`, "", false},
+	} {
+		m, ok := say(c.line)
+		if ok != (c.want != "") || m.text != c.want || m.agent != c.claude {
+			t.Errorf("%s: %+v %v", c.name, m, ok)
+		}
+	}
+	m, _ := say(`{"type":"user","timestamp":"2026-12-09T10:00:00Z","message":{"content":"hi"}}`)
+	if m.at.Unix() != 1796810400 {
+		t.Errorf("at %d", m.at.Unix())
 	}
 }

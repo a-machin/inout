@@ -36,7 +36,9 @@ func tabProgram(_ []string, _ io.Reader, _, stderr io.Writer) int {
 	m.Vim = func() bool { return now().Vim }
 	m.Clock = func() string { return now().Clock }
 	wheelstep.Use(func() int { return now().WheelLines })
-	if _, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run(); err != nil {
+	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
+	defer tabprog.FollowTheme(tab, p)()
+	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}

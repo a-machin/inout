@@ -513,6 +513,8 @@ func (m *Model) noteGlyphColour(r noteRow) color.Color {
 	switch {
 	case r.Glyph == "●" || r.Glyph == "✦" || r.Glyph == "◆":
 		return th.NeedsYou
+	case r.Glyph == "✗":
+		return th.Red
 	case r.Glyph == "✓" && r.Unread:
 		return th.Done
 	case r.Unread:

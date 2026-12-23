@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"strings"
 	"sync"
@@ -134,6 +135,7 @@ func newTerm(cols, rows, scrollback int, m store.Modes, send func([]byte)) *Term
 	}
 	go t.pumpInput(send)
 	registerModeHandlers(t.emu, &t.modes)
+	registerThemeHandlers(t.emu, &t.modes)
 	t.mu.Lock()
 	t.modes.restore(t.emu, m)
 	t.mu.Unlock()
@@ -322,6 +324,16 @@ func (t *Term) Focus(in bool) {
 		t.emu.Focus()
 	} else {
 		t.emu.Blur()
+	}
+}
+
+// ThemeTurned tells the program that the theme is now a light one, or a dark
+// one, if it asked to be told.
+func (t *Term) ThemeTurned() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.modes.theme {
+		io.WriteString(t.emu.InputPipe(), lightOrDark())
 	}
 }
 

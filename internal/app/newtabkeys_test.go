@@ -61,6 +61,17 @@ var asksForATab = map[string]struct {
 		h.server(protocol.Message{Type: protocol.TypeClosedTabs, Closed: []protocol.ClosedTab{{ID: "new", Name: "zsh"}}})
 		h.press("enter")
 	}, protocol.TypeReopen, reopenedCame, "new"},
+	"the list of agents": {func(h *harness) {
+		h.press("ctrl+b", "C")
+		h.server(protocol.Message{Type: protocol.TypeAgents, ID: h.m.agents.ask, Agents: someAgents})
+		h.press("j", "enter")
+	}, protocol.TypeNew, newTabCame, "new"},
+	"the list of agents, from the palette": {func(h *harness) {
+		h.press("ctrl+alt+p")
+		typeText(h, "agent")
+		h.press("enter", "j", "enter")
+		h.server(protocol.Message{Type: protocol.TypeAgents, ID: h.m.agents.ask, Agents: someAgents})
+	}, protocol.TypeNew, newTabCame, "new"},
 	"the settings page": {func(h *harness) {
 		h.m.settingsFile = "/tmp/settings.json"
 		h.m.openSettings()

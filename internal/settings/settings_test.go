@@ -32,7 +32,8 @@ func TestLoadDefaults(t *testing.T) {
 		ContextWindows: map[string]int{}, Notify: true, Motion: "auto", Theme: NamedTheme("dark"), Layout: "full", Frames: "focused", TopBar: true, KeyHints: true, ReopenTabs: true, Plugins: map[string]json.RawMessage{},
 		ArchiveAfterHours: 24, Clock: "24h", Column1Width: 32, Column2Width: 37, WheelLines: 3, AutoUpdate: true,
 		Harness: Harness{FreshAfterMinutes: 30}, StandingProjects: []StandingProject{},
-		Improvements: Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
+		Improvements:  Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
+		Notifications: Notifications{NeedsYou: true, Finished: true, Stopped: true, Sound: "off", Quiet: "off"},
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("got %+v", s)

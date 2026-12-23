@@ -12,6 +12,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
@@ -71,6 +72,8 @@ type setupEnv struct {
 	osRelease string // the text of /etc/os-release
 	exists    func(string) bool
 	lookPath  func(string) (string, error)
+	// fresh is whether InOut has no settings.json here yet.
+	fresh bool
 }
 
 func (e setupEnv) has(path string) bool {
@@ -98,7 +101,9 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 	if inout == "" {
 		inout = inoutPath()
 	}
-	hooks, err := updateClaudeSettings(claudeSettingsPath(e.getenv, e.home), `"`+inout+`" hook`, false)
+	claude, claudeErr := findClaudeBinary(e.getenv, e.home)
+	stops := claudeErr == nil && claudewire.KnowsStops(claude, claudeWait)
+	hooks, err := updateClaudeSettings(claudeSettingsPath(e.getenv, e.home), `"`+inout+`" hook`, false, stops)
 	if err != nil {
 		fmt.Fprintln(stderr, "inout setup:", err)
 		exit = 1
@@ -107,8 +112,7 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		say("%s", l)
 		changes++
 	}
-	claude, err := findClaudeBinary(e.getenv, e.home)
-	if err != nil {
+	if claudeErr != nil {
 		say("Couldn't find Claude Code, so the inout MCP server isn't registered. Install it with: %s", claudeInstallCommand)
 		say("Then run inout setup again.")
 		exit = 1
@@ -186,6 +190,9 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		say("Setup made 1 change.")
 	} else {
 		say("Setup made %d changes.", changes)
+	}
+	if e.fresh {
+		say("To bring your settings, themes and roles from another computer, save them there with inout config save, then run inout config load here.")
 	}
 	return exit
 }
@@ -302,6 +309,7 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 	}
 	osRelease, _ := os.ReadFile("/etc/os-release")
 	s, _ := settings.Load(paths.Settings()) // the defaults when it can't be read
+	_, noSettings := os.Stat(paths.Settings())
 	return setupEnv{
 		getenv:    getenv,
 		home:      home,
@@ -312,6 +320,7 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 		ask:       askOnTerminal(stdout),
 		osRelease: string(osRelease),
 		lookPath:  exec.LookPath,
+		fresh:     os.IsNotExist(noSettings),
 		fcList: func() (string, error) {
 			out, err := exec.Command("fc-list", ":", "family").Output()
 			return string(out), err

@@ -35,7 +35,7 @@ func TestHistoryRecordsEachKindNewestFirst(t *testing.T) {
 	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", NotificationType: "permission_prompt",
 		Message: "which distro\nis home?"})
 	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
-	if _, err := srv.look(id, "check the README"); err != nil {
+	if _, err := srv.look(id, "check the README", false); err != nil {
 		t.Fatal(err)
 	}
 	cwd := ts.Get(id).Record.Cwd
@@ -194,7 +194,7 @@ func TestHistoryIgnoresAFileThatIsntOne(t *testing.T) {
 // A window asks for the history and is sent each new entry as it comes.
 func TestHistoryAskedForAndPushed(t *testing.T) {
 	srv, _, _, id, _ := notifyServer(t, false)
-	srv.look(id, "first")
+	srv.look(id, "first", false)
 	w := pipeClient(t, srv)
 	w.hello()
 	w.send(protocol.Message{Type: protocol.TypeNotifications, ID: "n1"})
@@ -202,7 +202,7 @@ func TestHistoryAskedForAndPushed(t *testing.T) {
 	if m.ID != "n1" || len(m.Notifications) != 1 || m.Notifications[0].Text != "first" {
 		t.Fatalf("reply %+v", m)
 	}
-	srv.look(id, "second")
+	srv.look(id, "second", false)
 	m = w.next("the new entry", func(m protocol.Message) bool { return m.Type == protocol.TypeNotified })
 	if len(m.Notifications) != 1 || m.Notifications[0].Text != "second" {
 		t.Fatalf("pushed %+v", m)

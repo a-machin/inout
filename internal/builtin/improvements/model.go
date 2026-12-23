@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/timetext"
 	"github.com/AaronMachin/inout/internal/wheelstep"
 )
@@ -172,6 +173,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m.doc = nil
+	case tabprog.Theme:
+		m.colours, m.doc = ColoursFrom(msg.Getenv), nil
 	case tickMsg:
 		if m.shown {
 			return m, tea.Batch(m.read(), m.tick(pollEvery))

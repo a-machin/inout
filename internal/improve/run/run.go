@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/improve/repo"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/timetext"
 )
@@ -472,9 +473,10 @@ func (r *Runner) begin(ctx context.Context, l *Last, id string, now time.Time, s
 		return err
 	}
 	d, err := digest.Build(ctx, digest.Options{
-		Root:  filepath.Join(home, ".claude", "projects"),
-		Since: digestFrom(now, *l),
-		Now:   now,
+		Reader:  readers.Claude(home),
+		Outputs: filepath.Join(home, ".claude", "projects"),
+		Since:   digestFrom(now, *l),
+		Now:     now,
 		// Settings that can't be read may be ones that switch quotes off.
 		Excerpts: setErr == nil && set.Improvements.Excerpts,
 		Skip:     paths.Improvements(),

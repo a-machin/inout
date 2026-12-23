@@ -278,6 +278,14 @@ A panel with `perWindow = true` gets a panel tab of its own in each window that 
 
 A panel's environment is a tab's (`INOUT_TAB_ID`, `INOUT_SOCKET`), plus the four plugin variables above, `INOUT_PANEL_ID`, `INOUT_PANEL_WINDOW` (the window's name, set for a per-window panel only), and InOut's theme colours as `#rrggbb` so it can match InOut's look: `INOUT_COLOUR_BACKGROUND`, `INOUT_COLOUR_SURFACE`, `INOUT_COLOUR_RAISED`, `INOUT_COLOUR_BORDER`, `INOUT_COLOUR_MUTED`, `INOUT_COLOUR_TEXT`, `INOUT_COLOUR_ACCENT`, `INOUT_COLOUR_SELECTED`, `INOUT_COLOUR_HIGHLIGHT`, `INOUT_COLOUR_RUNNING`, `INOUT_COLOUR_NEEDS_YOU`, `INOUT_COLOUR_WORKING`, `INOUT_COLOUR_DONE`, `INOUT_COLOUR_LOOK`, `INOUT_COLOUR_RED`, `INOUT_COLOUR_BUTTON`, `INOUT_COLOUR_KEY_CAP`, `INOUT_COLOUR_HOVER` (a button or the chosen row under the pointer) and `INOUT_COLOUR_HOVER_ROW` (any other row under it). Having `INOUT_SOCKET` means a panel can make the same calls any tab's program can, such as tally's `goto`.
 
+Those are the colours as the panel starts. To follow a change while it runs, a panel (or any program in a tab) makes the call `theme-watch` and keeps the connection open: connect to `INOUT_SOCKET` and send one line, `{"type":"call","op":"theme-watch","caller":"<INOUT_TAB_ID>"}`. InOut answers with a line straight away, and with another each time a colour changes:
+
+```json
+{"type":"theme","data":{"light":false,"colours":{"accent":"#a98bff","needs_you":"#a98bff","text":"#c8c8d0"}}}
+```
+
+`colours` has all of them, by the variable's name less `INOUT_COLOUR_` in lower case. The connection ends when InOut's server restarts, so make it again after a moment. An InOut from before this answers with an `error` instead: keep the colours you started with. A plugin's own process subscribes to `theme/changed` rather than doing this.
+
 ### Space tabs
 
 A space tab is a plugin's own tab that belongs to one of the person's tabs, kind `command`, running the space's command in the plugin's folder. It opens as a float the size of the project float and the global float, with the space's title on its top border, and isn't one of their tabs. A panel opens the same way. Opened over one of those two, it goes back to it when it closes. Every key but InOut's own goes to it, Esc included: a space still showing 250ms after an Esc is hidden. Its command's key or a click outside hides it too. It closes with its tab, and is left out of column 2, `list_tabs` and `tabs/list`. Each tab has at most one of each space.
@@ -413,7 +421,7 @@ The usual JSON-RPC codes (`-32700` parse error, `-32600` invalid request, `-3260
 
 ### Notifications InOut sends
 
-The first eleven are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission.
+The first eleven are about the plugin's own commands, panels, popups, lists, inputs, delivered text and settings. They need no permission, aren't subscribed to, and only go to the plugin they're about. The rest are events: a plugin names the ones it wants in its `initialize` answer, and gets them only with the permission (`theme/changed` needs none).
 
 | Method | Params | Needs |
 | --- | --- | --- |
@@ -428,12 +436,13 @@ The first eleven are about the plugin's own commands, panels, popups, lists, inp
 | `claude/delivered` | `tab`, `session` (the Claude session that got it), `ids` (this plugin's entries that went), `event` (the hook: `postToolUse`, `userPromptSubmit`, `sessionStart` or `stop`) | none |
 | `claude/undelivered` | `tab`, `ids`, `reason` (`closed`: the tab closed with them waiting. `session`: they were queued for a different Claude session than the one now in the tab, so they are handed back and dropped) | none |
 | `settings/changed` | `settings` (its whole `plugins.<id>` object from `settings.json`, as in `initialize`) | none |
+| `theme/changed` | `theme` (every colour, as in `initialize`), `light` (true for dark words on a light background) | none |
 | `tab/opened` | `tab` (a tab record) | `tabs.read` |
 | `tab/changed` | `tab` (a tab record) | `tabs.read` |
 | `tab/closed` | `id` | `tabs.read` |
 | `window/focus` | `window`, `tab` (the tab the window moved to, under any float) | `tabs.read` |
 | `space/shown` | `space`, `window`, `tab` (the tab under the float, `""` with nothing open), `projectId` (`""` for a global one) | `tabs.read` |
-| `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`), `since`, `float` | `tabs.read` |
+| `claude/state` | `tab`, `session`, `state` (`working`, `needs_you`, `done`, `error` for a turn that stopped without finishing, `paused` for one the user stopped), `since`, `float` | `tabs.read` |
 | `claude/sessionStart`, `claude/userPromptSubmit`, `claude/notification`, `claude/postToolUse`, `claude/stop`, `claude/sessionEnd` | `tab`, `session`, `cwd`, `transcriptPath`, `float`, and the hook's own fields (`prompt`, `message`, `reason`, `model`, `toolName`, `toolSummary`, and `source` on `claude/sessionStart`: `startup`, `resume`, `clear` or `compact`) | `claude.events` |
 
 Events come in the order they happen for each tab, with no promise of order between tabs. `tab/changed` can come often, so treat it as "look again", not something to count. Screen output is never an event: a plugin that wants a tab's text asks with `tab/read`. A Claude in a floating terminal is reported as its tab's, with `float` the floating terminal's id (left out for the tab's own Claude), and a Claude in a panel isn't reported at all. A float's own shell belongs to no tab: its Claude is reported as the project's main agent's, or the main harness's for a global shell, with `float` the shell's id, and isn't reported at all when there's neither. A tool call from a shell with neither is refused before it reaches the plugin.
@@ -525,6 +534,7 @@ Adding a method, a notification, a field or a permission doesn't raise the level
 | `claude/delivered` | notification about its own | none |
 | `claude/undelivered` | notification about its own | none |
 | `settings/changed` | notification about its own | none |
+| `theme/changed` | event | none |
 | `tab/opened` | event | `tabs.read` |
 | `tab/changed` | event | `tabs.read` |
 | `tab/closed` | event | `tabs.read` |

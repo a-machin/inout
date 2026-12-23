@@ -70,6 +70,13 @@ type View struct {
 // New is an empty View in the colours InOut gives a tab's program, by name as
 // #rrggbb. One missing is the terminal's own.
 func New(colours map[string]string) *View {
+	v := &View{}
+	v.SetColours(colours)
+	return v
+}
+
+// SetColours has what's open drawn in colours from now on, scrolled as it is.
+func (v *View) SetColours(colours map[string]string) {
 	style := func(fg, bg string) lipgloss.Style {
 		s := lipgloss.NewStyle()
 		if c := colours[fg]; c != "" {
@@ -80,9 +87,12 @@ func New(colours map[string]string) *View {
 		}
 		return s
 	}
-	v := &View{text: style("text", ""), muted: style("muted", ""), border: style("border", ""), hot: style("text", "hover")}
+	v.text, v.muted, v.border, v.hot = style("text", ""), style("muted", ""), style("border", ""), style("text", "hover")
 	v.styles = draw.Styles{Text: v.text, Muted: v.muted, Heading: v.text.Bold(true), Code: style("text", "raised")}
-	return v
+	if v.doc != nil {
+		v.doc = v.format(v.page.Text)
+	}
+	v.laid = false
 }
 
 // Open shows p. The one already open, by its ID, stays where it was scrolled

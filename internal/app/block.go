@@ -282,6 +282,18 @@ type roomy interface{ Wants(m *Model) int }
 // showing, else none. With a frame round every block there are none, as the
 // frames part them.
 func (m *Model) columnStack(r Rect, col column) (rects []Rect, gap int) {
+	if m.answers == nil {
+		return m.stackColumn(r, col)
+	}
+	a := answered(&m.answers.stacks, func(a *stackAnswer) bool { return a.r == r && a.top == col[0] }, func() stackAnswer {
+		rects, gap := m.stackColumn(r, col)
+		return stackAnswer{r: r, top: col[0], rects: rects, gap: gap}
+	})
+	return a.rects, a.gap
+}
+
+func (m *Model) stackColumn(r Rect, col column) (rects []Rect, gap int) {
+	m.working(askColumnStack)
 	want := make([]int, len(col))
 	fixed, rest, shown := 0, -1, 0
 	for i, id := range col {
@@ -454,7 +466,8 @@ func (m *Model) edges(focused bool) lipgloss.Border {
 func onBackground(row string, bg color.Color) string {
 	r, g, b, _ := bg.RGBA()
 	set := fmt.Sprintf("\x1b[48;2;%d;%d;%dm", r>>8, g>>8, b>>8)
-	return set + strings.NewReplacer("\x1b[m", "\x1b[m"+set, "\x1b[0m", "\x1b[0m"+set).Replace(row) + "\x1b[m"
+	row = strings.ReplaceAll(row, "\x1b[m", "\x1b[m"+set)
+	return set + strings.ReplaceAll(row, "\x1b[0m", "\x1b[0m"+set) + "\x1b[m"
 }
 
 // edgeTitle is a top edge w cells wide between its corners, drawn in line,

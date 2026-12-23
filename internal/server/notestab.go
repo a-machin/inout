@@ -52,11 +52,14 @@ func (ts *Tabs) notesAskWait() time.Duration { return notesDrawWait + ts.notesEn
 // Why a project's notes can't be opened now. The first two pass, and an editor
 // that's held aside is tried again only when InOut starts.
 var (
-	errNotesClosing  = errors.New("the notes are still closing")
-	errNotesPending  = errors.New("the notes are still being brought back")
-	errNotesHeld     = errors.New("their editor is running but can't be reached. Restart InOut to try it again")
-	errNotesArchived = errors.New("the project was archived")
+	errNotesClosing = errors.New("the notes are still closing")
+	errNotesPending = errors.New("the notes are still being brought back")
+	errNotesHeld    = errors.New("their editor is running but can't be reached. Restart InOut to try it again")
 )
+
+// errArchivedMeanwhile is why a project's notes, forum or board didn't stay
+// open: it was archived as the tab started.
+var errArchivedMeanwhile = errors.New("the project was archived")
 
 // asNotes is rec, a notes tab's record, running this build's notes editor
 // with the theme's colours and the folder of rec's project in its environment.
@@ -286,7 +289,7 @@ func (s *Server) ensureNotesTab(project string) (string, error) {
 	}
 	if s.tabs.inArchived(project) {
 		s.tabs.Close(tab.Record.ID) // archived while it started, so nothing else closes it
-		return "", errNotesArchived
+		return "", errArchivedMeanwhile
 	}
 	return tab.Record.ID, nil
 }

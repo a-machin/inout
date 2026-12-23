@@ -32,7 +32,9 @@ func Run(args []string, getenv func(string) string) error {
 	m.Vim = func() bool { return now().Vim }
 	m.Clock = func() string { return now().Clock }
 	wheelstep.Use(func() int { return now().WheelLines })
-	_, err := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab))).Run()
+	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
+	defer tabprog.FollowTheme(tab, p)()
+	_, err := p.Run()
 	return err
 }
 

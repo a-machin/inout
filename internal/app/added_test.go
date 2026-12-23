@@ -220,3 +220,19 @@ func TestAPluginsKeyAnotherPluginHasIsSaid(t *testing.T) {
 		t.Errorf("the notice is %q", h.m.notice)
 	}
 }
+
+// Two windows' folds in column 2 are both kept.
+func TestTwoWindowsFoldColumn2(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "app.json")
+	open := func() *harness {
+		h := startWith(t, Options{Settings: testSettings(t), AppState: state}, 200, 50, nil)
+		h.tabs(s01Projects(), s01Tabs(), "l1")
+		return h
+	}
+	one, two := open(), open()
+	one.m.shell.list.fold(one.m, "sessions")
+	two.m.shell.list.fold(two.m, "elsewhere")
+	if st := loadAppState(state); len(st.Col2Folded) != 2 {
+		t.Errorf("app.json folds %v", st.Col2Folded)
+	}
+}

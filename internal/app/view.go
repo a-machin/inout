@@ -31,7 +31,7 @@ func (m *Model) View() tea.View {
 	// Layers are drawn lowest Z first: the columns and the terminal's frame,
 	// the tab and its side view, then what sits over it (a float, the bottom
 	// bar), then toasts and pop-ups.
-	layers := m.columnLayers(sh)
+	layers, top := m.columnsAsDrawn(sh)
 	if m.framed() && !covered {
 		layers = append(layers, lipgloss.NewLayer(m.frame()).X(split.Term.X).Y(split.Term.Y))
 		layers = m.paneLayers(layers)
@@ -87,6 +87,11 @@ func (m *Model) View() tea.View {
 			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
 		}
 	}
+	if m.mode == modeAgentPicker {
+		if box, x, y := m.agentPickerBox(); box != "" {
+			layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(4))
+		}
+	}
 	if m.mode == modeTabHistory {
 		// Over the tab and any toast.
 		if box, x, y := m.tabHistoryBox(); box != "" {
@@ -131,38 +136,35 @@ func (m *Model) View() tea.View {
 			layers = append(layers, over.Z(3))
 		}
 	}
-	if sh.Top.H > 0 {
-		layers = append(layers, lipgloss.NewLayer(m.topRow(sh.Top.W)).Z(1))
-	}
+	layers = append(layers, top...)
 	layers = append(layers, lipgloss.NewLayer(m.stripRow()).X(sh.Bar.X).Y(sh.Bar.Y).Z(1))
 	if m.mode == modePrefix && m.popupShown {
 		x, y, _, _ := m.popupRect()
 		box, x, y := m.easeIn(m.popup(), x, y, easeFromCorner(m.set.KeyPopup.Corner))
 		layers = append(layers, lipgloss.NewLayer(box).X(x).Y(y).Z(3))
 	}
-	m.paint(layers)
+	m.canvas = m.paint(m.canvas, layers)
 	m.hoverLit()
 	v.Content = m.canvas.Render()
 	v.Cursor = m.cursor()
 	return v
 }
 
-// compose is layers drawn over one another on an empty window. It keeps one
-// canvas for every drawing: a new one is over 1MB, and the window is drawn
-// after every message.
+// compose is layers drawn over one another on an empty window, as the text
+// of a layer that something else goes over. It has a canvas of its own, so
+// that both keep the rows that stay the same.
 func (m *Model) compose(layers []*lipgloss.Layer) string {
-	m.paint(layers)
-	return m.canvas.Render()
+	m.under = m.paint(m.under, layers)
+	return m.under.Render()
 }
 
-// paint draws layers on the canvas.
-func (m *Model) paint(layers []*lipgloss.Layer) {
-	if m.canvas == nil || m.canvas.Width() != m.w || m.canvas.Height() != m.h {
-		m.canvas = lipgloss.NewCanvas(m.w, m.h)
-	} else {
-		m.canvas.Clear()
+// paint draws layers on c, or on a new canvas when the window's size isn't c's.
+func (m *Model) paint(c *canvas, layers []*lipgloss.Layer) *canvas {
+	if c == nil || c.Width() != m.w || c.Height() != m.h {
+		c = newCanvas(m.w, m.h)
 	}
-	m.canvas.Compose(lipgloss.NewCompositor(layers...))
+	c.draw(layers)
+	return c
 }
 
 // cursor is where the terminal's cursor goes: in the rename field or the
@@ -211,7 +213,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

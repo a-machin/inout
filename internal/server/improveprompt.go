@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/prompt"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/readers"
 )
 
 const (
@@ -127,7 +128,7 @@ func (s *Server) improveJob(ctx context.Context, tab, draft string) prompt.Job {
 		if s.tabs.claudeHome != "" {
 			home = s.tabs.claudeHome
 		}
-		if got, err := activity.Read(ctx, filepath.Join(home, ".claude", "projects"), session); err == nil {
+		if got, err := activity.Read(ctx, readers.Claude(home), session); err == nil {
 			j.Shown.Recent = recent(got.Events)
 		}
 	}
