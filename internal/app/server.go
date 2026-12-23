@@ -159,6 +159,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if msg.Tab == m.termID() {
 			m.screenChanged()
 		}
+	case protocol.TypeSplits:
+		m.splitsArrived(msg)
 	case protocol.TypeSide:
 		m.sideArrived(msg)
 	case protocol.TypeSettingsChanged:
