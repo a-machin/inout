@@ -1,0 +1,34 @@
+s0, partial false
+2026-12-18T09:00:57Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub false clipped false
+2026-12-18T09:00:57Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub false clipped false
+2026-12-18T09:00:40Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub false clipped false
+2026-12-18T09:00:40Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub false clipped false
+2026-12-18T09:00:10Z "Write" "Completed" "/work/app/new.go" "" "package new\n" edited true written true sub true clipped false
+2026-12-18T09:00:04Z "Write" "Completed" "/work/app/new.go" "" "package new\n" edited true written true sub true clipped false
+s1, partial false
+2026-12-18T09:00:58Z "Edit" "Completed" "/work/app/a.go" "a\nb" "" edited true written false sub false clipped false
+2026-12-18T09:00:41Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub false clipped false
+2026-12-18T09:00:41Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub false clipped false
+2026-12-18T09:00:02Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub true clipped false
+2026-12-18T09:00:02Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub true clipped false
+s2, partial false
+2026-12-18T09:00:29Z "Write" "Completed" "/work/app/new.go" "" "package new\n" edited true written true sub false clipped false
+2026-12-18T09:00:15Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub true clipped false
+2026-12-18T09:00:15Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub true clipped false
+s3, partial false
+2026-12-18T09:00:33Z "Write" "Completed" "/work/app/new.go" "" "package new\n" edited true written true sub false clipped false
+2026-12-18T09:00:15Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub true clipped false
+2026-12-18T09:00:15Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub true clipped false
+s4, partial true
+2026-12-18T09:00:29Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub false clipped false
+2026-12-18T09:00:29Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub false clipped false
+2026-12-18T09:00:09Z "Edit" "Completed" "/work/app/a.go" "a\nb" "" edited true written false sub true clipped false
+2026-12-18T09:00:08Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub false clipped false
+2026-12-18T09:00:08Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub false clipped false
+2026-12-18T09:00:02Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub true clipped false
+2026-12-18T09:00:02Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub true clipped false
+s5, partial true
+2026-12-18T09:00:27Z "Edit" "Completed" "/work/app/a.go" "a\nb" "" edited true written false sub false clipped false
+2026-12-18T09:00:18Z "Write" "Completed" "/work/app/new.go" "" "package new\n" edited true written true sub false clipped false
+2026-12-18T09:00:16Z "MultiEdit" "Completed" "/work/app/b.go" "three" "four" edited true written false sub false clipped false
+2026-12-18T09:00:16Z "MultiEdit" "Completed" "/work/app/b.go" "one" "two" edited true written false sub false clipped false

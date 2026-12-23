@@ -2,8 +2,7 @@ package server
 
 // This file finds a session, open or closed, by its name, its project or what
 // was said in it, for the palette. The words come from internal/said, which
-// reads Claude Code's transcripts of the conversations the permanent record
-// of tabs has, and no others.
+// reads the conversations the permanent record of tabs has, and no others.
 
 import (
 	"cmp"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/said"
 	"github.com/AaronMachin/inout/internal/store"
@@ -45,7 +45,7 @@ func (s *Server) saidIndex() *said.Index {
 	s.finds.mu.Lock()
 	defer s.finds.mu.Unlock()
 	if s.finds.index == nil {
-		s.finds.index = said.Open(paths.Search(), filepath.Join(s.tabs.homeOfClaude(), ".claude", "projects"))
+		s.finds.index = said.Open(paths.Search(), readers.Claude(s.tabs.homeOfClaude()))
 	}
 	return s.finds.index
 }
