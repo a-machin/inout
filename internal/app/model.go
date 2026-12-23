@@ -481,6 +481,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.refocus() // the Session block may have gone
+		if p := m.settingsPage; p != nil {
+			p.clamp(len(m.settingsRows()), m.settingsShown())
+		}
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		m.hover.on = false // the keys move the cursor now

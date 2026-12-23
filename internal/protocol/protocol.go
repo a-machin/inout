@@ -848,7 +848,7 @@ type ProjectInfo struct {
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last
-	// archived); RepoUnsure when the tabs point at more than one repo, and
+	// archived); RepoUnsure when they point at several and the main agent at none, and
 	// RepoSeen then lists them.
 	Repo       string   `json:"repo,omitempty"`
 	RepoStored bool     `json:"repoStored,omitempty"`
