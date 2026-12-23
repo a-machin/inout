@@ -66,6 +66,28 @@ const (
 	rejectedHere = "you rejected a change to these lines before, so it has to be accepted by its number"
 )
 
+// Plan is what Apply would accept, reject and skip for c now, with the head it
+// is for, and changes nothing.
+func (r *Repo) Plan(ctx context.Context, id string, c Choice) (a Applied, head string, err error) {
+	d, err := r.Diff(ctx, id)
+	if err != nil {
+		return Applied{}, "", err
+	}
+	if c.Head != "" && c.Head != d.Head {
+		return Applied{}, "", ErrMoved
+	}
+	accept, err := d.choose(c, &a)
+	if err != nil {
+		return Applied{}, "", err
+	}
+	for _, f := range d.Files {
+		for _, n := range accept[f.Path] {
+			a.Accepted = append(a.Accepted, Pick{f.Path, n})
+		}
+	}
+	return a, d.Head, nil
+}
+
 // Apply writes the changes c accepts to the real files and commits them as
 // one commit, after committing any hand edits. A change that no longer fits
 // is skipped, and says so in what comes back. It records the verdicts in the

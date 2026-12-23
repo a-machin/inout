@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -41,7 +44,27 @@ func pluginEnv(t *testing.T) {
 }
 
 // runPlugin is inout plugin with args, answering its questions from stdin.
+// Whether to install it is asked there too, as with no InOut open, but for
+// --yes, which has no question there: then a window says yes.
 func runPlugin(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	was, wasTerminal := call, stdinIsTerminal
+	defer func() { call, stdinIsTerminal = was, wasTerminal }()
+	stdinIsTerminal = func() bool { return true }
+	call = func(ctx context.Context, op, caller string, args_, out any) error {
+		if op != "ask" {
+			return was(ctx, op, caller, args_, out)
+		}
+		if slices.Contains(args, "--yes") {
+			return json.Unmarshal([]byte(`"yes"`), out)
+		}
+		return client.ErrNoServer
+	}
+	return runPluginAsIs(t, stdin, args...)
+}
+
+// runPluginAsIs is runPlugin with nobody to ask but what the test has.
+func runPluginAsIs(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code = Plugin(args, strings.NewReader(stdin), &out, &errOut, os.Getenv)

@@ -244,6 +244,12 @@ const (
 	// none), Name (the plugin's name) and Text. A window on Tab is never
 	// sent it.
 	TypeToast = "toast"
+	// TypeAsk is a question of InOut's own that only A may answer, such as
+	// whether to install a plugin an agent asked for: ID, Name (its title),
+	// Text (its body) and Choices (y's and n's labels), with Open true to show
+	// it, in any tab, and false to take it away. A window answers with ID and
+	// Choice, "y" or "n". The first answer wins.
+	TypeAsk = "ask"
 	// TypePopup is a plugin's popup for a window on Tab: ID (the popup),
 	// Name (its title), Text (its body) and Choices, with Open true to show
 	// it and false to close it (answered elsewhere, replaced, or its plugin
@@ -394,6 +400,9 @@ type Message struct {
 	// TakesTabChanges, in hello, says the window understands tabs messages
 	// with Changes. An older window doesn't say, and gets whole lists.
 	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
+	// TakesAsks, in hello, says the window shows ask messages. An older one
+	// doesn't, so it isn't counted as somewhere to ask.
+	TakesAsks bool `json:"takesAsks,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`

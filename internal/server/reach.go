@@ -388,19 +388,5 @@ func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
 	return fmt.Errorf("this call says it's from tab %s, a main agent, but it didn't come from a program in that tab", s.numberOf(r.ID))
 }
 
-// runsIn reports whether process pid runs in tab id: the tab's own program is
-// the first of any tab's among pid and what started it.
-func (s *Server) runsIn(pid int, id string) bool {
-	program := map[int]string{}
-	for _, tab := range s.tabs.List() {
-		if tab.Term != nil {
-			program[tab.Term.ProgramPID()] = tab.Record.ID
-		}
-	}
-	for ; pid > 1 && pid != os.Getpid(); pid = proc.Parent(pid) {
-		if tab, ok := program[pid]; ok {
-			return tab == id
-		}
-	}
-	return false
-}
+// runsIn reports whether process pid runs in tab id (see tabOf).
+func (s *Server) runsIn(pid int, id string) bool { return id != "" && s.tabOf(pid) == id }

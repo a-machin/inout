@@ -26,7 +26,7 @@ import (
 )
 
 var (
-	pluginInstallFlags = []flagDoc{{"--yes", "", "Skip the Install it? question (the list of what it asks for is still printed)"}}
+	pluginInstallFlags = []flagDoc{{"--yes", "", "Ask nothing here: InOut's window still asks whether to install it, and a key that's taken is left out"}}
 	pluginRemoveFlags  = []flagDoc{
 		{"--data", "", "Also delete the plugin's data folder"},
 		{"--yes", "", "Skip the question"},
@@ -397,10 +397,27 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 	}
 
 	old, isUpdate := reg.Plugins[m.ID]
+	var told strings.Builder // what the question says, too
+	out := c.out
+	c.out = io.MultiWriter(out, &told)
 	ask := c.describePlan(m, p, old, isUpdate)
-	if ask && !c.yes && !c.confirm("Install it? [y/N] ") {
-		c.say("Nothing changed.")
-		return 0
+	c.out = out
+	if ask {
+		inTerminal := func() bool { return c.confirm("Install it? [y/N] ") }
+		if c.yes {
+			inTerminal = nil
+		}
+		// The first line is the name, which the title has.
+		_, body, _ := strings.Cut(told.String(), "\n")
+		yes, err := agreed(c.env("INOUT_TAB_ID"), question{Title: fmt.Sprintf("Install the plugin %s %s?", m.Name, m.Version),
+			Body: "From " + p.describe() + "\n" + strings.TrimSpace(body), Yes: "install it"}, inTerminal)
+		if err != nil {
+			return c.fail("%v", err)
+		}
+		if !yes {
+			c.say("Nothing changed.")
+			return 0
+		}
 	}
 
 	answers, err := c.askKeys(m, s, catBefore)

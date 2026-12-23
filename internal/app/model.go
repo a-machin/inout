@@ -266,6 +266,7 @@ type Model struct {
 
 	activeSent time.Time // when an active message was last sent
 
+	asks      []protocol.Message // InOut's own questions waiting to show, oldest first
 	offers    []protocol.Message // offers for the focused tab waiting to show, oldest first
 	offer     *offerPopup        // the offer pop-up, while it shows
 	offerDone map[string]bool    // offers picked here or in another window
@@ -372,6 +373,7 @@ type confirmation struct {
 	title, body       string
 	yesLabel, noLabel string
 	yes               func() tea.Cmd
+	asked             string    // the question a command waits on (see ask.go), "" for the window's own
 	shown             time.Time // when it showed, for the dead time on its keys
 }
 
@@ -486,6 +488,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.keysGone(was)
 	}
 	late, slow := m.lateTick(), m.slowTick()
+	m.syncAsk()
 	m.syncOffer()
 	m.syncPluginPopup()
 	m.syncPluginInput()
@@ -625,6 +628,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.pluginListPaste(msg.Content)
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide:
 			// A pop-up waits for a key: the paste goes nowhere.
+		case m.mode == modeConfirm && m.confirm.asked != "":
+			// Only an answer takes it away.
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
 			m.mode, m.confirm = modeTab, nil
@@ -734,6 +739,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.leaveCopy()
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
+		m.dropAsks()
 		m.pluginPops = nil
 		m.pluginFloats, m.pausedFor = nil, nil // their plugins start afresh, and ask again
 		m.forumAsked = ""

@@ -235,6 +235,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.closedTabs(msg)
 	case protocol.TypePopup:
 		m.popupArrived(msg)
+	case protocol.TypeAsk:
+		m.askArrived(msg)
 	case protocol.TypeOffer:
 		m.offerArrived(msg)
 	case protocol.TypePick:
