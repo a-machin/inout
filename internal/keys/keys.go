@@ -346,7 +346,9 @@ var defaultDirect = []struct {
 	{GoToNeedsYou, []string{"ctrl+shift+g"}, "go there"},
 	{Settings, []string{"ctrl+shift+,", "ctrl+<"}, "settings"},
 	{Harness, []string{"ctrl+shift+s"}, "project harness"},
-	{TopHarness, []string{"ctrl+space"}, "main harness"},
+	// macOS can take ctrl+space for its input sources, and Warp for its agent.
+	// A terminal that can't tell the two apart sends ctrl+space for both.
+	{TopHarness, []string{added("ctrl+shift+space"), "ctrl+space"}, "main harness"},
 	{Notes, []string{"ctrl+shift+e"}, "notes"},
 	{RecordFloat, []string{"ctrl+shift+o"}, "record"},
 }

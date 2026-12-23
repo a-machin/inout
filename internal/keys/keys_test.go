@@ -124,6 +124,23 @@ func TestHarnessDirectKeys(t *testing.T) {
 	}
 }
 
+// macOS can take ctrl+space for its input sources and Warp for its own agent,
+// so another key opens the main harness, and is the one InOut shows.
+func TestMainHarnessKeyIsntCtrlSpace(t *testing.T) {
+	if got, want := Resolve(defaults(t)).DirectKeysOf(TopHarness), []string{"ctrl+shift+space", "ctrl+space"}; !slices.Equal(got, want) {
+		t.Errorf("the main harness's keys are %q, want %q", got, want)
+	}
+	s := defaults(t)
+	s.Keys = map[string]string{"tally.reset": "ctrl+shift+space"}
+	km := Resolve(s).WithPlugins([]PluginKey{{Command: "tally.reset", Label: "Reset"}})
+	if a, _ := km.Direct("ctrl+shift+space"); a != "tally.reset" {
+		t.Errorf("ctrl+shift+space given to a plugin's command does %q", a)
+	}
+	if got := km.KeyFor(TopHarness); got != "ctrl+space" {
+		t.Errorf("then the main harness shows %q, want ctrl+space", got)
+	}
+}
+
 func TestHarnessPrefixKeys(t *testing.T) {
 	km := Resolve(defaults(t))
 	for key, want := range map[string]Action{"space": TopHarness, "S": Harness} {
@@ -851,6 +868,9 @@ func TestCtrlSpaceAfterCtrlPrefixIsSpace(t *testing.T) {
 	km := Resolve(defaults(t))
 	if a, _ := km.AfterPrefix("ctrl+space"); a != TopHarness {
 		t.Errorf("AfterPrefix(ctrl+space) = %q, want top-harness", a)
+	}
+	if a, _ := km.AfterPrefix("ctrl+shift+space"); a != SendToTab {
+		t.Errorf("AfterPrefix(ctrl+shift+space) = %q, want send-to-tab (it's a direct key)", a)
 	}
 	s := defaults(t)
 	s.Prefix = "alt+a"

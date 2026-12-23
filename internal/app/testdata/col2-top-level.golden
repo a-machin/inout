@@ -3,7 +3,7 @@
 │ Nothing waiting on you       ││                                   ││                                                                                                                                 │
 ╰──────────────────────────────╯│ 1 look at the logs             ◌3m││                                                                                                                                 │
 ╭ PROJECTS ────────────────────╮│▎2 zsh                             ││                                                                                                                                 │
-│ 1 ✳ Main harness     ^space ✓││   | Global float                 ◌││                                                                                                                                 │
+│ 1 ✳ Main harness    ^⇧space ✓││   | Global float                 ◌││                                                                                                                                 │
 │▎⌂ Top level                ◌1││                                   ││                                                                                                                                 │
 │ ▾ No repo                    ││                                   ││                                                                                                                                 │
 │   2 InOut                    ││                                   ││                                                                                                                                 │

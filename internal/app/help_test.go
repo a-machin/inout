@@ -294,7 +294,7 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "ctrl+shift+b", What: "column 2, or the projects when they're hidden"},
 		},
 		"HARNESSES": {
-			{Keys: "ctrl+space", What: "main harness (again: back)"},
+			{Keys: "ctrl+shift+space", What: "main harness (again: back)"},
 			{Keys: "ctrl+shift+s", What: "this project's harness (again: back)"},
 			{Keys: "ctrl+shift+e", What: "its notes (again: back)"},
 			{Keys: "ctrl+b f", What: "its forum (again: back)"},
