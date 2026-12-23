@@ -354,8 +354,8 @@ func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
 // the record a moment before claudeCleared is told of it.
 func finished(r store.TabRecord, f wakeFacts) bool {
 	switch claudeState(r) {
-	case claude.Done:
-		return true
+	case claude.Done, claude.Working:
+		return r.Claude.TurnOver()
 	case "":
 		return r.Claude != nil && r.Claude.PID != 0 && r.Claude.PID == f.Cleared.pid
 	}
@@ -365,8 +365,11 @@ func finished(r store.TabRecord, f wakeFacts) bool {
 // finishedAt is when r, a Claude that has finished, did: which stop, or
 // which clear, it is at.
 func finishedAt(r store.TabRecord, f wakeFacts) time.Time {
-	if claudeState(r) == claude.Done {
+	switch claudeState(r) {
+	case claude.Done:
 		return r.Claude.Since
+	case claude.Working:
+		return r.Claude.TurnEnded
 	}
 	return f.Cleared.at
 }
@@ -497,6 +500,10 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 		}
 		if err := maySend(tab.Record, claudeAtPrompt(tab), s.wakeFactsOf(main)); err != nil {
 			return card, err
+		}
+		if backgroundAsks(tab) {
+			s.lookLater(main)
+			return card, errMainWorking
 		}
 		if !waiting && s.cardFirst(tab.Record) {
 			return card, errMainWorking // one that has waited longer goes first
@@ -646,7 +653,7 @@ func (s *Server) sendHeld(tab string) {
 			s.dropHeld(project, id)
 			continue
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, errMainWorking) {
 			log.Printf("server: card %s in %s, waiting for the main agent: %v", id, project, err)
 		}
 		break
