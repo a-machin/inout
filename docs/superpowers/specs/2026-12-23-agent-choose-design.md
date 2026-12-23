@@ -28,6 +28,10 @@ The prefix then `C` ("new, pick agent" in the prefix menu, "New session on an ag
 
 The window asks for the agents each time the list opens, so a file just added shows without a restart. The server reads the agent files, works out the default for that project with chooseAgent (so a session gets what the list said), and tries each one the same way to see whether it can start. The window then asks for a new tab as it does now, with the agent's id in the message. The server runs chooseAgent again and opens the tab where a shell would have gone.
 
+Picking the default gives the session just what it would have had with nothing picked, its model included. Another agent starts on its own model.
+
+If enter was typed ahead on an agent that can't start, the rest of what was typed is dropped, as it could move the highlight and start another. If the agents never come, the list closes and typing is held for a moment, so it doesn't reach the session underneath.
+
 The answer has each agent's models as id and name pairs too. The settings pages can use the same answer.
 
 ## Not here
