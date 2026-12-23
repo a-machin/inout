@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -197,6 +198,9 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		now := time.Now()
 		was := claudeState(en.tab.Record)
 		session := en.tab.Record.ClaudeSession
+		if e.Name == "UserPromptSubmit" {
+			en.promptedAt = now
+		}
 		changed, effect := applyHook(&en.tab.Record, pid, e, now)
 		if r := &en.tab.Record; effect.Ended && pid == o.program && r.Key == "main" && e.Reason == "prompt_input_exit" {
 			// /exit in a project's main agent closes its tab: kept, so that
@@ -471,7 +475,64 @@ func (ts *Tabs) checkClaudesOnce() bool {
 			ts.tell(c.id, newsStopped, after)
 		}
 	}
+	ts.checkTurns()
 	return true
+}
+
+// restAfter is how long a transcript has to have been left alone before what
+// it ends with is believed: the hooks of a turn run as its last lines are
+// written.
+const restAfter = 10 * time.Second
+
+// checkTurns finds each Claude said to be in a turn whose transcript says the
+// turn is over, so what waits for it isn't held for ever: its Stop hook was
+// lost, or came to a server that didn't keep that. It may have work going in
+// the background, so it still says working. Each transcript is read once for
+// each time it is written to.
+func (ts *Tabs) checkTurns() {
+	type check struct {
+		id               string
+		c                claude.Session
+		looked, prompted time.Time
+	}
+	ts.mu.Lock()
+	var checks []check
+	for id, e := range ts.tabs {
+		if c := e.tab.Record.Claude; c != nil && c.State == claude.Working && !c.TurnOver() && c.Transcript != "" {
+			checks = append(checks, check{id, *c, e.turnLook, e.promptedAt})
+		}
+	}
+	ts.mu.Unlock()
+	for _, k := range checks {
+		info, err := os.Stat(k.c.Transcript)
+		if err != nil {
+			continue
+		}
+		mod := info.ModTime()
+		if mod.Equal(k.looked) || time.Since(mod) < restAfter || k.prompted.After(mod) || k.c.PromptAt.After(mod) {
+			continue
+		}
+		at, over := claude.TranscriptTurnEnded(k.c.Transcript)
+		var after store.TabRecord
+		ts.update(k.id, func(r *store.TabRecord) bool {
+			c := r.Claude
+			if c == nil || c.PID != k.c.PID || c.State != claude.Working || !ts.tabs[k.id].promptedAt.Equal(k.prompted) || c.Tool != k.c.Tool {
+				return false // a hook moved it on meanwhile
+			}
+			ts.tabs[k.id].turnLook = mod
+			if !over {
+				return false
+			}
+			s := *c
+			s.TurnEnded, s.Tool = at, ""
+			r.Claude = &s
+			after = cloneRecord(*r)
+			return true
+		})
+		if after.ID != "" {
+			ts.tellHook(k.id, claude.Event{}, after, claude.Working)
+		}
+	}
 }
 
 // isCtrlZ reports whether k is Ctrl+Z with no other modifier.
@@ -591,6 +652,36 @@ func (s *Server) windowsOn(id string) []*client {
 		}
 	}
 	return on
+}
+
+// paneSeenFor is how long after A last used InOut a pane without the keys
+// still counts as seen. After that A may be in another app.
+const paneSeenFor = time.Minute
+
+// paneSeen is whether A can see tab id's news for itself, in a pane without
+// the keys: nothing covers it, no float is open over the panes, and A has
+// used InOut just now.
+func (s *Server) paneSeen(id string) bool {
+	s.mu.Lock()
+	last := s.lastInput
+	s.mu.Unlock()
+	if s.clock().Sub(last) >= paneSeenFor {
+		return false
+	}
+	return slices.ContainsFunc(s.windows(), func(c *client) bool {
+		c.mu.Lock()
+		over := c.focused != c.base
+		c.mu.Unlock()
+		return !over && c.hasPane(id)
+	})
+}
+
+// notOnTab is why nothing can open over tab id: no window is on it.
+func (s *Server) notOnTab(id string) error {
+	if slices.ContainsFunc(s.windows(), func(c *client) bool { return c.hasPane(id) }) {
+		return errors.New("that tab is on screen, but the keys are in another pane")
+	}
+	return errors.New("no window is showing that tab")
 }
 
 // windowsIn is the windows whose focus is on id itself, such as a shell.

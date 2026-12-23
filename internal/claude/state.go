@@ -37,7 +37,9 @@ type Context struct {
 // Tool the one it is running now (set by PreToolUse, empty between tools). Since is
 // when it went into State, except that working counts from when the turn
 // started: Turn keeps that while it waits on A mid-turn, so the time working
-// carries on from there once A answers rather than starting again. LookAt
+// carries on from there once A answers rather than starting again. TurnEnded
+// is when its turn ended with work left running in the background, so it says
+// working but is at its prompt: zero once it starts on something. LookAt
 // is when Claude last lit the tab up with Look.
 type Session struct {
 	ID          string    `json:"id,omitempty"`
@@ -47,6 +49,7 @@ type Session struct {
 	State       State     `json:"state,omitempty"`
 	Since       time.Time `json:"since,omitzero"`
 	Turn        time.Time `json:"turn,omitzero"`
+	TurnEnded   time.Time `json:"turnEnded,omitzero"`
 	NeedsYou    string    `json:"needsYou,omitempty"`
 	LastPrompt  string    `json:"lastPrompt,omitempty"`
 	PromptAt    time.Time `json:"promptAt,omitzero"`
@@ -57,6 +60,12 @@ type Session struct {
 	LookAt      time.Time `json:"lookAt,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
+}
+
+// TurnOver reports whether s has finished its turn: it is done, or only
+// what it left in the background is still going. A prompt starts it again.
+func (s Session) TurnOver() bool {
+	return s.State == Done || s.State == Working && !s.TurnEnded.IsZero()
 }
 
 // Effect is what an event did that the caller may need to act on. Became is
@@ -111,7 +120,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	case "UserPromptSubmit":
 		s.Tool = ""
 		effect.FirstPrompt = s.LastPrompt == ""
-		s.Turn = time.Time{} // a prompt starts a new turn
+		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
 		s.LookFlagged = false
 		// A turn Claude starts itself (a background agent reporting back) has
@@ -129,6 +138,9 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		effect.Became = NeedsYou
 	case "PreToolUse":
 		s.Tool = toolLine(e)
+		if e.AgentID == "" {
+			s.TurnEnded = time.Time{}
+		}
 		// A tool starting means a finished Claude has carried on (a Stop hook
 		// can keep it going). One that needs A stays as it is: the permission
 		// prompt comes after PreToolUse.
@@ -152,8 +164,10 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		// it finishes, and the Stop after that one says done.
 		if e.Running > 0 {
 			s = moveTo(s, Working, now)
+			s.TurnEnded = now
 		} else {
 			s = moveTo(s, Done, now)
+			s.TurnEnded = time.Time{}
 			effect.Became = Done
 		}
 		s.NeedsYou = ""

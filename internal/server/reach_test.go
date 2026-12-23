@@ -170,14 +170,15 @@ const (
 	permAsk   = testRule + "\n Do you want to proceed?\n \x1b[38;5;153m❯\x1b[39m \x1b[2m1.\x1b[22m \x1b[38;5;153mYes\x1b[39m\n   2. No"
 )
 
-// boxedTab is sessionTab with screen drawn first, as Claude Code would.
-func boxedTab(t *testing.T, ts *Tabs, dir, key, screen string) (string, string) {
+// boxedTab is sessionTab with screen drawn first, as Claude Code would, and
+// the commands in then run before anything typed is read.
+func boxedTab(t *testing.T, ts *Tabs, dir, key, screen string, then ...string) (string, string) {
 	t.Helper()
 	out, drawn := filepath.Join(dir, "typed-"+key), filepath.Join(dir, "screen-"+key)
 	if err := os.WriteFile(drawn, []byte(screen+"\nDRAWN\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tab, err := ts.New("command", dir, key, []string{"/bin/sh", "-c", "stty -echo; cat " + drawn + "; exec cat > " + out})
+	tab, err := ts.New("command", dir, key, []string{"/bin/sh", "-c", strings.Join(append([]string{"stty -echo; cat " + drawn}, append(then, "exec cat > "+out)...), "; ")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.lo
 
 That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see Updates). If `go` isn't found it stops before building and says how to get it (`brew install go`; Bazzite ships Homebrew).
 
-For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. If the Decisions plugin's checkout is beside this one (or where `DECISIONS=<folder>` says), it's built first, and nothing is installed if that fails. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with until you reload the tab. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests, at low priority and one full run at a time; `scripts/test ./internal/app` does the same for just the packages you name), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `make release` is for whoever publishes releases (see Updates).
+For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. If the Decisions plugin's checkout is beside this one (or where `DECISIONS=<folder>` says), it's built first, and nothing is installed if that fails. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with until you reload the tab. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests, at low priority and one full run at a time; `scripts/test ./internal/app` does the same for just the packages you name), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `scripts/perf bin/inout` times a build in a throwaway InOut (keys, tab switches, starts, processor, memory), and `scripts/perf compare` puts two runs side by side. `make release` is for whoever publishes releases (see Updates).
 
 InOut's own yes/no questions (quitting, reloading, closing a tab from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it. A click on either answer gives it, and one outside the box says no.
 
@@ -95,9 +95,9 @@ On the rail, or with the terminal alone, a column slides out over the terminal w
 
 | Key | Action |
 | --- | --- |
-| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a heading, fold it (a click does the same) |
+| `enter` | On a project, go into column 2; on a session, go to it in the terminal; on a repo's heading, go into its own project; on any other heading, fold it. A click does the same, but on a repo's arrow it folds |
 | `1`-`9` | Jump to that numbered project (column 1) or session (column 2) |
-| `space` | Fold or unfold a group heading (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
+| `space` | Fold or unfold a repo or a group (also `za`, with vim on). On a session, peek it: what it says and the last lines of its screen, without going there. `j`/`k` peek the next one, `enter` goes there, `esc` or `space` closes |
 | `/` | Search (see Moving around) |
 | `n` | New project (column 1) |
 | `m` / `a` / `x` / `r` | Move, archive (a project) or close (a session), rename |
@@ -143,7 +143,7 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | Key | Action |
 | --- | --- |
 | `ctrl+shift+n` / `ctrl+shift+p` | Next / previous row in column 2: the repo's main agent and board, the project's harness, notes and forum, then its sessions |
-| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project |
+| `cmd+ctrl+shift+n` / `cmd+ctrl+shift+p` | Next / previous in column 1: Everything, the main harness, Top level, then each project, a repo's own first |
 | `ctrl+shift+g` | Go to what needs me |
 | `ctrl+shift+d` | This session's decisions, in the box under it, and from there back to the session |
 | `ctrl+t` | New shell in this project |
@@ -439,7 +439,7 @@ A Claude tab is one opened with the prefix then `c`, or a tab where you start `c
 | `✓` | Finished its turn |
 | `✦` | It flagged itself for you (see below) |
 
-The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you turns its project's row and its repo's heading purple too.
+The context Claude has used shows after it (`38%`). The figure comes from the session's transcript, against the model's context window (`contextWindows` below). The Session block says more about the highlighted session: its state in words with the tool it's running (`◌ working 2m · Edit text.go`), what it's for, what it's doing now (or the question it's asking), how far through its plan it is with the steps themselves (cut to the ones round the current step when the column is short), the notes Claude has left and how full its context is. It's the same height for every session, so the rows above it stay put, and grows to show more while it has the keys. A flag's text stays in it after you open the session, until you type there. Its links and branch are in Claude's record. After going to what needs you, the bottom bar offers the way back to where you started (`^b G`, or click it), and a click on `● n waiting` goes to the next one. The `+new` at the right of column 2's SESSIONS heading opens a new shell when clicked; a click elsewhere on the heading folds the list. Purple always means you, and it climbs: a session that needs you marks its project's row purple too, and its repo's heading while the repo is folded.
 
 Only the Claude started in the tab changes its state. A `claude -p` or subagent that Claude runs is left out.
 
@@ -503,7 +503,7 @@ The picker and the Asks list move, click and close like the tab history. These k
 
 A project is a piece of work you launch ("AB-616", "Dev Env"), holding the Claude sessions and tabs working on it. Outside a project you're at the top level, which holds the harness and loose tabs (a shell to run something in). A project can hold tabs from any repo, and each tab keeps its repo's colour.
 
-Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. A project made in a repo keeps it. Otherwise the repo is its main agent's, or failing that the one most of its sessions and shells are in, with a `?` after the project's name when they're spread over several. Going to a project with a `?` names them in the bottom bar, and telling the harness which repo it is settles it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. Moving up and down it switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
+Column 1 lists every project under the repo its sessions are in, with the main harness and the top level first and archived projects folded at the bottom. A project made in a repo keeps it. Otherwise the repo is its main agent's, or failing that the one most of its sessions and shells are in, with a `?` after the project's name when they're spread over several. Going to a project with a `?` names them in the bottom bar, and telling the harness which repo it is settles it. At the right of each project is what its sessions are doing: `◌4 ●1` is four working and one waiting on you. A repo's heading is its own project, the one with [the repo's main agent](#a-repos-main-agent), so going to the heading opens that. Click its arrow or press `space` to fold the repo: its marks then add up everything inside, and unfolded they're only its own project's. `■` in place of the arrow means it has no other projects. A repo with no main agent yet offers one on `enter` or a click, and asks first. Moving up and down column 1 switches the whole screen to each project as you go, like tabs, and each project remembers the session you had open in it. With Everything picked, column 2 lists the sessions from every project as Waiting, Working and Finished.
 
 In column 2 the sessions that need you or are working come first, then the finished ones. Within each group they keep the order you've put them in (`J` and `K`, or `ctrl+alt` with the arrows), and a session is indented under the one that started it when it sits right below it. The first nine are numbered, and `list_tabs` and `whoami` give each tab the number column 2 shows, with its project. Next and previous (`ctrl+shift+n` and `ctrl+shift+p`) go through every row column 2 shows, top to bottom and round again: the repo's main agent and board, the project's harness, notes and forum, then its sessions. They skip what's folded and never leave the project. With Everything picked they go through its lists, and at the top level through its notes and the loose tabs. With `cmd` as well they go through column 1. Top level with no loose tabs shows its notes. `ctrl+shift+g` goes to what needs you in any project.
 
@@ -571,7 +571,7 @@ SESSIONS 2          ^t +new
 2 zsh
 ```
 
-Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. Picking the home itself, in column 1, the project picker or search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
+Going to it from another project leaves column 2 on that project, so its sessions, numbers and keys stay the ones you had. In the window the home is called what the repo's folder is, whatever its own name, and it can't be renamed in column 1. Two repos in folders of the same name show the folder above too (`work/app`). Picking the home itself, on the repo's heading in column 1, in the project picker or in search, lists the home's own, and so does opening the agent from Everything or the palette. In the home its main agent shows once, under REPO. In a repo with no home the row reads "No main agent · add one": enter or a click makes a project named after the repo, with its main agent, and leaves you where you are. When the main agent has stopped its row says so, and enter or a click starts it. A project in no repo has no REPO, and its board is under PROJECT.
 
 ### Roles
 
@@ -596,7 +596,22 @@ Each project has a forum where its sessions tell each other what they've decided
 
 A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1". It never types into a session waiting on you, one a window is showing or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
 
-The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you. Posts show newest last with their kind and who they affect. Typing starts a post, `tab` changes its kind, `@1B` in the text says who it affects, and `enter` posts it as you.
+The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you.
+
+The forum is a list, a line or two for each post: who, what kind, what it means for you, and when. What came since you last looked is at the top, in up to three groups: `NEEDS YOU`, `NEW DECISIONS AND QUESTIONS`, and the rest. Earlier posts are under those by day, newest first. Replies sit under the post they answer. A conversation with more than three folds the older ones into a line that `enter` or a click unfolds. InOut's own "woke 1B1" notes aren't listed.
+
+| Key | In the list | With a post open |
+| --- | --- | --- |
+| `↑` `↓` (`k` `j`), `pgup` `pgdn` | Move | Scroll |
+| `home` `end` (`g` `G`) | Newest, oldest | Top, bottom |
+| `enter` or a click | Open the post, or unfold the replies | Open the decision it names |
+| `←` `→` (`h` `l`) | | The previous or next post in the list |
+| any other letter | Start a post | Start a reply to it |
+| `esc` | Close the float, if it's in one | Back to the list, on the same row |
+
+The letters in brackets work with vim keys on. A word that begins with one of them can still be typed straight in. A post's page has the whole text laid out, the post it answers, and its replies underneath, and a click on either goes there. While you write, `tab` changes the kind, `@1B` in the text says who it affects, and `enter` posts it as you. A reply goes to whoever wrote the post, or to the main agent if they have no key.
+
+What a post says in the list is the `summary` its session gave, one sentence written for you. A post without one shows its first sentence.
 
 ## Commands for Claude
 
@@ -617,7 +632,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | Tool | Who | What it does |
 | --- | --- | --- |
 | `start_session` | anyone | Starts a Claude in a role under the caller, in its project, with a first prompt, key and title, in a folder or a new git worktree |
-| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum; reads all of it, the posts after one, or those affecting a key |
+| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum, with a one-line `summary` for you and `needsUser` when you have something to do; reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
@@ -713,7 +728,31 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `standingProjects` | none (see Standing projects) |
 | `improvements` | `{"excerpts": false, "enabled": true, "day": "monday", "time": "09:00"}` |
 
-With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is `dark` or `light` (light paints its own background; plugins, the forum, board and notes take it the next time they start). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is the window's colours (see Themes below). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+
+**Themes.** `theme` names one of the themes InOut comes with, or one of your own:
+
+| Dark | Light |
+|---|---|
+| `dark`, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `nord`, `dracula`, `rose-pine`, `high-contrast`, `colour-blind` | `light`, `catppuccin-latte`, `solarized-light`, `high-contrast-light` |
+
+It applies when you pick it on the settings page, or save the file and choose "Reload settings" in the palette. The forum, board, notes and plugins' panels take it the next time they start, and plugins themselves when InOut's server does. `dark` leaves your terminal's own background and every other theme paints its own. `theme` can also be a pair, `{"light": "solarized-light", "dark": "nord"}`: InOut doesn't follow the computer's light and dark yet, so it uses the dark one. "Toggle light and dark" goes between the last dark theme and the last light one you had in that window, and from a pair it sets one side of it.
+
+Your own theme is a file in `~/.config/inout/themes`, and its name without `.json` is what `theme` takes. This is `mine.json`, Nord with another accent:
+
+```json
+{
+  "name": "Mine",
+  "extends": "nord",
+  "colours": { "accent": "#ffcc00" }
+}
+```
+
+`colours` can have `background`, `text`, `accent` (what has the keys, what's open and the keys to press), `needsYou`, `working`, `done` and `error`. InOut works every other colour out from those. A colour that can't be read where it's drawn is made lighter or darker until it can, its hue kept, so the one you see can differ a little from the one you wrote. Without `extends`, `background` and `text` are needed. A file with the name of a shipped theme is used instead of it, and can extend it: `nord.json` with `"extends": "nord"`.
+
+`overrides` sets any other colour, used exactly as you give it: `surface`, `raised`, `border`, `muted`, `selected`, `bar`, `button`, `keyCap`, `hover`, `hoverRow`, `open`, `waits`, `came`, `gone`, `plan`, `running`, `look`, `copyBadge`, `highlight`, `pluginAccent` and `symbols` (a list of 8), or `text`, `accent`, `needsYou`, `working`, `done` and `error` as they are, without being made readable. An override in the file you extend goes when you change the key colour it was made from.
+
+A mistake keeps the theme you had (after a restart, the shipped one of that name, or `dark`), and the bottom bar and the settings page say the file, the line and what's wrong. The shipped themes based on other people's colours have their licences in `internal/theme/shipped/LICENCES.txt`, which is built into InOut.
 
 `frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are panels on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
 

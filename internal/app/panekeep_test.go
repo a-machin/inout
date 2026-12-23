@@ -162,3 +162,26 @@ func TestNoPaneTakesAKeptStripsRoom(t *testing.T) {
 		t.Fatal("it wasn't given up on")
 	}
 }
+
+// Prefix i from a column asks for the strip too, before the plugin has said
+// anything of the session, with a split and without.
+func TestDecisionsKeyFromAColumnBeforeTheStripAnswers(t *testing.T) {
+	for _, split := range []bool{false, true} {
+		h, other := keepSplit(t, layout.SideRight)
+		if !split {
+			h.m.LeaveSplit(other)
+		}
+		h.m.SelectTab(other)
+		h.m.Focus(BlockList)
+		h.srv.take()
+		h.press("ctrl+b", "i")
+		if c := h.srv.last(t, protocol.TypeCommand); c.Name != "decisions.session" || strings.Contains(h.plain(), "No decisions for this session") {
+			t.Fatalf("split %v: sent %+v", split, c)
+		}
+		h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Keep: true, Focused: other})
+		h.server(lineOf(other))
+		if !h.m.dockKeys() {
+			t.Fatalf("split %v: it never got the keys", split)
+		}
+	}
+}

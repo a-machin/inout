@@ -1,0 +1,15 @@
+{
+  "name": "High Contrast Light",
+  "appearance": "light",
+  "author": "GitHub",
+  "source": "Based on GitHub's light high contrast theme, https://github.com/primer/primitives (MIT)",
+  "colours": {
+    "background": "#ffffff",
+    "text": "#010409",
+    "accent": "#023b95",
+    "needsYou": "#5e2bb4",
+    "working": "#603700",
+    "done": "#04591f",
+    "error": "#960d1e"
+  }
+}
