@@ -34,6 +34,7 @@ Their programs can't do it. The record of a forum, board or notes tab gets `move
 - no window shows the tab
 - the keys it last sent for the bottom bar are not those of a box, an editor or a question. Every build that sends them sends others while something is being typed
 - for a forum, the last row of its screen is the rule: a draft left in the box shows under it. Between 16 December (f90f3142) and 17 December 00:06 (d2dfe046) it didn't show, so a tab from those hours with a draft would lose it. None of Ash's is that old. With a post open, the last row mustn't be a draft
+- a box that is up is empty: after a post goes it stays up, as one row like `note ›` under a rule that says nothing. Left as "being typed in", an old forum Ash had posted in would never move
 - for a board, no new card has been left as a draft. Drafts are in files, but this one can wait
 
 One that is scrolled, searched, or has a post or card open loses that place, so it has to be out of sight for ten minutes first. Leaving it would keep the slow old view for as long as the tab is open, which is what Ash hit on 24 December: a forum open for 40 hours. A board's cursor can't be told from its keys, so it comes back at its first card.
@@ -46,7 +47,7 @@ A plugin's service starts again with InOut's server, but its permanent tab in a 
 
 InOut can't see whether something is half typed there. These tabs are closed already whenever their plugin is updated, so a plugin has to keep what's typed in them (Decisions writes each change to disk). After a key with no Enter it still waits ten minutes out of sight.
 
-A plugin's panels, and its spaces over a tab, aren't started again: one of them may be an editor with a file open.
+A panel each window has its own of (the Decisions strip) starts again with InOut's server already. A panel that windows share, and a plugin's space over a tab, aren't started again: one of them may be an editor with a file open.
 
 ## Reload
 

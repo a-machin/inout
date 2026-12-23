@@ -29,7 +29,8 @@ After a development build (`make install`, or `inout restart` once another build
 | A plugin's tab in a float, such as Decisions | Once its program's file has changed and you've left it for about a minute. If the last key you typed there wasn't Enter, once it has been out of sight for ten |
 | Sessions and shells | Never. Their programs aren't InOut's. Each tab's holder (the process that keeps its program running) stays on its old build until you reload the tab, and works as before |
 | An open window | When you close it and run `inout` again |
-| A plugin's panel, or its space over a tab | Not by itself, as one may have a file open in an editor. It's the new one the next time its program starts |
+| A plugin's panel, such as the Decisions strip | At once when each window has its own, as the strip does. One that windows share, only the next time its program starts |
+| A plugin's space over a tab | Not by itself, as it may have a file open in an editor. It's the new one the next time its program starts |
 
 To start one view again by hand, go to it and press the prefix then `L`: a forum, a board, notes, or a plugin's tab in a float. A forum or board with something half written is left, and says so. InOut can't see into a plugin's tab, so the question warns you. It goes by the installed file and not only the version, so two builds of the same commit (`-dirty`) count as different.
 

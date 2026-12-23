@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -69,9 +70,9 @@ func (s *Server) renewRested(old []store.TabRecord, looks map[string]int) map[st
 		if tab == nil || s.shownInWindow(r.ID) || begunIn(tab) {
 			continue
 		}
-		n, enough := looks[r.ID]+1, placeLooks
-		if viewAt(r) == viewPlain {
-			enough = restLooks
+		n, enough := looks[r.ID]+1, restLooks
+		if viewAt(r) == viewPlace {
+			enough = placeLooks
 		}
 		if n < enough {
 			next[r.ID] = n
@@ -114,11 +115,13 @@ func (ts *Tabs) oldViews() []store.TabRecord {
 // there meanwhile waits for it.
 func (s *Server) renewView(id string) error {
 	defer s.holdInput(id)()
-	if s.shownInWindow(id) {
-		return errors.New("a window has gone to it")
+	tab := s.tabs.Get(id)
+	if tab == nil || s.shownInWindow(id) || begunIn(tab) {
+		return errors.New("it's being used")
 	}
+	was := tab.Record.Hints
 	return s.tabs.Renew(id, func(r store.TabRecord) store.TabRecord {
-		if viewAt(r) == viewBegun || r.MovesItself {
+		if !slices.Equal(r.Hints, was) || r.MovesItself {
 			return store.TabRecord{} // something was begun in it meanwhile
 		}
 		return restartRecord(r)
@@ -128,12 +131,15 @@ func (s *Server) renewView(id string) error {
 // begunIn reports whether something is, or may be, half written in tab, one of
 // a view (isView), so that ending its program would lose it. A draft left in a
 // forum's box isn't in its keys, but shows as its last row, where the list
-// has a rule and an open post its text.
+// has a rule and an open post its text. The box stays up once a post has gone:
+// it's then the last row, with nothing in it, under a rule that says nothing.
 func begunIn(tab *Tab) bool {
 	r := tab.Record
 	switch at := viewAt(r); {
 	case r.Kind == "notes":
 		return false
+	case at == viewBegun && r.Kind == "forum" && tab.Term != nil && hinted(r, "esc", "back to posts"):
+		return !forumBoxEmpty(tab.Term.SolidLines())
 	case at == viewBegun:
 		return true
 	case r.Kind == "board":
@@ -149,6 +155,18 @@ func begunIn(tab *Tab) bool {
 		return strings.HasPrefix(last, "draft ›")
 	}
 	return !strings.HasPrefix(last, "──") || !strings.HasSuffix(last, "─")
+}
+
+// forumPrompt is the row of a forum's box with nothing typed in it: what kind
+// of post it is, and to whom, and the cursor.
+var forumPrompt = regexp.MustCompile(`^(note|decision|contract|status|question|challenge|reply)( → [^›]*)? ›\s*[▏█]?$`)
+
+// forumBoxEmpty reports whether a forum's screen ends in its box, one row with
+// nothing typed in it, under a rule with nothing said on it: a post that
+// didn't go says so there.
+func forumBoxEmpty(rows []string) bool {
+	n := len(rows)
+	return n > 1 && forumPrompt.MatchString(strings.TrimSpace(rows[n-1])) && strings.Trim(rows[n-2], "─ ") == "" && strings.Contains(rows[n-2], "──")
 }
 
 // hinted reports whether r's program last said that key does label.

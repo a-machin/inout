@@ -127,7 +127,9 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 	tab := ts.Get(id)
 	begun := tab != nil && isView(tab.Record) && begunIn(tab)
 	if tm.Build() == "" {
-		if begun {
+		// One that has never sent its keys can't be told, and would have no
+		// other way to a new build.
+		if begun && len(tab.Record.Hints) > 0 {
 			return "", errors.New("something is half written in it, and its holder is too old to leave it running. Send it or clear it first")
 		}
 		return ts.restart(e, tm, program, restartRecord)
@@ -142,7 +144,7 @@ func (ts *Tabs) reload(id string, asked bool) (string, error) {
 	if tab != nil && isView(tab.Record) {
 		if !begun {
 			return ts.restart(e, tm, program, func(r store.TabRecord) store.TabRecord {
-				if viewAt(r) == viewBegun {
+				if !slices.Equal(r.Hints, tab.Record.Hints) {
 					return store.TabRecord{} // something was begun in it meanwhile
 				}
 				return restartRecord(r)

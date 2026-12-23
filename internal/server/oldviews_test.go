@@ -77,7 +77,7 @@ func oldView(t *testing.T, ts *Tabs, dir, kind string, rows ...string) string {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	eventually(t, busy, "the old view to draw", func() bool { return strings.Contains(lastLines(tab.Term, 60), rows[len(rows)-1]) })
+	eventually(t, busy, "the old view to draw", func() bool { return strings.Contains(lastLines(tab.Term, 60), strings.TrimRight(rows[len(rows)-1], " ")) })
 	at := map[string][]protocol.TabHint{"forum": hints("type", "to post", "tab", "kind (note)"), "board": hints("a", "add", "/", "search")}[kind]
 	ts.update(id, func(r *store.TabRecord) bool {
 		r.Kind, r.ProjectID, r.Hints = kind, forumProject, at
@@ -144,10 +144,28 @@ func TestOldViewsLeftAlone(t *testing.T) {
 	if !twice(oldView(t, ts, dir, "forum", "a post", forumRule, "draft › half a post")) {
 		t.Error("a forum with a draft under its rule was ended")
 	}
-	writing := oldView(t, ts, dir, "forum", "a post", forumRule)
+	writing := oldView(t, ts, dir, "forum", "a post", forumRule, "note › half a post▏")
 	ts.SetHints(writing, hints("⏎", "post", "esc", "back to posts"), "", "")
 	if !twice(writing) {
 		t.Error("a forum that's being written in was ended")
+	}
+	// The box stays up, empty, once a post has gone.
+	for _, c := range []struct {
+		name  string
+		rows  []string
+		begun bool
+	}{
+		{"an empty box", []string{forumRule, "note › ▏"}, false},
+		{"an empty reply", []string{forumRule, "reply → 1A › "}, false},
+		{"a word in it", []string{forumRule, "note › h▏"}, true},
+		{"two lines in it", []string{forumRule, "note › ", "h▏"}, true},
+		{"a post that didn't go", []string{"── Not posted: no server " + forumRule, "note › ▏"}, true},
+	} {
+		box := oldView(t, ts, dir, "forum", append([]string{"a post"}, c.rows...)...)
+		ts.SetHints(box, hints("⏎", "post", "esc", "back to posts"), "", "")
+		if got := begunIn(ts.Get(box)); got != c.begun {
+			t.Errorf("%s: begun %v, want %v", c.name, got, c.begun)
+		}
 	}
 	replying := oldView(t, ts, dir, "forum", "a post", "draft › half a reply")
 	ts.SetHints(replying, hints("type", "to reply", "esc", "back"), "", "")
