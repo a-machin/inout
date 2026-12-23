@@ -321,6 +321,9 @@ func (m *Model) placeAct(r settingRow) {
 func (m *Model) placePick(r settingRow, i int) {
 	if i < len(r.choices) && r.choices[i].value != m.settingsPage.now(r) {
 		m.settingsSave(r, r.choices[i].value)
+		if name, _ := r.choices[i].value.(string); r.key == "notifications.sound" && name != "" {
+			playSound(name) // so that A hears what was chosen
+		}
 	}
 }
 
@@ -631,7 +634,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		out = append(out, Hint{Key: "⏎", Label: "go into it", Press: "enter"})
 	}
 	if m.set.Vim && !p.moving {
-		return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "stop typing", Press: "esc"})
+		return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "stop typing", Press: "esc"}, Hint{Key: m.rowKey(keys.Settings), Label: "close", Action: keys.Settings})
 	}
 	if p.find.Value() != "" {
 		return append(out, Hint{Key: "esc", Label: "clear what you typed", Press: "esc"})

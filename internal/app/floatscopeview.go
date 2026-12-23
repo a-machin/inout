@@ -382,6 +382,9 @@ func (f *scopeFloat) Hints(m *Model) []Hint {
 	var hints []Hint
 	if p := f.page(m); p != nil {
 		hints = p.Hints(m)
+		if f.on == settingsTab {
+			return hints // it has enough of its own, and says how it closes
+		}
 	}
 	add := func(a keys.Action, label string) {
 		if k := m.rowKey(a); k != "" {

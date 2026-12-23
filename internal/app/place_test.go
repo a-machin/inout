@@ -15,6 +15,21 @@ import (
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
+// soundsPlayed is the sounds the tests would have played.
+var soundsPlayed []string
+
+func init() { playSound = func(name string) { soundsPlayed = append(soundsPlayed, name) } }
+
+func TestChoosingASoundPlaysIt(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Notification sound")
+	soundsPlayed = nil
+	h.press("right", "left")
+	if len(soundsPlayed) != 1 || soundsPlayed[0] == "" {
+		t.Errorf("it played %q", soundsPlayed)
+	}
+}
+
 // Every setting there is can be found by its label and by its name in the file,
 // and is in a group.
 func TestEverySettingIsInThePlace(t *testing.T) {

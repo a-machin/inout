@@ -5,8 +5,12 @@ package app
 // and with space the window itself, with the settings in a strip under it.
 
 import (
+	"context"
+	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -40,7 +44,7 @@ func (m *Model) placeStripView(w, h int) string {
 	text, muted := plain.Foreground(t.Text), plain.Foreground(t.Muted)
 	at, n := 0, 0
 	for _, l := range p.list {
-		if l.row >= 0 {
+		if l.row >= 0 && m.placeCanSee(p.rows[l.row]) {
 			if n++; p.rows[l.row].id() == r.id() {
 				at = n
 			}
@@ -149,15 +153,40 @@ func (m *Model) placeStripKey(k string) {
 		if k == "up" || k == "k" || k == "ctrl+p" {
 			by = -1
 		}
-		m.placeMove(by)
-		m.placeInto()
+		m.placeStripMove(by)
 	}
 }
 
-// placeCanSee reports whether space shows the window with r changed: not for
-// one with an editor, or one that's typed.
+// placeStripMove goes to the next setting that way that's one to see.
+func (m *Model) placeStripMove(by int) {
+	p := m.settingsPage
+	for i := p.at(p.sel) + by; i >= 0 && i < len(p.list); i += by {
+		if row := p.list[i].row; row >= 0 && m.placeCanSee(p.rows[row]) {
+			m.placeSelect(p.rows[row].id())
+			m.placeInto()
+			m.placeScroll()
+			return
+		}
+	}
+}
+
+// playSound plays the Mac's own sound called name, once, beside the keys.
+// Elsewhere there's nothing to hear: the desktop has one sound for them all.
+var playSound = func(name string) {
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	go func() {
+		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		_ = exec.CommandContext(ctx, "afplay", "/System/Library/Sounds/"+name+".aiff").Run()
+	}()
+}
+
+// placeCanSee reports whether r is one to see on the window: what's picked in
+// Look, and a project's colour. The themes have their own list for it.
 func (m *Model) placeCanSee(r settingRow) bool {
-	return r.picks() && r.key != "theme" && m.editor(r.project, r.key) == nil
+	return r.picks() && r.key != "theme" && (r.kind == rowColour || r.project == "" && groupOf(r) == "Look")
 }
 
 // placePreviews draw what a choice of a setting looks like, w cells wide, by
