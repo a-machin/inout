@@ -52,7 +52,9 @@ type projectSettingsAnswer struct {
 func (s *Server) projectSettings(id string) settings.Project {
 	s.projectSetMu.Lock()
 	defer s.projectSetMu.Unlock()
-	s.readProjectSettings(id)
+	if s.readProjectSettings(id) {
+		s.tellProjectSettings(s.windows()) // the ticker won't see a change now
+	}
 	return s.projectSet[id].set
 }
 
@@ -76,6 +78,9 @@ func (s *Server) readProjectSettings(id string) bool {
 			p = settings.Problem{Path: file, Text: err.Error()}
 		}
 		set.Problems = []settings.Problem{p}
+		if !errors.Is(err, settings.ErrUnreadable) {
+			next.own.size = -1 // couldn't be opened: tried again next time
+		}
 	}
 	next.set = set
 	s.projectSet[id] = next

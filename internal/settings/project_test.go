@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -206,4 +207,49 @@ func TestChangeProjectRefuses(t *testing.T) {
 	if _, err := os.Stat(project); !os.IsNotExist(err) {
 		t.Error("a refused change made the file")
 	}
+}
+
+// What a file says ends up in the bottom bar, so nothing in it can move the
+// cursor or break the line.
+func TestProjectProblemsAreSafeToShow(t *testing.T) {
+	p := readTwo(t, "", `{"x\u001b[2J\nq`+strings.Repeat("y", 200)+`": 1, "about": "a\u001b[2Jb"}`)
+	if len(p.Problems) != 2 {
+		t.Fatalf("problems: %v", p.Problems)
+	}
+	for _, problem := range p.Problems {
+		if s := problem.Error(); strings.ContainsAny(s, "\x1b\n") || len(s) > 160 {
+			t.Errorf("not safe to show: %q", s)
+		}
+	}
+}
+
+func TestProjectFileHasToBeAnOrdinaryOne(t *testing.T) {
+	dir := t.TempDir()
+	fifo, big := filepath.Join(dir, "fifo"), filepath.Join(dir, "big")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, []byte(`{"about":"`+strings.Repeat(" ", maxFile)+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{fifo, big, dir} {
+		if _, err := ReadProject("", path); err == nil {
+			t.Errorf("%s was read", path)
+		}
+	}
+}
+
+func TestChangeProjectWithAKeyGivenTwice(t *testing.T) {
+	main, project := projectFiles(t, "", `{"agent": "a", "agent": "b"}`)
+	if err := ChangeProject(project, map[string]any{"agent": "claude"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantValue(t, readProject(t, main, project), "agent", "claude", FromProject)
+}
+
+// The model was chosen for the agent that won't do.
+func TestProjectRefusedAgentTakesItsModel(t *testing.T) {
+	p := readTwo(t, "", `{"agent": "-x", "model": "fast"}`)
+	wantValue(t, p, "agent", "claude", FromDefault)
+	wantValue(t, p, "model", "", FromDefault)
 }
