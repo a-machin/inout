@@ -5,15 +5,20 @@
 #   scripts/test                          everything make test covers (a full run)
 #   scripts/test ./internal/app           those packages; takes any go test flags
 #
-# One full run goes at a time, and one run of internal/server beside it. A
-# run of other packages, or one narrowed with -run, doesn't wait. While it
-# waits it says what's ahead of it, so a long queue doesn't look stuck: don't
-# go round it with go test.
+# One full run goes at a time, and one run of internal/server beside it. Two
+# runs of other packages, or narrowed with -run, go beside those; one more
+# waits for up to ten minutes and then goes anyway. While it waits a run says
+# what's ahead of it, so a long queue doesn't look stuck: don't go round it
+# with go test. While memory is short those small runs go one at a time, and
+# while it is nearly out every run waits, for up to five minutes.
 set -u
 
 full=${INOUT_TEST_FULL_LOCK:-/tmp/inout-full-tests.lock}
 server=${INOUT_TEST_SERVER_LOCK:-/tmp/inout-server-tests.lock}
+small=${INOUT_TEST_SMALL_LOCK:-/tmp/inout-small-tests.lock} # .1 and .2
 queue=${INOUT_TEST_QUEUE:-/tmp/inout-tests-queue}
+small_wait=${INOUT_TEST_SMALL_WAIT:-600}   # seconds
+memory_wait=${INOUT_TEST_MEMORY_WAIT:-300} # seconds
 limit=90m # internal/server takes 25 minutes with -race on a busy Mac
 
 cd "$(dirname "$0")/.." || exit 1
@@ -32,6 +37,7 @@ else
 		esac
 	done
 	[ -z "$narrowed" ] || lock=
+	[ -n "$lock" ] || lock=$small
 fi
 
 # ahead prints the live runs in the queue for this lock, oldest first, and
@@ -50,27 +56,80 @@ ahead() {
 	done
 }
 
-if [ -n "$lock" ] && [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
+# memory prints ok, warning or critical: what macOS calls it, or on Linux
+# under a tenth or a twentieth left.
+memory() {
+	if [ -n "${INOUT_TEST_MEMORY:-}" ]; then
+		cat "$INOUT_TEST_MEMORY" 2>/dev/null || echo ok # for the tests
+	elif [ -r /proc/meminfo ]; then
+		awk '/^MemTotal/ {t = $2} /^MemAvailable/ {a = $2}
+			END {print t && a && a * 20 < t ? "critical" : t && a && a * 10 < t ? "warning" : "ok"}' /proc/meminfo
+	else
+		case $(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) in
+		2) echo warning ;;
+		4) echo critical ;;
+		*) echo ok ;;
+		esac
+	fi
+}
+
+if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 	if command -v lockf >/dev/null 2>&1; then
-		try="lockf -s -k -t 0" wait="lockf -k"
+		try="lockf -s -k -t 0" wait="lockf -k" # try exits 75 when it's held
 	elif command -v flock >/dev/null 2>&1; then
-		try="flock -n" wait="flock"
+		try="flock -n -E 75" wait="flock"
 	else
 		try= wait=
 	fi
 	if [ -n "$wait" ]; then
 		mkdir -p "$queue"
 		what="$(git rev-parse --abbrev-ref HEAD 2>/dev/null) in $(basename "$PWD")"
+		INOUT_TEST_ENTRY=$queue/$$
+		INOUT_TEST_HOLDS=$lock
+		export INOUT_TEST_ENTRY INOUT_TEST_HOLDS
+		entry="$(date +%s)|$lock|waiting|$what|$(date +%H:%M)"
+		if [ "$lock" = "$small" ]; then
+			echo "$entry" >"$INOUT_TEST_ENTRY"
+			waited=0 said=
+			while :; do
+				turns="1 2" why=
+				if [ "$(memory)" != ok ]; then
+					# One at a time, so not beside one that has the other lock.
+					turns=1 why=", one at a time as memory is short"
+					$try "$small.2" true || turns=
+				fi
+				for n in $turns; do
+					$try "$small.$n" "$PWD/scripts/test" "$@"
+					code=$?
+					# go test never exits 75, so that's a lock someone holds.
+					# Nor 73 or 66: a lock that can't be opened, so go without.
+					case $code in
+					75) ;;
+					73 | 66) exec "$PWD/scripts/test" "$@" ;;
+					*) exit $code ;;
+					esac
+				done
+				if [ "$said" != "said$why" ]; then # and again if the reason changes
+					said="said$why"
+					before=$(ahead)
+					echo "Waiting for a turn$why, for up to $((small_wait / 60)) minutes. Ahead of this run:"
+					echo "${before:-  a run that was stopped, leaving its tests going}"
+				fi
+				if [ $waited -ge "$small_wait" ]; then
+					echo "Still no turn, so starting anyway."
+					exec "$PWD/scripts/test" "$@"
+				fi
+				sleep 2
+				waited=$((waited + 2))
+			done
+		fi
 		if ! $try "$lock" true; then
 			before=$(ahead)
 			[ -n "$before" ] || before="  a run started without scripts/test"
 			echo "Waiting for a turn. Ahead of this run:"
 			echo "$before"
 		fi
-		INOUT_TEST_ENTRY=$queue/$$
-		INOUT_TEST_HOLDS=$lock
-		export INOUT_TEST_ENTRY INOUT_TEST_HOLDS
-		echo "$(date +%s)|$lock|waiting|$what|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
+		echo "$entry" >"$INOUT_TEST_ENTRY"
 		# exec keeps this process's id, which the entry is named after.
 		exec $wait "$lock" "$PWD/scripts/test" "$@"
 	fi
@@ -83,10 +142,17 @@ if [ -n "${INOUT_TEST_ENTRY:-}" ]; then
 	echo "${was%%|*}|$lock|running|$(echo "$was" | cut -d'|' -f4)|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
 fi
 
+waited=0
+while [ $waited -lt "$memory_wait" ] && [ "$(memory)" = critical ]; do
+	[ $waited -gt 0 ] || echo "The machine is nearly out of memory: waiting for up to $((memory_wait / 60)) minutes before starting."
+	sleep 5
+	waited=$((waited + 5))
+done
+
 # -buildvcs=false is for speed in a worktree: see scripts/build.
 # Run from a tab, the tests would find the InOut the tab is in.
 tests() {
-	env -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go test -timeout "$limit" "$@"
+	env -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go test -timeout "$limit" "$@"
 }
 
 if [ $# -gt 0 ]; then

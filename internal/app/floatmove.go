@@ -153,7 +153,19 @@ func (m *Model) pickLate() {
 		return
 	}
 	m.picked, m.notice = false, m.projectName(m.pickedTo)+" didn't open"
+	m.stayedHere()
 	m.sendShow()
+}
+
+// stayedHere opens the tab after the one A left for a project the window isn't
+// going to after all, if theirs has gone meanwhile (see applyTabs). It reports
+// whether there was one, and the caller tells the server.
+func (m *Model) stayedHere() bool {
+	if !m.leftBehind() || !m.isTab(m.focused) || m.projectOf(m.focused) != m.project {
+		return false
+	}
+	m.settled()
+	return true
 }
 
 // projectRefused is the server not taking the window to the project asked
@@ -161,7 +173,13 @@ func (m *Model) pickLate() {
 // tab A left for the project, or another when that has gone too.
 func (m *Model) projectRefused() {
 	m.picked = false
-	if m.pickedID != m.rejoinID || !m.leftBehind() {
+	if m.pickedID != m.rejoinID {
+		if m.stayedHere() {
+			m.sendShow()
+		}
+		return
+	}
+	if !m.leftBehind() {
 		return
 	}
 	m.settled()
