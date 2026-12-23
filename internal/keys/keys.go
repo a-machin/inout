@@ -472,7 +472,7 @@ var afterPrefix = map[Group][]prefixItem{
 	},
 	GroupSplit: {
 		on("s", "split with a tab", SplitPane),
-		on("^ M", "last tab, main", SplitLast, SplitMain),
+		on("- M", "last tab, main", SplitLast, SplitMain),
 		on(`% "`, "new shell beside", ShellRight, ShellBelow),
 		on("+", "Claude beside", ClaudeBeside),
 		on("F ! =", "fill, out, even", FillPanel, TakeOutPane, EvenPanes),

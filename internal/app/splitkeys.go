@@ -24,13 +24,22 @@ const (
 
 // direct is the action key k does on its own, if any. The keys that need a
 // split are InOut's only while the open session is in one and has the keys
-// itself: anywhere else they're the program's, as if InOut hadn't got them.
+// itself: anywhere else they're the program's, as if InOut hadn't got them. So
+// are those a terminal may send for another key (soundsLike).
 func (m *Model) direct(k string) (keys.Action, bool) {
 	a, ok := m.keymap.Direct(k)
-	if ok && a.InSplitOnly() && !m.inSplit() {
+	if ok && a.InSplitOnly() && (!m.inSplit() || !m.namesKeys && soundsLike(k)) {
 		return "", false
 	}
 	return a, ok
+}
+
+// soundsLike reports whether k may be another key's bytes in a terminal that
+// doesn't name each key it sends: some send option+backspace as ctrl+alt+h does,
+// and a new line in Claude's box as ctrl+alt+j does. K and l go with them, as
+// half of the four would be no use.
+func soundsLike(k string) bool {
+	return slices.Contains([]string{"ctrl+alt+h", "ctrl+alt+j", "ctrl+alt+k", "ctrl+alt+l"}, keys.CanonKey(k))
 }
 
 // inSplit reports whether the keys go to a session that's in a split, whether

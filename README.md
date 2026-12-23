@@ -153,7 +153,7 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 
 ### In a split
 
-These go to the program when the session isn't in a split.
+These go to the program when the session isn't in a split. The first four do too in a terminal that can't tell them from other keys, such as macOS's Terminal.
 
 | Key | Action |
 | --- | --- |
@@ -272,7 +272,7 @@ Two or more tabs side by side: see [Two tabs side by side](#two-tabs-side-by-sid
 | Key | Action |
 | --- | --- |
 | `s` | Put another open tab beside this session, or take one out of the split |
-| `^` | Put the session you were in before this one beside it |
+| `-` | Put the session you were in before this one beside it |
 | `M` | Put this project's main agent on the left; again to take it out |
 | `%` / `"` | New shell in a pane on the right / below |
 | `+` | New Claude in a pane beside this one |
@@ -336,7 +336,7 @@ Press `ctrl+b`, let go, then one of these:
 | Key | What it does |
 | --- | --- |
 | `M` | Puts this project's main agent on the left of the session you're in. Again takes it out |
-| `^` | Puts the session you were in before this one beside it |
+| `-` | Puts the session you were in before this one beside it, as `cd -` goes back to the last folder |
 | `%` / `"` | Opens a new shell on the right / below, and you type in it |
 | `+` | Opens a new Claude beside this session, and you type in it |
 | `;` | Goes to the pane you were in before this one. Again comes back |
@@ -354,7 +354,9 @@ In a split these need no `ctrl+b`:
 
 Example: you're in a builder. `ctrl+b` `M` puts its main agent on the left, `ctrl+shift+h` goes to it, `ctrl+alt+l` makes it wider, and `ctrl+b` `!` takes it out again.
 
-`ctrl` with `alt` is `ctrl+option` on a Mac. If those keys do nothing in your terminal, `ctrl+b` `F` fills the panel and `ctrl+b` `Z` resizes (see Arranging the panes). With no split they go to the program. In a split, `ctrl+b` first sends one to the program.
+`ctrl+alt` is `ctrl+option` on a Mac. The four that move an edge need a terminal that gives every key its own name, as Warp, iTerm2, Ghostty and kitty can. In others, macOS's Terminal and tmux among them, they go to the program, because some send the same thing for `option+backspace`. There, `ctrl+b` `Z` moves the edges (see Arranging the panes) and `ctrl+b` `F` fills the panel.
+
+With no split the `ctrl+alt` keys go to the program too. In a split, `ctrl+b` first sends one to the program.
 
 ### Adding any tab and taking one out
 

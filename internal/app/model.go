@@ -245,6 +245,7 @@ type Model struct {
 	palette      *palette               // the command palette, while its float is open
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
 	visited      []string               // the tabs Ash was last in, newest first (splitkeys.go)
+	namesKeys    bool                   // the terminal names each key it sends (splitkeys.go)
 	filled       map[string]bool        // the panes that fill the session panel, one of a split at most (arrange.go)
 	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
@@ -566,6 +567,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.sideDone(msg)
 	case sideTimeUp:
 		m.sideLate(msg)
+	case tea.KeyboardEnhancementsMsg:
+		m.namesKeys = msg.SupportsKeyDisambiguation()
 	case tea.BlurMsg:
 		m.hover.on = false
 		m.leaveProgram() // the pointer may be gone too

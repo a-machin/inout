@@ -28,7 +28,7 @@
 │ g G     needs me, back    c    new Claude                                  │                                                                                                                         │
 │ : /     palette           C    new, pick agent    SPLIT                    │                                                                                                                         │
 │ J K     step projects     x    close              s       split with a tab │                                                                                                                         │
-│ o ⇧tab  switch, last      r    rename             ^ M     last tab, main   │                                                                                                                         │
+│ o ⇧tab  switch, last      r    rename             - M     last tab, main   │                                                                                                                         │
 │ ? ,     help, settings    X    clear notes        % "     new shell beside │                                                                                                                         │
 │ d Q     detach, quit      m    move to project    +       Claude beside    │                                                                                                                         │
 │ I       improvements      < >  move up, down      F ! =   fill, out, even  │                                                                                                                         │

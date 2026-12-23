@@ -4,11 +4,11 @@ This document outlines quicker keys for the things Ash does most with a split. T
 
 ## The ten things
 
-Presses count the prefix as one, and shift or ctrl held with a letter as part of that press.
+Presses count the prefix as one, and shift or ctrl held with a letter as part of that press. Counting shift as a press of its own adds one to `M`, `%`, `"`, `+`, `F`, `!`, `{` and `}`. The last tab's key was `^` at first, as in nvim, and became `-` so the one Ash is likely to use most needs no shift.
 
 | # | What Ash wants | Today | Presses | New key | Presses |
 |---|---|---|---|---|---|
-| 1 | Put the tab they were just in beside this one | prefix `s` `enter` `enter` | 4 | prefix `^` | 2 |
+| 1 | Put the tab they were just in beside this one | prefix `s` `enter` `enter` | 4 | prefix `-` | 2 |
 | 2 | Put this project's main agent on the left | prefix `s`, find it, `enter` `h` | 5 or more | prefix `M`, and again to take it out | 2 |
 | 3 | A new shell beside this session, or below | prefix `t`, then prefix `s` `enter` and a side | 6 | prefix `%` (right), prefix `"` (below) | 2 |
 | 4 | A new Claude beside this session | prefix `c`, then prefix `s` `enter` and a side | 6 | prefix `+` | 2 |
@@ -30,7 +30,7 @@ InOut's own habits first, then tmux's, then nvim's.
 | Key | From |
 |---|---|
 | `%` `"` `;` `!` `{` `}` | tmux's own keys for the same things |
-| `^` | nvim's `ctrl+w ^`, a split with the last buffer. tmux has none |
+| `-` | `cd -` and `git switch -`, which go to the last one. tmux has no key for this, and nvim's `ctrl+w ^` needs shift. Some people set tmux's `-` to split below, but Ash's tmux settings bind no keys |
 | `=` | nvim's `ctrl+w =` |
 | `M` `F` `+` | Main, Fill, and "add one". There's no habit to follow |
 | `ctrl+alt` and a letter | `ctrl+shift+h/j/k/l` goes to a pane, and `ctrl+alt+h/j/k/l` moves its edge |
@@ -46,7 +46,7 @@ Differences to know about: tmux's `z` fills the panel, but here it hides the col
 | One key: the main agent in a builder, else the last tab | One thing to learn | What it adds depends on where Ash is. In a builder there's no quick way to add the last tab |
 | **Two keys** | Each always does the same | One more key |
 
-`M` puts the main agent on the left, or above, right or below when there's no room there. Pressed again it takes it out, as InOut's other keys for the main agent go there and back. In the main agent itself it says so and does nothing: prefix `^` is the one to use from there.
+`M` puts the main agent on the left, or above, right or below when there's no room there. Pressed again it takes it out, as InOut's other keys for the main agent go there and back. In the main agent itself it says so and does nothing: prefix `-` is the one to use from there.
 
 **New Claude: one key or two sides?** One. tmux has no habit for it, and a second key would need remembering. It goes on the right, or below when there's no room there, then left, then above. `%` and `"` name a side, so with no room there they say so rather than going elsewhere.
 
@@ -72,6 +72,12 @@ In a split they're taken even when nothing can change (the pane is as small as i
 
 They can be changed with `keys` in `settings.json` like the other direct keys, and the same rule holds for the new ones. If Ash has already given one to a plugin's command, the plugin keeps it.
 
+### Terminals that send the same thing for two keys
+
+A terminal without the newer key reporting sends `ctrl+alt+h` as esc then ctrl+h, which some also send for option+backspace, and `ctrl+alt+j` as esc then a line feed, which some set-ups send for a new line in Claude's box. In a split, deleting a word would then move an edge.
+
+So the four resize keys are InOut's only once the terminal has said it names every key, which InOut asks as its window opens. Until then they're the program's, `k` and `l` too, as half of the four would be no use. Prefix `Z` still resizes. `ctrl+alt+f` works in every terminal that sends it, as nothing else is sent that way.
+
 ## What each says when it can't
 
 | Case | What the bar says |
@@ -81,11 +87,11 @@ They can be changed with `keys` in `settings.json` like the other direct keys, a
 | Adding with no room | No room for another pane |
 | `=` `{` `}` or a resize while a pane fills the panel | This pane fills the panel |
 | The same in a window too small to show the split | No room to show this split |
-| `^` with nowhere to go back to | No previous session to put here |
+| `-` with nowhere to go back to | No previous session to put here |
 | `M` with no main agent open | This project's main agent isn't open |
 | `M` in the main agent | This is the main agent |
 
-A tab that `^` or `M` brings from another split leaves that one, and the bar says so.
+A tab that `-` or `M` brings from another split leaves that one, and the bar says so.
 
 ## A new tab in a pane
 
@@ -102,7 +108,7 @@ The Split group has seven lines, with split and arrange moved in from Session an
 ```
 SPLIT
 s      split with a tab
-^ M    last tab, main
+- M    last tab, main
 % "    new shell beside
 +      new Claude beside
 F ! =  fill, out, even

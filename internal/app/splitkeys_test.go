@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
@@ -28,6 +29,13 @@ func splitPrefixKeys(t *testing.T, h *harness) []string {
 	}
 	t.Fatal("no Split group")
 	return nil
+}
+
+// apart is h in a terminal that has said it names every key it sends.
+func apart(h *harness) *harness {
+	h.t.Helper()
+	h.update(tea.KeyboardEnhancementsMsg{Flags: 1})
+	return h
 }
 
 // builderWindow is a window on builder b of project p, with its main agent m,
@@ -68,7 +76,7 @@ func (h *harness) wantSaid(when, want string) {
 
 // With no split the ctrl+alt keys are the program's, as they were.
 func TestPaneKeysReachTheProgramWithNoSplit(t *testing.T) {
-	h := start(t, testSettings(t), 200, 50, threeTabs)
+	h := apart(start(t, testSettings(t), 200, 50, threeTabs))
 	for _, k := range paneKeys {
 		h.srv.take()
 		h.press(k)
@@ -78,7 +86,7 @@ func TestPaneKeysReachTheProgramWithNoSplit(t *testing.T) {
 		h.wantSaid(k, "")
 	}
 	// A tab outside the split has them too.
-	h = splitWindow(t)
+	h = apart(splitWindow(t))
 	h.m.focusAsInput("c")
 	h.srv.take()
 	h.press("ctrl+alt+h")
@@ -86,7 +94,7 @@ func TestPaneKeysReachTheProgramWithNoSplit(t *testing.T) {
 }
 
 func TestPaneKeysReachNoProgramInASplit(t *testing.T) {
-	h := splitWindow(t)
+	h := apart(splitWindow(t))
 	h.press(paneKeys...)
 	h.press(paneKeys...) // filled for the first four
 	h.wantNoKeys()
@@ -96,7 +104,7 @@ func TestPaneKeysReachNoProgramInASplit(t *testing.T) {
 
 // In a float over a split they're the float's program's.
 func TestPaneKeysReachAFloatsProgram(t *testing.T) {
-	h := splitWindow(t)
+	h := apart(splitWindow(t))
 	for _, k := range paneKeys {
 		if !h.m.windowKey(k) {
 			t.Fatalf("%s isn't the window's in a split", k)
@@ -111,7 +119,7 @@ func TestPaneKeysReachAFloatsProgram(t *testing.T) {
 }
 
 func TestResizeKeys(t *testing.T) {
-	h := splitWindow(t)
+	h := apart(splitWindow(t))
 	h.press("ctrl+alt+l")
 	h.wantWidths("l", 69, 62)
 	h.press("ctrl+alt+h", "ctrl+alt+h")
@@ -130,8 +138,50 @@ func TestResizeKeys(t *testing.T) {
 	}
 }
 
+// The bytes a terminal sends, read as the window reads them. One that hasn't
+// said it names each key may send option+backspace and a new line in Claude's
+// box as ctrl+alt+h and j, so the resize keys are the program's there. One that
+// has sends each of them as itself.
+func TestResizeKeysByTheirBytes(t *testing.T) {
+	press := func(h *harness, raw string) string {
+		t.Helper()
+		var dec uv.EventDecoder
+		n, ev := dec.Decode([]byte(raw))
+		k, ok := ev.(uv.KeyPressEvent)
+		if n != len(raw) || !ok {
+			t.Fatalf("%q is %v", raw, ev)
+		}
+		h.update(tea.KeyPressMsg(k))
+		return k.String()
+	}
+	old := splitWindow(t)
+	for _, raw := range []string{"\x1b\x08", "\x1b\n", "\x1b\x0b", "\x1b\x0c", "\x1b\x7f", "\x1b\r"} {
+		old.srv.take()
+		name := press(old, raw)
+		if got := old.srv.last(t, protocol.TypeKey); got.Tab != "a" && got.Tab != "" {
+			t.Errorf("%s went to %+v", name, got)
+		}
+		old.wantWidths(name, 65, 66)
+	}
+	old.srv.take()
+	press(old, "\x1b\x06") // ctrl+alt+f, which nothing else is sent as
+	old.wantAlone("filled", "a")
+	old.wantNoKeys()
+
+	named := apart(splitWindow(t))
+	press(named, "\x1b[108;7u")
+	named.wantWidths("ctrl+alt+l", 69, 62)
+	named.wantNoKeys()
+	for _, raw := range []string{"\x1b[127;3u", "\x1b\x7f", "\x1b[13;3u", "\x1b[13;2u"} {
+		named.srv.take()
+		name := press(named, raw)
+		named.srv.last(t, protocol.TypeKey)
+		named.wantWidths(name, 69, 62)
+	}
+}
+
 func TestResizeKeysMoveRows(t *testing.T) {
-	h := splitWindow(t)
+	h := apart(splitWindow(t))
 	h.m.AddPane("c", "b", layout.SideDown)
 	h.press("ctrl+shift+l", "ctrl+alt+j")
 	if p := h.m.panes(); p[1].H != 26 || p[2].H != 23 {
@@ -145,7 +195,7 @@ func TestResizeKeysMoveRows(t *testing.T) {
 
 // The keys do what they do outside it while Ash arranges too.
 func TestPaneKeysWhileArranging(t *testing.T) {
-	h := arranging(t)
+	h := apart(arranging(t))
 	h.press("ctrl+alt+l")
 	h.wantWidths("arranging", 69, 62)
 	h.press("ctrl+alt+f")
@@ -158,7 +208,7 @@ func TestPaneKeysWhileArranging(t *testing.T) {
 
 func TestFillAndBack(t *testing.T) {
 	for _, press := range [][]string{{"ctrl+alt+f"}, {"ctrl+b", "F"}} {
-		h := splitWindow(t)
+		h := apart(splitWindow(t))
 		h.press(press...)
 		h.wantAlone("filled", "a")
 		for _, k := range [][]string{{"ctrl+alt+l"}, {"ctrl+b", "="}, {"ctrl+b", "}"}} {
@@ -173,7 +223,7 @@ func TestFillAndBack(t *testing.T) {
 }
 
 func TestEvenPanes(t *testing.T) {
-	h := splitWindow(t)
+	h := apart(splitWindow(t))
 	h.m.AddPane("c", "b", layout.SideDown)
 	h.press("ctrl+alt+l", "ctrl+alt+l", "ctrl+shift+l", "ctrl+alt+j")
 	h.press("ctrl+b", "=")
@@ -223,7 +273,7 @@ func TestSplitKeysWithNoSplit(t *testing.T) {
 }
 
 func TestSplitKeysInAWindowTooNarrow(t *testing.T) {
-	h := splitWindow(t)
+	h := apart(splitWindow(t))
 	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	for _, k := range [][]string{{"ctrl+alt+l"}, {"ctrl+alt+f"}, {"ctrl+b", "="}, {"ctrl+b", "{"}} {
 		h.press(k...)
@@ -238,18 +288,18 @@ func TestSplitKeysInAWindowTooNarrow(t *testing.T) {
 
 func TestSplitWithTheLastSession(t *testing.T) {
 	h := start(t, testSettings(t), 200, 50, threeTabs)
-	h.press("ctrl+b", "^")
+	h.press("ctrl+b", "-")
 	h.wantSaid("nowhere been", noLastToAdd)
 	h.m.goToTab("b")
 	h.update(nil)
 	h.m.goToTab("a")
 	h.update(nil)
-	h.press("ctrl+b", "^")
+	h.press("ctrl+b", "-")
 	h.wantTabs("b was last", "a", "b")
 	if h.m.focused != "a" {
 		t.Errorf("on %s", h.m.focused)
 	}
-	h.press("ctrl+b", "^")
+	h.press("ctrl+b", "-")
 	h.wantSaid("both are panes", noLastToAdd)
 	h.wantNoKeys()
 }
@@ -260,7 +310,7 @@ func TestSplitWithTheLastSessionFromAnotherSplit(t *testing.T) {
 	h.update(nil)
 	h.m.goToTab("c")
 	h.update(nil)
-	h.press("ctrl+b", "^")
+	h.press("ctrl+b", "-")
 	h.wantTabs("b moved", "c", "b")
 	if len(h.m.splits) != 1 || !strings.HasSuffix(h.m.notice, " moved here from another split") {
 		t.Errorf("splits %v, notice %q", h.m.splits, h.m.notice)
@@ -270,7 +320,7 @@ func TestSplitWithTheLastSessionFromAnotherSplit(t *testing.T) {
 func TestAddingWithNoRoom(t *testing.T) {
 	h := builderWindow(t, 80, 14)
 	h.m.recent = []string{"b", "c"}
-	for _, k := range []string{"^", "M", "%", `"`, "+"} {
+	for _, k := range []string{"-", "M", "%", `"`, "+"} {
 		h.press("ctrl+b", k)
 		h.wantSaid(k, noPaneRoom)
 	}

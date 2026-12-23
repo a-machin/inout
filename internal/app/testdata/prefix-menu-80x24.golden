@@ -13,7 +13,7 @@
 │ I       improvements      < >  move up, down                               │ │
 │ PROJECT                   L    reload             SPLIT                    │ │
 │ S       project harness   H    closed tabs        s       split with a tab │ │
-│ e       notes             u    reopen closed      ^ M     last tab, main   │ │
+│ e       notes             u    reopen closed      - M     last tab, main   │ │
 │ f       forum             R    record             % "     new shell beside │ │
 │ B       board             Y i  log, decisions     +       Claude beside    │ │
 │ V       changes           W    improve prompt     F ! =   fill, out, even  │ │
