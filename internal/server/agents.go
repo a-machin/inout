@@ -214,7 +214,7 @@ func (ts *Tabs) claudeKey() error {
 	default:
 		why = c.Agent.Name() + " isn't installed"
 	}
-	return errors.New(why + ". The prefix then C has others.")
+	return errors.New(why + ". \"New session on an agent\" in the palette has others.")
 }
 
 // agentChoices is every agent for a window to list: the one a new session in

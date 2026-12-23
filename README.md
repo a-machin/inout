@@ -184,7 +184,7 @@ In Warp, `cmd+k` is "Clear Blocks". Clear that shortcut, or give it another key,
 
 ### Prefix
 
-The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab.
+The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix menu has. `ctrl+b` again sends the prefix itself to the tab. These, and the keys named in the rest of this README, are the ones InOut comes with. If you've moved one with the `keys` setting, use yours: help and the prefix menu show the keys you have.
 
 #### Global
 
