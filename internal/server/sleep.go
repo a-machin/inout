@@ -434,10 +434,30 @@ var wakeLimit = 2 * time.Minute
 // hookLimit is how long a Claude at its prompt is waited on for its first hook.
 var hookLimit = 30 * time.Second
 
+// untilStarted wakes the tab if it is asleep and waits for its Claude to be
+// started, so what is typed as soon as the tab is opened goes to that and
+// not to the waiting program. One that can't be started isn't waited for for
+// ever.
+func (in *tabInput) untilStarted(s *Server) {
+	for range 100 {
+		if t := s.tabs.Get(in.id); t == nil || !t.Record.Asleep {
+			return
+		}
+		s.wakeAsleep(in.id)
+		select {
+		case <-s.done:
+			return
+		case <-in.stop:
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
 // watchWaking follows tab id, whose Claude has been started again, until it
 // is at its prompt, and then gives it the post that woke it. If Claude asks
 // how to resume first, the tab is flagged, as only Ash can answer that, and
-// so it is if it doesn't get there.
+// so it is if it doesn't get there, unless Ash is part way through typing.
 func (s *Server) watchWaking(id string) {
 	claimed := false
 	s.setWakeFact(id, func(f *wakeFacts) { claimed, f.Settling = !f.Settling, true })
@@ -466,7 +486,7 @@ func (s *Server) watchWaking(id string) {
 			why := ""
 			if asksHowToResume(lines) {
 				why = "Claude is asking how to resume this session"
-			} else if time.Since(began) > wakeLimit && claudeState(t.Record) != claude.Working {
+			} else if time.Since(began) > wakeLimit && claudeState(t.Record) != claude.Working && !t.Record.Draft {
 				why = "This session was woken but isn't at its prompt, so nothing is typed into it"
 			}
 			if !flagged && why != "" {

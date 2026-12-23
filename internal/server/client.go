@@ -821,6 +821,7 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 	c.srv.tabs.SetLastUser(id, c.name)
 	c.srv.used(c)
 	queued := c.srv.input(id, what, func(in *tabInput) {
+		in.untilStarted(c.srv)
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)
 		}

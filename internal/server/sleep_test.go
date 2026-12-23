@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -324,6 +325,25 @@ func TestShowingWakes(t *testing.T) {
 		c := pipeClient(t, srv)
 		c.hello()
 		c.show(id, 80, 24, id)
+	})
+}
+
+// What is typed as soon as a sleeping tab is opened, before its Claude has been
+// started again, goes to that Claude.
+func TestTypingAtOnceReachesTheWokenClaude(t *testing.T) {
+	wakes(t, func(t *testing.T, srv *Server, ts *Tabs, id string) {
+		c := pipeClient(t, srv)
+		c.hello()
+		c.show(id, 80, 24, id)
+		for _, r := range "early" {
+			c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: r, Text: string(r)}})
+		}
+		c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "bird\n"})
+		waitWoken(t, "early")
+		waitWoken(t, "bird")
+		if !ts.Get(id).Record.Draft {
+			t.Error("not down as half typed")
+		}
 	})
 }
 
@@ -780,6 +800,23 @@ func TestAWokenClaudeNotAtItsPromptIsFlagged(t *testing.T) {
 	})
 	if on := []string{rule + " Builder ─", "❯", rule, "in ~/app on git:(fix/background-sync)", "⏵⏵ auto mode on"}; !atEmptyPrompt(on) || atRest(on) {
 		t.Fatal("a branch's name keeps it from being up, or doesn't keep it awake")
+	}
+}
+
+// One with something half typed in it is at its prompt.
+func TestAWokenClaudeWithADraftIsntFlagged(t *testing.T) {
+	was := wakeLimit
+	wakeLimit = 300 * time.Millisecond
+	t.Cleanup(func() { wakeLimit = was })
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, `printf 'half typed'; exec cat`)
+	srv.sleepIdle(later2h())
+	srv.wakeAsleep(id)
+	eventually(t, 10*time.Second, "it to be started", func() bool { return !asleep(ts, id) })
+	srv.drafting(id, true)
+	time.Sleep(time.Second)
+	if c := ts.Get(id).Record.Claude; c.Look != "" {
+		t.Errorf("flagged with %q", c.Look)
 	}
 }
 
