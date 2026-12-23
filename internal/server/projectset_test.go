@@ -91,12 +91,13 @@ func ownSettings(t *testing.T, srv *Server, id, name, value string) {
 }
 
 func TestAProjectsOwnNotify(t *testing.T) {
-	srv, ts, n, id, _ := notifyServer(t, true)
-	ws, err := work.Open(paths.ProjectsFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv.work = ws
+	srv, ts, n, id, _ := notifyServer(t, true, func(s *Server) { // before it reads any events
+		ws, err := work.Open(paths.ProjectsFile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.work = ws
+	})
 	p, err := srv.work.Create("Kitchen timer", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -133,6 +134,26 @@ func TestAProjectsOwnSleep(t *testing.T) {
 	ownSettings(t, srv, ts.Get(id).Record.ProjectID, "sleepAfterHours", "1")
 	if got := srv.sleepIdle(later2h()); !slices.Equal(got, []string{id}) {
 		t.Fatalf("put to sleep %v, want %s", got, id)
+	}
+}
+
+// A project's file that can't be read may have said never.
+func TestAProjectWithAMistakeInItsSleepStaysAwake(t *testing.T) {
+	for _, tt := range []struct {
+		file   string
+		sleeps bool
+	}{{`{"sleepAfterHours": 0,`, false}, {`{"sleepAfterHours": "never"}`, false}, {`{"notify": "never"}`, true}} {
+		srv, ts, id, _ := sleeper(t)
+		file := paths.ProjectSettings(ts.Get(id).Record.ProjectID)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(tt.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.sleepIdle(later2h()); (len(got) == 1) != tt.sleeps {
+			t.Errorf("%s: put to sleep %v", tt.file, got)
+		}
 	}
 }
 

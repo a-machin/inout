@@ -18,8 +18,8 @@ var errShipped = errors.New("a theme InOut comes with can't be changed")
 // Share is the theme with an id as text that needs none of the person's
 // other files: its own file, or every colour written out when it extends
 // another of theirs.
-func Share(dir, id string) ([]byte, error) {
-	f, err := Files(dir).Read(id)
+func Share(files configfile.Folder, id string) ([]byte, error) {
+	f, err := files.Read(id)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func Share(dir, id string) ([]byte, error) {
 type Shared struct {
 	Resolved        // ID and Name are ones no theme has
 	Asked    string // the name it came with, "" for none
-	dir      string
+	files    configfile.Folder
 	text     []byte
 }
 
@@ -77,7 +77,7 @@ const maxShared = 1 << 20
 // ReadShared finds the theme in text, which can have words or a code fence
 // round it, and be what a chat made of it: curly quotes and spaces that
 // aren't plain ones. An error says what's wrong and on which line of text.
-func ReadShared(dir, text string) (Shared, error) {
+func ReadShared(files configfile.Folder, text string) (Shared, error) {
 	if len(text) > maxShared {
 		return Shared{}, errors.New("that's over 1 MB, which is too long for a theme")
 	}
@@ -105,29 +105,30 @@ func ReadShared(dir, text string) (Shared, error) {
 		}
 		return err
 	}
-	f, err := Files(dir).Parse("shared", padded)
+	f, err := files.Parse("shared", padded)
 	if err != nil {
 		return Shared{}, said(err)
 	}
 	var named struct{ Name string }
 	_ = json.Unmarshal([]byte(body), &named) // it parsed just now
-	out := Shared{Asked: CleanName(named.Name), dir: dir, text: []byte(body)}
+	out := Shared{Asked: CleanName(named.Name), files: files, text: []byte(body)}
 	if out.Resolved, err = resolve(f); err != nil {
 		return Shared{}, said(err)
 	}
-	out.ID, out.Name = Free(dir, out.Asked)
+	out.ID, out.Name = Free(files, out.Asked)
 	return out, nil
 }
 
 // Save writes the theme under a name, with a number after it when another
-// theme has that, and gives its id.
+// theme has that by then, and gives its id.
 func (s Shared) Save(name string) (id string, err error) {
-	id, name = Free(s.dir, name)
+	files := s.files.Now()
+	id, name = Free(files, name)
 	text, err := configfile.Edit(id+".json", s.text, []configfile.Change{{Key: "name", Value: name}}, nil)
 	if err != nil {
 		return "", err
 	}
-	return id, Files(s.dir).Write(id, text)
+	return id, files.Write(id, text)
 }
 
 // findTheme is the JSON object in text that looks like a theme, and where it

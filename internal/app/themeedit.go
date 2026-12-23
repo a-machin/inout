@@ -52,7 +52,7 @@ func (m *Model) themeChange() tea.Cmd {
 		p.said = "This window has no folder to keep a theme of yours in."
 		return nil
 	}
-	d, err := theme.Edit(m.themeDir(), r.ID)
+	d, err := theme.Edit(m.files.themes, r.ID)
 	if err != nil {
 		p.said = sentence(err.Error())
 		return nil
@@ -221,33 +221,41 @@ func (m *Model) themeSave() tea.Cmd {
 	if e.draft.New {
 		return m.nameTheme(&themeName{title: "Name your theme", note: "It's a copy, so the one you started from stays as it was.", shows: &e.now.Theme, save: e.draft.Save, use: true}, e.draft.Name)
 	}
-	id, err := e.draft.Save("")
-	if err != nil {
-		p.said = "Couldn't save it: " + sentence(err.Error())
-		return nil
-	}
-	return m.themeSaved(id, "Saved.")
+	draft := *e.draft
+	m.themeWrite(func() (string, error) { return draft.Save("") }, func(string) string { return "Saved." })
+	return nil
 }
 
-// themeSaved shows the list on the theme just written, which the window now
-// uses. One that's half of a pair stays that.
-func (m *Model) themeSaved(id, said string) tea.Cmd {
-	p := m.themes
-	p.edit, p.name = nil, nil
-	c := m.set.Theme
-	if !c.Pair() || c.Light != id && c.Dark != id {
-		c = settings.NamedTheme(id)
-	}
-	cmd, ok := m.useTheme(c)
-	switch {
-	case ok && m.look.id == id:
-		said += " It's what your windows use now."
-	case ok:
-		said += " It's for when your computer is " + map[bool]string{true: "light", false: "dark"}[c.Light == id] + "."
-	}
-	m.themesRead(id)
-	p.said = said
-	return tea.Batch(cmd, m.previewTheme(m.themeShown()))
+// themeWrite has save write a theme, which the window then uses, and shows the
+// list on it. One that's half of a pair stays that. said is given its name.
+func (m *Model) themeWrite(save func() (id string, err error), said func(name string) string) {
+	p, was, file := m.themes, m.set.Theme, m.settingsFile
+	var id string
+	var c settings.ThemeChoice
+	var notSet error
+	m.themesDo("Couldn't save it: ", func() (err error) {
+		if id, err = save(); err != nil {
+			return err
+		}
+		if c = was; !c.Pair() || c.Light != id && c.Dark != id {
+			c = settings.NamedTheme(id)
+		}
+		notSet = settings.Set(file, "theme", c)
+		return nil
+	}, func() tea.Cmd {
+		p.edit, p.name = nil, nil
+		m.settingSaved(notSet)
+		m.themesRead(id)
+		p.said = said(theme.CleanName(themeNamed(m.files.themes, id)))
+		switch {
+		case m.set.Theme != c:
+		case m.look.id == id:
+			p.said += " It's what your windows use now."
+		default:
+			p.said += " It's for when your computer is " + map[bool]string{true: "light", false: "dark"}[c.Light == id] + "."
+		}
+		return m.previewTheme(m.themeShown())
+	})
 }
 
 func (m *Model) themeEditHints() []Hint {

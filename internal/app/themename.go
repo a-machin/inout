@@ -18,7 +18,7 @@ type themeName struct {
 	title, note string
 	shows       *theme.Theme // the theme it's for, nil for the selected one
 	// save writes the theme under a name and gives its id. use is whether the
-	// window then takes it.
+	// window then takes it. save runs beside Update (fileWork).
 	save func(name string) (id string, err error)
 	use  bool
 }
@@ -45,9 +45,9 @@ func (m *Model) themeRename() {
 		}
 		return
 	}
-	dir := m.themeDir()
+	disk := m.files.themes
 	m.nameTheme(&themeName{title: "Rename " + r.Name, note: "The file keeps its name, " + r.ID + ".json.",
-		save: func(name string) (string, error) { return r.ID, theme.Rename(dir, r.ID, name) }}, r.Name)
+		save: func(name string) (string, error) { return r.ID, theme.Rename(disk, r.ID, name) }}, r.Name)
 }
 
 func (m *Model) themeNameKey(k, text string) tea.Cmd {
@@ -64,22 +64,26 @@ func (m *Model) themeNameKey(k, text string) tea.Cmd {
 		p.said = "It needs a name."
 		return nil
 	}
-	id, err := n.save(name)
-	if err != nil {
-		p.said = "Couldn't save it: " + sentence(err.Error())
-		return nil
-	}
+	save := func() (string, error) { return n.save(name) }
 	if !n.use {
-		p.name = nil
-		m.themesRead(id)
+		var id string
+		m.themesDo("Couldn't save it: ", func() (err error) {
+			id, err = save()
+			return err
+		}, func() tea.Cmd {
+			p.name = nil
+			m.themesRead(id)
+			return nil
+		})
 		return nil
 	}
-	got := theme.CleanName(themeNamed(m.themeDir(), id))
-	said := "Saved as " + got + "."
-	if got != name {
-		said = "There's already a " + name + ", so it's saved as " + got + "."
-	}
-	return m.themeSaved(id, said)
+	m.themeWrite(save, func(got string) string {
+		if got != name {
+			return "There's already a " + name + ", so it's saved as " + got + "."
+		}
+		return "Saved as " + got + "."
+	})
+	return nil
 }
 
 // themeUnname leaves the name, back to where it was asked for from.

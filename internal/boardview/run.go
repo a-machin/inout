@@ -3,11 +3,10 @@ package boardview
 import (
 	"context"
 	"errors"
-	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/client"
@@ -40,21 +39,14 @@ func Run(args []string, getenv func(string) string) error {
 	m.Vim = func() bool { return now().Vim }
 	wheelstep.Use(func() int { return now().WheelLines })
 	m.Drafts = draftDir(filepath.Join(paths.StateDir(), "board-drafts"))
-	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
-	defer tabprog.FollowTheme(tab, p)()
-	// The tab closing hangs the program up, which Bubble Tea doesn't listen
-	// for, and what was typed last is still to be kept.
-	hung := make(chan os.Signal, 1)
-	signal.Notify(hung, syscall.SIGHUP)
-	defer signal.Stop(hung)
-	go func() {
-		if _, ok := <-hung; ok {
-			p.Quit()
-		}
-	}()
-	_, err := p.Run()
-	m.Close()
-	return err
+	var at place
+	if tabprog.Carried(&at) {
+		m.resume(at)
+	}
+	swap := tabprog.NewSwap(tab, m.carry)
+	swap.Starting = func() bool { return m.resuming != nil }
+	return swap.Run(tabprog.WithHints(m, tabprog.SendHints(tab)), func(p *tea.Program) func() { return tabprog.FollowTheme(tab, p) },
+		func() error { m.Close(); return nil }) // what was typed last is still to be kept
 }
 
 // socketServer reaches the board through the server's socket

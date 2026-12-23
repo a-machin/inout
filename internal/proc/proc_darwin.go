@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -35,6 +36,16 @@ func Parent(pid int) int {
 		return 0
 	}
 	return int(k.Eproc.Ppid)
+}
+
+// Started is when pid started, the zero time when it isn't running.
+func Started(pid int) time.Time {
+	k, ok := kinfo(pid)
+	if !ok {
+		return time.Time{}
+	}
+	at := k.Proc.P_starttime
+	return time.Unix(at.Sec, int64(at.Usec)*1000)
 }
 
 // Alive reports whether pid is running: it exists and hasn't exited.

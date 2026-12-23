@@ -8,8 +8,8 @@ import (
 
 // Ash's push back on what Claude just did.
 var (
-	notPushback = regexp.MustCompile(`\b(no (problem|problems|worries|need|rush|thanks|thank you|idea|preference)|(don'?t|do not) (worry|mind|bother|forget)|(don'?t|do not) [a-z' ]{1,40}\byet|never mind|stop (here|there) for|not sure|why not)\b`)
-	pushback    = regexp.MustCompile(strings.Join([]string{
+	notPushback = onUse(`\b(no (problem|problems|worries|need|rush|thanks|thank you|idea|preference)|(don'?t|do not) (worry|mind|bother|forget)|(don'?t|do not) [a-z' ]{1,40}\byet|never mind|stop (here|there) for|not sure|why not)\b`)
+	pushback    = onUse(strings.Join([]string{
 		`^(hmm+|ok|okay|yeah|but|oh|sorry|ah|er|um)?[,. ]*(no|nope|nah|wrong|stop|ugh|wtf|huh|undo|revert|not quite|i meant)\b`,
 		`^(wait|hang on)[, ]+(no|why|what|that|you)\b`,
 		`\b(that'?s|that is|this is|it'?s|it is|you'?re|which is|still) (still |just |completely |totally |all )?(not (right|it|true|correct|how|what|quite)|wrong|broken|incorrect|rubbish|nonsense|annoying|confusing|unclear|made.?up)\b`,
@@ -38,16 +38,16 @@ const maxCorrection = 600
 // topics are what a correction can be about, the first that matches.
 var topics = []struct {
 	name string
-	re   *regexp.Regexp
+	re   func() *regexp.Regexp
 }{
-	{"wording", regexp.MustCompile(`sounds? like|robotic|\b(re)?word(ed|ing|s)?\b|\bre?phras|\bphrase|\btone\b|jargon|em.?dash|spelling|grammar|reads? like`)},
-	{"too long", regexp.MustCompile(`\b(too|so) (long|wordy|verbose)\b|too (much|many) (text|words|detail)|shorter|concise|verbose|waffle`)},
-	{"acted without asking", regexp.MustCompile(`without asking|\bi (didn'?t|did not|never) (ask|say|tell)|who (said|told|asked)|why did you (just )?(push|delete|commit|merge|send|post|remove|change|close|start)`)},
-	{"ignored an instruction", regexp.MustCompile(`\bi (already |just |literally )?(said|told|asked you)|\bagain\b|\byou (forgot|ignored|keep)|supposed to|claude\.md|\brules?\b|instructions?`)},
-	{"unclear", regexp.MustCompile(`understand|what do you mean|sense|confus|unclear`)},
-	{"not what was asked", regexp.MustCompile(`not what i|asked for|\bi (want|wanted|meant|mean)\b|\binstead\b|out of scope|too (much|complicated)|not how`)},
-	{"doesn't work", regexp.MustCompile(`\bwork(s|ing)?\b|broken|\bfail|crash|\berrors?\b|\bbugs?\b|the same`)},
-	{"wrong facts", regexp.MustCompile(`wrong|incorrect|not (true|right|correct)|isn'?t (right|correct)|made (that |this |it )?up|invent|hallucinat|where did you get|isn'?t true`)},
+	{"wording", onUse(`sounds? like|robotic|\b(re)?word(ed|ing|s)?\b|\bre?phras|\bphrase|\btone\b|jargon|em.?dash|spelling|grammar|reads? like`)},
+	{"too long", onUse(`\b(too|so) (long|wordy|verbose)\b|too (much|many) (text|words|detail)|shorter|concise|verbose|waffle`)},
+	{"acted without asking", onUse(`without asking|\bi (didn'?t|did not|never) (ask|say|tell)|who (said|told|asked)|why did you (just )?(push|delete|commit|merge|send|post|remove|change|close|start)`)},
+	{"ignored an instruction", onUse(`\bi (already |just |literally )?(said|told|asked you)|\bagain\b|\byou (forgot|ignored|keep)|supposed to|claude\.md|\brules?\b|instructions?`)},
+	{"unclear", onUse(`understand|what do you mean|sense|confus|unclear`)},
+	{"not what was asked", onUse(`not what i|asked for|\bi (want|wanted|meant|mean)\b|\binstead\b|out of scope|too (much|complicated)|not how`)},
+	{"doesn't work", onUse(`\bwork(s|ing)?\b|broken|\bfail|crash|\berrors?\b|\bbugs?\b|the same`)},
+	{"wrong facts", onUse(`wrong|incorrect|not (true|right|correct)|isn'?t (right|correct)|made (that |this |it )?up|invent|hallucinat|where did you get|isn'?t true`)},
 }
 
 // correctionTopic is what a message Ash typed after a reply pushes back on,
@@ -57,12 +57,12 @@ func correctionTopic(text string) string {
 		return ""
 	}
 	low := strings.ReplaceAll(strings.ToLower(strings.Join(strings.Fields(text), " ")), "’", "'")
-	low = strings.TrimSpace(notPushback.ReplaceAllString(low, ""))
-	if !pushback.MatchString(low) {
+	low = strings.TrimSpace(notPushback().ReplaceAllString(low, ""))
+	if !pushback().MatchString(low) {
 		return ""
 	}
 	for _, t := range topics {
-		if t.re.MatchString(low) {
+		if t.re().MatchString(low) {
 			return t.name
 		}
 	}
@@ -74,23 +74,23 @@ func correctionTopic(text string) string {
 // call was dropped because of something else.
 var toolErrors = []struct {
 	label string
-	re    *regexp.Regexp
+	re    func() *regexp.Regexp
 }{
-	{"", regexp.MustCompile(`cancelled: parallel tool call|sibling tool call errored|the turn (was )?ended to deliver`)},
-	{"stopped by a hook", regexp.MustCompile(`^(pretooluse|posttooluse)\S* `)},
-	{"refused by the permission rules", regexp.MustCompile(`^permission (for|to) .*(has been|was) denied|requires approval|denied by your permission settings`)},
+	{"", onUse(`cancelled: parallel tool call|sibling tool call errored|the turn (was )?ended to deliver`)},
+	{"stopped by a hook", onUse(`^(pretooluse|posttooluse)\S* `)},
+	{"refused by the permission rules", onUse(`^permission (for|to) .*(has been|was) denied|requires approval|denied by your permission settings`)},
 	// Before the rest: what follows an exit code is the command's own output.
-	{"command not found", regexp.MustCompile(`^exit code 127\b`)},
-	{"timed out", regexp.MustCompile(`^(exit code \d+\s+)?command timed out`)},
-	{"command failed", regexp.MustCompile(`^exit code \d+`)},
-	{"file not read first", regexp.MustCompile(`has not been read yet`)},
-	{"file changed since it was read", regexp.MustCompile(`modified since read`)},
-	{"text to replace not found", regexp.MustCompile(`string to replace not found`)},
-	{"text to replace not unique", regexp.MustCompile(`matches of the string to replace`)},
-	{"bad input", regexp.MustCompile(`inputvalidationerror|invalid (input|arguments|parameters)`)},
-	{"too large", regexp.MustCompile(`exceeds maximum|too large`)},
-	{"no such file", regexp.MustCompile(`does not exist|no such file|enoent`)},
-	{"timed out", regexp.MustCompile(`timed out|timeout`)},
+	{"command not found", onUse(`^exit code 127\b`)},
+	{"timed out", onUse(`^(exit code \d+\s+)?command timed out`)},
+	{"command failed", onUse(`^exit code \d+`)},
+	{"file not read first", onUse(`has not been read yet`)},
+	{"file changed since it was read", onUse(`modified since read`)},
+	{"text to replace not found", onUse(`string to replace not found`)},
+	{"text to replace not unique", onUse(`matches of the string to replace`)},
+	{"bad input", onUse(`inputvalidationerror|invalid (input|arguments|parameters)`)},
+	{"too large", onUse(`exceeds maximum|too large`)},
+	{"no such file", onUse(`does not exist|no such file|enoent`)},
+	{"timed out", onUse(`timed out|timeout`)},
 }
 
 // maxErrorRead is how much of an error is looked at: what kind it is comes
@@ -103,7 +103,7 @@ func toolErrorLabel(text string) (label string, counted bool) {
 	low := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(text), "<tool_use_error>"))
 	low = low[:min(len(low), maxErrorRead)]
 	for _, e := range toolErrors {
-		if e.re.MatchString(low) {
+		if e.re().MatchString(low) {
 			return e.label, e.label != ""
 		}
 	}
