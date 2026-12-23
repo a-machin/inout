@@ -672,6 +672,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
 | `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
+| `inout act [<action>]` | Runs one of InOut's own actions by name, as an agent does when you ask it to: `inout act split-pane 4 --beside 2`, `inout act fold control-plane`, `inout act board`. On its own it lists them. The answer says how to undo it, and `main-agent-acts.jsonl` in the state folder keeps who did what |
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 

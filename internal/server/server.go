@@ -349,6 +349,7 @@ func loadRecords() ([]store.TabRecord, error) {
 // Server is what Run serves clients with.
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
+	acts         actsAsked
 	tabs         *Tabs
 	work         *work.Store // the projects
 	build        string      // the build, told to clients in welcome
@@ -675,6 +676,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	s.registerDraft()
 	s.registerTabCalls()
 	s.registerClosedCalls()
+	s.calls["act"] = s.act
 	s.registerNotesCalls()
 	s.registerMCPCalls()
 	s.registerBoardCalls()

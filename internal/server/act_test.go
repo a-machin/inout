@@ -1,0 +1,257 @@
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+type actArgs = map[string]any
+
+// actWindow is a window that takes acts and answers each with what says gives.
+func actWindow(t *testing.T, srv *Server, says func(protocol.Act) protocol.Act) (w *client, asked func() []protocol.Act) {
+	t.Helper()
+	w = splitsWindow(t, srv)
+	w.takesActs = true
+	srv.greeted(w)
+	got := make(chan protocol.Act, 100)
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+			w.mu.Lock()
+			queue := w.queue
+			w.queue = nil
+			w.mu.Unlock()
+			for _, m := range queue {
+				if m.Type != protocol.TypeAct {
+					continue
+				}
+				got <- *m.Act
+				answer := says(*m.Act)
+				w.handle(protocol.Message{Type: protocol.TypeAct, ID: m.ID, Act: &answer})
+			}
+		}
+	}()
+	return w, func() []protocol.Act {
+		var out []protocol.Act
+		for len(got) > 0 {
+			out = append(out, <-got)
+		}
+		return out
+	}
+}
+
+func did(said, undo string) func(protocol.Act) protocol.Act {
+	return func(protocol.Act) protocol.Act { return protocol.Act{Said: said, Undo: undo} }
+}
+
+func TestActWithNoNameListsTheActions(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one")
+	list, why := opCall(t, srv, "act", ids["one"], actArgs{})
+	if why != "" {
+		t.Fatal(why)
+	}
+	for _, want := range []string{"split-pane <tab>", "fold <heading>", "board [<project>]", "reopen-tab [<closed tab>]", "only when they asked"} {
+		if !strings.Contains(list, want) {
+			t.Errorf("the list has no %q:\n%s", want, list)
+		}
+	}
+}
+
+// Tabs go by id, by number or by name, and the answer says how to undo it.
+func TestActAsksTheWindowAboutTheTabsNamed(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one", "two", "three")
+	_, asked := actWindow(t, srv, did("put two beside three", "take-out-pane x"))
+	for _, on := range []string{ids["two"], srv.numberOf(ids["two"]), "TWO"} {
+		said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "split-pane", "on": on, "beside": "three", "side": "left"})
+		if why != "" || !strings.Contains(said, "put two beside three") || !strings.Contains(said, "inout act take-out-pane x") {
+			t.Fatalf("on %s: %q, %q", on, said, why)
+		}
+		got := asked()
+		if len(got) != 1 || got[0] != (protocol.Act{Name: "split-pane", By: "one", Tab: ids["two"], Beside: ids["three"], Side: "left"}) {
+			t.Fatalf("on %s the window was asked %+v", on, got)
+		}
+	}
+	opCall(t, srv, "act", ids["one"], actArgs{"action": "split-pane", "on": "two"})
+	if got := asked(); len(got) != 1 || got[0].Beside != ids["one"] {
+		t.Errorf("with no beside: %+v, want the agent's own tab", got)
+	}
+}
+
+func TestActNeedsATabThatIsClear(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "two", "three")
+	ts.Rename(ids["three"], "two")
+	_, asked := actWindow(t, srv, did("done", ""))
+	for on, want := range map[string]string{"two": ids["three"], "nobody": "nobody", "": "needs a tab"} {
+		if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "split-pane", "on": on}); !strings.Contains(why, want) {
+			t.Errorf("on %q: %q, want %q in it", on, why, want)
+		}
+	}
+	if got := asked(); len(got) != 0 {
+		t.Errorf("the window was asked %+v", got)
+	}
+}
+
+func TestActRefusesWhatIsntAnAgents(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one")
+	set, err := settings.Load(filepath.Join(t.TempDir(), "none.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.tabs.setSettings(set)
+	_, asked := actWindow(t, srv, did("done", ""))
+	_, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "quit-all"})
+	if !strings.Contains(why, "only the user quits") || !strings.Contains(why, "ctrl+b Q") {
+		t.Errorf("quit-all: %q, want why and the key", why)
+	}
+	if _, why = opCall(t, srv, "act", ids["one"], actArgs{"action": "make-tea"}); !strings.Contains(why, "make-tea") {
+		t.Errorf("make-tea: %q", why)
+	}
+	if _, why = opCall(t, srv, "act", "", actArgs{"action": "zoom"}); why == "" {
+		t.Error("a call from no tab was taken")
+	}
+	if got := asked(); len(got) != 0 {
+		t.Errorf("the window was asked %+v", got)
+	}
+}
+
+// The window Ash last typed in is the one that does it.
+func TestActGoesToTheWindowLastTypedIn(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one")
+	first, askedFirst := actWindow(t, srv, did("done", ""))
+	_, askedSecond := actWindow(t, srv, did("done", ""))
+	srv.used(first)
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "zoom"}); why != "" {
+		t.Fatal(why)
+	}
+	if a, b := askedFirst(), askedSecond(); len(a) != 1 || len(b) != 0 {
+		t.Errorf("the first was asked %d times, the second %d", len(a), len(b))
+	}
+}
+
+func TestActWaitsWhileAshIsTyping(t *testing.T) {
+	defer func(a, b time.Duration) { actBusyWait, actRetry = a, b }(actBusyWait, actRetry)
+	actBusyWait, actRetry = 300*time.Millisecond, 5*time.Millisecond
+	srv, _, ids, _ := callServer(t, "one")
+	busy := 3
+	actWindow(t, srv, func(protocol.Act) protocol.Act {
+		if busy--; busy >= 0 {
+			return protocol.Act{Busy: true}
+		}
+		return protocol.Act{Said: "done"}
+	})
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "previous-session"}); why != "" {
+		t.Fatalf("it wasn't asked again: %s", why)
+	}
+	busy = 1 << 30
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "previous-session"}); !strings.Contains(why, "in the middle of something") {
+		t.Errorf("%q", why)
+	}
+}
+
+func TestActSaysWhenNoWindowCan(t *testing.T) {
+	defer func(d time.Duration) { actAnswerWait = d }(actAnswerWait)
+	actAnswerWait = 50 * time.Millisecond
+	srv, _, ids, _ := callServer(t, "one")
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "zoom"}); !strings.Contains(why, "no InOut window is open") {
+		t.Errorf("no window: %q", why)
+	}
+	w := splitsWindow(t, srv)
+	srv.greeted(w)
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "zoom"}); !strings.Contains(why, "older") {
+		t.Errorf("a window from an older build: %q", why)
+	}
+	w.takesActs = true
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "zoom"}); !strings.Contains(why, "didn't answer") {
+		t.Errorf("a window that hangs: %q", why)
+	}
+}
+
+func TestActWritesDownWhoDidIt(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one", "two")
+	actWindow(t, srv, did("done", ""))
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "split-pane", "on": "two"}); why != "" {
+		t.Fatal(why)
+	}
+	log, _ := os.ReadFile(paths.MainAgentActs())
+	for _, want := range []string{`"did":"split-pane"`, `"id":"` + ids["one"] + `"`, `"id":"` + ids["two"] + `"`} {
+		if !strings.Contains(string(log), want) {
+			t.Errorf("no %s in the log: %s", want, log)
+		}
+	}
+}
+
+func TestActOpensAProjectByName(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one")
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(ids["one"], func(r *store.TabRecord) bool { r.ProjectID = p.ID; return true })
+	_, asked := actWindow(t, srv, did("done", ""))
+	for _, on := range []string{"", "kitchen TIMER", p.ID} {
+		if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "board", "on": on}); why != "" {
+			t.Fatal(why)
+		}
+		if got := asked(); len(got) != 1 || got[0].Project != p.ID {
+			t.Errorf("on %q: %+v", on, got)
+		}
+	}
+	if err := srv.work.Archive(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "board"}); !strings.Contains(why, "archived") {
+		t.Errorf("an archived one: %q", why)
+	}
+}
+
+// The tab calls' own rules hold here too: this agent didn't open the tab.
+func TestActKeepsTheRulesOnOthersTabs(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "two")
+	for _, args := range []actArgs{
+		{"action": "rename-tab", "on": "two", "name": "mine"},
+		{"action": "close-tab", "on": "two"},
+		{"action": "move-tab", "on": "two"},
+	} {
+		if said, why := opCall(t, srv, "act", ids["one"], args); why == "" {
+			t.Errorf("%v: %q", args, said)
+		}
+	}
+	if r := ts.Get(ids["two"]); r == nil || r.Record.Name != "two" {
+		t.Fatalf("two is %+v", r)
+	}
+	said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "rename-tab", "name": "mine"})
+	if why != "" || !strings.Contains(said, `rename-tab `+ids["one"]+` --name "one"`) {
+		t.Errorf("its own: %q, %q", said, why)
+	}
+}
+
+func TestActBringsBackTheTabThatClosed(t *testing.T) {
+	srv, ts, ids, _ := callServer(t, "one", "two", "three")
+	ts.Close(ids["two"])
+	ts.Close(ids["three"])
+	eventually(t, 10*time.Second, "both to close", func() bool { return len(ts.closedInfo()) == 2 })
+	if list, _ := opCall(t, srv, "act", ids["one"], actArgs{"action": "tab-history"}); !strings.Contains(list, ids["two"]) {
+		t.Errorf("the history: %q", list)
+	}
+	said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "reopen-tab", "on": "two"})
+	if why != "" || !strings.Contains(said, "inout act close-tab ") {
+		t.Fatalf("%q, %q", said, why)
+	}
+	if left := ts.closedInfo(); len(left) != 1 || left[0].ID != ids["three"] {
+		t.Errorf("still closed: %+v", left)
+	}
+}
