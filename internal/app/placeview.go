@@ -20,7 +20,7 @@ const (
 	// the selected setting is under the list.
 	placeWide = 92
 	// The groups' width, and with less room.
-	placeGroupsW, placeGroupsNarrow = 20, 15
+	placeGroupsW, placeGroupsNarrow = 20, 17
 	// placeClear is the end of the finding line once something is typed.
 	placeClear  = " × clear "
 	placeClearW = 9
@@ -53,9 +53,9 @@ func (m *Model) placeLayout() placeLayout {
 	l.stacked = true
 	l.groups.W = placeGroupsNarrow
 	x := l.groups.W + 1
-	under := min(max(body.H*2/5, 5), body.H-3)
+	under := min(max(body.H*2/5, 5), body.H-4)
 	if m.settingsPage.inside {
-		under = min(max(body.H*3/5, 5), body.H-3)
+		under = body.H - 4 // the list keeps three rows
 	}
 	under = max(under, 0)
 	l.list = Rect{X: x, Y: body.Y, W: in.W - x, H: body.H - under - 1}
@@ -256,18 +256,35 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 	if on && !p.inside && (r.picks() || r.kind == rowNumber) {
 		say = "‹ " + say + " ›"
 	}
-	name := ansi.Truncate(r.label, max(w-14, w*3/5), "…")
-	room := w - 4 - ansi.StringWidth(name) - 2
-	say = r.fit(say, max(room, 1))
-	if room < 1 {
-		say = ""
-	}
+	name, say := placeCells(r, say, w)
 	gap := max(w-4-ansi.StringWidth(name)-ansi.StringWidth(say), 0)
 	out := base.Foreground(t.Focus).Render(left) + mark + base.Render(" ") + text.Render(name) + base.Render(strings.Repeat(" ", gap))
 	if ink := m.placeInk(r); ink != nil {
 		value = base.Foreground(ink)
 	}
 	return fitStyled(out+value.Render(say), w, base)
+}
+
+// placeCells is r's name and its value, say, as they fit in a line w wide. The
+// value ends a cell before the line does.
+func placeCells(r settingRow, say string, w int) (name, value string) {
+	name = ansi.Truncate(r.label, max(w-14, w*3/5), "…")
+	room := w - 6 - ansi.StringWidth(name)
+	if room < 1 {
+		return name, ""
+	}
+	return name, r.fit(say, room)
+}
+
+// placeValueAt is where the value of r is clicked in a line w wide, the ‹ and ›
+// round the selected one's included.
+func (m *Model) placeValueAt(r settingRow, w int) (x, width int) {
+	_, say := placeCells(r, m.placeValue(r), w)
+	if width = ansi.StringWidth(say); width == 0 {
+		return 0, 0
+	}
+	width = min(width+4, w)
+	return w - width, width
 }
 
 // placeInk is the colour of a colour's words, nil for any other setting.

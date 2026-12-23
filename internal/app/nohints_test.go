@@ -104,8 +104,6 @@ func drawnBoxes(h *harness) []drawnBox {
 		pop, _, _ = m.pluginListBox()
 	case modePluginInput:
 		pop, _, _ = m.pluginInputBox()
-	case modeSettings:
-		pop, _, _ = m.settingsBox()
 	}
 	if pop != "" {
 		out = append(out, drawnBox{"the pop-up", "", pop})

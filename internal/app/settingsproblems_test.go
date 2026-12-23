@@ -39,7 +39,7 @@ func TestAMistakeInSettingsIsSaid(t *testing.T) {
 		t.Errorf("not beside the setting:\n%s", text)
 	}
 	goToRow(t, h, "Top bar")
-	h.press("enter")
+	h.press("right")
 	if v := fileValue(t, path, "topBar"); v == "" {
 		t.Error("another setting couldn't be changed")
 	}
@@ -57,7 +57,7 @@ func TestAMistakeInSettingsIsSaid(t *testing.T) {
 func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	goToRow(t, h, "Improvements time")
-	h.press("enter", "ctrl+u")
+	h.press("enter", "enter", "ctrl+u")
 	typeText(h, "17:")
 	writeSettings(t, path, `{"notify": false}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
@@ -65,8 +65,8 @@ func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 		t.Fatal("the box lost what was typed")
 	}
 	h.press("enter")
-	if h.m.notice != `Improvements time has to be a 24-hour time, such as "09:00"` {
-		t.Errorf("notice %q", h.m.notice)
+	if said := h.m.settingsPage.said; said != `Improvements time has to be a 24-hour time, such as "09:00"` {
+		t.Errorf("it says %q", said)
 	}
 	typeText(h, "30")
 	h.press("enter")
@@ -75,14 +75,14 @@ func TestAHandEditLeavesTheTextBoxAlone(t *testing.T) {
 	}
 }
 
-// The page keeps two lines for a sentence, so none is cut short.
+// There's room for all that is said of each setting.
 func TestSettingsSentencesFit(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	inner, _ := h.m.settingsInner()
-	for i, r := range h.m.settingsRows() {
-		h.m.settingsPage.sel = i
-		if lines, _ := h.m.settingsAbout(inner); strings.HasSuffix(lines[len(lines)-1], "…") {
-			t.Errorf("%s: %q", r.label, lines)
+	for _, r := range h.m.settingsPage.rows {
+		goToRow(t, h, r.label)
+		l := h.m.placeLayout()
+		if d := h.m.placeDetail(l); len(d.lines) > l.detail.H {
+			t.Errorf("%s: %d lines in %d", r.label, len(d.lines), l.detail.H)
 		}
 	}
 }
@@ -167,7 +167,6 @@ func TestThePageFindsMistakesAgain(t *testing.T) {
 		if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, want) {
 			t.Errorf("%s doesn't say %q:\n%s", label, want, text)
 		}
-		h.press("g", "g")
 	}
 }
 
@@ -183,7 +182,7 @@ func TestAThemeThatIsNotThere(t *testing.T) {
 
 func TestShellSaysOpenTabsKeepTheirs(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	for _, r := range h.m.settingsRows() {
+	for _, r := range h.m.settingsPage.rows {
 		if restart := strings.Contains(r.about, "restarts"); restart != (r.key == "scrollback") {
 			t.Errorf("%s: %q", r.key, r.about)
 		}
@@ -277,7 +276,7 @@ func TestATypedValueSavesWithAThemeThatIsWrong(t *testing.T) {
 	writeSettings(t, path, `{"theme": "mine"}`) // not yet seen, so saving brings a notice
 	h.press("ctrl+b", ",")
 	goToRow(t, h, "Improvements time")
-	h.press("enter", "ctrl+u")
+	h.press("enter", "enter", "ctrl+u")
 	typeText(h, "17:30")
 	h.press("enter")
 	if v := fileValue(t, path, "improvements.time"); v != `"17:30"` || h.m.settingsPage.input != nil {

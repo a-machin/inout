@@ -81,9 +81,9 @@ func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
 		}
 	case "enter":
 		return true, m.placeEnter()
-	case "up", "ctrl+p":
+	case "up", "ctrl+p", "ctrl+k":
 		m.placeMove(-1)
-	case "down", "ctrl+n":
+	case "down", "ctrl+n", "ctrl+j":
 		m.placeMove(1)
 	case "pgup":
 		m.placeMove(-page)
@@ -430,14 +430,16 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 		if i >= len(p.list) || p.list[i].row < 0 {
 			return placeHit{}, false
 		}
-		id := p.rows[p.list[i].row].id()
-		return placeHit{l.list.X, l.list.W, func(m *Model) tea.Cmd {
-			p := m.settingsPage
-			if id == p.sel && p.typing() {
-				return nil
-			}
-			if m.placeSelect(id) && !p.inside {
-				return m.placeEnter()
+		r := p.rows[p.list[i].row]
+		at, wide := m.placeValueAt(r, l.list.W)
+		if at += l.list.X; wide > 0 && r.kind != rowFixed && x >= at {
+			return placeHit{at, wide, func(m *Model) tea.Cmd { return m.placeValueClick(r.id()) }}, true
+		}
+		return placeHit{l.list.X, l.list.W - wide, func(m *Model) tea.Cmd {
+			if p := m.settingsPage; r.id() != p.sel {
+				m.placeSelect(r.id())
+			} else if !p.typing() {
+				p.drop() // the keys come back to the list
 			}
 			return nil
 		}}, true
@@ -452,6 +454,22 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 		}
 	}
 	return placeHit{}, false
+}
+
+// placeValueClick is a click on a setting's value in the list. One of two turns
+// over. Any other is gone into, where every choice shows, so that nobody
+// clicks through them to find one.
+func (m *Model) placeValueClick(id string) tea.Cmd {
+	p := m.settingsPage
+	if id == p.sel && p.typing() || !m.placeSelect(id) {
+		return nil
+	}
+	r := m.placeNow()
+	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 {
+		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
+		return nil
+	}
+	return m.placeEnter()
 }
 
 // HoverAt is what a click at x, y would act on.

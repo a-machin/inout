@@ -366,7 +366,9 @@ func TestHintClickPressesItsKey(t *testing.T) {
 	t.Run("the settings page", func(t *testing.T) {
 		h, path := settingsPageHarness(t, `{}`)
 		goToRow(t, h, "Tab icons")
-		clickHint(t, h, "⏎ next")
+		clickHint(t, h, "⏎ go into it")
+		h.press("right")
+		clickHint(t, h, "⏎ use it")
 		if got := fileValue(t, path, "tabIcons"); got != `"symbols"` {
 			t.Errorf("the file has tabIcons %s", got)
 		}

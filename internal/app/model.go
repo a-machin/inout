@@ -956,14 +956,14 @@ func (m *Model) sendShow() {
 	m.inputShow = false
 }
 
-// covered reports whether a page of the window's own, or a
+// covered reports whether a page of the window's own, the settings or a
 // side view, covers the tab. The server then doesn't count the tab as one A
 // is looking at. A float's tab over a side view still is one.
 func (m *Model) covered() bool {
 	// A page hides the tab from under a float over it too, unless that float
 	// shows a terminal, which is what A is looking at then.
 	page := isPage(m.bottomFloat()) && (m.openTabFloat() == nil || m.termID() == "")
-	return page || m.openTabFloat() == nil && m.sideCovers()
+	return m.placeShowing() || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
 // syncCovered tells the server when a page has come over the tab or gone, or

@@ -353,6 +353,12 @@ func (p *settingsPage) row() (settingRow, bool) {
 	return settingRow{}, false
 }
 
+// placeNow is the selected row.
+func (m *Model) placeNow() settingRow {
+	r, _ := m.settingsPage.row()
+	return r
+}
+
 // drop lets go of the selected row: out of it, with nothing being typed.
 func (p *settingsPage) drop() {
 	p.inside, p.input, p.box, p.capture = false, nil, nil, false

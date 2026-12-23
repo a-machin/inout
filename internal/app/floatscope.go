@@ -224,7 +224,9 @@ func (f *scopeFloat) pick(m *Model, name string) {
 	if m.lastFloatTab == nil {
 		m.lastFloatTab = map[string]string{}
 	}
-	m.lastFloatTab[f.lastTabKey()] = name
+	if f.scope != GlobalFloat || name != settingsTab {
+		m.lastFloatTab[f.lastTabKey()] = name // the float's own key never opens it on the settings
+	}
 	if id := f.found(m); !f.startsFresh() || m.comesBack(id) {
 		f.tab = id // asked for once it's back, if it has to be (followScopes)
 	}
@@ -493,6 +495,11 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 	case keys.Settings:
 		if f.scope == GlobalFloat && f.on == settingsTab {
 			m.openSettings() // which closes it, or goes on from the project's
+			return true
+		}
+	case keys.ProjectSettings:
+		if f.scope == GlobalFloat && f.on == settingsTab {
+			m.openProjectSettings(m.projectHere())
 			return true
 		}
 	case keys.CloseTab:

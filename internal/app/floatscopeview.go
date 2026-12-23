@@ -24,7 +24,7 @@ func (f *scopeFloat) column(m *Model) Rect {
 	r := FloatFrame(window)
 	// A blank row parts the tabs from the title.
 	gap := columnGap(r)
-	return Rect{X: r.X + 1, Y: r.Y + 1 + gap, W: floatColumn(r.W - 2), H: max(r.H-2-gap, 1)}
+	return Rect{X: r.X + 1, Y: r.Y + 1 + gap, W: f.columnW(r.W - 2), H: max(r.H-2-gap, 1)}
 }
 
 // columnGap is the rows left blank over the tab column of a float at r.
@@ -33,6 +33,15 @@ func columnGap(r Rect) int {
 		return 0
 	}
 	return 1
+}
+
+// columnW is the tab column's width for a frame inner cells wide. The settings
+// have a list down the left of their own, so there it's always the narrow one.
+func (f *scopeFloat) columnW(inner int) int {
+	if f.scope == GlobalFloat && f.on == settingsTab {
+		return floatColNarrow
+	}
+	return floatColumn(inner)
 }
 
 // Inner is the tab: what's right of the column and its line.

@@ -99,15 +99,11 @@ func TestAWrongThemeKeepsTheOneThatShows(t *testing.T) {
 	}
 	// The settings page says so beside the setting.
 	h.m.openSettings()
-	for i, r := range h.m.settingsRows() {
-		if r.key == "theme" {
-			h.m.settingsPage.sel = i
-		}
+	goToRow(t, h, "Theme")
+	if said := foot(t, h); !strings.Contains(said, "Showing Nord") {
+		t.Errorf("the page doesn't say: %s", said)
 	}
-	if box, _, _ := h.m.settingsBox(); !strings.Contains(ansi.Strip(box), "Showing Nord") {
-		t.Errorf("the page doesn't say:\n%s", ansi.Strip(box))
-	}
-	h.m.closeSettings()
+	h.m.closeFloats()
 	writeSettings(t, path, `{"theme":"dark"}`)
 	if err := h.m.reloadSettings(true); err != nil || h.m.notice != "" || h.m.theme != theme.Default() {
 		t.Errorf("put right: %v %q", err, h.m.notice)
@@ -211,17 +207,13 @@ func TestSettingsPageStepsThroughEveryTheme(t *testing.T) {
 	writeTheme(t, path, "zz-bad", `{`)
 	h.m.openSettings()
 	h.m.startWork()
-	for i, r := range h.m.settingsRows() {
-		if r.key == "theme" {
-			h.m.settingsPage.sel = i
-		}
-	}
-	if box, _, _ := h.m.settingsBox(); !strings.Contains(ansi.Strip(box), "nord (light in light)") {
-		t.Errorf("a pair:\n%s", ansi.Strip(box))
+	goToRow(t, h, "Theme")
+	if row := pageRow(t, h, "Theme"); !strings.Contains(row, "nord (light in light)") {
+		t.Errorf("a pair: %s", row)
 	}
 	var been []string
 	for range len(theme.Files(filepath.Dir(path)).List()) {
-		h.m.settingsSide(true, 1)
+		h.press("right")
 		been = append(been, h.m.look.id)
 	}
 	all := strings.Join(been, " ")

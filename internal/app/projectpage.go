@@ -15,7 +15,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -397,8 +396,18 @@ func (r listRow) name(m *Model) bool {
 // settingsFromName opens them, and leaves the keys where they were.
 func (m *Model) settingsFromName() tea.Cmd {
 	m.unpress()
-	m.openProjectSettings(m.viewed())
-	return nil
+	return m.openProjectSettings(m.viewed())
+}
+
+// mixOpen starts choosing, from hex or from none.
+func (m *Model) mixOpen(hex string) {
+	p := m.settingsPage
+	p.input = NewInput(hex, m.set.Vim)
+	if hex == "" {
+		hex = theme.RepoColours[0]
+	}
+	p.mix = newColourDials(hex)
+	m.mixLook()
 }
 
 // mixKey is a key for the dials, and reports whether it was one: arrows and

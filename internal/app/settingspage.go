@@ -14,8 +14,6 @@ import (
 	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
@@ -550,4 +548,3 @@ func settingsInputView(in *Input, room int) (shown string, cursor int) {
 	offset := max(before-(room-1), 0)
 	return ansi.Truncate(ansi.TruncateLeft(string(runes), offset, ""), room, ""), before - offset
 }
-

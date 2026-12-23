@@ -1,0 +1,529 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// Every setting there is can be found by its label and by its name in the file,
+// and is in a group.
+func TestEverySettingIsInThePlace(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	p := h.m.settingsPage
+	for _, set := range settings.List() {
+		for _, typed := range []string{set.Label, set.Name} {
+			goToRow(t, h, set.Label)
+			p.find = NewInput("", false)
+			typeText(h, typed)
+			if r := h.m.placeNow(); r.key != set.Name {
+				t.Errorf("typing %q is on %q", typed, r.label)
+			}
+		}
+		h.press("tab") // to its group
+		if r := h.m.placeNow(); r.key != set.Name || p.group != groupOf(r) || p.finding() {
+			t.Errorf("tab from %s went to %q in %s", set.Name, r.label, p.group)
+		}
+	}
+	for _, r := range p.rows {
+		if v := strings.TrimSpace(h.m.placeValue(r)); v == "" || v == "none" {
+			t.Errorf("%s reads %q", r.label, v)
+		}
+	}
+}
+
+func TestTypingFindsAndEscGoesBack(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	typeText(h, "motoin")
+	if r := h.m.placeNow(); r.label != "Motion" {
+		t.Errorf("a slip finds %q", r.label)
+	}
+	h.press("ctrl+u")
+	typeText(h, "zzqqzz")
+	if text := pageText(t, h); !strings.Contains(text, "No setting is like that.") {
+		t.Errorf("nothing found:\n%s", text)
+	}
+	h.press("enter", "right", "down", "u", "tab") // nothing to act on
+	h.press("esc")
+	if !h.m.placeShowing() || h.m.settingsPage.finding() {
+		t.Fatal("esc should clear what's typed")
+	}
+	h.press("esc")
+	if h.m.placeShowing() {
+		t.Error("the second esc should close it")
+	}
+}
+
+// What isn't at its default has a mark, is counted by its group and is listed
+// in Changed, and u takes it out of the file.
+func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"motion": "off", "notify": false}`)
+	if r := pageRow(t, h, "Motion"); !strings.Contains(r, "* Motion") {
+		t.Errorf("no mark on %q", r)
+	}
+	if r := pageRow(t, h, "Top bar"); strings.Contains(r, "*") {
+		t.Errorf("a mark on %q", r)
+	}
+	wantSaid(t, "the groups", pageText(t, h), "Changed", "*2", "*1")
+	h.press("shift+tab")
+	if p := h.m.settingsPage; p.group != groupChanged {
+		t.Fatalf("in %s", p.group)
+	}
+	h.press("end", "enter")
+	r := h.m.placeNow()
+	wantSaid(t, "beside it", foot(t, h), "changed", "Usually", "Put back")
+	h.press("u")
+	if v := fileValue(t, path, r.key); v != "" {
+		t.Errorf("the file still has %s", v)
+	}
+	goToRow(t, h, "Motion")
+	clickOn(t, h, "Put back", 2)
+	if data, _ := os.ReadFile(path); strings.Contains(string(data), "motion") {
+		t.Errorf("a click left %s", data)
+	}
+	h.press("esc", "esc", "esc")
+	h.press("ctrl+b", ",")
+	h.m.placeGroup(groupChanged)
+	wantSaid(t, "with none changed", pageText(t, h), "Everything is as InOut comes.")
+}
+
+// Going into a setting makes letters keys, and esc comes back out.
+func TestGoingIntoASetting(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Tab icons")
+	h.press("enter", "j", "enter")
+	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
+		t.Fatalf("j enter wrote %s", v)
+	}
+	h.press("esc")
+	typeText(h, "u")
+	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
+		t.Error("u in the list put it back")
+	}
+	if !h.m.placeShowing() || h.m.settingsPage.inside {
+		t.Error("esc should come back to the list")
+	}
+}
+
+func TestTypingANumber(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Key popup delay")
+	h.press("enter", "enter")
+	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "300" {
+		t.Fatalf("the box isn't open on 300: %+v", p.input)
+	}
+	for typed, want := range map[string]string{"2001": "Key popup delay must be 0 to 2000", "wide": "Key popup delay must be a number", "": "can't be empty"} {
+		h.press("ctrl+u")
+		typeText(h, typed)
+		h.press("enter")
+		if typed != "" {
+			wantSaid(t, typed, foot(t, h), want)
+		}
+		if v := fileValue(t, path, "keyPopup.delayMs"); v != "" {
+			t.Errorf("%q wrote %s", typed, v)
+		}
+	}
+	h.press("ctrl+u")
+	typeText(h, "40")
+	h.press("enter")
+	if v := fileValue(t, path, "keyPopup.delayMs"); v != "40" || h.m.settingsPage.input != nil {
+		t.Fatalf("40 wrote %s, box open %v", v, h.m.settingsPage.input != nil)
+	}
+}
+
+func TestTypingText(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Edit program")
+	h.press("enter", "enter", "ctrl+u")
+	typeText(h, "code -w")
+	h.press("enter")
+	if v := fileValue(t, path, "edit"); v != `["code","-w"]` {
+		t.Fatalf("wrote %s", v)
+	}
+	h.press("enter", "ctrl+u", "enter")
+	if v := fileValue(t, path, "edit"); v != `["code","-w"]` {
+		t.Fatalf("empty wrote %s", v)
+	}
+	wantSaid(t, "empty", foot(t, h), "Edit program can't be empty")
+	h.press("esc", "esc") // vim: to normal, then out
+	if h.m.settingsPage.input != nil || !h.m.placeShowing() {
+		t.Error("esc esc should only leave the box")
+	}
+}
+
+// Choosing the prefix takes the window's own keys too.
+func TestChoosingThePrefix(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Prefix")
+	h.press("enter", "enter")
+	wantSaid(t, "waiting", foot(t, h), "Press the new key")
+	h.press("x")
+	wantSaid(t, "x", foot(t, h), "ctrl or alt")
+	h.press("enter", "ctrl+t")
+	wantSaid(t, "ctrl+t", foot(t, h), "ctrl+t is New tab's key")
+	if v := fileValue(t, path, "prefix"); v != "" {
+		t.Fatalf("it wrote %s", v)
+	}
+	h.press("enter", "ctrl+a")
+	if v := fileValue(t, path, "prefix"); v != `"ctrl+a"` || h.m.keymap.Prefix() != "ctrl+a" {
+		t.Fatalf("ctrl+a wrote %s", v)
+	}
+	h.press("ctrl+a", ",")
+	if h.m.placeShowing() {
+		t.Error("the new prefix then , should close it")
+	}
+}
+
+func TestAFileThatWontReadIsLeftAlone(t *testing.T) {
+	h, path := settingsHarness(t, "{\n\"scrollback\": 2000")
+	h.press("ctrl+b", ",")
+	goToRow(t, h, "Key popup delay")
+	wantSaid(t, "beside it", foot(t, h), "can't be read", "line 2")
+	h.press("right")
+	goToRow(t, h, "Vim keys")
+	h.press("enter", "right", "enter", "u")
+	if after, _ := os.ReadFile(path); string(after) != "{\n\"scrollback\": 2000" {
+		t.Fatalf("the broken file changed to %s", after)
+	}
+	h.press("e")
+	if got := h.srv.last(t, protocol.TypeNew); got.Argv[len(got.Argv)-1] != path {
+		t.Errorf("e opened %+v", got)
+	}
+	if h.m.placeShowing() {
+		t.Error("it's still open over the file")
+	}
+}
+
+// A change that would put a mistake in the file isn't made.
+func TestAChangeThatIsAMistakeIsRefused(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"motion": "off"}`)
+	before, _ := os.ReadFile(path)
+	for _, c := range []placeChange{{Name: "motion", To: "fsat"}, {Name: "keys", To: map[string]string{"zoom": "ctrl+n", "palette": "ctrl+n"}}} {
+		if err := h.m.changeInPlace(c); err == nil {
+			t.Errorf("%+v was taken", c)
+		}
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("the file is now %s", after)
+	}
+	if got := string(h.m.asWritten("motion")); got != `"off"` {
+		t.Errorf("as written: %s", got)
+	}
+}
+
+// Its keys close it, and go between the main settings and the project's.
+func TestThePlacesOwnKeys(t *testing.T) {
+	tabs, projects := planned()
+	h := colWindow(t, tabs, projects, "p")
+	projectSays(t, h, "p")
+	in := func(when string, open bool, project bool) {
+		t.Helper()
+		if h.m.placeShowing() != open || open && (h.m.settingsPage.group == groupProject) != project {
+			t.Fatalf("%s: open %v, in %s", when, h.m.placeShowing(), h.m.settingsPage.group)
+		}
+	}
+	h.press("ctrl+b", ",")
+	in("prefix ,", true, false)
+	h.press("ctrl+b", ".")
+	in("then prefix .", true, true)
+	h.press("ctrl+b", ",")
+	in("then prefix , again", true, false)
+	h.press("ctrl+b", ",")
+	in("and again", false, false)
+	h.press("ctrl+shift+,")
+	in("the direct key", true, false)
+	h.press("ctrl+shift+,")
+	in("and again", false, false)
+}
+
+// Settings came after the tabs that were there, so it took none's number.
+func TestSettingsIsTheLastPermanentTab(t *testing.T) {
+	h := start(t, testSettings(t), 160, 45, threeTabs)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: &protocol.PluginsInfo{Spaces: []protocol.PluginSpace{{Plugin: "decisions", ID: "decisions", Title: "Decisions", Kind: "tab", Scope: "global"}}}})
+	h.press("ctrl+b", ",")
+	var names []string
+	for _, tab := range h.m.openScope().tabs(h.m) {
+		names = append(names, tab.Name)
+	}
+	if n := len(names); names[n-1] != settingsTab || n < 4 {
+		t.Errorf("the tabs are %q", names)
+	}
+}
+
+// Leaving with something typed is said first, and the second time leaves.
+func TestWhatIsTypedIsntLostUnsaid(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Shell")
+	h.press("enter", "enter")
+	typeText(h, "XYZ")
+	clickOn(t, h, "XYZ", 1)
+	if in := h.m.settingsPage.input; in == nil || !strings.HasSuffix(in.Value(), "XYZ") {
+		t.Fatal("a click on the box lost its text")
+	}
+	clickOn(t, h, "Look", 1)
+	if h.m.settingsPage.input == nil {
+		t.Fatal("a click on a group lost it")
+	}
+	wantSaid(t, "it", foot(t, h), "isn't saved")
+	clickOn(t, h, "Look", 1)
+	if p := h.m.settingsPage; p.input != nil || p.group != "Look" {
+		t.Error("the second click should go")
+	}
+	// Closed and opened again, it's where it was.
+	goToRow(t, h, "Shell")
+	h.press("enter", "enter")
+	typeText(h, "XYZ")
+	h.press("ctrl+b", ",")
+	h.press("ctrl+b", ",")
+	if in := h.m.settingsPage.input; in == nil || !strings.HasSuffix(in.Value(), "XYZ") {
+		t.Error("closing it lost what was typed")
+	}
+}
+
+// By mouse alone: a group, a setting, one of its choices, the dials.
+func TestThePlaceByMouse(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	clickOn(t, h, "Notifications", 2)
+	if g := h.m.settingsPage.group; g != "Notifications" {
+		t.Fatalf("in %s", g)
+	}
+	clickOn(t, h, "Look", 1)
+	h.m.placeSelect("/tabIcons/")
+	clickOn(t, h, "○ symbols", 0)
+	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
+		t.Fatalf("the click wrote %s", v)
+	}
+	h.press("esc")
+	typeText(h, "scrollback")
+	clickOn(t, h, "clear", 1)
+	if h.m.settingsPage.finding() {
+		t.Error("× clear didn't")
+	}
+
+	h = projectPage(t)
+	goToRow(t, h, "Colour")
+	clickOn(t, h, "■ blue", 0)
+	wantSet(t, h, "colour", theme.RepoColours[0], false)
+}
+
+// A click on a value in the list changes it when there are two, and otherwise
+// shows them all. One on a name only selects.
+func TestClickingAValueInTheList(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Desktop notifications")
+	in, l := h.m.openScope().Inner(h.m), h.m.placeLayout()
+	click := func(x int) {
+		t.Helper()
+		p := h.m.settingsPage
+		h.clicked(in.X+l.list.X+x, in.Y+l.list.Y+p.at(p.sel)-p.top)
+	}
+	click(5)
+	if v := fileValue(t, path, "notify"); v != "" || h.m.settingsPage.inside {
+		t.Errorf("a click on the name wrote %q", v)
+	}
+	click(l.list.W - 3)
+	if v := fileValue(t, path, "notify"); v != "false" {
+		t.Errorf("a click on its value wrote %q", v)
+	}
+	goToRow(t, h, "Tab icons")
+	click(l.list.W - 3)
+	if v := fileValue(t, path, "tabIcons"); v != "" || !h.m.settingsPage.inside {
+		t.Errorf("one of three wrote %q, inside %v", v, h.m.settingsPage.inside)
+	}
+}
+
+// The list moves the same with vim keys on and off, and the letters type.
+func TestMovingInTheListWithAndWithoutVim(t *testing.T) {
+	for _, vim := range []string{"true", "false"} {
+		h, _ := settingsPageHarness(t, `{"vim": `+vim+`}`)
+		p := h.m.settingsPage
+		first := p.sel
+		h.press("ctrl+j")
+		second := p.sel
+		h.press("down", "ctrl+k")
+		if second == first || p.sel != second {
+			t.Errorf("vim %s: from %s to %s, then %s", vim, first, second, p.sel)
+		}
+		h.press("j")
+		if p.find.Value() != "j" {
+			t.Errorf("vim %s: j didn't type", vim)
+		}
+	}
+}
+
+// The global float's own key goes back to what it was on before the settings.
+func TestTheFloatDoesntReopenOnSettings(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	h.press("ctrl+b", ",")
+	h.m.OpenScope(GlobalFloat, notesTab)
+	h.m.openSettings()
+	h.m.CloseFloat()
+	h.m.OpenScope(GlobalFloat, "")
+	if f := h.m.openScope(); f == nil || f.on != notesTab {
+		t.Errorf("it opened on %+v", f)
+	}
+}
+
+// The wheel and the paging keys go to the end and stop there.
+func TestThePlaceScrolls(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	typeText(h, "e") // most of them
+	p := h.m.settingsPage
+	in := h.m.openScope().Inner(h.m)
+	l := h.m.placeLayout()
+	for range 80 {
+		h.update(tea.MouseWheelMsg{X: in.X + l.list.X + 2, Y: in.Y + l.list.Y + 2, Button: tea.MouseWheelDown})
+	}
+	if want := len(p.list) - l.list.H; p.top != want {
+		t.Errorf("the wheel stopped at %d, want %d", p.top, want)
+	}
+	if at := p.at(p.sel); at < p.top || at >= p.top+l.list.H {
+		t.Errorf("the selection is on line %d, out of sight", at)
+	}
+	h.press("end", "down", "pgdown")
+	if at := p.at(p.sel); at != len(p.list)-1 {
+		t.Errorf("the end is line %d of %d", at, len(p.list))
+	}
+	h.press("home", "up", "pgup")
+	if at := p.at(p.sel); at != 1 || p.top != 0 {
+		t.Errorf("the start is line %d, from %d", at, p.top)
+	}
+}
+
+// A plugin's settings are in Plugins, under its name, and save under
+// plugins.<id>.<key> with the rest of the file kept.
+func TestAPluginsSettingsAreInThePlace(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"topBar": false, "plugins": {"notes": {"recordModel": "sonnet"}, "other": {"x": 1}}}`)
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+	for label, want := range map[string]string{"Claude's record": "on", "Claude's record model": "sonnet", "Asks' hours": "4", "Claude program": "claude", "Notes strip": "hidden"} {
+		wantSaid(t, label, pageRow(t, h, label), want)
+	}
+	goToRow(t, h, "Asks' hours")
+	h.press("right", "right")
+	if v := fileValue(t, path, "plugins"); v != `{"notes":{"recordModel":"sonnet","askHours":6},"other":{"x":1}}` {
+		t.Fatalf("plugins %s", v)
+	}
+	h.press("enter", "enter", "ctrl+u")
+	typeText(h, "30")
+	h.press("enter")
+	wantSaid(t, "30", foot(t, h), "Asks' hours must be 1 to 24")
+	h.press("esc", "esc")
+	goToRow(t, h, "Claude's record")
+	h.press("right")
+	if v := fileValue(t, path, "plugins"); !strings.Contains(v, `"record":false`) {
+		t.Fatalf("right on a switch wrote %s", v)
+	}
+	h.press("tab")
+	wantSaid(t, "the group", pageText(t, h), "NOTES")
+}
+
+// itemsEditor is an editor with two rows, which notes what it's told.
+type itemsEditor struct {
+	on    string
+	lost  string
+	keys  []string
+	mouse string
+}
+
+func (e *itemsEditor) Took(*Model) {}
+func (e *itemsEditor) Items() []placeItem {
+	return []placeItem{
+		{Entry: settings.Entry{Name: "new", Label: "New tab"}, Heading: "Tabs", Value: "^t"},
+		{Entry: settings.Entry{Name: "close", Label: "Close tab", About: "Shuts it."}, Heading: "Tabs", Value: "no key", Changed: true},
+	}
+}
+func (e *itemsEditor) Goto(_ *Model, name string) { e.on = name }
+func (e *itemsEditor) View(_ *Model, w, h int) string {
+	return fmt.Sprintf("room %dx%d for %s", w, h, e.on)
+}
+func (e *itemsEditor) Hints(*Model) []Hint { return nil }
+func (e *itemsEditor) Key(_ *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
+	if k.String() == "esc" {
+		return false, nil
+	}
+	e.keys = append(e.keys, k.String())
+	return true, nil
+}
+func (e *itemsEditor) Mouse(_ *Model, b BlockMouse) tea.Cmd {
+	e.mouse = fmt.Sprint(b.X, ",", b.Y)
+	return nil
+}
+func (e *itemsEditor) Wheel(*Model, int)              {}
+func (e *itemsEditor) Paste(*Model, string)           {}
+func (e *itemsEditor) Cursor(*Model) (int, int, bool) { return 0, 0, false }
+func (e *itemsEditor) Unsaved() string                { return e.lost }
+
+// An editor's items are rows like any other, and it has the room at the right
+// and, once gone into, every key.
+func TestAnEditorsItemsAreRows(t *testing.T) {
+	e := &itemsEditor{}
+	placeEditors["keys"] = func(*Model, string) placeEditor { return e }
+	defer delete(placeEditors, "keys")
+	h, _ := settingsPageHarness(t, `{}`)
+	typeText(h, "close tab")
+	if r := h.m.placeNow(); r.item != "close" || e.on != "close" {
+		t.Fatalf("on %+v, and the editor on %q", r, e.on)
+	}
+	wantSaid(t, "its row", pageRow(t, h, "Close tab"), "* Close tab", "no key")
+	text := pageText(t, h)
+	wantSaid(t, "the room", text, "Shuts it.", "for close")
+	h.press("enter", "ctrl+b", "ctrl+t", "u")
+	if want := []string{"ctrl+b", "ctrl+t", "u"}; !slices.Equal(e.keys, want) || h.m.mode != modeTab {
+		t.Errorf("it got %q", e.keys)
+	}
+	clickOn(t, h, "room", 3)
+	if e.mouse != "3,0" {
+		t.Errorf("a click came at %s", e.mouse)
+	}
+	e.lost = "The new key"
+	h.press("esc")
+	wantSaid(t, "leaving", pageText(t, h), "The new key isn't saved")
+	h.press("esc")
+	if h.m.settingsPage.inside {
+		t.Error("the second esc should leave")
+	}
+	e.lost = ""
+	h.press("esc")
+	h.m.placeGroup("Keys")
+	wantSaid(t, "the group", pageText(t, h), "TABS", "New tab")
+}
+
+// Every line is as wide as the room, whatever that is, and what's selected is
+// in sight.
+func TestThePlaceFitsWhateverTheRoom(t *testing.T) {
+	h := projectPage(t, own("colour", "#123456"), own("about", strings.Repeat("words ", 60)))
+	for i := range 160 {
+		w, high := []int{250, 160, 100, 80, 60, 44}[i%6], []int{45, 30, 24, 14, 11, 9, 40}[i%7]
+		h.update(tea.WindowSizeMsg{Width: w, Height: high})
+		if !h.m.placeShowing() {
+			h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+			h.press("ctrl+b", ".")
+			continue
+		}
+		p := h.m.settingsPage
+		h.press([]string{"down", "tab", "enter", "enter", "esc", "esc", "down", "right", "shift+tab"}[i%9])
+		in := h.m.openScope().Inner(h.m)
+		lines := strings.Split(settingsPlace{}.View(h.m, in.W, in.H), "\n")
+		if len(lines) != in.H {
+			t.Fatalf("at %dx%d it's %d lines in %d", w, high, len(lines), in.H)
+		}
+		for _, l := range lines {
+			if got := ansi.StringWidth(l); got != in.W {
+				t.Fatalf("at %dx%d a line is %d wide in %d: %q", w, high, got, in.W, ansi.Strip(l))
+			}
+		}
+		l := h.m.placeLayout()
+		if at, top := p.at(p.sel), h.m.placeTop(l.list.H); at >= 0 && l.list.H > 0 && (at < top || at >= top+l.list.H) {
+			t.Fatalf("at %dx%d the selection is on %d, showing %d from %d", w, high, at, l.list.H, top)
+		}
+	}
+}

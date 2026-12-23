@@ -517,9 +517,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.TabHistory:
 		m.openTabHistory()
 	case keys.Settings:
-		m.openSettings()
+		return m.openSettings()
 	case keys.ProjectSettings:
-		m.openProjectSettings(m.pageProject())
+		return m.openProjectSettings(m.pageProject())
 	case keys.Themes:
 		m.openThemes()
 	case keys.ReopenTab:

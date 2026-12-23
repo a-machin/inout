@@ -563,7 +563,7 @@ func TestThePageStepsOnBeforeItsWritten(t *testing.T) {
 	w := realHarness(t, `{"theme": "nord", "tabWidth": 24}`)
 	w.does(keys.Settings)
 	w.settle()
-	rows := w.m.settingsRows()
+	rows := w.m.settingsPage.rows
 	at := slices.IndexFunc(rows, func(r settingRow) bool { return r.kind == rowNumber && r.max-r.min >= 3*r.step })
 	row := rows[at]
 	goToRow(t, w.harness, row.label)

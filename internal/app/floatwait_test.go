@@ -42,12 +42,12 @@ var typingPlaces = map[string]func(h *harness){
 // openSettingsBox opens the settings page with its first text box up, empty.
 func openSettingsBox(h *harness) {
 	h.m.do(keys.Settings)
-	for i, r := range h.m.settingsRows() {
+	for _, r := range h.m.settingsPage.rows {
 		if r.kind != rowText {
 			continue
 		}
-		h.m.settingsPage.sel = i
-		h.press("enter", "ctrl+u")
+		goToRow(h.t, h, r.label)
+		h.press("enter", "enter", "ctrl+u")
 		return
 	}
 	h.t.Fatal("no text box on the settings page")
@@ -61,7 +61,7 @@ func typedIn(m *Model) string {
 		return m.input.Value()
 	case m.mode == modeCopy && m.copy.search != nil:
 		return m.copy.search.Value()
-	case m.mode == modeSettings && m.settingsPage.input != nil:
+	case m.placeShowing() && m.settingsPage.input != nil:
 		return m.settingsPage.input.Value()
 	case p != nil:
 		return p.filter.Value()
