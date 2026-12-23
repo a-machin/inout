@@ -17,7 +17,16 @@ type Lane struct {
 	Folded   bool   `json:"folded,omitempty"`
 	Err      string `json:"error,omitempty"` // why its cards can't be read
 	Cards    []Card `json:"cards"`           // in List's order
+	// Now is what the sessions on its cards in progress are doing, by the
+	// card's On: OnWorking or OnNeedsYou, and nothing for any other.
+	Now map[string]string `json:"now,omitempty"`
 }
+
+// What a session on a card is doing, as Lane.Now says it.
+const (
+	OnWorking  = "working"
+	OnNeedsYou = "needs_you"
+)
 
 // Lanes is a repo's board: the boards of its projects, shown together. A
 // project with no repo is a board of one lane.

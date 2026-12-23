@@ -66,3 +66,24 @@ func TestBuiltinRolesLoad(t *testing.T) {
 		t.Errorf("scout's model is %q, want haiku", r.Model)
 	}
 }
+
+// The roles whose main agents direct say so, and no role says otherwise. The
+// ones that do a piece of work aren't told to hand it on.
+func TestBuiltinRolesSayWhoDoesTheWork(t *testing.T) {
+	for name, directs := range map[string]bool{"harness": true, "planner": true, "repo": true, "standing": true,
+		"builder": false, "writer": false, "scout": false, "reviewer": false, "improver": false} {
+		data, err := builtins.ReadFile("builtin/" + name + ".md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if got := strings.Contains(text, "You direct the work and never do it"); got != directs {
+			t.Errorf("%s says it directs: %v", name, got)
+		}
+		for _, old := range []string{"small things yourself", "small things itself", "Leave finished sessions"} {
+			if strings.Contains(text, old) {
+				t.Errorf("%s still says %q", name, old)
+			}
+		}
+	}
+}

@@ -275,6 +275,11 @@ func (c *client) handle(m protocol.Message) bool {
 			return true
 		}
 		k := m.Key.UV()
+		if t := c.srv.tabs.Get(m.Tab); t != nil && t.Record.Asleep && k.Mod&uv.ModCtrl != 0 {
+			// Kept for its Claude, a ctrl+c would end it as it starts.
+			c.srv.wakeAsleep(m.Tab)
+			return true
+		}
 		if endsProgram(k) {
 			c.settledIn(m.Tab) // before it can end
 		}
@@ -821,7 +826,11 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 	}
 	c.srv.tabs.SetLastUser(id, c.name)
 	c.srv.used(c)
+	typed := time.Now()
 	queued := c.srv.input(id, what, func(in *tabInput) {
+		if !in.untilStarted(c.srv, typed) {
+			return
+		}
 		if cols > 0 {
 			in.resize(c.srv, cols, rows)
 		}

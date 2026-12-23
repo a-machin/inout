@@ -336,20 +336,35 @@ func atRest(lines []string) bool {
 // emptyBoxAt is which of lines is the top of the box atEmptyPrompt looks
 // for, -1 when it isn't there.
 func emptyBoxAt(lines []string) int {
-	rule := -1
+	top, bottom := boxAt(lines)
+	if top < 0 || bottom != top+2 || lines[top+1] != "❯" {
+		return -1
+	}
+	return top
+}
+
+// boxAt is which of lines are the top and bottom of Claude's input box, with
+// or without something typed in it, when that is lowest. -1 when it isn't.
+func boxAt(lines []string) (top, bottom int) {
+	bottom = -1
 	for i, l := range lines {
 		if len(l) >= 3*10 && strings.Trim(l, "─") == "" {
-			rule = i
+			bottom = i
 		}
 	}
-	if rule < 2 || lines[rule-1] != "❯" || !strings.HasPrefix(lines[rule-2], "──") || len(lines)-rule > 6 {
-		return -1
+	if bottom < 2 || len(lines)-bottom > 6 {
+		return -1, -1
 	}
-	below := lines[rule+1:]
+	below := lines[bottom+1:]
 	if keysFooter.MatchString(strings.Join(below, "\n")) || slices.ContainsFunc(below, option.MatchString) {
-		return -1
+		return -1, -1
 	}
-	return rule - 2
+	for i := bottom - 1; i > 0; i-- {
+		if strings.HasPrefix(lines[i], "❯") && strings.HasPrefix(lines[i-1], "──") {
+			return i - 1, bottom
+		}
+	}
+	return -1, -1
 }
 
 // asksHowToResume reports whether lines, a screen's, show Claude's own
@@ -434,10 +449,43 @@ var wakeLimit = 2 * time.Minute
 // hookLimit is how long a Claude at its prompt is waited on for its first hook.
 var hookLimit = 30 * time.Second
 
+// startWait is how long input waits for a sleeping tab's Claude to be
+// started: longer than wakeAsleep keeps trying.
+var startWait = time.Minute
+
+// untilStarted wakes the tab if it is asleep and waits for its Claude to be
+// started, so what is typed as soon as the tab is opened goes to that and
+// not to the waiting program. It reports false when there is no Claude to
+// give it to. The wait is from typed, when the input came, so all that is
+// queued together shares one.
+func (in *tabInput) untilStarted(s *Server, typed time.Time) bool {
+	for {
+		t := s.tabs.Get(in.id)
+		if t == nil {
+			return false
+		}
+		if !t.Record.Asleep {
+			return true
+		}
+		s.wakeAsleep(in.id)
+		if time.Since(typed) > startWait {
+			return false
+		}
+		select {
+		case <-s.done:
+			return false
+		case <-in.stop:
+			return false
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
 // watchWaking follows tab id, whose Claude has been started again, until it
 // is at its prompt, and then gives it the post that woke it. If Claude asks
 // how to resume first, the tab is flagged, as only Ash can answer that, and
-// so it is if it doesn't get there.
+// so it is if its box doesn't come up. One with text in it is Ash's, and is
+// waited for.
 func (s *Server) watchWaking(id string) {
 	claimed := false
 	s.setWakeFact(id, func(f *wakeFacts) { claimed, f.Settling = !f.Settling, true })
@@ -463,10 +511,11 @@ func (s *Server) watchWaking(id string) {
 				return
 			}
 			lines := s.screen(id)
+			box, _ := boxAt(lines)
 			why := ""
 			if asksHowToResume(lines) {
 				why = "Claude is asking how to resume this session"
-			} else if time.Since(began) > wakeLimit && claudeState(t.Record) != claude.Working {
+			} else if time.Since(began) > wakeLimit && claudeState(t.Record) != claude.Working && box < 0 {
 				why = "This session was woken but isn't at its prompt, so nothing is typed into it"
 			}
 			if !flagged && why != "" {
