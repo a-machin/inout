@@ -157,7 +157,7 @@ func Run(o Options) error {
 	defer ptmx.Close()
 	h := &holder{ptmx: ptmx, pid: cmd.Process.Pid, ring: NewRing(ringSize), done: make(chan struct{}),
 		ln: ln.(*net.UnixListener), input: newInputQueue()}
-	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts}
+	h.hello = HelloInfo{Version: WireVersion, PID: h.pid, Started: time.Now().Truncate(time.Second), Build: version.Version, Drafts: drafts, StartedBy: version.Version}
 	return h.run(o, func() int {
 		cmd.Wait()
 		return exitCode(cmd.ProcessState)

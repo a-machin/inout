@@ -7,6 +7,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 )
 
 // This file is what a project is about: the about in its own settings
@@ -39,9 +40,9 @@ func (s *Server) aboutNote(r store.TabRecord) string {
 }
 
 // aboutAsk is askAbout for the prompt tab r is given, the first time r is the
-// main agent of a project nobody has described, else "". One whose program is
-// from an older InOut is asked once it has been reloaded: until then it hasn't
-// the tool.
+// main agent of a project nobody has described, else "". One whose program
+// an older InOut started hasn't the tool, so it's asked once it has been
+// started again.
 func (s *Server) aboutAsk(r store.TabRecord) string {
 	if r.InFloat() || r.ProjectID == "" || s.mainOf(r.ProjectID) != r.ID {
 		return ""
@@ -53,7 +54,7 @@ func (s *Server) aboutAsk(r store.TabRecord) string {
 	// While its settings have something wrong in them, one may be there that
 	// can't be read, and the file may not take another.
 	set := s.projectSettings(p.ID)
-	if _, said := set.OwnText("about"); said || len(set.Problems) > 0 || s.olderBuild(r.ID) {
+	if _, said := set.OwnText("about"); said || len(set.Problems) > 0 || !s.hasSettingsTool(r.ID) {
 		return ""
 	}
 	first, err := s.work.SetAboutAsked(p.ID)
@@ -78,9 +79,13 @@ func (s *Server) setAbout(id, about string) {
 	}
 }
 
-// olderBuild reports whether tab id's program was started by another build of
-// InOut than this one, so its tools may not be this one's.
-func (s *Server) olderBuild(id string) bool {
+// startedBy is the build that started tab's program. Swapped by the tests.
+var startedBy = (*term.Term).StartedBy
+
+// hasSettingsTool is whether the Claude in tab id has the settings tool. Its
+// tools are those of the build that started it, whatever its tab was reloaded
+// to since, and the first build with the tool is the first to say which.
+func (s *Server) hasSettingsTool(id string) bool {
 	tab := s.tabs.Get(id)
-	return tab != nil && tab.Term != nil && tab.Term.HasHolder() && tab.Term.Build() != s.build
+	return tab != nil && tab.Term != nil && startedBy(tab.Term) != ""
 }

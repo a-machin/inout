@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -208,7 +209,11 @@ func (s *Server) settingsCall(caller string, raw json.RawMessage) (any, error) {
 		if err := s.setForProject(p.ID, a.Name, text, a.Clear); err != nil {
 			return nil, err
 		}
-		s.logAct(r, loggedAct{Did: "set " + a.Name, Project: p.ID})
+		did := "set "
+		if a.Clear {
+			did = "cleared "
+		}
+		s.logAct(r, loggedAct{Did: did + a.Name, Project: p.ID})
 		if p, err = s.project(p.ID); err != nil {
 			return nil, err
 		}
@@ -240,7 +245,10 @@ func (s *Server) settingsOf(p work.Project) []projectSetting {
 	}
 	out := []projectSetting{
 		record("name", p.Name, "The project's name. Its id stays the same."),
-		record("repo", p.Repo, "The repo it's about, by name or as a folder in it. Without one InOut works it out."),
+		record("repo", cmp.Or(p.Repo, p.LastRepo), "The repo it's about, by name or as a folder in it. Without one InOut works it out."),
+	}
+	if p.Repo == "" {
+		out[1].From = settings.FromDefault // worked out, but putting it back has to name it
 	}
 	about := map[string]string{}
 	for _, set := range settings.ProjectList() {
@@ -265,10 +273,10 @@ func undoOf(was []projectSetting, name string) string {
 	}
 	back := "clear " + name
 	if v := own(name); v != nil {
-		back = fmt.Sprintf("set %s to %#v", name, v)
+		back = fmt.Sprintf("set %s to %q", name, fmt.Sprint(v))
 	}
 	if model := own("model"); name == "agent" && model != nil {
-		back += fmt.Sprintf(", then set model to %#v", model)
+		back += fmt.Sprintf(", then set model to %q", model)
 	}
 	return back
 }

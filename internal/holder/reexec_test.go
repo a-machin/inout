@@ -162,7 +162,7 @@ func TestReexecSwapsTheHolderAndKeepsTheProgram(t *testing.T) {
 	closedWithout(t, c, ReexecFailed)
 
 	c2 := dialRetry(t, h.socket)
-	if got := c2.Hello(); got.Build != "new1" || got.PID != child || !got.Started.Equal(started) {
+	if got := c2.Hello(); got.Build != "new1" || got.StartedBy != "old1" || got.PID != child || !got.Started.Equal(started) {
 		t.Fatalf("hello after the swap %+v, want build new1, pid %d, started %v", got, child, started)
 	}
 	if !alive(h.pid) || !alive(child) {

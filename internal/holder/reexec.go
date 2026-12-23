@@ -31,13 +31,14 @@ const CarryEnv = "INOUT_HOLDER_CARRIED"
 
 // carried is what a holder hands to the build that replaces it.
 type carried struct {
-	PTY      int       `json:"pty"`      // the pty master's fd
-	Listener int       `json:"listener"` // the socket's listening fd
-	PID      int       `json:"pid"`      // the program, still this process's child
-	Started  time.Time `json:"started"`
-	Written  int64     `json:"written"` // bytes the ring has ever taken, for Wrapped
-	Ring     []byte    `json:"ring"`
-	Drafts   bool      `json:"drafts,omitempty"`
+	PTY       int       `json:"pty"`      // the pty master's fd
+	Listener  int       `json:"listener"` // the socket's listening fd
+	PID       int       `json:"pid"`      // the program, still this process's child
+	Started   time.Time `json:"started"`
+	Written   int64     `json:"written"` // bytes the ring has ever taken, for Wrapped
+	Ring      []byte    `json:"ring"`
+	Drafts    bool      `json:"drafts,omitempty"`
+	StartedBy string    `json:"startedBy,omitempty"`
 }
 
 // canResume checks that the binary at path can take over a running holder,
@@ -99,7 +100,7 @@ func (h *holder) reexec(c *client) error {
 	}
 	ptyFD := int(h.ptmx.Fd())
 	st := carried{PTY: ptyFD, Listener: lnFD, PID: h.pid, Started: h.hello.Started,
-		Written: h.ring.written, Ring: h.ring.Bytes(), Drafts: h.hello.Drafts}
+		Written: h.ring.written, Ring: h.ring.Bytes(), Drafts: h.hello.Drafts, StartedBy: h.hello.StartedBy}
 	path, err := writeCarried(filepath.Dir(h.socketPath()), st)
 	if err != nil {
 		return err
@@ -207,7 +208,7 @@ func resume(o Options) error {
 	h := &holder{ptmx: ptmx, pid: st.PID, ring: NewRing(ringSize), done: make(chan struct{}), ln: ul, input: newInputQueue()}
 	h.ring.Write(st.Ring)
 	h.ring.written = max(st.Written, int64(len(st.Ring)))
-	h.hello = HelloInfo{Version: WireVersion, PID: st.PID, Started: st.Started, Build: version.Version, Drafts: st.Drafts}
+	h.hello = HelloInfo{Version: WireVersion, PID: st.PID, Started: st.Started, Build: version.Version, Drafts: st.Drafts, StartedBy: st.StartedBy}
 	log.Printf("holder: took over tab %s's program (pid %d) as build %s", o.ID, st.PID, version.Version)
 	return h.run(o, func() int { return waitChild(st.PID) })
 }

@@ -256,6 +256,15 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 	if v := set(map[string]any{"name": "notify", "value": "off"}); v.Value.Value != false {
 		t.Errorf("notify gave %+v", v)
 	}
+	if v := set(map[string]any{"name": "notify", "clear": true}); v.Undo != `set notify to "false"` {
+		t.Errorf("clearing notify gave %+v", v)
+	}
+	if err := srv.work.SetLastRepo(p.ID, "/made/up/timer"); err != nil {
+		t.Fatal(err)
+	}
+	if v := set(map[string]any{"name": "repo", "clear": true}); v.Undo != `set repo to "/made/up/timer"` {
+		t.Errorf("clearing the repo gave %+v", v)
+	}
 	if v := set(map[string]any{"name": "name", "value": "Egg timer"}); v.Value.Value != "Egg timer" || v.Undo != `set name to "Kitchen timer"` {
 		t.Errorf("the name gave %+v", v)
 	}
@@ -265,7 +274,7 @@ func TestSettingsOfAnotherProject(t *testing.T) {
 	if _, fail := projectSettingsCall(t, srv, ids["main"], map[string]any{"project": p.ID, "name": "name", "clear": true}); !strings.Contains(fail, "always has a name") {
 		t.Errorf("clearing the name gave %q", fail)
 	}
-	if log, _ := os.ReadFile(paths.MainAgentActs()); strings.Count(string(log), `"project":"`+p.ID+`"`) != 6 {
+	if log, _ := os.ReadFile(paths.MainAgentActs()); strings.Count(string(log), `"project":"`+p.ID+`"`) != 9 || !strings.Contains(string(log), `"did":"cleared notify"`) {
 		t.Errorf("the log has\n%s", log)
 	}
 

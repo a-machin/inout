@@ -12,6 +12,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
 )
 
 // A main agent is asked what its project is about once, with a prompt it was
@@ -40,13 +41,15 @@ func TestAMainAgentIsAskedOnceWhatItsProjectIsAbout(t *testing.T) {
 			t.Errorf("asked at %s", event)
 		}
 	}
-	// Its tools are those of the InOut that started it, so not until they're
-	// this one's.
-	srv.build = "newer"
+	// Its tools are those of the InOut that started it, whatever its tab has
+	// been reloaded to since.
+	was := startedBy
+	t.Cleanup(func() { startedBy = was })
+	startedBy = func(*term.Term) string { return "" }
 	if asked("main", "UserPromptSubmit") {
-		t.Error("asked for a tool it may not have")
+		t.Error("asked for a tool it hasn't")
 	}
-	srv.build = ts.Get(ids["main"]).Term.Build()
+	startedBy = was
 	// Nor while its settings can't be read, as they can't be changed either.
 	file := paths.ProjectSettings(p.ID)
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
