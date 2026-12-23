@@ -455,6 +455,9 @@ type Message struct {
 	Open    bool     `json:"open,omitempty"`
 	// Leave, with TypeDock, is a strip handing the keys back.
 	Leave bool `json:"leave,omitempty"`
+	// Keep, with TypeDock, is a strip that always has a line for a session
+	// Claude runs in, so its box needn't go while its plugin is asked.
+	Keep bool `json:"keep,omitempty"`
 	// Exited, with TypePanel not open, is a panel whose program ended by
 	// itself rather than one closed.
 	Exited bool `json:"exited,omitempty"`
