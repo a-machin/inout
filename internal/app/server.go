@@ -247,6 +247,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			return
 		}
 		m.historyFailed(msg.ID)
+		if msg.Text == "" && strings.HasPrefix(msg.ID, askPrefix) {
+			msg.Text = askLate
+		}
 		m.shell.list.projectRefused(msg.ID)
 		if msg.ID != "" || m.stoppedAt.IsZero() {
 			m.notice = msg.Text // else it's about a key for what has gone, and the bar says what did
