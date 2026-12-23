@@ -6,7 +6,6 @@ package app
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -565,8 +564,8 @@ func (m *Model) settingsTyped(r settingRow) tea.Cmd {
 	return cmd
 }
 
-// settingsSave writes r's new value v to settings.json, then loads the file
-// again, applies it and tells the server. A file that won't read is never
+// settingsSave gives r a new value, which shows at once and is written to
+// settings.json behind it (filework.go). A file that won't read is never
 // written: the strip says so.
 func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 	p := m.settingsPage
@@ -581,25 +580,10 @@ func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 		m.notice = "This window has no settings.json to write."
 		return nil
 	}
-	if err := settings.Set(m.settingsFile, r.key, v); err != nil {
-		if errors.Is(err, settings.ErrUnreadable) {
-			m.settingsRead()
-			if p.broken != nil {
-				m.notice = settingsUnreadable(p.broken)
-				return nil
-			}
-		}
-		m.notice = "Couldn't save settings.json: " + err.Error()
-		return nil
+	if err := m.changeSetting(r.key, v); err != nil {
+		m.sayNotSaved(err)
 	}
-	if err := m.reloadSettings(true); err != nil {
-		p.broken = err
-		return nil
-	}
-	p.set = m.set
-	m.pageWrong()
-	p.themes = m.themeChoices(p.set.Theme)
-	return m.motionRead()
+	return nil
 }
 
 // settingsEditFile opens settings.json in the edit program as a new tab
@@ -763,6 +747,8 @@ func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	text := all[max(min(p.sel, len(all)-1), 0)].about
 	if p.broken != nil {
 		text = settingsUnreadable(p.broken)
+	} else if p.said != "" {
+		text = p.said
 	} else if wrong := m.wrongWith(all[max(min(p.sel, len(all)-1), 0)].key); wrong != "" {
 		text = wrong
 	}

@@ -159,6 +159,7 @@ func TestNoKeyTouchesAFile(t *testing.T) {
 		"reload":               {nord, func(w *realWindow) { w.does(keys.ReloadSettings) }, ""},
 		"open settings":        {nord, func(w *realWindow) { w.does(keys.Settings) }, ""},
 		"settings from themes": {nord, func(w *realWindow) { w.does(keys.Settings); w.does(keys.Themes); w.keys("down", "esc") }, ""},
+		"a row's next choice":  {nord, func(w *realWindow) { w.does(keys.Settings); goToRow(w.t, w.harness, "Layout"); w.keys("right") }, ""},
 		"look through themes":  {nord, list("deep", "down", "up", "up", "esc"), ""},
 		"enter":                {nord, list("deep", "enter"), `"deep"`},
 		"a":                    {nord, list("sunny", "a"), `{"light":"sunny","dark":"nord"}`},
@@ -410,5 +411,55 @@ func TestAThemeThatCantBeSavedIsKept(t *testing.T) {
 	w.settle()
 	if p := w.m.themes; p == nil || p.edit == nil || !p.unsaved() || !strings.Contains(p.said, "Couldn't save it: mine.json line 1") {
 		t.Errorf("the colours went")
+	}
+}
+
+// reloadSettings reads the files again now, for a test that has changed them.
+func (m *Model) reloadSettings(tellServer bool) error {
+	m.filesTaken = false
+	m.takeFiles(readFiles(m.settingsFile, m.themeDir()))
+	err := m.files.settings.Err()
+	if err == nil && tellServer {
+		m.settingSaved(nil)
+	}
+	return err
+}
+
+// On the settings page, steps taken faster than the file is written each go on
+// from the last, and a save that's refused is said under the rows, with the
+// old value back in its row.
+func TestThePageStepsOnBeforeItsWritten(t *testing.T) {
+	w := realHarness(t, `{"theme": "nord", "tabWidth": 24}`)
+	w.does(keys.Settings)
+	w.settle()
+	rows := w.m.settingsRows()
+	at := slices.IndexFunc(rows, func(r settingRow) bool { return r.kind == rowNumber && r.max-r.min >= 3*r.step })
+	row := rows[at]
+	goToRow(t, w.harness, row.label)
+	was := rowValue(w.m.settingsPage.set, row).(int)
+	w.keys("right", "right", "right")
+	want := min(was+3*row.step, row.max)
+	if got := rowValue(w.m.settingsPage.set, row); got != want {
+		t.Fatalf("%s is %v at once, want %d", row.label, got, want)
+	}
+	w.settle()
+	if s, _ := settings.Load(w.path); rowValue(s, row) != want || rowValue(w.m.settingsPage.set, row) != want {
+		t.Errorf("the file has %v, the row %v, want %d", rowValue(s, row), rowValue(w.m.settingsPage.set, row), want)
+	}
+	if os.Getuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	if err := os.Chmod(filepath.Dir(w.path), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(filepath.Dir(w.path), 0o700)
+	w.srv.take()
+	w.keys("left")
+	w.settle()
+	if got := rowValue(w.m.settingsPage.set, row); got != want || w.toldServer() {
+		t.Errorf("the row has %v after a save that failed, want %d", got, want)
+	}
+	if text := strings.Join(pageLines(t, w.harness), " "); !strings.Contains(text, "Couldn't save settings.json") {
+		t.Errorf("it isn't said under the rows, but %q:\n%s", w.m.notice, text)
 	}
 }

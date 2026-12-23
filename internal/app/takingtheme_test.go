@@ -210,6 +210,7 @@ func TestSettingsPageStepsThroughEveryTheme(t *testing.T) {
 	writeTheme(t, path, "zz-mine", `{"extends":"nord","name":"Mine"}`)
 	writeTheme(t, path, "zz-bad", `{`)
 	h.m.openSettings()
+	h.m.startWork()
 	for i, r := range h.m.settingsRows() {
 		if r.key == "theme" {
 			h.m.settingsPage.sel = i

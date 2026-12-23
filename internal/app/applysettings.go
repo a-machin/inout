@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -50,22 +49,8 @@ func (m *Model) applySettings(s settings.Settings) {
 	m.syncShow()
 }
 
-// reloadSettings reads settings.json again and applies it, then, when
-// tellServer, tells the server, which reloads too and tells the other windows.
-func (m *Model) reloadSettings(tellServer bool) error {
-	m.files, m.filesTaken = readFiles(m.settingsFile, m.themeDir()), true
-	if err := m.settingsFromFiles(m.set); err != nil {
-		return err
-	}
-	if tellServer {
-		m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
-	}
-	return nil
-}
-
 // settingsFromFiles applies what the copy of settings.json has. A file that
-// won't read leaves was, and that's said in the strip; the server isn't told,
-// as it would only fail the same way.
+// won't read leaves was, and that's said in the strip.
 func (m *Model) settingsFromFiles(was settings.Settings) error {
 	s, err := m.files.settings.Settings(was)
 	if err != nil {

@@ -7,7 +7,9 @@ package app
 
 import (
 	"errors"
+	"io/fs"
 	"log"
+	"os"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
@@ -213,6 +215,9 @@ func (m *Model) changeSetting(key string, value any) error {
 	}
 	m.files.settings = next
 	m.takeSettings(s)
+	if m.settingsPage != nil {
+		m.settingsRead()
+	}
 	file := m.settingsFile
 	m.later(fileWork{do: func() error { return settings.Set(file, key, value) }, then: func(m *Model, err error) tea.Cmd {
 		m.settingSaved(err)
@@ -231,12 +236,24 @@ func (m *Model) settingSaved(err error) {
 	m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
 }
 
-// sayNotSaved says why a change isn't in settings.json. For a file that won't
-// read, what's wrong in it is said already, with its line.
+// sayNotSaved says why a change isn't in settings.json: under the settings
+// page's rows while it's open, or in the strip. For a file that won't read
+// it's what's wrong in it, with its line.
 func (m *Model) sayNotSaved(err error) {
 	if bad := m.files.settings.Err(); bad != nil && errors.Is(err, settings.ErrUnreadable) {
 		m.sayUnreadable(bad)
 		return
 	}
-	m.notice = "Couldn't save settings.json: " + err.Error()
+	// Without the names of the files written on the way: the reason fits then.
+	if at := (*fs.PathError)(nil); errors.As(err, &at) {
+		err = at.Err
+	} else if at := (*os.LinkError)(nil); errors.As(err, &at) {
+		err = at.Err
+	}
+	why := "Couldn't save settings.json: " + err.Error()
+	if p := m.settingsPage; p != nil && p.project == "" && m.mode == modeSettings {
+		p.said = why
+		return
+	}
+	m.notice = why
 }
