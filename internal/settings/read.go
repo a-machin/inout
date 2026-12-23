@@ -465,10 +465,15 @@ func readStanding(r *reader, s Setting, v placed) {
 // LineOf is the line in the file at path of what is called name, each name
 // but the last an object holding the next, or 0 when it isn't there.
 func LineOf(path string, name ...string) int {
-	data, err := os.ReadFile(path)
-	if err != nil {
+	return Read(path).LineOf(name...)
+}
+
+// LineOf is LineOf in f.
+func (f File) LineOf(name ...string) int {
+	if f.err != nil {
 		return 0
 	}
+	data := f.data
 	line, value, from := 0, json.RawMessage(data), 0
 	for _, n := range name {
 		entries, err := parseObject(value)

@@ -29,6 +29,7 @@ type Folder struct {
 	// "env". Everything inside one that's listed whole ("env") is known. Any
 	// other key is kept and warned about. With no Known, nothing is.
 	Known []string
+	held  *held // Own's files in memory, nil to read them from the disk
 }
 
 // Entry is a file as List gives it.
@@ -101,22 +102,12 @@ func (f Folder) read(id string, own bool) (path string, data []byte, err error) 
 			return path, nil, missing
 		}
 		// The folder is asked for the name, as a Mac finds Nord.json for nord.
-		in, lerr := os.ReadDir(f.Own)
-		if errors.Is(lerr, fs.ErrNotExist) || errors.Is(lerr, syscall.ENOTDIR) ||
-			lerr == nil && !slices.ContainsFunc(in, func(e fs.DirEntry) bool { return e.Name() == path }) {
+		in, lerr := f.ownNames()
+		if errors.Is(lerr, fs.ErrNotExist) || errors.Is(lerr, syscall.ENOTDIR) || lerr == nil && !slices.Contains(in, id) {
 			return path, nil, missing
 		}
 		path = filepath.Join(f.Own, path)
-		var st os.FileInfo
-		if st, err = os.Stat(path); err == nil {
-			if !st.Mode().IsRegular() {
-				return path, nil, &Problem{Path: path, Text: "this isn't a file"}
-			}
-			if st.Size() > maxSize {
-				return path, nil, tooBig(path)
-			}
-			data, err = os.ReadFile(path)
-		}
+		data, err = f.ownText(id)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return path, nil, missing
@@ -126,24 +117,13 @@ func (f Folder) read(id string, own bool) (path string, data []byte, err error) 
 
 // List is every file, the shipped ids in order and then the person's own.
 func (f Folder) List() []Entry {
-	ids := func(entries []fs.DirEntry) []string {
-		var out []string
-		for _, e := range entries {
-			if id, ok := strings.CutSuffix(e.Name(), ".json"); ok && goodID.MatchString(id) && !e.IsDir() {
-				out = append(out, id)
-			}
-		}
-		slices.Sort(out)
-		return out
-	}
 	var shipped, own []string
 	if f.Shipped != nil {
 		found, _ := fs.ReadDir(f.Shipped, ".")
-		shipped = ids(found)
+		shipped = fileIDs(found, false)
 	}
 	if f.Own != "" {
-		found, _ := os.ReadDir(f.Own) // no folder, no files
-		own = ids(found)
+		own, _ = f.ownFiles() // no folder, no files
 	}
 	var out []Entry
 	add := func(id string) {

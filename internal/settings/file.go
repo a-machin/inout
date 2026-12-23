@@ -1,0 +1,42 @@
+package settings
+
+import (
+	"bytes"
+	"os"
+)
+
+// File is a settings file as it was when read, for a program that can't wait
+// for the disk: nothing here touches it but Read.
+type File struct {
+	path string
+	data []byte
+	err  error // of reading it
+}
+
+// Read is the settings file at path as it is now, or why it can't be read.
+func Read(path string) File {
+	data, err := os.ReadFile(path)
+	return File{path, data, err}
+}
+
+// Settings is what f sets, as Reload gives it.
+func (f File) Settings(was Settings) (Settings, error) { return read(f.path, f.data, f.err, &was) }
+
+// With is f as Set would leave the file, which it doesn't touch.
+func (f File) With(key string, value any) (File, error) {
+	edit, err := setting(key, value)
+	if err != nil {
+		return f, err
+	}
+	data, err := changed(f.path, f.data, f.err, edit)
+	if err != nil {
+		return f, err
+	}
+	return File{path: f.path, data: data}, nil
+}
+
+// Same reports whether f and g are the same file with the same in it.
+func (f File) Same(g File) bool {
+	return f.path == g.path && bytes.Equal(f.data, g.data) && (f.err == nil) == (g.err == nil) &&
+		(f.err == nil || f.err.Error() == g.err.Error())
+}
