@@ -236,3 +236,30 @@ func TestTwoWindowsFoldColumn2(t *testing.T) {
 		t.Errorf("app.json folds %v", st.Col2Folded)
 	}
 }
+
+// Every pane of a split scrolls as far as is set, whichever has the keys, and
+// a program that takes the wheel itself is still sent each notch.
+func TestTheWheelScrollsEachPaneAsFarAsSet(t *testing.T) {
+	putBack(t)
+	r := readTwo(t, "off")
+	s := r.m.set
+	s.WheelLines = 7
+	r.m.applySettings(s)
+	for _, keysIn := range []string{"a", "b"} {
+		r.m.SelectTab(keysIn)
+		r.settle()
+		for _, over := range []string{"a", "b"} {
+			r.wheelOver(over, true, 2)
+			r.wantTop("wheeled back with the keys in "+keysIn, over, liveTop-14)
+			r.wheelOver(over, false, 1)
+			r.wantTop("and forward", over, liveTop-7)
+			r.wheelOver(over, false, 1)
+			r.wantTop("and to the end", over, liveTop)
+		}
+	}
+	r.takes["a"] = true
+	r.print("a", 1)
+	r.srv.take()
+	r.wheelOver("a", true, 2)
+	r.wantSent("two notches over a, whose program takes them", "wheel:a", "wheel:a")
+}

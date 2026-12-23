@@ -256,6 +256,7 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `z` | Zoom |
+| `Z` | Arrange the panes of a split: resize, swap, fill the panel with one, or take one out |
 
 #### Plugins
 
@@ -308,7 +309,22 @@ Press `ctrl+b` then `s` ("Split with another tab" in the palette) to see another
 
 You carry on typing where you were. A tab that's already in another split leaves that one.
 
-To take a tab out, press `ctrl+b` then `s` in the split and pick its "Take out" row at the top, or type its name. It goes on running as a normal tab. A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
+To take a tab out, press `ctrl+b` then `s` in the split and pick its "Take out" row at the top, or type its name, or press `x` while arranging (below). It goes on running as a normal tab. A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
+
+### Arranging the panes
+
+Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you press `esc` or `enter`, these keys are for the pane you're in and nothing you press reaches a program:
+
+| Key | Action |
+| --- | --- |
+| `h` / `j` / `k` / `l` | Move the pane's edge left / down / up / right. With one pane beside another, `l` makes the left one wider and `h` the right one. It stops at 42 columns by 8 rows |
+| `H` / `J` / `K` / `L` | Swap with the pane that way. You stay in the same tab |
+| `z` | Fill the panel with this pane, or show them all again. The others go on running |
+| `x` | Take this tab out of the split. It stays open |
+| `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
+| `esc` / `enter` | Done |
+
+A pane that fills the panel still does when you go to another tab and come back. Going to another pane of its split, or adding one, shows them all again.
 
 ## Session timeline and project changes
 
@@ -407,6 +423,8 @@ The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top
 ## Copy mode and scrolling back
 
 The wheel scrolls back through a tab's history. Copy mode freezes the view and moves a cursor through it.
+
+With tabs side by side in a split, the wheel scrolls the one under the pointer, and each stays where you left it while the others print or you type in them. Going to another pane ends copy mode and leaves the first on the lines you were reading. Changing a pane's size takes it back to its live screen.
 
 | Key (vim on) | Action |
 | --- | --- |
@@ -802,7 +820,7 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `clock` is how InOut writes a time, `"24h"` (15:04) or `"12h"` (3:04pm). The times in your notes, and those you type in settings, stay on the 24-hour clock. `column1Width` (27 to 60) and `column2Width` (28 to 80) are the widest the columns get. The session always keeps 80 columns, so in a window without the room the columns are narrower than that. Wider columns also leave less for a side view or panes beside the session: 200 characters wide has room for them at the usual widths, but not with both columns at their widest. `wheelLines` is how many lines one step of the mouse's wheel scrolls, 1 to 20, in InOut and in full-screen programs that don't read the mouse, such as `less`. One that does, such as Claude, decides for itself. `archiveAfterHours` is how many hours a project has to be finished and quiet before it archives itself, up to 720; 0 is never. A repo's own project and standing projects never do. `autoUpdate` is whether a released build updates itself (see Updates); `inout update` works either way.
 
-`keys` changes an action's keys by its name. `{"new-tab": "ctrl+n"}` gives it another direct key, and an empty string leaves it without one. `{"forum": "prefix F"}` gives it another key after the prefix, in place of the one it had, and `"ctrl+n prefix F"` does both. A key you give an action is taken from the one that has it by default, which then has none after the prefix until you give it one: it's still in the palette. The prefix then `:` is always the palette's, and the prefix itself and `esc` can't be given to anything after the prefix either. A key after the prefix that can't be had is said in a notice, and the action keeps the one it had. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has. If two of yours have the same key, a notice says which has it, and none can be the prefix.
+`keys` changes an action's keys by its name. `{"new-tab": "ctrl+n"}` gives it another direct key, and an empty string leaves it without one. `{"forum": "prefix F"}` gives it another key after the prefix, in place of the one it had, and `"ctrl+n prefix F"` does both. A key you give an action is taken from the one that has it by default, which then has none after the prefix until you give it one: it's still in the palette. The prefix then `:` is always the palette's, and the prefix itself and `esc` can't be given to anything after the prefix either. A key after the prefix that can't be had is said in a notice, and the action keeps the one it had. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `arrange-panes`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, but it can't take a key InOut has. If two of yours have the same key, a notice says which has it, and none can be the prefix.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 

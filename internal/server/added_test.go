@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/update"
 )
 
@@ -73,4 +75,34 @@ func TestAutoUpdateOffHoldsTheSwap(t *testing.T) {
 	set.AutoUpdate = true
 	srv.tabs.setSettings(set)
 	eventually(t, 3*time.Second, "the swap", func() bool { return stoppedHow(srv) == stopUpdate })
+}
+
+// A wheel notch over a full-screen program that doesn't read the mouse is as
+// many arrow keys as is set, and a change counts from the next notch.
+func TestWheelLinesToAFullScreenProgram(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	tab, err := ts.New("command", dir, "", []string{"sh", "-c", `printf '\033[?1049hready\r\n'; exec cat -v`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitScreen(t, tab, "ready")
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(tab.Record.ID, 80, 24, tab.Record.ID)
+	key := func(text string) {
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: tab.Record.ID, Key: &protocol.Key{Code: rune(text[0]), Text: text}})
+	}
+	for _, n := range []int{5, 2} {
+		set := ts.cfg()
+		set.WheelLines = n
+		ts.setSettings(set)
+		key("x") // with y, marks out what the notch sent
+		c.send(protocol.Message{Type: protocol.TypeWheel, Tab: tab.Record.ID, Up: true})
+		key("y")
+		waitScreen(t, tab, "x"+strings.Repeat("^[[A", n)+"y")
+	}
 }
