@@ -9,12 +9,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -199,6 +202,25 @@ func TestAWrongAgentLeavesNothingBehind(t *testing.T) {
 	}
 	if n := len(ts.List()); n != 1 {
 		t.Errorf("%d tabs, want only the caller", n)
+	}
+}
+
+// A default that can't be used stops a session with nothing chosen, and never
+// a main agent, which is Claude.
+func TestABadDefaultIsSaid(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "claude", false)
+	writeRole(t, "digger", "", "Dig.")
+	for _, d := range [][2]string{{"-codex", ""}, {"co\ndex", ""}, {"", "--help"}} {
+		useDefaults(ts, d[0], d[1])
+		if id, fail := opCall(t, srv, "start-session", ids["caller"], map[string]any{"role": "digger"}); fail == "" {
+			t.Errorf("default %q started %s", d, id)
+		}
+		tab, err := ts.New("claude", dir, "", nil)
+		must(t, err)
+		if got := startsOf(t, dir, tab.Record.ID, 1)[0]; slices.Contains(got, "--help") {
+			t.Errorf("default %q gave Claude %q", d, got)
+		}
 	}
 }
 
@@ -512,6 +534,64 @@ func TestAnUnnamedAgentsTabIsNamedAfterIt(t *testing.T) {
 	ts.refreshInfo(id, ts.Get(id).Term)
 	if got := ts.Get(id).Record.Name; got != "Codex" {
 		t.Errorf("with its name taken off, it's named %q", got)
+	}
+}
+
+// An agent that flagged its tab and then exits is no Claude that stopped.
+func TestAnAgentThatFlaggedAndExitsIsNoNews(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "codex", false)
+	var news atomic.Int32
+	ts.listen(func(string, claudeNews, store.TabRecord) { news.Add(1) })
+	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
+	startsOf(t, dir, id, 1)
+	ts.flagLook(id, "look")
+	ts.takeLook(id)
+	news.Store(0)
+	must(t, syscall.Kill(ts.Get(id).Term.ProgramPID(), syscall.SIGKILL))
+	eventually(t, 10*time.Second, "the tab to go", func() bool { return ts.Get(id) == nil && len(ts.ClosedTabs()) == 1 })
+	time.Sleep(200 * time.Millisecond)
+	if n := news.Load(); n != 0 {
+		t.Errorf("%d pieces of news about a Claude", n)
+	}
+}
+
+// A main agent is Claude even when its role names another agent, and
+// project_create says so.
+func TestProjectCreateSaysItsMainAgentIsClaude(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "claude", false)
+	writeRole(t, "digger", "agent: codex\nmodel: deep\n", "Dig.")
+	writeRole(t, "plain", "", "Dig.")
+	inProject(ts, ids["caller"], "", roles.Harness, "", "")
+	for role, want := range map[string]string{"digger": "codex", "plain": ""} {
+		made, err := srv.makeProject(ids["caller"], projectCreateArgs{Name: "Dig " + role, Shape: "single", Role: role})
+		must(t, err)
+		if ts.Get(made.Tab).Record.Kind != "claude" || (made.Note != "") != (want != "") || !strings.Contains(made.Note, want) {
+			t.Errorf("role %s: %+v", role, made)
+		}
+	}
+}
+
+// A plugin that resumes a conversation InOut knows gets the model it was
+// started on, unless the plugin gives its own.
+func TestAPluginsResumeKeepsTheModel(t *testing.T) {
+	srv, ts, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "claude", false)
+	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"kind": "claude", "model": "opus"})
+	session := ts.Get(id).Record.ClaudeSession
+	for _, tc := range []struct{ args, want []string }{
+		{nil, []string{"--model", "opus"}},
+		{[]string{"--add-dir", "/x"}, []string{"--model", "opus", "--add-dir", "/x"}},
+		{[]string{"--model", "haiku"}, []string{"--model", "haiku"}},
+	} {
+		tab, err := ts.OpenFor("tally", "", Opening{Kind: "claude", Cwd: dir, Resume: session, ClaudeArgs: tc.args})
+		must(t, err)
+		if want := append([]string{"claude", "--resume", session}, tc.want...); !slices.Equal(tab.Record.Argv, want) {
+			t.Errorf("with %q it runs %q, want %q", tc.args, tab.Record.Argv, want)
+		}
+		ts.Close(tab.Record.ID)
+		eventually(t, 10*time.Second, "it to close", func() bool { return ts.Get(tab.Record.ID) == nil })
 	}
 }
 

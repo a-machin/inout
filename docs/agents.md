@@ -36,7 +36,10 @@ What InOut does differently in another agent's tab, for now:
 - Closed and reopened, or after the Mac restarts, it comes back as a shell that says what ran. The first message is never sent again.
 - A `claude` you run inside it doesn't change the tab.
 
-Your own `claude.json`, or a file that extends `claude`, is still Claude to InOut. A changed `command` isn't kept when one of those is resumed yet: it runs plain `claude`, with the session's role and model.
+- An agent can start sessions and open tabs with InOut's tools, but can't type into or close them afterwards. Only a Claude session can, for now.
+- `project_close` can't tell that one is working, so it closes it like an idle one.
+
+Your own `claude.json`, or a file that extends `claude` and keeps its `state`, is still Claude to InOut. A changed `command` isn't kept when one of those is resumed yet: it runs plain `claude`, with the session's role and model.
 
 ## Codex
 

@@ -6,14 +6,13 @@ import (
 	"testing"
 )
 
-// The default agent and model are read as written. One that would be an
-// option on a command line, or break a line, counts as not set.
+// The default agent and model are read as written. One that can't be used is
+// kept, so that starting a session says so rather than starting Claude.
 func TestLoadAgentAndModel(t *testing.T) {
 	for _, tc := range []struct{ file, agent, model string }{
 		{`{}`, "", ""},
 		{`{"agent": "codex", "model": "some-model"}`, "codex", "some-model"},
-		{`{"agent": "-codex", "model": "--help"}`, "", ""},
-		{`{"agent": "co\ndex", "model": "a\rb"}`, "", ""},
+		{`{"agent": "-codex", "model": "--help"}`, "-codex", "--help"},
 	} {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {

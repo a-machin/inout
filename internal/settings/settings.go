@@ -129,7 +129,8 @@ type Settings struct {
 	SleepAfterHours int `json:"sleepAfterHours"`
 	// Agent is the agent a new session runs when nothing nearer chose one, by
 	// its id ("codex"). Empty is Claude. Model is the model it starts on,
-	// empty for the agent's own default.
+	// empty for the agent's own default. One that can't be used is kept as it
+	// is, so starting a session says what's wrong.
 	Agent string `json:"agent"`
 	Model string `json:"model"`
 }
@@ -256,17 +257,5 @@ func Load(path string) (Settings, error) {
 	if !layouts[s.Layout] {
 		s.Layout = def.Layout
 	}
-	// Both end up in a command, where one like this would be an option.
-	if !commandWord(s.Agent) {
-		s.Agent = def.Agent
-	}
-	if !commandWord(s.Model) {
-		s.Model = def.Model
-	}
 	return s, nil
-}
-
-// commandWord is whether s can be an argument of a command and not an option.
-func commandWord(s string) bool {
-	return !strings.HasPrefix(s, "-") && !strings.ContainsAny(s, "\r\n\x00")
 }

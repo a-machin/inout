@@ -484,6 +484,9 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 		rec.ClaudeSession, rec.Agent = o.Resume, nil
 		rec.Role = ts.sessionRole(o.Resume)
 		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
+		if !slices.Contains(o.ClaudeArgs, "--model") {
+			rec.ClaudeArgs = append(ts.sessionModel(o.Resume), o.ClaudeArgs...)
+		}
 		rec.Argv = append(resumeArgv(rec.Role, o.Resume), rec.ClaudeArgs...)
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
@@ -527,6 +530,21 @@ func (ts *Tabs) sessionRole(session string) string {
 		}
 	}
 	return ""
+}
+
+// sessionModel is the arguments that give Claude session the model chosen for
+// it, from an open tab InOut knows runs or ran it. None is nil.
+func (ts *Tabs) sessionModel(session string) []string {
+	for _, t := range ts.List() {
+		r := t.Record
+		if r.ClaudeSession != session && r.Resume != session {
+			continue
+		}
+		if i := slices.Index(r.ClaudeArgs, "--model"); i >= 0 && i+1 < len(r.ClaudeArgs) {
+			return slices.Clone(r.ClaudeArgs[i : i+2])
+		}
+	}
+	return nil
 }
 
 // NewFloatShell starts a shell in cwd that belongs to project's float, or
@@ -1820,7 +1838,9 @@ func (ts *Tabs) drop(id string, keepLog bool, how string) {
 	}
 	removePinFile(e.tab.Record)
 	ts.recordClosed(closed)
-	ts.dropped(e)
+	if e.tab.Record.Kind != agentKind { // its Claude is only a look it flagged
+		ts.dropped(e)
+	}
 	if failed && !ts.isClosed() {
 		ts.sayFailed(e.tab.Record, again)
 	}
@@ -1955,7 +1975,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
-			r.Draft = false // what was half typed went with the old program
+			r.Draft = false                     // what was half typed went with the old program
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false

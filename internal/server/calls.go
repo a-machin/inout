@@ -8,6 +8,7 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"io/fs"
+	"log"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -703,6 +704,10 @@ func (s *Server) typeInto(id, text string, enter bool) error {
 func (in *tabInput) typeText(s *Server, text string, enter bool) {
 	if t := s.tabs.Get(in.id); t != nil && !stateKnown(t.Record) {
 		enter = false
+		if why := untypable(t, text); why != nil { // it may have changed since the caller asked
+			log.Printf("server: text for tab %s wasn't typed: it %v", in.id, why)
+			return
+		}
 	}
 	in.withTerm(s, func(tm *term.Term) {
 		// Left there without enter, it's something not sent, as if A had typed it.
