@@ -50,7 +50,7 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 		if renaming && r.Kind == lrSession && r.Tab == b.editing {
 			line = m.drawRenameRow(r, b.edit, rowW, numbered, isOpen)
 		} else {
-			line = m.drawListRow(r, rowW, numbered, isOpen, focused && i == b.cursor && r.Selectable)
+			line = m.drawListRow(r, rowW, numbered, isOpen, (focused && i == b.cursor || b.holds(r)) && r.Selectable)
 		}
 		if bar != nil {
 			line += bar[i-b.top]
@@ -58,6 +58,12 @@ func (b *listBlock) View(m *Model, w, h int, focused bool) string {
 		out = append(out, line)
 	}
 	return m.spin(strings.Join(out, "\n"))
+}
+
+// holds reports whether the mouse is down on r, which shows as chosen from the
+// press on, as it opens only once the button is up.
+func (b *listBlock) holds(r listRow) bool {
+	return b.held != nil && b.held.row != "" && b.held.row == r.pressKey()
 }
 
 // scroll moves the first row drawn so the cursor is among the h drawn,

@@ -74,6 +74,7 @@ func (m *Model) View() tea.View {
 	}
 	layers = m.dockLayers(layers)
 	layers = m.sideLayer(layers)
+	layers = m.dropLayers(layers)
 	layers = m.overLayers(layers, sh)
 	// The open float over the columns and the terminal, then the overlays.
 	layers = m.floatLayers(layers)

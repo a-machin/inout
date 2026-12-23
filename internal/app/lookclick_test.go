@@ -48,7 +48,7 @@ func TestAPressIsForTheRowDrawnThere(t *testing.T) {
 					at := window()
 					at.m.Focus(BlockSession)
 					at.m.View()
-					at.update(tea.MouseClickMsg{X: r.X + 6, Y: y, Button: tea.MouseLeft})
+					at.clicked(r.X+6, y)
 					if got := at.m.shell.list.on.id; got != row.Tab {
 						t.Errorf("%s, %d rows, %d sessions: a press on %s went to %q", frames, rows, n, row.Tab, got)
 					}
