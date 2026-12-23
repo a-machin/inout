@@ -231,9 +231,9 @@ func setupOther(e setupEnv, say func(string, ...any)) bool {
 	if rest := names[:len(names)-1]; len(rest) > 0 {
 		list = strings.Join(rest, ", ") + " and " + list
 	}
-	say("Found %s. To start a session on an agent, press the prefix then C in InOut (c is for Claude).", list)
+	say("Found %s. To start a session on one, choose \"New session on an agent\" in InOut's palette.", list)
 	if !isDefault {
-		say("To have new sessions run %s unless you pick another, set Agent to %s in InOut's settings (the prefix then ,).", found[0].Name, found[0].ID)
+		say("To have new sessions run %s unless you pick another, set \"Agent for new sessions\" to %s in InOut's settings.", found[0].Name, found[0].ID)
 	}
 	if !claude {
 		say("Projects' main agents and the harness only run on Claude Code. If you install it one day, run inout setup again to connect it.")

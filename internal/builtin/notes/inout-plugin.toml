@@ -39,13 +39,13 @@ command = ["notebook"]
 [[lists]]
 id = "notes.picker"
 title = "Notes"
-empty = "No notes in this project yet. Prefix then E adds a line."
+empty = "No notes yet. Find 'add a line' in the palette to write one."
 keys = [{ key = "d", label = "delete", stay = true }]
 
 [[lists]]
 id = "notes.asks"
 title = "Asks"
-empty = "No Asks yet. Prefix then a asks a question."
+empty = "No Asks yet. Find 'ask a question' in the palette."
 keys = [{ key = "p", label = "keep", stay = true }, { key = "x", label = "close", stay = true }]
 
 # A key's label is what the prefix menu calls it. Help has the command's title.
