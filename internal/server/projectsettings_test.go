@@ -123,6 +123,29 @@ func TestProjectSettingsOutliveArchiving(t *testing.T) {
 	}
 }
 
+// A file that couldn't be opened is tried again, though its time and size are
+// the same.
+func TestProjectSettingsThatCouldNotBeOpened(t *testing.T) {
+	srv, _, _, _, _ := harnessServer(t)
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := paths.ProjectSettings(p.ID)
+	if err := os.WriteFile(file, []byte(`{"colour": "#000001"}`), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.projectSettings(p.ID); len(got.Problems) != 1 {
+		t.Fatalf("got %+v", got)
+	}
+	if err := os.Chmod(file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v, set := srv.projectSettings(p.ID).OwnText("colour"); !set || v != "#000001" {
+		t.Errorf("got %q, %v", v, set)
+	}
+}
+
 // Windows hear of a change by the tool and by hand, only when something
 // changed, and a file broken by hand keeps what worked and says the line.
 func TestWindowsHearOfProjectSettings(t *testing.T) {
@@ -177,6 +200,14 @@ func TestWindowsHearOfProjectSettings(t *testing.T) {
 	if got := next("one setting refused"); colour(got) != "#445566" || len(got.Problems) != 1 || !strings.Contains(got.Problems[0], "shell") {
 		t.Fatalf("got %+v", got)
 	}
-	write(`{"shell": "/bin/sh",   "colour": "#445566"}`) // the same, written another way
+	// Reading a change by hand before the ticker sees it still tells windows.
+	if err := os.WriteFile(paths.ProjectSettings(p.ID), []byte(`{"colour": "#000001", "shell": "/bin/sh"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv.projectSettings(p.ID)
+	if got := next("the change something read first"); colour(got) != "#000001" {
+		t.Fatalf("got %+v", got)
+	}
+	write(`{"shell": "/bin/sh",   "colour": "#000001"}`) // the same, written another way
 	w.none("a message when nothing changed", 200*time.Millisecond, isType(protocol.TypeProjectSettings))
 }

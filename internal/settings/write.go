@@ -74,9 +74,10 @@ func encodeObject(entries []entry) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// put replaces key's value in place, or adds it last.
+// put replaces key's value in place, or adds it last. With a key that is
+// there twice it's the last one's, which is the one that counts.
 func put(entries []entry, key string, value json.RawMessage) []entry {
-	for i := range entries {
+	for i := len(entries) - 1; i >= 0; i-- {
 		if entries[i].key == key {
 			entries[i].value = value
 			return entries

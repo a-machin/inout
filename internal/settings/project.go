@@ -82,6 +82,9 @@ func (p Problem) Error() string {
 // MaxAbout is the most characters of a project's about.
 const MaxAbout = 500
 
+// maxFile is the biggest project's file read, in bytes.
+const maxFile = 1 << 20
+
 // projectSetting is a setting a project can have. main is whether the main
 // settings.json can have it too, for every project that doesn't.
 type projectSetting struct {
@@ -108,6 +111,9 @@ func checkColour(name, value string) error {
 }
 
 func checkAbout(name, value string) error {
+	if strings.ContainsFunc(value, func(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }) {
+		return fmt.Errorf("%s has characters in it that aren't text", name)
+	}
 	if utf8.RuneCountInString(value) > MaxAbout {
 		return fmt.Errorf("%s can't be longer than %d characters", name, MaxAbout)
 	}
@@ -139,7 +145,21 @@ func projectSettingNamed(name string) (projectSetting, error) {
 			return projectSetting{}, fmt.Errorf("%s can't be set for one project", name)
 		}
 	}
-	return projectSetting{}, fmt.Errorf("%s isn't a setting a project can have", name)
+	return projectSetting{}, fmt.Errorf("%s isn't a setting a project can have", shown(name))
+}
+
+// shown is a name from a file made safe to put in a line on the screen.
+func shown(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if r := []rune(name); len(r) > 40 {
+		name = string(r[:40]) + "…"
+	}
+	return name
 }
 
 // text is value as p takes it, or why it won't do.
@@ -188,10 +208,19 @@ func ReadProject(mainFile, projectFile string) (Project, error) {
 // readTexts is the settings in path that a project can have, by name. Each
 // other name, and each value that won't do, is given to problem.
 func readTexts(path string, problem func(Problem)) (map[string]string, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
+	// Agents can write there, so it may be anything: a pipe would never end.
+	fi, err := os.Stat(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		return nil, nil
+	case err != nil:
+		return nil, err
+	case !fi.Mode().IsRegular():
+		return nil, Problem{Path: path, Text: "it isn't an ordinary file"}
+	case fi.Size() > maxFile:
+		return nil, Problem{Path: path, Text: "it's over 1 MB, too big for settings"}
 	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +229,7 @@ func readTexts(path string, problem func(Problem)) (map[string]string, error) {
 		return nil, unreadable(path, data, err)
 	}
 	out := map[string]string{}
+	refused := "" // the last agent, if it won't do
 	for _, e := range entries {
 		p, err := projectSettingNamed(e.key)
 		if err == nil {
@@ -211,11 +241,21 @@ func readTexts(path string, problem func(Problem)) (map[string]string, error) {
 				var text string
 				if text, err = p.text(v); err == nil {
 					out[p.name] = text
+					if p.name == "agent" {
+						refused = ""
+					}
 					continue
 				}
 			}
 		}
-		problem(Problem{Path: path, Line: lineAt(data, e.at), Key: e.key, Text: err.Error()})
+		if e.key == "agent" {
+			refused = e.key
+		}
+		problem(Problem{Path: path, Line: lineAt(data, e.at), Key: shown(e.key), Text: err.Error()})
+	}
+	if refused != "" {
+		delete(out, "agent")
+		delete(out, "model") // it was chosen for that agent
 	}
 	return out, nil
 }
