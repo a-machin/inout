@@ -1,6 +1,7 @@
 package app
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -435,5 +436,111 @@ func TestDroppingAPaneThatFillsItsOwnSplit(t *testing.T) {
 	h.update(nil)
 	if len(h.m.panes()) != 2 {
 		t.Fatal("it fills the panel again")
+	}
+}
+
+// Each press that changes the split tells the server once, which keeps it.
+func TestArrangingIsKept(t *testing.T) {
+	h := keptWindow(t, beside("a", "b"))
+	h.press("ctrl+b", "Z")
+	for _, k := range []string{"l", "L", "x"} {
+		h.srv.take()
+		h.press(k)
+		if got := h.sentSplits(); len(got) != 1 || !reflect.DeepEqual(got[0].Splits, h.m.splits) {
+			t.Errorf("%s: told %+v, want %+v once", k, got, h.m.splits)
+		}
+	}
+	h.m.AddPane("b", "a", layout.SideRight)
+	h.srv.take()
+	h.press("z", "z")
+	if got := h.sentSplits(); len(got) != 0 {
+		t.Errorf("filling the panel told %+v", got)
+	}
+	h.press("h", "h", "h", "h", "h", "h")
+	h.srv.take()
+	h.press("h")
+	if got := h.sentSplits(); len(got) != 0 {
+		t.Errorf("a press that moves nothing told %+v", got)
+	}
+}
+
+func TestTheWheelOverAnythingWhileArranging(t *testing.T) {
+	h, other := stripSplit(t, layout.SideRight)
+	h.takesMouse("a1", other, "dt")
+	h.press("ctrl+b", "Z")
+	h.srv.take()
+	box := dockBox(h)
+	for _, at := range [][2]int{{box.X + 3, box.Y + 1}, {5, 5}, {40, 5}} {
+		h.update(tea.MouseWheelMsg{X: at[0], Y: at[1], Button: tea.MouseWheelDown})
+	}
+	h.wantSent("the wheel")
+}
+
+// An esc while the server is away still ends it, or what's typed next would
+// take a pane out at its first x.
+func TestEscWhileReconnectingEndsArranging(t *testing.T) {
+	for _, k := range []string{"esc", "enter"} {
+		h := arranging(t)
+		h.update(serverGoneMsg{h.m.gen})
+		h.press("l", "x")
+		h.update(tea.PasteMsg{Content: "rm\n"})
+		if h.m.mode != modeArrange {
+			t.Fatalf("mode %d", h.m.mode)
+		}
+		h.press(k)
+		if h.m.mode != modeTab {
+			t.Fatalf("%s: mode %d", k, h.m.mode)
+		}
+		srv := newFake()
+		h.update(reconnectedMsg{srv})
+		h.srv = srv
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs})
+		h.wantWidths(k, 65, 66)
+		h.wantNoKeys()
+	}
+}
+
+func TestAPluginsSpaceWaitsForArrangingToEnd(t *testing.T) {
+	h := startTally(t, notesInfo)
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
+	h.focusTab("a")
+	if !h.m.AddPane(h.otherTab("a"), "a", layout.SideRight) {
+		t.Fatal(h.m.notice)
+	}
+	h.press("ctrl+b", "Z")
+	h.server(protocol.Message{Type: protocol.TypeOpenSpace, Tab: "a", Space: "x.notes"})
+	if h.m.shell.float != nil {
+		t.Fatal("it opened over the split")
+	}
+	h.press("l", "esc")
+	if h.m.openSpaceFloat() == nil {
+		t.Fatal("it never opened")
+	}
+}
+
+// The frame says what's so: the keys aren't the program's while arranging, and
+// a pane that fills the panel hides others.
+func TestTheFrameWhileArranging(t *testing.T) {
+	h := arrangingThree(t)
+	top := func() string { return ansi.Strip(h.view()[0]) }
+	if !strings.Contains(top(), " arranging ") || strings.Contains(top(), termFocusNote) {
+		t.Errorf("arranging: %q", top())
+	}
+	h.press("z", "esc")
+	if !strings.Contains(top(), "2 panes hidden · "+termFocusNote) {
+		t.Errorf("filled: %q", top())
+	}
+	h.m.Focus(BlockList)
+	if !strings.Contains(top(), "2 panes hidden") || strings.Contains(top(), termFocusNote) {
+		t.Errorf("with the keys in a column: %q", top())
+	}
+	h.m.Focus(BlockTerminal)
+	h.m.TakeOutPane("c")
+	if !strings.Contains(top(), "1 pane hidden · ") {
+		t.Errorf("one left: %q", top())
+	}
+	title := ansi.StringWidth(h.m.frameTitle())
+	if _, _, right := h.m.frameEdge(title + 25); right != "1 pane hidden" {
+		t.Errorf("without room for both: %q", right)
 	}
 }

@@ -532,7 +532,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {

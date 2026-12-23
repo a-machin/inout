@@ -144,6 +144,16 @@ func (m *Model) followFilled() {
 	}
 }
 
+// hiddenPanes says how many panes the open one hides by filling the session
+// panel, "" for none.
+func (m *Model) hiddenPanes() string {
+	i := m.splitWith(m.focused)
+	if i < 0 || m.nothingOpen() || !m.fills(m.focused) {
+		return ""
+	}
+	return plural(len(m.splits[i].Tabs())-1, "pane") + " hidden"
+}
+
 // arrangeHints are the keys that do something now.
 func (m *Model) arrangeHints() []Hint {
 	var out []Hint

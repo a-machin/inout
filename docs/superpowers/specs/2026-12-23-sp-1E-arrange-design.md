@@ -111,6 +111,10 @@ A group's shares become its sizes in cells when it's resized, so what Ash set is
 
 Prefix `Z`, action `arrange-panes`, "arrange panes" in the View group after `z`, where there's a spare line at 80 by 24. No direct key.
 
+## What the frame says
+
+While Ash arranges, the note at the right of the session's frame says "arranging", not "keys go to the program". While a pane fills the panel it says what's missing, "1 pane hidden · keys go to the program", so Ash can tell where the main agent went an hour later. In a narrow frame only the first half shows.
+
 ## Open Questions
 
-- Nothing on screen says a pane is filling the panel once arranging has ended, beyond the split's mark in the tab list (1G). A word in the frame's title would do it, but `frame.go` isn't mine to change.
+- When the pane filling the panel closes by itself, the window goes to the next tab in the list and the rest of the split is kept, out of view. Going to another pane of the split would be better, but the server picks that tab from the panes on screen, and a filled panel has none. It's on the board.
