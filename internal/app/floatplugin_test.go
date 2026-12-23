@@ -298,3 +298,19 @@ func TestAProgramsCrumbTitlesItsFloat(t *testing.T) {
 		t.Errorf("bottom bar %q", got)
 	}
 }
+
+// The reload key in the float asks about the plugin's tab that shows, and not
+// the session under it.
+func TestReloadAPluginsTab(t *testing.T) {
+	h := decisionsTabWindow(t, decisionsTab())
+	openDecisionsTab(t, h)
+	h.press("ctrl+b", "L")
+	if h.m.confirm == nil {
+		t.Fatalf("it doesn't ask: notice %q", h.m.notice)
+	}
+	h.arm()
+	h.press("y")
+	if m := h.srv.last(t, protocol.TypeReload); m.Tab != "d" {
+		t.Errorf("it reloads %q, want d", m.Tab)
+	}
+}

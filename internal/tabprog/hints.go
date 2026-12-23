@@ -75,7 +75,10 @@ type (
 	hintsAgainMsg struct{}
 )
 
-func (v *hintedView) Init() tea.Cmd { return tea.Batch(v.Hinted.Init(), v.changed()) }
+func (v *hintedView) Init() tea.Cmd {
+	v.busy = false // run again (Swap.Run), what was going went with the program before
+	return tea.Batch(v.Hinted.Init(), v.changed())
+}
 
 func (v *hintedView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd

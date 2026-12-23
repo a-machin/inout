@@ -69,7 +69,8 @@ func read(path string, data []byte, err error, was *Settings) (Settings, error) 
 	}
 	if was == nil {
 		d := defaults()
-		d.Improvements.Enabled = false
+		// What acts by itself waits until it's known to be wanted.
+		d.Improvements.Enabled, d.AutoUpdate, d.ArchiveAfterHours = false, false, 0
 		was = &d
 	}
 	if err != nil {
@@ -272,19 +273,6 @@ func (r *reader) unknown(v placed) {
 		r.problem(v.line, v.name, fmt.Errorf("%s goes inside %s", shown(v.name), shown(in)))
 		return
 	}
-	for _, p := range projectSettings {
-		if p.main && p.name == v.name { // used by ReadProject, which leaves saying what's wrong to this
-			var value any
-			err := json.Unmarshal(v.value, &value)
-			if err == nil {
-				_, err = p.text(value)
-			}
-			if err != nil {
-				r.problem(v.line, v.name, err)
-			}
-			return
-		}
-	}
 	if slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, v.name) }) {
 		return
 	}
@@ -298,11 +286,6 @@ func (r *reader) unknown(v placed) {
 			names = append(names, top)
 		case dotted && top == object:
 			names = append(names, s.Name)
-		}
-	}
-	for _, p := range projectSettings {
-		if p.main && !inside {
-			names = append(names, p.name)
 		}
 	}
 	text := shown(v.name) + " isn't a setting"
@@ -387,8 +370,10 @@ func readKeys(r *reader, s Setting, v placed) {
 			return errors.New("has to be text, such as \"ctrl+n\"")
 		}
 		// "bar x" is from the tab bar InOut used to have, and does nothing.
-		if key != "" && !strings.HasPrefix(key, "bar ") && !validKey(key) {
-			return fmt.Errorf("can't be %q, which isn't a key InOut knows", shown(key))
+		if !strings.HasPrefix(key, "bar ") {
+			if _, err := keyname.ParseOwn(key); err != nil {
+				return err
+			}
 		}
 		r.s.Keys[name] = key
 		return nil
@@ -465,10 +450,15 @@ func readStanding(r *reader, s Setting, v placed) {
 // LineOf is the line in the file at path of what is called name, each name
 // but the last an object holding the next, or 0 when it isn't there.
 func LineOf(path string, name ...string) int {
-	data, err := os.ReadFile(path)
-	if err != nil {
+	return Read(path).LineOf(name...)
+}
+
+// LineOf is LineOf in f.
+func (f File) LineOf(name ...string) int {
+	if f.err != nil {
 		return 0
 	}
+	data := f.data
 	line, value, from := 0, json.RawMessage(data), 0
 	for _, n := range name {
 		entries, err := parseObject(value)

@@ -135,6 +135,18 @@ func TestSetupWithOnlyCodex(t *testing.T) {
 	}
 }
 
+func TestSetupPointsToTheCodexHook(t *testing.T) {
+	const says = "see \"Letting InOut know the conversation\" in InOut's docs/agents.md"
+	if out, _ := withPrograms(t, "codex").run(t); !strings.Contains(out, says) {
+		t.Errorf("%s", out)
+	}
+	r := withPrograms(t, "goose")
+	r.agent(t, "goose", `{"name": "Goose", "command": ["goose"]}`)
+	if out, _ := r.run(t); strings.Contains(out, "Codex") {
+		t.Errorf("without Codex:\n%s", out)
+	}
+}
+
 func TestSetupLeavesClaudesSettingsWithoutClaude(t *testing.T) {
 	r := withPrograms(t, "codex")
 	os.MkdirAll(filepath.Dir(r.settings), 0o755)

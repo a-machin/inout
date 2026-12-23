@@ -605,7 +605,8 @@ func forgetPrompts(r *store.TabRecord) {
 // tab its notes editor, every other tab is a shell (which says what last ran
 // in it, and doesn't run it), and a folder that no
 // longer exists becomes $HOME. What was known of the old program's Claude (its process,
-// what it was doing) goes; what it was about stays. A Claude whose
+// what it was doing) goes; what it was about stays, and so does that it had
+// stopped part way (stillStopped). A Claude whose
 // conversation has gone (no transcript is left to resume) starts fresh
 // instead, under a new session, and fresh says so.
 func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
@@ -620,6 +621,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		rec.Kind, rec.ClaudeSession = "claude", rec.Resume
 	}
 	rec.Resume = ""
+	was := rec.Claude
 	forgetClaudeProcess(&rec)
 	if (rec.Kind == "claude" || agentConversation(rec) != "") && rec.Role != "" {
 		if _, err := roles.Load(paths.Roles(), rec.Role); err != nil {
@@ -632,6 +634,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	case rec.Kind == "claude" && rec.ClaudeSession != "" && resumable(rec) && ts.hasConversation(rec):
 		role, _ := loadRole(rec.Role)
 		rec.Argv, _ = resumeCommand(rec, role) // a Claude's doesn't fail
+		stillStopped(&rec, was)
 	case rec.Kind == agentKind:
 		rec = ts.agentAgain(rec)
 	case rec.Kind == "forum":
@@ -765,6 +768,18 @@ func forgetClaudeProcess(r *store.TabRecord) {
 	c := *r.Claude
 	c.PID, c.State, c.Since, c.Turn, c.TurnEnded = 0, "", time.Time{}, time.Time{}, time.Time{}
 	c.NeedsYou, c.Stopped, c.Background = "", "", 0
+	r.Claude = &c
+}
+
+// stillStopped has r, whose Claude is started again in the conversation it was
+// in, say what was did if that had stopped on an error or A had paused it: the
+// work is still part way through, until a prompt starts it again.
+func stillStopped(r *store.TabRecord, was *claude.Session) {
+	if was == nil || was.State != claude.Error && was.State != claude.Paused {
+		return
+	}
+	c := *r.Claude
+	c.State, c.Since, c.Stopped = was.State, was.Since, was.Stopped
 	r.Claude = &c
 }
 

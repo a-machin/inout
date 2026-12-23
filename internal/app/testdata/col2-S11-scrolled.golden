@@ -1,13 +1,12 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout › Decisions revamp › Clarity check ───────────────────────────────────────────────────────────────────────────────────────╮
-│ All projects            ◌4 ●1││ Now: esc back to Claude (5J1) and│││                                                                                                                                 │
-│ ● Esc back to Cl… · Decision ││ the text box (5K1).              ┃││                                                                                                                                 │
-╰──────────────────────────────╯│ ◌3 ●1 ◆2                         ┃││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ REPO                             ┃││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ + No main agent · add one        ┃││                                                                                                                                 │
-│ ⌂ Top level                  ││ ☐ Board                          ┃││                                                                                                                                 │
-│ ▾ inout                      ││ PROJECT                          ┃││                                                                                                                                 │
-│▎  2 Decisions revamp    ◌3 ●1││ ✳ Project harness         ^⇧s ◌4m┃││                                                                                                                                 │
-│                              ││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
+│ All projects            ◌4 ●1││ the text box (5K1).              │││                                                                                                                                 │
+│ ● Esc back to Cl… · Decision ││ ◌3 ●1 ◆2                         ┃││                                                                                                                                 │
+╰──────────────────────────────╯│ REPO                             ┃││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ + No main agent · add one        ┃││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ ☐ Board                          ┃││                                                                                                                                 │
+│ ⌂ Top level                  ││ PROJECT                          ┃││                                                                                                                                 │
+│ ▾ inout                      ││ ✳ Project harness         ^⇧s ◌4m┃││                                                                                                                                 │
+│▎  2 Decisions revamp    ◌3 ●1││ ✎ Notes                       ^⇧e┃││                                                                                                                                 │
 │                              ││ # Forum · 5K1: text box co… 3 new┃││                                                                                                                                 │
 │                              ││ SESSIONS 36               ^t +new┃││                                                                                                                                 │
 │                              ││ 1 1A1 Sending you can see ◌7m 41%┃││                                                                                                                                 │
@@ -16,8 +15,8 @@
 │                              ││ 4 5K1 Text box         ◆1 ◌2m 38%┃││                                                                                                                                 │
 │                              ││ 5 1B1 Session records           ✓┃││                                                                                                                                 │
 │                              ││ 6 2D1 Overlay                   ✓┃││                                                                                                                                 │
-│                              ││▎7 2E1 Clarity check             ✓│││                                                                                                                                 │
-│                              ││ 8 2F1 Dashboard                 ✓│││                                                                                                                                 │
+│                              ││▎7 2E1 Clarity check             ✓┃││                                                                                                                                 │
+│                              ││ 8 2F1 Dashboard                 ✓┃││                                                                                                                                 │
 │                              ││ 9 3G1 Floating panel            ✓│││                                                                                                                                 │
 │                              ││   4H1 Integration               ✓│││                                                                                                                                 │
 │                              ││   6L1 Follow-up 1               ✓│││                                                                                                                                 │
@@ -28,6 +27,7 @@
 │                              ││   6L6 Follow-up 6               ✓│││                                                                                                                                 │
 │                              ││   6L7 Follow-up 7               ✓│││                                                                                                                                 │
 │                              ││   6L8 Follow-up 8               ✓│││                                                                                                                                 │
+│                              ││   6L9 Follow-up 9               ✓│││                                                                                                                                 │
 │                              │╰───────────────────────────────────╯│                                                                                                                                 │
 │                              │╭ SESSION ──────────────────────────╮│                                                                                                                                 │
 │                              ││ 2E1 Clarity check                 ││                                                                                                                                 │

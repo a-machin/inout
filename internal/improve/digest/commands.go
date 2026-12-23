@@ -2,7 +2,6 @@ package digest
 
 import (
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -54,9 +53,9 @@ var subcommands = wordSet(`ps rm ls mv cp mod vet fmt init exec pr repo api auth
 var wrappers = wordSet(`do then else elif if while until ! { time sudo env nohup exec command caffeinate`)
 
 var (
-	assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
-	subcommand = regexp.MustCompile(`^[a-z][a-z0-9:_-]*$`)
-	number     = regexp.MustCompile(`^[0-9.]+[smhd]?$`)
+	assignment = onUse(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
+	subcommand = onUse(`^[a-z][a-z0-9:_-]*$`)
+	number     = onUse(`^[0-9.]+[smhd]?$`)
 )
 
 // commandLabels is what a shell script runs, as labels safe to show: each
@@ -75,12 +74,12 @@ func commandLabels(script string) []string {
 func commandLabel(words []string) string {
 	for len(words) > 0 {
 		switch {
-		case wrappers[words[0]] || assignment.MatchString(words[0]):
+		case wrappers[words[0]] || assignment().MatchString(words[0]):
 			words = words[1:]
 			continue
 		case words[0] == "timeout":
 			words = words[1:]
-			for len(words) > 0 && (strings.HasPrefix(words[0], "-") || number.MatchString(words[0])) {
+			for len(words) > 0 && (strings.HasPrefix(words[0], "-") || number().MatchString(words[0])) {
 				words = words[1:]
 			}
 			continue
@@ -112,7 +111,7 @@ func commandLabel(words []string) string {
 			}
 			continue
 		}
-		if !subcommand.MatchString(w) || !subcommands[w] && !isSubcommand(w) || name == "claude" && !claudeCommands[w] {
+		if !subcommand().MatchString(w) || !subcommands[w] && !isSubcommand(w) || name == "claude" && !claudeCommands[w] {
 			break
 		}
 		label += " " + w
@@ -137,19 +136,19 @@ func isScriptName(name string) bool {
 func isSubcommand(w string) bool {
 	parts := strings.FieldsFunc(w, func(r rune) bool { return r == ':' || r == '_' })
 	for _, p := range parts {
-		if !ordinary[p] && !subcommands[p] {
+		if !ordinary()[p] && !subcommands[p] {
 			return false
 		}
 	}
 	return !spellsNumber(parts)
 }
 
-var heredoc = regexp.MustCompile(`^<<-?[ \t]*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+var heredoc = onUse(`^<<-?[ \t]*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
 
 // heredocLen is how far the heredoc s starts with goes, up to the end of its
 // closing tag, or 0 when it isn't one.
 func heredocLen(s string) int {
-	m := heredoc.FindStringSubmatch(s)
+	m := heredoc().FindStringSubmatch(s)
 	if m == nil {
 		return 0
 	}

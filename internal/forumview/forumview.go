@@ -22,6 +22,7 @@ import (
 	"github.com/AaronMachin/inout/internal/reader"
 	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/textbox"
+	"github.com/AaronMachin/inout/internal/timetext"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -107,6 +108,8 @@ type Model struct {
 	now     func() time.Time
 	// Vim says whether vim keys are on, as the settings have it now; nil is on.
 	Vim func() bool
+	// Clock is the clock setting as it is now; nil leaves the clock alone.
+	Clock func() string
 
 	posts   []work.Post // for reading: the notes of who was woken are left out
 	heads   []string    // their headlines, as far as they've been asked for
@@ -138,6 +141,9 @@ type Model struct {
 	kind    int     // index in kinds
 	replyTo string  // the post the box answers
 	failed  []draft // posts that didn't go, waiting for the box to be empty
+	sending int     // posts on their way, which come back if they don't go
+
+	resuming *place // where an older build left off, until the first read
 }
 
 // slip is a letter that moved, and where from: when another letter follows at
@@ -222,6 +228,9 @@ func (m *Model) fetch(reload bool) tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.Clock != nil && timetext.Use(m.Clock()) {
+		m.list = nil // its rows have times in them
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -239,6 +248,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pathMsg:
 		m.box.SetImageDir(msg.dir)
 	case postedMsg:
+		m.sending--
 		if msg.err != nil {
 			m.status = "Not posted: " + msg.err.Error()
 			// Put it back to try again: above anything begun since that
@@ -302,7 +312,7 @@ func (m *Model) took(msg readMsg) {
 	if strings.HasPrefix(m.status, "Can't read") {
 		m.status = ""
 	}
-	if len(msg.Posts) == 0 && msg.NewFrom == m.newFrom {
+	if len(msg.Posts) == 0 && msg.NewFrom == m.newFrom && m.resuming == nil {
 		return
 	}
 	above := 0 // lines from the top of the window to the cursor's row
@@ -317,6 +327,9 @@ func (m *Model) took(msg readMsg) {
 		}
 		m.at[p.ID] = len(m.posts)
 		m.posts = append(m.posts, p)
+	}
+	if m.resuming != nil {
+		above = m.goOn()
 	}
 	back := m.newFrom != "" && msg.NewFrom != m.newFrom && !m.writing
 	m.newFrom = msg.NewFrom
@@ -534,6 +547,7 @@ func (m *Model) send() tea.Cmd {
 	if text == "" {
 		return nil
 	}
+	m.sending++
 	d := draft{kinds[m.kind], text, m.replyTo}
 	affects := Mentions(text)
 	if at, ok := m.at[d.replyTo]; ok {

@@ -193,10 +193,6 @@ func (t *toldTabs) forget(id string) {
 	delete(t.at, id)
 }
 
-// notifies is whether news of a session in project id, "" for none, is shown
-// on the desktop.
-func (s *Server) notifies(id string, set settings.Settings) bool { return set.Notify }
-
 // mayTell is whether the desktop is told of anything in project, "" for
 // none, now.
 func (s *Server) mayTell(project string, set settings.Settings) bool {
@@ -311,6 +307,11 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	if news == newsGoesOn {
 		s.told.goesOn(about)
 		s.waitOver(about, agentFlag)
+		return
+	}
+	if news == newsFailed && signedOut(rec) {
+		s.told.goesOn(about)
+		s.signInFailed()
 		return
 	}
 	s.recordNews(about, news, rec)

@@ -196,10 +196,11 @@ func (o *Opening) join(srv Server) tea.Cmd {
 	if s, ok := srv.(interface{ NeedsYou() string }); ok {
 		o.m.openOn = s.NeedsYou()
 	}
-	if s, ok := srv.(interface{ Light() bool }); ok && s.Light() != o.m.light {
-		o.m.light, o.m.look.id = s.Light(), "" // the start's own theme, as New picks it
-		o.m.takeTheme(o.m.set.Theme)
-		o.m.saySettingsProblems()
+	if s, ok := srv.(interface{ Light() bool }); ok {
+		if s.Light() != o.m.light && o.m.set.Theme.Pair() {
+			o.m.look.id = "" // so that one that can't be read is made up for, as New does
+		}
+		o.m.sideIs(s.Light())
 	}
 	o.says(openingSaysMsg{what: "Getting your tabs"})
 	cmds := []tea.Cmd{o.window.Init()}

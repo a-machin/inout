@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -39,10 +41,6 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 		m.plugins = *info
 	}
 	m.settingsRowsChanged(selected)
-	m.saySettingsProblems()
-	if m.settingsPage != nil {
-		m.pageWrong()
-	}
 	pk := []keys.PluginKey{}
 	for _, k := range m.plugins.Keys {
 		c, ok := m.pluginCommand(k.Command)
@@ -55,6 +53,10 @@ func (m *Model) pluginsInfo(info *protocol.PluginsInfo) {
 	m.pluginKeys = pk
 	m.reloadKeysSetting()
 	m.rebuildKeymap()
+	m.saySettingsProblems()
+	if m.settingsPage != nil {
+		m.pageWrong()
+	}
 	m.pluginListsChanged()
 	m.pluginTabsGone(shown)
 }
@@ -68,12 +70,33 @@ func (m *Model) reloadKeysSetting() {
 	if m.settingsFile == "" {
 		return
 	}
-	s, err := settings.Reload(m.settingsFile, m.set)
-	if err != nil {
-		log.Printf("app: reading the keys setting again: %v", err)
-		return
-	}
-	m.set.Keys = s.Keys
+	file, was := m.settingsFile, m.set
+	var now settings.File
+	var s settings.Settings
+	m.later(fileWork{apart: true, do: func() (err error) {
+		now = settings.Read(file)
+		s, err = now.Settings(was)
+		return err
+	}, then: func(m *Model, err error) tea.Cmd {
+		if err != nil {
+			log.Printf("app: reading the keys setting again: %v", err)
+			return nil
+		}
+		m.set.Keys, m.setOnDisk.Keys = s.Keys, s.Keys
+		if !m.worker.changeWaits() {
+			m.files.settings = now // which has the lines the keys are on
+		}
+		m.filesTaken = false // the rest of it is still to be taken
+		m.rebuildKeymap()
+		if m.help != nil {
+			m.help.lines = nil
+		}
+		m.saySettingsProblems()
+		if m.settingsPage != nil {
+			m.pageWrong()
+		}
+		return nil
+	}})
 }
 
 // menuGroup is the group of the prefix menu a key of command c shows in: the

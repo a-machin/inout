@@ -52,6 +52,9 @@ const (
 	// went as an info or an error.
 	TypeReload    = "reload"
 	TypeReloadAll = "reload-all"
+	// TypeCarryOn starts again every session that a failed sign-in stopped.
+	// The window hears how it went as an info.
+	TypeCarryOn = "carry-on"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -183,6 +186,13 @@ const (
 	// not empty, and refused when another project that isn't archived has
 	// that name.
 	TypeRenameProject = "rename-project"
+	// TypeProjectSet, from a project's settings page, changes one thing of
+	// project Project: Name says which, "name", "repo" or a setting a project
+	// can have, and Text what to (as typed: "off", "24"). With Clear it goes
+	// back to what it is without the project: the main setting, or for the
+	// repo the one its tabs are in. The answer, to that window only, has the
+	// same type and ID; an error says why it was refused.
+	TypeProjectSet = "project-set"
 	// TypeHarness, from a window, opens the harness for its float,
 	// starting it fresh when it has been idle (ID pairs the reply). With
 	// Project set it opens that project's main agent instead, with none of
@@ -369,6 +379,9 @@ const (
 	// Claude Code's hooks to the inout that is running.
 	NotifyInOut   = "inout"
 	NotifyStopped = "stopped"
+	// NotifySignedOut is every session stopping as Claude's sign-in failed. It
+	// has no tab.
+	NotifySignedOut = "signed-out"
 )
 
 // Message is every message in both directions. Only the fields a type uses
@@ -516,6 +529,9 @@ type Message struct {
 
 	// plugins: what the plugins add.
 	Plugins *PluginsInfo `json:"plugins,omitempty"`
+
+	// project-set: it goes back to what it is without the project.
+	Clear bool `json:"clear,omitempty"`
 
 	// project-settings: every project's settings.
 	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`

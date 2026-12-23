@@ -60,6 +60,8 @@ type toSave struct {
 	// since this one started.
 	folds    map[string]bool
 	archived *bool
+	// folds2 is column 2's, by foldKey, the same way.
+	folds2 map[string]bool
 
 	everythingSeen int64
 
@@ -81,17 +83,35 @@ func (w toSave) under(older *toSave) *toSave {
 	if w.recent == nil {
 		w.recent, w.recentOld = older.recent, older.recentOld
 	}
-	if older.folds != nil {
-		folds := maps.Clone(older.folds)
-		maps.Copy(folds, w.folds)
-		w.folds = folds
-	}
+	w.folds, w.folds2 = foldsUnder(w.folds, older.folds), foldsUnder(w.folds2, older.folds2)
 	if w.archived == nil {
 		w.archived = older.archived
 	}
 	w.everythingSeen = max(w.everythingSeen, older.everythingSeen)
 	w.lastDark, w.lastLight = cmp.Or(w.lastDark, older.lastDark), cmp.Or(w.lastLight, older.lastLight)
 	return &w
+}
+
+// foldsUnder is folds with what isn't in it from older.
+func foldsUnder(folds, older map[string]bool) map[string]bool {
+	if older == nil {
+		return folds
+	}
+	out := maps.Clone(older)
+	maps.Copy(out, folds)
+	return out
+}
+
+// foldsOn is the ids a file has folded with folds' changes made, in order.
+func foldsOn(ids []string, folds map[string]bool) []string {
+	for id, folded := range folds {
+		ids = slices.DeleteFunc(ids, func(x string) bool { return x == id })
+		if folded {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // on makes w's changes to st, what the file has.
@@ -111,13 +131,7 @@ func (w *toSave) on(st *appState) {
 			st.Recent = mergeRecent(w.recent, st.Recent)
 		}
 	}
-	for id, folded := range w.folds {
-		st.Col1Folded = slices.DeleteFunc(st.Col1Folded, func(x string) bool { return x == id })
-		if folded {
-			st.Col1Folded = append(st.Col1Folded, id)
-		}
-	}
-	slices.Sort(st.Col1Folded)
+	st.Col1Folded, st.Col2Folded = foldsOn(st.Col1Folded, w.folds), foldsOn(st.Col2Folded, w.folds2)
 	if w.archived != nil {
 		st.ArchivedOpen = *w.archived
 	}
@@ -187,14 +201,15 @@ func (s *stateSaver) save() {
 	}
 }
 
-// onHangup saves what's waiting when the terminal's window is closed, which
-// ends the program where it is: Left never runs.
-func (s *stateSaver) onHangup() {
+// onHangup saves what's waiting, and calls also, when the terminal's window is
+// closed, which ends the program where it is: Left never runs.
+func (s *stateSaver) onHangup(also func()) {
 	hung := make(chan os.Signal, 1)
 	signal.Notify(hung, syscall.SIGHUP)
 	go func() {
 		<-hung
 		s.save()
+		also()
 		signal.Reset(syscall.SIGHUP)
 		_ = syscall.Kill(os.Getpid(), syscall.SIGHUP) // it ends as it would have
 	}()

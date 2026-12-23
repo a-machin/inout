@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // notesKept is how many entries the window keeps; the server keeps the same.
@@ -72,6 +73,8 @@ type noteKey struct {
 
 func keyOfNote(r noteRow) noteKey {
 	switch {
+	case r.Kind == protocol.NotifySignedOut && r.Relative: // its session can have a row of its own too
+		return noteKey{pinned: true, kind: r.Kind}
 	case r.Relative:
 		return noteKey{pinned: true, tab: r.Tab}
 	case r.ForumProject != "":
@@ -214,6 +217,9 @@ func (m *Model) notified(msg protocol.Message) {
 		}
 		if dup {
 			continue
+		}
+		if n.Kind == protocol.NotifySignedOut {
+			m.signedOutToast()
 		}
 		m.notesAll = append([]protocol.Notification{n}, m.notesAll[:min(len(m.notesAll), notesKept-1)]...)
 	}
@@ -501,7 +507,7 @@ func noteAgo(at int64, now time.Time) string {
 
 // noteClock is the time of at as the list says it: the clock.
 func noteClock(at int64, now time.Time) string {
-	return time.UnixMilli(at).In(now.Location()).Format("15:04")
+	return timetext.Time(time.UnixMilli(at).In(now.Location()))
 }
 
 // noteGlyphColour is the colour of row r's glyph: purple for the three
@@ -603,11 +609,11 @@ func (m *Model) noteWhen(at int64) string {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch {
 	case !t.Before(today):
-		return t.Format("15:04")
+		return timetext.Time(t)
 	case !t.Before(today.AddDate(0, 0, -1)):
 		return "yesterday"
 	}
-	return t.Format("02 Jan")
+	return timetext.Day(t)
 }
 
 // noteWho is who entry n is from: the tab's emoji and name as they were, or

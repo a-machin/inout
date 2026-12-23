@@ -168,3 +168,19 @@ func TestHasTerminal(t *testing.T) {
 		t.Fatal("a process that has gone has the terminal")
 	}
 }
+
+func TestStarted(t *testing.T) {
+	before := time.Now()
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+	// Linux gives it to the second, and its clock ticks can be a second out.
+	if at := Started(cmd.Process.Pid); at.Before(before.Add(-3*time.Second)) || at.After(time.Now().Add(2*time.Second)) {
+		t.Errorf("started at %v, want about %v", at, before)
+	}
+	if at := Started(0); !at.IsZero() {
+		t.Errorf("no process started at %v", at)
+	}
+}

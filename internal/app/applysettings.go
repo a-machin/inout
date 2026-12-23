@@ -9,9 +9,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/keys"
-	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
-	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // unreadableSettings starts the strip's notice when settings.json won't read.
@@ -21,14 +21,18 @@ const unreadableSettings = "settings.json can't be read: "
 // with the plugins' keys, the moves that depend on vim are made again (in
 // the lists open now too; a text field picks vim up the next time one
 // opens), and the tab is resized when line numbers changed the room it
-// has. Everything else reads m.set as it draws.
+// has. Everything else reads m.set as it draws, or the clock and the wheel,
+// which the window's code asks wherever it is.
 func (m *Model) applySettings(s settings.Settings) {
 	m.set = s
+	timetext.Use(s.Clock)
+	wheelstep.Use(func() int { return s.WheelLines })
 	m.takeTheme(s.Theme)
 	m.rebuildKeymap()
 	m.nav = keys.NewNav(s.Vim)
 	if m.help != nil {
 		m.help.nav = keys.NewNav(s.Vim)
+		m.help.lines = nil // the keys in it may have changed
 	}
 	if m.pins != nil {
 		m.pins.nav = keys.NewNav(s.Vim)
@@ -51,48 +55,47 @@ func (m *Model) applySettings(s settings.Settings) {
 	m.syncShow()
 }
 
-// reloadSettings reads settings.json again and applies it, then, when
-// tellServer, tells the server, which reloads too and tells the other
-// windows. A file that won't read keeps what the window has and says so in
-// the strip; the server isn't told, as it would only fail the same way.
-func (m *Model) reloadSettings(tellServer bool) error {
-	if m.settingsFile == "" {
-		return nil
-	}
-	s, err := settings.Reload(m.settingsFile, m.set)
+// settingsFromFiles applies what the copy of settings.json has. A file that
+// won't read leaves was, and that's said in the strip.
+func (m *Model) settingsFromFiles(was settings.Settings) error {
+	s, err := m.files.settings.Settings(was)
 	if err != nil {
-		m.notice = settingsUnreadable(err)
-		if m.settingsPage == nil {
-			// e only opens the file from the settings page.
-			m.notice = strings.TrimSuffix(m.notice, ". e to fix it") + ". Settings then e to fix it"
-		}
-		m.takeTheme(m.set.Theme) // the computer may have turned light or dark
+		m.applySettings(was) // not a change that couldn't be saved
+		m.setOnDisk = was
+		m.sayUnreadable(err)
 		return err
 	}
-	if tellServer && s.Theme.Pair() && !m.set.Theme.Pair() {
-		// From one theme: the side that's like it, until the computer says.
-		m.light = theme.IsLight(m.theme)
-		if m.themes != nil {
-			m.light = theme.IsLight(m.themes.base)
-		}
-	}
+	m.takeSettings(s)
+	m.setOnDisk = s
+	return nil
+}
+
+// takeSettings applies s, read from a file with nothing wrong as a whole.
+func (m *Model) takeSettings(s settings.Settings) {
 	if strings.HasPrefix(m.notice, unreadableSettings) {
 		m.notice = ""
 	}
 	m.applySettings(s)
 	m.saySettingsProblems()
-	if tellServer {
-		m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
-	}
-	return nil
 }
 
-// settingsAgain is reloadSettings for a change the server knows of, with an
-// open settings page read again too, so it steps from the file's values.
-func (m *Model) settingsAgain() {
-	_ = m.reloadSettings(false) // which says it when the file won't read
-	if m.settingsPage != nil {
-		m.settingsRead()
+// sayUnreadable says in the strip why settings.json won't read.
+func (m *Model) sayUnreadable(err error) {
+	m.notice = settingsUnreadable(err)
+	if m.settingsPage == nil {
+		// e only opens the file from the settings page.
+		m.notice = strings.TrimSuffix(m.notice, ". e to fix it") + ". Settings then e to fix it"
+	}
+}
+
+// sideIs is the server saying whether the computer is light.
+func (m *Model) sideIs(light bool) {
+	if light == m.light {
+		return
+	}
+	if m.light = light; m.set.Theme.Pair() {
+		m.takeTheme(m.set.Theme)
+		m.saySettingsProblems()
 	}
 }
 

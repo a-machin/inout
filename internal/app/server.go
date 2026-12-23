@@ -166,23 +166,21 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.sideArrived(msg)
 	case protocol.TypeProjectSettings:
 		m.projectSettingsArrived(msg.ProjectSettings)
+	case protocol.TypeProjectSet:
+		m.projectSetAnswered(msg.ID, "")
 	case protocol.TypeSettingsChanged:
 		// Another window saved, and the server has already taken the file:
-		// apply it here too, without telling the server again.
+		// take it here too, without telling the server again.
 		if m.turning == "" { // else the answer to the last toggle says
-			m.light = msg.Light
+			m.sideIs(msg.Light)
 		}
-		m.settingsAgain()
+		m.later(fileWork{})
 	case protocol.TypeThemeSide:
 		if msg.ID != m.turning {
 			return // a toggle before the last one
 		}
 		m.turning = ""
-		if msg.Light != m.light {
-			m.light = msg.Light
-			m.takeTheme(m.set.Theme)
-			m.saySettingsProblems()
-		}
+		m.sideIs(msg.Light)
 	case protocol.TypePlugins:
 		m.pluginsInfo(msg.Plugins)
 		m.pluginsArrived(msg.Plugins)
@@ -260,7 +258,7 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if strings.HasPrefix(msg.ID, snapAsk) {
 			return // a peek or a card shows what it has
 		}
-		if m.improveRefused(msg.ID) {
+		if m.improveRefused(msg.ID) || m.projectSetAnswered(msg.ID, msg.Text) {
 			return
 		}
 		if m.agentsRefused(msg.ID) {

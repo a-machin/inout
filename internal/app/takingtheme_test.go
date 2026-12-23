@@ -132,6 +132,7 @@ func TestToggleLightAndDarkGoesBackToTheThemeYouHad(t *testing.T) {
 	h, path := themeHarness(t, `{"theme":"nord"}`)
 	for _, want := range []string{"light", "nord", "light", "nord"} {
 		h.m.toggleTheme()
+		h.m.startWork()
 		if s, _ := settings.Load(path); s.Theme.Name != want || h.m.look.id != want {
 			t.Fatalf("%+v, showing %s, want %s", s.Theme, h.m.look.id, want)
 		}
@@ -209,6 +210,7 @@ func TestSettingsPageStepsThroughEveryTheme(t *testing.T) {
 	writeTheme(t, path, "zz-mine", `{"extends":"nord","name":"Mine"}`)
 	writeTheme(t, path, "zz-bad", `{`)
 	h.m.openSettings()
+	h.m.startWork()
 	for i, r := range h.m.settingsRows() {
 		if r.key == "theme" {
 			h.m.settingsPage.sel = i
@@ -328,10 +330,16 @@ func TestWordsReadAsDrawn(t *testing.T) {
 func TestToggleWhenTheLastLightThemeHasGone(t *testing.T) {
 	h, path := themeHarness(t, `{"theme":"nord"}`)
 	writeTheme(t, path, "mine", `{"extends":"light"}`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged}) // the server has seen it
 	h.m.takeTheme(settings.NamedTheme("mine"))
+	if h.m.look.id != "mine" {
+		t.Fatal("it isn't there to go back to")
+	}
 	h.m.takeTheme(settings.NamedTheme("nord"))
 	os.Remove(filepath.Join(filepath.Dir(path), "themes", "mine.json"))
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged}) // the server has seen it go
 	h.m.toggleTheme()
+	h.m.startWork()
 	if s, _ := settings.Load(path); s.Theme.Name != "light" || h.m.look.id != "light" {
 		t.Errorf("%+v, showing %s", s.Theme, h.m.look.id)
 	}
@@ -381,14 +389,21 @@ func TestReconnectingReadsTheSettings(t *testing.T) {
 func TestToggleWhenTheLastLightThemeIsBroken(t *testing.T) {
 	h, path := themeHarness(t, `{"theme":"nord"}`)
 	writeTheme(t, path, "mine", `{"extends":"light"}`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged}) // the server has seen it
 	h.m.takeTheme(settings.NamedTheme("mine"))
+	if h.m.look.id != "mine" {
+		t.Fatal("it isn't there to go back to")
+	}
 	h.m.takeTheme(settings.NamedTheme("nord"))
 	writeTheme(t, path, "mine", `{`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
 	h.m.toggleTheme()
+	h.m.startWork()
 	if s, _ := settings.Load(path); s.Theme.Name != "nord" || h.m.look.id != "nord" || !strings.Contains(h.m.notice, "mine.json") {
 		t.Errorf("%+v, showing %s, saying %q", s.Theme, h.m.look.id, h.m.notice)
 	}
 	writeTheme(t, path, "mine", `{"extends":"light"}`)
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
 	h.m.toggleTheme()
 	if h.m.look.id != "mine" {
 		t.Errorf("put right, it goes to %s", h.m.look.id)

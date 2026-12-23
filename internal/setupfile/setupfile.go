@@ -1,5 +1,5 @@
 // Package setupfile moves an InOut setup between computers: the user's
-// settings, themes and roles as one JSON file, what loading one would change
+// settings, themes, agents and roles as one JSON file, what loading one would change
 // here, and putting back what was here before.
 package setupfile
 
@@ -59,7 +59,8 @@ type Computer struct {
 	ConfigDir, StateDir, Home string
 	OS                        string // as runtime.GOOS
 	Version                   string // InOut's
-	// Program reports whether a program is here, by its name or path.
+	// Program reports whether a program is here, by its name or path. For
+	// "claude" it has to look everywhere InOut does, not only on PATH.
 	Program func(name string) bool
 	// Plugin reports whether a plugin is installed.
 	Plugin func(id string) bool
@@ -86,48 +87,107 @@ type folder struct {
 	unpack func(raw json.RawMessage) ([]byte, error)
 	// about describes a file in a line.
 	about func(id string, data []byte) string
-	// runs reports whether a file says what something InOut starts does.
-	runs bool
+	// needs, when set, is what a file that will do still lacks in config
+	// folder dir, which has the setup's items too, or what it would break. It
+	// stops one being loaded, not saved.
+	needs func(c Computer, dir, id string, data []byte, items []Item) error
+	// run, when set, is what a file has InOut start, or tell what it starts,
+	// with config folder dir.
+	run func(c Computer, dir, id string, data []byte) Run
+}
+
+// packJSON, unpackJSON and aboutJSON are for files that are JSON already.
+func packJSON(data []byte) (json.RawMessage, error) {
+	return bytes.TrimPrefix(data, []byte("\ufeff")), nil
+}
+
+func unpackJSON(raw json.RawMessage) ([]byte, error) {
+	var out bytes.Buffer
+	if !bytes.HasPrefix(raw, []byte("{")) {
+		return nil, errors.New("this has to be an object, { ... }")
+	}
+	if err := json.Indent(&out, raw, "", "  "); err != nil {
+		return nil, err
+	}
+	out.WriteByte('\n')
+	return out.Bytes(), nil
+}
+
+func aboutJSON(id string, data []byte) string {
+	if name := textField(data, "name"); name != "" {
+		return quoted(name)
+	}
+	return ""
+}
+
+// fileFields is the fields of a file as InOut reads them. A struct would
+// also take "Name" for "name", which InOut ignores.
+func fileFields(data []byte) (fields map[string]json.RawMessage) {
+	_ = json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &fields) // none when it can't be read
+	return fields
+}
+
+func textField(data []byte, name string) (text string) {
+	_ = json.Unmarshal(fileFields(data)[name], &text) // "" when it isn't text
+	return text
+}
+
+// roleRun is a role in a line, and all of its text.
+func roleRun(c Computer, dir, id string, data []byte) Run {
+	r, err := roles.Parse(id, string(data))
+	if err != nil {
+		return Run{} // it was checked
+	}
+	text := cleanText(string(data))
+	does := fmt.Sprintf("Claude can be started as this. %s", roleAbout(id, r))
+	if r.Agent != "" {
+		does = fmt.Sprintf("the agent %s can be started as this. %s", clean(r.Agent), roleAbout(id, r))
+		if d, _, err := agentsIn(dir).Get(r.Agent); err == nil && c.notHere(d) != "" {
+			does += " It can't start yet: " + c.notHere(d) + "."
+		}
+	}
+	return Run{Does: fmt.Sprintf("%s (%d lines of instructions)", does, strings.Count(strings.TrimSpace(text), "\n")+1), Text: text}
+}
+
+func roleAbout(id string, r roles.Role) string {
+	about := quoted(r.Description)
+	if r.Model != "" {
+		about += " Model: " + clean(r.Model) + "."
+	}
+	if id == roles.Harness {
+		about += " This is the main harness, which can read every tab."
+	}
+	return about
 }
 
 var folders = []folder{
 	{
 		name: "themes", one: "theme", ext: ".json", mode: 0o644,
 		check: func(dir, id string, data []byte) error {
-			_, err := theme.Preview(dir, id, data)
+			_, err := theme.Preview(theme.Files(dir), id, data)
 			return err
 		},
 		ours: func(string, []byte) bool { return false }, // InOut's aren't in the folder
-		pack: func(data []byte) (json.RawMessage, error) {
-			return bytes.TrimPrefix(data, []byte("\ufeff")), nil
-		},
-		unpack: func(raw json.RawMessage) ([]byte, error) {
-			var out bytes.Buffer
-			if !bytes.HasPrefix(raw, []byte("{")) {
-				return nil, errors.New("a theme has to be an object, { ... }")
-			}
-			if err := json.Indent(&out, raw, "", "  "); err != nil {
-				return nil, err
-			}
-			out.WriteByte('\n')
-			return out.Bytes(), nil
-		},
-		about: func(id string, data []byte) string {
-			var named struct{ Name string }
-			_ = json.Unmarshal(data, &named) // it was checked
-			if named.Name == "" {
-				return ""
-			}
-			return quoted(named.Name)
-		},
+		pack: packJSON, unpack: unpackJSON,
+		about: aboutJSON,
+	},
+	{ // before the roles, as one can be for one of these
+		name: "agents", one: "agent", ext: ".json", mode: 0o644,
+		check: checkAgent,
+		ours:  func(string, []byte) bool { return false }, // as with themes
+		pack:  packJSON, unpack: unpackJSON,
+		about: aboutJSON,
+		needs: Computer.agentNeeds,
+		run:   Computer.agentRun,
 	},
 	{
-		name: "roles", one: "role", ext: ".md", mode: 0o600, runs: true,
+		name: "roles", one: "role", ext: ".md", mode: 0o600,
 		check: func(_, id string, data []byte) error {
 			_, err := roles.Parse(id, string(data))
 			return err
 		},
-		ours: roles.Shipped,
+		needs: Computer.roleNeeds,
+		ours:  roles.Shipped,
 		// Its lines, as one long string couldn't be read or compared.
 		pack: func(data []byte) (json.RawMessage, error) {
 			if !utf8.Valid(data) {
@@ -147,15 +207,9 @@ var folders = []folder{
 			if err != nil {
 				return ""
 			}
-			about := quoted(r.Description)
-			if r.Model != "" {
-				about += " Model: " + clean(r.Model) + "."
-			}
-			if id == roles.Harness {
-				about += " This is the main harness, which can read every tab."
-			}
-			return about
+			return roleAbout(id, r)
 		},
+		run: roleRun,
 	},
 }
 
@@ -212,6 +266,10 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 			left = append(left, Left{what, fmt.Sprintf("line %d looks like it has a password, key or token in it", line)})
 			continue
 		}
+		if f.ext == ".json" && secretIn(allOf(json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff")))))) {
+			left = append(left, Left{what, "it looks like it has a password, key or token in it"})
+			continue
+		}
 		items = append(items, Item{id, data})
 	}
 	return items, left, nil
@@ -258,12 +316,52 @@ func secretPart(p settings.Part) bool {
 	return json.Unmarshal(p.Raw, &v) == nil && secretIn(v)
 }
 
+// secretish is a program's option or variable that is likely to be given a
+// secret, such as --access-key abc or PGPASS=abc, a password in an address,
+// and a key by its usual start.
+var secretish = regexp.MustCompile(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
+
+// secretArg is whether a command line looks like it has a secret in it.
+// Codex's env_key is the name of a variable, not what's in it.
+func secretArg(line string) bool {
+	return slices.ContainsFunc(secretish.FindAllString(line, -1), func(m string) bool { return !strings.Contains(strings.ToLower(m), "env_key") })
+}
+
+// allOf is the next JSON value with every entry of an object, each on its
+// own, as a name can be there twice and only the last would be read.
+func allOf(dec *json.Decoder) any {
+	t, err := dec.Token()
+	if err != nil {
+		return nil
+	}
+	list := []any{}
+	switch t {
+	case json.Delim('{'):
+		for dec.More() {
+			key, err := dec.Token()
+			name, ok := key.(string)
+			if err != nil || !ok {
+				return list
+			}
+			list = append(list, map[string]any{name: allOf(dec)})
+		}
+	case json.Delim('['):
+		for dec.More() {
+			list = append(list, allOf(dec))
+		}
+	default:
+		return t
+	}
+	_, _ = dec.Token() // its end
+	return list
+}
+
 // secretIn looks in each text of v, as it is and not as JSON writes it, and
 // at a list's as one line, for a program's --token abc.
 func secretIn(v any) bool {
 	switch v := v.(type) {
 	case string:
-		return secretLine(v) > 0
+		return secretLine(v) > 0 || secretArg(v)
 	case []any:
 		var words []string
 		for _, item := range v {
@@ -274,7 +372,8 @@ func secretIn(v any) bool {
 				words = append(words, w)
 			}
 		}
-		return secretLine(strings.Join(words, " ")) > 0
+		line := strings.Join(words, " ")
+		return secretLine(line) > 0 || secretArg(line)
 	case map[string]any:
 		for key, item := range v {
 			if text, ok := item.(string); ok && secretLine(key+": "+strings.Join(strings.Fields(text), " ")) > 0 || secretIn(item) {

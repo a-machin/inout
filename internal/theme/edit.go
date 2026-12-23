@@ -9,8 +9,6 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,7 +20,8 @@ import (
 
 // Draft is a theme with key colours changed and not saved.
 type Draft struct {
-	dir, id string
+	files configfile.Folder
+	id    string
 	// New is whether saving makes a file rather than changing one.
 	New  bool
 	Name string
@@ -34,8 +33,8 @@ type Draft struct {
 }
 
 // Edit starts changing the theme with an id.
-func Edit(dir, id string) (*Draft, error) {
-	f, err := Files(dir).Read(id)
+func Edit(files configfile.Folder, id string) (*Draft, error) {
+	f, err := files.Read(id)
 	if err != nil {
 		return nil, err
 	}
@@ -44,11 +43,11 @@ func Edit(dir, id string) (*Draft, error) {
 		return nil, err
 	}
 	top := f.Layers[len(f.Layers)-1]
-	d := &Draft{dir: dir, id: id, Name: f.Name, path: top.Path, text: top.JSON, was: Keys(r.Theme), set: map[string]string{}}
+	d := &Draft{files: files, id: id, Name: f.Name, path: top.Path, text: top.JSON, was: Keys(r.Theme), set: map[string]string{}}
 	maps.Copy(d.was, r.Given)
 	if !f.Own {
 		d.New = true
-		d.id, d.Name = Free(dir, "My "+f.Name)
+		d.id, d.Name = Free(files, "My "+f.Name)
 		if d.text, err = json.Marshal(map[string]string{"name": d.Name, "extends": id}); err != nil {
 			return nil, err
 		}
@@ -122,7 +121,7 @@ func (d *Draft) Text(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := Preview(d.dir, d.id, text)
+	r, err := Preview(d.files, d.id, text)
 	if err != nil {
 		return nil, err
 	}
@@ -142,14 +141,16 @@ func (d *Draft) Preview() (Resolved, error) {
 	if err != nil {
 		return Resolved{}, err
 	}
-	return Preview(d.dir, d.id, text)
+	return Preview(d.files, d.id, text)
 }
 
-// Save writes the theme, under name when it's new, and gives its id.
-func (d *Draft) Save(name string) (id string, err error) {
+// Save writes the theme to the disk, under name when it's new, and gives its
+// id. It goes by the files as they are then, and leaves d as it was.
+func (d Draft) Save(name string) (id string, err error) {
+	d.files = d.files.Now()
 	id = d.id
 	if d.New {
-		id, name = Free(d.dir, name)
+		id, name = Free(d.files, name)
 	} else {
 		if err := d.again(); err != nil {
 			return "", err
@@ -159,17 +160,16 @@ func (d *Draft) Save(name string) (id string, err error) {
 	if err != nil {
 		return "", err
 	}
-	return id, Files(d.dir).Write(id, text)
+	return id, d.files.Write(id, text)
 }
 
 // again reads the file being changed as it is now, so that what's been
 // written to it since stays. One that has gone is saved as it was.
 func (d *Draft) again() error {
-	files := Files(d.dir)
-	if _, err := os.Stat(filepath.Join(files.Own, d.id+".json")); errors.Is(err, fs.ErrNotExist) {
+	if _, err := d.files.OwnText(d.id); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	f, err := files.Read(d.id)
+	f, err := d.files.Read(d.id)
 	if err != nil {
 		return err
 	}
@@ -190,8 +190,9 @@ func overridesIn(text []byte) map[string]json.RawMessage {
 
 // Rename changes the name people see. The file keeps its own, which
 // settings.json has.
-func Rename(dir, id, name string) error {
-	f, err := Files(dir).Read(id)
+func Rename(files configfile.Folder, id, name string) error {
+	files = files.Now()
+	f, err := files.Read(id)
 	if err != nil {
 		return err
 	}
@@ -203,12 +204,11 @@ func Rename(dir, id, name string) error {
 	if err != nil {
 		return err
 	}
-	return Files(dir).Write(id, text)
+	return files.Write(id, text)
 }
 
 // Users is the names of the person's themes that extend their theme id.
-func Users(dir, id string) []string {
-	files := Files(dir)
+func Users(files configfile.Folder, id string) []string {
 	var out []string
 	for _, e := range files.List() {
 		if !e.Own || e.ID == id {
@@ -217,7 +217,7 @@ func Users(dir, id string) []string {
 		f, err := files.Read(e.ID)
 		if err != nil { // such as when the one it's made from can't be read
 			// Two that extend each other are both broken, and either can go.
-			if extendsBy(files.Own, e.ID, id) && !extendsBy(files.Own, id, e.ID) {
+			if extendsBy(files, e.ID, id) && !extendsBy(files, id, e.ID) {
 				out = append(out, CleanName(e.Name))
 			}
 			continue
@@ -234,11 +234,11 @@ func Users(dir, id string) []string {
 // saysExtends finds what a file extends, even one with a mistake in it.
 var saysExtends = regexp.MustCompile(`"extends"\s*:\s*"([^"]*)"`)
 
-// extendsBy reports whether the file of id in dir extends base, by way of
+// extendsBy reports whether the person's file of id extends base, by way of
 // others too, going by its text alone.
-func extendsBy(dir, id, base string) bool {
+func extendsBy(files configfile.Folder, id, base string) bool {
 	for range 64 { // they may go round
-		text, err := os.ReadFile(filepath.Join(dir, id+".json"))
+		text, err := files.OwnText(id)
 		on := saysExtends.FindSubmatch(text)
 		if err != nil || on == nil || string(on[1]) == id {
 			return false
@@ -251,8 +251,8 @@ func extendsBy(dir, id, base string) bool {
 }
 
 // Origin is the shipped theme id was made from, or dark.
-func Origin(dir, id string) string {
-	f, err := Files(dir).Read(id)
+func Origin(files configfile.Folder, id string) string {
+	f, err := files.Read(id)
 	if err == nil && len(f.Layers) > 0 && !f.Layers[0].Own {
 		return strings.TrimSuffix(f.Layers[0].Path, ".json")
 	}
@@ -298,7 +298,7 @@ var plainLetters = func() *strings.Replacer {
 
 // Free is an id and a name for a new theme that no theme has, from the name
 // asked for: with a number after it when that's taken.
-func Free(dir, name string) (id, free string) {
+func Free(files configfile.Folder, name string) (id, free string) {
 	if name = CleanName(name); name == "" {
 		name = "My theme"
 	}
@@ -314,7 +314,7 @@ func Free(dir, name string) (id, free string) {
 	if slug == "" {
 		slug = "theme"
 	}
-	all := Files(dir).List()
+	all := files.List()
 	for n := 1; ; n++ {
 		id, free = slug, name
 		if n > 1 {

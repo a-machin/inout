@@ -14,6 +14,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/textbox"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // This file is the editor: a card's title and notes on a page of the board's
@@ -386,9 +387,9 @@ func (m *Model) editMouse(msg tea.Msg) {
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			e.notes.Scroll(-wheelLines)
+			e.notes.Scroll(-wheelstep.Lines())
 		case tea.MouseWheelDown:
-			e.notes.Scroll(wheelLines)
+			e.notes.Scroll(wheelstep.Lines())
 		}
 	case tea.MouseClickMsg:
 		if msg.Button != tea.MouseLeft {

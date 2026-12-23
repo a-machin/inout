@@ -641,7 +641,7 @@ func TestNewTabAgentRefusals(t *testing.T) {
 func TestAnotherAgentKeepsItsProjectOpen(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "caller")
 	standIn(t, dir, "codex", false)
-	old := time.Now().Add(-10 * autoArchiveAfter)
+	old := time.Now().Add(-10 * 24 * time.Hour)
 	p, err := srv.work.Create("Quiet", "", old)
 	must(t, err)
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
@@ -704,5 +704,19 @@ func TestOldRecordsAreAsTheyWere(t *testing.T) {
 	}
 	if got := agentIn(recs[1]); !got.IsZero() {
 		t.Errorf("a shell's agent is %q", got.ID())
+	}
+}
+
+// Another agent's notes aren't shown anywhere, so it isn't told they are, even
+// once it has flagged its tab.
+func TestAnotherAgentsNotesAreRefused(t *testing.T) {
+	srv, _, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "codex", true)
+	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
+	for _, when := range []string{"at first", "once flagged"} {
+		if _, fail := opCall(t, srv, "session-notes", id, map[string]any{"notes": []string{"Look at this"}}); fail != "InOut doesn't show notes for Codex sessions yet" {
+			t.Errorf("%s: %q", when, fail)
+		}
+		srv.tabs.flagLook(id, "stuck", false)
 	}
 }
