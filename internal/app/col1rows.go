@@ -119,6 +119,17 @@ func (m *Model) col1Rows() []col1Row { return m.col1Build(false) }
 func (m *Model) col1AllRows() []col1Row { return m.col1Build(true) }
 
 func (m *Model) col1Build(all bool) []col1Row {
+	if m.answers == nil {
+		return m.findCol1(all)
+	}
+	naming := m.shell.projects.edit != nil // drawing the block may end it
+	return answered(&m.answers.col1, func(a *col1Answer) bool { return a.all == all && a.naming == naming }, func() col1Answer {
+		return col1Answer{all: all, naming: naming, rows: m.findCol1(all)}
+	}).rows
+}
+
+func (m *Model) findCol1(all bool) []col1Row {
+	m.working(askColumn1Rows)
 	onHarness := m.onMainHarness()
 	here := func(id string) bool { return m.shell.scope == ScopeProject && m.viewed() == id && !onHarness }
 	rows := []col1Row{
@@ -295,16 +306,19 @@ var decisionsCount = regexp.MustCompile(`◆\s*(\d+)`)
 // everythingCounts counts every session in every project and none: those
 // working, needing A and flagged, and the decisions waiting on A.
 func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
-	var c col1Counts
-	for _, t := range m.allTabs {
-		c.countTab(t)
-	}
-	for _, t := range m.floats {
-		// A float waiting on A is listed, as its tab, so it counts.
-		if t.NeedsAttention() {
-			c.countTab(t)
+	c := col1Counts{Working: m.sessionsWorking()}
+	waits := func(tabs []protocol.TabInfo) {
+		for i := range tabs {
+			if tabs[i].State == "needs_you" {
+				c.NeedsYou++
+			}
+			if len(tabs[i].Attention) > 0 {
+				c.Flagged++
+			}
 		}
 	}
+	waits(m.allTabs)
+	waits(m.floats) // one that waits is listed, as its tab, so it counts
 	if found := decisionsCount.FindStringSubmatch(m.PluginTopbar(decisionsPlugin)); found != nil {
 		decisions, _ = strconv.Atoi(found[1])
 	}

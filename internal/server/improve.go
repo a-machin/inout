@@ -173,7 +173,11 @@ func (s *Server) savedSettings() (settings.Settings, error) {
 	if s.settingsFile == "" {
 		return s.tabs.cfg(), nil
 	}
-	return settings.Load(s.settingsFile)
+	set, err := settings.Reload(s.settingsFile, s.tabs.cfg())
+	if err != nil {
+		set.Improvements.Enabled = false // it may be one just switched off
+	}
+	return set, err
 }
 
 // othersFiles is why this server mustn't touch the instruction files or read

@@ -1850,6 +1850,33 @@ func TestRemovingPluginClosesItsPanels(t *testing.T) {
 	c.panelMessage("fake", false)
 }
 
+// The window is told a start it asked for from its plugin showing the panel,
+// which a strip that was hidden meanwhile has to tell apart.
+func TestStripStartIsNotAShow(t *testing.T) {
+	dir := setup(t)
+	installFakeWith(t, "fake", nil, nil, map[string]any{}, fakeContributions("fake"))
+	ts := newTabs(t)
+	srv := newServer(ts, "test")
+	t.Cleanup(srv.close)
+	srv.loadPlugins()
+	go srv.readEvents()
+	tab, err := ts.New("shell", dir, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := windowOn(t, srv, tab.Record.ID)
+	c.send(protocol.Message{Type: protocol.TypePanel, Name: "fake", Open: true})
+	if m := c.panelMessage("fake", true); !m.Started {
+		t.Error("the answer to the window's own start isn't marked as one")
+	}
+	if err := srv.showPanel(nil, "fake", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if m := c.panelMessage("fake", true); m.Started {
+		t.Error("the plugin showing it is marked as a start")
+	}
+}
+
 // A panel that goes before the server has handled the event that added it
 // (a busy Mac) is still undocked in its window.
 func TestPanelThatGoesAtOnceIsUndocked(t *testing.T) {
