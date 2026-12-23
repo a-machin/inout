@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -52,10 +54,6 @@ func agentIn(r store.TabRecord) agent.Definition {
 	}
 	return agent.Definition{}
 }
-
-// stateKnown reports whether InOut can tell what r's program is doing, so may
-// press Enter there. It never can for an agent other than Claude, yet.
-func stateKnown(r store.TabRecord) bool { return r.Kind != agentKind }
 
 // isClaude reports whether d is Claude, or a person's own version of it: one
 // that says how it's doing through Claude's hooks.
@@ -166,13 +164,57 @@ func canStart(c agent.Choice, role roles.Role) error {
 	if err != nil {
 		return err
 	}
-	// Claude's tab says so itself when there's no claude, as it always has.
-	if program := cmd.Argv[0]; program != "claude" {
-		if _, err := exec.LookPath(program); err != nil {
-			return fmt.Errorf("%s can't be started: %w", c.Agent.Name(), err)
+	return cantRun(c.Agent.Name(), cmd.Argv[0])
+}
+
+// cantRun is why a tab can't start program, which is name's, nil when it can.
+// The tab's holder has the server's PATH and looks nowhere else, so neither
+// does this. The error is exec.ErrNotFound for one that isn't on the
+// computer. inout setup looks for claude in more folders, and one it knows of
+// that a tab can't start is said to be there.
+func cantRun(name, program string) error {
+	if strings.Contains(program, "/") && !filepath.IsAbs(program) {
+		return nil // it's looked for in the tab's folder, which isn't known here
+	}
+	_, err := exec.LookPath(program)
+	if err == nil {
+		return nil
+	}
+	if program == "claude" {
+		home, _ := os.UserHomeDir()
+		if at, err := claudewire.FindClaude(os.Getenv, home, claudewire.DefaultSystemDirs); err == nil {
+			return fmt.Errorf("%s is in %s, not on InOut's PATH", name, tildePath(filepath.Dir(at), home))
 		}
 	}
-	return nil
+	return fmt.Errorf("%s can't be started: %w", name, err)
+}
+
+// notInstalled reports whether err, from canStart, is for a program that isn't
+// on the computer.
+func notInstalled(err error) bool {
+	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
+}
+
+// claudeKey is why a window's key for Claude can't start one, nil when it can.
+func (ts *Tabs) claudeKey() error {
+	c := ts.claudeChoice(roles.Role{})
+	err := canStart(c, roles.Role{})
+	if err == nil {
+		return nil
+	}
+	why := err.Error()
+	var missing *exec.Error
+	_, _, wrong := agent.Open(paths.Agents()).Get(agent.Default)
+	switch {
+	case wrong != nil: // so InOut's own was tried, and isn't there
+		why = wrong.Error()
+	case !notInstalled(err):
+	case errors.As(err, &missing) && missing.Name != "claude": // a person's own claude.json names it
+		why = fmt.Sprintf("%s runs %s, which isn't installed", c.Agent.Name(), missing.Name)
+	default:
+		why = c.Agent.Name() + " isn't installed"
+	}
+	return errors.New(why + ". The prefix then C has others.")
 }
 
 // agentChoices is every agent for a window to list: the one a new session in
@@ -189,7 +231,7 @@ func (s *Server) agentChoices(project string) []protocol.AgentChoice {
 		row := protocol.AgentChoice{ID: a.ID, Name: a.Name, Default: a.ID == def}
 		c, err := s.startListed(a.ID, project)
 		switch {
-		case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+		case notInstalled(err):
 			row.Why = "not installed"
 		case err != nil:
 			row.Why = err.Error()
@@ -386,24 +428,31 @@ func answerOpened(tab *Tab, prompt, role, model string) string {
 	return id
 }
 
-// untypable is why text can't be typed into tab, nil when it can. In an agent
-// whose state isn't known nothing may be sent by accident: without bracketed
-// paste a line break is Enter, and with it a control character could end the
-// paste.
+// untypable is why text can't be typed into tab, nil when it can. In another
+// agent than Claude nothing may be sent by accident. A question there is the
+// user's to answer. Without bracketed paste a line break is Enter, and one
+// letter could answer a menu InOut can't see. With it a control character
+// could end the paste.
 func untypable(tab *Tab, text string) error {
-	if stateKnown(tab.Record) || tab.Term == nil {
+	if !otherAgent(tab) || tab.Term == nil {
 		return nil
 	}
 	pastes := tab.Term.Modes().BracketedPaste
+	switch said := tab.Record.Said; {
+	case asking(tab):
+		return errHeldAsking
+	case !pastes && (said == nil || !settled(said) || said.Replayed):
+		return fmt.Errorf("can't take text now: %s hasn't turned on pasting and InOut can't tell that it's idle, so a letter could answer something it's asking", agentName(tab.Record))
+	}
 	for _, r := range text {
 		switch {
 		case r == '\n' || r == '\r':
 			if !pastes {
-				return fmt.Errorf("can't take text with a line break: %s hasn't turned on pasting, so the first line could be sent", agentIn(tab.Record).Name())
+				return fmt.Errorf("can't take text with a line break: %s hasn't turned on pasting, so the first line could be sent", agentName(tab.Record))
 			}
 		case r == '\t' && pastes:
 		case unicode.IsControl(r):
-			return fmt.Errorf("can't take text with control characters: they could press keys in %s", agentIn(tab.Record).Name())
+			return fmt.Errorf("can't take text with control characters: they could press keys in %s", agentName(tab.Record))
 		}
 	}
 	return nil

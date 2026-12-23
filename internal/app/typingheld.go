@@ -151,12 +151,18 @@ func (m *Model) programKeys() string {
 	return m.termID()
 }
 
-// sendTyped sends msg, a key or a paste that was held, to tab id. A pane key
-// isn't sent to a tab in a split, wherever it was pressed.
+// notForPane reports whether k, a key that was held for tab id, is a pane key
+// that its program isn't to have: the tab is in a split now, wherever the key
+// was pressed, and it isn't for the tab's float.
+func (m *Model) notForPane(id, k string) bool {
+	return m.paneKey(k) && m.splitWith(id) >= 0 && (m.openTabFloat() == nil || m.termID() != id)
+}
+
+// sendTyped sends msg, a key or a paste that was held, to tab id.
 func (m *Model) sendTyped(id string, msg tea.Msg) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		if m.paneKey(msg.String()) && m.splitWith(id) >= 0 {
+		if m.notForPane(id, msg.String()) {
 			return
 		}
 		m.sendKeyTo(id, msg)

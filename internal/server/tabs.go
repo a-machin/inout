@@ -29,6 +29,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // defaultCols and defaultRows size a tab until a client shows it.
@@ -67,9 +68,10 @@ const (
 	// sent when its EventAdded wasn't handled yet, but a window may have been
 	// given the panel by then.
 	EventPanelGone = "panel gone"
-	EventChanged   = "changed" // name, folder, order, busy or program (after a restore)
-	EventOutput    = "output"  // the screen changed
-	EventClosing   = "closing" // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
+	EventChanged   = "changed"    // name, folder, order, busy or program (after a restore)
+	EventOutput    = "output"     // the screen changed
+	EventInputLost = "input lost" // something typed in it was dropped
+	EventClosing   = "closing"    // a project's notes, told to close, left the windows' tab list, or never closed and are back in it
 )
 
 // Event says something happened to a tab.
@@ -87,6 +89,14 @@ type Tab struct {
 	// Returning is true for one Listed gives that's still to be brought back,
 	// which has only its Record.
 	Returning bool
+	// Entered is when Enter was last pressed in it, by anyone. Not saved.
+	Entered time.Time
+	// Started is when an agent other than Claude last said something that
+	// shows it at work, or a turn of it ending. Not saved.
+	Started time.Time
+	// Reported is whether what is in the tab's shell has said what it's doing,
+	// as only an agent does. False again once the shell has its terminal back.
+	Reported bool
 	// Typed is when something was last typed in it and left unsent, zero
 	// when that was before the server started.
 	Typed time.Time
@@ -134,39 +144,47 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
-	listed         time.Time       // when this server listed it
-	leftHalf       bool            // an earlier server ended its program and hadn't started the next (see finishReplacing)
-	resumedAt      time.Time       // when a restored Claude tab was started with --resume
-	atStart        bool            // a start started its program again
-	typedIn        bool            // something has been typed in it since its program started or the server did
-	hungUp         bool            // the server asked its program to stop
-	why            string          // why the tab is closing, once something asked for it
-	claudeEnd      *claudeEnd      // how its last Claude ended, until another starts
-	leaving        bool            // a notes tab, told to close: windows aren't sent it (see leaveLocked)
-	closes         int             // how often a notes tab was told to close
-	reloading      bool            // a reload of the tab is going
-	restart        *pendingRestart // a reload ended the program: start it again when it exits
-	contextAt      time.Time       // when the transcript was last read for the context figure
-	readingContext bool            // a read of it is going
-	promptedAt     time.Time       // when its Claude last started on a prompt, one of its own included
-	turnLook       time.Time       // the transcript's mod time when it was last looked at for its turn being over
-	repoCwd        string          // the folder Record.Repo and the colour were worked out for
-	repoFor        string          // the folder Record.Repo is for, git's answer or not
-	repoBusy       bool            // a repo lookup for this tab is running
-	recordPath     string          // the session record file found for the tab's Claude, "" when none
-	recordMod      time.Time       // the record file's mod time when it was last read
-	recordLook     time.Time       // when the folder was last searched for the record file
-	auto           autoState       // the account InOut writes after each turn, as last read
-	factsBusy      bool            // a read of the tab's branch and record is going
-	factsForce     bool            // a forced read was asked for while one was going
-	stop           chan struct{}   // closed to stop watch
-	done           chan struct{}   // closed when watch returns
+	listed         time.Time             // when this server listed it
+	leftHalf       bool                  // an earlier server ended its program and hadn't started the next (see finishReplacing)
+	resumedAt      time.Time             // when a restored Claude tab was started with --resume
+	agentResumedAt time.Time             // when another agent was started on the conversation it had, zero when it wasn't
+	atStart        bool                  // a start started its program again
+	typedIn        bool                  // something has been typed in it since its program started or the server did
+	hungUp         bool                  // the server asked its program to stop
+	why            string                // why the tab is closing, once something asked for it
+	claudeEnd      *claudeEnd            // how its last Claude ended, until another starts
+	leaving        bool                  // a notes tab, told to close: windows aren't sent it (see leaveLocked)
+	closes         int                   // how often a notes tab was told to close
+	reloading      bool                  // a reload of the tab is going
+	restart        *pendingRestart       // a reload ended the program: start it again when it exits
+	contextAt      time.Time             // when the transcript was last read for the context figure
+	readingContext bool                  // a read of it is going
+	promptedAt     time.Time             // when its Claude last started on a prompt, one of its own included
+	turnLook       time.Time             // the transcript's mod time when it was last looked at for its turn being over
+	repoCwd        string                // the folder Record.Repo and the colour were worked out for
+	repoFor        string                // the folder Record.Repo is for, git's answer or not
+	repoBusy       bool                  // a repo lookup for this tab is running
+	recordPath     string                // the session record file found for the tab's Claude, "" when none
+	recordMod      time.Time             // the record file's mod time when it was last read
+	recordLook     time.Time             // when the folder was last searched for the record file
+	auto           autoState             // the account InOut writes after each turn, as last read
+	factsBusy      bool                  // a read of the tab's branch and record is going
+	factsForce     bool                  // a forced read was asked for while one was going
+	signal         term.Signal           // what its program last printed that it's doing (said.go)
+	report         *report               // what inout report last said in it, nil for nothing
+	saidNews       map[newsKey]time.Time // when each was last told of it, for an agent that isn't Claude
+	stop           chan struct{}         // closed to stop watch
+	done           chan struct{}         // closed when watch returns
 }
 
 // Tabs is every tab the server has.
 type Tabs struct {
 	// set is the settings, swapped whole when A changes them; read with cfg.
 	set atomic.Pointer[settings.Settings]
+
+	// holdInput has what's typed in a tab wait until the func it returns is
+	// called. The server sets it; nil in tests without one.
+	holdInput func(id string) (release func())
 
 	mu        sync.Mutex
 	tabs      map[string]*entry
@@ -221,6 +239,9 @@ type Tabs struct {
 	// after it and its Claude's state before it ("" with no Claude); under
 	// mu, and only ever called with mu released.
 	onHook func(tab string, e claude.Event, rec store.TabRecord, was claude.State)
+	// onSay is told what an agent other than Claude says it's doing (see
+	// onSaid); under mu, and only ever called with mu released.
+	onSay func(tab string, rec store.TabRecord, was *store.Said)
 	// onEnd is told of each tab that has ended (see ended), with mu
 	// released; under mu.
 	onEnd    func(id string)
@@ -473,7 +494,9 @@ func (ts *Tabs) Open(opener string, o Opening) (*Tab, error) {
 	}
 	if !o.Unowned {
 		rec.OpenedBy = &store.Opener{Tab: opener}
-		if c := from.Record.Claude; c != nil {
+		if from.Record.Kind == agentKind {
+			rec.OpenedBy.Run = from.Record.Run
+		} else if c := from.Record.Claude; c != nil {
 			rec.OpenedBy.Session = c.ID
 		}
 	}
@@ -515,13 +538,14 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	switch {
 	case o.Kind == "claude" && o.Resume != "":
 		// It carries on with what it had: no default model is given to it.
-		rec.ClaudeSession, rec.Agent = o.Resume, nil
+		rec.ClaudeSession, rec.Agent = o.Resume, ts.sessionsOwnClaude(o.Resume)
 		rec.Role = ts.sessionRole(o.Resume)
 		rec.ClaudeArgs = slices.Clone(o.ClaudeArgs)
 		if !slices.Contains(o.ClaudeArgs, "--model") {
 			rec.ClaudeArgs = append(ts.sessionModel(o.Resume), o.ClaudeArgs...)
 		}
-		rec.Argv = append(resumeArgv(rec.Role, o.Resume), rec.ClaudeArgs...)
+		role, _ := loadRole(rec.Role)
+		rec.Argv, _ = resumeCommand(rec, role) // a Claude's doesn't fail
 		if o.Prompt != "" {
 			rec.Argv = append(rec.Argv, "--", o.Prompt)
 		}
@@ -540,30 +564,36 @@ func (ts *Tabs) OpenFor(plugin, after string, o Opening) (*Tab, error) {
 	return ts.add(rec, after, false)
 }
 
-// sessionRole is the role of a tab InOut knows of (open, waiting to be
-// brought back, or held aside) that runs or ran Claude session, or "" for
-// none. It is never the harness's role: that role may read every tab, so a
-// plugin naming the harness's session must not get a tab with it.
+// sessionRole is the role of a tab InOut knows of that runs or ran Claude
+// session (see tabOfSession), or "" for none. It is never the harness's role:
+// that role may read every tab, so a plugin naming the harness's session must
+// not get a tab with it.
 func (ts *Tabs) sessionRole(session string) string {
+	r, _ := ts.tabOfSession(session, func(r store.TabRecord) bool { return r.Role != "" && r.Role != roles.Harness })
+	return r.Role
+}
+
+// tabOfSession is a tab InOut knows of (open, waiting to be brought back, or
+// held aside) that runs or ran Claude session and is as ok says.
+func (ts *Tabs) tabOfSession(session string, ok func(store.TabRecord) bool) (store.TabRecord, bool) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	runs := func(r store.TabRecord) bool {
-		return r.Role != "" && r.Role != roles.Harness &&
-			(r.ClaudeSession == session || r.Resume == session || (r.Claude != nil && r.Claude.ID == session))
+		return (r.ClaudeSession == session || r.Resume == session || r.Claude != nil && r.Claude.ID == session) && ok(r)
 	}
 	for _, e := range ts.tabs {
 		if runs(e.tab.Record) {
-			return e.tab.Record.Role
+			return cloneRecord(e.tab.Record), true
 		}
 	}
 	for _, m := range []map[string]store.TabRecord{ts.pending, ts.heldAside} {
 		for _, r := range m {
 			if runs(r) {
-				return r.Role
+				return cloneRecord(r), true
 			}
 		}
 	}
-	return ""
+	return store.TabRecord{}, false
 }
 
 // sessionModel is the arguments that give Claude session the model chosen for
@@ -579,6 +609,17 @@ func (ts *Tabs) sessionModel(session string) []string {
 		}
 	}
 	return nil
+}
+
+// sessionsOwnClaude is the person's own Claude that a tab InOut knows of runs
+// or ran session with (see tabOfSession), nil for InOut's. Its model is left to
+// the arguments (see sessionModel).
+func (ts *Tabs) sessionsOwnClaude(session string) *agent.Choice {
+	r, found := ts.tabOfSession(session, func(r store.TabRecord) bool { return ownClaude(r) && resumable(r) })
+	if !found {
+		return nil
+	}
+	return &agent.Choice{Agent: r.Agent.Agent, AgentFrom: r.Agent.AgentFrom}
 }
 
 // NewFloatShell starts a shell in cwd that belongs to project's float, or
@@ -743,7 +784,21 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	if first != nil {
 		starting.Argv = first
 	}
-	tm, err := ts.launch(starting, "")
+	var tm *term.Term
+	var err error
+	if first != nil {
+		tm, err = ts.launch(starting, "")
+	} else {
+		tm, rec, err = ts.launchAgain(rec, "")
+		if rec.Kind != starting.Kind { // a shell instead, which a server taking over has to know
+			ts.mu.Lock()
+			if p, ok := ts.pending[rec.ID]; ok {
+				rec.Emoji = p.Emoji
+				ts.pending[rec.ID] = rec
+			}
+			ts.mu.Unlock()
+		}
+	}
 	if f := addLaunched.Load(); err == nil && f != nil {
 		(*f)(rec.ID)
 	}
@@ -769,7 +824,7 @@ func (ts *Tabs) addInFirst(rec store.TabRecord, first []string, after string, fa
 	rec.Emoji = ts.pending[rec.ID].Emoji // icons may have been turned on meanwhile
 	delete(ts.pending, rec.ID)
 	e := ts.insertLocked(rec, tm, true) // its program was just started
-	e.tab.NewSession = isNewSession(rec)
+	e.tab.NewSession = isNewSession(rec) && e.resumedAt.IsZero() && e.agentResumedAt.IsZero()
 	if a := ts.tabs[after]; a != nil && a.tab.Record.InBar() && rec.InBar() {
 		order := ts.barLocked()
 		at := slices.IndexFunc(order, func(e *entry) bool { return e == a }) + 1
@@ -898,13 +953,28 @@ func (ts *Tabs) rand() *mrand.Rand {
 
 // insertLocked lists a tab. ts.mu must be held; call started after unlocking.
 func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) *entry {
+	if launched {
+		newRun(&rec)
+	}
 	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, listed: time.Now(), leftHalf: rec.Replacing != "", stop: make(chan struct{}), done: make(chan struct{})}
-	if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
-		e.resumedAt = time.Now()
+	if launched {
+		e.resumedLocked(rec)
 	}
 	ts.savedRepoLocked(&e.tab)
 	ts.tabs[rec.ID] = e
 	return e
+}
+
+// resumedLocked notes when rec's program, just started, was if it carries on a
+// conversation. ts.mu must be held.
+func (e *entry) resumedLocked(rec store.TabRecord) {
+	if resumesClaude(rec) {
+		e.resumedAt = time.Now()
+	}
+	e.agentResumedAt = time.Time{}
+	if c := agentConversation(rec); c != "" && agentIn(rec).Resumes(rec.Argv, c) {
+		e.agentResumedAt = time.Now()
+	}
 }
 
 // savedRepoLocked gives a tab the colour of the repo it was saved with, if it
@@ -936,7 +1006,11 @@ func (ts *Tabs) started(e *entry) {
 	ts.mu.Lock()
 	c := e.tab.Record.Claude // a hook may already be writing it
 	running := c != nil && c.PID != 0
+	tm, claudes := e.tab.Term, claudesTab(e.tab.Record)
 	ts.mu.Unlock()
+	if tm != nil {
+		tm.AnswerSignal(!claudes)
+	}
 	if running {
 		ts.checkClaudes() // reattached after a restart with its Claude running
 	}
@@ -1555,11 +1629,18 @@ func (ts *Tabs) watch(e *entry) {
 		case <-tm.Changed():
 			changed = time.Now()
 			ts.outputAt(e, changed)
+			ts.readSignal(id)
 			ts.events.push(Event{EventOutput, id})
 			ts.saveModes(id, tm)
+		case <-tm.InputLost():
+			ts.events.push(Event{EventInputLost, id})
 		case code := <-tm.Exited():
 			if next, ok := ts.restartAfterExit(id); ok {
 				tm = next // a reload ended the program to start it again
+				continue
+			}
+			if next, ok := ts.shellInstead(id, code); ok {
+				tm = next // it couldn't carry on its conversation
 				continue
 			}
 			ts.exited(id, exitedWith(code))
@@ -1639,6 +1720,7 @@ func (ts *Tabs) saveModes(id string, tm *term.Term) {
 // folder, whether something other than the tab's program has the pty, and
 // the whole command line of whatever has it, quoted as a shell would need.
 func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
+	ts.checkSaid(id)
 	pid, name, cwd := tm.Info()
 	busy := pid != 0 && pid != tm.ProgramPID()
 	// A process that has gone since Info answered has no arguments to read,
@@ -2034,6 +2116,7 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched bool) bool {
 	ts.mu.Lock()
 	e := ts.tabs[id]
+	claudes := false
 	if e != nil {
 		// Keep anything changed meanwhile (a rename, a move, a hook from
 		// its Claude); take what now runs. A program started again is a new
@@ -2044,18 +2127,25 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Agent, r.ClaudeArgs = rec.Agent, rec.ClaudeArgs
+			if r.Kind != agentKind {
+				r.AgentSession = "" // else it may have given another since it started
+			}
+			newRun(r)
+			r.Said, e.report, e.tab.Reported = nil, nil, false
 			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false
 		}
 		e.tab.Term = tm
+		e.signal = term.Signal{} // tm has the saved output to read it from again
+		claudes = claudesTab(*r)
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
 		forgetPrompts(r)
 		if launched {
 			e.claudeEnd, e.atStart, e.typedIn = nil, false, false // those were the old program's
 		}
-		if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
-			e.resumedAt = time.Now()
+		if launched {
+			e.resumedLocked(rec)
 		}
 	}
 	ts.mu.Unlock()
@@ -2063,6 +2153,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		tm.Close()
 		return false
 	}
+	tm.AnswerSignal(!claudes)
 	ts.events.push(Event{EventChanged, id})
 	ts.markDirty()
 	return true
@@ -2180,7 +2271,7 @@ func (q *eventQueue) push(e Event) {
 		return
 	}
 	switch e.Kind {
-	case EventOutput, EventChanged:
+	case EventOutput, EventChanged, EventInputLost:
 		if q.waiting[e] {
 			q.mu.Unlock()
 			return
@@ -2249,4 +2340,7 @@ func (ts *Tabs) cfg() settings.Settings { return *ts.set.Load() }
 
 // setSettings swaps the settings the tabs use. Tabs already open keep what
 // they started with.
-func (ts *Tabs) setSettings(s settings.Settings) { ts.set.Store(&s) }
+func (ts *Tabs) setSettings(s settings.Settings) {
+	ts.set.Store(&s)
+	timetext.Use(s.Clock) // for the notices with a time in them
+}

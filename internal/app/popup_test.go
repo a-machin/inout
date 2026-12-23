@@ -303,8 +303,8 @@ func TestPopupTooSmallSaysWhereTheRestIs(t *testing.T) {
 			t.Errorf("%v: the menu's first line was cut:\n%s", size, strings.Join(lines, "\n"))
 		}
 	}
-	// What's cut comes off the end: at 71x25 the first two columns are whole.
-	lines := popupLines(t, menuWindow(t, 71, 25, "", info))
+	// What's cut comes off the end: at 73x25 the first two columns are whole.
+	lines := popupLines(t, menuWindow(t, 73, 25, "", info))
 	for _, it := range []keys.MenuItem{{Shown: "S", Label: "project harness"}, {Shown: "n p", Label: "next, previous"}, {Shown: "P", Label: "pins"}} {
 		if !hasItem(lines, it) {
 			t.Errorf("%q isn't in the popup:\n%s", it.Label, strings.Join(lines, "\n"))

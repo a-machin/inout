@@ -74,7 +74,7 @@ Two more places where InOut keeps what's typed and sends it on later: after some
 
 With no split, the prefix then one of the five says it does nothing, as before. In a split it sends the key to the program.
 
-They can be changed with `keys` in `settings.json` like the other direct keys, and the same rule holds for the new ones. If Ash has already given one to a plugin's command, the plugin keeps it.
+They can be changed with `keys` in `settings.json` like the other direct keys. So can the ones after the prefix, by the same names (`{"split-with-last": "prefix @"}`), and giving `-` or `M` to something else takes it from the split key. If Ash has already given one to a plugin's command, the plugin keeps it.
 
 ### Terminals that send the same thing for two keys
 

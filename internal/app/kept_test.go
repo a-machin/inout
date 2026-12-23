@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
 	"github.com/AaronMachin/inout/internal/theme"
 )
@@ -216,7 +217,9 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 // keptAsFresh counts in seen the drawings from kept columns with each thing on
 // screen, and the keys that went where the columns or the panes change.
 func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
+	putBack(t)
 	r := rand.New(rand.NewSource(seed))
+	look := rand.New(rand.NewSource(seed)) // its own, so a setting more doesn't change what else comes up
 	kept, fresh := keepingWindow(t, 30), keepingWindow(t, 30)
 	fresh.kept = keptLook{none: true}
 	now := kept.now()
@@ -256,7 +259,9 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 		if seed%4 == 2 {
 			layout = "compact"
 		}
-		text := fmt.Sprintf(`{"theme": %q, "topBar": %v, "frames": %q, "layout": %q, "motion": "on"}`, colours, seed%2 == 0, frames, layout)
+		text := fmt.Sprintf(`{"theme": %q, "topBar": %v, "frames": %q, "layout": %q, "motion": "on",
+			"clock": %q, "column1Width": %d, "column2Width": %d}`, colours, seed%2 == 0, frames, layout,
+			[]string{"24h", "12h"}[look.Intn(2)], 27+look.Intn(10), 28+look.Intn(16))
 		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -302,8 +307,8 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			return msg
 		}
 		n := r.Intn(55)
-		if _, split := kept.shownSplit(); split && r.Intn(6) == 0 {
-			n = []int{49, 49, 49, 51, 52}[r.Intn(5)] // from pane to pane, arranging them, or scrolling them back
+		if _, split := kept.shownSplit(); split && r.Intn(2) == 0 {
+			n = []int{49, 49, 49, 49, 51, 51, 52}[r.Intn(7)] // from pane to pane, arranging them, or scrolling them back
 		}
 		switch {
 		case n < 12:
@@ -321,7 +326,22 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			tabs[i].Look, tabs[i].Attention = "", nil
 			return list()
 		case n < 29:
-			projects[r.Intn(len(projects))].ForumNew = r.Intn(9)
+			// A project's own settings or its name, changed in any window.
+			i := r.Intn(len(projects))
+			switch r.Intn(3) {
+			case 0:
+				var all []protocol.ProjectSettings
+				for _, p := range projects {
+					colour := []string{"", "#e8955a", "#73daca"}[r.Intn(3)]
+					about := []string{"", "What it's for " + strconv.Itoa(r.Intn(99))}[r.Intn(2)]
+					all = append(all, protocol.ProjectSettings{ID: p.ID, Name: p.Name, Settings: []settings.Value{own("colour", colour), own("about", about)}})
+				}
+				return server(protocol.Message{Type: protocol.TypeProjectSettings, ProjectSettings: all})
+			case 1:
+				projects[i].Name = "Project " + strconv.Itoa(r.Intn(99))
+			default:
+				projects[i].ForumNew = r.Intn(9)
+			}
 			return list()
 		case n < 30:
 			return workingTickMsg{}

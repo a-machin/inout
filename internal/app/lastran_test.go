@@ -42,7 +42,7 @@ func TestTabHistorySaysWhatRan(t *testing.T) {
 	list := closedList()
 	list[2].LastRan = "npm run dev"
 	h.server(protocol.Message{Type: protocol.TypeClosedTabs, ID: closedAsk, Closed: list})
-	if got, want := historyRows(t, h)[3], "01 Dec     logs            /var/log · ran npm run dev"; got != want {
+	if got, want := historyRows(t, h)[3], "1 Dec      logs            /var/log · ran npm run dev"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 }

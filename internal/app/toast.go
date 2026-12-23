@@ -199,8 +199,8 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	}
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
-		if !ok {
-			continue
+		if !ok || t.Replayed && t.Look == before.Look {
+			continue // new to the window, or said before the server started
 		}
 		var kind string
 		switch {
@@ -222,6 +222,9 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {
 			line = claude.OneLine(t.NeedsYou)
+		}
+		if kind == toastDone {
+			line = cmp.Or(claude.OneLine(t.OtherAgent), "Claude") + " has finished"
 		}
 		if kind == toastStopped {
 			line = cmp.Or(claude.OneLine(t.Stopped), "error")
@@ -522,6 +525,9 @@ func waitingIDs(tabs, floats []*protocol.TabInfo) []string {
 	}
 	slices.SortStableFunc(all, func(a, b waiting) int {
 		if a.since != b.since {
+			if a.since == 0 || b.since == 0 { // from before a restart, so nobody knows
+				return int(b.since - a.since)
+			}
 			return int(a.since - b.since)
 		}
 		return a.at - b.at
@@ -570,6 +576,19 @@ func waitingFor(t protocol.TabInfo) string {
 	return cmp.Or(cleanWhole(t.NeedsYou), stopped, cleanWhole(t.Look), cleanWhole(called))
 }
 
+// underState is waitingFor under t's state line, w cells wide: that has why t
+// stopped already, when there is room for it.
+func underState(t protocol.TabInfo, w int) string {
+	has := "✗ " + stoppedText(t)
+	if t.Look != "" {
+		has = "✦ " + has
+	}
+	if t.State == "error" && ansi.StringWidth(has) < w { // how long ago comes after it, or "…"
+		t.State = ""
+	}
+	return waitingFor(t)
+}
+
 // pluginCall is the first plugin's call for A on t: its mark and its line.
 func pluginCall(t protocol.TabInfo) (mark, text string) {
 	for _, a := range t.Attention {
@@ -600,7 +619,7 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 		}
 		return glyph, th.Accent, t.plugin, t.line
 	default:
-		return "✓", th.Done, "finished", "Claude has finished"
+		return "✓", th.Done, "finished", cmp.Or(t.line, "Claude has finished")
 	}
 	message = t.line
 	if message == "" {

@@ -14,7 +14,7 @@ import (
 )
 
 // tabSeen is what noteActivity last saw of a tab: the project it was in
-// and its Claude's state ("" for a tab with no Claude).
+// and its agent's state ("" for a tab with none, or not known).
 type tabSeen struct {
 	project string
 	state   claude.State
@@ -32,8 +32,9 @@ func (s *Server) seenOf(r store.TabRecord) tabSeen {
 		r.ProjectID = owner.ProjectID
 	}
 	ts := tabSeen{project: r.ProjectID, own: projectsOwn(r)}
-	if r.Claude != nil {
-		ts.state = r.Claude.State
+	// What was said before a restart is no activity.
+	if c := doing(r); c != nil && (r.Said == nil || !r.Said.Replayed) {
+		ts.state = c.State
 	}
 	return ts
 }
@@ -265,12 +266,8 @@ func (ts *Tabs) allRecords() []store.TabRecord {
 	return out
 }
 
-// autoArchiveAfter is how long a finished project stays quiet before it
-// archives itself, and autoArchiveEvery how often that is checked.
-const (
-	autoArchiveAfter = 24 * time.Hour
-	autoArchiveEvery = time.Minute
-)
+// autoArchiveEvery is how often InOut looks for projects to archive.
+const autoArchiveEvery = time.Minute
 
 // runAutoArchive checks for finished, quiet projects every
 // autoArchiveEvery until the server closes.
@@ -289,7 +286,8 @@ func (s *Server) runAutoArchive() {
 }
 
 // autoArchive archives every project that is finished and has been quiet
-// for autoArchiveAfter at now, and returns their ids. Finished means it
+// for the archiveAfterHours setting at now, a project's own before the main
+// one, and returns their ids. 0 hours is never. Finished means it
 // isn't standing or a repo's home, every Claude session in it is done or idle and not flagged
 // (by itself or a plugin, as for a decision it's blocked on), none
 // is still starting, and no window is in it, lists it from its repo's main
@@ -317,11 +315,12 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if r.ProjectID == "" || r.Kind == "forum" || r.Closing {
 			continue
 		}
-		switch {
-		case r.Claude != nil:
+		switch c := doing(r); {
+		case c != nil:
 			// One with no state is idle: brought back after its program had
-			// gone (forgetClaudeProcess), or never given a prompt.
-			if r.Claude.State != claude.Done && r.Claude.State != "" || r.Claude.Look != "" {
+			// gone (forgetClaudeProcess), or never given a prompt. One that
+			// had stopped part way still has its state (stillStopped).
+			if c.State != claude.Done && c.State != "" || c.Look != "" {
 				busy[r.ProjectID] = true
 			}
 		case r.Kind == "claude" && r.Resume == "":
@@ -365,7 +364,11 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if out := latest[p.ID]; out.After(last) {
 			last = out
 		}
-		if now.Sub(last) < autoArchiveAfter {
+		if s.archiveUnsure(p.ID) {
+			continue
+		}
+		after := time.Duration(s.ownOr(p.ID, "archiveAfterHours", s.tabs.cfg().ArchiveAfterHours)) * time.Hour
+		if after <= 0 || now.Sub(last) < after {
 			continue
 		}
 		if s.beforeArchive != nil {

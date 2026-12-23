@@ -221,7 +221,12 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 	if r.Indent {
 		indent = "  "
 	}
-	if r.Num > 0 {
+	if r.Kind == col1Project && r.Own != nil {
+		l.lead = []seg{{text: projectMark + " ", fg: r.Own}}
+		if r.Num > 0 {
+			l.lead = append(l.lead, seg{text: strconv.Itoa(r.Num) + " ", fg: t.Muted})
+		}
+	} else if r.Num > 0 {
 		l.lead = []seg{{text: indent + strconv.Itoa(r.Num) + " ", fg: t.Muted}}
 	} else if indent != "" {
 		l.lead = []seg{{text: indent}}
@@ -237,7 +242,9 @@ func (b *projectsBlock) draw(m *Model, r col1Row, w int, selected bool) string {
 		}
 	case col1Repo, col1Archived:
 		fg := r.Colour
-		if fg == nil {
+		if r.Own != nil {
+			fg = r.Own
+		} else if fg == nil {
 			fg = t.Muted
 		}
 		arrow := "▾ "
@@ -364,6 +371,13 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		m.unfoldFor(r)
 		return true, b.startRename(r)
+	case keys.ProjectSettings:
+		if ok && r.Kind == col1Repo && !r.isProject() && r.Repo != "" {
+			m.notice = r.Label + " has no project of its own yet, so it has no settings"
+			return true, nil
+		}
+		m.openProjectSettings(r.Project)
+		return true, nil
 	case keys.Restore:
 		if !ok || r.Kind != col1ArchivedProject {
 			m.notice = "u restores a project in Archived"
@@ -629,7 +643,8 @@ func (b *projectsBlock) Hints(m *Model) []Hint {
 		hs = append(hs, Hint{Key: "r", Label: "rename", Action: keys.RenameTab, Spare: true})
 	}
 	if r.isProject() {
-		hs = append(hs, Hint{Key: "a", Label: "archive", Action: keys.Archive, Spare: true})
+		hs = append(hs, Hint{Key: "a", Label: "archive", Action: keys.Archive, Spare: true},
+			Hint{Key: ".", Label: "settings", Action: keys.ProjectSettings, Spare: true})
 		back.Label = "back" // as column 2's: the bar under whole columns has room for them all then
 	}
 	return append(hs, Hint{Key: m.dropMoves(), Label: "switch"}, back)

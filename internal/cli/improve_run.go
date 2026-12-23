@@ -13,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // runWait is how long inout improve run gives the server: committing hand
@@ -107,6 +108,7 @@ func improveStatus(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return fail(err.Error())
 	}
+	timetext.Use(set.Clock)
 	s, err := run.ReadStatus(ctx, time.Now(), set.Improvements)
 	if err != nil {
 		return fail(err.Error())
@@ -138,7 +140,7 @@ func improveStatus(ctx context.Context, args []string, stdout, stderr io.Writer)
 	case s.Next == nil:
 		fmt.Fprintln(stdout, "The weekly run is off (improvements.enabled).")
 	default:
-		fmt.Fprintf(stdout, "The next is due %s.\n", s.Next.Format("Monday 2 January at 15:04"))
+		fmt.Fprintf(stdout, "The next is due %s.\n", s.Next.Format("Monday 2 January at ")+timetext.Time(*s.Next))
 	}
 	return 0
 }

@@ -187,6 +187,11 @@ func startWith(t *testing.T, o Options, w, h int, tabs []protocol.TabInfo) *harn
 func (h *harness) update(msg tea.Msg) tea.Cmd {
 	h.t.Helper()
 	_, cmd := h.m.Update(msg)
+	// A copy is made at once, as if the clipboard took no time.
+	for made := h.m.copier.run(); made != nil; made = h.m.copier.run() {
+		_, more := h.m.Update(made)
+		cmd = tea.Batch(cmd, more)
+	}
 	h.answerMoves()
 	return cmd
 }
@@ -599,7 +604,7 @@ func TestTabsWithoutTheFocusedTab(t *testing.T) {
 		t.Fatalf("with no next, the previous: %+v", s)
 	}
 	h.server(protocol.Message{Type: protocol.TypeTabs}) // no tabs field: no tabs
-	if !strings.Contains(h.plain(), "No tabs. Ctrl+t for a new tab, or ctrl+b c for Claude.") {
+	if !strings.Contains(h.plain(), "No tabs. Ctrl+t for a new tab, ctrl+b c for Claude, or ctrl+b C for another agent.") {
 		t.Fatalf("no empty state:\n%s", h.plain())
 	}
 	if s := h.srv.last(t, protocol.TypeShow); s.Focused != "" || len(s.Shown) != 0 {

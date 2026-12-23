@@ -7,6 +7,7 @@ package app
 // line out: no line is filled with a guess.
 
 import (
+	"cmp"
 	"net/url"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // sessionFacts is what the block and the record say a session by.
@@ -173,9 +175,9 @@ func sinceFor(t protocol.TabInfo, now time.Time) string {
 func clockTime(at int64, now time.Time) string {
 	t := time.Unix(at, 0).In(now.Location())
 	if t.YearDay() == now.YearDay() && t.Year() == now.Year() {
-		return t.Format("15:04")
+		return timetext.Time(t)
 	}
-	return t.Format("2 Jan 15:04")
+	return timetext.DayTime(t)
 }
 
 // stateLine is what the session's Claude is doing and since when, with the
@@ -471,6 +473,12 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	head := []styledLine{name}
 
 	if kind == kindShell {
+		if state := stateLine(th, f); t.OtherAgent != "" && len(state) > 0 {
+			head = append(head, state)
+			if ask := cmp.Or(cleanWhole(t.NeedsYou), cleanWhole(t.Look)); ask != "" {
+				head = append(head, plain(ask, questionRows, purple)...)
+			}
+		}
 		if c := runningCommand(t); c != "" {
 			head = append(head, styledLine{{text: "$ " + c, style: text}})
 		}

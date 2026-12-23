@@ -74,17 +74,17 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 	switch news {
 	case newsNeedsYou:
 		ask := ""
-		if r.Claude != nil {
-			ask = claude.OneLine(r.Claude.NeedsYou)
+		if c := doing(r); c != nil {
+			ask = claude.OneLine(c.NeedsYou)
 		}
 		if ask == "" {
-			ask = "Claude is waiting"
+			ask = agentName(r) + " is waiting"
 		}
 		return who + " needs you: " + ask
 	case newsDone:
 		return who + " has finished"
 	case newsFailed:
-		return who + " stopped: " + r.Claude.Stopped
+		return who + " stopped: " + stoppedWhy(r)
 	}
 	return who + ": Claude stopped unexpectedly"
 }
@@ -151,6 +151,19 @@ func (t *toldTabs) just(id string, now time.Time) bool {
 	return was != nil && now.Sub(was.at) < oneWait
 }
 
+// owed reports whether by's call on tab id was left out for one that has
+// ended since, so A hasn't been told of it.
+func (t *toldTabs) owed(id, by string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	was := t.at[id]
+	if was == nil || !was.at.IsZero() {
+		return false
+	}
+	_, out := was.left[by]
+	return out
+}
+
 // goesOn has tab id's next news told whatever was said before.
 func (t *toldTabs) goesOn(id string) {
 	t.mu.Lock()
@@ -179,10 +192,6 @@ func (t *toldTabs) forget(id string) {
 	defer t.mu.Unlock()
 	delete(t.at, id)
 }
-
-// notifies is whether news of a session in project id, "" for none, is shown
-// on the desktop.
-func (s *Server) notifies(id string, set settings.Settings) bool { return set.Notify }
 
 // mayTell is whether the desktop is told of anything in project, "" for
 // none, now.
@@ -376,7 +385,7 @@ func (ts *Tabs) waitingOrder() []string {
 		if r.PanelOf != "" {
 			continue // a panel isn't in the bar to go to
 		}
-		if c := r.Claude; waitsOnA(c) {
+		if c := doing(r); waitsOnA(c) {
 			id := r.ID
 			if r.FloatOf != "" {
 				id = r.FloatOf
@@ -385,7 +394,15 @@ func (ts *Tabs) waitingOrder() []string {
 		}
 	}
 	ts.mu.Unlock()
-	slices.SortStableFunc(all, func(a, b waiting) int { return a.since.Compare(b.since) })
+	slices.SortStableFunc(all, func(a, b waiting) int {
+		if a.since.IsZero() != b.since.IsZero() { // from before a restart, so nobody knows
+			if b.since.IsZero() {
+				return -1
+			}
+			return 1
+		}
+		return a.since.Compare(b.since)
+	})
 	var out []string
 	for _, w := range all {
 		if !slices.Contains(out, w.id) {
@@ -421,14 +438,14 @@ func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji, Project: rec.ProjectID}
 	switch news {
 	case newsNeedsYou:
-		n.Kind, n.Text = protocol.NotifyNeedsYou, "Claude is waiting"
-		if rec.Claude != nil {
-			if ask := claude.OneLine(rec.Claude.NeedsYou); ask != "" {
+		n.Kind, n.Text = protocol.NotifyNeedsYou, agentName(rec)+" is waiting"
+		if c := doing(rec); c != nil {
+			if ask := claude.OneLine(c.NeedsYou); ask != "" {
 				n.Text = ask
 			}
 		}
 	case newsDone:
-		n.Kind, n.Text = protocol.NotifyDone, "Claude has finished"
+		n.Kind, n.Text = protocol.NotifyDone, agentName(rec)+" has finished"
 		if rec.Claude != nil {
 			if p := claude.OneLine(rec.Claude.LastPrompt); p != "" {
 				n.Text = p
@@ -437,7 +454,7 @@ func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 	case newsStopped:
 		n.Kind, n.Text = protocol.NotifyStopped, "its program exited"
 	case newsFailed:
-		n.Kind, n.Text = protocol.NotifyStopped, rec.Claude.Stopped
+		n.Kind, n.Text = protocol.NotifyStopped, stoppedWhy(rec)
 	default:
 		return
 	}

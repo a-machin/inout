@@ -840,7 +840,7 @@ func TestNotesKeysHeldByWindowActions(t *testing.T) {
 	if a, _ := km.AfterPrefix("e"); a != Notes {
 		t.Errorf("AfterPrefix(e) = %q, want notes", a)
 	}
-	for _, want := range []string{`notes.open can't have "ctrl+shift+e": notes has it`, `notes.open can't have "e" after the prefix`} {
+	for _, want := range []string{`notes.open can't have "ctrl+shift+e": notes has it`, `notes.open can't have "prefix e": notes has it`} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("logged %q, want %q in it", logged.String(), want)
 		}

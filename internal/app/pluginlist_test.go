@@ -314,7 +314,7 @@ func TestPluginListKeepsSelectionOnFocusChange(t *testing.T) {
 func TestPluginListDrawsWhen(t *testing.T) {
 	h := listHarness(t, []protocol.ListRow{{ID: "r1", Text: "older", Detail: "~/inout", When: 1733400000 * 1000}})
 	openPicker(t, h)
-	if p := h.plain(); !strings.Contains(p, "05 Dec     older  ~/inout") {
+	if p := h.plain(); !strings.Contains(p, "5 Dec      older  ~/inout") {
 		t.Fatalf("row in\n%s", p)
 	}
 }
@@ -358,7 +358,7 @@ func TestPluginListDrawsNewRows(t *testing.T) {
 	for _, c := range []struct {
 		text string
 		fg   any
-	}{{"05 Dec", th.Text}, {"fresh", th.Text}, {"its answer", th.Text},
+	}{{"5 Dec", th.Text}, {"fresh", th.Text}, {"its answer", th.Text},
 		{"older", th.Muted}, {"read answer", th.Muted},
 		{"plain", th.Text}, {"plain answer", th.Muted}} {
 		x, y := at(t, h, c.text)

@@ -34,9 +34,6 @@ const infoMaxAge = 1800 * time.Millisecond
 // Until then a slow holder isn't sent more requests to fall behind on.
 const infoGiveUp = 10 * time.Second
 
-// wheelLines is how many arrow keys one wheel notch sends on the alternate screen.
-const wheelLines = 3
-
 // Plain is one row of text without styles.
 type Plain struct {
 	Text    string
@@ -45,9 +42,10 @@ type Plain struct {
 
 // Term is one tab's terminal on the server.
 type Term struct {
-	mu    sync.Mutex // guards emu and modes
-	emu   *vt.Emulator
-	modes modeState
+	mu     sync.Mutex // guards emu, modes and signal
+	emu    *vt.Emulator
+	modes  modeState
+	signal signal
 
 	// replaying is set while the replay of a program that was already running
 	// is applied. It is only changed with mu held, so a handler that emu.Write
@@ -58,6 +56,7 @@ type Term struct {
 
 	changed   chan struct{}
 	exited    chan int
+	inputLost chan struct{}
 	detached  chan struct{}
 	detaching atomic.Bool   // Detach was called, so the connection ending isn't the holder dying
 	done      chan struct{} // closed when readFrames returns
@@ -125,19 +124,21 @@ func Attach(c *holder.Conn, cols, rows, scrollback int, m store.Modes, justStart
 // newTerm makes a Term whose program input goes to send, with no holder.
 func newTerm(cols, rows, scrollback int, m store.Modes, send func([]byte)) *Term {
 	t := &Term{
-		emu:      vt.NewEmulator(cols, rows),
-		modes:    modeState{mouse: map[int]bool{}},
-		changed:  make(chan struct{}, 1),
-		exited:   make(chan int, 1),
-		detached: make(chan struct{}),
-		done:     make(chan struct{}),
-		infoNew:  make(chan struct{}),
+		emu:       vt.NewEmulator(cols, rows),
+		modes:     modeState{mouse: map[int]bool{}},
+		changed:   make(chan struct{}, 1),
+		exited:    make(chan int, 1),
+		inputLost: make(chan struct{}, 1),
+		detached:  make(chan struct{}),
+		done:      make(chan struct{}),
+		infoNew:   make(chan struct{}),
 	}
 	if scrollback > 0 {
 		t.emu.SetScrollbackSize(scrollback)
 	}
 	go t.pumpInput(send)
 	registerModeHandlers(t.emu, &t.modes)
+	t.registerSignalHandlers(t.emu)
 	registerThemeHandlers(t.emu, &t.modes)
 	t.mu.Lock()
 	t.modes.restore(t.emu, m)
@@ -201,6 +202,11 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 				t.reexecAnswer = nil
 			}
 			t.reexecMu.Unlock()
+		case holder.InputLost:
+			select {
+			case t.inputLost <- struct{}{}:
+			default: // said, and not heard yet
+			}
 		case holder.Exit:
 			var e struct {
 				Code int `json:"code"`
@@ -285,6 +291,10 @@ func (t *Term) Changed() <-chan struct{} { return t.changed }
 // Exited delivers the program's exit code once the holder reports it.
 func (t *Term) Exited() <-chan int { return t.exited }
 
+// InputLost says that something typed was dropped, as the program isn't
+// reading and too much waits for it already.
+func (t *Term) InputLost() <-chan struct{} { return t.inputLost }
+
 // Detached is closed when the holder connection drops without an exit code
 // and without Detach being called, which means the holder died.
 func (t *Term) Detached() <-chan struct{} { return t.detached }
@@ -355,9 +365,9 @@ func (t *Term) Resize(cols, rows int) {
 }
 
 // Wheel passes one wheel notch at cell (x, y) to the program: as a mouse
-// report if it tracks the mouse, as arrow keys if it is on the alternate
+// report if it tracks the mouse, as lines arrow keys if it is on the alternate
 // screen, and not at all otherwise (the app scrolls its own view).
-func (t *Term) Wheel(up bool, x, y int, mod uv.KeyMod) {
+func (t *Term) Wheel(up bool, x, y int, mod uv.KeyMod, lines int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
@@ -372,7 +382,7 @@ func (t *Term) Wheel(up bool, x, y int, mod uv.KeyMod) {
 		if up {
 			code = uv.KeyUp
 		}
-		for range wheelLines {
+		for range lines {
 			t.sendKey(uv.Key{Code: code})
 		}
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -152,7 +153,10 @@ func (m *Model) popup() string {
 	last := prefix + " again, or a direct key, goes to the program"
 	switch {
 	case !all:
-		last = strings.TrimPrefix(m.keymap.PrefixKeyFor(keys.Help), prefix+" ") + " has every key"
+		last = "help, in the palette, has every key"
+		if k := cmp.Or(strings.TrimPrefix(m.keymap.PrefixKeyFor(keys.Help), prefix+" "), m.keymap.KeyFor(keys.Help)); k != "" {
+			last = k + " has every key"
+		}
 	case ansi.StringWidth(last) > w:
 		last = prefix + " again goes to the program"
 	}

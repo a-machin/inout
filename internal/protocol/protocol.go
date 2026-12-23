@@ -183,6 +183,13 @@ const (
 	// not empty, and refused when another project that isn't archived has
 	// that name.
 	TypeRenameProject = "rename-project"
+	// TypeProjectSet, from a project's settings page, changes one thing of
+	// project Project: Name says which, "name", "repo" or a setting a project
+	// can have, and Text what to (as typed: "off", "24"). With Clear it goes
+	// back to what it is without the project: the main setting, or for the
+	// repo the one its tabs are in. The answer, to that window only, has the
+	// same type and ID; an error says why it was refused.
+	TypeProjectSet = "project-set"
 	// TypeHarness, from a window, opens the harness for its float,
 	// starting it fresh when it has been idle (ID pairs the reply). With
 	// Project set it opens that project's main agent instead, with none of
@@ -517,6 +524,9 @@ type Message struct {
 	// plugins: what the plugins add.
 	Plugins *PluginsInfo `json:"plugins,omitempty"`
 
+	// project-set: it goes back to what it is without the project.
+	Clear bool `json:"clear,omitempty"`
+
 	// project-settings: every project's settings.
 	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`
 
@@ -693,7 +703,7 @@ type TabInfo struct {
 	// terminal while it runs (its holder connection dropped and came back),
 	// so line numbers a window holds for the tab's history no longer match.
 	Gen int `json:"gen"`
-	// What the tab's Claude is doing, while one runs in it: State is
+	// What the tab's agent is doing, while one runs in it: State is
 	// "working", "needs_you", "done", "error" (its turn stopped without
 	// finishing) or "paused" (A stopped it), since Since (unix seconds);
 	// NeedsYou is what it asked, while it needs you; Stopped is why, for an
@@ -710,6 +720,12 @@ type TabInfo struct {
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
 	Look          string `json:"look,omitempty"`
+	// OtherAgent is the name of the agent State is from when that isn't
+	// Claude: what it says it's doing, "" State included, which is then idle.
+	// Replayed is set when it said so before the server started: it still
+	// holds, but it isn't news.
+	OtherAgent string `json:"otherAgent,omitempty"`
+	Replayed   bool   `json:"replayed,omitempty"`
 	// Attention is every source that wants A on the tab: the agent's look
 	// flag as "agent", and each plugin by its id. The tab needs attention
 	// while any is set (NeedsAttention).

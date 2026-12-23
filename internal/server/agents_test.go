@@ -381,14 +381,12 @@ func TestTheFirstMessageIsSentOnce(t *testing.T) {
 		r := ts.Get(id).Record
 
 		// A move to a newer build that can't swap its holder.
+		// With no conversation known, that's a shell.
 		must(t, ts.Renew(id, restartRecord))
-		again := strings.Join(startsOf(t, dir, id, 2)[1], " ")
-		if strings.Contains(again, "ONCE") || name == "talker" && strings.Contains(again, "Dig.") {
-			t.Errorf("%s was started again with %q", name, again)
+		if now := ts.Get(id).Record; now.Kind != "shell" || now.RanBefore != name {
+			t.Errorf("%s came back as %+v", name, now)
 		}
-		if now := ts.Get(id).Record; now.Kind != "agent" {
-			t.Errorf("%s came back as a %s", name, now.Kind)
-		}
+		startsOf(t, dir, id, 1)
 
 		// A Mac restart, a lost holder and reopening from the history.
 		back, _ := ts.restored(r)
@@ -480,18 +478,22 @@ func TestSendToAnotherAgentLeavesOutEnter(t *testing.T) {
 	}
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
 	ready(id)
+	// With no bracketed paste, a letter could answer something it's asking.
+	_, fail := opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "hello", "enter": true})
+	wantFail(t, "with no pasting", fail, "hasn't turned on pasting")
+	if err := srv.typeInto(id, "!", true); err == nil {
+		t.Error("a plugin's text was typed with no pasting")
+	}
+
+	id, _ = startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "paster"})
+	ready(id)
 	said, fail := opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "hello", "enter": true})
-	if fail != "" || !strings.Contains(said, "Enter") {
+	if fail != "" || !strings.Contains(said, "Enter wasn't pressed") {
 		t.Errorf("answered %q, %q", said, fail)
 	}
-	eventually(t, 10*time.Second, "the text", func() bool { return typedAt(dir, id) == "hello" })
+	paste := func(s string) string { return "\x1b[200~" + s + "\x1b[201~" }
+	eventually(t, 10*time.Second, "the text", func() bool { return typedAt(dir, id) == paste("hello") })
 
-	// Text with a line break isn't typed: with no bracketed paste, its first
-	// line could be sent.
-	_, fail = opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "one\ntwo"})
-	if !strings.Contains(fail, "line break") {
-		t.Errorf("two lines failed with %q", fail)
-	}
 	// A main agent types there too, though it didn't open it, but not after
 	// something half typed.
 	_, fail = opCall(t, srv, "send-tab", ids["main"], map[string]any{"id": id, "text": "more"})
@@ -502,9 +504,9 @@ func TestSendToAnotherAgentLeavesOutEnter(t *testing.T) {
 	}
 	// The way a plugin's text goes in once Ash has said yes to it.
 	must(t, srv.typeInto(id, "!", true))
-	eventually(t, 10*time.Second, "all the text", func() bool { return typedAt(dir, id) == "hello more!" })
-	if err := srv.typeInto(id, "a\rb", false); err == nil {
-		t.Error("a carriage return was typed")
+	eventually(t, 10*time.Second, "all the text", func() bool { return typedAt(dir, id) == paste("hello")+paste(" more")+paste("!") })
+	if err := srv.typeInto(id, "a\rb", false); err != nil {
+		t.Errorf("a line break in a paste: %v", err)
 	}
 
 	id, _ = startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "paster"})
@@ -639,7 +641,7 @@ func TestNewTabAgentRefusals(t *testing.T) {
 func TestAnotherAgentKeepsItsProjectOpen(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "caller")
 	standIn(t, dir, "codex", false)
-	old := time.Now().Add(-10 * autoArchiveAfter)
+	old := time.Now().Add(-10 * 24 * time.Hour)
 	p, err := srv.work.Create("Quiet", "", old)
 	must(t, err)
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})

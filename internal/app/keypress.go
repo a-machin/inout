@@ -81,6 +81,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.pluginListKey(k, msg.Text)
 		return nil
 	case modeSettings:
+		if m.settingsPage.box != nil {
+			return m.settingsBoxKey(msg)
+		}
 		return m.settingsKey(k, msg.Text)
 	case modeThemes:
 		return m.themesKey(k, msg.Text)
@@ -112,7 +115,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
-		if d, direct := m.keymap.Direct(k); a == keys.SendToTab && direct && d.InSplitOnly() && !m.inSplit() {
+		if d, direct := m.keymap.Direct(k); a == keys.SendToTab && direct && k != m.keymap.Prefix() && d.InSplitOnly() && !m.inSplit() {
 			ok = false // it's the program's without the prefix
 		}
 		if !ok {
@@ -526,6 +529,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.openTabHistory()
 	case keys.Settings:
 		m.openSettings()
+	case keys.ProjectSettings:
+		m.openProjectSettings(m.pageProject())
 	case keys.Themes:
 		m.openThemes()
 	case keys.ReopenTab:
@@ -550,7 +555,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 
 // hasClaude reports whether a Claude is in tab: a Claude tab, or a shell tab
 // one is running in (State is set while it runs and cleared when it ends).
-func hasClaude(tab protocol.TabInfo) bool { return tab.Kind == "claude" || tab.State != "" }
+func hasClaude(tab protocol.TabInfo) bool {
+	return tab.Kind == "claude" || tab.State != "" && tab.OtherAgent == ""
+}
 
 // closeTab closes tab at, asking first when something runs in it. A fixed
 // tab stays (staysPut).

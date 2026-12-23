@@ -121,6 +121,7 @@ type Model struct {
 	plugins protocol.PluginsInfo
 	// projectSettings is every project's own settings, as the server last sent them.
 	projectSettings []protocol.ProjectSettings
+	inks            projectInks // their colours as drawn
 	pluginKeys      []keys.PluginKey
 	nav             *keys.Nav
 	theme           theme.Theme
@@ -236,7 +237,8 @@ type Model struct {
 	clipboard  func(string) error
 	// readClipboard is what's on it, swapped by tests.
 	readClipboard func() (string, error)
-	osc52         tea.Cmd  // a copy for the terminal to do, taken by the next Update
+	copier        copier
+	copyCmd       tea.Cmd  // makes the copy just asked for, taken by this Update
 	reqSeq        int      // numbers history requests
 	pendingCopy   *copyJob // a copy waiting for history rows
 	lastCopy      *copied  // the last mouse copy, to pin, until something else is copied
@@ -420,6 +422,9 @@ func New(srv Server, o Options) *Model {
 	for _, id := range saved.Col1Folded {
 		m.col1Folded[id] = true
 	}
+	for _, k := range saved.Col2Folded {
+		m.shell.list.folded[k] = true
+	}
 	if saved.NotesSeen > 0 {
 		m.reads.Seen = saved.NotesSeen
 	}
@@ -476,8 +481,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
-	if m.osc52 != nil {
-		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
+	if m.copyCmd != nil {
+		cmd, m.copyCmd = tea.Batch(cmd, m.copyCmd), nil
 	}
 	if m.agents != nil && m.agents.came && len(m.agents.typed) > 0 {
 		cmd = tea.Batch(cmd, m.agentsTyped())
@@ -561,6 +566,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return msg.apply()
 	case themeSettledMsg:
 		m.themeSettled(msg)
+	case copiedMsg:
+		m.copied(msg)
 	case themePastedMsg:
 		return m.themeClipboard(msg)
 	case sideFormatted:
@@ -707,11 +714,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
+		turned, want := m.turning != "", m.light // a toggle the old server may not have taken
+		m.turning = ""
 		if c, ok := msg.srv.(interface{ Light() bool }); ok {
 			m.light = c.Light()
 		}
-		m.turning = ""    // the old server's to answer
 		m.settingsAgain() // they may have changed with nobody to say so
+		if turned && m.light != want && m.set.Theme.Pair() {
+			m.toggleTheme()
+		}
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false

@@ -14,4 +14,4 @@ Each task: failing test, code, passing test, commit. They share keys.go and spli
 - [x] **6. The pane before this one.** model.go: `visited`. Tests: there and back, a board, skips tabs outside the split, straight after adding, nothing with no split.
 - [x] **7. Floats and columns.** `aboutOpenTab`, floatscope.go. Test: every new action in a float changes no split.
 - [x] **8. Help, README, golden files.**
-- [ ] **9. By hand** in a throwaway InOut, reviews, merge split-panes, `status`.
+- [x] **9. By hand** in a throwaway InOut, reviews, merge split-panes, `status`.

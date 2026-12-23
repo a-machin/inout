@@ -336,7 +336,7 @@ func (m *Model) dockHas() bool { return m.dock.of == m.focused && m.dock.want > 
 // and Claude runs in it, so there may be something.
 func (m *Model) dockUnsaid() bool {
 	t, ok := m.tabInfo(m.focused)
-	return ok && m.dock.of != m.focused && (t.Kind == "claude" || t.State != "")
+	return ok && m.dock.of != m.focused && hasClaude(t)
 }
 
 // dockKept is whether the strip's box shows: the open session has something for

@@ -6,13 +6,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/board"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // doubleClick is how soon the second press on a heading must come to fold it.
 const doubleClick = 400 * time.Millisecond
-
-// wheelLines is how many card-lines the wheel scrolls a column by.
-const wheelLines = 3
 
 // layout is where the last View drew things, which the mouse is read
 // against.
@@ -220,7 +218,7 @@ func (m *Model) wheel(ms tea.Mouse) {
 	if col < 0 {
 		return
 	}
-	by := wheelLines
+	by := wheelstep.Lines()
 	switch ms.Button {
 	case tea.MouseWheelUp:
 		by = -by

@@ -1,0 +1,180 @@
+package server
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/work"
+)
+
+// A project's settings page changes a setting, and a second window hears.
+func TestProjectSetReachesEveryWindow(t *testing.T) {
+	srv, _, _, one := projectWindow(t)
+	two := pipeClient(t, srv)
+	two.hello()
+	colour := func(m protocol.Message) any {
+		for _, p := range m.ProjectSettings {
+			if p.ID == "ab-700" {
+				v, _ := settingOf(t, p.Settings, "colour")
+				return v
+			}
+		}
+		return nil
+	}
+	one.send(protocol.Message{Type: protocol.TypeProjectSet, ID: "s1", Project: "ab-700", Name: "colour", Text: "#88c0d0"})
+	if m := one.next("the answer", isType(protocol.TypeProjectSet)); m.ID != "s1" {
+		t.Fatalf("answered %+v", m)
+	}
+	two.next("the colour", func(m protocol.Message) bool { return colour(m) == "#88c0d0" })
+	one.send(protocol.Message{Type: protocol.TypeProjectSet, ID: "s2", Project: "ab-700", Name: "colour", Clear: true})
+	two.next("no colour", func(m protocol.Message) bool { return colour(m) == "" })
+	for name, text := range map[string]string{"colour": "teal", "sleepAfterHours": "ages", "shell": "/bin/sh"} {
+		one.send(protocol.Message{Type: protocol.TypeProjectSet, ID: "bad-" + name, Project: "ab-700", Name: name, Text: text})
+		if m := one.next("the refusal", isType(protocol.TypeError)); m.ID != "bad-"+name || m.Text == "" {
+			t.Errorf("%s was answered with %+v", name, m)
+		}
+	}
+}
+
+// The name and the repo are the project's record's, as a rename and
+// project_set_repo leave them.
+func TestProjectSetNameAndRepo(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	two := pipeClient(t, srv)
+	two.hello()
+	repo := gitRepo(t, "kitchen")
+	ask := func(id, name, text string, clear bool) protocol.Message {
+		t.Helper()
+		c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: id, Project: "ab-700", Name: name, Text: text, Clear: clear})
+		return c.next("the answer to "+id, func(m protocol.Message) bool { return m.ID == id })
+	}
+	if m := ask("n1", "name", " Kitchen timer ", false); m.Type != protocol.TypeProjectSet {
+		t.Fatalf("the name was answered with %+v", m)
+	}
+	two.next("the new name in the other window", func(m protocol.Message) bool {
+		return slices.ContainsFunc(m.Projects, func(p protocol.ProjectInfo) bool { return p.ID == "ab-700" && p.Name == "Kitchen timer" })
+	})
+	if m := ask("n2", "name", "ab-616", false); m.Type != protocol.TypeError || !strings.Contains(m.Text, "another project") {
+		t.Errorf("a taken name was answered with %+v", m)
+	}
+	if m := ask("r1", "repo", repo, false); m.Type != protocol.TypeProjectSet {
+		t.Fatalf("the repo was answered with %+v", m)
+	}
+	p, _ := srv.work.Get("ab-700")
+	if p.Name != "Kitchen timer" || p.Repo != repo {
+		t.Errorf("the record is %+v", p)
+	}
+	if m := ask("r2", "repo", "/nowhere/at/all", false); m.Type != protocol.TypeError {
+		t.Errorf("a folder that isn't there was answered with %+v", m)
+	}
+	// Without waiting for the first: they're stored in the order asked.
+	c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: "r3a", Project: "ab-700", Name: "repo", Text: repo})
+	ask("r3", "repo", "", true)
+	if p, _ := srv.work.Get("ab-700"); p.Repo != "" {
+		t.Errorf("its repo is still %q", p.Repo)
+	}
+}
+
+// ownSettings writes project id's own settings file.
+func ownSettings(t *testing.T, srv *Server, id, name, value string) {
+	t.Helper()
+	if err := srv.changeProjectSettings(id, name, &value); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAProjectsOwnNotify(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	ws, err := work.Open(paths.ProjectsFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.work = ws
+	p, err := srv.work.Create("Kitchen timer", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	inProject(ts, id, p.ID, "builder", "1B1", "")
+	rec := ts.Get(id).Record
+	ownSettings(t, srv, p.ID, "notify", "off")
+	for _, news := range []claudeNews{newsDone, newsStopped} {
+		if srv.claudeNews(id, news, rec); len(n.take()) != 0 {
+			t.Errorf("with its own off, it's told of news %d", news)
+		}
+	}
+	cfg := ts.cfg()
+	cfg.Notify = false
+	ts.setSettings(cfg)
+	ownSettings(t, srv, p.ID, "notify", "on")
+	for _, news := range []claudeNews{newsDone, newsStopped} {
+		srv.claudeNews(id, news, rec)
+		if got := n.take(); len(got) != 1 {
+			t.Errorf("with its own on and the main one off, news %d gave %v", news, got)
+		}
+	}
+}
+
+func TestAProjectsOwnSleep(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	ownSettings(t, srv, ts.Get(id).Record.ProjectID, "sleepAfterHours", "0")
+	if got := srv.sleepIdle(later2h()); len(got) != 0 {
+		t.Fatalf("put to sleep %v, in a project where none sleep", got)
+	}
+	cfg := ts.cfg()
+	cfg.SleepAfterHours = 0
+	ts.setSettings(cfg)
+	ownSettings(t, srv, ts.Get(id).Record.ProjectID, "sleepAfterHours", "1")
+	if got := srv.sleepIdle(later2h()); !slices.Equal(got, []string{id}) {
+		t.Fatalf("put to sleep %v, want %s", got, id)
+	}
+}
+
+func TestAProjectsOwnArchiveTime(t *testing.T) {
+	srv, ts, ids, _, at, p := lifeServer(t, "w")
+	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+	withState(ts, ids["w"], "s1", claude.Done)
+	cfg := ts.cfg()
+	cfg.ArchiveAfterHours = 0 // its own counts all the same
+	ts.setSettings(cfg)
+	for _, step := range []struct {
+		own   string
+		quiet time.Duration
+		goes  bool
+	}{{"0", 45 * time.Hour, false}, {"47", 46 * time.Hour, false}, {"12", 13 * time.Hour, true}} {
+		ownSettings(t, srv, p.ID, "archiveAfterHours", step.own)
+		quietFor(at, step.quiet)
+		if got := srv.autoArchive(srv.now()); (len(got) == 1) != step.goes {
+			t.Errorf("own %s, quiet for %s: archived %v", step.own, step.quiet, got)
+		}
+	}
+}
+
+// A project's file that can't be read may have said never.
+func TestAProjectWithAMistakeInItsArchiveTimeStays(t *testing.T) {
+	for _, tt := range []struct {
+		file string
+		goes bool
+	}{{`{"archiveAfterHours": 0,`, false}, {`{"archiveAfterHours": "never"}`, false}, {`{"notify": "never"}`, true}} {
+		srv, ts, ids, _, at, p := lifeServer(t, "w")
+		inProject(ts, ids["w"], p.ID, "builder", "1B1", "")
+		withState(ts, ids["w"], "s1", claude.Done)
+		file := paths.ProjectSettings(p.ID)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(tt.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		quietFor(at, 25*time.Hour)
+		if got := srv.autoArchive(srv.now()); (len(got) == 1) != tt.goes {
+			t.Errorf("%s: archived %v", tt.file, got)
+		}
+	}
+}

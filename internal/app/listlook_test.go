@@ -10,6 +10,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // ago is n minutes before the tests' clock, in unix seconds.
@@ -144,14 +145,14 @@ func TestLookColumn2(t *testing.T) {
 		golden(t, decisionsWindow(t, boardSessions(), "5K1"), "col2-S05-project")
 	})
 	t.Run("S11", func(t *testing.T) {
-		// Row 21 of the list is the seventh session.
+		// Row 20 of the list is the seventh session.
 		h := decisionsWindow(t, busySessions(), "2E1")
 		h.m.Focus(BlockSession)
 		h.plain()
-		if l := h.m.shell.list; l.cursor != 20 {
-			t.Fatalf("the cursor is on row %d, want the 21st", l.cursor+1)
+		if l := h.m.shell.list; l.cursor != 19 {
+			t.Fatalf("the cursor is on row %d, want the 20th", l.cursor+1)
 		}
-		h.m.shell.list.Wheel(h.m, wheelLines)
+		h.m.shell.list.Wheel(h.m, wheelstep.Lines())
 		golden(t, h, "col2-S11-scrolled")
 	})
 	t.Run("W1", func(t *testing.T) {

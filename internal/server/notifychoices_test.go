@@ -308,6 +308,29 @@ func TestASessionHeldUpOnADecisionNotifies(t *testing.T) {
 	if got, want := n.take(), []string{"InOut: " + who(ts, x) + " needs you: Which tag?"}; !slices.Equal(got, want) {
 		t.Fatalf("with the decision answered, notified %q, want %q", got, want)
 	}
+	// Left out for a flag that's answered while the plugin restarts, it's told
+	// when the plugin is back, and only then.
+	srv.told.forget(x)
+	if _, fail := lookCall(t, srv, x, "Which region?"); fail != "" {
+		t.Fatal(fail)
+	}
+	attend(x, "blocked on a decision")
+	srv.pluginGone("fake")
+	srv.claudeNews(x, newsGoesOn, ts.Get(x).Record)
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("a flag, a decision and an answer notified %q", got)
+	}
+	attend(x, "blocked on a decision")
+	if got, want := n.take(), []string{"InOut: " + who(ts, x) + " needs you: blocked on a decision"}; !slices.Equal(got, want) {
+		t.Fatalf("with the plugin back, notified %q, want %q", got, want)
+	}
+	srv.pluginGone("fake")
+	attend(x, "blocked on a decision")
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("a second restart notified %q", got)
+	}
+	attend(x, "")
+	n.take()
 	choose(ts, func(c *settings.Notifications) { c.NeedsYou = false })
 	attend(x, "blocked on a decision")
 	attend(x, "")
@@ -337,7 +360,7 @@ func TestAProjectsNotifyKeepsQuietTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := settings.ChangeProject(paths.ProjectSettings("ab-800"), map[string]any{"notify": true}, nil); err != nil {
-		t.Skip("a project can't have notify yet:", err)
+		t.Fatal(err)
 	}
 	ts.update(id, func(r *store.TabRecord) bool { r.ProjectID = "ab-800"; return true })
 	choose(ts, func(c *settings.Notifications) { c.Quiet, c.Finished = "22:00-07:00", false })

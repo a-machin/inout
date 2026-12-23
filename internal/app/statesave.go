@@ -52,11 +52,16 @@ type toSave struct {
 	now    time.Time          // when reads was, and
 	tabs   []protocol.TabInfo // the tabs then, to prune it by
 	recent []string
+	// recentOld is that recent is from a save that failed, so what another
+	// window has visited since goes before it.
+	recentOld bool
 	// folds is the headings folded or unfolded here, by row id, and archived
 	// the Archived one. Only those: another window may have changed the rest
 	// since this one started.
 	folds    map[string]bool
 	archived *bool
+	// folds2 is column 2's, by foldKey, the same way.
+	folds2 map[string]bool
 
 	everythingSeen int64
 
@@ -76,19 +81,37 @@ func (w toSave) under(older *toSave) *toSave {
 		w.reads, w.now, w.tabs = older.reads, older.now, older.tabs
 	}
 	if w.recent == nil {
-		w.recent = older.recent
+		w.recent, w.recentOld = older.recent, older.recentOld
 	}
-	if older.folds != nil {
-		folds := maps.Clone(older.folds)
-		maps.Copy(folds, w.folds)
-		w.folds = folds
-	}
+	w.folds, w.folds2 = foldsUnder(w.folds, older.folds), foldsUnder(w.folds2, older.folds2)
 	if w.archived == nil {
 		w.archived = older.archived
 	}
 	w.everythingSeen = max(w.everythingSeen, older.everythingSeen)
 	w.lastDark, w.lastLight = cmp.Or(w.lastDark, older.lastDark), cmp.Or(w.lastLight, older.lastLight)
 	return &w
+}
+
+// foldsUnder is folds with what isn't in it from older.
+func foldsUnder(folds, older map[string]bool) map[string]bool {
+	if older == nil {
+		return folds
+	}
+	out := maps.Clone(older)
+	maps.Copy(out, folds)
+	return out
+}
+
+// foldsOn is the ids a file has folded with folds' changes made, in order.
+func foldsOn(ids []string, folds map[string]bool) []string {
+	for id, folded := range folds {
+		ids = slices.DeleteFunc(ids, func(x string) bool { return x == id })
+		if folded {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // on makes w's changes to st, what the file has.
@@ -99,15 +122,16 @@ func (w *toSave) on(st *appState) {
 		st.NotesSeen, st.NotesVisited, st.NotesShown = reads.Seen, reads.Visited, reads.Shown
 	}
 	if w.recent != nil {
-		st.Recent = mergeRecent(w.recent, st.Recent)
-	}
-	for id, folded := range w.folds {
-		st.Col1Folded = slices.DeleteFunc(st.Col1Folded, func(x string) bool { return x == id })
-		if folded {
-			st.Col1Folded = append(st.Col1Folded, id)
+		if w.recentOld {
+			// This window began with the file's list, so what it hasn't got
+			// was visited in another since.
+			since := slices.DeleteFunc(slices.Clone(st.Recent), func(id string) bool { return slices.Contains(w.recent, id) })
+			st.Recent = mergeRecent(since, w.recent)
+		} else {
+			st.Recent = mergeRecent(w.recent, st.Recent)
 		}
 	}
-	slices.Sort(st.Col1Folded)
+	st.Col1Folded, st.Col2Folded = foldsOn(st.Col1Folded, w.folds), foldsOn(st.Col2Folded, w.folds2)
 	if w.archived != nil {
 		st.ArchivedOpen = *w.archived
 	}
@@ -163,6 +187,10 @@ func (s *stateSaver) save() {
 	}
 	if err != nil {
 		log.Printf("app: saving %s, to be tried again with the next: %v", s.path, err)
+		// Not the folds: by then another window may have changed the same
+		// heading, and nothing says which was later. Of the times, the later
+		// is always kept, and the sessions visited go after any since.
+		w.folds, w.archived, w.recentOld = nil, nil, true
 		s.mu.Lock()
 		if s.want == nil {
 			s.want = w

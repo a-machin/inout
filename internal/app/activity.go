@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/readers"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 type activityRow struct {
@@ -385,7 +386,7 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 		body = append(body, "", muted.Render("  "+empty))
 	case f.detail:
 		r := f.matches[f.pick]
-		body[0] = accent.Render(" "+r.Label) + "  " + muted.Render(r.At.Local().Format("02 Jan 15:04")+"  "+r.who)
+		body[0] = accent.Render(" "+r.Label) + "  " + muted.Render(timetext.DayTime(r.At.Local())+"  "+r.who)
 		lines := f.lines(m, w)
 		f.scroll = min(f.scroll, max(0, len(lines)-page))
 		body = append(body, lines[f.scroll:min(len(lines), f.scroll+page)]...)
@@ -396,11 +397,11 @@ func (f *activityFloat) View(m *Model, w, h int) string {
 		f.top = max(0, min(max(f.top, f.pick-page+1), f.pick, max(0, n-page)))
 		for i := f.top; i < min(f.top+page, n); i++ {
 			r := f.matches[i]
-			stamp := r.At.Local().Format("15:04")
+			stamp := timetext.Column(r.At.Local())
 			if r.At.IsZero() {
-				stamp = "--:--"
+				stamp = timetext.Pad("--:--")
 			} else if w >= 75 {
-				stamp = r.At.Local().Format("02 Jan 15:04")
+				stamp = timetext.DayColumn(r.At.Local())
 			}
 			label := r.Label
 			summary := cleanWhole(r.Detail)

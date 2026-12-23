@@ -20,8 +20,8 @@
 │ S       project harness   H    closed tabs        Z       arrange panes    │                                         │
 │ e       notes             u    reopen closed                               │                                         │
 │ f       forum             R    record                                      │                                         │
-│ B       board             Y i  log, decisions                              │                                         │
-│ V       changes           W    improve prompt                              │                                         │
+│ B V     board, changes    Y i  log, decisions                              │                                         │
+│ .       its settings      W    improve prompt                              │                                         │
 │ \       project float     P    pins                                        │                                         │
 │                           v    side view                                   │                                         │
 │                                                                            │                                         │

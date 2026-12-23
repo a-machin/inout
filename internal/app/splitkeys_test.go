@@ -736,3 +736,32 @@ func TestAPaneKeyOnALetterTypesInTheMovePicker(t *testing.T) {
 		t.Errorf("the box reads:\n%s", v)
 	}
 }
+
+// A tab may join a split while it's still coming back after a restart. A pane
+// key held for it then isn't its program's any more.
+func TestPaneKeysHeldForATabComingBack(t *testing.T) {
+	h := apart(splitWindow(t))
+	key := func(code rune, mod uv.KeyMod) *protocol.Key {
+		k := protocol.KeyFrom(uv.Key{Code: code, Mod: mod})
+		return &k
+	}
+	h.srv.take()
+	h.m.backHeld = []protocol.Message{
+		{Type: protocol.TypeKey, Tab: "a", Key: key('f', uv.ModCtrl|uv.ModAlt)},
+		{Type: protocol.TypeKey, Tab: "a", Key: key('x', 0)},
+		{Type: protocol.TypeKey, Tab: "c", Key: key('f', uv.ModCtrl|uv.ModAlt)},
+	}
+	h.m.sendBackHeld()
+	if got := heldSent(h); !slices.Equal(got, []string{"a:x", "c:f"}) {
+		t.Errorf("sent %q, want the x to a and ctrl+alt+f to c, which is in no split", got)
+	}
+}
+
+// Twice, the prefix is always sent on, whatever else that key is.
+func TestAPaneKeyAsThePrefix(t *testing.T) {
+	set := testSettings(t)
+	set.Prefix = "ctrl+alt+f"
+	h := apart(start(t, set, 200, 50, threeTabs))
+	h.press("ctrl+alt+f", "ctrl+alt+f")
+	h.srv.last(t, protocol.TypeKey)
+}
