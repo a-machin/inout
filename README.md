@@ -26,7 +26,7 @@ Two things to check by hand after installing, as Warp can't be tested from here:
 
 `inout setup` checks everything InOut needs on this machine and only changes what's wrong, printing one line per change. It can be run any time, and `inout install-claude` is another name for it. It:
 
-- finds Claude Code and adds InOut's hooks and MCP server to it (see Claude in a tab), moving them if InOut has moved. No Claude Code found: it says how to install it and exits 1.
+- finds Claude Code and adds InOut's hooks and MCP server to it (see Claude in a tab), moving them if InOut has moved. With no Claude Code, it leaves Claude's settings alone and says which other agents it found, such as Codex, and how to start one. Install Claude Code later and run it again to connect it. With no agent at all, it says how to install one and exits 1.
 - offers to add `~/.local/bin` to `PATH` in your shell's rc file when it isn't there.
 - says whether this build updates itself, and why not if it doesn't ("Updates: off, this is a build of e34c3b8 from ~/inout").
 - on Linux, checks for a colour emoji font and offers to write a fontconfig file that makes it every font's fallback, then says which way copying works (`wl-copy`, `xclip`, `xsel`, or OSC 52 through the terminal).
@@ -834,7 +834,7 @@ Edit the file by hand to change them: the server looks at it every few seconds. 
 
 ## Commands
 
-`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout config save`, `load` and `undo` move your setup to another computer (see Moving a setup to another computer), `inout setup` (also `inout install-claude`) sets up Claude Code and, on Linux, emoji and copying, with `--uninstall` and `--undo-emoji-font` (see Install), `inout update` installs a new release, with `--check` to only look and `--undo` to go back (see Install), and `inout plugin install`, `list`, `remove` and `doctor` manage plugins (see Plugins).
+`inout` opens the window, `inout restart` replaces a running server with the installed build, `inout version` prints the version, `inout keys` shows what key names the terminal sends for each key you press (useful for settings), `inout config save`, `load` and `undo` move your setup to another computer (see Moving a setup to another computer), `inout setup` (also `inout install-claude`) sets up Claude Code, or says which other agents it found, and, on Linux, emoji and copying, with `--uninstall` and `--undo-emoji-font` (see Install), `inout update` installs a new release, with `--check` to only look and `--undo` to go back (see Install), and `inout plugin install`, `list`, `remove` and `doctor` manage plugins (see Plugins).
 
 ## What's coming
 
