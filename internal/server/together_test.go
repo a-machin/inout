@@ -91,15 +91,17 @@ while :; do hear; turn "$msg"; done
 	t.Setenv("ACTORS_INOUT", inoutBin())
 }
 
-// heardBy waits for the actor in tab id to have done want last, and gives all
-// it has done.
+// heardBy waits for what the actor in tab id did last to be want, or to start
+// with it when want ends in "...", and gives all it has done.
 func heardBy(t *testing.T, dir, id, want string) []string {
 	t.Helper()
 	var all []string
 	eventually(t, 15*time.Second, "it to hear "+want, func() bool {
 		b, _ := os.ReadFile(filepath.Join(dir, id+".heard"))
 		all = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
-		return strings.HasPrefix(all[len(all)-1], want)
+		start, open := strings.CutSuffix(want, "...")
+		last := all[len(all)-1]
+		return last == want || open && strings.HasPrefix(last, start)
 	})
 	return all
 }
@@ -170,6 +172,20 @@ func (j *journey) state(want string) {
 	eventually(j.T, 15*time.Second, "the state "+want, func() bool { l, w := shows(); return l == want && w == want })
 }
 
+// finished waits for the session to have worked since Enter was last pressed in
+// it, and to be done with that.
+func (j *journey) finished() {
+	j.Helper()
+	eventually(j.T, 15*time.Second, "it to have worked on what it was sent", func() bool {
+		tab := j.ts.Get(j.id)
+		return tab.Entered.IsZero() || tab.Started.After(tab.Entered)
+	})
+	j.state("done")
+}
+
+// lastEnter is when Enter was last pressed in the session.
+func (j *journey) lastEnter() time.Time { return j.ts.Get(j.id).Entered }
+
 // again is a new server taking over, with every program lost when lost.
 func (j *journey) again(lost bool, stop func()) func() {
 	j.Helper()
@@ -209,7 +225,7 @@ func TestCodexFromStartToEnd(t *testing.T) {
 				t.Fatalf("it started as %+v", r)
 			}
 			heardBy(t, j.dir, j.id, "message: first")
-			j.state("done")
+			j.finished()
 			conv := j.ts.Get(j.id).Record.AgentSession
 			if !strings.HasPrefix(conv, "conv-") {
 				t.Fatalf("its conversation is %q", conv)
@@ -221,22 +237,26 @@ func TestCodexFromStartToEnd(t *testing.T) {
 			}
 			heardBy(t, j.dir, j.id, "message: take your time")
 			j.state("working")
+			sent := j.lastEnter()
 			j.posts("One thing")
 			if _, fail := j.call("project-close", nil); !strings.Contains(fail, "is working") {
 				t.Errorf("closing the project as it works: %q", fail)
 			}
+			// It isn't reading as it works, so what was typed is looked at too.
 			time.Sleep(200 * time.Millisecond)
-			if all := heardBy(t, j.dir, j.id, "message: take your time"); len(all) != 3 {
-				t.Errorf("a post reached it as it worked: %q", all)
+			if all := heardBy(t, j.dir, j.id, "message: take your time"); len(all) != 3 || !j.lastEnter().Equal(sent) {
+				t.Errorf("a post was sent as it worked: %q", all)
 			}
 			must(t, os.WriteFile(filepath.Join(j.dir, j.id+".go"), nil, 0o600))
-			if all := heardBy(t, j.dir, j.id, "message: "+"New forum post"); len(all) != 4 {
+			if all := heardBy(t, j.dir, j.id, "message: New forum post..."); len(all) != 4 {
 				t.Errorf("after the post it had heard %q", all)
 			}
-			j.state("done")
+			j.finished()
 
 			// It asks. Only Ash answers.
-			j.sends("ask me")
+			if said := j.sends("ask me"); said != "ok" {
+				t.Errorf("once it has read the post: %q", said)
+			}
 			j.state("needs_you")
 			if said := j.sends("yes"); !strings.Contains(said, "waiting on an answer") {
 				t.Errorf("to a question: %q", said)
@@ -244,27 +264,37 @@ func TestCodexFromStartToEnd(t *testing.T) {
 			heardBy(t, j.dir, j.id, "message: ask me")
 			j.win.typeText(j.id, "y\r")
 			heardBy(t, j.dir, j.id, "answer: y")
-			j.state("done")
+			j.finished()
 
 			// As it works, a message is left for Ash to send.
-			j.sends("take your time")
+			if said := j.sends("take your time"); said != "ok" {
+				t.Errorf("once it has its answer: %q", said)
+			}
 			j.state("working")
 			if said := j.sends("left"); !strings.Contains(said, "is working") {
 				t.Errorf("to a working one: %q", said)
 			}
 			must(t, os.WriteFile(filepath.Join(j.dir, j.id+".go"), nil, 0o600))
 			j.state("done")
-			heardBy(t, j.dir, j.id, "message: take your time")
 			j.win.typeText(j.id, "\r")
 			heardBy(t, j.dir, j.id, "message: left")
-			j.state("done")
+			j.finished()
 
 			// A new server finds it running, and shows what it last said.
-			starts := func() int { return strings.Count(strings.Join(heardBy(t, j.dir, j.id, ""), "\n"), "start ") }
+			starts := func() int { return strings.Count(strings.Join(heardBy(t, j.dir, j.id, "..."), "\n"), "start ") }
 			stop = j.again(false, stop)
 			j.state("done")
 			if n := starts(); n != 1 {
 				t.Errorf("a new server started it again: %d starts", n)
+			}
+
+			// A reload onto the build it's on leaves the program running.
+			if how, err := j.ts.Reload(j.id); err != nil || how != Swapped {
+				t.Errorf("a reload: %q, %v", how, err)
+			}
+			j.state("done")
+			if n := starts(); n != 1 {
+				t.Errorf("a reload started it again: %d starts", n)
 			}
 
 			carriesOn := func(after string) {
@@ -280,12 +310,12 @@ func TestCodexFromStartToEnd(t *testing.T) {
 					t.Errorf("after %s: %q", after, said)
 				}
 				heardBy(t, j.dir, j.id, "message: after "+after)
-				j.state("done")
+				j.finished()
 			}
 			stop = j.again(true, stop)
 			carriesOn("every program was lost")
 			must(t, j.ts.Renew(j.id, restartRecord))
-			carriesOn("a reload")
+			carriesOn("a reload that restarts it")
 			j.ts.Close(j.id)
 			eventually(t, 10*time.Second, "the tab to close", func() bool { return j.ts.Get(j.id) == nil })
 			var back struct {
@@ -304,12 +334,13 @@ func TestCodexFromStartToEnd(t *testing.T) {
 				b, _ := os.ReadFile(f)
 				all += string(b)
 			}
-			for _, once := range []string{"message: first\n", "start new\n", "message: left\n", "One thing"} {
+			for _, once := range []string{"message: first\n", "start new\n", "message: left\n", "One thing", "message: ask me\n",
+				"message: after every program was lost\n", "message: after a reload that restarts it\n", "message: after it was reopened\n"} {
 				if n := strings.Count(all, once); n != 1 {
 					t.Errorf("%q %d times in\n%s", once, n, all)
 				}
 			}
-			if _, fail := j.call("project-close", nil); strings.Contains(fail, "Dig") || strings.Contains(fail, "1B2") {
+			if _, fail := j.call("project-close", nil); fail != "" {
 				t.Errorf("closing the project once it's finished: %q", fail)
 			}
 		})
@@ -319,16 +350,34 @@ func TestCodexFromStartToEnd(t *testing.T) {
 // An agent described by a name and a command says nothing. It's never shown,
 // or taken, as idle or finished, and nothing is sent to it.
 func TestTheSmallestAgentFromStartToEnd(t *testing.T) {
-	t.Run("pasting on", func(t *testing.T) { smallestAgent(t, true) })
-	t.Run("pasting off", func(t *testing.T) { smallestAgent(t, false) })
+	for _, tt := range []struct {
+		name        string
+		paste, tool bool // tool is started by start_session
+		end         string
+	}{
+		{"from the window, pasting on, every program lost", true, false, "lost"},
+		{"by start_session, pasting on, closed and reopened", true, true, "reopened"},
+		{"from the window, pasting off, a reload that restarts it", false, false, "reloaded"},
+	} {
+		t.Run(tt.name, func(t *testing.T) { smallestAgent(t, tt.paste, tt.tool, tt.end) })
+	}
 }
 
-func smallestAgent(t *testing.T, paste bool) {
+func smallestAgent(t *testing.T, paste, tool bool, end string) {
 	j, stop := newJourney(t)
 	actor(t, j.dir, "goose", paste, false)
 	writeAgent(t, "goose", `{"name": "Goose", "command": ["goose"]}`)
-	j.id = windowNewTab(t, j.win, j.ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "goose"})
-	inProject(j.ts, j.id, j.project, "", "1B2", "Dig")
+	writeRole(t, "digger", "", "Dig.")
+	if tool {
+		var said string
+		j.id, said = startID(t, j.srv, "start-session", j.main, map[string]any{"role": "digger", "agent": "goose", "prompt": "first", "key": "1B2", "title": "Dig"})
+		if !strings.Contains(said, "Goose can't be started with a message") {
+			t.Errorf("starting it said %q", said)
+		}
+	} else {
+		j.id = windowNewTab(t, j.win, j.ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "goose"})
+		inProject(j.ts, j.id, j.project, "", "1B2", "Dig")
+	}
 	ready(t, j.ts, j.id)
 	news := newsOf(j.ts)
 
@@ -339,40 +388,66 @@ func smallestAgent(t *testing.T, paste bool) {
 			t.Errorf("%s it's said to be %+v", when, r.Said)
 		}
 		j.state("")
-		before := len(heardBy(t, j.dir, j.id, ""))
+		before := len(heardBy(t, j.dir, j.id, "..."))
+		same := func(what string) {
+			t.Helper()
+			time.Sleep(300 * time.Millisecond)
+			if all := heardBy(t, j.dir, j.id, "..."); len(all) != before {
+				t.Errorf("%s, after %s, it was sent %q", when, what, all[before:])
+			}
+		}
+		// The post first: text left there would hold it back by itself.
+		j.posts("Something " + when)
+		same("a post")
 		if said := j.sends("hi"); said == "ok" || !strings.Contains(said, "Goose") {
 			t.Errorf("%s a message was answered %q", when, said)
 		}
-		j.posts("Something " + when)
-		time.Sleep(300 * time.Millisecond)
-		if all := heardBy(t, j.dir, j.id, ""); len(all) != before {
-			t.Errorf("%s it was sent %q", when, all[before:])
-		}
+		same("a message")
 		if _, fail := j.call("project-close", nil); !strings.Contains(fail, "may be working") {
 			t.Errorf("%s closing the project: %q", when, fail)
 		}
 		// With pasting on the text is left for Ash, who clears it.
 		j.win.send(protocol.Message{Type: protocol.TypeKey, Tab: j.id, Key: &protocol.Key{Code: 'u', Mod: int(uv.ModCtrl)}})
+		eventually(t, 5*time.Second, "the key", func() bool { return !j.ts.Get(j.id).Keyed.IsZero() })
 		j.srv.drafting(j.id, false)
+		if got := news.got(); len(got) != 0 {
+			t.Errorf("%s there was news of it: %v", when, got)
+		}
 	}
 	unknown("before it's used")
 	// Ash uses it as they like.
-	j.win.typeText(j.id, "\rmine\r")
+	j.win.typeText(j.id, "mine\r")
 	heardBy(t, j.dir, j.id, "message: mine")
 	unknown("after a message")
 	stop = j.again(false, stop)
+	news = newsOf(j.ts)
 	unknown("with a new server")
-	if got := news.got(); len(got) != 0 {
-		t.Errorf("news of it: %v", got)
-	}
 
 	// Nothing says which conversation it had, so none is guessed at.
-	j.again(true, stop)
+	starts := func(id string) int {
+		b, _ := os.ReadFile(filepath.Join(j.dir, id+".heard"))
+		return strings.Count(string(b), "start ")
+	}
+	was, want := j.id, 1
+	switch end {
+	case "lost":
+		j.again(true, stop)
+	case "reloaded":
+		must(t, j.ts.Renew(j.id, restartRecord))
+	case "reopened":
+		j.ts.Close(j.id)
+		eventually(t, 10*time.Second, "the tab to close", func() bool { return j.ts.Get(was) == nil })
+		var back struct {
+			ID string `json:"id"`
+		}
+		opAnswer(t, j.srv, "reopen-tab", j.main, map[string]any{"id": was}, &back)
+		j.id, want = back.ID, 0
+	}
 	eventually(t, 10*time.Second, "a shell", func() bool { return j.ts.Get(j.id).Record.Kind == "shell" })
 	if r := j.ts.Get(j.id).Record; r.RanBefore != "goose" {
 		t.Errorf("the shell says %q ran", r.RanBefore)
 	}
-	if n := strings.Count(strings.Join(heardBy(t, j.dir, j.id, ""), "\n"), "start "); n != 1 {
+	if n := starts(j.id); n != want {
 		t.Errorf("it was started %d times", n)
 	}
 }

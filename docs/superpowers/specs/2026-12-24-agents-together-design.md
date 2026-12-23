@@ -8,17 +8,18 @@ This checks that starting another agent, its state, typing to it and carrying on
 
 | Test | What it goes through |
 | --- | --- |
-| `TestCodexFromStartToEnd` | Started from the window and by `start_session`. A message with Enter when it's finished, none when it's working or asking. A forum post that waits for its turn to end. `project_close` refused as it works. A new server with it still running, every program lost, a reload, a close and reopen, each on the same conversation. Every message heard once |
-| `TestTheSmallestAgentFromStartToEnd` | A file with a name and a command. Its state is never known, nothing is sent to it, no post reaches it, `project_close` asks first, and after a restart it's a shell |
+| `TestCodexFromStartToEnd` | Started from the window and by `start_session`. A message with Enter when it's finished, none when it's working or asking. A forum post that waits for its turn to end. `project_close` refused as it works. A new server with it still running, a reload that leaves it running, every program lost, a reload that restarts it, a close and reopen, each on the same conversation. Every message heard once |
+| `TestTheSmallestAgentFromStartToEnd` | A file with a name and a command, started from the window and by `start_session`, with pasting on and off. Its state is never known, no post reaches it, no message is sent, `project_close` asks first, and there is never news of it. With its program lost, restarted by a reload, or closed and reopened, it is a shell |
 
 Claude is covered by its own tests, which pass unchanged on the same code.
 
 ## What only Claude has
 
-A session on another agent has no conversation InOut can read. Each place that needs one either leaves the thing out or says why in a few words, naming the agent. It never opens an empty page. A tab kind of `agent` is how the window knows.
+A session on another agent has no conversation InOut can read. Each place that needs one either leaves the thing out or says why in a few words, naming the agent. It never opens an empty page. The window knows by the kind of tab, or for one typed in a shell by whose state it shows.
 
 ## Not covered
 
 - A real Codex.
+- Refreshing the record of an agent typed in a shell says there is no Claude session to read yet, as plugins are not told which agent it is.
 - Notes from another agent (`session_notes`) are refused, not shown.
 - Some of Claude's flags are still named outside its own packages, in the code that starts and resumes a Claude.
