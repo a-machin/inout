@@ -193,7 +193,9 @@ func (s *Server) registerDecorationMethods() {
 		called := time.Now()
 		changed := s.setAttention(p.Tab, c.Plugin, text, markOf(p.Mark))
 		// One that a restart has the plugin make again keeps its old time.
-		began := !had && text != "" && !s.attention[p.Tab][c.Plugin].at.Before(called)
+		// It's told only if it was left out for a call that has ended since.
+		began := !had && text != "" &&
+			(!s.attention[p.Tab][c.Plugin].at.Before(called) || s.told.owed(p.Tab, c.Plugin))
 		s.plugMu.Unlock()
 		if changed {
 			if r, ok := s.tabs.listedRecord(p.Tab); ok && text != "" {
