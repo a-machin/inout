@@ -75,9 +75,9 @@ The rules InOut's window follows, so that something new behaves like what's alre
 ## Split panes
 
 35. **Panes divide the session panel and nothing else.** Floats, Overview, Catch me up and the columns don't split, and a pane is never a place of its own: it's an ordinary tab that others are showing beside. A page that fills the session panel, such as Changes, covers the whole split.
-36. **One pane has the keys, and only it is lit.** Typing, paste, the cursor and the decisions box belong to it. Every other pane is live but never sent a key. The wheel is the one thing that goes by the pointer.
+36. **One pane has the keys, and only it is lit.** Typing, paste, the cursor and the decisions box belong to it. Every other pane is live but never sent a key A presses. The wheel is the one thing that goes by the pointer.
 37. **On screen and having the keys are different.** Ask which one a feature means. A forum post can wake a session that's only on screen. A pop-up, an offer or a flag's line waits until the keys get there, and until then the pane's title shows the mark its row does.
-38. **Moving the keys never resizes a program.** Whatever shows for the pane with the keys, such as the decisions box, keeps its room when they move to another pane. Sizes change when A changes the layout or opens that box, and when a pane goes.
+38. **Moving the keys never resizes a program.** Whatever shows for the pane with the keys, such as the decisions box, keeps its room when they move to another pane. Sizes change when A changes the layout, zooms, opens that box or resizes the window, and when a pane goes.
 39. **Going to a tab shows its split, as it was left.** Taking a tab out, or closing the window, never ends a session or loses the rest of the split. When panes can't all show, the border says how many are hidden.
 40. **With no split, nothing shows that panes exist** but their keys in the menus, and the drop area while a tab is dragged. Something new for panes changes nothing for someone who never splits.
 

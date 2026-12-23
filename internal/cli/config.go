@@ -30,7 +30,7 @@ var (
 	configFlags = []flagDoc{{"--wait", "", "Wait for enter before ending, for a tab that closes when its program does"}}
 
 	configSaveUsage = usage{
-		what:     "Saves your settings, your own themes and the roles you wrote or changed as one file, to load on another computer with inout config load. It says what it left out, such as anything that looks like a password. With no file it is ~/" + setupName + ". Projects, sessions, notes and which plugins you have aren't in it.",
+		what:     "Saves your settings, your own themes and agents, and the roles you wrote or changed as one file, to load on another computer with inout config load. It says what it left out, such as anything that looks like a password. With no file it is ~/" + setupName + ". Projects, sessions, notes and which plugins you have aren't in it.",
 		forms:    []string{"inout config save [<file>] " + synopsis(configFlags)},
 		flags:    configFlags,
 		examples: []string{"inout config save", "inout config save ~/Desktop/mac.json"},
@@ -42,13 +42,13 @@ var (
 		examples: []string{"inout config load ~/Downloads/" + setupName},
 	}
 	configUndoUsage = usage{
-		what:     "Puts back the settings, themes and roles that were here before the last setup was loaded. Run it again to have the loaded setup back.",
+		what:     "Puts back the settings, themes, agents and roles that were here before the last setup was loaded. Run it again to have the loaded setup back.",
 		forms:    []string{"inout config undo " + synopsis(configFlags)},
 		flags:    configFlags,
 		examples: []string{"inout config undo"},
 	}
 	configUsage = usage{
-		what:     "Moves your InOut settings, themes and roles to another computer as one file. (inout setup is something else: it checks that InOut works on this one.)",
+		what:     "Moves your InOut settings, themes, agents and roles to another computer as one file. (inout setup is something else: it checks that InOut works on this one.)",
 		forms:    []string{"inout config save [<file>]", "inout config load [<file>]", "inout config undo"},
 		examples: []string{"inout config save", "inout config load ~/Downloads/" + setupName},
 	}
@@ -73,7 +73,7 @@ func Config(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	c := configCmd{out: stdout, err: stderr, width: 80, computer: setupfile.Computer{
 		ConfigDir: paths.ConfigDir(), StateDir: paths.StateDir(), Home: home,
 		OS: runtime.GOOS, Version: version.Version, Now: time.Now,
-		Program: func(name string) bool { _, err := exec.LookPath(name); return err == nil },
+		Program: func(name string) bool { return programHere(os.Getenv, home, name) },
 		Plugin: func(id string) bool {
 			reg, _ := plugin.LoadRegistry(paths.PluginsFile())
 			_, installed := reg.Plugins[id]
@@ -142,12 +142,27 @@ func (c configCmd) fail(sub string, err error) int {
 	return 1
 }
 
+// programHere is whether a program is on this computer, by its name or path.
+// Claude Code can be installed without being on PATH.
+func programHere(getenv func(string) string, home, name string) bool {
+	if name == "claude" {
+		_, err := findClaudeBinary(getenv, home)
+		return err == nil
+	}
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
 // put prints text on w with prefix in front, folded to the window with the
 // lines after the first set in as far.
 func (c configCmd) put(w io.Writer, prefix, text string) {
 	// Further in than a row, so the end of one can't be taken for another.
 	in := strings.Repeat(" ", 2*len(prefix))
-	lines := strings.Split(ansi.Wrap(text, max(c.width-len(in), 20), " "), "\n")
+	// Wrap would break a line after a dash, and so cut a program's options in
+	// two. Text from a file never has this character in it by now.
+	const dash = "\ue000"
+	text = ansi.Wrap(strings.ReplaceAll(text, "-", dash), max(c.width-len(in), 20), " ")
+	lines := strings.Split(strings.ReplaceAll(text, dash, "-"), "\n")
 	fmt.Fprintln(w, prefix+strings.Join(lines, "\n"+in))
 }
 
@@ -212,12 +227,12 @@ func (c configCmd) save(file string) int {
 		return c.fail("save", err)
 	}
 	parts, _, _ := settings.Parts(f.Settings)
-	c.say("Saved this setup to %s: %s, %s and %s.", shown, count(len(parts), "setting"),
-		count(len(f.Folders["themes"]), "theme"), count(len(f.Folders["roles"]), "role"))
+	c.say("Saved this setup to %s: %s, %s, %s and %s.", shown, count(len(parts), "setting"),
+		count(len(f.Folders["themes"]), "theme"), count(len(f.Folders["agents"]), "agent"), count(len(f.Folders["roles"]), "role"))
 	if len(left) > 0 {
 		c.heading("Left out:")
 		for _, l := range left {
-			c.row(l.What, l.Why)
+			c.row(upperFirst(l.What), l.Why)
 		}
 	}
 	fmt.Fprintln(c.out)
@@ -352,14 +367,14 @@ func (c configCmd) show(p setupfile.Plan) {
 			default:
 				says = "replaces " + f.Was
 			}
-			if strings.HasPrefix(f.What, "theme ") && f.Now != "" {
+			if !strings.HasPrefix(f.What, "role ") && f.Now != "" {
 				says += " (" + f.Now + ")"
 			}
 			c.row(upperFirst(f.What), says)
 		}
 	}
 	if len(p.Runs) > 0 {
-		c.heading("These start programs, or tell Claude what to do. Only say yes if you trust where the file came from:")
+		c.heading("These start programs, or tell an agent what to do. Only say yes if you trust where the file came from:")
 		for _, r := range p.Runs {
 			c.row(upperFirst(r.What), r.Does)
 		}
