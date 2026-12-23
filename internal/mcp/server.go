@@ -64,8 +64,8 @@ const sessionNotesAbout = "Puts up to 5 short notes in your session's summary in
 type (
 	noArgs   struct{}
 	flagArgs struct {
-		Text string `json:"text" jsonschema:"one short line saying what you're stuck on"`
-		ID   string `json:"id,omitempty" jsonschema:"another tab to flag, from list_tabs (the harness and main agents only; this tab when left out)"`
+		Text string `json:"text" jsonschema:"one short line saying what you're stuck on, or empty to clear the flag"`
+		ID   string `json:"id,omitempty" jsonschema:"another tab to flag or clear, from list_tabs (the harness and main agents only; this tab when left out)"`
 	}
 	sessionNotesArgs struct {
 		Notes []string `json:"notes" jsonschema:"every note that's still true, at most 5 of up to 160 characters each; an empty list clears them"`
@@ -224,9 +224,9 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		&sdk.ServerOptions{Instructions: Instructions + s.pluginInstructions(ctx)})
 	add(m, s, "whoami", "This tab's id, number, name, InOut project (id and name) and that project's main agent, git repo, role, key, title, parent tab, group and state, and the repo's home project with its main agent when it has one (repoHome).",
 		func(noArgs) (string, any) { return "whoami", nil })
-	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state, seconds since it last printed anything, and whether this session opened it.",
+	add(m, s, "list_tabs", "The tabs of this tab's InOut project and any this session opened, or with all true (and always at the top level) every tab in every project, with each one's number, project id and name, repo, role, key, title, parent, group, state (working, needs_you, done, error for a turn that stopped without finishing with why in stopped, or paused for one the user stopped), how many commands and agents it left running in the background (working with a background count is waiting on those, with no turn under way), seconds since it last printed anything, and whether this session opened it.",
 		func(a listArgs) (string, any) { return "list", map[string]bool{"own": !a.All} })
-	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user (the harness and main agents can light up another tab, with id).",
+	add(m, s, "flag", "Lights this tab up purple with a short line, only when you are actually stuck on the user, or clears that flag with an empty text, which you do as soon as it is settled some other way (an answer in another tab or the forum, say) and never while you still need them (the harness and main agents can light up or clear another tab, with id).",
 		func(a flagArgs) (string, any) {
 			if a.ID != "" && a.ID != s.tab {
 				return "flag-tab", a
@@ -287,7 +287,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		func(noArgs) (string, any) { return "project-path", nil })
 	add(m, s, "projects_list", "Every project with its id, name, ticket, what it's about, main agent, how many sessions it has, how many need the user, whether it is archived and which repo it is the home of.",
 		func(noArgs) (string, any) { return "projects-list", nil })
-	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state, seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
+	add(m, s, "project_status", "The harness, or a project's main agent for its own: a project's tabs in tree order, each with its key, title, role, state (as list_tabs has it, with stopped and background), seconds idle and its decisions now line, and for a repo's main agent the same for the repo's other projects (repoProjects), or for one of them named in project.",
 		func(a projectStatusArgs) (string, any) { return "project-status", a })
 	add(m, s, "project_set_repo", "The harness, or a project's main agent for its own: sets which git repo a project belongs in, when the user says which, and gives the repo's folder.",
 		func(a projectSetRepoArgs) (string, any) {

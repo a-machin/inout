@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,8 +12,8 @@ import (
 )
 
 var lookUsage = usage{
-	what:  "Lights this tab up purple in the user's list of tabs with a line. Use it only when you are stuck on the user (a question, something held for their OK, something only they can do), as your last step, never for progress. It never starts a server.",
-	forms: []string{`inout look "<one short line on what it is>"`},
+	what:  "Lights this tab up purple in the user's list of tabs with a line. Use it only when you are stuck on the user (a question, something held for their OK, something only they can do), as your last step, never for progress. With --clear it puts that out again: do it as soon as it is settled some other way. It never starts a server.",
+	forms: []string{`inout look "<one short line on what it is>"`, `inout look --clear`},
 	examples: []string{
 		`inout look "Need your OK to delete the old migrations"`,
 	},
@@ -29,7 +30,8 @@ type lookArgs struct {
 // Look is `inout look <text...>`, which Claude runs when it's stuck on A:
 // it lights the tab up purple with the text (its arguments, joined with
 // spaces) and prints the server's answer, "flagged", or "shown" when a
-// window is on the tab already. It never starts a server. Without a line,
+// window is on the tab already. With --clear alone it puts the flag out, and
+// prints "cleared", or that none is up. It never starts a server. Without a line,
 // outside an InOut tab, or with no server taking it in lookWait, it says so
 // on stderr and returns 1.
 func Look(args []string, stdout, stderr io.Writer, env func(string) string) int {
@@ -41,7 +43,13 @@ func Look(args []string, stdout, stderr io.Writer, env func(string) string) int 
 		return showHelp(stdout, lookUsage)
 	}
 	text := strings.Join(args, " ")
-	if claude.OneLine(text) == "" { // as the server cleans it
+	clear := len(args) == 1 && args[0] == "--clear"
+	if !clear && slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--clear") }) {
+		return refuse(stderr, "look", "--clear goes on its own", lookUsage)
+	}
+	if clear {
+		text = "" // which is how the server is asked to
+	} else if claude.FlagLine(text) == "" { // as the server cleans it
 		return refuse(stderr, "look", `give a line: inout look "<what it is>"`, lookUsage)
 	}
 	tab := env("INOUT_TAB_ID")
@@ -51,7 +59,11 @@ func Look(args []string, stdout, stderr io.Writer, env func(string) string) int 
 	ctx, cancel := context.WithTimeout(context.Background(), lookWait)
 	defer cancel()
 	var answer string
-	if err := call(ctx, "look", tab, lookArgs{Text: text}, &answer); err != nil || answer == "" {
+	err := call(ctx, "look", tab, lookArgs{Text: text}, &answer)
+	if clear && err != nil {
+		return fail("the flag isn't cleared: " + err.Error())
+	}
+	if err != nil || answer == "" {
 		return fail("InOut didn't take it: say it in your reply")
 	}
 	fmt.Fprintln(stdout, answer)

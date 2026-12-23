@@ -55,6 +55,10 @@ type listedTab struct {
 	State       string `json:"state"`
 	// NeedsYou is what the tab's Claude asked, while it waits on A.
 	NeedsYou string `json:"needsYou,omitempty"`
+	// Stopped is why its turn stopped, for the state error, and Background how
+	// many commands and agents it left running while it says working.
+	Stopped    string `json:"stopped,omitempty"`
+	Background int    `json:"background,omitempty"`
 	// Notes is the path of the tab's notes file, once it has one, so
 	// Claude's record of it can be read beside it.
 	Notes       string `json:"notes,omitempty"`
@@ -266,14 +270,18 @@ func (s *Server) registerMCPCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		line := claude.OneLine(a.Text)
-		if line == "" {
-			return nil, errors.New("give a line")
-		}
 		if _, err := s.touch("flag-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
-		said, err := s.look(a.ID, line)
+		line := claude.FlagLine(a.Text)
+		if line == "" {
+			said, err := s.clearFlag(caller, a.ID)
+			if err == nil && said == flagCleared {
+				s.acted(caller, a.ID, "cleared the flag", "")
+			}
+			return said, err
+		}
+		said, err := s.look(a.ID, line, caller != a.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -896,7 +904,7 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		}
 	}
 	if r.Claude != nil {
-		l.State = string(r.Claude.State)
+		l.State, l.Stopped, l.Background = string(r.Claude.State), r.Claude.Stopped, r.Claude.Background
 		if r.Claude.State == claude.NeedsYou {
 			l.NeedsYou = r.Claude.NeedsYou
 		}

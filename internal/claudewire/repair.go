@@ -1,12 +1,14 @@
 package claudewire
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,11 +26,15 @@ const DefaultWait = 10 * time.Second
 // no longer exists (A moved it, or reinstalled somewhere else). A path that
 // exists is left alone even when it's another InOut, since A may be trying a
 // build. Settings with inout hook but no plugin-hook (from an InOut before
-// plugins had hooks) get plugin-hook added beside it. It says whether it
+// plugins had hooks) get plugin-hook added beside it, and those from before
+// StopHookEvents get them once Claude Code knows them. It says whether it
 // moved anything; adding plugin-hook alone doesn't count.
 func Repair(exe string, getenv func(string) string, home string) (moved bool, err error) {
 	var errs []error
-	changed, err := repairHooks(exe, SettingsPath(getenv, home))
+	changed, err := repairHooks(exe, SettingsPath(getenv, home), func() bool {
+		claude, err := FindClaude(getenv, home, DefaultSystemDirs)
+		return err == nil && KnowsStops(claude, DefaultWait)
+	})
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -40,7 +46,9 @@ func Repair(exe string, getenv func(string) string, home string) (moved bool, er
 	return moved || changed, errors.Join(errs...)
 }
 
-func repairHooks(exe, settings string) (bool, error) {
+// repairHooks is Repair for the hooks in settings. knowsStops runs claude, so
+// it's only asked when StopHookEvents are missing.
+func repairHooks(exe, settings string, knowsStops func() bool) (bool, error) {
 	target, err := FollowLinks(settings)
 	if err != nil {
 		return false, err
@@ -56,9 +64,14 @@ func repairHooks(exe, settings string) (bool, error) {
 	hookCommand := ""        // the first inout hook command, to put plugin-hook beside
 	var missing []string     // PluginHookEvents with no plugin-hook
 	var missingHook []string // HookEvents with no inout hook
+	var missingStop []string // StopHookEvents with none
 	updated, added, err := editHooks(data, func(hooks *JSONObject) ([]string, error) {
 		for _, kind := range hookKinds {
-			for _, e := range kind.events {
+			events := kind.events
+			if kind.subcommand == "hook" {
+				events = slices.Concat(HookEvents, StopHookEvents)
+			}
+			for _, e := range events {
 				groups, err := hookGroups(hooks, e)
 				if err != nil {
 					return nil, err
@@ -82,12 +95,22 @@ func repairHooks(exe, settings string) (bool, error) {
 				if !found && kind.subcommand == "plugin-hook" {
 					missing = append(missing, e)
 				}
-				if !found && kind.subcommand == "hook" {
+				switch {
+				case found || kind.subcommand != "hook":
+				case slices.Contains(StopHookEvents, e):
+					missingStop = append(missingStop, e)
+				default:
 					missingHook = append(missingHook, e)
 				}
 			}
 		}
-		if gone || hookCommand == "" || len(missing)+len(missingHook) == 0 {
+		if gone || hookCommand == "" {
+			return nil, nil
+		}
+		if len(missingStop) > 0 && knowsStops() {
+			missingHook = append(missingHook, missingStop...)
+		}
+		if len(missing)+len(missingHook) == 0 {
 			return nil, nil
 		}
 		// InOut from before plugin-hook, or before inout hook was on an
@@ -108,7 +131,7 @@ func repairHooks(exe, settings string) (bool, error) {
 		return false, err
 	}
 	if gone {
-		lines, err := UpdateSettings(settings, `"`+exe+`" hook`, false)
+		lines, err := UpdateSettings(settings, `"`+exe+`" hook`, false, knowsStops())
 		return len(lines) > 0, err
 	}
 	if len(added) == 0 {
@@ -116,6 +139,11 @@ func repairHooks(exe, settings string) (bool, error) {
 	}
 	info, err := os.Stat(target)
 	if err != nil {
+		return false, err
+	}
+	// Asking claude its version takes a while. Settings someone has saved
+	// since are left for the next start.
+	if now, err := os.ReadFile(target); err != nil || !bytes.Equal(now, data) {
 		return false, err
 	}
 	// Adding hooks isn't a move: say nothing changed, so there is no

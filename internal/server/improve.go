@@ -270,7 +270,7 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 	if c := tab.Record.Claude; c != nil {
 		// A state is forgotten when the program goes, but its last prompt isn't.
 		t.Begun = c.State != "" || c.LastPrompt != ""
-		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou
+		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou || c.State == claude.Error
 	}
 	return t
 }
@@ -283,7 +283,7 @@ func (s *Server) closeImprover(id string) {
 	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 || s.shownInWindow(id) {
 		return
 	}
-	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou) {
+	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou || c.State == claude.Error || c.State == claude.Paused) {
 		return
 	}
 	s.tabs.Close(id)

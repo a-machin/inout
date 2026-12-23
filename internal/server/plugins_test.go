@@ -3029,7 +3029,7 @@ func TestPluginRecordNoteLookMine(t *testing.T) {
 	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": other.Record.ID, "note": "20261205-zz99"}); err != nil {
 		t.Fatal(err)
 	}
-	ts.flagLook(other.Record.ID, "look here")
+	ts.flagLook(other.Record.ID, "look here", false)
 	list := func(id string) map[string]map[string]any {
 		out, err := callAs(t, srv, id, "tabs/list", nil)
 		if err != nil {

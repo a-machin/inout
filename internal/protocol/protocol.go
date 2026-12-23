@@ -674,13 +674,18 @@ type TabInfo struct {
 	// so line numbers a window holds for the tab's history no longer match.
 	Gen int `json:"gen"`
 	// What the tab's Claude is doing, while one runs in it: State is
-	// "working", "needs_you" or "done", since Since (unix seconds);
-	// NeedsYou is what it asked, while it needs you; LastAction the last
+	// "working", "needs_you", "done", "error" (its turn stopped without
+	// finishing) or "paused" (A stopped it), since Since (unix seconds);
+	// NeedsYou is what it asked, while it needs you; Stopped is why, for an
+	// error; Background is how many commands and agents it left running, while
+	// it is working with no turn under way; LastAction the last
 	// tool it used; ContextUsed and ContextWindow how full its context is,
 	// in tokens; Look the line it flagged the tab with.
 	State         string `json:"state,omitempty"`
 	Since         int64  `json:"since,omitempty"`
 	NeedsYou      string `json:"needsYou,omitempty"`
+	Stopped       string `json:"stopped,omitempty"`
+	Background    int    `json:"background,omitempty"`
 	LastAction    string `json:"lastAction,omitempty"`
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
@@ -691,6 +696,9 @@ type TabInfo struct {
 	Attention []Attention `json:"attention,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
+	// LookCleared is when a session last put the tab's flag out, as it was
+	// settled (unix seconds): not when A went to the tab.
+	LookCleared int64 `json:"lookCleared,omitempty"`
 	// Emoji, Group and Parent are how the tab is shown and grouped.
 	// Offering is set while the tab offers a file to open; Found is how
 	// many found files A hasn't acted on (none picked, or "not opened");
@@ -1014,9 +1022,11 @@ type Attention struct {
 	At int64 `json:"at,omitempty"`
 }
 
-// NeedsAttention reports whether the tab waits on A: its Claude needs them,
-// or any source has set attention on it.
-func (t TabInfo) NeedsAttention() bool { return t.State == "needs_you" || len(t.Attention) > 0 }
+// NeedsAttention reports whether the tab waits on A: its Claude needs them or
+// stopped on an error, or any source has set attention on it.
+func (t TabInfo) NeedsAttention() bool {
+	return t.State == "needs_you" || t.State == "error" || len(t.Attention) > 0
+}
 
 // Notification is one entry of the history of what would have shown as a
 // toast or note, from any tab. Name and Emoji are the tab's as they were
