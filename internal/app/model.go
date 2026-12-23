@@ -11,7 +11,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
@@ -278,7 +277,8 @@ type Model struct {
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
 	hover          hoverState                    // where the pointer is (hover.go)
-	canvas         *lipgloss.Canvas              // what compose draws on, kept from one drawing to the next
+	canvas         *canvas                       // what the window is drawn on, kept from one drawing to the next
+	under          *canvas                       // what compose draws on, for what is dimmed
 	notesAll       []protocol.Notification       // every entry this window knows, newest first
 	reads          noteReads                     // what counts as read, saved per window
 	everythingSeen int64                         // when Everything's list last stopped showing (unix ms), 0 for never
@@ -347,6 +347,7 @@ type Model struct {
 	recent []string // the sessions last visited, newest first (recent.go)
 
 	answers *oneLook          // what this drawing has worked out so far (answers.go)
+	kept    keptLook          // the last look, while it still holds (kept.go)
 	onWork  func(what string) // told as one is worked out, for the tests
 
 	inputTab string // the tab a key, a paste or the mouse last went to (pace.go)
@@ -451,6 +452,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
 	}
+	defer m.changedBy(msg)()
 	was := m.keysNow()
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
