@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,15 +52,18 @@ type Setting struct {
 	Name  string   // as in settings.json, dotted inside an object
 	Old   []string // names it had before, still read
 	Group string   // the heading it goes under; a group's are together
-	Label string
-	About string // what it does, in a sentence or two, without when it applies
+	Label string   // what it's called on the page, under 36 characters
+	About string   // what you'd see or get, in two or three short sentences, without when it applies
+	Find  string   // other words someone may look for it by, its old name's among them; never shown
 	Kind  Kind
 	// Choices is a function as some depend on what is installed. nil for a
 	// kind without any.
 	Choices        func() []Choice
 	Min, Max, Step int
-	Unit           string // what a Number counts, such as "minutes"
-	Zero           string // what 0 means when it isn't just the least, such as "never"
+	Before         string // goes before a Number, such as "after"
+	Unit           string // what a Number, or a Table's entries, count, such as "minutes"
+	Zero           string // what 0 is shown as when it isn't just the least, such as "never"
+	Unset          string // what an empty one is shown as: what is used then
 	Applies        Applies
 	Project        bool   // a project may have its own; never one that is a command
 	DefaultIs      string // the default in the README's words, when it depends on the computer
@@ -76,157 +80,227 @@ func onOff(on, off string) func() []Choice {
 	return func() []Choice { return []Choice{{true, on}, {false, off}} }
 }
 
-func words(ws ...string) func() []Choice {
+// said is choices that are shown as other words than the file has: each
+// value, then what it's shown as.
+func said(pairs ...string) func() []Choice {
 	return func() []Choice {
-		out := make([]Choice, len(ws))
-		for i, w := range ws {
-			out[i] = Choice{w, w}
+		out := make([]Choice, 0, len(pairs)/2)
+		for i := 0; i < len(pairs); i += 2 {
+			out = append(out, Choice{pairs[i], pairs[i+1]})
 		}
 		return out
 	}
 }
 
+// Count is n, a Number's value or how many entries a Table has, as it's
+// shown: "after 24 idle hours", "never", "1 line".
+func (s Setting) Count(n int) string {
+	switch {
+	case n == 0 && s.Zero != "":
+		return s.Zero
+	case n == 0 && s.Kind == Table:
+		return s.Unset
+	}
+	unit := strings.Fields(s.Unit)
+	if n == 1 {
+		for i, w := range unit {
+			unit[i] = strings.TrimSuffix(w, "s")
+		}
+	}
+	return strings.TrimSpace(s.Before + " " + thousands(n) + " " + strings.Join(unit, " "))
+}
+
+// thousands is n with a comma where one helps: 10,000.
+func thousands(n int) string {
+	t := strconv.Itoa(n)
+	for i := len(t) - 3; i > 0; i -= 3 {
+		t = t[:i] + "," + t[i:]
+	}
+	return t
+}
+
 // list is every setting, in the page's order.
 var list = []Setting{
 	{Name: "theme", Group: "Look", Label: "Theme", Kind: Pick, Applies: Now, // which themes there are is for package theme to say
-		About: "The window's colours. Enter lists themes to pick, change or paste.",
+		About: "The colours of everything InOut draws. Enter lists them: each one shows as you move to it, enter keeps it and esc puts yours back. The font and its size are set in your terminal, not here.",
+		Find:  "colours dark light mode appearance font text size",
 		field: func(s *Settings) any { return &s.Theme }},
-	{Name: "layout", Group: "Look", Label: "Layout", Kind: Pick, Choices: words("full", "compact"), Applies: Now,
-		About: "Compact keeps the projects column to its narrow strip.",
+	{Name: "layout", Group: "Look", Label: "Projects column", Kind: Pick, Choices: said("full", "wide", "compact", "narrow strip"), Applies: Now,
+		About: "The list of projects on the left. The narrow strip cuts their names to about four letters, and leaves out the details of the selected session and how full each one is. A window under 140 characters wide always has the strip.",
+		Find:  "layout full compact sidebar width space room",
 		field: func(s *Settings) any { return &s.Layout }},
-	{Name: "frames", Group: "Look", Label: "Frames", Kind: Pick, Choices: words("focused", "all"), Applies: Now,
-		About: "A frame round only the place your keys go to, with space between the rest, or round every block.",
+	{Name: "frames", Group: "Look", Label: "Draw a box round", Kind: Pick, Choices: said("focused", "the panel in use", "all", "every panel"), Applies: Now,
+		About: "The panel you're typing in always has a box. The others get one too, or sit on a shaded background instead.",
+		Find:  "frames borders boxes lines edges focused all",
 		field: func(s *Settings) any { return &s.Frames }},
-	{Name: "topBar", Group: "Look", Label: "Top bar", Kind: Switch, Choices: onOff("shown", "hidden"), Applies: Now,
-		About: "The row of buttons along the top. A short or zoomed window never has it.",
+	{Name: "topBar", Group: "Look", Label: "Buttons along the top", Kind: Switch, Choices: onOff("shown", "hidden"), Applies: Now,
+		About: "Overview, Catch me up (what's waiting and what's finished), search, notifications and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them.",
+		Find:  "top bar toolbar menu header",
 		field: func(s *Settings) any { return &s.TopBar }},
-	{Name: "keyHints", Group: "Look", Label: "Key hints", Kind: Switch, Choices: onOff("shown", "hidden"), Applies: Now,
-		About: "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show.",
+	{Name: "keyHints", Group: "Look", Label: "Key reminders along the bottom", Kind: Switch, Choices: onOff("shown", "hidden"), Applies: Now,
+		About: "The bottom line lists the keys you can press now. Hidden, the line stays, for messages and for the keys you need while something like a pop-up is open.",
+		Find:  "key hints shortcuts footer status bar help",
 		field: func(s *Settings) any { return &s.KeyHints }},
-	{Name: "motion", Group: "Look", Label: "Motion", Kind: Pick, Choices: words("auto", "on", "off"), Applies: Now,
-		About: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion.",
+	{Name: "motion", Group: "Look", Label: "Animation", Kind: Pick, Choices: said("auto", "same as computer", "on", "on", "off", "off"), Applies: Now,
+		About: "Whether columns slide, pop-ups grow and the mark on a working session spins. \"Same as computer\" is on, unless your computer is set to reduce motion.",
+		Find:  "motion move moving spinner reduce accessibility",
 		field: func(s *Settings) any { return &s.Motion }},
-	{Name: "tabIcons", Group: "Look", Label: "Tab icons", Kind: Pick, Choices: words("emoji", "symbols", "off"), Applies: Now,
-		About: "Each tab's emoji, a coloured shape instead (for terminals that draw emoji badly), or none.",
+	{Name: "tabIcons", Group: "Look", Label: "Icons in notifications and history", Kind: Pick, Choices: said("emoji", "emoji", "symbols", "shapes", "off", "no icons"), Applies: Now,
+		About: "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history, where you find tabs you've closed. Pick shapes if your terminal draws emoji badly.",
+		Find:  "tab icons emoji symbols pictures",
 		field: func(s *Settings) any { return &s.TabIcons }},
-	{Name: "lineNumbers", Group: "Look", Label: "Line numbers", Kind: Pick, Choices: words("copy", "always", "off"), Applies: Now,
-		About: "Relative line numbers beside a tab: in copy mode and scrolled back, always, or never.",
+	{Name: "lineNumbers", Group: "Look", Label: "Line numbers beside a session", Kind: Pick, Choices: said("copy", "when scrolled back", "always", "always", "off", "never"), Applies: Now,
+		About: "Each number says how many lines that line is from the cursor, so you can jump straight to it (with Vim keys, 12k goes up 12). \"When scrolled back\" is also while you select text with the keyboard.",
+		Find:  "relative gutter copy mode",
 		field: func(s *Settings) any { return &s.LineNumbers }},
 
-	{Name: "clock", Group: "Look", Label: "Clock", Kind: Pick, Applies: Now,
-		Choices: words("24h", "12h"),
-		About:   "How times are written, 15:04 or 3:04pm. Notes and times you type stay on the 24-hour clock.",
+	{Name: "clock", Group: "Look", Label: "Time format", Kind: Pick, Applies: Now,
+		Choices: said("24h", "15:04", "12h", "3:04pm"),
+		About:   "How InOut writes times. Your notes, and times you type in settings, always use the 24-hour clock.",
+		Find:    "time format 24h 12h 24-hour 12-hour am pm hours",
 		field:   func(s *Settings) any { return &s.Clock }},
-	{Name: "column1Width", Group: "Look", Label: "Column 1 at most", Kind: Number, Min: layout.Col1Least, Max: layout.Col1Most, Step: 1,
+	{Name: "column1Width", Group: "Look", Label: "Width of the projects column", Kind: Number, Min: layout.Col1Least, Max: layout.Col1Most, Step: 1,
 		Unit: "characters", Applies: Now,
-		About: "The widest the projects column gets, 27 to 60. The session keeps 80, so a narrow window shows less.",
+		About: "The list of projects on the left. Raise it if names are cut off. It's narrower in a small window, as the open session keeps at least 80 characters, and the narrow strip keeps its own width.",
+		Find:  "column 1 at most width sidebar size",
 		field: func(s *Settings) any { return &s.Column1Width }},
-	{Name: "column2Width", Group: "Look", Label: "Column 2 at most", Kind: Number, Min: layout.Col2Min, Max: layout.Col2Most, Step: 1,
+	{Name: "column2Width", Group: "Look", Label: "Width of the sessions column", Kind: Number, Min: layout.Col2Min, Max: layout.Col2Most, Step: 1,
 		Unit: "characters", Applies: Now,
-		About: "The widest the sessions column gets, 28 to 80. The session keeps 80, so a narrow window shows less.",
+		About: "The list of a project's sessions and other tabs, beside the projects. Raise it if names are cut off. It's narrower in a small window, as the open session keeps at least 80 characters.",
+		Find:  "column 2 at most width sidebar size",
 		field: func(s *Settings) any { return &s.Column2Width }},
 
 	{Name: "vim", Group: "Keys", Label: "Vim keys", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "h/j/k/l, gg and G in lists, copy mode and text fields.",
+		About: "For people who know the Vim editor: h j k l, gg and G move in InOut's lists, and after esc in a text box, letters are commands until you press i. Off, use the arrows, and esc closes the box. Programs in your tabs aren't affected.",
+		Find:  "hjkl vi modal navigation",
 		field: func(s *Settings) any { return &s.Vim }},
-	{Name: "prefix", Group: "Keys", Label: "Prefix", Kind: Key, Applies: Now,
-		About: "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt.",
+	{Name: "prefix", Group: "Keys", Label: "First key of a shortcut", Kind: Key, Applies: Now,
+		About: "Most of InOut's shortcuts are two presses: this one, called the prefix, then another, such as ? for help. Press it twice to send it to the program in the tab. To change it, press enter here, then the new key, with ctrl or alt.",
+		Find:  "prefix leader hotkey ctrl+b tmux",
 		field: func(s *Settings) any { return &s.Prefix }},
-	{Name: "keyPopup.corner", Group: "Keys", Label: "Key popup corner", Kind: Pick,
-		Choices: words("bottom-left", "bottom-right", "top-right", "top-left"), Applies: Now,
-		About: "Where the list of keys shows after the prefix.",
+	{Name: "keyPopup.corner", Group: "Keys", Label: "Where the shortcut list appears", Kind: Pick,
+		Choices: said("bottom-left", "bottom left", "bottom-right", "bottom right", "top-right", "top right", "top-left", "top left"), Applies: Now,
+		About: "When you've pressed the first key of a shortcut, a list shows what you can press next. This is the corner it appears in.",
+		Find:  "key popup corner position hotkey menu",
 		field: func(s *Settings) any { return &s.KeyPopup.Corner }},
-	{Name: "keyPopup.delayMs", Group: "Keys", Label: "Key popup delay", Kind: Number, Max: MaxKeyPopupDelay, Step: 100,
-		Unit: "ms", Zero: "straight away", Applies: Now,
-		About: "How long after the prefix the list of keys shows, 0 to 2000 ms.",
+	{Name: "keyPopup.delayMs", Group: "Keys", Label: "Wait before the shortcut list", Kind: Number, Max: MaxKeyPopupDelay, Step: 100,
+		Unit: "milliseconds", Zero: "no wait", Applies: Now,
+		About: "How long after the first key of a shortcut the list of what to press next appears. Press the second key sooner and you never see it. 1000 is one second.",
+		Find:  "key popup delay hotkey timeout menu faster",
 		field: func(s *Settings) any { return &s.KeyPopup.DelayMs }},
-	{Name: "keys", Group: "Keys", Label: "Your own keys", Kind: Table, Applies: Now,
-		About: "Your own keys for InOut's actions and plugins' commands, direct or after the prefix.",
+	{Name: "keys", Group: "Keys", Label: "Your own shortcuts", Kind: Table, Unit: "changed", Unset: "InOut's own, none changed", Applies: Now,
+		About: "Change the key for anything InOut does. Yours takes the place of the usual one: \"new-tab\": \"ctrl+n\" opens a new tab with ctrl+n.",
+		Find:  "your own keys keyboard hotkey rebind remap bindings",
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
-	{Name: "wheelLines", Group: "Keys", Label: "Wheel", Kind: Number, Min: 1, Max: MaxWheelLines, Step: 1,
-		Unit: "lines", Applies: Now,
-		About: "How far one step of the mouse's wheel scrolls, 1 to 20 lines. Programs that read the wheel, such as Claude, decide for themselves.",
+	{Name: "wheelLines", Group: "Keys", Label: "Mouse wheel speed", Kind: Number, Min: 1, Max: MaxWheelLines, Step: 1,
+		Unit: "lines a step", Applies: Now,
+		About: "How far InOut's lists and a tab's earlier output move at each step of the wheel. Claude, and other programs that handle the wheel themselves, aren't affected.",
+		Find:  "wheel scroll trackpad faster slower",
 		field: func(s *Settings) any { return &s.WheelLines }},
 
 	{Name: "notify", Project: true, Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
+		About: "A message from your computer when a session needs you, finishes or fails. There's none for a session that's open in an InOut window, even behind another app. InOut's own notifications list has them even when this is off.",
+		Find:  "notify ping alert beep pop-up banner message",
 		field: func(s *Settings) any { return &s.Notify }},
-	{Name: "notifications.needsYou", Group: "Notifications", Label: "Notify: needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "A session has asked you something, flagged its tab, or is held up on a decision.",
+	{Name: "notifications.needsYou", Group: "Notifications", Label: "Notify when a session needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "It can't go on without you: it asked a question or for permission, called you over, or needs a decision. Counts only where desktop notifications are on.",
+		Find:  "notify needs you ping alert waiting question",
 		field: func(s *Settings) any { return &s.Notifications.NeedsYou }},
-	{Name: "notifications.finished", Group: "Notifications", Label: "Notify: finished", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "A session has finished what you gave it.",
+	{Name: "notifications.finished", Group: "Notifications", Label: "Notify when a session finishes", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "It has ended its reply, whether the whole job is done or only a step, and even if that reply ends with a question. Counts only where desktop notifications are on.",
+		Find:  "notify finished ping alert done complete",
 		field: func(s *Settings) any { return &s.Notifications.Finished }},
-	{Name: "notifications.stopped", Group: "Notifications", Label: "Notify: stopped", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "A session's Claude stopped unexpectedly, not because you ended it.",
+	{Name: "notifications.stopped", Group: "Notifications", Label: "Notify when a session fails", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "The agent itself stopped on an error, or Claude quit without you closing it. A failing test or command doesn't count. Counts only where desktop notifications are on.",
+		Find:  "notify stopped ping alert crash error broken",
 		field: func(s *Settings) any { return &s.Notifications.Stopped }},
 	{Name: "notifications.sound", Group: "Notifications", Label: "Notification sound", Kind: Pick, Applies: Now,
-		Choices: words("off", "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"),
-		About:   "One of the Mac's own sounds with each notification. On Linux any of them is the desktop's message sound.",
+		Choices: said("off", "no sound", "Basso", "Basso", "Blow", "Blow", "Bottle", "Bottle", "Frog", "Frog", "Funk", "Funk", "Glass", "Glass", "Hero", "Hero", "Morse", "Morse", "Ping", "Ping", "Pop", "Pop", "Purr", "Purr", "Sosumi", "Sosumi", "Submarine", "Submarine", "Tink", "Tink"),
+		About:   "Played with each desktop notification. These are the Mac's own sounds. On Linux they all play the same one, your desktop's sound for messages.",
+		Find:    "ping alert beep noise mute silent volume",
 		field:   func(s *Settings) any { return &s.Notifications.Sound }},
-	{Name: "notifications.quiet", Group: "Notifications", Label: "Quiet time", Kind: Text, Applies: Now,
-		About: "A time of day, such as 22:00-07:00, or off. Nothing is sent then, even when a session needs you.",
+	{Name: "notifications.quiet", Group: "Notifications", Label: "Quiet hours", Kind: Text, Applies: Now,
+		About: "No desktop notifications between these times, such as 22:00-07:00, even when a session needs you. They aren't sent later, but InOut's own notifications list has them. Type off for no quiet hours.",
+		Find:  "quiet time do not disturb night mute sleep ping alert",
 		field: func(s *Settings) any { return &s.Notifications.Quiet }, check: isQuiet},
-	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent", Kind: Text, Applies: NewTabs, DefaultIs: "`\"claude\"`",
-		About: "The agent a new session runs, such as codex, unless its role or project says. Main agents always run Claude.",
+	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent for new sessions", Kind: Text, Unset: "claude", Applies: NewTabs, DefaultIs: "`\"claude\"`",
+		About: "The AI program a new session runs, such as claude or codex, unless its project or role says otherwise. A project's main agent, the session that starts and follows its others, is always Claude.",
+		Find:  "ai program claude codex default",
 		field: func(s *Settings) any { return &s.Agent }, check: isArgument},
-	{Name: "model", Project: true, Group: "Sessions", Label: "Model", Kind: Text, Applies: NewTabs,
-		About: "The model a new session starts on, empty for the agent's own.",
+	{Name: "model", Project: true, Group: "Sessions", Label: "Model for new sessions", Kind: Text, Unset: "the agent's own choice", Applies: NewTabs,
+		About: "The AI model the agent uses in a new session, such as opus or sonnet for Claude. Leave it empty and the agent picks. A project with a different agent ignores this.",
+		Find:  "ai version opus sonnet haiku default",
 		field: func(s *Settings) any { return &s.Model }, check: isArgument},
-	{Name: "reopenTabs", Group: "Sessions", Label: "Reopen tabs on start", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
-		About: "Whether tabs whose program was lost (after a restart or a crash) start again.",
+	{Name: "reopenTabs", Group: "Sessions", Label: "Bring tabs back after a restart", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
+		About: "When your computer restarts or crashes, the programs in your tabs end. With yes, agents carry on their conversations and shells start again empty. With no, the tabs are in the tab history, to open again one by one.",
+		Find:  "reopen tabs on start restore resume crash reboot",
 		field: func(s *Settings) any { return &s.ReopenTabs }},
-	{Name: "scrollback", Group: "Sessions", Label: "Scrollback", Kind: Number, Min: MinScrollback, Max: MaxScrollback, Step: 1000,
+	{Name: "scrollback", Group: "Sessions", Label: "How far back you can scroll", Kind: Number, Min: MinScrollback, Max: MaxScrollback, Step: 1000,
 		Unit: "lines", Applies: NewTabs,
-		About: "How many lines each tab keeps to scroll back through, 1000 to 100000. Open tabs take it when InOut's server restarts.",
+		About: "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good.",
+		Find:  "scrollback history buffer lines",
 		field: func(s *Settings) any { return &s.Scrollback }},
-	{Name: "sleepAfterHours", Project: true, Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
-		Unit: "hours", Zero: "never", Applies: Now,
-		About: "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it.",
+	{Name: "sleepAfterHours", Project: true, Group: "Sessions", Label: "Put sessions to sleep", Kind: Number, Max: MaxSleepAfter, Step: 6,
+		Before: "after", Unit: "idle hours", Zero: "never", Applies: Now,
+		About: "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. Never one that's working or waiting for you, a main agent, a shell or another agent.",
+		Find:  "sleep after idle memory ram pause suspend slow",
 		field: func(s *Settings) any { return &s.SleepAfterHours }},
-	{Name: "archiveAfterHours", Project: true, Group: "Sessions", Label: "Archive after", Kind: Number, Max: MaxArchiveAfter, Step: 24,
-		Unit: "hours", Zero: "never", Applies: Now,
-		About: "How long a project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do.",
+	{Name: "archiveAfterHours", Project: true, Group: "Sessions", Label: "Archive projects", Kind: Number, Max: MaxArchiveAfter, Step: 24,
+		Before: "after", Unit: "idle hours", Zero: "never", Applies: Now,
+		About: "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and u brings it back. The project InOut keeps for a code repo itself never moves.",
+		Find:  "archive after finished tidy hide clean old",
 		field: func(s *Settings) any { return &s.ArchiveAfterHours }},
-	{Name: "harness.freshAfterMinutes", Group: "Sessions", Label: "Harness fresh after", Kind: Number, Max: MaxHarnessFreshAfter, Step: 5,
-		Unit: "minutes", Zero: "every time", Applies: Now,
-		About: "How long the harness can sit idle before opening it starts a fresh Claude in its tab, 0 to 1440 minutes.",
+	{Name: "harness.freshAfterMinutes", Group: "Sessions", Label: "Start a new harness conversation", Kind: Number, Max: MaxHarnessFreshAfter, Step: 5,
+		Before: "after", Unit: "idle minutes", Zero: "each time you open it", Applies: Now,
+		About: "The harness is the Claude at the top level that you ask about all your projects. Leave it this long and it starts a new conversation when you go back: it has the notes it made for itself, but not what was said. The most is 1,440, a whole day.",
+		Find:  "harness fresh after reset clear context idle",
 		field: func(s *Settings) any { return &s.Harness.FreshAfterMinutes }},
-	{Name: "contextWindows", Group: "Sessions", Label: "Context windows", Kind: Table, Applies: Now,
-		About: "Each model's context window in tokens, for a Claude tab's context figure, from its next turn.",
+	{Name: "contextWindows", Group: "Sessions", Label: "Model sizes for the % full", Kind: Table, Unit: "models set", Unset: "InOut works them out", Applies: Now,
+		About: "The percentage beside a session is how full its model's memory is. InOut assumes room for 200,000 tokens (pieces of words), or 1 million where it can tell. If that's wrong for a model, give the right size: \"claude-opus-5-5\": 1000000. Only the percentage changes.",
+		Find:  "context windows tokens limit percentage full size",
 		field: func(s *Settings) any { return &s.ContextWindows }, read: readContextWindows},
 
-	{Name: "shell", Group: "Programs", Label: "Shell", Kind: Text, Applies: NewTabs, Runs: true, DefaultIs: "`$SHELL`, else `/bin/zsh`",
-		About: "The program a new shell tab runs.",
+	{Name: "shell", Group: "Programs", Label: "Program for a shell tab", Kind: Text, Applies: NewTabs, Runs: true, DefaultIs: "`$SHELL`, else `/bin/zsh`",
+		About: "What a new shell tab starts, for you to type commands in. Give only the program, such as /bin/zsh, with no options after it.",
+		Find:  "shell bash zsh fish command line terminal",
 		field: func(s *Settings) any { return &s.Shell }, check: notEmpty},
-	{Name: "view", Group: "Programs", Label: "View program", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\", \"-R\"]`, else `[\"vi\", \"-R\"]`",
-		About: "The program to read in: a file Claude offers, or a pin opened in a tab. Split on spaces.",
+	{Name: "view", Group: "Programs", Label: "Open files to read with", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\", \"-R\"]`, else `[\"vi\", \"-R\"]`",
+		About: "What opens when you choose View on a file Claude offers you, or open a piece of text you pinned to a tab. Type a program and its options, such as less. The -R in nvim -R guards against changing the file by accident.",
+		Find:  "view program viewer reader pager pin less nvim",
 		field: func(s *Settings) any { return &s.View }, check: hasProgram},
-	{Name: "edit", Group: "Programs", Label: "Edit program", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\"]`, else `$EDITOR`, else `[\"vi\"]`",
-		About: "The program to edit in: a file Claude offers, a file found in a tab, or settings.json. Split on spaces.",
+	{Name: "edit", Group: "Programs", Label: "Open files to edit with", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\"]`, else `$EDITOR`, else `[\"vi\"]`",
+		About: "What opens when you choose Edit on a file Claude offers you, follow a file's name in a tab's output, or press e here for the settings file. Type a program and its options, such as code --wait for VS Code.",
+		Find:  "edit program editor vscode nvim vim nano",
 		field: func(s *Settings) any { return &s.Edit }, check: hasProgram},
 
 	{Name: "improvements.enabled", Group: "InOut", Label: "Weekly improvements", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "Each week a session suggests changes to your instruction files. Nothing changes until you accept it.",
+		About: "Once a week, a Claude session looks back at your other sessions and suggests changes to the files that tell Claude how to work, such as CLAUDE.md. Nothing changes until you accept it.",
+		Find:  "suggestions learn review instructions claude.md",
 		field: func(s *Settings) any { return &s.Improvements.Enabled }},
-	{Name: "improvements.day", Group: "InOut", Label: "Improvements day", Kind: Pick,
-		Choices: words("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"), Applies: Now,
-		About: "The day the weekly run is due.",
+	{Name: "improvements.day", Group: "InOut", Label: "Day for weekly improvements", Kind: Pick,
+		Choices: said("monday", "Monday", "tuesday", "Tuesday", "wednesday", "Wednesday", "thursday", "Thursday", "friday", "Friday", "saturday", "Saturday", "sunday", "Sunday"), Applies: Now,
+		About: "When Claude looks back at your week. If the computer is off then, it happens when InOut next starts. Counts only while weekly improvements are on.",
+		Find:  "improvements day weekday schedule",
 		field: func(s *Settings) any { return &s.Improvements.Day }},
-	{Name: "improvements.time", Group: "InOut", Label: "Improvements time", Kind: Text, Applies: Now,
-		About: "When on that day, on the 24-hour clock, such as 09:00.",
+	{Name: "improvements.time", Group: "InOut", Label: "Time for weekly improvements", Kind: Text, Applies: Now,
+		About: "When it starts that day, such as 09:00 or 17:30. Counts only while weekly improvements are on.",
+		Find:  "improvements time hour schedule",
 		field: func(s *Settings) any { return &s.Improvements.Time }, check: isTime},
-	{Name: "improvements.excerpts", Group: "InOut", Label: "Quote what you typed", Kind: Switch, Choices: onOff("yes", "no"), Applies: Now,
-		About: "Whether the weekly run reads short redacted lines of what you typed to Claude, or only counts.",
+	{Name: "improvements.excerpts", Group: "InOut", Label: "Quote me in weekly improvements", Kind: Switch, Choices: onOff("yes", "no"), Applies: Now,
+		About: "With yes, the Claude that looks back at your week also reads short lines you typed, with names, numbers and unusual words taken out. With no, it sees only how often things happened, and the names of folders and tools.",
+		Find:  "quote what you typed excerpts privacy private",
 		field: func(s *Settings) any { return &s.Improvements.Excerpts }},
-	{Name: "autoUpdate", Group: "InOut", Label: "Update by itself", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "Whether InOut looks for a new release every 6 hours and installs it. `inout update` works either way.",
+	{Name: "autoUpdate", Group: "InOut", Label: "Install updates automatically", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "InOut looks for a new version every 6 hours, and moves to it when you haven't touched it for a minute. Your tabs keep running. Off, run inout update when you want one. A copy you built yourself never updates by itself.",
+		Find:  "update by itself upgrade version release",
 		field: func(s *Settings) any { return &s.AutoUpdate }},
-	{Name: "standingProjects", Group: "InOut", Label: "Standing projects", Kind: Table, Applies: NextStart,
-		About: "Projects that are always there, each with a main agent.",
+	{Name: "standingProjects", Group: "InOut", Label: "Projects that are always there", Kind: Table, Unit: "projects", Unset: "no projects listed", Applies: NextStart,
+		About: "List projects by name, such as {\"name\": \"Admin\"}. Each time InOut starts it makes any that don't exist, with a Claude to run them, and it never archives them for being quiet. Take one off the list and the project stays.",
+		Find:  "standing projects permanent always",
 		field: func(s *Settings) any { return &s.StandingProjects }, read: readStanding},
-	{Name: "plugins", Group: "InOut", Label: "Plugins' settings", Kind: Table, Applies: Now,
-		About: "Each plugin's own settings, for plugins that don't list them here.",
+	{Name: "plugins", Group: "InOut", Label: "Extra plugin settings", Kind: Table, Unit: "plugins set", Unset: "nothing to set", Applies: Now,
+		About: "A plugin is an add-on to InOut, and its settings are usually rows on this page. If they aren't, its instructions say what to put here.",
+		Find:  "plugins' settings add-ons extensions",
 		field: func(s *Settings) any { return &s.Plugins }, read: readPlugins},
 }
 

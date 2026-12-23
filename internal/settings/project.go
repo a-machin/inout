@@ -92,10 +92,12 @@ const maxFile = 1 << 20
 // projectOnly is the settings that aren't in the list of the main ones: what
 // only a project has, and the agent and model, which have no row there yet.
 var projectOnly = []Setting{
-	{Name: "about", Label: "About", Kind: Text, Applies: Now, def: "", check: checkAbout,
-		About: "What the project is for, in a sentence or two. It shows in column 2, and new sessions are told it."},
+	{Name: "about", Label: "What it's for", Unset: "nothing written yet", Kind: Text, Applies: Now, def: "", check: checkAbout,
+		About: "A sentence or two, shown under the project's name. Each new session in the project is given it too, so it knows what the work is.",
+		Find:  "about description summary purpose"},
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
-		About: "A mark beside the project in column 1, and its name at the top of column 2. On a repo's own project it colours the heading."},
+		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. If it's the project InOut keeps for a code repo itself, the repo's heading there is coloured instead.",
+		Find:  "mark label tag"},
 }
 
 // ProjectList is every setting a project can have, in the order its page

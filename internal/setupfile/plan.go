@@ -342,13 +342,13 @@ func label(p settings.Part) string {
 	entry := clean(strings.Join(p.Entry, " "))
 	switch p.Setting.Name {
 	case "keys":
-		return "Key for " + entry
+		return "Shortcut for " + entry
 	case "contextWindows":
-		return "Context window of " + entry
+		return "How much " + entry + " can hold"
 	case "plugins":
 		return "Plugin " + clean(strings.Join(p.Entry, ", "))
 	case "standingProjects":
-		return "Standing project " + entry
+		return "Project InOut always keeps: " + entry
 	}
 	return p.Setting.Label + " " + entry
 }
@@ -372,21 +372,21 @@ func show(p settings.Part, v any) string {
 		}
 		return "InOut's default"
 	case string:
-		if v == "" && p.Setting.Name == "model" {
-			return "the agent's own"
-		}
 		if v == "" && p.Setting.Name == "agent" {
 			return agent.Default
 		}
+		if v == "" && p.Setting.Unset != "" {
+			return p.Setting.Unset
+		}
 		if v == "" {
-			return "none"
+			return "nothing"
 		}
 		return clean(v)
 	case int:
-		if v == 0 && p.Setting.Zero != "" {
-			return p.Setting.Zero
+		if p.Entry == nil {
+			return p.Setting.Count(v)
 		}
-		return strings.TrimSpace(strconv.Itoa(v) + " " + p.Setting.Unit)
+		return strconv.Itoa(v)
 	case []string:
 		quoted := make([]string, len(v))
 		for i, w := range v {

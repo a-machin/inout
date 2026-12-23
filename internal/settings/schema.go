@@ -33,7 +33,7 @@ func Schema() []byte {
 }
 
 func (s Setting) schema() map[string]any {
-	out := map[string]any{"description": s.About}
+	out := map[string]any{"title": s.Label, "description": s.About}
 	if s.DefaultIs == "" {
 		out["default"] = s.Default()
 	}
