@@ -81,7 +81,7 @@ func (m *Model) barScrolled() string {
 // has a text in place of its hints, or a mode that takes the whole bar.
 func (m *Model) barToItself() bool {
 	switch m.mode {
-	case modeCopy, modeRename, modeOffer, modePluginPopup:
+	case modeCopy, modeRename, modeOffer, modePluginPopup, modeSplitSide:
 		return true
 	}
 	_, ok := m.barText()
@@ -130,6 +130,8 @@ func (m *Model) barLead() (text, gap string) {
 			s += " " + muted.Render("↑ "+strconv.Itoa(back))
 		}
 		parts = append(parts, s)
+	case modeSplitSide:
+		parts = append(parts, m.splitSideAsks(mode, plain))
 	case modeOffer:
 		parts = append(parts, mode.Render("Offer"))
 	case modePluginPopup:

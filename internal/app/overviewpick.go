@@ -272,6 +272,19 @@ func (p *overviewPage) pickHints(m *Model) []Hint {
 	return []Hint{{Key: "⇥", Label: "closed and Asks", Press: "tab"}}
 }
 
+// listHints is what the keys do with the highlight in list. Tab goes on to
+// the Asks, or back to the cards.
+func (p *overviewPage) listHints(m *Model, list int) []Hint {
+	pick, next := "open", "sessions"
+	if list == pickClosed {
+		pick = "resume"
+		if len(p.pickRows(m, pickAsks)) > 0 {
+			next = "Asks"
+		}
+	}
+	return []Hint{{Key: "⏎", Label: pick, Press: "enter"}, {Key: "⇥", Label: next, Press: "tab"}, {Key: "esc", Label: "close", Press: "esc"}}
+}
+
 // withPicks is the page's body with the lists along its bottom, h rows in all.
 func (p *overviewPage) withPicks(m *Model, body []string, h int) []string {
 	room := p.pickRoom(m)

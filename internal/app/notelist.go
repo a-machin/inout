@@ -106,14 +106,11 @@ func noteRows(in noteInput) []noteRow {
 	for _, t := range every {
 		byID[t.ID] = t
 	}
-	projectName := func(id string) string {
-		for _, p := range in.Projects {
-			if p.ID == id {
-				return p.Name
-			}
-		}
-		return ""
+	names := make(map[string]string, len(in.Projects))
+	for _, p := range in.Projects {
+		names[p.ID] = projectLabel(in.Projects, p)
 	}
+	projectName := func(id string) string { return names[id] }
 	// session is the tab an entry belongs to: a plugin's space stands for its
 	// tab, and a scratch shell is its own.
 	session := func(n protocol.Notification) string {

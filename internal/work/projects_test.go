@@ -1,6 +1,7 @@
 package work
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -527,6 +528,28 @@ func TestStartClocks(t *testing.T) {
 	for id, want := range map[string]int64{"old": t0.Add(48 * time.Hour).Unix(), "used": t0.Add(time.Hour).Unix(), "gone": 0} {
 		if p, _ := s.Get(id); p.Active != want {
 			t.Errorf("%s is active at %d, want %d", id, p.Active, want)
+		}
+	}
+}
+
+// KeepRepo fills in a repo nobody chose, and leaves a chosen one or a repo's
+// home alone.
+func TestKeepRepo(t *testing.T) {
+	s, _ := newStore(t)
+	for _, name := range []string{"Free", "Chosen", "Home"} {
+		if _, err := s.Create(name, "", t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(s.SetLastRepo("free", "/old"), s.SetRepo("chosen", "/c"), s.SetHome("home", "/h")); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"free": "/r", "chosen": "/c", "home": ""} {
+		if err := s.KeepRepo(id, "/r"); err != nil {
+			t.Fatal(err)
+		}
+		if p, _ := s.Get(id); p.Repo != want || p.LastRepo != "" {
+			t.Errorf("%s: %+v, want repo %q", id, p, want)
 		}
 	}
 }

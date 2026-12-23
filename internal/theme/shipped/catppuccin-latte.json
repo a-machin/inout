@@ -1,0 +1,15 @@
+{
+  "name": "Catppuccin Latte",
+  "appearance": "light",
+  "author": "Catppuccin",
+  "source": "Based on Catppuccin, https://github.com/catppuccin/palette (MIT)",
+  "colours": {
+    "background": "#eff1f5",
+    "text": "#4c4f69",
+    "accent": "#1e66f5",
+    "needsYou": "#8839ef",
+    "working": "#df8e1d",
+    "done": "#40a02b",
+    "error": "#d20f39"
+  }
+}

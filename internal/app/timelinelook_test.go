@@ -92,7 +92,7 @@ func TestTimelineArrowKeysInTheList(t *testing.T) {
 func TestDropRowReads(t *testing.T) {
 	for _, name := range []string{"dark", "light"} {
 		h := topWindow(t, 160, 44)
-		h.m.theme = theme.For(name)
+		h.m.theme = map[string]theme.Theme{"dark": theme.Default(), "light": theme.Light()}[name]
 		row := col1Line{name: seg{text: "x", fg: h.m.theme.Muted}, drop: true}.draw(h.m, 20)
 		if want := lipgloss.NewStyle().Foreground(theme.Readable(h.m.theme.Muted, h.m.theme.Hover)).Background(h.m.theme.Hover).Render("x"); !strings.Contains(row, want) {
 			t.Errorf("%s: %q", name, row)
