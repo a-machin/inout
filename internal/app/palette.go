@@ -301,7 +301,11 @@ func (m *Model) paletteResults() []palItem {
 				continue
 			}
 		}
-		if s := fuzzy(q, a.Label()); s >= 0 {
+		score := fuzzy(q, a.Label())
+		if a == keys.NewTab {
+			score = max(score, fuzzy(q, "New tab")) // its name until Dec 2026
+		}
+		if score >= 0 {
 			label := a.Label()
 			if a == keys.ReloadAllTabs {
 				if n := m.olderTabs(); n > 0 {
@@ -316,7 +320,7 @@ func (m *Model) paletteResults() []palItem {
 				right = m.shortPaletteKeys()
 			}
 			others = append(others, palItem{kind: palAction, action: a, label: label,
-				right: right, score: s})
+				right: right, score: score})
 		}
 	}
 	others = append(others, m.pluginPaletteItems(q)...)

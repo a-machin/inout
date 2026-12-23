@@ -74,7 +74,7 @@ const (
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
 	ReloadSettings Action = "reload-settings"
-	// SaveSetup, LoadSetup and UndoSetup move the settings, themes and roles
+	// SaveSetup, LoadSetup and UndoSetup move the settings, themes, agents and roles
 	// between computers, each in a tab of its own (inout config). They have no
 	// keys of their own either.
 	SaveSetup Action = "save-setup"
@@ -205,7 +205,7 @@ func (a Action) TabNumber() int {
 var labels = map[Action]string{
 	ClearAgentNotes: "Clear Claude's notes on this session",
 
-	NewTab:           "New tab",
+	NewTab:           "New shell tab",
 	NewClaudeTab:     "New Claude tab",
 	NewAgentTab:      "New session on an agent",
 	ReopenTab:        "Reopen closed tab",
