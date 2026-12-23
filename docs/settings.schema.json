@@ -11,11 +11,11 @@
         "type": "integer"
       },
       "default": {},
-      "description": "Each model's context window in tokens, for a Claude tab's context figure.",
+      "description": "Each model's context window in tokens, for a Claude tab's context figure, from its next turn.",
       "type": "object"
     },
     "edit": {
-      "description": "The program a found file and settings.json open in to edit, split on spaces.",
+      "description": "The program to edit in: a file Claude offers, a file found in a tab, or settings.json. Split on spaces.",
       "items": {
         "type": "string"
       },
@@ -239,7 +239,7 @@
       "type": "boolean"
     },
     "view": {
-      "description": "The program a found file opens in to read, split on spaces.",
+      "description": "The program to read in: a file Claude offers, or a pin opened in a tab. Split on spaces.",
       "items": {
         "type": "string"
       },

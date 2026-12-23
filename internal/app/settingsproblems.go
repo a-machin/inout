@@ -84,11 +84,14 @@ func (m *Model) saySettingsProblems() {
 
 // settingsAtStart says what is wrong in the settings the window starts with.
 func (m *Model) settingsAtStart() {
-	if p := m.set.Problems; len(p) == 1 && p[0].Key == "" {
-		m.notice = strings.TrimSuffix(settingsUnreadable(p[0]), ". e to fix it") + ". The defaults are in use: Settings then e to fix it"
-		return
-	}
 	m.saySettingsProblems()
+	if p := m.set.Problems; len(p) == 1 && p[0].Key == "" {
+		m.settingsSaid = fmt.Sprintf("settings.json can't be read (line %d), so the defaults are in use. Settings then e to fix it", p[0].Line)
+		if p[0].Line == 0 {
+			m.settingsSaid = "settings.json can't be opened, so the defaults are in use"
+		}
+		m.notice = m.settingsSaid
+	}
 }
 
 // wrongWith is what is wrong with the setting called key, or "".

@@ -127,3 +127,24 @@ func TestAPluginsBadValueIsSaid(t *testing.T) {
 		t.Errorf("notice %q", h.m.notice)
 	}
 }
+
+// Started on a file that won't read, the window says the defaults are in use,
+// and goes on saying so when its plugins arrive.
+func TestABrokenFileAtTheStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	writeSettings(t, path, "{\n\"vim\" true}")
+	set, err := settings.Load(path)
+	if err == nil {
+		t.Fatal("it read")
+	}
+	h := startWith(t, Options{Settings: set, SettingsFile: path}, 120, 30, slices.Clone(threeTabs))
+	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: notesSettings})
+	if n := h.m.notice; !strings.Contains(n, "line 2") || !strings.Contains(n, "defaults are in use") {
+		t.Errorf("notice %q", n)
+	}
+	writeSettings(t, path, "{}")
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
+	if h.m.notice != "" {
+		t.Errorf("put right, but it still says %q", h.m.notice)
+	}
+}
