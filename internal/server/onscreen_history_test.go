@@ -18,7 +18,7 @@ func TestHistoryNamesAHarness(t *testing.T) {
 	ts.update(ids["harness"], func(r *store.TabRecord) bool { r.Name = "Harness"; return true })
 	for id, want := range map[string]string{ids["main"]: "Project harness", ids["harness"]: "Main harness"} {
 		asks(t, ts, id, "Which?")
-		srv.look(id, "see this")
+		srv.look(id, "see this", false)
 		pid := pidOf(ts, id)
 		syscall.Kill(pid, syscall.SIGKILL)
 		eventually(t, 10*time.Second, "the stopped entry", func() bool {

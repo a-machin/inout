@@ -89,38 +89,74 @@ func (s *Server) notesPath(id string) (string, error) {
 // the same repo that has it, or with "" leaves the tab with no note (its
 // next notes are a new one). Ids are only unique within one repo's notes
 // folder, so a tab in another repo keeps its own note of the same id; one
-// whose repo isn't known yet loses it, so two tabs never write one note.
-// It's all done under one hold of the tabs, so two at once can't leave two
-// tabs with one note.
+// whose repo isn't known yet loses it, so two tabs never write one note. A
+// repo known by a link to it is the same repo.
+// The change is all done under one hold of the tabs, so two at once can't
+// leave two tabs with one note.
 func (ts *Tabs) attachNote(id, noteID string) {
 	repo := ""
 	if t := ts.Get(id); t != nil {
 		repo = ts.repoForNotes(t.Record) // may ask git, so not under ts.mu
 	}
+	real := map[string]string{"": "", repo: linksFollowed(repo)}
 	var changed []string
-	ts.mu.Lock()
-	if e := ts.tabs[id]; e != nil {
-		for other, o := range ts.tabs {
-			if r := o.tab.Record.Repo; r != "" && repo != "" && r != repo {
-				continue
-			}
-			if other != id && noteID != "" && o.tab.Record.NoteID == noteID {
-				o.tab.Record.NoteID = ""
-				changed = append(changed, other)
-			}
+	for {
+		unknown := ""
+		changed, unknown = ts.moveNote(id, noteID, repo, real)
+		if unknown == "" {
+			break
 		}
-		if e.tab.Record.NoteID != noteID {
-			e.tab.Record.NoteID = noteID
-			changed = append(changed, id)
-		}
+		real[unknown] = linksFollowed(unknown) // reads the disk, so not under ts.mu either
 	}
-	ts.mu.Unlock()
 	for _, c := range changed {
 		ts.events.push(Event{EventChanged, c})
 	}
 	if len(changed) > 0 {
 		ts.markDirty()
 	}
+}
+
+// moveNote is attachNote's change, for tab id in repo, and the tabs it
+// changed. real is where the paths of repos lead: when that of one with the
+// note isn't in it, nothing is changed and unknown is the repo.
+func (ts *Tabs) moveNote(id, noteID, repo string, real map[string]string) (changed []string, unknown string) {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	if e == nil {
+		return nil, ""
+	}
+	var from []string
+	for other, o := range ts.tabs {
+		if other == id || noteID == "" || o.tab.Record.NoteID != noteID {
+			continue
+		}
+		at, known := real[o.tab.Record.Repo]
+		if !known {
+			return nil, o.tab.Record.Repo
+		}
+		if at == "" || real[repo] == "" || at == real[repo] {
+			from = append(from, other)
+		}
+	}
+	for _, other := range from {
+		ts.tabs[other].tab.Record.NoteID = ""
+	}
+	changed = from
+	if e.tab.Record.NoteID != noteID {
+		e.tab.Record.NoteID = noteID
+		changed = append(changed, id)
+	}
+	return changed, ""
+}
+
+// linksFollowed is path with its links followed, or path itself when that can't be
+// told.
+func linksFollowed(path string) string {
+	if at, err := filepath.EvalSymlinks(path); err == nil && path != "" {
+		return at
+	}
+	return path
 }
 
 // repoForNotes is repoOf for making or giving a note. A tab whose repo is its

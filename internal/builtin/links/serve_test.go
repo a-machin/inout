@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/linkscan"
 	pluginapi "github.com/AaronMachin/inout/internal/plugin"
 )
@@ -97,7 +98,7 @@ func startHost(t *testing.T, data string, links map[string][]fakeLink, tabs ...f
 	h := &fakeHost{t: t, in: inW, tabs: tabs, links: links, data: data}
 	p := newPlugin(logWriter{h})
 	h.claude = t.TempDir()
-	p.transcripts.root = h.claude
+	p.transcripts.reader = claude.NewReader(h.claude)
 	// Each reading of the clock is a second on from the last, so links
 	// seen in different refreshes have different times.
 	var clockMu sync.Mutex

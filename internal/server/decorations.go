@@ -189,13 +189,23 @@ func (s *Server) registerDecorationMethods() {
 			s.plugMu.Unlock()
 			return nil, notRunning(c.Plugin)
 		}
+		_, had := s.attention[p.Tab][c.Plugin]
+		called := time.Now()
 		changed := s.setAttention(p.Tab, c.Plugin, text, markOf(p.Mark))
+		// One that a restart has the plugin make again keeps its old time.
+		began := !had && text != "" && !s.attention[p.Tab][c.Plugin].at.Before(called)
 		s.plugMu.Unlock()
 		if changed {
 			if r, ok := s.tabs.listedRecord(p.Tab); ok && text != "" {
 				s.bringBackKept(r.ProjectID) // A is needed there
 			}
 			s.resendTabs()
+		}
+		if text == "" && changed {
+			s.waitOver(p.Tab, c.Plugin)
+		}
+		if began && len(s.windowsOn(p.Tab)) == 0 {
+			s.waitsNews(p.Tab, c.Plugin, text)
 		}
 		return nil, nil
 	}
@@ -283,7 +293,7 @@ func (s *Server) registerDecorationMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
-		line := pluginText(p.Text)
+		line := claude.FlagLine(pluginText(p.Text))
 		if line == "" {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
 		}
@@ -295,7 +305,10 @@ func (s *Server) registerDecorationMethods() {
 		if err := s.allowNotice(c.Plugin); err != nil {
 			return nil, err
 		}
-		if _, err := s.look(id, line); err != nil {
+		if c.Plugin == notesPlugin && s.flagSettled(id) {
+			return nil, nil // what it has read is from before that
+		}
+		if _, err := s.look(id, line, false); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: err.Error()}
 		}
 		return nil, nil
@@ -541,10 +554,12 @@ func (s *Server) pluginGone(id string) {
 	s.callTimes.until[id] = time.Now().Add(callsAgainWithin) // it may be back
 	s.dropOldCallsLater()
 	cleared := false
+	var over []string // the tabs it called for A on
 	for tab, by := range s.attention {
 		if _, ok := by[id]; ok {
 			delete(by, id)
 			cleared = true
+			over = append(over, tab)
 		}
 		if len(by) == 0 {
 			delete(s.attention, tab)
@@ -570,6 +585,9 @@ func (s *Server) pluginGone(id string) {
 	}
 	s.inputsGone(id)
 	s.plugMu.Unlock()
+	for _, tab := range over {
+		s.waitOver(tab, id)
+	}
 	if cleared {
 		s.resendTabs()
 	}
@@ -579,6 +597,7 @@ func (s *Server) pluginGone(id string) {
 // replaced one is, and its inputs, answered cancelled, so a plugin not told
 // of tabs closing learns it went.
 func (s *Server) tabGone(id string) {
+	s.told.forget(id)
 	s.plugMu.Lock()
 	delete(s.decorations, id)
 	delete(s.attention, id)

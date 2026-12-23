@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/conversation"
 )
 
 // tailBytes is the most of a transcript ReadContext reads, from its end.
@@ -21,61 +23,38 @@ const (
 	largeWindow   = 1_000_000
 )
 
-// transcriptLine is the part of a transcript line ReadContext looks at.
-type transcriptLine struct {
-	Type        string `json:"type"`
-	IsSidechain bool   `json:"isSidechain"`
-	Message     struct {
-		Model string `json:"model"`
-		Usage *struct {
-			Input         int `json:"input_tokens"`
-			CacheCreation int `json:"cache_creation_input_tokens"`
-			CacheRead     int `json:"cache_read_input_tokens"`
-		} `json:"usage"`
-	} `json:"message"`
-}
-
-// ReadContext works out how full the conversation's context window is from
-// the transcript at path: the tokens the last main-chain assistant message
+// ReadContext works out how full the context window of the conversation at
+// path is: the tokens the last reply of the session's own (not a subagent's)
 // was given. model is the session's model (from SessionStart); windows maps
-// model ids to window sizes in tokens and wins over the built-in guess. It
-// reads at most the last 4 MB. It reports false when the file can't be read
-// or has no usable message in that tail (a half-written last line is skipped).
-func ReadContext(path, model string, windows map[string]int) (Context, bool) {
-	tail, ok := readTail(path, tailBytes)
-	if !ok {
-		return Context{}, false
-	}
-	for len(tail) > 0 {
-		end := len(tail)
-		line := tail
-		if i := bytes.LastIndexByte(tail[:end], '\n'); i >= 0 {
-			line = tail[i+1:]
-			tail = tail[:i]
-		} else {
-			tail = nil
+// model ids to window sizes in tokens and wins over the built-in guess, which
+// is only made when the record doesn't say. It reads at most the last 4 MB. It
+// reports false when the file can't be read or has no usable reply in that
+// tail (a half-written last line is skipped).
+func ReadContext(r conversation.Reader, path, model string, windows map[string]int) (Context, bool) {
+	var out Context
+	found := false
+	_, err := r.ReadBack(path, tailBytes, conversation.Usages, func(e *conversation.Entry) bool {
+		if e.Subagent {
+			return true
 		}
-		if !bytes.Contains(line, []byte(`"assistant"`)) {
-			continue
-		}
-		var l transcriptLine
-		if json.Unmarshal(line, &l) != nil || l.Type != "assistant" || l.IsSidechain || l.Message.Usage == nil {
-			continue
-		}
-		u := l.Message.Usage
-		used := u.Input + u.CacheCreation + u.CacheRead
-		return Context{Used: used, Window: windowFor(used, l.Message.Model, model, windows)}, true
-	}
-	return Context{}, false
+		used := e.Usage.Context
+		out, found = Context{Used: used, Window: windowFor(used, e.Usage.Window, e.Model, model, windows)}, true
+		return false
+	})
+	return out, found && err == nil
 }
 
 // windowFor is the context window for a message of messageModel (in a
-// session of sessionModel) that used used tokens.
-func windowFor(used int, messageModel, sessionModel string, windows map[string]int) int {
+// session of sessionModel) that used used tokens. recorded is what the record
+// says it is, 0 when it doesn't.
+func windowFor(used, recorded int, messageModel, sessionModel string, windows map[string]int) int {
 	for _, m := range []string{messageModel, sessionModel} {
 		if w := windows[m]; w > 0 && m != "" {
 			return w
 		}
+	}
+	if recorded > 0 {
+		return recorded
 	}
 	if used > defaultWindow || strings.Contains(messageModel, "[1m]") || strings.Contains(sessionModel, "[1m]") {
 		return largeWindow
