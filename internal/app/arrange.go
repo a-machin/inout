@@ -59,6 +59,7 @@ func (m *Model) startArranging() {
 func (m *Model) arrangeKey(k string) {
 	if k == "esc" || k == "enter" {
 		m.mode = modeTab
+		m.nowTyping("") // what waited for this doesn't open under what's typed next
 		return
 	}
 	if a, ok := m.keymap.Direct(k); ok {

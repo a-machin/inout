@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -512,7 +513,19 @@ func TestAPluginsSpaceWaitsForArrangingToEnd(t *testing.T) {
 	if h.m.shell.float != nil {
 		t.Fatal("it opened over the split")
 	}
+	now := h.m.now()
+	h.m.now = func() time.Time { return now }
 	h.press("l", "esc")
+	h.srv.take()
+	h.press("h", "i")
+	if h.m.shell.float != nil {
+		t.Fatal("it took what was typed straight after")
+	}
+	if got := h.srv.last(t, protocol.TypeKey); got.Tab == "fx" {
+		t.Fatalf("a key went to %+v", got)
+	}
+	now = now.Add(2 * typingFor)
+	h.update(typingOverMsg{})
 	if h.m.openSpaceFloat() == nil {
 		t.Fatal("it never opened")
 	}
