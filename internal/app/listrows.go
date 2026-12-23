@@ -29,7 +29,6 @@ const (
 	lrHarness                      // ✳ Project harness, or a harness in Everything's lists
 	lrForum                        // # Forum
 	lrBoard                        // ☐ Board
-	lrChanges                      // ± Changes
 	lrNotes                        // ✎ Notes
 	lrOverview                     // ▦ Overview, in Everything's lists
 	lrCatchUp                      // ◎ Catch me up, with it
@@ -149,7 +148,7 @@ func (b *listBlock) foldRows(m *Model, rows []listRow) []listRow {
 
 // projectRows is the project view: its name, where the harness is up to,
 // the counts, REPO when it's in one (repocolumn.go), PROJECT with the Project
-// harness, Notes, Forum and Changes, then SESSIONS. Text is wrapped to w cells.
+// harness, Notes, Forum and Board, then SESSIONS. Text is wrapped to w cells.
 func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	now := m.now()
 	var proj protocol.ProjectInfo
@@ -198,11 +197,6 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 	rows = append(rows, notesRowOf(m, proj.ID), forumRowOf(m, proj))
 	if repoOf(proj) == "" {
 		rows = append(rows, boardRowOf(m, proj))
-	}
-	if slices.ContainsFunc(m.allTabs, func(t protocol.TabInfo) bool {
-		return t.ProjectID == m.viewed() && t.ClaudeSession != ""
-	}) {
-		rows = append(rows, listRow{Kind: lrChanges, Symbol: "±", Left: "Changes", Right: m.rowKey(keys.Changes), Selectable: true})
 	}
 
 	rows = append(rows, listRow{Kind: lrText})

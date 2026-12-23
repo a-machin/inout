@@ -9,8 +9,6 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/AaronMachin/inout/internal/keys"
 )
 
 // stop reports whether next and previous stop at row r: one that opens
@@ -87,11 +85,11 @@ func (b *listBlock) fromStep(m *Model, stops []listRow, at, delta int) (to int, 
 // (a flag clears as A gets there) it goes from its place, which the cursor
 // has, or in Everything's lists the last step (fromStep). From a tab that had
 // no row in the list next goes to the first and previous to the last. An open
-// float closes.
+// float closes, the Changes page too.
 func (m *Model) walk(delta int) tea.Cmd {
 	page, onPage := m.pageShowing()
 	m.closeFloats()
-	if onPage && page != lrChanges && m.shell.scope != ScopeEverything {
+	if onPage && m.shell.scope != ScopeEverything {
 		m.SelectEverything() // the global pages are rows of Everything's lists
 	}
 	if m.shell.scope == ScopeProject && m.headedFor() != m.viewed() {
@@ -121,12 +119,9 @@ func (m *Model) walk(delta int) tea.Cmd {
 	b.put(rows, slices.IndexFunc(rows, func(r listRow) bool { return idOf(r) == idOf(stops[next]) }))
 	b.wheeled = false
 	var cmd tea.Cmd
-	switch r := stops[next]; {
-	case r.global():
+	if r := stops[next]; r.global() {
 		cmd = m.openPage(r.Kind)
-	case r.Kind == lrChanges:
-		cmd = m.openActivity(keys.Changes)
-	default:
+	} else {
 		cmd = b.land(m, rows)
 	}
 	if m.shell.scope == ScopeEverything {
