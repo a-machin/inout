@@ -509,6 +509,8 @@ type Server struct {
 	// saidStopped is when each tab was last given a prompt as sayStopped
 	// posted about it, under wakeMu.
 	saidStopped map[string]time.Time
+	// outage is Claude's sign-in having failed (see signedout.go).
+	outage outage
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -597,6 +599,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		calls:          map[string]callHandler{},
 		slowCall:       slowCall,
 		notify:         macNotify,
+		outage:         outage{began: time.Now()},
 		history:        newHistory(paths.Notifications()),
 		pluginMethods:  map[string]plugin.Method{},
 		focusSent:      map[*client]string{},

@@ -576,6 +576,8 @@ func (c *client) handle(m protocol.Message) bool {
 		go c.reload(m.Tab)
 	case protocol.TypeReloadAll:
 		go c.reloadAll()
+	case protocol.TypeCarryOn:
+		go c.carryOnSignedOut()
 	case protocol.TypeRestart:
 		c.srv.stop(stopRestart)
 	case protocol.TypeShutdown:

@@ -51,6 +51,8 @@ func noteGlyph(n protocol.Notification) string {
 		return "✓"
 	case protocol.NotifyStarted:
 		return "◌"
+	case protocol.NotifySignedOut:
+		return "✗"
 	case protocol.NotifyForum:
 		return "#"
 	case protocol.NotifyPlugin:
@@ -183,6 +185,8 @@ func noteRows(in noteInput) []noteRow {
 	if len(pinned) > 0 {
 		rows = append(rows, noteRow{Heading: "NEEDS YOU"})
 	}
+	// Sessions that signing out stopped are one row, where the first of them is.
+	signedOutAt, signedOutN := -1, 0
 	for _, id := range pinned {
 		t := byID[id]
 		// A plugin space's own state counts when it is what is waiting.
@@ -190,6 +194,15 @@ func noteRows(in noteInput) []noteRow {
 			if f.FloatOf == id && f.NeedsAttention() && !t.NeedsAttention() {
 				t = f
 			}
+		}
+		if signedOut(*t) {
+			if signedOutN++; signedOutAt < 0 {
+				signedOutAt = len(rows)
+				i := slices.IndexFunc(in.History, func(n protocol.Notification) bool { return n.Kind == protocol.NotifySignedOut })
+				rows = append(rows, noteRow{Glyph: "✗", Kind: protocol.NotifySignedOut, At: waitingSince(*t) * 1000, Relative: true, Tab: id,
+					Unread: i >= 0 && !reads.read(in.History[i], id)})
+			}
+			continue
 		}
 		row := noteRow{Who: tabShort(in.Projects, *byID[id]), Project: projectName(tabProject(id)), At: waitingSince(*t) * 1000, Relative: true, Tab: id}
 		mark, called := pluginCall(*t)
@@ -216,6 +229,10 @@ func noteRows(in noteInput) []noteRow {
 		rows = append(rows, row)
 	}
 
+	if signedOutAt >= 0 {
+		rows[signedOutAt].What = "Signed out: " + plural(signedOutN, "session") + " stopped"
+	}
+
 	rows = append(rows, noteRow{Heading: "SINCE YOU LOOKED"})
 	midnight := time.Date(in.Now.Year(), in.Now.Month(), in.Now.Day(), 0, 0, 0, 0, in.Now.Location()).UnixMilli()
 
@@ -229,6 +246,9 @@ func noteRows(in noteInput) []noteRow {
 		}
 		tab := session(n)
 		if tab != "" && slices.Contains(pinned, tab) && (n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook) {
+			continue
+		}
+		if n.Kind == protocol.NotifySignedOut && signedOutAt >= 0 {
 			continue
 		}
 		if n.Kind == protocol.NotifyForum {

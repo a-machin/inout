@@ -295,12 +295,21 @@ func (m *Model) paletteResults() []palItem {
 		if a == keys.PinCopied && m.lastCopy == nil {
 			continue // no mouse copy to pin
 		}
+		stopped := 0
+		if a == keys.CarryOn {
+			if stopped, _ = m.signedOutTabs(); stopped == 0 {
+				continue
+			}
+		}
 		if s := fuzzy(q, a.Label()); s >= 0 {
 			label := a.Label()
 			if a == keys.ReloadAllTabs {
 				if n := m.olderTabs(); n > 0 {
 					label += " · " + strconv.Itoa(n) + " on an older build"
 				}
+			}
+			if stopped > 0 {
+				label += " · " + plural(stopped, "session")
 			}
 			right := shortPrefixKey(m.keymap.KeyFor(a))
 			if a == keys.Palette {

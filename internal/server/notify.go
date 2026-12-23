@@ -313,6 +313,11 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		s.waitOver(about, agentFlag)
 		return
 	}
+	if news == newsFailed && signedOut(rec) {
+		s.told.goesOn(about)
+		s.signInFailed(id)
+		return
+	}
 	s.recordNews(about, news, rec)
 	seen := len(s.windowsOn(tab)) > 0 || s.paneSeen(tab) ||
 		slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })

@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,12 +54,13 @@ const toastFadeStep = 150 * time.Millisecond
 
 // What a toast says happened.
 const (
-	toastNeedsYou = "needs_you"
-	toastFlagged  = "flagged"
-	toastDone     = "done"
-	toastStopped  = "stopped"
-	toastPlugin   = "plugin"
-	toastNote     = "note" // the line Claude flagged the tab the window is on with
+	toastNeedsYou  = "needs_you"
+	toastFlagged   = "flagged"
+	toastDone      = "done"
+	toastStopped   = "stopped"
+	toastSignedOut = "signed_out" // every session that the sign-in failing stopped
+	toastPlugin    = "plugin"
+	toastNote      = "note" // the line Claude flagged the tab the window is on with
 )
 
 // toast is what happened on tab (needs you, flagged with line, done, or a
@@ -70,6 +72,7 @@ type toast struct {
 	tab, kind, line, plugin string
 	until                   time.Time
 	seq, phase              int
+	count                   int // the sessions a toastSignedOut is about
 }
 
 // toastOverlay is the toast as an overlay over the terminal.
@@ -197,6 +200,11 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	for _, t := range old {
 		was[t.ID] = t
 	}
+	looking := func(t protocol.TabInfo) bool { // at it, under a float, in one or in another pane
+		tab := standsFor(&t)
+		return tab == m.Selection().Tab || m.inFloat(t.ID) || m.paneInView(tab)
+	}
+	signingOut := false
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
 		if !ok || t.Replayed && t.Look == before.Look {
@@ -215,10 +223,14 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		default:
 			continue
 		}
-		tab := standsFor(&t)
-		if tab == m.Selection().Tab || m.inFloat(t.ID) || m.paneInView(tab) {
-			continue // A is looking at it, under a float, in one or in another pane
+		if looking(t) {
+			continue
 		}
+		if kind == toastStopped && signedOut(t) {
+			signingOut = true
+			continue
+		}
+		tab := standsFor(&t)
 		line := claude.OneLine(t.Look)
 		if kind == toastNeedsYou {
 			line = claude.OneLine(t.NeedsYou)
@@ -231,6 +243,9 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		}
 		m.startToast(&toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)})
 		m.toastNew = true
+	}
+	if signingOut {
+		m.signedOutToast(slices.ContainsFunc(old, func(t protocol.TabInfo) bool { return signedOut(t) && !looking(t) }))
 	}
 }
 
@@ -610,6 +625,8 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 		glyph, colour, word = "●", th.Look, "needs you"
 	case toastStopped:
 		return "✗", th.Red, "stopped", t.line
+	case toastSignedOut:
+		return "✗", th.Red, strconv.Itoa(t.count) + " stopped so far", "/login in one, then Carry on in the palette"
 	case toastPlugin:
 		// The glyph is the list's: purple ◆ for the decisions plugin, a
 		// neutral · for the rest, whose bar is the accent.
@@ -649,6 +666,9 @@ func (m *Model) toastView(t *toast, w int) string {
 	title, goes := "", t.tab != "" && t.kind != toastNote
 	if tab, known := m.toastTab(t.tab); known {
 		title = m.whoOf(tab)
+	}
+	if t.kind == toastSignedOut { // its message needs the hint's room
+		title, goes = "Signed out", false
 	}
 	text, dim, kindFg, msgFg := th.Text, th.Border, colour, th.Muted
 	switch {

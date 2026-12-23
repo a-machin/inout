@@ -41,9 +41,11 @@ const (
 	// ReloadAllTabs every tab; both ask first.
 	ReloadTab     Action = "reload-tab"
 	ReloadAllTabs Action = "reload-all-tabs"
-	CopyMode      Action = "copy-mode"
-	Palette       Action = "palette"
-	Zoom          Action = "zoom"
+	// CarryOn starts again the sessions that a failed sign-in stopped.
+	CarryOn  Action = "carry-on"
+	CopyMode Action = "copy-mode"
+	Palette  Action = "palette"
+	Zoom     Action = "zoom"
 	// Float is the project's float, and GlobalFloat the one for what
 	// belongs to no project.
 	Float       Action = "float"
@@ -218,6 +220,7 @@ var labels = map[Action]string{
 	RenameTab:        "Rename tab",
 	ReloadTab:        "Reload tab",
 	ReloadAllTabs:    "Reload all tabs",
+	CarryOn:          "Carry on after signing in",
 	CopyMode:         "Copy mode",
 	Palette:          "Command palette",
 	Zoom:             "Zoom",
@@ -294,7 +297,7 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, CarryOn, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}

@@ -52,6 +52,9 @@ const (
 	// went as an info or an error.
 	TypeReload    = "reload"
 	TypeReloadAll = "reload-all"
+	// TypeCarryOn starts again every session that a failed sign-in stopped.
+	// The window hears how it went as an info.
+	TypeCarryOn = "carry-on"
 	// TypePick is A's choice in an offer's pop-up: Tab, ID (the offer),
 	// Choice ("view", "edit", "copy" or "no") and Text, what the found item
 	// had been picked as when the pop-up showed ("" for an offer still
@@ -369,6 +372,9 @@ const (
 	// Claude Code's hooks to the inout that is running.
 	NotifyInOut   = "inout"
 	NotifyStopped = "stopped"
+	// NotifySignedOut is every session stopping as Claude's sign-in failed. It
+	// has no tab.
+	NotifySignedOut = "signed-out"
 )
 
 // Message is every message in both directions. Only the fields a type uses
