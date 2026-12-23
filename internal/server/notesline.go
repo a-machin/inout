@@ -52,7 +52,6 @@ func (s *Server) takesLine(id string) error {
 	}
 	r := t.Record
 	name := claude.OneLine(r.Name)
-	hasClaude := r.Claude != nil && r.Claude.PID != 0
 	switch {
 	case !s.up(id):
 		return fmt.Errorf("%s is asleep or only just waking, so nothing was typed", name)
@@ -60,10 +59,21 @@ func (s *Server) takesLine(id string) error {
 		return fmt.Errorf("%s has something typed and not sent, so nothing was added", name)
 	case claudeState(r) == claude.NeedsYou:
 		return fmt.Errorf("%s is asking you something, so nothing was typed", name)
-	case hasClaude && claudeAtPrompt(t), !hasClaude && r.Kind == "shell" && proc.HasTerminal(t.Term.ProgramPID()):
+	case atPrompt(t):
 		return nil
 	}
 	return fmt.Errorf("%s isn't at a prompt, so nothing was typed", name)
+}
+
+// atPrompt reports whether what is typed into t now goes to its Claude, or to
+// a shell with nothing running in it. One of InOut's own tabs, a panel and a
+// Claude that hasn't said it started never are.
+func atPrompt(t *Tab) bool {
+	r := t.Record
+	if r.Claude != nil && r.Claude.PID != 0 {
+		return claudeAtPrompt(t)
+	}
+	return r.Kind == "shell" && proc.HasTerminal(t.Term.ProgramPID())
 }
 
 // notesLine is the notes-line call: it types text, a line of the notes tab

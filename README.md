@@ -532,7 +532,7 @@ A repo can have a home: a project whose main agent knows that repo and keeps its
 
 A standing project whose `cwd` is in a git repo is that repo's home from the next launch, a worktree counting as its main checkout. For any other repo, ask the harness ("give kitchen-timer a main agent"), and it makes a project for it or uses one you name. A repo that has a home keeps it, even while that project is archived: when two standing projects work in one repo, the first listed is its home, and one with `"home": false` never is. InOut never makes a home by itself otherwise, as each is a running Claude.
 
-Its memory is `memory.md` in the project's folder, in InOut's state and not in the repo: `For good` for what stays true, `For now` for what ends, each with an `(until ...)`. You can edit it like any file. Sessions in any of the repo's projects can read it, and post to the home's forum to have something added, which the main agent decides on. `project_status` gives it every open project in its repo and no others, and it can't type into or close their tabs. A session finds it with `whoami`, which also says when there's something in the memory to read. A main agent that was already running when its project became a home keeps the role it had until it's closed and a new one opens. A standing project's opens again at the next launch; for any other home, ask the harness again or press enter on its row in column 2. One that had the repo's role comes back in its conversation.
+Its memory is `memory.md` in the project's folder, in InOut's state and not in the repo: `For good` for what stays true, `For now` for what ends, each with an `(until ...)`. You can edit it like any file. Sessions in any of the repo's projects can read it, and post to the home's forum to have something added, which the main agent decides on. `project_status` gives it every open project in its repo and no others, and like any main agent it can work with their tabs when you ask. A session finds it with `whoami`, which also says when there's something in the memory to read. A main agent that was already running when its project became a home keeps the role it had until it's closed and a new one opens. A standing project's opens again at the next launch; for any other home, ask the harness again or press enter on its row in column 2. One that had the repo's role comes back in its conversation.
 
 Column 2 has it in every project of the repo:
 
@@ -592,7 +592,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
 
-`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness reads any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). `whoami` and `list_tabs` give each tab's project, role and key, `whoami` also says which project is the repo's home and its main agent, and `list_tabs` lists every tab, in every project and the top level.
+`inout mcp` gives Claude tools rather than commands to remember: `whoami`, `list_tabs`, `flag`, `session_notes`, `open_side_view`, `close_side_view`, `offer_file`, `new_tab`, `goto_tab`, `update_tab`, `close_tab`, `read_tab`, `send_to_tab` and `notes_path`, and the projects tools below. It also tells Claude how to keep its tabs tidy: group related tabs, name its tab from the work, close what it opened once done, and never switch your window unless you asked. `read_tab` reads any tab in the same project or the same repo (the harness and main agents read any tab), while `send_to_tab`, `update_tab` and `close_tab` only touch tabs the session opened, sessions it started included (and `update_tab` its own). The harness and main agents aren't held to that: see [What main agents can do to your tabs](#what-main-agents-can-do-to-your-tabs). `whoami` and `list_tabs` give each tab's project, role and key, `whoami` also says which project is the repo's home and its main agent, and `list_tabs` lists the project's tabs and any the session opened, or with `all: true` (and always at the top level) every tab in every project.
 
 | Tool | Who | What it does |
 | --- | --- | --- |
@@ -604,10 +604,21 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project |
-| `project_create`, `move_tab` | harness | Makes a project and starts its first session, moves a tab to a project |
+| `project_create` | harness | Makes a project and starts its first session |
+| `move_tab` | harness, main agent | Moves a tab, and those under it, to a project or the top level |
 | `roles_list`, `role_write` | harness | Lists roles, writes a new one |
 | `harness_history` | harness | Searches its earlier conversations |
 | `open_side_view`, `close_side_view` | anyone in a tab in the bar | Opens a read-only view beside the session from some text or a file (up to 256 KB), or replaces the one there; closes it |
+
+### What main agents can do to your tabs
+
+The main harness and every main agent (a project's, a repo's or a standing project's) can read, type into, close, move, rename and flag any tab, in any project and at the top level, shells included. So "restart the stalled sessions" or "close the finished ones" works whoever opened them. Every other session, and a Claude in a float, only touches tabs it opened.
+
+- **Your answers stay yours.** No session types into a tab with a permission prompt or a question up. In a tab it didn't open, a main agent doesn't type while you have something half typed either, or while the shell is running a program, which may be asking something. The tool says which it was. The forum, board, notes and plugins' panels are never typed into.
+- **Closing** works on any tab but the agent's own, working ones included. One with something half typed, or a question up, is only closed when the agent passes a short quote of what you said to allow it. A closed tab is in the tab history, where `ctrl+shift+t` reopens it: a Claude in its conversation, anything else as a fresh shell in its folder. A float, and the forum, board and notes, aren't in the history (the last three open again from their own keys with everything in them).
+- **There's a log.** `main-agent-acts.jsonl` in the state folder has a line for each thing a main agent did to a tab it didn't open: when, who, what and which tab, never what was typed. The Session block shows the last one after the session's state or context ("InOut typed 14:02") when there's room.
+
+InOut knows a main agent by its own record of the tab, and checks that the call came from a program running in that tab. A session can't become one by renaming itself.
 
 `inout install-claude` adds `inout hook` to Claude Code's user settings (`~/.claude/settings.json`) for the same events as the floatterm's hook, leaving that one where it is, and registers `inout mcp` as the `inout` MCP server. Run it again after moving `inout` and it replaces its own entries with the new path. `--uninstall` takes both out. It rewrites the settings file, so don't run it while Claude Code is changing its own settings.
 
@@ -622,7 +633,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `tabs.read` | See tab records (name, kind, folder, project, group, Claude's state and session id), hear tab and window events, and Claude state changes |
 | `tabs.read-screen` | Read a tab's screen and scrollback as text |
 | `tabs.write` | Open tabs, rename and move any tab, and close tabs it opened |
-| `tabs.input` | Type into a tab, only while answering a Claude's tool call and only into a tab that Claude session opened |
+| `tabs.input` | Type into a tab, only while answering a Claude's tool call and only into a tab that Claude could type into itself |
 | `tabs.decorate` | Write text on a session's row in column 2, in the Session block and in the bottom bar |
 | `claude.events` | Hear Claude Code's hook events with their payloads (prompts included) |
 | `claude.tools` | Add tools to `inout mcp` and be called by Claude |

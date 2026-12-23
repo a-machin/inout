@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,12 +21,12 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
-// emptyBox is Claude's input box with nothing in it, as its screen ends, and
+// idleBox is Claude's input box with nothing in it, as its screen ends, and
 // drawBox a shell command that draws it.
 var (
-	rule     = strings.Repeat("─", 40)
-	emptyBox = rule + " Builder ─\n❯ \n" + rule + "\n  ⏵⏵ auto mode on\n"
-	drawBox  = "printf '%s' '" + emptyBox + "'"
+	rule    = strings.Repeat("─", 40)
+	idleBox = rule + " Builder ─\n❯ \n" + rule + "\n  ⏵⏵ auto mode on\n"
+	drawBox = "printf '%s' '" + idleBox + "'"
 )
 
 // paint puts text on tab id's screen and waits for it.
@@ -71,7 +72,7 @@ func sleeper(t *testing.T) (srv *Server, ts *Tabs, id, transcript string) {
 		r.Argv = []string{"claude", "--session-id", c.ID}
 		return true
 	})
-	paint(t, srv, id, emptyBox)
+	paint(t, srv, id, idleBox)
 	return srv, ts, id, transcript
 }
 
@@ -203,10 +204,10 @@ func TestWhatNeverSleeps(t *testing.T) {
 		},
 		"its folder gone": record(func(r *store.TabRecord) { r.Cwd = "/no/such/folder" }),
 		"text put aside": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
-			paint(t, srv, id, "› Stashed (ctrl+s to restore)\n"+emptyBox)
+			paint(t, srv, id, "› Stashed (ctrl+s to restore)\n"+idleBox)
 		},
 		"a message queued": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
-			paint(t, srv, id, "1 message queued\n"+emptyBox)
+			paint(t, srv, id, "1 message queued\n"+idleBox)
 		},
 		"running something of its own": func(t *testing.T, _ *Server, ts *Tabs, id, _ string) {
 			pid := ts.Get(id).Record.Claude.PID
@@ -234,7 +235,7 @@ func TestWhatNeverSleeps(t *testing.T) {
 		"a line on its way into it": func(_ *testing.T, srv *Server, _ *Tabs, id, _ string) {
 			srv.input(id, "a line", func(in *tabInput) {
 				time.Sleep(700 * time.Millisecond)
-				in.withTerm(srv, func(tm *term.Term) { tm.Paste(strings.Replace(emptyBox, "❯ ", "❯ half a line", 1)) })
+				in.withTerm(srv, func(tm *term.Term) { tm.Paste(strings.Replace(idleBox, "❯ ", "❯ half a line", 1)) })
 			})
 		},
 		"a subagent set a timer": func(t *testing.T, _ *Server, _ *Tabs, _, transcript string) {
@@ -877,4 +878,39 @@ func TestAWokenClaudeWithNoHookGetsItsPost(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitWoken(t, wakeText(p))
+}
+
+// Claude's own hint in its empty box, drawn faint, isn't something typed.
+func TestAHintInTheBoxIsntTyped(t *testing.T) {
+	srv, _, id, _ := sleeper(t)
+	hinted := strings.Replace(idleBox, "❯ ", "❯ \x1b[2mTry fixing the tests\x1b[0m", 1)
+	wakesInto(t, "printf '%s' '"+hinted+"'; exec cat")
+	srv.sleepIdle(later2h())
+	srv.wakeAsleep(id)
+	eventually(t, 15*time.Second, "its hint to be drawn", func() bool {
+		return strings.Contains(lastLines(srv.tabs.Get(id).Term, 24), "Try fixing")
+	})
+	if !atEmptyPrompt(srv.screen(id)) {
+		t.Fatalf("not taken as empty: %q", srv.screen(id))
+	}
+}
+
+// send_to_tab on a sleeping session wakes it and says to try again.
+func TestSendToTabWakesASleepingSession(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; exec cat")
+	caller, err := ts.New("command", ts.Get(id).Record.Cwd, "", []string{"cat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(caller.Record.ID, func(r *store.TabRecord) bool { r.Claude = &claude.Session{ID: "c-1"}; return true })
+	ts.update(id, func(r *store.TabRecord) bool {
+		r.OpenedBy = &store.Opener{Tab: caller.Record.ID, Session: "c-1"}
+		return true
+	})
+	srv.sleepIdle(later2h())
+	if err := srv.typeFor(caller.Record.ID, id, "hi", true); !errors.Is(err, errAsleep) {
+		t.Fatalf("got %v", err)
+	}
+	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id).Record.Waking })
 }

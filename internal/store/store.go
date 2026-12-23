@@ -114,6 +114,9 @@ type TabRecord struct {
 	// what it writes as a server attaches to it, so a restart of InOut
 	// doesn't make an idle tab look used. 0 is not known.
 	OutputAt int64 `json:"outputAt,omitempty"`
+	// Acted is the last thing a main agent did to the tab without having
+	// opened it, nil for nothing. It is replaced, never changed.
+	Acted *protocol.Acted `json:"acted,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`

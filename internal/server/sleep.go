@@ -279,16 +279,21 @@ func (s *Server) wakeIfShown(id string) {
 	})
 }
 
-// screen is what tab id shows, as plain lines.
+// screen is what tab id shows, as plain lines without the blank ones. A hint
+// in Claude's input box, drawn faint, isn't in it, as it isn't typed.
 func (s *Server) screen(id string) []string {
 	t := s.tabs.Get(id)
 	if t == nil {
 		return nil
 	}
 	lines, _, _ := t.Term.Screen()
+	solid := t.Term.SolidLines()
 	out := make([]string, len(lines))
 	for i, l := range lines {
 		out[i] = strings.TrimSpace(ansi.Strip(l))
+		if i < len(solid) && strings.TrimSpace(solid[i]) == "❯" {
+			out[i] = "❯"
+		}
 	}
 	return slices.DeleteFunc(out, func(l string) bool { return l == "" })
 }

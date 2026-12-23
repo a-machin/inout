@@ -1,0 +1,356 @@
+package server
+
+// This file is what a session does to another tab: typing into it and
+// closing it, what stops each, and the log of what main agents did to tabs
+// they didn't open. Who may touch which tab is mayTouch's (scope.go).
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/proc"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/term"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Why nothing is typed into a tab, or why it isn't closed.
+var (
+	errHeldDraft  = errors.New("has something typed and not sent")
+	errHeldAsking = errors.New("is waiting on an answer from the user")
+	errNoPrompt   = errors.New("isn't at a prompt")
+)
+
+// typeFor types text into tab id for the Claude in tab caller, then Enter
+// with enter, when mayTouch and typingHeld let it. Both are asked on the tab's
+// input goroutine, after every key typed there before it.
+func (s *Server) typeFor(caller, id, text string, enter bool) error {
+	if _, err := s.touch("send-tab", caller, id); err != nil {
+		return err
+	}
+	if !s.up(id) {
+		s.wakeAsleep(id)
+		return errAsleep
+	}
+	var settled atomic.Bool // typed, refused or given up on
+	done := make(chan error, 1)
+	queued := s.input(id, "text from Claude", func(in *tabInput) {
+		if !settled.CompareAndSwap(false, true) {
+			return
+		}
+		tab, err := s.touch("send-tab", caller, id)
+		if err == nil && !s.up(id) {
+			err = errAsleep // it began to go to sleep meanwhile
+		}
+		if err == nil {
+			from, _ := s.callerRecord("send-tab", caller)
+			if why := typingHeld(tab, openedBy(from, tab.Record)); why != nil {
+				err = fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), why)
+			}
+		}
+		done <- err
+		if err == nil {
+			in.typeText(s, text, enter)
+			s.acted(caller, id, "typed", "")
+		}
+	})
+	if !queued {
+		return errors.New(notTakingInput)
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(sendWait):
+		if settled.CompareAndSwap(false, true) {
+			return errors.New(notTakingInput)
+		}
+		return <-done
+	}
+}
+
+// typingHeld is why nothing may be typed into tab now, nil when it may. A
+// question up there is the user's to answer, whoever is asking. In a tab the
+// caller didn't open, neither is anything added to what is half typed, nor
+// typed at a program, which may be asking something InOut can't see. A Claude
+// there has to have its prompt box open and empty.
+func typingHeld(tab *Tab, opened bool) error {
+	switch {
+	case asking(tab):
+		return errHeldAsking
+	case opened:
+		return nil
+	case halfTyped(tab):
+		return errHeldDraft
+	case !atPrompt(tab):
+		return errNoPrompt
+	case runsClaude(tab):
+		if _, open := boxOf(tab); !open {
+			return errNoPrompt
+		}
+	case shellWaits(tab.Term):
+		return errNoPrompt
+	}
+	return nil
+}
+
+// runsClaude reports whether a Claude runs in tab, or is starting in it.
+func runsClaude(tab *Tab) bool { return tab.Record.Kind == "claude" || tab.Record.Claude != nil }
+
+// asking reports whether tab's Claude has a permission prompt or a question
+// up. Its state isn't enough: any key typed there, an arrow included, and any
+// other tool finishing make it say the question was answered, and one asking
+// whether to trust its folder hasn't started. Claude Code puts its prompt box
+// away for a question, so with no box a choice picked on the screen is one.
+func asking(tab *Tab) bool {
+	if claudeState(tab.Record) == claude.NeedsYou {
+		return true
+	}
+	if !runsClaude(tab) || tab.Term == nil {
+		return false
+	}
+	_, open := boxOf(tab)
+	return !open && slices.ContainsFunc(tab.Term.SolidLines(), picked.MatchString)
+}
+
+// halfTyped reports whether tab holds something typed and not sent. The mark
+// kept as keys arrive goes out when a prompt sent earlier is taken up, so
+// Claude's box is read too.
+func halfTyped(tab *Tab) bool {
+	if tab.Record.Draft {
+		return true
+	}
+	if !runsClaude(tab) || tab.Term == nil {
+		return false
+	}
+	text, _ := boxOf(tab)
+	return text != ""
+}
+
+// picked is a choice with Claude Code's ❯ at it. Choices are indented or in a
+// box; the prompt box and the prompts above it have theirs at the edge.
+var picked = regexp.MustCompile(`^[\s│]+❯\s*\S`)
+
+func boxOf(tab *Tab) (text string, open bool) {
+	if tab.Term == nil {
+		return "", false
+	}
+	return promptBox(tab.Term.SolidLines())
+}
+
+// boxRule is a rule of Claude Code's prompt box, which starts at the edge:
+// what is typed in it is indented. One with an arrow says how much of a long
+// draft is out of sight past it.
+var boxRule = regexp.MustCompile(`^(────|─── ([↑↓]))`)
+
+// promptBox is what is typed in the Claude prompt box on rows, a screen with
+// what is drawn faint left out, and whether there is one: the rows between
+// the lowest two rules, starting with ❯, or with ! for a shell command, which
+// counts as something typed, or scrolled. A choice picked below it means it
+// isn't open.
+func promptBox(rows []string) (text string, open bool) {
+	end, scrolled := -1, false // the lower rule, and whether either has an arrow
+	for i := len(rows) - 1; i >= 0; i-- {
+		if end < 0 && picked.MatchString(rows[i]) {
+			return "", false
+		}
+		m := boxRule.FindStringSubmatch(rows[i])
+		if m == nil {
+			continue
+		}
+		scrolled = scrolled || m[2] != ""
+		if end < 0 {
+			end = i
+			continue
+		}
+		text = strings.TrimSpace(strings.TrimPrefix(strings.Join(rows[i+1:end], "\n"), "❯"))
+		if scrolled || end > i+1 && (strings.HasPrefix(rows[i+1], "❯") || strings.HasPrefix(rows[i+1], "!")) {
+			return text, true
+		}
+		return "", false
+	}
+	return "", false
+}
+
+// shellAsks is a shell's cursor row when it wants more than a command: zsh's and
+// bash's prompts for the rest of a line ("dquote> ", "> "), and a question.
+var shellAsks = regexp.MustCompile(`^([a-z]+ ?)*>\s*$|\?\s*$|\[[ynaeYNAE/]+\]:?\s*$`)
+
+// shellWaits reports whether the shell on tm asks for the rest of a command,
+// or a question of its own.
+func shellWaits(tm *term.Term) bool {
+	lines, cursor, _ := tm.Screen()
+	if cursor.Y < 0 || cursor.Y >= len(lines) {
+		return false
+	}
+	return shellAsks.MatchString(ansi.Strip(lines[cursor.Y]))
+}
+
+// confirmedLength is the most of what the user said that the log keeps.
+const confirmedLength = 200
+
+// quoted is what the user said as the log keeps it: one line, "" for none.
+func quoted(confirmed string) string {
+	confirmed = strings.TrimSpace(claude.OneLine(confirmed))
+	if r := []rune(confirmed); len(r) > confirmedLength {
+		return string(r[:confirmedLength]) + "…"
+	}
+	return confirmed
+}
+
+// closeFor closes tab id for the Claude in tab caller. One it didn't open
+// that closeHeld speaks up for needs confirmed, what the user said to allow
+// it. It answers "ok", or that the tab can't be reopened when the tab history
+// doesn't keep it.
+func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
+	tab, err := s.touch("close-tab", caller, id)
+	if err != nil {
+		return "", err
+	}
+	from, err := s.callerRecord("close-tab", caller)
+	if err != nil {
+		return "", err
+	}
+	confirmed = quoted(confirmed)
+	if confirmed == "" && !openedBy(from, tab.Record) {
+		if why := s.closeHeld(id); why != nil {
+			return "", fmt.Errorf("tab %s %w, so it wasn't closed: ask the user, then pass confirmed, a short quote of what they said to allow it", s.numberOf(id), why)
+		}
+	}
+	s.acted(caller, id, "closed", confirmed) // while its record is there
+	s.tabs.CloseFor(id, s.closedBy(caller))
+	if !tab.Record.InBar() || ownKind(tab.Record) {
+		return "closed, and the tab history doesn't keep this kind of tab, so it can't be reopened from there", nil
+	}
+	return "ok", nil
+}
+
+// closeHeld is why closing tab id, and the floats that go with it, would lose
+// something of the user's: something half typed, a question, or something the
+// tab is waiting on them for (a flag or a plugin's call).
+func (s *Server) closeHeld(id string) error {
+	if s.calledFor()[id] {
+		return errHeldAsking
+	}
+	for _, tab := range s.tabs.List() {
+		r := tab.Record
+		if r.ID != id && r.FloatOf != id {
+			continue
+		}
+		switch {
+		case halfTyped(tab):
+			return errHeldDraft
+		case asking(tab), r.Claude != nil && r.Claude.Look != "":
+			return errHeldAsking
+		}
+	}
+	return nil
+}
+
+// loggedAct is a line of the log: when, who, what and which tab. Confirmed is
+// what the user said to allow a close. What was typed is never in it.
+type loggedAct struct {
+	At        string   `json:"at"`
+	By        actedTab `json:"by"`
+	Did       string   `json:"did"`
+	Tab       actedTab `json:"tab"`
+	Confirmed string   `json:"confirmed,omitempty"`
+}
+
+type actedTab struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Project string `json:"project,omitempty"`
+}
+
+// acted notes that the main agent in tab caller did something to tab id: a
+// line in the log, and the tab's last one for the Session block. Its own tab
+// and one it opened aren't noted, nor what any other session does.
+func (s *Server) acted(caller, id, did, confirmed string) {
+	from, err := s.callerRecord(did, caller)
+	r, ok := s.tabs.listedRecord(id)
+	if err != nil || !ok || caller == id || openedBy(from, r) || !mainAgent(from, s.mainOf) {
+		return
+	}
+	now := s.clock()
+	who := "Harness"
+	if from.Role != roles.Harness {
+		who = claude.OneLine(cmp.Or(s.projectName(from.ProjectID), from.ProjectID))
+	}
+	s.updateListed(id, func(r *store.TabRecord) bool {
+		r.Acted = &protocol.Acted{By: who, Did: did, At: now.Unix()}
+		return true
+	})
+	about := func(r store.TabRecord) actedTab {
+		return actedTab{ID: r.ID, Name: claude.OneLine(r.Name), Project: r.ProjectID}
+	}
+	line, err := json.Marshal(loggedAct{At: now.Format(time.RFC3339), By: about(from), Did: did, Tab: about(r), Confirmed: confirmed})
+	if err == nil {
+		err = appendLine(paths.MainAgentActs(), line)
+	}
+	if err != nil {
+		log.Printf("server: couldn't log that %s %s tab %s: %v", caller, did, id, err)
+	}
+}
+
+// appendLine adds line to the end of file path in one write.
+func appendLine(path string, line []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(line, '\n'))
+	return errors.Join(err, f.Close())
+}
+
+// asMainAgent are the calls that let a main agent do more than another
+// session, and plugin-tool, as a plugin types into tabs for whoever called.
+var asMainAgent = map[string]bool{
+	"read-tab": true, "send-tab": true, "close-tab": true, "update-tab": true, "flag-tab": true, "move-tab": true,
+	"plugin-tool": true, "project-create": true, "project-grow": true, "project-restore": true, "project-close": true,
+	"project-set-repo": true, "repo-home-create": true, "role-write": true, "roles-list": true, "harness-history": true,
+}
+
+// notItsTab is why call m is refused when it says it's from a main agent's
+// tab and the program on the other end of conn isn't running in that tab. The
+// caller is only what INOUT_TAB_ID said, which any session can set.
+func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
+	if !asMainAgent[m.Op] {
+		return nil
+	}
+	r, ok := s.tabs.listedRecord(m.Caller)
+	if !ok || !mainAgent(r, s.mainOf) || s.runsIn(proc.Peer(conn), r.ID) {
+		return nil
+	}
+	return fmt.Errorf("this call says it's from tab %s, a main agent, but it didn't come from a program in that tab", s.numberOf(r.ID))
+}
+
+// runsIn reports whether process pid runs in tab id: the tab's own program is
+// the first of any tab's among pid and what started it.
+func (s *Server) runsIn(pid int, id string) bool {
+	program := map[int]string{}
+	for _, tab := range s.tabs.List() {
+		if tab.Term != nil {
+			program[tab.Term.ProgramPID()] = tab.Record.ID
+		}
+	}
+	for ; pid > 1 && pid != os.Getpid(); pid = proc.Parent(pid) {
+		if tab, ok := program[pid]; ok {
+			return tab == id
+		}
+	}
+	return false
+}

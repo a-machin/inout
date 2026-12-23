@@ -660,10 +660,7 @@ func (s *Server) registerPluginMethods() {
 		}
 		// The Claude whose call it is asks, under the rule its own
 		// send_to_tab follows.
-		if _, err := s.touch("send-tab", call.From, p.Tab); err != nil {
-			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
-		}
-		if err := s.typeInto(p.Tab, p.Text, p.Enter); err != nil {
+		if err := s.typeFor(call.From, p.Tab, p.Text, p.Enter); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeRefused, Message: err.Error()}
 		}
 		return nil, nil
@@ -671,13 +668,13 @@ func (s *Server) registerPluginMethods() {
 	m["tab/goto"] = func(_ plugin.Caller, raw json.RawMessage) (any, error) {
 		var p struct {
 			tabParam
-			Ask string `json:"ask"` // the list/chosen it's for
+			Ask string `json:"ask"` // what it's for (see askFor)
 		}
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
 		if p.Tab == "" && p.Ask != "" {
-			return nil, s.goToFor("", p.Ask) // nothing came of the row picked
+			return nil, s.goToFor("", p.Ask) // nothing came of it
 		}
 		if _, _, err := s.barTab(p.Tab); err != nil {
 			return nil, err
@@ -1333,7 +1330,14 @@ func (c *client) command(m protocol.Message) {
 	if m.Source != "" {
 		params["source"] = m.Source
 	}
+	if m.ID != "" {
+		params["ask"] = c.askFor(m.ID)
+	}
 	if err := s.host.Send(p.Manifest.ID, "command/run", params); err != nil {
+		if m.ID != "" {
+			c.fail(m.ID, err.Error())
+			return
+		}
 		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: m.Tab, Text: err.Error()})
 	}
 }

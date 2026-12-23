@@ -115,6 +115,34 @@ func TestInputShowAnswered(t *testing.T) {
 	}
 }
 
+// A window waiting for the tab that comes of it hears of it once the plugin
+// goes there, and when it answers too late that there's none.
+func TestInputAnswerWaitsForItsTab(t *testing.T) {
+	dir := setup(t)
+	msgs := installFake(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	x, y, _ := threeTabs(t, ts, dir)
+	one := windowOn(t, srv, x)
+	typedIn(t, srv, one, x)
+	id := showInput(t, srv, "fake", x, "Ask a question", "")
+	one.next("the input", isInput(id))
+	one.send(protocol.Message{Type: protocol.TypeInputAnswer, ID: id, Text: "why?", Ask: "ask-1"})
+	eventually(t, 5*time.Second, "the answer", func() bool { return len(heard(msgs, "input/answered")) >= 1 })
+	ask, _ := heard(msgs, "input/answered")[0]["ask"].(string)
+	if ask == "" {
+		t.Fatalf("no ask in %v", heard(msgs, "input/answered")[0])
+	}
+	if err := srv.goToFor(y, ask); err != nil {
+		t.Fatal(err)
+	}
+	if m := one.next("its tab", isType(protocol.TypeNew)); m.ID != "ask-1" || m.Tab != y {
+		t.Fatalf("answered %+v", m)
+	}
+	one.send(protocol.Message{Type: protocol.TypeInputAnswer, ID: id, Text: "again", Ask: "ask-2"})
+	one.next("that there's none", func(m protocol.Message) bool { return m.Type == protocol.TypeError && m.ID == "ask-2" })
+}
+
 func TestInputReplacedAnswersCancelled(t *testing.T) {
 	dir := setup(t)
 	msgs := installFake(t, "fake", []string{"ui.popup"}, []string{"startup"}, map[string]any{})

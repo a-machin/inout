@@ -199,16 +199,29 @@ func (c *client) listChosen(m protocol.Message) {
 		"list": m.List, "row": m.Row, "key": m.ListKey, "tab": s.toldTab(m.Tab), "window": c.name,
 	}
 	if m.ID != "" {
-		told["ask"] = c.name + "/" + m.ID // for the plugin to give tab/goto
+		told["ask"] = c.askFor(m.ID)
 	}
 	// Plugins know a float as its tab.
 	if err := s.host.Send(kept.plugin, "list/chosen", told); err != nil {
 		if m.ID != "" {
-			c.fail(m.ID, "The "+kept.plugin+" plugin didn't answer")
+			c.fail(m.ID, noAnswer(kept.plugin))
 		}
 		log.Printf("server: plugin %s wasn't told row %s of %s was chosen: %v", kept.plugin, m.Row, m.List, err)
 	}
 }
+
+// askFor is the window's ask as a plugin gets it, to give back in tab/goto
+// (see goToFor); "" for none.
+func (c *client) askFor(ask string) string {
+	if ask == "" {
+		return ""
+	}
+	return c.name + "/" + ask
+}
+
+// noAnswer is what a window waiting for plugin id's tab is told when it can't
+// be asked.
+func noAnswer(id string) string { return "The " + id + " plugin didn't answer" }
 
 // noneChosen answers ask, a row picked that no tab will come of.
 func (c *client) noneChosen(ask string) {
