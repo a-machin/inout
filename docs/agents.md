@@ -40,6 +40,7 @@ What InOut does differently in another agent's tab, for now:
 - A forum post waits until the agent is idle in the same way, then it's typed in and sent.
 - `project_close` refuses while one is working or asking, or has failed or paused part way. When InOut can't tell, it needs `confirmed`.
 - It carries on its conversation after a restart only if InOut knows the conversation's id. See [Carrying on after a restart](#carrying-on-after-a-restart). The first message is never sent again.
+- InOut can't read its conversation, so there's no timeline, record, context figure or prompt to improve, and search finds it by name only. Changes lists what git sees, not its edits. The keys for these say so.
 - A `claude` you run inside it doesn't change the tab.
 
 It can type into and close the tabs it opened, until it exits. If it's started again, those tabs aren't its own any more.

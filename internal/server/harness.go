@@ -39,7 +39,7 @@ func (s *Server) ensureHarnessLocked() string {
 	if id := s.tabs.harnessID(); id != "" {
 		return id
 	}
-	if s.tabs.noClaude() != nil {
+	if s.tabs.plainClaude() != nil {
 		return ""
 	}
 	dir, err := s.harnessFolder()
@@ -100,7 +100,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 	}
 	idle := now.Sub(s.harnessIdleSince(tab.Record))
 	fresh := time.Duration(s.tabs.cfg().Harness.FreshAfterMinutes) * time.Minute
-	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && !s.wakeFactsOf(id).Draft && idle >= fresh && s.tabs.noClaude() == nil {
+	if !s.shownInWindow(id) && !harnessBusy(tab.Record) && !s.wakeFactsOf(id).Draft && idle >= fresh && s.tabs.plainClaude() == nil {
 		if err := s.freshHarness(id); err != nil {
 			log.Printf("server: couldn't start the harness fresh: %v", err)
 		}

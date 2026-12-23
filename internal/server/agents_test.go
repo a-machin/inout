@@ -723,3 +723,17 @@ func roleArgv(t *testing.T, role roles.Role, resume string) []string {
 	}
 	return cmd.Argv[:len(cmd.Argv)-2]
 }
+
+// Another agent's notes aren't shown anywhere, so it isn't told they are, even
+// once it has flagged its tab.
+func TestAnotherAgentsNotesAreRefused(t *testing.T) {
+	srv, _, ids, dir := callServer(t, "caller")
+	standIn(t, dir, "codex", true)
+	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
+	for _, when := range []string{"at first", "once flagged"} {
+		if _, fail := opCall(t, srv, "session-notes", id, map[string]any{"notes": []string{"Look at this"}}); fail != "InOut doesn't show notes for Codex sessions yet" {
+			t.Errorf("%s: %q", when, fail)
+		}
+		srv.tabs.flagLook(id, "stuck", false)
+	}
+}

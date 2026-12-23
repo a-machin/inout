@@ -195,18 +195,10 @@ func notInstalled(err error) bool {
 	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
 }
 
-// claudeKey is why a window's key for Claude can't start one, nil when it can.
-func (ts *Tabs) claudeKey() error {
-	if err := ts.noClaude(); err != nil {
-		return fmt.Errorf("%w. The prefix then C has others.", err)
-	}
-	return nil
-}
-
-// noClaude is why no tab could start the Claude that main agents, the harness
-// and the weekly look run (see claudeChoice), nil when one can. It looks each
-// time, so a Claude installed since is found.
-func (ts *Tabs) noClaude() error {
+// plainClaude is why no tab could start the Claude that a window's key, main
+// agents, the harness and the weekly look run (see claudeChoice), nil when one
+// can. It looks each time, so a Claude installed since is found.
+func (ts *Tabs) plainClaude() error {
 	c, _ := ts.pickClaude(roles.Role{})
 	err := canStart(c, roles.Role{})
 	if err == nil {
