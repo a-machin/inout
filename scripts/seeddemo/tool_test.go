@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -108,6 +109,26 @@ func serveSocket(t *testing.T, answers map[string]any) (string, *socketServer) {
 		}
 	}()
 	return socket, s
+}
+
+// A main agent's call comes from its own tab, as the server checks that it
+// does: the fake there makes it and hands the answer back.
+func TestCallFromATab(t *testing.T) {
+	socket, srv := serveSocket(t, map[string]any{"project-create": map[string]any{"project": "garden", "tab": "t8"}})
+	state := t.TempDir()
+	t.Setenv("INOUT_SOCKET", socket)
+	t.Setenv("INOUT_STATE_DIR", state)
+	f := &fake{out: io.Discard, dir: filepath.Join(state, "demo"), s: fakeSession{Tab: "t7"}}
+	go f.listen()
+	var made struct{ Project, Tab string }
+	if err := callFrom("t7", "project-create", map[string]any{"name": "Garden\nplot"}, &made); err != nil {
+		t.Fatal(err)
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if made.Tab != "t8" || len(srv.calls) != 1 || srv.calls[0].Caller != "t7" || string(srv.calls[0].Args) != `{"name":"Garden\nplot"}` {
+		t.Fatalf("got %+v, the server %+v", made, srv.calls)
+	}
 }
 
 // The fake's tool command starts a real inout mcp, calls the tool and

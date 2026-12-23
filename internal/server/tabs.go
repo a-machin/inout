@@ -1385,10 +1385,19 @@ func (ts *Tabs) update(id string, change func(*store.TabRecord) bool) {
 // setDraft keeps in tab id's record whether it holds something A typed and
 // didn't send, or an agent left there. Either way something has been typed in
 // it. Windows aren't sent it, so no event goes with it.
-func (ts *Tabs) setDraft(id string, on bool) {
+func (ts *Tabs) setDraft(id string, on bool) { ts.markDraft(id, on, false) }
+
+// leaveDraft is setDraft for text a session leaves in tab id without Enter.
+// Added to something A typed, it's still A's.
+func (ts *Tabs) leaveDraft(id string) { ts.markDraft(id, true, true) }
+
+func (ts *Tabs) markDraft(id string, on, left bool) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
-	changed := e != nil && e.tab.Record.Draft != on
+	if e != nil && left && e.tab.Record.Draft {
+		left = e.tab.Record.DraftLeft
+	}
+	changed := e != nil && (e.tab.Record.Draft != on || e.tab.Record.DraftLeft != left)
 	if e != nil {
 		e.typedIn = true
 		if on {
@@ -1396,7 +1405,7 @@ func (ts *Tabs) setDraft(id string, on bool) {
 		}
 	}
 	if changed {
-		e.tab.Record.Draft = on
+		e.tab.Record.Draft, e.tab.Record.DraftLeft = on, left
 	}
 	ts.mu.Unlock()
 	if changed {
@@ -1905,7 +1914,7 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 		if launched {
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
-			r.Draft = false // what was half typed went with the old program
+			r.Draft, r.DraftLeft = false, false // what was half typed went with the old program
 			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
 			e.leftHalf = false
 		}
