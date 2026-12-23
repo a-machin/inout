@@ -109,7 +109,7 @@ func TestSetupWithOnlyCodex(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "Found Codex.") || !strings.Contains(out, "Everything was already set up.") {
 			t.Errorf("exit %d\n%s", code, out)
 		}
-		if n := strings.Count(out, "Claude"); n != 1 {
+		if n := strings.Count(out, "Claude"); n != 2 { // the key for it, and what it would add
 			t.Errorf("Claude is named %d times:\n%s", n, out)
 		}
 		if strings.Contains(out, "Couldn't find") || strings.Contains(out, claudeInstallCommand) {
@@ -185,11 +185,32 @@ func TestSetupFindsAPersonsOwnAgents(t *testing.T) {
 
 func TestSetupSaysHowToMakeAnAgentTheDefault(t *testing.T) {
 	r := withPrograms(t, "codex")
-	if out, _ := r.run(t); !strings.Contains(out, `"agent": "codex"`) {
+	const says = "To have new sessions run Codex unless you pick another, set Agent to codex in InOut's settings (the prefix then ,)."
+	if out, _ := r.run(t); !strings.Contains(out, says) || !strings.Contains(out, "press the prefix then C in InOut (c is for Claude)") {
 		t.Errorf("%s", out)
 	}
 	r.env.agent = "codex"
-	if out, _ := r.run(t); strings.Contains(out, `"agent": "codex"`) {
+	if out, _ := r.run(t); strings.Contains(out, "set Agent to") {
 		t.Errorf("it already is:\n%s", out)
+	}
+}
+
+// One that InOut gives a session's id can't be tried without one.
+func TestSetupFindsAnAgentThatTakesASessionID(t *testing.T) {
+	r := withPrograms(t, "goose")
+	r.agent(t, "goose", `{"name": "Goose", "command": ["goose"], "session": ["--id", "{session}"]}`)
+	if out, code := r.run(t); code != 0 || !strings.Contains(out, "Found Goose.") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
+// Main agents and the harness run a person's own claude.json, and it's the
+// default already.
+func TestSetupWithClaudeUnderAnotherProgram(t *testing.T) {
+	r := withPrograms(t, "wrap")
+	r.agent(t, "claude", `{"extends": "claude", "command": ["wrap"]}`)
+	out, code := r.run(t)
+	if code != 0 || !strings.Contains(out, "Found Claude.") || strings.Contains(out, "set Agent to") || strings.Contains(out, "only run on Claude Code") {
+		t.Errorf("exit %d\n%s", code, out)
 	}
 }

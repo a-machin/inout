@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -215,25 +216,28 @@ func setupOther(e setupEnv, say func(string, ...any)) bool {
 	if len(found) == 0 {
 		say("Couldn't find Claude Code or another agent InOut can start. Shells and other programs work in its tabs without one.")
 		say("To install Claude Code: %s", claudeInstallCommand)
-		say("To install Codex: %s", codexInstallCommand)
+		say("To install Codex, with Node.js on this computer: %s", codexInstallCommand)
 		say("Then run inout setup again.")
 		return false
 	}
 	var names []string
-	isDefault := false
+	isDefault, claude := false, false
 	for _, a := range found {
 		names = append(names, a.Name)
-		isDefault = isDefault || a.ID == e.agent
+		isDefault = isDefault || a.ID == cmp.Or(e.agent, agent.Default)
+		claude = claude || a.ID == agent.Default // the person's own claude.json
 	}
 	list := names[len(names)-1]
 	if rest := names[:len(names)-1]; len(rest) > 0 {
 		list = strings.Join(rest, ", ") + " and " + list
 	}
-	say("Found %s. To start a session on an agent, press the prefix then C in InOut.", list)
+	say("Found %s. To start a session on an agent, press the prefix then C in InOut (c is for Claude).", list)
 	if !isDefault {
-		say("To make %s the default, put \"agent\": \"%s\" in %s.", found[0].Name, found[0].ID, tilde(paths.Settings(), e.home))
+		say("To have new sessions run %s unless you pick another, set Agent to %s in InOut's settings (the prefix then ,).", found[0].Name, found[0].ID)
 	}
-	say("Projects' main agents and the harness only run on Claude Code. If you install it one day, run inout setup again to connect it.")
+	if !claude {
+		say("Projects' main agents and the harness only run on Claude Code. If you install it one day, run inout setup again to connect it.")
+	}
 	return true
 }
 

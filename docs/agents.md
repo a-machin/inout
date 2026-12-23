@@ -27,7 +27,7 @@ That's a tab that starts Aider. InOut can't give it a first message, resume it o
 | A repo | The same, in the settings of the repo's home project |
 | Everything else | `"agent": "codex"` and `"model"` in `settings.json` |
 
-You don't need Claude to use another agent. `inout setup` says which agents it found on this computer: those here whose program is on `PATH`. It changes nothing of theirs, as InOut gives an agent its tools each time it starts one.
+You don't need Claude to use another agent. Without it, `inout setup` says which agents it found: those whose program is on `PATH`. It changes nothing of theirs. An agent whose file has `tools` is given InOut's tools each time it starts.
 
 The nearest wins: session, role, project, repo, then settings. An agent InOut doesn't know is an error, never a different agent. The agent is fixed once a session starts, so editing its file or changing the default only affects new ones.
 
