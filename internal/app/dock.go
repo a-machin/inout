@@ -10,7 +10,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
@@ -358,14 +357,20 @@ func (m *Model) dockSplit(area Rect) (above, box Rect) {
 }
 
 // dockEnter steps into the strip from the terminal: keys then go to its
-// program. False when there is no strip to step into.
+// program. False when there is no strip to step into. One that can't take them
+// yet is asked for as its own key asks, and gets them once it can.
 func (m *Model) dockEnter() bool {
 	if m.dockRows() == 0 || m.shell.focus != BlockTerminal || m.dock.in {
 		return false
 	}
-	m.dockAgain()
 	if m.dock.of != m.focused || !m.dockReady() {
-		return false // nothing to have the keys yet
+		c, ok := m.stripCommand()
+		if !ok {
+			m.dockAgain()
+			return false
+		}
+		m.stepToStrip(c)
+		return true
 	}
 	m.dock.in = true
 	m.syncShow()
@@ -373,13 +378,17 @@ func (m *Model) dockEnter() bool {
 }
 
 // dockReady is whether the strip's program can be told it has the keys: it asks
-// to be as it first draws. One that keeps its box always has something to draw.
+// to be as it first draws. One that keeps its box is ready once it has drawn
+// this session's line, and not while it says it waits for its plugin.
 func (m *Model) dockReady() bool {
 	if m.dock.tab == "" || !m.dock.keep {
 		return m.dock.tab != ""
 	}
 	s := m.screens[m.dock.tab]
-	return s != nil && slices.ContainsFunc(s.lines, func(l string) bool { return strings.TrimSpace(ansi.Strip(l)) != "" })
+	return s != nil && slices.ContainsFunc(s.lines, func(l string) bool {
+		at := dockMarker.FindStringSubmatch(l)
+		return at != nil && at[1] == m.focused
+	})
 }
 
 // dockLeave steps out of the strip. ctrl+shift+k does it whatever the

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -21,10 +22,13 @@ func keepWindow(t *testing.T) *harness {
 		h.m.allTabs[i].Kind = "claude"
 	}
 	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Keep: true, Focused: "a1"})
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 1, Full: true, Lines: map[int]string{0: "None pending"}})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 1, Full: true, Lines: map[int]string{0: ownLine}})
 	h.srv.take()
 	return h
 }
+
+// ownLine is the strip's line for a1.
+const ownLine = "\x1b]8;;inout://strip/a1\x1b\\N\x1b]8;;\x1b\\one pending"
 
 // A strip that is always there keeps its row as the window goes to another
 // session, so its chat isn't sized twice. It's blank, and has no keys, until
@@ -169,8 +173,41 @@ func TestAKeptDockTakesTheKeysOnceItHasDrawn(t *testing.T) {
 	if h.m.dockKeys() {
 		t.Fatal("it has the keys before it drew anything")
 	}
-	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 1, Full: true, Lines: map[int]string{0: "None pending"}})
+	h.server(protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 1, Full: true, Lines: map[int]string{0: ownLine}})
 	if !h.m.dockKeys() {
 		t.Error("it never got them")
+	}
+}
+
+// A click on the line, and the prefix key, do what the strip's own key does
+// while its program can't take the keys yet: they start it, and it gets them.
+func TestAKeptDockRemembersAClick(t *testing.T) {
+	frame := func(line string) protocol.Message {
+		return protocol.Message{Type: protocol.TypeScreen, Tab: "dt", Rows: 1, Full: true, Lines: map[int]string{0: line}}
+	}
+	for name, step := range map[string]func(*harness){
+		"click": func(h *harness) {
+			box := dockBox(h)
+			h.update(tea.MouseClickMsg{X: box.X + 5, Y: box.Y + 1, Button: tea.MouseLeft})
+		},
+		"prefix i": func(h *harness) { h.press("ctrl+b"); h.press("i") },
+	} {
+		h := keepWindow(t)
+		h.server(frame("Waiting for Decisions…"))
+		step(h)
+		if h.m.dockKeys() {
+			t.Fatalf("%s: it has the keys while it waits for its plugin", name)
+		}
+		if c := h.srv.last(t, protocol.TypeCommand); c.Name != "decisions.session" {
+			t.Fatalf("%s sent %+v", name, c)
+		}
+		if strings.Contains(h.plain(), "No decisions for this session") {
+			t.Errorf("%s: says there are none", name)
+		}
+		h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Keep: true, Focused: "a1"})
+		h.server(frame(ownLine))
+		if !h.m.dockKeys() {
+			t.Errorf("%s: it never got the keys", name)
+		}
 	}
 }
