@@ -79,6 +79,9 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 // claudeInstallCommand is how to install Claude Code.
 const claudeInstallCommand = "curl -fsSL https://claude.ai/install.sh | bash"
 
+// codexInstallCommand is how to install Codex.
+const codexInstallCommand = "npm install -g @openai/codex"
+
 // claudeWait is how long each claude mcp command gets: it can stop to ask
 // something, and install-claude mustn't hang on it.
 var claudeWait = claudewire.DefaultWait
