@@ -129,8 +129,8 @@ func TestGoldenEmptyLane(t *testing.T) {
 	if e, ok := m.at(); !ok || e.ref != "wk/" {
 		t.Fatalf("opened from an empty project on %+v", e)
 	}
-	press(m, "a")
 	golden(t, m, "lanes-empty")
+	press(m, "a")
 	press(m, "First", "enter")
 	if e, _ := m.selected(); e.ref != "wk/b1" {
 		t.Fatalf("after the add on %q", e.ref)
@@ -199,7 +199,7 @@ func TestAddGoesToTheLane(t *testing.T) {
 	m := view(t, srv, 120, 40)
 	m.goToLane("dec")
 	press(m, "a")
-	if !strings.Contains(plain(m), "new todo card in Decisions inside the session › ") {
+	if !strings.Contains(plain(m), "new todo card in Decisions inside the session") {
 		t.Fatalf("the box doesn't say where:\n%s", plain(m))
 	}
 	press(m, "New", "enter")
@@ -414,7 +414,7 @@ func TestLaneHints(t *testing.T) {
 		}
 		return strings.Join(out, ", ")
 	}
-	if got := labels(); got != "a add, e edit, s send to main, d delete, / search, H/L move, m to project, z fold, D all done, v archived" {
+	if got := labels(); got != "⏎ open, a add, e edit, s send to main, H/L move, / search, D all done, v archived" {
 		t.Errorf("on a card: %s", got)
 	}
 	m.goToLane("wk")

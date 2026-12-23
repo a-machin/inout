@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/AaronMachin/inout/internal/board"
 )
 
 func TestRunUsage(t *testing.T) {
@@ -24,14 +26,14 @@ func TestRunNeedsTab(t *testing.T) {
 
 func TestUpdateArgsOmitsNil(t *testing.T) {
 	col, take := "doing", true
-	got := updateArgs("b1", &col, nil, nil, &take)
+	got := updateArgs("b1", &col, &take)
 	want := map[string]any{"id": "b1", "column": "doing", "take": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("updateArgs = %v, want %v", got, want)
 	}
 	title := "t"
-	got = updateArgs("b2", nil, &title, nil, nil)
-	want = map[string]any{"id": "b2", "title": "t"}
+	got = editArgs("b2", board.Text{Title: "s"}, &title, nil)
+	want = map[string]any{"id": "b2", "title": "t", "was": board.Text{Title: "s"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("updateArgs = %v, want %v", got, want)
 	}

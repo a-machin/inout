@@ -200,36 +200,6 @@ type waitingSession struct {
 	since int64
 }
 
-// waitingSessions is every session that needs A, the longest waiting
-// first, the floats' shells among them. A plugin's space stands for
-// its tab.
-func (m *Model) waitingSessions() []waitingSession {
-	var out []waitingSession
-	for _, id := range m.waitingOrder() {
-		tab, ok := m.toastTab(id)
-		if !ok {
-			continue
-		}
-		s := waitingSession{tab: tab, glyph: "✦"}
-		for _, t := range append([]protocol.TabInfo{tab}, m.floats...) {
-			if standsFor(t) != id || !t.NeedsAttention() {
-				continue
-			}
-			if t.State == "needs_you" {
-				s.glyph = "●"
-			}
-			if at := waitingSince(t); at != 0 && (s.since == 0 || at < s.since) {
-				s.since = at
-			}
-		}
-		if s.glyph == "✦" && decisionBlocked(s.tab) && s.tab.Look == "" {
-			s.glyph = "◆"
-		}
-		out = append(out, s)
-	}
-	return out
-}
-
 // waitingText is tab t's name and project in w cells, a harness called
 // what column 2 calls it. A harness's project gives way down to a letter
 // before its name does, so the row still says which harness it is.

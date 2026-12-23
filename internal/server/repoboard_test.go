@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -421,5 +422,42 @@ func TestWindowTakesTheBoardAlong(t *testing.T) {
 	c.movedTo(board, "ab-700")
 	if r := ts.Get(board).Record; r.ProjectID != "ab-700" {
 		t.Fatalf("the board is in %q", r.ProjectID)
+	}
+}
+
+// The board tab is told which of the sessions on cards in progress are at
+// work or need the user, and an edit to a card that has changed is refused.
+func TestBoardSaysWhoIsAtWork(t *testing.T) {
+	srv, ts, dir := repoServer(t)
+	mainTab(t, ts, dir, claude.Working)
+	project := "ab-616"
+	for _, c := range []board.Card{
+		{Title: "one", Column: board.Doing, On: "main"}, {Title: "two", Column: board.Done, On: "main"},
+		{Title: "three", Column: board.Doing, On: "9Z9"}, {Title: "four", Column: board.Doing},
+	} {
+		b, err := srv.boardFor(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Add(c, time.Unix(5, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tab, err := srv.ensureBoardTab(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got board.Lanes
+	if fail := boardCall(t, srv, "board-lanes", tab, nil, &got); fail != "" {
+		t.Fatal(fail)
+	}
+	for _, l := range got.Lanes {
+		if want := map[string]string{"main": board.OnWorking}; l.Project == project && !maps.Equal(l.Now, want) || l.Project != project && l.Now != nil {
+			t.Errorf("%s: %v", l.Project, l.Now)
+		}
+	}
+	args := map[string]any{"id": "b1", "title": "mine", "was": board.Text{Title: "not one"}}
+	if fail := boardCall(t, srv, "board-update", tab, args, nil); fail != board.ErrChanged.Error() {
+		t.Errorf("a stale edit: %q", fail)
 	}
 }

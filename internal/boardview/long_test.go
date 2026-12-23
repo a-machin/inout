@@ -17,9 +17,9 @@ func TestLongCardStaysInTheBox(t *testing.T) {
 		m := view(t, srv, 120, 30)
 		press(m, "a")
 		m.Update(tea.PasteMsg{Content: text})
-		press(m, "enter")
-		if m.box == nil || m.box.Value() != text || len(srv.calls) != 0 || m.status == "" {
-			t.Errorf("%s: box up %v, calls %d, status %q", name, m.box != nil, len(srv.calls), m.status)
+		press(m, "ctrl+s")
+		if m.edit == nil || strings.TrimRight(m.edit.title.Value()+"\n"+m.edit.notes.Value(), "\n") != text || len(srv.calls) != 0 || m.status == "" {
+			t.Errorf("%s: editor up %v, calls %d, status %q", name, m.edit != nil, len(srv.calls), m.status)
 		}
 	}
 }

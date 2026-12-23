@@ -115,7 +115,7 @@ func noteRows(in noteInput) []noteRow {
 	// tab, and a scratch shell is its own.
 	session := func(n protocol.Notification) string {
 		if t, ok := byID[n.Tab]; ok {
-			return standsFor(*t)
+			return standsFor(t)
 		}
 		return n.Tab
 	}
@@ -157,13 +157,26 @@ func noteRows(in noteInput) []noteRow {
 	var spaces []*protocol.TabInfo
 	tabs := make([]*protocol.TabInfo, 0, len(every))
 	for _, t := range every {
-		if standsFor(*t) != t.ID {
+		if standsFor(t) != t.ID {
 			spaces = append(spaces, t)
 		} else {
 			tabs = append(tabs, t)
 		}
 	}
-	pinned := waitingIDs(tabs, spaces, standsFor)
+	pinned := waitingIDs(tabs, spaces)
+
+	// Each pinned session's newest entry in the history. A forum post carries
+	// its poster's tab but isn't the session asking again.
+	newest := make(map[string]int, len(pinned))
+	for i := 0; i < len(in.History) && len(newest) < len(pinned); i++ {
+		if in.History[i].Kind == protocol.NotifyForum {
+			continue
+		}
+		id := session(in.History[i])
+		if _, found := newest[id]; !found && slices.Contains(pinned, id) {
+			newest[id] = i
+		}
+	}
 
 	var rows []noteRow
 	if len(pinned) > 0 {
@@ -187,15 +200,12 @@ func noteRows(in noteInput) []noteRow {
 		default:
 			row.Glyph, row.Kind, row.What = "✦", protocol.NotifyLook, "flagged you: "+t.Look
 		}
-		// Bold if the newest entry for this session is unread. A forum post
-		// carries its poster's tab but isn't the session asking again. A full
-		// history may have dropped the entry: then it goes by when the
+		// Bold if the newest entry for this session is unread. A full history
+		// may have dropped the entry: then it goes by when the
 		// session started waiting.
-		i := slices.IndexFunc(in.History, func(n protocol.Notification) bool {
-			return n.Kind != protocol.NotifyForum && session(n) == id
-		})
+		i, found := newest[id]
 		switch {
-		case i >= 0:
+		case found:
 			row.Unread = !reads.read(in.History[i], id)
 		case len(in.History) >= notesKept:
 			row.Unread = !reads.read(protocol.Notification{At: row.At}, id)
@@ -321,14 +331,6 @@ func (m *Model) noteInput() noteInput {
 		Open:     m.looking(),
 		Now:      m.now(),
 	}
-}
-
-// notesUnread is how many unread rows the list would show.
-// While the list is up it counts as the list's title does.
-func (m *Model) notesUnread() int {
-	in := m.notesInputNow()
-	in.Count = true
-	return noteUnread(noteRows(in))
 }
 
 // whoOf is who a session is in a list of every project's tabs: tabWho, and a
