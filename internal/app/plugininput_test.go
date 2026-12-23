@@ -152,12 +152,12 @@ func TestPluginInputBlankIsCancelled(t *testing.T) {
 }
 
 // lineInfo is a plugin x whose command x.line, on prefix E, asks for a
-// line, and x.other, on prefix Z, does something else.
+// line, and x.other, on prefix T, does something else.
 var lineInfo = &protocol.PluginsInfo{
 	Commands: []protocol.PluginCommand{
 		{ID: "x.line", Title: "Add a line to this tab's notes", Plugin: "x", PluginName: "X"},
 		{ID: "x.other", Title: "Something else", Plugin: "x", PluginName: "X"}},
-	Keys: []protocol.PluginKey{{Key: "prefix E", Command: "x.line"}, {Key: "prefix Z", Command: "x.other"}},
+	Keys: []protocol.PluginKey{{Key: "prefix E", Command: "x.line"}, {Key: "prefix T", Command: "x.other"}},
 }
 
 // commandsRun is every command the window sent since the last take.
@@ -204,9 +204,9 @@ func TestPluginInputSameKeyCloses(t *testing.T) {
 	msg.ID = "i2"
 	h.server(msg)
 	typeIn(h, "kept")
-	h.press("ctrl+b", "Z")
+	h.press("ctrl+b", "T")
 	if run := commandsRun(h.srv.take()); len(run) != 1 || run[0] != "x.other" {
-		t.Fatalf("prefix Z ran %v", run)
+		t.Fatalf("prefix T ran %v", run)
 	}
 	if h.m.plugInput == nil || h.m.plugInput.input.Value() != "kept" {
 		t.Fatalf("the box after another key %+v", h.m.plugInput)

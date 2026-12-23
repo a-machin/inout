@@ -92,6 +92,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modeSplitSide:
 		m.splitSideKey(k)
 		return nil
+	case modeArrange:
+		m.arrangeKey(k)
+		return nil
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)
@@ -428,6 +431,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.focusList()
 	case keys.SplitPane:
 		return m.openSplitPicker()
+	case keys.ArrangePanes:
+		m.startArranging()
 	case keys.SideView:
 		if m.inSide() {
 			m.Focus(BlockTerminal)

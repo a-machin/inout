@@ -10,7 +10,7 @@
 │ o ⇧tab  switch, last      X    clear notes        arrows  focus a block  │   │
 │ ? ,     help, settings    m    move to project    [       copy mode      │   │
 │ d Q     detach, quit      < >  move up, down      z       zoom           │   │
-│ I       improvements      L    reload                                    │   │
+│ I       improvements      L    reload             Z       arrange panes  │   │
 │ PROJECT                   H    closed tabs                               │   │
 │ S       project harness   u    reopen closed                             │   │
 │ e       notes             R    record                                    │   │

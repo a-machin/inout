@@ -134,6 +134,9 @@ const (
 	// SplitPane puts another open tab beside the open session, or takes one out
 	// of its split.
 	SplitPane Action = "split-pane"
+	// ArrangePanes starts arranging the open session's split: resizing,
+	// swapping, filling the panel with a pane and taking one out.
+	ArrangePanes Action = "arrange-panes"
 )
 
 // The actions of the keys inside a list block (Keymap.List and the moves
@@ -260,6 +263,7 @@ var labels = map[Action]string{
 	Notes:            "Notes for this project",
 	SideView:         "Side view",
 	SplitPane:        "Split with another tab",
+	ArrangePanes:     "Arrange panes",
 	PrevSession:      "Previous session",
 	Overview:         "Session overview",
 	CatchUp:          "Catch me up",
@@ -282,7 +286,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, ArrangePanes, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ReloadSettings, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -396,6 +400,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows"),
 		on("[", "copy mode", CopyMode),
 		on("z", "zoom", Zoom),
+		on("Z", "arrange panes", ArrangePanes),
 	},
 }
 
