@@ -1,7 +1,7 @@
 package app
 
 // This file is what the app window remembers between runs: what's folded in
-// column 1, and when the notification list was last closed.
+// columns 1 and 2, and when the notification list was last closed.
 
 import (
 	"encoding/json"
@@ -32,6 +32,8 @@ type appState struct {
 	// ArchivedOpen whether its Archived heading is open.
 	Col1Folded   []string `json:"col1Folded,omitempty"`
 	ArchivedOpen bool     `json:"archivedOpen,omitempty"`
+	// Col2Folded is the headings folded in column 2, by foldKey.
+	Col2Folded []string `json:"col2Folded,omitempty"`
 	// Recent is the sessions last visited, by tab id, newest first.
 	Recent []string `json:"recent,omitempty"`
 	// LastDark and LastLight are the last dark theme and the last light one
@@ -103,7 +105,8 @@ func saveAppState(path string, s appState) error {
 func (m *Model) remembered() appState {
 	return appState{NotesSeen: m.reads.Seen, NotesVisited: maps.Clone(m.reads.Visited), NotesShown: m.reads.Shown,
 		EverythingSeen: m.everythingSeen, Col1Folded: slices.Sorted(maps.Keys(m.col1Folded)), ArchivedOpen: m.archivedOpen,
-		Recent: slices.Clone(m.recent), LastDark: m.look.last.dark, LastLight: m.look.last.light}
+		Col2Folded: slices.Sorted(maps.Keys(m.shell.list.folded)),
+		Recent:     slices.Clone(m.recent), LastDark: m.look.last.dark, LastLight: m.look.last.light}
 }
 
 // save has w saved, with all the window remembers in case the file has gone.

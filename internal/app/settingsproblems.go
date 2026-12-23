@@ -19,7 +19,14 @@ import (
 // arrive, never while drawing.
 func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 	out := slices.Clone(s.Problems)
-	for _, p := range keys.OwnProblems(s) {
+	// A plugin's command that's here goes by who has the keys, which the
+	// settings alone can't tell.
+	own := slices.DeleteFunc(keys.OwnProblems(s), func(p keys.OwnProblem) bool {
+		_, here := m.pluginCommand(p.Name)
+		return here
+	})
+	own = append(own, m.keymap.PluginProblems...)
+	for _, p := range own {
 		out = append(out, settings.Problem{Path: m.settingsFile, Line: settings.LineOf(m.settingsFile, "keys", p.Name),
 			Key: "keys." + p.Name, Text: p.Text})
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // listRowKind is what a listRow is.
@@ -311,7 +312,7 @@ func doingNow(t protocol.TabInfo, now time.Time) (text string, said bool) {
 		}
 		return "working " + workingFor(now.Sub(time.Unix(t.Since, 0))), false
 	case t.State == "done" && t.Since != 0:
-		return "idle, last spoke " + time.Unix(t.Since, 0).In(now.Location()).Format("15:04"), false
+		return "idle, last spoke " + timetext.Time(time.Unix(t.Since, 0).In(now.Location())), false
 	}
 	return "idle", false
 }
@@ -334,7 +335,7 @@ func mainAgentLine(t *protocol.TabInfo, now time.Time) string {
 const noAbout = "No description yet."
 
 // aboutRows is what project p is about in w cells, at most lines rows, or
-// that nobody has said and who to ask.
+// that nobody has said and the key to its settings page, where you can.
 func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
 	about, set := m.projectAbout(p.ID)
 	switch {
@@ -343,11 +344,7 @@ func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
 	case set:
 		return nil
 	}
-	text := noAbout
-	if p.Main != "" {
-		text += " Ask its main agent for one."
-	}
-	return wrapRows(lrText, text, w, lines, true)
+	return wrapRows(lrText, noAbout+" "+m.rowKey(keys.ProjectSettings)+" adds one", w, lines, true)
 }
 
 // wrapRows is text wrapped to w cells as rows of kind, at most max of them
@@ -820,7 +817,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 			case g.id == "finished":
 				r.Dim = true
 				if t.Since != 0 {
-					r.Right = time.Unix(t.Since, 0).In(now.Location()).Format("15:04")
+					r.Right = timetext.Time(time.Unix(t.Since, 0).In(now.Location()))
 				}
 			case g.id == "waiting" && waitingSince(t) != 0:
 				r.Right = workingFor(now.Sub(time.Unix(waitingSince(t), 0)))

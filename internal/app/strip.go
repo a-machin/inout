@@ -407,9 +407,9 @@ func (m *Model) terminalHints() []Hint {
 	if m.topShown() {
 		return []Hint{prefix} // the top bar has the rest
 	}
-	return []Hint{
-		prefix,
-		{Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette, Anywhere: true},
-		{Key: shortKey(m.keymap.KeyFor(keys.Help)), Label: "help", Action: keys.Help, Anywhere: true},
+	hs := []Hint{prefix, {Key: shortKey(paletteKeys(m.keymap)[0]), Label: "palette", Action: keys.Palette, Anywhere: true}}
+	if k := m.keymap.KeyFor(keys.Help); k != "" {
+		hs = append(hs, Hint{Key: shortKey(k), Label: "help", Action: keys.Help, Anywhere: true})
 	}
+	return hs
 }

@@ -118,6 +118,24 @@ func TestOpenOneLiner(t *testing.T) {
 	}
 }
 
+// A question that is all title has its replies under it, so the page doesn't
+// say that nothing more was said. With no replies it does.
+func TestOpenOneLinerWithReplies(t *testing.T) {
+	ask := work.Post{ID: "p1", At: at(9, 0), From: work.From{Key: "1B"}, Kind: "question", Text: "Which pages come first?"}
+	answer := work.Post{ID: "p2", At: at(9, 5), From: work.From{Key: "main"}, Kind: "note", Text: "The sign-in ones.", ReplyTo: "p1"}
+	const nothing = "Nothing more was said"
+	m := view(t, &fakeServer{posts: []work.Post{ask}}, 60, 12)
+	press(m, "enter")
+	if got := plain(m); !strings.Contains(got, nothing) {
+		t.Errorf("with no replies:\n%s", got)
+	}
+	m = view(t, &fakeServer{posts: []work.Post{ask, answer}}, 60, 12)
+	press(m, "enter")
+	if got := plain(m); strings.Contains(got, nothing) || !strings.Contains(got, "The sign-in ones.") {
+		t.Errorf("with a reply:\n%s", got)
+	}
+}
+
 func TestFoldedReplies(t *testing.T) {
 	m, _ := busyView(t, 100, 40)
 	if got := plain(m); !strings.Contains(got, "↳ 2 earlier replies") || strings.Contains(got, "Two is on") || !strings.Contains(got, "Four has") {

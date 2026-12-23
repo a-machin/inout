@@ -77,7 +77,9 @@ func oldView(t *testing.T, ts *Tabs, dir, kind string, rows ...string) string {
 		t.Fatal(err)
 	}
 	id := tab.Record.ID
-	eventually(t, busy, "the old view to draw", func() bool { return strings.Contains(lastLines(tab.Term, 60), strings.TrimRight(rows[len(rows)-1], " ")) })
+	eventually(t, busy, "the old view to draw", func() bool {
+		return strings.Contains(lastLines(tab.Term, 60), strings.TrimRight(rows[len(rows)-1], " "))
+	})
 	at := map[string][]protocol.TabHint{"forum": hints("type", "to post", "tab", "kind (note)"), "board": hints("a", "add", "/", "search")}[kind]
 	ts.update(id, func(r *store.TabRecord) bool {
 		r.Kind, r.ProjectID, r.Hints = kind, forumProject, at

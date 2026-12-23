@@ -207,7 +207,8 @@ func newShellState() shellState {
 // shellLayout is where each part of the window goes now: the columns go
 // while zoomed, and one may have slid out over the rest (slidOut).
 func (m *Model) shellLayout() layout.Shell {
-	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact", m.set.TopBar)
+	sh := layout.ShellFor(m.w, m.h, m.zoomed, m.set.Layout == "compact", m.set.TopBar,
+		layout.Widest{Col1: m.set.Column1Width, Col2: m.set.Column2Width})
 	if col := m.slidOut(sh); col > 0 {
 		return sh.SlideOut(col)
 	}
@@ -392,7 +393,10 @@ func (m *Model) columnBoxes(layers []*lipgloss.Layer, r Rect, col column, w int)
 func (m *Model) footRow(w int) string {
 	keyStyle := lipgloss.NewStyle().Foreground(m.theme.Focus)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
-	help := " " + keyStyle.Render(shortKey(m.keymap.KeyFor(keys.Help))) + " " + muted.Render("help")
+	help := ""
+	if k := m.keymap.KeyFor(keys.Help); k != "" {
+		help = " " + keyStyle.Render(shortKey(k)) + " " + muted.Render("help")
+	}
 	used, label := ansi.StringWidth(help), ansi.StringWidth(appLabel)
 	if used+2+label+1 > w {
 		return fit(help, w)

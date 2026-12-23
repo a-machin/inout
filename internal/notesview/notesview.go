@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 const (
@@ -323,17 +324,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.scroll(-wheelRows)
+			m.scroll(-wheelstep.Lines())
 		case tea.MouseWheelDown:
-			m.scroll(wheelRows)
+			m.scroll(wheelstep.Lines())
 		}
 	}
 	m.follow()
 	return m, cmd
 }
-
-// wheelRows is how far a notch of the wheel scrolls.
-const wheelRows = 3
 
 // click puts the cursor at column x of screen row y, or shows the tab whose
 // name is there.

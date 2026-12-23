@@ -360,7 +360,7 @@ func TestAProjectsNotifyKeepsQuietTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := settings.ChangeProject(paths.ProjectSettings("ab-800"), map[string]any{"notify": true}, nil); err != nil {
-		t.Skip("a project can't have notify yet:", err)
+		t.Fatal(err)
 	}
 	ts.update(id, func(r *store.TabRecord) bool { r.ProjectID = "ab-800"; return true })
 	choose(ts, func(c *settings.Notifications) { c.Quiet, c.Finished = "22:00-07:00", false })
