@@ -1,0 +1,15 @@
+{
+  "name": "Codex",
+  "command": ["codex"],
+  "resume": ["resume", "{session}"],
+  "tools": [
+    "-c", "mcp_servers.inout.command={toolsCommand:toml}",
+    "-c", "mcp_servers.inout.args={toolsArgs:toml}",
+    "-c", "mcp_servers.inout.env_vars=[\"INOUT_TAB_ID\", \"INOUT_SOCKET\", \"INOUT_STATE_DIR\", \"INOUT_CONFIG_DIR\"]"
+  ],
+  "instructions": ["-c", "developer_instructions={instructions:toml}"],
+  "folder": ["--add-dir", "{folder}"],
+  "model": ["--model", "{model}"],
+  "prompt": ["--", "{prompt}"],
+  "state": ["signal", "report"]
+}

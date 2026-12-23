@@ -150,9 +150,11 @@ var example = []demoProject{
 	{Name: "InOut redesign", Shape: "planned", Cwd: "repos/inout", Main: "demo:working:Read canvas/S01-top-level.dc.html:63"},
 	{Name: "AB-616 Session policy", Ticket: "AB-616", Shape: "single", Cwd: "repos/kitchen-timer-ab-616", Main: "demo:working:Edit app/Policies/SessionPolicy.php:47"},
 	{Name: "RFC-117 Shopping API", Ticket: "RFC-117", Shape: "planned", Cwd: "repos/kitchen-timer", Main: "demo:working:WebFetch:58"},
-	// One session in book-clue-dev's repo, so the guess is unsure (the ?).
-	{Name: "AB-478 PR 65 review", Ticket: "AB-478", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:working:Bash gh pr diff 65:35",
-		Sessions: []demoSession{{Key: "P1", Title: "book-clue-dev side", Cwd: "repos/book-clue-dev", Scenario: "demo:done::18"}}},
+	// Its main agent is in no repo and its sessions are in two, so the guess is
+	// unsure (the ?).
+	{Name: "AB-478 PR 65 review", Ticket: "AB-478", Shape: "single", Main: "demo:working:Bash gh pr diff 65:35",
+		Sessions: []demoSession{{Key: "P1", Title: "book-clue-dev side", Cwd: "repos/book-clue-dev", Scenario: "demo:done::18"},
+			{Key: "P2", Title: "kitchen-timer side", Cwd: "repos/kitchen-timer", Scenario: "demo:done::22"}}},
 	{Name: "Dev Env tooling", Shape: "single", Cwd: "repos/kitchen-timer", Main: "demo:done::26"},
 	{Name: "Factory game", Shape: "planned", Cwd: "repos/factory-game-cyberpunk", Main: "demo:working::40",
 		Sessions: []demoSession{{Key: "6.1", Title: "Panels", Scenario: "demo:working:Edit src/ui/panels.ts:33"}}},
@@ -380,6 +382,36 @@ func call(op, caller string, args, out any) error {
 	return nil
 }
 
+// callFrom has the fake Claude in tab make the call. A main agent's call has
+// to come from a program in its own tab.
+func callFrom(tab, op string, args, out any) error {
+	b, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	answer := filepath.Join(paths.StateDir(), "demo", tab+".answer")
+	os.Remove(answer)
+	if err := writeCommand(tab, "call", op+" "+string(b)); err != nil {
+		return err
+	}
+	for end := time.Now().Add(2 * callWait); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		b, err := os.ReadFile(answer)
+		if err != nil {
+			continue
+		}
+		os.Remove(answer)
+		var a callAnswer
+		if err := json.Unmarshal(b, &a); err != nil {
+			return err
+		}
+		if a.Error != "" {
+			return errors.New(a.Error)
+		}
+		return json.Unmarshal(a.Data, out)
+	}
+	return fmt.Errorf("%s: the fake Claude in tab %s didn't answer", op, tab)
+}
+
 // project makes p through project-create, from the main harness, and gives
 // its main agent's tab.
 func (s *seeder) project(p demoProject) (string, error) {
@@ -397,7 +429,7 @@ func (s *seeder) project(p demoProject) (string, error) {
 	}
 	// new, as two of the example's projects share a ticket.
 	args := map[string]any{"name": p.Name, "ticket": p.Ticket, "shape": p.Shape, "role": role, "prompt": p.Main, "cwd": cwd, "new": true}
-	if err := call("project-create", s.harness, args, &made); err != nil {
+	if err := callFrom(s.harness, "project-create", args, &made); err != nil {
 		return "", fmt.Errorf("%s: %w", p.Name, err)
 	}
 	s.keys[p.Name] = made.Tab
@@ -555,7 +587,7 @@ func writeCommand(tab, state, text string) error {
 		return errors.New("no tab to send a command to")
 	}
 	switch state {
-	case "needs-you", "flagged", "working", "done", "tool":
+	case "needs-you", "flagged", "working", "done", "tool", "call":
 	default:
 		return fmt.Errorf("%q isn't a state: needs-you, flagged, working, done or tool", state)
 	}

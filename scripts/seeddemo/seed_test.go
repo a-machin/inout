@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"path/filepath"
 	"testing"
 )
 
@@ -12,6 +13,9 @@ import (
 func TestEveryExampleProjectIsMadeNew(t *testing.T) {
 	socket, srv := serveSocket(t, map[string]any{"project-create": map[string]string{"project": "p", "tab": "t1"}})
 	t.Setenv("INOUT_SOCKET", socket)
+	state := t.TempDir()
+	t.Setenv("INOUT_STATE_DIR", state)
+	go (&fake{out: io.Discard, dir: filepath.Join(state, "demo"), s: fakeSession{Tab: "h"}}).listen()
 	s := &seeder{root: t.TempDir(), decisions: t.TempDir(), harness: "h", out: io.Discard, keys: map[string]string{}}
 	if _, err := s.project(demoProject{Name: "T-1/T-2 tickets", Shape: "single"}); err != nil {
 		t.Fatal(err)
