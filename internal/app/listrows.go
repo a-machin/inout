@@ -684,7 +684,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	}
 
 	// A project's main agent is listed like a session (S01 shows main under
-	// WORKING and FINISHED). The top harness only shows while waiting.
+	// WORKING and FINISHED). The top harness shows while waiting or at work.
 	mains := map[string]bool{}
 	for _, p := range m.projects {
 		if p.Main != "" {
@@ -712,9 +712,9 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		switch {
 		case t.NeedsAttention() || t.NeedsYou != "" || slices.Contains(order, t.ID):
 			waiting = append(waiting, t)
-		case t.Role == "harness" && t.ProjectID == "":
 		case t.State == "working":
 			working = append(working, t)
+		case t.Role == "harness" && t.ProjectID == "": // it finishes each time A talks to it
 		// Since is whole seconds, so a tab finishing in the second A left
 		// still shows: err towards showing.
 		case t.State == "done" && (seen == 0 || (t.Since+1)*1000 > seen):
@@ -724,20 +724,12 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 	if n == 0 && len(waiting)+len(working)+len(finished) == 0 {
 		return append(rows, wrapRows(lrNote, everythingNote, w, 0, true)...)
 	}
-	// The counts are the server's: by state, and a flagged tab counts as
-	// flagged whatever its state (projectInfos in the server).
-	var nw, nn, nf, nd int
+	// The counts are All projects' in column 1, so the two always agree.
+	nw, nn, nf, _ := m.everythingCounts()
+	nd := 0
 	for _, t := range all {
-		switch t.State {
-		case "working":
-			nw++
-		case "needs_you":
-			nn++
-		case "done":
+		if t.State == "done" {
 			nd++
-		}
-		if t.Look != "" {
-			nf++
 		}
 	}
 	if left := countsLine(nw, nn, nf, nd, decisionCount(m, all)); left != "" {

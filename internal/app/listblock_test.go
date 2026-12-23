@@ -745,7 +745,7 @@ func TestEverythingHarnesses(t *testing.T) {
 		}
 	}
 	// Main agents are listed like sessions; the top harness only when
-	// waiting. Sorted by Created with the rest.
+	// waiting or at work. Sorted by Created with the rest.
 	if fmt.Sprint(seq) != "[#waiting th mn #working mw s1 #finished md]" {
 		t.Fatalf("rows %v (%q)", seq, colLefts(rows))
 	}

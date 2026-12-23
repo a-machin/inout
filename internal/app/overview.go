@@ -49,15 +49,33 @@ func (m *Model) openOverview() tea.Cmd {
 	return m.OpenFloat(p)
 }
 
-// sessionIDs is every session of every project, and of the top level.
+// sessionIDs is every session, main agents and the main harness included: as
+// the columns list them, then those no list has, and the floats' shells that
+// wait on A. They're the ones the counts count, so a count and what a click on
+// it shows agree.
 func (m *Model) sessionIDs() []string {
 	var out []string
+	have := map[string]bool{}
+	add := func(id string) {
+		if !have[id] {
+			have[id] = true
+			out = append(out, id)
+		}
+	}
 	for _, project := range append(barorder.ProjectRows(m.projects), "") {
 		for _, r := range barorder.Rows(m.allTabs, m.projects, project) {
-			if t, ok := m.tabInfo(r.Tab); ok && isSession(t.Kind) && !m.isHarness(t) {
-				out = append(out, t.ID)
+			if t, ok := m.tabInfo(r.Tab); ok && isSession(t.Kind) {
+				add(t.ID)
 			}
 		}
+	}
+	for i := range m.allTabs {
+		if t := &m.allTabs[i]; isSession(t.Kind) {
+			add(t.ID)
+		}
+	}
+	for _, id := range m.waitingOrder() {
+		add(id)
 	}
 	return out
 }
@@ -90,9 +108,10 @@ func (p *overviewPage) cards(m *Model) []string {
 			p.order = append(p.order, id)
 		}
 	}
+	waits := m.waitingOrder()
 	for _, id := range p.order {
-		t, ok := m.tabInfo(id)
-		if ok && !slices.Contains(p.held, id) && slices.Contains(all, id) && overviewShows(m.overviewFilter, t) {
+		t, ok := m.toastTab(id)
+		if ok && !slices.Contains(p.held, id) && slices.Contains(all, id) && overviewShows(m.overviewFilter, t, waits) {
 			p.held = append(p.held, id)
 		}
 	}
@@ -105,14 +124,17 @@ func (p *overviewPage) cards(m *Model) []string {
 	return out
 }
 
-func overviewShows(filter int, t protocol.TabInfo) bool {
+// overviewShows reports whether t is under a filter, waits being the tabs
+// waiting on A. One can be at work, or have finished, and wait on A as well:
+// it's under both.
+func overviewShows(filter int, t protocol.TabInfo, waits []string) bool {
 	switch overviewFilters[filter] {
 	case "Waiting":
-		return stateWord(t) == "waiting"
+		return slices.Contains(waits, t.ID)
 	case "Working":
-		return stateWord(t) == "working"
+		return t.State == "working"
 	case "Done":
-		return stateWord(t) == "done"
+		return t.State == "done"
 	}
 	return true
 }
@@ -244,10 +266,11 @@ func (m *Model) filterNames() (out [len(overviewFilters)]string) {
 
 // overviewCounts is how many cards each filter shows.
 func (m *Model) overviewCounts() (out [len(overviewFilters)]int) {
+	waits := m.waitingOrder()
 	for _, id := range m.sessionIDs() {
-		t, ok := m.tabInfo(id)
+		t, ok := m.toastTab(id)
 		for i := range out {
-			if ok && overviewShows(i, t) {
+			if ok && overviewShows(i, t, waits) {
 				out[i]++
 			}
 		}
@@ -372,7 +395,7 @@ func (p *overviewPage) View(m *Model, w, h int) string {
 
 // card is session id's card w cells wide, its border blue when highlighted.
 func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
-	t, _ := m.tabInfo(id)
+	t, _ := m.toastTab(id)
 	inner := max(w-4, 1)
 	muted := lipgloss.NewStyle().Foreground(m.theme.Muted)
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)

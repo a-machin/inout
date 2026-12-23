@@ -496,15 +496,12 @@ func (m *Model) paletteRecentRows(sessions []palItem) (recent, rest []palItem) {
 	return recent, rest
 }
 
-// stateWord is what a session can be searched by besides its name.
-func stateWord(t protocol.TabInfo) string {
-	switch {
-	case t.NeedsAttention() || t.NeedsYou != "" || t.Look != "":
-		return "waiting"
-	case t.State == "working", t.State == "done":
-		return t.State
-	}
-	return ""
+// hasState reports whether q starts a word for what a session is doing, which
+// it can be searched by besides its name. One at work, or finished, that waits
+// on A has two.
+func hasState(t protocol.TabInfo, q string) bool {
+	return t.NeedsAttention() && strings.HasPrefix("waiting", q) ||
+		(t.State == "working" || t.State == "done") && strings.HasPrefix(t.State, q)
 }
 
 // stateScore ranks a session found by its state below one found by name.
@@ -519,7 +516,7 @@ func sessionScore(q string, t protocol.TabInfo, project []string) int {
 		if ps := bestMatch(q, project...); ps >= 0 {
 			s = max(s, max(ps-300, 0))
 		}
-		if len(q) >= 3 && strings.HasPrefix(stateWord(t), strings.ToLower(q)) {
+		if len(q) >= 3 && hasState(t, strings.ToLower(q)) {
 			s = max(s, stateScore)
 		}
 		return s
