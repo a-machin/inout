@@ -63,6 +63,7 @@ type themesPop struct {
 	held    []heldKey
 }
 
+// heldKey is a key, or with no k a paste.
 type heldKey struct{ k, text string }
 
 const (
@@ -142,6 +143,10 @@ func (m *Model) themesDo(failed string, do func() error, done func() tea.Cmd) {
 		for _, key := range keys {
 			if m.themes != p {
 				break
+			}
+			if key.k == "" {
+				cmds = append(cmds, m.themesPaste(key.text))
+				continue
 			}
 			cmds = append(cmds, m.themesKey(key.k, key.text))
 		}
@@ -553,7 +558,11 @@ func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
 // name to accept.
 func (m *Model) themesPaste(text string) tea.Cmd {
 	p := m.themes
-	if _, _, ok := m.themesSize(); !ok || p.waiting {
+	if _, _, ok := m.themesSize(); !ok {
+		return nil
+	}
+	if p.waiting {
+		p.held = append(p.held, heldKey{text: text})
 		return nil
 	}
 	p.said, p.deleting, p.asked = "", false, ""

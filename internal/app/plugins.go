@@ -82,6 +82,7 @@ func (m *Model) reloadKeysSetting() {
 		}
 		m.set.Keys, m.setOnDisk.Keys = s.Keys, s.Keys
 		m.rebuildKeymap()
+		m.filesTaken = false // the copy hasn't got them
 		return nil
 	}})
 }

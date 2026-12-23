@@ -8,7 +8,7 @@ Changing a setting used to rewrite settings.json and read every theme's file bef
 - **A change** (`changeSetting`) is made to the copy, and the window takes it. The same change is then made to the file as it is by then, so what was written there by hand meanwhile stays.
 - **One queue** (`later`) does the work on the files, one thing at a time and in the order asked. After each it reads the files again. When they're the same as the copy, nothing is worked out or drawn.
 - The files are also read again as the settings page or the list of themes opens, on "Reload settings", after a reconnect, and when the server says they changed.
-- **Saving, renaming or deleting a theme** waits for its answer in the pop-up. Keys pressed meanwhile are kept and used after it, or dropped if it failed.
+- **Saving, renaming or deleting a theme** waits for its answer in the pop-up. Keys and pastes meanwhile are kept and used after it, or dropped if it failed.
 
 ## The rules
 

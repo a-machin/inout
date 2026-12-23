@@ -111,7 +111,16 @@ func (m *Model) toggleTheme() tea.Cmd {
 		m.saySettingsProblems()
 		m.turns++
 		m.turning = strconv.Itoa(m.turns)
-		m.send(protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light})
+		side := protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light}
+		if !m.worker.busy() {
+			m.send(side)
+			return nil
+		}
+		// The server may be about to be told of the pair, and that's first.
+		m.later(fileWork{apart: true, then: func(m *Model, _ error) tea.Cmd {
+			m.send(side)
+			return nil
+		}})
 		return nil
 	}
 	s := m.set

@@ -305,9 +305,18 @@ func TestASlipByHandIsNeverWrittenOver(t *testing.T) {
 	if w.toldServer() {
 		t.Error("the server was told")
 	}
-	w.does(keys.ChangeLayout) // refused at once now
-	if got, _ := os.ReadFile(w.path); w.m.set.Layout != "full" || w.m.worker.out || string(got) != slip {
-		t.Errorf("layout %s with a file that's known to be broken", w.m.set.Layout)
+	w.m.notice = ""
+	w.does(keys.ChangeLayout) // the window knows it's broken now
+	w.settle()
+	if got, _ := os.ReadFile(w.path); w.m.set.Layout != "full" || !strings.Contains(w.m.notice, "line 3") || string(got) != slip {
+		t.Errorf("layout %s with a file that's known to be broken, saying %q", w.m.set.Layout, w.m.notice)
+	}
+	// Put right, and nobody has said so yet: the change goes in.
+	writeSettings(t, w.path, `{"theme": "nord", "layout": "full"}`)
+	w.does(keys.ChangeLayout)
+	w.settle()
+	if s, _ := settings.Load(w.path); s.Layout != "compact" || w.m.set.Layout != "compact" || w.m.notice != "" {
+		t.Errorf("put right, the file has %s and the window %s, saying %q", s.Layout, w.m.set.Layout, w.m.notice)
 	}
 }
 
@@ -411,6 +420,96 @@ func TestAThemeThatCantBeSavedIsKept(t *testing.T) {
 	w.settle()
 	if p := w.m.themes; p == nil || p.edit == nil || !p.unsaved() || !strings.Contains(p.said, "Couldn't save it: mine.json line 1") {
 		t.Errorf("the colours went")
+	}
+}
+
+// A change that was saved stays when the next one meets a slip.
+func TestASlipAfterASavedChange(t *testing.T) {
+	w := realHarness(t, `{"theme": "nord", "layout": "full"}`)
+	w.does(keys.ToggleTheme)
+	first := w.held()
+	w.does(keys.ChangeLayout)
+	w.send(first)
+	writeSettings(t, w.path, `{"theme": "light",`)
+	w.settle()
+	if w.m.look.id != "light" || w.m.set.Layout != "full" {
+		t.Errorf("theme %s, layout %s: want the one that was saved and not the other", w.m.look.id, w.m.set.Layout)
+	}
+}
+
+// A toggle just after a pair is made is sent after the pair is, or the server
+// would answer it for the one theme it still has.
+func TestAToggleWaitsForItsPair(t *testing.T) {
+	w := realHarness(t, `{"theme": "nord"}`)
+	w.does(keys.Themes)
+	w.selectTheme("sunny")
+	w.keys("a", "esc")
+	w.does(keys.ToggleTheme)
+	if w.m.look.id != "sunny" {
+		t.Fatalf("toggled to %s", w.m.look.id)
+	}
+	w.settle()
+	var sent []string
+	for _, msg := range w.srv.take() {
+		if msg.Type == protocol.TypeSettingsChanged || msg.Type == protocol.TypeThemeSide {
+			sent = append(sent, msg.Type)
+		}
+	}
+	if !slices.Equal(sent, []string{protocol.TypeSettingsChanged, protocol.TypeThemeSide}) {
+		t.Errorf("sent %v", sent)
+	}
+}
+
+// The list doesn't go on saying a pair was made when it couldn't be saved.
+func TestAPairThatCantBeSavedIsntSaidToBe(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	w := realHarness(t, `{"theme": "nord"}`)
+	w.does(keys.Themes)
+	w.settle()
+	w.selectTheme("sunny")
+	if err := os.Chmod(filepath.Dir(w.path), 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(filepath.Dir(w.path), 0o700)
+	w.keys("a")
+	w.settle()
+	if w.m.themes.said != "" || w.m.set.Theme.Pair() || !strings.Contains(w.m.notice, "Couldn't save") {
+		t.Errorf("the list says %q, the strip %q", w.m.themes.said, w.m.notice)
+	}
+}
+
+// A paste while a theme is being saved comes after it, as a key does.
+func TestAPasteWaitsForASave(t *testing.T) {
+	w := realHarness(t, `{"theme": "nord"}`)
+	w.does(keys.Themes)
+	w.settle()
+	w.selectTheme("mine")
+	w.keys("r", "!", "enter")
+	w.send(tea.PasteMsg{Content: `{"name": "Sent", "extends": "dracula"}`})
+	w.settle()
+	if n := w.m.themes.name; n == nil || n.input.Value() != "Sent" {
+		t.Errorf("the paste was lost:\n%s", w.themeBox())
+	}
+}
+
+// A plugin's key that comes and goes before the next full read goes.
+func TestAPluginsKeyThatComesAndGoes(t *testing.T) {
+	const without = `{"theme": "nord"}`
+	w := realHarness(t, without)
+	writeSettings(t, w.path, `{"theme": "nord", "keys": {"zoom": "ctrl+shift+u"}}`)
+	w.m.reloadKeysSetting()
+	w.send(themeSettledMsg{-1})
+	w.settle()
+	if len(w.m.set.Keys) == 0 {
+		t.Fatal("the key wasn't taken")
+	}
+	writeSettings(t, w.path, without)
+	w.send(serverMsg{gen: w.m.gen, msg: protocol.Message{Type: protocol.TypeSettingsChanged}})
+	w.settle()
+	if len(w.m.set.Keys) != 0 {
+		t.Errorf("the keys are still %v", w.m.set.Keys)
 	}
 }
 

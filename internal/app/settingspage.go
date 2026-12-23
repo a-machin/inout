@@ -575,6 +575,7 @@ func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 	switch {
 	case p.broken != nil:
 		m.notice = settingsUnreadable(p.broken)
+		m.later(fileWork{}) // it may have been put right
 		return nil
 	case m.settingsFile == "":
 		m.notice = "This window has no settings.json to write."

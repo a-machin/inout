@@ -103,6 +103,13 @@ func (f *fileWorker) next(read func() files) (msg fileWorkMsg, ok bool) {
 	return msg, true
 }
 
+// busy reports whether anything is waiting or on its way.
+func (f *fileWorker) busy() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.out || len(f.waiting) > 0
+}
+
 func (f *fileWorker) changeWaits() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -143,10 +150,7 @@ func (m *Model) startWork() tea.Cmd {
 			cmds = append(cmds, m.workDone(msg))
 		}
 	}
-	f.mu.Lock()
-	none := len(f.waiting) == 0
-	f.mu.Unlock()
-	if f.out || none {
+	if f.out || !f.busy() {
 		return nil
 	}
 	f.out = true
@@ -190,16 +194,23 @@ func (m *Model) takeFiles(f files) {
 }
 
 // changeSetting makes one change to settings.json: the window has it at once,
-// and the file is written behind it, then the server told. The error is why it
-// can't be tried at all, such as a file that won't read. When the write fails
-// that's said, and the old value comes back.
+// and the file is written behind it, then the server told. When the write fails
+// that's said, and the old value comes back. With a copy that won't read there's
+// nothing to show at once, but the file may have been put right since, so it's
+// tried. The error is why it can't be.
 func (m *Model) changeSetting(key string, value any) error {
 	if m.settingsFile == "" {
 		return errors.New("this window has none")
 	}
+	file := m.settingsFile
+	write := func() error { return settings.Set(file, key, value) }
 	next, err := m.files.settings.With(key, value)
 	if err != nil {
-		return err
+		m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
+			m.settingSaved(err)
+			return nil
+		}})
+		return nil
 	}
 	pair := m.set.Theme.Pair()
 	s, err := next.Settings(m.set)
@@ -218,8 +229,10 @@ func (m *Model) changeSetting(key string, value any) error {
 	if m.settingsPage != nil {
 		m.settingsRead()
 	}
-	file := m.settingsFile
-	m.later(fileWork{do: func() error { return settings.Set(file, key, value) }, then: func(m *Model, err error) tea.Cmd {
+	m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
+		if err == nil && m.worker.changeWaits() {
+			m.setOnDisk = s // what was read after it wasn't taken
+		}
 		m.settingSaved(err)
 		return nil
 	}})
@@ -256,4 +269,7 @@ func (m *Model) sayNotSaved(err error) {
 		return
 	}
 	m.notice = why
+	if m.themes != nil {
+		m.themes.said = "" // that it worked
+	}
 }
