@@ -407,6 +407,8 @@ The prefix then `P` (or "Pins" in the palette) drops the tab's pins from the top
 
 The wheel scrolls back through a tab's history. Copy mode freezes the view and moves a cursor through it.
 
+With tabs side by side in a split, the wheel scrolls the one under the pointer, and each stays where you left it while the others print or you type in them. Going to another pane ends copy mode and leaves the first on the lines you were reading. Changing a pane's size takes it back to its live screen.
+
 | Key (vim on) | Action |
 | --- | --- |
 | `hjkl`, `w`, `b`, `e`, `{`, `}`, `H`, `M`, `L` | Move |
