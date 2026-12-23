@@ -1,11 +1,12 @@
 package work
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,6 +59,11 @@ type Post struct {
 	Text    string   `json:"text"`
 	Affects []string `json:"affects,omitempty"` // "1B", "1B1", "main", "all"
 	ReplyTo string   `json:"replyTo,omitempty"`
+	// Summary is the post in a sentence for the user, which is how the forum
+	// lists it; "" for one from an older session (see Headline).
+	Summary string `json:"summary,omitempty"`
+	// NeedsUser is whether the user has to do or decide something.
+	NeedsUser bool `json:"needsUser,omitempty"`
 }
 
 var postKinds = map[string]bool{
@@ -77,6 +83,12 @@ type Forum struct {
 	posts []Post
 	size  int64
 	mod   time.Time
+	// done is how much of the file posts are from, to the end of a line, and
+	// last the line before it: a file that still has it there has only grown,
+	// so what comes after is all there is to read.
+	done       int64
+	last       []byte
+	wholeReads int // for tests
 }
 
 // OpenForum opens the forum in projectDir, which need not have a file yet.
@@ -167,7 +179,7 @@ func (f *Forum) readAll() ([]Post, error) {
 	// read once more than it need be, and never missed.
 	info, err := os.Stat(f.path)
 	if os.IsNotExist(err) {
-		f.posts = nil
+		f.forget()
 		return nil, nil
 	}
 	if err != nil {
@@ -176,33 +188,71 @@ func (f *Forum) readAll() ([]Post, error) {
 	if f.posts != nil && info.Size() == f.size && info.ModTime().Equal(f.mod) {
 		return f.posts, nil
 	}
-	data, err := os.ReadFile(f.path)
+	file, err := os.Open(f.path)
 	if os.IsNotExist(err) {
-		f.posts = nil
+		f.forget()
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var posts []Post
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(nil, len(data)+1)
-	for sc.Scan() {
-		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
-			continue
-		}
+	defer file.Close()
+	if !f.onlyGrew(file, info.Size()) {
+		f.forget()
+		f.wholeReads++
+	}
+	data, err := io.ReadAll(io.NewSectionReader(file, f.done, math.MaxInt64-f.done))
+	if err != nil {
+		return nil, err
+	}
+	posts := f.posts[:len(f.posts):len(f.posts)]
+	f.size, f.mod = info.Size(), info.ModTime()
+	for len(data) > 0 {
+		line, rest, whole := bytes.Cut(data, []byte{'\n'})
 		var p Post
-		if err := json.Unmarshal(sc.Bytes(), &p); err != nil {
-			log.Printf("work: skipping unreadable line in %s: %v", f.path, err)
-			continue
+		blank := len(bytes.TrimSpace(line)) == 0
+		var bad error
+		if !blank {
+			bad = json.Unmarshal(line, &p)
 		}
-		posts = append(posts, p)
+		if !whole {
+			// A last line with no newline after it may still be being
+			// written, so it is read again next time.
+			f.posts, f.size = posts, -1
+			if !blank && bad == nil {
+				posts = append(posts, p)
+			}
+			return posts, nil
+		}
+		switch {
+		case blank:
+		case bad != nil:
+			log.Printf("work: skipping unreadable line in %s: %v", f.path, bad)
+		default:
+			posts = append(posts, p)
+		}
+		f.done += int64(len(line)) + 1
+		f.last = line
+		data = rest
 	}
-	if err := sc.Err(); err != nil {
-		return posts, err
-	}
-	f.posts, f.size, f.mod = posts, info.Size(), info.ModTime()
+	f.posts = posts
 	return posts, nil
+}
+
+// forget has the next read take the file from its start.
+func (f *Forum) forget() { f.posts, f.size, f.done, f.last = nil, 0, 0, nil }
+
+// onlyGrew is whether file, now size long, is longer than was read and still has the last line that was
+// read where it was, so nothing before it has changed.
+func (f *Forum) onlyGrew(file *os.File, size int64) bool {
+	if f.posts == nil || size <= f.done || f.done == 0 {
+		return false
+	}
+	was := make([]byte, len(f.last)+1)
+	if _, err := file.ReadAt(was, f.done-int64(len(was))); err != nil {
+		return false
+	}
+	return bytes.Equal(was[:len(f.last)], f.last) && was[len(f.last)] == '\n'
 }
 
 // endsWithoutNewline is true when file has content and its last byte is not
@@ -268,8 +318,8 @@ func isSessionOf(key, workstream string) bool {
 }
 
 // ReadFrom is the forum_read call that gives post id and those after it:
-// `forum_read since p16` for p17, and `forum_read` for the first post. The
-// tool can't read one post by its id.
+// `forum_read since p16` for p17, and `forum_read` for the first post. Every
+// session's tool takes it, where one from an older InOut has no id.
 func ReadFrom(id string) string {
 	if n, err := strconv.Atoi(strings.TrimPrefix(id, "p")); err == nil && n > 1 && strings.HasPrefix(id, "p") {
 		return "forum_read since p" + strconv.Itoa(n-1)

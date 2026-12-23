@@ -594,7 +594,22 @@ Each project has a forum where its sessions tell each other what they've decided
 
 A new post reaches each session it affects at its next prompt or tool call. A session that has finished its turn is woken: InOut types a short prompt into it saying who posted and how to read it, and the forum says "woke 1B1". It never types into a session waiting on you, one a window is showing or one with something you typed and didn't send; the post reaches it when you answer or leave the tab. `all` reaches every working session but wakes nobody.
 
-The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you. Posts show newest last with their kind and who they affect. Typing starts a post, `tab` changes its kind, `@1B` in the text says who it affects, and `enter` posts it as you.
+The prefix then `f`, or the # Forum row in column 2, goes to the project's forum. The row says who posted last and how many posts are new to you.
+
+The forum is a list, a line or two for each post: who, what kind, what it means for you, and when. What came since you last looked is at the top, in up to three groups: `NEEDS YOU`, `NEW DECISIONS AND QUESTIONS`, and the rest. Earlier posts are under those by day, newest first. Replies sit under the post they answer. A conversation with more than three folds the older ones into a line that `enter` or a click unfolds. InOut's own "woke 1B1" notes aren't listed.
+
+| Key | In the list | With a post open |
+| --- | --- | --- |
+| `↑` `↓` (`k` `j`), `pgup` `pgdn` | Move | Scroll |
+| `home` `end` (`g` `G`) | Newest, oldest | Top, bottom |
+| `enter` or a click | Open the post, or unfold the replies | Open the decision it names |
+| `←` `→` (`h` `l`) | | The previous or next post in the list |
+| any other letter | Start a post | Start a reply to it |
+| `esc` | Close the float, if it's in one | Back to the list, on the same row |
+
+The letters in brackets work with vim keys on. A word that begins with one of them can still be typed straight in. A post's page has the whole text laid out, the post it answers, and its replies underneath, and a click on either goes there. While you write, `tab` changes the kind, `@1B` in the text says who it affects, and `enter` posts it as you. A reply goes to whoever wrote the post, or to the main agent if they have no key.
+
+What a post says in the list is the `summary` its session gave, one sentence written for you. A post without one shows its first sentence.
 
 ## Commands for Claude
 
@@ -615,7 +630,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | Tool | Who | What it does |
 | --- | --- | --- |
 | `start_session` | anyone | Starts a Claude in a role under the caller, in its project, with a first prompt, key and title, in a folder or a new git worktree |
-| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum; reads all of it, the posts after one, or those affecting a key |
+| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum, with a one-line `summary` for you and `needsUser` when you have something to do; reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
