@@ -119,6 +119,17 @@ func (m *Model) col1Rows() []col1Row { return m.col1Build(false) }
 func (m *Model) col1AllRows() []col1Row { return m.col1Build(true) }
 
 func (m *Model) col1Build(all bool) []col1Row {
+	if m.answers == nil {
+		return m.findCol1(all)
+	}
+	naming := m.shell.projects.edit != nil // drawing the block may end it
+	return answered(&m.answers.col1, func(a *col1Answer) bool { return a.all == all && a.naming == naming }, func() col1Answer {
+		return col1Answer{all: all, naming: naming, rows: m.findCol1(all)}
+	}).rows
+}
+
+func (m *Model) findCol1(all bool) []col1Row {
+	m.working(askColumn1Rows)
 	onHarness := m.onMainHarness()
 	here := func(id string) bool { return m.shell.scope == ScopeProject && m.viewed() == id && !onHarness }
 	rows := []col1Row{

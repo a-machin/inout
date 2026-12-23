@@ -251,8 +251,10 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 		s.wakeAsleep(r.ID) // awoken looks for the post again once it is up
 		return false
 	}
-	if t := s.tabs.Get(r.ID); t != nil && backgroundAsks(t) {
-		s.lookLater(r.ID)
+	if t := s.tabs.Get(r.ID); t != nil && boxHeld(t) {
+		if claudeAtPrompt(t) { // a suspended one would be looked at for ever
+			s.lookLater(r.ID)
+		}
 		return false
 	}
 	if s.cardFirst(r) || !s.claimStart(r.ID) {
@@ -262,8 +264,8 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	return true
 }
 
-// lookAgain is how long after finding a question up, in a Claude with only
-// work in the background going, the server looks whether it has gone. A var
+// lookAgain is how long after finding a Claude whose turn is over not at an
+// open, empty prompt box the server looks whether it is. A var
 // so tests can shorten it.
 var lookAgain = 5 * time.Second
 
@@ -275,7 +277,7 @@ var lookAgain = 5 * time.Second
 // nothing is typed and the claim is let go, so the post waits for the
 // hook, and a card that waited because of the claim is sent. A window that
 // held the tab may have let go of it while the claim still stood, so that is
-// looked at again at once, and a question from work in the background after
+// looked at again at once, and a prompt box that isn't open and empty after
 // a while (lookLater). No other reason is, or a suspended Claude that is
 // done would be tried for ever.
 func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
@@ -298,7 +300,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			s.letGo([]string{r.ID})
 			return
 		}
-		if backgroundAsks(t) {
+		if boxHeld(t) {
 			release()
 			s.lookLater(r.ID)
 			return
@@ -320,16 +322,18 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 }
 
-// backgroundAsks reports whether tab's Claude, its turn over but with work in
-// the background, has anything but its empty prompt box up: that work can ask
-// a permission at any time, which Enter would answer. A Claude that is done
-// has none.
-func backgroundAsks(tab *Tab) bool {
-	return claudeState(tab.Record) == claude.Working && typingHeld(tab, false) != nil
+// boxHeld reports whether tab's Claude, its turn over, has anything but its
+// empty prompt box up: work in the background can ask a permission at any
+// time, and A can have a menu open, either of which Enter would answer, and
+// what is typed in the box would go with what InOut types. So would what a
+// key A has just pressed brings up (an old prompt, a menu), which Claude
+// takes a moment to draw.
+func boxHeld(tab *Tab) bool {
+	return time.Since(tab.Keyed) < drawWait || typingHeld(tab, false) != nil
 }
 
 // lookLater has tab given what waits for it after lookAgain, as no hook says
-// that a question has gone. One look at a time is enough.
+// that a question or a menu has gone. One look at a time is enough.
 func (s *Server) lookLater(tab string) {
 	first := false
 	s.setWakeFact(tab, func(f *wakeFacts) { first, f.Looking = !f.Looking, true })
