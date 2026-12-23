@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"log"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
@@ -55,6 +57,9 @@ type Options struct {
 	// read again with each plugins message, as inout plugin install may have
 	// saved a key to it; nothing is read again when it is "".
 	SettingsFile string
+	// SettingsLog is the list of changes made to settings, "" for the usual
+	// one (paths.SettingChanges()).
+	SettingsLog string
 	// Now is the clock; time.Now when nil. Tests move it on instead of waiting.
 	Now func() time.Time
 }
@@ -103,7 +108,9 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
-	light        bool // a light and dark pair of themes shows its light side, as the server says
+	settingsLog  string // Options.SettingsLog
+	savesDue     int    // changes to settings made here that aren't in the copy of that yet
+	light        bool   // a light and dark pair of themes shows its light side, as the server says
 	// turning is the last "Toggle light and dark" of a pair, until the server has
 	// answered it, "" for none. turns counts them.
 	turning string
@@ -415,7 +422,7 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
-		settingsFile: o.SettingsFile, starting: true, shell: newShellState(), light: o.Light,
+		settingsFile: o.SettingsFile, settingsLog: cmp.Or(o.SettingsLog, paths.SettingChanges()), starting: true, shell: newShellState(), light: o.Light,
 	}
 	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState, held: true}
 	saved := loadAppState(o.AppState)
@@ -433,7 +440,7 @@ func New(srv Server, o Options) *Model {
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
 	m.recent = saved.Recent
-	m.files, m.setOnDisk = readFiles(m.settingsFile, m.themeDir()), o.Settings
+	m.files, m.setOnDisk = readFiles(m.settingsFile, m.themeDir(), m.settingsLog), o.Settings
 	m.applySettings(o.Settings)
 	m.saver.held = false
 	m.settingsAtStart()

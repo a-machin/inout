@@ -8,9 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"fmt"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -85,7 +87,7 @@ func TestProjectSetNameAndRepo(t *testing.T) {
 // ownSettings writes project id's own settings file.
 func ownSettings(t *testing.T, srv *Server, id, name, value string) {
 	t.Helper()
-	if err := srv.changeProjectSettings(id, name, &value); err != nil {
+	if err := srv.changeProjectSettings(id, name, &value, by{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -176,5 +178,55 @@ func TestAProjectWithAMistakeInItsArchiveTimeStays(t *testing.T) {
 		if got := srv.autoArchive(srv.now()); (len(got) == 1) != tt.goes {
 			t.Errorf("%s: archived %v", tt.file, got)
 		}
+	}
+}
+
+// What a project's page changes can be taken back, its name and repo too, once.
+func TestProjectSetUndoes(t *testing.T) {
+	srv, _, _, c := projectWindow(t)
+	n := 0
+	ask := func(m protocol.Message) protocol.Message {
+		t.Helper()
+		n++
+		m.Type, m.ID, m.Project = protocol.TypeProjectSet, fmt.Sprint("u", n), "ab-700"
+		c.send(m)
+		return c.next("the answer", func(a protocol.Message) bool { return a.ID == m.ID })
+	}
+	last := func() settingslog.Change {
+		t.Helper()
+		all, err := settingslog.Changes(paths.SettingChanges(), 0)
+		if err != nil || len(all) == 0 {
+			t.Fatalf("the list has %v, %v", all, err)
+		}
+		return all[0]
+	}
+	was, _ := srv.work.Get("ab-700")
+	ask(protocol.Message{Name: "colour", Text: "#88c0d0"})
+	colour := last()
+	if colour.By != "" || colour.Project != "ab-700" || string(colour.To) != `"#88c0d0"` {
+		t.Errorf("the list has %+v", colour)
+	}
+	ask(protocol.Message{Name: "name", Text: "Kitchen timer"})
+	name := last()
+	if a := ask(protocol.Message{Undoes: name.ID}); a.Type != protocol.TypeProjectSet {
+		t.Fatalf("undoing the name was answered with %+v", a)
+	}
+	if p, _ := srv.work.Get("ab-700"); p.Name != was.Name {
+		t.Errorf("the name is %q", p.Name)
+	}
+	if a := ask(protocol.Message{Undoes: name.ID}); a.Type != protocol.TypeError {
+		t.Errorf("a second time was answered with %+v", a)
+	}
+	if a := ask(protocol.Message{Undoes: colour.ID}); a.Type != protocol.TypeProjectSet {
+		t.Fatalf("undoing the colour was answered with %+v", a)
+	}
+	if v, set := srv.projectSettings("ab-700").OwnText("colour"); set {
+		t.Errorf("the colour is still %q", v)
+	}
+	if u := last(); u.Undoes != colour.ID {
+		t.Errorf("the undo is in the list as %+v", u)
+	}
+	if a := ask(protocol.Message{Undoes: "gone"}); a.Type != protocol.TypeError {
+		t.Errorf("one that isn't there was answered with %+v", a)
 	}
 }

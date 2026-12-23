@@ -40,7 +40,7 @@ func (s *Server) setAbout(id, about string) {
 	if _, set := s.projectAbout(id); set || about == "" {
 		return
 	}
-	if err := s.changeProjectSettings(id, "about", &about); err != nil {
+	if err := s.changeProjectSettings(id, "about", &about, by{name: "whoever made the project"}); err != nil {
 		log.Printf("server: can't keep what %s is about: %v", id, err)
 	}
 }

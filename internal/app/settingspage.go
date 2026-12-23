@@ -38,6 +38,8 @@ const (
 	rowLong                  // text over a few lines, typed under the rows
 	rowFixed                 // words, for one that can't be changed here
 	rowOpens                 // not a setting: enter opens something
+	rowChange                // a change made to one, which enter undoes
+	rowReset                 // putting them all back
 )
 
 // choice is one value a choice row can take, and how the page says it.
@@ -171,6 +173,12 @@ func (m *Model) settingsRows() []settingRow {
 	}
 	if p.here != "" {
 		rows = append(rows, m.projectPageRows(p.here)...)
+	}
+	rows = append(rows, m.changeRows()...)
+	if n := p.mainChanged(rows); n > 0 && p.broken == nil {
+		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
+			about: "Every one of the main settings goes back to its default: " + strconv.Itoa(n) + " of them now. A project's own stay. It's one change, so one undo brings them all back.",
+			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
 	return rows
 }
@@ -367,6 +375,13 @@ type settingsPage struct {
 	hopeOn  string
 	mix     colourDials // the dials while a colour is typed
 	mixLike string      // the state the colour on them could be taken for
+
+	moves     []placeMove // what has been changed, newest first (placechanges.go)
+	older     bool        // Changed has them all
+	news      string      // what just happened, on the last line until the next key
+	refused   []string    // the changes that couldn't be undone
+	undoing   []string    // the undos that wait for a save
+	takesBack *placeMove  // the change the server has been asked to undo, as asked says
 }
 
 // typing reports whether a text box is up.
@@ -494,8 +509,13 @@ func (m *Model) settingsSave(r settingRow, v any) {
 	p := m.settingsPage
 	p.kept = false
 	if r.project != "" {
+		m.projectSaid(r, v)
 		m.projectSave(r, v)
 		return
+	}
+	from, to := m.placeValue(r), r.usual
+	if v != nil {
+		to = m.settingWords(r, v)
 	}
 	if r.fileKey() == "theme" && r.key != "theme" {
 		var err error
@@ -507,6 +527,9 @@ func (m *Model) settingsSave(r settingRow, v any) {
 	if err := m.changeInPlace(placeChange{Name: r.fileKey(), To: v}); err != nil {
 		p.said = sentence(err.Error())
 		return
+	}
+	if p.broken == nil {
+		m.placeSaid(r, from, to)
 	}
 	if r.when != "" && p.broken == nil {
 		p.said, p.kept = "Saved. It takes effect "+r.when+".", true
@@ -591,4 +614,25 @@ func settingsInputView(in *Input, room int) (shown string, cursor int) {
 	before := ansi.StringWidth(string(runes[:min(in.Cursor(), len(runes))]))
 	offset := max(before-(room-1), 0)
 	return ansi.Truncate(ansi.TruncateLeft(string(runes), offset, ""), room, ""), before - offset
+}
+
+// mainChanged is how many of rows are main settings that aren't as InOut comes
+// and can be put back together. What a plugin keeps to itself isn't one.
+func (p *settingsPage) mainChanged(rows []settingRow) int {
+	names := map[string]bool{}
+	for _, r := range rows {
+		if r.changed && r.project == "" && r.key != "plugins" {
+			names[r.fileKey()] = true
+		}
+	}
+	return len(names)
+}
+
+// projectSaid is placeSaid of a project's r given v, nil for the main one's.
+func (m *Model) projectSaid(r settingRow, v any) {
+	to := r.usual
+	if v != nil {
+		to = m.settingWords(r, v)
+	}
+	m.placeSaid(r, m.placeValue(r), to)
 }

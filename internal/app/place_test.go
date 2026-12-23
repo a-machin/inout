@@ -97,7 +97,8 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 	if p := h.m.settingsPage; p.group != groupChanged {
 		t.Fatalf("in %s", p.group)
 	}
-	h.press("end", "enter")
+	h.m.placeSelect("/notify/")
+	h.press("enter")
 	r := h.m.placeNow()
 	wantSaid(t, "beside it", foot(t, h), "changed", "Default", "Use default")
 	h.press("u")
@@ -110,7 +111,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 		t.Errorf("a click left %s", data)
 	}
 	h.m.placeGroup(groupChanged)
-	wantSaid(t, "with none changed", pageText(t, h), "Everything is as InOut comes.")
+	wantSaid(t, "with none changed", pageText(t, h), "EVERYTHING IS AS INOUT COMES", "WHAT CHANGED, LATEST FIRST")
 }
 
 // Going into a setting makes letters keys, and esc comes back out.

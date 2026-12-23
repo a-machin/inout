@@ -199,6 +199,7 @@ func (m *Model) placeTook() {
 	for _, e := range p.editors {
 		e.Took(m)
 	}
+	p.moves = m.placeMoves()
 	p.rows = m.settingsRows()
 	entries := make([]settings.Entry, len(p.rows))
 	for i, r := range p.rows {
@@ -304,7 +305,7 @@ func (p *settingsPage) relist(best bool) {
 	switch {
 	case p.finding():
 		// The groups in the order of the best thing found in each.
-		found := p.finder.Find(p.find.Value())
+		found := slices.DeleteFunc(p.finder.Find(p.find.Value()), func(i int) bool { return p.rows[i].kind == rowChange || p.rows[i].key == olderKey })
 		var order []string
 		by := map[string][]int{}
 		for _, i := range found {
@@ -327,11 +328,29 @@ func (p *settingsPage) relist(best bool) {
 			first = found[0]
 		}
 	case p.group == groupChanged:
+		for i, r := range p.rows {
+			if r.kind == rowChange || r.key == olderKey {
+				add("What changed, latest first", i)
+			}
+		}
+		n := len(p.list)
 		for _, g := range p.groups() {
+			heading := "Different from the default"
+			if g == groupProject {
+				heading = g
+			}
 			for i, r := range p.rows {
 				if r.changed && groupOf(r) == g {
-					add(g, i)
+					add(heading, i)
 				}
+			}
+		}
+		if n > 0 && len(p.list) == n {
+			p.list = append(p.list, placeLine{row: -1}, placeLine{heading: "Everything is as InOut comes", row: -1})
+		}
+		for i, r := range p.rows {
+			if r.kind == rowReset {
+				add("", i)
 			}
 		}
 	default:

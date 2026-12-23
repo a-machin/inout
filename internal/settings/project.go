@@ -158,6 +158,12 @@ func checkAbout(v any) error {
 	return nil
 }
 
+// ForProject is nil when a project can have the setting called name, or why not.
+func ForProject(name string) error {
+	_, err := projectSettingNamed(name)
+	return err
+}
+
 // projectSettingNamed is the setting a project can have called name, or why
 // it can't have it.
 func projectSettingNamed(name string) (Setting, error) {

@@ -33,9 +33,12 @@ func (m *Model) editorNow() placeEditor {
 func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	p, name := m.settingsPage, k.String()
 	leaving := p.leaving
-	p.said, p.kept, p.leaving = "", false, false
+	p.said, p.kept, p.leaving, p.news = "", false, false, ""
 	r, ok := p.row()
 	switch {
+	case name == "ctrl+z" && !p.capture && !p.typing() && !(p.inside && m.editorNow() != nil):
+		m.placeUndo("")
+		return true, nil
 	case p.aside:
 		m.placeStripKey(name)
 		return true, nil
@@ -207,6 +210,9 @@ func (m *Model) placeEnter() tea.Cmd {
 		m.settingsEditFile()
 	case r.key == projectKey:
 		m.placeGroup(groupProject)
+	case r.key == olderKey:
+		p.older = true
+		m.placeTook()
 	default:
 		m.placeInto()
 	}
@@ -218,6 +224,11 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 	p := m.settingsPage
 	if !p.nav.Pending() {
 		switch k {
+		case "g":
+			if c, ok := p.moveOf(r); ok {
+				m.placeGoTo(c)
+				return nil
+			}
 		case "u":
 			m.settingsBack()
 			return nil
@@ -295,6 +306,13 @@ func (m *Model) placeAct(r settingRow) {
 	p.asked = "" // an answer still to come isn't about the box that opens now
 	defer func() { p.opened, p.leaving = p.typed(), false }()
 	switch r.kind {
+	case rowChange:
+		if c, ok := p.moveOf(r); ok && !c.Undone {
+			p.inside = false
+			m.placeUndo(c.ID)
+		}
+	case rowReset:
+		m.placeReset()
 	case rowColour:
 		if p.on >= len(r.choices) {
 			m.mixOpen(v.(string))
@@ -478,7 +496,7 @@ func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	defer m.placeScroll()
 	if hit, ok := m.placeHitAt(l, e.X, e.Y); ok {
 		keep := p.leaving
-		p.said, p.kept = "", false
+		p.said, p.kept, p.news = "", false, ""
 		p.leaving = keep
 		return hit.do(m)
 	}
@@ -498,6 +516,14 @@ func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
 	switch {
 	case y == 0 && p.finding() && x >= l.w-placeClearW:
 		return placeHit{l.w - placeClearW, placeClearW, func(m *Model) tea.Cmd { m.placeGroup(m.settingsPage.group); return nil }}, true
+	case !l.stacked && y == l.h-1:
+		_, hits := m.placeLastLine(l.w)
+		for _, h := range hits {
+			if x >= h.x && x < h.x+h.w {
+				return h, true
+			}
+		}
+		return placeHit{}, false
 	case y == 0:
 		return placeHit{0, l.w, func(m *Model) tea.Cmd {
 			if p := m.settingsPage; m.mayLeave() {
@@ -591,13 +617,17 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	p := m.settingsPage
 	r, ok := p.row()
 	narrow := m.placeLayout().stacked
+	undo := []Hint{}
+	if _, ok := p.toUndo(); ok {
+		undo = []Hint{{Key: "^z", Label: "undo", Press: "ctrl+z"}}
+	}
 	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
 	if narrow {
 		esc.Label = "back"
 	}
 	switch {
 	case p.aside:
-		return []Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}
+		return append([]Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}, undo...)
 	case p.capture:
 		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
 	case p.mixing(r):
@@ -606,6 +636,14 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		return fieldHints("save")
 	case p.inside && m.editorNow() != nil:
 		return append(m.editorNow().Hints(m), esc)
+	case p.inside && r.kind == rowChange:
+		var out []Hint
+		if c, ok := p.moveOf(r); ok && !c.Undone && !c.Hidden {
+			out = []Hint{{Key: "⏎", Label: "undo this one", Press: "enter"}}
+		}
+		return append(out, Hint{Key: "g", Label: "go to the setting", Press: "g"}, esc)
+	case p.inside && r.kind == rowReset:
+		return []Hint{{Key: "⏎", Label: "put them all back", Press: "enter"}, esc}
 	case p.inside && ok:
 		var out []Hint
 		switch {
@@ -645,6 +683,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	if ok {
 		out = append(out, Hint{Key: "⏎", Label: "go into it", Press: "enter"})
 	}
+	out = append(out, undo...)
 	shut := Hint{Key: m.rowKey(keys.Settings), Label: "close", Action: keys.Settings}
 	if narrow && !p.moving && p.find.Value() == "" {
 		return append(out, shut)

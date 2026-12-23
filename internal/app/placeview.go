@@ -44,6 +44,8 @@ func (m *Model) placeLayout() placeLayout {
 	body := Rect{Y: 2, H: max(in.H-2, 1)}
 	l.groups = Rect{Y: body.Y, W: placeGroupsW, H: body.H}
 	if in.W >= placeWide {
+		body.H = max(body.H-2, 1) // the last line, and the rule over it
+		l.groups.H = body.H
 		list := min(50, (in.W-placeGroupsW-2)*47/100)
 		l.list = Rect{X: placeGroupsW + 1, Y: body.Y, W: list, H: body.H}
 		x := l.list.X + list + 1
@@ -182,6 +184,10 @@ func (settingsPlace) View(m *Model, w, h int) string {
 		}
 		rows = append(rows, row)
 	}
+	if !l.stacked {
+		last, _ := m.placeLastLine(l.w)
+		rows = append(rows, line.Render(strings.Repeat(t.Edge.Top, l.w)), last)
+	}
 	return strings.Join(rows, "\n")
 }
 
@@ -304,8 +310,11 @@ func (m *Model) placeInk(r settingRow) (c interface{ RGBA() (r, g, b, a uint32) 
 
 // placeValue is what r is now, in words.
 func (m *Model) placeValue(r settingRow) string {
-	if r.item != "" {
+	if r.item != "" || r.kind == rowChange {
 		return r.shows
+	}
+	if r.kind == rowReset {
+		return ""
 	}
 	v := m.settingsPage.now(r)
 	if r.kind == rowShown {
@@ -429,6 +438,21 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		} else {
 			wrapped(p.said, red)
 		}
+	}
+	switch r.kind {
+	case rowChange:
+		if c, ok := p.moveOf(r); ok {
+			m.changeDetail(c, w, add, wrapped, gap, button)
+		}
+		say()
+		return d
+	case rowReset:
+		wrapped(r.about, muted)
+		gap()
+		b, hit := button(0, "Put them all back", func(m *Model) tea.Cmd { m.placeReset(); return nil })
+		add(b, hit)
+		say()
+		return d
 	}
 	if m.editorNow() != nil {
 		wrapped(r.about, muted)
@@ -602,9 +626,6 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 
 // placeFactW is the width of the names of what's said under a setting.
 const placeFactW = 14
-
-// placeBefore is what r was before it was last changed, in words, or "".
-func (m *Model) placeBefore(settingRow) string { return "" }
 
 // choiceHex is the colour of r's choice i, "" when it has none.
 func choiceHex(r settingRow, i int) string {

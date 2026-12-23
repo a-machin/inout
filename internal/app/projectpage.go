@@ -6,6 +6,7 @@ package app
 
 import (
 	"cmp"
+	"errors"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -306,6 +307,21 @@ func (m *Model) projectSetAnswered(id, why string) bool {
 		return false
 	}
 	p.asked, p.said, p.hopeOn = "", why, ""
+	// The list of changes has it now, and is read before the next undo.
+	m.savesDue++
+	m.later(fileWork{then: func(m *Model, _ error) tea.Cmd { m.savedOne(); return nil }})
+	if c := p.takesBack; c != nil {
+		p.takesBack, p.said = nil, ""
+		var err error
+		if why != "" {
+			err = errors.New(why)
+		}
+		m.undone(*c, err)
+		return true
+	}
+	if why != "" {
+		m.notice = "" // that it changed
+	}
 	switch {
 	case why != "" || !p.typing():
 	case p.typed() == p.sent:

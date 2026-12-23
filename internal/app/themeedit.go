@@ -229,7 +229,7 @@ func (m *Model) themeSave() tea.Cmd {
 // themeWrite has save write a theme, which the window then uses, and shows the
 // list on it. One that's half of a pair stays that. said is given its name.
 func (m *Model) themeWrite(save func() (id string, err error), said func(name string) string) {
-	p, was, file := m.themes, m.set.Theme, m.settingsFile
+	p, was, file, log := m.themes, m.set.Theme, m.settingsFile, m.settingsLog
 	var id string
 	var c settings.ThemeChoice
 	var notSet error
@@ -240,7 +240,7 @@ func (m *Model) themeWrite(save func() (id string, err error), said func(name st
 		if c = was; !c.Pair() || c.Light != id && c.Dark != id {
 			c = settings.NamedTheme(id)
 		}
-		notSet = settings.Set(file, "theme", c)
+		notSet = makeSetting(file, log, "theme", c)
 		return nil
 	}, func() tea.Cmd {
 		p.edit, p.name = nil, nil

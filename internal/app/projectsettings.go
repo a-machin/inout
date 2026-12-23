@@ -33,6 +33,7 @@ func (m *Model) projectSettingsArrived(now []protocol.ProjectSettings) {
 		was[p.ID] = p.Problems
 	}
 	m.projectSettings = now
+	m.later(fileWork{}) // the list of changes has it
 	if m.placeShowing() {
 		m.placeTook()
 	}

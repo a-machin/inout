@@ -17,6 +17,7 @@ import (
 	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/settingslog"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -26,12 +27,18 @@ import (
 type files struct {
 	settings settings.File
 	themes   configfile.Folder
+	changes  []settingslog.Change // newest first
 }
 
-func readFiles(settingsFile, themeDir string) files {
-	return files{settings.Read(settingsFile), theme.Files(themeDir).Hold()}
+func readFiles(settingsFile, themeDir, changesFile string) files {
+	changes, err := settingslog.Changes(changesFile, 0)
+	if err != nil {
+		log.Printf("app: reading what was changed in the settings: %v", err)
+	}
+	return files{settings.Read(settingsFile), theme.Files(themeDir).Hold(), changes}
 }
 
+// same is whether the settings and themes are, whatever was changed on the way.
 func (f files) same(g files) bool { return f.settings.Same(g.settings) && f.themes.Same(g.themes) }
 
 // fileWork is something to do to the files, off the keys.
@@ -150,8 +157,8 @@ func (m *Model) finishWork() {
 // startWork is the command for the next thing waiting, nil when there's none
 // or one is on its way.
 func (m *Model) startWork() tea.Cmd {
-	file, dir, f := m.settingsFile, m.themeDir(), &m.worker
-	read := func() files { return readFiles(file, dir) }
+	file, dir, changes, f := m.settingsFile, m.themeDir(), m.settingsLog, &m.worker
+	read := func() files { return readFiles(file, dir, changes) }
 	if !f.background {
 		var cmds []tea.Cmd
 		for {
@@ -191,6 +198,14 @@ func (m *Model) workDone(msg fileWorkMsg) tea.Cmd {
 // takeFiles makes f, just read, the window's. When it's what the window has
 // already there's nothing to work out or draw again.
 func (m *Model) takeFiles(f files) {
+	if !sameChanges(f.changes, m.files.changes) {
+		m.files.changes = f.changes
+		defer func() {
+			if m.placeShowing() {
+				m.placeTook()
+			}
+		}()
+	}
 	if m.settingsFile == "" {
 		return // it goes by what it started with
 	}
@@ -211,31 +226,39 @@ func (m *Model) takeFiles(f files) {
 // nothing to show at once, but the file may have been put right since, so it's
 // tried. The error is why it can't be.
 func (m *Model) changeSetting(key string, value any) error {
-	file := m.settingsFile
+	file, log := m.settingsFile, m.settingsLog
 	next, err := m.files.settings.With(key, value)
-	return m.settingChange(next, err, func() error { return settings.Set(file, key, value) })
+	return m.settingChange(next, err, func() error { return makeSetting(file, log, key, value) }, nil)
 }
 
 // clearSetting is changeSetting that takes the setting out of the file, so
 // it's its default again.
 func (m *Model) clearSetting(key string) error {
-	file := m.settingsFile
+	file, log := m.settingsFile, m.settingsLog
 	next, err := m.files.settings.Without(key)
-	return m.settingChange(next, err, func() error { return settings.Clear(file, key) })
+	return m.settingChange(next, err, func() error {
+		return makeChange(file, log, settingslog.Change{Move: settings.Move{Name: key}})
+	}, nil)
 }
 
 // settingChange takes next, the copy with a change made to it, or err for one
-// it couldn't be made to, and has write make it to the file.
-func (m *Model) settingChange(next settings.File, err error, write func() error) error {
+// it couldn't be made to, and has write make it to the file. done is told how
+// that went, nil for settingSaved.
+func (m *Model) settingChange(next settings.File, err error, write func() error, done func(*Model, error)) error {
+	if done == nil {
+		done = (*Model).settingSaved
+	}
 	if m.settingsFile == "" {
 		return errors.New("this window has none")
 	}
 	if err != nil {
+		m.savesDue++
 		m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
 			if err == nil && m.settingsPage != nil {
 				m.settingsPage.input = nil // what was typed in it is saved
 			}
-			m.settingSaved(err)
+			done(m, err)
+			m.savedOne()
 			return nil
 		}})
 		return nil
@@ -259,19 +282,21 @@ func (m *Model) settingChange(next settings.File, err error, write func() error)
 	}
 	file := m.settingsFile
 	var now settings.File
+	m.savesDue++
 	m.later(fileWork{do: func() error {
 		err := write()
 		now = settings.Read(file)
 		return err
 	}, then: func(m *Model, err error) tea.Cmd {
-		if err == nil && m.worker.changeWaits() {
+		if (err == nil || errors.Is(err, settingslog.ErrNotNoted)) && m.worker.changeWaits() {
 			// What was read after it isn't taken yet, but it's what there is to go
 			// back to: s may have a change that was refused.
 			if s, err := now.Settings(m.setOnDisk); err == nil {
 				m.setOnDisk = s
 			}
 		}
-		m.settingSaved(err)
+		done(m, err)
+		m.savedOne()
 		return nil
 	}})
 	return nil
@@ -280,6 +305,11 @@ func (m *Model) settingChange(next settings.File, err error, write func() error)
 // settingSaved tells the server of a change once it's in the file, or says
 // why it isn't.
 func (m *Model) settingSaved(err error) {
+	if errors.Is(err, settingslog.ErrNotNoted) {
+		m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+		m.saySaving(sentence(err.Error()), true)
+		return
+	}
 	if err != nil {
 		m.sayNotSaved(err)
 		return
@@ -304,9 +334,13 @@ func (m *Model) sayNotSaved(err error) {
 	} else if at := (*os.LinkError)(nil); errors.As(err, &at) {
 		err = at.Err
 	}
-	why := "Couldn't save settings.json: " + err.Error()
+	m.saySaving("Couldn't save settings.json: "+err.Error(), false)
+}
+
+// saySaving says how a save went, kept when it's in the file all the same.
+func (m *Model) saySaving(why string, kept bool) {
 	if m.placeShowing() {
-		m.settingsPage.said, m.settingsPage.kept = why, false
+		m.settingsPage.said, m.settingsPage.kept, m.notice = why, kept, ""
 		return
 	}
 	m.notice = why

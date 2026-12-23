@@ -616,7 +616,7 @@ func TestLeavingTellsOfTheSide(t *testing.T) {
 // reloadSettings reads the files again now, for a test that has changed them.
 func (m *Model) reloadSettings(tellServer bool) error {
 	m.filesTaken = false
-	m.takeFiles(readFiles(m.settingsFile, m.themeDir()))
+	m.takeFiles(readFiles(m.settingsFile, m.themeDir(), m.settingsLog))
 	err := m.files.settings.Err()
 	if err == nil && tellServer {
 		m.settingSaved(nil)

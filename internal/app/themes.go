@@ -643,7 +643,7 @@ func (m *Model) themeDelete() tea.Cmd {
 			*side, used = then, true
 		}
 	}
-	disk, file := m.files.themes.Now(), m.settingsFile
+	disk, file, log := m.files.themes.Now(), m.settingsFile, m.settingsLog
 	var notSet error
 	m.themesDo("Couldn't delete it: ", func() error {
 		if by := theme.Users(disk, r.ID); len(by) > 0 { // since it was asked
@@ -653,7 +653,7 @@ func (m *Model) themeDelete() tea.Cmd {
 			return err
 		}
 		if used {
-			notSet = settings.Set(file, "theme", c)
+			notSet = makeSetting(file, log, "theme", c)
 		}
 		return nil
 	}, func() tea.Cmd {
