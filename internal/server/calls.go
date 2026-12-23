@@ -682,6 +682,11 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) {
 		case enter:
 			s.drafting(in.id, false)
 		case text != "":
+			// The mark goes when an earlier prompt is taken up, though A may
+			// have typed since: what is in the box unmarked is A's.
+			if tab := s.tabs.Get(in.id); tab != nil && !tab.Record.Draft && halfTyped(tab) {
+				s.drafting(in.id, true)
+			}
 			s.tabs.leaveDraft(in.id)
 		}
 		if text != "" {

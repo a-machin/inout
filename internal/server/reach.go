@@ -218,8 +218,8 @@ func quoted(confirmed string) string {
 }
 
 // closeFor closes tab id for the Claude in tab caller. One that closeHeld
-// speaks up for needs confirmed, what the user said to allow it. It answers "ok", or that the tab can't be reopened when the tab history
-// doesn't keep it.
+// speaks up for needs confirmed, what the user said to allow it. It answers
+// "ok", or that the tab can't be reopened when the tab history doesn't keep it.
 func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 	tab, err := s.touch("close-tab", caller, id)
 	if err != nil {
@@ -246,8 +246,8 @@ func (s *Server) closeFor(caller, id, confirmed string) (string, error) {
 // closeHeld is why closing tab id, and the floats that go with it, would lose
 // something of the user's: something half typed, a question, or something the
 // tab is waiting on them for (a flag or a plugin's call). In a tab the caller
-// opened, only what the user typed counts: not a question, nor text a session
-// left there itself.
+// opened, only what the user typed counts: an answer they have started on, but
+// not a question alone, nor text a session left there itself.
 func (s *Server) closeHeld(id string, opened bool) error {
 	if !opened && s.calledFor()[id] {
 		return errHeldAsking
@@ -261,6 +261,11 @@ func (s *Server) closeHeld(id string, opened bool) error {
 		case halfTyped(tab) && !(opened && r.DraftLeft):
 			return errHeldDraft
 		case opened:
+			// A Claude that says working with its question still on the screen
+			// has had a key typed at it: A is part way through an answer.
+			if claudeState(r) == claude.Working && asking(tab) {
+				return errHeldAsking
+			}
 		case asking(tab), r.Claude != nil && r.Claude.Look != "":
 			return errHeldAsking
 		}

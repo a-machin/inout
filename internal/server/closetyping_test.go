@@ -5,6 +5,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/store"
+	uv "github.com/charmbracelet/ultraviolet"
 )
 
 // A session closes a tab it opened without asking, but not over something A
@@ -51,9 +52,7 @@ func TestATabItOpenedIsNotClosedOverATyping(t *testing.T) {
 	id = opened("3A4", main)
 	_, fail = opCall(t, srv, "send-tab", main, map[string]any{"id": id, "text": "make tea"})
 	wantFail(t, "leaving text there", fail, "")
-	if !ts.Get(id).Record.Draft {
-		t.Fatal("the text it left isn't marked as unsent")
-	}
+	eventually(t, busy, "the text it left to be marked as unsent", func() bool { return ts.Get(id).Record.Draft })
 	ts.setDraft(id, true)
 	_, fail = closeTab(main, id, "")
 	wantFail(t, "A typed after its text", fail, "something typed and not sent")
@@ -61,6 +60,7 @@ func TestATabItOpenedIsNotClosedOverATyping(t *testing.T) {
 	id = opened("3A5", main)
 	_, fail = opCall(t, srv, "send-tab", main, map[string]any{"id": id, "text": "make tea"})
 	wantFail(t, "leaving text there", fail, "")
+	drained(t, srv, id)
 	_, fail = closeTab(main, id, "")
 	wantFail(t, "only its own text", fail, "")
 	gone(id)
@@ -79,4 +79,35 @@ func TestATabItOpenedIsNotClosedOverATyping(t *testing.T) {
 	_, fail = closeTab(main, id, "")
 	wantFail(t, "asking", fail, "")
 	gone(id)
+
+	openedBox := func(key, screen string) string {
+		id, _ := boxedTab(t, ts, dir, key, screen)
+		ts.update(id, func(r *store.TabRecord) bool {
+			r.OpenedBy = &store.Opener{Tab: main, Session: ts.tabs[main].tab.Record.Claude.ID}
+			return true
+		})
+		return id
+	}
+	// A key A typed at the question says it was answered while it is still up.
+	id = openedBox("3A8", permAsk)
+	changeClaude(ts, id, func(c *claude.Session) { c.State = claude.NeedsYou })
+	ts.Answered(id)
+	_, fail = closeTab(main, id, "")
+	wantFail(t, "part way through an answer", fail, "waiting on an answer")
+
+	// What A typed as an earlier prompt was taken up has lost its mark, and is
+	// still A's when the session adds to it.
+	id = openedBox("3A9", typedBox)
+	_, fail = opCall(t, srv, "send-tab", main, map[string]any{"id": id, "text": "make tea"})
+	wantFail(t, "adding to what is in the box", fail, "")
+	drained(t, srv, id)
+	_, fail = closeTab(main, id, "")
+	wantFail(t, "its text after A's, unmarked", fail, "something typed and not sent")
+
+	// A bringing an earlier prompt back over the session's text makes it A's.
+	id = openedBox("3A10", typedBox)
+	ts.leaveDraft(id)
+	srv.keyTyped(id, uv.Key{Code: uv.KeyUp})
+	_, fail = closeTab(main, id, "")
+	wantFail(t, "an earlier prompt brought back", fail, "something typed and not sent")
 }
