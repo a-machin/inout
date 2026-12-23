@@ -77,6 +77,7 @@ const (
 	modePluginInput               // a plugin's text field shows
 	modeSettings                  // the settings page shows
 	modeProjectPicker             // the project picker shows
+	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
 )
 
 type linkState int
@@ -213,6 +214,7 @@ type Model struct {
 	find        *findJob // a search waiting for history rows
 
 	palette      *palette               // the command palette, while its float is open
+	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
 	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
@@ -555,7 +557,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
