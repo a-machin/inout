@@ -130,7 +130,7 @@ var list = []Setting{
 		About: "A notification when a Claude needs you, finishes or stops and no window is on its tab.",
 		field: func(s *Settings) any { return &s.Notify }},
 	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent", Kind: Text, Applies: NewTabs, DefaultIs: "`\"claude\"`",
-		About: "The agent a new session runs, by its id, such as codex, unless it, its role or its project says otherwise. Main agents always run Claude.",
+		About: "The agent a new session runs, such as codex, unless its role or project says. Main agents always run Claude.",
 		field: func(s *Settings) any { return &s.Agent }, check: isArgument},
 	{Name: "model", Project: true, Group: "Sessions", Label: "Model", Kind: Text, Applies: NewTabs,
 		About: "The model a new session starts on, empty for the agent's own.",
