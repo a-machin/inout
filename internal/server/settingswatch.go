@@ -21,7 +21,7 @@ func (s *Server) checkSettings() {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	now := stampOf(s.settingsFile)
-	if now == s.settingsRead {
+	if now == s.settingsRead && s.settingsDoubt == nil {
 		return
 	}
 	set, err := settings.Reload(s.settingsFile, s.tabs.cfg())
@@ -59,8 +59,9 @@ func (s *Server) settingsChanged(from *client) {
 		log.Printf("server: reading the settings again: %v", err)
 		return
 	}
+	broken := s.settingsDoubt != nil // as in checkSettings
 	s.settingsRead, s.settingsDoubt = now, nil
-	s.useSettings(set, from, false)
+	s.useSettings(set, from, broken)
 }
 
 // useSettings makes set the settings of the tabs and the plugins, and tells

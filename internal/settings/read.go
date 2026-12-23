@@ -77,9 +77,12 @@ func read(path string, data []byte, err error, was *Settings) (Settings, error) 
 		if !errors.As(err, &p) {
 			p = &Problem{Path: path, Text: "it can't be opened: " + err.Error()}
 		}
-		out := *was
-		out.Problems = []Problem{*p}
-		return out, err
+		kept := reader{s: &s, was: was}
+		for _, set := range list {
+			kept.keep(set)
+		}
+		s.Problems = []Problem{*p}
+		return s, err
 	}
 	r := reader{path: path, data: data, s: &s, was: was, given: map[string]string{}}
 	r.object("", entries, 0)
@@ -115,6 +118,7 @@ func (r *reader) entries(v placed) ([]entry, bool) {
 // object reads the settings among entries, those of the object called under
 // (dotted, "" for the file itself), which starts at from.
 func (r *reader) object(under string, entries []entry, from int) {
+	seen := map[string]bool{}
 	for _, e := range entries {
 		v := r.place(under, e, from)
 		if string(v.value) == "null" {
@@ -122,6 +126,10 @@ func (r *reader) object(under string, entries []entry, from int) {
 		}
 		if name := objectNamed(v.name); name != "" {
 			v.name = name
+			if seen[name] {
+				r.problem(v.line, name, fmt.Errorf("%s is there twice: put what is in both into one", name))
+			}
+			seen[name] = true
 			if inner, ok := r.entries(v); ok {
 				r.object(name+".", inner, v.from)
 			} else {
@@ -160,12 +168,31 @@ func (r *reader) setting(s Setting, v placed) {
 	} else {
 		err = r.tidy(s, field, v.line)
 	}
+	if s.Name == "theme" && err == nil {
+		r.themeSides(v)
+	}
 	if err != nil {
 		r.keep(s)
 		r.problem(v.line, s.Name, err)
 	}
 	if s.Name == "improvements.enabled" {
 		r.weekly, r.slip = err == nil, r.slip || err != nil
+	}
+}
+
+// themeSides says what in v, the theme, isn't a side of a pair.
+func (r *reader) themeSides(v placed) {
+	entries, _ := parseObject(v.value) // none when it's one theme's name
+	for _, e := range entries {
+		if strings.EqualFold(e.key, "light") || strings.EqualFold(e.key, "dark") {
+			continue
+		}
+		at := r.place("theme.", e, v.from)
+		text := shown(at.name) + " isn't a setting"
+		if near := Nearest(e.key, []string{"light", "dark"}); near != "" {
+			text += ": did you mean theme." + near + "?"
+		}
+		r.problem(at.line, at.name, errors.New(text))
 	}
 }
 
@@ -210,6 +237,8 @@ func (r *reader) keep(s Setting) {
 		*now = maps.Clone(*s.field(r.was).(*map[string]int))
 	case *map[string]json.RawMessage:
 		*now = maps.Clone(*s.field(r.was).(*map[string]json.RawMessage))
+	case *[]StandingProject:
+		*now = slices.Clone(*s.field(r.was).(*[]StandingProject))
 	default:
 		reflect.ValueOf(now).Elem().Set(reflect.ValueOf(s.field(r.was)).Elem())
 	}
@@ -238,15 +267,23 @@ func objectNamed(name string) string {
 
 // unknown says v is no setting, with the one it may be a slip for.
 func (r *reader) unknown(v placed) {
-	if object, name, ok := strings.Cut(v.name, "."); ok && objectNamed(object) != "" {
-		if s, ok := Named(v.name); ok {
-			r.slip = r.slip || s.Name == "improvements.enabled"
-			r.problem(v.line, v.name, fmt.Errorf(`%s goes inside "%s": {"%s": ...}`, shown(v.name), object, name))
+	if in := goesInside(v.name); in != "" {
+		r.slip = r.slip || strings.EqualFold(v.name, "improvements.enabled")
+		r.problem(v.line, v.name, fmt.Errorf("%s goes inside %s", shown(v.name), shown(in)))
+		return
+	}
+	for _, p := range projectSettings {
+		if p.main && p.name == v.name { // used by ReadProject, which leaves saying what's wrong to this
+			var value any
+			err := json.Unmarshal(v.value, &value)
+			if err == nil {
+				_, err = p.text(value)
+			}
+			if err != nil {
+				r.problem(v.line, v.name, err)
+			}
 			return
 		}
-	}
-	if slices.ContainsFunc(projectSettings, func(p projectSetting) bool { return p.main && p.name == v.name }) {
-		return // read by ReadProject
 	}
 	if slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, v.name) }) {
 		return
@@ -263,6 +300,11 @@ func (r *reader) unknown(v placed) {
 			names = append(names, s.Name)
 		}
 	}
+	for _, p := range projectSettings {
+		if p.main && !inside {
+			names = append(names, p.name)
+		}
+	}
 	text := shown(v.name) + " isn't a setting"
 	near := Nearest(v.name, names)
 	if near != "" {
@@ -270,6 +312,29 @@ func (r *reader) unknown(v placed) {
 	}
 	r.slip = r.slip || near == "improvements" || near == "improvements.enabled"
 	r.problem(v.line, v.name, errors.New(text))
+}
+
+// goesInside is where name, dotted at the top of the file, belongs, such as
+// "keyPopup": {"corner": ...}, or "" when that isn't known.
+func goesInside(name string) string {
+	top, rest, dotted := strings.Cut(name, ".")
+	if !dotted || rest == "" {
+		return ""
+	}
+	if object := objectNamed(top); object != "" {
+		if _, ok := Named(name); !ok {
+			return ""
+		}
+		return fmt.Sprintf(`"%s": {"%s": ...}`, object, rest)
+	}
+	s, ok := Named(top)
+	if !ok || s.Name != "theme" && s.Kind != Table || s.Name == "standingProjects" {
+		return ""
+	}
+	if id, key, ok := strings.Cut(rest, "."); ok && s.Name == "plugins" {
+		return fmt.Sprintf(`"plugins": {"%s": {"%s": ...}}`, id, key)
+	}
+	return fmt.Sprintf(`"%s": {"%s": ...}`, s.Name, rest) // a key's name can have a dot of its own
 }
 
 // wants is what a value of s's kind is, for when it's another.
@@ -301,12 +366,17 @@ func (r *reader) each(v placed, s Setting, use func(name string, raw json.RawMes
 	}
 	empty := reflect.ValueOf(s.field(r.s)).Elem() // of the same name earlier in the file
 	empty.Set(reflect.MakeMap(empty.Type()))
+	seen := map[string]bool{}
 	for _, e := range entries {
 		at := r.place(s.Name+".", e, v.from)
 		if err := use(e.key, e.value); err != nil {
 			r.problem(at.line, at.name, fmt.Errorf("%s %w", shown(at.name), err))
+			empty.SetMapIndex(reflect.ValueOf(e.key), reflect.Value{}) // one before it, too
 			kept(e.key)
+		} else if seen[e.key] {
+			r.problem(at.line, at.name, fmt.Errorf("%s is there twice, and this one counts", shown(at.name)))
 		}
+		seen[e.key] = true
 	}
 }
 
@@ -410,4 +480,16 @@ func LineOf(path string, name ...string) int {
 		value, from = entries[i].value, from+entries[i].from
 	}
 	return line
+}
+
+// WeeklyWrong is the mistake that leaves the weekly run going by what InOut
+// had before the file was last changed, or nil. Only the server knows what
+// that was.
+func (s Settings) WeeklyWrong() *Problem {
+	for i, p := range s.Problems {
+		if strings.Contains(p.Text, "improvements") && !strings.Contains(p.Text, "is there twice") {
+			return &s.Problems[i]
+		}
+	}
+	return nil
 }

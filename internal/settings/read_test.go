@@ -343,3 +343,59 @@ func TestOddSettings(t *testing.T) {
 		t.Errorf("edit %q, zoom %q", s.Edit, s.Keys["zoom"])
 	}
 }
+
+// A bad agent or model here is said, as nobody else says it, and a slip for
+// either is known for one.
+func TestProjectsDefaultsAreChecked(t *testing.T) {
+	wantProblems(t, load(t, "{\"agent\": 5,\n\"model\": \"--x\",\n\"agnet\": \"claude\"}"),
+		"1 agent: agent", "2 model: model", "3 agnet: did you mean agent?")
+}
+
+func TestDottedNamesOfTablesSayWhereTheyGo(t *testing.T) {
+	wantProblems(t, load(t, `{"keys.zoom": "ctrl+n", "plugins.notes.askHours": 5, "theme.dark": "nord", "contextWindows.m": 5}`),
+		`1 keys.zoom: goes inside "keys": {"zoom": ...}`,
+		`1 plugins.notes.askHours: goes inside "plugins": {"notes": {"askHours": ...}}`,
+		`1 theme.dark: goes inside "theme": {"dark": ...}`,
+		`1 contextWindows.m: goes inside "contextWindows": {"m": ...}`)
+}
+
+// The two objects are read together, as they always were, so an improvements
+// that is off in the first isn't on again, but it's said.
+func TestAnObjectGivenTwice(t *testing.T) {
+	s := load(t, `{"improvements": {"enabled": false}, "improvements": {"day": "friday"}}`)
+	if s.Improvements.Enabled || s.Improvements.Day != "friday" {
+		t.Errorf("%+v", s.Improvements)
+	}
+	wantProblems(t, s, "1 improvements: improvements is there twice")
+}
+
+// The last of an entry given twice counts alone, even one that won't do.
+func TestAnEntryGivenTwice(t *testing.T) {
+	s := load(t, `{"keys": {"zoom": "ctrl+n", "zoom": "banana", "board": "ctrl+y", "board": "ctrl+u"},
+"contextWindows": {"m": 5, "m": "x"}, "plugins": {"a": {}, "a": 5}}`)
+	if _, ok := s.Keys["zoom"]; ok || s.Keys["board"] != "ctrl+u" || len(s.ContextWindows) != 0 || len(s.Plugins) != 0 {
+		t.Errorf("%+v %+v %+v", s.Keys, s.ContextWindows, s.Plugins)
+	}
+	wantProblems(t, s, "1 keys.zoom: banana", "1 keys.board: is there twice, and this one counts", "2 contextWindows.m: whole number", "2 plugins.a: object")
+}
+
+// Nothing Reload keeps is shared with what InOut is running on.
+func TestReloadSharesNothing(t *testing.T) {
+	was := load(t, `{"standingProjects": [{"name": "a"}], "keys": {"zoom": "ctrl+n"}, "view": ["less"]}`)
+	for _, body := range []string{`{"standingProjects": 5, "keys": 5, "view": 5}`, `{`} {
+		now, _ := Reload(write(t, body), was)
+		now.StandingProjects[0].Name, now.Keys["zoom"], now.View[0] = "b", "ctrl+y", "more"
+		if was.StandingProjects[0].Name != "a" || was.Keys["zoom"] != "ctrl+n" || was.View[0] != "less" {
+			t.Fatalf("%s: the old settings changed to %+v", body, was)
+		}
+	}
+}
+
+func TestASlipInAThemePair(t *testing.T) {
+	s := load(t, `{"theme": {
+"lihgt": "nord", "dark": "nord"}}`)
+	if s.Theme.For(false) != "nord" {
+		t.Errorf("%+v", s.Theme)
+	}
+	wantProblems(t, s, "2 theme.lihgt: did you mean theme.light?")
+}

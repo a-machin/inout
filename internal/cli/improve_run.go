@@ -111,6 +111,11 @@ func improveStatus(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return fail(err.Error())
 	}
+	wrong := set.WeeklyWrong()
+	if wrong != nil {
+		s.Next = nil // the server goes by what it had, which isn't known here
+		fmt.Fprintf(stderr, "%s. Until that's put right the weekly run goes by what InOut had before.\n", wrong.Error())
+	}
 	if len(given["--json"]) > 0 {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -128,9 +133,11 @@ func improveStatus(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fmt.Fprintf(stdout, "%s: %s, %s in %s (%d accepted, %d rejected)\n", s.ID, s.State,
 			countOf(s.Changes, "change"), countOf(s.Files, "file"), s.Accepted, s.Rejected)
 	}
-	if s.Next == nil {
+	switch {
+	case wrong != nil: // said already
+	case s.Next == nil:
 		fmt.Fprintln(stdout, "The weekly run is off (improvements.enabled).")
-	} else {
+	default:
 		fmt.Fprintf(stdout, "The next is due %s.\n", s.Next.Format("Monday 2 January at 15:04"))
 	}
 	return 0

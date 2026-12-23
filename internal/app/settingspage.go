@@ -234,12 +234,13 @@ func settingValue(s settings.Settings, key string) any {
 // wait for a new prefix, while one is up.
 type settingsPage struct {
 	dropList
-	set     settings.Settings
-	broken  error              // why settings.json won't read, or nil
-	wrong   []settings.Problem // what is wrong in the file, with its lines now
-	themes  []choice
-	input   *Input // the text box on the selected row
-	capture bool   // the next key is the new prefix
+	set        settings.Settings
+	broken     error              // why settings.json won't read, or nil
+	themeWrong string             // what is wrong with the theme it names
+	wrong      []settings.Problem // what is wrong in the file, with its lines now
+	themes     []choice
+	input      *Input // the text box on the selected row
+	capture    bool   // the next key is the new prefix
 }
 
 // The page's width, edges included, at most.
@@ -266,7 +267,11 @@ func (m *Model) settingsRead() {
 		return
 	}
 	s, err := settings.Reload(m.settingsFile, m.set)
-	p.set, p.broken, p.wrong = s, err, m.problemsIn(s)
+	if s.Theme == m.set.Theme {
+		m.takeTheme(s.Theme) // its own file may have changed
+	}
+	p.set, p.broken = s, err
+	m.pageWrong()
 	p.themes = m.themeChoices(s.Theme)
 }
 
@@ -438,8 +443,8 @@ func (m *Model) settingsTyped(r settingRow) tea.Cmd {
 		}
 	}
 	cmd := m.settingsSave(r, v)
-	if m.notice == "" {
-		p.input = nil
+	if p.broken == nil && reflect.DeepEqual(rowValue(p.set, r), v) {
+		p.input = nil // saved, whatever else the strip has to say
 	}
 	return cmd
 }
@@ -472,7 +477,8 @@ func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 		p.broken = err
 		return nil
 	}
-	p.set, p.wrong = m.set, m.settingsWrong
+	p.set = m.set
+	m.pageWrong()
 	p.themes = m.themeChoices(p.set.Theme)
 	return m.motionRead()
 }

@@ -30,7 +30,9 @@
 - `$schema` isn't added to Ash's file. The README says how.
 - A dotted name at the top of the file (`"keyPopup.corner"`) isn't read: InOut says which object it goes inside.
 - A window opened while a setting is wrong uses that setting's default, though the windows already open keep what they had.
-- `agent` and `model` have no rows yet. They're read as every project's default, and aren't called mistakes.
+- `agent` and `model` have no rows yet. They're read as every project's default, and only a value that won't do is called a mistake.
+- An object given twice (`improvements`, `keyPopup`, `harness`) is read as one, as it always was, so a run switched off in the first stays off. InOut says to put them together. For anything else given twice, the last counts.
+- The Improvements page and `inout improve status` can't know what the server kept, so with a mistake in the run's settings they say the mistake rather than a day.
 - Without nvim, `view` and `edit` fall back to `vi` (`$EDITOR` first for `edit`).
 
 ## Left out
