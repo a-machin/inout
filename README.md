@@ -634,7 +634,6 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |
-| `project_settings` | anyone in the project, and any main agent, to read; harness, main agent to change | Lists the project's own settings and where each value came from, sets one or puts it back (see [A project's own settings](#a-projects-own-settings)) |
 | `repo_memory` | anyone in a project in the repo | What the repo's main agent keeps about it, to read |
 | `repo_home_create` | harness | Gives a repo a home project with a main agent |
 | `projects_list` | anyone | Lists every project, with what each is about |
@@ -793,9 +792,9 @@ A project can have a `settings.json` in its own folder (the one `project_path` g
 | `agent` | The id of the agent its sessions run, for example `"claude"`. Kept for now: sessions don't use it yet | The one in your `settings.json`, else `claude` |
 | `model` | That agent's model. `""` is the agent's own default. Kept for now, as `agent` is | The one in your `settings.json`, unless the project has an agent of its own |
 
-`about` is what a project is for, true for its whole life, and never how far it has got. Column 2 has it under the project's name, with what the main agent is doing now under that, quieter (`Now: prefix s being fixed after review`). It's also beside the project in the project picker, under the list for a project in the palette, and on its main agent's card in the Overview. Each session in the project is told it when it starts. `project_create` takes it, for a project that has none. When a project has none, InOut asks its main agent to write one, once, along with the next prompt it gets. Setting it to `""` keeps it empty, and then nothing asks. A main agent started by an older InOut is asked after you reload its tab, as it hasn't the tool until then.
+`about` is what a project is for, true for its whole life, and never how far it has got. Column 2 has it under the project's name, with what the main agent is doing now under that, quieter (`Now: prefix s being fixed after review`). It's also beside the project in the project picker, under the list for a project in the palette, and on its main agent's card in the Overview. Each session in the project is told it when it starts. `project_create` takes it, for a project that has none. Set to `""`, it stays empty.
 
-The project's main agent changes them with the `project_settings` tool, and so can the harness, for any project. Changing the agent takes out the model chosen for the old one. You can edit the file by hand too: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had, or after a restart of InOut's server follows yours. An archived project keeps its settings.
+Edit the file by hand to change them: the server looks at it every few seconds. Any other setting there is ignored with a notice, `shell`, `view` and `edit` above all, because agents can write to that folder and those run commands. A bad value costs only itself. While the file isn't JSON, the project keeps the settings it had, or after a restart of InOut's server follows yours. An archived project keeps its settings.
 
 ## Commands
 

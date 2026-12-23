@@ -2,99 +2,13 @@ package server
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/store"
 )
-
-// A main agent is asked what its project is about once, with a prompt it was
-// given anyway, and never when somebody has said.
-func TestAMainAgentIsAskedOnceWhatItsProjectIsAbout(t *testing.T) {
-	srv, ts, ids, _, _ := harnessServer(t, "main", "worker", "float")
-	p, err := srv.work.Create("Kitchen timer", "", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	inProject(ts, ids["main"], p.ID, "planner", "main", "")
-	inProject(ts, ids["worker"], p.ID, "builder", "1B1", "")
-	ts.update(ids["float"], func(r *store.TabRecord) bool { r.FloatOf = ids["main"]; return true })
-	asked := func(who, event string) bool {
-		t.Helper()
-		ans := srv.handOver(ids[who], claude.Event{Name: event})
-		return strings.Contains(ans.Context+ans.Block, askAbout)
-	}
-	for _, who := range []string{"worker", "float", "harness"} {
-		if asked(who, "UserPromptSubmit") {
-			t.Errorf("%s was asked", who)
-		}
-	}
-	for _, event := range []string{"SessionStart", "PostToolUse", "Stop"} {
-		if asked("main", event) {
-			t.Errorf("asked at %s", event)
-		}
-	}
-	// Its tools are those of the InOut that started it, so not until they're
-	// this one's.
-	srv.build = "newer"
-	if asked("main", "UserPromptSubmit") {
-		t.Error("asked for a tool it may not have")
-	}
-	srv.build = ts.Get(ids["main"]).Term.Build()
-	// Nor while its settings can't be read, as they can't be changed either.
-	file := paths.ProjectSettings(p.ID)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte("{broken"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if asked("main", "UserPromptSubmit") {
-		t.Error("asked while the file is broken")
-	}
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
-	if err := srv.work.Archive(p.ID); err != nil {
-		t.Fatal(err)
-	}
-	if asked("main", "UserPromptSubmit") {
-		t.Error("asked in an archived project")
-	}
-	if err := srv.work.RestoreAt(p.ID, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if !asked("main", "UserPromptSubmit") {
-		t.Fatal("the main agent wasn't asked")
-	}
-	if asked("main", "UserPromptSubmit") {
-		t.Error("asked twice")
-	}
-	if got, _ := srv.work.Get(p.ID); !got.AboutAsked {
-		t.Error("a restart would ask again")
-	}
-
-	// One that has it, or was told to have none, isn't asked.
-	for _, about := range []string{"Rings when the eggs are done.", ""} {
-		q, err := srv.work.Create("Said "+about, "", time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		inProject(ts, ids["worker"], q.ID, "builder", "main", "")
-		if err := srv.changeProjectSettings(q.ID, "about", &about); err != nil {
-			t.Fatal(err)
-		}
-		if asked("worker", "UserPromptSubmit") {
-			t.Errorf("asked though it says %q", about)
-		}
-	}
-}
 
 // Each session in a project is told as it starts what the project is about.
 func TestASessionIsToldWhatItsProjectIsAbout(t *testing.T) {
