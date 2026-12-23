@@ -28,10 +28,12 @@
 
 - Flags and decisions count as "needs you" rather than having switches of their own: they're the same purple in the window.
 - They're on from the start, as being told a session is stuck is the point.
-- Flagging, asking and being held up within 10 seconds is one notification, and finishing just after a flag or a decision adds none. Going to the session, answering it from anywhere or giving it a new prompt starts afresh. Two questions in a row are still two, as today.
+- A question is always sent, and nothing is left out because of one: a session stuck on a question Ash never heard about is the worst this can do. So a question and a flag seconds apart are two.
+- A flag and a decision within 10 seconds are one, and finishing just after either adds none. Going to the session or giving it a new prompt starts afresh. If the decision is answered while a flag left out for it is still lit, the flag is sent then.
+- A session that flags the same line again after 10 seconds is sent again.
 - A session that finishes and is held up on a decision a moment later, with no flag, gives two: joining them would mean holding back every "finished".
 - A second decision while the first is open isn't sent. Decisions only tells InOut new words ("blocked on 2 decisions"), which could as well be one fewer. It would need to say which.
-- A decision that was already waiting before a restart isn't sent again.
+- A decision that was already waiting before a restart isn't sent again. InOut can't tell it from a new one raised on the same tab in the first minute after, so that isn't sent either.
 - Quiet means quiet: a session that needs Ash waits too, and nothing is sent afterwards.
 - Quiet time is one setting holding both times, so it can't be half set. It goes by the clock on the wall.
 - One sound for every kind. Off is the default, as today.

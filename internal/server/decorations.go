@@ -202,10 +202,10 @@ func (s *Server) registerDecorationMethods() {
 			s.resendTabs()
 		}
 		if text == "" && changed {
-			s.told.forget(p.Tab)
+			s.waitOver(p.Tab, c.Plugin)
 		}
 		if began && len(s.windowsOn(p.Tab)) == 0 {
-			s.waitsNews(p.Tab, text)
+			s.waitsNews(p.Tab, c.Plugin, text)
 		}
 		return nil, nil
 	}

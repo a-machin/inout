@@ -243,7 +243,7 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.tell(tabID, newsDone, after)
 		case effect.Ended && !effect.EndedByUser:
 			ts.tell(tabID, newsStopped, after)
-		case e.Name == "UserPromptSubmit", was == claude.NeedsYou && claudeState(after) == claude.Working:
+		case e.Name == "UserPromptSubmit":
 			ts.tell(tabID, newsGoesOn, after)
 		}
 		if watch {
@@ -380,7 +380,6 @@ func (ts *Tabs) Answered(id string) {
 	})
 	if answered {
 		ts.tellHook(id, claude.Event{}, after, claude.NeedsYou)
-		ts.tell(id, newsGoesOn, after)
 	}
 }
 
@@ -628,11 +627,6 @@ func (s *Server) look(id, line string) (string, error) {
 		}
 		return "shown", nil
 	}
-	// The same line again is news only from a new turn.
-	same := false
-	if tab := s.tabs.Get(id); tab != nil && tab.Record.Claude != nil {
-		same = tab.Record.Claude.LookFlagged && tab.Record.Claude.Look == line
-	}
 	s.tabs.flagLook(id, line)
 	// A window that went to the tab meanwhile may have missed the line.
 	if on := seeing(id); len(on) > 0 {
@@ -643,9 +637,7 @@ func (s *Server) look(id, line string) (string, error) {
 		}
 		return "shown", nil
 	}
-	if !same {
-		s.waitsNews(id, line)
-	}
+	s.waitsNews(id, agentFlag, line)
 	return "flagged", nil
 }
 

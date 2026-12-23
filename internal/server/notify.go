@@ -26,8 +26,7 @@ const (
 	newsNeedsYou claudeNews = iota + 1 // it asked A something
 	newsDone                           // it finished its turn
 	newsStopped                        // it stopped without being ended
-	newsWaits                          // it flagged its tab, or a plugin called for A on it
-	newsGoesOn                         // what it waited for has been answered, so it isn't told
+	newsGoesOn                         // it was given a new prompt, which isn't told
 )
 
 // notifyTitle is every notification's title.
@@ -95,43 +94,74 @@ func newsWho(r store.TabRecord, icons bool) string {
 	return who
 }
 
-// oneWait is how long after being told a session needs A its other ways of
-// saying so, and that it finished, count as the same thing.
+// oneWait is how long after A is told a session waits (it flagged its tab, or
+// a plugin called for A) its other such calls, and that it finished, count as
+// the same thing. A question is never one of them: it's always told, as
+// missing one leaves the session stuck.
 const oneWait = 10 * time.Second
 
-// toldTabs is when A was last told that each tab needs A, and by what.
+// toldTabs is when A was last told that each tab waits.
 type toldTabs struct {
 	mu sync.Mutex
 	at map[string]toldOf
 }
 
+// toldOf is when A was told, zero once that no longer counts, and the last
+// call that was left out for it: whose it was and why.
 type toldOf struct {
-	at   time.Time
-	news claudeNews
+	at       time.Time
+	by, kept string
 }
 
-// again reports whether news of tab id at now is of what A has just been
-// told, and if not notes that A is told it. A question after a question is
-// always another, and so is finishing after one.
-func (t *toldTabs) again(id string, news claudeNews, now time.Time) bool {
+// again reports whether by's call on tab id at now is part of what A has just
+// been told, keeping why, and if not notes that A is told it.
+func (t *toldTabs) again(id, by, why string, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	was, had := t.at[id]
-	same := had && now.Sub(was.at) < oneWait && news != newsStopped && (was.news == newsWaits || news == newsWaits)
-	switch {
-	case news == newsStopped || news == newsDone && !same:
-		delete(t.at, id)
-	case !same:
-		if t.at == nil {
-			t.at = map[string]toldOf{}
-		}
-		t.at[id] = toldOf{now, news}
+	if t.at == nil {
+		t.at = map[string]toldOf{}
 	}
-	return same
+	was := t.at[id]
+	if same := now.Sub(was.at) < oneWait; same {
+		t.at[id] = toldOf{was.at, by, why}
+		return true
+	}
+	t.at[id] = toldOf{at: now}
+	return false
 }
 
-// forget has the next news of tab id told whatever was said before: A has
-// been to it, or its wait is over.
+// just reports whether A was told within oneWait of now that tab id waits.
+func (t *toldTabs) just(id string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return now.Sub(t.at[id].at) < oneWait
+}
+
+// goesOn has tab id's next news told whatever was said before. A call that
+// was left out is still kept, as it may still be there.
+func (t *toldTabs) goesOn(id string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if was, had := t.at[id]; had {
+		was.at = time.Time{}
+		t.at[id] = was
+	}
+}
+
+// over is goesOn for by's call on tab id having ended. It gives another's
+// call that was left out for it, which A hasn't been told of.
+func (t *toldTabs) over(id, by string) (other, why string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	was := t.at[id]
+	delete(t.at, id)
+	if was.by == by {
+		return "", ""
+	}
+	return was.by, was.kept
+}
+
+// forget is for a tab A has been to, or that has gone.
 func (t *toldTabs) forget(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -163,25 +193,31 @@ func (s *Server) tellDesktop(project, text string) {
 }
 
 // tellOf is tellDesktop for news of tab id in project, if A wants that kind
-// and hasn't just been told the same.
+// and hasn't just been told the session waits when all it did was finish.
 func (s *Server) tellOf(id, project string, news claudeNews, text string) {
 	set := s.tabs.cfg()
 	wanted := set.Notifications.NeedsYou
 	switch news {
 	case newsDone:
-		wanted = set.Notifications.Finished
+		wanted = set.Notifications.Finished && !s.told.just(id, s.clock())
 	case newsStopped:
 		wanted = set.Notifications.Stopped
 	}
-	if wanted && s.mayTell(project, set) && !s.told.again(id, news, s.clock()) {
+	if news != newsDone {
+		s.told.goesOn(id)
+	}
+	if wanted {
 		s.tellDesktop(project, text)
 	}
 }
 
-// waitsNews tells A that tab id, which no window is on, is waiting on A: it
-// was flagged with why, or a plugin called for A on it.
-func (s *Server) waitsNews(id, why string) {
-	tab := s.tabs.Get(id)
+// agentFlag is whose call a flag is, in waitsNews; a plugin's is its id.
+const agentFlag = "agent"
+
+// waitsNews tells A that tab id, which no window is on, is waiting on A, as
+// by called for A on it with why. Just after another such call it's left out.
+func (s *Server) waitsNews(id, by, why string) {
+	tab, set := s.tabs.Get(id), s.tabs.cfg()
 	if tab == nil {
 		return
 	}
@@ -189,7 +225,18 @@ func (s *Server) waitsNews(id, why string) {
 	if owner := s.tabs.Get(r.FloatOf); owner != nil && r.ProjectID == "" {
 		r.ProjectID = owner.Record.ProjectID
 	}
-	s.tellOf(id, r.ProjectID, newsWaits, newsWho(r, s.tabs.cfg().TabIcons != "off")+" needs you: "+claude.OneLine(why))
+	if !set.Notifications.NeedsYou || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
+		return
+	}
+	s.tellDesktop(r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
+}
+
+// waitOver is plugin's call on tab id having ended. A flag left out for it is
+// still lit, so A is told of that now.
+func (s *Server) waitOver(id, plugin string) {
+	if by, why := s.told.over(id, plugin); why != "" && len(s.windowsOn(id)) == 0 {
+		s.waitsNews(id, by, why)
+	}
 }
 
 // claudeNews tells A, with a notification, what tab id's Claude did (rec
@@ -217,7 +264,7 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	}
 	if news == newsGoesOn {
-		s.told.forget(about)
+		s.told.goesOn(about)
 		return
 	}
 	s.recordNews(about, news, rec)

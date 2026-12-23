@@ -179,8 +179,8 @@ func TestWhatTheTabLeftForAnEmptyProjectNeeds(t *testing.T) {
 	if got, fail := lookCall(t, srv, b1, "Which region?"); got != "flagged" || fail != "" {
 		t.Errorf("look answered %q, %q", got, fail)
 	}
-	if got := n.take(); len(got) != 0 {
-		t.Errorf("a flag straight after the question notified %q", got)
+	if got := n.take(); len(got) != 1 {
+		t.Errorf("a flag after the question notified %q, want once", got)
 	}
 	if line, _ := look(ts, b1); line != "Which region?" {
 		t.Errorf("b1's line is %q", line)

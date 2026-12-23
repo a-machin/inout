@@ -132,9 +132,10 @@ func TestAFlaggedSessionNotifies(t *testing.T) {
 		t.Fatalf("notified %q, want %q", got, want)
 	}
 	clk.advance(time.Hour)
-	flag(id, "Which region?") // the same line, still lit
-	if got := n.take(); len(got) != 0 {
-		t.Fatalf("the same flag again notified %q", got)
+	flag(id, "Which region?") // still lit, but it's asking again
+	flag(id, "Which region?")
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("the same flag twice an hour later notified %q", got)
 	}
 	choose(ts, func(c *settings.Notifications) { c.NeedsYou = false })
 	flag(other, "Which tag?")
@@ -169,8 +170,8 @@ func TestAFlaggedShellNotifiesByItsName(t *testing.T) {
 	}
 }
 
-// Flagging, asking and finishing within seconds are one thing to be told of,
-// whichever comes first. Going to the session starts afresh, and so does time.
+// Flagging and finishing within seconds are one thing to be told of. A
+// question is always told. Going to the session starts afresh, and so does time.
 func TestOneNotificationForOneWait(t *testing.T) {
 	clk := noon()
 	srv, ts, n, id, other := notifyServer(t, true, atTime(clk))
@@ -192,14 +193,15 @@ func TestOneNotificationForOneWait(t *testing.T) {
 	}
 	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
 	flag("one")
-	ask()
 	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
-	one("a flag, a question and finishing")
+	one("a flag and finishing")
 
 	clk.advance(time.Minute)
-	ask()
 	flag("two")
-	one("a question and a flag")
+	ask()
+	if got := n.take(); len(got) != 2 {
+		t.Fatalf("a flag and a question notified %q", got)
+	}
 
 	// Two questions one after the other are two, as they always were.
 	clk.advance(time.Minute)
@@ -281,7 +283,16 @@ func TestASessionHeldUpOnADecisionNotifies(t *testing.T) {
 	if got := n.take(); len(got) != 1 {
 		t.Fatalf("a decision after an answered one notified %q", got)
 	}
+	if _, fail := lookCall(t, srv, x, "Which tag?"); fail != "" {
+		t.Fatal(fail)
+	}
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("a flag straight after a decision notified %q", got)
+	}
 	attend(x, "")
+	if got, want := n.take(), []string{"InOut: " + who(ts, x) + " needs you: Which tag?"}; !slices.Equal(got, want) {
+		t.Fatalf("with the decision answered, notified %q, want %q", got, want)
+	}
 	choose(ts, func(c *settings.Notifications) { c.NeedsYou = false })
 	attend(x, "blocked on a decision")
 	attend(x, "")
@@ -344,7 +355,13 @@ func TestAnAnsweredWaitDoesntHideTheNextNews(t *testing.T) {
 			}
 		}
 	}
-	held := func(_ *testing.T, srv *Server, _ *Tabs, id string) { srv.waitsNews(id, "blocked on a decision") }
+	held := func(_ *testing.T, srv *Server, _ *Tabs, id string) {
+		srv.waitsNews(id, "decisions", "blocked on a decision")
+	}
+	cleared := func(_ *testing.T, srv *Server, _ *Tabs, id string) { srv.waitOver(id, "decisions") }
+	tool := hook(claude.Event{Name: "PreToolUse", ToolName: "Bash"})
+	crash := hook(claude.Event{Name: "SessionEnd", Reason: "other"})
+	start := hook(claude.Event{Name: "SessionStart", Cwd: os.TempDir()})
 	for name, tc := range map[string]struct {
 		noFinished bool
 		steps      []step
@@ -354,6 +371,15 @@ func TestAnAnsweredWaitDoesntHideTheNextNews(t *testing.T) {
 		"held up, answered elsewhere, asks":                 {false, []step{held, prompt, ask}, 2},
 		"asks, approved elsewhere, flags":                   {false, []step{ask, ran, flag("Which tag?")}, 2},
 		"flags, finishes, goes on, asks, with finished off": {true, []step{flag("Which tag?"), done, prompt, ask}, 2},
+		"held up, asks, decision answered":                  {false, []step{held, ask, cleared}, 2},
+		"held up, flags":                                    {false, []step{held, flag("Which tag?")}, 1},
+		"held up, flags, decision answered":                 {false, []step{held, flag("Which tag?"), cleared}, 2},
+		"held up, flags, goes on, decision answered":        {false, []step{held, flag("Which tag?"), prompt, cleared}, 2},
+		"flags, held up, decision answered":                 {false, []step{flag("Which tag?"), held, cleared}, 1},
+		"flags, a Stop hook carries it on, asks":            {false, []step{flag("Which tag?"), done, tool, ask}, 2},
+		"asks, denied elsewhere, flags":                     {false, []step{ask, tool, flag("Which tag?")}, 2},
+		"asks, denied elsewhere, held up, finished off":     {true, []step{ask, done, held}, 2},
+		"flags, crashes, starts again, asks":                {false, []step{flag("Which tag?"), crash, start, ask}, 3},
 		"flags, finishes, held up":                          {false, []step{flag("Which tag?"), done, held}, 1},
 		"flags, finishes, held up, with finished off":       {true, []step{flag("Which tag?"), done, held}, 1},
 	} {
@@ -388,5 +414,22 @@ func TestTheSameFlagInANewTurn(t *testing.T) {
 			t.Fatalf("at %s notified %q, want %d", clk.now(), got, want)
 		}
 		clk.advance(2 * time.Hour)
+	}
+}
+
+// A tab's Claude and one in a plugin's space over it are two sessions: a
+// flag of one doesn't hide the other's question.
+func TestASpacesQuestionIsToldAfterItsTabsFlag(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true, atTime(noon()))
+	f, err := ts.OpenSpace(id, "fake", os.TempDir(), notesSpace, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, fail := lookCall(t, srv, id, "Which tag?"); fail != "" {
+		t.Fatal(fail)
+	}
+	asks(t, ts, f.Record.ID, "Which region?")
+	if got := n.take(); len(got) != 2 {
+		t.Fatalf("notified %q, want both", got)
 	}
 }
