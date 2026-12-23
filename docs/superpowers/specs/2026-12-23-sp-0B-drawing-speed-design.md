@@ -60,8 +60,8 @@ On split-panes at d61f3cb5, 81 to 84 tabs open, a 220x60 window, 1 minute load a
 | 3, flat out | 2415-2694 (2871-3431) | 43-47 (72-89) |
 | 4, flat out | 2530-2848 (3038-3476) | 49-58 (71-130) |
 
-- Two panes with the other streaming are about 2 ms later than one at the median, and up to 11 ms with it flat out. Neither passes the two frames (33 ms) taken as visible.
-- Four panes flat out are 21 to 31 ms later at the median, just under that, and the slowest keys do pass it.
+- Two panes with the other streaming are 1 to 3 ms later than one at the median in each round, and 1 to 12 ms with it flat out. Neither passes the two frames (33 ms) taken as visible.
+- Four panes flat out are 20 to 30 ms later at the median, just under that, and the slowest keys do pass it.
 - The window has little to spare. It spends 13-15% of its time drawing with one pane, 40-41% with a second streaming, 80-87% with three streaming, and 93-99% with two or three flat out.
 
 What a pane adds to one drawing (`BenchmarkOutputInPanes`), the fastest of 20 short runs in ms, as this Mac's load moves the rest about:
