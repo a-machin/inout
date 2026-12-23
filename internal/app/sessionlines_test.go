@@ -517,3 +517,42 @@ func TestStateLineOfAShell(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// What a main agent last did to the session goes at the end of a row that has
+// room, and never takes a row.
+func TestBlockSaysWhatAMainAgentDid(t *testing.T) {
+	acted := func(by string) func(*protocol.TabInfo) {
+		return func(t *protocol.TabInfo) {
+			t.State, t.Tool, t.Since = "done", "", ago(2*time.Minute)
+			t.Acted = &protocol.Acted{By: by, Did: "typed", At: ago(time.Minute)}
+		}
+	}
+	with := func(by string, w int) []string {
+		return lineTexts(sessionFacts{Tab: withTab(textBoxTab(), acted(by)), Now: sessionNow}, w)
+	}
+	none := lineTexts(sessionFacts{Tab: withTab(textBoxTab(), func(t *protocol.TabInfo) { acted("")(t); t.Acted = nil }), Now: sessionNow}, 33)
+	for _, c := range []struct {
+		by   string
+		w    int
+		want string
+	}{
+		{"InOut", 60, "✓ finished 10:58 · InOut typed 10:59"},
+		{"InOut", 33, " · InOut typed 10:59"},
+		{"A project with a very long name", 33, "… typed 10:59"},
+	} {
+		got := with(c.by, c.w)
+		if !strings.Contains(strings.Join(got, "\n"), c.want) {
+			t.Errorf("%s in %d: %q", c.by, c.w, got)
+		}
+		if c.w == 33 && len(got) != len(none) {
+			t.Errorf("%s took a row: %d rows, want %d", c.by, len(got), len(none))
+		}
+	}
+	if got := strings.Join(with("InOut", 18), "\n"); strings.Contains(got, "typed") {
+		t.Errorf("with no room it says %q", got)
+	}
+	shell := protocol.TabInfo{Name: "zsh", Kind: "shell", Cwd: "/w/app", Acted: &protocol.Acted{By: "Harness", Did: "renamed", At: ago(time.Minute)}}
+	if got := lineTexts(sessionFacts{Tab: shell, Now: sessionNow}, 40); got[len(got)-1] != "/w/app · Harness renamed 10:59" {
+		t.Errorf("a shell's block %q", got)
+	}
+}

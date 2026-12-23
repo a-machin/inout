@@ -403,7 +403,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.dropFloats()
 		return m.moveFocus(dirLeft)
 	case keys.FocusDown:
-		if m.dockEnter() {
+		if m.paneTowards(dirDown) == "" && m.dockEnter() {
 			return nil
 		}
 		m.dropFloats()
@@ -470,7 +470,7 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		return m.goToNeedsYou()
 	case keys.SessionDecisions:
 		m.dropFloats()
-		if m.dockRows() > 0 {
+		if m.dockRows() > 0 && m.dockHas() {
 			m.Focus(BlockTerminal)
 		}
 		if !m.dockEnter() && !m.dock.in {

@@ -95,6 +95,28 @@ type TabRecord struct {
 	// It is saved so a server swap doesn't forget it, and a card or a wake
 	// isn't pasted after it.
 	Draft bool `json:"draft,omitempty"`
+	// Asleep is a Claude tab whose Claude was ended as it sat idle: its
+	// program only waits, and the conversation is resumed when it is needed.
+	Asleep bool `json:"asleep,omitempty"`
+	// Waking is a Claude that was asleep and has been started again, until it
+	// is up and at its prompt. It is saved so a server swap doesn't forget it.
+	Waking bool `json:"waking,omitempty"`
+	// Replacing is InOut having ended the tab's program to start one in its
+	// place, which a server that stops meanwhile leaves for the next to do:
+	// ReplacingDone when its Claude had finished its turn and was going to
+	// sleep or waking, else ReplacingAny.
+	Replacing string `json:"replacing,omitempty"`
+	// SwitchedPID is the process of a Claude that has moved to another
+	// conversation (/clear, /resume). What it had running or set to wake it
+	// may go on, which the transcript it is in now doesn't say.
+	SwitchedPID int `json:"switchedPid,omitempty"`
+	// OutputAt is when the program last wrote anything (unix seconds), less
+	// what it writes as a server attaches to it, so a restart of InOut
+	// doesn't make an idle tab look used. 0 is not known.
+	OutputAt int64 `json:"outputAt,omitempty"`
+	// Acted is the last thing a main agent did to the tab without having
+	// opened it, nil for nothing. It is replaced, never changed.
+	Acted *protocol.Acted `json:"acted,omitempty"`
 	// Closing is a close asked for while the tab was still to be brought
 	// back after a restart: it is closed as soon as it is.
 	Closing bool `json:"closing,omitempty"`
@@ -109,6 +131,12 @@ type TabRecord struct {
 	Crumb string `json:"crumb,omitempty"`
 	Aside string `json:"aside,omitempty"`
 }
+
+// What TabRecord.Replacing says.
+const (
+	ReplacingAny  = "any"
+	ReplacingDone = "done"
+)
 
 // Pin is text A pinned from a tab: its id, the text as it was selected, and
 // when it was pinned (unix milliseconds). First (its first line, cleaned and

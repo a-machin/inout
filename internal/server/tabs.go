@@ -75,6 +75,9 @@ type Tab struct {
 	// Returning is true for one Listed gives that's still to be brought back,
 	// which has only its Record.
 	Returning bool
+	// Typed is when something was last typed in it and left unsent, zero
+	// when that was before the server started.
+	Typed time.Time
 	// Busy is true when the pty's foreground process is not the tab's own
 	// program (a shell running a command). From the periodic info refresh.
 	Busy bool
@@ -116,6 +119,8 @@ type Tab struct {
 
 type entry struct {
 	tab            Tab
+	listed         time.Time       // when this server listed it
+	leftHalf       bool            // an earlier server ended its program and hadn't started the next (see finishReplacing)
 	resumedAt      time.Time       // when a restored Claude tab was started with --resume
 	atStart        bool            // a start started its program again
 	typedIn        bool            // something has been typed in it since its program started or the server did
@@ -156,6 +161,7 @@ type Tabs struct {
 	extraNotes map[string]extraNotes
 	closed     bool // after DetachAll or CloseAll began: nothing new, no timed saves
 	detaching  bool // DetachAll began: a tab still starting is kept for the next server
+	handedOver bool // DetachAll has saved the tabs and let go of them
 	saveTimer  *time.Timer
 	emojiRand  *mrand.Rand // under mu
 
@@ -802,7 +808,7 @@ func (ts *Tabs) rand() *mrand.Rand {
 
 // insertLocked lists a tab. ts.mu must be held; call started after unlocking.
 func (ts *Tabs) insertLocked(rec store.TabRecord, tm *term.Term, launched bool) *entry {
-	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, stop: make(chan struct{}), done: make(chan struct{})}
+	e := &entry{tab: Tab{Record: rec, Term: tm, LastOutput: time.Now()}, listed: time.Now(), leftHalf: rec.Replacing != "", stop: make(chan struct{}), done: make(chan struct{})}
 	if launched && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
 		e.resumedAt = time.Now()
 	}
@@ -840,11 +846,14 @@ func (ts *Tabs) CloseFor(id, why string) {
 			unlisted = append(unlisted, rid)
 		}
 	}
+	replacing := false
 	var terms []*term.Term
 	notes := map[*entry]*term.Term{}
 	for _, e := range ts.tabs {
 		if e.tab.Record.ID == id || e.tab.Record.FloatOf == id {
 			e.hungUp = true
+			replacing = replacing || e.tab.Record.Replacing != ""
+			e.tab.Record.Replacing = "" // closed, so not to be started again
 			if e.why == "" {
 				e.why = why
 			}
@@ -863,7 +872,9 @@ func (ts *Tabs) CloseFor(id, why string) {
 	for _, rid := range unlisted {
 		ts.events.push(Event{EventRemoved, rid})
 	}
-	if len(unlisted) > 0 {
+	if replacing {
+		ts.save() // now, or a server killed before the next save has it back
+	} else if len(unlisted) > 0 {
 		ts.markDirty()
 	}
 	for e, tm := range notes {
@@ -1288,7 +1299,7 @@ func (ts *Tabs) DetachAll() {
 	}
 	ts.save()
 	ts.mu.Lock()
-	ts.tabs = map[string]*entry{}
+	ts.tabs, ts.handedOver = map[string]*entry{}, true
 	ts.mu.Unlock()
 	ts.events.stop()
 }
@@ -1378,6 +1389,9 @@ func (ts *Tabs) setDraft(id string, on bool) {
 	changed := e != nil && e.tab.Record.Draft != on
 	if e != nil {
 		e.typedIn = true
+		if on {
+			e.tab.Typed = time.Now()
+		}
 	}
 	if changed {
 		e.tab.Record.Draft = on
@@ -1422,10 +1436,40 @@ func (ts *Tabs) watch(e *entry) {
 	}
 }
 
+// wasLeftHalf is whether an earlier server ended tab id's program and this
+// one hasn't seen to it yet.
+func (ts *Tabs) wasLeftHalf(id string) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	return e != nil && e.leftHalf
+}
+
+// replayed is how long after a server lists a tab its output may be what was
+// there already, or the program drawing itself again.
+const replayed = 15 * time.Second
+
+// lastUse is when tab id's program last wrote anything of its own.
+func (ts *Tabs) lastUse(id string) time.Time {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	e := ts.tabs[id]
+	if e == nil {
+		return time.Now()
+	}
+	if at := e.tab.Record.OutputAt; at != 0 && e.tab.LastOutput.Sub(e.listed) <= replayed {
+		return time.Unix(at, 0)
+	}
+	return e.tab.LastOutput
+}
+
 // outputAt records that e's screen changed at t, for list's idle time.
 func (ts *Tabs) outputAt(e *entry, t time.Time) {
 	ts.mu.Lock()
 	e.tab.LastOutput = t
+	if t.Sub(e.listed) > replayed {
+		e.tab.Record.OutputAt = t.Unix() // saved with the next change
+	}
 	ts.mu.Unlock()
 }
 
@@ -1478,7 +1522,7 @@ func (ts *Tabs) refreshInfo(id string, tm *term.Term) {
 	}
 	ts.update(id, func(r *store.TabRecord) bool {
 		changed := false
-		if name != "" && !r.Renamed && r.Name != name {
+		if name != "" && !r.Renamed && !r.Asleep && r.Name != name {
 			r.Name, changed = name, true
 		}
 		if cwd != "" && r.Cwd != cwd {
@@ -1805,6 +1849,9 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		return nil, false
 	}
 	rec := cloneRecord(e.tab.Record)
+	if e.restart != nil {
+		rec.Replacing = "" // this server's own: the restart waiting on it starts the next (see below)
+	}
 	reconnecting := ts.reconnecting
 	ts.mu.Unlock()
 	if reconnecting != nil {
@@ -1830,6 +1877,14 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	if !ts.swapTerm(id, tm, rec, launched) {
 		return nil, false
 	}
+	if launched {
+		ts.mu.Lock()
+		if e.restart != nil && !e.restart.closed { // the holder died with the program it was ending
+			e.hungUp = false
+			e.endRestartLocked(errors.New("its holder was lost, so its program was started again as it was"))
+		}
+		ts.mu.Unlock()
+	}
 	return tm, true
 }
 
@@ -1849,6 +1904,8 @@ func (ts *Tabs) swapTerm(id string, tm *term.Term, rec store.TabRecord, launched
 			r.Kind, r.Cwd, r.ClaudeSession, r.Resume, r.Claude = rec.Kind, rec.Cwd, rec.ClaudeSession, rec.Resume, rec.Claude
 			r.LastRan, r.RanBefore = rec.LastRan, rec.RanBefore
 			r.Draft = false // what was half typed went with the old program
+			r.Asleep, r.Waking, r.Replacing = rec.Asleep, rec.Waking, ""
+			e.leftHalf = false
 		}
 		e.tab.Term = tm
 		e.tab.Gen++ // line numbers a window holds for the old Term no longer match
@@ -1895,6 +1952,10 @@ func (ts *Tabs) save() {
 	ts.saveMu.Lock()
 	defer ts.saveMu.Unlock()
 	ts.mu.Lock()
+	if ts.handedOver { // saved already, and nothing is listed now
+		ts.mu.Unlock()
+		return
+	}
 	var recs, seen []store.TabRecord // seen is those but new tabs still starting, which may never open
 	for _, e := range ts.tabs {
 		recs = append(recs, e.tab.Record)

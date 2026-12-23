@@ -108,6 +108,10 @@ func TabRecord() string { return filepath.Join(StateDir(), "tab-record.jsonl") }
 // palette to search.
 func Search() string { return filepath.Join(StateDir(), "search") }
 
+// MainAgentActs is the log of what main agents did to tabs they didn't open,
+// a JSON object to a line.
+func MainAgentActs() string { return filepath.Join(StateDir(), "main-agent-acts.jsonl") }
+
 // TabCopies is the folder with the dated copies of tabs.json.
 func TabCopies() string { return filepath.Join(StateDir(), "tabs-copies") }
 

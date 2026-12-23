@@ -314,6 +314,9 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool
 	}
 	s, effect := claude.Apply(s, e, now)
 	s.PID = pid
+	if e.Name == "SessionStart" && (e.Source == "clear" || !adopting && e.Source == "resume") || e.Name == "SessionEnd" && (e.Reason == "clear" || e.Reason == "resume") {
+		r.SwitchedPID = pid
+	}
 	if effect.Ended {
 		endClaude(r, s.ID, effect.EndedByUser)
 		return !reflect.DeepEqual(before, *r), effect
