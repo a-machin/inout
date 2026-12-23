@@ -61,11 +61,12 @@ func probeResume(path string) error {
 	return nil
 }
 
-// reexec swaps this holder for the inout binary installed now. It only
+// reexec swaps this holder for the inout binary installed now, as c asks. c
+// sends nothing more meanwhile, as it's c's serve that calls this. It only
 // returns when the swap didn't happen, with why; the holder then carries on
 // exactly as before. Output reads stop while it runs (readMu), so nothing
 // read from the pty is lost, and no new connection attaches (mu).
-func (h *holder) reexec() error {
+func (h *holder) reexec(c *client) error {
 	bin, err := os.Executable()
 	if err != nil {
 		return err
@@ -73,8 +74,7 @@ func (h *holder) reexec() error {
 	if err := canResume(bin); err != nil {
 		return err
 	}
-	// serve is here, so nothing more comes meanwhile.
-	if !h.input.emptyWithin(time.Second) {
+	if !h.input.typedWithin(time.Second) {
 		return errors.New("its program hasn't read what was typed yet, and that would be lost")
 	}
 	h.readMu.Lock()
@@ -85,6 +85,9 @@ func (h *holder) reexec() error {
 	case <-h.done:
 		return errors.New("the program has exited")
 	default:
+	}
+	if h.client != c {
+		return errors.New("another server has connected, which may have sent it something since")
 	}
 	if h.exited || h.closing {
 		return errors.New("the program is being closed")

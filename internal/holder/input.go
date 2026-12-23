@@ -3,6 +3,7 @@ package holder
 import (
 	"bytes"
 	"log"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -22,8 +23,9 @@ type inputQueue struct {
 	mu     sync.Mutex
 	more   sync.Cond
 	frames [][]byte
-	size   int  // bytes in frames, and in the one being written
-	losing bool // something typed was dropped, and there isn't room again yet
+	now    []byte // the one being written
+	size   int    // bytes in frames and now
+	losing bool   // something typed was dropped, and there isn't room again yet
 	closed bool
 }
 
@@ -43,20 +45,18 @@ func (q *inputQueue) add(p []byte) (lost bool) {
 	if q.closed {
 		return false
 	}
+	q.losing = q.losing && q.size > inputRoom/2
 	if isMove(p) {
 		if q.losing || q.size+len(p) > moveRoom {
 			return false
 		}
 	} else if q.losing {
-		if q.size > inputRoom/2 {
-			return true
-		}
-		q.losing = false
+		return true
 	}
-	if q.full(p) {
+	if q.size+len(p) > inputRoom {
 		q.dropMoves()
 	}
-	if q.full(p) {
+	if q.size+len(p) > inputRoom {
 		log.Print("holder: the program is not reading input, and what's typed is now dropped")
 		q.losing = true
 		return true
@@ -66,10 +66,6 @@ func (q *inputQueue) add(p []byte) (lost bool) {
 	q.more.Signal()
 	return false
 }
-
-// full reports whether there's no room for p. Something bigger than all the
-// room, a huge paste, goes in when nothing waits.
-func (q *inputQueue) full(p []byte) bool { return q.size > 0 && q.size+len(p) > inputRoom }
 
 func (q *inputQueue) dropMoves() {
 	kept := q.frames[:0]
@@ -98,6 +94,7 @@ func (q *inputQueue) next() []byte {
 	p := q.frames[0]
 	q.frames[0] = nil
 	q.frames = q.frames[1:]
+	q.now = p
 	return p
 }
 
@@ -105,6 +102,7 @@ func (q *inputQueue) done(p []byte) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.size -= len(p)
+	q.now = nil
 }
 
 func (q *inputQueue) close() {
@@ -114,15 +112,15 @@ func (q *inputQueue) close() {
 	q.more.Broadcast()
 }
 
-// emptyWithin waits up to d for the program to be given everything, and
-// reports whether it was.
-func (q *inputQueue) emptyWithin(d time.Duration) bool {
+// typedWithin waits up to d for the program to be given everything typed, and
+// reports whether it was. Moves of the pointer may still wait.
+func (q *inputQueue) typedWithin(d time.Duration) bool {
 	for deadline := time.Now().Add(d); ; time.Sleep(5 * time.Millisecond) {
 		q.mu.Lock()
-		empty := q.size == 0
+		waits := q.now != nil && !isMove(q.now) || slices.ContainsFunc(q.frames, func(p []byte) bool { return !isMove(p) })
 		q.mu.Unlock()
-		if empty || time.Now().After(deadline) {
-			return empty
+		if !waits || time.Now().After(deadline) {
+			return !waits
 		}
 	}
 }

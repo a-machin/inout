@@ -83,6 +83,14 @@ func TestTypedAcrossAServerRestart(t *testing.T) {
 	for i := range 50 {
 		sendInput(t, c, first[i*100:(i+1)*100])
 	}
+	if err := c.Send(InfoRequest, nil); err != nil { // answered once all that has been taken
+		t.Fatal(err)
+	}
+	for f := range c.Frames() {
+		if f.Type == Info {
+			break
+		}
+	}
 	c.Close()
 	c = dial(t, r.opts.Socket)
 	second := strings.Repeat("b", 5000)
@@ -160,10 +168,36 @@ func TestInputQueue(t *testing.T) {
 	if q.add(key); q.size != 2*len(key) {
 		t.Fatalf("%d bytes wait, want the two keys", q.size)
 	}
-	// One thing bigger than all the room goes in when nothing waits.
+	// With room again the pointer's moves go too, before anything is typed.
+	q.add(make([]byte, inputRoom))
+	for q.size > 0 {
+		q.done(q.next())
+	}
+	if q.add(move); q.size != len(move) {
+		t.Fatal("a move was dropped with nothing waiting")
+	}
+}
+
+// Moves of the pointer waiting, or the one being written, aren't typing.
+func TestTypingWaits(t *testing.T) {
+	q := newInputQueue()
+	q.add([]byte("\x1b[<35;10;10M"))
+	q.add([]byte("\x1b[<35;11;10M"))
+	if q.next(); !q.typedWithin(0) {
+		t.Fatal("moves count as typing")
+	}
+	q.add([]byte("k"))
+	if q.typedWithin(0) {
+		t.Fatal("a key waiting doesn't count")
+	}
 	q = newInputQueue()
-	if q.add(make([]byte, inputRoom+1)) || q.size != inputRoom+1 {
-		t.Fatal("a big paste was lost with nothing waiting")
+	q.add([]byte("k"))
+	p := q.next()
+	if q.typedWithin(0) {
+		t.Fatal("a key being written doesn't count")
+	}
+	if q.done(p); !q.typedWithin(0) {
+		t.Fatal("a key written counts")
 	}
 }
 

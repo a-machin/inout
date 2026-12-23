@@ -383,7 +383,7 @@ func (h *holder) serve(c *client) {
 		case Reexec:
 			// Only returns if the swap didn't happen: then this holder
 			// carries on and says why.
-			err := h.reexec()
+			err := h.reexec(c)
 			log.Printf("holder: not swapped for the installed build: %v", err)
 			b, _ := json.Marshal(struct {
 				Error string `json:"error"`

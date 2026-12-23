@@ -30,7 +30,7 @@ func TestTypedLostIsSaidInTheWindow(t *testing.T) {
 	other.hello()
 	c.show(id, 80, 24, id)
 	said := func(m protocol.Message) bool {
-		return m.Type == protocol.TypeInfo && m.Tab == id && strings.Contains(m.Text, "fixer has stopped reading")
+		return m.Type == protocol.TypeInfo && m.Tab == id && strings.Contains(m.Text, "fixer isn't taking input")
 	}
 
 	stuck, began := make(chan struct{}), make(chan struct{})

@@ -2093,7 +2093,7 @@ func (q *eventQueue) push(e Event) {
 		return
 	}
 	switch e.Kind {
-	case EventOutput, EventChanged:
+	case EventOutput, EventChanged, EventInputLost:
 		if q.waiting[e] {
 			q.mu.Unlock()
 			return

@@ -1557,8 +1557,8 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 	}
 }
 
-// typedLost tells A, in every window's bottom bar, that something they typed in
-// tab id was dropped, its program having stopped reading.
+// typedLost tells Ash, in every window's bottom bar, that something typed in tab
+// id was dropped, by them or for a session (a post, say).
 func (s *Server) typedLost(id string) {
 	tab := s.tabs.Get(id)
 	if tab == nil {
@@ -1570,7 +1570,7 @@ func (s *Server) typedLost(id string) {
 	default:
 	}
 	msg := protocol.Message{Type: protocol.TypeInfo, Tab: id,
-		Text: claude.OneLine(tab.Record.Name) + " has stopped reading, so what you typed there last was lost."}
+		Text: claude.OneLine(tab.Record.Name) + " isn't taking input, so the last thing sent to it was lost."}
 	for _, w := range s.windows() {
 		w.send(msg)
 	}
