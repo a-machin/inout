@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/desktop"
@@ -74,6 +76,9 @@ type setupEnv struct {
 	lookPath  func(string) (string, error)
 	// fresh is whether InOut has no settings.json here yet.
 	fresh bool
+	// agents is the folder of the person's own agents, "" for none, and agent
+	// the agent setting.
+	agents, agent string
 }
 
 func (e setupEnv) has(path string) bool {
@@ -86,7 +91,7 @@ func (e setupEnv) has(path string) bool {
 
 // runSetup is the steps of `inout setup`, in order. Each checks first and
 // changes only what's wrong, with a line for each change, then a summary.
-// It returns 1 when Claude Code can't be found.
+// It returns 1 when there is no agent to run.
 func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 	say := func(format string, a ...any) { fmt.Fprintf(stdout, format+"\n", a...) }
 	changes := 0
@@ -96,27 +101,29 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		say("InOut is running inside %s: keeping tabs alive after the terminal closes and notifications may not work here.", sb)
 	}
 
-	// 1 and 2: Claude Code, its hooks and the MCP server.
+	// 1 and 2: Claude Code, its hooks and the MCP server, or another agent.
 	inout := e.exe
 	if inout == "" {
 		inout = inoutPath()
 	}
+	noAgent := false
 	claude, claudeErr := findClaudeBinary(e.getenv, e.home)
-	stops := claudeErr == nil && claudewire.KnowsStops(claude, claudeWait)
-	hooks, err := updateClaudeSettings(claudeSettingsPath(e.getenv, e.home), `"`+inout+`" hook`, false, stops)
-	if err != nil {
-		fmt.Fprintln(stderr, "inout setup:", err)
-		exit = 1
-	}
-	for _, l := range hooks {
-		say("%s", l)
-		changes++
-	}
 	if claudeErr != nil {
-		say("Couldn't find Claude Code, so the inout MCP server isn't registered. Install it with: %s", claudeInstallCommand)
-		say("Then run inout setup again.")
-		exit = 1
+		// Its settings are left alone: its hooks go in once it's here.
+		if noAgent = !setupOther(e, say); noAgent {
+			exit = 1
+		}
 	} else {
+		stops := claudewire.KnowsStops(claude, claudeWait)
+		hooks, err := updateClaudeSettings(claudeSettingsPath(e.getenv, e.home), `"`+inout+`" hook`, false, stops)
+		if err != nil {
+			fmt.Fprintln(stderr, "inout setup:", err)
+			exit = 1
+		}
+		for _, l := range hooks {
+			say("%s", l)
+			changes++
+		}
 		changed, err := registerMCP(claude, inout, false, stdout)
 		if err != nil {
 			fmt.Fprintln(stderr, "inout setup:", err)
@@ -184,7 +191,9 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		}
 	}
 
-	if changes == 0 {
+	if changes == 0 && noAgent {
+		say("Everything else was already set up.")
+	} else if changes == 0 {
 		say("Everything was already set up.")
 	} else if changes == 1 {
 		say("Setup made 1 change.")
@@ -192,9 +201,72 @@ func runSetup(e setupEnv, stdout, stderr io.Writer) int {
 		say("Setup made %d changes.", changes)
 	}
 	if e.fresh {
-		say("To bring your settings, themes and roles from another computer, save them there with inout config save, then run inout config load here.")
+		say("To bring your settings, themes, agents and roles from another computer, save them there with inout config save, then run inout config load here.")
 	}
 	return exit
+}
+
+// setupOther is steps 1 and 2 without Claude Code: which other agents InOut
+// can start here. It changes nothing, and reports whether there are any.
+func setupOther(e setupEnv, say func(string, ...any)) bool {
+	found, problems := e.others()
+	for _, err := range problems {
+		say("An agent's file can't be used: %v", err)
+	}
+	if len(found) == 0 {
+		say("Couldn't find Claude Code or another agent InOut can start. Shells and other programs work in its tabs without one.")
+		say("To install Claude Code: %s", claudeInstallCommand)
+		say("To install Codex, with Node.js on this computer: %s", codexInstallCommand)
+		say("Then run inout setup again.")
+		return false
+	}
+	var names []string
+	isDefault, claude := false, false
+	for _, a := range found {
+		names = append(names, a.Name)
+		isDefault = isDefault || a.ID == cmp.Or(e.agent, agent.Default)
+		claude = claude || a.ID == agent.Default // the person's own claude.json
+	}
+	list := names[len(names)-1]
+	if rest := names[:len(names)-1]; len(rest) > 0 {
+		list = strings.Join(rest, ", ") + " and " + list
+	}
+	say("Found %s. To start a session on an agent, press the prefix then C in InOut (c is for Claude).", list)
+	if !isDefault {
+		say("To have new sessions run %s unless you pick another, set Agent to %s in InOut's settings (the prefix then ,).", found[0].Name, found[0].ID)
+	}
+	if !claude {
+		say("Projects' main agents and the harness only run on Claude Code. If you install it one day, run inout setup again to connect it.")
+	}
+	return true
+}
+
+// others is the agents whose program is here, and what's wrong with the
+// files of any that can't be used.
+func (e setupEnv) others() (found []agent.Option, problems []error) {
+	if e.lookPath == nil {
+		return nil, nil
+	}
+	library := agent.Open(e.agents)
+	list, problems := library.Agents()
+	for _, a := range list {
+		d, _, err := library.Get(a.ID)
+		if err != nil {
+			continue // the file changed a moment ago
+		}
+		var try agent.Launch
+		if d.Can(agent.PicksSession) {
+			try.Session = "a-session"
+		}
+		cmd, err := agent.Choice{Agent: d}.Command(try)
+		if err != nil {
+			continue
+		}
+		if _, err := e.lookPath(cmd.Argv[0]); err == nil {
+			found = append(found, a)
+		}
+	}
+	return found, problems
 }
 
 // setupEmoji is step 5. It returns how many changes it made.
@@ -321,6 +393,8 @@ func realSetupEnv(getenv func(string) string, stdout io.Writer) setupEnv {
 		osRelease: string(osRelease),
 		lookPath:  exec.LookPath,
 		fresh:     os.IsNotExist(noSettings),
+		agents:    paths.Agents(),
+		agent:     s.Agent,
 		fcList: func() (string, error) {
 			out, err := exec.Command("fc-list", ":", "family").Output()
 			return string(out), err
@@ -335,7 +409,7 @@ var setupFlags = []flagDoc{
 }
 
 var setupUsage = usage{
-	what:     "Checks each part of InOut's setup and fixes what's wrong, saying what it changed: the Claude Code hooks and MCP server, PATH, updates, and on Linux the emoji font and copying. Safe to run again at any time. inout install-claude is another name for it.",
+	what:     "Checks each part of InOut's setup and fixes what's wrong, saying what it changed: the Claude Code hooks and MCP server (without Claude Code, it says which other agents it found), PATH, updates, and on Linux the emoji font and copying. Safe to run again at any time. inout install-claude is another name for it.",
 	forms:    []string{"inout setup " + synopsis(setupFlags)},
 	flags:    setupFlags,
 	examples: []string{"inout setup", "inout setup --uninstall"},

@@ -439,7 +439,7 @@ func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
 		title = "▎" + title
 	}
 	a := accountOf(t)
-	what := waitingFor(t)
+	what := underState(t, inner)
 	if what == "" && a.Now != "" {
 		what = nowLabel(a, now) + a.Now
 	}

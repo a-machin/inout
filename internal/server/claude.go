@@ -233,6 +233,9 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 		if e.Name == "PostToolUse" && strings.HasSuffix(e.ToolName, "decisions_session") {
 			go ts.refreshFacts(tabID, true)
 		}
+		if effect.Ended {
+			ts.claudeWent(tabID)
+		}
 		if changed {
 			ts.events.push(Event{EventChanged, tabID})
 			ts.markDirty()
@@ -341,6 +344,7 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool
 	}
 	r.Claude = &s
 	r.Kind = "claude"
+	r.Said = nil // its hooks say it better
 	r.Resume = ""
 	if s.ID != "" {
 		r.ClaudeSession = s.ID
@@ -486,6 +490,7 @@ func (ts *Tabs) checkClaudesOnce() bool {
 			return true
 		})
 		if ended {
+			ts.claudeWent(c.id)
 			ts.tell(c.id, newsStopped, after)
 		}
 	}

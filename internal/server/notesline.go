@@ -50,6 +50,10 @@ func (s *Server) takesLine(id string) error {
 	if t == nil || t.Term == nil {
 		return errors.New("the session has gone")
 	}
+	s.tabs.readSignal(id)
+	if t = s.tabs.Get(id); t == nil {
+		return errors.New("the session has gone")
+	}
 	r := t.Record
 	name := claude.OneLine(r.Name)
 	switch {
@@ -57,7 +61,7 @@ func (s *Server) takesLine(id string) error {
 		return fmt.Errorf("%s is asleep or only just waking, so nothing was typed", name)
 	case r.Draft:
 		return fmt.Errorf("%s has something typed and not sent, so nothing was added", name)
-	case claudeState(r) == claude.NeedsYou:
+	case doing(r) != nil && doing(r).State == claude.NeedsYou:
 		return fmt.Errorf("%s is asking you something, so nothing was typed", name)
 	case atPrompt(t):
 		return nil
@@ -65,11 +69,15 @@ func (s *Server) takesLine(id string) error {
 	return fmt.Errorf("%s isn't at a prompt, so nothing was typed", name)
 }
 
-// atPrompt reports whether what is typed into t now goes to its Claude, or to
-// a shell with nothing running in it. One of InOut's own tabs, a panel and a
+// atPrompt reports whether what is typed into t now goes to its agent, or to
+// a shell with nothing running in it. An agent other than Claude is at its
+// prompt when Enter could be pressed there. One of InOut's own tabs, a panel and a
 // Claude that hasn't said it started never are.
 func atPrompt(t *Tab) bool {
 	r := t.Record
+	if otherAgent(t) {
+		return enterHeld(t) == nil
+	}
 	if r.Claude != nil && r.Claude.PID != 0 {
 		return claudeAtPrompt(t)
 	}

@@ -37,7 +37,7 @@ func (m *Model) View() tea.View {
 	case covered:
 		// The side view is over all of it.
 	case m.focused == "" && len(m.tabs) == 0:
-		empty := "No tabs. Ctrl+t for a new tab, or " + m.keymap.Prefix() + " c for Claude."
+		empty := "No tabs. Ctrl+t for a new tab, " + m.keymap.Prefix() + " c for Claude, or " + m.keymap.Prefix() + " C for another agent."
 		layers = append(layers, lipgloss.NewLayer(lipgloss.NewStyle().Foreground(m.theme.Muted).Width(tabW).Render(empty)).X(ox).Y(oy))
 	case m.openTabFloat() != nil:
 		// The tab under the float stays live.
@@ -210,7 +210,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

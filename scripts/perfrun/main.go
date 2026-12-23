@@ -17,6 +17,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "hold" { // before Guard, whose home and PATH aren't the command's
+		os.Exit(hold(timingLock, os.Args[2:]))
+	}
 	// Its folder, and a second process that stops all that was started from
 	// it and removes it once this one ends, however it ends.
 	guard := testprocs.Guard()
@@ -74,6 +77,13 @@ func do(dir string, args []string) int {
 	if fs.NArg() != 1 || *standin == "" {
 		fs.Usage()
 		return 2
+	}
+	if os.Getenv(holdsEnv) == "" {
+		lock, err := lockTiming(timingLock)
+		if err != nil {
+			return fail(err)
+		}
+		defer lock.Close()
 	}
 	if what := fullRun(testQueue); what != "" {
 		if !*anyway {
