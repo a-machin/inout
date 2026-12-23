@@ -1292,12 +1292,12 @@ func TestProjectCloseReachesTabsStillComingBack(t *testing.T) {
 	if got, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "" || got != "closed "+p+": 4 tabs" {
 		t.Fatalf("project-close gave %q, %q", got, fail)
 	}
-	ts.mu.Lock()
-	closing := ts.pending["back"].Closing
-	ts.mu.Unlock()
-	if !closing {
-		t.Fatal("the tab coming back wasn't told to close")
-	}
+	// Each tab is told on a goroutine of its own, after the answer.
+	eventually(t, 10*time.Second, "the tab coming back to be told to close", func() bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return ts.pending["back"].Closing
+	})
 }
 
 // A shell of the project's float closes with it, and holds the closing up

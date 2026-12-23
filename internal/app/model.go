@@ -77,6 +77,7 @@ const (
 	modePluginInput               // a plugin's text field shows
 	modeSettings                  // the settings page shows
 	modeProjectPicker             // the project picker shows
+	modeThemes                    // the themes pop-up shows
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
 )
 
@@ -133,10 +134,16 @@ type Model struct {
 	archivedOpen bool
 	focused      string         // the tab: the float, when it shows, sits over it
 	splits       []layout.Panes // the tabs that share the session panel, each in one at most (panes.go)
-	screens      map[string]*screen
-	sides        map[string]*sideState                                            // each tab's side view (sideview.go)
-	sideFormat   *sideFormat                                                      // the side view's text being formatted, nil for none
-	formatView   func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
+	// splitsAsked is how many changes to them this window has made on this
+	// connection, splitsTaken how many of those the server has answered, and
+	// splitsSeen whether any server has ever sent its own.
+	splitsAsked, splitsTaken int
+	splitsSeen               bool
+
+	screens    map[string]*screen
+	sides      map[string]*sideState                                            // each tab's side view (sideview.go)
+	sideFormat *sideFormat                                                      // the side view's text being formatted, nil for none
+	formatView func(context.Context, side.View, draw.Styles) (*draw.Doc, error) // formats it, swapped by tests
 
 	floats     []protocol.TabInfo // the floating terminals, by order
 	floatSeq   int
@@ -210,17 +217,19 @@ type Model struct {
 	newSeq      int
 	notice      string
 
-	scroll      scrollback // how far the focused tab is scrolled back
-	copy        *copyMode  // copy mode, while it's on
-	progPress   *progPress // a press a program got, until its release (progmouse.go)
-	gutter      int        // the line number gutter's width
-	sentShrink  int        // the columns the last show took off the tab for the gutter
-	clipboard   func(string) error
-	osc52       tea.Cmd  // a copy for the terminal to do, taken by the next Update
-	reqSeq      int      // numbers history requests
-	pendingCopy *copyJob // a copy waiting for history rows
-	lastCopy    *copied  // the last mouse copy, to pin, until something else is copied
-	find        *findJob // a search waiting for history rows
+	scroll     scrollback // how far the focused tab is scrolled back
+	copy       *copyMode  // copy mode, while it's on
+	progPress  *progPress // a press a program got, until its release (progmouse.go)
+	gutter     int        // the line number gutter's width
+	sentShrink int        // the columns the last show took off the tab for the gutter
+	clipboard  func(string) error
+	// readClipboard is what's on it, swapped by tests.
+	readClipboard func() (string, error)
+	osc52         tea.Cmd  // a copy for the terminal to do, taken by the next Update
+	reqSeq        int      // numbers history requests
+	pendingCopy   *copyJob // a copy waiting for history rows
+	lastCopy      *copied  // the last mouse copy, to pin, until something else is copied
+	find          *findJob // a search waiting for history rows
 
 	palette      *palette               // the command palette, while its float is open
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
@@ -263,6 +272,7 @@ type Model struct {
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
 	listNotes      map[string]string             // each plugin list's note after its title
 	picker         *projectPicker                // the project picker, while it shows
+	themes         *themesPop                    // the themes pop-up, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
@@ -379,7 +389,7 @@ func New(srv Server, o Options) *Model {
 	m := &Model{
 		srv: srv, connect: o.Connect, reconnectFor: reconnectFor,
 		theme: theme.Default(), home: o.Home, notice: o.Notice,
-		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard,
+		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
@@ -485,6 +495,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		// A view that waited for that shows now, so the session is sized once.
 		// One that waits for a copy's rows or the program's mouse still does.
 		m.takeSides()
+		if m.themes != nil {
+			m.themesResized()
+		}
 		m.sendShow()
 		if had && !m.shellLayout().Columns() {
 			if m.shell.focus != BlockSide {
@@ -517,6 +530,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case changesGit:
 		return msg.apply()
+	case themeSettledMsg:
+		m.themeSettled(msg)
+	case themePastedMsg:
+		return m.themeClipboard(msg)
 	case sideFormatted:
 		m.sideDone(msg)
 	case sideTimeUp:
@@ -525,9 +542,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.hover.on = false
 		m.leaveProgram() // the pointer may be gone too
 		// The release may never come.
-		m.shell.drag, m.shell.dragged = BlockNone, nil
+		m.endDrag()
 		m.endProgPress()
 	case tea.MouseWheelMsg:
+		if m.mode == modeThemes {
+			return m.themesWheel(msg.Button == tea.MouseWheelUp)
+		}
 		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
 			return nil
 		}
@@ -549,6 +569,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
+			if _, up := msg.(tea.MouseReleaseMsg); up {
+				m.endDrag()
+			}
 			return nil
 		}
 		return m.mouse(msg.(tea.MouseMsg))
@@ -572,6 +595,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			if m.help.search != nil {
 				m.help.search.Insert(msg.Content)
 			}
+		case m.mode == modeThemes:
+			return m.themesPaste(msg.Content)
 		case m.mode == modeSettings:
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modePluginList && m.plist.query != nil:
@@ -657,6 +682,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
 		m.recordReconnected()
+		m.splitsReconnected()
 		m.improveReconnected()
 		m.historyReconnected()
 		m.takeDownFloats(func(f Float) bool { // what it waits for went with the old server

@@ -280,7 +280,7 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 func (s *Server) closeImprover(id string) {
 	id = s.tabs.record.Now(id)
 	tab := s.tabs.Get(id)
-	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 {
+	if tab == nil || tab.Record.Role != improverRole || len(s.windowsOn(id)) > 0 || s.shownInWindow(id) {
 		return
 	}
 	if c := tab.Record.Claude; c != nil && (c.State == claude.Working || c.State == claude.NeedsYou) {
