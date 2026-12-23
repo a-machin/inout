@@ -625,6 +625,10 @@ func (s *Server) look(id, line string) (string, error) {
 		}
 		return "shown", nil
 	}
+	lit := ""
+	if tab := s.tabs.Get(id); tab != nil && tab.Record.Claude != nil {
+		lit = tab.Record.Claude.Look
+	}
 	s.tabs.flagLook(id, line)
 	// A window that went to the tab meanwhile may have missed the line.
 	if on := seeing(id); len(on) > 0 {
@@ -634,6 +638,9 @@ func (s *Server) look(id, line string) (string, error) {
 			}
 		}
 		return "shown", nil
+	}
+	if line != lit {
+		s.waitsNews(id, line)
 	}
 	return "flagged", nil
 }
@@ -767,6 +774,7 @@ func (c *client) arrived(focused string) {
 		}
 	}
 	for _, id := range lit {
+		c.srv.told.forget(id)
 		if line := c.srv.tabs.takeLook(id); line != "" {
 			c.note(id, line)
 		}

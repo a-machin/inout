@@ -378,8 +378,10 @@ type Server struct {
 	// notification centre.
 	history *history
 
-	// notify shows A a notification; macNotify unless a test says otherwise.
-	notify func(title, text string)
+	// notify shows A a notification, with a sound unless it's ""; macNotify
+	// unless a test says otherwise. tellDesktop is what calls it.
+	notify func(title, text, sound string)
+	told   toldTabs
 
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.

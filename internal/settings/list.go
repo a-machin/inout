@@ -125,9 +125,25 @@ var list = []Setting{
 		About: "Your own keys for InOut's actions and plugins' commands.",
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
 
-	{Name: "notify", Group: "Sessions", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "A notification when a Claude needs you, finishes or stops and no window is on its tab.",
+	{Name: "notify", Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "Tells you on your desktop when a session wants you and no window is on it. Off, nothing below is sent.",
 		field: func(s *Settings) any { return &s.Notify }},
+	{Name: "notifications.needsYou", Group: "Notifications", Label: "When one needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "A session has asked you something, flagged its tab, or is held up on a decision.",
+		field: func(s *Settings) any { return &s.Notifications.NeedsYou }},
+	{Name: "notifications.finished", Group: "Notifications", Label: "When one finishes", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "A session has finished what you gave it.",
+		field: func(s *Settings) any { return &s.Notifications.Finished }},
+	{Name: "notifications.stopped", Group: "Notifications", Label: "When one stops", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "A session's Claude stopped unexpectedly, not because you ended it.",
+		field: func(s *Settings) any { return &s.Notifications.Stopped }},
+	{Name: "notifications.sound", Group: "Notifications", Label: "Notification sound", Kind: Pick, Applies: Now,
+		Choices: words("off", "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"),
+		About:   "One of the Mac's own sounds with each notification. On Linux any of them is the desktop's message sound.",
+		field:   func(s *Settings) any { return &s.Notifications.Sound }},
+	{Name: "notifications.quiet", Group: "Notifications", Label: "Quiet time", Kind: Text, Applies: Now,
+		About: "When nothing is sent, not even by a session that needs you, such as 22:00-07:00, or off.",
+		field: func(s *Settings) any { return &s.Notifications.Quiet }, check: isQuiet},
 	{Name: "reopenTabs", Group: "Sessions", Label: "Reopen tabs on start", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
 		About: "Whether tabs whose program was lost (after a restart or a crash) start again.",
 		field: func(s *Settings) any { return &s.ReopenTabs }},
@@ -298,6 +314,14 @@ func isTime(v any) error {
 	t, _ := v.(string)
 	if _, err := time.Parse("15:04", strings.TrimSpace(t)); err != nil {
 		return errors.New(`has to be a 24-hour time, such as "09:00"`)
+	}
+	return nil
+}
+
+func isQuiet(v any) error {
+	t, _ := v.(string)
+	if _, _, ok := quietTimes(t); !ok && !strings.EqualFold(strings.TrimSpace(t), "off") {
+		return errors.New(`has to be two different 24-hour times, such as "22:00-07:00", or "off"`)
 	}
 	return nil
 }

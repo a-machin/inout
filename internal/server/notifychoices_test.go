@@ -1,0 +1,306 @@
+package server
+
+import (
+	"os"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/plugin"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/store"
+)
+
+// choose changes the notification settings ts goes by.
+func choose(ts *Tabs, change func(*settings.Notifications)) {
+	set := ts.cfg()
+	change(&set.Notifications)
+	ts.setSettings(set)
+}
+
+// atTime is a server whose clock is clk.
+func atTime(clk *fakeClock) func(*Server) { return func(s *Server) { s.clock = clk.now } }
+
+func noon() *fakeClock { return &fakeClock{t: time.Date(2027, 6, 1, 12, 0, 0, 0, time.Local)} }
+
+// aTurn has tab id's Claude ask, finish and then stop by itself, and gives
+// which of those notified.
+func aTurn(t *testing.T, ts *Tabs, n *notified, id string) (asked, finished, stopped bool) {
+	t.Helper()
+	pid := pidOf(ts, id)
+	n.take()
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "ship it"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
+	asked = len(n.take()) == 1
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	finished = len(n.take()) == 1
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionEnd", SessionID: "s1", Reason: "other"})
+	stopped = len(n.take()) == 1
+	return asked, finished, stopped
+}
+
+// Each kind goes on and off by itself, notify off beats them all, and the
+// Notifications list has everything whatever is off.
+func TestEachKindOfNotification(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	for _, on := range []settings.Notifications{
+		everyKind, {NeedsYou: true}, {Finished: true}, {Stopped: true}, {},
+	} {
+		choose(ts, func(c *settings.Notifications) { *c = on })
+		before := len(srv.history.list())
+		asked, finished, stopped := aTurn(t, ts, n, id)
+		if asked != on.NeedsYou || finished != on.Finished || stopped != on.Stopped {
+			t.Errorf("%+v notified asked %v, finished %v, stopped %v", on, asked, finished, stopped)
+		}
+		if got := len(srv.history.list()) - before; got != 3 {
+			t.Errorf("%+v put %d in the list, want 3", on, got)
+		}
+	}
+	set := ts.cfg()
+	set.Notify, set.Notifications = false, everyKind
+	ts.setSettings(set)
+	if asked, finished, stopped := aTurn(t, ts, n, id); asked || finished || stopped {
+		t.Error("notified with notify off")
+	}
+	if _, fail := lookCall(t, srv, id, "Which region?"); fail != "" || len(n.take()) != 0 {
+		t.Error("a flag notified with notify off", fail)
+	}
+}
+
+func TestNotificationsMakeTheSoundChosen(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	choose(ts, func(c *settings.Notifications) { c.Sound = "Glass" })
+	asks(t, ts, id, "Which region?")
+	srv.tellImprove("Weekly improvements are ready")
+	want := []string{"InOut: " + who(ts, id) + " needs you: Which region? (Glass)", "InOut: Weekly improvements are ready (Glass)"}
+	if got := n.take(); !slices.Equal(got, want) {
+		t.Errorf("notified %q, want %q", got, want)
+	}
+}
+
+// In quiet time nothing is sent, a question included, and nothing is sent
+// about it afterwards. The Notifications list still has it.
+func TestQuietTime(t *testing.T) {
+	clk := &fakeClock{t: time.Date(2027, 6, 1, 21, 59, 0, 0, time.Local)}
+	srv, ts, n, id, other := notifyServer(t, true, atTime(clk))
+	choose(ts, func(c *settings.Notifications) { c.Quiet = "22:00-07:00" })
+	asks(t, ts, id, "Before?")
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("a minute before, notified %q", got)
+	}
+	clk.advance(3 * time.Hour) // past midnight
+	before := len(srv.history.list())
+	asks(t, ts, id, "During?")
+	srv.tellImprove("Weekly improvements are ready")
+	if _, fail := lookCall(t, srv, other, "Which region?"); fail != "" {
+		t.Fatal(fail)
+	}
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("in quiet time, notified %q", got)
+	}
+	if got := len(srv.history.list()) - before; got != 3 {
+		t.Errorf("the list has %d of the 3", got)
+	}
+	clk.advance(7 * time.Hour)
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("afterwards, notified %q", got)
+	}
+	asks(t, ts, id, "After?")
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("after it, notified %q", got)
+	}
+}
+
+// A flag reaches the desktop as the session needing you, once, unless a
+// window is on it.
+func TestAFlaggedSessionNotifies(t *testing.T) {
+	clk := noon()
+	srv, ts, n, id, other := notifyServer(t, true, atTime(clk))
+	flag := func(tab, line string) {
+		t.Helper()
+		if _, fail := lookCall(t, srv, tab, line); fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	flag(id, "Which region?")
+	if got, want := n.take(), []string{"InOut: " + who(ts, id) + " needs you: Which region?"}; !slices.Equal(got, want) {
+		t.Fatalf("notified %q, want %q", got, want)
+	}
+	clk.advance(time.Hour)
+	flag(id, "Which region?") // the same line, still lit
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("the same flag again notified %q", got)
+	}
+	choose(ts, func(c *settings.Notifications) { c.NeedsYou = false })
+	flag(other, "Which tag?")
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("notified %q with needsYou off", got)
+	}
+	choose(ts, func(c *settings.Notifications) { c.NeedsYou = true })
+	clk.advance(time.Hour)
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(other, 80, 24, other)
+	eventually(t, 5*time.Second, "the window to come", func() bool { return len(srv.windowsOn(other)) == 1 })
+	flag(other, "Which branch?")
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("notified %q with a window on the tab", got)
+	}
+}
+
+// A scratch shell's flag is its own.
+func TestAFlaggedShellNotifiesByItsName(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	f, err := ownedShell(ts, id, os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.update(f.Record.ID, func(r *store.TabRecord) bool { r.Name = "try a fix"; return true })
+	if _, fail := lookCall(t, srv, f.Record.ID, "Run it?"); fail != "" {
+		t.Fatal(fail)
+	}
+	if got, want := n.take(), []string{"InOut: " + who(ts, f.Record.ID) + " needs you: Run it?"}; !slices.Equal(got, want) {
+		t.Fatalf("notified %q, want %q", got, want)
+	}
+}
+
+// Flagging, asking and finishing within seconds are one thing to be told of,
+// whichever comes first. Going to the session starts afresh, and so does time.
+func TestOneNotificationForOneWait(t *testing.T) {
+	clk := noon()
+	srv, ts, n, id, other := notifyServer(t, true, atTime(clk))
+	pid := pidOf(ts, id)
+	one := func(what string) {
+		t.Helper()
+		if got := n.take(); len(got) != 1 {
+			t.Fatalf("%s notified %q, want one", what, got)
+		}
+	}
+	ask := func() {
+		mustTake(t, ts, id, pid, claude.Event{Name: "Notification", SessionID: "s1", Message: "Approve?"})
+	}
+	flag := func(line string) {
+		t.Helper()
+		if _, fail := lookCall(t, srv, id, line); fail != "" {
+			t.Fatal(fail)
+		}
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	flag("one")
+	ask()
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	one("a flag, a question and finishing")
+
+	clk.advance(time.Minute)
+	ask()
+	flag("two")
+	one("a question and a flag")
+
+	// Two questions one after the other are two, as they always were.
+	clk.advance(time.Minute)
+	ask()
+	mustTake(t, ts, id, pid, claude.Event{Name: "PostToolUse", ToolName: "Bash"})
+	ask()
+	if got := n.take(); len(got) != 2 {
+		t.Fatalf("two questions notified %q", got)
+	}
+
+	clk.advance(time.Minute)
+	flag("three")
+	clk.advance(time.Minute)
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got := n.take(); len(got) != 2 {
+		t.Fatalf("a flag, and finishing a minute later, notified %q", got)
+	}
+
+	clk.advance(time.Minute)
+	flag("four")
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.next("the note", isType(protocol.TypeNote))
+	c.show(other, 80, 24, other)
+	eventually(t, 5*time.Second, "the window to move", func() bool { return len(srv.windowsOn(id)) == 0 })
+	flag("five")
+	if got := n.take(); len(got) != 2 {
+		t.Fatalf("a flag before you went to it and one after notified %q", got)
+	}
+}
+
+// With needsYou off a flag isn't told, so finishing still is.
+func TestAFlagNotToldLeavesFinished(t *testing.T) {
+	srv, ts, n, id, _ := notifyServer(t, true)
+	choose(ts, func(c *settings.Notifications) { c.NeedsYou = false })
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	if _, fail := lookCall(t, srv, id, "Which region?"); fail != "" {
+		t.Fatal(fail)
+	}
+	mustTake(t, ts, id, pid, claude.Event{Name: "Stop", SessionID: "s1"})
+	if got, want := n.take(), []string{"InOut: " + who(ts, id) + " has finished"}; !slices.Equal(got, want) {
+		t.Fatalf("notified %q, want %q", got, want)
+	}
+}
+
+// A plugin calling for you on a session, as Decisions does while one holds
+// it up, notifies once: not for new words, nor when a restart has it call
+// again.
+func TestASessionHeldUpOnADecisionNotifies(t *testing.T) {
+	dir := setup(t)
+	installFake(t, "fake", []string{"ui.notify"}, []string{"startup"}, map[string]any{})
+	srv, ts := pluginServer(t)
+	waitPlugin(t, srv, "fake", plugin.StateRunning)
+	n := &notified{}
+	srv.notify = n.notify
+	set := ts.cfg()
+	set.Notify, set.Notifications = true, everyKind
+	ts.setSettings(set)
+	x, y, z := threeTabs(t, ts, dir)
+	windowOn(t, srv, y)
+	attend := func(tab, text string) {
+		t.Helper()
+		if _, err := callAs(t, srv, "fake", "tab/attention", map[string]any{"tab": tab, "text": text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	attend(x, "blocked on a decision")
+	if got, want := n.take(), []string{"InOut: " + who(ts, x) + " needs you: blocked on a decision"}; !slices.Equal(got, want) {
+		t.Fatalf("notified %q, want %q", got, want)
+	}
+	attend(x, "blocked on 2 decisions")
+	attend(x, "")
+	attend(y, "blocked on a decision") // a window is on it
+	srv.plugMu.Lock()
+	srv.callTimes.at[callKey(z, "fake")] = time.Now().Add(-time.Hour).Unix()
+	srv.plugMu.Unlock()
+	attend(z, "blocked on a decision") // called an hour ago, before a restart
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("notified %q", got)
+	}
+}
+
+// A project with notify on while the main one is off still keeps quiet time
+// and the kinds. It needs a project's settings to take notify.
+func TestAProjectsNotifyKeepsQuietTime(t *testing.T) {
+	clk := noon()
+	_, ts, n, id, _ := notifyServer(t, false, atTime(clk))
+	if err := os.MkdirAll(paths.ProjectDir("ab-800"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.ChangeProject(paths.ProjectSettings("ab-800"), map[string]any{"notify": true}, nil); err != nil {
+		t.Skip("a project can't have notify yet:", err)
+	}
+	ts.update(id, func(r *store.TabRecord) bool { r.ProjectID = "ab-800"; return true })
+	choose(ts, func(c *settings.Notifications) { c.Quiet, c.Finished = "22:00-07:00", false })
+	if asked, finished, stopped := aTurn(t, ts, n, id); !asked || finished || !stopped {
+		t.Errorf("notified asked %v, finished %v, stopped %v", asked, finished, stopped)
+	}
+	clk.advance(12 * time.Hour)
+	if asked, finished, stopped := aTurn(t, ts, n, id); asked || finished || stopped {
+		t.Error("notified in quiet time")
+	}
+}

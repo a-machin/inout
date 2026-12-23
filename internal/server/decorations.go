@@ -189,13 +189,20 @@ func (s *Server) registerDecorationMethods() {
 			s.plugMu.Unlock()
 			return nil, notRunning(c.Plugin)
 		}
+		_, had := s.attention[p.Tab][c.Plugin]
+		called := time.Now()
 		changed := s.setAttention(p.Tab, c.Plugin, text, markOf(p.Mark))
+		// One that a restart has the plugin make again keeps its old time.
+		began := !had && text != "" && !s.attention[p.Tab][c.Plugin].at.Before(called)
 		s.plugMu.Unlock()
 		if changed {
 			if r, ok := s.tabs.listedRecord(p.Tab); ok && text != "" {
 				s.bringBackKept(r.ProjectID) // A is needed there
 			}
 			s.resendTabs()
+		}
+		if began && len(s.windowsOn(p.Tab)) == 0 {
+			s.waitsNews(p.Tab, text)
 		}
 		return nil, nil
 	}
