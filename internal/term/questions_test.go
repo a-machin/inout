@@ -13,8 +13,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
-// questions is each thing the emulator sends an answer to, and a mark that
-// all of them have been printed.
+// questions is one of each kind the emulator answers.
 var questions = []struct{ name, ask, answer string }{
 	{"what terminal it is", `\033[c`, "\x1b[?62;"},
 	{"its version", `\033[>c`, "\x1b[>1;10;0c"},
@@ -110,7 +109,7 @@ func TestOldQuestionsAreNotAnsweredAgain(t *testing.T) {
 		typeText(tm, "keys")
 		waitFor(t, tm, busy, "the replay", screenHas(tm, "asked"))
 		typeText(tm, "!")
-		waitFor(t, tm, busy, "what was typed", func() bool { return strings.HasSuffix(received(), "!") })
+		waitFor(t, tm, busy, "what was typed", func() bool { return len(received()) > len(before) && strings.HasSuffix(received(), "!") })
 		if got := strings.TrimPrefix(received(), before); got != "keys!" {
 			t.Fatalf("attached again, the program was sent %q, want only the keys typed", got)
 		}
@@ -126,7 +125,7 @@ func TestQuestionCutInHalfIsAnswered(t *testing.T) {
 	waitPrinted(t, socket, "half\x1b[")
 
 	tm := attachAs(t, socket, false)
-	typeText(tm, "..k")
+	tm.Paste("..k") // in one go, so no answer comes between the two that dd takes
 	waitFor(t, tm, busy, "both answers", func() bool { return strings.Contains(received(), "\x1b[?0n") })
 	if got := strings.Replace(received(), "k", "", 1); got != "\x1b[?62;1;6;22c\x1b[?0n" {
 		t.Errorf("the program was sent %q, want each question answered once", received())
