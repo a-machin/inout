@@ -62,7 +62,8 @@ func hold(path string, args []string) int {
 			fmt.Fprintln(os.Stderr, "perf:", err)
 			return 1
 		}
-		defer lock.Close()
+		// Let go for every copy: something the command left running has one.
+		defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 		// The command has it too, so if this is killed the lock stays until
 		// the round it was in has ended.
 		cmd.ExtraFiles = []*os.File{lock}
