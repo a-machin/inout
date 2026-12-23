@@ -809,12 +809,14 @@ func TestAWokenClaudeWithADraftIsntFlagged(t *testing.T) {
 	wakeLimit = 300 * time.Millisecond
 	t.Cleanup(func() { wakeLimit = was })
 	srv, ts, id, _ := sleeper(t)
-	wakesInto(t, `printf 'half typed'; exec cat`)
+	wakesInto(t, strings.Replace(drawBox, "❯", "❯ half typed", 1)+"; exec cat")
 	srv.sleepIdle(later2h())
 	srv.wakeAsleep(id)
 	eventually(t, 10*time.Second, "it to be started", func() bool { return !asleep(ts, id) })
-	srv.drafting(id, true)
 	time.Sleep(time.Second)
+	if !strings.Contains(strings.Join(srv.screen(id), "\n"), "❯ half typed") {
+		t.Fatal("the box isn't on screen")
+	}
 	if c := ts.Get(id).Record.Claude; c.Look != "" {
 		t.Errorf("flagged with %q", c.Look)
 	}
