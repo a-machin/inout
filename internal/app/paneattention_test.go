@@ -144,8 +144,33 @@ func TestAPaneThatStoppedSaysWhyInItsTitle(t *testing.T) {
 	}
 }
 
+// The time a limit ends is at the end of the reason, so the title gives way.
+func TestAStoppedPaneKeepsItsReasonWhole(t *testing.T) {
+	for width, reason := range map[int]string{66: "usage limit until Dec 8 at 7pm", 50: "usage limit until 9pm", 42: "usage limit"} {
+		h := splitAt(t)
+		change(h, threeTabs, "b", func(t *protocol.TabInfo) { t.State, t.Stopped = "error", reason })
+		top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: width, H: 10}}), "\n")
+		if row := ansi.Strip(top); ansi.StringWidth(row) != width || !strings.Contains(row, "✗ Top le") || !strings.Contains(row, " · stopped: "+reason+" ") {
+			t.Errorf("%d wide: %q", width, row)
+		}
+	}
+}
+
+// A session flags its tab in the middle of a turn, and neither a toast nor the
+// desktop says so for a pane in view.
+func TestAPaneFlaggedWhileItWorksSaysSoInItsTitle(t *testing.T) {
+	h := splitAt(t)
+	change(h, threeTabs, "b", func(t *protocol.TabInfo) { t.State, t.Look = "working", "Which region?" })
+	row := ansi.Strip(ansi.Cut(h.view()[rightPane.Y], rightPane.X+1, rightPane.X+rightPane.W))
+	if !strings.HasPrefix(row, " ✦ Top level › claude ") {
+		t.Errorf("the title is %q", row)
+	}
+	wantCell(t, screenOfView(h), "✦", rightPane.X+2, rightPane.Y, theme.Default().NeedsYou, nil)
+}
+
 func TestAThemeChangeRedrawsEveryPane(t *testing.T) {
 	h := splitAt(t)
+	h.view() // in the old colours first
 	was := h.m.theme.Border
 	h.m.takeTheme(settings.NamedTheme("solarized-light"))
 	if h.m.theme.Border == was {

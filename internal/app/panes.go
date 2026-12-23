@@ -317,6 +317,10 @@ func (m *Model) paneLayers(layers []*lipgloss.Layer) []*lipgloss.Layer {
 	return layers
 }
 
+// paneTitleLeast is how much of a stopped pane's title stays, its symbol
+// included, however long the reason after it is.
+const paneTitleLeast = 9
+
 // paneFrame is the border of a pane without the keys, with its session's title
 // on it and how far back it's scrolled, all dimmed. When the session needs A
 // its symbol and title are purple, and when it stopped on an error they're red
@@ -326,6 +330,9 @@ func (m *Model) paneFrame(p layout.Pane) string {
 	if t, ok := m.tabInfo(p.Tab); ok {
 		title = m.titleOf(t)
 		symbol, _ := stateRight(t, m.now())
+		if symbol == "◌" && t.Look != "" {
+			symbol = "✦" // flagged in the middle of a turn
+		}
 		if c := m.symbolColour(symbol, colour); c == m.theme.NeedsYou {
 			title, colour = symbol+" "+title, c
 		} else if t.State == "error" {
@@ -336,7 +343,7 @@ func (m *Model) paneFrame(p layout.Pane) string {
 	edge := lipgloss.NewStyle().Foreground(m.theme.Border)
 	back := m.paneBack(p.Tab)
 	room := w - 2 - ansi.StringWidth(back)
-	why = ansi.Truncate(why, room*2/3, "…") // a long title is cut before it
+	why = ansi.Truncate(why, max(room-min(ansi.StringWidth(title), paneTitleLeast), 0), "…") // the title is cut before it
 	text := " " + ansi.Truncate(title, room-ansi.StringWidth(why), "…") + why + " "
 	top := lipgloss.NewStyle().Foreground(colour).Render(text) +
 		edge.Render(strings.Repeat(m.theme.Edge.Top, w-ansi.StringWidth(text+back))) +
