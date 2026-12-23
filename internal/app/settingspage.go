@@ -99,7 +99,7 @@ func inoutRow(set settings.Setting) settingRow {
 	r := settingRow{key: set.Name, label: set.Label, about: strings.TrimSpace(set.About+" "+set.How) + whenApplies[set.Applies], kind: rowKinds[set.Kind],
 		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset}
 	if set.Kind == settings.Table {
-		r.about = set.About + " Press e to change it in settings.json. If you slip, InOut says where and keeps what it had." + whenApplies[set.Applies]
+		r.about = set.About + " You change it in settings.json: if you slip, InOut says where and keeps what it had." + whenApplies[set.Applies]
 	}
 	if set.Name == "reopenTabs" {
 		r.about = set.About // a restart is all it's about

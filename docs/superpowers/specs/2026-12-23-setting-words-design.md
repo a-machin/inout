@@ -18,7 +18,7 @@ The names, values and descriptions on the settings page were written by people w
 - `Unset`: what an empty one shows.
 - `Before`: goes before a number, such as "after".
 - `How`: how to change it on the page, for the two that aren't like the rest.
-- `Own`: what the description says on a project's page, where the main one would read wrongly (agent and model).
+- `Own`: what the description says on a project's page, where the main one would read wrongly (agent, model and desktop notifications).
 
 `Count` puts a number in words, so the page and `inout config` can't differ. The schema adds what the page calls a value when the file's word is different.
 

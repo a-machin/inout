@@ -20,13 +20,13 @@
     },
     "autoUpdate": {
       "default": true,
-      "description": "InOut looks for a new version every 6 hours, and moves to it when you haven't touched it for a minute. Your tabs keep running. A copy you built yourself never updates by itself.",
+      "description": "InOut looks for a new version every 6 hours, and changes to it when you haven't touched it for a minute. Your tabs keep running. Close and reopen InOut when it says so, to see what's new. Off, it doesn't look: inout update in a terminal does it. A copy you built yourself never updates by itself.",
       "title": "Install updates automatically",
       "type": "boolean"
     },
     "clock": {
       "default": "24h",
-      "description": "How InOut writes times. Your notes, and times you type in settings, always use the 24-hour clock.",
+      "description": "How InOut writes times. Your notes, and times you type in settings, always use the 24-hour clock. On the settings page, 24h is \"24-hour (15:04)\", 12h is \"12-hour (3:04pm)\".",
       "enum": [
         "24h",
         "12h"
@@ -36,7 +36,7 @@
     },
     "column1Width": {
       "default": 32,
-      "description": "Raise it if project names are cut off. The open session keeps at least 80 characters, so in a smaller window you may get less than this. It has no effect on the narrow strip, which a window under 140 wide always has.",
+      "description": "Raise it if project names are cut off. The open session keeps at least 80 characters, so in a smaller window you may get less than this. It doesn't change the narrow strip, which a window under 140 wide has whatever you choose.",
       "maximum": 60,
       "minimum": 27,
       "title": "Width of the projects column",
@@ -61,7 +61,7 @@
       "type": "object"
     },
     "edit": {
-      "description": "What opens when you choose Edit on a file Claude offers you, open a file named in a tab's output, or press e here for the settings file. Type a program and its options, such as code --wait for VS Code.",
+      "description": "What opens when you choose Edit on a file Claude offers you, open a file named in a tab's output, or open InOut's settings file. Type a program and its options, such as code --wait for VS Code.",
       "items": {
         "type": "string"
       },
@@ -70,7 +70,7 @@
     },
     "frames": {
       "default": "focused",
-      "description": "\"Every panel\" gives each one a box. Otherwise only the one you're typing in has a box, and the rest sit on a shaded background.",
+      "description": "\"Every panel\" gives each one a box. Otherwise only the one you're typing in has a box, and the columns sit on a shaded background. On the settings page, focused is \"the panel in use\", all is \"every panel\".",
       "enum": [
         "focused",
         "all"
@@ -118,7 +118,7 @@
         },
         "excerpts": {
           "default": false,
-          "description": "With yes, the Claude that looks back at your week also reads short lines you typed, with names, numbers and unusual words taken out. With no, it sees only how often things happened, and the names of folders and tools.",
+          "description": "With yes, the Claude that looks back at your week also reads short lines you typed, with names, numbers and unusual words taken out. With no, it sees counts, what kind of thing went wrong, and the names of folders, tools, commands and scripts, but none of your words.",
           "title": "Weekly improvements use your words",
           "type": "boolean"
         },
@@ -133,7 +133,7 @@
     },
     "keyHints": {
       "default": true,
-      "description": "The bottom line lists the keys you can press now. Hidden, the line stays, for messages and for the keys you need while something like a pop-up is open.",
+      "description": "The bottom line lists the keys you can press now. Hidden, the line stays, for messages and for the keys you need while something like a pop-up is open. On the settings page, true is \"shown\", false is \"hidden\".",
       "title": "Shortcuts along the bottom",
       "type": "boolean"
     },
@@ -174,7 +174,7 @@
     },
     "layout": {
       "default": "full",
-      "description": "The list of projects on the left. The narrow strip cuts their names to about four letters. It also hides the details of the selected session and how full each session's memory is. A window under 140 characters wide always has the strip.",
+      "description": "The list of projects on the left. The narrow strip cuts their names to about four letters. It also hides the details of the selected session and how full each session's memory is. A window under 140 characters wide has the strip whatever you choose, and under 120 the names are hidden until you bring the list out (ctrl+shift+b, unless you've changed it). On the settings page, full is \"wide\", compact is \"narrow strip\".",
       "enum": [
         "full",
         "compact"
@@ -184,7 +184,7 @@
     },
     "lineNumbers": {
       "default": "copy",
-      "description": "Each number says how many lines that line is from the cursor, so you can jump straight to it (with Vim keys, 12k goes up 12). \"When scrolled back\" is also while you select text with the keyboard.",
+      "description": "Each number says how many lines that line is from the cursor, so you can jump straight to it (with Vim keys, 12k goes up 12). \"When scrolled back\" is also while you select text with the keyboard. On the settings page, copy is \"when scrolled back\", off is \"never\".",
       "enum": [
         "copy",
         "always",
@@ -195,13 +195,13 @@
     },
     "model": {
       "default": "",
-      "description": "The AI model that agent uses in a new session, such as opus or sonnet for Claude. Type nothing for the agent's own choice. A project that has chosen another agent ignores this.",
+      "description": "The AI model a new session uses, such as opus or sonnet for Claude. Type nothing for the agent's own choice. A project or role that names its own agent doesn't use this.",
       "title": "Model for new sessions",
       "type": "string"
     },
     "motion": {
       "default": "auto",
-      "description": "Whether columns slide, pop-ups grow and the mark on a working session spins. \"Same as computer\" is on, unless your computer is set to reduce motion.",
+      "description": "Whether columns slide, pop-ups grow and the mark on a working session spins. \"Same as computer\" is on, unless your computer is set to reduce motion. On the settings page, auto is \"same as computer\".",
       "enum": [
         "auto",
         "on",
@@ -233,7 +233,7 @@
         },
         "sound": {
           "default": "off",
-          "description": "Played with each desktop notification. These are the Mac's own sounds. On Linux they all play the same one, your desktop's sound for messages.",
+          "description": "Played with each desktop notification. These are the Mac's own sounds. On Linux they all play the same one, your desktop's sound for messages. On the settings page, off is \"no sound\".",
           "enum": [
             "off",
             "Basso",
@@ -265,7 +265,7 @@
     },
     "notify": {
       "default": true,
-      "description": "A message from your computer when a session needs you, finishes or fails. There's none for a session that's showing in an InOut window, even behind another app. InOut's own notifications list has them even when this is off.",
+      "description": "A message from your computer when a session needs you, finishes or fails. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
       "title": "Desktop notifications",
       "type": "boolean"
     },
@@ -274,13 +274,13 @@
         "type": "object"
       },
       "default": {},
-      "description": "A plugin is an add-on to InOut, and its settings are usually rows on this page. Some have a few that aren't, and those go here, as the plugin's instructions say. Nothing else uses this.",
+      "description": "A plugin is an add-on to InOut, and its settings are usually on the settings page. A few plugins have more, which go here as their instructions say, and what those change depends on the plugin. Otherwise leave this alone.",
       "title": "Extra plugin settings",
       "type": "object"
     },
     "prefix": {
       "default": "ctrl+b",
-      "description": "Most of InOut's shortcuts are two presses: this one, called the prefix, then another, such as ? for help. Press it twice to send it to the program in the tab. To change it, press enter here, then the new key, with ctrl or alt.",
+      "description": "Most of InOut's shortcuts are two presses: this one, called the prefix, then another, such as ? for help unless you've changed it. Press it twice to send it to the program in the tab.",
       "title": "First key of a shortcut",
       "type": "string"
     },
@@ -305,7 +305,7 @@
     },
     "sleepAfterHours": {
       "default": 0,
-      "description": "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. Sessions that are working or waiting for you, main agents, shells and agents other than Claude never sleep.",
+      "description": "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. It never stops one that's working, waiting for you or still running something, nor main agents, shells and agents other than Claude.",
       "maximum": 168,
       "minimum": 0,
       "title": "Put sessions to sleep",
@@ -343,7 +343,7 @@
     },
     "tabIcons": {
       "default": "emoji",
-      "description": "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly.",
+      "description": "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. With shapes, desktop notifications still use emoji. On the settings page, symbols is \"shapes\", off is \"no icons\".",
       "enum": [
         "emoji",
         "symbols",
@@ -371,12 +371,12 @@
         }
       ],
       "default": "dark",
-      "description": "The colours of everything InOut draws. Enter lists them: each one shows as you move to it, enter keeps it and esc puts yours back. The font and its size are set in your terminal, not here.",
+      "description": "The colours of everything InOut draws. The font and its size are set in your terminal, not here.",
       "title": "Theme"
     },
     "topBar": {
       "default": true,
-      "description": "Overview, Catch me up (what's waiting and what's finished), search, notifications and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them.",
+      "description": "Overview, Catch me up (what's waiting and what's finished), search, notifications and help. When they're hidden, each still has its shortcut and your session gets one more line. A window under 28 lines never has them. On the settings page, true is \"shown\", false is \"hidden\".",
       "title": "Buttons along the top",
       "type": "boolean"
     },
@@ -396,7 +396,7 @@
     },
     "wheelLines": {
       "default": 3,
-      "description": "Claude decides its own scrolling, so this doesn't change it. It's how far everything else moves at each step of the wheel: InOut's lists, a shell's earlier output, and programs such as less.",
+      "description": "Claude, and other programs that handle the mouse themselves, decide their own scrolling. This is how far InOut's lists, a shell's earlier output, and programs such as less move at each step of the wheel.",
       "maximum": 20,
       "minimum": 1,
       "title": "Mouse wheel speed",

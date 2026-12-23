@@ -170,7 +170,7 @@ func (m *Model) projectSettingRow(set settings.Setting, v settings.Value, all []
 			r.source = "This project's own. u puts back \"" + m.settingWords(r, back) + "\", " + main + "."
 		}
 	case settings.FromMain:
-		r.from, r.source = fromMain, "This comes from the main settings. Changing it here changes it for this project only."
+		r.from, r.source = fromMain, "From the main settings. A change here is for this project only."
 	default:
 		if !bare {
 			r.from, r.source = fromDefault, "Neither this project nor the main settings have set it."
