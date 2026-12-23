@@ -33,10 +33,13 @@ const (
 
 // placeGroups is the order of the groups down the left. One the list of
 // settings has and this doesn't comes after them.
-var placeGroups = []string{groupChanged, "Look", "Keys", "Notifications", "Sessions", "Agents", "Projects", "Programs", "Plugins", "InOut"}
+var placeGroups = []string{groupChanged, "Look", "Keys", "Notifications", "Sessions", "Agents", "Projects", "Programs", "Plugins", "Setup"}
 
 // movedGroups are settings that go under another group than their own.
 var movedGroups = map[string]string{"agent": "Agents", "model": "Agents", "standingProjects": "Projects", "plugins": "Plugins"}
+
+// renamedGroups are the list of settings' groups that the place calls something else.
+var renamedGroups = map[string]string{"InOut": "Setup"}
 
 // placeLine is a line of the middle: a heading, a gap with neither, or a row.
 type placeLine struct {
@@ -149,7 +152,7 @@ func (settingsPlace) Shown(m *Model) {
 		p = &settingsPage{set: m.set, group: "Look", find: NewInput("", false)}
 		m.settingsPage = p
 	}
-	p.nav, p.moving = keys.NewNav(m.set.Vim), false
+	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
 	p.usually = map[string]any{}
 	for _, set := range settings.List() {
 		p.usually[set.Name] = set.Default() // which looks for programs, so once
@@ -246,7 +249,7 @@ func groupOf(r settingRow) string {
 	if r.project != "" {
 		return groupProject
 	}
-	return cmp.Or(movedGroups[r.key], r.group)
+	return cmp.Or(movedGroups[r.key], renamedGroups[r.group], r.group)
 }
 
 // groups is the groups down the left: those with something in them, Changed
@@ -256,6 +259,9 @@ func (p *settingsPage) groups() []string {
 	order := slices.Clone(placeGroups)
 	for _, r := range p.rows {
 		g := groupOf(r)
+		if g == "" {
+			continue // on every group
+		}
 		if has[g] = true; g != groupProject && !slices.Contains(order, g) {
 			order = append(order, g)
 		}
@@ -320,8 +326,13 @@ func (p *settingsPage) relist(best bool) {
 			}
 		}
 	default:
+		for i, r := range p.rows { // the way to the project's settings first
+			if r.key == brokenKey || r.key == projectKey && groupOf(r) == p.group {
+				add("", i)
+			}
+		}
 		for i, r := range p.rows {
-			if groupOf(r) == p.group {
+			if groupOf(r) == p.group && r.key != projectKey {
 				add(r.heading, i)
 			}
 		}
@@ -351,6 +362,23 @@ func (p *settingsPage) row() (settingRow, bool) {
 		return p.rows[p.list[i].row], true
 	}
 	return settingRow{}, false
+}
+
+// called is the group of what's selected, as a title has it.
+func (p *settingsPage) called() string {
+	if r, ok := p.row(); ok {
+		return groupOf(r)
+	}
+	return p.group
+}
+
+// placeInto puts the keys in the selected setting.
+func (m *Model) placeInto() {
+	p := m.settingsPage
+	if r, ok := p.row(); ok {
+		p.inside, p.on = true, max(choiceAt(r, p.now(r)), 0)
+		p.nav = keys.NewNav(m.set.Vim)
+	}
 }
 
 // placeNow is the selected row.
@@ -446,7 +474,7 @@ func (m *Model) placeStep(by int) {
 	p := m.settingsPage
 	groups := p.groups()
 	if r, ok := p.row(); ok && p.finding() {
-		if m.placeGroup(groupOf(r)); !p.finding() {
+		if m.placeGroup(cmp.Or(groupOf(r), p.group)); !p.finding() {
 			m.placeSelect(r.id())
 		}
 		return

@@ -84,13 +84,13 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 	}
 	h.press("end", "enter")
 	r := h.m.placeNow()
-	wantSaid(t, "beside it", foot(t, h), "changed", "Usually", "Put back")
+	wantSaid(t, "beside it", foot(t, h), "changed", "Default", "Use default")
 	h.press("u")
 	if v := fileValue(t, path, r.key); v != "" {
 		t.Errorf("the file still has %s", v)
 	}
 	goToRow(t, h, "Motion")
-	clickOn(t, h, "Put back", 2)
+	clickOn(t, h, "Use default", 2)
 	if data, _ := os.ReadFile(path); strings.Contains(string(data), "motion") {
 		t.Errorf("a click left %s", data)
 	}
@@ -552,5 +552,86 @@ func TestThePlaceFitsWhateverTheRoom(t *testing.T) {
 		if at, top := p.at(p.sel), h.m.placeTop(l.list.H); at >= 0 && l.list.H > 0 && (at < top || at >= top+l.list.H) {
 			t.Fatalf("at %dx%d the selection is on %d, showing %d from %d", w, high, at, l.list.H, top)
 		}
+	}
+}
+
+// Space inside a setting shows the window over a strip, where it still changes.
+func TestSpaceShowsTheWindow(t *testing.T) {
+	h, path := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Tab icons")
+	h.press("enter", "space")
+	f := h.m.openScope()
+	if r := h.m.slotRect(f); r.H != placeStripH || r.Y+r.H != h.m.h-1 {
+		t.Fatalf("the strip is at %+v in a window %d high", r, h.m.h)
+	}
+	if h.m.covered() {
+		t.Error("the session is in view, so it isn't covered")
+	}
+	in := f.Inner(h.m)
+	strip := ansi.Strip(settingsPlace{}.View(h.m, in.W, in.H))
+	wantSaid(t, "the strip", strip, "Tab icons", " of ", "◉ emoji", "○ symbols")
+	h.press("right")
+	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
+		t.Errorf("right wrote %s", v)
+	}
+	lines := strings.Split(ansi.Strip(settingsPlace{}.View(h.m, in.W, in.H)), "\n")
+	h.clicked(in.X+ansi.StringWidth(lines[1][:strings.Index(lines[1], "○ off")])+1, in.Y+1)
+	if v := fileValue(t, path, "tabIcons"); v != `"off"` {
+		t.Errorf("a click wrote %s", v)
+	}
+	h.press("space")
+	if p := h.m.settingsPage; p.aside || !p.inside {
+		t.Error("space should bring the settings back")
+	}
+	h.press("esc", "i")
+	typeText(h, "wheel faster")
+	if got := h.m.settingsPage.find.Value(); got != "wheel faster" {
+		t.Errorf("in the list a space types: %q", got)
+	}
+}
+
+// The picture is of the choice the keys are on, before it's chosen, and fits.
+func TestWhatYoullSee(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 45})
+	for name := range placePreviews {
+		h.m.placeGroup("Look")
+		h.m.placeSelect("/" + name + "/")
+		h.m.placeInto()
+		seen := map[string]bool{}
+		for i := range h.m.placeNow().choices {
+			h.m.settingsPage.on = i
+			l := h.m.placeLayout()
+			text := ""
+			for _, line := range h.m.placeDetail(l).lines {
+				if w := ansi.StringWidth(line.text); w > l.detail.W {
+					t.Errorf("%s: a line is %d wide in %d", name, w, l.detail.W)
+				}
+				text += line.text + "\n"
+			}
+			wantSaid(t, name, ansi.Strip(text), "WHAT YOU'LL SEE")
+			seen[text] = true
+		}
+		if len(seen) < 2 {
+			t.Errorf("%s looks the same whatever is chosen", name)
+		}
+	}
+}
+
+// Under Projects is the way to the project's own, and with a file that won't
+// read the way to it is first.
+func TestTheRowsThatOpenSomething(t *testing.T) {
+	h := projectPage(t)
+	h.m.placeGroup("Projects")
+	h.press("enter")
+	if g := h.m.settingsPage.group; g != groupProject {
+		t.Errorf("enter went to %s", g)
+	}
+	h2, path := settingsHarness(t, "{\n\"vim\" 1")
+	h2.press("ctrl+b", ",")
+	wantSaid(t, "the list", pageText(t, h2), "Open settings.json", "line 2")
+	h2.press("enter")
+	if got := h2.srv.last(t, protocol.TypeNew); got.Argv[len(got.Argv)-1] != path {
+		t.Errorf("enter opened %+v", got)
 	}
 }

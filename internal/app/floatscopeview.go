@@ -16,12 +16,12 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-func (f *scopeFloat) Rect(m *Model, window, term Rect) Rect { return FloatFrame(window) }
+func (f *scopeFloat) Rect(m *Model, window, term Rect) Rect { return f.frame(m, window) }
 
 // column is the tab column in the window, inside the border.
 func (f *scopeFloat) column(m *Model) Rect {
 	window, _ := m.floatAreas()
-	r := FloatFrame(window)
+	r := f.frame(m, window)
 	// A blank row parts the tabs from the title.
 	gap := columnGap(r)
 	return Rect{X: r.X + 1, Y: r.Y + 1 + gap, W: f.columnW(r.W - 2), H: max(r.H-2-gap, 1)}
@@ -47,7 +47,10 @@ func (f *scopeFloat) columnW(inner int) int {
 // Inner is the tab: what's right of the column and its line.
 func (f *scopeFloat) Inner(m *Model) Rect {
 	window, _ := m.floatAreas()
-	r, col := FloatFrame(window), f.column(m)
+	r, col := f.frame(m, window), f.column(m)
+	if f.aside(m) {
+		return Rect{X: r.X + 1, Y: r.Y + 1, W: max(r.W-2, 1), H: max(r.H-2, 1)}
+	}
 	x := col.X + col.W + 1
 	return Rect{X: x, Y: r.Y + 1, W: max(r.X+r.W-1-x, 1), H: max(r.H-2, 1)}
 }
@@ -260,6 +263,9 @@ func (f *scopeFloat) topAt(m *Model, x, w int) (on int, scope FloatScope) {
 
 func (f *scopeFloat) View(m *Model, w, h int) string {
 	col, in := f.column(m), f.Inner(m)
+	if f.aside(m) {
+		return m.frameBox("Settings › "+m.settingsPage.called(), "", w, h, f.page(m).View(m, in.W, in.H), true)
+	}
 	var body []string
 	switch why := f.missing(m); {
 	case f.page(m) != nil:
@@ -298,12 +304,16 @@ func (f *scopeFloat) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if e.Kind == MousePress {
 		f.esc = false
 	}
+	if f.aside(m) && e.Kind == MousePress && !within(in, e.WinX, e.WinY) {
+		m.settingsPage.aside = false // a press on its frame brings the settings back
+		return nil
+	}
 	if e.Kind == MousePress && e.WinY == in.Y-1 {
 		if e.Button != tea.MouseLeft {
 			return nil
 		}
 		window, _ := m.floatAreas()
-		r := FloatFrame(window)
+		r := f.frame(m, window)
 		return f.topPress(m, e.WinX-r.X, r.W)
 	}
 	if e.Kind == MousePress && e.WinX < in.X {

@@ -127,6 +127,9 @@ func (m *Model) placeGroupLines(l placeLayout) []placeGroupLine {
 }
 
 func (settingsPlace) View(m *Model, w, h int) string {
+	if m.settingsPage.aside {
+		return m.placeStripView(w, h)
+	}
 	l, p, t := m.placeLayout(), m.settingsPage, m.theme
 	line := lipgloss.NewStyle().Foreground(t.Border)
 	rows := []string{m.placeFindLine(l.w), line.Render(strings.Repeat(t.Edge.Top, l.w))}
@@ -504,6 +507,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		b, hit := button(at+6, "Type it", (*Model).placeType)
 		add(plain.Foreground(t.Focus).Render("‹ ")+text.Bold(true).Render(m.placeValue(r))+plain.Foreground(t.Focus).Render(" ›")+"  "+b,
 			placeHit{1, 2, less}, placeHit{at + 3, 2, more}, hit)
+	case r.kind == rowOpens:
+		b, hit := button(0, "Open", (*Model).placeEnter)
+		add(b, hit)
 	case r.kind == rowFixed:
 		wrapped(m.placeValue(r), text)
 	default:
@@ -532,9 +538,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 	fact := func(name, value string, more string, hits ...placeHit) {
 		add(muted.Render(ansi.Truncate(name+strings.Repeat(" ", max(placeFactW-len(name), 1)), placeFactW, ""))+text.Render(ansi.Truncate(value, max(w-placeFactW-ansi.StringWidth(more), 1), "…"))+more, hits...)
 	}
-	usually, back := "Usually", "Put back"
+	usually, back := "Default", upperFirst(m.placeBack(r))
 	if r.project != "" {
-		usually, back = "Without it", "Take it off"
+		usually = "Without it"
 	}
 	if was := m.placeBefore(r); was != "" && !l.stacked {
 		fact("Before", was, "")
@@ -548,15 +554,26 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		fact(usually, r.usual, "")
 	}
 	if r.when != "" {
-		fact("Counts", r.when, "")
-	} else if !l.stacked && r.kind != rowFixed {
-		fact("Counts", "straight away", "")
+		fact("Takes effect", r.when, "")
 	}
 	if r.source != "" {
 		wrapped(r.source, muted)
 	}
+	if draw := placePreviews[r.key]; draw != nil && r.project == "" && !p.typing() {
+		v := p.now(r)
+		if p.inside && p.on < len(r.choices) {
+			v = r.choices[p.on].value // the one the keys are on, before it's chosen
+		}
+		if lines := draw(m, v, w); len(d.lines)+len(lines)+3 <= l.detail.H {
+			gap()
+			add(muted.Bold(true).Render("WHAT YOU'LL SEE"))
+			for _, one := range lines {
+				add(cut(one, w))
+			}
+		}
+	}
 	// What it's called in the file, on the last line.
-	if at := l.detail.H - 1; at > len(d.lines) && !l.stacked && r.key != "name" && r.key != "repo" {
+	if at := l.detail.H - 1; at > len(d.lines) && !l.stacked && r.kind != rowOpens && r.key != "name" && r.key != "repo" {
 		for len(d.lines) < at {
 			add("")
 		}
@@ -570,7 +587,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 }
 
 // placeFactW is the width of the names of what's said under a setting.
-const placeFactW = 12
+const placeFactW = 14
 
 // placeBefore is what r was before it was last changed, in words, or "".
 func (m *Model) placeBefore(settingRow) string { return "" }
@@ -617,6 +634,18 @@ func (m *Model) placeType() tea.Cmd {
 	return nil
 }
 
+// placeStripHit is what's to click at x, y of the strip.
+func (m *Model) placeStripHit(w, x, y int) (placeHit, bool) {
+	if r, ok := m.settingsPage.row(); ok && y == 1 {
+		for _, c := range m.placeStripChoices(r, w) {
+			if x >= c.x && x < c.x+c.w {
+				return c.placeHit, true
+			}
+		}
+	}
+	return placeHit{}, false
+}
+
 // numberTyped is a number as it's typed.
 func numberTyped(v any) string {
 	n, _ := v.(int)
@@ -634,7 +663,7 @@ func (settingsPlace) Cursor(m *Model) (x, y int, ok bool) {
 	case p.input != nil:
 		d := m.placeDetail(l)
 		return l.detail.X + d.x, l.detail.Y + d.y, d.cursor && d.y < l.detail.H
-	case p.inside || p.box != nil || p.capture || p.moving:
+	case p.inside || p.box != nil || p.capture || p.moving || p.aside:
 		return 0, 0, false
 	}
 	_, at := settingsInputView(p.find, max(l.w-3-placeClearW, 1))

@@ -566,6 +566,7 @@ func TestThePageStepsOnBeforeItsWritten(t *testing.T) {
 	rows := w.m.settingsPage.rows
 	at := slices.IndexFunc(rows, func(r settingRow) bool { return r.kind == rowNumber && r.max-r.min >= 3*r.step })
 	row := rows[at]
+	row.value = nil // read from the settings each time
 	goToRow(t, w.harness, row.label)
 	was := rowValue(w.m.settingsPage.set, row).(int)
 	w.keys("right", "right", "right")

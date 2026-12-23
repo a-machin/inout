@@ -963,7 +963,7 @@ func (m *Model) covered() bool {
 	// A page hides the tab from under a float over it too, unless that float
 	// shows a terminal, which is what A is looking at then.
 	page := isPage(m.bottomFloat()) && (m.openTabFloat() == nil || m.termID() == "")
-	return m.placeShowing() || page || m.openTabFloat() == nil && m.sideCovers()
+	return m.placeShowing() && !m.settingsPage.aside || page || m.openTabFloat() == nil && m.sideCovers()
 }
 
 // syncCovered tells the server when a page has come over the tab or gone, or

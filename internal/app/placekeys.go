@@ -36,6 +36,9 @@ func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	p.said, p.kept, p.leaving = "", false, false
 	r, ok := p.row()
 	switch {
+	case p.aside:
+		m.placeStripKey(name)
+		return true, nil
 	case p.capture:
 		m.placeCapture(r, name)
 		return true, nil
@@ -196,12 +199,16 @@ func (m *Model) placeEnter() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	if r.key == "theme" {
+	switch r.key {
+	case "theme":
 		m.openThemes()
-		return nil
+	case brokenKey:
+		m.settingsEditFile()
+	case projectKey:
+		m.placeGroup(groupProject)
+	default:
+		m.placeInto()
 	}
-	p.inside, p.on = true, max(choiceAt(r, p.now(r)), 0)
-	p.nav = keys.NewNav(m.set.Vim)
 	return nil
 }
 
@@ -215,6 +222,9 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 			return nil
 		case "e":
 			m.settingsEditFile()
+			return nil
+		case "space", " ":
+			p.aside = m.placeCanSee(r)
 			return nil
 		case "tab", "shift+tab":
 			by := 1
@@ -252,7 +262,7 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 		}
 		// Nothing to choose between, so it's on to the next setting.
 		if m.placeMove(count); p.sel != r.id() {
-			if next, ok := p.row(); ok && next.key != "theme" {
+			if next, ok := p.row(); ok && next.key != "theme" && next.kind != rowOpens {
 				m.placeEnter()
 			}
 		}
@@ -410,6 +420,9 @@ func (p *settingsPage) mixing(r settingRow) bool { return p.input != nil && r.ki
 // view. Over an editor's room it's the editor's.
 func (settingsPlace) Wheel(m *Model, delta int) {
 	p := m.settingsPage
+	if p.aside {
+		return
+	}
 	l, in := m.placeLayout(), m.openScope().Inner(m)
 	if e := m.editorNow(); e != nil && within(l.detail, m.hover.x-in.X, m.hover.y-in.Y) {
 		e.Wheel(m, delta)
@@ -439,6 +452,13 @@ func (settingsPlace) Wheel(m *Model, delta int) {
 func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	p := m.settingsPage
 	l := m.placeLayout()
+	if p.aside {
+		if hit, ok := m.placeStripHit(l.w, e.X, e.Y); ok && e.Kind == MousePress && e.Button == tea.MouseLeft {
+			p.said = ""
+			return hit.do(m)
+		}
+		return nil
+	}
 	if ed := m.editorNow(); ed != nil && within(l.editor(m), e.X, e.Y) {
 		room := l.editor(m)
 		if e.Kind == MousePress && !p.inside {
@@ -546,6 +566,12 @@ func (m *Model) placeValueClick(id string) tea.Cmd {
 // HoverAt is what a click at x, y would act on.
 func (settingsPlace) HoverAt(m *Model, x, y int) hoverSpot {
 	l := m.placeLayout()
+	if m.settingsPage.aside {
+		if h, ok := m.placeStripHit(l.w, x, y); ok {
+			return rowSpot(h.x, y, h.w)
+		}
+		return hoverSpot{}
+	}
 	if m.editorNow() != nil && within(l.editor(m), x, y) {
 		return hoverSpot{}
 	}
@@ -561,6 +587,8 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	r, ok := p.row()
 	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
 	switch {
+	case p.aside:
+		return []Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}
 	case p.capture:
 		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
 	case p.mixing(r):
@@ -582,7 +610,10 @@ func (settingsPlace) Hints(m *Model) []Hint {
 			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}}
 		}
 		if m.canPutBack(r) {
-			out = append(out, Hint{Key: "u", Label: "put back", Press: "u"})
+			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
+		}
+		if m.placeCanSee(r) {
+			out = append(out, Hint{Key: "space", Label: "see the window", Press: "space"})
 		}
 		return append(out, Hint{Key: "e", Label: "open the file", Press: "e"}, esc)
 	}
@@ -590,7 +621,7 @@ func (settingsPlace) Hints(m *Model) []Hint {
 	if p.moving {
 		out = []Hint{{Key: "i", Label: "type to find", Press: "i"}, {Key: "j/k", Label: "move"}}
 		if ok && m.canPutBack(r) {
-			out = append(out, Hint{Key: "u", Label: "put back", Press: "u"})
+			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
 		}
 	}
 	if ok && (r.picks() || r.kind == rowNumber) {
@@ -606,6 +637,17 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		return append(out, Hint{Key: "esc", Label: "clear what you typed", Press: "esc"})
 	}
 	return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+}
+
+// placeBack is what putting r back is called.
+func (m *Model) placeBack(r settingRow) string {
+	switch {
+	case r.project == "":
+		return "use default"
+	case r.usual == r.empty && r.usual != "":
+		return "take it off"
+	}
+	return "use main settings"
 }
 
 // canPutBack reports whether putting r back would do anything.

@@ -844,7 +844,7 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 
-The prefix then `,` (or `ctrl+shift+,`, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it, and so does `esc` from its list. Its groups are down the left, a group's settings are in the middle, and at the right is the selected one: what it does, its choices, what it usually is, and when a change counts. In a small window the selected one is under the list, and going into it gives it all the room.
+The prefix then `,` (or `ctrl+shift+,`, or "Settings" in the palette) opens Settings, the last tab of the global float before its shells. The same key closes it, and so does `esc` from its list. Its groups are down the left, a group's settings are in the middle, and at the right is the selected one: what it does, its choices, its default, and when a change takes effect if that isn't at once. The ones that change the look have a small picture of what you'll see. In a small window the selected one is under the list, and going into it gives it all the room.
 
 Start typing to find a setting, by its name, by what it does, by one of its choices or by its name in `settings.json`. It finds one with a letter wrong or missing too. `esc` clears what you typed.
 
@@ -855,13 +855,14 @@ Start typing to find a setting, by its name, by what it does, by one of its choi
 | `left` / `right` | Change the selected one: the next choice, or a step up or down |
 | `enter` | Go into it, where letters are keys |
 | `tab` / `shift+tab` | The next group or the one before. From what you've found, the group it's in |
-| `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `u` puts the selected one back, `e` opens the file, and `i` or `/` types again |
+| `esc` | With vim keys on, stop typing: `j`, `k`, `gg`, `G`, `ctrl+d` and `ctrl+u` then move, `u` goes back to the default, `e` opens the file, and `i` or `/` types again |
 
 | Inside a setting | |
 |---|---|
 | Arrows (`hjkl` with vim keys) | Move between its choices, or change a number |
 | `enter` | Use that choice, or type a new value |
-| `u` | Put it back to what it usually is |
+| `u` | Use the default |
+| `space` | For one with choices to pick from, move Settings to a strip at the bottom to see the window. `left` and `right` go on changing it, `up` and `down` go to another setting, and `space` or `esc` brings Settings back |
 | `e` | Open the file it's in |
 | `esc` | Back to the list |
 
@@ -889,7 +890,7 @@ State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos
 
 ### A project's own settings
 
-The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1, a click on its name at the top of column 2, and "Open ...'s settings" in the palette. It's Settings again, on the last group, This project, and the same keys work. What the project has of its own is first, with a `*`, and then what it has from the main settings. Beside each is where its value comes from, and for one of its own what it would be without it: "Take it off", or `u` inside the setting, goes back to that. `enter` on a box you haven't changed saves nothing.
+The prefix then `.` opens the settings of the project you're in, and so do `.` on its row in column 1, a click on its name at the top of column 2, and "Open ...'s settings" in the palette. It's Settings again, on the last group, This project, and the same keys work. What the project has of its own is first, with a `*`, and then what it has from the main settings. Beside each is where its value comes from, and for one of its own what it would be without it: "Use main settings", or `u` inside the setting, goes back to that. `enter` on a box you haven't changed saves nothing.
 
 | Setting | What it is | When it's left out |
 | --- | --- | --- |

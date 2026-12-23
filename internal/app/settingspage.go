@@ -37,6 +37,7 @@ const (
 	rowColour                // a choice of a few colours; Enter types another
 	rowLong                  // text over a few lines, typed under the rows
 	rowFixed                 // words, for one that can't be changed here
+	rowOpens                 // not a setting: enter opens something
 )
 
 // choice is one value a choice row can take, and how the page says it.
@@ -156,6 +157,15 @@ func (m *Model) settingsRows() []settingRow {
 		}
 		rows = append(rows, m.itemRows(r)...)
 	}
+	if p.here != "" {
+		name := cleanWhole(m.projectName(p.here)) + "'s own settings"
+		rows = append(rows, settingRow{key: projectKey, label: name, kind: rowOpens, group: "Projects", value: "", empty: "›",
+			about: "What this project has of its own: its name, colour, agent and the rest.", entry: settings.Entry{Name: projectKey, Label: name}})
+	}
+	if p.broken != nil {
+		rows = append([]settingRow{{key: brokenKey, label: "Open settings.json", kind: rowOpens, value: "", empty: "›", entry: settings.Entry{Name: brokenKey, Label: "Open settings.json"},
+			about: "You can still look round. InOut is using the settings it read last, and they can be changed again once the file is put right."}}, rows...)
+	}
 	for i := range rows {
 		rows[i].wrong = cmp.Or(rows[i].wrong, m.wrongWith(rows[i].key))
 	}
@@ -164,6 +174,13 @@ func (m *Model) settingsRows() []settingRow {
 	}
 	return rows
 }
+
+// The rows that aren't settings: the way to the project's, and to a file that
+// won't read.
+const (
+	projectKey = "(project)"
+	brokenKey  = "(broken)"
+)
 
 // itemRows is r, or the rows of the editor that changes it when it has some.
 func (m *Model) itemRows(r settingRow) []settingRow {
@@ -316,6 +333,7 @@ type settingsPage struct {
 	top     int    // the first line in the middle that's drawn
 	moving  bool   // with vim keys, esc has stopped the typing in the list, so letters move
 	inside  bool   // the keys are in the selected setting, where letters are keys
+	aside   bool   // the settings are out of the way, in a strip under the window
 	on      int    // and on this one of its choices
 	nav     *keys.Nav
 

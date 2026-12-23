@@ -128,7 +128,7 @@ func TestProjectPageSaysWhereEachValueComesFrom(t *testing.T) {
 	wantSaid(t, "about", ownRow(t, h, "About"), "nothing said yet")
 	wantSaid(t, "colour", ownRow(t, h, "Colour"), "no colour")
 	goToRow(t, h, "Sleep after")
-	wantSaid(t, "under sleep", foot(t, h), "This project's own.", "Without it 0, never, the default", "Take it off")
+	wantSaid(t, "under sleep", foot(t, h), "This project's own.", "Without it 0, never, the default", "Use main settings")
 	goToRow(t, h, "Desktop notifications")
 	wantSaid(t, "under notify", foot(t, h), "comes from the main settings")
 }
