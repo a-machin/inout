@@ -142,7 +142,7 @@ func TestARolesModelWithTheAgentNamedOnTheSession(t *testing.T) {
 			t.Errorf("%s: %q from %q, %v", what, got.Model, got.ModelFrom, err)
 			continue
 		}
-		launch := agent.Launch{Role: &agent.Role{Name: "scout", Description: "d", Text: "t", Model: "haiku"}}
+		launch := agent.Launch{Role: &agent.Role{Name: "scout", Description: "d", Text: "t", Model: c.levels.Role.Model}}
 		if got.Agent.Can(agent.PicksSession) {
 			launch.Session = "s"
 		}
