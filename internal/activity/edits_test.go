@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 func toolLines(id, name, input, at string, failed bool) string {
@@ -34,7 +36,7 @@ func TestReadEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := ReadEdits(t.Context(), root, "s")
+	got, err := ReadEdits(t.Context(), claude.NewReader(root), "s")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +64,7 @@ func TestReadEdits(t *testing.T) {
 		t.Fatalf("a multi edit, newest first: %+v %+v", ev[3], ev[4])
 	}
 
-	all, err := Read(t.Context(), root, "s")
+	all, err := Read(t.Context(), claude.NewReader(root), "s")
 	if err != nil {
 		t.Fatal(err)
 	}

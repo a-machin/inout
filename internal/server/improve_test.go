@@ -36,7 +36,7 @@ func improveServer(t *testing.T) (*Server, *Tabs, string, *[]string) {
 		t.Fatal(err)
 	}
 	var said []string
-	srv.notify = func(_, text string) { said = append(said, text) }
+	srv.notify = func(_, text, _ string) { said = append(said, text) }
 	return srv, ts, argv, &said
 }
 

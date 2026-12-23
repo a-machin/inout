@@ -19,11 +19,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -331,6 +333,12 @@ func loadProjects() (*work.Store, error) {
 func loadRecords() ([]store.TabRecord, error) {
 	records, err := store.LoadTabs(paths.Tabs())
 	if err == nil {
+		// An older InOut let a flag of nothing but quotes through.
+		for i := range records {
+			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
+				c.Look, c.LookFlagged = "", false
+			}
+		}
 		return records, nil
 	}
 	aside, rerr := moveAside(paths.Tabs())
@@ -354,6 +362,14 @@ type Server struct {
 	settingsMu    sync.Mutex
 	settingsRead  fileStamp
 	settingsDoubt *fileStamp
+	notTold       *client // the last window to save, which isn't told of its own save
+	notToldAt     time.Time
+	themed        themeState
+	// computerLight asks the computer whether it's light, and computerFiles
+	// are where it keeps that; tests have their own.
+	computerLight func() (light, ok bool)
+	computerFiles []string
+	themeMu       sync.Mutex    // held while a program starts to follow the theme, and while those that do are told
 	stopping      chan int      // a client asked to restart or shut down
 	done          chan struct{} // closed when the server stops serving
 	wg            sync.WaitGroup
@@ -390,8 +406,10 @@ type Server struct {
 	// notification centre.
 	history *history
 
-	// notify shows A a notification; macNotify unless a test says otherwise.
-	notify func(title, text string)
+	// notify shows A a notification, with a sound unless it's ""; macNotify
+	// unless a test says otherwise. tellDesktop is what calls it.
+	notify func(title, text, sound string)
+	told   toldTabs
 
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
@@ -491,6 +509,9 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// saidStopped is when each tab was last given a prompt as sayStopped
+	// posted about it, under wakeMu.
+	saidStopped map[string]time.Time
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -605,6 +626,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
 		drafts:         map[string]*draftSwap{},
+		computerLight:  desktop.Light,
+		computerFiles:  desktop.LightFiles(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -674,6 +697,38 @@ type newTabArgs struct {
 	Name   string   `json:"name"`
 	Group  string   `json:"group"`
 	Under  bool     `json:"under"`
+	Agent  string   `json:"agent"` // with kind "agent" or "claude"; "" is the default for that kind
+	Model  string   `json:"model"`
+}
+
+// newTabChoice is the agent for the tab a asks for from tab caller. It's nil
+// for a shell, a command, and a plain Claude.
+func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error) {
+	pick := agent.Pick{Agent: a.Agent, Model: a.Model}
+	asked := a.Agent != "" || a.Model != ""
+	switch {
+	case a.Kind == "claude" && !asked || a.Kind != agentKind && a.Kind != "claude" && !asked:
+		return nil, nil
+	case a.Kind == "claude" && a.Agent == "":
+		pick.Agent = agent.Default
+	case a.Kind != "" && a.Kind != agentKind && a.Kind != "claude":
+		return nil, fmt.Errorf("a %s tab doesn't run an agent, so it can't be given an agent or a model", a.Kind)
+	}
+	if a.Agent == "" && a.Kind == "" {
+		return nil, errors.New("give an agent with the model, or kind agent for the default one")
+	}
+	project := ""
+	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
+		project = t.Record.ProjectID
+	}
+	c, err := s.chooseAgent(pick, roles.Role{}, project)
+	if err != nil {
+		return nil, err
+	}
+	if a.Kind == "claude" && !isClaude(c.Agent) {
+		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", c.Agent.Name())
+	}
+	return &c, nil
 }
 
 // registerTabCalls adds the ops that open tabs and move windows to them.
@@ -686,12 +741,16 @@ func (s *Server) registerTabCalls() {
 		if caller == "" {
 			return nil, errors.New("a new tab has to come from an InOut tab")
 		}
-		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
-			Argv: a.Argv, Group: a.Group, Under: a.Under})
+		choice, err := s.newTabChoice(caller, a)
 		if err != nil {
 			return nil, err
 		}
-		return tab.Record.ID, nil
+		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
+			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice})
+		if err != nil {
+			return nil, err
+		}
+		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
 	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -1211,7 +1270,7 @@ func (s *Server) sendTabsLocked(clients []*client) {
 	for _, c := range clients {
 		m := msg
 		c.mu.Lock()
-		m.Project, m.Asked = c.project, c.took+1
+		m.Project, m.Asked = c.project, c.placed+1
 		c.listed = m.Asked
 		c.mu.Unlock()
 		c.dropClosedSides(m.Tabs)
@@ -1228,10 +1287,10 @@ func (s *Server) resendTabs() {
 }
 
 // isNewSession says whether r, the record a tab is being opened with, is a
-// new Claude session in the bar: not a float or panel, and not a closed tab
+// new agent's session in the bar: not a float or panel, and not a closed tab
 // reopened with --resume.
 func isNewSession(r store.TabRecord) bool {
-	return r.Kind == "claude" && r.InBar() && !slices.Contains(r.Argv, "--resume")
+	return r.InBar() && (r.Kind == agentKind || r.Kind == "claude" && !slices.Contains(r.Argv, "--resume"))
 }
 
 // tabsMessage is the tab list for a window, in tree order (see
@@ -1250,6 +1309,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	byOrder := list
 	list, depth := inTreeOrder(list, projects)
 	labels := map[string]roleLabel{}
+	defaultAgent := s.tabs.defaultAgent()
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
@@ -1278,6 +1338,10 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.Space = r.Space
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
+		info.Agent = shownAgent(r, defaultAgent)
+		if r.Kind == agentKind {
+			info.Command = "" // it has its role's instructions in it
+		}
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""
@@ -1293,6 +1357,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
 		if c := r.Claude; c != nil {
+			info.Stopped, info.Background = c.Stopped, c.Background
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
@@ -1309,6 +1374,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
+			}
+			if !c.LookCleared.IsZero() {
+				info.LookCleared = c.LookCleared.Unix()
 			}
 		}
 		info.Attention = append(info.Attention, attention[r.ID]...)
@@ -1432,7 +1500,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			switch r.Claude.State {
 			case claude.Working:
 				info.Working++
-			case claude.NeedsYou:
+			case claude.NeedsYou, claude.Error:
 				info.NeedsYou++
 			case claude.Done:
 				info.Done++
@@ -1440,7 +1508,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if r.Claude.Look != "" {
 				info.Flagged++
 			}
-			if r.Claude.State == claude.NeedsYou || r.Claude.Look != "" {
+			if waitsOnA(r.Claude) {
 				info.Waiting++
 			}
 		}

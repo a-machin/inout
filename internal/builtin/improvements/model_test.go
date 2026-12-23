@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +21,8 @@ var update = flag.Bool("update", false, "write the golden files")
 
 func TestMain(m *testing.M) {
 	time.Local = time.UTC
-	os.Exit(m.Run())
+	run := testprocs.Guard()
+	run.Exit(m.Run())
 }
 
 // fakeWindow is InOut's window. went runs as Goto is called.

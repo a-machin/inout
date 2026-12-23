@@ -20,6 +20,10 @@ const (
 	hidden = "[...]"
 )
 
+// pastedTag starts a block Ash pasted. A message that is only one is still
+// theirs to count, and is never quoted.
+const pastedTag = "<pasted"
+
 // words.txt is the words an excerpt may show, one a line in lower case. A
 // word that is also a first name or a common surname is left off it.
 //

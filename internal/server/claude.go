@@ -18,6 +18,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/store"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -82,14 +83,14 @@ func (s *Server) registerClaudeCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		line := claude.OneLine(a.Text)
-		switch {
-		case line == "":
-			return nil, errors.New("give a line")
-		case caller == "":
+		if caller == "" {
 			return nil, errors.New("a look has to come from an InOut tab")
 		}
-		return s.look(caller, line)
+		line := claude.FlagLine(a.Text)
+		if line == "" {
+			return s.clearFlag(caller, caller)
+		}
+		return s.look(caller, line, false)
 	}
 	s.calls["offer"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a offerArgs
@@ -126,11 +127,12 @@ type claudeOwner struct {
 	program  int
 	asClaude bool
 	recorded int
+	other    bool // another agent's tab: a Claude it runs isn't the tab's
 }
 
 // ownerLocked is e's claudeOwner. ts.mu must be held.
 func ownerLocked(e *entry) claudeOwner {
-	o := claudeOwner{program: e.tab.Term.ProgramPID(), asClaude: startedAsClaude(e.tab.Record.Argv)}
+	o := claudeOwner{program: e.tab.Term.ProgramPID(), asClaude: startedAsClaude(e.tab.Record.Argv), other: e.tab.Record.Kind == agentKind}
 	if c := e.tab.Record.Claude; c != nil {
 		o.recorded = c.PID
 	}
@@ -146,7 +148,7 @@ func startedAsClaude(argv []string) bool {
 // tab's program, or, in a tab not started as claude, a child of it (a claude
 // typed in a shell). A claude -p that Claude runs is further down, so isn't.
 func (o claudeOwner) startedIn(pid int) bool {
-	if pid <= 0 || o.program == 0 || !proc.Alive(pid) {
+	if o.other || pid <= 0 || o.program == 0 || !proc.Alive(pid) {
 		return false
 	}
 	return pid == o.program || (!o.asClaude && proc.Parent(pid) == o.program)
@@ -241,8 +243,12 @@ func (ts *Tabs) Hook(tabID string, pid int, e claude.Event) bool {
 			ts.tell(tabID, newsNeedsYou, after)
 		case effect.Became == claude.Done:
 			ts.tell(tabID, newsDone, after)
+		case effect.Became == claude.Error:
+			ts.tell(tabID, newsFailed, after)
 		case effect.Ended && !effect.EndedByUser:
 			ts.tell(tabID, newsStopped, after)
+		case e.Name == "UserPromptSubmit":
+			ts.tell(tabID, newsGoesOn, after)
 		}
 		if watch {
 			ts.checkClaudes()
@@ -283,7 +289,7 @@ type contextRead struct {
 // Claude. It reads with ts.mu released (the file can be big or slow), and
 // keeps the last figure when there is nothing usable to read.
 func (ts *Tabs) readContext(r contextRead, en *entry) {
-	c, ok := claude.ReadContext(r.transcript, r.model, ts.cfg().ContextWindows)
+	c, ok := claude.ReadContext(readers.Claude(ts.homeOfClaude()), r.transcript, r.model, ts.cfg().ContextWindows)
 	ts.mu.Lock()
 	en.readingContext = false
 	ts.mu.Unlock()
@@ -324,6 +330,14 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool
 	if effect.Ended {
 		endClaude(r, s.ID, effect.EndedByUser)
 		return !reflect.DeepEqual(before, *r), effect
+	}
+	if r.Kind != "claude" && r.Agent != nil {
+		// It was typed in the shell an agent's tab came back as, so it isn't
+		// that agent, nor in its role when that was another's.
+		if !isClaude(r.Agent.Agent) {
+			r.Role = ""
+		}
+		r.Agent = nil
 	}
 	r.Claude = &s
 	r.Kind = "claude"
@@ -605,7 +619,8 @@ type lookArgs struct {
 // shows the line (every window on it does), and the answer is "shown";
 // otherwise the tab keeps the line until a window goes to it, and the answer
 // is "flagged". Either way the tab is marked as flagged by Claude this turn.
-func (s *Server) look(id, line string) (string, error) {
+// told says that another tab's session, a main agent, raised it.
+func (s *Server) look(id, line string, told bool) (string, error) {
 	if s.tabs.Get(id) == nil {
 		return "", errors.New("no such tab")
 	}
@@ -619,13 +634,13 @@ func (s *Server) look(id, line string) (string, error) {
 		id = s.lookTab(id)
 	}
 	if on := seeing(id); len(on) > 0 {
-		s.tabs.flagLook(id, "")
+		s.tabs.flagLook(id, "", told)
 		for _, w := range on {
 			w.note(id, line)
 		}
 		return "shown", nil
 	}
-	s.tabs.flagLook(id, line)
+	s.tabs.flagLook(id, line, told)
 	// A window that went to the tab meanwhile may have missed the line.
 	if on := seeing(id); len(on) > 0 {
 		if line := s.tabs.takeLook(id); line != "" {
@@ -635,7 +650,82 @@ func (s *Server) look(id, line string) (string, error) {
 		}
 		return "shown", nil
 	}
+	s.waitsNews(id, agentFlag, line)
 	return "flagged", nil
+}
+
+// What clearing a flag answers.
+const (
+	flagCleared = "cleared"
+	noFlag      = "no flag is up"
+	flagLeft    = "cleared, but the flag a main agent raised here is still up"
+)
+
+// errFlagNotOwn is for a session clearing a flag a main agent raised on its
+// tab: that one knows whether it is settled.
+var errFlagNotOwn = errors.New("a main agent raised this flag, so only a main agent can clear it: tell it if it's settled")
+
+// clearFlag puts out tab id's flag for the session in tab caller, as it is
+// settled: its own, or any for a main agent. A question the tab has up, or
+// what a plugin calls for A about, stays.
+func (s *Server) clearFlag(caller, id string) (string, error) {
+	if s.tabs.Get(id) == nil {
+		return "", errors.New("no such tab")
+	}
+	if !s.isShell(id) {
+		id = s.lookTab(id) // where look put it
+	}
+	from, _ := s.tabs.listedRecord(caller)
+	any := mainAgent(from, s.mainOf) // not in the change, which holds the tabs
+	said, refused := noFlag, false
+	s.tabs.update(id, func(r *store.TabRecord) bool {
+		c := r.Claude
+		// A flag that A has seen is out, but the Session block goes on saying
+		// it until LookCleared.
+		if c == nil || c.Look == "" && !c.LookFlagged && !c.LookAt.After(c.LookCleared) {
+			return false
+		}
+		own, told := c.Flags()
+		if refused = own == "" && told != "" && !any; refused {
+			return false
+		}
+		if any {
+			told = ""
+		}
+		switch {
+		case told != "":
+			said = flagLeft
+		case c.Look != "":
+			said = flagCleared
+		}
+		next := *c
+		next.Prompts = slices.Clone(next.Prompts)
+		next.SetFlags("", told)
+		next.LookFlagged = false
+		if told == "" {
+			next.LookCleared = time.Now()
+		}
+		r.Claude = &next
+		return true
+	})
+	if refused {
+		return "", errFlagNotOwn
+	}
+	if said != noFlag {
+		s.waitOver(id, agentFlag) // so the next flag is told, however soon
+	}
+	return said, nil
+}
+
+// notesPlugin is the id of the built-in that reads what each turn came to, and
+// flags a tab whose session is stuck and hasn't said so.
+const notesPlugin = "notes"
+
+// flagSettled reports whether a session cleared tab id's flag since its
+// Claude's last turn ended: what that turn asked is settled.
+func (s *Server) flagSettled(id string) bool {
+	r, ok := s.tabs.listedRecord(id)
+	return ok && r.Claude != nil && r.Claude.TurnOver() && r.Claude.LookCleared.After(later(r.Claude.Since, r.Claude.TurnEnded))
 }
 
 // windowsOn is the windows A is on tab id in: focused on it, or on a float or
@@ -731,10 +821,11 @@ func (s *Server) toldTab(id string) string {
 }
 
 // flagLook marks tab id's Claude as having flagged it this turn and, unless
-// line is "", gives the tab line to light up with. A tab with no Claude
+// line is "", gives the tab line to light up with, told as look has it: a main
+// agent's and the session's own are kept side by side. A tab with no Claude
 // known gets one with no process, which the next Claude to start in the tab
 // carries on.
-func (ts *Tabs) flagLook(id, line string) {
+func (ts *Tabs) flagLook(id, line string, told bool) {
 	ts.update(id, func(r *store.TabRecord) bool {
 		var next claude.Session
 		if r.Claude != nil {
@@ -742,12 +833,20 @@ func (ts *Tabs) flagLook(id, line string) {
 			next = *r.Claude
 			next.Prompts = slices.Clone(next.Prompts)
 		}
-		if next.LookFlagged && (line == "" || next.Look == line) {
+		own, other := next.Flags()
+		if told && line != "" {
+			other = line
+		} else if line != "" {
+			own = line
+		}
+		was := next.Look
+		next.SetFlags(own, other)
+		if next.LookFlagged && next.Look == was {
 			return false
 		}
 		next.LookFlagged = true
 		if line != "" {
-			next.Look, next.LookAt = line, time.Now()
+			next.LookAt = time.Now()
 		}
 		r.Claude = &next
 		return true
@@ -765,7 +864,7 @@ func (ts *Tabs) takeLook(id string) string {
 		line = r.Claude.Look
 		next := *r.Claude
 		next.Prompts = slices.Clone(next.Prompts)
-		next.Look = ""
+		next.SetFlags("", "")
 		r.Claude = &next
 		return true
 	})
@@ -797,6 +896,7 @@ func (c *client) arrived(focused string) {
 		}
 	}
 	for _, id := range lit {
+		c.srv.told.forget(id)
 		if line := c.srv.tabs.takeLook(id); line != "" {
 			c.note(id, line)
 		}

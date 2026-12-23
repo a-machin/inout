@@ -8,6 +8,7 @@
 package claude
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
@@ -19,6 +20,10 @@ const (
 	Working  State = "working"
 	NeedsYou State = "needs_you"
 	Done     State = "done"
+	// Error is a turn that stopped without finishing: a request that failed,
+	// or a usage limit. Paused is one A stopped with esc.
+	Error  State = "error"
+	Paused State = "paused"
 )
 
 // PromptLength is the most characters LastPrompt keeps, "…" included.
@@ -39,8 +44,12 @@ type Context struct {
 // started: Turn keeps that while it waits on A mid-turn, so the time working
 // carries on from there once A answers rather than starting again. TurnEnded
 // is when its turn ended with work left running in the background, so it says
-// working but is at its prompt: zero once it starts on something. LookAt
-// is when Claude last lit the tab up with Look.
+// working but is at its prompt, and Background is how many commands and agents
+// that was: both zero once it starts on something. Stopped is why, in a few
+// words, while State is Error ("usage limit until 9pm"). LookAt is when Claude
+// last lit the tab up with Look, LookOwn and LookTold what of Look
+// the tab's own session said and a main agent raised on it, and LookCleared
+// when a session last put it out again.
 type Session struct {
 	ID          string    `json:"id,omitempty"`
 	Transcript  string    `json:"transcript,omitempty"`
@@ -51,6 +60,8 @@ type Session struct {
 	Turn        time.Time `json:"turn,omitzero"`
 	TurnEnded   time.Time `json:"turnEnded,omitzero"`
 	NeedsYou    string    `json:"needsYou,omitempty"`
+	Stopped     string    `json:"stopped,omitempty"`
+	Background  int       `json:"background,omitempty"`
 	LastPrompt  string    `json:"lastPrompt,omitempty"`
 	PromptAt    time.Time `json:"promptAt,omitzero"`
 	LastAction  string    `json:"lastAction,omitempty"`
@@ -58,8 +69,29 @@ type Session struct {
 	Context     Context   `json:"context,omitzero"`
 	Look        string    `json:"look,omitempty"`
 	LookAt      time.Time `json:"lookAt,omitzero"`
+	LookOwn     string    `json:"lookOwn,omitempty"`
+	LookTold    string    `json:"lookTold,omitempty"`
+	LookCleared time.Time `json:"lookCleared,omitzero"`
 	LookFlagged bool      `json:"lookFlagged,omitempty"`
 	Prompts     []int     `json:"prompts,omitempty"`
+}
+
+// Flags is what Look holds, taken apart: what the tab's own session said, and
+// what a main agent raised on the tab.
+func (s Session) Flags() (own, told string) {
+	if s.LookOwn == "" && s.LookTold == "" {
+		return s.Look, "" // from an InOut that didn't keep them apart
+	}
+	return s.LookOwn, s.LookTold
+}
+
+// SetFlags puts Look together again, a main agent's first.
+func (s *Session) SetFlags(own, told string) {
+	s.LookOwn, s.LookTold, s.Look = own, told, told
+	if own != "" && told != "" {
+		s.Look += " · "
+	}
+	s.Look += own
 }
 
 // TurnOver reports whether s has finished its turn: it is done, or only
@@ -69,9 +101,9 @@ func (s Session) TurnOver() bool {
 }
 
 // Effect is what an event did that the caller may need to act on. Became is
-// set when the event says Claude needs you or is done, for the caller to
-// tell A. Ended is a SessionEnd; EndedByUser when A ended it (exit, /clear,
-// /logout) rather than it being stopped from outside. FirstPrompt is the
+// set when the event says Claude needs you, is done or has stopped on an
+// error, for the caller to tell A. Ended is a SessionEnd; EndedByUser when A
+// ended it (exit, /clear, /logout) rather than it being stopped from outside. FirstPrompt is the
 // first prompt the session has seen.
 type Effect struct {
 	Became      State
@@ -118,7 +150,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			s.Model = e.Model
 		}
 	case "UserPromptSubmit":
-		s.Tool = ""
+		s.Tool, s.Background = "", 0
 		effect.FirstPrompt = s.LastPrompt == ""
 		s.Turn, s.TurnEnded = time.Time{}, time.Time{} // a prompt starts a new turn
 		s = moveTo(s, Working, now)
@@ -139,12 +171,13 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	case "PreToolUse":
 		s.Tool = toolLine(e)
 		if e.AgentID == "" {
-			s.TurnEnded = time.Time{}
+			s.Background, s.TurnEnded = 0, time.Time{}
 		}
-		// A tool starting means a finished Claude has carried on (a Stop hook
-		// can keep it going). One that needs A stays as it is: the permission
+		// A tool starting means a finished or stopped Claude has carried on (a
+		// Stop hook can keep it going, and a message sent before esc starts a
+		// turn with no hook). One that needs A stays as it is: the permission
 		// prompt comes after PreToolUse.
-		if s.State == Done && e.AgentID == "" {
+		if (s.State == Done || s.State == Error || s.State == Paused) && e.AgentID == "" {
 			s = moveTo(s, Working, now)
 		}
 	case "PostToolUse":
@@ -162,6 +195,7 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 		s.Tool = ""
 		// With background work still running, Claude starts another turn when
 		// it finishes, and the Stop after that one says done.
+		s.Background = e.Running
 		if e.Running > 0 {
 			s = moveTo(s, Working, now)
 			s.TurnEnded = now
@@ -171,6 +205,19 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 			effect.Became = Done
 		}
 		s.NeedsYou = ""
+	case "StopFailure", "Interrupt":
+		// Sent instead of Stop: the turn failed, or was interrupted.
+		if e.AgentID != "" {
+			break
+		}
+		s.Tool, s.Background, s.TurnEnded = "", 0, time.Time{}
+		if e.Name == "Interrupt" && (e.Source == "user" || e.Source == "") {
+			s = moveTo(s, Paused, now)
+			break
+		}
+		s = moveTo(s, Error, now)
+		s.Stopped = stopReason(e)
+		effect.Became = Error
 	case "SessionEnd":
 		s.Tool = ""
 		effect.Ended = true
@@ -178,6 +225,59 @@ func Apply(s Session, e Event, now time.Time) (Session, Effect) {
 	}
 	return s, effect
 }
+
+// resets finds when a usage limit ends in what Claude says about it: "You've
+// hit your 5-hour limit · resets 10:30pm (Pacific/Auckland)".
+var resets = regexp.MustCompile(`\bresets (?:at )?([^(·]+)`)
+
+// UsageLimit starts why a turn stopped at a usage limit.
+const UsageLimit = "usage limit"
+
+// stopReason is why the turn e ended stopped, in a few words.
+func stopReason(e Event) string {
+	if e.Name == "Interrupt" {
+		return "interrupted"
+	}
+	said := oneLine(e.LastMessage)
+	switch e.Error {
+	case "rate_limit":
+		if m := resets.FindStringSubmatch(said); m != nil {
+			return cut(UsageLimit+" until "+strings.TrimRight(m[1], " ."), stopLength)
+		}
+		if strings.Contains(said, "limit") && !strings.HasPrefix(said, apiError) {
+			return UsageLimit
+		}
+		return "too many requests"
+	case "authentication_failed", "oauth_org_not_allowed":
+		return "needs signing in"
+	case "billing_error":
+		return "billing problem"
+	case "account_on_hold":
+		return "account on hold"
+	case "model_not_found":
+		return "model not found"
+	case "max_output_tokens":
+		return "reply too long"
+	}
+	// "API Error: Connection lost mid-response. The response above may be ..."
+	said, ok := strings.CutPrefix(said, apiError)
+	if !ok {
+		return "error"
+	}
+	for _, end := range []string{". ", " — ", " · "} {
+		said, _, _ = strings.Cut(said, end)
+	}
+	if said = strings.TrimRight(said, " ."); said == "" {
+		return "error"
+	}
+	return cut(said, stopLength)
+}
+
+// apiError starts what Claude says of a request that failed.
+const apiError = "API Error: "
+
+// stopLength is the most characters stopReason gives, "…" included.
+const stopLength = 60
 
 // toolLine is the tool e is for with what it works on ("Edit state.go").
 func toolLine(e Event) string {
@@ -208,6 +308,7 @@ func moveTo(s Session, state State, now time.Time) Session {
 	if prev == NeedsYou {
 		s.NeedsYou = ""
 	}
+	s.Stopped = ""
 	s.State = state
 	s.Since = now
 	switch {

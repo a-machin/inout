@@ -326,6 +326,7 @@ var EventPermission = map[string]string{
 	"claude/postToolUse":      "claude.events",
 	"claude/stop":             "claude.events",
 	"claude/sessionEnd":       "claude.events",
+	"theme/changed":           "", // colours are no secret
 }
 
 // Events are the names in EventPermission, sorted.
@@ -478,7 +479,7 @@ func (m *Manifest) check() error {
 		if err := checkActivation(a); err != nil {
 			return err
 		}
-		if ev, ok := strings.CutPrefix(a, "event:"); ok && !slices.Contains(m.Permissions, EventPermission[ev]) {
+		if ev, ok := strings.CutPrefix(a, "event:"); ok && !permitted(m.Permissions, EventPermission[ev]) {
 			return fmt.Errorf("activation %q: %s needs the %s permission, which it doesn't declare", a, ev, EventPermission[ev])
 		}
 	}

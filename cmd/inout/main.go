@@ -103,6 +103,8 @@ func main() {
 		os.Exit(cli.Builtin(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "setup", "install-claude":
 		os.Exit(cli.Setup(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	case "config":
+		os.Exit(cli.Config(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	case "improve":
 		os.Exit(cli.Improve(os.Args[2:], os.Stdout, os.Stderr))
 	case "update":
@@ -154,11 +156,11 @@ func runApp() error {
 		return fmt.Errorf("couldn't reach the InOut server: %w", err)
 	}
 	home, _ := os.UserHomeDir()
-	needsYou := ""
+	needsYou, light := "", false
 	if c, ok := conn.(*client.Conn); ok {
-		needsYou = c.NeedsYou()
+		needsYou, light = c.NeedsYou(), c.Light()
 	}
-	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, AppState: paths.AppState(), SettingsFile: paths.Settings()})
+	m := app.New(conn, app.Options{Settings: s, Connect: connect, Home: home, Notice: notice, NeedsYou: needsYou, Light: light, AppState: paths.AppState(), SettingsFile: paths.Settings()})
 	defer perflog.Start(paths.Perf(), perflog.Window)()
 	window := app.NewPaced(m)
 	_, err = tea.NewProgram(window, tea.WithFilter(app.Filter), tea.WithOutput(window.Terminal(os.Stdout))).Run()

@@ -45,7 +45,9 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 	inout := inoutPath()
 	settings := claudeSettingsPath(env, env("HOME"))
 
-	changed, err := updateClaudeSettings(settings, `"`+inout+`" hook`, uninstall)
+	claude, claudeErr := findClaudeBinary(env, env("HOME"))
+	stops := claudeErr == nil && !uninstall && claudewire.KnowsStops(claude, claudeWait)
+	changed, err := updateClaudeSettings(settings, `"`+inout+`" hook`, uninstall, stops)
 	if err != nil {
 		return fail(err)
 	}
@@ -53,8 +55,7 @@ func InstallClaude(args []string, stdout, stderr io.Writer, env func(string) str
 		fmt.Fprintln(stdout, line)
 	}
 
-	claude, err := findClaudeBinary(env, env("HOME"))
-	if err != nil {
+	if claudeErr != nil {
 		install := " Install it with: " + claudeInstallCommand
 		if uninstall {
 			return fail(errors.New("couldn't find claude, so the inout MCP server is still registered." + install + ", then run: claude mcp remove --scope user inout"))
@@ -91,8 +92,8 @@ func claudeSettingsPath(getenv func(string) string, home string) string {
 	return claudewire.SettingsPath(getenv, home)
 }
 
-func updateClaudeSettings(path, command string, uninstall bool) ([]string, error) {
-	return claudewire.UpdateSettings(path, command, uninstall)
+func updateClaudeSettings(path, command string, uninstall, stops bool) ([]string, error) {
+	return claudewire.UpdateSettings(path, command, uninstall, stops)
 }
 
 func findClaudeBinary(getenv func(string) string, home string) (string, error) {

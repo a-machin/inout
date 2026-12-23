@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/client"
@@ -25,6 +26,9 @@ var commandWait = 10 * time.Second
 var tabNewFlags = []flagDoc{
 	{"--under", "", "Open the tab under this one instead of after it"},
 	{"--claude", "<prompt>", "Start Claude in the tab with this first prompt (a shell without it)"},
+	{"--agent", "<id>", "Start this agent in the tab (codex, or one with a file in ~/.config/inout/agents)"},
+	{"--model", "<name>", "Start the agent, or Claude, on this model"},
+	{"--prompt", "<text>", "Start the agent with this first message (the default agent without --agent)"},
 	{"--label", "<name>", "Name the tab"},
 	{"--cwd", "<dir>", "Start in this folder (this tab's folder without it)"},
 	{"--group", "<name>", "Put the tab in the group with this name, making it if needed"},
@@ -36,6 +40,9 @@ func tabNewSetters(a *newTabArgs) map[string]func(string) {
 	return map[string]func(string){
 		"--under":  func(string) { a.Under = true },
 		"--claude": func(v string) { a.Kind, a.Prompt = "claude", v },
+		"--agent":  func(v string) { a.Agent = v; a.runsAgent() },
+		"--model":  func(v string) { a.Model = v; a.runsAgent() },
+		"--prompt": func(v string) { a.Prompt = v; a.runsAgent() },
 		"--label":  func(v string) { a.Name = v },
 		"--cwd":    func(v string) { a.Cwd = v },
 		"--group":  func(v string) { a.Group = v },
@@ -48,6 +55,7 @@ var tabNewUsage = usage{
 	flags: tabNewFlags,
 	examples: []string{
 		`inout tab new --under --claude "Review the plan in docs/plan.md" --label "Plan review"`,
+		`inout tab new --under --agent codex --prompt "Review the plan in docs/plan.md"`,
 		`inout tab new --cwd ~/project --label "Logs"`,
 		`inout tab new --group deploy`,
 	},
@@ -67,15 +75,27 @@ type newTabArgs struct {
 	Name   string `json:"name,omitempty"`
 	Group  string `json:"group,omitempty"`
 	Under  bool   `json:"under,omitempty"`
+	Agent  string `json:"agent,omitempty"`
+	Model  string `json:"model,omitempty"`
 }
 
-// Tab is `inout tab new [--under] [--claude <prompt>] [--label <name>]
-// [--cwd <dir>] [--group <name>]` (the floatterm's floatterm-tab flags, and
+// runsAgent makes the tab an agent's, unless --claude already said which.
+func (a *newTabArgs) runsAgent() {
+	if a.Kind != "claude" {
+		a.Kind = "agent"
+	}
+}
+
+// Tab is `inout tab new [--under] [--claude <prompt>] [--agent <id>]
+// [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>]
+// [--group <name>]` (the floatterm's floatterm-tab flags, and
 // --group), which Claude runs to open a tab beside its own, or under it with
 // --under, without moving anyone's focus. --claude starts Claude in it with
 // that first prompt (a shell without), --label names it, --cwd starts it in
 // another folder (this tab's by default) and --group puts it in that group.
-// It prints the new tab's id. It never starts a server; outside an InOut
+// --agent, --model and --prompt start any agent the same way. It prints the new
+// tab's id, and on stderr what its agent couldn't be given. It never starts a
+// server; outside an InOut
 // tab, or with no server answering, it says so on stderr and returns 1.
 func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	fail := failer("tab", stderr)
@@ -131,7 +151,11 @@ func Tab(args []string, stdout, stderr io.Writer, env func(string) string) int {
 	if err := ask("new-tab", tab, a, &id); err != nil {
 		return fail(err.Error())
 	}
+	id, missing, _ := strings.Cut(id, "\n")
 	fmt.Fprintln(stdout, id)
+	if missing != "" {
+		fmt.Fprintln(stderr, "inout tab: "+missing)
+	}
 	return 0
 }
 

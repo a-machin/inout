@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // This file is the one list of settings. The settings page, the checks on
@@ -60,6 +61,7 @@ type Setting struct {
 	Applies        Applies
 	Project        bool   // a project may have its own; never one that is a command
 	DefaultIs      string // the default in the README's words, when it depends on the computer
+	Runs           bool   // it's a program InOut starts, which someone taking another's settings is told
 
 	field func(*Settings) any // a pointer to it in a Settings
 	check func(any) error     // what else it has to be, beyond its kind
@@ -83,7 +85,7 @@ func words(ws ...string) func() []Choice {
 // list is every setting, in the page's order.
 var list = []Setting{
 	{Name: "theme", Group: "Look", Label: "Theme", Kind: Pick, Applies: Now, // which themes there are is for package theme to say
-		About: "The window's colours. Enter lists themes to pick, change or paste. The forum, board and notes take one as they next start.",
+		About: "The window's colours. Enter lists themes to pick, change or paste.",
 		field: func(s *Settings) any { return &s.Theme }},
 	{Name: "layout", Group: "Look", Label: "Layout", Kind: Pick, Choices: words("full", "compact"), Applies: Now,
 		About: "Compact keeps the projects column to its narrow strip.",
@@ -125,12 +127,34 @@ var list = []Setting{
 		About: "Your own keys for InOut's actions and plugins' commands.",
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
 
-	{Name: "notify", Group: "Sessions", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "A notification when a Claude needs you, finishes or stops and no window is on its tab.",
+	{Name: "notify", Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
 		field: func(s *Settings) any { return &s.Notify }},
-	{Name: "memoryNotice", Group: "Sessions", Label: "Memory notice", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "Says when the computer is very short of memory, and what would free the most. At most every four hours.",
+	{Name: "notifications.needsYou", Group: "Notifications", Label: "Notify: needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "A session has asked you something, flagged its tab, or is held up on a decision.",
+		field: func(s *Settings) any { return &s.Notifications.NeedsYou }},
+	{Name: "notifications.finished", Group: "Notifications", Label: "Notify: finished", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "A session has finished what you gave it.",
+		field: func(s *Settings) any { return &s.Notifications.Finished }},
+	{Name: "notifications.stopped", Group: "Notifications", Label: "Notify: stopped", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "A session's Claude stopped unexpectedly, not because you ended it.",
+		field: func(s *Settings) any { return &s.Notifications.Stopped }},
+	{Name: "notifications.sound", Group: "Notifications", Label: "Notification sound", Kind: Pick, Applies: Now,
+		Choices: words("off", "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"),
+		About:   "One of the Mac's own sounds with each notification. On Linux any of them is the desktop's message sound.",
+		field:   func(s *Settings) any { return &s.Notifications.Sound }},
+	{Name: "notifications.quiet", Group: "Notifications", Label: "Quiet time", Kind: Text, Applies: Now,
+		About: "A time of day, such as 22:00-07:00, or off. Nothing is sent then, even when a session needs you.",
+		field: func(s *Settings) any { return &s.Notifications.Quiet }, check: isQuiet},
+	{Name: "memoryNotice", Group: "Notifications", Label: "Memory notice", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "Says in the window when the computer is very short of memory, and what would free the most. At most every four hours.",
 		field: func(s *Settings) any { return &s.MemoryNotice }},
+	{Name: "agent", Project: true, Group: "Sessions", Label: "Agent", Kind: Text, Applies: NewTabs, DefaultIs: "`\"claude\"`",
+		About: "The agent a new session runs, such as codex, unless its role or project says. Main agents always run Claude.",
+		field: func(s *Settings) any { return &s.Agent }, check: isArgument},
+	{Name: "model", Project: true, Group: "Sessions", Label: "Model", Kind: Text, Applies: NewTabs,
+		About: "The model a new session starts on, empty for the agent's own.",
+		field: func(s *Settings) any { return &s.Model }, check: isArgument},
 	{Name: "reopenTabs", Group: "Sessions", Label: "Reopen tabs on start", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
 		About: "Whether tabs whose program was lost (after a restart or a crash) start again.",
 		field: func(s *Settings) any { return &s.ReopenTabs }},
@@ -150,13 +174,13 @@ var list = []Setting{
 		About: "Each model's context window in tokens, for a Claude tab's context figure, from its next turn.",
 		field: func(s *Settings) any { return &s.ContextWindows }, read: readContextWindows},
 
-	{Name: "shell", Group: "Programs", Label: "Shell", Kind: Text, Applies: NewTabs, DefaultIs: "`$SHELL`, else `/bin/zsh`",
+	{Name: "shell", Group: "Programs", Label: "Shell", Kind: Text, Applies: NewTabs, Runs: true, DefaultIs: "`$SHELL`, else `/bin/zsh`",
 		About: "The program a new shell tab runs.",
 		field: func(s *Settings) any { return &s.Shell }, check: notEmpty},
-	{Name: "view", Group: "Programs", Label: "View program", Kind: Words, Applies: Now, DefaultIs: "`[\"nvim\", \"-R\"]`, else `[\"vi\", \"-R\"]`",
+	{Name: "view", Group: "Programs", Label: "View program", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\", \"-R\"]`, else `[\"vi\", \"-R\"]`",
 		About: "The program to read in: a file Claude offers, or a pin opened in a tab. Split on spaces.",
 		field: func(s *Settings) any { return &s.View }, check: hasProgram},
-	{Name: "edit", Group: "Programs", Label: "Edit program", Kind: Words, Applies: Now, DefaultIs: "`[\"nvim\"]`, else `$EDITOR`, else `[\"vi\"]`",
+	{Name: "edit", Group: "Programs", Label: "Edit program", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\"]`, else `$EDITOR`, else `[\"vi\"]`",
 		About: "The program to edit in: a file Claude offers, a file found in a tab, or settings.json. Split on spaces.",
 		field: func(s *Settings) any { return &s.Edit }, check: hasProgram},
 
@@ -305,6 +329,14 @@ func isTime(v any) error {
 	return nil
 }
 
+func isQuiet(v any) error {
+	t, _ := v.(string)
+	if _, _, ok := quietTimes(t); !ok && !strings.EqualFold(strings.TrimSpace(t), "off") {
+		return errors.New(`has to be two different 24-hour times, such as "22:00-07:00", or "off"`)
+	}
+	return nil
+}
+
 // Nearest is the one of names that name is most likely a slip for, or "".
 func Nearest(name string, names []string) string {
 	best, at := "", 0
@@ -344,4 +376,17 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// isArgument is for text that ends up in a command: it can't be taken for an
+// option.
+func isArgument(v any) error {
+	text, _ := v.(string)
+	switch {
+	case strings.HasPrefix(strings.TrimSpace(text), "-"):
+		return errors.New("can't start with -")
+	case strings.ContainsFunc(text, unicode.IsControl):
+		return errors.New("has to be one line of text")
+	}
+	return nil
 }

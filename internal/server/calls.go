@@ -9,6 +9,7 @@ import (
 	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"io/fs"
+	"log"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -54,11 +56,16 @@ type listedTab struct {
 	State       string `json:"state"`
 	// NeedsYou is what the tab's Claude asked, while it waits on A.
 	NeedsYou string `json:"needsYou,omitempty"`
+	// Stopped is why its turn stopped, for the state error, and Background how
+	// many commands and agents it left running while it says working.
+	Stopped    string `json:"stopped,omitempty"`
+	Background int    `json:"background,omitempty"`
 	// Notes is the path of the tab's notes file, once it has one, so
 	// Claude's record of it can be read beside it.
 	Notes       string `json:"notes,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	OpenedByMe  bool   `json:"openedByMe"`
+	Agent       string `json:"agent,omitempty"` // the agent it runs, by id, when that isn't Claude
 	// RepoHome is the repo's home; only whoami gives it.
 	RepoHome *repoHome `json:"repoHome,omitempty"`
 }
@@ -90,6 +97,8 @@ type startSessionArgs struct {
 	Title    string `json:"title"`
 	Cwd      string `json:"cwd"`
 	Worktree string `json:"worktree"`
+	Agent    string `json:"agent"` // "" for the role's, or the default
+	Model    string `json:"model"`
 }
 
 // forumPostArgs is what forum-post is sent.
@@ -262,14 +271,18 @@ func (s *Server) registerMCPCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		line := claude.OneLine(a.Text)
-		if line == "" {
-			return nil, errors.New("give a line")
-		}
 		if _, err := s.touch("flag-tab", caller, a.ID); err != nil {
 			return nil, err
 		}
-		said, err := s.look(a.ID, line)
+		line := claude.FlagLine(a.Text)
+		if line == "" {
+			said, err := s.clearFlag(caller, a.ID)
+			if err == nil && said == flagCleared {
+				s.acted(caller, a.ID, "cleared the flag", "")
+			}
+			return said, err
+		}
+		said, err := s.look(a.ID, line, caller != a.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -304,8 +317,8 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if target.Archived && target.TabsKept && target.ID != r.ProjectID {
-			// It archived itself for being quiet, and its main agent is there.
+		if target.Archived && target.TabsKept {
+			// It archived itself for being quiet, and its tabs are there.
 			s.bringBackKept(target.ID)
 			target.Archived = false
 		}
@@ -387,6 +400,10 @@ func (s *Server) registerMCPCalls() {
 		if err := s.typeFor(caller, a.ID, a.Text, a.Enter); err != nil {
 			return nil, err
 		}
+		if t := s.tabs.Get(a.ID); a.Enter && t != nil && !stateKnown(t.Record) {
+			return "typed, but Enter wasn't pressed: InOut can't see what " + agentIn(t.Record).Name() +
+				" is doing, so the text waits there until the user presses Enter in that tab", nil
+		}
 		return "ok", nil
 	}
 }
@@ -409,7 +426,8 @@ func namedNobody(records []store.TabRecord, affects []string) []string {
 	return out
 }
 
-// startSession is start-session: a Claude tab started as a role under the
+// startSession is start-session: a session started as a role, on the agent
+// chosen for it, under the
 // caller (a float's tab, for a float), in the caller's project, opened by
 // the caller's session so it may send to and close it. The tab is named
 // "<key> <title>", or after the role when there's no key. Nothing the
@@ -452,6 +470,14 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	project := ""
+	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
+		project = t.Record.ProjectID
+	}
+	choice, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, role, project)
+	if err != nil {
+		return nil, err
+	}
 	cwd := a.Cwd
 	if a.Worktree != "" {
 		repo := ""
@@ -464,11 +490,11 @@ func (s *Server) startSession(caller string, raw json.RawMessage) (any, error) {
 		// Open refuses a caller (or a float's tab) that closed while git ran,
 		// so no session starts that nobody is waiting for.
 	}
-	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: a.Key, Title: a.Title, Under: true})
+	tab, err := s.openSession(caller, role, Opening{Cwd: cwd, Prompt: a.Prompt, Key: a.Key, Title: a.Title, Under: true, Choice: &choice})
 	if err != nil {
 		return nil, err
 	}
-	return tab.Record.ID, nil
+	return answerOpened(tab, a.Prompt, role.Name, a.Model), nil
 }
 
 // startableRole is role name from the roles folder, for starting a session in.
@@ -484,7 +510,8 @@ func startableRole(name string) (roles.Role, error) {
 	return role, err
 }
 
-// openSession opens a Claude tab started as role from tab caller, placed and
+// openSession opens a session started as role from tab caller, on o.Choice, or
+// on Claude without one (as every main agent is), placed and
 // put in a project as o says, named "<key> <title>", or after the role when
 // there's no key. It is what start-session, project-create and
 // project-grow share; only the last two give key main.
@@ -651,14 +678,28 @@ func (s *Server) typeInto(id, text string, enter bool) error {
 		s.wakeAsleep(id)
 		return errAsleep
 	}
+	if t := s.tabs.Get(id); t != nil {
+		if why := untypable(t, text); why != nil {
+			return fmt.Errorf("the tab %w", why)
+		}
+	}
 	if !s.input(id, "text from Claude", func(in *tabInput) { in.typeText(s, text, enter) }) {
 		return errors.New(notTakingInput)
 	}
 	return nil
 }
 
-// typeText is typeInto on the tab's input goroutine.
+// typeText is typeInto on the tab's input goroutine. Everything InOut types for
+// a session or a plugin comes through here, so this is where Enter is left out
+// for an agent whose state isn't known: it could answer a question there.
 func (in *tabInput) typeText(s *Server, text string, enter bool) {
+	if t := s.tabs.Get(in.id); t != nil && !stateKnown(t.Record) {
+		enter = false
+		if why := untypable(t, text); why != nil { // it may have changed since the caller asked
+			log.Printf("server: text for tab %s wasn't typed: it %v", in.id, why)
+			return
+		}
+	}
 	in.withTerm(s, func(tm *term.Term) {
 		// Left there without enter, it's something not sent, as if A had typed it.
 		switch {
@@ -850,6 +891,9 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		Role: r.Role, Key: r.Key, Title: r.Title,
 		Parent: r.Parent, Group: r.Group, OpenedByMe: openedBy(caller, r),
 		IdleSeconds: int(max(now.Sub(tab.LastOutput), 0) / time.Second)}
+	if r.Kind == agentKind {
+		l.Agent = agentIn(r).ID()
+	}
 	if r.ProjectID != "" {
 		l.Main = mainOf(r.ProjectID)
 		if s.work != nil {
@@ -862,7 +906,7 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 		}
 	}
 	if r.Claude != nil {
-		l.State = string(r.Claude.State)
+		l.State, l.Stopped, l.Background = string(r.Claude.State), r.Claude.Stopped, r.Claude.Background
 		if r.Claude.State == claude.NeedsYou {
 			l.NeedsYou = r.Claude.NeedsYou
 		}

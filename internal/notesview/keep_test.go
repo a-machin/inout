@@ -5,6 +5,7 @@ package notesview
 
 import (
 	"errors"
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -399,14 +400,8 @@ func TestKeepNeverWritesOver(t *testing.T) {
 
 // TestMain keeps the tests off A's own state folder.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "notesview-state-")
-	if err != nil {
-		panic(err)
-	}
-	os.Setenv("INOUT_STATE_DIR", dir)
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	run := testprocs.Guard()
+	run.Exit(m.Run())
 }
 
 // putLater writes file as something else does after the editor's last save.

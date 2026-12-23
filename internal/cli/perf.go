@@ -163,7 +163,7 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 	}
 	printTimes(w, "Without swapping", r.Calm, r.SecsCalm)
 	printTimes(w, "While swapping", r.Swapping, r.SecsSwap)
-	if n := count(r); n > 0 {
+	if n := momentsIn(r); n > 0 {
 		fmt.Fprintf(w, "\nThe slow moments, slowest first (%d)\n", n)
 		fmt.Fprintf(w, "  %-5s  %-6s  %-28s  %8s  %9s  %6s  %8s  %s\n", "at", "in", "what", "took", "processor", "load", "swapping", "put down to")
 		for _, m := range slowest(r, 12) {
@@ -199,7 +199,7 @@ func printTimes(w io.Writer, title string, times map[string]perflog.Times, secs 
 	}
 }
 
-func count(r perflog.Report) int {
+func momentsIn(r perflog.Report) int {
 	n := 0
 	for _, e := range r.Episodes {
 		n += len(e.Moments)
