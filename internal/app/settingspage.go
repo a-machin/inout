@@ -78,7 +78,7 @@ func (r settingRow) picks() bool {
 // What ends the about sentences when a change isn't seen at once.
 var whenApplies = map[settings.Applies]string{
 	settings.NewTabs:   " Applies to new tabs.",
-	settings.NextStart: " Counts once InOut itself restarts, as it does after an update. Closing its window isn't enough.",
+	settings.NextStart: " Counts after inout restart, which keeps your tabs running.",
 }
 
 func onOff(on, off string) []choice { return []choice{{on, true}, {off, false}} }
@@ -99,7 +99,7 @@ func inoutRow(set settings.Setting) settingRow {
 	r := settingRow{key: set.Name, label: set.Label, about: set.About + whenApplies[set.Applies], kind: rowKinds[set.Kind],
 		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset}
 	if set.Kind == settings.Table {
-		r.about = set.About + " Press e to change it in settings.json." + whenApplies[set.Applies]
+		r.about = set.About + " Press e to change it in settings.json. If you slip, InOut says where and keeps what it had." + whenApplies[set.Applies]
 	}
 	if set.Name == "reopenTabs" {
 		r.about = set.About // a restart is all it's about
@@ -743,7 +743,7 @@ func (m *Model) settingsInner() (int, bool) {
 }
 
 // settingsAboutMost is the most lines kept for the sentences under the rows.
-const settingsAboutMost = 5
+const settingsAboutMost = 6
 
 // settingsAbout is the selected row's sentence (or why the file won't
 // read), wrapped to inner, and how many lines the page keeps for it: as

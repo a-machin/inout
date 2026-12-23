@@ -129,23 +129,23 @@ func TestSettingsPageRows(t *testing.T) {
 	}
 	h.press("G")
 	inOrder(strings.Join(pageLines(t, h), "\n"), want[len(want)-shown:])
-	if r := pageRow(t, h, "Plugins' settings"); !strings.Contains(r, "none") {
+	if r := pageRow(t, h, "Extra plugin settings"); !strings.Contains(r, "nothing to set") {
 		t.Errorf("plugins row %q", r)
 	}
 	h.press("g", "g")
 	if r := pageRow(t, h, "Vim keys"); !strings.Contains(r, "‹ on ›  off") {
 		t.Errorf("vim row %q", r)
 	}
-	if r := pageRow(t, h, "Column 2 at most"); strings.Contains(r, "‹") || !strings.Contains(r, "37") {
+	if r := pageRow(t, h, "Width of the sessions column"); strings.Contains(r, "‹") || !strings.Contains(r, "37") {
 		t.Errorf("an unselected number row %q", r)
 	}
-	goToRow(t, h, "Key popup delay")
-	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 300 ms ›") {
+	goToRow(t, h, "Wait before the shortcut list")
+	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 300 milliseconds ›") {
 		t.Errorf("selected key popup delay %q", r)
 	}
 	// The selected row's sentence, under a rule.
 	text = strings.Join(pageLines(t, h), "\n")
-	if !strings.Contains(text, "How long after the prefix the list of keys shows, 0 to 2000 ms.") || !strings.Contains(text, "──────") {
+	if !strings.Contains(text, "How long after the first key of a shortcut") || !strings.Contains(text, "──────") {
 		t.Errorf("description in\n%s", text)
 	}
 }
@@ -154,7 +154,7 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	h, _ := settingsHarness(t, `{}`)
 	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	h.press("ctrl+b", ",")
-	goToRow(t, h, "Column 1 at most")
+	goToRow(t, h, "Width of the projects column")
 	box, _, _ := h.m.settingsBox()
 	tabW, _ := h.m.tabArea()
 	lines := strings.Split(ansi.Strip(box), "\n")
@@ -164,10 +164,10 @@ func TestSettingsPageAt100x30(t *testing.T) {
 	if !strings.HasPrefix(lines[0], "╭ Settings ─") {
 		t.Errorf("title %q", lines[0])
 	}
-	if want := "│ Theme                   ‹ Dark ›"; !strings.HasPrefix(lines[1], want) {
+	if want := "│ Theme                               ‹ Dark ›"; !strings.HasPrefix(lines[1], want) {
 		t.Errorf("first row %q, want it to start %q", lines[1], want)
 	}
-	if want := "│ Column 1 at most        ‹ 32 characters ›"; !strings.HasPrefix(lines[10], want) {
+	if want := "│ Width of the projects column        ‹ 32 characters ›"; !strings.HasPrefix(lines[10], want) {
 		t.Errorf("selected row %q, want it to start %q", lines[10], want)
 	}
 	if testing.Verbose() {
@@ -204,7 +204,7 @@ func TestSettingsPageSaysThereAreMore(t *testing.T) {
 
 func TestSettingsChangeWritesFile(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"topBar": false, "tabBarWidth": 40}`)
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	h.press("l")
 	if got := fileValue(t, path, "keyPopup.delayMs"); got != "400" {
 		t.Fatalf("file has keyPopup.delayMs %q", got)
@@ -213,7 +213,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 		t.Errorf("the window has %d", got)
 	}
 	h.srv.last(t, protocol.TypeSettingsChanged)
-	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 400 ms ›") {
+	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 400 milliseconds ›") {
 		t.Errorf("row %q", r)
 	}
 	if fileValue(t, path, "topBar") != "false" || fileValue(t, path, "tabBarWidth") != "40" {
@@ -221,7 +221,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 	}
 
 	h2, path2 := settingsPageHarness(t, `{"keyPopup": {"delayMs": 0}}`)
-	goToRow(t, h2, "Key popup delay")
+	goToRow(t, h2, "Wait before the shortcut list")
 	before, _ := os.ReadFile(path2)
 	h2.press("h")
 	if after, _ := os.ReadFile(path2); string(after) != string(before) {
@@ -234,7 +234,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 
 func TestSettingsChoiceStopsAtEnds(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Tab icons")
+	goToRow(t, h, "Icons in notifications and history")
 	h.press("h")
 	if v := fileValue(t, path, "tabIcons"); v != "" {
 		t.Errorf("h at emoji wrote %s", v)
@@ -262,7 +262,7 @@ func TestSettingsChoiceStopsAtEnds(t *testing.T) {
 
 func TestSettingsEnterCyclesChoice(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"tabIcons": "off"}`)
-	goToRow(t, h, "Tab icons")
+	goToRow(t, h, "Icons in notifications and history")
 	h.press("enter")
 	if v := fileValue(t, path, "tabIcons"); v != `"emoji"` {
 		t.Fatalf("enter at off wrote %s", v)
@@ -280,7 +280,7 @@ func TestSettingsEnterCyclesChoice(t *testing.T) {
 
 func TestSettingsTypedNumberOutOfRange(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	h.press("enter")
 	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "300" {
 		t.Fatalf("the box isn't open on 300: %+v", p.input)
@@ -292,13 +292,13 @@ func TestSettingsTypedNumberOutOfRange(t *testing.T) {
 	if after, _ := os.ReadFile(path); string(after) != string(before) {
 		t.Errorf("2001 wrote %s", after)
 	}
-	if !strings.Contains(h.plain(), "Key popup delay must be 0 to 2000") {
+	if !strings.Contains(h.plain(), "\"Wait before the shortcut list\" must be 0 to 2000") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	h.press("ctrl+u")
 	typeText(h, "wide")
 	h.press("enter")
-	if !strings.Contains(h.plain(), "Key popup delay must be a number") {
+	if !strings.Contains(h.plain(), "\"Wait before the shortcut list\" must be a number") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	h.press("ctrl+u")
@@ -314,9 +314,9 @@ func TestSettingsTypedNumberOutOfRange(t *testing.T) {
 
 func TestSettingsPrefixCapture(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Prefix")
+	goToRow(t, h, "First key of a shortcut")
 	h.press("enter")
-	if r := pageRow(t, h, "Prefix"); !strings.Contains(r, "Press the new prefix") {
+	if r := pageRow(t, h, "First key of a shortcut"); !strings.Contains(r, "Press the new key") {
 		t.Fatalf("row %q", r)
 	}
 	h.press("x")
@@ -347,7 +347,7 @@ func TestSettingsPrefixCapture(t *testing.T) {
 
 func TestSettingsTextRow(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Edit program")
+	goToRow(t, h, "Open files to edit with")
 	h.press("enter")
 	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "nvim" {
 		t.Fatalf("box %+v", p.input)
@@ -362,7 +362,7 @@ func TestSettingsTextRow(t *testing.T) {
 	if v := fileValue(t, path, "edit"); v != `["code","-w"]` {
 		t.Fatalf("empty wrote %s", v)
 	}
-	if !strings.Contains(h.plain(), "Edit program can't be empty") {
+	if !strings.Contains(h.plain(), "\"Open files to edit with\" can't be empty") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	// Esc leaves the box (vim: to normal, then out).
@@ -370,7 +370,7 @@ func TestSettingsTextRow(t *testing.T) {
 	if h.m.settingsPage.input != nil || h.m.mode != modeSettings {
 		t.Errorf("esc esc left the box %v, mode %v", h.m.settingsPage.input, h.m.mode)
 	}
-	goToRow(t, h, "Shell")
+	goToRow(t, h, "Program for a shell tab")
 	h.press("enter", "ctrl+u")
 	typeText(h, "/bin/bash")
 	h.press("enter")
@@ -381,8 +381,8 @@ func TestSettingsTextRow(t *testing.T) {
 
 func TestSettingsShownRowDoesNothing(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"keys": {"copy-mode": "ctrl+s", "zoom": "ctrl+z"}}`)
-	goToRow(t, h, "Your own keys")
-	if r := pageRow(t, h, "Your own keys"); !strings.Contains(r, "2 set") {
+	goToRow(t, h, "Your own shortcuts")
+	if r := pageRow(t, h, "Your own shortcuts"); !strings.Contains(r, "2 changed") {
 		t.Fatalf("row %q", r)
 	}
 	before, _ := os.ReadFile(path)
@@ -398,7 +398,7 @@ func TestSettingsShownRowDoesNothing(t *testing.T) {
 func TestSettingsBrokenFile(t *testing.T) {
 	h, path := settingsHarness(t, `{"scrollback": 2000`)
 	h.press("ctrl+b", ",")
-	if r := pageRow(t, h, "Column 2 at most"); !strings.Contains(r, "37") {
+	if r := pageRow(t, h, "Width of the sessions column"); !strings.Contains(r, "37") {
 		t.Errorf("not the default: %q", r)
 	}
 	text := strings.Join(pageLines(t, h), "\n")
@@ -406,7 +406,7 @@ func TestSettingsBrokenFile(t *testing.T) {
 		t.Errorf("description in\n%s", text)
 	}
 	before, _ := os.ReadFile(path)
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	h.press("l")
 	goToRow(t, h, "Vim keys")
 	h.press("enter")
@@ -494,9 +494,9 @@ func TestSettingsClickPicksChoice(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
 	box, bx, by := h.m.settingsBox()
 	lines := strings.Split(ansi.Strip(box), "\n")
-	row := slices.IndexFunc(h.m.settingsRows(), func(r settingRow) bool { return r.label == "Tab icons" })
+	row := slices.IndexFunc(h.m.settingsRows(), func(r settingRow) bool { return r.label == "Icons in notifications and history" })
 	line := lines[1+row]
-	col := ansi.StringWidth(line[:strings.Index(line, "symbols")])
+	col := ansi.StringWidth(line[:strings.Index(line, "shapes")])
 	h.clicked(bx+col+2, by+1+row)
 	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
 		t.Fatalf("the click wrote %s", v)
@@ -533,10 +533,10 @@ func TestSettingsHalfPage(t *testing.T) {
 // Another window saved: the open page steps from the file's new value.
 func TestSettingsChangedElsewhereRereads(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	writeSettings(t, path, `{"keyPopup": {"delayMs": 500}}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
-	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 500 ms ›") {
+	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 500 milliseconds ›") {
 		t.Errorf("row %q", r)
 	}
 	h.press("l")
@@ -548,7 +548,7 @@ func TestSettingsChangedElsewhereRereads(t *testing.T) {
 // A prefix that is already an action's direct key is refused, naming it.
 func TestSettingsPrefixTaken(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Prefix")
+	goToRow(t, h, "First key of a shortcut")
 	h.press("enter", "ctrl+t")
 	if v := fileValue(t, path, "prefix"); v != "" {
 		t.Fatalf("ctrl+t wrote %s", v)
@@ -560,10 +560,10 @@ func TestSettingsPrefixTaken(t *testing.T) {
 
 func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "shown") {
+	if r := pageRow(t, h, "Shortcuts along the bottom"); !strings.Contains(r, "shown") {
 		t.Fatalf("row %q", r)
 	}
-	goToRow(t, h, "Key hints")
+	goToRow(t, h, "Shortcuts along the bottom")
 	h.press("l")
 	if got := fileValue(t, path, "keyHints"); got != "false" {
 		t.Fatalf("file has keyHints %q", got)
@@ -571,7 +571,7 @@ func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
 	if h.m.set.KeyHints {
 		t.Error("the window still shows key hints")
 	}
-	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "hidden") {
+	if r := pageRow(t, h, "Shortcuts along the bottom"); !strings.Contains(r, "hidden") {
 		t.Errorf("row %q", r)
 	}
 }
@@ -596,8 +596,8 @@ func TestSettingsPageShowsPluginRows(t *testing.T) {
 	for _, r := range h.m.settingsRows() {
 		got = append(got, r.label)
 	}
-	want := []string{"Standing projects", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Plugins' settings"}
-	at := slices.Index(got, "Standing projects")
+	want := []string{"Projects that are always there", "Claude's record", "Claude's record model", "Asks' hours", "Claude program", "Notes strip", "Extra plugin settings"}
+	at := slices.Index(got, "Projects that are always there")
 	if at < 0 || !slices.Equal(got[at:at+len(want)], want) {
 		t.Fatalf("rows %q", got)
 	}
@@ -618,19 +618,19 @@ func TestSettingsPageShowsPluginRows(t *testing.T) {
 		t.Errorf("number row %q", r)
 	}
 	text := strings.Join(pageLines(t, h), "\n")
-	if !strings.Contains(text, "How long an Ask stays before it closes. Applies now.") {
+	if !strings.Contains(text, "How long an Ask stays before it closes.") {
 		t.Errorf("about in\n%s", text)
 	}
 	goToRow(t, h, "Claude program")
-	if text := strings.Join(pageLines(t, h), "\n"); !strings.Contains(text, "\n│ Applies now.") {
+	if text := strings.Join(pageLines(t, h), "\n"); strings.Contains(text, "Applies") {
 		t.Errorf("a row without an about in\n%s", text)
 	}
-	goToRow(t, h, "Plugins' settings")
+	goToRow(t, h, "Extra plugin settings")
 	text = strings.Join(pageLines(t, h), "\n")
-	if !strings.Contains(text, "Each plugin's own settings, for plugins that don't list them here.") {
+	if !strings.Contains(text, "A plugin is an add-on to InOut") {
 		t.Errorf("plugins' settings about in\n%s", text)
 	}
-	if r := pageRow(t, h, "Plugins' settings"); !strings.Contains(r, "1 set") {
+	if r := pageRow(t, h, "Extra plugin settings"); !strings.Contains(r, "1 plugin set") {
 		t.Errorf("plugins' settings row %q", r)
 	}
 }
@@ -656,7 +656,7 @@ func TestSettingsPagePluginRowSaves(t *testing.T) {
 	h.press("enter", "ctrl+u")
 	typeText(h, "30")
 	h.press("enter")
-	if !strings.Contains(h.plain(), "Asks' hours must be 1 to 24") {
+	if !strings.Contains(h.plain(), "\"Asks' hours\" must be 1 to 24") {
 		t.Errorf("strip in\n%s", h.plain())
 	}
 	h.press("ctrl+u")

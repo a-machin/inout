@@ -348,7 +348,7 @@ func label(p settings.Part) string {
 	case "plugins":
 		return "Plugin " + clean(strings.Join(p.Entry, ", "))
 	case "standingProjects":
-		return "Project InOut always keeps: " + entry
+		return "Always-there project " + entry
 	}
 	return p.Setting.Label + " " + entry
 }

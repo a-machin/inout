@@ -38,3 +38,11 @@ func TestSettingsPageCutsNothing(t *testing.T) {
 		wantWholeRows(t, h)
 	}
 }
+
+func TestProjectPageCutsNothing(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 45}, {Width: 80, Height: 24}} {
+		h := projectPage(t, own("agent", "codex"), ofMain("sleepAfterHours", float64(24)))
+		h.update(size)
+		wantWholeRows(t, h)
+	}
+}

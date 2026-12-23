@@ -84,11 +84,11 @@ func TestReadmeHasEverySetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, table, _ := strings.Cut(string(data), "| Setting | Default | Applies |")
+	_, table, _ := strings.Cut(string(data), "| Setting | On the settings page | Default | Applies |")
 	table, _, _ = strings.Cut(table, "\n\n")
-	rows, applies := map[string]string{}, map[string]string{}
-	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (.*?) \\| (.*?) \\|$").FindAllStringSubmatch(table, -1) {
-		rows[m[1]], applies[m[1]] = m[2], m[3]
+	rows, applies, labels := map[string]string{}, map[string]string{}, map[string]string{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([^`]+)` \\| (.*?) \\| (.*?) \\| (.*?) \\|$").FindAllStringSubmatch(table, -1) {
+		labels[m[1]], rows[m[1]], applies[m[1]] = m[2], m[3], m[4]
 	}
 	for _, s := range List() {
 		want := s.DefaultIs
@@ -102,6 +102,9 @@ func TestReadmeHasEverySetting(t *testing.T) {
 		}
 		if got, ok := rows[s.Name]; !ok || got != want {
 			t.Errorf("the README says %s is %q, want %q", s.Name, got, want)
+		}
+		if labels[s.Name] != s.Label {
+			t.Errorf("the README calls %s %q, want %q", s.Name, labels[s.Name], s.Label)
 		}
 		if applies[s.Name] != string(s.Applies) {
 			t.Errorf("the README says %s applies %q, want %q", s.Name, applies[s.Name], s.Applies)
@@ -193,7 +196,7 @@ func TestCount(t *testing.T) {
 	}{
 		{"sleepAfterHours", 0, "never"}, {"sleepAfterHours", 24, "after 24 idle hours"}, {"sleepAfterHours", 1, "after 1 idle hour"},
 		{"scrollback", 10000, "10,000 lines"}, {"wheelLines", 1, "1 line a step"},
-		{"keys", 0, "InOut's own, none changed"}, {"keys", 3, "3 changed"}, {"contextWindows", 1, "1 model set"},
+		{"keys", 0, "none changed"}, {"keys", 3, "3 changed"}, {"contextWindows", 1, "1 model set"},
 	} {
 		if s, _ := Named(c.name); s.Count(c.n) != c.want {
 			t.Errorf("%s at %d is %q, want %q", c.name, c.n, s.Count(c.n), c.want)

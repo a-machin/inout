@@ -545,7 +545,7 @@ An Ask closes itself 4 hours after its last answer, unless its Claude is working
 
 The prefix then `A` drops the Asks list from the top centre: open Asks first, each with its question, its answer and when it closes, then earlier ones, newest first. Its title says "· N new" when answers have come in that you haven't seen. Enter goes to an open Ask, or reopens an earlier one and resumes its conversation. `p` keeps or lets go of an open one and `x` closes it. The floatterm's earlier Asks (`~/.local/share/nvim/floatterm-asks.json`) were read into the earlier ones once, and that file is only ever read.
 
-The picker and the Asks list move, click and close like the tab history. These keys show in help and can be rebound in `keys` like any action. Three settings are rows on the settings page and apply straight away: "Claude's record" (on by default; Asks still get their answer when it's off), "Claude's record model" (`haiku` or `sonnet`, `haiku` by default) and "Asks last (hours)" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
+The picker and the Asks list move, click and close like the tab history. These keys show in help and can be rebound in `keys` like any action. Three settings are rows on the settings page and apply straight away: "Keep a record of each session" (on by default; Asks still get their answer when it's off), "Model that writes the record" (`haiku` or `sonnet`, `haiku` by default) and "Hours before an Ask closes" (1 to 48, 4 by default). They're kept in `settings.json` under `plugins.notes` as `record`, `model` and `askHours`.
 
 ## Projects
 
@@ -754,51 +754,51 @@ A mistake costs only the setting it's in, and a notice says which line it's on: 
 
 `docs/settings.schema.json` describes the file for editors that complete and check JSON. To use it, add `"$schema"` with the path to it at the top of your `settings.json`.
 
-| Setting | Default | Applies |
-| --- | --- | --- |
-| `theme` | `"dark"` | now |
-| `layout` | `"full"` | now |
-| `frames` | `"focused"` | now |
-| `topBar` | `true` | now |
-| `keyHints` | `true` | now |
-| `motion` | `"auto"` | now |
-| `tabIcons` | `"emoji"` | now |
-| `lineNumbers` | `"copy"` | now |
-| `clock` | `"24h"` | now |
-| `column1Width` | `32` | now |
-| `column2Width` | `37` | now |
-| `vim` | `true` | now |
-| `prefix` | `"ctrl+b"` | now |
-| `keyPopup.corner` | `"bottom-left"` | now |
-| `keyPopup.delayMs` | `300` | now |
-| `keys` | `{}` | now |
-| `wheelLines` | `3` | now |
-| `notify` | `true` | now |
-| `notifications.needsYou` | `true` | now |
-| `notifications.finished` | `true` | now |
-| `notifications.stopped` | `true` | now |
-| `notifications.sound` | `"off"` | now |
-| `notifications.quiet` | `"off"` | now |
-| `agent` | `"claude"` | new tabs |
-| `model` | `""` | new tabs |
-| `reopenTabs` | `true` | next start |
-| `scrollback` | `10000` | new tabs |
-| `sleepAfterHours` | `0` | now |
-| `archiveAfterHours` | `24` | now |
-| `harness.freshAfterMinutes` | `30` | now |
-| `contextWindows` | `{}` | now |
-| `shell` | `$SHELL`, else `/bin/zsh` | new tabs |
-| `view` | `["nvim", "-R"]`, else `["vi", "-R"]` | now |
-| `edit` | `["nvim"]`, else `$EDITOR`, else `["vi"]` | now |
-| `improvements.enabled` | `true` | now |
-| `improvements.day` | `"monday"` | now |
-| `improvements.time` | `"09:00"` | now |
-| `improvements.excerpts` | `false` | now |
-| `autoUpdate` | `true` | now |
-| `standingProjects` | `[]` | next start |
-| `plugins` | `{}` | now |
+| Setting | On the settings page | Default | Applies |
+| --- | --- | --- | --- |
+| `theme` | Theme | `"dark"` | now |
+| `layout` | Projects column | `"full"` | now |
+| `frames` | Draw a box round | `"focused"` | now |
+| `topBar` | Buttons along the top | `true` | now |
+| `keyHints` | Shortcuts along the bottom | `true` | now |
+| `motion` | Animation | `"auto"` | now |
+| `tabIcons` | Icons in notifications and history | `"emoji"` | now |
+| `lineNumbers` | Line numbers beside a session | `"copy"` | now |
+| `clock` | Time format | `"24h"` | now |
+| `column1Width` | Width of the projects column | `32` | now |
+| `column2Width` | Width of the sessions column | `37` | now |
+| `vim` | Vim keys | `true` | now |
+| `prefix` | First key of a shortcut | `"ctrl+b"` | now |
+| `keyPopup.corner` | Where the shortcut list appears | `"bottom-left"` | now |
+| `keyPopup.delayMs` | Wait before the shortcut list | `300` | now |
+| `keys` | Your own shortcuts | `{}` | now |
+| `wheelLines` | Mouse wheel speed | `3` | now |
+| `notify` | Desktop notifications | `true` | now |
+| `notifications.needsYou` | Notify when a session needs you | `true` | now |
+| `notifications.finished` | Notify when a session finishes | `true` | now |
+| `notifications.stopped` | Notify when a session fails | `true` | now |
+| `notifications.sound` | Notification sound | `"off"` | now |
+| `notifications.quiet` | Quiet hours | `"off"` | now |
+| `agent` | Agent for new sessions | `"claude"` | new tabs |
+| `model` | Model for new sessions | `""` | new tabs |
+| `reopenTabs` | Bring tabs back after a restart | `true` | next start |
+| `scrollback` | How far back you can scroll | `10000` | new tabs |
+| `sleepAfterHours` | Put sessions to sleep | `0` | now |
+| `archiveAfterHours` | Archive projects | `24` | now |
+| `harness.freshAfterMinutes` | Start a new harness conversation | `30` | now |
+| `contextWindows` | Model sizes for the % full | `{}` | now |
+| `shell` | Program for a shell tab | `$SHELL`, else `/bin/zsh` | new tabs |
+| `view` | Open files to read with | `["nvim", "-R"]`, else `["vi", "-R"]` | now |
+| `edit` | Open files to edit with | `["nvim"]`, else `$EDITOR`, else `["vi"]` | now |
+| `improvements.enabled` | Weekly improvements | `true` | now |
+| `improvements.day` | Day for weekly improvements | `"monday"` | now |
+| `improvements.time` | Time for weekly improvements | `"09:00"` | now |
+| `improvements.excerpts` | Weekly improvements use your words | `false` | now |
+| `autoUpdate` | Install updates automatically | `true` | now |
+| `standingProjects` | Projects that are always there | `[]` | next start |
+| `plugins` | Extra plugin settings | `{}` | now |
 
-A name with a dot is one inside an object: `"keyPopup": {"delayMs": 300}`.
+The page's words for a value can differ from the file's: `"frames": "focused"` is "the panel in use" there. A name with a dot is one inside an object: `"keyPopup": {"delayMs": 300}`.
 
 With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is the window's colours (see Themes below). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
 
@@ -852,7 +852,7 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 
-The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them a sentence on the selected one that says when a change applies. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice (on Theme it opens the list of themes) or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On Prefix, `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows what InOut is using and says why. The sentence on a setting with a mistake in it says what the mistake is. `keys`, `contextWindows`, `standingProjects` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. `esc`, the prefix then `,` again, or a click outside closes the page.
+The prefix then `,` (or "Settings" in the palette) drops the settings page from the top centre of the tab area, as the tab history does: a row per setting with its value, and under them what the selected one does. It says when a change applies only if that isn't straight away. When the window is too short for them all, its bottom edge says how many more there are. The same keys move. `←`/`→` (`h`/`l` with vim on) change the value, stopping at the ends, and `enter` goes round a choice (on Theme it opens the list of themes) or opens a box to type a number or text in, where `enter` saves and `esc` leaves. On "First key of a shortcut" (the prefix), `enter` then the new key sets it, and it needs ctrl or alt. A click on a row selects it, and a click on one of a choice's values picks it. Each change is written to `settings.json` straight away, changing only that setting (the file's order and anything InOut doesn't know stay as they are), and applied in every window. A number out of range is refused, and a `settings.json` that doesn't parse is never written: the page shows what InOut is using and says why. The sentence on a setting with a mistake in it says what the mistake is. `keys`, `contextWindows`, `standingProjects` and `plugins` are only counted there; `e` opens `settings.json` in the `edit` program as a new tab to change them. "Reload settings" in the palette applies a hand edit at once. `esc`, the prefix then `,` again, or a click outside closes the page.
 
 ### Moving a setup to another computer
 
@@ -879,14 +879,14 @@ The prefix then `.` opens the settings of the project you're in, and so do `.` o
 | Setting | What it is | When it's left out |
 | --- | --- | --- |
 | Name | What the project is called. A repo's own project is named after the repo's folder and can't be renamed | It always has one |
-| `about` | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box under the rows for it | "No description yet" |
-| `colour` | The project's colour, as `"#rrggbb"`: `←`/`→` go through a few, and `enter` mixes another: type it, or turn the dials for hue, lightness and strength under the rows (`←`/`→` turn, `tab` goes to the next, or click). A `▪` goes before the project in column 1, and its name at the top of column 2 takes the colour. On a repo's own project it colours the heading. It's adjusted to read in the theme you have, and the page says when it's like the colour of a state, such as needs you | It looks as it did |
-| Repo | The repo it's under in column 1: type a repo's name or any folder in it | The one its sessions are in |
-| `agent` | The id of the agent its new sessions run, for example `"codex"`, unless their role says. Main agents always run Claude | The one in your `settings.json`, else `claude` |
-| `model` | That agent's model. `""` is the agent's own default | The one in your `settings.json`, unless the project has an agent of its own |
-| `notify` | Whether its sessions send desktop notifications | The one in your `settings.json` |
-| `sleepAfterHours` | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
-| `archiveAfterHours` | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
+| What it's for (`about`) | A sentence or two on what the project is for, at most 500 characters. `enter` opens a box under the rows for it | "No description yet" |
+| Colour (`colour`) | The project's colour, as `"#rrggbb"`: `←`/`→` go through a few, and `enter` mixes another: type it, or turn the dials for hue, lightness and strength under the rows (`←`/`→` turn, `tab` goes to the next, or click). A `▪` goes before the project in column 1, and its name at the top of column 2 takes the colour. On a repo's own project it colours the heading. It's adjusted to read in the theme you have, and the page says when it's like the colour of a state, such as needs you | It looks as it did |
+| Git repo | The repo it's under in column 1: type a repo's name or any folder in it | The one its sessions are in |
+| Agent for new sessions (`agent`) | The id of the agent its new sessions run, for example `"codex"`, unless their role says. Main agents always run Claude | The one in your `settings.json`, else `claude` |
+| Model for new sessions (`model`) | That agent's model. `""` is the agent's own default | The one in your `settings.json`, unless the project has an agent of its own |
+| Desktop notifications (`notify`) | Whether its sessions send desktop notifications | The one in your `settings.json` |
+| Put sessions to sleep (`sleepAfterHours`) | How long one of its sessions sits idle before it sleeps, 0 to 168 hours. `0` is never | The one in your `settings.json` |
+| Archive projects (`archiveAfterHours`) | How long it has to be finished and quiet before it archives itself, 0 to 720 hours. `0` is never. A repo's own project and standing ones never do | The one in your `settings.json` |
 
 What's set here is kept in a `settings.json` in the project's own folder (the one `project_path` gives), with only what differs from yours, and `e` on the page opens it. The name and repo aren't in it: they're the project's own record, the same as a rename in column 1 or `project_set_repo` changes. The top level isn't a project, so there the prefix then `.` opens the main settings and says so. A repo with no project of its own has no settings either.
 

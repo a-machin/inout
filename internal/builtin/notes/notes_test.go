@@ -138,9 +138,9 @@ func TestManifestParses(t *testing.T) {
 	}
 
 	want := []pluginapi.Setting{
-		{Key: "record", Title: "Claude's record", About: "A small Claude writes a record of each Claude tab's session after each turn. Asks still get their answer when it's off.", Type: "bool", Default: true},
-		{Key: "model", Title: "Claude's record model", About: "Which model writes Claude's record and Asks' answers, haiku or sonnet.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
-		{Key: "askHours", Title: "Asks last (hours)", About: "How long after its last answer an Ask closes itself, 1 to 48 hours.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
+		{Key: "record", Title: "Keep a record of each session", About: "After each turn, a small extra Claude reads the session and notes what it's about, its plan and its links. To see them, search InOut for Claude's record.", Type: "bool", Default: true},
+		{Key: "model", Title: "Model that writes the record", About: "The Claude model that writes the record of each session, and writes up the answers in your list of Asks. Sonnet is the bigger model and uses more of your allowance.", Type: "choice", Choices: []string{"haiku", "sonnet"}, Default: "haiku"},
+		{Key: "askHours", Title: "Hours before an Ask closes", About: "An Ask is a quick question you put to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it.", Type: "number", Min: 1, Max: 48, Default: int64(4)},
 	}
 	if len(m.Settings) != len(want) {
 		t.Fatalf("settings %+v", m.Settings)

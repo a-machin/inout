@@ -96,7 +96,7 @@ var projectOnly = []Setting{
 		About: "A sentence or two, shown under the project's name. Each new session in the project is given it too, so it knows what the work is.",
 		Find:  "about description summary purpose"},
 	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
-		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. If it's the project InOut keeps for a code repo itself, the repo's heading there is coloured instead.",
+		About: "Colours the project's name over its sessions, and puts a small mark beside it in the list on the left. For the project InOut makes for each code repo, the repo's heading is coloured instead.",
 		Find:  "mark label tag"},
 }
 
