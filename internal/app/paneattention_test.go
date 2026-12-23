@@ -21,13 +21,13 @@ func splitAt(t *testing.T) *harness {
 	return h
 }
 
-func needsYou(t *protocol.TabInfo) { t.State, t.NeedsYou = "needs_you", "push the fix?" }
+func asksToPush(t *protocol.TabInfo) { t.State, t.NeedsYou = "needs_you", "push the fix?" }
 
 func TestNoPopUpForAPaneInView(t *testing.T) {
 	h := splitAt(t)
 	tabs := threeTabs
 	for name, f := range map[string]func(*protocol.TabInfo){
-		"needs you": needsYou,
+		"needs you": asksToPush,
 		"finished":  func(t *protocol.TabInfo) { t.State = "done" },
 		"flagged":   func(t *protocol.TabInfo) { t.Look = "Which region?" },
 	} {
@@ -37,7 +37,7 @@ func TestNoPopUpForAPaneInView(t *testing.T) {
 		}
 		change(h, tabs, "b", func(*protocol.TabInfo) {})
 	}
-	change(h, tabs, "c", needsYou)
+	change(h, tabs, "c", asksToPush)
 	if !toastShows(h) {
 		t.Error("no pop-up for a tab that isn't a pane")
 	}
@@ -61,7 +61,7 @@ func TestAPopUpGoesWhenItsTabBecomesAPane(t *testing.T) {
 func TestAPopUpForAPaneUnderAFloat(t *testing.T) {
 	h := splitAt(t)
 	openFloat(t, h)
-	change(h, withShells(globalShell("fa", 3)), "b", needsYou)
+	change(h, withShells(globalShell("fa", 3)), "b", asksToPush)
 	if !toastShows(h) {
 		t.Error("no pop-up about a pane under a float")
 	}
@@ -78,7 +78,7 @@ func TestAPluginsPopUpShowsAboutAPane(t *testing.T) {
 func TestAPaneThatNeedsAshSaysSoInItsTitle(t *testing.T) {
 	th := theme.Default()
 	for symbol, f := range map[string]func(*protocol.TabInfo){
-		"●": needsYou,
+		"●": asksToPush,
 		"✦": func(t *protocol.TabInfo) { t.State, t.Look = "done", "Which region?" },
 		"◆": func(t *protocol.TabInfo) {
 			t.State, t.Attention = "done", []protocol.Attention{{Source: "decisions", Mark: "◆"}}
@@ -87,7 +87,7 @@ func TestAPaneThatNeedsAshSaysSoInItsTitle(t *testing.T) {
 		h := splitAt(t)
 		change(h, threeTabs, "b", f)
 		row := ansi.Strip(ansi.Cut(h.view()[rightPane.Y], rightPane.X+1, rightPane.X+rightPane.W))
-		if !strings.HasPrefix(row, " "+symbol+" claude ") {
+		if !strings.HasPrefix(row, " "+symbol+" Top level › claude ") {
 			t.Errorf("%s: the title is %q", symbol, row)
 		}
 		buf := screenOfView(h)
@@ -113,12 +113,12 @@ func TestAPaneThatDoesntNeedAshKeepsItsTitle(t *testing.T) {
 func TestTheSymbolFitsANarrowPane(t *testing.T) {
 	h := splitAt(t)
 	change(h, threeTabs, "b", func(t *protocol.TabInfo) {
-		needsYou(t)
-		t.Title = strings.Repeat("a long title ", 8)
+		asksToPush(t)
+		t.Name = strings.Repeat("a long title ", 8)
 	})
 	top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: 42, H: 10}}), "\n")
 	row := ansi.Strip(top)
-	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● a long") || !strings.Contains(row, "… ") {
+	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● Top level › a long") || !strings.Contains(row, "… ") {
 		t.Errorf("the top edge is %d wide: %q", ansi.StringWidth(row), row)
 	}
 }
