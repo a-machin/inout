@@ -33,7 +33,7 @@ func (m *Model) splitWith(tab string) int {
 // none, fills the session panel, or that has no room for them all.
 func (m *Model) panesWith(tab string) []layout.Pane {
 	i := m.splitWith(tab)
-	if i < 0 || m.filled[tab] || !m.splitFits(m.splits[i]) {
+	if i < 0 || m.fills(tab) || !m.splitFits(m.splits[i]) {
 		return nil
 	}
 	area := m.splitArea()
@@ -68,7 +68,7 @@ func (m *Model) shownSplit() (layout.Panes, bool) {
 		return layout.Panes{}, false
 	}
 	i := m.splitWith(m.focused)
-	if i < 0 || m.filled[m.focused] || !m.splitFits(m.splits[i]) {
+	if i < 0 || m.fills(m.focused) || !m.splitFits(m.splits[i]) {
 		return layout.Panes{}, false
 	}
 	return m.splits[i], true

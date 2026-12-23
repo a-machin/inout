@@ -128,12 +128,18 @@ func (m *Model) rearrange(split layout.Panes) {
 	m.syncShow()
 }
 
+// fills is whether tab, a pane, has the session panel to itself when it's the
+// one with the keys: Ash filled it, and hasn't gone to another of its split.
+func (m *Model) fills(tab string) bool {
+	return m.filled[tab] && (tab == m.focused || !m.splits[m.splitWith(tab)].Has(m.focused))
+}
+
 // followFilled forgets a pane that filled the panel once Ash has gone to
 // another of its split, so that coming back to it shows them all, or once it's
 // in none.
 func (m *Model) followFilled() {
 	for tab := range m.filled {
-		if i := m.splitWith(tab); i < 0 || tab != m.focused && m.splits[i].Has(m.focused) {
+		if m.splitWith(tab) < 0 || !m.fills(tab) {
 			delete(m.filled, tab)
 		}
 	}

@@ -402,3 +402,38 @@ func TestAPressOutsideThePanesWhileArranging(t *testing.T) {
 		t.Errorf("in the strip %v, mode %d, focus %v on %s", h.m.dock.in, h.m.mode, h.m.shell.focus, h.m.focused)
 	}
 }
+
+// A tab dropped on the pane that fills the panel shows beside it, where it lit.
+func TestDropOnAFilledPanel(t *testing.T) {
+	h := arranging(t)
+	h.press("z", "esc")
+	h.dragTab("c", wholePanel.X+5, 20)
+	d, ok := h.m.dropPane()
+	if !ok || d.at != "a" || d.pane != wholePanel {
+		t.Fatalf("%+v, %v", d, ok)
+	}
+	h.update(tea.MouseReleaseMsg{X: wholePanel.X + 5, Y: 20, Button: tea.MouseLeft})
+	if len(h.m.panes()) != 3 || h.m.paneRect("c") != d.rect {
+		t.Fatalf("panes %v, lit %v", h.m.panes(), d.rect)
+	}
+}
+
+// One that fills the panel in its own split goes in another as any tab does.
+func TestDroppingAPaneThatFillsItsOwnSplit(t *testing.T) {
+	h := arranging(t)
+	h.press("z", "esc")
+	h.m.SelectTab("c")
+	h.update(nil)
+	h.dragTab("a", wholePanel.X+5, 20)
+	d, ok := h.m.dropPane()
+	if !ok || d.rect != leftPane {
+		t.Fatalf("%+v, %v", d, ok)
+	}
+	h.update(tea.MouseReleaseMsg{X: wholePanel.X + 5, Y: 20, Button: tea.MouseLeft})
+	h.wantPanes("dropped", layout.Pane{Tab: "a", Rect: leftPane}, layout.Pane{Tab: "c", Rect: rightPane})
+	h.m.SelectTab("a")
+	h.update(nil)
+	if len(h.m.panes()) != 2 {
+		t.Fatal("it fills the panel again")
+	}
+}
