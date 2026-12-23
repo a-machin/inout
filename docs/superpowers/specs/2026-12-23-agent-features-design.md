@@ -27,6 +27,7 @@ The digest and harness_history stay on Claude's: the digest is about Claude's we
 - **Saved positions aren't reset.** Search saves the byte after the last whole line it read, which is what a Claude `Cursor` is, so it carries on from what the build before saved. A test starts from a saved index in the old form. Links keeps its positions in memory only.
 - **A rewritten conversation.** Search and links start again when a file is shorter than they had read, as before. They now also do when it's longer and there's no line end where they had got to.
 - **Saved tool outputs** aren't conversations, so the digest still counts those files itself.
+- **Pausing.** Search rests, and can be stopped, only at a message. Between two messages it passes over calls and their output without decoding them, at over a GB a second when the Mac isn't busy.
 - **Context %** takes the window size from the record when there is one, as Codex has. Claude's never does, so its guess stays.
 - **Links looks in the tab's own folder first**, then in every folder at most once a minute for a session it can't find. The first is a `List` of that folder, the second a `Find`.
 
@@ -44,6 +45,8 @@ What the reader's spec lists, and these, all for records Claude Code isn't known
 - A subagent's file that is a link was skipped by Changes and marked the history partial. It's now skipped without that.
 - An empty line in the middle of a file no longer marks the timeline partial.
 - A reply written as plain text, not blocks, is in the record too.
+- A reply of Claude Code's own with nothing in it counts as a reply in the digest, so a message after it can count as pushing back.
+- harness_history also looks where Claude Code keeps conversations for the harness's real folder, when its path goes through a link.
 - A reply with `isSynthetic` set is taken as Claude Code's, not Claude's.
 
 ## Left

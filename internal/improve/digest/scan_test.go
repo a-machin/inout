@@ -233,7 +233,9 @@ func TestCommands(t *testing.T) {
 		bash("cd /zebedee && make test && git push").
 		types("<bash-input>make lint</bash-input><bash-stdout>zebedee</bash-stdout><bash-stderr></bash-stderr>").
 		add(obj{"type": "system", "subtype": "local_command", "content": "<bash-input>git status</bash-input>"}).
-		queued("make build", "bash")
+		queued("make build", "bash").
+		// Only a message that starts with one is a command.
+		add(user([]obj{{"type": "text", "text": "fix it"}, {"type": "text", "text": "<bash-input>git diff</bash-input>"}}))
 	if got := labels(events(t, b, command)); !slices.Equal(got, []string{"make test", "git push"}) {
 		t.Fatalf("Claude's %q", got)
 	}
@@ -341,6 +343,13 @@ func TestFindFiles(t *testing.T) {
 	}
 	if got, err := findFiles(claude.NewReader(link), link, week); err != nil || len(got.files) != 2 {
 		t.Fatalf("through a link: %v %v", got, err)
+	}
+	// One project's folder that is a link to another's isn't counted again.
+	if err := os.Symlink(filepath.Join(root, "-work-inout"), filepath.Join(root, "-moved")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := findFiles(claude.NewReader(root), root, week); err != nil || len(got.files) != 2 || got.toolResults["main1"] != 1 {
+		t.Fatalf("with a linked project: %v %v", got, err)
 	}
 	none := filepath.Join(root, "none")
 	if got, err := findFiles(claude.NewReader(none), none, week); err != nil || len(got.files) != 0 {

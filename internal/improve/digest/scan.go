@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -81,7 +82,13 @@ func savedOutputs(root string, since time.Time) map[string]int {
 	}
 	all := os.DirFS(root)
 	folders, _ := fs.Glob(all, "*/*/tool-results")
+	seen := map[string]bool{} // as one project's folder can be a link to another's
 	for _, folder := range folders {
+		real, err := filepath.EvalSymlinks(filepath.Join(root, folder))
+		if err != nil || seen[real] {
+			continue
+		}
+		seen[real] = true
 		session := path.Base(path.Dir(folder))
 		fs.WalkDir(all, folder, func(name string, d fs.DirEntry, err error) error {
 			if err != nil || !d.Type().IsRegular() || path.Ext(name) != ".txt" {
@@ -285,10 +292,16 @@ func (s *scanner) typed(text string) {
 	s.rejected, s.doing = false, ""
 }
 
-// own is the shell commands Ash ran in the record.
+// own is the shell commands Ash ran in the record, when that's how it starts.
 func (s *scanner) own() {
 	n := 0
 	for _, p := range s.rec.Parts {
+		if p.Kind != conversation.Message {
+			continue
+		}
+		if n == 0 && len(p.Commands) == 0 {
+			return
+		}
 		for _, ran := range p.Commands {
 			for j, c := range commandLabels(ran) {
 				s.emit(ownCommand, fmt.Sprintf("own%d:%d", n, j), c, "")

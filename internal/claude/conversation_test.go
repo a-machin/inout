@@ -91,6 +91,7 @@ func TestOrigins(t *testing.T) {
 		{"typed after an editor's note", said("<ide_opened_file>a</ide_opened_file>\nhello"), conversation.Person, false, "hello"},
 		{"pasted", said("<pasted_content>x</pasted_content>"), conversation.Person, false, "<pasted_content>x</pasted_content>"},
 		{"a tag of the person's own", said("<my_widget> is broken"), conversation.Person, false, "<my_widget> is broken"},
+		{"stopped, after a reminder", said("<system-reminder>x</system-reminder>[Request interrupted by user]"), conversation.Program, true, ""},
 		{"only a reminder", said("<system-reminder>x</system-reminder>"), conversation.Injected, true, ""},
 		{"only an editor's note", said("<ide_selection>x"), conversation.Injected, true, ""},
 		{"a tag we don't know", said("<some-tag>x</some-tag>"), conversation.Injected, true, ""},

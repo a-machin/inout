@@ -312,6 +312,7 @@ var starts = []struct {
 	{"<local-command-", conversation.CommandOutput},
 	{"<task-notification", conversation.TaskNotice},
 	{"<teammate-message", conversation.Session},
+	{interruptedText, conversation.Program}, // after a reminder: a block that starts with it is an Interruption
 	{"Caveat: ", conversation.Injected},
 	{"This session is being continued from a previous conversation", conversation.Summary},
 }
@@ -503,7 +504,9 @@ func mayHave(line []byte, want conversation.Want) bool {
 	case want&conversation.Messages == 0:
 		return false
 	case has(`"type":"assistant"`): // before results: a call's input can look like one
-		return has(`"text"`) || has(`"content":"`)
+		// A reply in plain text has no calls beside it, but a call's input can
+		// have a content of its own.
+		return has(`"text"`) || has(`"content":"`) && !has(`"tool_use"`)
 	case has(`"type":"tool_result"`):
 		return false
 	}
