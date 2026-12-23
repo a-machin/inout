@@ -9,78 +9,67 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
-// used is what one process has used: processor time so far, and the memory
-// it has now (resident, so without what is compressed or swapped out).
+// used is what one process has used.
 type used struct {
-	cpu  time.Duration
-	kb   int
 	part string
+	cpu  time.Duration // so far
+	kids time.Duration // by programs it ran that have ended
+	// kb is its own memory as macOS counts it (its footprint): what is
+	// compressed or swapped out is in it, and what it shares isn't.
+	kb int
 }
 
 // processes is every process of the throwaway in dir, by pid.
-func processes(dir string) (map[int]used, error) {
-	out, err := exec.Command("ps", "-axww", "-o", "pid=,time=,rss=,command=").Output()
-	if err != nil {
-		return nil, err
-	}
-	return parsePS(string(out), dir), nil
-}
-
-func parsePS(out, dir string) map[int]used {
+func processes(dir string) map[int]used {
 	all := map[int]used{}
-	for line := range strings.Lines(out) {
-		f := strings.Fields(line)
-		if len(f) < 4 {
-			continue
+	for _, p := range testprocs.List() {
+		if part := partOf(strings.Fields(p.Command), dir); part != "" {
+			if u, ok := usage(p.PID); ok {
+				u.part = part
+				all[p.PID] = u
+			}
 		}
-		part := partOf(f[3:], dir)
-		if part == "" {
-			continue
-		}
-		pid, _ := strconv.Atoi(f[0])
-		kb, _ := strconv.Atoi(f[2])
-		all[pid] = used{cpu: cpuTime(f[1]), kb: kb, part: part}
 	}
 	return all
 }
 
 // partOf is which part of the InOut in dir a command line is, or "".
 func partOf(argv []string, dir string) string {
-	if strings.TrimPrefix(argv[0], "/private") == dir+"/b/claude" || argv[0] == "claude" && len(argv) > 1 && strings.Contains(strings.Join(argv, " "), dir) {
-		return "stand-ins"
-	}
-	if strings.TrimPrefix(argv[0], "/private") != dir+"/b/inout" {
+	if len(argv) == 0 {
 		return ""
 	}
-	if len(argv) == 1 {
+	switch program := strings.TrimPrefix(argv[0], "/private"); {
+	case program == dir+"/b/claude":
+		return "stand-ins"
+	case program != dir+"/b/inout":
+		return ""
+	case len(argv) == 1:
 		return "window"
-	}
-	switch argv[1] {
-	case "hold":
+	case argv[1] == "hold":
 		return "holders"
-	case "builtin":
-		if len(argv) > 2 {
-			return "plugin " + argv[2]
-		}
+	case argv[1] == "builtin" && len(argv) > 2:
+		return "plugin " + argv[2]
 	}
 	return argv[1]
 }
 
-// cpuTime reads ps's time: [[dd-]hh:]mm:ss.cc.
-func cpuTime(s string) time.Duration {
-	days, rest, ok := strings.Cut(s, "-")
-	if !ok {
-		days, rest = "0", s
-	}
-	d, _ := strconv.Atoi(days)
-	secs := 0.0
-	for part := range strings.SplitSeq(rest, ":") {
-		f, _ := strconv.ParseFloat(part, 64)
-		secs = secs*60 + f
-	}
-	return time.Duration(d)*24*time.Hour + time.Duration(secs*float64(time.Second))
+// stopAll stops the throwaway in dir, again until nothing is left, as a server
+// may start a holder while it's being stopped.
+func stopAll(dir string) error {
+	return wait("everything to stop", 30*time.Second, func() bool {
+		left := 0
+		for _, p := range testprocs.List() {
+			if partOf(strings.Fields(p.Command), dir) != "" {
+				left++
+				syscall.Kill(p.PID, syscall.SIGKILL)
+			}
+		}
+		return left == 0
+	})
 }
 
 // machine is how busy the Mac is.

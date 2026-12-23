@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/client"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -127,14 +129,21 @@ func (s *standin) obey() {
 	for {
 		select {
 		case w := <-words:
+			if op, args, ok := strings.Cut(w, " "); ok {
+				s.call(op, args)
+				continue
+			}
 			switch w {
 			case "working":
 				hooks <- "UserPromptSubmit"
+			case "waiting":
+				hooks <- "UserPromptSubmit"
+				hooks <- "Notification"
 			case "done":
 				hooks <- "Stop"
 			case "stream": // as a Claude writing: 30 updates a second, a line at every fourth
 				print, every = time.Tick(time.Second/30), 4
-			case "flat": // more lines than the server passes on
+			case "flat": // 200 lines a second, more often than the server passes on
 				print, every = time.Tick(time.Second/200), 1
 			case "tools": // a tool call every two seconds
 				tools = time.Tick(time.Second)
@@ -161,6 +170,18 @@ func (s *standin) obey() {
 	}
 }
 
+// call asks the server for something as this tab, which it only takes from
+// the tab's own program, and tells the driver the answer.
+func (s *standin) call(op, args string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var out json.RawMessage
+	if err := client.Call(ctx, op, os.Getenv("INOUT_TAB_ID"), json.RawMessage(args), &out); err != nil {
+		out, _ = json.Marshal(map[string]string{"error": err.Error()})
+	}
+	fmt.Fprintf(s.ctl, "answer %s\n", out)
+}
+
 // hook runs `inout hook` as Claude Code does, and tells the driver the
 // processor time it took.
 func (s *standin) hook(name string) {
@@ -171,6 +192,8 @@ func (s *standin) hook(name string) {
 		event["source"], event["model"] = "startup", "claude-opus-4-5"
 	case "UserPromptSubmit":
 		event["prompt"] = "carry on"
+	case "Notification":
+		event["notification_type"], event["message"] = "permission_prompt", "Claude needs your permission to use Bash"
 	case "PreToolUse", "PostToolUse":
 		event["tool_name"], event["tool_input"] = "Bash", map[string]string{"command": "make test"}
 	}

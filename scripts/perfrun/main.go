@@ -19,6 +19,18 @@ func main() {
 	// Its folder, and a second process that stops all that was started from
 	// it and removes it once this one ends, however it ends.
 	guard := testprocs.Guard()
+	if at := os.Getenv("PERF_FOLDER_IN"); at != "" { // for scripts/perf's check at the end
+		os.WriteFile(at, []byte(guard.Dir), 0o600)
+	}
+	// If scripts/perf is killed outright this ends too.
+	parent := os.Getppid()
+	go func() {
+		for os.Getppid() == parent {
+			time.Sleep(time.Second)
+		}
+		os.RemoveAll(filepath.Dir(os.Args[0]))
+		os.Exit(1)
+	}()
 	guard.Exit(do(guard.Dir, os.Args[1:]))
 }
 
@@ -58,7 +70,7 @@ func do(dir string, args []string) int {
 		fs.Usage()
 		return 2
 	}
-	if what := fullRun("/tmp/inout-tests-queue"); what != "" {
+	if what := fullRun(testQueue); what != "" {
 		if !*anyway {
 			return fail(fmt.Errorf("a full test run is going (%s), so the figures would be about that. Wait for it, or give -anyway", what))
 		}
@@ -83,6 +95,12 @@ func do(dir string, args []string) int {
 		most = max(most, n)
 	}
 
+	if *file == "" {
+		*file = filepath.Join("bin", fmt.Sprintf("perf-%s-%s.json", strings.TrimSpace(string(build)), time.Now().Format("0102-1504")))
+	}
+	if err := os.MkdirAll(filepath.Dir(*file), 0o755); err != nil {
+		return fail(err)
+	}
 	start := time.Now()
 	rep := report{Build: strings.TrimSpace(string(build)), At: start.Format("2006-01-02 15:04"), Before: machineNow()}
 	say := func(f string, a ...any) {
@@ -90,13 +108,24 @@ func do(dir string, args []string) int {
 	}
 	say("build %s, %v. With %d tabs it takes about %d MB while it runs.", rep.Build, rep.Before, most, 150+most*mbATab)
 	r := &run{keys: *keys, steps: *steps, secs: time.Duration(*secs) * time.Second, say: say}
+	if what := fullRun(testQueue); what != "" {
+		r.notes = append(r.notes, "a full test run was going when this began: "+what)
+	}
 	for i, n := range tabs {
 		w, err := newWorld(filepath.Join(dir, "w"+strconv.Itoa(i)), bin, *standin)
 		if err == nil {
+			// Each size takes a few minutes. One that is stuck ends the run.
+			stuck := time.AfterFunc(20*time.Minute, func() {
+				say("%d tabs took over 20 minutes, so this stops here. The sizes before it are in %s", n, *file)
+				os.Exit(1)
+			})
 			err = r.all(w, n)
+			stuck.Stop()
+			w.mu.Lock()
 			for _, e := range w.errs {
 				say("a stand-in: %s", e)
 			}
+			w.mu.Unlock()
 			if err != nil {
 				log, _ := os.ReadFile(filepath.Join(w.dir, "s/server.log"))
 				say("the server's log ends:\n%s", log[max(0, len(log)-2000):])
@@ -105,26 +134,26 @@ func do(dir string, args []string) int {
 		}
 		if err != nil {
 			rep.Failed = fmt.Sprintf("%d tabs: %v", n, err)
+		}
+		// After each size, so stopping it keeps the ones it finished.
+		rep.After, rep.Took, rep.PeakMB, rep.Results, rep.Notes = machineNow(), time.Since(start).Seconds(), float64(r.peakKB)/1024, r.results, r.notes
+		if err := os.WriteFile(*file, toJSON(rep), 0o644); err != nil {
+			return fail(err)
+		}
+		if err != nil {
 			break
 		}
 	}
-	rep.After, rep.Took, rep.PeakMB, rep.Results = machineNow(), time.Since(start).Seconds(), float64(r.peakKB)/1024, r.results
 	rep.table(os.Stdout)
-	if *file == "" {
-		*file = filepath.Join("bin", fmt.Sprintf("perf-%s-%s.json", rep.Build, start.Format("0102-1504")))
-	}
-	if err := os.MkdirAll(filepath.Dir(*file), 0o755); err != nil {
-		return fail(err)
-	}
-	if err := os.WriteFile(*file, toJSON(rep), 0o644); err != nil {
-		return fail(err)
-	}
 	fmt.Println("\nSaved to", *file)
 	if rep.Failed != "" {
 		return 1
 	}
 	return 0
 }
+
+// testQueue is where scripts/test says what is running.
+const testQueue = "/tmp/inout-tests-queue"
 
 // mbATab is about what a tab adds: its holder and its stand-in.
 const mbATab = 16

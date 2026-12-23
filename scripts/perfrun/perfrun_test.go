@@ -7,43 +7,44 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
-func TestCPUTime(t *testing.T) {
-	for in, want := range map[string]time.Duration{
-		"0:00.04": 40 * time.Millisecond, "12:03.50": 12*time.Minute + 3500*time.Millisecond,
-		"1:02:03.00": time.Hour + 2*time.Minute + 3*time.Second, "2-01:00:00": 49 * time.Hour,
+// Only the throwaway's own programs count, not another InOut's, nor one that
+// has the folder among its arguments.
+func TestPartOf(t *testing.T) {
+	for command, want := range map[string]string{
+		"/tmp/io1/w0/b/inout":                                      "window",
+		"/private/tmp/io1/w0/b/inout server":                       "server",
+		"/tmp/io1/w0/b/inout hold --id ab --cwd /x -- claude":      "holders",
+		"/tmp/io1/w0/b/inout builtin notes":                        "plugin notes",
+		"/tmp/io1/w0/b/claude --session-id q -- perf:1":            "stand-ins",
+		"/Users/x/.local/bin/inout server":                         "",
+		"/tmp/io1/w00/b/inout server":                              "",
+		"tail -f /tmp/io1/w0/s/server.log":                         "",
+		"/Users/x/bin/claude -- look in /tmp/io1/w0/b/inout first": "",
 	} {
-		if got := cpuTime(in); (got - want).Abs() > time.Millisecond {
-			t.Errorf("cpuTime(%q) = %v, want %v", in, got, want)
+		if got := partOf(strings.Fields(command), "/tmp/io1/w0"); got != want {
+			t.Errorf("%s is %q, want %q", command, got, want)
 		}
 	}
 }
 
-// Only the throwaway's own processes count, not another InOut's.
-func TestParsePS(t *testing.T) {
-	got := parsePS(`  10 0:01.00 2048 /tmp/io1/w0/b/inout
-  11 0:02.00 1024 /private/tmp/io1/w0/b/inout server
-  12 0:03.00 100 /tmp/io1/w0/b/inout hold --id ab --cwd /x -- claude
-  13 0:00.10 100 /tmp/io1/w0/b/inout builtin notes
-  14 0:09.00 100 /Users/x/.local/bin/inout server
-  15 0:00.50 300 /tmp/io1/w0/b/claude --session-id q -- perf:1
-  16 0:00.50 300 /tmp/io1/w00/b/inout server
-  17 0:00.00 1 vim /tmp/io1/w0/b/inout
-`, "/tmp/io1/w0")
-	want := map[int]string{10: "window", 11: "server", 12: "holders", 13: "plugin notes", 15: "stand-ins"}
-	for pid, part := range want {
-		if got[pid].part != part {
-			t.Errorf("pid %d is %q, want %q", pid, got[pid].part, part)
-		}
+// usage agrees with what this process knows of itself.
+func TestUsageIsThisProcesss(t *testing.T) {
+	for end := time.Now().Add(200 * time.Millisecond); time.Now().Before(end); {
 	}
-	if len(got) != len(want) {
-		t.Errorf("got %v", got)
+	got, ok := usage(os.Getpid())
+	var own syscall.Rusage
+	syscall.Getrusage(syscall.RUSAGE_SELF, &own)
+	want := time.Duration(own.Utime.Nano() + own.Stime.Nano())
+	if !ok || (got.cpu-want).Abs() > 50*time.Millisecond {
+		t.Errorf("usage gave %+v, %v; it has used %v", got, ok, want)
 	}
-	if got[10].cpu != time.Second || got[10].kb != 2048 {
-		t.Errorf("the window used %+v", got[10])
+	if got.kb < 1000 || got.kb > 1000000 {
+		t.Errorf("its memory is %d KB", got.kb)
 	}
 }
 
@@ -52,8 +53,11 @@ func TestResultIsMiddleAndNineteenInTwenty(t *testing.T) {
 	for i := 100; i > 0; i-- {
 		took = append(took, float64(i))
 	}
-	if r := newResult(10, "quiet", "x", "ms", took); r.P50 != 51 || r.P95 != 96 || r.N != 100 {
+	if r := newResult(10, "quiet", "x", "ms", took); r.P50 != 50.5 || r.P95 != 96 || r.N != 100 {
 		t.Errorf("got %+v", r)
+	}
+	if r := newResult(10, "start", "x", "ms", []float64{9, 1}); r.P50 != 5 || r.P95 != 9 {
+		t.Errorf("two goes gave %+v", r)
 	}
 	if r := newResult(10, "quiet", "x", "MB", []float64{3}); r.P50 != 3 || r.P95 != 0 {
 		t.Errorf("one figure gave %+v", r)

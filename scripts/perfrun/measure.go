@@ -2,14 +2,13 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
 // What is typed is letters nothing else on screen uses: Canadian
@@ -67,6 +66,18 @@ type run struct {
 	say         func(string, ...any)
 	peakKB      int
 	screen      func() string
+	notes       []string
+}
+
+// begin says a state is being measured, and records how busy the Mac is.
+func (r *run) begin(state string) {
+	m := machineNow()
+	r.say("%s (%v)", state, m)
+	r.one(state, "load on the Mac", "", m.Load)
+	r.one(state, "swap in use", "GB", m.SwapMB/1024)
+	if what := fullRun(testQueue); what != "" {
+		r.notes = append(r.notes, fmt.Sprintf("a full test run (%s) was going at %d tabs, %s", what, r.tabs, state))
+	}
 }
 
 func (r *run) add(state, what, unit string, took []float64) {
@@ -83,7 +94,7 @@ func (r *run) timed(state, what string, n int, gap time.Duration, step func(i in
 	for i := range n {
 		time.Sleep(gap + time.Duration(i*7%31)*time.Millisecond) // off the beat of the drawing
 		d, err := step(i)
-		if err == errSlow {
+		if errors.Is(err, errSlow) {
 			failed++
 			d = 10 * time.Second
 			r.say("%s, %s: go %d never showed. On screen:\n%s", state, what, i+1, r.screen())
@@ -173,7 +184,10 @@ func (r *run) hands(w *world, state string) error {
 		}
 		time.Sleep(250 * time.Millisecond) // it has finished growing
 		letter, err := v.do("p", func() bool { return strings.Contains(v.text(), "⌕ p") })
-		if err != nil {
+		if errors.Is(err, errSlow) {
+			r.say("%s, a letter in the palette: it never showed", state)
+			letter = 10 * time.Second
+		} else if err != nil {
 			return 0, fmt.Errorf("a letter in the palette: %w", err)
 		}
 		letters = append(letters, float64(letter)/float64(time.Millisecond))
@@ -187,37 +201,57 @@ func (r *run) hands(w *world, state string) error {
 		return err
 	}
 	r.add(state, "letter in the palette", "ms", letters)
+
+	// What the window uses while it's typed in, and while the pointer moves
+	// over the rows.
+	v.mu.Lock()
+	x, y := v.find("Perf 002")
+	v.mu.Unlock()
+	r.busy(w, state, "typing, 10 keys a second", 100*time.Millisecond, func(i int) string { return string(rune(firstKey + i%manyKeys)) })
+	r.busy(w, state, "the pointer moving, 60 moves a second", time.Second/60, func(i int) string {
+		return fmt.Sprintf("\x1b[<35;%d;%dM", x+1, y+1+i%8)
+	})
+	v.pty.WriteString("\x1b[<35;140;30M")
 	return nil
+}
+
+// busy is the window's processor use while send's keys go to it.
+func (r *run) busy(w *world, state, what string, every time.Duration, send func(i int) string) {
+	pid := w.window.cmd.Process.Pid
+	before, _ := usage(pid)
+	at := time.Now()
+	for i := 0; time.Since(at) < r.secs/3; i++ {
+		w.window.pty.WriteString(send(i))
+		time.Sleep(every)
+	}
+	after, _ := usage(pid)
+	r.one(state, "window: processor, with "+what, "% of a core", (after.cpu-before.cpu).Seconds()/time.Since(at).Seconds()*100)
 }
 
 // cost is the processor and memory each part uses over r.secs, and what the
 // window draws.
-func (r *run) cost(w *world, state string) error {
+func (r *run) cost(w *world, state string) {
 	v := w.window
-	before, err := processes(w.dir)
-	if err != nil {
-		return err
-	}
+	before := processes(w.dir)
 	v.mu.Lock()
 	drawn, bytes := v.drawings, v.bytes
 	v.mu.Unlock()
 	hookTime, hooks, at := w.hookTime.Load(), w.hooks.Load(), time.Now()
 	time.Sleep(r.secs)
-	after, err := processes(w.dir)
-	if err != nil {
-		return err
-	}
+	after := processes(w.dir)
 	secs := time.Since(at).Seconds()
 	v.mu.Lock()
 	drawn, bytes = v.drawings-drawn, v.bytes-bytes
 	v.mu.Unlock()
 
-	cpu, kb, count, all := map[string]time.Duration{}, map[string]int{}, map[string]int{}, 0
+	cpu, kids := map[string]time.Duration{}, map[string]time.Duration{}
+	kb, count, all := map[string]int{}, map[string]int{}, 0
 	for pid, u := range after {
 		if u.part == "hook" {
 			continue // counted by who started it
 		}
 		cpu[u.part] += u.cpu - before[pid].cpu
+		kids[u.part] += u.kids - before[pid].kids
 		kb[u.part] += u.kb
 		count[u.part]++
 		all += u.kb
@@ -235,6 +269,9 @@ func (r *run) cost(w *world, state string) error {
 			name = fmt.Sprintf("%d %s", count[p], p)
 		}
 		r.one(state, name+": processor", "% of a core", cpu[p].Seconds()/secs*100)
+		if p != "stand-ins" && kids[p] > time.Millisecond { // theirs are the hooks, below
+			r.one(state, name+": processor of commands it ran", "% of a core", kids[p].Seconds()/secs*100)
+		}
 		r.one(state, name+": memory", "MB", float64(kb[p])/1024)
 	}
 	if n := w.hooks.Load() - hooks; n > 0 {
@@ -243,7 +280,6 @@ func (r *run) cost(w *world, state string) error {
 	}
 	r.one(state, "drawings sent to the terminal", "a second", float64(drawn)/secs)
 	r.one(state, "drawings sent to the terminal: size", "KB a second", float64(bytes)/1024/secs)
-	return nil
 }
 
 // starts times a start: how is what is done with the server first.
@@ -286,24 +322,29 @@ func (r *run) all(w *world, tabs int) error {
 	w.closeWindow()
 	time.Sleep(3 * time.Second)
 
-	r.say("starts")
+	r.begin("start")
 	if err := r.starts(w, "window, with the server running", 5, nil); err != nil {
 		return err
 	}
-	if err := r.starts(w, "restart, with the tabs running", 3, w.restartServer); err != nil {
+	if err := r.starts(w, "restart, with the tabs running", 3, w.stopServer); err != nil {
+		return err
+	}
+	if err := w.askAgain(r.tabs); err != nil {
 		return err
 	}
 	if err := r.goTo(w, 1); err != nil {
 		return err
 	}
+	r.settle(w)
+	if os.Getenv("PERF_SHOW") != "" {
+		r.say("%s", r.screen())
+	}
 	for _, state := range []string{stateQuiet, stateSpinner, statePrinting} {
-		r.say("%s (%s)", state, machineNow())
+		r.begin(state)
 		if err := w.enter(state); err != nil {
 			return err
 		}
-		if err := r.cost(w, state); err != nil {
-			return err
-		}
+		r.cost(w, state)
 		if state != stateSpinner {
 			if err := r.hands(w, state); err != nil {
 				return err
@@ -316,24 +357,74 @@ func (r *run) all(w *world, tabs int) error {
 	if err := w.enter(stateQuiet); err != nil {
 		return err
 	}
-	r.say("starts after a reboot")
-	return r.starts(w, "start after a reboot", 2, func() error {
-		time.Sleep(2 * time.Second) // the server has saved its tabs
-		testprocs.KillContaining(w.dir)
-		return wait("everything to go", 30*time.Second, func() bool { return w.running() == 0 })
-	})
+	// Once, as it can take minutes: a middle of one says little about a go,
+	// but what it's made of is mostly waiting.
+	r.say("a start after a reboot")
+	w.closeWindow()
+	time.Sleep(3 * time.Second) // the server has saved its tabs
+	if err := stopAll(w.dir); err != nil {
+		return err
+	}
+	at = time.Now()
+	const what = "start after a reboot"
+	if err := r.starts(w, what, 1, nil); err != nil {
+		return err
+	}
+	if err := wait("every tab to be back", 6*time.Minute, func() bool { return w.running() == tabs+1 }); err != nil {
+		return err
+	}
+	r.one("start", what+": every tab's program back", "ms", float64(time.Since(at).Milliseconds()))
+	return nil
+}
+
+// settle waits for what starting set off to end, so it isn't measured, and
+// notes it if it never does.
+func (r *run) settle(w *world) {
+	parts := func() map[string]time.Duration {
+		sum := map[string]time.Duration{}
+		for _, u := range processes(w.dir) {
+			sum[u.part] += u.cpu + u.kids
+		}
+		return sum
+	}
+	const every = 2 * time.Second
+	var still string
+	for range 20 {
+		was := parts()
+		time.Sleep(every)
+		now := parts()
+		still = ""
+		for _, p := range []string{"window", "server"} {
+			if d := now[p] - was[p]; d > every/20 {
+				still += fmt.Sprintf(" %s %.0f%%", p, d.Seconds()/every.Seconds()*100)
+			}
+		}
+		if still == "" {
+			return
+		}
+	}
+	r.notes = append(r.notes, fmt.Sprintf("at %d tabs, 40 s after starting, these were still over 5%% of a core with nothing changing:%s", r.tabs, still))
+	r.say("%s", r.notes[len(r.notes)-1])
 }
 
 // goTo puts stand-in n on screen, by clicking its row.
 func (r *run) goTo(w *world, n int) error {
 	v := w.window
-	v.mu.Lock()
-	x, y := v.find(fmt.Sprintf("Perf %03d", n))
-	v.mu.Unlock()
-	if x < 0 {
-		return fmt.Errorf("tab %d's row isn't on screen:\n%s", n, v.screen())
+	click := func(text string) error {
+		var x, y int
+		if err := v.until(text+" to click", 10*time.Second, func() bool { x, y = v.find(text); return x >= 0 }); err != nil {
+			return err
+		}
+		fmt.Fprintf(v.pty, "\x1b[<0;%d;%dM\x1b[<0;%d;%dm", x+1, y+1, x+1, y+1)
+		return nil
 	}
-	fmt.Fprintf(v.pty, "\x1b[<0;%d;%dM\x1b[<0;%d;%dm", x+1, y+1, x+1, y+1)
+	// A new window opens on the tab waiting longest, in some project.
+	if err := click("⌂ Top level"); err != nil {
+		return err
+	}
+	if err := click(fmt.Sprintf("Perf %03d", n)); err != nil {
+		return err
+	}
 	err := v.until(fmt.Sprintf("tab %d", n), 10*time.Second, func() bool { tab, _ := v.showing(); return tab == n })
 	v.pty.WriteString("\x1b[<35;140;30M")
 	return err
@@ -368,6 +459,9 @@ func (r *run) messages(w *world) error {
 		return err
 	}
 	if err := w.clear(); err != nil {
+		return err
+	}
+	if err := w.askAgain(r.tabs); err != nil {
 		return err
 	}
 	if err := r.goTo(w, 1); err != nil {

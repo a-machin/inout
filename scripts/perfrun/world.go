@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,8 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/client"
-	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/testprocs"
 )
 
@@ -27,7 +24,9 @@ type world struct {
 	dir    string
 	env    []string
 	window *window
-	made   int // tabs, not counting the harness
+	opens  int // windows opened
+
+	answers chan string // to ask
 
 	ctl      net.Listener
 	mu       sync.Mutex
@@ -40,7 +39,7 @@ type world struct {
 const settingsFile = `{"motion": "on", "notify": false, "shell": "/bin/sh", "improvements": {"enabled": false}, "plugins": {"notes": {"record": false}}}`
 
 func newWorld(dir, inout, standin string) (*world, error) {
-	w := &world{dir: dir, standins: map[int]net.Conn{}}
+	w := &world{dir: dir, standins: map[int]net.Conn{}, answers: make(chan string, 1)}
 	for _, d := range []string{"b", "c", "s", "h", "r"} { // short: a socket's path has 104 bytes
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
 			return nil, err
@@ -55,9 +54,6 @@ func newWorld(dir, inout, standin string) (*world, error) {
 		return nil, err
 	}
 	w.env = environ(dir)
-	// client.Call reads these.
-	os.Setenv("INOUT_CONFIG_DIR", filepath.Join(dir, "c"))
-	os.Unsetenv("INOUT_SOCKET")
 	var err error
 	if w.ctl, err = net.Listen("unix", filepath.Join(dir, "ctl")); err != nil {
 		return nil, err
@@ -112,7 +108,9 @@ func (w *world) listen() {
 			w.standins[n] = c
 			w.mu.Unlock()
 			for in.Scan() {
-				if us, ok := strings.CutPrefix(in.Text(), "hook "); ok {
+				if a, ok := strings.CutPrefix(in.Text(), "answer "); ok {
+					w.answers <- a
+				} else if us, ok := strings.CutPrefix(in.Text(), "hook "); ok {
 					n, _ := strconv.ParseInt(us, 10, 64)
 					w.hookTime.Add(n)
 					w.hooks.Add(1)
@@ -148,6 +146,27 @@ func (w *world) tell(n int, words ...string) error {
 	return err
 }
 
+// ask has tab n's program make a call to the server, as an agent in it would.
+func (w *world) ask(n int, op string, args map[string]any) error {
+	b, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	if err := w.tell(n, op+" "+string(b)); err != nil {
+		return err
+	}
+	select {
+	case a := <-w.answers:
+		var failed struct{ Error string }
+		if json.Unmarshal([]byte(a), &failed) == nil && failed.Error != "" {
+			return fmt.Errorf("%s: %s", op, failed.Error)
+		}
+		return nil
+	case <-time.After(40 * time.Second):
+		return fmt.Errorf("%s: no answer", op)
+	}
+}
+
 func wait(what string, most time.Duration, ok func() bool) error {
 	for end := time.Now().Add(most); !ok(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
@@ -157,59 +176,60 @@ func wait(what string, most time.Duration, ok func() bool) error {
 	return nil
 }
 
-// tabs is the server's own list, asked for as a window does.
-func (w *world) tabs() ([]protocol.TabInfo, error) {
-	c, err := w.hello()
-	if err != nil {
-		return nil, err
-	}
-	defer c.Close()
-	dec := protocol.NewDecoder(c)
-	for {
-		m, err := dec.Next()
-		if err != nil {
-			return nil, err
-		}
-		if m.Type == protocol.TypeTabs {
-			return m.Tabs, nil
-		}
-	}
-}
+// atTop is how many tabs are at the top level. The rest are in projects, ten
+// to each, the first its main agent.
+const atTop, inProject = 10, 10
 
-func (w *world) hello() (net.Conn, error) {
-	c, err := net.DialTimeout("unix", filepath.Join(w.dir, "c/inout.sock"), 5*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	c.SetDeadline(time.Now().Add(20 * time.Second))
-	return c, protocol.NewEncoder(c).Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version})
-}
+// waits is whether tab n waits on the user throughout, as a third of a long
+// day's do. The ones gone through and typed in don't.
+func waits(n int) bool { return n >= atTop && n%3 == 1 }
 
-// fill opens tabs until there are n besides the harness. The list has the
-// newest first, so they are numbered down to 1, which is then at the top.
+// fill opens n tabs besides the harness. A list has the newest first, so they
+// are numbered down to 1, which is then at the top.
 func (w *world) fill(n int) error {
-	var harness string
-	if err := wait("the harness", 30*time.Second, func() bool {
-		tabs, _ := w.tabs()
-		for _, t := range tabs {
-			if t.Role == "harness" {
-				harness = t.ID
-			}
-		}
-		return harness != "" && w.running() > 0
-	}); err != nil {
+	if err := wait("the harness", 30*time.Second, func() bool { return w.running() > 0 }); err != nil {
 		return err
 	}
-	for ; w.made < n; w.made++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		err := client.Call(ctx, "new-tab", harness, map[string]any{"kind": "claude", "cwd": filepath.Join(w.dir, "h"),
-			"prompt": fmt.Sprintf("perf:%d", n-w.made), "name": fmt.Sprintf("Perf %03d", n-w.made)}, nil)
-		cancel()
+	home, main := filepath.Join(w.dir, "h"), 0
+	for left := n; left > 0; left-- {
+		prompt, name := fmt.Sprintf("perf:%d", left), fmt.Sprintf("Perf %03d", left)
+		var err error
+		switch {
+		case left <= atTop:
+			err = w.ask(0, "new-tab", map[string]any{"kind": "claude", "cwd": home, "prompt": prompt, "name": name})
+		case main == 0 || (left-atTop)%inProject == 0:
+			err = w.ask(0, "project-create", map[string]any{"name": fmt.Sprintf("Project %d", (left-atTop+inProject-1)/inProject),
+				"shape": "single", "role": "builder", "prompt": prompt, "cwd": home, "new": true})
+			main = left
+			if err == nil {
+				err = wait("a main agent", 30*time.Second, func() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.standins[main] != nil })
+			}
+		default:
+			err = w.ask(main, "start-session", map[string]any{"role": "builder", "prompt": prompt, "title": name, "cwd": home})
+		}
 		if err != nil {
-			return err
+			return fmt.Errorf("opening tab %d: %w", left, err)
 		}
 	}
-	return wait("every tab's program", 2*time.Minute, func() bool { return w.running() == n+1 })
+	if err := wait("every tab's program", 2*time.Minute, func() bool { return w.running() == n+1 }); err != nil {
+		return err
+	}
+	return w.askAgain(n)
+}
+
+// askAgain has the tabs that wait on the user ask. A new window opens on the
+// one waiting longest, and typing in it answers it.
+func (w *world) askAgain(n int) error {
+	was, asked := w.hooks.Load(), int64(0)
+	for i := atTop; i <= n; i++ {
+		if waits(i) {
+			if err := w.tell(i, "waiting"); err != nil {
+				return err
+			}
+			asked += 2
+		}
+	}
+	return wait("every question to be asked", time.Minute, func() bool { return w.hooks.Load() >= was+asked })
 }
 
 // open opens a window, and gives when something first showed and when a key
@@ -224,35 +244,31 @@ func (w *world) open(env []string) (first, echoed time.Duration, err error) {
 		return 0, 0, err
 	}
 	first = v.painted.Sub(v.started)
-	// Typed as someone impatient would, until one shows.
-	keys := []rune{}
+	// Typed as someone impatient would, until one shows. Each window has a
+	// letter of its own: the last one's are still on the tab's screen.
+	k := string(rune(firstKey + manyKeys + w.opens))
+	w.opens++
 	seen := make(chan time.Time, 1)
 	v.mu.Lock()
-	v.seen, v.want = seen, func() bool {
-		t := v.text()
-		for _, k := range keys {
-			if strings.ContainsRune(t, k) {
-				return true
-			}
-		}
-		return false
-	}
+	v.seen, v.want = seen, func() bool { return strings.Contains(v.text(), k) }
 	v.mu.Unlock()
-	for i := range 600 {
-		v.mu.Lock()
-		k := rune(firstKey + 400 + i%200)
-		keys = append(keys, k)
-		v.mu.Unlock()
-		v.pty.WriteString(string(k))
+	// After a reboot a tab waits its turn: Claudes come back 1.5 s apart. What
+	// is typed for it is kept, up to a limit, so there's no hurry by then.
+	apart := 50 * time.Millisecond
+	for time.Since(v.started) < 6*time.Minute {
+		if time.Since(v.started) > 5*time.Second {
+			apart = time.Second
+		}
+		v.pty.WriteString(k)
 		select {
 		case at := <-seen:
 			return first, at.Sub(v.started), nil
 		case <-v.gone:
 			return first, 0, fmt.Errorf("the window ended:\n%s", v.screen())
-		case <-time.After(50 * time.Millisecond):
+		case <-time.After(apart):
 		}
 	}
-	return first, 0, fmt.Errorf("no key showed within 30 s of opening; on screen:\n%s", v.screen())
+	return first, 0, fmt.Errorf("no key showed within 6 minutes of opening; on screen:\n%s", v.screen())
 }
 
 // clear puts the harness's float away, which a new window opens with.
@@ -276,30 +292,8 @@ func (w *world) closeWindow() {
 	}
 }
 
-// restartServer has the server go and leave the tabs running, as an install
-// does.
-func (w *world) restartServer() error {
-	return w.endServer(func(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) })
-}
-
-// shutdown closes everything, as quitting InOut does. The tabs come back
-// when it's next started.
-func (w *world) shutdown() error {
-	return w.endServer(func(int) error {
-		c, err := w.hello()
-		if err != nil {
-			return err
-		}
-		defer c.Close()
-		if err := protocol.NewEncoder(c).Send(protocol.Message{Type: protocol.TypeShutdown}); err != nil {
-			return err
-		}
-		io.Copy(io.Discard, c)
-		return nil
-	})
-}
-
-func (w *world) endServer(how func(pid int) error) error {
+// stopServer has the server go and leave the tabs running, as an install does.
+func (w *world) stopServer() error {
 	server := func() int {
 		for _, p := range testprocs.Matching(func(c string) bool { return strings.TrimPrefix(c, "/private") == w.dir+"/b/inout server" }) {
 			return p.PID
@@ -310,7 +304,7 @@ func (w *world) endServer(how func(pid int) error) error {
 	if pid == 0 {
 		return fmt.Errorf("the server isn't running")
 	}
-	if err := how(pid); err != nil {
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
 		return err
 	}
 	return wait("the server to go", 30*time.Second, func() bool { return server() == 0 })
@@ -320,9 +314,8 @@ func (w *world) endServer(how func(pid int) error) error {
 // gets when the run ends.
 func (w *world) end() {
 	w.closeWindow()
-	w.shutdown()
 	w.ctl.Close()
-	testprocs.KillContaining(w.dir)
+	stopAll(w.dir)
 	os.RemoveAll(w.dir)
 }
 

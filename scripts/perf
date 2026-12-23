@@ -17,6 +17,26 @@ trap 'exit 130' INT TERM HUP
 (cd "$repo" && GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go build -o "$build/" ./scripts/perfrun ./scripts/perfrun/standin)
 if [ "${1:-}" = compare ]; then
 	"$build/perfrun" "$@"
-else
-	"$build/perfrun" -standin "$build/standin" "$@"
+	exit
 fi
+# In the background, as sh only acts on a signal once what it waits for ends.
+PERF_FOLDER_IN=$build/folder "$build/perfrun" -standin "$build/standin" "$@" &
+run=$!
+
+# check says what is left of the run, which should be nothing.
+check() {
+	folder=$(cat "$build/folder" 2>/dev/null) || return 0
+	n=0
+	while [ -e "$folder" ] && [ $n -lt 100 ]; do # its sweeper takes a moment
+		sleep 0.1
+		n=$((n + 1))
+	done
+	on_disk=nothing
+	[ ! -e "$folder" ] || on_disk=$folder
+	echo "Left running: $(ps -axww -o command= | grep -c "^\(/private\)\{0,1\}$folder/" || true) programs. Left on disk: $on_disk." >&2
+}
+trap 'trap "" INT TERM HUP; kill "$run" 2>/dev/null; wait "$run" 2>/dev/null; check; exit 130' INT TERM HUP
+code=0
+wait "$run" || code=$?
+check
+exit $code

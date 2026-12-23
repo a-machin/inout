@@ -11,7 +11,8 @@ import (
 )
 
 // result is one figure: the middle of n goes and the one 19 in 20 are
-// within. A figure measured once has only P50.
+// within, which for fewer than 20 goes is the slowest. A figure measured once
+// has only P50.
 type result struct {
 	Tabs  int     `json:"tabs"`
 	State string  `json:"state"`
@@ -28,7 +29,7 @@ func newResult(tabs int, state, what, unit string, took []float64) result {
 		return r
 	}
 	took = slices.Sorted(slices.Values(took))
-	r.P50 = took[len(took)/2]
+	r.P50 = (took[len(took)/2] + took[(len(took)-1)/2]) / 2
 	if len(took) > 1 {
 		r.P95 = took[min(len(took)-1, len(took)*95/100)]
 	}
@@ -42,7 +43,8 @@ type report struct {
 	Before  machine  `json:"before"`
 	After   machine  `json:"after"`
 	Took    float64  `json:"tookSeconds"`
-	PeakMB  float64  `json:"peakMB"` // of everything it started
+	PeakMB  float64  `json:"peakMB"` // the most of its readings of all it started
+	Notes   []string `json:"notes,omitempty"`
 	Failed  string   `json:"failed,omitempty"`
 	Results []result `json:"results"`
 }
@@ -75,7 +77,13 @@ func noCount(what string) string {
 
 // table prints the figures, a column for each number of tabs.
 func (r report) table(out io.Writer) {
-	fmt.Fprintf(out, "Build %s, %s\nBefore: %v. After: %v.\nIt took %.0f s and, at most, %.0f MB. Two figures are p50 / p95.\n", r.Build, r.At, r.Before, r.After, r.Took, r.PeakMB)
+	fmt.Fprintf(out, "Build %s, %s\nBefore: %v. After: %v.\nIt took %.0f s and up to %.0f MB.\n\n"+
+		"Two figures are p50 / p95 (middle / slowest for fewer than 20 goes). Memory is each process's own,\n"+
+		"compressed and swapped pages included. A real Claude also has inout mcp and inout deliveries, which\n"+
+		"aren't here. Drawings are those sent to the terminal: the window may work out more than it sends.\n", r.Build, r.At, r.Before, r.After, r.Took, r.PeakMB)
+	for _, n := range r.Notes {
+		fmt.Fprintf(out, "NOTE: %s\n", n)
+	}
 	if r.Failed != "" {
 		fmt.Fprintf(out, "IT STOPPED PART WAY: %s\n", r.Failed)
 	}
@@ -105,7 +113,7 @@ func (r report) table(out io.Writer) {
 			}
 			fmt.Fprintln(tw)
 		}
-		fmt.Fprintf(tw, "%s, %s\t", l.what, l.unit)
+		fmt.Fprintf(tw, "%s\t", strings.TrimSuffix(l.what+", "+l.unit, ", "))
 		for _, n := range tabs {
 			fmt.Fprintf(tw, "%s\t", cells[l][n])
 		}
@@ -129,6 +137,14 @@ func readReport(file string) (report, error) {
 // compare prints two runs side by side.
 func compare(out io.Writer, a, b report) {
 	fmt.Fprintf(out, "Before: build %s, %s, %v\nAfter:  build %s, %s, %v\np50 / p95, and the change in p50.\n\n", a.Build, a.At, a.Before, b.Build, b.At, b.Before)
+	for _, r := range []report{a, b} {
+		for _, n := range r.Notes {
+			fmt.Fprintf(out, "NOTE, %s: %s\n", r.Build, n)
+		}
+		if r.Failed != "" {
+			fmt.Fprintf(out, "STOPPED PART WAY, %s: %s\n", r.Build, r.Failed)
+		}
+	}
 	type key struct {
 		tabs              int
 		state, what, unit string
@@ -143,13 +159,20 @@ func compare(out io.Writer, a, b report) {
 		k := key{x.Tabs, x.State, noCount(x.What), x.Unit}
 		old, ok := was[k]
 		if !ok {
+			fmt.Fprintf(tw, "%d\t%s: %s, %s\t\t%s\tonly after\t\n", k.tabs, k.state, k.what, k.unit, x)
 			continue
 		}
+		delete(was, k)
 		change := "-"
 		if old.P50 > 0 {
 			change = fmt.Sprintf("%+.0f%%", (x.P50/old.P50-1)*100)
 		}
 		fmt.Fprintf(tw, "%d\t%s: %s, %s\t%s\t%s\t%s\t\n", k.tabs, k.state, k.what, k.unit, old, x, change)
+	}
+	for _, x := range a.Results {
+		if _, left := was[key{x.Tabs, x.State, noCount(x.What), x.Unit}]; left {
+			fmt.Fprintf(tw, "%d\t%s: %s, %s\t%s\t\tonly before\t\n", x.Tabs, x.State, noCount(x.What), x.Unit, x)
+		}
 	}
 	tw.Flush()
 }

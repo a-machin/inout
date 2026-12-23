@@ -23,13 +23,14 @@ const cols, rows = 220, 60
 // window sends is between a drawStart and its end.
 const (
 	drawStart = "\x1b[?2026h"
+	drawEnd   = "\x1b[?2026l"
 	drawAsk   = "\x1b[?2026$p"
 	drawYes   = "\x1b[?2026;2$y"
 )
 
 // window is the real InOut window in a pseudo-terminal, and the terminal it
-// draws on. Times are from the moment bytes are read, before they are drawn
-// on the terminal here.
+// draws on. A time ends when the last bytes of a drawing are read, which is
+// when a terminal shows it.
 type window struct {
 	cmd     *exec.Cmd
 	pty     *os.File
@@ -81,6 +82,7 @@ func (w *window) read() {
 		w.mu.Lock()
 		w.bytes += n
 		w.drawings += w.count(b[:n], drawStart)
+		ended := w.count(b[:n], drawEnd) > 0
 		if w.count(b[:n], drawAsk) > 0 {
 			w.pty.WriteString(drawYes)
 		}
@@ -89,7 +91,8 @@ func (w *window) read() {
 		if w.painted.IsZero() && w.anything() {
 			w.painted = at
 		}
-		if w.want != nil && w.want() {
+		// Before the first whole drawing there is no end to wait for.
+		if w.want != nil && (ended || w.drawings == 0) && w.want() {
 			w.seen <- at
 			w.want = nil
 		}
