@@ -947,7 +947,7 @@ func (s *Server) spaceOpen(caller string, raw json.RawMessage) (any, error) {
 		}
 	}
 	if len(windows) == 0 {
-		return nil, errors.New("no window is showing that tab")
+		return nil, s.notOnTab(tab)
 	}
 	ask := spaceAsk{space: a.Plugin + "/" + a.Space, arg: a.Arg}
 	if a.Arg != "" {
