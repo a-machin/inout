@@ -485,7 +485,7 @@ func (m *Model) dockTitle() (title, right string) {
 	title = "◆ " + m.dockName()
 	if t, ok := m.tabInfo(m.focused); ok {
 		if _, split := m.shownSplit(); split {
-			title += " · " + cmp.Or(t.Key, tabTitle(t))
+			title += " · " + cmp.Or(harnessWord(m.projects, t), t.Key, tabTitle(t))
 		}
 		if n := decisionCount(m, []protocol.TabInfo{t}); n > 0 {
 			title += " · " + strconv.Itoa(n) + " waiting"

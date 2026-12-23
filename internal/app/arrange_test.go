@@ -557,3 +557,22 @@ func TestTheFrameWhileArranging(t *testing.T) {
 		t.Errorf("without room for both: %q", right)
 	}
 }
+
+// A window too small for the split says what it hides too, or the other panes
+// would seem to have gone.
+func TestTheFrameWithoutRoomForTheSplit(t *testing.T) {
+	h := arrangingThree(t)
+	h.press("esc")
+	top := func() string { return ansi.Strip(h.view()[0]) }
+	if strings.Contains(top(), "hidden") {
+		t.Fatalf("with room: %q", top())
+	}
+	h.update(tea.WindowSizeMsg{Width: 120, Height: 50}) // 82 for the panel
+	if !strings.Contains(top(), "2 panes hidden") {
+		t.Errorf("without room: %q", top())
+	}
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
+	if strings.Contains(top(), "hidden") {
+		t.Errorf("with room again: %q", top())
+	}
+}
