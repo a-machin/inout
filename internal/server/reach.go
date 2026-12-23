@@ -119,18 +119,23 @@ func asking(tab *Tab) bool {
 	return !open && slices.ContainsFunc(tab.Term.SolidLines(), picked.MatchString)
 }
 
+// drawWait is how long Claude Code is given to draw what was typed.
+const drawWait = 2 * time.Second
+
 // halfTyped reports whether tab holds something typed and not sent. The mark
-// kept as keys arrive goes out when a prompt sent earlier is taken up, so
-// Claude's box is read too.
+// kept as keys arrive goes out when a prompt sent earlier is taken up, and
+// stays on when what was typed is deleted, so where Claude's box is open that
+// says, once it has had time to draw the last key and has drawn something
+// since: a Claude that hangs still shows the box as it was.
 func halfTyped(tab *Tab) bool {
-	if tab.Record.Draft {
-		return true
-	}
 	if !runsClaude(tab) || tab.Term == nil {
-		return false
+		return tab.Record.Draft
 	}
-	text, _ := boxOf(tab)
-	return text != ""
+	text, open := boxOf(tab)
+	if open && time.Since(tab.Typed) > drawWait && tab.LastOutput.After(tab.Typed) {
+		return text != ""
+	}
+	return tab.Record.Draft || text != ""
 }
 
 // picked is a choice with Claude Code's ❯ at it. Choices are indented or in a
@@ -145,9 +150,10 @@ func boxOf(tab *Tab) (text string, open bool) {
 }
 
 // boxRule is a rule of Claude Code's prompt box, which starts at the edge:
-// what is typed in it is indented. One with an arrow says how much of a long
-// draft is out of sight past it.
-var boxRule = regexp.MustCompile(`^(────|─── ([↑↓]))`)
+// what is typed in it is indented by two. One with an arrow says how much of a
+// long draft is out of sight past it. The session's name is at the end of the
+// top one, and a long name leaves few dashes before it, or only a space.
+var boxRule = regexp.MustCompile(`^(────|─── ([↑↓])|─{0,3} \S.* ─\s*$)`)
 
 // promptBox is what is typed in the Claude prompt box on rows, a screen with
 // what is drawn faint left out, and whether there is one: the rows between
