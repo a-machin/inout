@@ -101,6 +101,9 @@ type TabRecord struct {
 	// It is saved so a server swap doesn't forget it, and a card or a wake
 	// isn't pasted after it.
 	Draft bool `json:"draft,omitempty"`
+	// DraftLeft is a Draft that is only text a session left there without
+	// Enter, with nothing of A's in it.
+	DraftLeft bool `json:"draftLeft,omitempty"`
 	// Asleep is a Claude tab whose Claude was ended as it sat idle: its
 	// program only waits, and the conversation is resumed when it is needed.
 	Asleep bool `json:"asleep,omitempty"`
