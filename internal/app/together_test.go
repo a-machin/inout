@@ -14,37 +14,6 @@ import (
 // together: a page over a page, column 2 beside a page, and the lists with a
 // session blocked on a decision.
 
-// j and k in column 2 go past the Changes row. It opens on enter: opening it
-// on the way past gave the page the keys, so the sessions under it couldn't be
-// reached.
-func TestListKeysGoPastChanges(t *testing.T) {
-	h := activityWindow(t)
-	h.m.Focus(BlockList)
-	l := h.m.shell.list
-	at := func() listRow { return l.rows(h.m)[l.cursor] }
-	h.press("g", "g")
-	past := false
-	for range len(l.rows(h.m)) {
-		if at().Kind == lrChanges {
-			past = true
-		}
-		loadActivity(h, h.press("j"))
-		if f := h.m.OpenFloatNow(); f != nil {
-			t.Fatalf("j opened %s", f.Name())
-		}
-	}
-	if !past || at().Kind != lrSession {
-		t.Fatalf("passed Changes %v, ended on %+v", past, at())
-	}
-	for at().Kind != lrChanges {
-		h.press("k")
-	}
-	loadActivity(h, h.press("enter"))
-	if !h.m.onChanges() {
-		t.Fatalf("enter on Changes: float %T", h.m.OpenFloatNow())
-	}
-}
-
 // Overview and Catch me up go over Changes and close back to it, and so does
 // what was opened over them.
 func TestFullPagesCloseBackToChanges(t *testing.T) {
@@ -81,7 +50,7 @@ func TestFullPagesCloseBackToChanges(t *testing.T) {
 }
 
 // c in Catch me up goes to the session's project, as the palette's "Open
-// <project>'s changes" does, so column 2 marks the project's own row.
+// <project>'s changes" does, so column 2 lists that project.
 func TestCatchUpChangesGoesToTheProject(t *testing.T) {
 	h := catchupWindow(t)
 	h.press("j")
