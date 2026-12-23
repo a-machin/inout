@@ -529,6 +529,30 @@ func TestAReleaseElsewhereWithNoMove(t *testing.T) {
 	}
 }
 
+// What's under a pointer that hasn't moved can go, and that's no drag.
+func TestAStillPointerDragsNothing(t *testing.T) {
+	h := splitWindow(t)
+	h.m.AddPane("c", "b", layout.SideRight)
+	r := h.m.paneRect("b")
+	h.update(click(r.X+2, r.Y))
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: threeTabs[:2]})
+	if h.m.titleAt(r.X+2, r.Y) == "b" {
+		t.Fatal("b's title is still under the pointer")
+	}
+	h.update(release(r.X+2, r.Y))
+	if got := h.m.splits[0]; got.Stacked || !slices.Equal(got.Tabs(), []string{"a", "b"}) || h.m.notice != "" {
+		t.Fatalf("a title that moved: %+v, %q", got, h.m.notice)
+	}
+	h = paneWindow(t, 200, 50)
+	x, y := h.rowOf("b")
+	h.update(click(x, y))
+	h.update(windowSize(110, 50))
+	h.update(release(x, y))
+	if len(h.m.splits) != 0 || h.m.focused != "a" {
+		t.Fatalf("a list that went: %v, open %s", h.m.splits, h.m.focused)
+	}
+}
+
 func TestNothingDropsOnProjectsUnderAQuestion(t *testing.T) {
 	h := listWindow(t, "a1")
 	x, y := cellOf(t, h, "3 Beta")
@@ -536,6 +560,12 @@ func TestNothingDropsOnProjectsUnderAQuestion(t *testing.T) {
 	h.update(click(40, 11))
 	h.update(drag(x, y))
 	h.m.mode, h.m.confirm = modeConfirm, &confirmation{title: "Close?"}
+	h.update(release(x, y))
+	h.srv.none(t, protocol.TypeMoveTab)
+	h.m.mode, h.m.confirm = modeTab, nil
+	h.update(click(40, 11))
+	h.update(drag(x, y))
+	h.m.mode = modeRename
 	h.update(release(x, y))
 	h.srv.none(t, protocol.TypeMoveTab)
 }

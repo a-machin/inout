@@ -91,9 +91,12 @@ func (m *Model) stillOn(held *heldPress, x, y int) bool {
 	return id == BlockList && m.rowPressed(id, ix, iy) == held.row
 }
 
-// notMoved reports whether window cell x, y is on the line of the list that was
-// pressed, where another row may have come under a still pointer.
+// notMoved reports whether window cell x, y is the one pressed, whatever is there
+// now, or on that line of the list, where another row may have come under it.
 func (m *Model) notMoved(held *heldPress, x, y int) bool {
+	if x == held.click.X && y == held.click.Y {
+		return true
+	}
 	id, _, _ := m.BlockAt(x, y)
 	return held.row != "" && id == BlockList && y == held.click.Y
 }
@@ -130,7 +133,7 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 		if m.AddPane(held.tab, d.at, d.side) && m.mode == modePrefix {
 			m.mode, m.popupShown = modeTab, false
 		}
-	case session != nil && !m.popupMode() && !m.coveredAt(e.X, e.Y):
+	case session != nil && m.takesPress() && !m.coveredAt(e.X, e.Y):
 		id, x, y := m.BlockAt(e.X, e.Y)
 		if to, ok := m.blockAt(id).(DropTarget); ok {
 			return to.Drop(m, *session, x, y)
