@@ -585,9 +585,14 @@ type ShownTab struct {
 	Tab  string `json:"tab"`
 	Cols int    `json:"cols"`
 	Rows int    `json:"rows"`
-	// Hidden is the window's own tab under a page (see Covered) that has a
-	// float's tab over it: A sees the float's and not this one.
+	// Hidden is the window's own tab, or another pane, under a page (see
+	// Covered) that has a float's tab over it: A sees the float's and not
+	// this one.
 	Hidden bool `json:"hidden,omitempty"`
+	// Pane is another pane of the split the window's own tab is in: on screen,
+	// without the keys. They come after the rest, in the order they'd take the
+	// keys if the one that has them closed.
+	Pane bool `json:"pane,omitempty"`
 }
 
 // TabInfo is one tab record in a tabs message.
