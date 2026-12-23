@@ -779,6 +779,72 @@ func TestARestartKeepsHowLongItWasIdle(t *testing.T) {
 	}
 }
 
+// Nor does what a program draws again because InOut reloaded, resized or
+// recoloured the tab, or A looked at it. Its own output and typing do.
+func TestOnlyOutputAndTypingAreUse(t *testing.T) {
+	for name, c := range map[string]struct {
+		first func(*testing.T, *Server, string)
+		used  bool
+	}{
+		"reloaded": {func(t *testing.T, srv *Server, id string) {
+			old := srv.tabs.Get(id).Term
+			nc, err := net.Dial("unix", paths.HolderSocket(id)) // takes the holder from the server, as a reload does
+			if err != nil {
+				t.Fatal(err)
+			}
+			nc.Close()
+			eventually(t, 10*time.Second, "the tab again", func() bool { return srv.tabs.Get(id).Term != old })
+		}, false},
+		"resized": {func(t *testing.T, srv *Server, id string) {
+			done := make(chan struct{})
+			srv.resize(id, 91, 31, func() { close(done) })
+			<-done
+		}, false},
+		"looked at": {func(t *testing.T, srv *Server, id string) {
+			srv.focusReport(id, true)
+			done := make(chan struct{})
+			srv.input(id, "a test", func(*tabInput) { close(done) })
+			<-done
+		}, false},
+		"recoloured": {func(t *testing.T, srv *Server, _ string) { srv.tellTheme(!themeNow().Light) }, false},
+		"left alone": {func(*testing.T, *Server, string) {}, true},
+		"typed in after a resize": {func(t *testing.T, srv *Server, id string) {
+			done := make(chan struct{})
+			srv.resize(id, 91, 31, func() { close(done) })
+			<-done
+			srv.tabs.keyed(id)
+		}, true},
+		"typed in by an agent after a resize": {func(t *testing.T, srv *Server, id string) {
+			done := make(chan struct{})
+			srv.resize(id, 91, 31, func() { close(done) })
+			<-done
+			done = make(chan struct{})
+			srv.input(id, "a test", func(in *tabInput) { in.typeText(srv, "/compact", true); close(done) })
+			<-done
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, id, _ := sleeper(t)
+			quiet := func() {
+				t.Helper()
+				eventually(t, 10*time.Second, "its output to stop", func() bool { return time.Since(ts.Get(id).LastOutput) > 300*time.Millisecond })
+			}
+			quiet()
+			ts.mu.Lock()
+			ts.tabs[id].redrawn = time.Now().Add(-time.Hour)
+			ts.tabs[id].tab.Record.OutputAt = time.Now().Add(-3 * time.Hour).Unix()
+			ts.mu.Unlock()
+			c.first(t, srv, id)
+			paint(t, srv, id, "\nnew words\n"+idleBox)
+			eventually(t, 5*time.Second, "the output", func() bool { return slices.Contains(srv.screen(id), "new words") })
+			quiet()
+			if got := len(srv.sleepIdle(time.Now())) == 0; got != c.used {
+				t.Errorf("stays awake: %v, want %v", got, c.used)
+			}
+		})
+	}
+}
+
 // dropWhileEnding drops the server's connection to tab id's holder once its
 // program has been told to end, and lets the server look again only when that
 // has gone.

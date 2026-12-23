@@ -440,6 +440,7 @@ func (s *Server) finishReplacing(id string) {
 					modes := r.Modes
 					*r = awakeRecord(*r)
 					r.Modes = modes // it runs already
+					r.OutputAt = time.Now().Unix()
 				}
 				e.leftHalf, r.Replacing = false, ""
 				return true
