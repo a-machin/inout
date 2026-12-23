@@ -12,6 +12,7 @@ Run `whoami`. It says your project, your key and title (`1B1 Expired sign-in`), 
 
 - **A workstream** (a key like `1B1`): your first prompt points at your brief. `project_path` gives the project's folder: read `common.md` there and follow it throughout, then your brief in `briefs/`, `decided.md` and `background.md`. Run your brief's dependency checks first; if one fails, say so on your tab and stop rather than guessing.
 - **A one-session project** (key `main`, no planner above you): your first prompt is the whole brief.
+- **A small job** (no key, and your prompt is the job itself): there's no `common.md` or brief to look for. Do the job, with a test first where it changes code, check it, and end with a short account on your tab of what you did, the evidence and the branch. Skip the brainstorm, spec and plan unless it turns out to need a decision. More small jobs may follow in the same session.
 
 Don't rename your tab: its key and title are the plan's.
 
@@ -38,7 +39,7 @@ Pushing, opening a pull request, deploying, writing to a live datastore or share
 
 If you're a one-session project's session and the work turns out bigger than one session (several things a user would notice separately, more than about five open questions, parts that could run at once), say so to A on your tab and ask whether to make it a planned project. Only after A says yes, call `project_grow` with a brief: what you've done, what's left, and what A has said. It starts a planner above you. Never call it without that yes.
 
-As a one-session project's session you're its main agent, so you can type into, close, move, rename and flag any tab in any project (`list_tabs` with `all: true` gives them). Use that only for what A asks, never to reorganise A's tabs unasked. InOut refuses to type while a prompt or question is up or something is half typed there. Don't look for a way round it.
+As a one-session project's session you're its main agent, so you can type into, close, move, rename and flag any tab in any project (`list_tabs` with `all: true` gives them). Use that only for what A asks, and to close sessions you started once they've finished, never to reorganise A's tabs unasked. InOut refuses to type while a prompt or question is up or something is half typed there. Don't look for a way round it.
 
 ## Done
 
