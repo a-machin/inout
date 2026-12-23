@@ -139,9 +139,14 @@ func (m *Model) dropHints(do string, n int, more ...Hint) []Hint {
 // box with title, and says where its top left goes: the top centre of the
 // tab area, as a toast. Its keys are in the bottom bar (dropHints).
 func (m *Model) dropBox(title string, inner int, rows []string) (box string, x, y int) {
+	return m.dropBoxFoot(title, "", inner, rows)
+}
+
+// dropBoxFoot is dropBox with foot, when not "", on its bottom edge.
+func (m *Model) dropBoxFoot(title, foot string, inner int, rows []string) (box string, x, y int) {
 	tabW, _ := m.tabArea()
 	ox, oy := m.tabOrigin()
-	box = m.raisedBox(ansi.Truncate(title, inner, ""), "", rows)
+	box = m.raisedBox(ansi.Truncate(title, inner, ""), foot, rows)
 	w := lipgloss.Width(box)
 	return box, ox + max((tabW-w)/2, 0), oy
 }
