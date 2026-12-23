@@ -229,6 +229,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerArrived(msg)
 	case protocol.TypePick:
 		m.offerPicked(msg)
+	case protocol.TypeAgents:
+		m.agentsCame(msg.ID, msg.Agents)
 	case protocol.TypeNew:
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
@@ -248,6 +250,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			return // a peek or a card shows what it has
 		}
 		if m.improveRefused(msg.ID) {
+			return
+		}
+		if m.agentsRefused(msg.ID) {
 			return
 		}
 		m.historyFailed(msg.ID)

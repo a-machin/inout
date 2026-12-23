@@ -127,11 +127,12 @@ type claudeOwner struct {
 	program  int
 	asClaude bool
 	recorded int
+	other    bool // another agent's tab: a Claude it runs isn't the tab's
 }
 
 // ownerLocked is e's claudeOwner. ts.mu must be held.
 func ownerLocked(e *entry) claudeOwner {
-	o := claudeOwner{program: e.tab.Term.ProgramPID(), asClaude: startedAsClaude(e.tab.Record.Argv)}
+	o := claudeOwner{program: e.tab.Term.ProgramPID(), asClaude: startedAsClaude(e.tab.Record.Argv), other: e.tab.Record.Kind == agentKind}
 	if c := e.tab.Record.Claude; c != nil {
 		o.recorded = c.PID
 	}
@@ -147,7 +148,7 @@ func startedAsClaude(argv []string) bool {
 // tab's program, or, in a tab not started as claude, a child of it (a claude
 // typed in a shell). A claude -p that Claude runs is further down, so isn't.
 func (o claudeOwner) startedIn(pid int) bool {
-	if pid <= 0 || o.program == 0 || !proc.Alive(pid) {
+	if o.other || pid <= 0 || o.program == 0 || !proc.Alive(pid) {
 		return false
 	}
 	return pid == o.program || (!o.asClaude && proc.Parent(pid) == o.program)
@@ -327,6 +328,14 @@ func applyHook(r *store.TabRecord, pid int, e claude.Event, now time.Time) (bool
 	if effect.Ended {
 		endClaude(r, s.ID, effect.EndedByUser)
 		return !reflect.DeepEqual(before, *r), effect
+	}
+	if r.Kind != "claude" && r.Agent != nil {
+		// It was typed in the shell an agent's tab came back as, so it isn't
+		// that agent, nor in its role when that was another's.
+		if !isClaude(r.Agent.Agent) {
+			r.Role = ""
+		}
+		r.Agent = nil
 	}
 	r.Claude = &s
 	r.Kind = "claude"

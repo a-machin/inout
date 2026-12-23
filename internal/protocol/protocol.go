@@ -132,6 +132,12 @@ const (
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
 	TypeClosedTabs = "closed-tabs"
+	// TypeAgents asks for the agents a session can run, and which one a new
+	// session in Project (else the one the window is in) does. With Global
+	// it's the one settings.json gives, whatever project the window is in. The answer has
+	// the same type and ID, with Agents: that one first, and those that can't
+	// start last.
+	TypeAgents = "agents"
 	// TypeSettingsChanged says settings.json changed. From a window, the
 	// server reads it again; the server then sends it on to every other
 	// window, so each reads it again too.
@@ -545,6 +551,12 @@ type Message struct {
 	// recently closed tabs, newest first.
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
+	// Agent, in new, is the id of the agent to start in the tab, whose Kind is
+	// then "agent". Agents answers agents.
+	Agent  string        `json:"agent,omitempty"`
+	Agents []AgentChoice `json:"agents,omitempty"`
+	// Global, in agents, asks for the default outside any project.
+	Global bool `json:"global,omitempty"`
 	// Session, in reopen, is the Claude conversation to open.
 	Session string `json:"session,omitempty"`
 	// find: the sessions found.
@@ -766,6 +778,9 @@ type TabInfo struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing.
 	Acted *Acted `json:"acted,omitempty"`
+	// Agent is the name of the agent the tab runs ("Codex"), only when that
+	// isn't the default one.
+	Agent string `json:"agent,omitempty"`
 }
 
 // Acted is something a main agent did to a tab: whose it is ("InOut", or
@@ -832,6 +847,24 @@ type Improve struct {
 	// the session shows.
 	Strange []string `json:"strange,omitempty"`
 	Error   string   `json:"error,omitempty"`
+}
+
+// AgentChoice is an agent a session can run. Default is what a new session in
+// the project asked about runs, when nothing else is chosen for it. Why is why
+// it can't start here, "" when it can: it isn't installed, or its file has a
+// mistake. Models is what it offers, though any other name works too.
+type AgentChoice struct {
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	Default bool         `json:"default,omitempty"`
+	Why     string       `json:"why,omitempty"`
+	Models  []AgentModel `json:"models,omitempty"`
+}
+
+// AgentModel is a model an agent offers.
+type AgentModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // FoundSession is a session that find found: Tab is its tab while it's open,

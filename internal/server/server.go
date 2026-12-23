@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/claudeplugin"
@@ -673,6 +674,38 @@ type newTabArgs struct {
 	Name   string   `json:"name"`
 	Group  string   `json:"group"`
 	Under  bool     `json:"under"`
+	Agent  string   `json:"agent"` // with kind "agent" or "claude"; "" is the default for that kind
+	Model  string   `json:"model"`
+}
+
+// newTabChoice is the agent for the tab a asks for from tab caller. It's nil
+// for a shell, a command, and a plain Claude.
+func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error) {
+	pick := agent.Pick{Agent: a.Agent, Model: a.Model}
+	asked := a.Agent != "" || a.Model != ""
+	switch {
+	case a.Kind == "claude" && !asked || a.Kind != agentKind && a.Kind != "claude" && !asked:
+		return nil, nil
+	case a.Kind == "claude" && a.Agent == "":
+		pick.Agent = agent.Default
+	case a.Kind != "" && a.Kind != agentKind && a.Kind != "claude":
+		return nil, fmt.Errorf("a %s tab doesn't run an agent, so it can't be given an agent or a model", a.Kind)
+	}
+	if a.Agent == "" && a.Kind == "" {
+		return nil, errors.New("give an agent with the model, or kind agent for the default one")
+	}
+	project := ""
+	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
+		project = t.Record.ProjectID
+	}
+	c, err := s.chooseAgent(pick, roles.Role{}, project)
+	if err != nil {
+		return nil, err
+	}
+	if a.Kind == "claude" && !isClaude(c.Agent) {
+		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", c.Agent.Name())
+	}
+	return &c, nil
 }
 
 // registerTabCalls adds the ops that open tabs and move windows to them.
@@ -685,12 +718,16 @@ func (s *Server) registerTabCalls() {
 		if caller == "" {
 			return nil, errors.New("a new tab has to come from an InOut tab")
 		}
-		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
-			Argv: a.Argv, Group: a.Group, Under: a.Under})
+		choice, err := s.newTabChoice(caller, a)
 		if err != nil {
 			return nil, err
 		}
-		return tab.Record.ID, nil
+		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
+			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice})
+		if err != nil {
+			return nil, err
+		}
+		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
 	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -1221,10 +1258,10 @@ func (s *Server) resendTabs() {
 }
 
 // isNewSession says whether r, the record a tab is being opened with, is a
-// new Claude session in the bar: not a float or panel, and not a closed tab
+// new agent's session in the bar: not a float or panel, and not a closed tab
 // reopened with --resume.
 func isNewSession(r store.TabRecord) bool {
-	return r.Kind == "claude" && r.InBar() && !slices.Contains(r.Argv, "--resume")
+	return r.InBar() && (r.Kind == agentKind || r.Kind == "claude" && !slices.Contains(r.Argv, "--resume"))
 }
 
 // tabsMessage is the tab list for a window, in tree order (see
@@ -1243,6 +1280,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	byOrder := list
 	list, depth := inTreeOrder(list, projects)
 	labels := map[string]roleLabel{}
+	defaultAgent := s.tabs.defaultAgent()
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
@@ -1271,6 +1309,10 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.Space = r.Space
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
+		info.Agent = shownAgent(r, defaultAgent)
+		if r.Kind == agentKind {
+			info.Command = "" // it has its role's instructions in it
+		}
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""
