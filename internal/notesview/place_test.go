@@ -1,6 +1,7 @@
 package notesview
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // again is the editor after m on the same files, once m has ended.
@@ -360,5 +362,77 @@ func TestNotesPlaceInChangedNotes(t *testing.T) {
 				t.Fatalf("typed into %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A new build of the editor shows just what the old one did, the text and
+// the cursor, scrolled the same, in either note.
+func TestSwapKeepsThePlace(t *testing.T) {
+	long := strings.Repeat("a line that goes on for longer than the window is wide, so it is on two rows of it\n", 40)
+	for name, do := range map[string]func(*Model){
+		"as it opens": func(*Model) {},
+		"typed in":    func(m *Model) { press(m, "up", "up", "!") },
+		"scrolled away from the cursor": func(m *Model) {
+			for range 5 {
+				m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+			}
+		},
+		"in Ash's own": func(m *Model) { press(m, "tab", "up", "?") },
+	} {
+		f, _ := diskNotes(t, long, long)
+		m := startOn(f)
+		do(m)
+		m.save()
+		at, ok := m.carry()
+		if !ok {
+			t.Fatalf("%s: it isn't free to be swapped", name)
+		}
+		if err := m.FlushNow(); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s scrolled
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		next := New(f, "project", "mine")
+		next.resume(s)
+		next.Update(tea.WindowSizeMsg{Width: 80, Height: 10}) // before the notes are read
+		next.Update(next.read()())
+		was, now := m.View(), next.View()
+		if ansi.Strip(now.Content) != ansi.Strip(was.Content) {
+			t.Errorf("%s: it shows\n%s\nand showed\n%s", name, ansi.Strip(now.Content), ansi.Strip(was.Content))
+		}
+		if (now.Cursor == nil) != (was.Cursor == nil) || now.Cursor != nil && now.Cursor.Position != was.Cursor.Position {
+			t.Errorf("%s: the cursor is at %+v, was at %+v", name, now.Cursor, was.Cursor)
+		}
+	}
+}
+
+// The editor isn't swapped while there's text that is only in it.
+func TestNoSwapWhileTheTextIsntSaved(t *testing.T) {
+	free := func(m *Model) bool { _, ok := m.carry(); return ok }
+	f, _ := diskNotes(t, "one", "a")
+	if free(New(f, "project", "mine")) {
+		t.Error("free before the notes are read")
+	}
+	m := startOn(f)
+	if !free(m) {
+		t.Fatal("it isn't free as it opens")
+	}
+	press(m, "x")
+	if free(m) {
+		t.Error("free with text not saved")
+	}
+	m.save()
+	if !free(m) {
+		t.Error("it isn't free once that's saved")
+	}
+	m.tabs[1].err = "can't read the notes"
+	if free(m) {
+		t.Error("free with a note that can't be read")
 	}
 }

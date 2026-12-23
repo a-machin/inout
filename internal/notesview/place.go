@@ -137,6 +137,47 @@ func (m *Model) keepPlaces() {
 	}
 }
 
+// scrolled is what goes over when the editor is swapped for a new build of
+// itself (tabprog.Swap): how far each note was scrolled. The rest is in the
+// files, the text and where the cursor is (keepPlaces) with it.
+type scrolled struct {
+	W, H int
+	Top  [2]int
+	Away [2]bool // by the wheel, so the cursor may be off the screen
+}
+
+// carry gives that, ok only when it's all there is to lose: a text that isn't
+// all in its file, one that hasn't been read, or one with some selected isn't.
+func (m *Model) carry() (at any, ok bool) {
+	if !m.asked || !m.hung.IsZero() || m.edging || m.resuming != nil {
+		return nil, false
+	}
+	s := scrolled{W: m.w, H: m.h}
+	for i, n := range m.tabs {
+		if !n.loaded || n.dirty || n.failed || n.waits || n.err != "" || len(n.held) > 0 || n.sel != nil {
+			return nil, false
+		}
+		s.Top[i], s.Away[i] = n.top, n.away
+	}
+	return s, true
+}
+
+// resume has the editor go on at s, once the notes have been read (goOn).
+func (m *Model) resume(s scrolled) {
+	if s.W > 0 && s.H > 0 {
+		m.w, m.h = s.W, s.H
+	}
+	m.resuming = &s
+}
+
+// goOn scrolls each note as it was.
+func (m *Model) goOn() {
+	for i, n := range m.tabs {
+		n.top, n.away = m.resuming.Top[i], m.resuming.Away[i]
+	}
+	m.resuming = nil
+}
+
 // showLast shows the note the last editor showed, unless A has gone to one
 // already. What they typed meanwhile is for that note. It may not have been
 // read: what A types then waits for it, where the project's notes would put

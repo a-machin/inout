@@ -17,6 +17,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/clipboard"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 const (
@@ -64,10 +66,9 @@ type (
 	}
 	saveMsg struct{ gen int }
 	pollMsg struct{}
-	// hangUpMsg is the tab closing, and endMsg a look at whether the editor
-	// can end for it yet.
-	hangUpMsg struct{}
-	endMsg    struct{}
+	// endMsg is a look at whether the editor can end yet, once its tab is
+	// closing (tabprog.HangUp).
+	endMsg struct{}
 	// typedLineMsg is how typing a line into the session went.
 	typedLineMsg struct{ err error }
 )
@@ -191,11 +192,12 @@ type Model struct {
 	copy  func(string) error // puts text on the clipboard
 	// typeLine types a line into the session behind the notes, not sending it.
 	typeLine func(string) error
-	notice   string // what came of the last copy, for the footer
-	edge     int    // which way a drag scrolls, 0 for not
-	edgeX    int    // the pointer's column then
-	edging   bool   // there's an edgeMsg to come
-	chose    bool   // the tab to show is settled: the last editor's, or one A has gone to
+	notice   string    // what came of the last copy, for the footer
+	edge     int       // which way a drag scrolls, 0 for not
+	edgeX    int       // the pointer's column then
+	edging   bool      // there's an edgeMsg to come
+	resuming *scrolled // where an older build left off, until the first read
+	chose    bool      // the tab to show is settled: the last editor's, or one A has gone to
 }
 
 // New is an editor of the project's notes and A's own, read through f.
@@ -261,6 +263,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.showLast(msg.places)
+		if m.resuming != nil {
+			m.goOn()
+		}
 		cmd = m.typeHeld()
 	case tea.InterruptMsg:
 		m.save()
@@ -280,7 +285,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.save()
 			m.keepPlaces()
 		}
-	case hangUpMsg:
+	case tabprog.HangUp:
 		if m.hung.IsZero() {
 			m.hung = m.now()
 			m.typed = m.hung // what's on its way comes within hangUpQuiet
@@ -319,17 +324,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.scroll(-wheelRows)
+			m.scroll(-wheelstep.Lines())
 		case tea.MouseWheelDown:
-			m.scroll(wheelRows)
+			m.scroll(wheelstep.Lines())
 		}
 	}
 	m.follow()
 	return m, cmd
 }
-
-// wheelRows is how far a notch of the wheel scrolls.
-const wheelRows = 3
 
 // click puts the cursor at column x of screen row y, or shows the tab whose
 // name is there.

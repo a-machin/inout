@@ -39,7 +39,7 @@ func pickWindow(t *testing.T, w, h, n int) *harness {
 
 func TestOverviewListsWhatToPickUp(t *testing.T) {
 	h := pickWindow(t, 160, 50, 6)
-	for _, want := range []string{"Recently closed", "Certs for the docs site · Plugins", "Price list · Top level", "Asks", "How do I undo a merge?", "Which port", "09 Nov", "closed and Asks"} {
+	for _, want := range []string{"Recently closed", "Certs for the docs site · Plugins", "Price list · Top level", "Asks", "How do I undo a merge?", "Which port", "9 Nov", "closed and Asks"} {
 		if !strings.Contains(h.plain(), want) {
 			t.Errorf("no %q:\n%s", want, h.plain())
 		}

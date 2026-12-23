@@ -30,24 +30,10 @@ func (p Part) Value() any { return p.value }
 // Default is what counts where the file hasn't got the part: nil for a
 // table's entry.
 func (p Part) Default() any {
-	switch {
-	case p.Entry != nil:
+	if p.Entry != nil {
 		return nil
-	case p.Setting.field == nil:
-		return mainOnly(p.Setting.Name).def
 	}
 	return p.Setting.Default()
-}
-
-// mainOnly is the setting called name that is only in the list of those a
-// project can have, though settings.json can have it too.
-func mainOnly(name string) projectSetting {
-	for _, p := range projectSettings {
-		if p.main && p.name == name {
-			return p
-		}
-	}
-	return projectSetting{}
 }
 
 // Parts is what data, a settings.json, sets, in its order, and the names in
@@ -79,9 +65,6 @@ func Parts(data []byte) (parts []Part, unknown []string, err error) {
 			s, ok := Named(name)
 			if ok && under == "" && strings.Contains(e.key, ".") {
 				ok = false
-			}
-			if !ok && under == "" && mainOnly(name).name != "" {
-				s, ok = Setting{Name: name, Label: strings.ToUpper(name[:1]) + name[1:], Kind: Text}, true
 			}
 			if !ok {
 				if !slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, name) }) {
@@ -154,16 +137,6 @@ func standingName(item json.RawMessage) string {
 // try reads the part as the only thing in a settings.json, for its value and
 // what is wrong with it.
 func (p *Part) try() {
-	if p.Setting.field == nil {
-		text, err := "", json.Unmarshal(p.Raw, &p.value)
-		if err == nil {
-			text, err = mainOnly(p.Setting.Name).text(p.value)
-		}
-		if p.value = text; err != nil {
-			p.Wrong = err.Error()
-		}
-		return
-	}
 	data, err := Join(nil, []Part{*p})
 	if err != nil {
 		p.Wrong = err.Error()
@@ -210,6 +183,16 @@ func Join(data []byte, parts []Part) ([]byte, error) {
 		}
 	}
 	return fileText(entries)
+}
+
+// Names is the names in the JSON object data, in order, as they are written.
+func Names(data []byte) ([]string, error) {
+	entries, err := parseObject(data)
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.key)
+	}
+	return out, err
 }
 
 // oneOf is entries with one called key, where those called that whatever

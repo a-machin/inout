@@ -122,7 +122,7 @@ func cleanupHolders(t *testing.T) {
 // puts some there.
 func newTabs(t *testing.T) *Tabs {
 	t.Helper()
-	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true})
+	ts := NewTabs(settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true, ArchiveAfterHours: 24})
 	ts.claudeHome = t.TempDir()
 	t.Cleanup(ts.CloseAll)
 	return ts
