@@ -74,8 +74,11 @@ func (n noTheme) Error() string { return fmt.Sprintf("there is no theme called %
 func (n noTheme) Unwrap() error { return n.err }
 
 // Load is the theme with an id, the person's before the shipped one.
-func Load(dir, id string) (Resolved, error) {
-	f, err := Files(dir).Read(id)
+func Load(dir, id string) (Resolved, error) { return LoadFrom(Files(dir), id) }
+
+// LoadFrom is Load from files, which may be held.
+func LoadFrom(files configfile.Folder, id string) (Resolved, error) {
+	f, err := files.Read(id)
 	if errors.Is(err, configfile.ErrMissing) {
 		return Resolved{}, noTheme{id, err}
 	}
@@ -99,8 +102,8 @@ func Start(dir, id string) (Resolved, error) {
 }
 
 // Preview is the theme id would be if the person's file of it held data.
-func Preview(dir, id string, data []byte) (Resolved, error) {
-	f, err := Files(dir).Parse(id, data)
+func Preview(files configfile.Folder, id string, data []byte) (Resolved, error) {
+	f, err := files.Parse(id, data)
 	if err != nil {
 		return Resolved{}, err
 	}

@@ -534,9 +534,13 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 	case keys.PinCopied:
 		m.pinCopied()
 	case keys.ReloadSettings:
-		if m.reloadSettings(true) == nil {
-			return m.motionRead()
-		}
+		m.filesTaken = false // take them even when they're the same
+		m.later(fileWork{then: func(m *Model, _ error) tea.Cmd {
+			if m.settingsFile != "" && m.files.settings.Err() == nil {
+				m.settingSaved(nil)
+			}
+			return nil
+		}})
 	case keys.SaveSetup:
 		m.setupTab("save")
 	case keys.LoadSetup:

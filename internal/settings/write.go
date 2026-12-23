@@ -134,17 +134,26 @@ func marshal(value any) ([]byte, error) {
 // A missing file is made. A file that doesn't parse gives an error wrapping
 // ErrUnreadable and isn't touched.
 func Set(path, key string, value any) error {
-	raw, err := marshal(value)
+	edit, err := setting(key, value)
 	if err != nil {
 		return err
 	}
-	return change(path, func(entries []entry) ([]entry, error) {
+	return change(path, edit)
+}
+
+// setting is the edit that gives key a value.
+func setting(key string, value any) (func([]entry) ([]entry, error), error) {
+	raw, err := marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	return func(entries []entry) ([]entry, error) {
 		entries, err := putPath(entries, strings.Split(key, "."), raw)
 		if s, ok := Named(key); err == nil && ok && s.Name == key {
 			entries = without(entries, func(name string) bool { return name != key && s.called(name) })
 		}
 		return entries, err
-	})
+	}, nil
 }
 
 // Clear takes the setting called key out of the file at path, by any name it
@@ -154,12 +163,17 @@ func Clear(path, key string) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return change(path, func(entries []entry) ([]entry, error) {
+	return change(path, clearing(key))
+}
+
+// clearing is the edit that takes key out.
+func clearing(key string) func([]entry) ([]entry, error) {
+	return func(entries []entry) ([]entry, error) {
 		return without(entries, func(name string) bool {
 			s, ok := Named(key)
 			return name == key || ok && s.called(name)
 		}), nil
-	})
+	}
 }
 
 // called reports whether name is one s goes by, whatever its case.
@@ -201,25 +215,14 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		path = resolved
 	}
-	var entries []entry
 	mode := os.FileMode(0o644)
 	data, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		return err
-	default:
+	if err == nil {
 		if st, err := os.Stat(path); err == nil {
 			mode = st.Mode().Perm()
 		}
-		if entries, err = parseObject(data); err != nil {
-			return fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
-		}
 	}
-	if entries, err = edit(entries); err != nil {
-		return fmt.Errorf("settings %s: %w", path, err)
-	}
-	text, err := fileText(entries)
+	text, err := changed(path, data, err, edit)
 	if err != nil {
 		return err
 	}
@@ -246,6 +249,25 @@ func change(path string, edit func([]entry) ([]entry, error)) error {
 		os.Remove(tmp)
 	}
 	return err
+}
+
+// changed is the text of a settings file as edit leaves it, from what reading
+// the one at path gave.
+func changed(path string, data []byte, err error, edit func([]entry) ([]entry, error)) ([]byte, error) {
+	var entries []entry
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	default:
+		if entries, err = parseObject(data); err != nil {
+			return nil, fmt.Errorf("%w: %s: %v", ErrUnreadable, path, err)
+		}
+	}
+	if entries, err = edit(entries); err != nil {
+		return nil, fmt.Errorf("settings %s: %w", path, err)
+	}
+	return fileText(entries)
 }
 
 // fileText is entries as settings.json has them, two spaces in for each level.
