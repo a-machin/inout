@@ -421,20 +421,21 @@ func (b *projectsBlock) land(m *Model, rows []col1Row) tea.Cmd {
 	}
 	cmd := m.SelectProject(r.Project)
 	if r.Unsure {
-		m.notice = foldersSeen(m.projects, r.ID)
+		m.notice = repoUnsure(m.projects, r.ID)
 	}
 	return cmd
 }
 
-// foldersSeen names the repos project id's sessions are in.
-func foldersSeen(projects []protocol.ProjectInfo, id string) string {
+// repoUnsure says what the ? after project id's name means and what settles
+// it, the names last as a narrow window cuts the end.
+func repoUnsure(projects []protocol.ProjectInfo, id string) string {
 	for _, p := range projects {
 		if p.ID == id && len(p.RepoSeen) > 0 {
 			var names []string
 			for _, f := range p.RepoSeen {
 				names = append(names, filepath.Base(f))
 			}
-			return "folders seen: " + strings.Join(names, ", ")
+			return "? means InOut isn't sure of its repo. Tell the harness which: " + strings.Join(names, " or ")
 		}
 	}
 	return ""

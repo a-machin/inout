@@ -47,4 +47,4 @@
 │                              │
 ╰──────────────────────────────╯
  ^⇧? help            InOut Term 
-folders seen: inout, book-clue-dev  ⏎ into list · n new · r rename ·
+? means InOut isn't sure of its repo. Tell the harness which: inout o
