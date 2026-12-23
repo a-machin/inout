@@ -311,6 +311,7 @@ func TestBeforeAfterPuttingEverythingBack(t *testing.T) {
 	goToRow(t, h, "Notification sound")
 	h.press("right")
 	h.m.placeReset()
+	h.m.startWork()
 	if b := h.m.settingsPage.before["/notifications.sound"]; b != "Basso" {
 		t.Errorf("before is %q", b)
 	}

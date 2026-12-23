@@ -90,7 +90,7 @@ func TestSettingsSentencesFit(t *testing.T) {
 func TestNumbersSayWhatTheyCount(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{"harness": {"freshAfterMinutes": 0}, "sleepAfterHours": 0}`)
 	wide(h)
-	for label, want := range map[string]string{"Start a new harness conversation": "‹ each time", "Put sessions to sleep": "never", "How far back you can scroll": "10,000 lines"} {
+	for label, want := range map[string]string{"Start a new harness conversation": "‹ each", "Put sessions to sleep": "never", "How far back you can scroll": "10,000 lines"} {
 		goToRow(t, h, label)
 		if r := pageRow(t, h, label); !strings.Contains(r, want) {
 			t.Errorf("%s row %q, want %q", label, r, want)

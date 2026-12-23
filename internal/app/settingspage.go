@@ -374,6 +374,7 @@ type settingsPage struct {
 	mixLike string       // the state the colour on them could be taken for
 
 	moves   []placeMove       // what has been changed, newest first (placechanges.go)
+	stays   string            // the row kept in Changed though it's back at its default, until it's left
 	older   bool              // Changed has them all
 	news    string            // what just happened, on the last line until the next key
 	refused []string          // the changes that couldn't be undone

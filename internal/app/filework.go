@@ -143,9 +143,15 @@ func (f *fileWorker) changeWaits() bool {
 // there was anything, and why the first that couldn't be saved wasn't. When
 // another InOut won't let go of the settings it's given up after one wait.
 func (f *fileWorker) finish() (any bool, failed error) {
+	defer func() {
+		f.mu.Lock()
+		f.last = nil // it's been told here
+		f.mu.Unlock()
+	}()
 	f.doing.Lock() // one on its way when the window went is told to nobody else
 	f.mu.Lock()
 	msg := f.last
+	f.last = nil
 	f.mu.Unlock()
 	f.doing.Unlock()
 	for {

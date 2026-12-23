@@ -354,7 +354,7 @@ func TestClickingAValueInTheList(t *testing.T) {
 		t.Errorf("a click on its value wrote %q", v)
 	}
 	goToRow(t, h, "Icons in notifications and history")
-	click(l.list.W - 3)
+	click(l.list.W - 8) // not on its arrow, which changes it
 	if v := fileValue(t, path, "tabIcons"); v != "" || !h.m.settingsPage.inside {
 		t.Errorf("one of three wrote %q, inside %v", v, h.m.settingsPage.inside)
 	}

@@ -211,7 +211,10 @@ func (m *Model) placeTook() {
 	}
 	p.finder = settings.NewFinder(entries)
 	was := p.sel
-	if p.relist(false); p.sel != was {
+	p.stays = p.sel
+	p.relist(false)
+	p.stays = ""
+	if p.sel != was {
 		p.drop() // its row has gone, and what was being typed in it
 	}
 }
@@ -345,7 +348,7 @@ func (p *settingsPage) relist(best bool) {
 			}
 			for i, r := range p.rows {
 				// One that's just been put back stays until it's left.
-				back := !best && r.id() == p.sel && r.kind != rowChange && r.kind != rowReset && r.key != olderKey
+				back := r.id() == p.stays && r.kind != rowChange && r.kind != rowReset && r.key != olderKey
 				if (r.changed || back) && groupOf(r) == g {
 					add(heading, i)
 				}
