@@ -548,6 +548,19 @@ func hasClaude(tab protocol.TabInfo) bool {
 	return tab.Kind == "claude" || tab.State != "" && tab.OtherAgent == ""
 }
 
+// otherAgent reports whether an agent InOut started in tab isn't Claude.
+func otherAgent(tab protocol.TabInfo) bool { return tab.Kind == "agent" }
+
+// unread is why what's read from Claude's conversations isn't there for tab,
+// which has another agent.
+func unread(tab protocol.TabInfo) string {
+	name := cleanWhole(tab.Agent)
+	if name == "" {
+		name = "this agent"
+	}
+	return "InOut can't read " + name + "'s conversations"
+}
+
 // closeTab closes tab at, asking first when something runs in it. A fixed
 // tab stays (staysPut).
 func (m *Model) closeTab(at int) {

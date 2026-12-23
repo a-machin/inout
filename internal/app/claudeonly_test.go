@@ -1,0 +1,44 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// withCodex is the three tabs with the first a Codex session.
+func withCodex(change func(*protocol.TabInfo)) []protocol.TabInfo {
+	tabs := withRunning()
+	tabs[0].Kind, tabs[0].Agent, tabs[0].Name = "agent", "Codex", "Codex"
+	if change != nil {
+		change(&tabs[0])
+	}
+	return tabs
+}
+
+func codexWindow(t *testing.T, change func(*protocol.TabInfo)) *harness {
+	t.Helper()
+	h := start(t, testSettings(t), 120, 40, withCodex(change))
+	h.press("ctrl+b", "1")
+	return h
+}
+
+// What only a Claude has says so for a session on another agent, naming that
+// one. It doesn't open an empty page or do nothing.
+func TestWhatOnlyClaudeHasSaysSo(t *testing.T) {
+	for _, tt := range []struct {
+		key  keys.Action
+		want string
+	}{
+		{keys.Timeline, "No timeline: InOut can't read Codex's conversations"},
+		{keys.RecordFloat, "No record: InOut can't read Codex's conversations"},
+		{keys.ImprovePrompt, "Only a Claude session has a prompt to improve"},
+	} {
+		h := codexWindow(t, nil)
+		loadActivity(h, h.m.do(tt.key))
+		if h.m.notice != tt.want || h.m.shell.float != nil {
+			t.Errorf("%s: %q, with %T up", tt.key, h.m.notice, h.m.shell.float)
+		}
+	}
+}
