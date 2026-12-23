@@ -82,23 +82,3 @@ func saveAppState(path string, s appState) error {
 	}
 	return nil
 }
-
-// rememberState writes what is folded and when the notification list was last
-// closed, when the window has a state file.
-func (m *Model) rememberState() {
-	if m.appStatePath == "" {
-		return
-	}
-	// Another window may have saved since this one loaded: merge, don't
-	// overwrite, so neither loses a visit.
-	disk := loadAppState(m.appStatePath)
-	mine := m.reads
-	reads := mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, mine)
-	reads.prune(m.now(), m.everyTab())
-	st := appState{NotesSeen: reads.Seen, NotesVisited: reads.Visited, NotesShown: reads.Shown,
-		EverythingSeen: m.everythingSeen, Col1Folded: m.col1FoldedIDs(), ArchivedOpen: m.archivedOpen,
-		Recent: mergeRecent(m.recent, disk.Recent)}
-	if err := saveAppState(m.appStatePath, st); err != nil {
-		log.Printf("app: saving %s: %v", m.appStatePath, err)
-	}
-}

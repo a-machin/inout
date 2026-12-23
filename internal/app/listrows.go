@@ -817,7 +817,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 // finished since A looked starts counting from now, and that is saved.
 func (b *listBlock) leftEverything(m *Model) {
 	m.everythingSeen = m.now().UnixMilli()
-	m.rememberState()
+	m.saver.ask(toSave{everythingSeen: m.everythingSeen})
 }
 
 // quit is called when the window is closed: if Everything is showing it

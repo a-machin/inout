@@ -5,7 +5,7 @@ package app
 // entries with no session, when the list last showed them.
 
 import (
-	"log"
+	"maps"
 	"slices"
 	"time"
 
@@ -52,20 +52,15 @@ func (m *Model) loadReads() {
 	m.reads = mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, m.reads)
 }
 
-// saveReads saves the read state and nothing else: it loads app.json, merges
-// the three read fields into it and writes it back with everything else as
-// it was loaded, so it can't undo another window's folds.
+// saveReads has the read state saved, and nothing else, so it can't undo
+// another window's folds.
 func (m *Model) saveReads() {
 	if m.appStatePath == "" {
 		return
 	}
-	st := loadAppState(m.appStatePath)
-	reads := mergeReads(noteReads{Seen: st.NotesSeen, Visited: st.NotesVisited, Shown: st.NotesShown}, m.reads)
-	reads.prune(m.now(), m.everyTab())
-	st.NotesSeen, st.NotesVisited, st.NotesShown = reads.Seen, reads.Visited, reads.Shown
-	if err := saveAppState(m.appStatePath, st); err != nil {
-		log.Printf("app: saving %s: %v", m.appStatePath, err)
-	}
+	reads := m.reads
+	reads.Visited = maps.Clone(reads.Visited)
+	m.saver.ask(toSave{reads: &reads, now: m.now(), tabs: m.everyTab()})
 }
 
 // mergeReads keeps the later of each time, so two windows saving don't lose

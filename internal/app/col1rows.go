@@ -8,7 +8,6 @@ package app
 import (
 	"image/color"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -330,23 +329,17 @@ func (m *Model) everythingCounts() (working, needsYou, flagged, decisions int) {
 func (m *Model) col1Fold(id string) {
 	if id == archivedRow {
 		m.archivedOpen = !m.archivedOpen
-	} else if m.col1Folded[id] {
-		delete(m.col1Folded, id)
-	} else {
+		open := m.archivedOpen
+		m.saver.ask(toSave{archived: &open})
+		return
+	}
+	folded := !m.col1Folded[id]
+	if folded {
 		m.col1Folded[id] = true
+	} else {
+		delete(m.col1Folded, id)
 	}
-	m.rememberState()
-}
-
-// col1FoldedIDs is the folded repo headings, in order, as app.json keeps
-// them. A repo with no projects now stays: it may have some again.
-func (m *Model) col1FoldedIDs() []string {
-	var ids []string
-	for id := range m.col1Folded {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
+	m.saver.ask(toSave{folds: map[string]bool{id: folded}})
 }
 
 // ageText is how long ago, in a couple of cells: 2m, 1h, 3d, and now for
