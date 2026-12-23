@@ -209,10 +209,18 @@ func TestPostStillWaitsAfterAServerSwap(t *testing.T) {
 	id, out := boxedTab(t, ts, dir, "main", emptyBox)
 	p := postToMain(t, srv, "Done")
 	changeClaude(ts, id, func(c *claude.Session) { c.TurnEnded = time.Now() })
+	other, _ := sessionTab(t, ts, dir, "1A1", claude.Working)
 	srv.cameBackAsleep(id)
-	time.Sleep(100 * time.Millisecond)
+	c := pipeClient(t, srv) // the window is back while it waits
+	c.hello()
+	c.show(id, 80, 24, id)
+	eventually(t, busy, "the look", func() bool {
+		return srv.shownInWindow(id) && !srv.wakeFactsOf(id).Looking
+	})
+	drained(t, srv, id)
 	if got := typed(out); got != "" {
-		t.Fatalf("typed before a window showing it could come back: %q", got)
+		t.Fatalf("typed while the window that came back shows it: %q", got)
 	}
-	eventually(t, busy, "the wake", func() bool { return typed(out) == wakeText(p)+"\n" })
+	c.show(other, 80, 24, other)
+	eventually(t, busy, "the wake once the window left", func() bool { return typed(out) == wakeText(p)+"\n" })
 }
