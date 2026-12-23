@@ -39,7 +39,6 @@ A plugin or panel started later is given the new colours as it starts.
 
 - Telling a program in a tab that the theme turned light or dark while InOut's server wasn't running. It's right again at the next turn, or when the program asks.
 - Holding back answers to old questions when a tab's output is read again after a server restart. That's so today for the other colour questions, and now for light or dark too.
-
 - Recolouring what a program has already drawn.
 - Changing the Decisions plugin, which is in its own repo. Its panel would make the `theme-watch` call and swap the styles it builds in `pane/style.go`.
 - A theme of its own for one window.
