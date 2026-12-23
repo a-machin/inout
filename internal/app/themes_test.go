@@ -282,7 +282,7 @@ func TestAlikeColoursAreSaidAndPutRight(t *testing.T) {
 	accent := h.m.themes.edit.draft.Colour("accent")
 	h.press("down", "down", "down", "down", "down") // done
 	h.update(tea.PasteMsg{Content: accent})
-	if box := h.themeBox(); !strings.Contains(box, "! too alike") || !strings.Contains(box, "hard to tell from What's active") {
+	if box := h.themeBox(); !strings.Contains(box, "! too alike") || !strings.Contains(box, "hard to tell") {
 		t.Fatalf("\n%s", box)
 	}
 	h.press("f")

@@ -310,7 +310,7 @@ func (m *Model) themeEditNote() string {
 		if moved {
 			out = append(out, "Shown as "+e.drawn[k]+" so it can be read.")
 		}
-		out = append(out, "It's hard to tell from "+keyLabels[with[0]][0]+". f uses the nearest that isn't.")
+		out = append(out, "It's hard to tell apart from \""+keyLabels[with[0]][0]+"\". f uses the nearest colour that isn't.")
 	} else if moved {
 		out = append(out, "Shown as "+e.drawn[k]+" so it can be read. f makes that the colour.")
 	}
