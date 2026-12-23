@@ -492,13 +492,14 @@ func TestSearchResumesTheClaudeItWas(t *testing.T) {
 			startsOf(t, dir, id, 1)
 			first := ts.Get(id).Record.ClaudeSession
 			transcripts(t, ts, first)
-			for _, session := range []string{first, "later"} {
-				ts.update(id, func(r *store.TabRecord) bool { r.Claude = &claude.Session{ID: session}; return true })
-			}
+			ts.record.Saw(forRecord([]store.TabRecord{ts.Get(id).Record}))
+			ts.update(id, func(r *store.TabRecord) bool { r.ClaudeSession = "later"; return true })
+			ts.record.Saw(forRecord([]store.TabRecord{ts.Get(id).Record}))
 			got, err := ts.ReopenConversation(first, "")
 			must(t, err)
-			if r := got.Tab.Record; got.Existing || !slices.Equal(r.Argv, []string{name, "--agents", `{"digger":{"description":"Does digger.","prompt":"Dig."}}`, "--agent", "digger", "--resume", first}) {
-				t.Errorf("it opened %q (existing %v)", r.Argv, got.Existing)
+			want := []string{name, "--agents", `{"digger":{"description":"Does digger.","prompt":"Dig."}}`, "--agent", "digger", "--resume", first}
+			if r := got.Tab.Record; got.Existing || !slices.Equal(launchArgv(r), append(want, "--name=digger")) {
+				t.Errorf("it opened %q (existing %v)", launchArgv(r), got.Existing)
 			}
 		})
 	}
