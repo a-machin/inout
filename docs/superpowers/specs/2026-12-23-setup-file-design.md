@@ -49,6 +49,8 @@ One JSON file, readable and editable:
 
 - Ash's own agent files are carried, with any of Ash's own they extend. What each would run is shown in full: its command, and every list of arguments that isn't just what the shipped agent it extends has. One that takes the place of a shipped agent says so. One with a character that doesn't show is left out, at saving too.
 - The `agent` setting is left out when that agent has no file there or its program isn't installed, as new sessions would then refuse to start. The file is still loaded in the second case.
+- A file that would stop an agent that starts here now is left out, whether it's that agent's own or one it extends. So a load never leaves new sessions worse off.
+- What a load changes in Ash's own agents here, through the one they extend, is shown too. So is what a file takes away from the shipped agent it extends.
 - A model belongs to an agent. One chosen for an agent that isn't used is left out, and one set here is cleared when the setup changes the agent and has no model.
 - A role for an agent that isn't there is left out whole. Without its agent line it would tell another program, perhaps one allowed more, to do what was written for the first.
 

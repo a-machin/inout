@@ -198,7 +198,7 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 			for i, item := range items {
 				err := kind.check(staged, item.ID, item.Data)
 				if err == nil && kind.needs != nil {
-					err = kind.needs(staged, item.ID, item.Data)
+					err = kind.needs(c, staged, item.ID, item.Data, items)
 				}
 				if err == nil {
 					continue
@@ -237,7 +237,15 @@ func (c Computer) files(plan *Plan, f File, staged string) error {
 			}
 			plan.writes = append(plan.writes, write{Path: path, Existed: existed, Was: was, Now: item.Data, mode: kind.mode})
 		}
+		var changed []Run
+		if kind.name == "agents" {
+			changed = c.changedAgents(staged, here, items)
+			plan.Runs = append(plan.Runs, changed...)
+		}
 		for _, id := range here {
+			if slices.ContainsFunc(changed, func(r Run) bool { return r.What == kind.one+" "+id }) {
+				continue
+			}
 			if slices.ContainsFunc(f.Folders[kind.name], func(i Item) bool { return strings.EqualFold(i.ID, id) }) {
 				continue
 			}
@@ -382,7 +390,7 @@ func show(p settings.Part, v any) string {
 	case []string:
 		quoted := make([]string, len(v))
 		for i, w := range v {
-			if quoted[i] = clean(w); w == "" || strings.ContainsFunc(w, unicode.IsSpace) {
+			if quoted[i] = clean(w); w == "" || strings.ContainsFunc(w, unicode.IsSpace) || strings.ContainsAny(w, "\"'\\") || strings.ContainsAny(w[len(w)-1:], ".,:;") {
 				quoted[i] = cleanText(strconv.Quote(w))
 			}
 		}

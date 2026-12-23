@@ -87,8 +87,9 @@ type folder struct {
 	// about describes a file in a line.
 	about func(id string, data []byte) string
 	// needs, when set, is what a file that will do still lacks in config
-	// folder dir. It stops one being loaded, not saved.
-	needs func(dir, id string, data []byte) error
+	// folder dir, which has the setup's items too, or what it would break. It
+	// stops one being loaded, not saved.
+	needs func(c Computer, dir, id string, data []byte, items []Item) error
 	// run, when set, is what a file has InOut start, or tell what it starts,
 	// with config folder dir.
 	run func(c Computer, dir, id string, data []byte) Run
@@ -165,6 +166,7 @@ var folders = []folder{
 		ours:  func(string, []byte) bool { return false }, // as with themes
 		pack:  packJSON, unpack: unpackJSON,
 		about: aboutJSON,
+		needs: Computer.agentNeeds,
 		run:   Computer.agentRun,
 	},
 	{
@@ -173,7 +175,7 @@ var folders = []folder{
 			_, err := roles.Parse(id, string(data))
 			return err
 		},
-		needs: roleNeeds,
+		needs: Computer.roleNeeds,
 		ours:  roles.Shipped,
 		// Its lines, as one long string couldn't be read or compared.
 		pack: func(data []byte) (json.RawMessage, error) {
@@ -253,8 +255,7 @@ func (c Computer) own(f folder) (items []Item, left []Left, err error) {
 			left = append(left, Left{what, fmt.Sprintf("line %d looks like it has a password, key or token in it", line)})
 			continue
 		}
-		var v any
-		if f.ext == ".json" && json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &v) == nil && secretIn(v) {
+		if f.ext == ".json" && secretIn(allOf(json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff")))))) {
 			left = append(left, Left{what, "it looks like it has a password, key or token in it"})
 			continue
 		}
@@ -304,12 +305,52 @@ func secretPart(p settings.Part) bool {
 	return json.Unmarshal(p.Raw, &v) == nil && secretIn(v)
 }
 
+// secretish is a program's option or variable that is likely to be given a
+// secret, such as --access-key abc or PGPASS=abc, a password in an address,
+// and a key by its usual start.
+var secretish = regexp.MustCompile(`(?i)(?:(?:^|\s)--?[a-z0-9_-]*(?:key|pass|passwd|password|token|secret|auth)[= ]|\b[a-z0-9_]*(?:key|pass|passwd|password|token|secret|auth)=)["']?(?:[^\s{"'-]|-[^\s-])|://[^/\s:@]+:[^/\s@{]+@|\bsk-[a-z0-9_-]{8,}`)
+
+// secretArg is whether a command line looks like it has a secret in it.
+// Codex's env_key is the name of a variable, not what's in it.
+func secretArg(line string) bool {
+	return slices.ContainsFunc(secretish.FindAllString(line, -1), func(m string) bool { return !strings.Contains(strings.ToLower(m), "env_key") })
+}
+
+// allOf is the next JSON value with every entry of an object, each on its
+// own, as a name can be there twice and only the last would be read.
+func allOf(dec *json.Decoder) any {
+	t, err := dec.Token()
+	if err != nil {
+		return nil
+	}
+	list := []any{}
+	switch t {
+	case json.Delim('{'):
+		for dec.More() {
+			key, err := dec.Token()
+			name, ok := key.(string)
+			if err != nil || !ok {
+				return list
+			}
+			list = append(list, map[string]any{name: allOf(dec)})
+		}
+	case json.Delim('['):
+		for dec.More() {
+			list = append(list, allOf(dec))
+		}
+	default:
+		return t
+	}
+	_, _ = dec.Token() // its end
+	return list
+}
+
 // secretIn looks in each text of v, as it is and not as JSON writes it, and
 // at a list's as one line, for a program's --token abc.
 func secretIn(v any) bool {
 	switch v := v.(type) {
 	case string:
-		return secretLine(v) > 0
+		return secretLine(v) > 0 || secretArg(v)
 	case []any:
 		var words []string
 		for _, item := range v {
@@ -320,7 +361,8 @@ func secretIn(v any) bool {
 				words = append(words, w)
 			}
 		}
-		return secretLine(strings.Join(words, " ")) > 0
+		line := strings.Join(words, " ")
+		return secretLine(line) > 0 || secretArg(line)
 	case map[string]any:
 		for key, item := range v {
 			if text, ok := item.(string); ok && secretLine(key+": "+strings.Join(strings.Fields(text), " ")) > 0 || secretIn(item) {

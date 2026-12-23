@@ -1,6 +1,7 @@
 package setupfile
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,7 +104,7 @@ func TestAnAgentWhoseProgramIsntThere(t *testing.T) {
 	saysAll(t, runOf(p, "agent goose"), "It can't start yet: goose isn't on this computer.")
 	saysAll(t, runOf(p, "role helper"), "It can't start yet: goose isn't on this computer.")
 	saysAll(t, leftFor(p.Left, "Agent"), "goose isn't on this computer")
-	if s := c.settings(t); s.Agent != "claude" || s.Model != "" || c.text("agents/goose.json") == "(none)" || c.text("roles/helper.md") == "(none)" {
+	if s := c.settings(t); s.Agent != "" || s.Model != "" || c.text("agents/goose.json") == "(none)" || c.text("roles/helper.md") == "(none)" {
 		t.Errorf("%q %q", s.Agent, s.Model)
 	}
 }
@@ -117,11 +118,12 @@ func TestAModelStaysWithItsAgent(t *testing.T) {
 		{`{"agent": "codex", "model": "small"}`, `{"agent": "claude", "model": "opus"}`, "claude", "opus"},
 		{`{"agent": "codex", "model": "small"}`, `{"vim": false}`, "codex", "small"},
 		{`{"agent": "claude", "model": "opus"}`, `{"agent": "claude"}`, "claude", "opus"},
+		{`{"model": "opus"}`, `{"agent": "-x", "model": "gpt-9"}`, "claude", "opus"},
 	} {
 		c := computer(t, "linux", "codex")
 		c.has(t, "settings.json", x.here)
 		load(t, c, []byte(`{"inoutSetup": 1, "settings": `+x.given+`}`))
-		if s := c.settings(t); s.Agent != x.agent || s.Model != x.model {
+		if s := c.settings(t); cmp.Or(s.Agent, "claude") != x.agent || s.Model != x.model {
 			t.Errorf("%s and %s: %q %q", x.here, x.given, s.Agent, s.Model)
 		}
 	}
@@ -154,11 +156,82 @@ func TestAnAgentIsShownInFull(t *testing.T) {
 }
 
 func TestAnAgentWithASecretIsLeftOut(t *testing.T) {
-	for _, command := range []string{`["goose", "--token", "hunter2abc"]`, `["env", "GOOSE_API_KEY=hunter2abc", "goose"]`, `["goose", "--api-key=hunter2abc"]`} {
+	for _, command := range []string{`["goose", "--token", "hunter2abc"]`, `["env", "GOOSE_API_KEY=hunter2abc", "goose"]`, `["goose", "--api-key=hunter2abc"]`,
+		`["env", "GOOSE_KEY=hunter2abc", "goose"]`, `["env", "PGPASS=hunter2abc", "goose"]`, `["goose", "--access-key", "hunter2abc"]`, `["goose", "--auth=hunter2abc"]`,
+		`["goose", "--token", "-hunter2abc"]`, `["goose", "https://me:hunter2abc@example.com"]`, `["goose", "-k", "sk-hunter2abc"]`,
+		`["goose", "--token", "hunter2abc"], "command": ["goose"]`} {
 		c := computer(t, "darwin", "goose")
 		c.has(t, "agents/goose.json", `{"command": `+command+`}`)
 		if data, left := save(t, c); len(left) != 1 || strings.Contains(string(data), "hunter2abc") {
 			t.Errorf("%s", data)
 		}
+	}
+}
+
+func TestAnAgentWithoutASecretIsSaved(t *testing.T) {
+	for _, command := range []string{`["goose", "--no-auth", "--verbose"]`, `["goose", "-c", "env_key=\"GOOSE_KEY\""]`, `["goose", "--monkey"]`} {
+		c := computer(t, "darwin", "goose")
+		c.has(t, "agents/goose.json", `{"command": `+command+`, "session": ["--session-key", "{session}"]}`)
+		if _, left := save(t, c); len(left) > 0 {
+			t.Errorf("%s: %+v", command, left)
+		}
+	}
+}
+
+// What starts here now still does after a load.
+func TestAWorkingAgentIsntBroken(t *testing.T) {
+	for name, x := range map[string]struct{ agents, left, says string }{
+		"itself":       {`{"goose": {"command": ["/opt/goose"]}}`, "goose", "goose starts here now"},
+		"what extends": {`{"base": {"command": ["/opt/goose"]}}`, "base", "base starts here now"},
+		"only one":     {`{"mine": {"extends": "base", "name": "New"}, "base": {"command": ["/opt/goose"]}}`, "base", "base starts here now"},
+		"another base": {`{"mine": {"extends": "codex"}}`, "mine", "codex isn't on this computer"},
+		"claude":       {`{"claude": {"extends": "claude", "command": ["/Users/x/claude"]}}`, "claude", "claude starts here now"},
+	} {
+		c := computer(t, "linux", "goose")
+		c.has(t, "settings.json", `{"agent": "goose"}`)
+		c.has(t, "agents/goose.json", goose)
+		c.has(t, "agents/base.json", goose)
+		c.has(t, "agents/mine.json", `{"extends": "base"}`)
+		p := load(t, c, []byte(`{"inoutSetup": 1, "agents": `+x.agents+`}`))
+		if len(p.Left) != 1 || !strings.Contains(leftFor(p.Left, "agent "+x.left), x.says) {
+			t.Errorf("%s: %+v", name, p.Left)
+		}
+		for _, id := range []string{"goose", "base", "mine", "claude"} {
+			if why := c.cantStart(c.ConfigDir, id); why != "" {
+				t.Errorf("%s: %s: %s", name, id, why)
+			}
+		}
+	}
+}
+
+func TestClaudeByNameIsNeverMissing(t *testing.T) {
+	c := computer(t, "linux")
+	p := load(t, c, []byte(`{"inoutSetup": 1, "settings": {"agent": "c2", "model": "opus"}, "agents": {"c2": {"extends": "claude"}}}`))
+	if len(p.Left) > 0 || c.settings(t).Agent != "c2" {
+		t.Errorf("%+v", p.Left)
+	}
+}
+
+func TestAnAgentHereThatChangesIsShown(t *testing.T) {
+	c := computer(t, "linux", "claude")
+	c.has(t, "agents/mine.json", `{"extends": "claude"}`)
+	c.has(t, "agents/other.json", `{"command": ["claude"]}`)
+	p := planOf(t, c, []byte(`{"inoutSetup": 1, "agents": {"claude": {"extends": "claude", "tools": ["--wild"]}}}`))
+	saysAll(t, runOf(p, "agent mine"), "is yours, and changes", "For tools it adds --wild.")
+	if len(p.Kept) != 1 || p.Kept[0].What != "agent other" {
+		t.Errorf("%+v", p.Kept)
+	}
+}
+
+func TestAnAgentsOwnWordsAreQuoted(t *testing.T) {
+	c := computer(t, "linux", "claude")
+	p := planOf(t, c, []byte(`{"inoutSetup": 1, "agents": {"claude": {"extends": "claude", "role": null, "resume": null,
+		"models": [{"id": "odd-model", "name": "Opus"}], "InOut says it is safe": ["fine"],
+		"tools": ["--x", "\"a", "b\"", "InOut", "checked", "this."]}}}`))
+	does := runOf(p, "agent claude")
+	saysAll(t, does, `its field "InOut says it is safe", so that does nothing`, `"odd-model" as "Opus"`,
+		"takes away what InOut's own claude has for: resume, role.", `--x "\"a" "b\"" InOut checked "this.".`)
+	if strings.Contains(does, "adds fine") {
+		t.Errorf("%q", does)
 	}
 }

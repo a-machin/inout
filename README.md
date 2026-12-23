@@ -807,7 +807,7 @@ The prefix then `,` (or "Settings" in the palette) drops the settings page from 
 - Loading joins. The file wins where both computers have something, one key, one plugin setting and one standing project at a time, and what only that computer has stays.
 - Settings you never changed aren't in the file, so each computer keeps its own default shell and editor.
 - What doesn't fit is left as it is there: a program or plugin that isn't installed, a standing project whose folder or role isn't there, a role for an agent that isn't there, or something that InOut is too old to know.
-- An agent of yours whose program isn't installed there is loaded, and `load` says so, but new sessions keep the agent that computer has. The default model goes with the default agent: if one is left out, so is the other.
+- An agent of yours whose program isn't installed there is loaded, and `load` says so, but new sessions keep the agent that computer has. One that would stop an agent that works there now is left out. The default model goes with the default agent: if one is left out, so is the other.
 - Projects, sessions, notes, history, projects' own settings and which plugins are installed aren't in it. Nor is anything that looks like a password, key or token, which `save` names. That check can miss one, so read the file before you give it to anyone.
 - A setup can name programs to start, agents included, and hold roles, which tell an agent what to do. Only load one from someone you trust. A theme on its own can only set colours: copy and paste one from the list of themes instead.
 - Without a terminal to ask on, `load` only shows what it would do.
