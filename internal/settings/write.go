@@ -163,12 +163,17 @@ func Clear(path, key string) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	return change(path, func(entries []entry) ([]entry, error) {
+	return change(path, clearing(key))
+}
+
+// clearing is the edit that takes key out.
+func clearing(key string) func([]entry) ([]entry, error) {
+	return func(entries []entry) ([]entry, error) {
 		return without(entries, func(name string) bool {
 			s, ok := Named(key)
 			return name == key || ok && s.called(name)
 		}), nil
-	})
+	}
 }
 
 // called reports whether name is one s goes by, whatever its case.

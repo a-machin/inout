@@ -524,6 +524,38 @@ func (m *Model) reloadSettings(tellServer bool) error {
 	return err
 }
 
+// Taking a setting out puts its default back at once, and in the file after;
+// when it can't be, the value returns.
+func TestClearingASetting(t *testing.T) {
+	w := realHarness(t, `{"theme": "nord", "layout": "compact"}`)
+	put := func() {
+		t.Helper()
+		if err := w.m.clearSetting("layout"); err != nil {
+			t.Fatal(err)
+		}
+		w.send(themeSettledMsg{-1})
+	}
+	back := w.away()
+	put()
+	if w.m.set.Layout != "full" || w.toldServer() {
+		t.Errorf("at once it's %s", w.m.set.Layout)
+	}
+	back()
+	w.settle()
+	if got := fileValue(t, w.path, "layout"); got != "" || fileValue(t, w.path, "theme") != `"nord"` || !w.toldServer() {
+		t.Errorf("the file still has %s, or the server wasn't told", got)
+	}
+	w.does(keys.ChangeLayout)
+	w.settle()
+	const slip = `{"layout": "compact",`
+	writeSettings(t, w.path, slip)
+	put()
+	w.settle()
+	if got, _ := os.ReadFile(w.path); w.m.set.Layout != "compact" || string(got) != slip {
+		t.Errorf("layout %s, and the file has %s", w.m.set.Layout, got)
+	}
+}
+
 // On the settings page, steps taken faster than the file is written each go on
 // from the last, and a save that's refused is said under the rows, with the
 // old value back in its row.
