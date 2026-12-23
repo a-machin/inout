@@ -5,7 +5,6 @@ package app
 // actions, fuzzy matched on the query.
 
 import (
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -366,18 +365,18 @@ func bestMatch(query string, texts ...string) int {
 }
 
 // projectShort is the short name of a project: its ticket, else its name.
-func projectShort(p protocol.ProjectInfo) string {
-	if p.Ticket != "" {
+func (m *Model) projectShort(p protocol.ProjectInfo) string {
+	if p.Ticket != "" && !isHome(p) {
 		return p.Ticket
 	}
-	return cleanLine(p.Name)
+	return projectLabel(m.projects, p)
 }
 
 // projectTitle is a project's name with its ticket in front, unless the
 // name has it already.
-func projectTitle(p protocol.ProjectInfo) string {
-	name := cleanLine(p.Name)
-	if p.Ticket == "" || strings.Contains(strings.ToLower(name), strings.ToLower(p.Ticket)) {
+func (m *Model) projectTitle(p protocol.ProjectInfo) string {
+	name := projectLabel(m.projects, p)
+	if p.Ticket == "" || isHome(p) || strings.Contains(strings.ToLower(name), strings.ToLower(p.Ticket)) {
 		return name
 	}
 	return p.Ticket + " " + name
@@ -390,13 +389,13 @@ func (m *Model) paletteProjects(q string) []palItem {
 	for _, id := range barorder.ProjectRows(m.projects) {
 		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 		p := m.projects[i]
-		s := bestMatch(q, p.Name, p.Ticket)
+		s := bestMatch(q, p.Name, p.Ticket, projectLabel(m.projects, p))
 		if s < 0 {
 			continue
 		}
-		label := projectTitle(p)
-		if p.Repo != "" {
-			label += " · " + filepath.Base(p.Repo)
+		label := m.projectTitle(p)
+		if p.Repo != "" && !isHome(p) {
+			label += " · " + repoLabel(m.projects, p.Repo)
 		}
 		mark, style := m.projectMark(p)
 		it := palItem{kind: palProject, project: p.ID, label: label, right: mark, score: s}
@@ -433,7 +432,7 @@ func (m *Model) paletteSessions(q string) []palItem {
 		pname, ptexts := "Top level", []string(nil)
 		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == project }); project != "" && i >= 0 {
 			p := m.projects[i]
-			pname, ptexts = projectShort(p), []string{p.Name, p.Ticket}
+			pname, ptexts = m.projectShort(p), []string{p.Name, p.Ticket, projectLabel(m.projects, p)}
 		}
 		for _, r := range barorder.Rows(m.allTabs, m.projects, project) {
 			t, ok := m.tabInfo(r.Tab)
@@ -607,11 +606,11 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 	for _, id := range barorder.ProjectRows(m.projects) {
 		i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == id })
 		p := m.projects[i]
-		short := projectShort(p)
+		short := m.projectShort(p)
 		add := func(it palItem, word string) {
 			texts := []string{it.label}
 			whole := strings.Contains(strings.ToLower(it.label), strings.ToLower(q))
-			for _, name := range []string{short, projectTitle(p), cleanLine(p.Name)} {
+			for _, name := range []string{short, m.projectTitle(p), cleanLine(p.Name)} {
 				for _, plain := range []string{name + " " + word, "Open " + name + " " + word} {
 					texts = append(texts, plain)
 					whole = whole || wholeFromWord(q, plain)
@@ -632,7 +631,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		if p.Main != "" {
 			label := "Open " + possessive(short) + " harness"
 			if isHome(p) {
-				label = "Open " + repoAgentName(p.Home)
+				label = "Open " + repoAgentName(m.projects, p.Home)
 			}
 			add(palItem{kind: palHarness, project: id, label: label, right: keyHere(keys.Harness)}, "harness")
 		}
@@ -970,15 +969,6 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.do(it.action)
 	}
 	return nil
-}
-
-// repoName is the repo shown for a tab: the base name of the root the
-// server worked out, or nothing before it has.
-func repoName(t protocol.TabInfo) string {
-	if t.Repo == "" {
-		return ""
-	}
-	return filepath.Base(t.Repo)
 }
 
 // ---- drawing ----

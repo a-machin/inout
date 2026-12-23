@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -114,4 +115,29 @@ func TestAboutElsewhere(t *testing.T) {
 		}
 	}
 	t.Fatalf("no row for the project: %+v", res)
+}
+
+// A repo's own project goes by its folder, with what it's about under that, and
+// its main agent at work is in the counts like any other.
+func TestARepoHomesAbout(t *testing.T) {
+	h := repoWindow(t, "b1", 200, 60)
+	tabs := slices.Clone(repoTabs)
+	home := h.m.projectInfo("in")
+	for i := range tabs {
+		tabs[i].State = "done"
+		if tabs[i].ID == home.Main {
+			tabs[i].State = "working"
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs, Projects: repoProjects, Project: "in"})
+	aboutSays(h, "in", panesAbout)
+	h.m.SelectProject("in")
+	got := leftsOf(colRows(h))
+	name, about := strings.Index(got, "inout"), strings.Index(got, panesAbout[:20])
+	if name < 0 || about < name {
+		t.Errorf("column 2 says\n%s", got)
+	}
+	if n := h.m.sessionsWorking(); n != 1 || h.m.overviewCounts()[overviewWorking] != 1 {
+		t.Errorf("%d working, the overview %v", n, h.m.overviewCounts())
+	}
 }

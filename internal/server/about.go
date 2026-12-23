@@ -35,7 +35,7 @@ func (s *Server) aboutNote(r store.TabRecord) string {
 	if about == "" {
 		return ""
 	}
-	return fmt.Sprintf("This session is in the InOut project %q. What the project is about: %q", p.Name, claude.OneLineWhole(about))
+	return fmt.Sprintf("This session is in the InOut project %q. What the project is about: %q", s.projectLabel(p.ID), claude.OneLineWhole(about))
 }
 
 // aboutAsk is askAbout for the prompt tab r is given, the first time r is the

@@ -6,7 +6,7 @@
 ╭ PROJECTS ────────────────────╮│ ◌3 ●1                             ││⏺ │  shipped   12                                                                                                             │  │
 │ 1 ✳ Main harness     ^space ✓││                                   ││  │  waiting    3                                                                                                             │  │
 │ ⌂ Top level                ◌1││ REPO                              ││  │  blocked    1                                                                                                             │  │
-│ ▾ inout                    ●1││ + No main agent · add one         ││  │                                                                                                                           │  │
+│ ▾ inout                      ││ + No main agent · add one         ││  │                                                                                                                           │  │
 │   2 InOut                  ◌1││ ☐ Board                           ││  │  r refresh   q close                                                                                                      │  │
 │▎  3 Decisions revamp    ◌3 ●1││                                   ││  │  row 8                                                                                                                    │  │
 │   4 InOut plugins          ◌1││ PROJECT                           ││  │  row 9                                                                                                                    │  │
@@ -18,7 +18,7 @@
 │   9 Dev Env tooling         ✓││ 1 5J1 Esc back to Claude         ●││  │  row 15                                                                                                                   │  │
 │ ▾ factory-game-cyberpunk     ││▎2 1A1 Sending                    ◌││  │  row 16                                                                                                                   │  │
 │   Factory game             ◌2││                                   ││  │  row 17                                                                                                                   │  │
-│ ▾ No repo                  ✦1││                                   ││  │  row 18                                                                                                                   │  │
+│ ▾ No repo                    ││                                   ││  │  row 18                                                                                                                   │  │
 │   General                   ✓││                                   ││  │  row 19                                                                                                                   │  │
 │   book-clue-dev catch-up   ✦1││                                   ││  │  row 20                                                                                                                   │  │
 │   AB-430 runbook            ✓││                                   ││  │  row 21                                                                                                                   │  │

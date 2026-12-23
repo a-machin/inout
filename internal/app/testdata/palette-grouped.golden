@@ -8,7 +8,7 @@
 │ ⌂ Top level                  ││ REPO                              ││                                                                                                                                 │
 │ ▾ kitchen-timer              ││ + No main agent · add one         ││                                                                                                                                 │
 │▎  2 Session policy         ◌1││ ☐ Board                           ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│ ▾ inout                    ●1││                                   ││              │ ⌕ ab616                                                                                          │               │
+│ ▾ inout                      ││                                   ││              │ ⌕ ab616                                                                                          │               │
 │   3 Decisions revamp    ◌3 ●1││ PROJECT                           ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
 │ ▸ Archived (1)               ││ ✳ Project harness              ^⇧s││              │ PROJECTS                                                                                         │               │
 │                              ││ ✎ Notes                        ^⇧e││              │ AB-616 Session policy · kitchen-timer                                                         ◌1 │               │

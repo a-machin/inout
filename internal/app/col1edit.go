@@ -26,13 +26,14 @@ const (
 	editNew editKind = iota
 	editRename
 	editArchive
+	editAddAgent // a main agent for the repo whose heading it is
 )
 
 // rowEdit is a row being typed in or asked about.
 type rowEdit struct {
 	kind    editKind
 	row     string // the key of the row it's in
-	project string // "" for a new one
+	project string // "" for a new one; for a main agent, one of the repo's
 	name    string // the project's name as it was
 	box     *textbox.Box
 	back    BlockID // where focus goes after it, for a question asked from column 2
@@ -83,7 +84,7 @@ func (b *projectsBlock) startRename(r col1Row) tea.Cmd {
 	box := textbox.New(textbox.Opts{SingleLine: true})
 	box.SetValue(r.Label)
 	b.list.seen = -1 // scroll to it, wherever the wheel had gone
-	b.edit = &rowEdit{kind: editRename, row: r.key(), project: r.ID, name: r.Label, box: box, back: BlockProjects}
+	b.edit = &rowEdit{kind: editRename, row: r.key(), project: r.Project, name: r.Label, box: box, back: BlockProjects}
 	return nil
 }
 
@@ -92,10 +93,10 @@ func (b *projectsBlock) startRename(r col1Row) tea.Cmd {
 // in them.
 func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd {
 	b.list.seen = -1 // scroll to it, wherever the wheel had gone
-	b.edit = &rowEdit{kind: editArchive, row: r.key(), project: r.ID, name: r.Label, back: back}
+	b.edit = &rowEdit{kind: editArchive, row: r.key(), project: r.Project, name: r.Label, back: back}
 	var running []string
 	for _, t := range m.allTabs {
-		if t.ProjectID != r.ID || t.State != "working" && t.State != "needs_you" {
+		if t.ProjectID != r.Project || t.State != "working" && t.State != "needs_you" {
 			continue
 		}
 		name := t.Key
@@ -107,15 +108,40 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 		running = append(running, name)
 	}
 	for _, t := range m.floats {
-		if t.FloatShell && t.ProjectID == r.ID && t.Running {
+		if t.FloatShell && t.ProjectID == r.Project && t.Running {
 			running = append(running, cleanLine(t.Name))
 		}
 	}
-	if len(running) > 0 {
-		// Leave room in the bottom bar for the y and n after it.
-		m.notice = ansi.Truncate("stops "+strings.Join(running, ", "), max(m.shellLayout().Bar.W-24, 10), "…")
+	var says []string
+	if r.Kind == col1Repo && !r.Alone {
+		says = append(says, "the projects under it stay")
 	}
+	if len(running) > 0 {
+		says = append(says, "stops "+strings.Join(running, ", "))
+	}
+	// Leave room in the bottom bar for the y and n after it.
+	m.notice = ansi.Truncate(strings.Join(says, " · "), max(m.shellLayout().Bar.W-24, 10), "…")
 	return nil
+}
+
+// startAddAgent asks on r, the heading of a repo with no project of its own,
+// whether to add a main agent, which makes it one: that starts a Claude, so a
+// stray click mustn't. Where its project is archived it says that instead.
+func (b *projectsBlock) startAddAgent(m *Model, r col1Row) {
+	if home, ok := m.homeOf(r.Repo); ok {
+		m.notice = cleanLine(home.Name) + " is archived: u on it under Archived restores it"
+		return
+	}
+	if m.shell.repoAsk.repo == r.Repo {
+		m.notice = "Adding a main agent…"
+		return
+	}
+	i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return !p.Archived && repoOf(p) == r.Repo })
+	if i < 0 {
+		return
+	}
+	b.list.seen = -1 // scroll to it, wherever the wheel had gone
+	b.edit = &rowEdit{kind: editAddAgent, row: r.key(), project: m.projects[i].ID, name: r.Label, back: BlockProjects}
 }
 
 // archiveFrom asks about archiving the window's project from block back,
@@ -126,7 +152,7 @@ func (b *projectsBlock) archiveFrom(m *Model, back BlockID) tea.Cmd {
 		return nil
 	}
 	for _, r := range m.col1AllRows() {
-		if r.Kind != col1Project || r.ID != m.viewed() {
+		if !r.isProject() || r.Project != m.viewed() {
 			continue
 		}
 		m.unfoldFor(r)
@@ -203,6 +229,10 @@ func (b *projectsBlock) editDo(m *Model, a keys.Action) tea.Cmd {
 
 // submit asks the server for what row e says.
 func (b *projectsBlock) submit(m *Model, e *rowEdit) {
+	if e.kind == editAddAgent {
+		m.makeRepoAgentFor(m.projectInfo(e.project))
+		return
+	}
 	if e.kind == editArchive {
 		m.send(protocol.Message{Type: protocol.TypeArchiveProject, Project: e.project})
 		return
@@ -270,6 +300,10 @@ func (m *Model) projectMade() tea.Cmd {
 
 // draw is the row, w cells wide, on the selected background.
 func (e *rowEdit) draw(m *Model, w int) string {
+	if e.kind == editAddAgent {
+		room := w - ansi.StringWidth(" Main agent for ? y / n")
+		return col1Line{selected: true, name: seg{text: "Main agent for " + ansi.Truncate(e.name, max(room, 1), "…") + "? y / n", fg: m.theme.Text}}.draw(m, w)
+	}
 	if e.kind == editArchive {
 		// Its answers are part of the question, as in a yes/no box.
 		room := w - ansi.StringWidth(" Archive ? y / n")
@@ -296,6 +330,8 @@ func (e *rowEdit) hints() []Hint {
 		yes[1] = "rename"
 	case editArchive:
 		yes, no = [2]string{"y", "archive"}, [2]string{"n", "keep"}
+	case editAddAgent:
+		yes, no = [2]string{"y", "add main agent"}, [2]string{"n", "leave it"}
 	}
 	return []Hint{{Key: yes[0], Label: yes[1], Action: keys.ListOpen}, {Key: no[0], Label: no[1], Action: keys.ListBack}}
 }

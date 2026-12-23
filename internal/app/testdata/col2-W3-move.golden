@@ -5,7 +5,7 @@
 ╭ PROJECTS ────────────────────╮│ Now: esc back to Claude (5J1) and ││                                                                                                                                 │
 │ 1 ✳ Main harness       ^space││ the text box (5K1).               ││                                                                                                                                 │
 │ ⌂ Top level                  ││ ◌3 ●1 ◆2                          ││                                                                                                                                 │
-│ ▾ inout                    ●1││                                   ││                                                                                                                                 │
+│ ▾ inout                      ││                                   ││                                                                                                                                 │
 │▎  2 Decisions revamp    ◌3 ●1││ REPO                              ││                                                                                                                                 │
 │   3 InOut                    ││ + No main agent · add one         ││                                                                                                                                 │
 │ ▾ kitchen-timer              ││ ☐ Board                           ││                                                                                                                                 │

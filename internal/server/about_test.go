@@ -118,6 +118,13 @@ func TestASessionIsToldWhatItsProjectIsAbout(t *testing.T) {
 	if got := start("worker"); !strings.Contains(got, want) {
 		t.Errorf("told %q", got)
 	}
+	// A repo's own project goes by its folder, as in the window.
+	if err := srv.work.SetHome(p.ID, "/src/egg-timer"); err != nil {
+		t.Fatal(err)
+	}
+	if got := start("worker"); !strings.Contains(got, `InOut project "egg-timer"`) {
+		t.Errorf("told %q", got)
+	}
 	if got := start("loose"); strings.Contains(got, "Kitchen") {
 		t.Errorf("one at the top level was told %q", got)
 	}
