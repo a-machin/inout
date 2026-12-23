@@ -24,7 +24,7 @@ A tab is named by its id, its number in the caller's project, or its name. A nam
 - Renaming, moving and closing a tab go through the calls agents already have, so the same checks apply: half typed text, a question, whose tab it is.
 - Anything on the "InOut asks first" and "never" lists isn't in the list. Asking for it says why, and gives the key Ash can press.
 - Every action is a line in main-agent-acts.jsonl with the session that did it, and the window's bottom bar says it too.
-- The answer says how to undo it.
+- The answer says how to undo it, as a command that can be run as it's written. Where only the user's Esc takes it back (settings, help, notifications, a timeline, a record), it says that. When InOut would refuse the undo, such as an ordinary session closing a tab it reopened, none is offered.
 
 ## Left out
 
