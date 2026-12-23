@@ -28,6 +28,8 @@ A tab is held when some window shows it other than as a pane without the keys. A
 
 **The keys move.** Today a waiting post is tried again when the tab leaves the window. With panes it never leaves. So each show compares what the window held before with what it holds now, and tries every tab it let go of. An agent's goto does the same comparison itself: the server swaps the two panes before the window answers, so the show that follows has nothing left to compare.
 
+**Asleep.** A builder that is asleep and opened as a pane without the keys is woken by being shown, and is given its waiting post once it is at its prompt.
+
 **The keys come and go during a wake.** A wake that finds the tab held as it's about to type gives up, and a retry in that moment skips the post as already on its way. So giving up for that reason tries once more if the tab isn't held by then. Not for any other reason: a Claude suspended with ctrl+z would be tried for ever.
 
 **Two windows.** If the builder is a pane in one window and has the keys in another, it's held. When the second window leaves it, the post goes in, though the first still shows it.
@@ -39,6 +41,8 @@ A tab is held when some window shows it other than as a pane without the keys. A
 `Draft` is worked out from keys and never read off the screen. Being on screen hid a fault in it, which could send words Ash hadn't sent. It can already happen when Ash leaves a tab, and panes make it likelier.
 
 **A prompt that registers late.** Ash queues "also run the linter" while the builder works, then types half of another line. When the builder takes up the queued prompt, its hook says "a prompt was sent" and the mark is cleared, though the half line is still there. The next post would be pasted after it and sent. So the hook clears the mark only if nothing has been typed since the last enter. Enter with any modifier counts here, as Claude can be set to send with another one.
+
+InOut swapping its server in between makes no difference: a mark that was kept over the swap stays until the next enter. The cost is for someone who sent with ctrl+enter just before a swap, whose posts wait until their next enter.
 The other fault, a key queued a moment before it was marked, was fixed in batch-5 while this was being written: the mark is now set in the queue, just before the key goes to the program.
 
 Left alone: text erased with backspace or ctrl+u still counts as half typed until enter or ctrl+c, so a post waits longer than it needs to. The other way round, text that arrives without being typed (up arrow for an old prompt, tab to accept a suggestion) isn't counted. A server that reads keys can't know what either did.
