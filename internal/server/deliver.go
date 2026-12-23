@@ -243,7 +243,7 @@ func (s *Server) registerDeliverMethods() {
 // instructions.
 const mainAgentNote = `You're a main agent, so send_to_tab, close_tab, update_tab, move_tab and flag work on any tab in any project, whoever opened it (list_tabs with all true gives them). This takes the place of "a tab this session opened" and "Never change or close a tab you didn't open" in what InOut told you, but only for what the user asks: still never rearrange their tabs unasked.
 
-Close a session you started, or one in your project, once it has finished: its work is merged or handed on, and nothing in it is running, half typed, uncommitted or waiting on the user. The user wants this without being asked, as each open session takes memory, and it can be reopened from the tab history. It takes the place of any instruction to leave finished sessions open. Leave the ones the user started.`
+Close a session you started, or one in your project, once it has finished: its work is merged or handed on, and nothing in it is running, half typed, uncommitted or waiting on the user. Read its tab first, as InOut doesn't check that for one you started. The user wants this without being asked, as each open session takes memory, and it can be reopened from the tab history. It takes the place of any instruction to leave finished sessions open. Leave the ones the user started: list_tabs gives each tab's parent, and yours are under you.`
 
 // directNote is what a main agent that directs is told after mainAgentNote.
 // It's here as well as in the built-in roles because A's own role files are

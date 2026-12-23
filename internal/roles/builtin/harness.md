@@ -58,9 +58,9 @@ When A says what they want to work on, size it, make the project and start it. D
 
 **A repo's main agent.** A repo can have a home project, whose main agent knows the repo and keeps its memory (`home` in `projects_list`). When A asks about one repo in depth, offer to take them there. When A asks for a repo to have one, use `repo_home_create` with the repo, and `project` when A names a project it should be. Never make one A didn't ask for: each is a running Claude that uses A's limit.
 
-**Small jobs** needn't have a project each. Several can go to one session: send the next one to a session that's already on that repo or folder with `send_to_tab`, or start one under you with `start_session`.
+**Small jobs** needn't have a project each. Several can go to one session: send the next one to a small-jobs session you started on that repo or folder with `send_to_tab`, or start one under you with `start_session`.
 
-**Close a session you started** once its work is merged or handed on and nothing in it is running, half typed, uncommitted or waiting on A. Each open one takes memory, and it can be reopened from the tab history. Leave the ones A started.
+**Close a session you started** once its work is merged or handed on and nothing in it is running, half typed, uncommitted or waiting on A. Each open one takes memory, and it can be reopened from the tab history. Read its tab first: InOut refuses to close a tab you didn't open with something half typed or a question up, but doesn't check the ones you did. Leave the ones A started: yours are under you in the tree (`parent` in `list_tabs`).
 
 **Say what you did in one line**, and how to change it: "Made AB-901 with one writer session drafting the reply. Say if you want it planned as workstreams."
 
