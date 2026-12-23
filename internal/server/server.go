@@ -25,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -358,6 +359,14 @@ type Server struct {
 	settingsMu    sync.Mutex
 	settingsRead  fileStamp
 	settingsDoubt *fileStamp
+	notTold       *client // the last window to save, which isn't told of its own save
+	notToldAt     time.Time
+	themed        themeState
+	// computerLight asks the computer whether it's light, and computerFiles
+	// are where it keeps that; tests have their own.
+	computerLight func() (light, ok bool)
+	computerFiles []string
+	themeMu       sync.Mutex    // held while a program starts to follow the theme, and while those that do are told
 	stopping      chan int      // a client asked to restart or shut down
 	done          chan struct{} // closed when the server stops serving
 	wg            sync.WaitGroup
@@ -394,8 +403,10 @@ type Server struct {
 	// notification centre.
 	history *history
 
-	// notify shows A a notification; macNotify unless a test says otherwise.
-	notify func(title, text string)
+	// notify shows A a notification, with a sound unless it's ""; macNotify
+	// unless a test says otherwise. tellDesktop is what calls it.
+	notify func(title, text, sound string)
+	told   toldTabs
 
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
@@ -612,6 +623,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
 		drafts:         map[string]*draftSwap{},
+		computerLight:  desktop.Light,
+		computerFiles:  desktop.LightFiles(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -1250,7 +1263,7 @@ func (s *Server) sendTabsLocked(clients []*client) {
 	for _, c := range clients {
 		m := msg
 		c.mu.Lock()
-		m.Project, m.Asked = c.project, c.took+1
+		m.Project, m.Asked = c.project, c.placed+1
 		c.listed = m.Asked
 		c.mu.Unlock()
 		c.dropClosedSides(m.Tabs)

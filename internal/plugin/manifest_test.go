@@ -582,11 +582,11 @@ func TestToolNamedLikeABuiltInPasses(t *testing.T) {
 }
 
 func TestEventsMatchEventPermission(t *testing.T) {
-	if len(Events) != 12 {
+	if len(Events) != 13 {
 		t.Fatalf("Events = %v", Events)
 	}
 	for _, e := range Events {
-		if EventPermission[e] == "" {
+		if EventPermission[e] == "" && e != "theme/changed" {
 			t.Errorf("%s has no permission", e)
 		}
 	}

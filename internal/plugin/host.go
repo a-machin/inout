@@ -220,6 +220,15 @@ func (h *Host) SetSettings(s settings.Settings) {
 	}
 }
 
+// SetTheme replaces the colours plugins start with, and tells each running
+// plugin that subscribed to theme/changed. Never blocks.
+func (h *Host) SetTheme(colours map[string]string, light bool) {
+	h.mu.Lock()
+	h.o.Theme = colours
+	h.mu.Unlock()
+	h.Event("theme/changed", map[string]any{"theme": colours, "light": light})
+}
+
 // pluginSettings is plugin id's object in plugins, or {} when it has none.
 func pluginSettings(plugins map[string]json.RawMessage, id string) json.RawMessage {
 	if raw, ok := plugins[id]; ok && len(raw) > 0 {

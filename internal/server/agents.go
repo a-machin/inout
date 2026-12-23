@@ -7,15 +7,19 @@ package server
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"unicode"
 
 	"github.com/AaronMachin/inout/internal/agent"
+	"github.com/AaronMachin/inout/internal/configfile"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
@@ -91,6 +95,18 @@ func (s *Server) settingsPick(project string) (agent.Pick, error) {
 // is no such agent or it can't be started, so nothing is made for a session
 // that won't be.
 func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) (agent.Choice, error) {
+	c, err := s.pickAgent(asked, role, project)
+	if err == nil {
+		err = canStart(c, role)
+	}
+	if err != nil {
+		return agent.Choice{}, err
+	}
+	return c, nil
+}
+
+// pickAgent is chooseAgent without looking at whether it can be started.
+func (s *Server) pickAgent(asked agent.Pick, role roles.Role, project string) (agent.Choice, error) {
 	lib := agent.Open(paths.Agents())
 	set := s.tabs.cfg()
 	levels := agent.Levels{Session: asked, Role: role.Pick(), Global: agent.Pick{Agent: set.Agent, Model: set.Model}}
@@ -109,30 +125,96 @@ func (s *Server) chooseAgent(asked agent.Pick, role roles.Role, project string) 
 		}
 		return agent.Choice{}, fmt.Errorf("%w (there are %s)", err, strings.Join(ids, ", "))
 	}
-	if err != nil {
-		return agent.Choice{}, err
-	}
-	if c.AgentFrom == agent.FromGlobal || c.AgentFrom == agent.FromDefault {
+	if err == nil && (c.AgentFrom == agent.FromGlobal || c.AgentFrom == agent.FromDefault) {
 		// One the settings' checks refused isn't passed over for Claude.
-		if err := pickProblem(set.Problems); err != nil {
-			return agent.Choice{}, err
-		}
+		err = pickProblem(set.Problems)
 	}
+	return c, err
+}
+
+// pickListed is the agent called id, picked from a window's list, for a new
+// session in project. The default one is what a session there gets with
+// nothing picked, so it keeps the default model.
+func (s *Server) pickListed(id, project string) (agent.Choice, error) {
+	if c, err := s.pickAgent(agent.Pick{}, roles.Role{}, project); err == nil && c.Agent.ID() == id {
+		return c, nil
+	}
+	return s.pickAgent(agent.Pick{Agent: id}, roles.Role{}, project)
+}
+
+// startListed is pickListed for a session about to start: it fails when the
+// agent can't.
+func (s *Server) startListed(id, project string) (agent.Choice, error) {
+	c, err := s.pickListed(id, project)
+	if err == nil {
+		err = canStart(c, roles.Role{})
+	}
+	return c, err
+}
+
+// canStart is why c can't be started as role, nil when it can.
+func canStart(c agent.Choice, role roles.Role) error {
 	try := agent.Launch{Role: plainRole(role, c.Agent)}
 	if c.Agent.Can(agent.PicksSession) {
 		try.Session = newUUID()
 	}
 	cmd, err := c.Command(try)
 	if err != nil {
-		return agent.Choice{}, err
+		return err
 	}
 	// Claude's tab says so itself when there's no claude, as it always has.
 	if program := cmd.Argv[0]; program != "claude" {
 		if _, err := exec.LookPath(program); err != nil {
-			return agent.Choice{}, fmt.Errorf("%s can't be started: %w", c.Agent.Name(), err)
+			return fmt.Errorf("%s can't be started: %w", c.Agent.Name(), err)
 		}
 	}
-	return c, nil
+	return nil
+}
+
+// agentChoices is every agent for a window to list: the one a new session in
+// project runs, then the rest that can start, then those that can't, each with
+// why. A default that can't be worked out marks none.
+func (s *Server) agentChoices(project string) []protocol.AgentChoice {
+	def := ""
+	if c, err := s.pickAgent(agent.Pick{}, roles.Role{}, project); err == nil {
+		def = c.Agent.ID()
+	}
+	list, wrong := agent.Open(paths.Agents()).Agents()
+	var out []protocol.AgentChoice
+	for _, a := range list {
+		row := protocol.AgentChoice{ID: a.ID, Name: a.Name, Default: a.ID == def}
+		c, err := s.startListed(a.ID, project)
+		switch {
+		case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
+			row.Why = "not installed"
+		case err != nil:
+			row.Why = err.Error()
+		}
+		for _, m := range c.Agent.ModelChoices() {
+			row.Models = append(row.Models, protocol.AgentModel{ID: m.ID, Name: m.Name})
+		}
+		out = append(out, row)
+	}
+	for _, err := range wrong {
+		row := protocol.AgentChoice{Why: err.Error()}
+		var p *configfile.Problem
+		if errors.As(err, &p) {
+			row.ID = strings.TrimSuffix(filepath.Base(p.Path), ".json")
+		}
+		row.Name = row.ID
+		out = append(out, row)
+	}
+	place := func(a protocol.AgentChoice) int {
+		switch {
+		case a.Why != "":
+			return 2
+		case a.Default:
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(out, func(a, b protocol.AgentChoice) int { return place(a) - place(b) })
+	return out
 }
 
 // pickProblem is what's wrong with the agent or model in a settings file, nil

@@ -214,6 +214,9 @@ func (m *Model) popupHover(x, y int) hoverSpot {
 	case modeTabHistory:
 		box, bx, by := m.tabHistoryBox()
 		return dropped(box, bx, by, m.tabHist.top, len(m.closed))
+	case modeAgentPicker:
+		box, bx, by := m.agentPickerBox()
+		return dropped(box, bx, by, m.agents.list.top, len(m.agents.rows))
 	case modeProjectPicker:
 		box, bx, by := m.pickerBox()
 		return dropped(box, bx, by, m.picker.list.top, len(m.picker.rows))
