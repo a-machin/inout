@@ -201,6 +201,9 @@ func (s *Server) registerDecorationMethods() {
 			}
 			s.resendTabs()
 		}
+		if text == "" && changed {
+			s.told.forget(p.Tab)
+		}
 		if began && len(s.windowsOn(p.Tab)) == 0 {
 			s.waitsNews(p.Tab, text)
 		}
@@ -586,6 +589,7 @@ func (s *Server) pluginGone(id string) {
 // replaced one is, and its inputs, answered cancelled, so a plugin not told
 // of tabs closing learns it went.
 func (s *Server) tabGone(id string) {
+	s.told.forget(id)
 	s.plugMu.Lock()
 	delete(s.decorations, id)
 	delete(s.attention, id)

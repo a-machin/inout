@@ -27,6 +27,7 @@ const (
 	newsDone                           // it finished its turn
 	newsStopped                        // it stopped without being ended
 	newsWaits                          // it flagged its tab, or a plugin called for A on it
+	newsGoesOn                         // what it waited for has been answered, so it isn't told
 )
 
 // notifyTitle is every notification's title.
@@ -96,7 +97,7 @@ func newsWho(r store.TabRecord, icons bool) string {
 
 // oneWait is how long after being told a session needs A its other ways of
 // saying so, and that it finished, count as the same thing.
-const oneWait = 30 * time.Second
+const oneWait = 10 * time.Second
 
 // toldTabs is when A was last told that each tab needs A, and by what.
 type toldTabs struct {
@@ -118,7 +119,7 @@ func (t *toldTabs) again(id string, news claudeNews, now time.Time) bool {
 	was, had := t.at[id]
 	same := had && now.Sub(was.at) < oneWait && news != newsStopped && (was.news == newsWaits || news == newsWaits)
 	switch {
-	case news == newsDone || news == newsStopped:
+	case news == newsStopped || news == newsDone && !same:
 		delete(t.at, id)
 	case !same:
 		if t.at == nil {
@@ -129,8 +130,8 @@ func (t *toldTabs) again(id string, news claudeNews, now time.Time) bool {
 	return same
 }
 
-// forget has the next news of tab id told whatever was said before, as A has
-// been to it.
+// forget has the next news of tab id told whatever was said before: A has
+// been to it, or its wait is over.
 func (t *toldTabs) forget(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -214,6 +215,10 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 				rec.Name, rec.Emoji = owner.Record.Name, owner.Record.Emoji
 			}
 		}
+	}
+	if news == newsGoesOn {
+		s.told.forget(about)
+		return
 	}
 	s.recordNews(about, news, rec)
 	seen := len(s.windowsOn(tab)) > 0 ||

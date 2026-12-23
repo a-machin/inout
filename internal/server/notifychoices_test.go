@@ -272,7 +272,19 @@ func TestASessionHeldUpOnADecisionNotifies(t *testing.T) {
 		t.Fatalf("notified %q, want %q", got, want)
 	}
 	attend(x, "blocked on 2 decisions")
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("new words notified %q", got)
+	}
 	attend(x, "")
+	attend(x, "blocked on a decision") // the next one, straight after
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("a decision after an answered one notified %q", got)
+	}
+	attend(x, "")
+	choose(ts, func(c *settings.Notifications) { c.NeedsYou = false })
+	attend(x, "blocked on a decision")
+	attend(x, "")
+	choose(ts, func(c *settings.Notifications) { c.NeedsYou = true })
 	attend(y, "blocked on a decision") // a window is on it
 	srv.plugMu.Lock()
 	srv.callTimes.at[callKey(z, "fake")] = time.Now().Add(-time.Hour).Unix()
@@ -302,5 +314,72 @@ func TestAProjectsNotifyKeepsQuietTime(t *testing.T) {
 	clk.advance(12 * time.Hour)
 	if asked, finished, stopped := aTurn(t, ts, n, id); asked || finished || stopped {
 		t.Error("notified in quiet time")
+	}
+}
+
+// A wait that's over says nothing about the next one, wherever you answered
+// it from: only going to the session isn't the end of it.
+func TestAnAnsweredWaitDoesntHideTheNextNews(t *testing.T) {
+	type step func(t *testing.T, srv *Server, ts *Tabs, id string)
+	hook := func(e claude.Event) step {
+		e.SessionID = "s1"
+		return func(t *testing.T, _ *Server, ts *Tabs, id string) { mustTake(t, ts, id, pidOf(ts, id), e) }
+	}
+	prompt := hook(claude.Event{Name: "UserPromptSubmit", Prompt: "go on"})
+	ask := hook(claude.Event{Name: "Notification", Message: "Approve?"})
+	ran := hook(claude.Event{Name: "PostToolUse", ToolName: "Bash"})
+	done := hook(claude.Event{Name: "Stop"})
+	flag := func(line string) step {
+		return func(t *testing.T, srv *Server, _ *Tabs, id string) {
+			t.Helper()
+			if _, fail := lookCall(t, srv, id, line); fail != "" {
+				t.Fatal(fail)
+			}
+		}
+	}
+	held := func(_ *testing.T, srv *Server, _ *Tabs, id string) { srv.waitsNews(id, "blocked on a decision") }
+	for name, tc := range map[string]struct {
+		noFinished bool
+		steps      []step
+		want       int
+	}{
+		"held up, answered elsewhere, finished":             {false, []step{held, prompt, done}, 2},
+		"held up, answered elsewhere, asks":                 {false, []step{held, prompt, ask}, 2},
+		"asks, approved elsewhere, flags":                   {false, []step{ask, ran, flag("Which tag?")}, 2},
+		"flags, finishes, goes on, asks, with finished off": {true, []step{flag("Which tag?"), done, prompt, ask}, 2},
+		"flags, finishes, held up":                          {false, []step{flag("Which tag?"), done, held}, 1},
+		"flags, finishes, held up, with finished off":       {true, []step{flag("Which tag?"), done, held}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, n, id, _ := notifyServer(t, true, atTime(noon()))
+			choose(ts, func(c *settings.Notifications) { c.Finished = !tc.noFinished })
+			hook(claude.Event{Name: "SessionStart", Cwd: os.TempDir()})(t, srv, ts, id)
+			for _, s := range tc.steps {
+				s(t, srv, ts, id)
+			}
+			if got := n.take(); len(got) != tc.want {
+				t.Errorf("notified %q, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// A flag that wasn't told, as in quiet time, is told when the next turn
+// flags the same.
+func TestTheSameFlagInANewTurn(t *testing.T) {
+	clk := &fakeClock{t: time.Date(2027, 6, 1, 6, 50, 0, 0, time.Local)}
+	srv, ts, n, id, _ := notifyServer(t, true, atTime(clk))
+	choose(ts, func(c *settings.Notifications) { c.Quiet = "22:00-07:00" })
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+	for _, want := range []int{0, 1} {
+		mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go on"})
+		if _, fail := lookCall(t, srv, id, "Which region?"); fail != "" {
+			t.Fatal(fail)
+		}
+		if got := n.take(); len(got) != want {
+			t.Fatalf("at %s notified %q, want %d", clk.now(), got, want)
+		}
+		clk.advance(2 * time.Hour)
 	}
 }

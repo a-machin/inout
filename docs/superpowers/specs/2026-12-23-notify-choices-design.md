@@ -28,12 +28,14 @@
 
 - Flags and decisions count as "needs you" rather than having switches of their own: they're the same purple in the window.
 - They're on from the start, as being told a session is stuck is the point.
-- Flagging, asking and being held up within 30 seconds is one notification, and so is flagging and then finishing. Going to the session starts afresh. Two questions in a row are still two, as today.
+- Flagging, asking and being held up within 10 seconds is one notification, and finishing just after a flag or a decision adds none. Going to the session, answering it from anywhere or giving it a new prompt starts afresh. Two questions in a row are still two, as today.
+- A session that finishes and is held up on a decision a moment later, with no flag, gives two: joining them would mean holding back every "finished".
+- A second decision while the first is open isn't sent. Decisions only tells InOut new words ("blocked on 2 decisions"), which could as well be one fewer. It would need to say which.
 - A decision that was already waiting before a restart isn't sent again.
 - Quiet means quiet: a session that needs Ash waits too, and nothing is sent afterwards.
 - Quiet time is one setting holding both times, so it can't be half set. It goes by the clock on the wall.
 - One sound for every kind. Off is the default, as today.
-- A project can only have its own `notify`, which is enough to silence a busy one.
+- A project will only have its own `notify`, which is enough to silence a busy one. The project settings page brings that: here `notifies` only looks at the main setting.
 
 ## Left out
 
