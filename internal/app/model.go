@@ -649,11 +649,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
-		if c, ok := msg.srv.(interface{ Light() bool }); ok && c.Light() != m.light {
+		if c, ok := msg.srv.(interface{ Light() bool }); ok {
 			m.light = c.Light()
-			m.takeTheme(m.set.Theme)
-			m.saySettingsProblems()
 		}
+		_ = m.reloadSettings(false) // they may have changed with nobody to say so
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false

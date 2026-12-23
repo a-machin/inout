@@ -2,12 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
@@ -24,17 +27,21 @@ import (
 // minute, as asking can run a program.
 const computerEvery = 30
 
+// sideWait is how long the server's start waits for the computer's answer.
+const sideWait = time.Second
+
 // themeState is what the server knows of the theme besides theme.Current. All
 // of it is under settingsMu.
 type themeState struct {
 	files string // the themes folder's files when last read (see themeStamps)
 	doubt string // and when the theme was then found broken, "" for not
-	bad   bool   // the theme the settings name, or a pair's other one, couldn't be read
+	wrong string // what's wrong with the theme, or a pair's other one, "" for nothing
 	light bool   // the side of a pair that shows
 	// computer is whether the computer was light when last asked, which it's
 	// been once asked is set. stamps is the files its settings are in as they
 	// were then (see computerStamps), and looks how many looks ago that was.
 	computer, asked bool
+	asking          bool // an answer is still to come
 	stamps          string
 	looks           int
 }
@@ -64,13 +71,24 @@ func (s *Server) themeStamps() string {
 	return b.String()
 }
 
-// themeError is why the theme c names can't be read, or either of a pair.
-func (s *Server) themeError(c settings.ThemeChoice) error {
-	_, err := theme.Load(s.themeDir(), c.For(s.themed.light))
-	if err == nil && c.Pair() {
-		_, err = theme.Load(s.themeDir(), c.For(!s.themed.light))
+// themeWrong is what's wrong with the theme c names, or either of a pair, what
+// didn't stop it included, and the error when one can't be read.
+func (s *Server) themeWrong(c settings.ThemeChoice) (wrong string, err error) {
+	ids := []string{c.For(s.themed.light)}
+	if c.Pair() {
+		ids = append(ids, c.For(!s.themed.light))
 	}
-	return err
+	for _, id := range ids {
+		r, bad := theme.Load(s.themeDir(), id)
+		if bad != nil {
+			wrong += bad.Error() + "\n"
+			err = errors.Join(err, bad)
+		}
+		for _, w := range r.Warnings {
+			wrong += w.Error() + "\n"
+		}
+	}
+	return wrong, err
 }
 
 // startTheme takes the theme at the start. The window says what's wrong with
@@ -78,24 +96,28 @@ func (s *Server) themeError(c settings.ThemeChoice) error {
 func (s *Server) startTheme(c settings.ThemeChoice) {
 	s.themed.files = s.themeStamps()
 	if c.Pair() {
-		s.askComputer()
+		s.startSide()
 	}
 	r, err := theme.Start(s.themeDir(), c.For(s.themed.light))
 	if err != nil {
 		log.Printf("server: reading the theme: %v", err)
 	}
-	s.themed.bad = s.themeError(c) != nil
+	s.themed.wrong, _ = s.themeWrong(c)
 	theme.Use(r.Theme)
 }
 
 // changeTheme takes the theme again, keeping the one it has when that can't
 // be read, and reports whether it's another now, in any colour.
 func (s *Server) changeTheme(c settings.ThemeChoice) bool {
-	if c.Pair() && !s.themed.asked {
-		s.askComputer()
+	switch {
+	case !c.Pair():
+		s.themed.asked = false // asked afresh when there's a pair again
+	case !s.themed.asked && !s.themed.asking:
+		s.themed.stamps, s.themed.looks, s.themed.asking = s.computerStamps(), 0, true
+		s.goAskComputer()
 	}
 	r, err := theme.Load(s.themeDir(), c.For(s.themed.light))
-	if s.themed.bad = s.themeError(c) != nil; err != nil {
+	if s.themed.wrong, _ = s.themeWrong(c); err != nil {
 		log.Printf("server: reading the theme again: %v", err)
 		return false
 	}
@@ -115,52 +137,119 @@ func (s *Server) computerStamps() string {
 	return b.String()
 }
 
-// askComputer asks whether the computer is light, and has the pair's side
-// follow when that has changed. One that can't say leaves it as it is. The
-// caller holds settingsMu, or nothing else is running yet.
-func (s *Server) askComputer() {
-	s.themed.stamps, s.themed.looks = s.computerStamps(), 0
-	light, ok := s.computerLight()
-	if !ok || s.themed.asked && light == s.themed.computer {
-		return
-	}
-	s.themed.asked, s.themed.computer, s.themed.light = true, light, light
+// sideFile is where the side of a pair that shows is kept over a restart, with
+// what the computer was then: "Toggle light and dark" lasts until that changes.
+func sideFile() string { return filepath.Join(paths.StateDir(), "theme-side.json") }
+
+type savedSide struct {
+	Computer bool `json:"computer"`
+	Light    bool `json:"light"`
 }
 
-// checkComputer has a light and dark pair follow the computer.
-func (s *Server) checkComputer() {
+func (s *Server) saveSide() {
+	data, _ := json.Marshal(savedSide{s.themed.computer, s.themed.light})
+	if err := os.WriteFile(sideFile(), data, 0o600); err != nil {
+		log.Printf("server: keeping which theme of the pair shows: %v", err)
+	}
+}
+
+// computerSaid takes the computer's answer, and reports whether it's another
+// than it was. The caller holds settingsMu, or nothing else is running yet.
+func (s *Server) computerSaid(light bool) bool {
+	if s.themed.asked && light == s.themed.computer {
+		return false
+	}
+	s.themed.asked, s.themed.computer, s.themed.light = true, light, light
+	return true
+}
+
+// startSide finds which side of a pair to start with. A computer slow to
+// answer isn't waited for: it's dark until the ticker has asked.
+func (s *Server) startSide() {
+	s.themed.stamps = s.computerStamps()
+	said := make(chan bool, 1)
+	go func() {
+		if light, ok := s.computerLight(); ok {
+			said <- light
+		}
+	}()
+	select {
+	case light := <-said:
+		s.computerSaid(light)
+	case <-time.After(sideWait):
+		s.themed.looks = computerEvery // at its first look
+		return
+	}
+	var was savedSide
+	if data, err := os.ReadFile(sideFile()); err == nil && json.Unmarshal(data, &was) == nil && was.Computer == s.themed.computer {
+		s.themed.light = was.Light
+	}
+}
+
+// computerDue reports whether to ask the computer again, for a light and dark
+// pair to follow it, and if so has askComputer to be called.
+func (s *Server) computerDue() bool {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
-	set := s.tabs.cfg()
-	if !set.Theme.Pair() {
-		s.themed.asked = false // asked afresh when there's a pair again
+	if !s.tabs.cfg().Theme.Pair() || s.themed.asking {
+		return false
+	}
+	now := s.computerStamps()
+	if s.themed.looks++; s.themed.looks < computerEvery && now == s.themed.stamps {
+		return false
+	}
+	s.themed.stamps, s.themed.looks, s.themed.asking = now, 0, true
+	return true
+}
+
+// askComputer has a pair follow the computer. Asking can take seconds, so
+// nothing is held meanwhile.
+func (s *Server) askComputer() {
+	light, ok := s.computerLight()
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	s.themed.asking = false
+	set, was := s.tabs.cfg(), s.themed.light
+	if !ok || !set.Theme.Pair() || !s.computerSaid(light) {
 		return
 	}
-	if s.themed.looks++; s.themed.looks < computerEvery && s.computerStamps() == s.themed.stamps {
-		return
-	}
-	was := s.themed.light
-	if s.askComputer(); s.themed.light != was {
+	s.saveSide()
+	if light != was {
 		s.useSettings(set, nil, true)
 	}
 }
 
+// goAskComputer is askComputer on its own, ending with the server.
+func (s *Server) goAskComputer() {
+	if !s.begin() {
+		return
+	}
+	go func() {
+		defer s.wg.Done()
+		s.askComputer()
+	}()
+}
+
 // showSide has a pair show its light side, or its dark one, until the computer
-// next changes: window from's "Toggle light and dark".
+// next changes: window from's "Toggle light and dark". That window is told too,
+// as another may be turning it over at the same moment.
 func (s *Server) showSide(light bool, from *client) {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 	set := s.tabs.cfg()
 	if !set.Theme.Pair() || s.themed.light == light {
+		from.send(protocol.Message{Type: protocol.TypeSettingsChanged, Light: s.themed.light})
 		return
 	}
 	s.themed.light = light
-	s.useSettings(set, from, true)
+	s.saveSide()
+	s.useSettings(set, nil, true)
 }
 
 // checkThemes takes the theme again when a file in the themes folder changed.
 // One that can't be read may be half saved, so the windows are only told of
-// it once it's been the same twice.
+// it once it's been the same twice. They're told when what's wrong changes, too,
+// as they say it.
 func (s *Server) checkThemes() {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
@@ -168,8 +257,8 @@ func (s *Server) checkThemes() {
 	if now == s.themed.files {
 		return
 	}
-	set, wasBad := s.tabs.cfg(), s.themed.bad
-	err := s.themeError(set.Theme)
+	set, was := s.tabs.cfg(), s.themed.wrong
+	wrong, err := s.themeWrong(set.Theme)
 	if s.themeStamps() != now {
 		return // being saved: read at the next look
 	}
@@ -178,7 +267,7 @@ func (s *Server) checkThemes() {
 		return
 	}
 	s.themed.files, s.themed.doubt = now, ""
-	s.useSettings(set, nil, wasBad || err != nil)
+	s.useSettings(set, nil, wrong != was)
 }
 
 // themeNow is the theme as programs are told it.

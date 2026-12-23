@@ -42,16 +42,18 @@ func TestLinuxLight(t *testing.T) {
 		name      string
 		bus       Bus
 		run       func(string, ...string) (string, error)
+		gnome     bool
 		light, ok bool
 	}{
-		{"portal, dark", portal{[]any{uint32(1)}}, missing, false, true},
-		{"portal, light", portal{[]any{uint32(2)}}, missing, true, true},
-		{"portal, no preference", portal{[]any{uint32(0)}}, missing, true, true},
-		{"GNOME, dark", portal{}, says("'prefer-dark'\n", nil), false, true},
-		{"GNOME, light", nil, says("'default'\n", nil), true, true},
-		{"nothing answers", nil, missing, false, false},
+		{"portal, dark", portal{[]any{uint32(1)}}, missing, false, false, true},
+		{"portal, light", portal{[]any{uint32(2)}}, missing, false, true, true},
+		{"portal, no preference", portal{[]any{uint32(0)}}, missing, false, true, true},
+		{"GNOME, dark", portal{}, says("'prefer-dark'\n", nil), true, false, true},
+		{"GNOME, light", nil, says("'default'\n", nil), true, true, true},
+		{"another desktop", nil, says("'default'\n", nil), false, false, false},
+		{"nothing answers", nil, missing, true, false, false},
 	} {
-		if light, ok := linuxLight(c.bus, c.run); light != c.light || ok != c.ok {
+		if light, ok := linuxLight(c.bus, c.run, c.gnome); light != c.light || ok != c.ok {
 			t.Errorf("%s: %v %v", c.name, light, ok)
 		}
 	}

@@ -24,12 +24,12 @@ A plugin or panel started later is given the new colours as it starts.
 - **A message, not each program looking for itself.** Each of them checking files would need a timer in each, and each working out `extends` and the contrast. The connection is idle until a colour changes.
 - **One message with every colour**, by the names plugins already know. A name can be added, never taken away.
 - **The server says which side of a pair shows**, so two windows never differ. It's told in `welcome` and `settings-changed` as `light`.
-- **Light or dark is noticed from files.** On the same ticker the server looks at the time of the file the setting is kept in: macOS's `.GlobalPreferences.plist`, or dconf's and KDE's. When one changed, or a minute has passed, it asks (`defaults` on macOS, the settings portal then `gsettings` on Linux). With no pair set it never looks. A terminal can say too, but not all do, and one with a fixed theme gives the wrong answer.
-- **"Toggle light and dark" on a pair** shows the other side in every window until the computer next changes. The setting stays a pair. From a single theme it writes the other one's name as before, and the last dark and light themes are now kept in app.json.
+- **Light or dark is noticed from files.** On the same ticker the server looks at the time of the file the setting is kept in: macOS's `.GlobalPreferences.plist`, or dconf's and KDE's. When one changed, or a minute has passed, it asks (`defaults` on macOS, the settings portal then `gsettings` on Linux), holding nothing up meanwhile. With no pair set it never looks. A terminal can say too, but not all do, and one with a fixed theme gives the wrong answer.
+- **"Toggle light and dark" on a pair** shows the other side in every window until the computer next changes, over a restart too (`theme-side.json`). The setting stays a pair. From a single theme it writes the other one's name as before, and the last dark and light themes are now kept in app.json.
 - **`dark` answers black.** It leaves the terminal's own background showing, which the server doesn't know and which can differ between windows. `dark` is made for a dark terminal, and black is what InOut has always said.
 - **The 16 named colours stay the terminal's.** See below.
 - **The whole themes folder is looked at**, not only the files in use, as a new file can hide a shipped theme of the same name.
-- **A broken file** is left alone until it's been the same at two looks. Then the windows are told once, so they can say what's wrong, and the colours stay.
+- **A broken file** is left alone until it's been the same at two looks. Then the windows are told once, so they can say what's wrong, and the colours stay. They're told again when what's wrong changes, a misspelt key included.
 
 ## The 16 colours
 

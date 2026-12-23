@@ -345,6 +345,7 @@ type Server struct {
 	settingsRead  fileStamp
 	settingsDoubt *fileStamp
 	notTold       *client // the last window to save, which isn't told of its own save
+	notToldAt     time.Time
 	themed        themeState
 	// computerLight asks the computer whether it's light, and computerFiles
 	// are where it keeps that; tests have their own.

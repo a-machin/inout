@@ -12,7 +12,7 @@ import (
 )
 
 // lightWait is how long a program asked for the computer's setting has.
-const lightWait = 2 * time.Second
+const lightWait = time.Second
 
 // Light reports whether the computer is set to light rather than dark. ok is
 // false when it can't say.
@@ -33,7 +33,7 @@ func Light() (light, ok bool) {
 		defer conn.Close()
 		bus = conn
 	}
-	return linuxLight(bus, run)
+	return linuxLight(bus, run, strings.Contains(strings.ToUpper(os.Getenv("XDG_CURRENT_DESKTOP")), "GNOME"))
 }
 
 // LightFiles are the files the setting is kept in, one of which changes when
@@ -67,9 +67,10 @@ func macLight(run func(name string, args ...string) (string, error)) (light, ok 
 	return false, false
 }
 
-// linuxLight asks the settings portal, then GNOME's gsettings. No preference is
-// light, which is what GNOME says when it's set to light.
-func linuxLight(b Bus, run func(name string, args ...string) (string, error)) (light, ok bool) {
+// linuxLight asks the settings portal, then gsettings. No preference is light
+// from the portal and on GNOME, which say that when they're set to light.
+// Elsewhere gsettings has it whatever the desktop is set to, so it says nothing.
+func linuxLight(b Bus, run func(name string, args ...string) (string, error), gnome bool) (light, ok bool) {
 	if b != nil {
 		reply, err := b.Call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
 			"org.freedesktop.portal.Settings.ReadOne", "org.freedesktop.appearance", "color-scheme")
@@ -80,8 +81,13 @@ func linuxLight(b Bus, run func(name string, args ...string) (string, error)) (l
 		}
 	}
 	out, err := run("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")
-	if err != nil {
+	switch {
+	case err != nil:
 		return false, false
+	case strings.Contains(out, "prefer-dark"):
+		return false, true
+	case strings.Contains(out, "prefer-light"), gnome:
+		return true, true
 	}
-	return !strings.Contains(out, "prefer-dark"), true
+	return false, false
 }

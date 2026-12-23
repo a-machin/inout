@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,8 +22,8 @@ type themed struct {
 	t    *testing.T
 	file string
 	// light is what the computer says it is, and asked how often it was.
-	light bool
-	asked int
+	light atomic.Bool
+	asked atomic.Int64
 }
 
 func themedServer(t *testing.T, text string) *themed {
@@ -45,7 +46,7 @@ func themedServerIn(t *testing.T, dir, text string) *themed {
 	t.Cleanup(ts.CloseAll)
 	s.Server = newServer(ts, "test", withSettingsFile(s.file), func(srv *Server) {
 		srv.computerFiles = []string{filepath.Join(filepath.Dir(s.file), "computer")}
-		srv.computerLight = func() (bool, bool) { s.asked++; return s.light, true }
+		srv.computerLight = func() (bool, bool) { s.asked.Add(1); return s.light.Load(), true }
 	})
 	t.Cleanup(s.close)
 	go s.readEvents()
@@ -59,8 +60,19 @@ func (s *themed) write(name, text string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		s.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+	// In one step, as InOut saves.
+	if err := os.WriteFile(path+".new", []byte(text), 0o644); err != nil {
 		s.t.Fatal(err)
+	}
+	if err := os.Rename(path+".new", path); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// look is the ticker's look at the computer.
+func (s *themed) look() {
+	if s.computerDue() {
+		s.askComputer()
 	}
 }
 
@@ -122,13 +134,13 @@ func TestAThemeChangeIsToldOnce(t *testing.T) {
 	one.send(protocol.Message{Type: protocol.TypeSettingsChanged})
 	s.checkSettings()
 	s.checkThemes()
-	s.checkComputer()
+	s.look()
 	two.none("nothing", toldNothing, isType(protocol.TypeSettingsChanged))
 	s.write("my-settings.json", `{"theme": "solarized-light", "vim": false}`)
 	s.checkSettings()
 	two.next("the other setting", isType(protocol.TypeSettingsChanged))
 	program.none("nothing of the theme", toldNothing, isType(protocol.TypeTheme))
-	if s.asked != 0 {
+	if s.asked.Load() != 0 {
 		t.Error("the computer was asked, with no pair")
 	}
 }
@@ -203,6 +215,10 @@ func TestAThemeFileEditedByHand(t *testing.T) {
 	changed("the file put right, though its colours are what shows")
 	s.write("themes/other.json", `{"extends": "nord"}`)
 	quiet("a theme that isn't in use")
+	s.write("themes/mine.json", `{"extends": "base", "overrides": {"bordr": "#ff0000"}}`)
+	changed("a slip that changes no colour, for the windows to say")
+	s.write("themes/mine.json", `{"extends": "base"}`)
+	changed("the slip put right")
 }
 
 func TestAPairFollowsTheComputer(t *testing.T) {
@@ -211,22 +227,22 @@ func TestAPairFollowsTheComputer(t *testing.T) {
 	w := pipeClient(t, s.Server)
 	w.hello()
 	program, _ := s.follow()
-	asked := s.asked
+	asked := s.asked.Load()
 	for range computerEvery - 1 {
-		s.checkComputer()
+		s.look()
 	}
-	if s.asked != asked {
+	if s.asked.Load() != asked {
 		t.Error("the computer was asked again with nothing changed")
 	}
-	s.checkComputer()
-	if s.asked != asked+1 {
+	s.look()
+	if s.asked.Load() != asked+1 {
 		t.Error("it's never asked while its files are the same")
 	}
 	w.none("nothing changed", toldNothing, isType(protocol.TypeSettingsChanged))
 
-	s.light = true
+	s.light.Store(true)
 	s.write("computer", "light")
-	s.checkComputer()
+	s.look()
 	if m := w.next("the turn", isType(protocol.TypeSettingsChanged)); !m.Light {
 		t.Error("the window isn't told it's light")
 	}
@@ -242,20 +258,23 @@ func TestAPairFollowsTheComputer(t *testing.T) {
 		t.Error("a new window isn't told which side shows")
 	}
 	w2.send(protocol.Message{Type: protocol.TypeThemeSide, Light: false})
+	if w2.next("what came of it", isType(protocol.TypeSettingsChanged)).Light {
+		t.Error("the window that turned it over is told it's light")
+	}
 	if w.next("the other window's turn", isType(protocol.TypeSettingsChanged)).Light {
 		t.Error("the window isn't told it's dark")
 	}
 	s.shows("nord")
 	s.write("computer", "written again, still light")
-	s.checkComputer()
+	s.look()
 	w.none("the computer is as it was", toldNothing, isType(protocol.TypeSettingsChanged))
-	s.light = false
+	s.light.Store(false)
 	s.write("computer", "dark")
-	s.checkComputer()
+	s.look()
 	s.shows("nord")
-	s.light = true
+	s.light.Store(true)
 	s.write("computer", "light again")
-	s.checkComputer()
+	s.look()
 	w.next("the computer's turn", isType(protocol.TypeSettingsChanged))
 	s.shows("solarized-light")
 }
@@ -263,7 +282,7 @@ func TestAPairFollowsTheComputer(t *testing.T) {
 // A window that picks a pair is told the side, as only the server knows it.
 func TestPickingAPairWhileTheComputerIsLight(t *testing.T) {
 	s := themedServer(t, `{"theme": "nord"}`)
-	s.light = true
+	s.light.Store(true)
 	w := pipeClient(t, s.Server)
 	w.hello()
 	s.write("my-settings.json", `{"theme": {"light": "solarized-light", "dark": "nord"}}`)
@@ -339,5 +358,43 @@ func TestEveryColourAPanelStartsWithIsTold(t *testing.T) {
 	slices.Sort(live)
 	if !slices.Equal(env, live) {
 		t.Errorf("%v\n%v", env, live)
+	}
+}
+
+// Turned over by hand, a pair stays so over a restart of the server, unless
+// the computer has changed since.
+func TestTheSideShownIsKept(t *testing.T) {
+	dir, pair := setup(t), `{"theme": {"light": "solarized-light", "dark": "nord"}}`
+	s := themedServerIn(t, dir, pair)
+	w := pipeClient(t, s.Server)
+	w.hello()
+	w.send(protocol.Message{Type: protocol.TypeThemeSide, Light: true})
+	w.next("the turn", isType(protocol.TypeSettingsChanged))
+	s.shows("solarized-light")
+	s.startTheme(s.tabs.cfg().Theme)
+	s.shows("solarized-light")
+
+	s.themed.computer = true // as if it had been light when that was kept
+	s.saveSide()
+	s.themed.asked = false
+	s.startTheme(s.tabs.cfg().Theme)
+	s.shows("nord")
+}
+
+// A computer that's slow to answer holds nobody up.
+func TestASlowComputerHoldsNobodyUp(t *testing.T) {
+	s := themedServer(t, `{"theme": "nord"}`)
+	answer := make(chan struct{})
+	s.computerLight = func() (bool, bool) { <-answer; return true, true }
+	w := pipeClient(t, s.Server)
+	w.hello()
+	s.write("my-settings.json", `{"theme": {"light": "light", "dark": "nord"}}`)
+	w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
+	w.send(protocol.Message{Type: protocol.TypeClosedTabs, ID: "one"})
+	w.next("a reply", isType(protocol.TypeClosedTabs))
+	pipeClient(t, s.Server).hello()
+	close(answer)
+	if !w.next("the side", isType(protocol.TypeSettingsChanged)).Light {
+		t.Error("it's told dark")
 	}
 }

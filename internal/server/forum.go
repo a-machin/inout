@@ -687,7 +687,9 @@ func (s *Server) watchForums() {
 		}
 		s.checkSettings()
 		s.checkThemes()
-		s.checkComputer()
+		if s.computerDue() {
+			s.goAskComputer()
+		}
 		s.checkProjectSettings()
 		s.boardRepos(s.projects()) // while the tabs that say are open
 		s.tidyBoardTabs()
