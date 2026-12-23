@@ -142,13 +142,18 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 	if t.Key == "" && a == Palette { // the one it always keeps can't go
 		had = slices.DeleteFunc(had, func(k string) bool { return kind == AfterKey && k == paletteKey })
 	}
-	if t.Same = t.Key == "" && len(had) == 0 || t.Key != "" && km.has(a, kind, t.Key); t.Same && len(u.unread(a)) == 0 {
+	if t.Same = t.Key == "" && len(had) == 0 || t.Key != "" && km.has(a, kind, t.Key); t.Same {
+		if len(u.unread(a)) > 0 { // only the entry that can't be read is put right
+			t.Same, t.Use = false, u.way(km, u, a, "")
+		}
 		return t
 	}
-	t.Same = false // its entry can't be read, so it's written again
-	then := u.with(a, kind, t.Key)
+	base := u
+	if kind == DirectKey && t.Key != "" {
+		base = u.unblocked(km, a, t.Key)
+	}
+	then := base.with(a, kind, t.Key)
 	var holders []Action
-	var gone []Loss // from commands of plugins that aren't here
 	if t.Key != "" {
 		holders = u.holders(km, a, kind, t.Key)
 		for _, h := range holders {
@@ -156,15 +161,6 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 			got := then.Keymap()
 			if !got.has(a, kind, t.Key) || then.gives(h, kind, t.Key) || len(others(got.keysOf(h, kind), t.Key)) < len(got.keysOf(h, kind)) {
 				then = then.without(km, h, kind, t.Key)
-			}
-			if !slices.Contains(km.actions(), h) {
-				gone = append(gone, Loss{Action: h, Key: entryOf(kind, t.Key).String()})
-			}
-		}
-		if kind == DirectKey { // after the prefix it goes to the tab then
-			for _, h := range u.absent(km, a, AfterKey, t.Key) {
-				then = then.with(h, AfterKey, "")
-				gone = append(gone, Loss{Action: h, Key: entryOf(AfterKey, t.Key).String()})
 			}
 		}
 		then = then.free(a, kind, t.Key)
@@ -182,8 +178,7 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 		replaced = entryOf(kind, had[0]).String()
 	}
 	t.Use = u.way(km, then, a, replaced)
-	t.Use.Loses = append(t.Use.Loses, gone...)
-	if len(holders) != 1 || len(gone) > 0 || len(others(km.keysOf(t.Holder, kind), t.Key)) > 0 {
+	if len(holders) != 1 || len(others(km.keysOf(t.Holder, kind), t.Key)) > 0 {
 		return t
 	}
 	for _, give := range had {
@@ -191,7 +186,7 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 		if km.never(t.Holder, kind, give) != "" || kind == DirectKey && (km.names(a, give) > 1 || press(give) == press(t.Key)) {
 			continue
 		}
-		swapped := u.with(a, kind, t.Key).with(t.Holder, kind, give).free(a, kind, t.Key).settle(km, a, t.Holder)
+		swapped := base.with(a, kind, t.Key).with(t.Holder, kind, give).free(a, kind, t.Key).settle(km, a, t.Holder)
 		if got := swapped.Keymap(); got.has(a, kind, t.Key) && got.has(t.Holder, kind, give) {
 			t.Swap = u.way(km, swapped, a, entryOf(kind, give).String())
 		}
@@ -215,16 +210,22 @@ func (u Setup) Default(a Action) Trial {
 			keys = usual.DirectKeysOf(a) // by every name
 		}
 		for _, k := range keys {
+			if km.has(a, kind, k) {
+				continue
+			}
+			if kind == DirectKey {
+				back = back.unblocked(km, a, k)
+			}
 			holders := append(u.holders(km, a, kind, k), back.holders(got, a, kind, k)...)
 			for _, h := range holders {
 				if back.gives(h, kind, k) || !got.has(a, kind, k) {
 					back = back.without(km, h, kind, k)
 				}
 			}
-			if h := got.direct[k]; kind == AfterKey && len(holders) == 0 && h != "" && !got.has(a, kind, k) {
-				// A plugin's: after the prefix it goes to the tab, as h has it.
-				holders = append(holders, h)
-				back = back.without(got, h, DirectKey, k)
+			if now := back.Keymap(); kind == AfterKey && !now.has(a, kind, k) && now.direct[k] != "" {
+				// A plugin's: after the prefix it goes to the tab, as that has it.
+				holders = append(holders, now.direct[k])
+				back = back.without(now, now.direct[k], DirectKey, k)
 			}
 			if len(holders) == 0 {
 				continue
@@ -369,6 +370,15 @@ func (u Setup) absent(km Keymap, a Action, kind Kind, k string) []Action {
 	return out
 }
 
+// unblocked is u without k after the prefix for commands of plugins that aren't
+// here: with k a's direct key, it goes to the tab there.
+func (u Setup) unblocked(km Keymap, a Action, k string) Setup {
+	for _, h := range u.absent(km, a, AfterKey, k) {
+		u = u.with(h, AfterKey, "")
+	}
+	return u
+}
+
 // unread is the names a has in the file whose entries can't be read.
 func (u Setup) unread(a Action) []string {
 	return slices.DeleteFunc(slices.Clone(u.Written), func(name string) bool { return name != string(a) && oldNames[name] != a })
@@ -466,6 +476,26 @@ func (u Setup) way(km Keymap, then Setup, a Action, replaced string) *Way {
 		w.Edits = append(w.Edits, Edit{Name: name, Text: after, Gone: !has})
 	}
 	w.Loses = km.losses(w.Keymap, a, "")
+	for _, e := range w.Edits { // a plugin's that isn't here has its keys only in the file
+		n := Action(e.Name)
+		if n == a || !strings.Contains(e.Name, ".") || oldNames[e.Name] != "" || slices.Contains(km.actions(), n) {
+			continue
+		}
+		o, left := u.entry(n), then.entry(n)
+		var keep []string
+		if left.Direct != "" {
+			keep = append(keep, left.Direct)
+		}
+		if left.After != "" {
+			keep = append(keep, "prefix "+left.After)
+		}
+		if o.Direct != left.Direct {
+			w.Loses = append(w.Loses, Loss{Action: n, Key: o.Direct, Left: keep})
+		}
+		if o.After != left.After {
+			w.Loses = append(w.Loses, Loss{Action: n, Key: "prefix " + o.After, Left: keep})
+		}
+	}
 	for _, l := range km.losses(w.Keymap, "", a) {
 		if l.Key != replaced {
 			w.Drops = append(w.Drops, l.Key)

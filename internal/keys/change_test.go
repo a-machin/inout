@@ -100,7 +100,7 @@ func TestTry(t *testing.T) {
 		"its other name, usual":                   {own: map[string]string{"help": "ctrl+?"}, a: Help, key: "ctrl+shift+?", use: map[string]string{}},
 		"help's, no swap":                         {a: Help, key: "ctrl+t", holder: NewTab, use: map[string]string{"help": "ctrl+t"}, loses: "new-tab ctrl+t; prefix t"},
 		"a tab bar key":                           {own: map[string]string{"tally.show": "bar h"}, a: "tally.show", kind: AfterKey, key: "U", use: map[string]string{"tally.show": "prefix U"}},
-		"a plugin not here":                       {own: map[string]string{"gone.cmd": "ctrl+n prefix U"}, a: NewTab, key: "ctrl+n", holder: "gone.cmd", use: map[string]string{"new-tab": "ctrl+n", "gone.cmd": "none prefix U"}, loses: "gone.cmd ctrl+n;"},
+		"a plugin not here":                       {own: map[string]string{"gone.cmd": "ctrl+n prefix U"}, a: NewTab, key: "ctrl+n", holder: "gone.cmd", use: map[string]string{"new-tab": "ctrl+n", "gone.cmd": "none prefix U"}, loses: "gone.cmd ctrl+n; prefix U"},
 		"a plugin not here, after":                {own: map[string]string{"gone.cmd": "prefix ctrl+n"}, a: NewTab, key: "ctrl+n", use: map[string]string{"new-tab": "ctrl+n", "gone.cmd": "prefix none"}, loses: "gone.cmd prefix ctrl+n;"},
 		"two have the press":                      {own: map[string]string{"tally.reset": "ctrl+|"}, a: NewTab, key: "ctrl+|", holder: "tally.reset", use: map[string]string{"new-tab": "ctrl+|", "global-float": ""}, loses: "global-float ctrl+shift+\\; prefix |, tally.reset ctrl+|;"},
 		"no swap with itself":                     {own: map[string]string{"new-tab": "ctrl+?"}, a: NewTab, key: "ctrl+shift+/", holder: Help, use: map[string]string{"new-tab": "ctrl+shift+/", "help": ""}, loses: "help ctrl+shift+?; prefix ?"},
@@ -449,5 +449,58 @@ func TestTryAgainAfterAMistake(t *testing.T) {
 	u.Settings.Prefix = "ctrl+?"
 	if got := u.Try(NewTab, DirectKey, "ctrl+shift+/"); got.Why != WhyPrefix {
 		t.Errorf("the prefix under another name: %+v", got)
+	}
+}
+
+func loses(w *Way) string {
+	var out []string
+	for _, l := range w.Loses {
+		out = append(out, string(l.Action)+" "+l.Key)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestDefaultSaysAllThatGoes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		own   map[string]string
+		a     Action
+		loses string
+	}{
+		"one plugin here, one not":  {map[string]string{"focus-left": "", "tally.reset": "ctrl+shift+h", "gone.cmd": "ctrl+shift+left"}, FocusLeft, "tally.reset ctrl+shift+h, gone.cmd ctrl+shift+left"},
+		"one not here":              {map[string]string{"new-tab": "ctrl+n", "gone.cmd": "ctrl+t"}, NewTab, "gone.cmd ctrl+t"},
+		"one not here, after":       {map[string]string{"new-tab": "ctrl+n", "gone.cmd": "prefix ctrl+t"}, NewTab, "gone.cmd prefix ctrl+t"},
+		"held, and goes to the tab": {map[string]string{"board": "prefix ctrl+y", "new-tab": "ctrl+y"}, "tally.add", "new-tab ctrl+y, board prefix ctrl+y"},
+	} {
+		got := setup(tc.own).Default(tc.a)
+		if got.Use == nil || loses(got.Use) != tc.loses {
+			t.Errorf("%s: %+v", name, got.Use)
+			continue
+		}
+		then := setup(made(tc.own, got.Use))
+		if p := append(OwnProblems(then.Settings), then.Keymap().PluginProblems...); len(p) != 0 {
+			t.Errorf("%s: problems %v", name, p)
+		}
+		for _, kind := range []Kind{DirectKey, AfterKey} {
+			if have, want := then.Keymap().keysOf(tc.a, kind), setup(nil).Keymap().keysOf(tc.a, kind); !slices.Equal(have, want) {
+				t.Errorf("%s: it has %v, want %v", name, have, want)
+			}
+		}
+	}
+}
+
+// Leaving things alone never takes a key the action has.
+func TestLeavingTakesNothing(t *testing.T) {
+	u := setup(map[string]string{"gone.cmd": "super+k"})
+	if got := u.Default(Palette); !got.Same {
+		t.Errorf("the palette is as it comes: %+v", got)
+	}
+	if got := setup(map[string]string{"new-tab": "ctrl+?"}).Default(Help); got.Holder != NewTab || got.Leave != nil {
+		t.Errorf("%+v", got)
+	}
+	u = setup(nil)
+	u.Written = []string{"focus-left"}
+	got := u.Try(FocusLeft, DirectKey, "ctrl+shift+left")
+	if got.Use == nil || !slices.Equal(got.Use.Edits, []Edit{{Name: "focus-left", Gone: true}}) || len(got.Use.Drops) != 0 {
+		t.Errorf("only the mistake goes: %+v", got.Use)
 	}
 }
