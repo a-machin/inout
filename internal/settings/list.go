@@ -61,6 +61,7 @@ type Setting struct {
 	Applies        Applies
 	Project        bool   // a project may have its own; never one that is a command
 	DefaultIs      string // the default in the README's words, when it depends on the computer
+	Runs           bool   // it's a program InOut starts, which someone taking another's settings is told
 
 	field func(*Settings) any // a pointer to it in a Settings, nil for one only a project has
 	def   any                 // the default of one with no field
@@ -86,7 +87,7 @@ func words(ws ...string) func() []Choice {
 // list is every setting, in the page's order.
 var list = []Setting{
 	{Name: "theme", Group: "Look", Label: "Theme", Kind: Pick, Applies: Now, // which themes there are is for package theme to say
-		About: "The window's colours. Enter lists themes to pick, change or paste. The forum, board and notes take one as they next start.",
+		About: "The window's colours. Enter lists themes to pick, change or paste.",
 		field: func(s *Settings) any { return &s.Theme }},
 	{Name: "layout", Group: "Look", Label: "Layout", Kind: Pick, Choices: words("full", "compact"), Applies: Now,
 		About: "Compact keeps the projects column to its narrow strip.",
@@ -172,13 +173,13 @@ var list = []Setting{
 		About: "Each model's context window in tokens, for a Claude tab's context figure, from its next turn.",
 		field: func(s *Settings) any { return &s.ContextWindows }, read: readContextWindows},
 
-	{Name: "shell", Group: "Programs", Label: "Shell", Kind: Text, Applies: NewTabs, DefaultIs: "`$SHELL`, else `/bin/zsh`",
+	{Name: "shell", Group: "Programs", Label: "Shell", Kind: Text, Applies: NewTabs, Runs: true, DefaultIs: "`$SHELL`, else `/bin/zsh`",
 		About: "The program a new shell tab runs.",
 		field: func(s *Settings) any { return &s.Shell }, check: notEmpty},
-	{Name: "view", Group: "Programs", Label: "View program", Kind: Words, Applies: Now, DefaultIs: "`[\"nvim\", \"-R\"]`, else `[\"vi\", \"-R\"]`",
+	{Name: "view", Group: "Programs", Label: "View program", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\", \"-R\"]`, else `[\"vi\", \"-R\"]`",
 		About: "The program to read in: a file Claude offers, or a pin opened in a tab. Split on spaces.",
 		field: func(s *Settings) any { return &s.View }, check: hasProgram},
-	{Name: "edit", Group: "Programs", Label: "Edit program", Kind: Words, Applies: Now, DefaultIs: "`[\"nvim\"]`, else `$EDITOR`, else `[\"vi\"]`",
+	{Name: "edit", Group: "Programs", Label: "Edit program", Kind: Words, Applies: Now, Runs: true, DefaultIs: "`[\"nvim\"]`, else `$EDITOR`, else `[\"vi\"]`",
 		About: "The program to edit in: a file Claude offers, a file found in a tab, or settings.json. Split on spaces.",
 		field: func(s *Settings) any { return &s.Edit }, check: hasProgram},
 

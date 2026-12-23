@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/reader"
+	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/textbox"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -150,11 +151,19 @@ type slip struct {
 
 // New is the view of the forum srv reaches, drawn in colours.
 func New(srv Server, colours Colours) *Model {
-	m := &Model{srv: srv, colours: colours, w: 80, h: 24, at: map[string]int{}, now: time.Now,
+	m := &Model{srv: srv, w: 80, h: 24, at: map[string]int{}, now: time.Now,
 		unfolded: map[string]bool{}, read: map[string]bool{}, pager: reader.New(colours), box: textbox.New(textbox.Opts{})}
-	m.st, m.stSelected, m.stHover = m.stylesOn(""), m.stylesOn("selected"), m.stylesOn("hover_row")
+	m.setColours(colours)
 	m.setKind(0)
 	return m
+}
+
+// setColours has everything drawn in colours from now on. The list keeps its
+// rows as drawn, so it's laid out again.
+func (m *Model) setColours(colours Colours) {
+	m.colours, m.list = colours, nil
+	m.st, m.stSelected, m.stHover = m.stylesOn(""), m.stylesOn("selected"), m.stylesOn("hover_row")
+	m.pager.SetColours(colours)
 }
 
 func (m *Model) vim() bool { return m.Vim == nil || m.Vim() }
@@ -217,6 +226,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
 		m.setCursor(m.cursorRow())
+	case tabprog.Theme:
+		m.setColours(ColoursFrom(msg.Getenv))
 	case readMsg:
 		m.took(msg)
 		return m, tea.Tick(pollEvery, func(time.Time) tea.Msg { return tickMsg{} })

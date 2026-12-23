@@ -293,7 +293,7 @@ func (s *Server) registerDecorationMethods() {
 		if err := pluginParams(raw, &p); err != nil {
 			return nil, err
 		}
-		line := pluginText(p.Text)
+		line := claude.FlagLine(pluginText(p.Text))
 		if line == "" {
 			return nil, &plugin.Error{Code: plugin.CodeBadParams, Message: "give a line"}
 		}
@@ -305,7 +305,10 @@ func (s *Server) registerDecorationMethods() {
 		if err := s.allowNotice(c.Plugin); err != nil {
 			return nil, err
 		}
-		if _, err := s.look(id, line); err != nil {
+		if c.Plugin == notesPlugin && s.flagSettled(id) {
+			return nil, nil // what it has read is from before that
+		}
+		if _, err := s.look(id, line, false); err != nil {
 			return nil, &plugin.Error{Code: plugin.CodeNoSuchThing, Message: err.Error()}
 		}
 		return nil, nil

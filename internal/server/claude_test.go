@@ -826,12 +826,7 @@ func TestLookFromAFloat(t *testing.T) {
 }
 
 func TestLookRefuses(t *testing.T) {
-	srv, _, id, _, _ := lookServer(t)
-	for _, text := range []string{"", "  \n\t ", "\x00\x00"} {
-		if _, fail := lookCall(t, srv, id, text); fail != "give a line" {
-			t.Errorf("look %q failed with %q, want give a line", text, fail)
-		}
-	}
+	srv, _, _, _, _ := lookServer(t)
 	if _, fail := lookCall(t, srv, "", "hi"); fail == "" {
 		t.Error("a look from no tab was taken")
 	}

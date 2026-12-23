@@ -23,7 +23,12 @@ type Event struct {
 	ToolName         string
 	ToolSummary      string
 	Running          int
+	// Error is the kind of error a StopFailure ended its turn on, and
+	// LastMessage what Claude said last, which then says what went wrong.
+	Error       string
+	LastMessage string
 	// Source is how a SessionStart began: startup, resume, clear or compact.
+	// For an Interrupt it's who interrupted: user, session or system.
 	Source string
 	// AgentID is set when the hook fired inside a subagent (its tool calls
 	// fire PostToolUse with the parent's session id), empty in the main
@@ -69,6 +74,8 @@ type payload struct {
 	ToolInput        json.RawMessage `json:"tool_input"`
 	BackgroundTasks  json.RawMessage `json:"background_tasks"`
 	Source           text            `json:"source"`
+	Error            text            `json:"error"`
+	LastMessage      text            `json:"last_assistant_message"`
 	AgentID          text            `json:"agent_id"`
 }
 
@@ -115,6 +122,10 @@ func ParseEvent(r io.Reader) (Event, error) {
 		if file := string(input.FilePath); file != "" {
 			e.ToolSummary = cut(path.Base(file), SummaryLength)
 		}
+	}
+	// Only here: after a Stop it's the whole of Claude's last reply.
+	if e.Name == "StopFailure" {
+		e.Error, e.LastMessage = string(p.Error), string(p.LastMessage)
 	}
 	e.Running = running(p.BackgroundTasks)
 	return e, nil

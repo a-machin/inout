@@ -71,6 +71,8 @@ type statusTab struct {
 	Title       string `json:"title,omitempty"`
 	Role        string `json:"role,omitempty"`
 	State       string `json:"state"`
+	Stopped     string `json:"stopped,omitempty"`
+	Background  int    `json:"background,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	Now         string `json:"now,omitempty"`
 }
@@ -329,7 +331,7 @@ func (s *Server) projectsList() []projectSummary {
 				continue
 			}
 			sum.Sessions++
-			if r.Claude != nil && r.Claude.State == claude.NeedsYou {
+			if r.Claude != nil && (r.Claude.State == claude.NeedsYou || r.Claude.State == claude.Error) {
 				sum.Waiting++
 			}
 		}
@@ -513,7 +515,7 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 			IdleSeconds: int(max(now.Sub(byID[r.ID].LastOutput), 0) / time.Second)}
 		session := r.ClaudeSession
 		if c := r.Claude; c != nil {
-			t.State = string(c.State)
+			t.State, t.Stopped, t.Background = string(c.State), c.Stopped, c.Background
 			if c.ID != "" {
 				session = c.ID
 			}
@@ -1090,6 +1092,8 @@ func claudeBusy(r store.TabRecord) string {
 		return " is working"
 	case state == claude.NeedsYou:
 		return waitingOnUser
+	case state == claude.Error, state == claude.Paused:
+		return " has stopped part way through"
 	case r.Claude == nil && r.Kind == "claude" && r.Resume == "":
 		return " is starting"
 	}

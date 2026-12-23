@@ -90,6 +90,7 @@ func newClaudeSetup(t *testing.T, content *string) *claudeSetup {
 	}
 	s := &claudeSetup{settings: filepath.Join(dir, "claude", "settings.json"), log: filepath.Join(dir, "claude.log"), dir: dir}
 	script := `#!/bin/sh
+[ "$1" = --version ] && { cat '` + filepath.Join(dir, "version") + `' 2>/dev/null; exit; }
 printf '%s\n' "$*" >> '` + s.log + `'
 added='` + filepath.Join(dir, "mcp-added") + `'
 failadd='` + filepath.Join(dir, "mcp-add-fails") + `'
@@ -724,5 +725,31 @@ func TestInstallClaudeUninstallTakesAnyPluginHook(t *testing.T) {
 func TestInstallClaudePluginHookIsNotAnInoutHook(t *testing.T) {
 	if isInoutHook(`"/opt/x/inout" plugin-hook`) {
 		t.Error("plugin-hook counted as inout hook, so addHook would drop one for the other")
+	}
+}
+
+// The hooks that say a turn stopped only go in for a Claude Code that knows
+// them, as an older one asks about them at each start, and come out with the
+// rest.
+func TestStopHooksGoInOnceClaudeKnowsThem(t *testing.T) {
+	s := newClaudeSetup(t, nil)
+	version := func(v string) {
+		if err := os.WriteFile(filepath.Join(s.dir, "version"), []byte(v+" (Claude Code)\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version("2.1.334")
+	s.run(t)
+	if got := s.read(t); strings.Contains(got, "StopFailure") || strings.Contains(got, "Interrupt") || !strings.Contains(got, "SessionEnd") {
+		t.Fatalf("with 2.1.334: %s", got)
+	}
+	version("2.1.335")
+	s.run(t)
+	if got := s.read(t); !strings.Contains(got, "StopFailure") || !strings.Contains(got, "Interrupt") {
+		t.Fatalf("with 2.1.335: %s", got)
+	}
+	s.run(t, "--uninstall")
+	if got := s.read(t); strings.Contains(got, "inout") {
+		t.Fatalf("uninstalled: %s", got)
 	}
 }

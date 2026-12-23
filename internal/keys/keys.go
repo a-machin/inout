@@ -72,6 +72,12 @@ const (
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
 	ReloadSettings Action = "reload-settings"
+	// SaveSetup, LoadSetup and UndoSetup move the settings, themes and roles
+	// between computers, each in a tab of its own (inout config). They have no
+	// keys of their own either.
+	SaveSetup Action = "save-setup"
+	LoadSetup Action = "load-setup"
+	UndoSetup Action = "undo-setup"
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
@@ -232,6 +238,9 @@ var labels = map[Action]string{
 	PinCopied:        "Pin copied text",
 	SendToTab:        "Send the key to the tab",
 	ReloadSettings:   "Reload settings",
+	SaveSetup:        "Save this setup to a file",
+	LoadSetup:        "Load a setup from a file",
+	UndoSetup:        "Undo the last setup loaded",
 	Settings:         "Settings",
 	ProjectSettings:  "Project settings",
 	Harness:          "Project harness",
@@ -289,7 +298,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.

@@ -320,13 +320,13 @@ func (m *Model) stateText(s string, base lipgloss.Style) string {
 }
 
 // symbolColour is the colour of the state whose symbol s starts with:
-// working amber, waiting on A, flagged and decisions purple, done green;
+// working amber, waiting on A, flagged and decisions purple, done green, stopped on an error red;
 // other for anything else.
 func (m *Model) symbolColour(s string, other color.Color) color.Color {
 	for _, c := range []struct {
 		symbols string
 		colour  color.Color
-	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}} {
+	}{{"◌", m.theme.Working}, {"●✦◆", m.theme.NeedsYou}, {"✓", m.theme.Done}, {"✗", m.theme.Red}} {
 		if s != "" && strings.ContainsRune(c.symbols, []rune(s)[0]) {
 			return c.colour
 		}

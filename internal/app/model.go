@@ -43,6 +43,8 @@ type Options struct {
 	// NeedsYou is the tab waiting longest on A when the window connected
 	// (from the server's welcome): the window opens on it.
 	NeedsYou string
+	// Light is whether a light and dark pair of themes starts on its light side.
+	Light bool
 	// ReduceMotion reads macOS Reduce motion, for motion "auto"; the
 	// defaults command when nil.
 	ReduceMotion func() bool
@@ -101,6 +103,11 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
+	light        bool // a light and dark pair of themes shows its light side, as the server says
+	// turning is the last "Toggle light and dark" of a pair, until the server has
+	// answered it, "" for none. turns counts them.
+	turning string
+	turns   int
 	// settingsWrong is what is wrong in settings.json, settingsKnown the same
 	// with the theme's own file, settingsSaid the notice that last said so and
 	// settingsTold what was in it.
@@ -398,14 +405,11 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
-		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
+		settingsFile: o.SettingsFile, starting: true, shell: newShellState(), light: o.Light,
 	}
-	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState}
-	m.applySettings(o.Settings)
-	m.settingsAtStart()
-	m.OnSelect(m.notesOnSelect)
-	m.OnSelect(m.toastOnSelect)
+	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState, held: true}
 	saved := loadAppState(o.AppState)
+	m.look.last.dark, m.look.last.light = saved.LastDark, saved.LastLight
 	m.col1Folded, m.archivedOpen = map[string]bool{}, saved.ArchivedOpen
 	for _, id := range saved.Col1Folded {
 		m.col1Folded[id] = true
@@ -416,6 +420,11 @@ func New(srv Server, o Options) *Model {
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
 	m.recent = saved.Recent
+	m.applySettings(o.Settings)
+	m.saver.held = false
+	m.settingsAtStart()
+	m.OnSelect(m.notesOnSelect)
+	m.OnSelect(m.toastOnSelect)
 	// Leaving Everything for a project starts "finished since you looked"
 	// from now.
 	m.OnSelect(func(prev, now Selection) {
@@ -688,6 +697,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
+		if c, ok := msg.srv.(interface{ Light() bool }); ok {
+			m.light = c.Light()
+		}
+		m.turning = ""    // the old server's to answer
+		m.settingsAgain() // they may have changed with nobody to say so
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false

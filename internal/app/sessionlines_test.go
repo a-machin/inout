@@ -66,6 +66,12 @@ func TestStateLine(t *testing.T) {
 		{"working on a tool", func(*protocol.TabInfo) {}, "◌ working 2m · Edit pane/text.go"},
 		{"working between tools", func(t *protocol.TabInfo) { t.Tool = "" }, "◌ working 2m"},
 		{"needs you", func(t *protocol.TabInfo) { t.State, t.Since = "needs_you", ago(5*time.Minute) }, "● needs you 5m"},
+		{"waiting on its background", func(t *protocol.TabInfo) { t.Tool, t.Background = "", 2 }, "◌ working 2m · 2 in the background"},
+		{"a usage limit", func(t *protocol.TabInfo) {
+			t.State, t.Stopped, t.Since = "error", "usage limit until 9pm", ago(5*time.Minute)
+		}, "✗ stopped: usage limit until 9pm · 5m"},
+		{"an error it doesn't name", func(t *protocol.TabInfo) { t.State, t.Since = "error", 0 }, "✗ stopped: error"},
+		{"paused", func(t *protocol.TabInfo) { t.State, t.Since = "paused", ago(5*time.Minute) }, "‖ paused 5m"},
 		{"finished today", func(t *protocol.TabInfo) { t.State, t.Since = "done", ago(2*time.Minute) }, "✓ finished 10:58"},
 		{"finished yesterday", func(t *protocol.TabInfo) { t.State, t.Since = "done", ago(24*time.Hour) }, "✓ finished 14 Dec 11:00"},
 		{"flagged", func(t *protocol.TabInfo) { t.Look = "stuck" }, "✦ ◌ working 2m · Edit pane/text.go"},

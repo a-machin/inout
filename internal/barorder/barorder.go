@@ -50,7 +50,7 @@ func Rows(all []protocol.TabInfo, projects []protocol.ProjectInfo, project strin
 		if project != "" && (t.Kind == "forum" || t.Kind == "board" || t.Key == "main") {
 			continue
 		}
-		if t.State == "needs_you" || t.NeedsYou != "" || t.State == "working" {
+		if t.State == "needs_you" || t.State == "error" || t.NeedsYou != "" || t.State == "working" {
 			first = append(first, Row{Tab: t.ID})
 		} else {
 			rest = append(rest, Row{Tab: t.ID})

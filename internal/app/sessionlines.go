@@ -193,8 +193,19 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		l = styledLine{style(after("● needs you", sinceFor(t, f.Now)), purple)}
+	case t.State == "error":
+		s := "✗ " + stoppedText(t)
+		if d := sinceFor(t, f.Now); d != "" {
+			s += " · " + d
+		}
+		l = styledLine{style(s, lipgloss.NewStyle().Foreground(th.Red))}
+	case t.State == "paused":
+		l = styledLine{style(after("‖ paused", sinceFor(t, f.Now)), muted)}
 	case t.State == "working":
 		s := after("◌ working", sinceFor(t, f.Now))
+		if t.Background > 0 {
+			s += " · " + strconv.Itoa(t.Background) + " in the background"
+		}
 		if tool := cleanWhole(t.Tool); tool != "" {
 			s += " · " + tool
 		}

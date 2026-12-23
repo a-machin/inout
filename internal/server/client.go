@@ -131,6 +131,7 @@ type client struct {
 	// watching is a deliveries-watch connection (see watch.go): nothing
 	// more is read from it but its end.
 	watching bool
+	themed   bool // and one that follows the theme (see watchTheme)
 	// moves is closed once the last move the window asked for, and what
 	// waited for it, is done. Only the reader uses it (see afterMoves).
 	moves chan struct{}
@@ -245,6 +246,10 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.Op == "deliveries-watch" {
 			return c.watch(m)
 		}
+		if m.Op == "theme-watch" {
+			c.watchTheme()
+			return true
+		}
 		c.answer(m)
 		return false
 	}
@@ -263,7 +268,7 @@ func (c *client) handle(m protocol.Message) bool {
 			return false
 		}
 		c.send(protocol.Message{Type: protocol.TypeWelcome, Version: protocol.Version, Build: c.srv.build,
-			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou()})
+			TakesActive: true, TakesFind: true, TakesSplits: true, NeedsYou: c.srv.tabs.needsYou(), Light: c.srv.lightSide()})
 		c.mu.Lock()
 		c.takesChanges = m.TakesTabChanges // before any list can go
 		c.mu.Unlock()
@@ -470,6 +475,8 @@ func (c *client) handle(m protocol.Message) bool {
 		c.panel(m)
 	case protocol.TypeSettingsChanged:
 		c.srv.settingsChanged(c)
+	case protocol.TypeThemeSide:
+		c.srv.showSide(m.Light, m.ID, c)
 	case protocol.TypeProject:
 		c.srv.used(c)
 		c.mu.Lock()

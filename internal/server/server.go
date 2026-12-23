@@ -25,6 +25,7 @@ import (
 	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -329,6 +330,12 @@ func loadProjects() (*work.Store, error) {
 func loadRecords() ([]store.TabRecord, error) {
 	records, err := store.LoadTabs(paths.Tabs())
 	if err == nil {
+		// An older InOut let a flag of nothing but quotes through.
+		for i := range records {
+			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
+				c.Look, c.LookFlagged = "", false
+			}
+		}
 		return records, nil
 	}
 	aside, rerr := moveAside(paths.Tabs())
@@ -352,6 +359,14 @@ type Server struct {
 	settingsMu    sync.Mutex
 	settingsRead  fileStamp
 	settingsDoubt *fileStamp
+	notTold       *client // the last window to save, which isn't told of its own save
+	notToldAt     time.Time
+	themed        themeState
+	// computerLight asks the computer whether it's light, and computerFiles
+	// are where it keeps that; tests have their own.
+	computerLight func() (light, ok bool)
+	computerFiles []string
+	themeMu       sync.Mutex    // held while a program starts to follow the theme, and while those that do are told
 	stopping      chan int      // a client asked to restart or shut down
 	done          chan struct{} // closed when the server stops serving
 	wg            sync.WaitGroup
@@ -491,6 +506,9 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// saidStopped is when each tab was last given a prompt as sayStopped
+	// posted about it, under wakeMu.
+	saidStopped map[string]time.Time
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -605,6 +623,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
 		drafts:         map[string]*draftSwap{},
+		computerLight:  desktop.Light,
+		computerFiles:  desktop.LightFiles(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -1328,6 +1348,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
 		if c := r.Claude; c != nil {
+			info.Stopped, info.Background = c.Stopped, c.Background
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
@@ -1344,6 +1365,9 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			}
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
+			}
+			if !c.LookCleared.IsZero() {
+				info.LookCleared = c.LookCleared.Unix()
 			}
 		}
 		info.Attention = append(info.Attention, attention[r.ID]...)
@@ -1467,7 +1491,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			switch r.Claude.State {
 			case claude.Working:
 				info.Working++
-			case claude.NeedsYou:
+			case claude.NeedsYou, claude.Error:
 				info.NeedsYou++
 			case claude.Done:
 				info.Done++
@@ -1475,7 +1499,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if r.Claude.Look != "" {
 				info.Flagged++
 			}
-			if r.Claude.State == claude.NeedsYou || r.Claude.Look != "" {
+			if waitsOnA(r.Claude) {
 				info.Waiting++
 			}
 		}

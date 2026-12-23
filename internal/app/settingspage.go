@@ -7,6 +7,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -611,6 +612,17 @@ func (m *Model) settingsEditFile() {
 	m.closeSettings()
 	argv := append(slices.Clone(edit), file)
 	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(file), Argv: argv})
+}
+
+// setupTab opens a tab where inout config does what sub says ("save", "load"
+// or "undo") with the user's setup, asking what it needs to.
+func (m *Model) setupTab(sub string) {
+	exe, err := os.Executable()
+	if err != nil {
+		m.notice = "Can't find InOut's own program: " + err.Error()
+		return
+	}
+	m.askNewTab(protocol.Message{Kind: "command", Argv: []string{exe, "config", sub, "--wait"}})
 }
 
 // settingsPaste is a paste while the page shows: into the text box, if one is up.

@@ -532,6 +532,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		if m.reloadSettings(true) == nil {
 			return m.motionRead()
 		}
+	case keys.SaveSetup:
+		m.setupTab("save")
+	case keys.LoadSetup:
+		m.setupTab("load")
+	case keys.UndoSetup:
+		m.setupTab("undo")
 	}
 	return nil
 }

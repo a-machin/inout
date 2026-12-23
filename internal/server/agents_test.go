@@ -518,7 +518,7 @@ func TestSendToAnotherAgentLeavesOutEnter(t *testing.T) {
 		t.Error("text that ends the paste was typed")
 	}
 	// A flagged tab is still another agent's.
-	srv.tabs.flagLook(id, "look here")
+	srv.tabs.flagLook(id, "look here", false)
 	if said, _ = opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "y", "enter": true}); !strings.Contains(said, "Enter") {
 		t.Errorf("once flagged, it answered %q", said)
 	}
@@ -564,7 +564,7 @@ func TestAnAgentThatFlaggedAndExitsIsNoNews(t *testing.T) {
 	ts.listen(func(string, claudeNews, store.TabRecord) { news.Add(1) })
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
 	startsOf(t, dir, id, 1)
-	ts.flagLook(id, "look")
+	ts.flagLook(id, "look", false)
 	ts.takeLook(id)
 	news.Store(0)
 	must(t, syscall.Kill(ts.Get(id).Term.ProgramPID(), syscall.SIGKILL))
@@ -644,7 +644,7 @@ func TestAnotherAgentKeepsItsProjectOpen(t *testing.T) {
 	must(t, err)
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
 	inProject(ts, id, p.ID, "", "1A1", "")
-	srv.tabs.flagLook(id, "look") // which gives it a Claude's record, with no Claude
+	srv.tabs.flagLook(id, "look", false) // which gives it a Claude's record, with no Claude
 	srv.tabs.takeLook(id)
 	if got := srv.autoArchive(time.Now()); len(got) != 0 {
 		t.Errorf("archived %v", got)
