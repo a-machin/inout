@@ -159,6 +159,38 @@ func TestAnEarlyNotificationIsReadInItsTime(t *testing.T) {
 	}
 }
 
+// A project being made is found on the next message of any kind, rows of a
+// screen too, which unfolds the heading it's under.
+func TestRowsThatFindAMadeProjectUnfoldItsHeading(t *testing.T) {
+	m := keepingWindow(t, 10)
+	now := m.now().Truncate(time.Second)
+	m.now = func() time.Time { return now }
+	heading := repoRow("")
+	m.col1Folded = map[string]bool{heading: true}
+	m.kept.look = nil // as that was by hand
+	m.Update(line(m, 0))
+	m.View()
+	i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.project })
+	m.projects[i].Main = m.focused
+	m.shell.projects.made = &pendingMade{id: "made-1", name: m.projects[i].Name, tab: m.focused, at: now, from: BlockProjects}
+	m.kept.look = nil
+	m.View()
+	when := m.kept.when
+
+	m.Update(line(m, 1))
+	if m.shell.projects.made != nil || m.col1Folded[heading] {
+		t.Fatal("the project wasn't found, or its heading is still folded")
+	}
+	if m.lookedAt() != when {
+		t.Fatal("something else has changed too, so this shows nothing about the heading")
+	}
+	got := m.View().Content
+	m.kept.look = nil
+	if want := m.View().Content; got != want {
+		t.Fatal("the drawing kept the heading folded")
+	}
+}
+
 // Two windows get the same messages, one keeping what it has drawn and one
 // drawing everything afresh. What's on screen is always the same.
 func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
@@ -166,13 +198,16 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 	if testing.Short() {
 		runs = 2
 	}
-	seen := map[string]int{}
+	seen, ran := map[string]int{}, 0
 	for run := range runs {
-		t.Run(strconv.Itoa(run), func(t *testing.T) { keptAsFresh(t, int64(run), steps, seen) })
+		t.Run(strconv.Itoa(run), func(t *testing.T) {
+			ran++
+			keptAsFresh(t, int64(run), steps, seen)
+		})
 	}
 	t.Log("drawings from kept columns with each, and what the keys did:", seen)
 	for _, what := range []string{"a key in a column", "a move between panes", "a split", "a side view", "the light theme", "a repo's own project"} {
-		if !testing.Short() && seen[what] < 50 {
+		if !testing.Short() && ran == runs && seen[what] < 50 {
 			t.Errorf("%s came up %d times: too few to show anything", what, seen[what])
 		}
 	}
@@ -361,7 +396,7 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 					soon = append(soon, tea.MouseWheelMsg{X: x, Y: y, Button: []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelDown, tea.MouseWheelDown}[r.Intn(3)]})
 					continue
 				}
-				soon = append(soon, key([]string{"j", "k", "j", "k", "g", "G", "space", "h", "l", "ctrl+d", "ctrl+u", "/", "a"}[r.Intn(13)]))
+				soon = append(soon, key([]string{"j", "k", "j", "k", "g", "G", "space", "h", "l", "ctrl+d", "ctrl+u", "/", "a", "y"}[r.Intn(14)]))
 			}
 			return key("esc")
 		case n < 50:

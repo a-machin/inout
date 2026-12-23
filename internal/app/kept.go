@@ -95,6 +95,9 @@ func (m *Model) changedBy(msg tea.Msg) (after func()) {
 func (m *Model) leavesColumns(msg tea.Msg) bool {
 	switch msg := msg.(type) {
 	case serverMsg:
+		if m.shell.projects.made != nil {
+			return false // any message may be the one that finds it's here, and unfolds its heading (projectMade)
+		}
 		for _, screen := range msg.before {
 			if !onlyRows(screen) {
 				return false
