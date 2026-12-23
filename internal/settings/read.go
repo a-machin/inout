@@ -245,7 +245,7 @@ func (r *reader) unknown(v placed) {
 			return
 		}
 	}
-	if slices.ContainsFunc(projectSettings, func(p projectSetting) bool { return p.main && p.name == v.name }) {
+	if slices.ContainsFunc(projectOnly, func(p Setting) bool { return p.main && p.Name == v.name }) {
 		return // read by ReadProject
 	}
 	if slices.ContainsFunc(retired, func(old string) bool { return strings.EqualFold(old, v.name) }) {

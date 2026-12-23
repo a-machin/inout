@@ -61,7 +61,9 @@ type Setting struct {
 	Project        bool   // a project may have its own; never one that is a command
 	DefaultIs      string // the default in the README's words, when it depends on the computer
 
-	field func(*Settings) any // a pointer to it in a Settings
+	field func(*Settings) any // a pointer to it in a Settings, nil for one only a project has
+	def   any                 // the default of one with no field
+	main  bool                // for a project's: whether the main settings.json can have it for every project
 	check func(any) error     // what else it has to be, beyond its kind
 	read  func(*reader, Setting, placed)
 }
@@ -125,7 +127,7 @@ var list = []Setting{
 		About: "Your own keys for InOut's actions and plugins' commands.",
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
 
-	{Name: "notify", Group: "Sessions", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+	{Name: "notify", Project: true, Group: "Sessions", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "A notification when a Claude needs you, finishes or stops and no window is on its tab.",
 		field: func(s *Settings) any { return &s.Notify }},
 	{Name: "reopenTabs", Group: "Sessions", Label: "Reopen tabs on start", Kind: Switch, Choices: onOff("yes", "no"), Applies: NextStart,
@@ -135,7 +137,7 @@ var list = []Setting{
 		Unit: "lines", Applies: NewTabs,
 		About: "How many lines each tab keeps to scroll back through, 1000 to 100000. Open tabs take it when InOut's server restarts.",
 		field: func(s *Settings) any { return &s.Scrollback }},
-	{Name: "sleepAfterHours", Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
+	{Name: "sleepAfterHours", Project: true, Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
 		Unit: "hours", Zero: "never", Applies: Now,
 		About: "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it.",
 		field: func(s *Settings) any { return &s.SleepAfterHours }},
@@ -230,7 +232,12 @@ func (s Setting) isOld(name string) bool {
 }
 
 // Value is what s is in from.
-func (s Setting) Value(from Settings) any { return deref(s.field(&from)) }
+func (s Setting) Value(from Settings) any {
+	if s.field == nil {
+		return s.def
+	}
+	return deref(s.field(&from))
+}
 
 // Default is what s is when settings.json doesn't have it.
 func (s Setting) Default() any { return s.Value(defaults()) }

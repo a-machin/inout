@@ -22,9 +22,9 @@ func Schema() []byte {
 		}
 		o["properties"].(map[string]any)[name] = s.schema()
 	}
-	for _, p := range projectSettings {
+	for _, p := range projectOnly {
 		if p.main {
-			top[p.name] = map[string]any{"type": "string", "description": "The " + p.name + " of every project that has none of its own."}
+			top[p.Name] = map[string]any{"type": "string", "description": "The " + p.Name + " of every project that has none of its own."}
 		}
 	}
 	out, err := json.MarshalIndent(map[string]any{
