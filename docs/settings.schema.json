@@ -167,7 +167,7 @@
         },
         "quiet": {
           "default": "off",
-          "description": "When nothing is sent, not even by a session that needs you, such as 22:00-07:00, or off.",
+          "description": "A time of day, such as 22:00-07:00, or off. Nothing is sent then, even when a session needs you.",
           "type": "string"
         },
         "sound": {

@@ -2,7 +2,7 @@
 
 ## What changes for Ash
 
-- The settings page has a Notifications group. Turn "When one finishes" off and the Mac still says when a session is stuck, but not each time one is done.
+- The settings page has a Notifications group. Turn "Notify: finished" off and the Mac still says when a session is stuck, but not each time one is done.
 - A session that flags its tab, or is held up on a decision, now reaches the Mac as "needs you". Before, only a question asked in the session itself did.
 - A sound, if wanted, and a quiet time such as `22:00-07:00`.
 - With nothing changed, the rest is as it was. `"notify": false` still turns everything off.
