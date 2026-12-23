@@ -209,7 +209,7 @@ func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 			m.dock.coming = true
 			m.sendPanel(msg.Name, true, false)
 		} else {
-			m.dock.stopped = m.dock.keep
+			m.dock.stopped = true
 		}
 	case m.dock.hidden:
 		// A tab named here may be the one being closed: the server names
@@ -344,8 +344,11 @@ func (m *Model) dockKept() bool {
 }
 
 // dockRoom is whether the strip may have a box at all: its program runs or is
-// on its way, or it keeps its box without one.
-func (m *Model) dockRoom() bool { return m.dock.tab != "" || m.dock.coming || m.dock.keep }
+// on its way, or it keeps its box without one. One its plugin hid has none,
+// though a size sent before that may land after it.
+func (m *Model) dockRoom() bool {
+	return !m.dock.hidden && (m.dock.tab != "" || m.dock.coming || m.dock.keep)
+}
 
 // dockAboveMin is the rows always kept above the strip's box, borders
 // included.

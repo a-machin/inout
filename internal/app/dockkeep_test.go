@@ -116,6 +116,58 @@ func TestAKeptDockStaysWhileItsProgramRestarts(t *testing.T) {
 	}
 }
 
+// A strip whose plugin last said not to keep its box has none to say that it
+// stopped, but its key starts it again all the same.
+func TestTheKeyStartsAGivenUpDockWithNoBox(t *testing.T) {
+	h := keepWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Focused: "a1"})
+	gone := protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true}
+	for range dockRestarts {
+		h.server(gone)
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt"})
+	}
+	h.srv.take()
+	h.server(gone)
+	for _, s := range h.srv.take() {
+		if s.Type == protocol.TypePanel && s.Open {
+			t.Fatal("it wasn't given up on")
+		}
+	}
+	if got := h.m.dockRows(); got != 0 {
+		t.Errorf("%d rows for a strip that keeps none", got)
+	}
+	h.press("ctrl+shift+d")
+	if open := h.srv.last(t, protocol.TypePanel); open.Name != "strip" || !open.Open {
+		t.Fatalf("sent %+v, want the strip open", open)
+	}
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true, Tab: "dt2"})
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 6, Focus: true, Focused: "a1"})
+	if !h.m.dockKeys() {
+		t.Error("it came back without the keys")
+	}
+}
+
+// A size sent before the plugin hid its strip can land after it. It brings no
+// box back, and is what the strip has once it is shown again.
+func TestALateSizeLeavesAHiddenDockHidden(t *testing.T) {
+	h := keepWindow(t)
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip"})
+	_, chat := h.m.sessionArea()
+	h.server(protocol.Message{Type: protocol.TypeDock, Name: "strip", Rows: 4, Keep: true, Focused: "a1"})
+	if _, now := h.m.sessionArea(); h.m.dockRows() != 0 || now != chat {
+		t.Fatalf("hidden, it has %d rows and the chat went from %d to %d", h.m.dockRows(), chat, now)
+	}
+	land(h, "a2")
+	if got := h.m.dockRows(); got != 0 {
+		t.Errorf("hidden, it has %d rows on the next session", got)
+	}
+	land(h, "a1")
+	h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Open: true})
+	if h.m.dockRows() != 1 || h.m.dockCapacity() != 4 {
+		t.Errorf("shown again, %d rows of %d, want 1 of 4", h.m.dockRows(), h.m.dockCapacity())
+	}
+}
+
 func TestAKeptDockStaysWhileTheServerRestarts(t *testing.T) {
 	h := keepWindow(t)
 	h.update(serverGoneMsg{h.m.gen})
