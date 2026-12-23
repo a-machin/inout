@@ -30,7 +30,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 )
 
-var testSettings = settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true}
+var testSettings = settings.Settings{Shell: "/bin/sh", Scrollback: 1000, ReopenTabs: true, ArchiveAfterHours: 24, AutoUpdate: true}
 
 // running is a Run in progress.
 type running struct {

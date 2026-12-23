@@ -83,8 +83,8 @@ func TestProjectRowsOrder(t *testing.T) {
 	if r := rows[0]; r.Left != "Decisions revamp" || !r.Bold {
 		t.Errorf("first row %+v, want the project's name in bold", r)
 	}
-	i := 1 + len(harnessTexts(rows)) + 2 // two say nobody has said what it's about
-	if i < 4 {
+	i := 1 + len(harnessTexts(rows)) + 1 // one says nobody has said what it's about
+	if i < 3 {
 		t.Fatalf("nothing on what the main agent is doing: %q", colLefts(rows))
 	}
 	if r := rows[i]; r.Left != "◌1 ●1" {
@@ -179,7 +179,7 @@ func harnessTexts(rows []listRow) []listRow {
 		if r.Kind != lrText || strings.HasPrefix(r.Left, "◌") || strings.HasPrefix(r.Left, "●") || strings.HasPrefix(r.Left, "✓") {
 			break
 		}
-		if !strings.HasPrefix(r.Left, noAbout) && r.Left != "agent for one." {
+		if !strings.HasPrefix(r.Left, noAbout) {
 			out = append(out, r)
 		}
 	}

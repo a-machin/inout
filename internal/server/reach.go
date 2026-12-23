@@ -158,8 +158,13 @@ const drawWait = 2 * time.Second
 // kept as keys arrive goes out when a prompt sent earlier is taken up, and
 // stays on when what was typed is deleted, so where Claude's box is open that
 // says, once it has had time to draw the last key and has drawn something
-// since: a Claude that hangs still shows the box as it was.
+// since: a Claude that hangs still shows the box as it was. A key in a forum or
+// a board is mostly a command, so there it's what the view itself says that
+// counts, and notes save what's typed.
 func halfTyped(tab *Tab) bool {
+	if r := tab.Record; r.Kind == "notes" || isView(r) && len(r.Hints) > 0 {
+		return begunIn(tab)
+	}
 	if !runsClaude(tab) || tab.Term == nil {
 		return tab.Record.Draft
 	}
