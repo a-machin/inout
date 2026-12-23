@@ -8,9 +8,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -102,13 +102,15 @@ func benchTyping(b *testing.B, s scene) {
 	}
 	secs := time.Since(start).Seconds()
 	b.StopTimer()
+	drawings, drawn = w.model.count.Load()-drawings, w.model.spent.Load()-drawn
+	w.printing(b, s.beside) // the panes were busy to the end
 	slices.Sort(took)
 	ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 	b.ReportMetric(ms(took[len(took)/2]), "p50-ms")
 	b.ReportMetric(ms(took[len(took)*95/100]), "p95-ms")
-	b.ReportMetric(float64(w.model.count.Load()-drawings)/secs, "drawings/s")
-	b.ReportMetric(float64(w.model.spent.Load()-drawn)/1e6/float64(w.model.count.Load()-drawings), "ms/drawing")
-	b.ReportMetric(float64(w.model.spent.Load()-drawn)/1e7/secs, "%drawing")
+	b.ReportMetric(float64(drawings)/secs, "drawings/s")
+	b.ReportMetric(float64(drawn)/1e6/float64(drawings), "ms/drawing")
+	b.ReportMetric(float64(drawn)/1e7/secs, "%drawing")
 }
 
 // Each key is another letter, of an alphabet nothing else on screen uses, so
@@ -123,6 +125,7 @@ type typingBench struct {
 	program *tea.Program
 	model   *countedModel
 	out     *drawnOutput
+	ended   chan struct{} // closed when the window ends
 }
 
 // key presses k and waits for it to be drawn.
@@ -299,13 +302,17 @@ func typingWindow(b *testing.B, s scene) *typingBench {
 	must(err)
 	set.Motion = "off"
 	model := &countedModel{Model: app.New(conn, app.Options{Settings: set, Home: dir, NeedsYou: typed.Record.ID})}
-	w := &typingBench{model: model, out: &drawnOutput{}}
+	w := &typingBench{model: model, out: &drawnOutput{}, ended: make(chan struct{})}
 	ctx, stop := context.WithCancel(context.Background())
 	w.program = tea.NewProgram(model, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(io.Writer(w.out)),
 		tea.WithWindowSize(220, 60), tea.WithColorProfile(colorprofile.TrueColor), tea.WithEnvironment([]string{"TERM=xterm-256color"}), tea.WithoutSignals())
-	ended := make(chan struct{})
-	go func() { defer close(ended); w.program.Run() }()
-	b.Cleanup(func() { stop(); <-ended })
+	go func() {
+		defer close(w.ended)
+		if _, err := w.program.Run(); err != nil && ctx.Err() == nil {
+			b.Errorf("the window ended: %v", err)
+		}
+	}()
+	b.Cleanup(func() { stop(); <-w.ended })
 
 	if s.float {
 		under := srv.clientsNow()[0]
@@ -348,15 +355,10 @@ func typingWindow(b *testing.B, s scene) *typingBench {
 func paneMark(i int) string { return "pane" + strconv.Itoa(i) + "x" }
 
 // split puts tabs in panes beside typed: one on the right, one under that, and
-// one under typed. It returns once the window draws what they all print.
+// one under typed. It returns once the window draws them all printing.
 func (w *typingBench) split(b *testing.B, typed string, tabs []string) {
 	b.Helper()
-	if len(tabs) == 0 {
-		return
-	}
-	refused := make(chan string, 1)
-	w.program.Send(inWindow(func(m *app.Model) {
-		why := ""
+	why := w.ask(b, func(m *app.Model) string {
 		for i, tab := range tabs {
 			at, side := typed, layout.SideRight
 			switch i {
@@ -365,27 +367,58 @@ func (w *typingBench) split(b *testing.B, typed string, tabs []string) {
 			case 2:
 				side = layout.SideDown
 			}
-			why += m.SplitBeside(tab, at, side)
-		}
-		refused <- why
-	}))
-	if why := <-refused; why != "" {
-		b.Fatalf("no split: %s", why)
-	}
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		shown := make(chan string, 1)
-		w.program.Send(inWindow(func(m *app.Model) { shown <- m.View().Content }))
-		screen, missing := <-shown, ""
-		for i := range tabs {
-			if !strings.Contains(screen, paneMark(i)) {
-				missing = paneMark(i)
+			if why := m.SplitBeside(tab, at, side); why != "" {
+				return why
 			}
 		}
-		if missing == "" {
-			return
-		}
-		if time.Now().After(end) {
-			b.Fatalf("%s is not on screen", missing)
+		return ""
+	})
+	if why != "" {
+		b.Fatalf("no split: %s", why)
+	}
+	w.printing(b, len(tabs))
+}
+
+// ask is what do says of the window, run between two of its messages.
+func (w *typingBench) ask(b *testing.B, do func(*app.Model) string) string {
+	b.Helper()
+	said := make(chan string, 1)
+	go w.program.Send(inWindow(func(m *app.Model) { said <- do(m) }))
+	select {
+	case s := <-said:
+		return s
+	case <-w.ended:
+		b.Fatal("the window ended")
+	case <-time.After(10 * time.Second):
+		b.Fatal("the window did not answer")
+	}
+	return ""
+}
+
+// printing waits until each of the first n busy tabs is on screen and its
+// count goes up there.
+func (w *typingBench) printing(b *testing.B, n int) {
+	b.Helper()
+	end := time.Now().Add(10 * time.Second)
+	for i := range n {
+		count := regexp.MustCompile(paneMark(i) + `(?:word|line )(\d+)`)
+		first := 0
+		for {
+			top := 0
+			for _, found := range count.FindAllStringSubmatch(w.ask(b, func(m *app.Model) string { return m.View().Content }), -1) {
+				at, _ := strconv.Atoi(found[1])
+				top = max(top, at)
+			}
+			if first > 0 && top > first {
+				break
+			}
+			if first == 0 {
+				first = top
+			}
+			if time.Now().After(end) {
+				b.Fatalf("pane %d is not on screen and printing", i)
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 }
