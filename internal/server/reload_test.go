@@ -68,6 +68,70 @@ func TestReloadContinuesASwappedProgram(t *testing.T) {
 	})
 }
 
+// One stopped with more typed at it than the pty holds is continued before
+// the swap, which would lose what it hasn't read.
+func TestReloadContinuesAStoppedProgramFirst(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	tab, err := ts.New("command", dir, "", []string{"sh", "-c", "stty raw -echo; echo ready; exec cat >got"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	eventually(t, 10*time.Second, "the program ready", func() bool { return strings.Contains(screenOf(ts, id), "ready") })
+	program := tab.Term.ProgramPID()
+	syscall.Kill(-program, syscall.SIGSTOP)
+	t.Cleanup(func() { syscall.Kill(-program, syscall.SIGCONT) })
+	text := strings.Repeat("x", 5000)
+	tab.Term.Paste(text)
+	if got, err := ts.Reload(id); err != nil || got != Swapped {
+		t.Fatalf("Reload = %q, %v; want swapped", got, err)
+	}
+	eventually(t, 10*time.Second, "all that was typed", func() bool { return typed(filepath.Join(dir, "got")) == text })
+}
+
+// What's typed while a tab reloads reaches its program after the swap, all of
+// it and in order.
+func TestTypingDuringAReloadIsKept(t *testing.T) {
+	dir := setup(t)
+	ts := newTabs(t)
+	srv := newServer(ts, "")
+	t.Cleanup(srv.close)
+	go srv.readEvents()
+	tab, err := ts.New("command", dir, "", []string{"sh", "-c", "stty raw -echo; echo ready; exec cat >got"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tab.Record.ID
+	eventually(t, 10*time.Second, "the program ready", func() bool { return strings.Contains(screenOf(ts, id), "ready") })
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	done := make(chan error, 1)
+	go func() { _, err := ts.Reload(id); done <- err }()
+	want := ""
+	for going := true; going; time.Sleep(10 * time.Millisecond) {
+		r := rune('a' + len(want)%26)
+		c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Text: string(r), Code: r}})
+		want += string(r)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			going = false
+		default:
+		}
+	}
+	got := func() string { return typed(filepath.Join(dir, "got")) }
+	for end := time.Now().Add(10 * time.Second); got() != want && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got() != want {
+		t.Fatalf("the program was given %q\nwant %q", got(), want)
+	}
+}
+
 // oldHolder is the binary oldHolderBin builds, once.
 var oldHolder struct {
 	once sync.Once
