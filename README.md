@@ -14,7 +14,7 @@ git clone https://github.com/a-machin/inout ~/.local/share/inout/source && ~/.lo
 
 That clones InOut to `~/.local/share/inout/source`, checks out the newest release tag (`vX.Y.Z`) when there is one, builds it, copies it to `~/.local/bin/inout` and runs `inout setup`. A build made from that clone at a release tag updates itself (see Updates). If `go` isn't found it stops before building and says how to get it (`brew install go`; Bazzite ships Homebrew).
 
-For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. If the Decisions plugin's checkout is beside this one (or where `DECISIONS=<folder>` says), it's built first, and nothing is installed if that fails. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with until you reload the tab. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests, at low priority and one full run at a time; `scripts/test ./internal/app` does the same for just the packages you name), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `scripts/perf bin/inout` times a build in a throwaway InOut (keys, tab switches, starts, processor, memory), and `scripts/perf compare` puts two runs side by side. `make release` is for whoever publishes releases (see Updates).
+For development, `make install` builds `bin/inout`, copies it to `~/.local/bin/inout` and runs `inout restart`, which swaps a running server for the new build while the tabs carry on. If the Decisions plugin's checkout is beside this one (or where `DECISIONS=<folder>` says), it's built first, and nothing is installed if that fails. A build from your own checkout never updates itself. Each tab's holder (the process that keeps its program running) stays on the build it started with until you reload the tab. Run `inout` to open the window. `make build`, `make test` (`go test -race ./...` plus the plugin tests, at low priority and one full run at a time; `scripts/test ./internal/app` does the same for just the packages you name, two such runs at a time or one while memory is short, and every run waits up to five minutes while it is nearly out), `make test-linux` (the same tests in a Linux container, needs Docker) and `make lint` (`go vet ./...`) do what they say. `scripts/perf bin/inout` times a build in a throwaway InOut (keys, tab switches, starts, processor, memory), and `scripts/perf compare` puts two runs side by side. `make release` is for whoever publishes releases (see Updates).
 
 InOut's own yes/no questions (quitting, reloading, closing a tab from the prefix or the palette) show in a box in the middle of the screen, over the dimmed tab, with a line naming what `y` and `n` / Esc do. Keys typed in the first 0.4 s don't answer it. A click on either answer gives it, and one outside the box says no.
 
@@ -278,9 +278,11 @@ Whatever a click would act on lights up under the pointer.
 | Action | Result |
 | --- | --- |
 | Click in a block | Focus it |
-| Click a row | Select and open it, as `enter` does |
+| Click a row | Select and open it, as `enter` does. An open tab's opens as the button comes up |
 | Wheel | Scroll the block under the pointer, without moving focus |
 | Drag a session onto a project in column 1 | Move it there |
+| Drag a row with an open tab onto the session panel | Put it in a pane beside the tab there: where it will go lights up, and `esc` cancels |
+| Drag a pane by its title | Move it to another side of a pane |
 | Click `◫` and the name after it in the session's title | Go to its side view |
 | Click an answer in a yes/no question | Answer it, as its key does |
 | Click a hint on the bottom bar | Do what its key does, without taking focus |
@@ -631,7 +633,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | Tool | Who | What it does |
 | --- | --- | --- |
 | `start_session` | anyone | Starts a Claude in a role under the caller, in its project, with a first prompt, key and title, in a folder or a new git worktree |
-| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum, with a one-line `summary` for you and `needsUser` when you have something to do; reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each |
+| `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum, with a one-line `summary` for you and `needsUser` when you have something to do; reads all of it, the posts after one, those affecting a key, or one conversation by a post's `id`. In a long answer the older posts are a line each, for the newest 100 of them, and a note says how many more there are and how to read them (`before` a post) |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
 | `project_status` | harness, main agent | A project's tabs in tree order with each one's key, title, role and state; a repo's main agent gets the repo's other projects too |

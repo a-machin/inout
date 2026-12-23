@@ -48,7 +48,7 @@ func (s *Server) notesPath(id string) (string, error) {
 	if tab == nil {
 		return "", errors.New("no such tab")
 	}
-	dir := filepath.Join(s.tabs.repoOf(tab.Record), ".nvim", "fterm", "notes")
+	dir := filepath.Join(s.tabs.repoForNotes(tab.Record), ".nvim", "fterm", "notes")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -95,7 +95,7 @@ func (s *Server) notesPath(id string) (string, error) {
 func (ts *Tabs) attachNote(id, noteID string) {
 	repo := ""
 	if t := ts.Get(id); t != nil {
-		repo = ts.repoOf(t.Record) // may ask git, so not under ts.mu
+		repo = ts.repoForNotes(t.Record) // may ask git, so not under ts.mu
 	}
 	var changed []string
 	ts.mu.Lock()
@@ -123,6 +123,16 @@ func (ts *Tabs) attachNote(id, noteID string) {
 	}
 }
 
+// repoForNotes is repoOf for making or giving a note. A tab whose repo is its
+// own folder may only be put down as that because git couldn't say, so git is
+// asked again, or the note would be left behind once it does.
+func (ts *Tabs) repoForNotes(rec store.TabRecord) string {
+	if rec.Repo == rec.Cwd {
+		rec.Repo = ""
+	}
+	return ts.repoOf(rec)
+}
+
 // newNoteID is a note id, YYYYMMDD-xxxx, whose file isn't in dir yet.
 func newNoteID(dir string) string {
 	day := time.Now().Format("20060102")
@@ -143,7 +153,7 @@ func (ts *Tabs) repoOf(rec store.TabRecord) string {
 	if rec.Repo != "" {
 		return rec.Repo
 	}
-	if root, _ := ts.repoRoot(rec.Cwd); root != "" {
+	if root, _ := ts.roots.atOnce(rec.Cwd); root != "" {
 		return root
 	}
 	return rec.Cwd

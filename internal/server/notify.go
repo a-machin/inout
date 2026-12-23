@@ -106,7 +106,7 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	}
 	s.recordNews(about, news, rec)
-	seen := len(s.windowsOn(tab)) > 0 ||
+	seen := len(s.windowsOn(tab)) > 0 || s.paneSeen(tab) ||
 		slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
 	if news == newsStopped && rec.InBar() && startedAsClaude(rec.Argv) {
 		seen = false // the tab closes with its Claude, so there's nothing left to see

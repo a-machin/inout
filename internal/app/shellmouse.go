@@ -323,8 +323,12 @@ func (m *Model) footButton() int {
 // dragTo gives motion or a release to the block the press went to, X/Y
 // from inside it (wherever the mouse is now). A release ends the press,
 // and when the block started a drag (StartDrag) and the mouse is over
-// another block that takes drops, that block gets it.
+// another block that takes drops, that block gets it. A press that was kept is
+// heldTo's (panedrop.go).
 func (m *Model) dragTo(msg tea.MouseMsg) tea.Cmd {
+	if m.shell.list.held != nil {
+		return m.heldTo(msg)
+	}
 	id := m.shell.drag
 	kind := MouseMotion
 	_, released := msg.(tea.MouseReleaseMsg)

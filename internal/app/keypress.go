@@ -19,6 +19,9 @@ import (
 
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
+	if k == "esc" && m.escDrag() {
+		return nil
+	}
 	if m.link != linkUp {
 		if m.link == linkUnreachable {
 			mid := m.now().Sub(m.lastTyped.at) < typingPause

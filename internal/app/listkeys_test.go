@@ -465,26 +465,26 @@ func TestMouse(t *testing.T) {
 		}
 	}
 
-	// Dragging a session: started once the mouse moves, with its tab.
+	// Dragging a session: started once the mouse leaves its row, with its tab.
 	y := rowY(t, h, "1A1")
 	h.update(click(40, y))
 	if h.m.shell.dragged != nil {
 		t.Fatal("a press alone started a drag")
 	}
-	h.update(drag(30, y))
+	h.update(drag(30, y+1))
 	if d := h.m.shell.dragged; d == nil || *d != (Drag{From: BlockList, Tab: "a"}) {
 		t.Fatalf("dragging 1A1 started %+v", d)
 	}
-	h.update(release(30, y))
-	// Nothing else can be dragged, nor a session after its release.
+	h.update(release(30, y+1))
+	// Nothing else can be dragged to a project, nor a session after its release.
 	for _, row := range []string{"SESSIONS", "# Forum", "Project harness"} {
 		y := rowY(t, h, row)
 		h.update(click(40, y))
-		h.update(drag(30, y))
+		h.update(drag(30, y+1))
 		if h.m.shell.dragged != nil {
 			t.Fatalf("dragging %s started %+v", row, h.m.shell.dragged)
 		}
-		h.update(release(30, y))
+		h.update(release(30, y+1))
 	}
 }
 
