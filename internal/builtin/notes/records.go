@@ -106,6 +106,10 @@ func (p *plugin) refreshRecord(id string) {
 		if !found {
 			return
 		}
+		if t.Kind == "agent" { // any but Claude
+			p.say(id, "Only Claude sessions have a record")
+			return
+		}
 		s = session{transcriptOf(t.Session), t.Cwd}
 	}
 	if s.transcript == "" {

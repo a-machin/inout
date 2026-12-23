@@ -231,7 +231,7 @@ func TestARefusedResumeIsAShellOnce(t *testing.T) {
 				if n := tries(); n != 1 {
 					t.Errorf("it was tried %d times", n)
 				}
-				if got := strings.Join(said(), "\n"); strings.Count(got, "Codex couldn't carry on") != 1 {
+				if got := strings.Join(said(), "\n"); strings.Count(got, "Codex didn't resume") != 1 {
 					t.Errorf("windows were told %q", got)
 				}
 			})
@@ -502,5 +502,23 @@ func TestSearchResumesTheClaudeItWas(t *testing.T) {
 				t.Errorf("it opened %q (existing %v)", launchArgv(r), got.Existing)
 			}
 		})
+	}
+}
+
+// A toast has room for 44 columns: internal/app's TestANoticeOfAFailedResumeFits
+// draws these.
+func TestWhatAFailedResumeSays(t *testing.T) {
+	setup(t)
+	ts := newTabs(t)
+	said := restoreToasts(ts)
+	codex, _, err := agent.Shipped().Get("codex")
+	must(t, err)
+	rec := store.TabRecord{Kind: agentKind, Name: "Basket total wrong", Renamed: true, Agent: &agent.Choice{Agent: codex}}
+	ts.sayNotResumed(rec)
+	rec.Name, rec.Renamed = "Codex", false
+	ts.sayNotResumed(rec)
+	want := []string{"Codex didn't resume in Basket total wrong", "Codex didn't resume: its tab is a shell"}
+	if got := said(); !slices.Equal(got, want) {
+		t.Errorf("%q", got)
 	}
 }
