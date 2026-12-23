@@ -31,9 +31,11 @@ const (
 // editor is what is being typed.
 type editor struct {
 	ref          string // the card, "" for a new one
+	began        int64  // when a new one was begun, which tells it from others
 	project      string // whose it is, and for a new one the column too
 	col          int
 	was          board.Text // the card as the edit began, or as A was last told it is
+	shown        board.Text // was as the boxes have it: a tab in one is spaces
 	title, notes *textbox.Box
 	inNotes      bool
 	saving       bool // there's a draftMsg to come
@@ -46,13 +48,21 @@ func (e *editor) text() board.Text {
 }
 
 // changed reports whether there's something in it that isn't on the card.
-func (e *editor) changed() bool {
-	return e.text() != board.Text{Title: strings.TrimSpace(e.was.Title), Notes: strings.TrimSpace(e.was.Notes)}
+func (e *editor) changed() bool { return e.text() != e.shown }
+
+// from has the edit be one to was.
+func (e *editor) from(was board.Text) { e.was, e.shown = was, asBoxed(was) }
+
+// asBoxed is t as the editor's boxes give it back when nothing is typed.
+func asBoxed(t board.Text) board.Text {
+	notes := textbox.New(textbox.Opts{MaxLines: 1})
+	notes.SetValue(t.Notes)
+	return board.Text{Title: strings.Join(strings.Fields(t.Title), " "), Notes: strings.TrimSpace(notes.Value())}
 }
 
 func (e *editor) draft() Draft {
 	_, id := board.SplitRef(e.ref)
-	return Draft{Project: e.project, ID: id, Title: e.title.Value(), Notes: e.notes.Value(), Was: e.was}
+	return Draft{Project: e.project, ID: id, Title: e.title.Value(), Notes: e.notes.Value(), Was: e.was, Began: e.began}
 }
 
 // box is the one the cursor is in.
@@ -84,20 +94,25 @@ func (m *Model) begin(e *editor, text board.Text) {
 	m.edit = e
 }
 
-// addCard opens the editor for a new card where the cursor is, with the one
-// left as a draft if there is one.
+// addCard opens the editor for a new card where the cursor is, with the first
+// one left as a draft if there is one.
 func (m *Model) addCard() {
-	e := &editor{col: m.col}
-	if l := m.laneAt(); l != nil {
-		e.project = l.Project
+	l := m.laneAt()
+	if l == nil || l.Err != "" { // there's nothing to say whose the card would be
+		if m.dropped = m.now(); m.failed == "" { // what's typed next is for the card
+			m.status = "A card can't be added until the board has been read."
+		}
+		return
 	}
-	d, ok := m.kept[""]
-	if ok && d.Project != e.project {
-		m.dropDraft(d) // it is this project's from now on
+	e := &editor{col: m.col, project: l.Project, began: m.beginning()}
+	d, ok := m.newDraft()
+	if ok {
+		e.began = d.Began
 	}
 	m.begin(e, board.Text{Title: d.Title, Notes: d.Notes})
-	if ok {
+	if ok && d.Project != e.project { // it is this project's from now on
 		m.keepDraft()
+		m.Drafts.Drop(d)
 	}
 }
 
@@ -105,9 +120,11 @@ func (m *Model) addCard() {
 func (m *Model) editCard(c entry) {
 	was := board.Text{Title: c.Title, Notes: c.Notes}
 	project, _ := board.SplitRef(c.ref)
-	e, text := &editor{ref: c.ref, project: project, was: was}, was
+	e, text := &editor{ref: c.ref, project: project}, was
+	e.from(was)
 	if d, ok := m.kept[c.ref]; ok {
-		e.was, text = d.Was, board.Text{Title: d.Title, Notes: d.Notes}
+		e.from(d.Was)
+		text = board.Text{Title: d.Title, Notes: d.Notes}
 	}
 	m.begin(e, text)
 }
@@ -202,37 +219,49 @@ func (m *Model) save() tea.Cmd {
 		return nil
 	}
 	if e.ref == "" {
+		// An add that wasn't answered may have gone through.
+		if ref, ok := m.added(e.draft()); ok {
+			m.status, m.focus = "It's on the board already, as "+m.say(ref)+".", ref
+			m.dropDraft(e.draft())
+			m.closeEditor()
+			return nil
+		}
 		return m.add(e, text)
 	}
 	now, there := m.card(e.ref)
 	if !there {
 		m.status = m.say(e.ref) + " was deleted while you were editing. Saving again adds this as a new card."
-		m.dropDraft(e.draft())
-		e.ref, e.was, e.col = "", board.Text{}, m.col
+		old := e.draft()
+		e.ref, e.began, e.col = "", m.beginning(), m.col
+		e.from(board.Text{})
 		m.keepDraft()
+		m.dropDraft(old)
 		return nil
 	}
 	// Only what A changed is sent, so what others changed meanwhile stays.
 	var t, n *string
-	if text.Title != strings.TrimSpace(e.was.Title) && text.Title != now.Title {
+	if text.Title != e.shown.Title && text.Title != now.Title {
 		if t = &text.Title; now.Title != e.was.Title {
 			m.status = "Its title is now “" + clean(now.Title) + "”. Saving again puts yours in its place."
-			e.was.Title = now.Title
+			e.from(board.Text{Title: now.Title, Notes: e.was.Notes})
+			m.keepDraft()
 			return nil
 		}
 	}
-	if text.Notes != strings.TrimSpace(e.was.Notes) && text.Notes != strings.TrimSpace(now.Notes) {
+	if text.Notes != e.shown.Notes && text.Notes != strings.TrimSpace(now.Notes) {
 		if now.Notes != e.was.Notes {
-			both, ok := bothNotes(e.was.Notes, text.Notes, now.Notes)
-			e.was.Notes = now.Notes
+			theirs := asBoxed(board.Text{Notes: now.Notes}).Notes
+			both, ok := bothNotes(e.shown.Notes, text.Notes, theirs)
+			e.from(board.Text{Title: e.was.Title, Notes: now.Notes})
 			if !ok || utf8.RuneCountInString(both) > board.MaxNotes {
-				e.notes.SetValue(text.Notes + "\n\n" + theirsBelow + "\n" + strings.TrimSpace(now.Notes))
+				e.notes.SetValue(text.Notes + "\n\n" + theirsBelow + "\n" + theirs)
 				e.goTo(true)
 				m.status = "These notes changed while you were editing. The other version is under yours: keep what you want, then save."
 				m.keepDraft()
 				return nil
 			}
 			text.Notes = both
+			e.notes.SetValue(both) // so a save that fails has them both still
 		}
 		n = &text.Notes
 	}
@@ -259,6 +288,9 @@ func (m *Model) add(e *editor, text board.Text) tea.Cmd {
 	m.busy = true
 	return func() tea.Msg {
 		c, err := m.srv.Add(project, text.Title, text.Notes, col)
+		if errors.Is(err, errNoAnswer) {
+			err = errors.New("InOut didn't answer in time, so it may be on the board. Saving again adds it only if it isn't.")
+		}
 		status, ref, name := "", refOf(project, c.ID), c.ID
 		if multi {
 			name = ref

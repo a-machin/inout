@@ -107,7 +107,7 @@ func TestHintsPress(t *testing.T) {
 			"tab": func(m *Model, _ *fakeServer) bool { return m.edit.inNotes },
 			"^c":  func(m *Model, _ *fakeServer) bool { return m.discard },
 			"esc": func(m *Model, srv *fakeServer) bool {
-				return m.edit == nil && len(srv.calls) == 0 && m.kept[""].Title == "Try it"
+				return m.edit == nil && len(srv.calls) == 0 && m.draftLine() == "draft › Try it"
 			},
 		}},
 		{"an edit", []string{"e", "!"}, map[string]func(*Model, *fakeServer) bool{

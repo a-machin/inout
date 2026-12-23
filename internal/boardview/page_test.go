@@ -94,7 +94,7 @@ func memDrafts(t *testing.T) draftDir { return draftDir(filepath.Join(t.TempDir(
 
 func withDrafts(t *testing.T, srv *fakeServer, d Drafts) *Model {
 	m := view(t, &fakeServer{}, 100, 24)
-	m.srv, m.Drafts, m.kept, m.loaded = srv, d, nil, false
+	m.srv, m.Drafts, m.drafted, m.loaded = srv, d, map[string]bool{}, false
 	run(m, m.read())
 	return m
 }
@@ -344,5 +344,121 @@ func TestAStillBoardIsNotDrawnAgain(t *testing.T) {
 	now = now.Add(time.Minute)
 	if m.View().Content == before {
 		t.Error("the ages stand still")
+	}
+}
+
+// A save that fails after putting an agent's lines with A's keeps both, and
+// so does the next.
+func TestAMergeThatFailsKeepsBoth(t *testing.T) {
+	cards := sample()
+	cards[0].Notes = "one"
+	srv := &fakeServer{cards: cards}
+	m := view(t, srv, 100, 24)
+	press(m, "e", "tab", "!")
+	othersEdit(m, srv, func(c *board.Card) { c.Notes = "one\nAGENT" })
+	srv.cards[0].Notes = "one\nAGENT\nAGAIN" // since the last read: refused
+	press(m, "esc")
+	if m.edit == nil {
+		t.Fatal("it was saved")
+	}
+	run(m, m.read())
+	press(m, "esc")
+	if got := srv.cards[0].Notes; got != "one!\nAGENT\nAGAIN" {
+		t.Fatalf("the card has %q", got)
+	}
+}
+
+// A new card's draft and an edit whose card is deleted are both kept, and a
+// goes on with one after the other.
+func TestSeveralDrafts(t *testing.T) {
+	d := memDrafts(t)
+	srv := &fakeServer{cards: sample()}
+	m := withDrafts(t, srv, d)
+	press(m, "a", "MYIDEA", "esc", "e", "!")
+	srv.cards = srv.cards[1:]
+	run(m, m.read())
+	press(m, "esc", "esc") // says it was deleted, then keeps it as a draft
+	if got := bottomLine(m); got != "1 of 2 drafts › MYIDEA" || len(d.Load()) != 2 {
+		t.Fatalf("the foot says %q, on disk %+v", got, d.Load())
+	}
+	press(m, "a", "enter", "a", "enter")
+	if len(srv.calls) != 2 || srv.calls[0] != "Add(MYIDEA||todo)" || !strings.HasPrefix(srv.calls[1], "Add(Retry on socket close!") || len(d.Load()) != 0 {
+		t.Fatalf("calls %q, left %+v", srv.calls, d.Load())
+	}
+}
+
+// Before the board has been read there's no saying whose a new card would be.
+func TestNoAddBeforeTheFirstRead(t *testing.T) {
+	m := New(&fakeServer{}, Colours{}, func() time.Time { return clock })
+	press(m, "a", "x")
+	if m.edit != nil || !strings.Contains(plain(m), "can't be added until") {
+		t.Fatalf("%v\n%s", m.edit != nil, plain(m))
+	}
+}
+
+// A draft goes with its card to another project, whoever moved it, and one of
+// a project shown later is found then.
+func TestDraftsFollowTheirCards(t *testing.T) {
+	d := memDrafts(t)
+	r := repo()
+	first := r.Lanes[0].Cards[0]
+	ref := board.Ref(r.Lanes[0].Project, first.ID)
+	d.Save(Draft{Project: r.Lanes[0].Project, ID: first.ID, Title: "typed", Was: board.Text{Title: first.Title, Notes: first.Notes}})
+	srv := &fakeServer{repo: r}
+	all := srv.repo.Lanes
+	srv.repo.Lanes = all[1:]
+	m := withDrafts(t, srv, d)
+	if len(m.kept) != 0 {
+		t.Fatalf("kept %+v", m.kept)
+	}
+	srv.repo.Lanes = all
+	run(m, m.read())
+	if m.kept[ref].Title != "typed" {
+		t.Fatalf("the draft isn't found once its project shows: %+v", m.kept)
+	}
+	// Moved while it's being typed for.
+	c, _ := m.entry(ref)
+	m.editCard(c)
+	moved := first
+	moved.ID, moved.Was = "b77", ref
+	all[0].Cards = all[0].Cards[1:]
+	all[1].Cards = append(all[1].Cards, moved)
+	run(m, m.read())
+	now := board.Ref(all[1].Project, "b77")
+	if m.edit.ref != now || m.kept[now].Title != "typed" || len(m.kept) != 1 {
+		t.Fatalf("editing %s, kept %+v", m.edit.ref, m.kept)
+	}
+	if left := d.Load(); len(left) != 1 || left[0].ID != "b77" {
+		t.Errorf("on disk %+v", left)
+	}
+}
+
+// Opening a card with a tab in its notes and leaving it changes nothing.
+func TestLeavingAnEditUntouched(t *testing.T) {
+	cards := sample()
+	cards[0].Notes = "a\tb"
+	srv := &fakeServer{cards: cards}
+	m := view(t, srv, 100, 24)
+	press(m, "e", "esc")
+	if len(srv.calls) != 0 || m.edit != nil {
+		t.Fatalf("calls %q", srv.calls)
+	}
+}
+
+// An add that wasn't answered but went through isn't made again.
+func TestAnAddThatWentThroughIsntMadeTwice(t *testing.T) {
+	srv := &fakeServer{cards: sample(), addErr: noAnswerError{os.ErrDeadlineExceeded}}
+	m := view(t, srv, 100, 24)
+	press(m, "a", "New", "enter")
+	if m.edit == nil || !strings.Contains(plain(m), "may be on the board") {
+		t.Fatalf("\n%s", plain(m))
+	}
+	srv.addErr = nil
+	srv.cards = append(srv.cards, board.Card{ID: "b90", Title: "New", Column: board.Todo, Added: clock.Unix()})
+	run(m, m.read())
+	n := len(srv.calls)
+	press(m, "enter")
+	if len(srv.calls) != n || m.edit != nil || !strings.Contains(plain(m), "already") {
+		t.Fatalf("calls %q\n%s", srv.calls[n:], plain(m))
 	}
 }

@@ -30,6 +30,9 @@ This document outlines how the board goes from a list of titles to cards that ca
 | An agent adds to the notes meanwhile | Both are kept: its lines go under Ash's |
 | An agent rewrites the same notes meanwhile | Its version is put under Ash's in the editor, to keep what's wanted of each |
 | The card is deleted meanwhile | What was typed becomes a new card's |
+| The card is moved to another project meanwhile | What was typed goes with it |
+| There are several drafts of new cards | All are kept. The foot says how many, and `a` goes on with the first |
+| An add isn't answered in time | It stays in the editor, and saving again adds it only if it isn't on the board |
 | `ctrl+c` | Asks, then throws it away. The only thing that does |
 
 **At a glance.** A card with notes has `≡` after its age. One in progress whose agent is working now has `◌` before its name, and `●` when that agent needs Ash, as column 1 has them. What's under the pointer lights up.

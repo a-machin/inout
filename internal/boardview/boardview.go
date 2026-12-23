@@ -140,7 +140,8 @@ type Model struct {
 	openedAt time.Time        // when it was opened
 	edit     *editor          // the editor, while it is up (see edit.go)
 	discard  bool             // the question is up whether to throw away what's in it
-	kept     map[string]Draft // what was typed and isn't on its card, by the card's ref, "" for a new one's
+	kept     map[string]Draft // what was typed and isn't on its card, by Draft.key
+	drafted  map[string]bool  // the projects whose drafts are in kept
 
 	hover    string // the card or heading under the pointer, or ""
 	hoverCol int    // the column under it on an open card, or -1
@@ -176,7 +177,7 @@ type Model struct {
 // New is the view of the board srv reaches, drawn in colours; now says what
 // time it is, for the ages on the cards.
 func New(srv Server, colours Colours, now func() time.Time) *Model {
-	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24, drag: -1, hoverCol: -1, allDone: map[string]bool{},
+	return &Model{srv: srv, colours: colours, now: now, w: 80, h: 24, drag: -1, hoverCol: -1, allDone: map[string]bool{}, kept: map[string]Draft{}, drafted: map[string]bool{},
 		Drafts: noDrafts{}, page: reader.New(colours), stale: true}
 }
 
@@ -468,9 +469,7 @@ func (m *Model) took(msg readMsg) {
 	m.unfinished, m.archivedIn = msg.board.Unfinished, msg.board.Archived
 	m.got = msg.board
 	m.setLanes(msg.board.Lanes)
-	if m.kept == nil {
-		m.loadDrafts()
-	}
+	m.sortDrafts()
 	// What was said of a card that waits goes once it no longer does.
 	if c, _ := m.card(m.waiting); m.waiting != "" && !c.Waiting {
 		if m.status == m.waitingSays {

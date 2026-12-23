@@ -54,11 +54,18 @@ func Run(args []string, getenv func(string) string) error {
 }
 
 // vimFrom reads the vim setting from the settings file at path each time it
-// is asked, so a change applies to a board that's already open.
+// is asked, so a change applies to a board that's already open. It's asked at each move
+// of the pointer, so the file is only read again once it has changed.
 func vimFrom(path string) func() bool {
+	var read os.FileInfo
+	vim, known := false, false
 	return func() bool {
-		s, _ := settings.Load(path) // the defaults when it can't be read
-		return s.Vim
+		now, _ := os.Stat(path)
+		if same := now != nil && read != nil && os.SameFile(now, read) && now.ModTime().Equal(read.ModTime()) && now.Size() == read.Size(); !known || !same && (now != nil || read != nil) {
+			s, _ := settings.Load(path) // the defaults when it can't be read
+			vim, known, read = s.Vim, true, now
+		}
+		return vim
 	}
 }
 
