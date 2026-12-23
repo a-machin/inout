@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/oneshot"
 )
 
@@ -28,6 +29,7 @@ type Job struct {
 	Kind       Kind
 	Tab        string
 	NotePath   string
+	Reader     conversation.Reader // of the agent whose transcript it is
 	Transcript string
 	Cwd        string
 	Model      string
@@ -48,7 +50,7 @@ var ErrNoTurn = errors.New("no turn in the transcript")
 // ctx ends.
 func Run(ctx context.Context, j Job) (any, error) {
 	began := time.Now()
-	turn, ok, err := ReadTurn(j.Transcript)
+	turn, ok, err := ReadTurn(j.Reader, j.Transcript)
 	if err != nil {
 		return nil, fmt.Errorf("reading the transcript: %w", err)
 	}

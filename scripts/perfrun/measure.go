@@ -63,6 +63,7 @@ func (w *world) enter(state string) error {
 
 // run is what a run measures, and how much of it.
 type run struct {
+	only        string // the one state to measure, "" for all of them
 	keys, steps int
 	secs        time.Duration
 	results     []result
@@ -347,6 +348,9 @@ func (r *run) all(w *world, tabs int) error {
 	w.closeWindow()
 	time.Sleep(3 * time.Second)
 
+	if r.only != "" {
+		return r.onlyState(w)
+	}
 	r.begin("start")
 	if err := r.starts(w, "window, with the server running", 5, nil); err != nil {
 		return err
@@ -406,6 +410,29 @@ func (r *run) all(w *world, tabs int) error {
 	last := w.came
 	w.mu.Unlock()
 	r.one("start", what+": the last tab's program back", "ms", float64(last.Sub(at).Milliseconds()))
+	return nil
+}
+
+// onlyState measures r.only and nothing else, what's felt first.
+func (r *run) onlyState(w *world) error {
+	if err := r.starts(w, "window, with the server running", 1, nil); err != nil {
+		return err
+	}
+	if err := w.askAgain(r.tabs); err != nil {
+		return err
+	}
+	if err := r.goTo(w, 1); err != nil {
+		return err
+	}
+	r.settle(w)
+	r.begin(r.only)
+	if err := w.enter(r.only); err != nil {
+		return err
+	}
+	if err := r.hands(w, r.only); err != nil {
+		return err
+	}
+	r.cost(w, r.only)
 	return nil
 }
 

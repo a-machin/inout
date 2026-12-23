@@ -16,6 +16,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/reader"
+	"github.com/AaronMachin/inout/internal/tabprog"
 	"github.com/AaronMachin/inout/internal/textbox"
 )
 
@@ -226,6 +227,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
+	case tabprog.Theme:
+		m.colours = ColoursFrom(msg.Getenv)
+		m.page.SetColours(m.colours)
 	case readMsg:
 		// While a call is out its own read is the one to show: an older one
 		// would use up focus. One asked for before that and answered after it

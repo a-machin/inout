@@ -268,6 +268,21 @@ func TestSessionBlockKeepsTheFlagUntilTyping(t *testing.T) {
 	if flag() != "" {
 		t.Fatalf("still %q while it works on", flag())
 	}
+
+	// And its session clearing it, before it was seen or after.
+	cleared := slices.Clone(seen)
+	cleared[0].LookCleared = col1Now.Unix()
+	h = col1Window(t, overviewProjects, flagged, "a")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: cleared, Projects: overviewProjects, Project: "p", Focused: "a"})
+	if flag() != "" {
+		t.Fatalf("still %q once its session cleared it", flag())
+	}
+	h = col1Window(t, overviewProjects, flagged, "a")
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: seen, Projects: overviewProjects, Project: "p", Focused: "a"})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: cleared, Projects: overviewProjects, Project: "p", Focused: "a"})
+	if flag() != "" {
+		t.Fatalf("still %q once it was seen and cleared", flag())
+	}
 }
 
 // The Session block is one height whatever the session, so the rows of the

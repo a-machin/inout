@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bufio"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -16,8 +15,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/readers"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/settings"
@@ -69,6 +71,8 @@ type statusTab struct {
 	Title       string `json:"title,omitempty"`
 	Role        string `json:"role,omitempty"`
 	State       string `json:"state"`
+	Stopped     string `json:"stopped,omitempty"`
+	Background  int    `json:"background,omitempty"`
 	IdleSeconds int    `json:"idleSeconds"`
 	Now         string `json:"now,omitempty"`
 }
@@ -90,12 +94,68 @@ type projectCreateArgs struct {
 	Prompt  string `json:"prompt"`
 	Cwd     string `json:"cwd"`
 	About   string `json:"about"`
+	Agent   string `json:"agent"` // what its sessions but the main agent run
+	Model   string `json:"model"`
 }
 
 // projectCreated is project-create's answer.
 type projectCreated struct {
 	Project string `json:"project"`
 	Tab     string `json:"tab"`
+	// Note is what the caller should know about the session made, "" for nothing.
+	Note string `json:"note,omitempty"`
+}
+
+// setProjectAgent saves the agent and model project id's sessions run, "" for
+// one that wasn't asked for. A model already there goes with its old agent.
+func (s *Server) setProjectAgent(id, agentID, model string) error {
+	if agentID == "" && model == "" {
+		return nil
+	}
+	set, clear := map[string]any{}, []string{}
+	if agentID != "" {
+		set["agent"] = agentID
+	}
+	if model != "" {
+		set["model"] = model
+	} else {
+		clear = append(clear, "model")
+	}
+	s.projectSetMu.Lock()
+	defer s.projectSetMu.Unlock()
+	if err := settings.ChangeProject(paths.ProjectSettings(id), set, clear); err != nil {
+		return err
+	}
+	if s.readProjectSettings(id) {
+		s.tellProjectSettings(s.windows())
+	}
+	return nil
+}
+
+// createdNote is what project-create says beside the ids: what a's agent and
+// model are for, and mainNote.
+func (s *Server) createdNote(role roles.Role, project string, a projectCreateArgs) string {
+	if a.Agent == "" && a.Model == "" {
+		return mainNote(role)
+	}
+	c, err := s.chooseAgent(agent.Pick{}, roles.Role{}, project)
+	if err != nil {
+		return "The project's agent can't be started: " + err.Error()
+	}
+	runs := c.Agent.Name()
+	if c.Model != "" {
+		runs += " on " + c.Model
+	}
+	return "Sessions started in this project run " + runs + ", unless their role or start_session says otherwise. Its main agent always runs Claude."
+}
+
+// mainNote says that a main agent started as role is on Claude, when the role
+// asks for another agent.
+func mainNote(role roles.Role) string {
+	if role.Agent == "" || role.Agent == agent.Default {
+		return ""
+	}
+	return fmt.Sprintf("The %s role asks for the agent %q, but a project's main agent always runs Claude, so this one does.", role.Name, role.Agent)
 }
 
 // roleInfo is one role as roles-list gives it.
@@ -221,7 +281,7 @@ func (s *Server) registerHarnessCalls() {
 		if r.Claude != nil && r.Claude.ID != "" {
 			current = r.Claude.ID
 		}
-		found := searchTranscripts(claudeTranscripts(home, paths.Harness()), query, current)
+		found := searchConversations(readers.Claude(home), paths.Harness(), query, current)
 		if len(found) == 0 {
 			return fmt.Sprintf("Nothing in the harness's earlier conversations has %q.", query), nil
 		}
@@ -271,7 +331,7 @@ func (s *Server) projectsList() []projectSummary {
 				continue
 			}
 			sum.Sessions++
-			if r.Claude != nil && r.Claude.State == claude.NeedsYou {
+			if r.Claude != nil && (r.Claude.State == claude.NeedsYou || r.Claude.State == claude.Error) {
 				sum.Waiting++
 			}
 		}
@@ -445,7 +505,7 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 			IdleSeconds: int(max(now.Sub(byID[r.ID].LastOutput), 0) / time.Second)}
 		session := r.ClaudeSession
 		if c := r.Claude; c != nil {
-			t.State = string(c.State)
+			t.State, t.Stopped, t.Background = string(c.State), c.Stopped, c.Background
 			if c.ID != "" {
 				session = c.ID
 			}
@@ -524,6 +584,11 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if err := settings.CheckAbout(a.About); err != nil {
 		return projectCreated{}, err
 	}
+	if a.Agent != "" || a.Model != "" {
+		if _, err := s.chooseAgent(agent.Pick{Agent: a.Agent, Model: a.Model}, roles.Role{}, ""); err != nil {
+			return projectCreated{}, err
+		}
+	}
 	if a.Project != "" {
 		return s.carryOnIn(opener, a, name, role)
 	}
@@ -532,6 +597,9 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 		return projectCreated{}, err
 	}
 	s.setAbout(p.ID, a.About)
+	if err := s.setProjectAgent(p.ID, a.Agent, a.Model); err != nil {
+		return projectCreated{}, fmt.Errorf("made project %s but couldn't save its agent, so its session wasn't started: %w", p.ID, err)
+	}
 	cwd := a.Cwd
 	if cwd == "" {
 		cwd = paths.ProjectDir(p.ID)
@@ -552,7 +620,7 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 	if a.Shape == "planned" {
 		s.openForumFor(p.ID)
 	}
-	return projectCreated{Project: p.ID, Tab: tab.Record.ID}, nil
+	return projectCreated{Project: p.ID, Tab: tab.Record.ID, Note: s.createdNote(role, p.ID, a)}, nil
 }
 
 // carryOnIn is makeProject for an existing project a.Project, already
@@ -581,6 +649,9 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 		return projectCreated{}, err
 	}
 	s.setAbout(p.ID, a.About)
+	if err := s.setProjectAgent(p.ID, a.Agent, a.Model); err != nil {
+		return projectCreated{}, err
+	}
 	if name == "" {
 		name = p.Name
 	}
@@ -611,7 +682,7 @@ func (s *Server) carryOnIn(opener string, a projectCreateArgs, name string, role
 	if a.Shape == "planned" {
 		s.openForumFor(p.ID)
 	}
-	return projectCreated{Project: p.ID, Tab: tab.ID}, nil
+	return projectCreated{Project: p.ID, Tab: tab.ID, Note: s.createdNote(role, p.ID, a)}, nil
 }
 
 // putMainAbove opens project p's new main agent as role, as o says, above
@@ -1011,6 +1082,8 @@ func claudeBusy(r store.TabRecord) string {
 		return " is working"
 	case state == claude.NeedsYou:
 		return waitingOnUser
+	case state == claude.Error, state == claude.Paused:
+		return " has stopped part way through"
 	case r.Claude == nil && r.Kind == "claude" && r.Resume == "":
 		return " is starting"
 	}
@@ -1146,44 +1219,21 @@ func (s *Server) closeMains() {
 	}
 }
 
-// claudeTranscripts is the folder Claude Code keeps the transcripts of
-// sessions started in folder in: ~/.claude/projects/ then folder's path with
-// every character that isn't a letter or digit as "-".
-func claudeTranscripts(home, folder string) string {
-	enc := []rune(folder)
-	for i, c := range enc {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
-			enc[i] = '-'
-		}
-	}
-	return filepath.Join(home, ".claude", "projects", string(enc))
-}
-
-// searchTranscripts is the lines of A's prompts and Claude's replies in the
-// transcripts in dir that have query (any case), each as "<date> A: <line>"
-// or "<date> harness: <line>" with the date the conversation started:
-// newest conversation first, leaving out session current, at most
-// historyMatches lines.
-func searchTranscripts(dir, query, current string) []string {
-	files, _ := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	type transcript struct {
-		path string
-		mod  time.Time
-	}
-	var list []transcript
-	for _, f := range files {
-		if strings.TrimSuffix(filepath.Base(f), ".jsonl") == current {
-			continue
-		}
-		if fi, err := os.Stat(f); err == nil {
-			list = append(list, transcript{f, fi.ModTime()})
-		}
-	}
-	slices.SortFunc(list, func(a, b transcript) int { return b.mod.Compare(a.mod) })
+// searchConversations is the lines of A's prompts and the harness's replies
+// in the conversations of sessions started in folder that have query (any
+// case), each as "<date> A: <line>" or "<date> harness: <line>" with the date
+// the conversation started: newest conversation first, leaving out session
+// current, at most historyMatches lines.
+func searchConversations(r conversation.Reader, folder, query, current string) []string {
+	list, _, _ := r.List(conversation.Query{Cwd: folder})
+	slices.SortFunc(list, func(a, b conversation.Source) int { return b.Modified.Compare(a.Modified) })
 	query = strings.ToLower(query)
 	var out []string
-	for _, t := range list {
-		out = searchTranscript(t.path, query, out)
+	for _, src := range list {
+		if src.ID == current {
+			continue
+		}
+		out = searchConversation(r, src.Path, query, out)
 		if len(out) >= historyMatches {
 			return out[:historyMatches]
 		}
@@ -1191,68 +1241,27 @@ func searchTranscripts(dir, query, current string) []string {
 	return out
 }
 
-// searchTranscript adds to out the matching lines of one transcript (see
-// searchTranscripts), query being in lower case.
-func searchTranscript(path, query string, out []string) []string {
-	f, err := os.Open(path)
-	if err != nil {
-		return out
-	}
-	defer f.Close()
-	rd := bufio.NewReader(f)
+// searchConversation adds to out the matching lines of one conversation (see
+// searchConversations), query being in lower case.
+func searchConversation(r conversation.Reader, path, query string, out []string) []string {
 	date := ""
-	for len(out) < historyMatches {
-		line, err := rd.ReadBytes('\n')
-		if len(line) > 0 {
-			var e struct {
-				Type      string `json:"type"`
-				Timestamp string `json:"timestamp"`
-				Message   struct {
-					Content json.RawMessage `json:"content"`
-				} `json:"message"`
-			}
-			if json.Unmarshal(line, &e) == nil {
-				if date == "" && len(e.Timestamp) >= 10 {
-					date = e.Timestamp[:10]
-				}
-				who := map[string]string{"user": "A", "assistant": "harness"}[e.Type]
-				if who != "" {
-					for _, l := range strings.Split(messageText(e.Message.Content), "\n") {
-						if l = strings.TrimSpace(l); l != "" && strings.Contains(strings.ToLower(l), query) {
-							out = append(out, date+" "+who+": "+cut(l, historyWidth))
-						}
-					}
-				}
+	// What can't be read has nothing to give.
+	_, _ = r.Read(path, 0, conversation.Everything, func(e *conversation.Entry) bool {
+		if date == "" && !e.Time.IsZero() {
+			date = e.Time.Format(time.DateOnly)
+		}
+		who := map[conversation.Role]string{conversation.RoleUser: "A", conversation.RoleAgent: "harness"}[e.Role]
+		if who == "" || e.Queued {
+			return true
+		}
+		for _, l := range strings.Split(e.Words(), "\n") {
+			if l = strings.TrimSpace(l); l != "" && strings.Contains(strings.ToLower(l), query) {
+				out = append(out, date+" "+who+": "+cut(l, historyWidth))
 			}
 		}
-		if err != nil {
-			break
-		}
-	}
+		return len(out) < historyMatches
+	})
 	return out
-}
-
-// messageText is a transcript message's text: the content when it is a
-// string, else its text blocks (not thinking, tool calls or tool results).
-func messageText(content json.RawMessage) string {
-	var s string
-	if json.Unmarshal(content, &s) == nil {
-		return s
-	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(content, &blocks) != nil {
-		return ""
-	}
-	var parts []string
-	for _, b := range blocks {
-		if b.Type == "text" {
-			parts = append(parts, b.Text)
-		}
-	}
-	return strings.Join(parts, "\n")
 }
 
 // cut is s cut to at most n characters, with "..." when cut.

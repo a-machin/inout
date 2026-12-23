@@ -2,9 +2,7 @@
 
 An agent is a coding program InOut can run in a tab, such as Claude or Codex. Each is described in a JSON file.
 
-**Nothing uses these files yet.** InOut still starts Claude the way it always has. The code that reads them is there, and the next piece of work is starting sessions with it.
-
-Your own will go in `~/.config/inout/agents/<id>.json`. The file's name is the agent's id. The ones InOut ships are in `internal/agent/shipped`, in the same format.
+Your own go in `~/.config/inout/agents/<id>.json`. The file's name is the agent's id. The ones InOut ships are in `internal/agent/shipped`, in the same format.
 
 ## The smallest file
 
@@ -18,6 +16,32 @@ Your own will go in `~/.config/inout/agents/<id>.json`. The file's name is the a
 That's a tab that starts Aider. InOut can't give it a first message, resume it or tell when it's working, because the file doesn't say how. Each field you add turns one of those on.
 
 `command` is a list: the program, then any arguments every start should have. It isn't run through a shell, so `"aider --dark"` doesn't work but `["aider", "--dark"]` does.
+
+## Starting one
+
+| Where | How |
+| --- | --- |
+| A session | In the window, the prefix then `C` and pick one, `start_session` or `new_tab` with `agent` and `model`, or `inout tab new --agent codex --model <name> --prompt "<text>"` |
+| A role | `agent: codex` in the role file, with `model` for that agent's model |
+| A project | `agent` and `model` in the project's settings, or given to `project_create`. Its main agent still runs Claude |
+| A repo | The same, in the settings of the repo's home project |
+| Everything else | `"agent": "codex"` and `"model"` in `settings.json` |
+
+The nearest wins: session, role, project, repo, then settings. An agent InOut doesn't know is an error, never a different agent. The agent is fixed once a session starts, so editing its file or changing the default only affects new ones.
+
+These always run Claude: the harness, main agents, standing sessions, the weekly look for improvements, the window's Claude key, `--claude` and a plugin that asks for Claude. The default model counts for them when the default agent is Claude.
+
+What InOut does differently in another agent's tab, for now:
+
+- It shows no state, as it can't tell whether the agent is working or waiting.
+- `send_to_tab` types the text and leaves out Enter, as Enter could answer a question InOut can't see. Text with a line break is refused if the agent hasn't turned on pasting.
+- Closed and reopened, or after the Mac restarts, it comes back as a shell that says what ran. The first message is never sent again.
+- A `claude` you run inside it doesn't change the tab.
+
+- An agent can start sessions and open tabs with InOut's tools, but can't type into or close them afterwards. Only a Claude session can, for now.
+- `project_close` can't tell that one is working, so it closes it like an idle one.
+
+Your own `claude.json`, or a file that extends `claude` and keeps its `state`, is still Claude to InOut. A changed `command` isn't kept when one of those is resumed yet: it runs plain `claude`, with the session's role and model.
 
 ## Codex
 

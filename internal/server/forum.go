@@ -83,11 +83,26 @@ func (s *Server) forumFor(project string) (*projectForum, error) {
 // session it names (see wake). The project's first post opens its forum
 // tab. It returns the post as written, with its id.
 func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
+	posted, err := s.addPost(project, p, "")
+	if err == nil {
+		s.wake(project, posted)
+	}
+	return posted, err
+}
+
+// addPost is postToForum waking nobody now. quiet is a tab that isn't to be
+// woken for it later either, "" for none: it has it with its next prompt.
+func (s *Server) addPost(project string, p work.Post, quiet string) (work.Post, error) {
 	pf, err := s.forumFor(project)
 	if err != nil {
 		return work.Post{}, err
 	}
+	pf.mu.Lock() // so nobody finds the post before its mark
 	posted, err := pf.forum.Post(p, s.clock())
+	if err == nil && quiet != "" {
+		pf.markWoken(quiet, posted.ID)
+	}
+	pf.mu.Unlock()
 	if err != nil {
 		return work.Post{}, err
 	}
@@ -104,8 +119,50 @@ func (s *Server) postToForum(project string, p work.Post) (work.Post, error) {
 		// be opened for an earlier post.
 		s.openForumFor(project)
 	}
-	s.wake(project, posted)
 	return posted, nil
+}
+
+// sayStopped tells project's main agent, in the forum, that session r of
+// theirs stopped on an error: once for each prompt, as turns Claude starts
+// itself can go on failing the same way. At a usage limit the main agent has
+// reached it too, so it isn't woken: it has the post with its next prompt.
+func (s *Server) sayStopped(r store.TabRecord) {
+	main := s.mainOf(r.ProjectID)
+	if main == "" {
+		return // nobody to tell
+	}
+	why := r.Claude.Stopped
+	s.wakeMu.Lock()
+	last, said := s.saidStopped[r.ID]
+	if s.saidStopped == nil {
+		s.saidStopped = map[string]time.Time{}
+	}
+	s.saidStopped[r.ID] = r.Claude.PromptAt
+	s.wakeMu.Unlock()
+	if said && last.Equal(r.Claude.PromptAt) {
+		return
+	}
+	limit := strings.HasPrefix(why, claude.UsageLimit)
+	who := claude.OneLine(r.Name)
+	if !strings.HasPrefix(who, r.Key) {
+		who = r.Key + " " + who
+	}
+	text := fmt.Sprintf("%s stopped part way through: %s. ", who, why)
+	if limit {
+		text += "Once the limit is over, "
+	} else {
+		text += "Look at it with read_tab, and if nothing there needs the user, "
+	}
+	text += fmt.Sprintf("start it again with send_to_tab id %s, text \"carry on\", enter. If it stops the same way again, tell the user rather than starting it again.", r.ID)
+	post, err := work.Post{From: inoutFrom, Kind: "status", Text: text, Affects: []string{"main"}}, error(nil)
+	if limit {
+		_, err = s.addPost(r.ProjectID, post, main)
+	} else {
+		_, err = s.postToForum(r.ProjectID, post)
+	}
+	if err != nil {
+		log.Printf("server: couldn't say in %s that tab %s stopped: %v", r.ProjectID, r.ID, err)
+	}
 }
 
 // wake types a prompt into each session in project that p names and that
@@ -194,8 +251,10 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 		s.wakeAsleep(r.ID) // awoken looks for the post again once it is up
 		return false
 	}
-	if t := s.tabs.Get(r.ID); t != nil && backgroundAsks(t) {
-		s.lookLater(r.ID)
+	if t := s.tabs.Get(r.ID); t != nil && boxHeld(t) {
+		if claudeAtPrompt(t) { // a suspended one would be looked at for ever
+			s.lookLater(r.ID)
+		}
 		return false
 	}
 	if s.cardFirst(r) || !s.claimStart(r.ID) {
@@ -205,8 +264,8 @@ func (s *Server) claimWake(pf *projectForum, r store.TabRecord, p work.Post) boo
 	return true
 }
 
-// lookAgain is how long after finding a question up, in a Claude with only
-// work in the background going, the server looks whether it has gone. A var
+// lookAgain is how long after finding a Claude whose turn is over not at an
+// open, empty prompt box the server looks whether it is. A var
 // so tests can shorten it.
 var lookAgain = 5 * time.Second
 
@@ -218,7 +277,7 @@ var lookAgain = 5 * time.Second
 // nothing is typed and the claim is let go, so the post waits for the
 // hook, and a card that waited because of the claim is sent. A window that
 // held the tab may have let go of it while the claim still stood, so that is
-// looked at again at once, and a question from work in the background after
+// looked at again at once, and a prompt box that isn't open and empty after
 // a while (lookLater). No other reason is, or a suspended Claude that is
 // done would be tried for ever.
 func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
@@ -241,7 +300,7 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 			s.letGo([]string{r.ID})
 			return
 		}
-		if backgroundAsks(t) {
+		if boxHeld(t) {
 			release()
 			s.lookLater(r.ID)
 			return
@@ -263,16 +322,18 @@ func (s *Server) typeWake(pf *projectForum, r store.TabRecord, p work.Post) {
 	}
 }
 
-// backgroundAsks reports whether tab's Claude, its turn over but with work in
-// the background, has anything but its empty prompt box up: that work can ask
-// a permission at any time, which Enter would answer. A Claude that is done
-// has none.
-func backgroundAsks(tab *Tab) bool {
-	return claudeState(tab.Record) == claude.Working && typingHeld(tab, false) != nil
+// boxHeld reports whether tab's Claude, its turn over, has anything but its
+// empty prompt box up: work in the background can ask a permission at any
+// time, and A can have a menu open, either of which Enter would answer, and
+// what is typed in the box would go with what InOut types. So would what a
+// key A has just pressed brings up (an old prompt, a menu), which Claude
+// takes a moment to draw.
+func boxHeld(tab *Tab) bool {
+	return time.Since(tab.Keyed) < drawWait || typingHeld(tab, false) != nil
 }
 
 // lookLater has tab given what waits for it after lookAgain, as no hook says
-// that a question has gone. One look at a time is enough.
+// that a question or a menu has gone. One look at a time is enough.
 func (s *Server) lookLater(tab string) {
 	first := false
 	s.setWakeFact(tab, func(f *wakeFacts) { first, f.Looking = !f.Looking, true })
@@ -802,8 +863,8 @@ func (s *Server) refreshForumFacts(project string) bool {
 // forums), and sends the windows the tab list when a project's latest post
 // or count, or its to do or doing count, has. It also notes each project's
 // repo for the boards, sees that a repo has one board tab, and tells the
-// windows of settings that changed, theirs and each project's own. It stops
-// with the server.
+// windows of settings that changed, theirs and each project's own, and has the
+// theme follow its files and the computer. It stops with the server.
 func (s *Server) watchForums() {
 	if !s.begin() {
 		return
@@ -825,6 +886,10 @@ func (s *Server) watchForums() {
 			s.resendTabs()
 		}
 		s.checkSettings()
+		s.checkThemes()
+		if s.computerDue() {
+			s.goAskComputer()
+		}
 		s.checkProjectSettings()
 		s.boardRepos(s.projects()) // while the tabs that say are open
 		s.tidyBoardTabs()

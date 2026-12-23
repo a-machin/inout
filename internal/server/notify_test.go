@@ -236,7 +236,7 @@ func TestNeedsYouInWelcome(t *testing.T) {
 	p1 := pidOf(ts, first)
 	mustTake(t, ts, first, p1, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
 	mustTake(t, ts, first, p1, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go"})
-	ts.flagLook(first, "Read this")
+	ts.flagLook(first, "Read this", false)
 	if got := ts.waitingOrder(); !slices.Equal(got, []string{second, first}) {
 		t.Fatalf("waiting order %v, want %v", got, []string{second, first})
 	}
@@ -360,7 +360,7 @@ func TestFlaggedTabWaitsFromWhenItWasFlagged(t *testing.T) {
 	mustTake(t, ts, second, p2, claude.Event{Name: "SessionStart", SessionID: "s2", Cwd: os.TempDir()})
 	mustTake(t, ts, second, p2, claude.Event{Name: "Notification", SessionID: "s2", Message: "Approve?"})
 	time.Sleep(10 * time.Millisecond)
-	ts.flagLook(first, "Look at this") // no Claude known in it yet
+	ts.flagLook(first, "Look at this", false) // no Claude known in it yet
 	if got := ts.waitingOrder(); !slices.Equal(got, []string{second, first}) {
 		t.Fatalf("waiting order %v, want the ask before the later flag %v", got, []string{second, first})
 	}

@@ -9,7 +9,24 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
+
+// parse reads data as session s's conversation. clipped has its first bytes
+// beyond what is read.
+func parse(t *testing.T, data string, clipped bool) (Result, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	opts := options{textMax: maxText}
+	if clipped {
+		opts.limit = int64(len(data)) - 3
+	}
+	return read(t.Context(), claude.NewReader(""), path, "s", opts)
+}
 
 func TestTranscript(t *testing.T) {
 	root := t.TempDir()
@@ -26,7 +43,7 @@ func TestTranscript(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "s.jsonl"), []byte(log), 0600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := Read(t.Context(), root, "s")
+	got, err := Read(t.Context(), claude.NewReader(root), "s")
 	if err != nil || got.Partial || len(got.Events) != 5 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -51,7 +68,7 @@ malformed
 {"sessionId":"s","type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"Edit","input":{"file_path":"x.go","new_string":"z"}}]}}
 {"sessionId":"s","type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}
 {"sessionId":"s","type":"user","message":{"content":"partial`
-	got, err := parse(t.Context(), []byte(data), "s", false)
+	got, err := parse(t, data, false)
 	if err != nil || !got.Partial || len(got.Events) != 1 || got.Events[0].Edited {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -59,11 +76,11 @@ malformed
 
 func TestReadLimits(t *testing.T) {
 	const line = `{"sessionId":"s","type":"user","message":{"content":"sample"}}` + "\n"
-	got, err := parse(t.Context(), []byte(strings.Repeat(line, 201)), "s", false)
+	got, err := parse(t, strings.Repeat(line, 201), false)
 	if err != nil || !got.Partial || len(got.Events) != 200 {
 		t.Fatalf("got %d events, partial %v, %v", len(got.Events), got.Partial, err)
 	}
-	got, err = parse(t.Context(), []byte("truncated\n"+line), "s", true)
+	got, err = parse(t, "truncated\n"+line, true)
 	if err != nil || !got.Partial || len(got.Events) != 1 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -72,16 +89,16 @@ func TestReadLimits(t *testing.T) {
 	}
 	root := t.TempDir()
 	for _, s := range []string{"", "../s", "*", "a/b", "."} {
-		if _, err := Read(t.Context(), root, s); !errors.Is(err, fs.ErrInvalid) {
+		if _, err := Read(t.Context(), claude.NewReader(root), s); !errors.Is(err, fs.ErrInvalid) {
 			t.Fatalf("Read %q: %v", s, err)
 		}
 	}
-	if _, err := Read(t.Context(), root, "absent"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := Read(t.Context(), claude.NewReader(root), "absent"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Read(ctx, root, "s"); !errors.Is(err, context.Canceled) {
+	if _, err := Read(ctx, claude.NewReader(root), "s"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

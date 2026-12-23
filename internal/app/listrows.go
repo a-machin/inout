@@ -6,6 +6,7 @@ package app
 // what can be selected are worked out in one place.
 
 import (
+	"cmp"
 	"regexp"
 	"slices"
 	"strconv"
@@ -82,10 +83,20 @@ func (m *Model) listWidth() int {
 // wrapped a cell narrower, as the scroll bar takes the last one.
 func (b *listBlock) rows(m *Model) []listRow {
 	w := m.listWidth()
-	rows := b.foldRows(m, b.rowsAt(m, w))
+	if m.answers == nil {
+		return b.fitRows(m, w)
+	}
+	return answered(&m.answers.list, func(a *listAnswer) bool { return a.fitted && a.w == w }, func() listAnswer {
+		return listAnswer{w: w, fitted: true, rows: b.fitRows(m, w)}
+	}).rows
+}
+
+func (b *listBlock) fitRows(m *Model, w int) []listRow {
+	rows := b.unfolded(m, w)
 	if h, ok := b.height(m); ok && len(rows) > h {
 		// The blank rows go before anything has to scroll, the first first,
 		// so the one over the sessions stays longest.
+		rows = slices.Clone(rows)
 		for len(rows) > h {
 			i := slices.IndexFunc(rows, listRow.spacer)
 			if i < 0 {
@@ -94,17 +105,29 @@ func (b *listBlock) rows(m *Model) []listRow {
 			rows = slices.Delete(rows, i, i+1)
 		}
 		if len(rows) > h {
-			rows = slices.DeleteFunc(b.foldRows(m, b.rowsAt(m, w-1)), listRow.spacer)
+			rows = slices.DeleteFunc(slices.Clone(b.unfolded(m, w-1)), listRow.spacer)
 		}
 	}
 	return rows
 }
 
 // Wants is how many rows the list would fill, the blank ones too.
-func (b *listBlock) Wants(m *Model) int { return len(b.foldRows(m, b.rowsAt(m, m.listWidth()))) }
+func (b *listBlock) Wants(m *Model) int { return len(b.unfolded(m, m.listWidth())) }
+
+// unfolded is the rows that aren't under a folded heading, with the text
+// wrapped to w cells, whether or not they all fit.
+func (b *listBlock) unfolded(m *Model, w int) []listRow {
+	if m.answers == nil {
+		return b.foldRows(m, b.rowsAt(m, w))
+	}
+	return answered(&m.answers.list, func(a *listAnswer) bool { return !a.fitted && a.w == w }, func() listAnswer {
+		return listAnswer{w: w, rows: b.foldRows(m, b.rowsAt(m, w))}
+	}).rows
+}
 
 // rowsAt is every row, folded or not, with the text wrapped to w cells.
 func (b *listBlock) rowsAt(m *Model, w int) []listRow {
+	m.working(askListRows)
 	switch {
 	case m.shell.scope == ScopeEverything:
 		return b.everythingRows(m, w)
@@ -278,6 +301,10 @@ func doingNow(t protocol.TabInfo, now time.Time) (text string, said bool) {
 		return a.Summary, false
 	case t.State == "needs_you" || t.NeedsYou != "":
 		return "waiting on you", false
+	case t.State == "error":
+		return stoppedText(t), false
+	case t.State == "paused":
+		return "paused", false
 	case t.State == "working":
 		if t.Since == 0 {
 			return "working", false
@@ -440,7 +467,7 @@ func listSessionRows(m *Model, tabs []protocol.TabInfo, now time.Time) []listRow
 		sym, state := stateRight(t, now)
 		r := listRow{Kind: lrSession, Tab: t.ID, Group: "sessions", Depth: depth[i], Symbol: sym,
 			Left: tabLabel(t) + ranBefore(t), Right: sessionRight(m, t, state), Selectable: true,
-			Purple: sym == "●" || sym == "✦" || sym == "◆", Dim: sym == "✓"}
+			Purple: wantsYou(sym), Dim: sym == "✓"}
 		if i < 9 {
 			r.Num = i + 1
 		}
@@ -577,14 +604,15 @@ func under(tabs []protocol.TabInfo, places map[string]int, j int, parent string)
 
 // stateRight is what tab t's Claude is doing as a symbol and as the text
 // at the right of its row: ● for needing you, ◌ with how long for working,
-// ✦ for flagged, ✓ for done, nothing for none.
+// ✗ for stopped on an error, ✦ for flagged, ✓ for done, ‖ for paused, nothing
+// for none.
 func stateRight(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	symbol, right = stateBase(t, now)
 	// Each plugin with attention on the tab adds its own mark, after the
 	// state: a tab with the agent's flag and a blocked decision shows ✦◆.
 	if marks := pluginMarks(t); marks != "" {
 		switch {
-		case symbol == "●":
+		case symbol == "●", symbol == "✗":
 		case t.Look != "":
 			symbol = "✦"
 		default:
@@ -613,6 +641,8 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		return "●", "●"
+	case t.State == "error":
+		return "✗", "✗"
 	case t.State == "working":
 		if t.Since == 0 {
 			return "◌", "◌"
@@ -622,8 +652,20 @@ func stateBase(t protocol.TabInfo, now time.Time) (symbol, right string) {
 		return "✦", "✦"
 	case t.State == "done":
 		return "✓", "✓"
+	case t.State == "paused":
+		return "‖", "‖"
 	}
 	return "", ""
+}
+
+// wantsYou reports whether a tab's symbol says it waits on A.
+func wantsYou(symbol string) bool {
+	return symbol == "●" || symbol == "✗" || symbol == "✦" || symbol == "◆"
+}
+
+// stoppedText is what a tab whose turn stopped on an error says of itself.
+func stoppedText(t protocol.TabInfo) string {
+	return "stopped: " + cmp.Or(cleanWhole(t.Stopped), "error")
 }
 
 // newShellClick ends the SESSIONS heading; a click on it opens a new shell.
@@ -762,7 +804,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 		for _, t := range g.tabs {
 			sym, _ := stateRight(t, now)
 			r := listRow{Kind: lrSession, Tab: t.ID, Group: g.id, Symbol: sym, Selectable: true,
-				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: sym == "●" || sym == "✦" || sym == "◆"}
+				Left: tabLabel(t) + " · " + m.projectName(t.ProjectID), Purple: wantsYou(sym)}
 			project := t.ProjectID
 			if r.Float = floats[t.ID]; r.Float {
 				_, project = m.floatOf(t)
@@ -795,7 +837,7 @@ func (b *listBlock) everythingRows(m *Model, w int) []listRow {
 // finished since A looked starts counting from now, and that is saved.
 func (b *listBlock) leftEverything(m *Model) {
 	m.everythingSeen = m.now().UnixMilli()
-	m.rememberState()
+	m.save(toSave{everythingSeen: m.everythingSeen})
 }
 
 // quit is called when the window is closed: if Everything is showing it

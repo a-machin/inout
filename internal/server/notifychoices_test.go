@@ -44,6 +44,21 @@ func aTurn(t *testing.T, ts *Tabs, n *notified, id string) (asked, finished, sto
 	return asked, finished, stopped
 }
 
+// A turn that stopped on an error goes by the switch for stopped sessions.
+func TestAFailedTurnGoesByStopped(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		_, ts, n, id, _ := notifyServer(t, true)
+		choose(ts, func(c *settings.Notifications) { c.NeedsYou, c.Finished, c.Stopped = !on, !on, on })
+		pid := pidOf(ts, id)
+		mustTake(t, ts, id, pid, claude.Event{Name: "SessionStart", SessionID: "s1", Cwd: os.TempDir()})
+		mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "go on"})
+		mustTake(t, ts, id, pid, claude.Event{Name: "StopFailure", SessionID: "s1", Error: "server_error"})
+		if got := n.take(); (len(got) == 1) != on {
+			t.Errorf("with stopped %v it notified %q", on, got)
+		}
+	}
+}
+
 // Each kind goes on and off by itself, notify off beats them all, and the
 // Notifications list has everything whatever is off.
 func TestEachKindOfNotification(t *testing.T) {
@@ -399,6 +414,13 @@ func TestAnAnsweredWaitDoesntHideTheNextNews(t *testing.T) {
 	tool := hook(claude.Event{Name: "PreToolUse", ToolName: "Bash"})
 	crash := hook(claude.Event{Name: "SessionEnd", Reason: "other"})
 	start := hook(claude.Event{Name: "SessionStart", Cwd: os.TempDir()})
+	failed := hook(claude.Event{Name: "StopFailure", Error: "server_error"})
+	mainFlags := func(t *testing.T, srv *Server, _ *Tabs, id string) {
+		t.Helper()
+		if _, err := srv.look(id, "Look at the tag", true); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, tc := range map[string]struct {
 		noFinished bool
 		steps      []step
@@ -423,6 +445,11 @@ func TestAnAnsweredWaitDoesntHideTheNextNews(t *testing.T) {
 		"held up, flags, crashes, decision answered":        {false, []step{held, flag("Which tag?"), crash, cleared}, 2},
 		"held up, flags, another calls, all answered":       {false, []step{held, flag("Which tag?"), other, cleared, otherOver}, 3},
 		"flags, flags the same, held up, decision answered": {false, []step{flag("Which tag?"), flag("Which tag?"), held, cleared}, 1},
+		"flags, cleared, flags again":                       {false, []step{flag("Which tag?"), flag(""), flag("Which tag?")}, 2},
+		"held up, flags, cleared, decision answered":        {false, []step{held, flag("Which tag?"), flag(""), cleared}, 1},
+		"flags, held up, flag cleared":                      {false, []step{flag("Which tag?"), held, flag("")}, 2},
+		"held up, flagged twice, decision answered":         {false, []step{held, flag("Which tag?"), mainFlags, cleared}, 2},
+		"flags, its turn fails":                             {false, []step{flag("Which tag?"), failed}, 2},
 		"flags, finishes, held up":                          {false, []step{flag("Which tag?"), done, held}, 1},
 		"flags, finishes, held up, with finished off":       {true, []step{flag("Which tag?"), done, held}, 1},
 	} {
