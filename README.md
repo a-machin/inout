@@ -75,10 +75,10 @@ The tables are the keys as they come. A direct key you've remapped in `keys` is 
 
 | Key | Action |
 | --- | --- |
-| `ctrl+space` | The top-level harness as a float; again to put it away |
+| `ctrl+shift+space` / `ctrl+space` | The top-level harness as a float; again to put it away |
 | `ctrl+shift+s` | Go to this project's harness (its main agent) in the main area; again to go back |
 
-The prefix then `space` also brings up the top-level harness, and the prefix then `S` this project's. On a Mac with two keyboard input sources, `ctrl+space` is taken by macOS before it reaches InOut (turn that off in System Settings, Keyboard, Keyboard Shortcuts, Input Sources).
+The prefix then `space` also brings up the top-level harness, and the prefix then `S` this project's. `ctrl+space` doesn't always reach InOut: macOS can take it to switch keyboard input source (System Settings, Keyboard, Keyboard Shortcuts, Input Sources turns that off), and Warp opens its own agent with it unless you clear that in Warp's keyboard shortcuts. Warp also uses `ctrl+shift+space` while you have something selected with Warp's own selection.
 
 ### Moving between blocks
 
@@ -635,7 +635,7 @@ Each project has a folder, `projects/<id>/` in the state folder, with its forum 
 
 ### The harness
 
-The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. If it isn't running, that key, or `enter` or a click on its row, starts it again in the conversation it was in. After the prefix, `space` and `S` do the same two things. They also have rows, ✳ Main harness in column 1 and ✳ Project harness in column 2, which show them in the main area. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
+The harness is the Claude you talk to about any project: what's going on, starting new work, and taking you to the right tab. `ctrl+shift+space` opens it as a float over nearly the whole window from wherever you are, and closes it again, as does `esc` twice while it isn't working or waiting on you (then `esc` is Claude's). Each project has a harness of its own, its main agent, and `ctrl+shift+s` goes to that one in the main area, in place of the session. Pressed again it goes back to where you were. If it isn't running, that key, or `enter` or a click on its row, starts it again in the conversation it was in. After the prefix, `space` and `S` do the same two things. They also have rows, ✳ Main harness in column 1 and ✳ Project harness in column 2, which show them in the main area. (Prefix then `shift+space` was tried for this, but telling it apart from space needs full key reporting, which broke option+right and cmd+arrows in tabs.)
 
 Tell it what you want to work on ("I want to do AB-901") and it sizes the work, makes a project, picks or writes the roles and starts the sessions, then says in a line what it did. Small work gets one session; big work gets a main agent in the planner role, which plans the split with you and starts a session per workstream under itself. Each of those calls is recorded as Claude's call in the decisions pane, which needs the decisions mod. A one-session project that turns out bigger asks you before a planner is put above it.
 
