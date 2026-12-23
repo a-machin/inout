@@ -269,7 +269,7 @@ func (s *Server) lookImprover(id string) weekly.Tab {
 	}
 	t := weekly.Tab{Open: true, ID: id, Changed: tab.LastOutput}
 	if c := tab.Record.Claude; c != nil {
-		// A state is forgotten when the program goes, but its last prompt isn't.
+		// Most states are forgotten when the program goes, but its last prompt isn't.
 		t.Begun = c.State != "" || c.LastPrompt != ""
 		t.Working, t.Waiting = c.State == claude.Working, c.State == claude.NeedsYou || c.State == claude.Error
 	}

@@ -302,7 +302,7 @@ InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your e
 
 ## Two tabs side by side
 
-Two or more open tabs can share the session panel, side by side or one above the other. Example: a main agent on the left and its builder on the right, so you can type to the main agent while you watch the builder work. The tabs shown together are a split, and each one's part of the panel is a pane. They're still ordinary tabs, so taking one out of the split leaves it running.
+Two or more open tabs can share the session panel (the part of the window beside the columns, where the open tab shows), side by side or one above the other. Example: a project's main agent (Project harness in column 2) on the left and its builder on the right, so you can type to the main agent while you watch the builder work. The tabs shown together are a split, and each one's part of the panel is a pane. They're still ordinary tabs, so taking one out of the split leaves it running.
 
 ### Adding a tab and taking one out
 
@@ -338,14 +338,14 @@ Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you p
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. Going to another pane of its split, or adding one, shows them all again.
+A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+b` then `Z`, then `z`. Going to another of the split's tabs in column 2, or adding one, does it too. Until then the keys that move between panes, resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z` (Zoom), which hides the columns and leaves every pane showing.
 
 ### While you type in another pane
 
 - **Reading back:** the wheel scrolls the pane under the pointer, and it stays on those lines while its session prints (see Copy mode and scrolling back).
 - **Forum posts** wake a session you can see, as long as your keys aren't in it and nothing is half typed there.
 - **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you haven't used InOut for a minute, or something covers the pane.
-- **Decisions:** with the decisions plugin, one box runs under the whole split. It's for the pane with your keys, and its border says which that is.
+- **Decisions:** with the decisions plugin, one box (the decisions strip) runs under the whole split. It's for the pane with your keys, and its border says which that is.
 - **A side view** doesn't show beside its session. The session's title has `◫` and the view's name, and going to it puts it over the whole split until you go back.
 
 ### What's kept
@@ -424,7 +424,7 @@ The float's top edge names both, `Global │ InOut`, with the one that's open in
 
 The tabs are down the left, with their numbers and keys. Next and previous tab (`ctrl+shift+n` and `ctrl+shift+p`) move through them, the prefix then a number goes to one, and so does a click. In a narrow window that column has only the marks and numbers. Each float opens on the tab it was last on, until you close the window. With the project float open, the keys for the project's harness, notes, forum and board change its tab. They're the same tabs the main area shows, so a card or note you've half typed is there in both.
 
-New tab (`ctrl+t`, or `+ New shell` under the tabs) opens a shell in the float, and the prefix then `x` closes the one showing, asking first when something runs in it. The tabs above the shells can't be closed from here. A shell belongs to the float, not to a session, so it keeps running with the float closed, when sessions close, and after a restart. Archiving a project closes its shells, and says which have something running before it does. A note left open in nvim by an InOut from before notes were the project's shows beside the shells as `Notes (old)`. It closes with the session it was opened from.
+New shell tab (`ctrl+t`, or `+ New shell` under the tabs) opens a shell in the float, and the prefix then `x` closes the one showing, asking first when something runs in it. The tabs above the shells can't be closed from here. A shell belongs to the float, not to a session, so it keeps running with the float closed, when sessions close, and after a restart. Archiving a project closes its shells, and says which have something running before it does. A note left open in nvim by an InOut from before notes were the project's shows beside the shells as `Notes (old)`. It closes with the session it was opened from.
 
 `esc` goes to the program in a harness or a shell. In the notes it closes the float, and what you've typed is saved. In the forum and board it first leaves what you're typing or the card you have open, and otherwise closes the float.
 
@@ -847,18 +847,19 @@ The prefix then `,` (or "Settings" in the palette) drops the settings page from 
 
 ### Moving a setup to another computer
 
-`inout config save` writes your setup to `~/inout-setup.json`, or to a file you name: your settings, your own themes, and the roles you wrote or changed. Copy it to the other computer and run `inout config load <file>` there. It shows each thing that would change with what it is now, what the file could start or tell Claude to do, and what doesn't fit that computer, and changes nothing until you say yes. `inout config undo` puts back what was there, and run again it brings the loaded setup back. The palette has all three, as "Save this setup to a file", "Load a setup from a file" and "Undo the last setup loaded", each in a tab that asks what it needs.
+`inout config save` writes your setup to `~/inout-setup.json`, or to a file you name: your settings, your own themes and agents, and the roles you wrote or changed. Copy it to the other computer and run `inout config load <file>` there. It shows each thing that would change with what it is now, what the file could start or tell Claude to do, and what doesn't fit that computer, and changes nothing until you say yes. `inout config undo` puts back what was there, and run again it brings the loaded setup back. The palette has all three, as "Save this setup to a file", "Load a setup from a file" and "Undo the last setup loaded", each in a tab that asks what it needs.
 
 - Loading joins. The file wins where both computers have something, one key, one plugin setting and one standing project at a time, and what only that computer has stays.
 - Settings you never changed aren't in the file, so each computer keeps its own default shell and editor.
-- What doesn't fit is left as it is there: a program or plugin that isn't installed, a standing project whose folder or role isn't there, or something that InOut is too old to know.
+- What doesn't fit is left as it is there: a program or plugin that isn't installed, a standing project whose folder or role isn't there, a role for an agent that isn't there, or something that InOut is too old to know.
+- An agent of yours whose program isn't installed there is loaded, and `load` says so, but new sessions keep the agent that computer has. One that would stop an agent that works there now is left out. The default model goes with the default agent: if one is left out, so is the other.
 - Projects, sessions, notes, history, projects' own settings and which plugins are installed aren't in it. Nor is anything that looks like a password, key or token, which `save` names. That check can miss one, so read the file before you give it to anyone.
-- A setup can name programs to start and hold roles, which tell Claude what to do. Only load one from someone you trust. A theme on its own can only set colours: copy and paste one from the list of themes instead.
+- A setup can name programs to start, agents included, and hold roles, which tell an agent what to do. Only load one from someone you trust. A theme on its own can only set colours: copy and paste one from the list of themes instead.
 - Without a terminal to ask on, `load` only shows what it would do.
 
 What was there before a load is kept in `setups/` in the state folder.
 
-If you keep `~/.config` in a dotfiles repo, that works too: `settings.json` and the files in `themes/` and `roles/` can be links, and InOut writes through them. Leave `inout.sock` out of the repo. Changes then go both ways, without the checks above.
+If you keep `~/.config` in a dotfiles repo, that works too: `settings.json` and the files in `themes/`, `agents/` and `roles/` can be links, and InOut writes through them. Leave `inout.sock` out of the repo. Changes then go both ways, without the checks above.
 
 State is in `~/.local/share/inout/` (or `$INOUT_STATE_DIR`): `tabs.json`, `repos.json` (each repo's colour, called `projects.json` before projects and moved on first start), `work.json` (every project), a `projects/` folder with each project's own folder, a `harness/` folder (the harness's working folder, with `memory.md` and `memory-ended.md`), `notifications.json` (the notification list's history), `closed.json` (the recently closed tabs), `plugin-calls.json` (when each plugin began calling for you on a tab), `tab-record.jsonl` (every tab that opened or closed), `tabs-copies/` (dated copies of `tabs.json`), `app.json` (what's folded in column 1, which notifications you've read, and the last dark and light themes), `theme-side.json` (which theme of a light and dark pair shows), `server.log`, `app.log`, a `plugin-<id>.log` per plugin, a `holders/` folder with one holder per tab, a `side/` folder with each session's side view, `splits.json` (the splits, while there are any), and a `pins/` folder with the text of each pin open in a space tab. The server's socket is `inout.sock` in the config folder, and roles are in its `roles/` folder.
 

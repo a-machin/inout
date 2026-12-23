@@ -120,7 +120,7 @@ func TestHookSessionStartNote(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. When a command needs the user (a sudo password, a browser login, a y/n prompt), don't tell them to type it: open a shell tab with the inout MCP server's new_tab tool and type it in with send_to_tab, which only works on a tab this session opened. If they've already OK'd the command, send it with enter so all they do is answer the prompt. If it's risky or they haven't OK'd it yet, send it as "#<command>" (a shell comment, so Enter runs nothing) or without enter, and say it's waiting there. To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
+	note := openingSentence + ` They have several tabs going and only see this one's output when they switch to it, so a turn that ends with something for them can easily be missed. Only when you are actually stuck on them (a question you need answered, something held back until they say so, something only they can do, a failure you can't fix yourself), run /opt/x/inout look "<one short line on what it is>" as your last step, or use the inout MCP server's flag tool. It lights this tab up purple in their list of tabs with that line. Never for a progress update, a status report, an answer to whether something's done, a finding you're already acting on, or work still running in the background. Questions still go in the decisions pane if it's on. Never give the user a command to type or paste, not even "run this in any terminal". Any command they need to run (a sudo password, a passphrase, a browser login, a y/n prompt) goes in a new shell tab: open it with the inout MCP server's new_tab tool and type the command in with send_to_tab, which only works on a tab this session opened. Send it with enter, so all they do is answer the prompt. Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter. Then tell them the tab's number and project. To open a tab, use the inout MCP server's new_tab tool if you have it. Otherwise run /opt/x/inout tab new --under --claude "<prompt>" --label "<name>" (a Claude session under this one; leave out --claude for a shell), and /opt/x/inout help lists the rest.`
 	want := `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"` +
 		strings.ReplaceAll(note, `"`, `\"`) + "\"}}\n"
 	if out.String() != want {
@@ -172,15 +172,16 @@ func TestHookNoteSaysHowToOpenATab(t *testing.T) {
 }
 
 // A command that needs the user is typed into a shell tab this session
-// opens, not left for them to type, and held back with "#" until they OK it.
+// opens, not left for them to type, and typed without Enter until they OK it.
 // The MCP server's instructions say the same (internal/mcp/server_test.go).
 func TestHookNoteSaysToTypeCommandsForTheUser(t *testing.T) {
 	got := sessionStartNote("/opt/x/inout", "")
 	for _, want := range []string{
-		"(a sudo password, a browser login, a y/n prompt), don't tell them to type it",
 		"send_to_tab, which only works on a tab this session opened",
-		"If they've already OK'd the command, send it with enter",
-		`send it as "#<command>" (a shell comment, so Enter runs nothing) or without enter, and say it's waiting there.`,
+		"Never give the user a command to type or paste, not even \"run this in any terminal\".",
+		"Send it with enter, so all they do is answer the prompt.",
+		"Only if you can't run it for them, because it's a security risk or they haven't OK'd it yet, type it without enter, so it waits there until they press Enter.",
+		"tell them the tab's number and project",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("note lacks %q:\n%s", want, got)
