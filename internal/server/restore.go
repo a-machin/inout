@@ -606,10 +606,10 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	})
 	forgetPrompts(&rec)
 	rec.Draft, rec.DraftLeft = false, false // what was half typed went with the old program
-	if rec.Kind == "claude" {
-		if claudeStarting != nil {
-			claudeStarting()
-		}
+	if rec.Kind == "claude" && claudeStarting != nil {
+		claudeStarting()
+	}
+	if rec.Kind == "claude" || rec.Kind == agentKind {
 		ts.waitClaudeTurn()
 	}
 	// Its turn can be many seconds away, and it may have been closed since, or
@@ -617,7 +617,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	if ts.closing(rec.ID) || ts.stoppedBefore(rec.ID) {
 		return nil, rec, false, false, errShut
 	}
-	tm, err = ts.launch(rec, "reopen")
+	tm, rec, err = ts.launchAgain(rec, "reopen")
 	return tm, rec, err == nil, fresh, err
 }
 
@@ -652,7 +652,8 @@ func forgetPrompts(r *store.TabRecord) {
 }
 
 // restored is rec as it comes back after its program was lost: Claude tabs
-// resume their session (as their role again, for one started as a role),
+// resume their session (as their role again, for one started as a role), as
+// does another agent's whose conversation is known (see agentAgain),
 // as do shell tabs whose Claude stopped without being ended, a forum tab
 // runs this build's forum program, a board tab its board program and a notes
 // tab its notes editor, every other tab is a shell (which says what last ran
@@ -676,7 +677,7 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 	rec.Resume = ""
 	was := rec.Claude
 	forgetClaudeProcess(&rec)
-	if rec.Kind == "claude" && rec.Role != "" {
+	if (rec.Kind == "claude" || agentConversation(rec) != "") && rec.Role != "" {
 		if _, err := roles.Load(paths.Roles(), rec.Role); err != nil {
 			// The tab still says its role, so A is told it came back
 			// without it (loadRole below logs why).
@@ -684,9 +685,12 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 		}
 	}
 	switch {
-	case rec.Kind == "claude" && rec.ClaudeSession != "" && ts.hasConversation(rec):
-		rec.Argv = append(resumeArgv(rec.Role, rec.ClaudeSession), rec.ClaudeArgs...)
+	case rec.Kind == "claude" && rec.ClaudeSession != "" && resumable(rec) && ts.hasConversation(rec):
+		role, _ := loadRole(rec.Role)
+		rec.Argv, _ = resumeCommand(rec, role) // a Claude's doesn't fail
 		stillStopped(&rec, was)
+	case rec.Kind == agentKind:
+		rec = ts.agentAgain(rec)
 	case rec.Kind == "forum":
 		rec = asForum(rec)
 	case rec.Kind == "board":
@@ -699,27 +703,18 @@ func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
 			forgetConversation(&rec)
 		}
 		rec.ClaudeSession = newUUID()
-		rec.Argv = []string{"claude", "--session-id", rec.ClaudeSession}
-		if r, ok := loadRole(rec.Role); ok {
-			rec.Argv = append(r.Argv(""), "--session-id", rec.ClaudeSession)
-		}
-		rec.Argv = append(rec.Argv, rec.ClaudeArgs...)
+		role, _ := loadRole(rec.Role)
+		rec.Argv = freshClaude(rec, role)
 	default:
-		if rec.Kind == "command" {
-			rec.LastRan = ranCommand(rec.Argv)
-		}
-		if rec.LastRan != "" {
-			rec.LastRan, rec.RanBefore = "", rec.LastRan
-		}
-		rec.Kind = "shell"
-		rec.Argv = ts.shellArgv()
+		rec = ts.leftShell(rec)
 	}
 	return rec, fresh
 }
 
-// resumes is the Claude conversation restored would resume rec in: a
+// resumes is the conversation restored would resume rec in: a
 // Claude tab's session, or the one a shell tab's Claude stopped in without
-// being ended. It is "" for any other tab.
+// being ended. Another agent's has the agent before it, so its id is never
+// taken for a Claude's. It is "" for any other tab.
 func resumes(rec store.TabRecord) string {
 	rec = asClaude(rec)
 	switch {
@@ -727,6 +722,8 @@ func resumes(rec store.TabRecord) string {
 		return rec.Resume
 	case rec.Kind == "claude":
 		return rec.ClaudeSession
+	case agentConversation(rec) != "":
+		return agentIn(rec).ID() + "\x00" + rec.AgentSession
 	}
 	return ""
 }
@@ -768,16 +765,6 @@ func forgetConversation(r *store.TabRecord) {
 	c := *r.Claude
 	c.ID, c.Transcript = "", ""
 	r.Claude = &c
-}
-
-// resumeArgv is the command that resumes Claude session in a tab started
-// as role ("" for none): `claude --resume <session>`, with the role's flags
-// passed again, as Claude Code keeps none of them across a resume.
-func resumeArgv(role, session string) []string {
-	if r, ok := loadRole(role); ok {
-		return r.Argv(session)
-	}
-	return []string{"claude", "--resume", session}
 }
 
 // loadRole reads role from the roles folder. A role that can't be read
@@ -881,7 +868,7 @@ func (ts *Tabs) waitClaudeTurn() {
 // this launch only, never into rec.Env, which is saved.
 func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error) {
 	env := rec.Env
-	if restarted != "" && rec.Kind == "claude" && slices.Contains(rec.Argv, "--resume") {
+	if restarted != "" && resumesClaude(rec) {
 		env = append(slices.Clone(env), "INOUT_RESTARTED="+restarted)
 	}
 	pid, err := spawnHolder(rec.ID, launchArgv(rec), rec.Cwd, defaultCols, defaultRows, env)
