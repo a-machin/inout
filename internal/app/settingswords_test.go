@@ -80,4 +80,6 @@ func TestProjectPageAgentAndModelAreItsOwn(t *testing.T) {
 		goToRow(t, h, label)
 		wantSaid(t, label, foot(t, h), "this project's new sessions")
 	}
+	goToRow(t, h, "Desktop notifications")
+	wantSaid(t, "notifications", foot(t, h), "this project's sessions")
 }

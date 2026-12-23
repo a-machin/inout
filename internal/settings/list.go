@@ -203,8 +203,9 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.WheelLines }},
 
 	{Name: "notify", Project: true, Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
-		About: "A message from your computer when a session needs you, finishes or fails. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. InOut's own notifications list has them even when this is off.",
+		About: "A message from your computer when a session needs you, finishes or fails. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. Off, a project with its own set to on still sends them, and InOut's own notifications list has them all.",
 		Find:  "notify ping alert beep pop-up banner message",
+		Own:   "A message from your computer when one of this project's sessions needs you, finishes or fails. Set here, it counts whatever your main settings say. There's none for the session you have open in InOut, even when InOut is behind another app, unless its Claude quits. InOut's own notifications list has them even when this is off.",
 		field: func(s *Settings) any { return &s.Notify }},
 	{Name: "notifications.needsYou", Group: "Notifications", Label: "Notify when a session needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "It has stopped partway: it asked you a question or for permission, called you over, or needs a decision. A question at the end of an ordinary reply usually comes as \"finishes\" instead. Counts only where desktop notifications are on.",
