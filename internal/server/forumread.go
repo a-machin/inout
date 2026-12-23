@@ -34,6 +34,7 @@ type leftOut struct {
 	LeftOut int    `json:"leftOut"` // how many
 	Posts   string `json:"posts"`   // the first and the last of them
 	Read    string `json:"read"`    // the call that gives the newest of them
+	Else    string `json:"else"`    // for a session whose tool is from before it had before
 }
 
 // forumRead answers forum_read, oldest first: the posts asked for, without
@@ -94,10 +95,11 @@ func (s *Server) forumRead(caller string, raw json.RawMessage) (any, error) {
 	if a.Affecting != "" {
 		asked += " affecting " + a.Affecting
 	}
+	project := ""
 	if a.Project != "" {
-		asked += " project " + a.Project
+		project = " project " + a.Project
 	}
-	return shortPosts(posts, asked), nil
+	return shortPosts(posts, asked, project), nil
 }
 
 // postsBefore is those of posts that come before the post called id in forum.
@@ -120,8 +122,8 @@ func postsBefore(forum *work.Forum, posts []work.Post, id string) ([]work.Post, 
 // shortPosts is posts with all but the newest forumReadMax characters of them,
 // and the first, as a line each, and all but the newest forumReadLines of
 // those left out. asked is what else was asked for, for the call that gives
-// the ones left out.
-func shortPosts(posts []work.Post, asked string) []any {
+// the ones left out, and project the project named, for every call.
+func shortPosts(posts []work.Post, asked, project string) []any {
 	out := make([]any, len(posts))
 	left, lines := forumReadMax, 0
 	for i, p := range slices.Backward(posts) {
@@ -130,11 +132,12 @@ func shortPosts(posts []work.Post, asked string) []any {
 			lines++
 		}
 		if i > 0 && lines > forumReadLines {
-			note := leftOut{LeftOut: i, Posts: posts[1].ID + " to " + p.ID, Read: "forum_read before " + posts[i+1].ID + asked}
+			note := leftOut{LeftOut: i, Posts: posts[1].ID + " to " + p.ID, Read: "forum_read before " + posts[i+1].ID + asked + project,
+				Else: "if your forum_read has no before: since a post's id gives the one after it whole"}
 			return append([]any{posts[0], note}, out[i+1:]...)
 		}
 		short := shortPost{ID: p.ID, At: p.At, From: p.From.Name(), Kind: p.Kind, Summary: p.Headline(),
-			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
+			Affects: p.Affects, ReplyTo: p.ReplyTo, NeedsUser: p.NeedsUser, Whole: "forum_read id " + p.ID + project + " (or " + strings.TrimPrefix(work.ReadFrom(p.ID), "forum_read ") + ")"}
 		if left >= 0 || i == 0 || i == len(posts)-1 || len(p.Text) <= len(short.Summary) {
 			out[i] = p
 		} else {

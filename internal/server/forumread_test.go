@@ -109,6 +109,14 @@ func TestForumReadLeavesOutTheOldest(t *testing.T) {
 	if n["read"] != "forum_read before p147 since p10 affecting 1C" {
 		t.Errorf("with since and affecting it's %v", n)
 	}
+	if n["else"] == nil {
+		t.Error("a session with an older tool isn't told what to do")
+	}
+	// Another project's posts are asked for in that project.
+	other := forumLines(t, srv, reader, `{"project":"ab-616"}`)
+	if n, p := other[1], other[2]; n["read"] != "forum_read before p249 project ab-616" || p["whole"] != "forum_read id p249 project ab-616 (or since p248)" {
+		t.Errorf("with a project it's %v and %v", n["read"], p["whole"])
+	}
 	// Every post is reached, page by page.
 	seen, before := map[any]bool{}, ""
 	for page := 0; ; page++ {
