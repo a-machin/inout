@@ -110,7 +110,7 @@ func fileValue(t *testing.T, path, key string) string {
 
 func TestSettingsChangeWritesFile(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"topBar": false, "tabBarWidth": 40}`)
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	h.press("right")
 	if got := fileValue(t, path, "keyPopup.delayMs"); got != "400" {
 		t.Fatalf("file has keyPopup.delayMs %q", got)
@@ -119,7 +119,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 		t.Errorf("the window has %d", got)
 	}
 	h.srv.last(t, protocol.TypeSettingsChanged)
-	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 400 ms ›") {
+	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 400 milliseconds ›") {
 		t.Errorf("row %q", r)
 	}
 	if fileValue(t, path, "topBar") != "false" || fileValue(t, path, "tabBarWidth") != "40" {
@@ -127,7 +127,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 	}
 
 	h2, path2 := settingsPageHarness(t, `{"keyPopup": {"delayMs": 0}}`)
-	goToRow(t, h2, "Key popup delay")
+	goToRow(t, h2, "Wait before the shortcut list")
 	before, _ := os.ReadFile(path2)
 	h2.press("left")
 	if after, _ := os.ReadFile(path2); string(after) != string(before) {
@@ -140,7 +140,7 @@ func TestSettingsChangeWritesFile(t *testing.T) {
 
 func TestSettingsChoiceStopsAtEnds(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Tab icons")
+	goToRow(t, h, "Icons in notifications and history")
 	h.press("left")
 	if v := fileValue(t, path, "tabIcons"); v != "" {
 		t.Errorf("h at emoji wrote %s", v)
@@ -169,10 +169,10 @@ func TestSettingsChoiceStopsAtEnds(t *testing.T) {
 // Another window saved: the open page steps from the file's new value.
 func TestSettingsChangedElsewhereRereads(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	writeSettings(t, path, `{"keyPopup": {"delayMs": 500}}`)
 	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
-	if r := pageRow(t, h, "Key popup delay"); !strings.Contains(r, "‹ 500 ms ›") {
+	if r := pageRow(t, h, "Wait before the shortcut list"); !strings.Contains(r, "‹ 500 milliseconds ›") {
 		t.Errorf("row %q", r)
 	}
 	h.press("right")
@@ -184,7 +184,7 @@ func TestSettingsChangedElsewhereRereads(t *testing.T) {
 // A prefix that is already an action's direct key is refused, naming it.
 func TestSettingsPrefixTaken(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Prefix")
+	goToRow(t, h, "First key of a shortcut")
 	h.press("enter", "enter", "ctrl+t")
 	if v := fileValue(t, path, "prefix"); v != "" {
 		t.Fatalf("ctrl+t wrote %s", v)
@@ -196,10 +196,10 @@ func TestSettingsPrefixTaken(t *testing.T) {
 
 func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "shown") {
+	if r := pageRow(t, h, "Shortcuts along the bottom"); !strings.Contains(r, "shown") {
 		t.Fatalf("row %q", r)
 	}
-	goToRow(t, h, "Key hints")
+	goToRow(t, h, "Shortcuts along the bottom")
 	h.press("right")
 	if got := fileValue(t, path, "keyHints"); got != "false" {
 		t.Fatalf("file has keyHints %q", got)
@@ -207,7 +207,7 @@ func TestSettingsKeyHintsRowTurnsHintsOff(t *testing.T) {
 	if h.m.set.KeyHints {
 		t.Error("the window still shows key hints")
 	}
-	if r := pageRow(t, h, "Key hints"); !strings.Contains(r, "hidden") {
+	if r := pageRow(t, h, "Shortcuts along the bottom"); !strings.Contains(r, "hidden") {
 		t.Errorf("row %q", r)
 	}
 }

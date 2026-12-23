@@ -19,7 +19,7 @@ type Entry struct {
 
 // Entry is s as typing finds it.
 func (s Setting) Entry() Entry {
-	e := Entry{Name: s.Name, Label: s.Label, About: s.About}
+	e := Entry{Name: s.Name, Label: s.Label, About: s.About, Find: s.Find}
 	if s.Choices != nil {
 		for _, c := range s.Choices() {
 			e.Choices = append(e.Choices, c.Label)

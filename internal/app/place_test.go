@@ -59,7 +59,7 @@ func TestEverySettingIsInThePlace(t *testing.T) {
 func TestTypingFindsAndEscGoesBack(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
 	typeText(h, "motoin")
-	if r := h.m.placeNow(); r.label != "Motion" {
+	if r := h.m.placeNow(); r.label != "Animation" {
 		t.Errorf("a slip finds %q", r.label)
 	}
 	h.press("ctrl+u")
@@ -86,10 +86,10 @@ func TestTypingFindsAndEscGoesBack(t *testing.T) {
 // in Changed, and u takes it out of the file.
 func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 	h, path := settingsPageHarness(t, `{"motion": "off", "notify": false}`)
-	if r := pageRow(t, h, "Motion"); !strings.Contains(r, "* Motion") {
+	if r := pageRow(t, h, "Animation"); !strings.Contains(r, "* Animation") {
 		t.Errorf("no mark on %q", r)
 	}
-	if r := pageRow(t, h, "Top bar"); strings.Contains(r, "*") {
+	if r := pageRow(t, h, "Buttons along the top"); strings.Contains(r, "*") {
 		t.Errorf("a mark on %q", r)
 	}
 	wantSaid(t, "the groups", pageText(t, h), "Changed", "*2", "*1")
@@ -104,7 +104,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 	if v := fileValue(t, path, r.key); v != "" {
 		t.Errorf("the file still has %s", v)
 	}
-	goToRow(t, h, "Motion")
+	goToRow(t, h, "Animation")
 	clickOn(t, h, "Use default", 2)
 	if data, _ := os.ReadFile(path); strings.Contains(string(data), "motion") {
 		t.Errorf("a click left %s", data)
@@ -116,7 +116,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 // Going into a setting makes letters keys, and esc comes back out.
 func TestGoingIntoASetting(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Tab icons")
+	goToRow(t, h, "Icons in notifications and history")
 	h.press("enter", "j", "enter")
 	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
 		t.Fatalf("j enter wrote %s", v)
@@ -133,12 +133,12 @@ func TestGoingIntoASetting(t *testing.T) {
 
 func TestTypingANumber(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	h.press("enter", "enter")
 	if p := h.m.settingsPage; p.input == nil || p.input.Value() != "300" {
 		t.Fatalf("the box isn't open on 300: %+v", p.input)
 	}
-	for typed, want := range map[string]string{"2001": "Key popup delay must be 0 to 2000", "wide": "Key popup delay must be a number", "": "can't be empty"} {
+	for typed, want := range map[string]string{"2001": `"Wait before the shortcut list" must be 0 to 2000`, "wide": `"Wait before the shortcut list" must be a number`, "": "can't be empty"} {
 		h.press("ctrl+u")
 		typeText(h, typed)
 		h.press("enter")
@@ -159,7 +159,7 @@ func TestTypingANumber(t *testing.T) {
 
 func TestTypingText(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Edit program")
+	goToRow(t, h, "Open files to edit with")
 	h.press("enter", "enter", "ctrl+u")
 	typeText(h, "code -w")
 	h.press("enter")
@@ -170,7 +170,7 @@ func TestTypingText(t *testing.T) {
 	if v := fileValue(t, path, "edit"); v != `["code","-w"]` {
 		t.Fatalf("empty wrote %s", v)
 	}
-	wantSaid(t, "empty", foot(t, h), "Edit program can't be empty")
+	wantSaid(t, "empty", foot(t, h), `"Open files to edit with" can't be empty`)
 	h.press("esc", "esc") // vim: to normal, then out
 	if h.m.settingsPage.input != nil || !h.m.placeShowing() {
 		t.Error("esc esc should only leave the box")
@@ -180,7 +180,7 @@ func TestTypingText(t *testing.T) {
 // Choosing the prefix takes the window's own keys too.
 func TestChoosingThePrefix(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Prefix")
+	goToRow(t, h, "First key of a shortcut")
 	h.press("enter", "enter")
 	wantSaid(t, "waiting", foot(t, h), "Press the new key")
 	h.press("x")
@@ -203,7 +203,7 @@ func TestChoosingThePrefix(t *testing.T) {
 func TestAFileThatWontReadIsLeftAlone(t *testing.T) {
 	h, path := settingsHarness(t, "{\n\"scrollback\": 2000")
 	h.press("ctrl+b", ",")
-	goToRow(t, h, "Key popup delay")
+	goToRow(t, h, "Wait before the shortcut list")
 	wantSaid(t, "beside it", foot(t, h), "can't be read", "line 2")
 	h.press("right")
 	goToRow(t, h, "Vim keys")
@@ -279,7 +279,7 @@ func TestSettingsIsTheLastPermanentTab(t *testing.T) {
 // Leaving with something typed is said first, and the second time leaves.
 func TestWhatIsTypedIsntLostUnsaid(t *testing.T) {
 	h, _ := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Shell")
+	goToRow(t, h, "Program for a shell tab")
 	h.press("enter", "enter")
 	typeText(h, "XYZ")
 	clickOn(t, h, "XYZ", 1)
@@ -296,7 +296,7 @@ func TestWhatIsTypedIsntLostUnsaid(t *testing.T) {
 		t.Error("the second click should go")
 	}
 	// Closed and opened again, it's where it was.
-	goToRow(t, h, "Shell")
+	goToRow(t, h, "Program for a shell tab")
 	h.press("enter", "enter")
 	typeText(h, "XYZ")
 	h.press("ctrl+b", ",")
@@ -315,7 +315,7 @@ func TestThePlaceByMouse(t *testing.T) {
 	}
 	clickOn(t, h, "Look", 1)
 	h.m.placeSelect("/tabIcons/")
-	clickOn(t, h, "○ symbols", 0)
+	clickOn(t, h, "○ shapes", 0)
 	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
 		t.Fatalf("the click wrote %s", v)
 	}
@@ -352,7 +352,7 @@ func TestClickingAValueInTheList(t *testing.T) {
 	if v := fileValue(t, path, "notify"); v != "false" {
 		t.Errorf("a click on its value wrote %q", v)
 	}
-	goToRow(t, h, "Tab icons")
+	goToRow(t, h, "Icons in notifications and history")
 	click(l.list.W - 3)
 	if v := fileValue(t, path, "tabIcons"); v != "" || !h.m.settingsPage.inside {
 		t.Errorf("one of three wrote %q, inside %v", v, h.m.settingsPage.inside)
@@ -573,7 +573,7 @@ func TestThePlaceFitsWhateverTheRoom(t *testing.T) {
 // Space inside a setting shows the window over a strip, where it still changes.
 func TestSpaceShowsTheWindow(t *testing.T) {
 	h, path := settingsPageHarness(t, `{}`)
-	goToRow(t, h, "Tab icons")
+	goToRow(t, h, "Icons in notifications and history")
 	h.press("enter", "space")
 	f := h.m.openScope()
 	if r := h.m.slotRect(f); r.H != placeStripH || r.Y+r.H != h.m.h-1 {
@@ -584,13 +584,13 @@ func TestSpaceShowsTheWindow(t *testing.T) {
 	}
 	in := f.Inner(h.m)
 	strip := ansi.Strip(settingsPlace{}.View(h.m, in.W, in.H))
-	wantSaid(t, "the strip", strip, "Tab icons", " of ", "◉ emoji", "○ symbols")
+	wantSaid(t, "the strip", strip, "Icons in notifications", " of ", "◉ emoji", "○ shapes")
 	h.press("right")
 	if v := fileValue(t, path, "tabIcons"); v != `"symbols"` {
 		t.Errorf("right wrote %s", v)
 	}
 	lines := strings.Split(ansi.Strip(settingsPlace{}.View(h.m, in.W, in.H)), "\n")
-	h.clicked(in.X+ansi.StringWidth(lines[1][:strings.Index(lines[1], "○ off")])+1, in.Y+1)
+	h.clicked(in.X+ansi.StringWidth(lines[1][:strings.Index(lines[1], "○ no icons")])+1, in.Y+1)
 	if v := fileValue(t, path, "tabIcons"); v != `"off"` {
 		t.Errorf("a click wrote %s", v)
 	}

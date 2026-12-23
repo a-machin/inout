@@ -20,7 +20,7 @@ const (
 	// the selected setting is under the list.
 	placeWide = 92
 	// The groups' width, and with less room.
-	placeGroupsW, placeGroupsNarrow = 20, 17
+	placeGroupsW, placeGroupsNarrow = 20, 18
 	// placeClear is the end of the finding line once something is typed.
 	placeClear  = " × clear "
 	placeClearW = 9
@@ -251,7 +251,7 @@ func (m *Model) placeListLine(line placeLine, w int) string {
 			left = " " // the keys are at the right
 		}
 	}
-	mark := " "
+	mark := base.Render(" ")
 	if r.wrong != "" {
 		mark = base.Foreground(t.Red).Render("!")
 	} else if r.changed {
@@ -285,6 +285,9 @@ func placeCells(r settingRow, say string, w int) (name, value string) {
 // between ‹ and › when left and right change it.
 func (m *Model) placeListValue(r settingRow) string {
 	p, say := m.settingsPage, m.placeValue(r)
+	if r.listsThemes() {
+		return say + " ›"
+	}
 	if r.id() == p.sel && !p.inside && r.item == "" && (r.picks() || r.kind == rowNumber) {
 		return "‹ " + say + " ›"
 	}
@@ -306,10 +309,8 @@ func (m *Model) placeValue(r settingRow) string {
 	}
 	v := m.settingsPage.now(r)
 	if r.kind == rowShown {
-		if n, _ := v.(int); n > 0 {
-			return strconv.Itoa(n) + " set"
-		}
-		return r.empty
+		n, _ := v.(int)
+		return numberWords(r, n)
 	}
 	if text, ok := v.(string); ok && r.kind == rowLong && text != "" {
 		return cleanWhole(text)
@@ -439,7 +440,14 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		d.room = len(d.lines)
 		return d
 	}
-	wrapped(r.about, muted)
+	about := strings.Split(ansi.Wrap(r.about, w, ""), "\n")
+	brief := l.stacked && !p.inside // the value and the default have to be seen under it
+	if most := max(l.detail.H-len(d.lines)-3, 1); brief && len(about) > most {
+		about = append(about[:most-1], ansi.Truncate(strings.Join(about[most-1:], " "), w, "…"))
+	}
+	for _, one := range about {
+		add(muted.Render(one))
+	}
 	gap()
 
 	// What it is, and how it's changed.
@@ -469,12 +477,18 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 				wrapped("Looks like the theme's colour for \""+p.mixLike+"\".", muted)
 			}
 		}
-	case r.key == "theme":
-		b, hit := button(ansi.StringWidth(m.placeValue(r))+2, "Choose", func(m *Model) tea.Cmd { m.openThemes(); return nil })
+	case r.listsThemes():
+		b, hit := button(ansi.StringWidth(m.placeValue(r))+2, "Choose", func(m *Model) tea.Cmd { m.openThemesFor(r); return nil })
 		add(text.Render(m.placeValue(r))+"  "+b, hit)
 	case r.picks():
 		columns, cell := choiceCells(r, w)
 		cur := choiceAt(r, v)
+		if n := m.placeChoices(r); brief && len(d.lines)+(n+columns-1)/columns+1 > l.detail.H {
+			now := "◉ " + m.placeValue(r)
+			more := " · " + strconv.Itoa(len(r.choices)-1) + " others, ⏎ to see them"
+			add(plain.Foreground(t.Focus).Bold(true).Render(now)+muted.Render(more), placeHit{1, ansi.StringWidth(now + more), (*Model).placeEnter})
+			break
+		}
 		for at := 0; at < m.placeChoices(r); at += columns {
 			row, hits := "", []placeHit(nil)
 			for i := at; i < min(at+columns, m.placeChoices(r)); i++ {
@@ -581,7 +595,7 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		if r.project != "" {
 			in = "In this project's settings.json: "
 		}
-		add(muted.Render(ansi.Truncate(in+r.key, w, "…")))
+		add(muted.Render(ansi.Truncate(in+r.fileKey(), w, "…")))
 	}
 	return d
 }

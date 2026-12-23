@@ -57,6 +57,7 @@ type themesPop struct {
 	moves    int         // previews so far
 	edit     *themeEdit
 	name     *themeName
+	side     string // lightKey or darkKey when it's one side of a pair that's chosen
 	// waiting is while a file is written, whose answer says what shows next.
 	// The keys pressed meanwhile are held for it.
 	waiting bool
@@ -440,7 +441,8 @@ func (m *Model) themesClamp() {
 }
 
 // themeKeep is enter: the selected theme is the window's, whatever the
-// computer's light and dark, and settings.json says so.
+// computer's light and dark, and settings.json says so. Opened for one side of
+// a pair, it's that side's.
 func (m *Model) themeKeep() tea.Cmd {
 	p := m.themes
 	r := p.all[p.sel]
@@ -448,7 +450,15 @@ func (m *Model) themeKeep() tea.Cmd {
 		p.said = r.Name + " can't be used until its file is put right."
 		return nil
 	}
-	if m.useTheme(settings.NamedTheme(r.ID)) {
+	c := settings.NamedTheme(r.ID)
+	if now := m.set.Theme; now.Pair() && p.side != "" {
+		if c = now; p.side == lightKey {
+			c.Light = r.ID
+		} else {
+			c.Dark = r.ID
+		}
+	}
+	if m.useTheme(c) {
 		m.closeThemes()
 	}
 	return nil
@@ -472,20 +482,14 @@ func (m *Model) themeForSide() tea.Cmd {
 	if r.err != nil {
 		return nil
 	}
-	c := m.set.Theme
-	if !c.Pair() {
-		other, err := m.lastTheme(!theme.IsLight(r.Theme))
-		if err != nil {
-			p.said = sentence(err.Error()) + " It was to be the other one, so put it right first."
-			return nil
-		}
-		c = settings.ThemeChoice{Light: other, Dark: other} // one of them is r's, below
+	c, err := m.themePair(r.ID, theme.IsLight(r.Theme))
+	if err != nil {
+		p.said = err.Error()
+		return nil
 	}
 	when, other := "dark", "light"
 	if theme.IsLight(r.Theme) {
-		when, other, c.Light = "light", "dark", r.ID
-	} else {
-		c.Dark = r.ID
+		when, other = "light", "dark"
 	}
 	if m.useTheme(c) {
 		p.said = r.Name + " is for when your computer is " + when + ", and " + themeNamed(m.files.themes, c.For(when == "dark")) + " for when it's " + other + "."

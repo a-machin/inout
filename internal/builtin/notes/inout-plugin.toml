@@ -114,23 +114,23 @@ label = "add to notes"
 
 [[settings]]
 key = "record"
-title = "Claude's record"
-about = "A small Claude writes a record of each Claude tab's session after each turn. Asks still get their answer when it's off."
+title = "Keep a record of each session"
+about = "After each turn, a small extra Claude reads the session and notes what it's about, its plan and its links. To see them, search InOut for Claude's record."
 type = "bool"
 default = true
 
 [[settings]]
 key = "model"
-title = "Claude's record model"
-about = "Which model writes Claude's record and Asks' answers, haiku or sonnet."
+title = "Model that writes the record"
+about = "The Claude model that writes the record of each session, and writes up the answers in your list of Asks. Sonnet is the bigger model and uses more of your allowance."
 type = "choice"
 choices = ["haiku", "sonnet"]
 default = "haiku"
 
 [[settings]]
 key = "askHours"
-title = "Asks last (hours)"
-about = "How long after its last answer an Ask closes itself, 1 to 48 hours."
+title = "Hours before an Ask closes"
+about = "An Ask is a quick question you put to a Claude in a tab of its own. The tab closes this many hours after its last answer, unless you keep it."
 type = "number"
 min = 1
 max = 48

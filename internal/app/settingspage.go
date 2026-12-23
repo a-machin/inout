@@ -56,7 +56,7 @@ type settingRow struct {
 	kind              rowKind
 	choices           []choice
 	min, max, step    int
-	unit, zero        string // what a number counts, and what 0 means if not the least
+	count             func(int) string // a number, or how many a table has, in words
 	plugin, name      string
 	def               any
 
@@ -106,21 +106,13 @@ var rowKinds = map[settings.Kind]rowKind{settings.Pick: rowChoice, settings.Swit
 
 // inoutRow is the row of InOut's own setting set.
 func inoutRow(set settings.Setting) settingRow {
-	r := settingRow{key: set.Name, label: set.Label, about: set.About, group: set.Group, kind: rowKinds[set.Kind],
-		min: set.Min, max: set.Max, step: set.Step, unit: set.Unit, zero: set.Zero, when: whenApplies[set.Applies], entry: set.Entry()}
-	switch set.Name { // empty isn't none for these
-	case "agent":
-		r.empty = "Claude Code"
-	case "model":
-		r.empty = "the agent's own choice"
-	case "keys":
-		r.empty = "InOut's own keys"
-	case "contextWindows":
-		r.empty = "what InOut knows"
-	case "standingProjects":
-		r.empty = "no projects yet"
-	case "plugins":
-		r.empty = "nothing added"
+	r := settingRow{key: set.Name, label: set.Label, about: strings.TrimSpace(set.About + " " + set.How), group: set.Group, kind: rowKinds[set.Kind],
+		min: set.Min, max: set.Max, step: set.Step, count: set.Count, empty: set.Unset, when: whenApplies[set.Applies], entry: set.Entry()}
+	switch set.Kind {
+	case settings.Key:
+		r.about = set.About + " The new one needs ctrl or alt in it."
+	case settings.Table:
+		r.about = set.About + " It's changed in settings.json. If you slip, InOut says where and keeps what it had."
 	}
 	if set.Choices != nil {
 		for _, c := range set.Choices() {
@@ -155,6 +147,14 @@ func (m *Model) settingsRows() []settingRow {
 		} else {
 			r.usual = r.empty
 		}
+		switch set.Name {
+		case "theme":
+			rows = append(rows, m.themeRows(r)...)
+			continue
+		case "plugins":
+			n := m.extraPlugins()
+			r.value, r.changed = n, n > 0
+		}
 		rows = append(rows, m.itemRows(r)...)
 	}
 	if p.here != "" {
@@ -173,6 +173,23 @@ func (m *Model) settingsRows() []settingRow {
 		rows = append(rows, m.projectPageRows(p.here)...)
 	}
 	return rows
+}
+
+// extraPlugins is how many plugins have something set that no row shows.
+func (m *Model) extraPlugins() (n int) {
+	for id, raw := range m.settingsPage.set.Plugins {
+		var obj map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &obj) // one that isn't an object has nothing in it
+		for _, ps := range m.plugins.Settings {
+			if ps.Plugin == id {
+				delete(obj, ps.Key)
+			}
+		}
+		if len(obj) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // The rows that aren't settings: the way to the project's, and to a file that
@@ -446,10 +463,10 @@ func (m *Model) settingsTyped(r settingRow) {
 		n, err := strconv.Atoi(typed)
 		switch {
 		case err != nil:
-			p.said = r.label + " must be a number"
+			p.said = r.named() + " must be a number"
 			return
 		case n < r.min || n > r.max:
-			p.said = r.label + " must be " + strconv.Itoa(r.min) + " to " + strconv.Itoa(r.max)
+			p.said = r.named() + " must be " + strconv.Itoa(r.min) + " to " + strconv.Itoa(r.max)
 			return
 		}
 		v = n
@@ -457,12 +474,12 @@ func (m *Model) settingsTyped(r settingRow) {
 		v = strings.Fields(typed)
 	}
 	if typed == "" && (r.kind == rowWords || r.empty == "") {
-		p.said = r.label + " can't be empty"
+		p.said = r.named() + " can't be empty"
 		return
 	}
 	if set, ok := settings.Named(r.key); ok {
 		if err := set.Check(v); err != nil {
-			p.said = r.label + strings.TrimPrefix(err.Error(), set.Name)
+			p.said = r.named() + strings.TrimPrefix(err.Error(), set.Name)
 			return
 		}
 	}
@@ -480,7 +497,14 @@ func (m *Model) settingsSave(r settingRow, v any) {
 		m.projectSave(r, v)
 		return
 	}
-	if err := m.changeInPlace(placeChange{Name: r.key, To: v}); err != nil {
+	if r.fileKey() == "theme" && r.key != "theme" {
+		var err error
+		if v, err = m.themeFor(r, v); err != nil {
+			p.said = err.Error()
+			return
+		}
+	}
+	if err := m.changeInPlace(placeChange{Name: r.fileKey(), To: v}); err != nil {
 		p.said = sentence(err.Error())
 		return
 	}
@@ -549,16 +573,16 @@ func (m *Model) directKeyOf(k string) string {
 	return a.Label()
 }
 
-// numberWords is n as row r says it: "30 minutes", "0, never".
+// numberWords is n as row r says it: "after 30 idle hours", "never".
 func numberWords(r settingRow, n int) string {
-	s := strconv.Itoa(n)
-	if n == 0 && r.zero != "" {
-		return s + ", " + r.zero
-	} else if r.unit != "" {
-		return s + " " + r.unit
+	if r.count == nil { // a plugin's
+		return strconv.Itoa(n)
 	}
-	return s
+	return r.count(n)
 }
+
+// named is r's name where it's part of a sentence.
+func (r settingRow) named() string { return `"` + r.label + `"` }
 
 // settingsInputView is the part of the box's text that fits in room cells,
 // and where the cursor is in it.

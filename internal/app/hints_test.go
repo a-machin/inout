@@ -181,12 +181,12 @@ func modeStates() []hintState {
 			h.server(inputMessage("a", "i1", ""))
 			return h
 		}, "⏎ ok · esc cancel"},
-		{"settings, a choice", settingsOn("Tab icons"), "⏎ next · h/l change · e settings.json · j/k move · esc close"},
-		{"settings, a number", settingsOn("Scrollback"), "⏎ edit · h/l change · e settings.json · j/k move · esc close"},
-		{"settings, text", settingsOn("Shell"), "⏎ edit · e settings.json · j/k move · esc close"},
-		{"settings, the file's own", settingsOn("Your own keys"), "e settings.json · j/k move · esc close"},
-		{"settings, typing", settingsOn("Shell", "enter"), "⏎ save · esc cancel"},
-		{"settings, a new prefix", settingsOn("Prefix", "enter"), "esc cancel"},
+		{"settings, a choice", settingsOn("Icons in notifications and history"), "⏎ next · h/l change · e settings.json · j/k move · esc close"},
+		{"settings, a number", settingsOn("How far back you can scroll"), "⏎ edit · h/l change · e settings.json · j/k move · esc close"},
+		{"settings, text", settingsOn("Program for a shell tab"), "⏎ edit · e settings.json · j/k move · esc close"},
+		{"settings, the file's own", settingsOn("Your own shortcuts"), "e settings.json · j/k move · esc close"},
+		{"settings, typing", settingsOn("Program for a shell tab", "enter"), "⏎ save · esc cancel"},
+		{"settings, a new prefix", settingsOn("First key of a shortcut", "enter"), "esc cancel"},
 	}
 }
 
@@ -366,7 +366,7 @@ func TestHintClickPressesItsKey(t *testing.T) {
 	})
 	t.Run("the settings page", func(t *testing.T) {
 		h, path := settingsPageHarness(t, `{}`)
-		goToRow(t, h, "Tab icons")
+		goToRow(t, h, "Icons in notifications and history")
 		clickHint(t, h, "⏎ go into it")
 		h.press("right")
 		clickHint(t, h, "⏎ use it")

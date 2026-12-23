@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -106,7 +107,7 @@ func (m *Model) openSettings() tea.Cmd {
 		}
 		return m.CloseFloat()
 	}
-	if p := m.settingsPage; p != nil && p.group == groupProject {
+	if p := m.settingsPage; p != nil && p.group == groupProject && !p.typing() {
 		p.group = "Look"
 	}
 	return m.OpenScope(GlobalFloat, settingsTab)
@@ -133,6 +134,9 @@ func (m *Model) openProjectSettings(id string) tea.Cmd {
 	}
 	cmd := m.OpenScope(GlobalFloat, settingsTab)
 	if p := m.settingsPage; m.placeShowing() {
+		if p.here != id && !m.mayLeave() {
+			return cmd // it's another project's that something is typed for
+		}
 		p.here = id
 		m.placeTook()
 		m.placeGroup(groupProject)
@@ -147,6 +151,7 @@ type settingsPlace struct{}
 
 // Shown reads everything again. Where it was, and what was being typed, stay.
 func (settingsPlace) Shown(m *Model) {
+	m.settingsShut = time.Time{}
 	p := m.settingsPage
 	if p == nil {
 		p = &settingsPage{set: m.set, group: "Look", find: NewInput("", false)}
@@ -309,6 +314,10 @@ func (p *settingsPage) relist(best bool) {
 			}
 			by[g] = append(by[g], i)
 		}
+		p.lastSwitch(by["Notifications"])
+		if len(order) > 0 {
+			found = by[order[0]]
+		}
 		for _, g := range order {
 			for _, i := range by[g] {
 				add(g, i)
@@ -349,6 +358,19 @@ func (p *settingsPage) relist(best bool) {
 	if first >= 0 {
 		p.sel = p.rows[first].id()
 	}
+}
+
+// lastSwitch puts Desktop notifications after what else was found with it, as
+// whoever types ping wants less of one kind and not to lose them all, unless
+// it's by its own name that it was found.
+func (p *settingsPage) lastSwitch(found []int) {
+	at := slices.IndexFunc(found, func(i int) bool { return p.rows[i].key == "notify" })
+	if at < 0 || strings.Contains(strings.ToLower(p.rows[found[at]].label), strings.ToLower(strings.TrimSpace(p.find.Value()))) {
+		return
+	}
+	all := found[at]
+	copy(found[at:], found[at+1:])
+	found[len(found)-1] = all
 }
 
 // at is the line in the middle with the row id, or -1.
@@ -401,6 +423,9 @@ func (m *Model) unsaved() string {
 		return ""
 	}
 	if p.box != nil && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) && !(p.asked != "" && p.typed() == p.sent) {
+		return "What you typed"
+	}
+	if p.input != nil && p.typed() != p.opened {
 		return "What you typed"
 	}
 	if e := m.editor(r.project, r.key); e != nil && p.inside {

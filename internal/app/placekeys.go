@@ -132,6 +132,7 @@ func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if p.find.Value() == "" {
+			m.settingsShut = m.now()
 			return false, nil // which closes the float
 		}
 		r, ok := p.row()
@@ -199,12 +200,12 @@ func (m *Model) placeEnter() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	switch r.key {
-	case "theme":
-		m.openThemes()
-	case brokenKey:
+	switch {
+	case r.listsThemes():
+		m.openThemesFor(r)
+	case r.key == brokenKey:
 		m.settingsEditFile()
-	case projectKey:
+	case r.key == projectKey:
 		m.placeGroup(groupProject)
 	default:
 		m.placeInto()
@@ -262,7 +263,7 @@ func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
 		}
 		// Nothing to choose between, so it's on to the next setting.
 		if m.placeMove(count); p.sel != r.id() {
-			if next, ok := p.row(); ok && next.key != "theme" && next.kind != rowOpens {
+			if next, ok := p.row(); ok && !next.listsThemes() && next.kind != rowOpens {
 				m.placeEnter()
 			}
 		}
@@ -334,13 +335,14 @@ func (m *Model) placeSide(r settingRow, right bool, count int) {
 	if !right {
 		count = -count
 	}
-	switch r.kind {
-	case rowChoice, rowBool, rowColour:
+	switch {
+	case r.listsThemes():
+	case r.picks():
 		at := min(max(choiceAt(r, v)+count, 0), len(r.choices)-1)
 		if m.placePick(r, at); m.settingsPage.inside {
 			m.settingsPage.on = at
 		}
-	case rowNumber:
+	case r.kind == rowNumber:
 		if n := min(max(v.(int)+count*r.step, r.min), r.max); n != v.(int) {
 			m.settingsSave(r, n)
 		}
@@ -556,7 +558,7 @@ func (m *Model) placeValueClick(id string) tea.Cmd {
 		return nil
 	}
 	r := m.placeNow()
-	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 {
+	if r.kind == rowBool || r.kind == rowChoice && len(r.choices) == 2 && !r.listsThemes() {
 		m.placePick(r, 1-max(choiceAt(r, p.now(r)), 0))
 		return nil
 	}
@@ -588,7 +590,11 @@ func (settingsPlace) HoverAt(m *Model, x, y int) hoverSpot {
 func (settingsPlace) Hints(m *Model) []Hint {
 	p := m.settingsPage
 	r, ok := p.row()
+	narrow := m.placeLayout().stacked
 	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
+	if narrow {
+		esc.Label = "back"
+	}
 	switch {
 	case p.aside:
 		return []Hint{{Key: "←/→", Label: "change"}, {Key: "↑/↓", Label: "another setting"}, {Key: "space", Label: "bring settings back", Press: "space"}}
@@ -620,24 +626,40 @@ func (settingsPlace) Hints(m *Model) []Hint {
 		}
 		return append(out, Hint{Key: "e", Label: "open the file", Press: "e"}, esc)
 	}
-	out := []Hint{{Key: "type", Label: "to find"}, {Key: "↑/↓", Label: "move"}}
+	// A narrow bar leaves out what moves, for what can't be guessed.
+	out := []Hint{{Key: "type", Label: "to find"}}
 	if p.moving {
-		out = []Hint{{Key: "i", Label: "type to find", Press: "i"}, {Key: "j/k", Label: "move"}}
+		out = []Hint{{Key: "i", Label: "type to find", Press: "i"}}
+	}
+	if !narrow {
+		out = append(out, Hint{Key: map[bool]string{true: "j/k", false: "↑/↓"}[p.moving], Label: "move"})
+	}
+	if p.moving && !narrow {
 		if ok && m.canPutBack(r) {
 			out = append(out, Hint{Key: "u", Label: m.placeBack(r), Press: "u"})
 		}
 	}
-	if ok && (r.picks() || r.kind == rowNumber) {
+	if ok && r.item == "" && !r.listsThemes() && (r.picks() || r.kind == rowNumber) {
 		out = append(out, Hint{Key: "←/→", Label: "change"})
 	}
 	if ok {
 		out = append(out, Hint{Key: "⏎", Label: "go into it", Press: "enter"})
 	}
+	shut := Hint{Key: m.rowKey(keys.Settings), Label: "close", Action: keys.Settings}
+	if narrow && !p.moving && p.find.Value() == "" {
+		return append(out, shut)
+	}
 	if m.set.Vim && !p.moving {
-		return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "stop typing", Press: "esc"}, Hint{Key: m.rowKey(keys.Settings), Label: "close", Action: keys.Settings})
+		if narrow {
+			return append(out, Hint{Key: "esc", Label: "stop typing", Press: "esc"})
+		}
+		return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "stop typing", Press: "esc"}, shut)
 	}
 	if p.find.Value() != "" {
 		return append(out, Hint{Key: "esc", Label: "clear what you typed", Press: "esc"})
+	}
+	if narrow {
+		return append(out, Hint{Key: "esc", Label: "close", Press: "esc"})
 	}
 	return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "close", Press: "esc"})
 }

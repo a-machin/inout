@@ -294,6 +294,7 @@ type Model struct {
 	agentsSeq      int                           // counts the asks for them
 	themes         *themesPop                    // the themes pop-up, while it shows
 	settingsPage   *settingsPage                 // the settings place, from when it first opens
+	settingsShut   time.Time                     // when esc closed it, until another key
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
 	hover          hoverState                    // where the pointer is (hover.go)

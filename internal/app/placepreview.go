@@ -186,7 +186,7 @@ var playSound = func(name string) {
 // placeCanSee reports whether r is one to see on the window: what's picked in
 // Look, and a project's colour. The themes have their own list for it.
 func (m *Model) placeCanSee(r settingRow) bool {
-	return r.picks() && r.key != "theme" && (r.kind == rowColour || r.project == "" && groupOf(r) == "Look")
+	return r.picks() && !r.listsThemes() && (r.kind == rowColour || r.project == "" && groupOf(r) == "Look")
 }
 
 // placePreviews draw what a choice of a setting looks like, w cells wide, by
@@ -242,9 +242,9 @@ func (m *Model) previewWindow(w int, boxes, strip, top, hints bool) []string {
 	plain := lipgloss.NewStyle()
 	w = min(w, 50)
 	first, second := 13, 14
-	names := []string{"Kitchen timer", "Tide tables", "Rain alarm"}
+	names := []string{"Timer", "Tides", "Rain"}
 	if strip {
-		first, names = 7, []string{"KitT", "TidT", "RaiA"}
+		first, names = 7, []string{"Time", "Tide", "Rain"}
 	}
 	block := func(title string, rows []string, w int, lit bool) []string {
 		if boxes || lit {

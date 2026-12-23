@@ -588,7 +588,7 @@ func TestPutRightOnThePage(t *testing.T) {
 			}
 			w.keys("enter")
 		} else {
-			goToRow(t, w.harness, "Layout")
+			goToRow(t, w.harness, "Projects column")
 			w.keys("right")
 		}
 		w.settle()
