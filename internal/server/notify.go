@@ -7,6 +7,7 @@ package server
 import (
 	"context"
 	"log"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -100,33 +101,42 @@ func newsWho(r store.TabRecord, icons bool) string {
 // missing one leaves the session stuck.
 const oneWait = 10 * time.Second
 
-// toldTabs is when A was last told that each tab waits.
+// toldTabs is what A was last told of each tab that waits.
 type toldTabs struct {
 	mu sync.Mutex
-	at map[string]toldOf
+	at map[string]*toldOf
 }
 
-// toldOf is when A was told, zero once that no longer counts, and the last
-// call that was left out for it: whose it was and why.
+// toldOf is the last call A was told of (whose it was and why) and when, zero
+// once that no longer counts. left is the calls left out for one, by whose
+// they are, for when it ends and they haven't.
 type toldOf struct {
-	at       time.Time
-	by, kept string
+	at      time.Time
+	by, why string
+	left    map[string]string
 }
 
 // again reports whether by's call on tab id at now is part of what A has just
-// been told, keeping why, and if not notes that A is told it.
+// been told, keeping it, and if not notes that A is told it.
 func (t *toldTabs) again(id, by, why string, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.at == nil {
-		t.at = map[string]toldOf{}
+		t.at = map[string]*toldOf{}
 	}
 	was := t.at[id]
-	if same := now.Sub(was.at) < oneWait; same {
-		t.at[id] = toldOf{was.at, by, why}
+	if was == nil {
+		was = &toldOf{left: map[string]string{}}
+		t.at[id] = was
+	}
+	if now.Sub(was.at) < oneWait {
+		if by != was.by || why != was.why {
+			was.left[by] = why
+		}
 		return true
 	}
-	t.at[id] = toldOf{at: now}
+	was.at, was.by, was.why = now, by, why
+	delete(was.left, by)
 	return false
 }
 
@@ -134,31 +144,30 @@ func (t *toldTabs) again(id, by, why string, now time.Time) bool {
 func (t *toldTabs) just(id string, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return now.Sub(t.at[id].at) < oneWait
+	was := t.at[id]
+	return was != nil && now.Sub(was.at) < oneWait
 }
 
-// goesOn has tab id's next news told whatever was said before. A call that
-// was left out is still kept, as it may still be there.
+// goesOn has tab id's next news told whatever was said before.
 func (t *toldTabs) goesOn(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if was, had := t.at[id]; had {
+	if was := t.at[id]; was != nil {
 		was.at = time.Time{}
-		t.at[id] = was
 	}
 }
 
-// over is goesOn for by's call on tab id having ended. It gives another's
-// call that was left out for it, which A hasn't been told of.
-func (t *toldTabs) over(id, by string) (other, why string) {
+// over is by's call on tab id having ended. It gives the calls left out, if
+// that one was what A was told of instead.
+func (t *toldTabs) over(id, by string) map[string]string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	was := t.at[id]
-	delete(t.at, id)
-	if was.by == by {
-		return "", ""
+	if was == nil || was.by != by {
+		return nil
 	}
-	return was.by, was.kept
+	was.at = time.Time{}
+	return maps.Clone(was.left)
 }
 
 // forget is for a tab A has been to, or that has gone.
@@ -231,11 +240,28 @@ func (s *Server) waitsNews(id, by, why string) {
 	s.tellDesktop(r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
 }
 
-// waitOver is plugin's call on tab id having ended. A flag left out for it is
-// still lit, so A is told of that now.
-func (s *Server) waitOver(id, plugin string) {
-	if by, why := s.told.over(id, plugin); why != "" && len(s.windowsOn(id)) == 0 {
-		s.waitsNews(id, by, why)
+// waitOver is by's call on tab id having ended: a plugin cleared its own, or
+// the session was given a prompt after a flag. A is told of one left out for
+// it that's still there, a plugin's before a flag.
+func (s *Server) waitOver(id, by string) {
+	left := s.told.over(id, by)
+	if len(left) == 0 || len(s.windowsOn(id)) > 0 {
+		return
+	}
+	s.plugMu.Lock()
+	for _, plugin := range slices.Sorted(maps.Keys(s.attention[id])) {
+		if _, out := left[plugin]; out {
+			why := s.attention[id][plugin].text
+			s.plugMu.Unlock()
+			s.waitsNews(id, plugin, why)
+			return
+		}
+	}
+	s.plugMu.Unlock()
+	if tab := s.tabs.Get(id); tab != nil && tab.Record.Claude != nil {
+		if line := tab.Record.Claude.Look; line != "" && line == left[agentFlag] {
+			s.waitsNews(id, agentFlag, line)
+		}
 	}
 }
 
@@ -265,6 +291,7 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	}
 	if news == newsGoesOn {
 		s.told.goesOn(about)
+		s.waitOver(about, agentFlag)
 		return
 	}
 	s.recordNews(about, news, rec)

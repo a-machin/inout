@@ -355,10 +355,24 @@ func TestAnAnsweredWaitDoesntHideTheNextNews(t *testing.T) {
 			}
 		}
 	}
-	held := func(_ *testing.T, srv *Server, _ *Tabs, id string) {
-		srv.waitsNews(id, "decisions", "blocked on a decision")
+	calls := func(srv *Server, id, plugin, text string) {
+		srv.plugMu.Lock()
+		srv.setAttention(id, plugin, text, "")
+		srv.plugMu.Unlock()
+		if text == "" {
+			srv.waitOver(id, plugin)
+		} else {
+			srv.waitsNews(id, plugin, text)
+		}
 	}
-	cleared := func(_ *testing.T, srv *Server, _ *Tabs, id string) { srv.waitOver(id, "decisions") }
+	held := func(_ *testing.T, srv *Server, _ *Tabs, id string) {
+		calls(srv, id, "decisions", "blocked on a decision")
+	}
+	cleared := func(_ *testing.T, srv *Server, _ *Tabs, id string) { calls(srv, id, "decisions", "") }
+	other := func(_ *testing.T, srv *Server, _ *Tabs, id string) { calls(srv, id, "other", "look at this") }
+	otherOver := func(_ *testing.T, srv *Server, _ *Tabs, id string) { calls(srv, id, "other", "") }
+	gone := func(_ *testing.T, srv *Server, _ *Tabs, _ string) { srv.pluginGone("decisions") }
+	visited := func(_ *testing.T, srv *Server, ts *Tabs, id string) { ts.takeLook(id); srv.told.forget(id) }
 	tool := hook(claude.Event{Name: "PreToolUse", ToolName: "Bash"})
 	crash := hook(claude.Event{Name: "SessionEnd", Reason: "other"})
 	start := hook(claude.Event{Name: "SessionStart", Cwd: os.TempDir()})
@@ -380,6 +394,12 @@ func TestAnAnsweredWaitDoesntHideTheNextNews(t *testing.T) {
 		"asks, denied elsewhere, flags":                     {false, []step{ask, tool, flag("Which tag?")}, 2},
 		"asks, denied elsewhere, held up, finished off":     {true, []step{ask, done, held}, 2},
 		"flags, crashes, starts again, asks":                {false, []step{flag("Which tag?"), crash, start, ask}, 3},
+		"flags, held up, goes on":                           {true, []step{flag("Which tag?"), held, prompt}, 2},
+		"held up, flags, the plugin goes":                   {false, []step{held, flag("Which tag?"), gone}, 2},
+		"held up, flags, visited, decision answered":        {false, []step{held, flag("Which tag?"), visited, cleared}, 1},
+		"held up, flags, crashes, decision answered":        {false, []step{held, flag("Which tag?"), crash, cleared}, 2},
+		"held up, flags, another calls, all answered":       {false, []step{held, flag("Which tag?"), other, cleared, otherOver}, 3},
+		"flags, flags the same, held up, decision answered": {false, []step{flag("Which tag?"), flag("Which tag?"), held, cleared}, 1},
 		"flags, finishes, held up":                          {false, []step{flag("Which tag?"), done, held}, 1},
 		"flags, finishes, held up, with finished off":       {true, []step{flag("Which tag?"), done, held}, 1},
 	} {

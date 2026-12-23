@@ -551,10 +551,12 @@ func (s *Server) pluginGone(id string) {
 	s.callTimes.until[id] = time.Now().Add(callsAgainWithin) // it may be back
 	s.dropOldCallsLater()
 	cleared := false
+	var over []string // the tabs it called for A on
 	for tab, by := range s.attention {
 		if _, ok := by[id]; ok {
 			delete(by, id)
 			cleared = true
+			over = append(over, tab)
 		}
 		if len(by) == 0 {
 			delete(s.attention, tab)
@@ -580,6 +582,9 @@ func (s *Server) pluginGone(id string) {
 	}
 	s.inputsGone(id)
 	s.plugMu.Unlock()
+	for _, tab := range over {
+		s.waitOver(tab, id)
+	}
 	if cleared {
 		s.resendTabs()
 	}
