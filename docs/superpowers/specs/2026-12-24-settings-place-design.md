@@ -31,10 +31,12 @@ A letter can't both type and be a key, so the two places are kept apart. `u` in 
 
 - `internal/settings/find.go` finds, `changed.go` says what isn't at its default.
 - `place.go` has the rows, worked out when it opens and when settings, projects or plugins change. Drawing only reads them.
-- `placeview.go` draws, `placekeys.go` has the keys and mouse, `placeundo.go` the list of changes.
+- `placeview.go` draws, `placekeys.go` has the keys and mouse, `placechanges.go` undo and the list of changes.
 - Every change goes through `changeInPlace`. It refuses one that would give the file a mistake it hasn't got now.
 - An editor for a bigger setting is a `placeEditor` (forum p163 and p165).
-- The list of changes is `settings.Changes`, shared with agents (forum p153 and p162). An agent's change is undone the same way, with its name shown.
+- The list of changes is package `settingslog` (forum p184 and p203), shared with agents. An agent's change is undone the same way, with its name shown. The window goes by a copy of it, read with the settings after each save, so undo reads nothing on a key.
+- Undo waits for a save that's still going, as that may be the latest change. The server undoes a project's (`Undoes` in `project-set`), as it has those files, its name and its repo.
+- One that's refused isn't offered again until Settings is next opened.
 
 ## A change that isn't live yet
 
