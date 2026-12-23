@@ -166,3 +166,22 @@ func TestSetupSaysHowToBringASetup(t *testing.T) {
 		}
 	}
 }
+
+func TestProgramHereFindsClaudeOffPath(t *testing.T) {
+	noSystemClaude(t)
+	home := t.TempDir()
+	getenv := envOf(map[string]string{"PATH": t.TempDir()})
+	if programHere(getenv, home, "claude") {
+		t.Error("there is none")
+	}
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !programHere(getenv, home, "claude") {
+		t.Error("one off PATH wasn't found")
+	}
+}

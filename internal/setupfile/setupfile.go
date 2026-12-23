@@ -59,7 +59,8 @@ type Computer struct {
 	ConfigDir, StateDir, Home string
 	OS                        string // as runtime.GOOS
 	Version                   string // InOut's
-	// Program reports whether a program is here, by its name or path.
+	// Program reports whether a program is here, by its name or path. For
+	// "claude" it has to look everywhere InOut does, not only on PATH.
 	Program func(name string) bool
 	// Plugin reports whether a plugin is installed.
 	Plugin func(id string) bool
@@ -113,12 +114,22 @@ func unpackJSON(raw json.RawMessage) ([]byte, error) {
 }
 
 func aboutJSON(id string, data []byte) string {
-	var named struct{ Name string }
-	_ = json.Unmarshal(data, &named) // it was checked
-	if named.Name == "" {
-		return ""
+	if name := textField(data, "name"); name != "" {
+		return quoted(name)
 	}
-	return quoted(named.Name)
+	return ""
+}
+
+// fileFields is the fields of a file as InOut reads them. A struct would
+// also take "Name" for "name", which InOut ignores.
+func fileFields(data []byte) (fields map[string]json.RawMessage) {
+	_ = json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &fields) // none when it can't be read
+	return fields
+}
+
+func textField(data []byte, name string) (text string) {
+	_ = json.Unmarshal(fileFields(data)[name], &text) // "" when it isn't text
+	return text
 }
 
 // roleRun is a role in a line, and all of its text.

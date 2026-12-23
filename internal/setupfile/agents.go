@@ -64,12 +64,15 @@ func agentFields(d agent.Definition) map[string]json.RawMessage {
 func chain(dir, id string) (ids []string) {
 	for len(ids) < 20 {
 		ids = append(ids, id)
-		var file struct{ Extends string }
 		data, err := readFile(filepath.Join(dir, "agents", id+".json"))
-		if err != nil || json.Unmarshal(data, &file) != nil || file.Extends == "" || file.Extends == id {
+		if err != nil {
 			break
 		}
-		id = file.Extends
+		next := textField(data, "extends")
+		if next == "" || next == id {
+			break
+		}
+		id = next
 	}
 	return ids
 }
@@ -88,10 +91,8 @@ func program(d agent.Definition) (command []string) {
 }
 
 // notHere says that d's program isn't on this computer, "" when it is.
-// InOut looks for one called claude in more places than this knows of, and
-// its tab says so when there's none, so that one is never said.
 func (c Computer) notHere(d agent.Definition) string {
-	if command := program(d); len(command) > 0 && command[0] != "claude" && !c.Program(command[0]) {
+	if command := program(d); len(command) > 0 && !c.Program(command[0]) {
 		return clean(command[0]) + " isn't on this computer"
 	}
 	return ""
@@ -146,8 +147,7 @@ func (c Computer) agentNeeds(staged, id string, _ []byte, items []Item) error {
 }
 
 func hasCommand(file []byte) bool {
-	var f map[string]json.RawMessage
-	return json.Unmarshal(file, &f) == nil && f["command"] != nil
+	return fileFields(file)["command"] != nil
 }
 
 // agentRun is what InOut would start for the agent id: its command, and how

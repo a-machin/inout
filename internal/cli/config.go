@@ -73,7 +73,7 @@ func Config(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	c := configCmd{out: stdout, err: stderr, width: 80, computer: setupfile.Computer{
 		ConfigDir: paths.ConfigDir(), StateDir: paths.StateDir(), Home: home,
 		OS: runtime.GOOS, Version: version.Version, Now: time.Now,
-		Program: func(name string) bool { _, err := exec.LookPath(name); return err == nil },
+		Program: func(name string) bool { return programHere(os.Getenv, home, name) },
 		Plugin: func(id string) bool {
 			reg, _ := plugin.LoadRegistry(paths.PluginsFile())
 			_, installed := reg.Plugins[id]
@@ -140,6 +140,17 @@ func (c configCmd) run(args []string) int {
 func (c configCmd) fail(sub string, err error) int {
 	c.put(c.err, "", "inout config "+sub+": "+err.Error())
 	return 1
+}
+
+// programHere is whether a program is on this computer, by its name or path.
+// Claude Code can be installed without being on PATH.
+func programHere(getenv func(string) string, home, name string) bool {
+	if name == "claude" {
+		_, err := findClaudeBinary(getenv, home)
+		return err == nil
+	}
+	_, err := exec.LookPath(name)
+	return err == nil
 }
 
 // put prints text on w with prefix in front, folded to the window with the

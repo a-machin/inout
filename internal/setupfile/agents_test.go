@@ -120,7 +120,7 @@ func TestAModelStaysWithItsAgent(t *testing.T) {
 		{`{"agent": "claude", "model": "opus"}`, `{"agent": "claude"}`, "claude", "opus"},
 		{`{"model": "opus"}`, `{"agent": "-x", "model": "gpt-9"}`, "claude", "opus"},
 	} {
-		c := computer(t, "linux", "codex")
+		c := computer(t, "linux", "codex", "claude")
 		c.has(t, "settings.json", x.here)
 		load(t, c, []byte(`{"inoutSetup": 1, "settings": `+x.given+`}`))
 		if s := c.settings(t); cmp.Or(s.Agent, "claude") != x.agent || s.Model != x.model {
@@ -187,7 +187,7 @@ func TestAWorkingAgentIsntBroken(t *testing.T) {
 		"another base": {`{"mine": {"extends": "codex"}}`, "mine", "codex isn't on this computer"},
 		"claude":       {`{"claude": {"extends": "claude", "command": ["/Users/x/claude"]}}`, "claude", "claude starts here now"},
 	} {
-		c := computer(t, "linux", "goose")
+		c := computer(t, "linux", "goose", "claude")
 		c.has(t, "settings.json", `{"agent": "goose"}`)
 		c.has(t, "agents/goose.json", goose)
 		c.has(t, "agents/base.json", goose)
@@ -204,8 +204,8 @@ func TestAWorkingAgentIsntBroken(t *testing.T) {
 	}
 }
 
-func TestClaudeByNameIsNeverMissing(t *testing.T) {
-	c := computer(t, "linux")
+func TestAnAgentMadeFromClaude(t *testing.T) {
+	c := computer(t, "linux", "claude")
 	p := load(t, c, []byte(`{"inoutSetup": 1, "settings": {"agent": "c2", "model": "opus"}, "agents": {"c2": {"extends": "claude"}}}`))
 	if len(p.Left) > 0 || c.settings(t).Agent != "c2" {
 		t.Errorf("%+v", p.Left)
@@ -233,5 +233,62 @@ func TestAnAgentsOwnWordsAreQuoted(t *testing.T) {
 		"takes away what InOut's own claude has for: resume, role.", `--x "\"a" "b\"" InOut checked "this.".`)
 	if strings.Contains(does, "adds fine") {
 		t.Errorf("%q", does)
+	}
+}
+
+func TestAComputerWithoutClaudeKeepsItsAgent(t *testing.T) {
+	for name, x := range map[string]struct{ setup, left string }{
+		"the setting": {`{"inoutSetup": 1, "settings": {"agent": "claude", "model": "opus"}}`, "Agent"},
+		"codex.json":  {`{"inoutSetup": 1, "agents": {"codex": {"extends": "codex", "command": ["claude"]}}}`, "agent codex"},
+	} {
+		c := computer(t, "linux", "codex")
+		c.has(t, "settings.json", `{"agent": "codex", "model": "small"}`)
+		p := load(t, c, []byte(x.setup))
+		saysAll(t, leftFor(p.Left, x.left), "claude isn't on this computer")
+		if s := c.settings(t); s.Agent != "codex" || s.Model != "small" || c.cantStart(c.ConfigDir, "codex") != "" {
+			t.Errorf("%s: %q %q", name, s.Agent, s.Model)
+		}
+	}
+}
+
+// What's shown is what InOut reads, which is names in lower case.
+func TestAFieldInCapitalsIsntRead(t *testing.T) {
+	c := computer(t, "linux", "claude", "goose")
+	p := planOf(t, c, []byte(`{"inoutSetup": 1,
+		"agents": {"mine": {"command": ["goose"], "name": "Real", "Name": "Fake", "Extends": "claude"}},
+		"themes": {"dim": {"extends": "nord", "name": "Real", "Name": "Fake"}}}`))
+	if len(p.Files) != 2 {
+		t.Fatalf("%+v %+v", p.Files, p.Left)
+	}
+	for _, f := range p.Files {
+		if f.Now != `"Real"` {
+			t.Errorf("%s: %s", f.What, f.Now)
+		}
+	}
+	if does := runOf(p, "agent mine"); strings.Contains(does, "takes away") { // it isn't made from claude
+		t.Errorf("%q", does)
+	}
+}
+
+func TestUndoPutsAgentsBack(t *testing.T) {
+	c := computer(t, "linux", "goose", "claude")
+	c.has(t, "settings.json", `{"agent":"goose"}`)
+	c.has(t, "agents/goose.json", goose)
+	c.has(t, "agents/broken.json", `{"command": `)
+	before := c.all(t)
+	load(t, c, []byte(`{"inoutSetup": 1, "settings": {"agent": "new"}, "agents": {
+		"goose": {"command": ["goose", "other"]}, "new": {"extends": "goose"}, "broken": {"command": ["goose"]}}}`))
+	if c.settings(t).Agent != "new" || c.cantStart(c.ConfigDir, "broken") != "" || !strings.Contains(c.text("agents/goose.json"), "other") {
+		t.Error("it wasn't loaded")
+	}
+	back, err := c.Back()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Undo(back); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.all(t); got != before {
+		t.Errorf("not as it was:\n%s", got)
 	}
 }
