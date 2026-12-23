@@ -109,7 +109,7 @@ func TestSetupWithOnlyCodex(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "Found Codex.") || !strings.Contains(out, "Everything was already set up.") {
 			t.Errorf("exit %d\n%s", code, out)
 		}
-		if n := strings.Count(out, "Claude"); n != 2 { // the key for it, and what it would add
+		if n := strings.Count(out, "Claude"); n != 1 { // what it would add
 			t.Errorf("Claude is named %d times:\n%s", n, out)
 		}
 		if strings.Contains(out, "Couldn't find") || strings.Contains(out, claudeInstallCommand) {

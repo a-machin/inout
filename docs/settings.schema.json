@@ -6,13 +6,13 @@
       "type": "string"
     },
     "agent": {
-      "description": "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. A project's main agent, the session that starts and follows its others, is always Claude.",
+      "description": "The AI program a new session runs, such as claude or codex, unless its project or its role (its saved instructions) says otherwise. New Claude tab always starts Claude, and so does a project's main agent, the session that starts and follows its others.",
       "title": "Agent for new sessions",
       "type": "string"
     },
     "archiveAfterHours": {
       "default": 24,
-      "description": "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. The project InOut makes for each code repo never moves.",
+      "description": "A project with nothing working or waiting for you moves to Archived, at the bottom of the list, after this long. Its tabs stay open, and pressing u on it brings it back. The project InOut makes for each code repo never moves. 0 is \"never\".",
       "maximum": 720,
       "minimum": 0,
       "title": "Archive projects",
@@ -83,7 +83,7 @@
       "properties": {
         "freshAfterMinutes": {
           "default": 30,
-          "description": "The harness is the Claude at the top level that you ask about all your projects. Leave it this long and it starts a new conversation when you go back: it has the notes it made for itself, but not what was said.",
+          "description": "The harness is the Claude at the top level that you ask about all your projects. Leave it this long and it starts a new conversation when you go back: it has the notes it made for itself, but not what was said. 0 is \"each time you open it\".",
           "maximum": 1440,
           "minimum": 0,
           "title": "Start a new harness conversation",
@@ -154,7 +154,7 @@
         },
         "delayMs": {
           "default": 300,
-          "description": "How long after the first key of a shortcut the list of what to press next appears. Press the second key sooner and you never see it. 1000 is one second.",
+          "description": "How long after the first key of a shortcut the list of what to press next appears. Press the second key sooner and you never see it. 1000 is one second. 0 is \"no wait\".",
           "maximum": 2000,
           "minimum": 0,
           "title": "Wait before the shortcut list",
@@ -174,7 +174,7 @@
     },
     "layout": {
       "default": "full",
-      "description": "The list of projects on the left. The narrow strip cuts their names to about four letters. It also hides the details of the selected session and how full each session's memory is. A window under 140 characters wide has the strip whatever you choose, and under 120 the names are hidden until you bring the list out (ctrl+shift+b, unless you've changed it). On the settings page, full is \"wide\", compact is \"narrow strip\".",
+      "description": "The list of projects on the left. The narrow strip cuts their names to about four letters. It also hides the details of the selected session and how full each session's memory is. A window under 140 characters wide has the strip whatever you choose, and under 120 the names are hidden until you bring out the full list (ctrl+shift+b, unless you've changed it). On the settings page, full is \"wide\", compact is \"narrow strip\".",
       "enum": [
         "full",
         "compact"
@@ -292,7 +292,7 @@
     },
     "scrollback": {
       "default": 10000,
-      "description": "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good.",
+      "description": "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good. Tabs already open take a change when InOut next restarts.",
       "maximum": 100000,
       "minimum": 1000,
       "title": "How far back you can scroll",
@@ -305,7 +305,7 @@
     },
     "sleepAfterHours": {
       "default": 0,
-      "description": "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. It never stops one that's working, waiting for you or still running something, nor main agents, shells and agents other than Claude.",
+      "description": "Stops a Claude session you've left alone, to free the computer's memory. Its tab stays, and the conversation carries on when you go back to it. It never stops one that's working, waiting for you or still running something, nor main agents, shells and agents other than Claude. 0 is \"never\".",
       "maximum": 168,
       "minimum": 0,
       "title": "Put sessions to sleep",
@@ -343,7 +343,7 @@
     },
     "tabIcons": {
       "default": "emoji",
-      "description": "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. With shapes, desktop notifications still use emoji. On the settings page, symbols is \"shapes\", off is \"no icons\".",
+      "description": "InOut gives each tab a small picture, to tell them apart in notifications and in the tab history (tabs you've closed). The list of sessions doesn't show them. Pick shapes if your terminal draws emoji badly. Desktop notifications don't have shapes, so they use emoji for those. \"No icons\" takes them out of both. On the settings page, symbols is \"shapes\", off is \"no icons\".",
       "enum": [
         "emoji",
         "symbols",

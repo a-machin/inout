@@ -244,7 +244,7 @@ var list = []Setting{
 		field: func(s *Settings) any { return &s.ReopenTabs }},
 	{Name: "scrollback", Group: "Sessions", Label: "How far back you can scroll", Kind: Number, Min: MinScrollback, Max: MaxScrollback, Step: 1000,
 		Unit: "lines", Applies: NewTabs,
-		About: "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good.",
+		About: "The lines of output InOut keeps for each tab. Once there are more, the oldest are gone for good. Tabs already open take a change when InOut next restarts.",
 		Find:  "scrollback history buffer lines",
 		field: func(s *Settings) any { return &s.Scrollback }},
 	{Name: "sleepAfterHours", Project: true, Group: "Sessions", Label: "Put sessions to sleep", Kind: Number, Max: MaxSleepAfter, Step: 6,
