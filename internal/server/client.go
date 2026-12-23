@@ -825,8 +825,9 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 	}
 	c.srv.tabs.SetLastUser(id, c.name)
 	c.srv.used(c)
+	typed := time.Now()
 	queued := c.srv.input(id, what, func(in *tabInput) {
-		if !in.untilStarted(c.srv) {
+		if !in.untilStarted(c.srv, typed) {
 			return
 		}
 		if cols > 0 {

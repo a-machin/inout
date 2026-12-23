@@ -366,6 +366,28 @@ func TestTypingIntoASlowWake(t *testing.T) {
 	waitWoken(t, "early bird")
 }
 
+// What is typed after a wake that failed gets a wait of its own.
+func TestTypingAfterAFailedWake(t *testing.T) {
+	was := startWait
+	startWait = 2 * time.Second
+	t.Cleanup(func() { startWait = was })
+	srv, _, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; "+wokenCat())
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = true }) // nothing can wake it
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "lost "})
+	time.Sleep(3 * time.Second)
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "later "})
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "bird\n"})
+	waitWoken(t, "later bird")
+}
+
 // A ctrl+c typed at a sleeping tab wakes it, and doesn't end its Claude.
 func TestCtrlCWakes(t *testing.T) {
 	srv, ts, id, _ := sleeper(t)
