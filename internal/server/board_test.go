@@ -933,6 +933,18 @@ func waits(srv *Server, cards ...board.Card) {
 	srv.held[forumProject] = h
 }
 
+// stopsWith is main stopping while cards wait for it, in that order, and
+// something half typed keeps them back. What the stop sends has been tried
+// by the time it returns, so nothing but a clear or another stop sends them.
+func stopsWith(t *testing.T, srv *Server, ts *Tabs, main string, cards ...board.Card) {
+	t.Helper()
+	srv.drafting(main, true)
+	waits(srv, cards...)
+	stop(t, srv, ts, main)
+	eventually(t, 10*time.Second, "the stop to try the cards", func() bool { return !srv.cardFirst(ts.Get(main).Record) })
+	srv.drafting(main, false)
+}
+
 // A main agent A has just cleared can be sent a card, as one that has
 // finished can, and only one: the next waits for its stop.
 func TestSendToAClearedMain(t *testing.T) {
@@ -1149,8 +1161,7 @@ func TestHeldCardWaitsForAClearToSettle(t *testing.T) {
 			asClearSettles(t, func(t *testing.T) (time.Time, func()) {
 				srv, ts, tab, main, out := heldServer(t)
 				card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
-				stop(t, srv, ts, main)
-				waits(srv, card)
+				stopsWith(t, srv, ts, main, card)
 				cleared := time.Now()
 				clears(t, srv, ts, main)
 				wrong := tc.do(t, srv, ts, tab, main)
@@ -1230,8 +1241,7 @@ func TestHeldCardGoesWhenMainIsCleared(t *testing.T) {
 	srv, ts, tab, main, out := heldServer(t)
 	first := addCard(t, srv, tab, map[string]any{"title": "First"})
 	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
-	stop(t, srv, ts, main)
-	waits(srv, first, second)
+	stopsWith(t, srv, ts, main, first, second)
 	clears(t, srv, ts, main)
 	want := boardPrompt(first) + "\n"
 	eventually(t, 10*time.Second, "the first card", func() bool { return typed(out) == want })
