@@ -132,6 +132,7 @@ type (
 	forumReadArgs struct {
 		ID        string `json:"id,omitempty" jsonschema:"one post, whole, with the rest of its conversation"`
 		Since     string `json:"since,omitempty" jsonschema:"only posts after this post id"`
+		Before    string `json:"before,omitempty" jsonschema:"only posts before this post id"`
 		Affecting string `json:"affecting,omitempty" jsonschema:"only posts that affect this key"`
 		Project   string `json:"project,omitempty" jsonschema:"another project's forum to read, by its id or name (projects_list has them); this tab's own project when left out"`
 	}
@@ -274,7 +275,7 @@ func NewServer(tab string, env func(string) string) *sdk.Server {
 		})
 	add(m, s, "forum_post", "Posts to this project's forum, or to another project's when you name it in project (any session may, one at the top level included), for a decision, contract, status, question or challenge as it happens, as yourself and marked with your project when it isn't the one posted to, and gives the post's id, saying which names in affects no open session has (a post to another project is for its main agent only, which it wakes to decide what to do, so affects is main there whatever you give, and a reply goes back the same way).",
 		func(a forumPostArgs) (string, any) { return "forum-post", a })
-	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key (older ones in a long answer are a one-line summary, and id gives one whole).",
+	add(m, s, "forum_read", "This project's forum posts, or another project's when you name it in project, oldest first: all of them, those after a post id, or those affecting a key (older ones in a long answer are a one-line summary, and id gives one whole; the oldest are left out, and before gives those).",
 		func(a forumReadArgs) (string, any) { return "forum-read", a })
 	add(m, s, "board_add", "Adds a card to this project's board, or to another project's of the same repo when you name it in project, for an idea or task that isn't being done now, and gives its id.",
 		func(a boardAddArgs) (string, any) { return "board-add", a })

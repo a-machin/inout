@@ -342,7 +342,9 @@ func (m *Model) settingsHints() []Hint {
 	var out []Hint
 	switch m.settingsRows()[p.sel].kind {
 	case rowChoice, rowBool:
-		enter.Label = "next"
+		if enter.Label = "next"; m.settingsRows()[p.sel].key == "theme" {
+			enter.Label = "choose"
+		}
 		out = []Hint{enter, side}
 	case rowNumber:
 		out = []Hint{enter, side}
@@ -358,6 +360,10 @@ func (m *Model) settingsHints() []Hint {
 func (m *Model) settingsEnter() tea.Cmd {
 	p := m.settingsPage
 	r := m.settingsRows()[p.sel]
+	if r.key == "theme" {
+		m.openThemes()
+		return nil
+	}
 	v := rowValue(p.set, r)
 	switch r.kind {
 	case rowChoice, rowBool:
@@ -524,6 +530,10 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	}
 	p.sel, p.input, p.capture = p.top+j, nil, false
 	r := m.settingsRows()[p.sel]
+	if r.key == "theme" {
+		m.openThemes()
+		return nil
+	}
 	if r.kind != rowChoice && r.kind != rowBool {
 		return nil
 	}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -321,6 +322,14 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// TypeSplits is every split there is (Splits), which the windows share. A
+// window sends it each time Ash changes one, only to a server whose welcome has
+// TakesSplits, with Asked counting its changes on this connection. The server
+// keeps them and sends them to every window, before its first tab list too,
+// with Asked the last of that window's changes it had taken: one from before
+// the window's latest change is out of date.
+const TypeSplits = "splits"
+
 // SideInfo names a tab's side view. Rev goes up each time the view is set.
 type SideInfo struct {
 	Title string `json:"title"`
@@ -362,6 +371,11 @@ type Message struct {
 	TakesActive bool `json:"takesActive,omitempty"`
 	// TakesFind, in welcome, says the server understands find messages.
 	TakesFind bool `json:"takesFind,omitempty"`
+	// TakesSplits, in welcome, says the server keeps splits.
+	TakesSplits bool `json:"takesSplits,omitempty"`
+	// TakesTabChanges, in hello, says the window understands tabs messages
+	// with Changes. An older window doesn't say, and gets whole lists.
+	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
@@ -466,6 +480,10 @@ type Message struct {
 	// Exited, with TypePanel not open, is a panel whose program ended by
 	// itself rather than one closed.
 	Exited bool `json:"exited,omitempty"`
+	// Started, with TypePanel open, is the answer to a window that opened the
+	// panel, with its tab, rather than a plugin showing it. A server from
+	// before it never says so.
+	Started bool `json:"started,omitempty"`
 	// Card, with TypeDock, says Text is the strip's details card, one line
 	// to a row, "" for none.
 	Card bool `json:"card,omitempty"`
@@ -507,6 +525,11 @@ type Message struct {
 	Tabs     []TabInfo     `json:"tabs,omitempty"`
 	Projects []ProjectInfo `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
+	// Changes, in tabs, says Tabs is only the tabs that differ from the last
+	// list this window was sent, in place of the ones with their ids: none
+	// opened, closed or moved. Projects and Topbar are then as they were
+	// unless they're here. See TabChanges and TabLists.
+	Changes bool `json:"changes,omitempty"`
 
 	// Stay, in forum, board and notes, opens the tab without moving the
 	// window to it.
@@ -571,6 +594,9 @@ type Message struct {
 
 	// side: a tab's side view.
 	Side *side.View `json:"side,omitempty"`
+
+	// splits: every split, none when left out.
+	Splits []layout.Panes `json:"splits,omitempty"`
 
 	// call: what to do (Op), for which tab (Caller, the calling tab's
 	// INOUT_TAB_ID), with what (Args, as the op defines them).
@@ -680,9 +706,10 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
-	// Command is the whole command line of what has the tab's terminal, its
+	// Command is the command line of what has the tab's terminal, its
 	// arguments joined with spaces: the command a shell is running, or the
-	// tab's own program.
+	// tab's own program. A long one is cut, as every list has it for every
+	// tab and a Claude's can hold its role's whole instructions.
 	Command string `json:"command,omitempty"`
 	// RanBefore is what last ran in a shell before its program was lost and
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left

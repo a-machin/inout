@@ -175,3 +175,25 @@ func TestPickingTheDefaultAgentKeepsItsModel(t *testing.T) {
 		}
 	}
 }
+
+// A project's own agent and model are what the list marks as the default, and
+// what picking it there starts.
+func TestAProjectsAgentIsTheListsDefault(t *testing.T) {
+	onlyPath(t)
+	srv, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	must(t, srv.setProjectAgent("ab-700", "codex", "some-model"))
+	c.show(ids["b1"], 80, 24, ids["b1"])
+	c.took()
+	if got, want := idsOf(agentsFor(c, "ab-700")), []string{"codex*", "claude"}; !slices.Equal(got, want) {
+		t.Errorf("in the project: %q, want %q", got, want)
+	}
+	if got, want := idsOf(agentsFor(c, "ab-800")), []string{"claude*", "codex"}; !slices.Equal(got, want) {
+		t.Errorf("in another: %q, want %q", got, want)
+	}
+	added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: "codex"})
+	if r := ts.Get(added).Record; r.Agent == nil || r.Agent.Model != "some-model" {
+		t.Errorf("it started on %+v", r.Agent)
+	}
+}
