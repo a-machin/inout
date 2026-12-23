@@ -239,9 +239,9 @@ var resets = regexp.MustCompile(`\bresets (?:at )?([^(·]+)`)
 var zone = regexp.MustCompile(`\(([A-Za-z_]+(?:/[A-Za-z_+\-0-9]+)*)\)`)
 
 // LiftWait is how long after a usage limit lifts a session that is still
-// stopped is taken as not carrying on by itself: Claude Code starts it within
-// about a minute.
-const LiftWait = 2 * time.Minute
+// stopped is taken as not carrying on by itself: of twenty that
+// Claude Code started again after one limit, the last took 1m46s.
+const LiftWait = 3 * time.Minute
 
 // liftsAt is when the usage limit that said is about ends, as of now: "resets
 // 10:30pm (Pacific/Auckland)" or "resets Dec 8 at 7pm (Pacific/Auckland)". It's

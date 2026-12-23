@@ -4,7 +4,7 @@ A usage limit stops every session, as a failed sign-in does (2026-12-24-signed-o
 
 ## What Claude Code does already
 
-A session waits, and carries on by itself when the limit lifts. That's on by default for a claude.ai subscription (`autoContinueAtUsageLimit`), and on this Mac sessions started again within about a minute of the time given. InOut leaves that alone.
+A session waits, and carries on by itself when the limit lifts. That's on by default for a claude.ai subscription (`autoContinueAtUsageLimit`), and on this Mac twenty sessions started again between 41 seconds and 1 minute 46 after the time given (24 December). InOut leaves that alone.
 
 It doesn't happen for a session that was restarted while it waited, after three goes in a row, or if the login changed. Those are left stopped with nothing saying so.
 
@@ -13,7 +13,7 @@ It doesn't happen for a session that was restarted while it waited, after three 
 - **One notification**, half a minute after the first session stops: "Usage limit until 6:30pm: 8 sessions stopped so far. They should carry on by themselves then".
 - **One toast**, counting up: "✗ Usage limit until 6:30pm · 3 stopped", and one entry in Notifications.
 - **One row under Needs you**: "Usage limit until 6:30pm: 8 sessions stopped". Catch me up starts with the same.
-- **Any still stopped two minutes after it lifts** are said as that: "Usage limit over: 2 sessions still stopped". The palette then has "Carry on stopped sessions · 2", the action for signing in, renamed as it does both. It types "carry on" into those only, by the same rules.
+- **Any still stopped three minutes after it lifts** are said as that: "Usage limit over: 2 sessions still stopped". The palette then has "Carry on stopped sessions · 2", the action for signing in, renamed as it does both. It types "carry on" into those only, by the same rules.
 
 A later limit, or a weekly one on top of a 5-hour one, lifts at another time and is said again. Sessions are counted together when they give the same reason, so two limits have two rows.
 
