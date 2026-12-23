@@ -58,4 +58,4 @@ A session saves its `Choice`, with the merged definition as written in it. Field
 
 ## Files on disk
 
-`internal/configfile` reads them. Until it's merged only the shipped ones are read, through one small function.
+`Open(folder)` reads a person's files over the shipped ones, with `internal/configfile`. A mistake is given with its file and line.

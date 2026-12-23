@@ -2,7 +2,7 @@
 
 An agent is a coding program InOut can run in a tab, such as Claude or Codex. Each is described in a JSON file.
 
-**Nothing uses these files yet.** InOut still starts Claude the way it always has. This is the format the next pieces of work are built on, and InOut doesn't read files of your own until then.
+**Nothing uses these files yet.** InOut still starts Claude the way it always has. The code that reads them is there, and the next piece of work is starting sessions with it.
 
 Your own will go in `~/.config/inout/agents/<id>.json`. The file's name is the agent's id. The ones InOut ships are in `internal/agent/shipped`, in the same format.
 
@@ -91,7 +91,7 @@ A first message of `-n is wrong` could be read as an option. `["--", "{prompt}"]
 
 ## Starting from another agent
 
-This will work once InOut reads files of your own. `extends` starts from another agent and changes only what you give:
+`extends` starts from another agent and changes only what you give:
 
 ```json
 {
