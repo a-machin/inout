@@ -177,6 +177,8 @@ func TestAFailedSaveIsTriedAgainWithoutItsFolds(t *testing.T) {
 	other.saver.after = time.Hour
 	other.col1Fold(a)
 	other.col1Fold(a) // folds it and unfolds it again
+	other.recent = []string{"newer"}
+	other.saveRecent()
 	other.Left()
 
 	h.m.col1Fold(repoRow("/src/b"))
@@ -185,7 +187,7 @@ func TestAFailedSaveIsTriedAgainWithoutItsFolds(t *testing.T) {
 	if !slices.Equal(st.Col1Folded, []string{repoRow("/src/b")}) || st.ArchivedOpen {
 		t.Errorf("a fold that failed to save came back: %+v", st)
 	}
-	if len(st.Recent) == 0 || st.Recent[0] != h.m.focused || st.NotesVisited[h.m.focused] == 0 {
+	if len(st.Recent) < 2 || st.Recent[0] != "newer" || st.Recent[1] != h.m.focused || st.NotesVisited[h.m.focused] == 0 {
 		t.Errorf("the visit that failed to save is lost: %+v", st)
 	}
 }

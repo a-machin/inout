@@ -464,12 +464,19 @@ func (m *Model) themeCopy() {
 	p := m.themes
 	r := p.all[p.sel]
 	say := func(err error) {
-		if err != nil {
+		switch {
+		case err != nil && m.themes != p: // closed since, so in the strip
+			m.notice = "Couldn't copy the theme: " + err.Error()
+			return
+		case err != nil:
 			p.said = "Couldn't copy it: " + sentence(err.Error())
 			return
+		case p.said != "" || p.asked != "" || p.deleting || p.name != nil || p.edit != nil:
+			return // it has something else to say by now
 		}
 		p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."
 	}
+	p.said = ""
 	text, err := theme.Share(m.themeDir(), r.ID)
 	if err != nil {
 		say(err)

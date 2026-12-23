@@ -16,9 +16,10 @@ Copying ran the computer's clipboard tool (`pbcopy` on a Mac) while the key or m
 
 - "Copied" shows only once the text is on the clipboard. A copy that fails says so. The offer to pin what was copied comes with "Copied".
 - Of two copies in quick succession, the later is what's left on the clipboard. It alone says how it went.
+- A copy that ends late says nothing over a newer message, unless it failed. A theme copy that fails once the pop-up has closed says so in the bottom bar.
 - Leaving InOut waits for a copy that's still being made.
 - `p` in the themes pop-up reads the clipboard after any copy asked for before it.
-- With no clipboard tool, the text goes through the terminal instead, as before. Nothing tells us whether the terminal took it, so there "Copied" means it was sent.
+- With no clipboard tool, the text goes through the terminal instead, as before. Nothing tells us whether the terminal took it, so there "Copied" means it was sent, and one still waiting as InOut is left is lost.
 
 This covers every copy: a mouse selection, copy mode, an offered file's path, a theme, a record and a brief.
 

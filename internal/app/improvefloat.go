@@ -237,7 +237,7 @@ func (f *improveFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, nil
 	case "y":
 		if f.step == improveReady {
-			m.writeClipboard(f.brief, nil)
+			m.writeClipboard(f.brief, "")
 		}
 		return true, nil
 	case "r":

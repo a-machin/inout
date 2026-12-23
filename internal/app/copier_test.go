@@ -144,7 +144,7 @@ func TestLeavingFinishesTheCopy(t *testing.T) {
 	select {
 	case <-left:
 		t.Fatal("it left with the copy half made")
-	default:
+	case <-time.After(50 * time.Millisecond): // long enough to leave, if it's going to
 	}
 	c.let <- nil
 	<-left
@@ -171,5 +171,68 @@ func TestReadingTheClipboardWaitsForACopy(t *testing.T) {
 	}
 	if got := read(); got != "one" {
 		t.Fatalf("with no copy waiting it gave %v", got)
+	}
+}
+
+// While what's typed is held back the notice goes on saying so, whatever comes
+// of a copy, and a copy that failed is still said.
+func TestALateCopyKeepsTheNoticeOfHeldTyping(t *testing.T) {
+	h, c := slowCopies(t)
+	made := ask(h, "one")
+	h.m.notice = "Gone. " + typeAgain
+	c.let <- nil
+	h.m.Update(made())
+	if h.m.notice != "Gone. "+typeAgain || h.m.lastCopy == nil {
+		t.Errorf("said %q, to pin %+v", h.m.notice, h.m.lastCopy)
+	}
+	made = ask(h, "two")
+	c.let <- errors.New("no pbcopy")
+	h.m.Update(made())
+	if h.m.notice != "Couldn't copy: no pbcopy. "+typeAgain {
+		t.Errorf("said %q", h.m.notice)
+	}
+}
+
+// A theme's copy that ends late says nothing over what the pop-up has said
+// since, and one that fails after the pop-up has gone says so in the strip.
+func TestALateThemeCopy(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, map[string]string{"sea": `{"name":"Sea","extends":"nord"}`})
+	c := &slowClipboard{started: make(chan string, 10), let: make(chan error, 10)}
+	h.m.clipboard = c.put
+	h.toTheme("sea")
+	h.m.Update(key("y"))
+	h.m.Update(key("r")) // its name box
+	c.let <- nil
+	h.m.Update(h.m.copier.run())
+	if h.m.themes.name == nil || h.m.themes.said != "" {
+		t.Errorf("over the name box it said %q", h.m.themes.said)
+	}
+	h.m.themes.name = nil
+	h.m.Update(key("y"))
+	p := h.m.themes
+	h.m.themes, h.m.mode = nil, modeTab
+	c.let <- errors.New("no pbcopy")
+	h.m.Update(h.m.copier.run())
+	if h.m.notice != "Couldn't copy the theme: no pbcopy" {
+		t.Errorf("with the pop-up gone it said %q in the strip and %q in the pop-up", h.m.notice, p.said)
+	}
+}
+
+// p in the themes pop-up reads what y has just copied.
+func TestPastingAThemeWaitsForTheCopy(t *testing.T) {
+	h, _ := themesHarness(t, `{}`, map[string]string{"sea": `{"name":"Sea","extends":"nord"}`})
+	c := &slowClipboard{started: make(chan string, 10), let: make(chan error, 10)}
+	h.m.clipboard = c.put
+	h.m.readClipboard = func() (string, error) { return c.holds(), nil }
+	h.toTheme("sea")
+	h.m.Update(key("y"))
+	c.let <- nil
+	read := h.m.themeReadClipboard()
+	batch, ok := read().(tea.BatchMsg)
+	if !ok {
+		t.Fatal("it read the clipboard without making the copy")
+	}
+	if msg, ok := batch[1]().(themePastedMsg); !ok || !strings.Contains(msg.text, `"Sea"`) {
+		t.Fatalf("read %+v", msg)
 	}
 }
