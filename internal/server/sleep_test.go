@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -195,6 +196,12 @@ func TestWhatNeverSleeps(t *testing.T) {
 		"a background task in its footer": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
 			paint(t, srv, id, rule+"\n❯ \n"+rule+"\n  ⏵⏵ auto mode on · 1 shell\n")
 		},
+		"a workflow's agent set a timer": func(t *testing.T, _ *Server, _ *Tabs, _, transcript string) {
+			dir := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents", "workflows", "wf_1")
+			os.MkdirAll(dir, 0o700)
+			os.WriteFile(filepath.Join(dir, "agent-1.jsonl"), []byte(line("ScheduleWakeup")), 0o600)
+		},
+		"its folder gone": record(func(r *store.TabRecord) { r.Cwd = "/no/such/folder" }),
 		"text put aside": func(t *testing.T, srv *Server, _ *Tabs, id, _ string) {
 			paint(t, srv, id, "› Stashed (ctrl+s to restore)\n"+emptyBox)
 		},
@@ -788,5 +795,86 @@ func TestAPostWaitsForTheFirstHook(t *testing.T) {
 	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id).Record.Waking && atEmptyPrompt(srv.screen(id)) })
 	time.Sleep(2 * time.Second)
 	hookVia(t, srv, id, ts.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	waitWoken(t, wakeText(p))
+}
+
+// A post that comes to the next server while the Claude an earlier one told
+// to end is still ending waits for the one that is started in its place.
+func TestAPostAfterASwapMidSleepWaits(t *testing.T) {
+	_, ts, id, slept := slowSleeper(t, "3")
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"+drawBox+"\n"+wokenCat()+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	pid := ts.Get(id).Term.ProgramPID()
+	ts.DetachAll()
+	<-slept
+	srv2, second := startAgain(t)
+	go srv2.readEvents()
+	eventually(t, 5*time.Second, "the tab", func() bool { return second.Get(id) != nil })
+	if !proc.Alive(pid) || srv2.up(id) {
+		t.Fatalf("alive %v, up %v", proc.Alive(pid), srv2.up(id))
+	}
+	p, err := srv2.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := notes(t); len(n) != 0 {
+		t.Fatalf("typed into the one that is ending: %v", n)
+	}
+	eventually(t, 20*time.Second, "it to be started again", func() bool { return second.Get(id).Record.Waking })
+	hookVia(t, srv2, id, second.Get(id).Term.ProgramPID(), claude.Event{Name: "SessionStart", Source: "resume", SessionID: "s-1B1"})
+	waitWoken(t, wakeText(p))
+}
+
+// A session that is closing isn't put to sleep, which would bring it back.
+func TestAClosingSessionIsntPutToSleep(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	ts.mu.Lock()
+	ts.tabs[id].hungUp = true // as CloseFor leaves it until its program ends
+	ts.mu.Unlock()
+	if got := srv.sleepIdle(later2h()); len(got) != 0 {
+		t.Fatalf("put to sleep %v", got)
+	}
+}
+
+// A holder that dies while its Claude is ending doesn't stop every other
+// session from sleeping.
+func TestAHolderLostWhileGoingToSleep(t *testing.T) {
+	_, ts, id, slept := slowSleeper(t, "3")
+	exactClaude(t, t.TempDir())
+	if err := syscall.Kill(proc.Parent(ts.Get(id).Term.ProgramPID()), syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-slept:
+	case <-time.After(20 * time.Second):
+		t.Fatal("still waiting")
+	}
+}
+
+// A save that comes after the tabs were handed over doesn't write none.
+func TestASaveAfterDetachKeepsTheTabs(t *testing.T) {
+	_, ts, id, _ := sleeper(t)
+	ts.DetachAll()
+	ts.save()
+	if b, _ := os.ReadFile(paths.Tabs()); !strings.Contains(string(b), id) {
+		t.Fatalf("the tabs were lost: %s", b)
+	}
+}
+
+// A post still reaches a woken Claude whose first hook was lost.
+func TestAWokenClaudeWithNoHookGetsItsPost(t *testing.T) {
+	was := hookLimit
+	hookLimit = time.Second
+	t.Cleanup(func() { hookLimit = was })
+	srv, _, _, _ := sleeper(t)
+	wakesInto(t, drawBox+"; "+wokenCat())
+	srv.sleepIdle(later2h())
+	p, err := srv.postToForum(forumProject, work.Post{From: work.From{Key: "1C1"}, Kind: "contract", Text: "It returns 409.", Affects: []string{"1B"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	waitWoken(t, wakeText(p))
 }

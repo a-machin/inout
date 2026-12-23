@@ -185,6 +185,9 @@ func sleepable(t *Tab, now time.Time, after time.Duration) bool {
 	case now.Sub(c.Since) < after:
 		return false
 	}
+	if usableDir(r.Cwd) != r.Cwd {
+		return false // its folder has gone, and it would be resumed in another
+	}
 	info, err := os.Stat(c.Transcript)
 	return err == nil && info.Mode().IsRegular()
 }
@@ -414,12 +417,17 @@ func (s *Server) finishReplacing(id string) {
 	}
 	if t := s.tabs.Get(id); t != nil && t.Record.Waking {
 		s.watchWaking(id)
+		return
 	}
+	s.wakeWaiting(id) // what came while it wasn't known
 }
 
 // wakeLimit is how long a Claude may take to reach its prompt before the tab
 // is flagged.
 var wakeLimit = 2 * time.Minute
+
+// hookLimit is how long a Claude at its prompt is waited on for its first hook.
+var hookLimit = 30 * time.Second
 
 // watchWaking follows tab id, whose Claude has been started again, until it
 // is at its prompt, and then gives it the post that woke it. If Claude asks
@@ -465,13 +473,18 @@ func (s *Server) watchWaking(id string) {
 			// Its first hook says which process it is, which typing needs. One
 			// lost to a server swap isn't waited for for ever.
 			hooked := t.Record.Claude != nil && t.Record.Claude.PID != 0
-			if atEmptyPrompt(lines) && (hooked || time.Since(began) > 30*time.Second) {
+			if atEmptyPrompt(lines) && (hooked || time.Since(began) > hookLimit) {
 				break
 			}
 		}
 		s.tabs.update(id, func(r *store.TabRecord) bool {
 			was := r.Waking
 			r.Waking = false
+			if c := r.Claude; was && c != nil && c.PID == 0 { // its first hook was lost
+				up := *c
+				up.PID = s.tabs.tabs[id].tab.Term.ProgramPID() // update holds ts.mu
+				r.Claude = &up
+			}
 			return was
 		})
 		if !s.shownInWindow(id) {
@@ -577,8 +590,14 @@ type timerCheck struct {
 // it has changed. One that can't be read is taken to have.
 func (s *Server) setsTimers(transcript string) bool {
 	files := []string{transcript}
-	theirs, _ := filepath.Glob(filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents", "*.jsonl"))
-	return slices.ContainsFunc(append(files, theirs...), s.hasTimers)
+	theirs := filepath.Join(strings.TrimSuffix(transcript, ".jsonl"), "subagents") // a workflow's in folders of their own
+	filepath.WalkDir(theirs, func(path string, _ os.DirEntry, err error) error {
+		if err == nil && filepath.Ext(path) == ".jsonl" {
+			files = append(files, path)
+		}
+		return nil
+	})
+	return slices.ContainsFunc(files, s.hasTimers)
 }
 
 // hasTimers is setsTimers for one transcript, the session's or a subagent's.

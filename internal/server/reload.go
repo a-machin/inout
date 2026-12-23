@@ -202,6 +202,10 @@ func (ts *Tabs) restart(e *entry, tm *term.Term, program int, next func(store.Ta
 		ts.mu.Unlock()
 		return "", errors.New("the tab changed while it was being reloaded")
 	}
+	if e.hungUp {
+		ts.mu.Unlock()
+		return "", errors.New("the tab is closing")
+	}
 	p.rec = next(cloneRecord(e.tab.Record))
 	if p.rec.ID == "" {
 		ts.mu.Unlock()

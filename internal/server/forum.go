@@ -249,6 +249,7 @@ func (s *Server) wakeFactsOf(tab string) wakeFacts {
 	if t := s.tabs.Get(tab); t != nil {
 		f.Draft = t.Record.Draft // kept there, over a server swap
 	}
+	f.Sleeping = f.Sleeping || s.tabs.wasLeftHalf(tab) // by the server before
 	return f
 }
 

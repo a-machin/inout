@@ -158,6 +158,7 @@ type Tabs struct {
 	extraNotes map[string]extraNotes
 	closed     bool // after DetachAll or CloseAll began: nothing new, no timed saves
 	detaching  bool // DetachAll began: a tab still starting is kept for the next server
+	handedOver bool // DetachAll has saved the tabs and let go of them
 	saveTimer  *time.Timer
 	emojiRand  *mrand.Rand // under mu
 
@@ -1295,7 +1296,7 @@ func (ts *Tabs) DetachAll() {
 	}
 	ts.save()
 	ts.mu.Lock()
-	ts.tabs = map[string]*entry{}
+	ts.tabs, ts.handedOver = map[string]*entry{}, true
 	ts.mu.Unlock()
 	ts.events.stop()
 }
@@ -1870,6 +1871,14 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 	if !ts.swapTerm(id, tm, rec, launched) {
 		return nil, false
 	}
+	if launched {
+		ts.mu.Lock()
+		if e.restart != nil && !e.restart.closed { // the holder died with the program it was ending
+			e.hungUp = false
+			e.endRestartLocked(errors.New("its holder was lost, so its program was started again as it was"))
+		}
+		ts.mu.Unlock()
+	}
 	return tm, true
 }
 
@@ -1937,6 +1946,10 @@ func (ts *Tabs) save() {
 	ts.saveMu.Lock()
 	defer ts.saveMu.Unlock()
 	ts.mu.Lock()
+	if ts.handedOver { // saved already, and nothing is listed now
+		ts.mu.Unlock()
+		return
+	}
 	var recs, seen []store.TabRecord // seen is those but new tabs still starting, which may never open
 	for _, e := range ts.tabs {
 		recs = append(recs, e.tab.Record)
