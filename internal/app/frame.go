@@ -50,14 +50,25 @@ func (m *Model) frameRound(top string, w, h int, colour color.Color) string {
 // frameEdge is what the terminal block's top edge says, w cells between its
 // corners: the session's title, its hidden side view's after a space, and at
 // the right where the keys go or, when that isn't here, how far back the
-// session is scrolled. Nothing else on screen says that then, and it looks
+// session is scrolled, after how many panes it hides when it fills the panel of
+// a split. Nothing else on screen says that then, and it looks
 // live but isn't, so the titles are cut to leave room for it.
 func (m *Model) frameEdge(w int) (title, mark, right string) {
 	const least = 4 // of the title
 	whole := m.frameTitle()
 	if m.shell.focus == BlockTerminal && m.shell.float == nil && !m.dockLit() {
 		title, mark = m.sideTitle(whole, w-2)
-		return title, mark, termFocusNote
+		right = termFocusNote
+		if m.mode == modeArrange {
+			right = "arranging"
+		}
+		if hidden := m.hiddenPanes(); hidden != "" {
+			both := hidden + " · " + right
+			if right = hidden; ansi.StringWidth(title+mark+both)+6 <= w { // edgeTitle's spaces, and mark's
+				right = both
+			}
+		}
+		return title, mark, right
 	}
 	if m.scrolledBack() && m.scroll.tab == m.focused && m.termID() == m.focused {
 		right = m.linesBack()
@@ -71,7 +82,7 @@ func (m *Model) frameEdge(w int) (title, mark, right string) {
 		}
 	}
 	title, mark = m.sideTitle(whole, w-2)
-	return title, mark, ""
+	return title, mark, m.hiddenPanes()
 }
 
 // openTab is the tab open in the terminal, wherever it is in the tree,

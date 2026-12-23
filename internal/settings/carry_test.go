@@ -264,3 +264,24 @@ func TestJoinLooksPastANull(t *testing.T) {
 		t.Errorf("%v %s", err, out)
 	}
 }
+
+// The agent and model for every project go with a setup. What only one project
+// has isn't a main setting, so it doesn't.
+func TestASetupCarriesTheAgentButNothingOfAProjects(t *testing.T) {
+	ps, unknown, err := Parts([]byte(`{"agent": "codex", "model": "fast", "about": "Timers.", "colour": "#88c0d0", "archiveAfterHours": 48}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"agent": "codex", "model": "fast"} {
+		if p := partNamed(ps, name); p == nil || p.Wrong != "" || p.Value() != want {
+			t.Errorf("%s is carried as %+v", name, p)
+		}
+	}
+	if len(ps) != 2 || len(unknown) != 3 {
+		t.Errorf("carried %d, and left out %v", len(ps), unknown)
+	}
+	out, err := Join([]byte(`{}`), ps)
+	if err != nil || !strings.Contains(string(out), `"codex"`) || !strings.Contains(string(out), `"fast"`) {
+		t.Errorf("joined as %s, %v", out, err)
+	}
+}

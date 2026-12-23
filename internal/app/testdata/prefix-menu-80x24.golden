@@ -11,7 +11,7 @@
 │ ? ,     help, settings    X    clear notes        arrows  focus a block    │ │
 │ d Q     detach, quit      m    move to project    [       copy mode        │ │
 │ I       improvements      < >  move up, down      z       zoom             │ │
-│ PROJECT                   L    reload                                      │ │
+│ PROJECT                   L    reload             Z       arrange panes    │ │
 │ S       project harness   H    closed tabs                                 │ │
 │ e       notes             u    reopen closed                               │ │
 │ f       forum             R    record                                      │ │

@@ -186,3 +186,127 @@ func TestWithoutJoinsAGroupInTheMiddle(t *testing.T) {
 	wantRects(t, p.Without("b"), Rect{0, 0, 100, 40}, Pane{"a", Rect{0, 0, 100, 10}},
 		Pane{"c", Rect{0, 10, 100, 10}}, Pane{"d", Rect{0, 20, 100, 10}}, Pane{"e", Rect{0, 30, 100, 10}})
 }
+
+// row is a, b and c side by side in 200 columns: 100, 50 and 50.
+func row() Panes {
+	return OnePane("a").Beside("a", "b", SideRight).Beside("b", "c", SideRight)
+}
+
+// wantSizes checks the widths, or with tall the heights, of p's panes in area.
+func wantSizes(t *testing.T, when string, p Panes, area Rect, tall bool, want ...int) {
+	t.Helper()
+	panes, _ := p.Rects(area)
+	var got []int
+	for _, r := range panes {
+		if tall {
+			got = append(got, r.H)
+		} else {
+			got = append(got, r.W)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s: sizes %v, want %v", when, got, want)
+	}
+}
+
+// The edge goes the way of the key, whichever side of it the pane is on.
+func TestResizedMovesTheEdgeThatWay(t *testing.T) {
+	area := Rect{69, 1, 131, 45}
+	two := OnePane("a").Beside("a", "b", SideRight)
+	stack := OnePane("a").Beside("a", "b", SideDown)
+	for _, c := range []struct {
+		p    Panes
+		at   string
+		side Side
+		want []int
+	}{
+		{two, "a", SideRight, []int{69, 62}}, {two, "a", SideLeft, []int{61, 70}},
+		{two, "b", SideRight, []int{69, 62}}, {two, "b", SideLeft, []int{61, 70}},
+		{stack, "a", SideDown, []int{26, 19}}, {stack, "a", SideUp, []int{18, 27}},
+		{stack, "b", SideDown, []int{26, 19}}, {stack, "b", SideUp, []int{18, 27}},
+	} {
+		got, found := c.p.Resized(area, c.at, c.side, 4)
+		if !found {
+			t.Fatalf("no edge %d of %s", c.side, c.at)
+		}
+		wantSizes(t, "side "+c.at, got, area, c.p.Stacked, c.want...)
+	}
+}
+
+// One in the middle has two edges: its right one moves. The last has only its
+// left one. The pane beyond the edge's two stays as it was.
+func TestResizedInARowOfThree(t *testing.T) {
+	area := Rect{0, 0, 200, 40}
+	for at, want := range map[string][]int{"a": {104, 46, 50}, "b": {100, 54, 46}, "c": {100, 54, 46}} {
+		got, _ := row().Resized(area, at, SideRight, 4)
+		wantSizes(t, at, got, area, false, want...)
+	}
+}
+
+func TestResizedStopsAtTheLeastSize(t *testing.T) {
+	area := Rect{0, 0, 200, 40}
+	p := row()
+	for range 3 {
+		p, _ = p.Resized(area, "b", SideRight, 4)
+	}
+	wantSizes(t, "the last press goes the 0 left of 8", p, area, false, 100, 58, 42)
+	p, _ = row().Resized(area, "b", SideRight, 7)
+	p, _ = p.Resized(area, "b", SideRight, 4)
+	wantSizes(t, "the last press goes the 1 left of 8", p, area, false, 100, 58, 42)
+	same, found := p.Resized(area, "b", SideRight, 4)
+	if !found || !reflect.DeepEqual(same, p) {
+		t.Fatalf("past the end: %+v, found %v", same, found)
+	}
+	// c is a row of two itself, once it's in a stack: the edge leaves room for both.
+	p = OnePane("a").Beside("a", "b", SideRight).Beside("b", "c", SideDown).Beside("c", "d", SideRight)
+	p, _ = p.Resized(area, "a", SideRight, 100)
+	wantSizes(t, "a stack with a row in it", p, area, false, 116, 84, 42, 42)
+}
+
+// The innermost edge that way is the pane's own.
+func TestResizedInAStackInARow(t *testing.T) {
+	area := Rect{0, 0, 200, 40}
+	p := OnePane("a").Beside("a", "b", SideRight).Beside("b", "c", SideDown)
+	got, _ := p.Resized(area, "c", SideUp, 2)
+	wantSizes(t, "c up", got, area, true, 40, 18, 22)
+	got, _ = got.Resized(area, "c", SideLeft, 4)
+	wantRects(t, got, area, Pane{"a", Rect{0, 0, 96, 40}}, Pane{"b", Rect{96, 0, 104, 18}}, Pane{"c", Rect{96, 18, 104, 22}})
+	if _, found := got.Resized(area, "a", SideDown, 2); found {
+		t.Error("a has nothing above or below it")
+	}
+}
+
+func TestResizedWithNoEdge(t *testing.T) {
+	area := Rect{0, 0, 200, 40}
+	for name, c := range map[string]struct {
+		p    Panes
+		area Rect
+		at   string
+	}{"one pane": {OnePane("a"), area, "a"}, "not in it": {row(), area, "z"}, "no room": {row(), Rect{0, 0, 80, 40}, "a"}} {
+		if got, found := c.p.Resized(c.area, c.at, SideRight, 4); found || !reflect.DeepEqual(got, c.p) {
+			t.Errorf("%s: %+v, found %v", name, got, found)
+		}
+	}
+}
+
+func TestSwapped(t *testing.T) {
+	area := Rect{0, 0, 200, 40}
+	p := OnePane("a").Beside("a", "b", SideRight).Beside("b", "c", SideDown)
+	p, _ = p.Resized(area, "a", SideRight, 10)
+	wantRects(t, p.Swapped("a", "c"), area,
+		Pane{"c", Rect{0, 0, 110, 40}}, Pane{"b", Rect{110, 0, 90, 20}}, Pane{"a", Rect{110, 20, 90, 20}})
+	if got := p.Swapped("a", "z"); !reflect.DeepEqual(got, p) {
+		t.Errorf("with a tab that isn't there: %+v", got)
+	}
+}
+
+func TestResizedAndSwappedLeaveTheOldValueAlone(t *testing.T) {
+	fresh := func() Panes { return OnePane("a").Beside("a", "b", SideRight).Beside("b", "c", SideDown) }
+	was := fresh()
+	was.Resized(Rect{0, 0, 200, 40}, "c", SideUp, 2)
+	was.Resized(Rect{0, 0, 200, 40}, "a", SideLeft, 4)
+	was.Swapped("a", "c")
+	if !reflect.DeepEqual(was, fresh()) {
+		t.Fatalf("a change altered the panes it was made from: %+v", was)
+	}
+}

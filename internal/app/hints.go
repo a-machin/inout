@@ -176,6 +176,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.dropHints("reopen", len(m.closed)), true
 	case modeSplitSide:
 		return m.splitSideHints(), true
+	case modeArrange:
+		return m.arrangeHints(), true
 	case modeAgentPicker:
 		return m.dropHints("start", len(m.agents.rows)), true
 	case modeProjectPicker:

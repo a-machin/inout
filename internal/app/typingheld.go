@@ -174,6 +174,12 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			m.mode, m.popupShown = modeTab, false
 			return
 		}
+		if m.mode == modeArrange {
+			if k.String() == "esc" || k.String() == "enter" {
+				m.mode = modeTab // or what's typed next would arrange
+			}
+			return
+		}
 		if k.String() == m.keymap.Prefix() && m.mode == modeTab {
 			m.mode, m.popupShown = modePrefix, true // it may be a while
 			return

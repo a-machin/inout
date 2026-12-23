@@ -21,6 +21,9 @@ func projectSays(t *testing.T, h *harness, id string, values ...settings.Value) 
 	var all []settings.Value
 	for _, s := range settings.ProjectList() {
 		v := settings.Value{Name: s.Name, Value: s.Default(), From: settings.FromDefault}
+		if s.Name == "agent" {
+			v.Value = "claude" // as the server has it
+		}
 		for _, given := range values {
 			if given.Name == s.Name {
 				v = given
@@ -482,5 +485,22 @@ func TestDotOnRowsThatArentProjects(t *testing.T) {
 			t.Errorf("the main settings opened, saying %q", h.m.notice)
 		}
 		h.m.closeSettings()
+	}
+}
+
+// Unset, the agent and model say what a session gets, on both pages.
+func TestAnUnsetAgentSaysWhatSessionsGet(t *testing.T) {
+	h := projectPage(t)
+	wantSaid(t, "the project's agent", pageRow(t, h, "Agent"), "Claude Code", "default")
+	wantSaid(t, "the project's model", pageRow(t, h, "Model"), "the agent's own choice", "default")
+	h.press("esc", "ctrl+b", ",")
+	for label, want := range map[string]string{"Agent": "Claude Code", "Model": "the agent's own choice"} {
+		found := false
+		for _, r := range h.m.settingsRows() {
+			found = found || r.label == label && r.empty == want
+		}
+		if !found {
+			t.Errorf("the main page's %s doesn't say %q", label, want)
+		}
 	}
 }

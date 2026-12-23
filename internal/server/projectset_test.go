@@ -102,17 +102,20 @@ func TestAProjectsOwnNotify(t *testing.T) {
 	inProject(ts, id, p.ID, "builder", "1B1", "")
 	rec := ts.Get(id).Record
 	ownSettings(t, srv, p.ID, "notify", "off")
-	srv.claudeNews(id, newsDone, rec)
-	if got := n.take(); len(got) != 0 {
-		t.Errorf("with its own off: %v", got)
+	for _, news := range []claudeNews{newsDone, newsStopped} {
+		if srv.claudeNews(id, news, rec); len(n.take()) != 0 {
+			t.Errorf("with its own off, it's told of news %d", news)
+		}
 	}
 	cfg := ts.cfg()
 	cfg.Notify = false
 	ts.setSettings(cfg)
 	ownSettings(t, srv, p.ID, "notify", "on")
-	srv.claudeNews(id, newsDone, rec)
-	if got := n.take(); len(got) != 1 {
-		t.Errorf("with its own on and the main one off: %v", got)
+	for _, news := range []claudeNews{newsDone, newsStopped} {
+		srv.claudeNews(id, news, rec)
+		if got := n.take(); len(got) != 1 {
+			t.Errorf("with its own on and the main one off, news %d gave %v", news, got)
+		}
 	}
 }
 

@@ -263,6 +263,9 @@ func ReadProject(mainFile, projectFile string) (Project, error) {
 	ownAgent := own["agent"] != nil && own["agent"] != ""
 	for _, p := range ProjectList() {
 		v := Value{Name: p.Name, Value: p.Default(), From: FromDefault}
+		if p.Name == "agent" {
+			v.Value = "claude" // what an empty one means
+		}
 		if got, ok := main[p.Name]; ok && p.main {
 			v.Main = got
 			// An empty agent is the next level out, and a model goes with

@@ -143,14 +143,15 @@ func (m *Model) projectSettingRow(set settings.Setting, v settings.Value, all []
 	if n, ok := wholeNumber(v.Value); ok {
 		r.value = n // it came as JSON
 	}
+	if set.Name == "agent" && v.From == settings.FromDefault {
+		r.value = "" // nobody chose it, so it's said as what a session gets
+	}
 	bare := false // with nothing behind it in the main settings
 	switch set.Name {
 	case "about":
 		r.kind, r.empty, bare = rowLong, "none", true
 	case "colour":
 		r.kind, r.choices, bare = rowColour, colourChoices(r.value), true
-	case "model":
-		r.empty = "the agent's own choice"
 	}
 	if r.kind == rowChoice && choiceAt(r, r.value) < 0 {
 		label, _ := r.value.(string)

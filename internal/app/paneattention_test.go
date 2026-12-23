@@ -9,6 +9,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/theme"
 )
 
@@ -121,4 +122,59 @@ func TestTheSymbolFitsANarrowPane(t *testing.T) {
 	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● Top level › a long") || !strings.Contains(row, "… ") {
 		t.Errorf("the top edge is %d wide: %q", ansi.StringWidth(row), row)
 	}
+}
+
+// Nothing else on screen says why: no toast shows for a pane in view.
+func TestAPaneThatStoppedSaysWhyInItsTitle(t *testing.T) {
+	th := theme.Default()
+	h := splitAt(t)
+	change(h, threeTabs, "b", func(t *protocol.TabInfo) { t.State, t.Stopped = "error", "usage limit" })
+	row := ansi.Strip(ansi.Cut(h.view()[rightPane.Y], rightPane.X+1, rightPane.X+rightPane.W))
+	if !strings.HasPrefix(row, " ✗ Top level › claude · stopped: usage limit ") {
+		t.Errorf("the title is %q", row)
+	}
+	wantCell(t, screenOfView(h), "✗", rightPane.X+2, rightPane.Y, th.Red, nil)
+
+	change(h, threeTabs, "b", func(t *protocol.TabInfo) {
+		t.State, t.Stopped, t.Name = "error", "usage limit", strings.Repeat("a long title ", 8)
+	})
+	top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: 50, H: 10}}), "\n")
+	if row := ansi.Strip(top); ansi.StringWidth(row) != 50 || !strings.Contains(row, "✗ Top level › a") || !strings.Contains(row, "… · stopped: usage limit ") {
+		t.Errorf("with a long title the top edge is %d wide: %q", ansi.StringWidth(row), row)
+	}
+}
+
+// The time a limit ends is at the end of the reason, so the title gives way.
+func TestAStoppedPaneKeepsItsReasonWhole(t *testing.T) {
+	for width, reason := range map[int]string{66: "usage limit until Dec 8 at 7pm", 50: "usage limit until 9pm", 42: "usage limit"} {
+		h := splitAt(t)
+		change(h, threeTabs, "b", func(t *protocol.TabInfo) { t.State, t.Stopped = "error", reason })
+		top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: width, H: 10}}), "\n")
+		if row := ansi.Strip(top); ansi.StringWidth(row) != width || !strings.Contains(row, "✗ Top le") || !strings.Contains(row, " · stopped: "+reason+" ") {
+			t.Errorf("%d wide: %q", width, row)
+		}
+	}
+}
+
+// A session flags its tab in the middle of a turn, and neither a toast nor the
+// desktop says so for a pane in view.
+func TestAPaneFlaggedWhileItWorksSaysSoInItsTitle(t *testing.T) {
+	h := splitAt(t)
+	change(h, threeTabs, "b", func(t *protocol.TabInfo) { t.State, t.Look = "working", "Which region?" })
+	row := ansi.Strip(ansi.Cut(h.view()[rightPane.Y], rightPane.X+1, rightPane.X+rightPane.W))
+	if !strings.HasPrefix(row, " ✦ Top level › claude ") {
+		t.Errorf("the title is %q", row)
+	}
+	wantCell(t, screenOfView(h), "✦", rightPane.X+2, rightPane.Y, theme.Default().NeedsYou, nil)
+}
+
+func TestAThemeChangeRedrawsEveryPane(t *testing.T) {
+	h := splitAt(t)
+	h.view() // in the old colours first
+	was := h.m.theme.Border
+	h.m.takeTheme(settings.NamedTheme("solarized-light"))
+	if h.m.theme.Border == was {
+		t.Fatal("both themes have the same border, so this shows nothing")
+	}
+	wantCell(t, screenOfView(h), "the other pane's corner", rightPane.X, rightPane.Y, h.m.theme.Border, nil)
 }

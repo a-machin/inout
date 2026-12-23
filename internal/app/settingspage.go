@@ -102,6 +102,12 @@ var rowKinds = map[settings.Kind]rowKind{settings.Pick: rowChoice, settings.Swit
 func inoutRow(set settings.Setting) settingRow {
 	r := settingRow{key: set.Name, label: set.Label, about: set.About + whenApplies[set.Applies], kind: rowKinds[set.Kind],
 		min: set.Min, max: set.Max, step: set.Step, unit: set.Unit, zero: set.Zero}
+	switch set.Name { // empty isn't none for these: a session always gets one
+	case "agent":
+		r.empty = "Claude Code"
+	case "model":
+		r.empty = "the agent's own choice"
+	}
 	if set.Kind == settings.Table {
 		r.about = set.About + " Edit it in settings.json (e opens it)." + whenApplies[set.Applies]
 	}
@@ -530,7 +536,7 @@ func (m *Model) settingsTyped(r settingRow) tea.Cmd {
 		}
 		v = n
 	case rowText:
-		if typed == "" {
+		if typed == "" && r.empty == "" {
 			m.notice = r.label + " can't be empty"
 			return nil
 		}
