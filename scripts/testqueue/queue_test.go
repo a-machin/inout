@@ -32,7 +32,7 @@ func newScript(t *testing.T) *script {
 	}
 	s := &script{dir: dir}
 	s.env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"),
-		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=",
+		"INOUT_TEST_HOLDS=", "INOUT_TEST_ENTRY=", "INOUT_TIMING_HOLDS=", "INOUT_TEST_TIMING_UNTIL=",
 		"INOUT_TEST_FULL_LOCK="+dir+"/full", "INOUT_TEST_SERVER_LOCK="+dir+"/server",
 		"INOUT_TEST_SMALL_LOCK="+dir+"/small", "INOUT_TEST_QUEUE="+dir+"/queue",
 		"INOUT_TEST_MEMORY="+dir+"/memory", "INOUT_TEST_TIMING_LOCK="+dir+"/timing")
@@ -303,5 +303,59 @@ func TestScriptWaitsForATiming(t *testing.T) {
 	}
 	if code := s.start(t, "INOUT_TEST_TIMING_WAIT=1").code(); code != 7 {
 		t.Errorf("exit code %d after its wait, want go's 7", code)
+	}
+}
+
+// Runs that queued during a timing still go two at a time once it ends,
+// however long it was.
+func TestScriptKeepsItsTurnsAfterATiming(t *testing.T) {
+	needsLock(t)
+	s := newScript(t)
+	s.touch(t, "hold")
+	f, err := os.Create(filepath.Join(s.dir, "timing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	var runs []*turn
+	for range 3 {
+		runs = append(runs, s.start(t, "INOUT_TEST_SMALL_WAIT=4"))
+	}
+	for _, r := range runs {
+		r.wait(t, "scripts/perf is timing a build")
+	}
+	time.Sleep(5 * time.Second) // longer than any waits for a turn
+	f.Close()
+	going := func() (n int) {
+		for _, r := range runs {
+			if r.said("go test") {
+				n++
+			}
+		}
+		return n
+	}
+	for end := time.Now().Add(time.Minute); going() < 2 && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(time.Second)
+	if n := going(); n != 2 {
+		t.Errorf("%d went at once, want 2", n)
+	}
+	s.remove("hold")
+	for _, r := range runs {
+		if code := r.code(); code != 7 {
+			t.Errorf("exit code %d, want go's 7", code)
+		}
+	}
+}
+
+func TestScriptRefusesInsideAHold(t *testing.T) {
+	s := newScript(t)
+	r := s.start(t, "INOUT_TIMING_HOLDS=1")
+	if code := r.code(); code != 1 || !r.said("inside scripts/perf hold") {
+		t.Errorf("exit code %d, want 1 and why", code)
 	}
 }

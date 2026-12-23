@@ -14,6 +14,9 @@ import (
 // it. The system lets it go when its holder ends, however it ends.
 const timingLock = "/tmp/inout-timing.lock"
 
+// testsWait is how long scripts/test waits for a timing.
+const testsWait = 45 * time.Minute
+
 // holdsEnv tells a run that `scripts/perf hold` has the lock for it.
 const holdsEnv = "INOUT_TIMING_HOLDS"
 
@@ -25,10 +28,13 @@ func lockTiming(path string) (*os.File, error) {
 		return nil, err
 	}
 	how := syscall.LOCK_EX | syscall.LOCK_NB
-	for {
+	for tries := 0; ; {
 		switch err := syscall.Flock(int(f.Fd()), how); {
 		case err == nil:
 			return f, nil
+		case errors.Is(err, syscall.EWOULDBLOCK) && tries < 10: // scripts/test looking takes it for a moment
+			tries++
+			time.Sleep(50 * time.Millisecond)
 		case errors.Is(err, syscall.EWOULDBLOCK):
 			fmt.Fprintln(os.Stderr, "Another timing is going: waiting for it to end.")
 			how = syscall.LOCK_EX
@@ -48,16 +54,22 @@ func hold(path string, args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: scripts/perf hold <command> [its arguments]")
 		return 2
 	}
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGTERM, syscall.SIGHUP)
 	parent := os.Getppid()
-	lock, err := lockTiming(path)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "perf:", err)
-		return 1
-	}
-	defer lock.Close()
 	cmd := exec.Command(args[0], args[1:]...)
+	if os.Getenv(holdsEnv) == "" { // else it's inside a hold that has it
+		lock, err := lockTiming(path)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "perf:", err)
+			return 1
+		}
+		defer lock.Close()
+		// The command has it too, so if this is killed the lock stays until
+		// the round it was in has ended.
+		cmd.ExtraFiles = []*os.File{lock}
+	}
+	stop := make(chan os.Signal, 1) // not before, or it couldn't be stopped while it waits
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGHUP)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // a script's own programs are told to stop with it
 	cmd.Env = append(os.Environ(), holdsEnv+"=1")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -66,6 +78,8 @@ func hold(path string, args []string) int {
 	}
 	done := make(chan struct{})
 	go func() { cmd.Wait(); close(done) }()
+	end := func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	long := time.After(testsWait)
 	look := time.NewTicker(time.Second)
 	defer look.Stop()
 	for {
@@ -76,10 +90,12 @@ func hold(path string, args []string) int {
 			}
 			return 1
 		case <-stop:
-			cmd.Process.Signal(syscall.SIGTERM)
+			end()
+		case <-long:
+			fmt.Fprintf(os.Stderr, "This hold is %v old: test runs that were waiting for it start now, so check the load of what's still to come.\n", testsWait)
 		case <-look.C:
 			if os.Getppid() != parent {
-				cmd.Process.Signal(syscall.SIGTERM)
+				end()
 			}
 		}
 	}

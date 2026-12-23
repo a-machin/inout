@@ -8,8 +8,9 @@
 #   scripts/perf compare before.json after.json
 #   scripts/perf hold sh rounds.sh              several runs, with nothing let in between
 #
-# While it runs scripts/test starts nothing new, for up to 45 minutes. What is
-# already running carries on.
+# While it runs scripts/test starts nothing new. A test run waits for 45
+# minutes at most, so keep a hold under that. What is already running carries
+# on, and scripts/release and scripts/test-linux.sh don't wait.
 #
 # It prints a table and saves the same figures as JSON in bin/. Compare runs
 # taken one after the other at much the same load: it prints the load.

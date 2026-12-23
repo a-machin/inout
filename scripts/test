@@ -26,6 +26,31 @@ limit=90m # internal/server takes 25 minutes with -race on a busy Mac
 
 cd "$(dirname "$0")/.." || exit 1
 
+if [ -n "${INOUT_TIMING_HOLDS:-}" ]; then
+	echo "Tests can't run inside scripts/perf hold: they would wait for it to end, and it for them."
+	exit 1
+fi
+
+# timing_first is whether to wait now, as scripts/perf is timing a build: its
+# lock is held, and this run hasn't waited $timing_wait for it in all. The
+# system lets the lock go when its holder ends.
+timing_why="scripts/perf is timing a build, which tests would slow: waiting for it to end"
+timing_held() {
+	[ -e "$timing" ] || return 1
+	if command -v lockf >/dev/null 2>&1; then
+		lockf -s -k -t 0 "$timing" true
+	elif command -v flock >/dev/null 2>&1; then
+		flock -n -E 75 "$timing" true
+	fi
+	[ $? -eq 75 ]
+}
+timing_first() {
+	timing_held && sleep 0.3 && timing_held || return 1 # once may be another run looking
+	INOUT_TEST_TIMING_UNTIL=${INOUT_TEST_TIMING_UNTIL:-$(($(date +%s) + timing_wait))}
+	export INOUT_TEST_TIMING_UNTIL # for this run once it has its turn
+	[ "$(date +%s)" -lt "$INOUT_TEST_TIMING_UNTIL" ]
+}
+
 # Which lock this run needs, if any.
 lock=
 if [ $# -eq 0 ]; then
@@ -95,6 +120,12 @@ if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 			echo "$entry" >"$INOUT_TEST_ENTRY"
 			waited=0 said=
 			while :; do
+				if timing_first; then # it isn't part of the wait for a turn
+					[ "$said" = timing ] || echo "$timing_why, for up to $((timing_wait / 60)) minutes in all."
+					said=timing
+					sleep 2
+					continue
+				fi
 				turns="1 2" why=
 				if [ "$(memory)" != ok ]; then
 					# One at a time, so not beside one that has the other lock.
@@ -138,28 +169,20 @@ if [ "${INOUT_TEST_HOLDS:-}" != "$lock" ]; then
 	fi
 fi
 
-# timed is whether scripts/perf is timing a build. The lock goes when it ends.
-timed() {
-	[ -e "$timing" ] || return 1
-	if command -v lockf >/dev/null 2>&1; then
-		lockf -s -k -t 0 "$timing" true
-	elif command -v flock >/dev/null 2>&1; then
-		flock -n -E 75 "$timing" true
-	fi
-	[ $? -eq 75 ]
-}
-
-# Before this run counts as running, which a timing refuses to start beside.
-waited=0
-while [ $waited -lt "$timing_wait" ] && timed; do
-	[ $waited -gt 0 ] || echo "scripts/perf is timing a build, which tests would slow: waiting for it to end, for up to $((timing_wait / 60)) minutes."
-	sleep 2
-	waited=$((waited + 2))
-done
-
 if [ -n "${INOUT_TEST_ENTRY:-}" ]; then
 	trap 'rm -f "$INOUT_TEST_ENTRY"' EXIT
 	trap 'exit 130' INT TERM
+fi
+
+# Before this run counts as running, which a timing refuses to start beside.
+said=
+while timing_first; do
+	[ -n "$said" ] || echo "$timing_why, for up to $((timing_wait / 60)) minutes in all."
+	said=1
+	sleep 2
+done
+
+if [ -n "${INOUT_TEST_ENTRY:-}" ]; then
 	was=$(cat "$INOUT_TEST_ENTRY")
 	echo "${was%%|*}|$lock|running|$(echo "$was" | cut -d'|' -f4)|$(date +%H:%M)" >"$INOUT_TEST_ENTRY"
 fi
@@ -174,7 +197,7 @@ done
 # -buildvcs=false is for speed in a worktree: see scripts/build.
 # Run from a tab, the tests would find the InOut the tab is in.
 tests() {
-	env -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go test -timeout "$limit" "$@"
+	env -u INOUT_TEST_TIMING_UNTIL -u INOUT_TAB_ID -u INOUT_SOCKET -u INOUT_TEST_ENTRY -u INOUT_TEST_HOLDS -u INOUT_TEST_MEMORY GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go test -timeout "$limit" "$@"
 }
 
 if [ $# -gt 0 ]; then
