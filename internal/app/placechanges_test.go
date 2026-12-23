@@ -34,12 +34,12 @@ func TestUndoStepsBackThroughTheGroups(t *testing.T) {
 	if v := fileValue(t, path, "keyPopup.delayMs"); v != "" {
 		t.Errorf("the first undo left %s", v)
 	}
-	wantSaid(t, "then", pageText(t, h), "Undid Wait before the shortcut list: 300 milliseconds again", "Undo Notification sound")
+	wantSaid(t, "then", pageText(t, h), "Undid Wait before the shortcut list: 300 milliseconds again", "Also undo Notification sound")
 	h.press("ctrl+z")
 	if v := fileValue(t, path, "notifications.sound"); v != "" {
 		t.Errorf("the second left %s", v)
 	}
-	clickOn(t, h, "Undo Animation", 1)
+	clickOn(t, h, "Also undo Animation", 1)
 	if v := fileValue(t, path, "motion"); v != `"off"` || h.m.set.Motion != "off" {
 		t.Errorf("the third, by a click, left %s, and the window has %s", v, h.m.set.Motion)
 	}
@@ -81,7 +81,7 @@ func TestUndoRefused(t *testing.T) {
 	if s := h.m.set.Notifications.Sound; s != "Frog" {
 		t.Errorf("the window has %s", s)
 	}
-	wantSaid(t, "it", pageText(t, h), "Couldn't undo Notification sound: it has been changed since, in its file", "Undo Animation")
+	wantSaid(t, "it", pageText(t, h), "Couldn't undo Notification sound: it has been changed since, in its file", "Also undo Animation")
 	h.press("ctrl+z")
 	if v := fileValue(t, path, "motion"); v != "" {
 		t.Errorf("the next left %s", v)
@@ -264,7 +264,7 @@ func TestUndoAfterALock(t *testing.T) {
 	h.press("right")
 	c, _ := h.m.settingsPage.toUndo()
 	h.m.undone(c, settings.ErrLocked)
-	wantSaid(t, "it", pageText(t, h), "Couldn't undo Animation: another InOut", "Undo Animation")
+	wantSaid(t, "it", pageText(t, h), "Couldn't undo Animation: another InOut", "Also undo Animation")
 	h.m.undone(c, settingslog.ErrUndone)
 	if _, ok := h.m.settingsPage.toUndo(); ok {
 		t.Error("one that can't be is offered again")
@@ -364,5 +364,48 @@ func TestLeavingWithASaveOnItsWay(t *testing.T) {
 	w.m.finishWork(&said)
 	if v := fileValue(t, w.path, "motion"); v != "" {
 		t.Errorf("the undo was dropped: %s", v)
+	}
+}
+
+// An arrow pressed a few times is one change, undone in one go.
+func TestStepsAreOneChange(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"motion": "off"}`)
+	wide(h)
+	goToRow(t, h, "Mouse wheel speed")
+	h.press("right", "right", "right")
+	p := h.m.settingsPage
+	if len(p.moves) != 1 || p.moves[0].from != "3 lines a step" || p.moves[0].to != "6 lines a step" {
+		t.Fatalf("the changes are %+v", p.moves)
+	}
+	h.press("ctrl+z")
+	if v := fileValue(t, path, "wheelLines"); v != "" {
+		t.Errorf("one undo left %s", v)
+	}
+	if len(p.moves) != 2 || !p.moves[1].Undone {
+		t.Errorf("then they are %+v", p.moves)
+	}
+	if c, ok := p.toUndo(); ok {
+		t.Errorf("it offers %+v", c)
+	}
+	h.m.placeUndo(p.moves[0].ID) // the undo itself
+	if v := fileValue(t, path, "wheelLines"); v != "6" {
+		t.Errorf("undoing the undo left %s", v)
+	}
+}
+
+// One that another setting stops says so.
+func TestASettingThatDoesNothingSaysWhy(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"notify": false, "improvements": {"enabled": false}}`)
+	wide(h)
+	for label, why := range map[string]string{
+		"Notification sound":           "does nothing while \"Desktop notifications\" is off",
+		"Time for weekly improvements": "does nothing while \"Weekly improvements\" is off",
+	} {
+		goToRow(t, h, label)
+		wantSaid(t, label, foot(t, h), why)
+	}
+	goToRow(t, h, "Mouse wheel speed")
+	if strings.Contains(foot(t, h), "does nothing") {
+		t.Error("the wheel says it too")
 	}
 }

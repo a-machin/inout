@@ -175,9 +175,9 @@ func (m *Model) settingsRows() []settingRow {
 		rows = append(rows, m.projectPageRows(p.here)...)
 	}
 	rows = append(rows, m.changeRows()...)
-	if n := p.mainChanged(rows); n > 0 && p.broken == nil {
+	if names := p.mainChanged(rows); len(names) > 0 && p.broken == nil {
 		rows = append(rows, settingRow{key: resetKey, label: "Put everything back as InOut comes…", kind: rowReset, group: groupChanged,
-			about: "Every one of the main settings goes back to its default: " + strconv.Itoa(n) + " of them now. A project's own stay. It's one change, so one undo brings them all back.",
+			about: "Every one of the main settings goes back to its default: " + strings.Join(names, ", ") + ". A project's own stay. It's one change, so one undo brings them all back.",
 			entry: settings.Entry{Name: resetKey, Label: "Put everything back as InOut comes", Find: "reset defaults factory restore clear all"}})
 	}
 	return rows
@@ -614,16 +614,17 @@ func settingsInputView(in *Input, room int) (shown string, cursor int) {
 	return ansi.Truncate(ansi.TruncateLeft(string(runes), offset, ""), room, ""), before - offset
 }
 
-// mainChanged is how many of rows are main settings that aren't as InOut comes
-// and can be put back together. What a plugin keeps to itself isn't one.
-func (p *settingsPage) mainChanged(rows []settingRow) int {
-	names := map[string]bool{}
+// mainChanged is the main settings in rows that aren't as InOut comes and can
+// be put back together, by label. What a plugin keeps to itself isn't one.
+func (p *settingsPage) mainChanged(rows []settingRow) (labels []string) {
+	seen := map[string]bool{}
 	for _, r := range rows {
-		if r.changed && r.project == "" && r.key != "plugins" {
-			names[r.fileKey()] = true
+		if r.changed && r.project == "" && r.key != "plugins" && !seen[r.fileKey()] {
+			seen[r.fileKey()] = true
+			labels = append(labels, r.label)
 		}
 	}
-	return len(names)
+	return labels
 }
 
 // projectSaid is placeSaid of a project's r given v, nil for the main one's.
@@ -633,4 +634,26 @@ func (m *Model) projectSaid(r settingRow, v any) {
 		to = m.settingWords(r, v)
 	}
 	m.placeSaid(r, m.placeValue(r), to)
+}
+
+// idleWhy is what stops the main setting r from doing anything as things are, or
+// "".
+func (m *Model) idleWhy(r settingRow) string {
+	set, by := m.settingsPage.set, ""
+	switch {
+	case r.project != "":
+	case strings.HasPrefix(r.key, "notifications.") && !set.Notify:
+		by = "notify"
+	case strings.HasPrefix(r.key, "improvements.") && r.key != "improvements.enabled" && r.key != "improvements.excerpts" && !set.Improvements.Enabled:
+		by = "improvements.enabled"
+	}
+	other, ok := settings.Named(by)
+	if !ok {
+		return ""
+	}
+	why := "This does nothing while \"" + other.Label + "\" is off"
+	if by == "notify" {
+		why += ", except in a project with its own on"
+	}
+	return why + "."
 }

@@ -474,6 +474,9 @@ func (m *Model) placeDetail(l placeLayout) (d placeDetail) {
 		return d
 	}
 	about := strings.Split(ansi.Wrap(r.about, w, ""), "\n")
+	if why := m.idleWhy(r); why != "" && p.at(p.sel) >= 0 {
+		wrapped(why, text.Bold(true))
+	}
 	brief := l.stacked && !p.inside // the value and the default have to be seen under it
 	if most := max(l.detail.H-len(d.lines)-3, 1); brief && len(about) > most {
 		about = append(about[:most-1], ansi.Truncate(strings.Join(about[most-1:], " "), w, "…"))

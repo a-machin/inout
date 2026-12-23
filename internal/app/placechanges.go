@@ -33,12 +33,16 @@ const (
 	changeKey = "(change)"
 	// placeLatest is how many changes Changed has until the older are asked for.
 	placeLatest = 4
+	// placeSteps is how soon after another a change to the same setting is
+	// a step of the same one, as when an arrow is pressed a few times.
+	placeSteps = 5 * time.Second
 )
 
 // placeMove is a change in words.
 type placeMove struct {
 	settingslog.Change
 	label, from, to string
+	steps           []string // the changes it's made of, newest first
 }
 
 // makeChange saves c in the settings file, with it added to the list in log.
@@ -60,18 +64,32 @@ func sameChanges(a, b []settingslog.Change) bool {
 	return slices.EqualFunc(a, b, func(x, y settingslog.Change) bool { return x.ID == y.ID && x.Undone == y.Undone })
 }
 
+// sameChange reports whether was, made just before c, is a step on the way to it, so
+// that they show, and are undone, as one.
+func sameChange(c, was settingslog.Change) bool {
+	return c.Project == was.Project && c.Name == was.Name && c.By == was.By && c.Tab == was.Tab && len(c.With)+len(was.With) == 0 &&
+		!c.Hidden && !was.Hidden && c.Undone == was.Undone && c.Recorded == was.Recorded && (c.Undoes == "") == (was.Undoes == "") &&
+		c.At.Sub(was.At) < placeSteps && settings.SameValue(c.From, was.To)
+}
+
 // placeMoves is every change in words, newest first.
 func (m *Model) placeMoves() []placeMove {
 	rows := map[string]settingRow{}
 	var out []placeMove
-	for _, c := range m.files.changes {
+	for i := 0; i < len(m.files.changes); i++ {
+		c := m.files.changes[i]
+		of := []string{c.ID}
+		for ; i+1 < len(m.files.changes) && sameChange(m.files.changes[i], m.files.changes[i+1]); i++ {
+			of = append(of, m.files.changes[i+1].ID)
+		}
+		c.From = m.files.changes[i].From
 		id := c.Project + "/" + c.Name
 		r, ok := rows[id]
 		if !ok {
 			r = m.changeRow(c)
 			rows[id] = r
 		}
-		move := placeMove{Change: c, label: r.label, from: m.rawWords(r, c.From), to: m.rawWords(r, c.To)}
+		move := placeMove{Change: c, label: r.label, from: m.rawWords(r, c.From), to: m.rawWords(r, c.To), steps: of}
 		switch {
 		case c.Hidden:
 			move.from, move.to = "", ""
@@ -319,7 +337,7 @@ func (m *Model) placeUndo(id string) {
 		m.askSeq++
 		a := settingAsk{id: "project-undo-" + strconv.Itoa(m.askSeq), undoes: &c}
 		p.asks = append(p.asks, a)
-		m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: a.id, Project: c.Project, Undoes: c.ID})
+		m.sendUndo(c, a.id)
 		return
 	}
 	next := m.files.settings
@@ -336,11 +354,33 @@ func (m *Model) placeUndo(id string) {
 	}
 	file, log := m.settingsFile, m.settingsLog
 	err = m.settingChange(next, err, func() error {
-		_, err := settingslog.Undo(file, log, c.ID, "", "")
-		return err
+		return undoSteps(file, log, c)
 	}, func(m *Model, err error) { m.undone(c, err) })
 	if err != nil {
 		m.undone(c, err)
+	}
+}
+
+// undoSteps takes back every step of c in the settings file, the last first.
+func undoSteps(file, log string, c placeMove) (err error) {
+	for _, id := range c.steps {
+		if _, err = settingslog.Undo(file, log, id, "", ""); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
+			return err
+		}
+	}
+	return err
+}
+
+// sendUndo asks the server to take back every step of c, a project's. The
+// answer to the last, the first one made, is id's: it's refused when one
+// before it was, as the setting then isn't what that step left.
+func (m *Model) sendUndo(c placeMove, id string) {
+	for i, step := range c.steps {
+		one := protocol.Message{Type: protocol.TypeProjectSet, Project: c.Project, Undoes: step}
+		if i == len(c.steps)-1 {
+			one.ID = id
+		}
+		m.send(one)
 	}
 }
 
@@ -365,10 +405,10 @@ func (m *Model) undoLeft() error {
 		case !ok:
 			continue
 		case c.Project != "":
-			m.send(protocol.Message{Type: protocol.TypeProjectSet, Project: c.Project, Undoes: c.ID})
+			m.sendUndo(c, "")
 			continue
 		}
-		if _, err := settingslog.Undo(m.settingsFile, m.settingsLog, c.ID, "", ""); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
+		if err := undoSteps(m.settingsFile, m.settingsLog, c); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
 			return errors.New(undoWhy(c, err.Error()))
 		}
 	}
@@ -459,7 +499,13 @@ func (m *Model) placeReset() {
 	}
 	file, log := m.settingsFile, m.settingsLog
 	c := settingslog.Change{Move: moves[0], With: moves[1:]}
-	if err := m.settingChange(next, err, func() error { return makeChange(file, log, c) }, nil); err != nil {
+	if err := m.settingChange(next, err, func() error { return makeChange(file, log, c) }, func(m *Model, err error) {
+		m.settingSaved(err)
+		if p := m.settingsPage; err == nil && len(p.moves) > 0 && p.group == groupChanged && !p.finding() {
+			m.placeSelect(settingRow{key: changeKey + p.moves[0].ID}.id()) // with its own undo
+			m.placeScroll()
+		}
+	}); err != nil {
 		p.said = sentence(err.Error())
 		return
 	}
@@ -548,7 +594,7 @@ func (m *Model) placeLastLine(w int) (string, []placeHit) {
 	say, style := p.news, text
 	switch {
 	case say != "" && ok:
-		undo = " Undo " + ansi.Truncate(c.label, 24, "…") + " "
+		undo = " Also undo " + ansi.Truncate(c.label, 24, "…") + " "
 	case say != "":
 	case ok && c.Hidden:
 		say = "Last changed: " + c.label

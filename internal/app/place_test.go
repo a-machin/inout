@@ -111,7 +111,7 @@ func TestWhatIsChangedAndPuttingItBack(t *testing.T) {
 		t.Errorf("a click left %s", data)
 	}
 	h.m.placeGroup(groupChanged)
-	wantSaid(t, "with none changed", pageText(t, h), "EVERYTHING IS AS INOUT COMES", "WHAT CHANGED, LATEST FIRST")
+	wantSaid(t, "with none changed", pageText(t, h), "YOUR MAIN SETTINGS ARE AS INOUT COMES", "WHAT CHANGED, LATEST FIRST")
 }
 
 // Going into a setting makes letters keys, and esc comes back out.

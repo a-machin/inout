@@ -355,7 +355,7 @@ func (p *settingsPage) relist(best bool) {
 			}
 		}
 		if n > 0 && len(p.list) == n {
-			p.list = append(p.list, placeLine{row: -1}, placeLine{heading: "Everything is as InOut comes", row: -1})
+			p.list = append(p.list, placeLine{row: -1}, placeLine{heading: "Your main settings are as InOut comes", row: -1})
 		}
 		for i, r := range p.rows {
 			if r.kind == rowReset {

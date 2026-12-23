@@ -8,7 +8,7 @@ Prefix then `,` opens Settings, a tab of the global float, from anywhere. Groups
 
 - Type "ping" and the notification settings are there. Nothing has to be pressed first.
 - `*` marks each setting that isn't at its default, and each group says how many it has.
-- `u` puts one back to its default. `ctrl+z` undoes the last change, wherever it was made, and the bottom bar names it before you press.
+- `u` puts one back to its default. `ctrl+z` undoes the last change, wherever it was made, and the bottom bar names it before you press. Changes to one setting less than five seconds apart are one change, so three presses of an arrow are one undo.
 - Prefix then `.` opens the same place on the project's own part.
 - The old pop-up is gone.
 
