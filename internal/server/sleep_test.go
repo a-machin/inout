@@ -347,6 +347,41 @@ func TestTypingAtOnceReachesTheWokenClaude(t *testing.T) {
 	})
 }
 
+// However long starting its Claude takes, no part of what was typed is lost.
+func TestTypingIntoASlowWake(t *testing.T) {
+	srv, _, id, _ := sleeper(t)
+	wakesInto(t, drawBox+"; "+wokenCat())
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	// As when another reload of the tab is under way.
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = true })
+	c := pipeClient(t, srv)
+	c.hello()
+	c.show(id, 80, 24, id)
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: 'e', Text: "e"}})
+	c.send(protocol.Message{Type: protocol.TypePaste, Tab: id, Text: "arly bird\n"})
+	time.Sleep(6 * time.Second)
+	srv.setWakeFact(id, func(f *wakeFacts) { f.Rousing = false })
+	waitWoken(t, "early bird")
+}
+
+// A ctrl+c typed at a sleeping tab wakes it, and doesn't end its Claude.
+func TestCtrlCWakes(t *testing.T) {
+	srv, ts, id, _ := sleeper(t)
+	wakesInto(t, "sleep 1; "+drawBox+"; "+wokenCat())
+	if len(srv.sleepIdle(later2h())) != 1 {
+		t.Fatal("it didn't go to sleep")
+	}
+	c := pipeClient(t, srv)
+	c.hello()
+	c.send(protocol.Message{Type: protocol.TypeKey, Tab: id, Key: &protocol.Key{Code: 'c', Mod: int(uv.ModCtrl)}})
+	eventually(t, 15*time.Second, "it to wake", func() bool { return ts.Get(id) == nil || atEmptyPrompt(srv.screen(id)) })
+	if ts.Get(id) == nil {
+		t.Fatal("the tab closed")
+	}
+}
+
 func TestAPostWakesASleepingSessionAndIsTypedOnceItIsBack(t *testing.T) {
 	var srv *Server
 	var ts *Tabs
@@ -806,14 +841,14 @@ func TestAWokenClaudeNotAtItsPromptIsFlagged(t *testing.T) {
 // One with something half typed in it is at its prompt.
 func TestAWokenClaudeWithADraftIsntFlagged(t *testing.T) {
 	was := wakeLimit
-	wakeLimit = 300 * time.Millisecond
+	wakeLimit = 3 * time.Second
 	t.Cleanup(func() { wakeLimit = was })
 	srv, ts, id, _ := sleeper(t)
 	wakesInto(t, strings.Replace(drawBox, "❯", "❯ half typed", 1)+"; exec cat")
 	srv.sleepIdle(later2h())
 	srv.wakeAsleep(id)
 	eventually(t, 10*time.Second, "it to be started", func() bool { return !asleep(ts, id) })
-	time.Sleep(time.Second)
+	time.Sleep(wakeLimit + 2*time.Second)
 	if !strings.Contains(strings.Join(srv.screen(id), "\n"), "❯ half typed") {
 		t.Fatal("the box isn't on screen")
 	}

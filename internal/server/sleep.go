@@ -449,21 +449,36 @@ var wakeLimit = 2 * time.Minute
 // hookLimit is how long a Claude at its prompt is waited on for its first hook.
 var hookLimit = 30 * time.Second
 
+// startWait is how long input waits for a sleeping tab's Claude to be
+// started: longer than wakeAsleep keeps trying.
+const startWait = time.Minute
+
 // untilStarted wakes the tab if it is asleep and waits for its Claude to be
 // started, so what is typed as soon as the tab is opened goes to that and
-// not to the waiting program. One that can't be started isn't waited for for
-// ever.
-func (in *tabInput) untilStarted(s *Server) {
-	for range 100 {
-		if t := s.tabs.Get(in.id); t == nil || !t.Record.Asleep {
-			return
+// not to the waiting program. It reports false when there is no Claude to
+// give it to. The wait is one for all that is queued, not one each.
+func (in *tabInput) untilStarted(s *Server) bool {
+	for {
+		t := s.tabs.Get(in.id)
+		if t == nil {
+			return false
+		}
+		if !t.Record.Asleep {
+			in.waitedFrom = time.Time{}
+			return true
+		}
+		if in.waitedFrom.IsZero() {
+			in.waitedFrom = time.Now()
 		}
 		s.wakeAsleep(in.id)
+		if time.Since(in.waitedFrom) > startWait {
+			return false
+		}
 		select {
 		case <-s.done:
-			return
+			return false
 		case <-in.stop:
-			return
+			return false
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
