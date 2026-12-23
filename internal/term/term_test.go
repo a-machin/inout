@@ -73,7 +73,7 @@ func attach(t *testing.T, socket string, cols, rows int, m store.Modes) (*Term, 
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Close)
-	return Attach(c, cols, rows, 1000, m), c
+	return Attach(c, cols, rows, 1000, m, true), c
 }
 
 // wrapRing is a command whose output is more than the holder's 8 MB ring, so
