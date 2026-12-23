@@ -85,7 +85,7 @@ func TestAWrongThemeKeepsTheOneThatShows(t *testing.T) {
 	nord := loaded(t, "nord")
 	writeTheme(t, path, "mine", "{\"extends\":\"nord\",\n\"colours\":{\"accent\":\"blue\"}}")
 	for name, want := range map[string]string{
-		"nrod": `Theme: there is no theme called "nrod". Showing Nord`,
+		"nrod": `settings.json line 1: there is no theme called "nrod". Showing Nord`,
 		"mine": `Theme: mine.json line 2: "blue" isn't a colour: write it as "#rrggbb". Showing Nord`,
 	} {
 		writeSettings(t, path, `{"theme":"`+name+`","vim":false}`)
@@ -121,7 +121,7 @@ func TestAWrongThemeAtTheStart(t *testing.T) {
 		set := testSettings(t)
 		set.Theme = settings.NamedTheme(c.name)
 		h := startWith(t, Options{Settings: set, SettingsFile: path}, 120, 30, threeTabs)
-		if h.m.theme != loaded(t, c.shows) || !strings.HasPrefix(h.m.notice, "Theme: ") {
+		if h.m.theme != loaded(t, c.shows) || !strings.Contains(h.m.notice, ". Showing ") {
 			t.Errorf("%s: %q", c.name, h.m.notice)
 		}
 	}

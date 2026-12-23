@@ -133,6 +133,19 @@ func TestSettingsThatCantBeReadOfferNothing(t *testing.T) {
 	}
 }
 
+// With a mistake in the run's own settings only the server knows whether it's
+// on, so the page says that rather than guess.
+func TestAMistakeInTheRunsSettingsIsSaid(t *testing.T) {
+	x, f := switchedOff(t)
+	f.runs = Runs{Wrong: "settings.json line 2: improvements.enabled has to be true or false"}
+	x.send(tickMsg{})
+	x.shows(t, "settings.json line 2: improvements.enabled has to be true or false.")
+	x.press("M", "y")
+	if x.hides(t, "runs are off"); f.on != 0 {
+		t.Error("turned on")
+	}
+}
+
 // Once every change is decided it's said again, but not asked: the y that
 // applied, pressed twice, must not turn it on.
 func TestSaysItsOffOnceAllIsDecided(t *testing.T) {

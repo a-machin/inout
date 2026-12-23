@@ -1,9 +1,11 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 5K1 Text box ────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects            ◌2 ●1││ Decisions revamp                  ││                                                                                                                                 │
-│ ● 5J1 Esc back · Decisions 2m││ Harness: idle                     ││                                                                                                                                 │
-╰──────────────────────────────╯│ ◌1 ●1                             ││                                                                                                                                 │
-╭ SEARCH ──────────────────────╮│                                   ││                                                                                                                                 │
-│ / ▏                          ││ REPO                              ││                                                                                                                                 │
+│ ● 5J1 Esc back · Decisions 2m││ No description yet. Ask its main  ││                                                                                                                                 │
+╰──────────────────────────────╯│ agent for one.                    ││                                                                                                                                 │
+╭ SEARCH ──────────────────────╮│ Main agent: idle                  ││                                                                                                                                 │
+│ / ▏                          ││ ◌1 ●1                             ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
+│                              ││ REPO                              ││                                                                                                                                 │
 │                              ││ + No main agent · add one         ││                                                                                                                                 │
 │                              ││ ☐ Board                           ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -16,8 +18,6 @@
 │                              ││ 1 5J1 Esc back                   ●││                                                                                                                                 │
 │                              ││▎2 5K1 Text box                   ◌││                                                                                                                                 │
 │                              ││ 3 2F1 Dashboard                  ✓││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
-│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

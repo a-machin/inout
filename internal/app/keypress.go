@@ -19,6 +19,9 @@ import (
 
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
+	if k == "esc" && m.escDrag() {
+		return nil
+	}
 	if m.link != linkUp {
 		if m.link == linkUnreachable {
 			mid := m.now().Sub(m.lastTyped.at) < typingPause
@@ -70,6 +73,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case modeSettings:
 		return m.settingsKey(k, msg.Text)
+	case modeThemes:
+		return m.themesKey(k, msg.Text)
 	case modePins:
 		return m.pinsKey(k)
 	case modePluginPopup:
@@ -499,6 +504,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.openTabHistory()
 	case keys.Settings:
 		m.openSettings()
+	case keys.Themes:
+		m.openThemes()
 	case keys.ReopenTab:
 		m.askReopen("")
 	case keys.Pins:
