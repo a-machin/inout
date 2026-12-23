@@ -449,7 +449,7 @@ func TestAStateFileFromBeforeAgentsResumesTheSame(t *testing.T) {
 	file := filepath.Join(dir, "old-tabs.json")
 	must(t, os.WriteFile(file, []byte(`[
 		{"id": "a", "name": "Plan", "renamed": true, "kind": "claude", "cwd": "/", "argv": ["claude", "--session-id", "s1", "--model", "opus", "--", "ONCE"], "claudeSession": "s1", "claudeArgs": ["--model", "opus"], "order": 1, "created": 1766000000},
-		{"id": "b", "name": "digger", "kind": "claude", "cwd": "/", "argv": ["claude", "--session-id", "s0", "--", "ONCE"], "claudeSession": "s0", "claude": {"id": "s2"}, "role": "digger", "order": 2},
+		{"id": "b", "name": "digger", "kind": "claude", "cwd": "/", "argv": ["claude", "--session-id", "s0", "--", "ONCE"], "claudeSession": "s2", "claude": {"id": "s2"}, "role": "digger", "order": 2},
 		{"id": "c", "name": "Logs", "renamed": true, "kind": "shell", "cwd": "/", "argv": ["/bin/zsh", "-l"], "lastRan": "codex", "order": 3}
 	]`), 0o600))
 	recs, err := store.LoadTabs(file)
