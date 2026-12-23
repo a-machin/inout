@@ -68,6 +68,10 @@ type Runner struct {
 	Look     func(tab string) Tab
 	Close    func(tab string) // closes a finished run's session, if it's idle
 	Notify   func(text string)
+	// CanStart is whether there's a Claude for a run Tick would start. While
+	// there isn't, nothing is tried or said, and the run is still due. nil is
+	// always.
+	CanStart func() bool
 
 	mu sync.Mutex // held for a whole Tick or Start, so there is one run at a time
 
@@ -124,6 +128,9 @@ func (r *Runner) Tick(ctx context.Context) {
 			}
 			r.Notify(waits)
 		}
+		return
+	}
+	if r.CanStart != nil && !r.CanStart() {
 		return
 	}
 	if _, err := r.start(ctx, &l, now, set, setErr); err != nil {

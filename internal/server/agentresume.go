@@ -61,10 +61,13 @@ func claudeCommand(rec store.TabRecord, role roles.Role, resume bool) []string {
 	c := agent.Choice{Agent: shippedClaude()}
 	l := agent.Launch{Session: rec.ClaudeSession, Resume: resume, Role: asRole(role, c.Agent), Extra: rec.ClaudeArgs}
 	cmd, err := c.Command(l)
-	if err != nil { // only for an id that can't be an argument
-		log.Printf("server: tab %s's conversation can't be resumed, so it starts a new one: %v", rec.ID, err)
-		l.Session, l.Resume = newUUID(), false
+	if err != nil {
+		// Only for an id that looks like an option, as in a tab whose user ran
+		// `claude --resume --some-option`, which asClaude reads as the id. That
+		// is what they typed, so it's given back as it was.
+		l.Session = newUUID()
 		cmd, _ = c.Command(l)
+		cmd.Argv[slices.Index(cmd.Argv, l.Session)] = rec.ClaudeSession
 	}
 	return cmd.Argv
 }

@@ -207,7 +207,7 @@ func (ts *Tabs) claudeKey() error {
 // and the weekly look run (see claudeChoice), nil when one can. It looks each
 // time, so a Claude installed since is found.
 func (ts *Tabs) noClaude() error {
-	c := ts.claudeChoice(roles.Role{})
+	c, _ := ts.pickClaude(roles.Role{})
 	err := canStart(c, roles.Role{})
 	if err == nil {
 		return nil
@@ -290,6 +290,16 @@ func pickProblem(problems []settings.Problem) error {
 // can't be used is logged and InOut's own is used, as these sessions have to
 // start.
 func (ts *Tabs) claudeChoice(role roles.Role) agent.Choice {
+	c, err := ts.pickClaude(role)
+	if err != nil {
+		log.Printf("server: the person's own claude can't be used, so InOut's is: %v", err)
+	}
+	return c
+}
+
+// pickClaude is claudeChoice, with why the person's own can't be used when
+// that's so.
+func (ts *Tabs) pickClaude(role roles.Role) (agent.Choice, error) {
 	levels := agent.Levels{Session: agent.Pick{Agent: agent.Default}, Role: role.Pick()}
 	if set := ts.cfg(); set.Agent == "" || set.Agent == agent.Default {
 		levels.Session = agent.Pick{}
@@ -298,15 +308,15 @@ func (ts *Tabs) claudeChoice(role roles.Role) agent.Choice {
 			levels.Role = agent.Pick{} // the role is for another agent, and so is its model
 		}
 	}
-	c, err := agent.Open(paths.Agents()).Choose(levels)
-	if err != nil {
-		log.Printf("server: the person's own claude can't be used, so InOut's is: %v", err)
+	c, wrong := agent.Open(paths.Agents()).Choose(levels)
+	if wrong != nil {
+		var err error
 		if c, err = agent.Shipped().Choose(levels); err != nil {
-			log.Printf("server: no model is given to Claude: %v", err)
+			wrong = fmt.Errorf("%w, and it's given no model: %v", wrong, err)
 			c = agent.Choice{Agent: shippedClaude()}
 		}
 	}
-	return c
+	return c, wrong
 }
 
 // plainRole is role as an agent is given it, without the plugins to turn off,

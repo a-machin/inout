@@ -6,10 +6,12 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/improve"
 	weekly "github.com/AaronMachin/inout/internal/improve/run"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -66,21 +68,21 @@ func TestTheWeeklyLookWaitsForClaude(t *testing.T) {
 	srv.clock = func() time.Time { return now }
 	runner := srv.registerImprove()
 	ctx := srv.untilClosed()
-	srv.lookAtWeekly(ctx, runner) // the first ever: nothing is due yet
+	runner.Tick(ctx) // the first ever: nothing is due yet
 	now = now.Add(8 * 24 * time.Hour)
 
 	before := len(*said)
 	install := withoutClaude(t)
 	t.Setenv("HOME", home)
 	for range 3 {
-		srv.lookAtWeekly(ctx, runner)
+		runner.Tick(ctx)
 		now = now.Add(time.Minute)
 	}
 	if _, made := srv.work.FindByName(weekly.ProjectName); made || len(ts.List()) != 0 || len(*said) != before {
 		t.Fatalf("without Claude: project made %v, %d tabs, said %q", made, len(ts.List()), (*said)[before:])
 	}
 	install()
-	srv.lookAtWeekly(ctx, runner)
+	runner.Tick(ctx)
 	if _, made := srv.work.FindByName(weekly.ProjectName); !made || len(ts.List()) != 1 {
 		t.Fatalf("once Claude is there: project made %v, %d tabs, said %q", made, len(ts.List()), (*said)[before:])
 	}
@@ -116,12 +118,48 @@ func TestAPersonsOwnClaudeCountsAsClaude(t *testing.T) {
 	}
 }
 
-// An id that can't be an argument never reaches Claude: a new conversation
-// starts instead.
-func TestAnOddConversationIDStartsAfresh(t *testing.T) {
-	rec := store.TabRecord{Kind: "claude", ClaudeSession: "--dangerous"}
+// A run that's going is still followed when its Claude goes.
+func TestTheWeeklyLookFollowsItsRunWithoutClaude(t *testing.T) {
+	srv, ts, _, said := improveServer(t)
+	home := os.Getenv("HOME")
+	set := *ts.set.Load()
+	set.Improvements.Enabled, set.Notify = true, true
+	ts.setSettings(set)
+	now := time.Now()
+	srv.clock = func() time.Time { return now }
+	runner := srv.registerImprove()
+	ctx := srv.untilClosed()
+	withoutClaude(t)()
+	t.Setenv("HOME", home)
+	id, err := runner.Start(ctx, true)
+	must(t, err)
+	withoutClaude(t)
+	t.Setenv("HOME", home)
+	must(t, improve.UpdateRun(ctx, id, func(run *improve.Run) error {
+		run.State = improve.Ready
+		return nil
+	}))
+	before := len(*said)
+	runner.Tick(ctx)
+	if len(*said) == before {
+		t.Error("nothing was said of a run that finished")
+	}
+}
+
+// `claude --resume --some-option` is read as a conversation of that name, and
+// a reload before Claude has told InOut the real one gives back what was typed.
+func TestAnOptionReadAsAConversationIsKept(t *testing.T) {
+	const odd = "--dangerously-skip-permissions"
+	rec := store.TabRecord{Kind: "claude", ClaudeSession: odd, ClaudeArgs: []string{"--model", "opus"}}
 	argv, err := resumeCommand(rec, roles.Role{})
-	if err != nil || len(argv) != 3 || argv[1] != "--session-id" || argv[2] == rec.ClaudeSession {
-		t.Errorf("%q, %v", argv, err)
+	must(t, err)
+	if want := []string{"claude", "--resume", odd, "--model", "opus"}; !slices.Equal(argv, want) {
+		t.Errorf("%q, want %q", argv, want)
+	}
+	argv, err = resumeCommand(rec, roles.Role{Name: "plain", Description: "d", Prompt: "p"})
+	must(t, err)
+	want := []string{"claude", "--agents", `{"plain":{"description":"d","prompt":"p"}}`, "--agent", "plain", "--resume", odd, "--model", "opus"}
+	if !slices.Equal(argv, want) {
+		t.Errorf("%q, want %q", argv, want)
 	}
 }

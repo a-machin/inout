@@ -42,7 +42,9 @@ func (s *Server) startImprove() {
 	}
 	ctx := s.untilClosed()
 	s.every(weekly.Every, func() {
-		s.lookAtWeekly(ctx, runner)
+		if othersFiles() == nil {
+			runner.Tick(ctx)
+		}
 	})
 	left, trouble := "", commitTrouble{}
 	s.every(commitEvery, func() {
@@ -111,6 +113,7 @@ func (s *Server) registerImprove() *weekly.Runner {
 		Look:     s.lookImprover,
 		Close:    s.closeImprover,
 		Notify:   s.tellImprove,
+		CanStart: func() bool { return s.tabs.noClaude() == nil },
 	}
 	ctx := s.untilClosed()
 	s.calls["improve-run"] = func(_ string, raw json.RawMessage) (any, error) {
@@ -130,14 +133,6 @@ func (s *Server) registerImprove() *weekly.Runner {
 		return id, nil
 	}
 	return runner
-}
-
-// lookAtWeekly has runner do what's due. With no Claude to run it does
-// nothing, and says nothing: a run that's due is still due once there is one.
-func (s *Server) lookAtWeekly(ctx context.Context, runner *weekly.Runner) {
-	if othersFiles() == nil && s.tabs.noClaude() == nil {
-		runner.Tick(ctx)
-	}
 }
 
 // tellImprove tells the user something about the improvements, on the desktop

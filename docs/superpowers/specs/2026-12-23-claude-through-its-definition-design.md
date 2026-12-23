@@ -29,6 +29,8 @@ Nothing makes that file again. A line that has to change is a decision, not an u
 
 One thing looks odd and stays. A role can name its own model while the session was started on another. At the start the role's model is left out. At a resume it's given with the role, and the chosen one follows as `--model`. That's what the recording shows, so that's what the definition is asked for.
 
+`claude --resume --some-option` is read as a conversation called `--some-option`, which the definition refuses as an id. A reload before Claude has said which conversation it's in still gives back what was typed, as before.
+
 ## The saved record doesn't change
 
 The model stays in `claudeArgs` as `--model <name>`, where older builds look for it and where older tabs have it. A person's own Claude with a different flag for the model has it saved the same way, as now, and it's changed to its own flag when the command is built.
@@ -41,11 +43,13 @@ An agent of another name that extends Claude isn't used for them.
 
 ## Without Claude
 
-The harness isn't started and the weekly look isn't tried when no tab could start Claude, by the check the list of agents uses (`cantRun`). Nothing is said, and nothing is put in the log each minute. A person's own `claude.json` that names another program is judged by that program.
+The harness isn't started and the weekly look isn't tried when no tab could start Claude, by the check the list of agents uses (`cantRun`). Nothing is said, and nothing is put in the log each minute. A weekly run already going is still followed to its end, as only the start of one needs Claude. A person's own `claude.json` that names another program is judged by that program.
 
 Both look each time, so once Claude is installed somewhere on the PATH InOut's server has, they work without a restart: the harness when it's next opened, the weekly look within a minute when one is due.
 
 `inout improve run` is someone asking, so it still says what's wrong.
+
+`project_create` refuses before it makes anything, with the reason, as a project's main agent runs on Claude. A project that someone set to keep its main agent running still tries to, as they turned that on.
 
 ## Not in this
 
