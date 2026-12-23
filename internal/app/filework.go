@@ -188,7 +188,7 @@ func (m *Model) takeFiles(f files) {
 	}
 	m.files, m.filesTaken = f, true
 	_ = m.settingsFromFiles(m.setOnDisk) // which says it when settings.json won't read
-	if m.settingsPage != nil {
+	if m.placeShowing() {
 		m.settingsRead()
 	}
 }
@@ -226,7 +226,7 @@ func (m *Model) changeSetting(key string, value any) error {
 	}
 	m.files.settings = next
 	m.takeSettings(s)
-	if m.settingsPage != nil {
+	if m.placeShowing() {
 		m.settingsRead()
 	}
 	m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
@@ -264,8 +264,8 @@ func (m *Model) sayNotSaved(err error) {
 		err = at.Err
 	}
 	why := "Couldn't save settings.json: " + err.Error()
-	if p := m.settingsPage; p != nil && p.project == "" && m.mode == modeSettings {
-		p.said = why
+	if m.placeShowing() {
+		m.settingsPage.said, m.settingsPage.kept = why, false
 		return
 	}
 	m.notice = why

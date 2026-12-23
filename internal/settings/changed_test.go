@@ -27,7 +27,7 @@ func TestChanged(t *testing.T) {
 			t.Fatalf("%s: %v", c.file, err)
 		}
 		set, _ := Named(c.name)
-		if got := set.Changed(s); got != c.want {
+		if got := set.Changed(s, set.Default()); got != c.want {
 			t.Errorf("%s: %s changed is %v, want %v", c.file, c.name, got, c.want)
 		}
 	}
@@ -35,7 +35,7 @@ func TestChanged(t *testing.T) {
 
 func TestNothingIsChangedToStartWith(t *testing.T) {
 	for _, set := range List() {
-		if set.Changed(defaults()) {
+		if set.Changed(defaults(), set.Default()) {
 			t.Errorf("%s is marked as changed in a settings.json with nothing in it", set.Name)
 		}
 	}

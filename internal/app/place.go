@@ -1,0 +1,450 @@
+package app
+
+// This file is the settings place: the Settings tab of the global float, with
+// every setting there is and those of the project you're in. Groups are down
+// the left, one group's settings in the middle, or what typing has found, and
+// the selected one at the right with room to say what it does and change it.
+// placekeys.go has its keys and mouse, placeview.go draws it, settingspage.go
+// has the rows and saves them, and projectpage.go a project's.
+//
+// What it shows is worked out when it opens and when the settings, the
+// projects or the plugins change (placeTook). Drawing only reads it.
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/settings"
+)
+
+// settingsTab is the tab's name in the global float.
+const settingsTab = "settings"
+
+// The groups that aren't in the list of settings: what isn't at its default,
+// and the project's.
+const (
+	groupChanged = "Changed"
+	groupProject = "This project"
+)
+
+// placeGroups is the order of the groups down the left. One the list of
+// settings has and this doesn't comes after them.
+var placeGroups = []string{groupChanged, "Look", "Keys", "Notifications", "Sessions", "Agents", "Projects", "Programs", "Plugins", "InOut"}
+
+// movedGroups are settings that go under another group than their own.
+var movedGroups = map[string]string{"agent": "Agents", "model": "Agents", "standingProjects": "Projects", "plugins": "Plugins"}
+
+// placeLine is a line of the middle: a heading, a gap with neither, or a row.
+type placeLine struct {
+	heading string
+	row     int // in rows, -1 for none
+}
+
+// placeEditor changes a setting that needs more than a row, such as your own
+// keys. It draws and has the keys of the room at the right, for the one of its
+// items that's selected, and changes things with changeInPlace.
+type placeEditor interface {
+	// Took is told as the place opens, and each time the settings or the
+	// plugins change. What Items and View need is worked out here.
+	Took(m *Model)
+	// Items are its rows in the middle. With none the setting has its own row.
+	Items() []placeItem
+	// Goto is the selection moving to the item with that name.
+	Goto(m *Model, name string)
+
+	View(m *Model, w, h int) string // w by h cells
+	Hints(m *Model) []Hint
+	// Key is every key once the setting has been gone into, the window's own
+	// included. False gives it back, and esc then goes back to the list.
+	Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd)
+	Mouse(m *Model, e BlockMouse) tea.Cmd // X and Y in its own cells
+	Wheel(m *Model, delta int)
+	Paste(m *Model, text string)
+	Cursor(m *Model) (x, y int, ok bool)
+
+	// Unsaved is what leaving it now would lose, in words, or "".
+	Unsaved() string
+}
+
+// placeItem is a row of an editor's.
+type placeItem struct {
+	settings.Entry        // Name is its own within the setting
+	Heading        string // over it, when it isn't the one before's
+	Value          string // at the right of its row
+	Changed        bool
+	Wrong          string // what's wrong with it in the file, with its line
+}
+
+// placeEditors is who changes what, by the setting's name. Each makes one for
+// the project it's in the settings of, "" for the main ones.
+var placeEditors = map[string]func(m *Model, project string) placeEditor{}
+
+// id is what tells r from every other row, the main settings' and a
+// project's of the same name included.
+func (r settingRow) id() string { return r.project + "/" + r.key + "/" + r.item }
+
+// placeShowing reports whether the place is what's on top.
+func (m *Model) placeShowing() bool {
+	f := m.openScope()
+	return f != nil && f.scope == GlobalFloat && f.on == settingsTab && m.settingsPage != nil
+}
+
+// openSettings opens the place on the main settings, and closes it when
+// that's what it shows.
+func (m *Model) openSettings() tea.Cmd {
+	if m.placeShowing() {
+		if p := m.settingsPage; p.group == groupProject && !p.finding() {
+			m.placeGroup("Look")
+			return nil
+		}
+		return m.CloseFloat()
+	}
+	if p := m.settingsPage; p != nil && p.group == groupProject {
+		p.group = "Look"
+	}
+	return m.OpenScope(GlobalFloat, settingsTab)
+}
+
+// openProjectSettings opens the place on project id's own settings, and closes
+// it when that's what it shows. The top level is no project, so it has the main
+// settings, and says so.
+func (m *Model) openProjectSettings(id string) tea.Cmd {
+	if id == "" {
+		if !m.placeShowing() {
+			cmd := m.openSettings()
+			m.notice = cmp.Or(m.notice, "There's no project here, so these are the main settings.")
+			return cmd
+		}
+		return m.CloseFloat()
+	}
+	if p := m.settingsPage; m.placeShowing() && p.here == id {
+		if p.group == groupProject && !p.finding() {
+			return m.CloseFloat()
+		}
+		m.placeGroup(groupProject)
+		return nil
+	}
+	cmd := m.OpenScope(GlobalFloat, settingsTab)
+	if p := m.settingsPage; m.placeShowing() {
+		p.here = id
+		m.placeTook()
+		m.placeGroup(groupProject)
+		m.sayRowless()
+	}
+	return cmd
+}
+
+// settingsPlace is the place as a tab the window draws. What it shows is
+// Model.settingsPage.
+type settingsPlace struct{}
+
+// Shown reads everything again. Where it was, and what was being typed, stay.
+func (settingsPlace) Shown(m *Model) {
+	p := m.settingsPage
+	if p == nil {
+		p = &settingsPage{set: m.set, group: "Look", find: NewInput("", false)}
+		m.settingsPage = p
+	}
+	p.nav = keys.NewNav(m.set.Vim)
+	p.usually = map[string]any{}
+	for _, set := range settings.List() {
+		p.usually[set.Name] = set.Default() // which looks for programs, so once
+	}
+	if !p.typing() {
+		p.here = m.projectHere()
+	}
+	if p.group == groupProject && p.here == "" {
+		p.group = "Look"
+	}
+	m.settingsRead()
+	m.later(fileWork{then: func(m *Model, _ error) tea.Cmd { // it may have changed since it was read
+		if m.placeShowing() {
+			m.sayRowless()
+		}
+		return nil
+	}})
+}
+
+// settingsRead has the place show the settings as the window has them now,
+// with what is wrong in the file.
+func (m *Model) settingsRead() {
+	p := m.settingsPage
+	p.set = m.set
+	if m.settingsFile != "" {
+		p.set, p.broken = m.files.settings.Settings(m.set)
+		m.pageWrong()
+	}
+	p.themes = m.themeChoices(p.set.Theme)
+	m.placeTook()
+}
+
+// placeTook works out the rows again, and keeps the selection on its row.
+func (m *Model) placeTook() {
+	p := m.settingsPage
+	if p == nil || p.usually == nil {
+		return
+	}
+	for _, e := range p.editors {
+		e.Took(m)
+	}
+	p.rows = m.settingsRows()
+	entries := make([]settings.Entry, len(p.rows))
+	for i, r := range p.rows {
+		entries[i] = r.entry
+	}
+	p.finder = settings.NewFinder(entries)
+	was := p.sel
+	if p.relist(false); p.sel != was {
+		p.drop() // its row has gone, and what was being typed in it
+	}
+}
+
+// editor is who changes the setting called name of project, made the first
+// time it's asked for, or nil.
+func (m *Model) editor(project, name string) placeEditor {
+	p, id := m.settingsPage, project+"/"+name
+	if e := p.editors[id]; e != nil {
+		return e
+	}
+	make := placeEditors[name]
+	if make == nil {
+		return nil
+	}
+	if p.editors == nil {
+		p.editors = map[string]placeEditor{}
+	}
+	e := make(m, project)
+	e.Took(m)
+	p.editors[id] = e
+	return e
+}
+
+// finding reports whether what's in the middle is what typing found.
+func (p *settingsPage) finding() bool { return strings.TrimSpace(p.find.Value()) != "" }
+
+// busy reports whether A is in the middle of something here, which nothing
+// nobody asked for may take the keys from.
+func (p *settingsPage) busy() bool { return p.typing() || p.capture || p.inside || p.finding() }
+
+// field is the one-line text field the keys go to, nil for none.
+func (p *settingsPage) field() *Input {
+	switch {
+	case p.input != nil:
+		return p.input
+	case p.inside || p.box != nil || p.capture:
+		return nil
+	}
+	return p.find
+}
+
+// groupOf is the group row r is in.
+func groupOf(r settingRow) string {
+	if r.project != "" {
+		return groupProject
+	}
+	return cmp.Or(movedGroups[r.key], r.group)
+}
+
+// groups is the groups down the left: those with something in them, Changed
+// always, and the project's last.
+func (p *settingsPage) groups() []string {
+	has := map[string]bool{groupChanged: true}
+	order := slices.Clone(placeGroups)
+	for _, r := range p.rows {
+		g := groupOf(r)
+		if has[g] = true; g != groupProject && !slices.Contains(order, g) {
+			order = append(order, g)
+		}
+	}
+	return slices.DeleteFunc(append(order, groupProject), func(g string) bool { return !has[g] })
+}
+
+// changedIn is how many of a group's settings aren't at their default.
+func (p *settingsPage) changedIn(group string) (n int) {
+	for _, r := range p.rows {
+		if r.changed && (group == groupChanged || groupOf(r) == group) {
+			n++
+		}
+	}
+	return n
+}
+
+// relist works out the lines in the middle, and has the selection in them: on
+// the best match with best, else on the row it was on when that's still there.
+func (p *settingsPage) relist(best bool) {
+	p.list = nil
+	last := ""
+	add := func(heading string, row int) {
+		if heading != last {
+			if len(p.list) > 0 {
+				p.list = append(p.list, placeLine{row: -1})
+			}
+			if last = heading; heading != "" {
+				p.list = append(p.list, placeLine{heading: heading, row: -1})
+			}
+		}
+		p.list = append(p.list, placeLine{row: row})
+	}
+	first := -1
+	switch {
+	case p.finding():
+		// The groups in the order of the best thing found in each.
+		found := p.finder.Find(p.find.Value())
+		var order []string
+		by := map[string][]int{}
+		for _, i := range found {
+			g := groupOf(p.rows[i])
+			if by[g] == nil {
+				order = append(order, g)
+			}
+			by[g] = append(by[g], i)
+		}
+		for _, g := range order {
+			for _, i := range by[g] {
+				add(g, i)
+			}
+		}
+		if len(found) > 0 {
+			first = found[0]
+		}
+	case p.group == groupChanged:
+		for _, g := range p.groups() {
+			for i, r := range p.rows {
+				if r.changed && groupOf(r) == g {
+					add(g, i)
+				}
+			}
+		}
+	default:
+		for i, r := range p.rows {
+			if groupOf(r) == p.group {
+				add(r.heading, i)
+			}
+		}
+	}
+	if !best && p.at(p.sel) >= 0 {
+		return
+	}
+	if first < 0 {
+		if i := slices.IndexFunc(p.list, func(l placeLine) bool { return l.row >= 0 }); i >= 0 {
+			first = p.list[i].row
+		}
+	}
+	p.sel, p.top = "", 0
+	if first >= 0 {
+		p.sel = p.rows[first].id()
+	}
+}
+
+// at is the line in the middle with the row id, or -1.
+func (p *settingsPage) at(id string) int {
+	return slices.IndexFunc(p.list, func(l placeLine) bool { return l.row >= 0 && p.rows[l.row].id() == id })
+}
+
+// row is the selected row, false when nothing is in the middle.
+func (p *settingsPage) row() (settingRow, bool) {
+	if i := p.at(p.sel); i >= 0 {
+		return p.rows[p.list[i].row], true
+	}
+	return settingRow{}, false
+}
+
+// drop lets go of the selected row: out of it, with nothing being typed.
+func (p *settingsPage) drop() {
+	p.inside, p.input, p.box, p.capture = false, nil, nil, false
+	p.asked, p.said, p.leaving = "", "", false
+}
+
+// unsaved is what leaving the selected row would lose, in words, or "".
+func (m *Model) unsaved() string {
+	p := m.settingsPage
+	r, ok := p.row()
+	if !ok {
+		return ""
+	}
+	if p.box != nil && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) && !(p.asked != "" && p.typed() == p.sent) {
+		return "What you typed"
+	}
+	if e := m.editor(r.project, r.key); e != nil && p.inside {
+		return e.Unsaved()
+	}
+	return ""
+}
+
+// mayLeave reports whether the selected row can be left. The first time that
+// would lose something it says so instead, and the second time it's let go.
+func (m *Model) mayLeave() bool {
+	p := m.settingsPage
+	if lost := m.unsaved(); lost != "" && !p.leaving {
+		p.leaving, p.said = true, upperFirst(lost)+" isn't saved. The same again leaves without it."
+		return false
+	}
+	return true
+}
+
+// placeSelect moves the selection to the row id.
+func (m *Model) placeSelect(id string) bool {
+	p := m.settingsPage
+	if id == p.sel {
+		return true
+	}
+	if !m.mayLeave() {
+		return false
+	}
+	p.drop()
+	p.sel = id
+	if r, ok := p.row(); ok && r.item != "" {
+		m.editor(r.project, r.key).Goto(m, r.item)
+	}
+	return true
+}
+
+// placeMove moves the selection by n rows, stopping at the ends.
+func (m *Model) placeMove(n int) {
+	p := m.settingsPage
+	var ids []string
+	on := 0
+	for _, l := range p.list {
+		if l.row < 0 {
+			continue
+		}
+		id := p.rows[l.row].id()
+		if id == p.sel {
+			on = len(ids)
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) > 0 {
+		m.placeSelect(ids[max(min(on+n, len(ids)-1), 0)])
+	}
+}
+
+// placeGroup shows a group, with nothing typed.
+func (m *Model) placeGroup(group string) {
+	p := m.settingsPage
+	if !m.mayLeave() {
+		return
+	}
+	p.drop()
+	p.find, p.group = NewInput("", false), group
+	p.relist(p.group != groupChanged)
+}
+
+// placeStep goes to the next group that way, round the ends. From what typing
+// found it first goes to the group of the setting that's selected.
+func (m *Model) placeStep(by int) {
+	p := m.settingsPage
+	groups := p.groups()
+	if r, ok := p.row(); ok && p.finding() {
+		if m.placeGroup(groupOf(r)); !p.finding() {
+			m.placeSelect(r.id())
+		}
+		return
+	}
+	at := slices.Index(groups, p.group)
+	m.placeGroup(groups[(at+by+len(groups))%len(groups)])
+}

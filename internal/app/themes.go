@@ -107,9 +107,6 @@ type (
 // page, it goes back there.
 func (m *Model) openThemes() {
 	p := &themesPop{dropList: newDropList(m.set.Vim), base: m.theme, from: modeTab}
-	if m.mode == modeSettings {
-		p.from = modeSettings
-	}
 	if _, _, ok := m.themesSize(); !ok {
 		m.notice = "The window is too small to show the themes"
 		return
@@ -352,7 +349,7 @@ func (m *Model) closeThemes() {
 		m.dropDrawn()
 	}
 	if m.mode == modeThemes {
-		if m.mode = p.from; p.from == modeSettings && m.settingsPage != nil {
+		if m.mode = p.from; m.placeShowing() {
 			m.settingsRead()
 		}
 	}

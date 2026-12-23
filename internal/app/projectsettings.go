@@ -33,6 +33,9 @@ func (m *Model) projectSettingsArrived(now []protocol.ProjectSettings) {
 		was[p.ID] = p.Problems
 	}
 	m.projectSettings = now
+	if m.placeShowing() {
+		m.placeTook()
+	}
 	var said []string
 	for _, p := range now {
 		for _, problem := range p.Problems {

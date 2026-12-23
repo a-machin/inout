@@ -1,0 +1,525 @@
+package app
+
+// This file is the settings place's keys and mouse. In the list a letter types
+// into the finding line, so nothing has to be pressed to find a setting. Once
+// a setting has been gone into, with enter or a click, letters are keys.
+
+import (
+	"strings"
+	"unicode"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// Grabs reports whether the place takes every key, the window's own included:
+// a key is being chosen, or an editor has the keys.
+func (settingsPlace) Grabs(m *Model) bool {
+	p := m.settingsPage
+	return p.capture || p.inside && m.editorNow() != nil
+}
+
+// editorNow is the editor of the selected setting, nil for one with none.
+func (m *Model) editorNow() placeEditor {
+	if r, ok := m.settingsPage.row(); ok {
+		return m.editor(r.project, r.key)
+	}
+	return nil
+}
+
+func (settingsPlace) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
+	p, name := m.settingsPage, k.String()
+	leaving := p.leaving
+	p.said, p.kept, p.leaving = "", false, false
+	r, ok := p.row()
+	switch {
+	case p.capture:
+		m.placeCapture(r, name)
+		return true, nil
+	case p.box != nil:
+		if name == "esc" || name == "tab" || name == "shift+tab" {
+			p.leaving = leaving
+		}
+		return true, m.placeBoxKey(r, k)
+	case p.input != nil:
+		m.placeInputKey(r, name, k.Text)
+		return true, nil
+	case p.inside && m.editorNow() != nil:
+		p.leaving = leaving // it goes once something else is pressed
+		took, cmd := m.editorNow().Key(m, k)
+		if took {
+			p.leaving = false
+			return true, cmd
+		}
+		if name == "esc" {
+			if m.mayLeave() {
+				p.inside, p.leaving, p.said = false, false, ""
+			}
+			return true, cmd
+		}
+		return false, cmd
+	case p.inside && ok:
+		return true, m.placeInsideKey(r, name)
+	}
+	return m.placeListKey(name, k.Text)
+}
+
+// placeListKey is a key with the keys in the list.
+func (m *Model) placeListKey(k, text string) (bool, tea.Cmd) {
+	p := m.settingsPage
+	page := max(m.placeLayout().list.H/2, 1)
+	switch k {
+	case "esc":
+		if p.find.Value() == "" {
+			return false, nil // which closes the float
+		}
+		r, ok := p.row()
+		if m.placeGroup(p.group); ok && groupOf(r) == p.group {
+			m.placeSelect(r.id())
+		}
+	case "enter":
+		return true, m.placeEnter()
+	case "up", "ctrl+p":
+		m.placeMove(-1)
+	case "down", "ctrl+n":
+		m.placeMove(1)
+	case "pgup":
+		m.placeMove(-page)
+	case "pgdown":
+		m.placeMove(page)
+	case "home":
+		m.placeMove(-len(p.rows))
+	case "end":
+		m.placeMove(len(p.rows))
+	case "tab":
+		m.placeStep(1)
+	case "shift+tab":
+		m.placeStep(-1)
+	case "left", "right":
+		if r, ok := p.row(); ok {
+			m.placeSide(r, k == "right", 1)
+		}
+	default:
+		if text == "" && k != "backspace" && k != "ctrl+u" && k != "ctrl+w" && k != "alt+backspace" && k != "super+backspace" {
+			return true, nil
+		}
+		m.placeFind(func() { p.find.Feed(k, text) })
+	}
+	m.placeScroll()
+	return true, nil
+}
+
+// placeFind has edit change the finding line, and shows what it finds.
+func (m *Model) placeFind(edit func()) {
+	p := m.settingsPage
+	was := p.find.Value()
+	if edit(); p.find.Value() == was {
+		return
+	}
+	p.relist(true)
+	m.placeGone()
+	m.placeScroll()
+}
+
+// placeGone follows the selection to where finding has put it.
+func (m *Model) placeGone() {
+	if r, ok := m.settingsPage.row(); ok && r.item != "" {
+		m.editor(r.project, r.key).Goto(m, r.item)
+	}
+}
+
+// placeEnter goes into the selected setting.
+func (m *Model) placeEnter() tea.Cmd {
+	p := m.settingsPage
+	r, ok := p.row()
+	if !ok {
+		return nil
+	}
+	if r.key == "theme" {
+		m.openThemes()
+		return nil
+	}
+	p.inside, p.on = true, max(choiceAt(r, p.now(r)), 0)
+	p.nav = keys.NewNav(m.set.Vim)
+	return nil
+}
+
+// placeInsideKey is a key with the keys in setting r.
+func (m *Model) placeInsideKey(r settingRow, k string) tea.Cmd {
+	p := m.settingsPage
+	if !p.nav.Pending() {
+		switch k {
+		case "u":
+			m.settingsBack()
+			return nil
+		case "e":
+			m.settingsEditFile()
+			return nil
+		case "tab", "shift+tab":
+			by := 1
+			if k == "shift+tab" {
+				by = -1
+			}
+			m.placeStep(by)
+			m.placeScroll()
+			return nil
+		}
+	}
+	move, count, ok := p.nav.Feed(k)
+	if !ok {
+		return nil
+	}
+	count = max(count, 1)
+	switch move {
+	case keys.Cancel:
+		p.inside = false
+	case keys.Accept:
+		m.placeAct(r)
+	case keys.Left, keys.Right:
+		if r.kind == rowNumber {
+			m.placeSide(r, move == keys.Right, count)
+		} else if r.picks() {
+			m.placeOn(r, map[bool]int{true: count, false: -count}[move == keys.Right])
+		}
+	case keys.Up, keys.Down:
+		if move == keys.Up {
+			count = -count
+		}
+		if r.picks() {
+			m.placeOn(r, count*m.placeColumns(r))
+			return nil
+		}
+		// Nothing to choose between, so it's on to the next setting.
+		if m.placeMove(count); p.sel != r.id() {
+			if next, ok := p.row(); ok && next.key != "theme" {
+				m.placeEnter()
+			}
+		}
+		m.placeScroll()
+	}
+	return nil
+}
+
+// placeOn moves the keys by n of r's choices, when there's one there.
+func (m *Model) placeOn(r settingRow, n int) {
+	if to := m.settingsPage.on + n; to >= 0 && to < m.placeChoices(r) {
+		m.settingsPage.on = to
+	}
+}
+
+// placeChoices is how many choices r shows: a colour has another, typed.
+func (m *Model) placeChoices(r settingRow) int {
+	if r.kind == rowColour {
+		return len(r.choices) + 1
+	}
+	return len(r.choices)
+}
+
+// placeAct is enter on setting r: it picks the choice the keys are on, or
+// opens what its value is typed in.
+func (m *Model) placeAct(r settingRow) {
+	p := m.settingsPage
+	v := p.now(r)
+	p.asked = "" // an answer still to come isn't about the box that opens now
+	defer func() { p.opened, p.leaving = p.typed(), false }()
+	switch r.kind {
+	case rowColour:
+		if p.on >= len(r.choices) {
+			m.mixOpen(v.(string))
+			return
+		}
+		m.placePick(r, p.on)
+	case rowChoice, rowBool:
+		m.placePick(r, p.on)
+	case rowNumber:
+		p.input = NewInput(numberTyped(v), m.set.Vim)
+	case rowText:
+		p.input = NewInput(v.(string), m.set.Vim)
+	case rowWords:
+		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
+	case rowLong:
+		p.box = aboutBox(v.(string))
+	case rowKey:
+		p.capture = true
+	case rowShown:
+		m.settingsEditFile()
+	}
+}
+
+// placePick gives r its choice i.
+func (m *Model) placePick(r settingRow, i int) {
+	if i < len(r.choices) && r.choices[i].value != m.settingsPage.now(r) {
+		m.settingsSave(r, r.choices[i].value)
+	}
+}
+
+// placeSide is left or right on r, count times: the next choice that way,
+// stopping at the ends, or a step, kept in bounds.
+func (m *Model) placeSide(r settingRow, right bool, count int) {
+	v := m.settingsPage.now(r)
+	if !right {
+		count = -count
+	}
+	switch r.kind {
+	case rowChoice, rowBool, rowColour:
+		at := min(max(choiceAt(r, v)+count, 0), len(r.choices)-1)
+		if m.placePick(r, at); m.settingsPage.inside {
+			m.settingsPage.on = at
+		}
+	case rowNumber:
+		if n := min(max(v.(int)+count*r.step, r.min), r.max); n != v.(int) {
+			m.settingsSave(r, n)
+		}
+	}
+}
+
+// placeCapture is the key chosen for r, or esc for none.
+func (m *Model) placeCapture(r settingRow, k string) {
+	p := m.settingsPage
+	p.capture = false
+	switch other := m.directKeyOf(k); {
+	case k == "esc":
+	case !keys.ValidName(k) || !strings.Contains(k, "ctrl+") && !strings.Contains(k, "alt+"):
+		p.said = "It needs ctrl or alt in it, as ctrl+b does."
+	case other != "":
+		p.said = k + " is " + other + "'s key"
+	default:
+		m.settingsSave(r, k)
+	}
+}
+
+// placeInputKey is a key in the text box of r.
+func (m *Model) placeInputKey(r settingRow, k, text string) {
+	p := m.settingsPage
+	if r.kind == rowColour && m.mixKey(k) {
+		return
+	}
+	switch p.input.Feed(k, text) {
+	case Accepted:
+		m.settingsTyped(r)
+	case Cancelled:
+		p.input, p.asked = nil, ""
+	default:
+		m.mixTyped(r)
+	}
+}
+
+// placeBoxKey is a key in the text box of a few lines.
+func (m *Model) placeBoxKey(r settingRow, k tea.KeyPressMsg) tea.Cmd {
+	p := m.settingsPage
+	switch k.String() {
+	case "enter", "ctrl+m":
+		m.projectTyped(r, strings.TrimSpace(p.box.Value()))
+		return nil
+	case "esc":
+		if m.mayLeave() {
+			p.box, p.asked, p.leaving, p.said = nil, "", false, ""
+		}
+		return nil
+	}
+	_, cmd := p.box.Update(k)
+	return cmd
+}
+
+// Paste goes in the open text box, or the finding line.
+func (settingsPlace) Paste(m *Model, text string) tea.Cmd {
+	p := m.settingsPage
+	switch e := m.editorNow(); {
+	case p.box != nil:
+		p.box.Update(tea.PasteMsg{Content: text})
+	case p.input != nil:
+		p.input.Insert(text)
+		if r, ok := p.row(); ok {
+			m.mixTyped(r)
+		}
+	case p.inside && e != nil:
+		e.Paste(m, text)
+	case !p.inside && !p.capture:
+		one := strings.Join(strings.FieldsFunc(text, unicode.IsControl), " ")
+		m.placeFind(func() { p.find.Insert(one) })
+	}
+	return nil
+}
+
+// mixing reports whether a colour is being chosen for r: typed in its box, or
+// turned to on the dials under it. Each follows the other.
+func (p *settingsPage) mixing(r settingRow) bool { return p.input != nil && r.kind == rowColour }
+
+// Wheel scrolls the middle, and the selection comes along so that it stays in
+// view. Over an editor's room it's the editor's.
+func (settingsPlace) Wheel(m *Model, delta int) {
+	p := m.settingsPage
+	l, in := m.placeLayout(), m.openScope().Inner(m)
+	if e := m.editorNow(); e != nil && within(l.detail, m.hover.x-in.X, m.hover.y-in.Y) {
+		e.Wheel(m, delta)
+		return
+	}
+	if p.typing() || p.capture {
+		return
+	}
+	top := max(min(p.top+delta, len(p.list)-l.list.H), 0)
+	at := p.at(p.sel)
+	step, from := 1, max(at, top)
+	if from > top+l.list.H-1 {
+		step, from = -1, top+l.list.H-1
+	}
+	for ; from >= top && from < min(top+l.list.H, len(p.list)); from += step {
+		if row := p.list[from].row; row >= 0 {
+			m.placeSelect(p.rows[row].id())
+			break
+		}
+	}
+	p.top = top
+	m.placeScroll()
+}
+
+// Mouse is a press: on the finding line, a group, a setting or something in
+// the selected one's room.
+func (settingsPlace) Mouse(m *Model, e BlockMouse) tea.Cmd {
+	p := m.settingsPage
+	l := m.placeLayout()
+	if ed := m.editorNow(); ed != nil && within(l.editor(m), e.X, e.Y) {
+		room := l.editor(m)
+		if e.Kind == MousePress && !p.inside {
+			p.inside = true
+		}
+		e.X, e.Y = e.X-room.X, e.Y-room.Y
+		return ed.Mouse(m, e)
+	}
+	if e.Kind != MousePress || e.Button != tea.MouseLeft {
+		return nil
+	}
+	defer m.placeScroll()
+	if hit, ok := m.placeHitAt(l, e.X, e.Y); ok {
+		keep := p.leaving
+		p.said, p.kept = "", false
+		p.leaving = keep
+		return hit.do(m)
+	}
+	return nil
+}
+
+// placeHit is something to click: cells of a line, and what a click does.
+type placeHit struct {
+	x, w int
+	do   func(m *Model) tea.Cmd
+}
+
+// placeHitAt is what's to click at x, y of the place, its x from the place's
+// left.
+func (m *Model) placeHitAt(l placeLayout, x, y int) (placeHit, bool) {
+	p := m.settingsPage
+	switch {
+	case y == 0 && p.finding() && x >= l.w-placeClearW:
+		return placeHit{l.w - placeClearW, placeClearW, func(m *Model) tea.Cmd { m.placeGroup(m.settingsPage.group); return nil }}, true
+	case y == 0:
+		return placeHit{0, l.w, func(m *Model) tea.Cmd {
+			if p := m.settingsPage; m.mayLeave() {
+				p.drop()
+			}
+			return nil
+		}}, true
+	case within(l.groups, x, y):
+		if g := m.placeGroupLines(l)[y-l.groups.Y]; g.group != "" {
+			return placeHit{l.groups.X, l.groups.W, func(m *Model) tea.Cmd { m.placeGroup(g.group); return nil }}, true
+		}
+	case within(l.list, x, y):
+		i := m.placeTop(l.list.H) + y - l.list.Y
+		if i >= len(p.list) || p.list[i].row < 0 {
+			return placeHit{}, false
+		}
+		id := p.rows[p.list[i].row].id()
+		return placeHit{l.list.X, l.list.W, func(m *Model) tea.Cmd {
+			p := m.settingsPage
+			if id == p.sel && p.typing() {
+				return nil
+			}
+			if m.placeSelect(id) && !p.inside {
+				return m.placeEnter()
+			}
+			return nil
+		}}, true
+	case within(l.detail, x, y):
+		d := m.placeDetail(l)
+		if i := y - l.detail.Y; i < len(d.lines) {
+			for _, h := range d.lines[i].hits {
+				if h.x += l.detail.X; x >= h.x && x < h.x+h.w {
+					return h, true
+				}
+			}
+		}
+	}
+	return placeHit{}, false
+}
+
+// HoverAt is what a click at x, y would act on.
+func (settingsPlace) HoverAt(m *Model, x, y int) hoverSpot {
+	l := m.placeLayout()
+	if m.editorNow() != nil && within(l.editor(m), x, y) {
+		return hoverSpot{}
+	}
+	if h, ok := m.placeHitAt(l, x, y); ok {
+		return rowSpot(h.x, y, h.w)
+	}
+	return hoverSpot{}
+}
+
+// Hints are the bottom bar's buttons: what the keys do now.
+func (settingsPlace) Hints(m *Model) []Hint {
+	p := m.settingsPage
+	r, ok := p.row()
+	esc := Hint{Key: "esc", Label: "back to the list", Press: "esc"}
+	switch {
+	case p.capture:
+		return []Hint{{Key: "esc", Label: "cancel", Press: "esc"}}
+	case p.mixing(r):
+		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
+	case p.typing():
+		return fieldHints("save")
+	case p.inside && m.editorNow() != nil:
+		return append(m.editorNow().Hints(m), esc)
+	case p.inside && ok:
+		var out []Hint
+		switch {
+		case r.picks():
+			out = []Hint{{Key: "↑/↓", Label: "choose"}, {Key: "⏎", Label: "use it", Press: "enter"}}
+		case r.kind == rowNumber:
+			out = []Hint{{Key: "←/→", Label: "change"}, {Key: "⏎", Label: "type it", Press: "enter"}}
+		case r.kind == rowKey:
+			out = []Hint{{Key: "⏎", Label: "press a new key", Press: "enter"}}
+		case r.kind != rowFixed && r.kind != rowShown:
+			out = []Hint{{Key: "⏎", Label: "type it", Press: "enter"}}
+		}
+		if m.canPutBack(r) {
+			out = append(out, Hint{Key: "u", Label: "put back", Press: "u"})
+		}
+		return append(out, Hint{Key: "e", Label: "open the file", Press: "e"}, esc)
+	}
+	out := []Hint{{Key: "type", Label: "to find"}, {Key: "↑/↓", Label: "move"}}
+	if ok && (r.picks() || r.kind == rowNumber) {
+		out = append(out, Hint{Key: "←/→", Label: "change"})
+	}
+	if ok {
+		out = append(out, Hint{Key: "⏎", Label: "go into it", Press: "enter"})
+	}
+	if p.find.Value() != "" {
+		return append(out, Hint{Key: "esc", Label: "clear what you typed", Press: "esc"})
+	}
+	return append(out, Hint{Key: "⇥", Label: "next group", Press: "tab"}, Hint{Key: "esc", Label: "close", Press: "esc"})
+}
+
+// canPutBack reports whether putting r back would do anything.
+func (m *Model) canPutBack(r settingRow) bool {
+	return r.item == "" && (r.back || r.project == "" && (r.changed || r.wrong != ""))
+}
+
+// colourNames are what the short set of colours are called.
+var colourNames = map[string]string{}
+
+func init() {
+	for i, name := range []string{"blue", "pink", "sand", "orange", "teal", "red", "mint", "lilac"} {
+		colourNames[theme.RepoColours[i]] = name
+	}
+}

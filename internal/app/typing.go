@@ -169,15 +169,16 @@ func (m *Model) textBoxNow() textBox {
 		if in := m.themesField(); in != nil {
 			return textBox{box: in, name: "The theme"}
 		}
-	case modeSettings:
-		if p := m.settingsPage; p != nil && p.input != nil {
-			return textBox{box: p.input, name: "The setting"}
-		} else if p != nil && p.box != nil {
-			return textBox{box: p.box, name: "The setting"}
-		}
 	}
 	if m.mode != modeTab {
 		return textBox{}
+	}
+	if p := m.settingsPage; m.placeShowing() {
+		if p.box != nil {
+			return textBox{box: p.box, name: "The setting"}
+		} else if p.input != nil {
+			return textBox{box: p.input, name: "The setting"}
+		}
 	}
 	switch f := m.shell.float.(type) {
 	case nil:

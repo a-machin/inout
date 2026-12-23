@@ -159,7 +159,7 @@ func (m *Model) sayRowless() {
 	if m.settingsPage.broken != nil {
 		return
 	}
-	rows := m.settingsRows()
+	rows := m.settingsPage.rows
 	var said []string
 	for _, p := range m.settingsPage.wrong {
 		if !slices.ContainsFunc(rows, func(r settingRow) bool { return about(p, r.key) }) {

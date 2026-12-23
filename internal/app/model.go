@@ -76,7 +76,6 @@ const (
 	modeTabHistory                // the list of recently closed tabs shows
 	modePluginList                // a plugin's list shows
 	modePluginInput               // a plugin's text field shows
-	modeSettings                  // the settings page shows
 	modeProjectPicker             // the project picker shows
 	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeThemes                    // the themes pop-up shows
@@ -294,7 +293,7 @@ type Model struct {
 	agents         *agentPicker                  // the list of agents, while it shows
 	agentsSeq      int                           // counts the asks for them
 	themes         *themesPop                    // the themes pop-up, while it shows
-	settingsPage   *settingsPage                 // the settings page, while it shows
+	settingsPage   *settingsPage                 // the settings place, from when it first opens
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
 	overProg       *overProgram                  // the program the pointer is over (progmouse.go)
 	hover          hoverState                    // where the pointer is (hover.go)
@@ -545,9 +544,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.refocus() // the Session block may have gone
-		if p := m.settingsPage; p != nil {
-			p.clamp(len(m.settingsRows()), m.settingsShown())
-		}
 		m.startOnHarness()
 	case tea.KeyPressMsg:
 		m.hover.on = false // the keys move the cursor now
@@ -589,7 +585,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeThemes {
 			return m.themesWheel(msg.Button == tea.MouseWheelUp)
 		}
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins || m.mode == modeArrange {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -640,8 +636,6 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		case m.mode == modeThemes:
 			return m.themesPaste(msg.Content)
-		case m.mode == modeSettings:
-			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
 		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
@@ -962,14 +956,14 @@ func (m *Model) sendShow() {
 	m.inputShow = false
 }
 
-// covered reports whether a page of the window's own, the settings page or a
+// covered reports whether a page of the window's own, or a
 // side view, covers the tab. The server then doesn't count the tab as one A
 // is looking at. A float's tab over a side view still is one.
 func (m *Model) covered() bool {
 	// A page hides the tab from under a float over it too, unless that float
 	// shows a terminal, which is what A is looking at then.
 	page := isPage(m.bottomFloat()) && (m.openTabFloat() == nil || m.termID() == "")
-	return m.mode == modeSettings || page || m.openTabFloat() == nil && m.sideCovers()
+	return page || m.openTabFloat() == nil && m.sideCovers()
 }
 
 // syncCovered tells the server when a page has come over the tab or gone, or

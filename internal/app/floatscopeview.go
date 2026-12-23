@@ -344,8 +344,14 @@ func (f *scopeFloat) wheel(m *Model, msg tea.MouseWheelMsg) {
 }
 
 func (f *scopeFloat) Cursor(m *Model) (x, y int, ok bool) {
-	if f.page(m) != nil {
-		return 0, 0, false
+	if p := f.page(m); p != nil {
+		c, has := p.(FloatCursor)
+		if !has {
+			return 0, 0, false
+		}
+		in, r := f.Inner(m), m.slotRect(f)
+		x, y, ok = c.Cursor(m)
+		return x + in.X - r.X, y + in.Y - r.Y, ok
 	}
 	return m.tabFloatCursor(f)
 }

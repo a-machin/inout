@@ -80,11 +80,6 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case modePluginList:
 		m.pluginListKey(k, msg.Text)
 		return nil
-	case modeSettings:
-		if m.settingsPage.box != nil {
-			return m.settingsBoxKey(msg)
-		}
-		return m.settingsKey(k, msg.Text)
 	case modeThemes:
 		return m.themesKey(k, msg.Text)
 	case modePins:
