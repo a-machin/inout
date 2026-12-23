@@ -169,8 +169,8 @@ func saved(t *testing.T) []store.TabRecord {
 	return recs
 }
 
-// savedSoon waits for tabs.json to match. A save is made within a second, but
-// a busy Mac can take longer over it.
+// savedSoon waits for tabs.json to match. It's saved saveDelay after a
+// change, but a busy Mac can take longer than a second over it.
 func savedSoon(t *testing.T, what string, ok func([]store.TabRecord) bool) {
 	t.Helper()
 	eventually(t, 10*time.Second, what, func() bool { return ok(saved(t)) })

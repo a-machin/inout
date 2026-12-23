@@ -933,14 +933,14 @@ func waits(srv *Server, cards ...board.Card) {
 	srv.held[forumProject] = h
 }
 
-// stopsWith is main stopping while cards wait for it, in that order, and
-// something half typed keeps them back. What the stop sends has been tried
+// stopsWith is main's stop, as e says it, while cards wait for it, in that
+// order, and something half typed keeps them back. What the stop sends has been tried
 // by the time it returns, so nothing but a clear or another stop sends them.
-func stopsWith(t *testing.T, srv *Server, ts *Tabs, main string, cards ...board.Card) {
+func stopsWith(t *testing.T, srv *Server, ts *Tabs, main string, e claude.Event, cards ...board.Card) {
 	t.Helper()
 	srv.drafting(main, true)
 	waits(srv, cards...)
-	stop(t, srv, ts, main)
+	mainHook(t, srv, ts, main, e)
 	eventually(t, 10*time.Second, "the stop to try the cards", func() bool { return !srv.cardFirst(ts.Get(main).Record) })
 	srv.drafting(main, false)
 }
@@ -1081,13 +1081,17 @@ func TestClearCountsOnlyAfterAQuietStop(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, ts, tab, main, out := heldServer(t)
+			waited, sent := addCard(t, srv, tab, map[string]any{"title": "Waited"}), addCard(t, srv, tab, map[string]any{"title": "Sent"})
 			for _, e := range tc.before {
-				mainHook(t, srv, ts, main, e)
+				if e.Name == "Stop" {
+					stopsWith(t, srv, ts, main, e, waited)
+				} else {
+					mainHook(t, srv, ts, main, e)
+				}
 			}
 			if tc.after != nil {
 				tc.after(srv, main)
 			}
-			waited, sent := addCard(t, srv, tab, map[string]any{"title": "Waited"}), addCard(t, srv, tab, map[string]any{"title": "Sent"})
 			b, err := srv.boardFor(forumProject)
 			if err != nil {
 				t.Fatal(err)
@@ -1161,7 +1165,7 @@ func TestHeldCardWaitsForAClearToSettle(t *testing.T) {
 			asClearSettles(t, func(t *testing.T) (time.Time, func()) {
 				srv, ts, tab, main, out := heldServer(t)
 				card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
-				stopsWith(t, srv, ts, main, card)
+				stopsWith(t, srv, ts, main, claude.Event{Name: "Stop"}, card)
 				cleared := time.Now()
 				clears(t, srv, ts, main)
 				wrong := tc.do(t, srv, ts, tab, main)
@@ -1241,7 +1245,7 @@ func TestHeldCardGoesWhenMainIsCleared(t *testing.T) {
 	srv, ts, tab, main, out := heldServer(t)
 	first := addCard(t, srv, tab, map[string]any{"title": "First"})
 	second := addCard(t, srv, tab, map[string]any{"title": "Second"})
-	stopsWith(t, srv, ts, main, first, second)
+	stopsWith(t, srv, ts, main, claude.Event{Name: "Stop"}, first, second)
 	clears(t, srv, ts, main)
 	want := boardPrompt(first) + "\n"
 	eventually(t, 10*time.Second, "the first card", func() bool { return typed(out) == want })
