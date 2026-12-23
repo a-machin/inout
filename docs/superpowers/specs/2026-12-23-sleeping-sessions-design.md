@@ -39,7 +39,8 @@ A session resumed after a restart and not used since has no state from its hooks
 - **A post or a plugin's text comes while its Claude is ending.** Nothing is given to that Claude. Once it's asleep, what came wakes it.
 - **You close the tab while it's going to sleep.** It stays closed, even if InOut stops meanwhile.
 - **The server dies part way.** The next one finds the waiting program with no word that the tab is asleep, and starts its Claude again.
-- **A waking Claude isn't ready yet.** Nothing is typed until its empty input box is on screen, however long that takes. After two minutes the tab is flagged.
+- **A waking Claude isn't ready yet.** Nothing is typed until its empty input box is on screen, however long that takes. After two minutes with no input box on screen the tab is flagged. A box with your text in it isn't.
+- **You type as soon as you open the tab.** What you type waits for its Claude and goes to it, for up to a minute. Keys with ctrl only wake it, as a ctrl+c would end a Claude that is just starting. Claude doesn't send on an enter pressed before it has drawn, so the text is left in its box.
 - **InOut stops as a session wakes.** If its Claude had started, the next server finds it running and leaves it running.
 - **A plugin's text is kept in memory**, as it was before, so it's lost if InOut stops before the session is up. Posts are on disk and aren't.
 - **InOut stops while a session is waking.** That it's waking is saved with the tab, so the next server types the post once its Claude is up.

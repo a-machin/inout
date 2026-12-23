@@ -238,6 +238,10 @@ func TestFlagWhenForYou(t *testing.T) {
 	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": "Third", "for_you": " \n "}))
 	h.stop("t1", project, "")
 	h.rowDetail("the third record", "Third")
+	// Told to answer "" for nothing, the model sometimes gives the quotes too.
+	t.Setenv("FAKE_REPLY", dossier(t, map[string]any{"title": "Fourth", "for_you": `""`}))
+	h.stop("t1", project, "")
+	h.rowDetail("the fourth record", "Fourth")
 	if n := h.count("tab/flag", nil); n != 2 {
 		t.Fatalf("%d flags", n)
 	}
