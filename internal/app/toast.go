@@ -54,13 +54,13 @@ const toastFadeStep = 150 * time.Millisecond
 
 // What a toast says happened.
 const (
-	toastNeedsYou  = "needs_you"
-	toastFlagged   = "flagged"
-	toastDone      = "done"
-	toastStopped   = "stopped"
-	toastSignedOut = "signed_out" // every session that the sign-in failing stopped
-	toastPlugin    = "plugin"
-	toastNote      = "note" // the line Claude flagged the tab the window is on with
+	toastNeedsYou = "needs_you"
+	toastFlagged  = "flagged"
+	toastDone     = "done"
+	toastStopped  = "stopped"
+	toastTogether = "together" // every session that a failed sign-in or a limit stopped
+	toastPlugin   = "plugin"
+	toastNote     = "note" // the line Claude flagged the tab the window is on with
 )
 
 // toast is what happened on tab (needs you, flagged with line, done, or a
@@ -72,7 +72,8 @@ type toast struct {
 	tab, kind, line, plugin string
 	until                   time.Time
 	seq, phase              int
-	count                   int // the sessions a toastSignedOut is about
+	count                   int    // the sessions a toastTogether is about
+	why                     string // and why they stopped
 }
 
 // toastOverlay is the toast as an overlay over the terminal.
@@ -218,7 +219,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		default:
 			continue
 		}
-		if m.lookingAt(t) || kind == toastStopped && signedOut(t) { // those have one between them
+		if m.lookingAt(t) || kind == toastStopped && stopsAll(t) { // those have one between them
 			continue
 		}
 		tab := standsFor(&t)
@@ -235,7 +236,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		m.startToast(&toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)})
 		m.toastNew = true
 	}
-	m.signedOutMore()
+	m.togetherMore()
 }
 
 // lookingAt reports whether A is looking at t: under a float, in one or in
@@ -621,8 +622,12 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 		glyph, colour, word = "●", th.Look, "needs you"
 	case toastStopped:
 		return "✗", th.Red, "stopped", t.line
-	case toastSignedOut:
-		return "✗", th.Red, strconv.Itoa(t.count) + " stopped so far", "/login in one, then Carry on in the palette"
+	case toastTogether:
+		word, message = strconv.Itoa(t.count)+" stopped", "They should carry on when it lifts"
+		if t.why == claude.SignedOut {
+			word, message = word+" so far", "/login in one, then Carry on in the palette"
+		}
+		return "✗", th.Red, word, message
 	case toastPlugin:
 		// The glyph is the list's: purple ◆ for the decisions plugin, a
 		// neutral · for the rest, whose bar is the accent.
@@ -663,8 +668,8 @@ func (m *Model) toastView(t *toast, w int) string {
 	if tab, known := m.toastTab(t.tab); known {
 		title = m.whoOf(tab)
 	}
-	if t.kind == toastSignedOut { // its message needs the hint's room
-		title, goes = "Signed out", false
+	if t.kind == toastTogether { // its message needs the hint's room
+		title, goes = t.line, false
 	}
 	text, dim, kindFg, msgFg := th.Text, th.Border, colour, th.Muted
 	switch {

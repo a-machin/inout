@@ -309,9 +309,9 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 		s.waitOver(about, agentFlag)
 		return
 	}
-	if news == newsFailed && signedOut(rec) {
+	if o := s.causeOf(rec); news == newsFailed && o != nil {
 		s.told.goesOn(about)
-		s.signInFailed()
+		s.stoppedForAll(o, rec)
 		return
 	}
 	s.recordNews(about, news, rec)

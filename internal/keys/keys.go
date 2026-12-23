@@ -42,7 +42,8 @@ const (
 	// ReloadAllTabs every tab; both ask first.
 	ReloadTab     Action = "reload-tab"
 	ReloadAllTabs Action = "reload-all-tabs"
-	// CarryOn starts again the sessions that a failed sign-in stopped.
+	// CarryOn starts again the sessions that a failed sign-in stopped, or that
+	// are still stopped after a usage limit has lifted.
 	CarryOn  Action = "carry-on"
 	CopyMode Action = "copy-mode"
 	Palette  Action = "palette"
@@ -224,7 +225,7 @@ var labels = map[Action]string{
 	RenameTab:        "Rename tab",
 	ReloadTab:        "Reload tab",
 	ReloadAllTabs:    "Reload all tabs",
-	CarryOn:          "Carry on after signing in",
+	CarryOn:          "Carry on stopped sessions",
 	CopyMode:         "Copy mode",
 	Palette:          "Command palette",
 	Zoom:             "Zoom",

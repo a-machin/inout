@@ -22,6 +22,7 @@ type noteRow struct {
 	ForumProject                    string // set on a folded forum row
 	Count                           int    // entries a folded forum row stands for
 	Closed                          bool   // its session has closed
+	Together                        string // why the sessions a row for all of them is about stopped
 }
 
 // noteInput is what the rows are built from.
@@ -51,7 +52,7 @@ func noteGlyph(n protocol.Notification) string {
 		return "✓"
 	case protocol.NotifyStarted:
 		return "◌"
-	case protocol.NotifySignedOut:
+	case protocol.NotifySignedOut, protocol.NotifyLimit:
 		return "✗"
 	case protocol.NotifyForum:
 		return "#"
@@ -185,8 +186,12 @@ func noteRows(in noteInput) []noteRow {
 	if len(pinned) > 0 {
 		rows = append(rows, noteRow{Heading: "NEEDS YOU"})
 	}
-	// Sessions that signing out stopped are one row, where the first of them is.
-	signedOutAt, signedOutN := -1, 0
+	// Sessions that one thing stopped are one row, where the first of them is.
+	type together struct {
+		row, n int
+		first  *protocol.TabInfo
+	}
+	stopped := map[string]*together{} // by why
 	for _, id := range pinned {
 		t := byID[id]
 		// A plugin space's own state counts when it is what is waiting.
@@ -195,15 +200,21 @@ func noteRows(in noteInput) []noteRow {
 				t = f
 			}
 		}
-		if signedOut(*t) {
-			if signedOutN++; signedOutAt < 0 {
-				signedOutAt = len(rows)
-				i := slices.IndexFunc(in.History, func(n protocol.Notification) bool { return n.Kind == protocol.NotifySignedOut })
-				rows = append(rows, noteRow{Glyph: "✗", Kind: protocol.NotifySignedOut, Relative: true,
-					Unread: i >= 0 && !reads.read(in.History[i], id)})
+		if stopsAll(*t) {
+			g := stopped[t.Stopped]
+			if g == nil {
+				g = &together{row: len(rows), first: t}
+				stopped[t.Stopped] = g
+				kind := protocol.NotifyLimit
+				if signedOut(*t) {
+					kind = protocol.NotifySignedOut
+				}
+				i := slices.IndexFunc(in.History, func(n protocol.Notification) bool { return n.Kind == kind && togetherWhy(n) == t.Stopped })
+				rows = append(rows, noteRow{Glyph: "✗", Kind: kind, Together: t.Stopped, Relative: true, Unread: i >= 0 && !reads.read(in.History[i], id)})
 			}
-			if r := &rows[signedOutAt]; r.At == 0 || t.Since*1000 < r.At { // the first to stop
-				r.At, r.Tab = t.Since*1000, id
+			g.n++
+			if r := &rows[g.row]; r.Tab == "" || t.Since < g.first.Since {
+				g.first, r.At, r.Tab = t, t.Since*1000, id
 			}
 			if _, called := pluginCall(*t); t.Look == "" && called == "" {
 				continue
@@ -236,8 +247,8 @@ func noteRows(in noteInput) []noteRow {
 		rows = append(rows, row)
 	}
 
-	if signedOutAt >= 0 {
-		rows[signedOutAt].What = "Signed out: " + plural(signedOutN, "session") + " stopped"
+	for _, g := range stopped {
+		rows[g.row].What = togetherText(*g.first, g.n, in.Now)
 	}
 
 	rows = append(rows, noteRow{Heading: "SINCE YOU LOOKED"})
@@ -255,7 +266,7 @@ func noteRows(in noteInput) []noteRow {
 		if tab != "" && slices.Contains(pinned, tab) && (n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook) {
 			continue
 		}
-		if n.Kind == protocol.NotifySignedOut && signedOutAt >= 0 {
+		if (n.Kind == protocol.NotifySignedOut || n.Kind == protocol.NotifyLimit) && stopped[togetherWhy(n)] != nil {
 			continue
 		}
 		if n.Kind == protocol.NotifyForum {
