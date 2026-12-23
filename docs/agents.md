@@ -39,12 +39,12 @@ What InOut does differently in another agent's tab, for now:
 - `send_to_tab` presses Enter only when the agent has said it's idle, finished, failed or paused, nothing is half typed there and it has turned on pasting. Otherwise it types the text, leaves out Enter and says why. It types nothing while the agent is asking something, or when pasting is off and InOut can't tell the agent is idle, as a letter could answer a menu.
 - A forum post waits until the agent is idle in the same way, then it's typed in and sent.
 - `project_close` refuses while one is working or asking, or has failed or paused part way. When InOut can't tell, it needs `confirmed`.
-- Closed and reopened, or after the Mac restarts, it comes back as a shell that says what ran. The first message is never sent again.
+- It carries on its conversation after a restart only if InOut knows the conversation's id. See [Carrying on after a restart](#carrying-on-after-a-restart). The first message is never sent again.
 - A `claude` you run inside it doesn't change the tab.
 
 It can type into and close the tabs it opened, until it exits. If it's started again, those tabs aren't its own any more.
 
-Your own `claude.json`, or a file that extends `claude` and keeps its `state`, is still Claude to InOut. A changed `command` isn't kept when one of those is resumed yet: it runs plain `claude`, with the session's role and model.
+Your own `claude.json`, or a file that extends `claude` and keeps its `state`, is still Claude to InOut. It's resumed with its own `command` and arguments, as they were when the session started. If it can't be resumed (`"resume": null`), it starts a new conversation instead, and the window says so.
 
 ## Saying what it's doing
 
@@ -70,7 +70,7 @@ make; inout report done
 | `paused` | paused |
 | `idle` | nothing, but InOut knows it's at its prompt |
 
-`--session` is the agent's own id for the conversation. InOut keeps it for an agent it started.
+`--session` is the agent's own id for the conversation. InOut keeps it for an agent it started, to [carry on](#carrying-on-after-a-restart) from.
 
 - A report is always about the tab it's run in, and it has to come from a program running there. A program that has detached itself from the tab is refused.
 - When an agent does both, what it prints wins.
@@ -81,6 +81,23 @@ make; inout report done
 An agent that does neither shows no state. In a tab InOut started it in, Enter is always left out of what other sessions send it. One you typed in a shell is any other program to InOut until it first says something.
 
 If your agent uses `inout report`, have it say `working` when it starts on a prompt and `done` or `idle` when it stops. After Enter is pressed there, InOut waits for its next report before pressing Enter again.
+
+## Carrying on after a restart
+
+Most of the time the agent never stops: closing the window, updating InOut and most reloads leave it running. When its program has gone (the Mac restarted, or you closed the tab and reopened it), InOut starts it again on the same conversation if two things are true:
+
+1. Its file has `resume`.
+2. It has told InOut the conversation's id with `inout report --session <id>`, from a hook of its own.
+
+It starts in the same folder, with the model it had and its role as the role's file is now. Nothing is sent to it.
+
+| What | What happens |
+| --- | --- |
+| No id, or no `resume` | the tab is a shell that says what ran |
+| The agent can't carry on, for example because the conversation was deleted | the tab is a shell that says what ran, and the window says so. It isn't tried again |
+| Several agents after a restart | they start one at a time, up to 1.5 seconds apart |
+
+InOut never picks the latest conversation in the folder, as that could be another one. An id that starts with a dash, has spaces in it or is over 200 characters is refused.
 
 ## Codex
 
@@ -109,6 +126,35 @@ codex --model some-model -- "Fix the login page"
 ```
 
 The flags were checked against the help of Codex 0.178.0. No real session has been started with this file. Its help calls `-c` deprecated. What it suggests instead is a flag of its own, which these don't have, or a file in Codex's own folder, which InOut leaves alone.
+
+### Letting InOut know the conversation
+
+Codex doesn't give InOut its conversation's id by itself, so out of the box a Codex tab comes back as a shell after a restart. To have it carry on, add a hook of your own. InOut doesn't add it, and doesn't approve it for you.
+
+1. Put this in `~/.codex/hooks.json`, or add the `SessionStart` part to the one you have:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$INOUT_TAB_ID\" ] || [ -n \"$CODEX_THREAD_ID\" ] || inout report --session \"$(jq -r '.session_id // empty')\" >/dev/null 2>&1 || true"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+2. In Codex, type `/hooks`, read the hook and trust it. Codex skips it until you do, and asks again if the command changes.
+
+It needs `inout` and `jq` on your PATH. It does nothing outside InOut, and nothing in a Codex that another Codex started (`CODEX_THREAD_ID` is set there), whose conversation isn't the tab's. In a shell or Claude tab InOut doesn't take the id, and the hook ends quietly. The `>/dev/null` matters, as Codex adds whatever a hook prints to the conversation. The hook runs with the first message, so a Codex you never typed anything to has no id, and nothing to carry on.
+
+This comes from Codex's documentation and the source of 0.178.0. It hasn't been tried with a real Codex session.
 
 ## Fields
 
