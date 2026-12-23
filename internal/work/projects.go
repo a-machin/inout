@@ -19,12 +19,16 @@ import (
 
 // Project is a piece of work with its own folder.
 type Project struct {
-	ID       string `json:"id"` // slug of Name
-	Name     string `json:"name"`
-	Created  int64  `json:"created"`        // unix seconds
-	Main     string `json:"main,omitempty"` // main agent's tab id
-	Ticket   string `json:"ticket,omitempty"`
-	Archived bool   `json:"archived,omitempty"`
+	ID      string `json:"id"` // slug of Name
+	Name    string `json:"name"`
+	Created int64  `json:"created"`        // unix seconds
+	Main    string `json:"main,omitempty"` // main agent's tab id
+	// MainFinished is set when an agent closed the project's main agent and
+	// left the project open. Until it has another, a window asks before
+	// starting one.
+	MainFinished bool   `json:"mainFinished,omitempty"`
+	Ticket       string `json:"ticket,omitempty"`
+	Archived     bool   `json:"archived,omitempty"`
 	// Active is when a session in the project last started, woke or finished
 	// (unix seconds). Zero in older files; LastActive falls back to Created.
 	Active int64 `json:"active,omitempty"`
@@ -189,7 +193,13 @@ func (s *Store) List() []Project {
 
 // SetMain records the tab id of the project's main agent.
 func (s *Store) SetMain(id, tab string) error {
-	return s.change(id, func(p *Project) { p.Main = tab })
+	return s.change(id, func(p *Project) { p.Main, p.MainFinished = tab, false })
+}
+
+// FinishMain records that an agent closed the project's main agent (see
+// Project.MainFinished).
+func (s *Store) FinishMain(id string) error {
+	return s.change(id, func(p *Project) { p.MainFinished = true })
 }
 
 // SetRepo records the git root chosen for the project. It forgets LastRepo,

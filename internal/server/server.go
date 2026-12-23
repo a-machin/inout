@@ -1479,7 +1479,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 	var out []protocol.ProjectInfo
 	for _, p := range projects {
 		info := protocol.ProjectInfo{ID: p.ID, Name: p.Name, Ticket: p.Ticket, Archived: p.Archived,
-			Main: mainIn(list, p.ID), LastTab: lastTabIn(p, list)}
+			Main: mainIn(list, p.ID), MainFinished: p.MainFinished, LastTab: lastTabIn(p, list)}
 		for _, tab := range list {
 			r := tab.Record
 			if r.ProjectID != p.ID || !r.InBar() {
