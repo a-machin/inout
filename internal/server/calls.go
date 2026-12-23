@@ -316,8 +316,8 @@ func (s *Server) registerMCPCalls() {
 		if err != nil {
 			return nil, err
 		}
-		if target.Archived && target.TabsKept && target.ID != r.ProjectID {
-			// It archived itself for being quiet, and its main agent is there.
+		if target.Archived && target.TabsKept {
+			// It archived itself for being quiet, and its tabs are there.
 			s.bringBackKept(target.ID)
 			target.Archived = false
 		}
