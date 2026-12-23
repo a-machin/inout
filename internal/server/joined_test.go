@@ -330,17 +330,25 @@ func (j *joined) server() standing {
 }
 
 // settle waits until nothing has gone either way for still, counted from
-// now, and no float is still starting, and gives both sides.
+// now, and no float is still starting, and gives both sides. It has to have
+// looked often enough too: a busy Mac can stop the whole test for longer than
+// still, with everything yet to happen.
 func (j *joined) settle(still time.Duration) (window, server standing) {
 	j.last.Store(time.Now().UnixNano()) // what was just asked for may not have been sent yet
 	deadline := time.Now().Add(5 * time.Second)
+	const every = 5 * time.Millisecond
+	looks, last := 0, int64(0)
 	for {
 		window = j.window()
-		quiet := time.Since(time.Unix(0, j.last.Load())) >= still
+		if now := j.last.Load(); now != last {
+			looks, last = 0, now
+		}
+		looks++
+		quiet := time.Since(time.Unix(0, last)) >= still && looks > int(still/every)/2
 		if quiet && window.float != "starting" || time.Now().After(deadline) {
 			return window, j.server()
 		}
-		time.Sleep(5 * time.Millisecond)
+		time.Sleep(every)
 	}
 }
 
@@ -352,12 +360,14 @@ const agreeFor = 4 * time.Second
 // agree waits until the two agree on where the window is with nothing on its
 // way, and gives both sides, which differ when they never did. It can be
 // quiet before that: the server waits for a tab to be sized before it says
-// the window is there.
-func (j *joined) agree() (window, server standing) {
+// the window is there. Given where they may end up, it waits for them to
+// agree on one of those, as both can still be where they started.
+func (j *joined) agree(want ...standing) (window, server standing) {
 	deadline := time.Now().Add(agreeFor)
 	for {
 		window, server = j.settle(250 * time.Millisecond)
-		if window == server || time.Now().After(deadline) {
+		there := window == server && (len(want) == 0 || slices.Contains(want, window))
+		if there || time.Now().After(deadline) {
 			return window, server
 		}
 	}
@@ -537,9 +547,11 @@ var joinedCases = []joinedCase{
 		j.still(standing{tab: a3, project: "pa"})
 		j.do(func() tea.Cmd { return j.m.SelectProject("pc") })
 		time.Sleep(d)
+		picked := j.server().project == "pc"
 		j.ts.Close(a3)
-		if d == 0 {
-			// The server may take the pick once a3 has gone.
+		if !picked {
+			// The server may take the pick once a3 has gone. On a busy Mac it
+			// can still be on its way after d.
 			return []standing{{project: "pc"}, {tab: j.ids["a2"], project: "pa"}}
 		}
 		return []standing{{project: "pc"}}
@@ -745,7 +757,7 @@ func TestJoinedWindowAndServerAgree(t *testing.T) {
 				for range runs {
 					j.put(c.empty)
 					want := c.run(j, d)
-					if w, s := j.agree(); w != s || !slices.Contains(want, w) {
+					if w, s := j.agree(want...); w != s || !slices.Contains(want, w) {
 						bad++
 						how = fmt.Sprintf("the window is at %+v, the server at %+v, want %+v", w, s, want)
 					}
