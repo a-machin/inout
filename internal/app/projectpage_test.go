@@ -130,7 +130,7 @@ func TestProjectPageSaysWhereEachValueComesFrom(t *testing.T) {
 	goToRow(t, h, "Put sessions to sleep")
 	wantSaid(t, "under sleep", foot(t, h), "This project's own.", "Without it never, the default", "Use main settings")
 	goToRow(t, h, "Desktop notifications")
-	wantSaid(t, "under notify", foot(t, h), "comes from the main settings")
+	wantSaid(t, "under notify", foot(t, h), "From the main settings")
 }
 
 func TestProjectPagePutsOneBack(t *testing.T) {

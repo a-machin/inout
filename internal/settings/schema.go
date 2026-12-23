@@ -55,8 +55,16 @@ func (s Setting) shownAs() string {
 	return "On the settings page, " + strings.Join(out, ", ") + "."
 }
 
+// zeroIs is what 0 means in the file, when it isn't just the least.
+func (s Setting) zeroIs() string {
+	if s.Zero == "" {
+		return ""
+	}
+	return fmt.Sprintf("0 is %q.", s.Zero)
+}
+
 func (s Setting) schema() map[string]any {
-	out := map[string]any{"title": s.Label, "description": strings.TrimSpace(s.About + " " + s.shownAs())}
+	out := map[string]any{"title": s.Label, "description": strings.Join(strings.Fields(s.About+" "+s.shownAs()+" "+s.zeroIs()), " ")}
 	if s.DefaultIs == "" {
 		out["default"] = s.Default()
 	}

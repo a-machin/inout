@@ -39,7 +39,7 @@ command = ["notebook"]
 [[lists]]
 id = "notes.picker"
 title = "Notes"
-empty = "No notes yet. Find 'add a line' in the palette to write one."
+empty = "No notes in this project. Find 'add a line' in the palette."
 keys = [{ key = "d", label = "delete", stay = true }]
 
 [[lists]]

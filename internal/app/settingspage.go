@@ -114,7 +114,7 @@ func inoutRow(set settings.Setting) settingRow {
 	case settings.Key:
 		r.about = set.About + " The new one needs ctrl or alt in it."
 	case settings.Table:
-		r.about = set.About + " It's changed in settings.json. If you slip, InOut says where and keeps what it had."
+		r.about = set.About + " You change it in settings.json: if you slip, InOut says where and keeps what it had."
 	}
 	if set.Choices != nil {
 		for _, c := range set.Choices() {

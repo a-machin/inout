@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 )
 
 // Whatever row is gone into, its name and what it does are whole, in a big
@@ -50,9 +51,14 @@ func TestSettingsCutNothing(t *testing.T) {
 
 func TestProjectSettingsCutNothing(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{{Width: 160, Height: 45}, {Width: 80, Height: 24}} {
-		h := projectPage(t, own("agent", "codex"), ofMain("sleepAfterHours", float64(24)))
-		h.update(size)
-		wantWholeRows(t, h)
+		for _, set := range [][]settings.Value{
+			{own("agent", "codex"), ofMain("sleepAfterHours", float64(24)), ofMain("notify", false)},
+			{own("notify", false), own("sleepAfterHours", float64(24)), own("model", "opus"), ofMain("agent", "codex")},
+		} {
+			h := projectPage(t, set...)
+			h.update(size)
+			wantWholeRows(t, h)
+		}
 	}
 }
 

@@ -88,7 +88,8 @@ func (s *Server) settingsPick(project string) (agent.Pick, error) {
 	}
 	var pick agent.Pick
 	pick.Agent, _ = set.OwnText("agent")
-	pick.Model, _ = set.OwnText("model")
+	model, own := set.OwnText("model")
+	pick.Model, pick.NoModel = model, own && model == "" // cleared, it's the agent's own choice
 	return pick, nil
 }
 
@@ -214,7 +215,7 @@ func (ts *Tabs) claudeKey() error {
 	default:
 		why = c.Agent.Name() + " isn't installed"
 	}
-	return errors.New(why + ". \"New session on an agent\" in the palette has others.")
+	return errors.New(why + ". The prefix then C has others.")
 }
 
 // agentChoices is every agent for a window to list: the one a new session in

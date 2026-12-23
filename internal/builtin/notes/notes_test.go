@@ -77,7 +77,7 @@ func TestManifestParses(t *testing.T) {
 		t.Fatalf("lists %+v", m.Lists)
 	}
 	picker, asks := m.Lists[0], m.Lists[1]
-	if picker.ID != "notes.picker" || picker.Title != "Notes" || picker.Empty != "No notes yet. Find 'add a line' in the palette to write one." ||
+	if picker.ID != "notes.picker" || picker.Title != "Notes" || picker.Empty != "No notes in this project. Find 'add a line' in the palette." ||
 		!slices.Equal(picker.Keys, []pluginapi.ListKey{{Key: "d", Label: "delete", Stay: true}}) {
 		t.Errorf("picker %+v", picker)
 	}
