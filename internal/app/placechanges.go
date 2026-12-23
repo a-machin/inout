@@ -525,9 +525,9 @@ func (m *Model) placeGoTo(c placeMove) {
 	}
 }
 
-// reaches reports whether the setting c changed has a row to go to.
+// reaches reports whether c changed one setting, which has a row to go to.
 func (p *settingsPage) reaches(c placeMove) bool {
-	return slices.ContainsFunc(p.rows, func(r settingRow) bool {
+	return len(c.With) == 0 && slices.ContainsFunc(p.rows, func(r settingRow) bool {
 		return r.kind != rowChange && r.fileKey() == c.Name && r.project == c.Project
 	})
 }

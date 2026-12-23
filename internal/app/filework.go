@@ -202,10 +202,10 @@ func (m *Model) finishWork(say io.Writer) {
 		<-said
 	}
 	if err != nil {
-		fmt.Fprintf(say, "Your last change to the settings wasn't saved: %v\n", err)
+		fmt.Fprintf(say, "Your last change to the settings wasn't saved: %s\n", leavingWhy(err))
 	}
 	if left != nil {
-		fmt.Fprintf(say, "Your last undo in the settings wasn't done: %v\n", left)
+		fmt.Fprintf(say, "Your last undo in the settings wasn't done: %s\n", leavingWhy(left))
 	}
 	if !any {
 		return
@@ -214,6 +214,15 @@ func (m *Model) finishWork(say io.Writer) {
 	if m.turning != "" { // it may have been waiting behind a save
 		m.send(protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light})
 	}
+}
+
+// leavingWhy is err in words for someone whose window has closed, who can't
+// try again from there.
+func leavingWhy(err error) string {
+	if errors.Is(err, settings.ErrLocked) {
+		return "another InOut was still saving its own."
+	}
+	return err.Error()
 }
 
 // startWork is the command for the next thing waiting, nil when there's none
