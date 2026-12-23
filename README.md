@@ -593,7 +593,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 | `inout help [<command>]` | Lists every command, or shows one command's flags and an example (`inout <command> --help` does the same) |
 | `inout look "<line>"` | Lights the tab up purple with that line |
 | `inout offer <file> [--line N]` | Offers the file and prints what you picked (`viewed`, `edited`, `copied`, `not opened`, or `still waiting` after 10 s) |
-| `inout tab new [--under] [--claude <prompt>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id |
+| `inout tab new [--under] [--claude <prompt>] [--agent <id>] [--model <name>] [--prompt <text>] [--label <name>] [--cwd <dir>] [--group <name>]` | Opens a tab after this one (or under it with `--under`) without moving your focus, and prints its id. `--agent` starts another agent in it, such as `codex` (see [docs/agents.md](docs/agents.md)) |
 | `inout goto <id>` | Takes the window you last typed in to that tab |
 | `inout notes-path` | Prints this tab's notes file (the floatterm's, under `.nvim/fterm/notes/`), making it if needed |
 | `inout mcp` | The same as an MCP server, for Claude Code |
@@ -602,7 +602,7 @@ These are what Claude runs from inside a tab. None of them starts a server. Outs
 
 | Tool | Who | What it does |
 | --- | --- | --- |
-| `start_session` | anyone | Starts a Claude in a role under the caller, in its project, with a first prompt, key and title, in a folder or a new git worktree |
+| `start_session` | anyone | Starts a session in a role under the caller, on Claude or another agent, in its project, with a first prompt, key and title, in a folder or a new git worktree |
 | `forum_post`, `forum_read` | anyone in a project | Posts to the project's forum; reads all of it, the posts after one, or those affecting a key |
 | `project_path` | anyone in a project | The project's folder |
 | `project_grow` | a one-session project's session | Puts a main agent in the planner role above it, once you've said yes |
