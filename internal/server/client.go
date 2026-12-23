@@ -299,6 +299,7 @@ func (c *client) handle(m protocol.Message) bool {
 		// What it leaves half typed is noted in its turn, so a session's text
 		// that comes next in the queue sees it.
 		if id := c.inputIn(m, "a key", func(id string, tm *term.Term) {
+			c.srv.tabs.keyed(id)
 			c.srv.keyTyped(id, k)
 			// Answering an ask always takes a key; pastes and the wheel don't count.
 			c.srv.tabs.Answered(id)
