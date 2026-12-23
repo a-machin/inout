@@ -251,3 +251,24 @@ func TestLongPasteKeepsItsEnd(t *testing.T) {
 		t.Fatalf("kept %d line breaks of 5000, ends %q", strings.Count(v, "\n"), v[max(len(v)-10, 0):])
 	}
 }
+
+// A click on any row puts the cursor there.
+func TestClickAt(t *testing.T) {
+	b := New(Opts{MaxLines: 5})
+	b.SetValue("alpha\nbeta\ngamma")
+	b.View(40)
+	b.ClickAt(2, 1)
+	b.Update(tea.PasteMsg{Content: "X"})
+	b.View(40)
+	b.ClickAt(0, 9)
+	b.Update(tea.PasteMsg{Content: "Y"})
+	if got := b.Value(); got != "alpha\nbeXta\nYgamma" {
+		t.Errorf("got %q", got)
+	}
+	if b.AtTop() || !b.AtBottom() {
+		t.Error("the last row isn't the bottom")
+	}
+	if b.ToStart(); !b.AtTop() || b.AtBottom() {
+		t.Error("the start isn't the top")
+	}
+}
