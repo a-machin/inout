@@ -687,6 +687,7 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) {
 			if tab := s.tabs.Get(in.id); tab != nil && !tab.Record.Draft && halfTyped(tab) {
 				s.drafting(in.id, true)
 			}
+			s.setWakeFact(in.id, func(f *wakeFacts) { f.Entered = false })
 			s.tabs.leaveDraft(in.id)
 		}
 		if text != "" {

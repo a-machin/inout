@@ -113,3 +113,46 @@ func TestAQueuedPromptStartingAfterASwapKeepsWhatWasTyped(t *testing.T) {
 		t.Fatal("the queued prompt starting let go of what was typed before the swap")
 	}
 }
+
+// A types half a line, Claude asks for permission, and A's enter or ctrl+c
+// answers that: the half line is still under the question.
+func TestAnsweringAnAskKeepsWhatWasTypedBeforeIt(t *testing.T) {
+	for name, k := range map[string]uv.Key{
+		"enter":        {Code: uv.KeyEnter},
+		"keypad enter": {Code: uv.KeyKpEnter},
+		"ctrl+enter":   {Code: uv.KeyEnter, Mod: uv.ModCtrl},
+		"ctrl+c":       {Code: 'c', Mod: uv.ModCtrl},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, ts, dir := forumServer(t)
+			id, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+			srv.keyTyped(id, uv.Key{Code: 'a', Text: "a"})
+			changeClaude(ts, id, func(c *claude.Session) { c.State = claude.NeedsYou })
+			srv.keyTyped(id, k)
+			srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Working, claude.Working)
+			if !srv.wakeFactsOf(id).Draft {
+				t.Fatal("answering let go of the half line")
+			}
+			changeClaude(ts, id, func(c *claude.Session) { c.State = claude.Working })
+			srv.keyTyped(id, uv.Key{Code: uv.KeyEnter})
+			if srv.wakeFactsOf(id).Draft {
+				t.Fatal("a line that was sent is still a draft")
+			}
+		})
+	}
+}
+
+// A line a session leaves unsent comes after any enter A pressed before it.
+func TestAQueuedPromptStartingKeepsALineASessionLeft(t *testing.T) {
+	srv, ts, dir := forumServer(t)
+	id, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	srv.keyTyped(id, uv.Key{Code: uv.KeyEnter, Mod: uv.ModShift})
+	if err := srv.typeInto(id, "a line left for A", false); err != nil {
+		t.Fatal(err)
+	}
+	inputSettled(t, srv, id)
+	srv.claudeMoved(id, claude.Event{Name: "UserPromptSubmit"}, claude.Working, claude.Working)
+	if !srv.wakeFactsOf(id).Draft {
+		t.Fatal("the queued prompt starting let go of the line that was left")
+	}
+}

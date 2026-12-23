@@ -289,24 +289,27 @@ func (s *Server) claimStart(tab string) bool {
 // keyTyped notes a key A typed into tab: Enter (with no modifier) or
 // ctrl+c leaves its prompt empty, while any other enter may have sent it or
 // only started a new line, which the next prompt tells (claudeMoved); a key
-// that types text leaves a draft, unless its Claude is waiting on A, when the key answers what it asked
-// (a permission prompt's "2", say) and leaves nothing unsent.
+// that types text leaves a draft. While its Claude is waiting on A each only
+// answers what it asked (a permission prompt's "2", say), and changes nothing
+// about what was half typed under the question.
 func (s *Server) keyTyped(tab string, k uv.Key) {
 	mod := k.Mod &^ (uv.ModCapsLock | uv.ModNumLock)
 	ownEditor := k.Code == 'g' && mod == uv.ModCtrl
 	if ownEditor {
 		s.ownEditorKey(tab)
 	}
-	enter := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter
+	enter, stop := k.Code == uv.KeyEnter || k.Code == uv.KeyKpEnter, k.Code == 'c' && mod == uv.ModCtrl
+	if enter || stop || k.Text != "" {
+		if t := s.tabs.Get(tab); t != nil && claudeState(t.Record) == claude.NeedsYou {
+			return
+		}
+	}
 	switch {
-	case enter && mod == 0, k.Code == 'c' && mod == uv.ModCtrl:
+	case enter && mod == 0, stop:
 		s.drafting(tab, false)
 	case enter:
 		s.setWakeFact(tab, func(f *wakeFacts) { f.Entered = true })
 	case k.Text != "":
-		if t := s.tabs.Get(tab); t != nil && claudeState(t.Record) == claude.NeedsYou {
-			return
-		}
 		s.drafting(tab, true)
 	case recalls(k.Code, mod), ownEditor:
 		t := s.tabs.Get(tab)

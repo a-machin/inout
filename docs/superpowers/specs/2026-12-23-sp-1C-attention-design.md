@@ -45,6 +45,8 @@ A tab is held when some window shows it other than as a pane without the keys. A
 InOut swapping its server in between makes no difference: a mark that was kept over the swap stays until the next enter. The cost is for someone who sent with ctrl+enter just before a swap, whose posts wait until their next enter.
 The other fault, a key queued a moment before it was marked, was fixed in batch-5 while this was being written: the mark is now set in the queue, just before the key goes to the program.
 
+**Answering a question.** Half a line is typed, then Claude asks for permission, and Ash presses enter on "Yes". That enter answers the question, and the half line is still under it. So a key that answers a question neither sets the mark nor clears it.
+
 Left alone: text erased with backspace or ctrl+u still counts as half typed until enter or ctrl+c, so a post waits longer than it needs to. The other way round, text that arrives without being typed (up arrow for an old prompt, tab to accept a suggestion) isn't counted. A server that reads keys can't know what either did.
 
 ## What Ash is told
