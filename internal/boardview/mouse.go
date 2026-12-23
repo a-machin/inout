@@ -8,7 +8,7 @@ import (
 	"github.com/AaronMachin/inout/internal/board"
 )
 
-// doubleClick is how soon the second press on a card must come to edit it.
+// doubleClick is how soon the second press on a heading must come to fold it.
 const doubleClick = 400 * time.Millisecond
 
 // wheelLines is how many card-lines the wheel scrolls a column by.
@@ -91,8 +91,18 @@ func (m *Model) rowOf(col int, id string) int {
 }
 
 // mouse does what a mouse message does. The wheel works whatever is up;
-// presses and drags wait while a box, the delete question or a call is up.
+// presses and drags wait while a box, a question or a call is up. A press on a
+// card let go of where it was opens it, and elsewhere moves it.
 func (m *Model) mouse(msg tea.Msg) tea.Cmd {
+	switch {
+	case m.edit != nil:
+		if !m.discard && !m.busy {
+			m.editMouse(msg)
+		}
+		return nil
+	case m.reading != "":
+		return m.pageMouse(msg)
+	}
 	switch msg := msg.(type) {
 	case tea.MouseWheelMsg:
 		m.wheel(msg.Mouse())
@@ -116,7 +126,13 @@ func (m *Model) mouse(msg tea.Msg) tea.Cmd {
 		id := m.pressID
 		col, lane, ok := m.dropAt(msg.X, msg.Y)
 		m.pressID, m.drag, m.dragLane = "", -1, ""
-		if id == "" || msg.X == m.pressX && msg.Y == m.pressY || m.box != nil || m.asking() || m.busy {
+		if id == "" || m.box != nil || m.asking() || m.busy {
+			return nil
+		}
+		if msg.X == m.pressX && msg.Y == m.pressY {
+			if c, found := m.entry(id); found {
+				m.openCard(c)
+			}
 			return nil
 		}
 		if !ok {
@@ -126,7 +142,7 @@ func (m *Model) mouse(msg tea.Msg) tea.Cmd {
 		if lane != "" {
 			return m.moveTo(id, lane, to)
 		}
-		return m.change(id, &to, nil, nil, nil)
+		return m.change(id, &to, nil)
 	}
 	return nil
 }
@@ -165,8 +181,7 @@ func (m *Model) pressHead(project string, x int) tea.Cmd {
 	return nil
 }
 
-// press is a left press at x, y: a card is selected (and a quick second
-// press on it edits it), the empty space of a column selects the column, or
+// press is a left press at x, y: a card is selected, the empty space of a column selects the column, or
 // with lanes the last card the lane has there.
 func (m *Model) press(x, y int) tea.Cmd {
 	in, lanes := m.lay.laneOf(y)
@@ -192,16 +207,8 @@ func (m *Model) press(x, y int) tea.Cmd {
 	m.row = m.rowOf(col, id)
 	m.pressID, m.pressCol, m.pressLane = id, col, in.project
 	m.pressX, m.pressY = x, y
-	now := m.now()
-	double := m.lastID == id && now.Sub(m.lastAt) <= doubleClick
-	m.lastID, m.lastAt = id, now
-	if double {
-		m.lastID = ""
-		m.pressID = ""
-		return m.key(tea.KeyPressMsg{Code: 'e', Text: "e"})
-	}
-	// A plain click doesn't scroll to its card, so a second click at the
-	// same place is still on the same card.
+	m.lastID = ""
+	// A press doesn't scroll to its card, so letting go is still on it.
 	m.followed = m.cursorAt()
 	return nil
 }
@@ -222,4 +229,29 @@ func (m *Model) wheel(ms tea.Mouse) {
 		return
 	}
 	m.scrollTo(col, max(min(m.top[col]+by, m.laidOut(col).height-m.bodyRows()), 0))
+}
+
+// point lights the card or heading under the pointer, and reports whether
+// that is another than before. Nothing is while something is up that takes the
+// clicks.
+func (m *Model) point(x, y int) bool {
+	if m.edit != nil {
+		return false
+	}
+	if m.reading != "" {
+		return m.pointPage(x, y)
+	}
+	on := ""
+	if !m.typing() && !m.asking() && y >= m.lay.bodyTop && y < m.lay.bodyEnd && x < m.w {
+		if in, lanes := m.lay.laneOf(y); lanes && in.y == y {
+			on = board.Ref(in.project, "")
+		} else {
+			_, on = m.cardAt(x, y)
+		}
+	}
+	if on == m.hover {
+		return false
+	}
+	m.hover = on
+	return true
 }

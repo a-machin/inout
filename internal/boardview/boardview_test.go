@@ -24,6 +24,8 @@ import (
 // update rewrites the golden views: go test ./internal/boardview -update
 var update = flag.Bool("update", false, "rewrite the golden views in testdata")
 
+func init() { draftEvery = 0 }
+
 // clock is the time every test view thinks it is.
 var clock = time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
 
@@ -90,7 +92,24 @@ func (f *fakeServer) Add(project, title, notes, column string) (board.Card, erro
 	return c, nil
 }
 
-func (f *fakeServer) Update(id string, column, title, notes *string, take *bool) (board.Card, error) {
+func (f *fakeServer) Update(id string, column *string, take *bool) (board.Card, error) {
+	return f.update(id, column, nil, nil, take)
+}
+
+// Edit is kept as an Update too, and refused as the server does.
+func (f *fakeServer) Edit(id string, was board.Text, title, notes *string) (board.Card, error) {
+	f.mu.Lock()
+	for _, c := range f.cards {
+		if c.ID == id && (title != nil && c.Title != was.Title || notes != nil && c.Notes != was.Notes) {
+			f.mu.Unlock()
+			return board.Card{}, board.ErrChanged
+		}
+	}
+	f.mu.Unlock()
+	return f.update(id, nil, title, notes, nil)
+}
+
+func (f *fakeServer) update(id string, column, title, notes *string, take *bool) (board.Card, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	call := "Update(" + id
@@ -197,7 +216,11 @@ func run(m *Model, cmd tea.Cmd) {
 		return
 	}
 	switch msg := cmd().(type) {
-	case readMsg:
+	case tea.BatchMsg:
+		for _, c := range msg {
+			run(m, c)
+		}
+	case readMsg, draftMsg:
 		m.Update(msg)
 	case doneMsg, reloadMsg:
 		_, next := m.Update(msg)
@@ -229,6 +252,12 @@ func press(m *Model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: tea.KeyEscape}
 		case "backspace":
 			msg = tea.KeyPressMsg{Code: tea.KeyBackspace}
+		case "tab":
+			msg = tea.KeyPressMsg{Code: tea.KeyTab}
+		case "ctrl+s":
+			msg = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
+		case "ctrl+c":
+			msg = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 		case "ctrl+j":
 			msg = tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}
 		default:
@@ -550,7 +579,7 @@ func isRule(line string) bool { return line != "" && strings.Trim(line, "─") =
 func TestAddCard(t *testing.T) {
 	srv := &fakeServer{cards: sample()}
 	m := view(t, srv, 120, 30)
-	press(m, "a", "R", "e", "t", "r", "y", "ctrl+j", "o", "n", " ", "c", "l", "o", "s", "e", "enter")
+	press(m, "a", "R", "e", "t", "r", "y", "ctrl+j", "o", "n", " ", "c", "l", "o", "s", "e", "ctrl+s")
 	if got := srv.last(); got != "Add(Retry|on close|todo)" {
 		t.Fatalf("got %q", got)
 	}
@@ -567,14 +596,14 @@ func TestAddCard(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 
-	// esc cancels.
+	// esc adds nothing.
 	n := len(srv.calls)
 	press(m, "a", "y", "esc", "j")
 	if len(srv.calls) != n {
 		t.Fatalf("esc still called the server: %v", srv.calls[n:])
 	}
-	if strings.Contains(plain(m), "new card ›") {
-		t.Fatal("the box is still up after esc")
+	if m.edit != nil {
+		t.Fatal("the editor is still up after esc")
 	}
 }
 
@@ -589,7 +618,7 @@ func TestAddNeedsATitle(t *testing.T) {
 		t.Fatalf("no status:\n%s", plain(m))
 	}
 	// A box with only notes has no title either.
-	press(m, "ctrl+j", "x", "enter")
+	press(m, "ctrl+j", "x", "ctrl+s")
 	if len(srv.calls) != 0 {
 		t.Fatalf("called the server: %v", srv.calls)
 	}
@@ -602,7 +631,7 @@ func TestEditCard(t *testing.T) {
 	m := view(t, srv, 120, 30)
 	press(m, "e")
 	out := plain(m)
-	if !strings.Contains(out, "edit b14 › Retry on socket close") || !strings.Contains(out, "the notes") {
+	if !strings.Contains(out, "editing b14") || !strings.Contains(out, "Retry on socket close") || !strings.Contains(out, "the notes") {
 		t.Fatalf("the box isn't filled:\n%s", out)
 	}
 	press(m, "esc")
@@ -614,8 +643,8 @@ func TestEditCard(t *testing.T) {
 	}
 	press(m, "k")
 
-	// enter opens it too; changing only the notes passes only the notes.
-	press(m, "enter", "ctrl+j", "m", "o", "r", "e", "enter")
+	// Changing only the notes passes only the notes.
+	press(m, "e", "tab", "enter", "m", "o", "r", "e", "ctrl+s")
 	if got := srv.last(); got != "Update(b14 notes=the notes\nmore)" {
 		t.Fatalf("got %q", got)
 	}
@@ -951,7 +980,7 @@ func TestTypingDuringCallIsKept(t *testing.T) {
 	press(m, "a", "study d")
 	m.Update(tea.PasteMsg{Content: "pasted "})
 	press(m, "sly", "enter")
-	if m.box != nil || len(srv.calls) != 0 {
+	if m.typing() || len(srv.calls) != 0 {
 		t.Fatal("a key ran during the call")
 	}
 	finish()
@@ -999,8 +1028,8 @@ func TestKeysDuringCallDontActOnCards(t *testing.T) {
 			if want := append([]string{"Update(b14 take=true)"}, tc.calls...); !slices.Equal(srv.calls, want) {
 				t.Fatalf("calls %v, want %v", srv.calls, want)
 			}
-			if m.confirm != "" || m.busy || m.box != nil {
-				t.Fatalf("question %q, busy %v, box up %v", m.confirm, m.busy, m.box != nil)
+			if m.confirm != "" || m.busy || m.typing() {
+				t.Fatalf("question %q, busy %v, box up %v", m.confirm, m.busy, m.typing())
 			}
 		})
 	}
@@ -1038,7 +1067,7 @@ func TestTypingDroppedWhenTheCallFails(t *testing.T) {
 			srv.sendErr = errors.New("no")
 		}
 		finish()
-		if len(srv.calls) != 1 || m.box != nil || m.busy || bottomLine(m) != want {
+		if len(srv.calls) != 1 || m.typing() || m.busy || bottomLine(m) != want {
 			t.Fatalf("reload %v: calls %v, busy %v, status %q", reload, srv.calls, m.busy, bottomLine(m))
 		}
 		m.now = func() time.Time { return clock.Add(lateKeys) }
@@ -1053,8 +1082,8 @@ func TestTypingDroppedWhenTheCallFails(t *testing.T) {
 func TestTypingKeptDuringCall(t *testing.T) {
 	m := view(t, &fakeServer{cards: sample()}, 120, 30)
 	held(t, m, "t", "a", strings.Repeat("n", 70))()
-	if m.box == nil || m.box.Value() != strings.Repeat("n", 63) {
-		t.Fatalf("the box is up %v", m.box != nil)
+	if m.edit == nil || m.edit.title.Value() != strings.Repeat("n", 63) {
+		t.Fatalf("the editor is up %v", m.edit != nil)
 	}
 }
 
@@ -1136,15 +1165,15 @@ func TestLateKeysAfterADroppedOne(t *testing.T) {
 				now = now.Add(lateKeys - time.Millisecond) // each restarts the wait
 				press(m, string(k))
 			}
-			if len(srv.calls) != 1 || m.box != nil || m.col != 1-btoi(tc.fail) || m.row != 0 || bottomLine(m) != status {
+			if len(srv.calls) != 1 || m.typing() || m.col != 1-btoi(tc.fail) || m.row != 0 || bottomLine(m) != status {
 				t.Fatalf("a late key did something: calls %v, at %d,%d, status %q", srv.calls, m.col, m.row, bottomLine(m))
 			}
 			if _, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}); cmd == nil {
 				t.Fatal("ctrl+c didn't quit")
 			}
 			now = now.Add(lateKeys)
-			press(m, "a", "Back", "enter")
-			if got := srv.last(); !strings.HasPrefix(got, "Add(Back|") {
+			press(m, "a", "Back", "enter") // after any draft that was left
+			if got := srv.last(); !strings.HasPrefix(got, "Add(") || !strings.Contains(got, "Back|") {
 				t.Fatalf("keys don't work after the wait: %q", got)
 			}
 		})
@@ -1168,7 +1197,7 @@ func TestLateKeysLeaveABoxAndTheMouseAlone(t *testing.T) {
 	press(m, "x") // dropped
 	run(m, cmd)
 	press(m, "!")
-	if m.box == nil || m.box.Value() != "New!" {
+	if m.edit == nil || m.edit.title.Value() != "New!" {
 		t.Fatal("the box doesn't take keys")
 	}
 	press(m, "esc", "j")
@@ -1219,11 +1248,15 @@ func TestEditOfDeletedCard(t *testing.T) {
 	run(m, m.read())
 	press(m, "enter")
 	out := plain(m)
-	if !strings.Contains(out, "b14 was deleted, so the edit wasn't saved.") || !strings.Contains(out, "Retry on socket close!") {
+	if !strings.Contains(out, "b14 was deleted while you were editing.") || !strings.Contains(out, "Retry on socket close!") {
 		t.Fatalf("\n%s", out)
 	}
 	if len(srv.calls) != 0 {
 		t.Fatalf("called the server: %v", srv.calls)
+	}
+	press(m, "enter")
+	if got := srv.last(); got != "Add(Retry on socket close!||todo)" {
+		t.Fatalf("what was typed isn't a new card: %q", got)
 	}
 }
 
@@ -1242,9 +1275,9 @@ func TestEditKeepsOthersChanges(t *testing.T) {
 	m := view(t, srv, 120, 30)
 	press(m, "e", "ctrl+j", "m", "o", "r", "e")
 	othersEdit(m, srv, func(c *board.Card) { c.Title = "Theirs" })
-	press(m, "enter")
-	if got := srv.last(); got != "Update(b14 notes=the notes\n\nmore)" || m.box != nil {
-		t.Fatalf("got %q, box up %v", got, m.box != nil)
+	press(m, "ctrl+s")
+	if got := srv.last(); got != "Update(b14 notes=the notes\nmore)" || m.edit != nil {
+		t.Fatalf("got %q, editor up %v", got, m.edit != nil)
 	}
 
 	// With nothing changed by A, nothing is sent, whatever others did.
@@ -1252,52 +1285,36 @@ func TestEditKeepsOthersChanges(t *testing.T) {
 	press(m, "e")
 	othersEdit(m, srv, func(c *board.Card) { c.Title, c.Notes = "Theirs again", "and these" })
 	press(m, "enter")
-	if len(srv.calls) != n || m.box != nil {
-		t.Fatalf("sent %v, box up %v", srv.calls[n:], m.box != nil)
+	if len(srv.calls) != n || m.edit != nil {
+		t.Fatalf("sent %v, editor up %v", srv.calls[n:], m.edit != nil)
 	}
 }
 
-// A field both A and someone else changed is only saved by a second enter,
+// A title both A and someone else changed is only saved by a second enter,
 // and asks again if it has changed again by then.
 func TestEditAsksBeforeOverwriting(t *testing.T) {
-	const asks = "b14 changed while you were editing. Enter again saves yours."
 	srv := &fakeServer{cards: sample()}
 	m := view(t, srv, 120, 30)
 	press(m, "e", "!")
 	for _, theirs := range []string{"Theirs", "Theirs again"} {
 		othersEdit(m, srv, func(c *board.Card) { c.Title = theirs })
 		press(m, "enter")
-		if out := plain(m); len(srv.calls) != 0 || !strings.Contains(out, asks) || !strings.Contains(out, "Retry on socket close!") {
+		if out := plain(m); len(srv.calls) != 0 || !strings.Contains(out, "Its title is now “"+theirs+"”") || !strings.Contains(out, "Retry on socket close!") {
 			t.Fatalf("calls %v:\n%s", srv.calls, out)
 		}
 	}
 	press(m, "enter")
-	if got := srv.last(); got != "Update(b14 title=Retry on socket close!)" || m.box != nil {
-		t.Fatalf("got %q, box up %v", got, m.box != nil)
+	if got := srv.last(); got != "Update(b14 title=Retry on socket close!)" || m.edit != nil {
+		t.Fatalf("got %q, editor up %v", got, m.edit != nil)
 	}
-
-	// Being told of the notes doesn't let A's title go over others' unasked.
-	n := len(srv.calls)
-	srv.cards[0].Notes = "the notes"
-	run(m, m.read())
-	press(m, "e", "?")
-	othersEdit(m, srv, func(c *board.Card) { c.Title, c.Notes = "Mine", "new notes" })
-	press(m, "enter") // asks about the notes, the box's last line
-	press(m, "up", "!", "enter")
-	if len(srv.calls) != n || !strings.Contains(plain(m), asks) {
-		t.Fatalf("a title changed after the notes were asked about went unasked: %v", srv.calls[n:])
-	}
-	press(m, "esc")
-	srv.cards[0].Notes = ""
-	run(m, m.read())
 
 	// The same change by both is no conflict.
 	press(m, "e", "?")
 	othersEdit(m, srv, func(c *board.Card) { c.Title += "?" })
-	n = len(srv.calls)
+	n := len(srv.calls)
 	press(m, "enter")
-	if len(srv.calls) != n || m.box != nil {
-		t.Fatalf("sent %v, box up %v", srv.calls[n:], m.box != nil)
+	if len(srv.calls) != n || m.edit != nil {
+		t.Fatalf("sent %v, editor up %v", srv.calls[n:], m.edit != nil)
 	}
 }
 
@@ -1330,10 +1347,12 @@ func TestClickSelectsCard(t *testing.T) {
 	if m.col != 0 || m.row != 1 {
 		t.Fatalf("at %d,%d, want 0,1", m.col, m.row)
 	}
+	press(m, "esc") // it opened too
 	click(m, 85, 5) // the meta line of done's second card
 	if m.col != 2 || m.row != 1 {
 		t.Fatalf("at %d,%d, want 2,1", m.col, m.row)
 	}
+	press(m, "esc")
 	click(m, 45, 20) // empty space under in progress
 	if m.col != 1 || m.row != 0 {
 		t.Fatalf("at %d,%d, want 1,0", m.col, m.row)
@@ -1344,7 +1363,7 @@ func TestClickSelectsCard(t *testing.T) {
 	}
 	press(m, "a")
 	click(m, 85, 2) // the box is up: a click does nothing
-	if m.col != 0 || m.box == nil {
+	if m.col != 0 || m.edit == nil {
 		t.Fatalf("a click acted with the box up: col %d", m.col)
 	}
 }
@@ -1358,30 +1377,30 @@ func TestClickEmptyColumn(t *testing.T) {
 	}
 }
 
-func TestDoubleClickEdits(t *testing.T) {
+// A click opens a card, once let go of where it went down, and the second of
+// a double click does nothing to what it opened.
+func TestClickOpens(t *testing.T) {
 	now := clock
-	m := view(t, &fakeServer{cards: sample()}, 120, 30)
+	srv := &fakeServer{cards: sample()}
+	m := view(t, srv, 120, 30)
 	m.now = func() time.Time { return now }
-	click(m, 5, 4)
-	if m.box != nil {
-		t.Fatal("one click opened the box")
+	mouse(m, tea.MouseClickMsg{X: 5, Y: 4, Button: tea.MouseLeft})
+	if m.reading != "" {
+		t.Fatal("it opened before it was let go of")
 	}
-	now = now.Add(300 * time.Millisecond)
-	click(m, 6, 5)
-	if m.box == nil || m.boxKind != boxEdit || m.boxID != "b15" {
-		t.Fatalf("two clicks didn't open the edit box for b15: %v %v", m.boxKind, m.boxID)
+	mouse(m, tea.MouseReleaseMsg{X: 5, Y: 4, Button: tea.MouseLeft})
+	if m.reading != "b15" {
+		t.Fatalf("a click opened %q", m.reading)
 	}
-
-	// Too slow, or on another card: no.
-	m = view(t, &fakeServer{cards: sample()}, 120, 30)
-	now = clock
-	m.now = func() time.Time { return now }
-	click(m, 5, 4)
-	now = now.Add(500 * time.Millisecond)
-	click(m, 5, 4)
-	click(m, 5, 2)
-	if m.box != nil {
-		t.Fatal("slow or different clicks opened the box")
+	m.View()
+	click(m, 12, 1) // where IN PROGRESS is
+	if m.reading != "b15" || len(srv.calls) != 0 {
+		t.Fatalf("the second click did something: %q %v", m.reading, srv.calls)
+	}
+	now = now.Add(time.Second)
+	click(m, 12, 1)
+	if got := srv.last(); got != "Update(b15 column=doing)" {
+		t.Fatalf("a click on the column: %q", got)
 	}
 }
 
@@ -1450,7 +1469,7 @@ func TestDragIgnoredWithBoxUp(t *testing.T) {
 
 func TestMouseModeOn(t *testing.T) {
 	m := view(t, &fakeServer{cards: sample()}, 120, 30)
-	if m.View().MouseMode != tea.MouseModeCellMotion {
+	if m.View().MouseMode != tea.MouseModeAllMotion {
 		t.Fatal("mouse tracking isn't on")
 	}
 }
@@ -1529,40 +1548,16 @@ func TestFollowsWhenCardAboveGrows(t *testing.T) {
 	}
 }
 
-// Clicking a card that is partly shown doesn't scroll, so the second click
-// of a double click is on the same card.
-func TestDoubleClickOnPartlyShownCard(t *testing.T) {
+// A click on a card that is partly shown opens that one: pressing it doesn't
+// scroll another under the pointer.
+func TestClickOnPartlyShownCard(t *testing.T) {
 	m := view(t, &fakeServer{cards: manyCards(12)}, 60, 12) // 9 rows, 2 lines a card
 	m.top[0] = 1                                            // card 1 has its id line cut off
+	m.stale = true
 	m.View()
 	click(m, 5, 2) // card 1's meta line, the top line shown
-	click(m, 5, 2)
-	if m.box == nil || m.boxID != "b1" {
-		t.Fatalf("no edit box for b1: %v %q", m.box != nil, m.boxID)
-	}
-}
-
-// shown is whether the cursor's card is wholly inside the column's window.
-func shown(m *Model) bool {
-	start, end := m.span(m.col, m.row)
-	return start >= m.top[m.col] && end <= m.top[m.col]+m.bodyRows()
-}
-
-// A double click on the bottom-most card opens the box, which makes the
-// window shorter: the card is still shown.
-func TestDoubleClickBottomCardStaysShown(t *testing.T) {
-	cards := manyCards(12)
-	cards[3].Notes = "some notes" // the edit box is two lines, so shorter window
-	m := view(t, &fakeServer{cards: cards}, 60, 12)
-	m.View()
-	y := m.lay.bodyEnd - 1 // the last line of the bottom card
-	click(m, 5, y)
-	click(m, 5, y)
-	if m.box == nil {
-		t.Fatal("no edit box")
-	}
-	if !shown(m) {
-		t.Fatalf("the card is hidden: top %v rows %d", m.top, m.bodyRows())
+	if m.reading != "b1" {
+		t.Fatalf("opened %q, want b1", m.reading)
 	}
 }
 
@@ -1589,7 +1584,7 @@ func TestOwnCardsSayYou(t *testing.T) {
 		card("b1", "one", board.Todo, "A", time.Hour),
 		{ID: "b2", On: "A", By: board.From{Tab: "t", Key: "1B1"}, Moved: clock.Add(-time.Hour).Unix()},
 	} {
-		if got := m.meta(c); got != "you · 1h" {
+		if _, got := m.meta(entry{Card: c}); got != "you · 1h" {
 			t.Errorf("%s: %q", c.ID, got)
 		}
 	}
