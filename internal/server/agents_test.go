@@ -480,18 +480,22 @@ func TestSendToAnotherAgentLeavesOutEnter(t *testing.T) {
 	}
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
 	ready(id)
+	// With no bracketed paste, a letter could answer something it's asking.
+	_, fail := opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "hello", "enter": true})
+	wantFail(t, "with no pasting", fail, "hasn't turned on pasting")
+	if err := srv.typeInto(id, "!", true); err == nil {
+		t.Error("a plugin's text was typed with no pasting")
+	}
+
+	id, _ = startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "paster"})
+	ready(id)
 	said, fail := opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "hello", "enter": true})
-	if fail != "" || !strings.Contains(said, "Enter") {
+	if fail != "" || !strings.Contains(said, "Enter wasn't pressed") {
 		t.Errorf("answered %q, %q", said, fail)
 	}
-	eventually(t, 10*time.Second, "the text", func() bool { return typedAt(dir, id) == "hello" })
+	paste := func(s string) string { return "\x1b[200~" + s + "\x1b[201~" }
+	eventually(t, 10*time.Second, "the text", func() bool { return typedAt(dir, id) == paste("hello") })
 
-	// Text with a line break isn't typed: with no bracketed paste, its first
-	// line could be sent.
-	_, fail = opCall(t, srv, "send-tab", ids["caller"], map[string]any{"id": id, "text": "one\ntwo"})
-	if !strings.Contains(fail, "line break") {
-		t.Errorf("two lines failed with %q", fail)
-	}
 	// A main agent types there too, though it didn't open it, but not after
 	// something half typed.
 	_, fail = opCall(t, srv, "send-tab", ids["main"], map[string]any{"id": id, "text": "more"})
@@ -502,9 +506,9 @@ func TestSendToAnotherAgentLeavesOutEnter(t *testing.T) {
 	}
 	// The way a plugin's text goes in once Ash has said yes to it.
 	must(t, srv.typeInto(id, "!", true))
-	eventually(t, 10*time.Second, "all the text", func() bool { return typedAt(dir, id) == "hello more!" })
-	if err := srv.typeInto(id, "a\rb", false); err == nil {
-		t.Error("a carriage return was typed")
+	eventually(t, 10*time.Second, "all the text", func() bool { return typedAt(dir, id) == paste("hello")+paste(" more")+paste("!") })
+	if err := srv.typeInto(id, "a\rb", false); err != nil {
+		t.Errorf("a line break in a paste: %v", err)
 	}
 
 	id, _ = startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "paster"})

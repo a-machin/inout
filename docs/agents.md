@@ -27,21 +27,60 @@ That's a tab that starts Aider. InOut can't give it a first message, resume it o
 | A repo | The same, in the settings of the repo's home project |
 | Everything else | `"agent": "codex"` and `"model"` in `settings.json` |
 
+You don't need Claude to use another agent. Without it, `inout setup` says which agents it found: those whose program is on `PATH`. It changes nothing of theirs. An agent whose file has `tools` is given InOut's tools each time it starts.
+
 The nearest wins: session, role, project, repo, then settings. An agent InOut doesn't know is an error, never a different agent. The agent is fixed once a session starts, so editing its file or changing the default only affects new ones.
 
 These always run Claude: the harness, main agents, standing sessions, the weekly look for improvements, the window's Claude key, `--claude` and a plugin that asks for Claude. The default model counts for them when the default agent is Claude.
 
 What InOut does differently in another agent's tab, for now:
 
-- It shows no state, as it can't tell whether the agent is working or waiting.
-- `send_to_tab` types the text and leaves out Enter, as Enter could answer a question InOut can't see. Text with a line break is refused if the agent hasn't turned on pasting.
+- It shows what the agent is doing only if the agent says so. See [Saying what it's doing](#saying-what-its-doing).
+- `send_to_tab` presses Enter only when the agent has said it's idle, finished, failed or paused, nothing is half typed there and it has turned on pasting. Otherwise it types the text, leaves out Enter and says why. It types nothing while the agent is asking something, or when pasting is off and InOut can't tell the agent is idle, as a letter could answer a menu.
+- A forum post waits until the agent is idle in the same way, then it's typed in and sent.
+- `project_close` refuses while one is working or asking, or has failed or paused part way. When InOut can't tell, it needs `confirmed`.
 - Closed and reopened, or after the Mac restarts, it comes back as a shell that says what ran. The first message is never sent again.
 - A `claude` you run inside it doesn't change the tab.
 
-- An agent can start sessions and open tabs with InOut's tools, but can't type into or close them afterwards. Only a Claude session can, for now.
-- `project_close` can't tell that one is working, so it closes it like an idle one.
+It can type into and close the tabs it opened, until it exits. If it's started again, those tabs aren't its own any more.
 
 Your own `claude.json`, or a file that extends `claude` and keeps its `state`, is still Claude to InOut. A changed `command` isn't kept when one of those is resumed yet: it runs plain `claude`, with the session's role and model.
+
+## Saying what it's doing
+
+InOut never guesses from what's on the screen. The agent has to say, in one of two ways:
+
+1. **It prints OSC 7501**, the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status.md). Codex does this by itself, so there's nothing to set up. It works in any tab, including a shell you typed `codex` in.
+2. **It runs `inout report`**, from its own hooks or from a script:
+
+```
+inout report working
+inout report needs_you "Approve the migration?"
+inout report error "no network"
+inout report done --session 0199-abc
+make; inout report done
+```
+
+| State | What shows |
+| --- | --- |
+| `working` | working |
+| `needs_you` | needs you, with the message |
+| `done` | finished |
+| `error` | stopped, with the message as the reason |
+| `paused` | paused |
+| `idle` | nothing, but InOut knows it's at its prompt |
+
+`--session` is the agent's own id for the conversation. InOut keeps it for an agent it started.
+
+- A report is always about the tab it's run in, and it has to come from a program running there. A program that has detached itself from the tab is refused.
+- When an agent does both, what it prints wins.
+- In a Claude's tab neither counts, as Claude's hooks already say.
+- When a program in a shell ends, working and needs you go within a couple of seconds. Finished and stopped stay until you press Enter there.
+- After InOut restarts, what the agent last printed still shows, without a notification, and Enter is left out until the agent says something new. A state from `inout report` is forgotten.
+
+An agent that does neither shows no state. In a tab InOut started it in, Enter is always left out of what other sessions send it. One you typed in a shell is any other program to InOut until it first says something.
+
+If your agent uses `inout report`, have it say `working` when it starts on a prompt and `done` or `idle` when it stops. After Enter is pressed there, InOut waits for its next report before pressing Enter again.
 
 ## Codex
 

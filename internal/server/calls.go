@@ -146,7 +146,7 @@ func (s *Server) registerMCPCalls() {
 				if from.FloatOf != "" {
 					// The Claude asking is the float's, which has no role.
 					l.Role = from.Role
-					if c := from.Claude; c != nil {
+					if c := doing(from); c != nil {
 						l.State = string(c.State)
 					}
 				}
@@ -396,12 +396,12 @@ func (s *Server) registerMCPCalls() {
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return nil, err
 		}
-		if err := s.typeFor(caller, a.ID, a.Text, a.Enter); err != nil {
+		noEnter, err := s.sendFor(caller, a.ID, a.Text, a.Enter)
+		if err != nil {
 			return nil, err
 		}
-		if t := s.tabs.Get(a.ID); a.Enter && t != nil && !stateKnown(t.Record) {
-			return "typed, but Enter wasn't pressed: InOut can't see what " + agentIn(t.Record).Name() +
-				" is doing, so the text waits there until the user presses Enter in that tab", nil
+		if noEnter != nil {
+			return "typed, but Enter wasn't pressed: " + noEnter.Error() + ". The text waits there until the user presses Enter in that tab", nil
 		}
 		return "ok", nil
 	}
@@ -681,7 +681,11 @@ func (s *Server) typeInto(id, text string, enter bool) error {
 			return fmt.Errorf("the tab %w", why)
 		}
 	}
-	if !s.input(id, "text from Claude", func(in *tabInput) { in.typeText(s, text, enter) }) {
+	if !s.input(id, "text from Claude", func(in *tabInput) {
+		if _, err := in.typeText(s, text, enter); err != nil { // it may have changed since
+			log.Printf("server: text for tab %s wasn't typed: it %v", id, err)
+		}
+	}) {
 		return errors.New(notTakingInput)
 	}
 	return nil
@@ -689,13 +693,17 @@ func (s *Server) typeInto(id, text string, enter bool) error {
 
 // typeText is typeInto on the tab's input goroutine. Everything InOut types for
 // a session or a plugin comes through here, so this is where Enter is left out
-// for an agent whose state isn't known: it could answer a question there.
-func (in *tabInput) typeText(s *Server, text string, enter bool) {
-	if t := s.tabs.Get(in.id); t != nil && !stateKnown(t.Record) {
-		enter = false
-		if why := untypable(t, text); why != nil { // it may have changed since the caller asked
-			log.Printf("server: text for tab %s wasn't typed: it %v", in.id, why)
-			return
+// of another agent's tab when it might answer a question there: noEnter is why.
+// With err nothing was typed.
+func (in *tabInput) typeText(s *Server, text string, enter bool) (noEnter, err error) {
+	s.tabs.readSignal(in.id)
+	if t := s.tabs.Get(in.id); t != nil && otherAgent(t) {
+		if err := untypable(t, text); err != nil { // it may have changed since the caller asked
+			return nil, err
+		}
+		if enter {
+			noEnter = enterHeld(t)
+			enter = noEnter == nil
 		}
 	}
 	in.withTerm(s, func(tm *term.Term) {
@@ -716,9 +724,11 @@ func (in *tabInput) typeText(s *Server, text string, enter bool) {
 			tm.Paste(text)
 		}
 		if enter {
+			s.tabs.entered(in.id)
 			tm.SendKey(uv.Key{Code: uv.KeyEnter})
 		}
 	})
+	return noEnter, nil
 }
 
 // callerRecord is the record of tab caller, which op has to come from.
@@ -840,7 +850,7 @@ func numberingInfos(all []*Tab, projects []work.Project) ([]protocol.TabInfo, []
 	for i, tab := range list {
 		r := tab.Record
 		tabs[i] = protocol.TabInfo{ID: r.ID, Kind: r.Kind, Key: r.Key, Role: r.Role, ProjectID: r.ProjectID, Depth: depth[r.ID]}
-		if c := r.Claude; c != nil {
+		if c := doing(r); c != nil {
 			tabs[i].State, tabs[i].NeedsYou = string(c.State), c.NeedsYou
 		}
 	}
@@ -903,10 +913,10 @@ func (s *Server) describe(tab *Tab, caller store.TabRecord, mainOf func(project 
 			}
 		}
 	}
-	if r.Claude != nil {
-		l.State, l.Stopped, l.Background = string(r.Claude.State), r.Claude.Stopped, r.Claude.Background
-		if r.Claude.State == claude.NeedsYou {
-			l.NeedsYou = r.Claude.NeedsYou
+	if c := doing(r); c != nil {
+		l.State, l.Stopped, l.Background = string(c.State), c.Stopped, c.Background
+		if c.State == claude.NeedsYou {
+			l.NeedsYou = c.NeedsYou
 		}
 		if r.Asleep {
 			l.State = "asleep"

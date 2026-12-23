@@ -14,7 +14,7 @@ import (
 )
 
 // tabSeen is what noteActivity last saw of a tab: the project it was in
-// and its Claude's state ("" for a tab with no Claude).
+// and its agent's state ("" for a tab with none, or not known).
 type tabSeen struct {
 	project string
 	state   claude.State
@@ -32,8 +32,9 @@ func (s *Server) seenOf(r store.TabRecord) tabSeen {
 		r.ProjectID = owner.ProjectID
 	}
 	ts := tabSeen{project: r.ProjectID, own: projectsOwn(r)}
-	if r.Claude != nil {
-		ts.state = r.Claude.State
+	// What was said before a restart is no activity.
+	if c := doing(r); c != nil && (r.Said == nil || !r.Said.Replayed) {
+		ts.state = c.State
 	}
 	return ts
 }
@@ -314,11 +315,11 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if r.ProjectID == "" || r.Kind == "forum" || r.Closing {
 			continue
 		}
-		switch {
-		case r.Claude != nil:
+		switch c := doing(r); {
+		case c != nil:
 			// One with no state is idle: brought back after its program had
 			// gone (forgetClaudeProcess), or never given a prompt.
-			if r.Claude.State != claude.Done && r.Claude.State != "" || r.Claude.Look != "" {
+			if c.State != claude.Done && c.State != "" || c.Look != "" {
 				busy[r.ProjectID] = true
 			}
 		case r.Kind == "claude" && r.Resume == "":

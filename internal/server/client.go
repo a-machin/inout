@@ -898,6 +898,9 @@ func (c *client) inputIn(m protocol.Message, what string, f func(id string, tm *
 		in.withTerm(c.srv, func(tm *term.Term) { f(id, tm) })
 	})
 	if !queued {
+		if m.Type == protocol.TypeKey || m.Type == protocol.TypePaste {
+			c.srv.typedLost(id)
+		}
 		return ""
 	}
 	return id
