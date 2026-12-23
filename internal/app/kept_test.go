@@ -3,6 +3,8 @@ package app
 import (
 	"fmt"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +14,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/side"
+	"github.com/AaronMachin/inout/internal/theme"
 )
 
 // scaledTabs is n sessions over ten projects, an eighth working and a third
@@ -162,12 +166,21 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 	if testing.Short() {
 		runs = 2
 	}
+	seen := map[string]int{}
 	for run := range runs {
-		t.Run(strconv.Itoa(run), func(t *testing.T) { keptAsFresh(t, int64(run), steps) })
+		t.Run(strconv.Itoa(run), func(t *testing.T) { keptAsFresh(t, int64(run), steps, seen) })
+	}
+	t.Log("drawings from kept columns with each:", seen)
+	for _, what := range []string{"a split", "a side view", "the light theme", "a repo's own project"} {
+		if !testing.Short() && seen[what] < 50 {
+			t.Errorf("only %d drawings from kept columns had %s: too few to show anything", seen[what], what)
+		}
 	}
 }
 
-func keptAsFresh(t *testing.T, seed int64, steps int) {
+// keptAsFresh counts in seen the drawings from kept columns with each thing on
+// screen.
+func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 	r := rand.New(rand.NewSource(seed))
 	kept, fresh := keepingWindow(t, 30), keepingWindow(t, 30)
 	fresh.kept = keptLook{none: true}
@@ -189,32 +202,56 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 			projects[i].Repo = "/r/" + strconv.Itoa(i/2)
 		}
 	}
+	projects[0].Home = "/r/0" // its heading is project 0's row
 	for i := range 3 {
 		tabs = append(tabs, protocol.TabInfo{ID: "f" + strconv.Itoa(i), Name: "shell", Kind: "shell", ProjectID: "p" + strconv.Itoa(i), FloatShell: true, State: "done"})
 	}
-	for _, m := range []*Model{kept, fresh} {
-		m.set.TopBar = seed%2 == 0
+	// The settings are in a file, as Ash's are, and taken when the server says
+	// they changed.
+	file := filepath.Join(t.TempDir(), "settings.json")
+	themed := []string{"dark", "light"}
+	save := func(colours string) tea.Msg {
+		frames, layout := "focused", "full"
 		if seed%3 == 1 {
-			m.set.Frames = "all"
+			frames = "all"
 		}
 		if seed%4 == 2 {
-			m.set.Layout = "compact"
+			layout = "compact"
 		}
-		m.kept.look = nil // as the settings changed by hand
+		text := fmt.Sprintf(`{"theme": %q, "topBar": %v, "frames": %q, "layout": %q, "motion": "on"}`, colours, seed%2 == 0, frames, layout)
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return serverMsg{gen: kept.gen, msg: protocol.Message{Type: protocol.TypeSettingsChanged}}
+	}
+	kept.settingsFile, fresh.settingsFile = file, file
+	first := save(themed[seed%2])
+	kept.Update(first)
+	fresh.Update(first)
+	if kept.notice != "" {
+		t.Fatalf("the settings weren't taken: %s", kept.notice)
 	}
 	reused, did := 0, []string{}
+	late := map[*Model]*sideFormat{}
+	var soon []tea.Msg // what comes before anything random
 
-	direct := []string{"ctrl+shift+h", "ctrl+shift+j", "ctrl+shift+k", "ctrl+shift+l", "ctrl+shift+g", "ctrl+tab", "ctrl+shift+tab", "j", "k", "h", "l", "z", "a", "enter", "esc", "esc", "down", "up", "tab", "x", "n", "r", "/"}
+	direct := []string{"ctrl+shift+h", "ctrl+shift+j", "ctrl+shift+k", "ctrl+shift+l", "ctrl+shift+g", "ctrl+tab", "ctrl+shift+tab", "j", "k", "h", "l", "z", "a", "enter", "esc", "esc", "down", "up", "tab", "x", "n", "r", "/", "space"}
 	server := func(m protocol.Message) tea.Msg { return serverMsg{gen: kept.gen, msg: m} }
 	list := func() tea.Msg {
 		return server(protocol.Message{Type: protocol.TypeTabs, Tabs: slices.Clone(tabs), Projects: slices.Clone(projects), Project: kept.project})
 	}
 	pick := func() string { return "t" + strconv.Itoa(r.Intn(30)) }
+	rev := int64(0)
 	next := func() tea.Msg {
 		if kept.link != linkUp {
 			return reconnectedMsg{srv: newFake()}
 		}
-		switch n := r.Intn(44); {
+		if len(soon) > 0 {
+			msg := soon[0]
+			soon = soon[1:]
+			return msg
+		}
+		switch n := r.Intn(50); {
 		case n < 12:
 			return server(rowOf(kept.focused, r.Intn(3), randomRow(r)))
 		case n < 15:
@@ -259,6 +296,46 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 			return []tea.Msg{toastGoneMsg{kept.toast.seq}, toastFadeMsg{kept.toast.seq}}[r.Intn(2)]
 		case n < 42 && r.Intn(8) == 0:
 			return serverGoneMsg{gen: kept.gen}
+		case n < 43:
+			// A split with another tab, or one taken out of it.
+			soon = append(soon, key("esc"), key("esc"), key("ctrl+b"), key("s"))
+			if r.Intn(4) == 0 {
+				soon = append(soon, tea.PasteMsg{Content: "take out"})
+			}
+			for range r.Intn(4) {
+				soon = append(soon, key("down"))
+			}
+			soon = append(soon, key("enter"), key([]string{"h", "j", "k", "l", "enter"}[r.Intn(5)]), key("esc"))
+			return key("esc")
+		case n < 44:
+			return save(themed[r.Intn(len(themed))])
+		case n < 46:
+			// The open tab's side view, new or changed, or gone.
+			i := slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == kept.focused })
+			if i < 0 {
+				break
+			}
+			if tabs[i].Side != nil && r.Intn(3) == 0 {
+				tabs[i].Side = nil
+				return list()
+			}
+			rev++
+			tabs[i].Side = &protocol.SideInfo{Title: "Plan", Rev: rev}
+			soon = append(soon, server(protocol.Message{Type: protocol.TypeSide, Tab: tabs[i].ID, Side: &side.View{
+				Title: "Plan", Text: "# Plan\n\n" + strings.Repeat("a line of it\n\n", r.Intn(60)), Format: side.Markdown, Rev: rev, At: now}}))
+			return list()
+		case n < 47:
+			// A repo's main agent's project comes, goes or is archived.
+			p := &projects[2*r.Intn(3)]
+			switch {
+			case p.Home == "":
+				p.Home = p.Repo
+			case r.Intn(2) == 0:
+				p.Home = ""
+			default:
+				p.Archived = !p.Archived
+			}
+			return list()
 		}
 		return key(direct[r.Intn(len(direct))])
 	}
@@ -273,6 +350,10 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 			if through := Filter(m, msg); through != nil {
 				m.Update(through)
 			}
+			if by := m.sideFormat; by != nil && by != late[m] {
+				late[m] = by
+				m.Update(sideTimeUp{by}) // nothing formats its text here: it shows as it is
+			}
 		}
 		if r.Intn(3) == 0 {
 			continue // several messages to a drawing, as Paced has it
@@ -282,6 +363,15 @@ func keptAsFresh(t *testing.T, seed int64, steps int) {
 		a, b := kept.View(), fresh.View()
 		if look != nil && look == kept.kept.look && look.columns != nil {
 			reused++
+			_, split := kept.shownSplit()
+			for what, on := range map[string]bool{
+				"a split": split, "a side view": kept.mainSplit().Side.W > 0, "the light theme": theme.IsLight(kept.theme),
+				"a repo's own project": slices.ContainsFunc(kept.projects, func(p protocol.ProjectInfo) bool { return isHome(p) && !p.Archived }),
+			} {
+				if on {
+					seen[what]++
+				}
+			}
 		}
 		if a.Content != b.Content {
 			x, y := strings.Split(a.Content, "\n"), strings.Split(b.Content, "\n")
