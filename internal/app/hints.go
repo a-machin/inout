@@ -34,7 +34,7 @@ func (m *Model) barHints() []Hint {
 		return hs
 	}
 	t, ok := m.toastTab(m.reviewFrom)
-	if !ok {
+	if !ok || m.rowKey(keys.Return) == "" {
 		return hs
 	}
 	back := Hint{Key: m.rowKey(keys.Return), Label: "back to " + ansi.Truncate(cleanWhole(sessionName(m.projects, t)), 24, "…"), Action: keys.Return, Spare: true}

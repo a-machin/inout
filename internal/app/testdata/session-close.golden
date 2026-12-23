@@ -1,13 +1,12 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ inout-dr-textbox › Decisions revamp › 5K1 Text box ─────────────────────────────────────────────────────────────────────────────╮
 │ All projects               ◌3││ Decisions revamp                  ││                                                                                                                                 │
-│ Nothing waiting on you       ││ No description yet. Ask its main  ││                                                                                                                                 │
-╰──────────────────────────────╯│ agent for one.                    ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ Now: esc back to Claude           ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ◆1                                ││                                                                                                                                 │
-│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ No repo                    ││ PROJECT                           ││                                                                                                                                 │
-│▎  2 Decisions revamp         ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
-│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ Nothing waiting on you       ││ No description yet. ^b . adds one ││                                                                                                                                 │
+╰──────────────────────────────╯│ Now: esc back to Claude           ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◆1                                ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││ ✳ Project harness          ^⇧s ◌4m││                                                                                                                                 │
+│▎  2 Decisions revamp         ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
 │                              ││ # Forum                       ^b f││                                                                                                                                 │
 │                              ││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
@@ -16,6 +15,7 @@
 │                              ││▎2 5K1 Text box         ◆ 1 ◌2m 38%││                                                                                                                                 │
 │                              ││ 3 2F1 Dashboard                  ✓││                                                                                                                                 │
 │                              ││ 4 zsh                             ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │

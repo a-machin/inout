@@ -11,13 +11,12 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/timetext"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // pollEvery is how often the run is read again while the tab shows.
 const pollEvery = 3 * time.Second
-
-// wheelLines is how many lines the wheel scrolls by.
-const wheelLines = 3
 
 // Window is how the tab reaches InOut.
 type Window interface {
@@ -81,6 +80,8 @@ func (m wentMsg) Failed() bool { return m.err != nil }
 type Model struct {
 	// Vim says whether vim keys are on, as the settings have it now; nil is on.
 	Vim func() bool
+	// Clock is the clock setting as it is now; nil leaves the clock alone.
+	Clock func() string
 	// Weekly is the weekly run's switch; without one the tab doesn't mention it.
 	Weekly  Weekly
 	dir     string // the folder of runs
@@ -165,6 +166,9 @@ func (r Review) session() string {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.Clock != nil {
+		timetext.Use(m.Clock())
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -213,9 +217,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.scroll(-wheelLines)
+			m.scroll(-wheelstep.Lines())
 		case tea.MouseWheelDown:
-			m.scroll(wheelLines)
+			m.scroll(wheelstep.Lines())
 		}
 	case tea.MouseClickMsg:
 		if msg.Button == tea.MouseLeft && !m.confirm && !m.askOn {

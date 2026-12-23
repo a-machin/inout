@@ -11,6 +11,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/theme"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // findProjectsNow and findTabsNow are W3 panel 4's: 2F1 Dashboard in
@@ -841,7 +842,7 @@ func TestSearchWheel(t *testing.T) {
 	r, _ := h.m.blockRect(BlockProjects)
 	h.update(tea.MouseWheelMsg{X: r.X + 3, Y: r.Y + 5, Button: tea.MouseWheelDown})
 	after := searchRows(h)
-	if after[1] != before[1+wheelLines] || after[0] != before[0] || onHit(h) != was {
+	if after[1] != before[1+wheelstep.Lines()] || after[0] != before[0] || onHit(h) != was {
 		t.Errorf("the wheel gave\n%s\nfrom\n%s", strings.Join(after, "\n"), strings.Join(before, "\n"))
 	}
 	for range 100 {

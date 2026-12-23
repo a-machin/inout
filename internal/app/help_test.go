@@ -15,6 +15,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 func TestHelpOpensAndCloses(t *testing.T) {
@@ -341,8 +342,8 @@ func TestHelpGroups(t *testing.T) {
 			{Keys: "S", What: "project harness"},
 			{Keys: "e", What: "notes"},
 			{Keys: "f", What: "forum"},
-			{Keys: "B", What: "board"},
-			{Keys: "V", What: "changes"},
+			{Keys: "B V", What: "board, changes"},
+			{Keys: ".", What: "its settings"},
 			{Keys: `\`, What: "project float"},
 		},
 		"AFTER ctrl+b · VIEW": {
@@ -576,8 +577,8 @@ func TestHelpWheelScrolls(t *testing.T) {
 	h.press("ctrl+shift+?")
 	x, y, _, _ := h.m.paletteRect()
 	h.update(tea.MouseWheelMsg{X: x + 5, Y: y + 5, Button: tea.MouseWheelDown})
-	if h.m.help.top != wheelLines {
-		t.Fatalf("the wheel left help at %d, want %d", h.m.help.top, wheelLines)
+	if h.m.help.top != wheelstep.Lines() {
+		t.Fatalf("the wheel left help at %d, want %d", h.m.help.top, wheelstep.Lines())
 	}
 	h.update(tea.MouseWheelMsg{X: x + 5, Y: y + 5, Button: tea.MouseWheelUp})
 	if h.m.help.top != 0 {

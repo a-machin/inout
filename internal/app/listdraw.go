@@ -262,13 +262,16 @@ func (m *Model) listText(r listRow, base lipgloss.Style) string {
 }
 
 // listNameColour is the colour of the name that heads the list: the
-// window's project's repo's, or plain text for Everything and for a
+// window's project's own, else its repo's, or plain text for Everything and for a
 // project with no repo (or none of its tabs' colours known yet).
 func (m *Model) listNameColour() color.Color {
 	if m.shell.scope == ScopeEverything {
 		return m.theme.Text
 	}
 	i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == m.viewed() })
+	if own := m.projectColour(m.viewed()); own != nil {
+		return own
+	}
 	if i < 0 || m.projects[i].Repo == "" {
 		return m.theme.Text
 	}

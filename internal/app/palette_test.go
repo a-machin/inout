@@ -773,6 +773,7 @@ func TestPaletteQuery(t *testing.T) {
 		"Open AB-616's board|^b B",
 		"Open AB-616's notes|^⇧e",
 		"Open AB-616's changes|^b V",
+		"Open AB-616's settings|^b .",
 		"✳ Ask Claude: “ab616”|^s",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

@@ -27,17 +27,18 @@ const tabNumberScore = 100000
 type palKind int
 
 const (
-	palProject palKind = iota // a project: go into it
-	palSession                // a session (a tab): open it
-	palAction                 // an action: run it
-	palTyped                  // a plugin command offered with what was typed
-	palHarness                // open a project's harness
-	palForum                  // open a project's forum
-	palBoard                  // open a project's board
-	palNotes                  // open a project's notes
-	palChanges                // open a project's Changes page
-	palFound                  // a session the server found: go to it, or resume it
-	palTakeOut                // take a tab out of the split (see splitpick.go)
+	palProject  palKind = iota // a project: go into it
+	palSession                 // a session (a tab): open it
+	palAction                  // an action: run it
+	palTyped                   // a plugin command offered with what was typed
+	palHarness                 // open a project's harness
+	palForum                   // open a project's forum
+	palBoard                   // open a project's board
+	palNotes                   // open a project's notes
+	palChanges                 // open a project's Changes page
+	palSettings                // open a project's settings page
+	palFound                   // a session the server found: go to it, or resume it
+	palTakeOut                 // take a tab out of the split (see splitpick.go)
 )
 
 // The groups the rows are listed in, each under its heading.
@@ -200,13 +201,17 @@ func (m *Model) ownKey(k tea.KeyPressMsg, a keys.Action) bool {
 
 // paletteKeys is the keys the palette is shown with: its direct keys, so cmd+k
 // is beside ctrl+alt+p. Many terminals keep the cmd keys for themselves, so
-// with no other direct key the one after the prefix goes first.
+// with no other direct key the one after the prefix goes first. There is always
+// one, as nothing else can have the palette's own after the prefix.
 func paletteKeys(km keys.Keymap) []string {
 	ks := km.DirectKeysOf(keys.Palette)
 	if slices.ContainsFunc(ks, func(k string) bool { return !strings.Contains(k, "super+") }) {
 		return ks
 	}
-	return append([]string{km.PrefixKeyFor(keys.Palette)}, ks...)
+	if k := km.PrefixKeyFor(keys.Palette); k != "" {
+		return append([]string{k}, ks...)
+	}
+	return ks
 }
 
 // shortPaletteKeys is paletteKeys as the palette's own row has them: "^⌥p/⌘k".
@@ -675,6 +680,7 @@ func (m *Model) paletteProjectActions(q string, projects []palItem) []palItem {
 		add(palItem{kind: palBoard, project: id, label: "Open " + possessive(short) + " board", right: keyHere(keys.Board)}, "board")
 		add(palItem{kind: palNotes, project: id, label: "Open " + possessive(short) + " notes", right: keyHere(keys.Notes)}, "notes")
 		add(palItem{kind: palChanges, project: id, label: "Open " + possessive(short) + " changes", right: keyHere(keys.Changes)}, "changes")
+		add(palItem{kind: palSettings, project: id, label: "Open " + possessive(short) + " settings", right: keyHere(keys.ProjectSettings)}, "settings")
 	}
 	return items
 }
@@ -1005,6 +1011,8 @@ func (m *Model) paletteAccept(res []palItem) tea.Cmd {
 		return m.GoToFixed(it.project, "notes")
 	case palChanges:
 		return m.goToChanges(it.project)
+	case palSettings:
+		m.openProjectSettings(it.project)
 	case palTyped:
 		m.runPluginTyped(string(it.action), it.arg)
 	default:

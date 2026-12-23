@@ -38,7 +38,7 @@ var (
 const draftMax = 500_000
 
 var (
-	errDraftOld     = errors.New("this Claude started before InOut could read its draft. Copy your draft, then close the session and reopen it (prefix x, then prefix u): it carries on where it was")
+	errDraftOld     = errors.New("this Claude started before InOut could read its draft. Copy your draft, then close the session and reopen it from Tab history in the palette: it carries on where it was")
 	errDraftShell   = errors.New("that's a shell command, not a prompt")
 	errDraftNoBox   = errors.New("Claude's prompt box isn't open. Answer what it's asking first")
 	errDraftSilent  = errors.New("Claude didn't hand over its draft. It may be asking you something")

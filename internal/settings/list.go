@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/AaronMachin/inout/internal/layout"
 )
 
 // This file is the one list of settings. The settings page, the checks on
@@ -63,7 +65,9 @@ type Setting struct {
 	DefaultIs      string // the default in the README's words, when it depends on the computer
 	Runs           bool   // it's a program InOut starts, which someone taking another's settings is told
 
-	field func(*Settings) any // a pointer to it in a Settings
+	field func(*Settings) any // a pointer to it in a Settings, nil for one only a project has
+	def   any                 // the default of one with no field
+	main  bool                // for a project's: whether the main settings.json can have it for every project
 	check func(any) error     // what else it has to be, beyond its kind
 	read  func(*reader, Setting, placed)
 }
@@ -109,6 +113,19 @@ var list = []Setting{
 		About: "Relative line numbers beside a tab: in copy mode and scrolled back, always, or never.",
 		field: func(s *Settings) any { return &s.LineNumbers }},
 
+	{Name: "clock", Group: "Look", Label: "Clock", Kind: Pick, Applies: Now,
+		Choices: words("24h", "12h"),
+		About:   "How times are written, 15:04 or 3:04pm. Notes and times you type stay on the 24-hour clock.",
+		field:   func(s *Settings) any { return &s.Clock }},
+	{Name: "column1Width", Group: "Look", Label: "Column 1 at most", Kind: Number, Min: layout.Col1Least, Max: layout.Col1Most, Step: 1,
+		Unit: "characters", Applies: Now,
+		About: "The widest the projects column gets, 27 to 60. The session keeps 80, so a narrow window shows less.",
+		field: func(s *Settings) any { return &s.Column1Width }},
+	{Name: "column2Width", Group: "Look", Label: "Column 2 at most", Kind: Number, Min: layout.Col2Min, Max: layout.Col2Most, Step: 1,
+		Unit: "characters", Applies: Now,
+		About: "The widest the sessions column gets, 28 to 80. The session keeps 80, so a narrow window shows less.",
+		field: func(s *Settings) any { return &s.Column2Width }},
+
 	{Name: "vim", Group: "Keys", Label: "Vim keys", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "h/j/k/l, gg and G in lists, copy mode and text fields.",
 		field: func(s *Settings) any { return &s.Vim }},
@@ -124,10 +141,14 @@ var list = []Setting{
 		About: "How long after the prefix the list of keys shows, 0 to 2000 ms.",
 		field: func(s *Settings) any { return &s.KeyPopup.DelayMs }},
 	{Name: "keys", Group: "Keys", Label: "Your own keys", Kind: Table, Applies: Now,
-		About: "Your own keys for InOut's actions and plugins' commands.",
+		About: "Your own keys for InOut's actions and plugins' commands, direct or after the prefix.",
 		field: func(s *Settings) any { return &s.Keys }, read: readKeys},
+	{Name: "wheelLines", Group: "Keys", Label: "Wheel", Kind: Number, Min: 1, Max: MaxWheelLines, Step: 1,
+		Unit: "lines", Applies: Now,
+		About: "How far one step of the mouse's wheel scrolls, 1 to 20 lines. Programs that read the wheel, such as Claude, decide for themselves.",
+		field: func(s *Settings) any { return &s.WheelLines }},
 
-	{Name: "notify", Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+	{Name: "notify", Project: true, Group: "Notifications", Label: "Desktop notifications", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
 		About: "Tells you on your desktop about a session that no window is on. Off, nothing is sent at all.",
 		field: func(s *Settings) any { return &s.Notify }},
 	{Name: "notifications.needsYou", Group: "Notifications", Label: "Notify: needs you", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
@@ -159,10 +180,14 @@ var list = []Setting{
 		Unit: "lines", Applies: NewTabs,
 		About: "How many lines each tab keeps to scroll back through, 1000 to 100000. Open tabs take it when InOut's server restarts.",
 		field: func(s *Settings) any { return &s.Scrollback }},
-	{Name: "sleepAfterHours", Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
+	{Name: "sleepAfterHours", Project: true, Group: "Sessions", Label: "Sleep after", Kind: Number, Max: MaxSleepAfter, Step: 6,
 		Unit: "hours", Zero: "never", Applies: Now,
 		About: "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it.",
 		field: func(s *Settings) any { return &s.SleepAfterHours }},
+	{Name: "archiveAfterHours", Project: true, Group: "Sessions", Label: "Archive after", Kind: Number, Max: MaxArchiveAfter, Step: 24,
+		Unit: "hours", Zero: "never", Applies: Now,
+		About: "How long a project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do.",
+		field: func(s *Settings) any { return &s.ArchiveAfterHours }},
 	{Name: "harness.freshAfterMinutes", Group: "Sessions", Label: "Harness fresh after", Kind: Number, Max: MaxHarnessFreshAfter, Step: 5,
 		Unit: "minutes", Zero: "every time", Applies: Now,
 		About: "How long the harness can sit idle before opening it starts a fresh Claude in its tab, 0 to 1440 minutes.",
@@ -194,6 +219,9 @@ var list = []Setting{
 	{Name: "improvements.excerpts", Group: "InOut", Label: "Quote what you typed", Kind: Switch, Choices: onOff("yes", "no"), Applies: Now,
 		About: "Whether the weekly run reads short redacted lines of what you typed to Claude, or only counts.",
 		field: func(s *Settings) any { return &s.Improvements.Excerpts }},
+	{Name: "autoUpdate", Group: "InOut", Label: "Update by itself", Kind: Switch, Choices: onOff("on", "off"), Applies: Now,
+		About: "Whether InOut looks for a new release every 6 hours and installs it. `inout update` works either way.",
+		field: func(s *Settings) any { return &s.AutoUpdate }},
 	{Name: "standingProjects", Group: "InOut", Label: "Standing projects", Kind: Table, Applies: NextStart,
 		About: "Projects that are always there, each with a main agent.",
 		field: func(s *Settings) any { return &s.StandingProjects }, read: readStanding},
@@ -254,10 +282,20 @@ func (s Setting) isOld(name string) bool {
 }
 
 // Value is what s is in from.
-func (s Setting) Value(from Settings) any { return deref(s.field(&from)) }
+func (s Setting) Value(from Settings) any {
+	if s.field == nil {
+		return s.def
+	}
+	return deref(s.field(&from))
+}
 
 // Default is what s is when settings.json doesn't have it.
-func (s Setting) Default() any { return s.Value(defaults()) }
+func (s Setting) Default() any {
+	if s.Name == "view" || s.Name == "edit" {
+		return s.Value(defaults())
+	}
+	return s.Value(plainDefaults())
+}
 
 // deref is what p, a pointer from a Setting's field, points at.
 func deref(p any) any { return reflect.ValueOf(p).Elem().Interface() }

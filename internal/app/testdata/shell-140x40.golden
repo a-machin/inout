@@ -1,19 +1,19 @@
 ╭ EVERYTHING ─────────────╮╭ PROJECT ────────────────────╮╭ Beta › beta two ─────────────────────────────────────── keys go to the program ╮
 │ All projects       ◌1 ●1││ Beta                        ││                                                                                │
-│ ● beta three · Beta     ││ No description yet.         ││                                                                                │
-╰─────────────────────────╯│ No main agent running.      ││                                                                                │
-╭ PROJECTS ───────────────╮│                             ││                                                                                │
-│ 1 ✳ Main harness       ✓││ PROJECT                     ││                                                                                │
-│ ⌂ Top level             ││ ✳ Project harness        ^⇧s││                                                                                │
-│ ▾ No repo               ││ ✎ Notes                  ^⇧e││                                                                                │
-│   2 Alpha               ││ # Forum                 ^b f││                                                                                │
-│▎  3 Beta                ││ ☐ Board                 ^b B││                                                                                │
-│   4 Gamma               ││                             ││                                                                                │
+│ ● beta three · Beta     ││ No description yet. ^b .    ││                                                                                │
+╰─────────────────────────╯│ adds one                    ││                                                                                │
+╭ PROJECTS ───────────────╮│ No main agent running.      ││                                                                                │
+│ 1 ✳ Main harness       ✓││                             ││                                                                                │
+│ ⌂ Top level             ││ PROJECT                     ││                                                                                │
+│ ▾ No repo               ││ ✳ Project harness        ^⇧s││                                                                                │
+│   2 Alpha               ││ ✎ Notes                  ^⇧e││                                                                                │
+│▎  3 Beta                ││ # Forum                 ^b f││                                                                                │
+│   4 Gamma               ││ ☐ Board                 ^b B││                                                                                │
+│                         ││                             ││                                                                                │
 │                         ││ SESSIONS 3           ^t +new││                                                                                │
 │                         ││ 1 beta three               ●││                                                                                │
 │                         ││ 2 beta one                  ││                                                                                │
 │                         ││▎3 beta two                 ✓││                                                                                │
-│                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
 │                         ││                             ││                                                                                │
