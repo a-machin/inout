@@ -196,6 +196,42 @@ func TestProjectWithNoHarness(t *testing.T) {
 	wantPlace(t, h, "S in Beta", ScopeProject, "pb", "b1", BlockTerminal)
 }
 
+// One an agent closed, as its work was finished, is asked about first, from
+// its key and its row. No starts nothing and yes starts it.
+func TestHarnessAnAgentClosedIsAskedAbout(t *testing.T) {
+	for _, how := range []string{"key", "row"} {
+		h := listWindow(t, "b1")
+		projects := append([]protocol.ProjectInfo(nil), listProjects...)
+		for i := range projects {
+			projects[i].MainFinished = projects[i].ID == "pb"
+		}
+		h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: listTabs, Projects: projects, Project: "pb"})
+		h.srv.take()
+		open := func() {
+			t.Helper()
+			if how == "key" {
+				h.press(harnessKey)
+			} else {
+				h.m.GoToFixed("pb", "harness")
+			}
+			if h.m.confirm == nil || h.m.confirm.title != "Start Beta's harness again?" {
+				t.Fatalf("%s: confirm %+v", how, h.m.confirm)
+			}
+			h.srv.none(t, protocol.TypeHarness)
+			h.m.confirm.shown = h.m.confirm.shown.Add(-offerArm)
+		}
+		open()
+		h.press("n")
+		h.srv.none(t, protocol.TypeHarness)
+		wantPlace(t, h, how+" then n", ScopeProject, "pb", "b1", BlockTerminal)
+		open()
+		h.press("y")
+		if ask := h.srv.last(t, protocol.TypeHarness); ask.Project != "pb" {
+			t.Errorf("%s: it sent %+v, want Beta's harness", how, ask)
+		}
+	}
+}
+
 func TestTopLevelHasNoForumOrBoard(t *testing.T) {
 	for which, want := range map[string]string{"forum": "The top level has no forum", "board": "The top level has no board"} {
 		h := placesWindow(t, "l1")

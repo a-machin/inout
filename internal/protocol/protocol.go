@@ -964,12 +964,16 @@ type SessionLink struct {
 // tab ("" when it has none), and Waiting how many of its tabs have a
 // Claude that needs A or has flagged A (purple).
 type ProjectInfo struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Ticket   string `json:"ticket,omitempty"`
-	Main     string `json:"main,omitempty"`
-	Archived bool   `json:"archived,omitempty"`
-	Waiting  int    `json:"waiting,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Ticket string `json:"ticket,omitempty"`
+	Main   string `json:"main,omitempty"`
+	// MainFinished is that an agent closed the project's main agent, so a
+	// window asks before starting it again.
+	MainFinished bool `json:"mainFinished,omitempty"`
+
+	Archived bool `json:"archived,omitempty"`
+	Waiting  int  `json:"waiting,omitempty"`
 	// Repo is the project's git root, "" for No repo. RepoStored is true when A chose it
 	// (it is saved with the project) rather than it being worked out from
 	// the tabs (or, with none open, kept from when the project was last
