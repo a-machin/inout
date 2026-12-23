@@ -678,8 +678,11 @@ func (s *Server) typeInto(id, text string, enter bool) error {
 func (in *tabInput) typeText(s *Server, text string, enter bool) {
 	in.withTerm(s, func(tm *term.Term) {
 		// Left there without enter, it's something not sent, as if A had typed it.
-		if text != "" || enter {
-			s.drafting(in.id, !enter)
+		switch {
+		case enter:
+			s.drafting(in.id, false)
+		case text != "":
+			s.tabs.leaveDraft(in.id)
 		}
 		if text != "" {
 			tm.Paste(text)
