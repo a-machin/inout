@@ -4,18 +4,16 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // callWait is the longest the editor waits for the server to say where the
@@ -50,24 +48,21 @@ func Run(args []string, getenv func(string) string) error {
 	// The files are looked for once the editor is up, so it has the terminal,
 	// and all that's typed in it, from the start.
 	files := &foundFiles{find: func() (diskFiles, error) { return find(tab, getenv(DirEnv), socketPath) }}
+	now := settings.Live(paths.Settings())
+	wheelstep.Use(func() int { return now().WheelLines })
 	m := New(files, "project", "mine")
 	m.typeLine = func(text string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), callWait)
 		defer cancel()
 		return client.Call(ctx, "notes-line", tab, map[string]any{"text": text}, nil)
 	}
-	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
-	// The tab closing hangs the program up. Bubble Tea doesn't listen for
-	// that, so the editor is told; the save happens once it has ended.
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGHUP)
-	defer signal.Stop(sig)
-	go func() {
-		if _, ok := <-sig; ok {
-			p.Send(hangUpMsg{})
-		}
-	}()
-	return runProgram(p, m)
+	var at scrolled
+	if tabprog.Carried(&at) {
+		m.resume(at)
+	}
+	swap := tabprog.NewSwap(tab, m.carry)
+	swap.Lingers = true // it waits for what's still on its way
+	return swap.Run(tabprog.WithHints(m, tabprog.SendHints(tab)), nil, m.FlushNow)
 }
 
 // find is the files of the tab's notes: those of dir, the folder the server
@@ -85,17 +80,6 @@ func find(tab, dir string, call func(op, caller string) (string, error)) (diskFi
 		project, mine = projectFiles(dir)
 	}
 	return diskFiles{"project": project, "mine": mine}, err
-}
-
-// runProgram runs p and then saves whatever editor m still holds
-// unsaved, whether p ended by a key, a signal Bubble Tea handles itself
-// (SIGTERM, which gives it no chance to save from inside) or an error.
-func runProgram(p *tea.Program, m *Model) error {
-	_, err := p.Run()
-	if ferr := m.FlushNow(); ferr != nil && err == nil {
-		err = ferr
-	}
-	return err
 }
 
 // locate gives the files of the project's notes and A's own for the tab:

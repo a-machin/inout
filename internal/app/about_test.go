@@ -28,7 +28,7 @@ func TestProjectSaysWhatItsAbout(t *testing.T) {
 	tabs[1].Record = &protocol.SessionRecord{Summary: "Everything is in local main.", Now: "prefix s being fixed after review"}
 	h := colWindow(t, tabs, projects, "p")
 	rows := colRows(h)
-	if got := leftsOf(rows[1:3]); got != "No description yet. Ask its main\nagent for one." || !rows[1].Dim {
+	if got := leftsOf(rows[1:2]); got != "No description yet. ^b . adds one" || !rows[1].Dim {
 		t.Errorf("with none: %q", got)
 	}
 	if got := leftsOf(rows); strings.Contains(got, "local main") || strings.Contains(got, "Harness:") {
@@ -45,15 +45,15 @@ func TestProjectSaysWhatItsAbout(t *testing.T) {
 	}
 }
 
-// Without a main agent there's nobody to ask.
+// Without a main agent there's still the settings page.
 func TestNoAboutAndNoMainAgent(t *testing.T) {
 	h := colWindow(t, nil, []protocol.ProjectInfo{{ID: "p", Name: "New"}}, "p")
-	if got := leftsOf(colRows(h)[1:3]); got != "No description yet.\nNo main agent running." {
+	if got := leftsOf(colRows(h)[1:3]); got != "No description yet. ^b . adds one\nNo main agent running." {
 		t.Errorf("%q", got)
 	}
 }
 
-// One set to nothing is meant to be empty: nobody is told to ask for one.
+// One set to nothing is meant to be empty: nothing offers to add one.
 func TestAnAboutSetToNothing(t *testing.T) {
 	tabs, projects := planned()
 	h := colWindow(t, tabs, projects, "p")

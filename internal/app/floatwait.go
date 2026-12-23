@@ -31,7 +31,7 @@ func (m *Model) typing() bool {
 	case modeThemes:
 		return m.themesField() != nil
 	case modeSettings:
-		return m.settingsPage != nil && m.settingsPage.input != nil
+		return m.settingsPage.typing()
 	}
 	switch m.shell.float.(type) {
 	case paletteFloat, helpFloat, *movePicker:

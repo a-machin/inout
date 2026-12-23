@@ -51,6 +51,7 @@ func asForum(rec store.TabRecord) store.TabRecord {
 	rec.Argv = forumArgv(rec.ProjectID)
 	rec.Env = theme.Env(theme.Current())
 	rec.Name, rec.Renamed = forumTabName, true
+	rec.MovesItself = true
 	return rec
 }
 

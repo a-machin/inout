@@ -90,7 +90,7 @@ func TestTabHistoryRowsAreFormatted(t *testing.T) {
 	want := []string{
 		"10:04      🔧 deploy       ~/inout",
 		"yesterday  🐙 Plan review  ~/cp/docs",
-		"01 Dec     logs            /var/log",
+		"1 Dec      logs            /var/log",
 	}
 	for i, w := range want {
 		if rows[1+i] != w {

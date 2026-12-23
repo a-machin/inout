@@ -14,6 +14,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/side"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // sideText is a view with everything the window does to one: a heading,
@@ -1425,7 +1426,7 @@ func TestSideMouse(t *testing.T) {
 
 	// The wheel scrolls what's under it, and the keys stay.
 	wheel(170, tea.MouseWheelDown)
-	if st.top != wheelLines || h.m.scroll.on {
+	if st.top != wheelstep.Lines() || h.m.scroll.on {
 		t.Errorf("over the view the wheel went to row %d, the session scrolled %v", st.top, h.m.scroll.on)
 	}
 	wheel(170, tea.MouseWheelUp)

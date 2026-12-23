@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/AaronMachin/inout/internal/timetext"
 	"github.com/AaronMachin/inout/internal/work"
 )
 
@@ -291,9 +292,9 @@ func sameDay(a, b time.Time) bool { return a.Year() == b.Year() && a.YearDay() =
 func (m *Model) when(at int64, under string) string {
 	t := time.Unix(at, 0).In(m.now().Location())
 	if day := m.day(at); day == "TODAY" || day == under {
-		return t.Format("15:04")
+		return timetext.Time(t)
 	}
-	return t.Format("2 Jan")
+	return timetext.Day(t)
 }
 
 // own is whether a post is the user's.

@@ -13,6 +13,7 @@ import (
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // paneWheel is a wheel notch over tab's pane, which hasn't the keys: its
@@ -41,9 +42,9 @@ func (m *Model) paneWheel(tab string, msg tea.MouseWheelMsg) {
 		sb = &at
 	}
 	if up {
-		sb.top -= wheelLines
+		sb.top -= wheelstep.Lines()
 	} else {
-		sb.top += wheelLines
+		sb.top += wheelstep.Lines()
 	}
 	m.park(sb)
 }

@@ -417,6 +417,23 @@ func (f *scopeFloat) Key(m *Model, k tea.KeyPressMsg) (bool, tea.Cmd) {
 	return true, nil
 }
 
+// notInAFloat is what the keys about a session's tab say in a float.
+const notInAFloat = "That key is for a session, not a tab of a float"
+
+// reloads is the tab showing when a reload starts its program again: a view
+// of InOut's own, or a plugin's permanent tab.
+func (f *scopeFloat) reloads(m *Model) (protocol.TabInfo, bool) {
+	if f.tab == "" || f.onHarness() || f.onShell(m) || f.page(m) != nil {
+		return protocol.TabInfo{}, false
+	}
+	for _, list := range [][]protocol.TabInfo{m.allTabs, m.floats, m.panelTabs} {
+		if i := tabIndex(list, f.tab); i >= 0 {
+			return list[i], true
+		}
+	}
+	return protocol.TabInfo{}, false
+}
+
 // does runs window action a when it's about the float's own tabs, reporting
 // whether it was: never about the session under it.
 func (f *scopeFloat) does(m *Model, a keys.Action) bool {
@@ -485,8 +502,15 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		}
 		m.openPins()
 		return true
-	case keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane, keys.ArrangePanes:
-		m.notice = "That key is for a session, not a tab of a float"
+	case keys.ReloadTab:
+		if t, ok := f.reloads(m); ok {
+			m.askReload(t, "Reload "+cleanLine(t.Name)+"?", true)
+			return true
+		}
+		m.notice = notInAFloat
+		return true
+	case keys.RenameTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane, keys.ArrangePanes:
+		m.notice = notInAFloat
 		return true
 	}
 	if a == keys.Harness && f.scope == ProjectFloat && m.startsHarness(f.project, "harness") {

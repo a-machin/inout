@@ -1,6 +1,6 @@
 ╭────────╮╭ PROJECT ─────────────────╮╭ Decisions revamp › 1A1 Sending ──────────────────────── keys go to the program ╮
 │ All   ●││ Decisions revamp         ││                               ▎──────────────────────────────────────────────╮ │
-╰────────╯│ No description yet. Ask …││                               ▎ ● 5J1 Esc back to Claude · needs you         │ │
+╰────────╯│ No description yet. ^b .…││                               ▎ ● 5J1 Esc back to Claude · needs you         │ │
 ╭────────╮│ Main agent: idle         ││                               ▎ Allow Bash(make test)?                ^⇧g go │ │
 │ ✳ Hns ✓││ ◌3 ●1                    ││                               ▎──────────────────────────────────────────────╯ │
 │ ⌂ Top ◌││                          ││                                                                                │

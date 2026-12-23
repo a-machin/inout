@@ -9,7 +9,7 @@
 │         │ 日本語のメモ · Top level                                                                         │         │
 │         │ make test · Top level                                                                            │         │
 │         │ ACTIONS                                                                                          │         │
-│         │ New tab                                                                                       ^t │         │
+│         │ New shell tab                                                                                 ^t │         │
 │         │ New Claude tab                                                                              ^b c │         │
 │         │ New session on an agent                                                                     ^b C │         │
 │         │ Reopen closed tab                                                                            ^⇧t │         │

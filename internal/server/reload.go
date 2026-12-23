@@ -28,6 +28,7 @@ import (
 const (
 	Swapped   = "swapped"   // the holder swapped itself; the program kept running
 	Restarted = "restarted" // the program was ended and started again
+	Unsent    = "unsent"    // the holder swapped itself, and the program was left as something is half written in it
 )
 
 // reexecWait is how long a holder has to answer a swap request, and
@@ -85,14 +86,22 @@ func (e *entry) endRestartLocked(err error) {
 type ReloadSplit struct {
 	Swapped   int      `json:"swapped"`
 	Restarted int      `json:"restarted"`
+	Unsent    int      `json:"unsent,omitempty"` // of those that swapped, how many views were left as they were
 	Failed    []string `json:"failed,omitempty"`
 }
 
 // Reload moves tab id onto the build now installed: its holder swaps
 // itself in place when it knows how (Swapped), otherwise the program is
-// ended and started again in the same folder (Restarted). It returns once
-// the tab is back.
-func (ts *Tabs) Reload(id string) (string, error) {
+// ended and started again in the same folder (Restarted). The program of a
+// forum, board or notes tab is InOut's own, so it's started again too, on the
+// new build, unless something is half written in it (Unsent), and so is a
+// plugin's permanent tab. It returns once the tab is back.
+func (ts *Tabs) Reload(id string) (string, error) { return ts.reload(id, true) }
+
+// reload is Reload. asked is whether it was asked for of this tab: a plugin's,
+// which InOut can't see into, is otherwise only started again when its program
+// has changed and no key was typed there without an Enter.
+func (ts *Tabs) reload(id string, asked bool) (string, error) {
 	ts.mu.Lock()
 	e := ts.tabs[id]
 	if e == nil {
@@ -115,11 +124,33 @@ func (ts *Tabs) Reload(id string) (string, error) {
 		return "", errors.New("it has no holder")
 	}
 	program := tm.ProgramPID()
+	tab := ts.Get(id)
+	begun := tab != nil && isView(tab.Record) && begunIn(tab)
 	if tm.Build() == "" {
+		// One that has never sent its keys can't be told, and would have no
+		// other way to a new build.
+		if begun && len(tab.Record.Hints) > 0 {
+			return "", errors.New("something is half written in it, and its holder is too old to leave it running. Send it or clear it first")
+		}
 		return ts.restart(e, tm, program, restartRecord)
 	}
 	if ts.holdInput != nil {
 		defer ts.holdInput(id)() // the holder drops what comes during the swap
+	}
+	how := Swapped
+	if tab != nil && tab.Record.SpaceTab() && (asked || !tab.Record.Draft && programChanged(tab)) {
+		return ts.restart(e, tm, program, restartRecord)
+	}
+	if tab != nil && isView(tab.Record) {
+		if !begun {
+			return ts.restart(e, tm, program, func(r store.TabRecord) store.TabRecord {
+				if !slices.Equal(r.Hints, tab.Record.Hints) {
+					return store.TabRecord{} // something was begun in it meanwhile
+				}
+				return restartRecord(r)
+			})
+		}
+		how = Unsent
 	}
 	// A swap keeps the program, which may be a Claude left waiting for a
 	// SIGCONT after Ctrl+Z (see carryOn): continue it, so a reload brings it
@@ -145,7 +176,7 @@ func (ts *Tabs) Reload(id string) (string, error) {
 				log.Printf("server: tab %s's holder didn't come back from its swap; its program was started again", id)
 				return Restarted, nil
 			}
-			return Swapped, nil
+			return how, nil
 		}
 		if time.Now().After(deadline) {
 			return "", fmt.Errorf("it didn't come back within %v", reloadWait)
@@ -266,13 +297,16 @@ func (ts *Tabs) ReloadAll() ReloadSplit {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			outcome, err := ts.Reload(tab.Record.ID)
+			outcome, err := ts.reload(tab.Record.ID, false)
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
 			case err != nil:
 				log.Printf("server: reloading tab %s: %v", tab.Record.ID, err)
 				split.Failed = append(split.Failed, tab.Record.Name+": "+err.Error())
+			case outcome == Unsent:
+				split.Swapped++
+				split.Unsent++
 			case outcome == Swapped:
 				split.Swapped++
 			default:
@@ -434,7 +468,7 @@ var restartLaunched func(id string)
 // prompt; another agent's is settled by agentAgain when it starts, and any
 // other tab runs what it was first opened with. What was known
 // of the old program's Claude (its process, what it was doing) goes; what
-// it was about stays. A role's flags are added by withRole when the program
+// it was about stays, and that it had stopped part way (stillStopped). A role's flags are added by withRole when the program
 // starts, not here: restart calls this with ts.mu held, and reading a role
 // can mean asking claude for its plugins.
 func restartRecord(rec store.TabRecord) store.TabRecord {
@@ -450,10 +484,13 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 		session = rec.Resume
 	}
 	rec.Resume, rec.Asleep, rec.Waking, rec.Replacing = "", false, false, ""
+	was := rec.Claude
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session
-		if !resumable(rec) {
+		if resumable(rec) {
+			stillStopped(&rec, was)
+		} else {
 			forgetConversation(&rec)
 			rec.ClaudeSession = newUUID()
 		}
@@ -472,6 +509,8 @@ func (c *client) reload(id string) {
 	switch {
 	case err != nil:
 		c.send(protocol.Message{Type: protocol.TypeError, Tab: id, Text: "Couldn't reload " + name + ": " + err.Error()})
+	case outcome == Unsent:
+		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Something is half written in " + name + ", so it wasn't started again. Send it or clear it first"})
 	case outcome == Swapped:
 		c.send(protocol.Message{Type: protocol.TypeInfo, Tab: id, Text: "Reloaded " + name + " - it kept running"})
 	default:
@@ -485,6 +524,9 @@ func (c *client) reloadAll() {
 	text := "Reloaded " + plural(split.Swapped+split.Restarted, "tab")
 	if split.Restarted > 0 {
 		text += " (" + strconv.Itoa(split.Restarted) + " started their program again)"
+	}
+	if n := split.Unsent; n > 0 {
+		text += ". " + strconv.Itoa(n) + " with something half written kept the old program"
 	}
 	if n := len(split.Failed); n > 0 {
 		text += " - " + strconv.Itoa(n) + " couldn't be: " + split.Failed[0]

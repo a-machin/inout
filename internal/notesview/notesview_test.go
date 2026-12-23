@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/tabprog"
 )
 
 // startOf is the cursor at the start of text.
@@ -386,7 +387,7 @@ func TestHangUpWaitsForWhatWasTyped(t *testing.T) {
 		_, is := cmd().(tea.QuitMsg)
 		return is
 	}
-	_, cmd := m.Update(hangUpMsg{})
+	_, cmd := m.Update(tabprog.HangUp{})
 	press(m, "h")
 	now = now.Add(200 * time.Millisecond)
 	if _, cmd = m.Update(endMsg{}); ends(cmd) {
@@ -409,7 +410,7 @@ func TestHangUpWaitsForWhatWasTyped(t *testing.T) {
 	// Never read, or typed at for ever, it ends all the same.
 	m = New(f, "project", "mine")
 	m.now = func() time.Time { return now }
-	m.Update(hangUpMsg{})
+	m.Update(tabprog.HangUp{})
 	now = now.Add(hangUpMost)
 	press(m, "x")
 	if _, cmd = m.Update(endMsg{}); !ends(cmd) {
@@ -567,6 +568,13 @@ func TestNotesFlushNowSavesLoadedDirtyTabs(t *testing.T) {
 	if err := n.FlushNow(); err != nil || len(g.writes) != 0 {
 		t.Fatalf("flushed a tab never read: %v %v", err, g.writes)
 	}
+}
+
+// runProgram runs p, the program of m, as Run does: what is unsaved as it
+// ends is saved.
+func runProgram(p *tea.Program, m *Model) error {
+	_, err := p.Run()
+	return errors.Join(err, m.FlushNow())
 }
 
 func TestRunProgramSavesAfterQuit(t *testing.T) {

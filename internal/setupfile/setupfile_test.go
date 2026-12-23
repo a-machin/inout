@@ -280,10 +280,10 @@ func TestWhatANewerOneAddsIsLeftOut(t *testing.T) {
 	c := computer(t, "linux")
 	p := load(t, c, []byte(`{"inoutSetup": 1, "from": {"inout": "v1.9.0", "mood": "good"},
 		"settings": {"vim": false, "sparkle": true, "motion": "wobble"},
-		"agents": {"other": {}},
+		"gadgets": {"other": {}},
 		"themes": {"new": {"extends": "not-yet"}, "newer": {"extends": "new"}, "ok": {"extends": "nord"}},
 		"roles": {"odd": ["---", "name: odd", "description: d", "sparkle: 1", "---", "x"], "other": ["---", "name: else", "description: d", "---", "x"]}}`))
-	for _, what := range []string{"sparkle", "Motion", "agents", "theme new", "theme newer", "role odd", "role other"} {
+	for _, what := range []string{"sparkle", "Motion", "gadgets", "theme new", "theme newer", "role odd", "role other"} {
 		if leftFor(p.Left, what) == "" {
 			t.Errorf("doesn't say %s was left out: %+v", what, p.Left)
 		}

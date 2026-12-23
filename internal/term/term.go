@@ -34,9 +34,6 @@ const infoMaxAge = 1800 * time.Millisecond
 // Until then a slow holder isn't sent more requests to fall behind on.
 const infoGiveUp = 10 * time.Second
 
-// wheelLines is how many arrow keys one wheel notch sends on the alternate screen.
-const wheelLines = 3
-
 // Plain is one row of text without styles.
 type Plain struct {
 	Text    string
@@ -368,9 +365,9 @@ func (t *Term) Resize(cols, rows int) {
 }
 
 // Wheel passes one wheel notch at cell (x, y) to the program: as a mouse
-// report if it tracks the mouse, as arrow keys if it is on the alternate
+// report if it tracks the mouse, as lines arrow keys if it is on the alternate
 // screen, and not at all otherwise (the app scrolls its own view).
-func (t *Term) Wheel(up bool, x, y int, mod uv.KeyMod) {
+func (t *Term) Wheel(up bool, x, y int, mod uv.KeyMod, lines int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
@@ -385,7 +382,7 @@ func (t *Term) Wheel(up bool, x, y int, mod uv.KeyMod) {
 		if up {
 			code = uv.KeyUp
 		}
-		for range wheelLines {
+		for range lines {
 			t.sendKey(uv.Key{Code: code})
 		}
 	}

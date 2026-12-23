@@ -1,19 +1,19 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Billing exports › Project harness ────────────────────────────────────────────────────────────────────── keys go to the program ╮
 │ All projects               ◌1││ Billing exports                   ││                                                                                                                                 │
-│ Nothing waiting on you       ││ No description yet. Ask its main  ││                                                                                                                                 │
-╰──────────────────────────────╯│ agent for one.                    ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ Main agent: working               ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ ◌1                                ││                                                                                                                                 │
-│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
-│ ▾ No repo                    ││ PROJECT                           ││                                                                                                                                 │
-│▎  2 Billing exports        ◌1││▎✳ Project harness            ^⇧s ◌││                                                                                                                                 │
-│                              ││ ✎ Notes                        ^⇧e││                                                                                                                                 │
+│ Nothing waiting on you       ││ No description yet. ^b . adds one ││                                                                                                                                 │
+╰──────────────────────────────╯│ Main agent: working               ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
+│ ⌂ Top level                  ││ PROJECT                           ││                                                                                                                                 │
+│ ▾ No repo                    ││▎✳ Project harness            ^⇧s ◌││                                                                                                                                 │
+│▎  2 Billing exports        ◌1││ ✎ Notes                        ^⇧e││                                                                                                                                 │
 │                              ││ # Forum                       ^b f││                                                                                                                                 │
 │                              ││ ☐ Board                       ^b B││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ SESSIONS 0                 ^t +new││                                                                                                                                 │
 │                              ││ Nothing yet. The harness starts   ││                                                                                                                                 │
 │                              ││ the first ones.                   ││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
