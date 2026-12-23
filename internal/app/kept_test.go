@@ -162,7 +162,7 @@ func TestAnEarlyNotificationIsReadInItsTime(t *testing.T) {
 // Two windows get the same messages, one keeping what it has drawn and one
 // drawing everything afresh. What's on screen is always the same.
 func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
-	runs, steps := 8, 700
+	runs, steps := 8, 1000
 	if testing.Short() {
 		runs = 2
 	}
@@ -170,16 +170,16 @@ func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
 	for run := range runs {
 		t.Run(strconv.Itoa(run), func(t *testing.T) { keptAsFresh(t, int64(run), steps, seen) })
 	}
-	t.Log("drawings from kept columns with each:", seen)
-	for _, what := range []string{"a split", "a side view", "the light theme", "a repo's own project"} {
+	t.Log("drawings from kept columns with each, and what the keys did:", seen)
+	for _, what := range []string{"a key in a column", "a move between panes", "a split", "a side view", "the light theme", "a repo's own project"} {
 		if !testing.Short() && seen[what] < 50 {
-			t.Errorf("only %d drawings from kept columns had %s: too few to show anything", seen[what], what)
+			t.Errorf("%s came up %d times: too few to show anything", what, seen[what])
 		}
 	}
 }
 
 // keptAsFresh counts in seen the drawings from kept columns with each thing on
-// screen.
+// screen, and the keys that went where the columns or the panes change.
 func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 	r := rand.New(rand.NewSource(seed))
 	kept, fresh := keepingWindow(t, 30), keepingWindow(t, 30)
@@ -192,6 +192,9 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 	for i := range tabs {
 		if run := i % 10; run < 6 {
 			tabs[i].Repo, tabs[i].Colour = "/r/"+strconv.Itoa(run/2), "#7dcfff"
+		}
+		if i >= 15 {
+			tabs[i].ProjectID = "p3" // the one that's open, so its list scrolls
 		}
 		if i >= 10 && i < 15 {
 			tabs[i].Key, projects[i-10].Main = "main", tabs[i].ID
@@ -247,11 +250,21 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			return reconnectedMsg{srv: newFake()}
 		}
 		if len(soon) > 0 {
+			switch r.Intn(5) { // a session prints and marks turn all the while
+			case 0, 1:
+				return server(rowOf(kept.focused, r.Intn(3), randomRow(r)))
+			case 2:
+				return spinTickMsg{}
+			}
 			msg := soon[0]
 			soon = soon[1:]
 			return msg
 		}
-		switch n := r.Intn(50); {
+		n := r.Intn(53)
+		if _, split := kept.shownSplit(); split && r.Intn(12) == 0 {
+			n = 49 // from pane to pane
+		}
+		switch {
 		case n < 12:
 			return server(rowOf(kept.focused, r.Intn(3), randomRow(r)))
 		case n < 15:
@@ -283,7 +296,13 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 		case n < 34:
 			return tea.MouseWheelMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h), Button: []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelDown}[r.Intn(2)]}
 		case n < 35:
-			return tea.MouseClickMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h), Button: tea.MouseLeft}
+			x := r.Intn(kept.w)
+			if r.Intn(2) == 0 {
+				x = r.Intn(min(kept.w, 70)) // on a column, when they're there
+			}
+			c := tea.MouseClickMsg{X: x, Y: r.Intn(kept.h), Button: tea.MouseLeft}
+			soon = append(soon, tea.MouseReleaseMsg(c))
+			return c
 		case n < 36:
 			return tea.MouseReleaseMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h), Button: tea.MouseLeft}
 		case n < 37:
@@ -324,7 +343,34 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			soon = append(soon, server(protocol.Message{Type: protocol.TypeSide, Tab: tabs[i].ID, Side: &side.View{
 				Title: "Plan", Text: "# Plan\n\n" + strings.Repeat("a line of it\n\n", r.Intn(60)), Format: side.Markdown, Rev: rev, At: now}}))
 			return list()
-		case n < 47:
+		case n < 49:
+			// Into a column, and some keys there: moving, folding, scrolling, searching.
+			to := []string{"ctrl+shift+h", "ctrl+shift+g"}[r.Intn(2)]
+			soon = append(soon, key("esc"), key(to), key([]string{to, "ctrl+shift+k", "j"}[r.Intn(3)]))
+			for range 3 + r.Intn(6) {
+				x, y := r.Intn(min(kept.w, 70)), r.Intn(kept.h)
+				switch r.Intn(4) {
+				case 0:
+					if r.Intn(2) == 0 {
+						x = 1 + r.Intn(4) // where a heading's arrow is
+					}
+					c := tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft}
+					soon = append(soon, c, tea.MouseReleaseMsg(c))
+					continue
+				case 1:
+					soon = append(soon, tea.MouseWheelMsg{X: x, Y: y, Button: []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelDown, tea.MouseWheelDown}[r.Intn(3)]})
+					continue
+				}
+				soon = append(soon, key([]string{"j", "k", "j", "k", "g", "G", "space", "h", "l", "ctrl+d", "ctrl+u", "/", "a"}[r.Intn(13)]))
+			}
+			return key("esc")
+		case n < 50:
+			// From pane to pane, or from the session to what's beside it.
+			for range 1 + r.Intn(4) {
+				soon = append(soon, key("ctrl+shift+"+[]string{"h", "j", "k", "l"}[r.Intn(4)]))
+			}
+			return key("esc")
+		case n < 51:
 			// A repo's main agent's project comes, goes or is archived.
 			p := &projects[2*r.Intn(3)]
 			switch {
@@ -345,6 +391,14 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			now = now.Add(time.Duration(r.Intn(100)) * time.Second)
 		}
 		msg := next()
+		if _, ok := msg.(tea.KeyPressMsg); ok && kept.mode == modeTab && kept.shell.float == nil {
+			switch kept.shell.focus {
+			case BlockEverything, BlockProjects, BlockList, BlockSession:
+				seen["a key in a column"]++
+			}
+		}
+		was := kept.focused
+		_, split := kept.shownSplit()
 		did = append(did, fmt.Sprintf("%T %.120v", msg, msg))
 		for _, m := range []*Model{kept, fresh} {
 			if through := Filter(m, msg); through != nil {
@@ -354,6 +408,9 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 				late[m] = by
 				m.Update(sideTimeUp{by}) // nothing formats its text here: it shows as it is
 			}
+		}
+		if now, still := kept.shownSplit(); split && still && kept.focused != was && now.Has(was) {
+			seen["a move between panes"]++
 		}
 		if r.Intn(3) == 0 {
 			continue // several messages to a drawing, as Paced has it
