@@ -392,7 +392,7 @@ func (c *client) handle(m protocol.Message) bool {
 		}
 		if m.Kind == "claude" && m.Agent == "" {
 			if err := c.srv.tabs.plainClaude(); err != nil {
-				c.fail(m.ID, err.Error()+". The prefix then C has others.")
+				c.fail(m.ID, err.Error()+". Palette: New session on an agent.")
 				return true
 			}
 		}
