@@ -195,6 +195,18 @@ type Tabs struct {
 
 	claudeMu   sync.Mutex
 	lastClaude time.Time
+	// lastClaudeTab is whose Claude that was, lastUp whether it has said its
+	// session started, and lastJump when a tab on screen last started before
+	// its turn (see turnIn); under claudeMu.
+	lastClaudeTab string
+	lastUp        bool
+	lastJump      time.Time
+
+	// wanted is the tabs still to be brought back that windows have shown, the
+	// first shownNow of them on screen now; under mu. wake tells the restore.
+	wanted   []string
+	shownNow int
+	wake     chan struct{}
 
 	checkingClaudes bool // the check that each tab's Claude still runs is going; under mu
 	// news is told what each tab's Claude did that A hears about; under mu.
@@ -269,6 +281,7 @@ func NewTabs(s settings.Settings) *Tabs {
 		rootOf:      repos.Root,
 		roots:       map[string]string{},
 		finished:    make(chan struct{}),
+		wake:        make(chan struct{}, 1),
 		closedTabs:  loadKept[closedTab](paths.Closed(), "list of closed tabs", closedKept),
 		record:      store.OpenTabLog(paths.TabRecord()),
 		orphans:     map[string]orphan{},
@@ -1869,7 +1882,7 @@ func (ts *Tabs) reconnect(id string, old *term.Term) (*term.Term, bool) {
 		reconnecting(id)
 	}
 	rec.Modes = old.Modes()
-	tm, rec, launched, _, err := ts.bringBack(rec, true, nil)
+	tm, rec, launched, _, err := ts.bringBack(rec, true, ts.waitClaudeTurn)
 	switch {
 	case errors.Is(err, errUnreachable):
 		ts.holdAside(id, err)

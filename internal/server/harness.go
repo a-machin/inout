@@ -85,6 +85,7 @@ func (s *Server) openHarness(window string, now time.Time) string {
 	tab := s.tabs.Get(id)
 	if tab == nil {
 		if id != "" {
+			s.tabs.onScreen(id)
 			return id // still being brought back
 		}
 		return s.ensureHarnessLocked()

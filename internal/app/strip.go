@@ -118,6 +118,9 @@ func (m *Model) barLead() (text, gap string) {
 	if notice := m.barNotice(); notice != "" {
 		parts = append(parts, plain.Render(notice))
 	}
+	if back := m.backBar(); back != "" {
+		parts = append(parts, muted.Render(back))
+	}
 	gap = "  "
 	switch m.mode {
 	case modePrefix:

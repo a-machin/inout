@@ -31,6 +31,11 @@ const improverRole = "improver"
 // seconds on a busy machine. Tests shorten it.
 var commitEvery = 5 * time.Minute
 
+// improveAfter is how long after the server starts it first looks at the
+// weekly improvements and the hand edits: nobody waits for either, and the
+// tabs are coming back.
+var improveAfter = time.Minute
+
 // startImprove adds the op `inout improve run` asks for, and starts the two
 // loops. Called before the server takes clients, as calls is read without a
 // lock from then on.
@@ -41,13 +46,13 @@ func (s *Server) startImprove() {
 		return
 	}
 	ctx := s.untilClosed()
-	s.every(weekly.Every, func() {
+	s.every(improveAfter, weekly.Every, func() {
 		if othersFiles() == nil {
 			runner.Tick(ctx)
 		}
 	})
 	left, trouble := "", commitTrouble{}
-	s.every(commitEvery, func() {
+	s.every(improveAfter, commitEvery, func() {
 		if othersFiles() != nil {
 			return
 		}
@@ -152,17 +157,14 @@ func (s *Server) untilClosed() context.Context {
 
 // every calls f now and then every d, in a goroutine close waits for, until
 // the server stops.
-func (s *Server) every(d time.Duration, f func()) {
+func (s *Server) every(first, d time.Duration, f func()) {
 	if !s.begin() {
 		return
 	}
 	go func() {
 		defer s.wg.Done()
-		for {
+		for wait := first; s.sleep(wait); wait = d {
 			f()
-			if !s.sleep(d) {
-				return
-			}
 		}
 	}()
 }

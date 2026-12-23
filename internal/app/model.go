@@ -219,6 +219,8 @@ type Model struct {
 	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
+	backLeft     int                    // how many listed tabs are still to be brought back
+	backSince    time.Time              // since when some have been, zero for none
 	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string
 

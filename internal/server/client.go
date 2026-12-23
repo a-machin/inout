@@ -645,6 +645,7 @@ func (c *client) showIf(late *protocol.Message, shown []protocol.ShownTab, focus
 	c.dropping = ""
 	c.covered, c.hidden = covered, hidden
 	c.mu.Unlock()
+	c.srv.tabs.onScreen(shownOrder(shown, focused)...)
 	if covered {
 		c.srv.moveFocus(c, "")
 	} else {
