@@ -7,10 +7,13 @@ package app
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -129,23 +132,52 @@ func (f *fileWorker) changeWaits() bool {
 }
 
 // finish does all that's waiting, as the window ends, and reports whether
-// there was anything.
-func (f *fileWorker) finish() (any bool) {
+// there was anything, and why the first that couldn't be saved wasn't. When
+// another InOut won't let go of the settings it's given up after one wait.
+func (f *fileWorker) finish() (any bool, failed error) {
 	for {
 		msg, ok := f.next(func() files { return files{} })
 		if !ok {
-			return any
+			return any, failed
 		}
 		any = true
-		if msg.err != nil {
-			log.Printf("app: saving as the window closed: %v", msg.err)
+		if msg.err == nil {
+			continue
+		}
+		log.Printf("app: saving as the window closed: %v", msg.err)
+		if errors.Is(msg.err, settingslog.ErrNotNoted) {
+			continue // it's saved
+		}
+		if failed == nil {
+			failed = msg.err
+		}
+		if errors.Is(msg.err, settings.ErrLocked) {
+			f.mu.Lock()
+			f.waiting = nil
+			f.mu.Unlock()
 		}
 	}
 }
 
-// finishWork is finish as the window is left, with the server told.
-func (m *Model) finishWork() {
-	if !m.worker.finish() {
+// leavingQuiet is how long leaving waits for a save before it says so.
+const leavingQuiet = 700 * time.Millisecond
+
+// finishWork is finish as the window is left, with the server told. The
+// window has gone, so what it says goes to the terminal it was in.
+func (m *Model) finishWork(say io.Writer) {
+	said := make(chan struct{})
+	wait := time.AfterFunc(leavingQuiet, func() {
+		defer close(said)
+		fmt.Fprintln(say, "InOut is saving your settings. Another InOut is using them, so this can take up to 10 seconds.")
+	})
+	any, err := m.worker.finish()
+	if !wait.Stop() {
+		<-said
+	}
+	if err != nil {
+		fmt.Fprintf(say, "Your last change to the settings wasn't saved: %v\n", err)
+	}
+	if !any {
 		return
 	}
 	m.settingSaved(nil)
@@ -253,9 +285,14 @@ func (m *Model) settingChange(next settings.File, err error, write func() error,
 	}
 	if err != nil {
 		m.savesDue++
+		var box *Input // the one it was typed in, if it was
+		typed := ""
+		if p := m.settingsPage; p != nil && p.input != nil {
+			box, typed = p.input, p.input.Value()
+		}
 		m.later(fileWork{do: write, then: func(m *Model, err error) tea.Cmd {
-			if err == nil && m.settingsPage != nil {
-				m.settingsPage.input = nil // what was typed in it is saved
+			if p := m.settingsPage; err == nil && box != nil && p != nil && p.input == box && box.Value() == typed {
+				p.input = nil // saved
 			}
 			done(m, err)
 			m.savedOne()

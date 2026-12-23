@@ -449,7 +449,7 @@ func (m *Model) mixKey(k string) bool {
 
 // mixTurned types the colour the dials are at.
 func (m *Model) mixTurned() {
-	m.settingsPage.said = ""
+	m.settingsPage.said, m.settingsPage.leaving = "", false
 	m.settingsPage.input = NewInput(m.settingsPage.mix.hex(), m.set.Vim)
 	m.mixLook()
 }

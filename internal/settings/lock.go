@@ -10,6 +10,9 @@ import (
 // lockWait is how long a save waits for another program's.
 var lockWait = 5 * time.Second
 
+// ErrLocked is a save given up because another InOut had the lock too long.
+var ErrLocked = errors.New("another InOut is still saving settings, so this wasn't saved: try again")
+
 // Lock keeps f to this program until it's closed. The system lets it go when a
 // program ends, however it does, so one that was killed holds nothing up.
 func Lock(f *os.File) error {
@@ -22,7 +25,7 @@ func Lock(f *os.File) error {
 		case !errors.Is(err, syscall.EWOULDBLOCK):
 			return err
 		case time.Now().After(until):
-			return errors.New("another InOut is still saving settings, so this wasn't saved: try again")
+			return ErrLocked
 		}
 	}
 }

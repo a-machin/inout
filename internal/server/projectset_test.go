@@ -138,6 +138,26 @@ func TestAProjectsOwnSleep(t *testing.T) {
 	}
 }
 
+// A project's file that can't be read may have said never.
+func TestAProjectWithAMistakeInItsSleepStaysAwake(t *testing.T) {
+	for _, tt := range []struct {
+		file   string
+		sleeps bool
+	}{{`{"sleepAfterHours": 0,`, false}, {`{"sleepAfterHours": "never"}`, false}, {`{"notify": "never"}`, true}} {
+		srv, ts, id, _ := sleeper(t)
+		file := paths.ProjectSettings(ts.Get(id).Record.ProjectID)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(tt.file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.sleepIdle(later2h()); (len(got) == 1) != tt.sleeps {
+			t.Errorf("%s: put to sleep %v", tt.file, got)
+		}
+	}
+}
+
 func TestAProjectsOwnArchiveTime(t *testing.T) {
 	srv, ts, ids, _, at, p := lifeServer(t, "w")
 	inProject(ts, ids["w"], p.ID, "builder", "1B1", "")

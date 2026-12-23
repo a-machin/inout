@@ -351,6 +351,27 @@ func TestLeavingFinishesWhatsWaiting(t *testing.T) {
 	}
 }
 
+// Another InOut that won't let go of the settings holds leaving up for one
+// wait, not one for each save, and what was lost is said.
+func TestLeavingGivesUpOnALock(t *testing.T) {
+	w := realHarness(t, `{}`)
+	tries := 0
+	for range 3 {
+		w.m.later(fileWork{do: func() error { tries++; return settings.ErrLocked }})
+	}
+	var said strings.Builder
+	w.m.finishWork(&said)
+	if tries != 1 || !strings.Contains(said.String(), "wasn't saved: another InOut") {
+		t.Errorf("%d tries, and it said %q", tries, said.String())
+	}
+	said.Reset()
+	w.m.later(fileWork{do: func() error { return nil }})
+	w.m.finishWork(&said)
+	if said.Len() > 0 {
+		t.Errorf("a save that went well said %q", said.String())
+	}
+}
+
 // Files that are the same after a save cost nothing: no theme is taken or
 // worked out, and nothing kept drawn is dropped.
 func TestTheSameFilesCostNothing(t *testing.T) {
@@ -594,6 +615,33 @@ func TestPutRightOnThePage(t *testing.T) {
 		w.settle()
 		if got := fileValue(t, w.path, key); got != want || w.m.settingsPage.input != nil || w.m.settingsPage.broken != nil {
 			t.Errorf("%s is %s, want %s, saying %q", key, got, want, w.m.notice)
+		}
+	}
+}
+
+// A save that lands late doesn't take down a box opened since, or one with
+// more typed in it.
+func TestALateSaveLeavesTheBoxBeingTypedIn(t *testing.T) {
+	for _, more := range []bool{false, true} {
+		const good = `{"theme": "nord"}`
+		w := realHarness(t, good)
+		writeSettings(t, w.path, `{"theme": nord}`)
+		w.does(keys.Settings)
+		w.settle()
+		writeSettings(t, w.path, good)
+		goToRow(t, w.harness, "Shell")
+		w.keys("enter", "x", "enter")
+		saved := w.held()
+		if !more {
+			w.keys("esc", "esc") // vim's, then the box's
+			goToRow(t, w.harness, "Scrollback")
+			w.keys("enter")
+		}
+		w.keys("7")
+		w.send(saved)
+		w.settle()
+		if p := w.m.settingsPage; p.input == nil || !strings.HasSuffix(p.input.Value(), "7") {
+			t.Errorf("more typed in the same box %v: the box is gone", more)
 		}
 	}
 }
