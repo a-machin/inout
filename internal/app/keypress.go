@@ -19,6 +19,9 @@ import (
 
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
+	if m.link == linkReconnecting && m.keepForAgents(msg) {
+		return nil // the list is asked for again once the server is back
+	}
 	if m.link != linkUp {
 		if m.link == linkUnreachable {
 			mid := m.now().Sub(m.lastTyped.at) < typingPause

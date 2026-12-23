@@ -70,12 +70,18 @@ func (m *Model) agentsCame(ask string, rows []protocol.AgentChoice) {
 }
 
 // agentsTyped does what Ash typed before the agents were here, now they are.
+// Enter on one that can't start ends it: the rest was for a session there
+// isn't, and as keys for the list could start another.
 func (m *Model) agentsTyped() tea.Cmd {
 	typed := m.agents.typed
 	m.agents.typed = nil
 	var cmds []tea.Cmd
 	for _, msg := range typed {
 		cmds = append(cmds, m.update(msg))
+		if keyName(msg) == "enter" && m.mode == modeAgentPicker {
+			m.stopTyping(m.notice)
+			break
+		}
 	}
 	return tea.Batch(cmds...)
 }
@@ -87,14 +93,8 @@ func (m *Model) keepForAgents(msg tea.Msg) bool {
 		return false
 	}
 	p := m.agents
-	name := func(msg tea.Msg) string {
-		if k, ok := msg.(tea.KeyPressMsg); ok {
-			return k.String()
-		}
-		return ""
-	}
-	picked := slices.ContainsFunc(p.typed, func(msg tea.Msg) bool { return name(msg) == "enter" })
-	if name(msg) == "esc" && !picked {
+	picked := slices.ContainsFunc(p.typed, func(msg tea.Msg) bool { return keyName(msg) == "enter" })
+	if keyName(msg) == "esc" && !picked {
 		m.closeAgentPicker()
 		return true
 	}
@@ -102,14 +102,29 @@ func (m *Model) keepForAgents(msg tea.Msg) bool {
 	return true
 }
 
-// agentsGiveUp closes a list whose agents never came. What was typed for it
-// goes nowhere, and neither does the rest of it.
-func (m *Model) agentsGiveUp() {
-	typed := len(m.agents.typed) > 0
-	m.closeAgentPicker()
-	if m.notice = agentsLate; typed {
-		m.stopTyping(agentsLate)
+// keyName is the key msg is, "" for anything else.
+func keyName(msg tea.Msg) string {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		return k.String()
 	}
+	return ""
+}
+
+// agentsGiveUp closes a list whose agents never came. What was typed for it
+// goes nowhere, and neither does what Ash types as it closes.
+func (m *Model) agentsGiveUp() {
+	m.closeAgentPicker()
+	m.stopTyping(agentsLate)
+}
+
+// agentsRefused is the server answering ask with an error, as one too old to
+// know of agents does. It reports whether that was the list's.
+func (m *Model) agentsRefused(ask string) bool {
+	if !m.agentsComing() || m.agents.ask != ask {
+		return false
+	}
+	m.agentsGiveUp()
+	return true
 }
 
 func (m *Model) agentPickerClamp() {
@@ -169,6 +184,7 @@ func (m *Model) agentPickerBox() (box string, x, y int) {
 	if !ok {
 		return "", 0, 0
 	}
+	m.agentPickerClamp() // the window may have shrunk
 	base := lipgloss.NewStyle().Background(t.Raised)
 	shown := m.dropShown(len(p.rows))
 	end := min(p.list.top+shown, len(p.rows))
@@ -194,7 +210,7 @@ func (m *Model) agentPickerBox() (box string, x, y int) {
 		}
 		row := bg.Foreground(fg).Render(" "+cleanLine(a.Name)) + bg.Foreground(t.Muted).Render(after)
 		if i == p.list.sel && ansi.StringWidth(row) > inner {
-			under = cleanLine(a.Why)
+			under = cleanWhole(a.Why)
 		}
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}
@@ -205,7 +221,7 @@ func (m *Model) agentPickerBox() (box string, x, y int) {
 		under = "Your own go in " + folder(paths.Agents(), m.home, inner)
 	}
 	_, tabH := m.tabArea()
-	for _, l := range wrapTo(under, inner-1, min(4, tabH-2-len(rows))) {
+	for _, l := range wrapTo(under, inner-1, tabH-2-len(rows)) {
 		rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(" "+strings.TrimSpace(l)), inner, base))
 	}
 	return m.dropBox(" New session on ", inner, rows)

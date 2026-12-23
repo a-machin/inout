@@ -153,3 +153,25 @@ func TestWindowsAgentThatCantStart(t *testing.T) {
 		t.Error("asking made the agents' folder")
 	}
 }
+
+// The default agent, picked from the list, starts on the default model, as it
+// does when nothing is picked. Another one doesn't get that agent's model.
+func TestPickingTheDefaultAgentKeepsItsModel(t *testing.T) {
+	onlyPath(t)
+	_, ts, ids, c := projectWindow(t)
+	dir := t.TempDir()
+	standIn(t, dir, "codex", false)
+	standIn(t, dir, "claude", false)
+	for _, x := range []struct{ def, pick, model string }{
+		{"codex", "codex", "some-model"}, {"", "claude", "some-model"}, {"claude", "claude", "some-model"}, {"codex", "claude", ""}, {"", "codex", ""},
+	} {
+		useDefaults(ts, x.def, "some-model")
+		c.show(ids["b1"], 80, 24, ids["b1"])
+		c.took()
+		added := windowNewTab(t, c, ts, protocol.Message{Type: protocol.TypeNew, ID: "new-1", Kind: agentKind, Agent: x.pick})
+		r := ts.Get(added).Record
+		if r.Agent == nil || r.Agent.Model != x.model || (x.model != "") != slices.Contains(r.Argv, "some-model") {
+			t.Errorf("default %q, picked %q: %+v with %q", x.def, x.pick, r.Agent, r.Argv)
+		}
+	}
+}

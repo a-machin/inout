@@ -101,6 +101,26 @@ func (s *Server) pickAgent(asked agent.Pick, role roles.Role, project string) (a
 	return c, err
 }
 
+// pickListed is the agent called id, picked from a window's list, for a new
+// session in project. The default one is what a session there gets with
+// nothing picked, so it keeps the default model.
+func (s *Server) pickListed(id, project string) (agent.Choice, error) {
+	if c, err := s.pickAgent(agent.Pick{}, roles.Role{}, project); err == nil && c.Agent.ID() == id {
+		return c, nil
+	}
+	return s.pickAgent(agent.Pick{Agent: id}, roles.Role{}, project)
+}
+
+// startListed is pickListed for a session about to start: it fails when the
+// agent can't.
+func (s *Server) startListed(id, project string) (agent.Choice, error) {
+	c, err := s.pickListed(id, project)
+	if err == nil {
+		err = canStart(c, roles.Role{})
+	}
+	return c, err
+}
+
 // canStart is why c can't be started as role, nil when it can.
 func canStart(c agent.Choice, role roles.Role) error {
 	try := agent.Launch{Role: plainRole(role, c.Agent)}
@@ -132,10 +152,7 @@ func (s *Server) agentChoices(project string) []protocol.AgentChoice {
 	var out []protocol.AgentChoice
 	for _, a := range list {
 		row := protocol.AgentChoice{ID: a.ID, Name: a.Name, Default: a.ID == def}
-		c, err := s.pickAgent(agent.Pick{Agent: a.ID}, roles.Role{}, project)
-		if err == nil {
-			err = canStart(c, roles.Role{})
-		}
+		c, err := s.startListed(a.ID, project)
 		switch {
 		case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
 			row.Why = "not installed"

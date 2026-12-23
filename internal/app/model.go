@@ -552,6 +552,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.mouse(msg.(tea.MouseMsg))
 	case tea.PasteMsg:
 		switch {
+		case m.link == linkReconnecting && m.keepForAgents(msg):
 		case m.link != linkUp:
 			m.typedOffline(msg)
 		case m.typingStopped(msg):

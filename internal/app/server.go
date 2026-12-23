@@ -248,6 +248,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 		if m.improveRefused(msg.ID) {
 			return
 		}
+		if m.agentsRefused(msg.ID) {
+			return
+		}
 		m.historyFailed(msg.ID)
 		if msg.Text == "" && strings.HasPrefix(msg.ID, askPrefix) {
 			msg.Text = askLate

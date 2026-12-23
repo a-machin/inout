@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -237,5 +238,82 @@ func TestAgentPickerFitsNarrow(t *testing.T) {
 			}
 		}
 		h.press("esc")
+	}
+}
+
+// Enter typed ahead on an agent that can't start stops there: the words after
+// it don't move the highlight and start another.
+func TestTypedAheadOnAnAgentThatCantStart(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.srv.take()
+	h.press("ctrl+b", "C", "j", "j", "enter")
+	typeText(h, "check the fix")
+	h.press("enter")
+	answerAgents(t, h, someAgents)
+	h.press("k", "enter") // the rest of it, still being typed
+	h.srv.none(t, protocol.TypeNew)
+	if h.m.mode != modeAgentPicker || h.m.agents.list.sel != 2 || !strings.Contains(h.m.notice, "Codex can't start") {
+		t.Errorf("mode %v, on row %d, notice %q", h.m.mode, h.m.agents.list.sel, h.m.notice)
+	}
+}
+
+// As the list closes by itself, a key pressed just then isn't for the session
+// under it. A server too old to know of agents ends the wait at once.
+func TestKeysAsTheAgentsDontCome(t *testing.T) {
+	for name, end := range map[string]func(h *harness, step func(time.Duration)){
+		"late": func(h *harness, step func(time.Duration)) { step(awaitFor); h.update(tabLateMsg{}) },
+		"refused": func(h *harness, _ func(time.Duration)) {
+			h.server(protocol.Message{Type: protocol.TypeError, ID: h.m.agents.ask, Text: `unknown message type "agents"`})
+		},
+	} {
+		h := columnWindow(t, BlockTerminal)
+		step := h.clock()
+		h.srv.take()
+		h.press("ctrl+b", "C")
+		end(h, step)
+		if h.m.agents != nil || !strings.Contains(h.m.notice, agentsLate) {
+			t.Errorf("%s: notice %q", name, h.m.notice)
+		}
+		h.press("j", "enter")
+		h.srv.none(t, protocol.TypeKey)
+	}
+}
+
+// Keys pressed while the window reaches the server again are kept in place.
+func TestTheAgentsAcrossAReconnect(t *testing.T) {
+	h := columnWindow(t, BlockTerminal)
+	h.press("ctrl+b", "C")
+	h.m.link = linkReconnecting
+	h.press("j")
+	srv := &fakeServer{}
+	h.srv = srv
+	h.update(reconnectedMsg{srv: srv})
+	if ask := h.srv.last(t, protocol.TypeAgents); ask.ID != h.m.agents.ask {
+		t.Fatalf("it asked again with %+v", ask)
+	}
+	h.press("enter")
+	answerAgents(t, h, someAgents)
+	if asked := h.srv.last(t, protocol.TypeNew); asked.Agent != "goose" {
+		t.Errorf("it asked for %+v", asked)
+	}
+}
+
+func TestTheWholeOfALongReason(t *testing.T) {
+	h := pickerWindow(t, "1b1")
+	why := strings.TrimSpace(strings.Repeat("goose.json is wrong here. ", 14)) + " END"
+	h.press("ctrl+b", "C")
+	answerAgents(t, h, []protocol.AgentChoice{someAgents[0], {ID: "goose", Name: "Goose", Why: why}})
+	h.press("j")
+	if all := strings.Join(agentLines(t, h), " "); !strings.Contains(all, "END") {
+		t.Errorf("it shows %q", all)
+	}
+	// The highlight stays in view as the window shrinks.
+	answerless := h.m.agents
+	answerless.rows = append(slices.Clone(someAgents), someAgents...)
+	h.press("G")
+	h.resize(90, 12)
+	h.m.agentPickerBox()
+	if l := h.m.agents.list; l.sel >= l.top+h.m.dropShown(8) {
+		t.Errorf("row %d is highlighted, showing %d from %d", l.sel, h.m.dropShown(8), l.top)
 	}
 }

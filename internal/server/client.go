@@ -12,10 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
-	"github.com/AaronMachin/inout/internal/roles"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
 	"github.com/AaronMachin/inout/internal/work"
@@ -392,7 +390,7 @@ func (c *client) handle(m protocol.Message) bool {
 			if t := c.srv.tabs.Get(on); t != nil {
 				project = t.Record.ProjectID
 			}
-			choice, err := c.srv.chooseAgent(agent.Pick{Agent: m.Agent}, roles.Role{}, project)
+			choice, err := c.srv.startListed(m.Agent, project)
 			if err != nil {
 				c.fail(m.ID, err.Error())
 				return true
@@ -908,7 +906,7 @@ func (c *client) newTabIn(p work.Project, m protocol.Message) {
 	}
 	o := Opening{Kind: m.Kind, Cwd: cwd, Name: m.Name, Argv: m.Argv, Project: p.ID}
 	if m.Agent != "" {
-		choice, err := c.srv.chooseAgent(agent.Pick{Agent: m.Agent}, roles.Role{}, p.ID)
+		choice, err := c.srv.startListed(m.Agent, p.ID)
 		if err != nil {
 			c.fail(m.ID, err.Error())
 			return
