@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,6 +51,30 @@ func TestChangesWithOnlyOtherAgents(t *testing.T) {
 	loadActivity(h, h.m.openChanges(""))
 	if p := h.plain(); !strings.Contains(p, "Edits are listed for Claude sessions only") || strings.Contains(p, "connected") {
 		t.Errorf("Changes shows\n%s", p)
+	}
+}
+
+// With a Claude open too its edits are there, so the page says whose aren't.
+func TestChangesWithAClaudeAndAnotherAgent(t *testing.T) {
+	h := activityWindow(t)
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append(slices.Clone(h.m.allTabs),
+		protocol.TabInfo{ID: "cx", Name: "Codex", Kind: "agent", Agent: "Codex", ProjectID: "p", Running: true})})
+	loadActivity(h, h.m.openChanges("p"))
+	if p := h.plain(); !strings.Contains(p, "alpha.go") || !strings.Contains(p, "Claude sessions only") {
+		t.Errorf("Changes shows\n%s", p)
+	}
+}
+
+// The record key on the Session block says why too, and Catch me up doesn't
+// promise a summary.
+func TestOtherPlacesForASummary(t *testing.T) {
+	h := codexWindow(t, nil)
+	h.m.shell.session.Do(h.m, keys.Record, 1)
+	if want := "No record: InOut can't read Codex's conversations"; h.m.notice != want {
+		t.Errorf("the block's key says %q", h.m.notice)
+	}
+	if got := h.m.catchupLine(h.m.allTabs[0]); got != "No summary: InOut can't read Codex's conversations" {
+		t.Errorf("Catch me up says %q", got)
 	}
 }
 

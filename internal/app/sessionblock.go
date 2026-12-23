@@ -286,7 +286,7 @@ func (b *sessionBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		return true, cmd
 	case keys.ListDown:
 	case keys.Record:
-		if kindOf(f.Tab, f.Main) != kindShell {
+		if kindOf(f.Tab, f.Main) != kindShell || otherAgent(f.Tab) {
 			return true, m.OpenRecord(f.Tab.ID)
 		}
 	case keys.CloseTab:

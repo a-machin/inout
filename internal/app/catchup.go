@@ -238,6 +238,9 @@ func (m *Model) catchupLine(t protocol.TabInfo) string {
 	if p := cleanWhole(t.LastPrompt); p != "" {
 		return "\"" + p + "\"" // as the Session block has it
 	}
+	if otherAgent(t) {
+		return "No summary: " + unread(t)
+	}
 	return "No summary yet"
 }
 

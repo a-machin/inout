@@ -290,6 +290,9 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 			}
 		}
 		msg.status = "Claude sessions in open tabs"
+		if others {
+			msg.status = "Edits are listed for Claude sessions only"
+		}
 		if partial {
 			msg.status += " · partial history"
 		}
