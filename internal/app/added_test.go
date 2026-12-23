@@ -270,7 +270,7 @@ func TestEveryProblemOfAPluginsKeysIsSaid(t *testing.T) {
 	h := start(t, testSettings(t), 200, 40, lookTabs)
 	h.server(protocol.Message{Type: protocol.TypePlugins, Plugins: builtinsOn(t)})
 	s := h.m.set
-	s.Keys = map[string]string{"notes.line": "alt+1 prefix I", "new-tab": "alt+1", "improvements.show": "prefix K", "links.show": "prefix K"}
+	s.Keys = map[string]string{"notes.line": "alt+1 prefix I", "new-tab": "alt+1", "improvements.show": "prefix @", "links.show": "prefix @"}
 	h.m.applySettings(s)
 	var said []string
 	for _, p := range h.m.problemsIn(h.m.set) {
@@ -280,8 +280,8 @@ func TestEveryProblemOfAPluginsKeysIsSaid(t *testing.T) {
 	if !strings.Contains(all, "notes.line can't have alt+1: new-tab has it") {
 		t.Errorf("problems:\n%s", all)
 	}
-	if n := strings.Count(all, "prefix K"); n != 1 {
-		t.Errorf("prefix K is spoken of %d times:\n%s", n, all)
+	if n := strings.Count(all, "prefix @"); n != 1 {
+		t.Errorf("prefix @ is spoken of %d times:\n%s", n, all)
 	}
 	s.Keys = map[string]string{"notes.line": "alt+1 prefix f", "new-tab": "alt+1"}
 	h.m.applySettings(s)
