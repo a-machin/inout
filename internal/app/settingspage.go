@@ -298,7 +298,7 @@ type settingsPage struct {
 	said    string       // why the last one was refused, until the next key
 	sent    string       // what was in the text box as it was sent
 	opened  string       // what the text box opened with
-	leaving bool         // esc in the box under the rows has asked for another
+	leaving bool         // esc or a click has said what's typed isn't saved, so the next drops it
 	hope    any          // the value asked for on row hopeOn, until the answer
 	hopeOn  string
 	mix     colourDials // the dials under the rows while a colour is typed
@@ -368,7 +368,7 @@ func (m *Model) closeSettings() {
 func (m *Model) settingsKey(k, text string) tea.Cmd {
 	p := m.settingsPage
 	r := m.settingsRows()[p.sel]
-	p.said = ""
+	p.said, p.leaving = "", false
 	if p.capture {
 		p.capture = false
 		switch {
@@ -617,11 +617,39 @@ func (m *Model) setupTab(sub string) {
 
 // settingsPaste is a paste while the page shows: into the text box, if one is up.
 func (m *Model) settingsPaste(text string) {
-	if p := m.settingsPage; p != nil && p.input != nil {
+	p := m.settingsPage
+	if p != nil {
+		p.leaving = false
+	}
+	if p != nil && p.input != nil {
 		p.input.Insert(text)
 	} else if p != nil && p.box != nil {
 		p.box.Update(tea.PasteMsg{Content: text})
 	}
+}
+
+// settingsKeeps is a click that would take the text box down: it reports
+// whether the box stays, the first time, as it has something not saved.
+func (m *Model) settingsKeeps() bool {
+	p := m.settingsPage
+	if !p.typing() || p.leaving || !p.unsaved() {
+		return false
+	}
+	p.leaving = true
+	why := "Not saved. Another click drops what you typed, enter saves it."
+	if p.box != nil {
+		p.said = why
+	} else {
+		m.notice = why // under the rows there may be no room, as with a colour's dials
+	}
+	return true
+}
+
+// unsaved reports whether the text box has something that isn't saved or on
+// its way to be.
+func (p *settingsPage) unsaved() bool {
+	saving := p.asked != "" && p.typed() == p.sent
+	return !saving && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened)
 }
 
 // settingsClick is a click while the page shows: a row selects it, one of
@@ -630,7 +658,9 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	p := m.settingsPage
 	box, bx, by := m.settingsBox()
 	if box == "" || x < bx || x >= bx+lipgloss.Width(box) || y < by || y >= by+lipgloss.Height(box) {
-		m.closeSettings()
+		if !m.settingsKeeps() {
+			m.closeSettings()
+		}
 		return nil
 	}
 	j := y - by - 1
@@ -642,6 +672,9 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	}
 	if p.typing() && p.top+j == p.sel {
 		return nil // the box being typed in
+	}
+	if m.settingsKeeps() {
+		return nil
 	}
 	p.sel, p.input, p.capture = p.top+j, nil, false
 	p.box, p.asked, p.said = nil, "", ""
