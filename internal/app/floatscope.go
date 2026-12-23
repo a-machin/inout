@@ -485,8 +485,13 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 		}
 		m.openPins()
 		return true
-	case keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane, keys.ArrangePanes:
-		m.notice = "That key is for a session, not a tab of a float"
+	case keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.SplitPane, keys.ArrangePanes,
+		keys.SplitLast, keys.SplitMain, keys.ShellRight, keys.ShellBelow, keys.ClaudeBeside:
+		m.notice = notInFloat
+		return true
+	}
+	if a.InSplitOnly() {
+		m.notice = notInFloat
 		return true
 	}
 	if a == keys.Harness && f.scope == ProjectFloat && m.startsHarness(f.project, "harness") {
@@ -501,6 +506,9 @@ func (f *scopeFloat) does(m *Model, a keys.Action) bool {
 	}
 	return false
 }
+
+// notInFloat is what a key about a session says in the project or global float.
+const notInFloat = "That key is for a session, not a tab of a float"
 
 // scopesUp is the two floats wherever they are among the floats.
 func (m *Model) scopesUp() []*scopeFloat {

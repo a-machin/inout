@@ -280,12 +280,16 @@ func helpGroups(rows []helpRow) (order []string, by map[string][]helpRow) {
 func TestHelpGroups(t *testing.T) {
 	km, cmds := decisionsHelpKeymap(t, testSettings(t))
 	order, by := helpGroups(helpKeyLines(km, cmds, true))
-	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "SIDE VIEW", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS",
-		"AFTER ctrl+b · GLOBAL", "AFTER ctrl+b · PROJECT", "AFTER ctrl+b · SESSION", "AFTER ctrl+b · VIEW", "AFTER ctrl+b · PLUGINS"}
+	want := []string{"MOVING BETWEEN BLOCKS", "HARNESSES", "IN COLUMNS 1 AND 2", "SESSIONS", "IN A SPLIT", "SIDE VIEW", "FLOATS", "EVERYTHING ELSE", "PLUGIN KEYS",
+		"AFTER ctrl+b · GLOBAL", "AFTER ctrl+b · PROJECT", "AFTER ctrl+b · SESSION", "AFTER ctrl+b · VIEW", "AFTER ctrl+b · SPLIT", "AFTER ctrl+b · PLUGINS"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("headings %v, want %v", order, want)
 	}
 	rows := map[string][]helpRow{
+		"IN A SPLIT": {
+			{Keys: "ctrl+alt+h j k l", What: "move the pane's edge (hold it)"},
+			{Keys: "ctrl+alt+f", What: "fill the panel, and back"},
+		},
 		"MOVING BETWEEN BLOCKS": {
 			{Keys: "ctrl+shift+h j k l / arrows", What: "the block in that direction"},
 			{Keys: "h j k l / arrows (in a list)", What: "the same, without ctrl+shift"},

@@ -39,6 +39,7 @@ type tabAsk struct {
 	empty                   bool // asked with nothing open in the project
 	at                      time.Time
 	maybe                   string
+	beside                  *besidePane // the pane it goes beside, nil for a tab on its own
 }
 
 // askedTab is a message asking for a tab, and the block that had the keys.
@@ -254,6 +255,7 @@ func (m *Model) tabAnswered(ask, id string) {
 			from.block = m.asked[i].block
 		}
 		m.openedFrom(id, from)
+		m.putBeside(id, a.beside)
 		m.goToNew(id)
 		m.askCame(ask, id)
 		return
@@ -298,6 +300,7 @@ func (m *Model) newTabsListed(added []string) string {
 		case m.answersNew():
 			m.newAsks[i].maybe = id // should the answer never come
 		default:
+			m.putBeside(id, m.newAsks[i].beside)
 			m.forgetAsk(m.newAsks[i].id) // the window is there, so A's keys work
 			m.newAsks = slices.Delete(m.newAsks, i, i+1)
 			on = id
@@ -444,6 +447,7 @@ func (m *Model) giveUpLate() {
 			return false
 		case m.isTab(a.maybe):
 			m.forgetAsk(a.id)
+			m.putBeside(a.maybe, a.beside)
 			m.goToNew(a.maybe)
 		default:
 			m.notice = newTabLate
@@ -521,8 +525,9 @@ func (m *Model) lateTick() tea.Cmd {
 // aboutOpenTab reports whether action a is about the session that's open.
 func aboutOpenTab(a keys.Action) bool {
 	switch a {
-	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.ClearAgentNotes, keys.Pins, keys.SplitPane, keys.ArrangePanes:
+	case keys.CloseTab, keys.RenameTab, keys.ReloadTab, keys.MoveTab, keys.MoveTabEarlier, keys.MoveTabLater, keys.CopyMode, keys.ClearAgentNotes, keys.Pins, keys.SplitPane, keys.ArrangePanes,
+		keys.SplitLast, keys.SplitMain, keys.ShellRight, keys.ShellBelow, keys.ClaudeBeside:
 		return true
 	}
-	return false
+	return a.InSplitOnly()
 }

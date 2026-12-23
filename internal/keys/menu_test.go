@@ -63,8 +63,11 @@ func TestPrefixLetters(t *testing.T) {
 		"f": {Forum, GroupProject}, "e": {Notes, GroupProject}, "u": {ReopenTab, GroupSession}, "R": {RecordFloat, GroupSession},
 		`\`: {Float, GroupProject}, "|": {GlobalFloat, GroupGlobal},
 		"v": {"side-view", GroupSession},
-		"s": {"split-pane", GroupSession},
-		"Z": {"arrange-panes", GroupView}, "z": {Zoom, GroupView},
+		"s": {"split-pane", GroupSplit}, "Z": {"arrange-panes", GroupSplit}, "z": {Zoom, GroupView},
+		"^": {"split-with-last", GroupSplit}, "M": {"split-with-main", GroupSplit},
+		"%": {"new-shell-right", GroupSplit}, `"`: {"new-shell-below", GroupSplit}, "+": {"new-claude-beside", GroupSplit},
+		"F": {"fill-panel", GroupSplit}, "!": {"take-out-pane", GroupSplit}, "=": {"even-panes", GroupSplit},
+		";": {"last-pane", GroupSplit}, "{": {"swap-pane-previous", GroupSplit}, "}": {"swap-pane-next", GroupSplit},
 		"left": {FocusLeft, GroupView}, "down": {FocusDown, GroupView}, "up": {FocusUp, GroupView}, "right": {FocusRight, GroupView},
 	} {
 		if a, _ := km.AfterPrefix(k); a != want.action {
@@ -114,7 +117,7 @@ func TestMenuGroups(t *testing.T) {
 		return out
 	}
 	km := Resolve(defaults(t))
-	own := []Group{GroupGlobal, GroupProject, GroupSession, GroupView}
+	own := []Group{GroupGlobal, GroupProject, GroupSession, GroupView, GroupSplit}
 	if got := titles(km); !slices.Equal(got, own) {
 		t.Errorf("groups %v, want %v", got, own)
 	}
@@ -135,7 +138,7 @@ func TestMenuGroups(t *testing.T) {
 	if n, was := len(with.Menu()[0].Items), len(km.Menu()[0].Items); n != was {
 		t.Errorf("a direct key is in the menu: %+v", with.Menu()[0].Items)
 	}
-	plugins := with.Menu()[4].Items
+	plugins := with.Menu()[5].Items
 	if len(plugins) != 2 || plugins[0].Label != "Reset the count" || plugins[1].Label != "A title longer …" {
 		t.Errorf("Plugins is %+v", plugins)
 	}

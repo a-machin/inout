@@ -244,6 +244,7 @@ type Model struct {
 
 	palette      *palette               // the command palette, while its float is open
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
+	visited      []string               // the tabs Ash was last in, newest first (splitkeys.go)
 	filled       map[string]bool        // the panes that fill the session panel, one of a split at most (arrange.go)
 	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add

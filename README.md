@@ -151,6 +151,15 @@ The prefix then `y` (or "Catch me up" in the palette, or its row in Everything's
 | `ctrl+alt+up` / `ctrl+alt+left` | Move the session up |
 | `ctrl+alt+down` / `ctrl+alt+right` | Move the session down |
 
+### In a split
+
+These go to the program when the session isn't in a split.
+
+| Key | Action |
+| --- | --- |
+| `ctrl+alt+h` / `ctrl+alt+j` / `ctrl+alt+k` / `ctrl+alt+l` | Move the pane's edge left / down / up / right. Hold it to go on |
+| `ctrl+alt+f` | Fill the panel with this pane; again to show them all |
+
 The prefix then `tab` goes to the session you were in before this one, and again comes back. The palette lists the last five under RECENT while you haven't typed, so `:` then `enter` goes there too, and typing `waiting`, `working` or `done` finds sessions by state. The prefix then `c` opens a new Claude session, and the prefix then `D` opens all decisions in the global float. `ctrl+shift+d` opens this session's, in the box under it. Pressed there it goes back to the session, as `esc` and a click in the session do. The box says how many are waiting in its border, and whichever of the two has the keys has the blue border.
 
 ### Everything else
@@ -242,7 +251,6 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `W` | Improve prompt: rewrites what you've typed to this Claude as a full brief, for you to take or leave |
 | `P` | Pins: the list of this tab's pinned text |
 | `v` | Go to the session's side view, or from it back to the session. From a harness in a float, go to that harness and its side view in the main area |
-| `s` | Split: put another open tab beside this session, or take one out of the split |
 | `l` | Links: every link seen in this tab |
 | `E` | Add a line to this tab's notes |
 | `a` | Ask a question |
@@ -256,7 +264,24 @@ The prefix is `ctrl+b`. Press it, then one of these, in the groups the prefix me
 | `left` / `down` / `up` / `right` | Focus the block that way |
 | `[` | Copy mode |
 | `z` | Zoom |
-| `Z` | Arrange the panes of a split: resize, swap, fill the panel with one, or take one out |
+
+#### Split
+
+Two or more tabs side by side: see [Two tabs side by side](#two-tabs-side-by-side).
+
+| Key | Action |
+| --- | --- |
+| `s` | Put another open tab beside this session, or take one out of the split |
+| `^` | Put the session you were in before this one beside it |
+| `M` | Put this project's main agent on the left; again to take it out |
+| `%` / `"` | New shell in a pane on the right / below |
+| `+` | New Claude in a pane beside this one |
+| `F` | Fill the panel with this pane; again to show them all |
+| `!` | Take this pane out of the split. Its tab stays open |
+| `=` | Make the panes even |
+| `;` | Back to the pane you were in before this one; again to come back |
+| `{` / `}` | Swap this pane with the one before / after it |
+| `Z` | Arrange the panes: resize, swap, fill the panel with one, or take one out |
 
 #### Plugins
 
@@ -268,7 +293,7 @@ The keys of plugins you've installed. The decisions plugin has one, which the me
 
 Any other direct key after the prefix is sent to the tab. While the project float or the global float is open, the prefix then `x` closes the shell or pin showing in it, not the tab under it.
 
-Wait after the prefix and a menu of every key that works after it pops up, in groups: Global, Project, Session, View, and Plugins when a plugin has one. `esc` cancels it, and the bar says `prefix › waiting for a key · esc cancel` while it's up. In a window too small for all of it, the menu's last line says `?` has every key. The keys after the prefix are fixed; only the prefix itself can be changed, with `prefix` in `settings.json`. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
+Wait after the prefix and a menu of every key that works after it pops up, in groups: Global, Project, Session, View, Split, and Plugins when a plugin has one. `esc` cancels it, and the bar says `prefix › waiting for a key · esc cancel` while it's up. In a window too small for all of it, the menu's last line says `?` has every key. The keys after the prefix are fixed; only the prefix itself can be changed, with `prefix` in `settings.json`. It waits `keyPopup.delayMs` (300 by default) before showing, in `keyPopup.corner` (`bottom-left`, which sits on the bar above the prefix, or `bottom-right`, `top-right` or `top-left` inside the tab). A delay of 0 shows it straight away.
 
 Help lists the keys after the prefix in the menu's groups and words. Plugins' direct keys and their keys after the prefix are listed there with their whole titles too (other plugins' under PLUGIN KEYS, see Plugins; the decisions plugin's under FLOATS).
 
@@ -304,7 +329,34 @@ InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your e
 
 Two or more open tabs can share the session panel, side by side or one above the other. Example: a main agent on the left and its builder on the right, so you can type to the main agent while you watch the builder work. The tabs shown together are a split, and each one's part of the panel is a pane. They're still ordinary tabs, so taking one out of the split leaves it running.
 
-### Adding a tab and taking one out
+### The quick keys
+
+Press `ctrl+b`, let go, then one of these:
+
+| Key | What it does |
+| --- | --- |
+| `M` | Puts this project's main agent on the left of the session you're in. Again takes it out |
+| `^` | Puts the session you were in before this one beside it |
+| `%` / `"` | Opens a new shell on the right / below, and you type in it |
+| `+` | Opens a new Claude beside this session, and you type in it |
+| `;` | Goes to the pane you were in before this one. Again comes back |
+| `{` / `}` | Swaps this pane with the one before / after it |
+| `=` | Makes the panes even |
+| `!` | Takes this pane out of the split. Its tab stays open |
+
+In a split these need no `ctrl+b`:
+
+| Key | What it does |
+| --- | --- |
+| `ctrl+shift+h` / `j` / `k` / `l` | Goes to the pane on the left / below / above / on the right |
+| `ctrl+alt+h` / `j` / `k` / `l` | Moves the pane's edge left / down / up / right. Hold it to go on |
+| `ctrl+alt+f` | Fills the panel with this pane. Again shows them all |
+
+Example: you're in a builder. `ctrl+b` `M` puts its main agent on the left, `ctrl+shift+h` goes to it, `ctrl+alt+l` makes it wider, and `ctrl+b` `!` takes it out again.
+
+`ctrl` with `alt` is `ctrl+option` on a Mac. If those keys do nothing in your terminal, `ctrl+b` `F` fills the panel and `ctrl+b` `Z` resizes (see Arranging the panes). With no split they go to the program. In a split, `ctrl+b` first sends one to the program.
+
+### Adding any tab and taking one out
 
 With the keyboard, press `ctrl+b` then `s` ("Split with another tab" in the palette):
 
@@ -315,7 +367,7 @@ With the mouse, drag the tab's row from column 2 onto the panel. The part it wil
 
 You carry on typing where you were. A tab is in one split at a time, so one that's already in another leaves it.
 
-To take a tab out, press `ctrl+b` then `s` in the split and pick its "Take out" row at the top, or type its name. While arranging (below), `x` does it too.
+To take out the pane you're in, press `ctrl+b` then `!`. For another one, press `ctrl+b` then `s` and pick its "Take out" row at the top, or type its name.
 
 A pane needs 42 columns and 8 rows, so in a small window there may be room on some sides only, or none.
 
@@ -327,7 +379,7 @@ In column 2, `◧` marks a tab that's in a split. Going to one shows its whole s
 
 ### Arranging the panes
 
-Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you press `esc` or `enter`, these keys are for the pane you're in and nothing you press reaches a program:
+The quick keys do most of this. To change several things in a row, press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you press `esc` or `enter`, these keys are for the pane you're in and nothing you press reaches a program:
 
 | Key | Action |
 | --- | --- |
@@ -338,7 +390,7 @@ Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you p
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. Going to another pane of its split, or adding one, shows them all again.
+A pane that fills the panel still does when you go to another tab and come back. Going to another pane of its split, with `ctrl+shift+h` / `j` / `k` / `l` too, or adding one, shows them all again.
 
 ### While you type in another pane
 
@@ -838,7 +890,7 @@ A mistake keeps the theme you had (after a restart, the shipped one of that name
 
 `keyHints` is whether the bottom bar lists keys; off, it keeps notices, plugins' text and the line of a mode you've entered (copy mode, the prefix, a pop-up's own keys), the forum's and board's keys and the key that closes a plugin's pop-up, space or panel. `tabBarWidth`, from before the columns, does nothing now; a file that still has it loads as it did. `scrollback` is how many lines each tab keeps to scroll back through, from 1000 to 100000. A change is for tabs opened from then on, and for every tab once InOut's server restarts. `keyPopup.delayMs` goes up to 2000, and a negative one gives the default 300. `agent` and `model` are what a new session runs when it, its role and its project don't say (see [docs/agents.md](docs/agents.md)). `reopenTabs` is whether tabs whose programs were lost (after a Mac restart or a crash) start again when the server starts; tabs whose programs still run always come back. With it off, those tabs go to the tab history instead, so `ctrl+shift+t` or the prefix then `H` brings back any of them, and a float's shell whose program was lost isn't started again either. A tab whose plugin space still runs is started again anyway, so that program isn't stopped. `tabIcons` is how each tab is marked in the tab history and other lists: `"emoji"`, `"symbols"` (a coloured shape per tab instead, for terminals that draw emoji badly) or `"off"`. `notify` is whether InOut sends desktop notifications at all (macOS, or Linux through D-Bus). Under it, `notifications.needsYou`, `notifications.finished` and `notifications.stopped` are which ones: with only `finished` off you hear when a session is stuck but not each time one is done. The weekly improvements' own notices have no switch here, but go by `notify`, the sound and the quiet time. `notifications.sound` is `"off"` or one of the Mac's sounds, such as `"Glass"`. macOS shows InOut's notifications as Script Editor's, so that needs sounds allowed in System Settings. On Linux any of them is the desktop's message sound. `notifications.quiet` is a time of day when nothing is sent, such as `"22:00-07:00"`, or `"off"`. It goes by the clock on the wall, so the night the clocks change it still ends at 07:00. That holds for a session that needs you too, and nothing is sent afterwards: the notifications list has what your sessions did, and those still waiting on you are marked as they always are. None of this changes the pop-up notices inside InOut or that list. `motion` is whether the window moves (a column sliding out in a narrow window, pop-ups easing in): `"auto"` is on unless macOS Reduce motion is on, or set `"on"` or `"off"`. `harness.freshAfterMinutes` is how long the harness can sit idle before opening it starts a fresh Claude in its tab, from 0 to 1440 (0 starts it fresh every time it's opened while idle), and a change applies straight away. `sleepAfterHours` is how many hours a Claude session can sit idle before InOut ends its Claude to free its memory, up to 168; 0 is never. The tab stays where it is and resumes its conversation when you open it, or when a forum post or an answered decision is for it. A session never sleeps while it's working, waiting on you, flagged, showing, holding something half typed or running something it started, and neither does a project's main agent. `contextWindows` sets a model's context window in tokens for the context figure, for example `{"<model id>": 400000}`; a model not listed gets 200k, or 1M for a 1M-context model. `improvements.excerpts` is whether the weekly digest of your Claude transcripts (`inout improve digest`) may quote short redacted lines of what you typed, for the weekly session to read; off, as it is until you switch it on, the digest has only counts and labels. `improvements.enabled` is whether InOut starts a run each week that suggests changes to your instruction files, and `improvements.day` and `improvements.time` are when it's due, in local time; if InOut isn't running then, it starts when InOut next does. With it off, `inout improve run --force` still starts one. With a mistake in one of them, the Improvements page and `inout improve status` say what it is rather than when the next run is. It's also off after a start while `settings.json` can't be read, or while `improvements.enabled` itself has a mistake in it.
 
-`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `arrange-panes`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key. If two of yours have the same key, a notice says which has it, and none can be the prefix.
+`keys` rebinds an action's direct key by its name, for example `{"new-tab": "ctrl+n"}`, and an empty string leaves it without one. Modifiers go in any order, and `cmd` works for `super`. The names are `new-tab`, `new-claude-tab`, `new-agent-tab`, `reopen-tab`, `go-to-needs-you`, `last-project`, `go-back`, `session-decisions`, `toggle-motion`, `toggle-theme`, `change-layout`, `notifications`, `tab-history`, `next-tab`, `prev-tab`, `next-place`, `prev-place`, `move-tab-earlier`, `move-tab-later`, `go-to-tab-1` to `go-to-tab-9`, `close-tab`, `rename-tab`, `clear-agent-notes`, `reload-tab`, `reload-all-tabs`, `copy-mode`, `pins`, `pin-copied`, `side-view`, `split-pane`, `split-with-last`, `split-with-main`, `new-shell-right`, `new-shell-below`, `new-claude-beside`, `arrange-panes`, `resize-left`, `resize-down`, `resize-up`, `resize-right`, `fill-panel`, `take-out-pane`, `even-panes`, `last-pane`, `swap-pane-previous`, `swap-pane-next`, `previous-session`, `overview`, `catch-up`, `palette`, `float`, `global-float`, `zoom`, `help`, `settings`, `themes`, `reload-settings`, `save-setup`, `load-setup`, `undo-setup`, `harness`, `top-harness`, `project-picker`, `move-tab`, `forum`, `board`, `notes`, `record-float`, `session-timeline`, `improve-prompt`, `project-changes`, `focus-left`, `focus-down`, `focus-up`, `focus-right`, `focus-list`, `detach` and `quit-all`. A plugin command's id (`tally.reset`) works the same way, for its direct key. If two of yours have the same key, a notice says which has it, and none can be the prefix.
 
 `plugins` holds each plugin's own settings by its id, for example `{"tally": {...}}`. InOut passes a plugin its entry untouched, when it starts and again whenever it changes, so a change applies without a restart.
 

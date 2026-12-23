@@ -252,7 +252,7 @@ func TestFillThePanelAndBack(t *testing.T) {
 	if v := h.plain(); strings.Contains(v, "bbbbb") || !strings.Contains(h.bar(), "z show all") || strings.Contains(h.bar(), "resize") {
 		t.Errorf("the screen:\n%s", v)
 	}
-	h.press("h", "L", "ctrl+shift+l")
+	h.press("h", "L")
 	h.wantAlone("nothing to resize or swap with", "a")
 	h.press("z")
 	h.wantWidths("sizes are kept", 69, 62)

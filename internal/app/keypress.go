@@ -147,7 +147,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.floatKey(f, msg)
 	}
 	if m.dockKeys() {
-		if a, ok := m.keymap.Direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
+		if a, ok := m.direct(k); k == "ctrl+shift+k" || (ok && a == keys.FocusUp) {
 			m.dockLeave()
 		} else if ok && m.stripKeyLeaves(a) {
 			return nil
@@ -185,7 +185,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.Focus(BlockTerminal)
 		blk = nil
 	}
-	if a, ok := m.keymap.Direct(k); ok {
+	if a, ok := m.direct(k); ok {
 		if m.keymap.IsPlugin(a) && !m.pluginKeyHolds(m.contextTab(), string(a), k) {
 			if m.keepForTab(msg) {
 				return nil
@@ -350,6 +350,9 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		default:
 			return nil
 		}
+	}
+	if m.splitKey(a) {
+		return nil
 	}
 	at := m.focusedIndex()
 	if n := a.TabNumber(); n > 0 {

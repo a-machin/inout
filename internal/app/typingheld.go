@@ -184,7 +184,7 @@ func (m *Model) typedOffline(msg tea.Msg) {
 			m.mode, m.popupShown = modePrefix, true // it may be a while
 			return
 		}
-		if _, ok := m.keymap.Direct(k.String()); ok {
+		if _, ok := m.direct(k.String()); ok {
 			return
 		}
 		if f := m.openScope(); f != nil && f.onNotes() && k.String() == "esc" {

@@ -49,6 +49,10 @@ func menuColumns(groups []keys.MenuGroup, w, h int) (cols []menuColumn, all bool
 	if tight := fillColumns(groups, h, true); columnsWidth(tight) <= w {
 		return tight, true
 	}
+	// Shorter still, a group goes on from wherever the one before it ends.
+	if flowed := flowColumns(groups, h); columnsWidth(flowed) <= w {
+		return flowed, true
+	}
 	for len(cols) > 1 && columnsWidth(cols) > w {
 		cols = cols[:len(cols)-1]
 	}
@@ -83,6 +87,34 @@ func fillColumns(groups []keys.MenuGroup, h int, compact bool) []menuColumn {
 			cols = append(cols, menuColumn{lines: part})
 		}
 	}
+	return sized(cols)
+}
+
+// flowColumns fills columns of at most h lines with groups one after another,
+// with no blank lines. A group that reaches the end of a column goes on in the
+// next under its title again, and a title is never the last line of one.
+func flowColumns(groups []keys.MenuGroup, h int) []menuColumn {
+	h = max(h, 2) // a title and a key
+	cols := []menuColumn{{}}
+	for _, g := range groups {
+		title := menuLine{Title: strings.ToUpper(string(g.Title))}
+		for i, it := range g.Items {
+			c := &cols[len(cols)-1]
+			if n := len(c.lines); n == h || i == 0 && n+2 > h {
+				cols = append(cols, menuColumn{})
+				c = &cols[len(cols)-1]
+			}
+			if i == 0 || len(c.lines) == 0 {
+				c.lines = append(c.lines, title)
+			}
+			c.lines = append(c.lines, menuLine{Key: it.Shown, Label: it.Label})
+		}
+	}
+	return sized(cols)
+}
+
+// sized is cols with their widths worked out.
+func sized(cols []menuColumn) []menuColumn {
 	for i := range cols {
 		c := &cols[i]
 		for _, l := range c.lines {
