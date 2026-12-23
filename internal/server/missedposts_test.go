@@ -202,10 +202,17 @@ func TestATurnItStartedItselfIsNotOver(t *testing.T) {
 // A server that takes over from one that was waiting for a question to go
 // looks for itself.
 func TestPostStillWaitsAfterAServerSwap(t *testing.T) {
+	old := lookAgain
+	lookAgain = time.Second
+	t.Cleanup(func() { lookAgain = old })
 	srv, ts, dir := forumServer(t)
 	id, out := boxedTab(t, ts, dir, "main", emptyBox)
 	p := postToMain(t, srv, "Done")
 	changeClaude(ts, id, func(c *claude.Session) { c.TurnEnded = time.Now() })
 	srv.cameBackAsleep(id)
+	time.Sleep(100 * time.Millisecond)
+	if got := typed(out); got != "" {
+		t.Fatalf("typed before a window showing it could come back: %q", got)
+	}
 	eventually(t, busy, "the wake", func() bool { return typed(out) == wakeText(p)+"\n" })
 }

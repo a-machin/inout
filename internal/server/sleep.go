@@ -396,8 +396,9 @@ func (s *Server) cameBackAsleep(id string) {
 	case r.Waking:
 		s.watchWaking(id)
 	case claudeState(r) == claude.Working && r.Claude.TurnOver():
-		// The earlier server may have been about to look again (lookLater).
-		go s.stopped(id)
+		// The earlier server may have been about to look again. Not at once:
+		// the windows showing the tab aren't back yet.
+		s.lookLater(id)
 	}
 }
 
