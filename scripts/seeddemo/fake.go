@@ -306,8 +306,8 @@ func (f *fake) flag(text string) {
 
 // listen acts on the control file seed-demo state writes, every pollEvery,
 // for ever: `needs-you [text]`, `flagged [text]`, `working [tool]`, `done`
-// or `tool <name> <json>` (call an inout mcp tool). The file is removed once
-// read.
+// `tool <name> <json>` (call an inout mcp tool) or `call <op> <json>` (make a
+// server call, see callFrom). The file is removed once read.
 func (f *fake) listen() {
 	path := filepath.Join(f.dir, f.s.Tab+".cmd")
 	for {
@@ -343,8 +343,37 @@ func (f *fake) command(line string) {
 		f.say("● Done for now.")
 	case "tool":
 		f.callTool(text)
+	case "call":
+		f.call(text)
 	default:
 		f.say("(seed-demo: no such command " + verb + ")")
+	}
+}
+
+// callAnswer is what a call the fake made gave, for callFrom.
+type callAnswer struct {
+	Data  json.RawMessage
+	Error string
+}
+
+// call makes a server call from this tab, `<op> <json>`, and leaves the
+// answer beside the control file.
+func (f *fake) call(text string) {
+	op, args, _ := strings.Cut(text, " ")
+	var a callAnswer
+	if err := call(op, f.s.Tab, json.RawMessage(args), &a.Data); err != nil {
+		a = callAnswer{Error: err.Error()}
+	}
+	b, err := json.Marshal(a)
+	path := filepath.Join(f.dir, f.s.Tab+".answer")
+	if err == nil {
+		err = os.WriteFile(path+".tmp", b, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(path+".tmp", path)
+	}
+	if err != nil {
+		f.say("(seed-demo: " + err.Error() + ")")
 	}
 }
 
