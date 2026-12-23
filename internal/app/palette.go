@@ -524,15 +524,12 @@ func (m *Model) paletteRecentRows(sessions []palItem) (recent, rest []palItem) {
 	return recent, rest
 }
 
-// stateWord is what a session can be searched by besides its name.
-func stateWord(t protocol.TabInfo) string {
-	switch {
-	case t.NeedsAttention() || t.NeedsYou != "" || t.Look != "":
-		return "waiting"
-	case t.State == "working", t.State == "done":
-		return t.State
-	}
-	return ""
+// hasState reports whether q starts a word for what a session is doing, which
+// it can be searched by besides its name. One at work, or finished, that waits
+// on the person has two.
+func hasState(t protocol.TabInfo, q string) bool {
+	return t.NeedsAttention() && strings.HasPrefix("waiting", q) ||
+		(t.State == "working" || t.State == "done" || t.State == "paused") && strings.HasPrefix(t.State, q)
 }
 
 // stateScore ranks a session found by its state below one found by name.
@@ -547,7 +544,7 @@ func sessionScore(q string, t protocol.TabInfo, project []string) int {
 		if ps := bestMatch(q, project...); ps >= 0 {
 			s = max(s, max(ps-300, 0))
 		}
-		if len(q) >= 3 && strings.HasPrefix(stateWord(t), strings.ToLower(q)) {
+		if len(q) >= 3 && hasState(t, strings.ToLower(q)) {
 			s = max(s, stateScore)
 		}
 		return s
@@ -570,7 +567,8 @@ func sessionScore(q string, t protocol.TabInfo, project []string) int {
 }
 
 // palettePreview is the line under the list about the highlighted row: what
-// its session, or its project's harness, is doing or asking.
+// its project is about, or what its session, or the main agent of a project
+// nobody has described, is doing or asking.
 func (m *Model) palettePreview(res []palItem) styledLine {
 	if m.palette.sel < 0 || m.palette.sel >= len(res) {
 		return nil
@@ -580,6 +578,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	if m.palette.split != nil && it.kind != palTakeOut && m.splitWith(id) >= 0 {
 		return styledLine{{text: "In another split: it leaves that one and comes here", style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
+	var none styledLine // that nobody has said what a project is about
 	if it.kind == palFound && id == "" {
 		does := "⏎ opens it again"
 		if it.session != "" {
@@ -588,13 +587,20 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 		return styledLine{{text: does, style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
 	if it.kind == palProject {
+		about, set := m.projectAbout(it.project)
+		if about != "" {
+			return styledLine{{text: about, style: lipgloss.NewStyle().Foreground(m.theme.Text)}}
+		}
+		if !set {
+			none = styledLine{{text: strings.TrimSuffix(noAbout, "."), style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
+		}
 		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == it.project }); i >= 0 {
 			id = m.projects[i].Main
 		}
 	}
 	t, ok := m.tabInfo(id)
 	if !ok {
-		return nil
+		return none
 	}
 	now := m.now()
 	line := stateLine(m.theme, sessionFacts{Tab: t, Now: now})
@@ -611,7 +617,10 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 		}
 		line = append(line, lineSeg{text: what, style: lipgloss.NewStyle().Foreground(m.theme.Text)})
 	}
-	return line
+	if len(none) > 0 && len(line) > 0 {
+		none = append(none, lineSeg{text: " · ", style: lipgloss.NewStyle().Foreground(m.theme.Muted)})
+	}
+	return append(none, line...)
 }
 
 // paletteProjectActions are "Open P's harness", forum, board, notes and changes for each
@@ -676,14 +685,16 @@ func possessive(name string) string {
 
 // stateMark is the state at the right of a session's row and the colour it
 // has, in one order for sessions and projects: ● purple when it needs you,
-// ✦ purple when it flagged you, ◌ amber (with the time it has worked, when
-// it says when it started) while it works, ✓ green once done, nothing
+// ✗ red when it stopped on an error, ✦ purple when it flagged you, ◌ amber (with the time it has worked, when
+// it says when it started) while it works, ✓ green once done, ‖ when A stopped it, nothing
 // otherwise. The style holds only the foreground.
 func (m *Model) stateMark(t protocol.TabInfo, now time.Time) (string, lipgloss.Style) {
 	th := m.theme
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		return "●", lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case t.State == "error":
+		return "✗", lipgloss.NewStyle().Foreground(th.Red)
 	case t.Look != "":
 		return "✦", lipgloss.NewStyle().Foreground(th.NeedsYou)
 	case t.State == "working":
@@ -693,6 +704,8 @@ func (m *Model) stateMark(t protocol.TabInfo, now time.Time) (string, lipgloss.S
 		return "◌" + workingFor(now.Sub(time.Unix(t.Since, 0))), lipgloss.NewStyle().Foreground(th.Working)
 	case t.State == "done":
 		return "✓", lipgloss.NewStyle().Foreground(th.Done)
+	case t.State == "paused":
+		return "‖", lipgloss.NewStyle().Foreground(th.Muted)
 	}
 	return "", lipgloss.NewStyle()
 }

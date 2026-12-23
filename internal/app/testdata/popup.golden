@@ -2,7 +2,6 @@
 │> write the stage 1 plan, keep it to signatures and tests                                                             │
 │                                                                                                                      │
 │⏺ I'm using the writing-plans skill to create the implementation plan.                                                │
-│                                                                                                                      │
 ╭─────────────────────────────────────────────────────────────────────────╮                                            │
 │ GLOBAL                    SESSION                 VIEW                  │                                            │
 │ space   main harness      n p  next, previous     b       column 2      │                                            │
@@ -10,19 +9,20 @@
 │ N       notifications     1-9  go to session      [       copy mode     │                                            │
 │ w y     overview/recap    t    new shell          z       zoom          │                                            │
 │ g G     needs me, back    c    new Claude         Z       arrange panes │                                            │
-│ : /     palette           x    close                                    │                                            │
-│ J K     step projects     r    rename                                   │                                            │
-│ o ⇧tab  switch, last      X    clear notes                              │                                            │
-│ ? ,     help, settings    m    move to project                          │                                            │
-│ d Q     detach, quit      < >  move up, down                            │                                            │
-│                           L    reload                                   │                                            │
-│ PROJECT                   H    closed tabs                              │                                            │
-│ S       project harness   u    reopen closed                            │                                            │
-│ e       notes             R    record                                   │                                            │
-│ f       forum             Y i  log, decisions                           │                                            │
-│ B       board             W    improve prompt                           │                                            │
-│ V       changes           P    pins                                     │                                            │
-│ \       project float     v    side view                                │                                            │
+│ : /     palette           C    new, pick agent                          │                                            │
+│ J K     step projects     x    close                                    │                                            │
+│ o ⇧tab  switch, last      r    rename                                   │                                            │
+│ ? ,     help, settings    X    clear notes                              │                                            │
+│ d Q     detach, quit      m    move to project                          │                                            │
+│                           < >  move up, down                            │                                            │
+│ PROJECT                   L    reload                                   │                                            │
+│ S       project harness   H    closed tabs                              │                                            │
+│ e       notes             u    reopen closed                            │                                            │
+│ f       forum             R    record                                   │                                            │
+│ B       board             Y i  log, decisions                           │                                            │
+│ V       changes           W    improve prompt                           │                                            │
+│ \       project float     P    pins                                     │                                            │
+│                           v    side view                                │                                            │
 │                           s    split with a tab                         │                                            │
 │                                                                         │                                            │
 │ ctrl+b again, or a direct key, goes to the program                      │                                            │

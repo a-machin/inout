@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,8 +23,9 @@ func testDirs(t *testing.T) {
 	t.Setenv("INOUT_SOCKET", "")
 	t.Setenv("INOUT_TAB_ID", "")
 	// ~/.claude/projects and ~/.claude/decisions are looked up from here:
-	// a temp folder, unless the test has given one already.
-	if !strings.HasPrefix(os.Getenv("HOME"), os.TempDir()) {
+	// a temp folder, unless the test has given one already. The run's own is
+	// shared by every test.
+	if home := os.Getenv("HOME"); !strings.HasPrefix(home, os.TempDir()) || home == filepath.Join(os.TempDir(), "home") {
 		t.Setenv("HOME", t.TempDir())
 	}
 }
@@ -364,5 +366,24 @@ func TestClientCallsAndNotifications(t *testing.T) {
 	inW.Write(append(b, '\n'))
 	if err := <-answer; err == nil || err.Error() != "no tab t9" {
 		t.Fatalf("an error answer gave %v", err)
+	}
+}
+
+// A value the settings page wouldn't show isn't used either: the page has the
+// default for a model it doesn't offer, and the nearest end for hours.
+func TestOptionsAreWhatThePageShows(t *testing.T) {
+	for in, want := range map[string]struct {
+		model string
+		hours int
+	}{
+		`{"model":"gpt","askHours":0}`:     {"haiku", 1},
+		`{"model":"","askHours":500}`:      {"haiku", 48},
+		`{"model":"sonnet","askHours":48}`: {"sonnet", 48},
+	} {
+		p := &plugin{}
+		p.setOptions(json.RawMessage(in))
+		if o := p.options(); o.Model != want.model || o.AskHours != want.hours {
+			t.Errorf("%s gave %q and %d hours, want %+v", in, o.Model, o.AskHours, want)
+		}
 	}
 }

@@ -38,6 +38,10 @@ func Settings() string { return filepath.Join(ConfigDir(), "settings.json") }
 // settings.json so a dotfiles repo can carry them.
 func Roles() string { return filepath.Join(ConfigDir(), "roles") }
 
+// Agents is the folder of the person's own agents, one JSON file each. A file
+// there names a program to run, so it's never a folder of a repo or project.
+func Agents() string { return filepath.Join(ConfigDir(), "agents") }
+
 // Harness is the harness's own folder, its working folder.
 func Harness() string { return filepath.Join(StateDir(), "harness") }
 
@@ -63,6 +67,10 @@ func Projects() string { return filepath.Join(StateDir(), "projects") }
 
 // ProjectDir is a project's own folder.
 func ProjectDir(id string) string { return filepath.Join(Projects(), id) }
+
+// ProjectSettings is a project's own settings, with only what differs from
+// Settings.
+func ProjectSettings(id string) string { return filepath.Join(ProjectDir(id), "settings.json") }
 
 // MoveOldReposFile renames projects.json to repos.json when repos.json is
 // not there yet and projects.json is the old colours file (a JSON object of

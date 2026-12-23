@@ -88,3 +88,16 @@ func TestImproveReadyAndStatus(t *testing.T) {
 		t.Errorf("%q", out)
 	}
 }
+
+func TestImproveStatusWithAMistakeInTheDay(t *testing.T) {
+	improveHome(t)
+	putFile(t, paths.Settings(), `{"improvements": {"day": "fridya"}}`)
+	code, out, errOut := runImprove("status")
+	if code != 0 || strings.Contains(out, "due") || strings.Contains(out, "is off") || !strings.Contains(errOut, "improvements.day") {
+		t.Errorf("exit %d, %q, %q", code, out, errOut)
+	}
+	putFile(t, paths.Settings(), `{"improvements": {"day": "friday"}, "scrollback": "x"}`)
+	if _, out, errOut := runImprove("status"); !strings.Contains(out, "The next is due Friday") || errOut != "" {
+		t.Errorf("another setting's mistake: %q, %q", out, errOut)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"github.com/AaronMachin/inout/internal/settings"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -784,10 +785,8 @@ func recordsOf(ts *Tabs) []store.TabRecord {
 func TestHarnessHistory(t *testing.T) {
 	srv, ts, ids, _, _ := harnessServer(t)
 	withSession(ts, ids["harness"], "current")
-	dir := claudeTranscripts(os.Getenv("HOME"), paths.Harness())
-	if !strings.HasSuffix(dir, "-harness") || strings.ContainsAny(filepath.Base(dir), "/.") {
-		t.Fatalf("transcripts folder %s", dir)
-	}
+	// Where Claude Code keeps the conversations of sessions started there.
+	dir := filepath.Join(os.Getenv("HOME"), ".claude", "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(paths.Harness(), "-"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -1292,12 +1291,12 @@ func TestProjectCloseReachesTabsStillComingBack(t *testing.T) {
 	if got, fail := opCall(t, srv, "project-close", ids["m"], nil); fail != "" || got != "closed "+p+": 4 tabs" {
 		t.Fatalf("project-close gave %q, %q", got, fail)
 	}
-	ts.mu.Lock()
-	closing := ts.pending["back"].Closing
-	ts.mu.Unlock()
-	if !closing {
-		t.Fatal("the tab coming back wasn't told to close")
-	}
+	// Each tab is told on a goroutine of its own, after the answer.
+	eventually(t, 10*time.Second, "the tab coming back to be told to close", func() bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return ts.pending["back"].Closing
+	})
 }
 
 // A shell of the project's float closes with it, and holds the closing up

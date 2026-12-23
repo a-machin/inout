@@ -26,13 +26,13 @@ Picked the second.
 | The box under a split says "Decisions · main" for every main agent, where the pane's title says "Project harness" (guideline 19) | It uses the pane's name for it, with the project in front when another project's pane has the same name |
 | The README said a post never wakes a session a window is showing. One in a pane without the keys is woken | Corrected |
 | The README had no word on moving between panes, the `◧` mark, needing Ash in a pane, or what's kept | The section is rewritten as one piece |
-| The design guidelines had nothing on panes | Rules 28 to 33, and a line in the checklist |
+| The design guidelines had nothing on panes | Rules 35 to 40, and a line in the checklist |
 | After a restart, zsh leaves a stray `%` line for each prompt printed at another width | Left. It does the same without panes, after the window changes size |
 
 ## The checklist, for panes
 
 - **Level:** none of its own. A pane is a tab, at whatever level that is. The keys are under Session (`s`) and View (`Z`).
-- **Place:** the session panel (rule 28).
+- **Place:** the session panel (rule 35).
 - **Keyboard alone, mouse alone:** adding, moving between and rearranging panes, both. Resizing, filling the panel and taking one out need the keyboard, though the bottom bar's hints for filling and taking out can be clicked. Dragging an edge is on the board.
 - **Prefix key, help and README:** yes for both keys.
 - **Hints only in the bottom bar:** yes.

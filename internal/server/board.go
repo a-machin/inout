@@ -300,6 +300,7 @@ var (
 	errNoMain         = errors.New("No main agent is running in this project, so nothing was sent.")
 	errMainNotClaude  = errors.New("The main agent isn't running Claude right now, so nothing was sent.")
 	errMainNeedsYou   = errors.New("The main agent is waiting on you, so nothing was sent.")
+	errMainStopped    = errors.New("The main agent has stopped part way through, so nothing was sent. Start it again first.")
 	errMainNoPrompt   = errors.New("The main agent hasn't had a prompt since it started, so nothing was sent. Type to it first.")
 	errMainDraft      = errors.New("You've started typing to the main agent, so nothing was sent.")
 	// These two never reach the board: the card is held instead.
@@ -338,6 +339,8 @@ func maySend(target store.TabRecord, atPrompt bool, f wakeFacts) error {
 		return errMainNoPrompt
 	case state == claude.NeedsYou:
 		return errMainNeedsYou
+	case state == claude.Error || state == claude.Paused:
+		return errMainStopped
 	case f.Draft:
 		return errMainDraft
 	case !finished(target, f) || f.Starting:
@@ -501,7 +504,7 @@ func (s *Server) typeCard(b *board.Board, project, id, main string, waiting bool
 		if err := maySend(tab.Record, claudeAtPrompt(tab), s.wakeFactsOf(main)); err != nil {
 			return card, err
 		}
-		if backgroundAsks(tab) {
+		if boxHeld(tab) {
 			s.lookLater(main)
 			return card, errMainWorking
 		}

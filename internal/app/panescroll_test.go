@@ -12,10 +12,10 @@ import (
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
-// readers is a split with a on the left, with the keys, and b on the right,
+// paneReaders is a split with a on the left, with the keys, and b on the right,
 // each with 200 lines printed: "a001" to "a200" and "b001" to "b200". It
 // answers the window's history requests as the server does.
-type readers struct {
+type paneReaders struct {
 	*harness
 	lines map[string]int // how many each tab has printed
 	takes map[string]bool
@@ -23,7 +23,7 @@ type readers struct {
 }
 
 // dropped is how many lines have gone off the end of tab's history.
-func (r *readers) dropped(tab string) int {
+func (r *paneReaders) dropped(tab string) int {
 	if r.keep == 0 {
 		return 0
 	}
@@ -31,7 +31,7 @@ func (r *readers) dropped(tab string) int {
 }
 
 // copyKeys presses keys, each with the rows it asks for.
-func (r *readers) copyKeys(names ...string) {
+func (r *paneReaders) copyKeys(names ...string) {
 	r.t.Helper()
 	for _, n := range names {
 		r.update(key(n))
@@ -41,10 +41,10 @@ func (r *readers) copyKeys(names ...string) {
 
 const paneRows = 47 // of each pane's program
 
-func readTwo(t *testing.T, lineNumbers string) *readers {
+func readTwo(t *testing.T, lineNumbers string) *paneReaders {
 	t.Helper()
 	h := start(t, withLineNumbers(t, lineNumbers), 200, 50, threeTabs)
-	r := &readers{harness: h, lines: map[string]int{}, takes: map[string]bool{}}
+	r := &paneReaders{harness: h, lines: map[string]int{}, takes: map[string]bool{}}
 	for _, tab := range []string{"a", "b", "c"} {
 		r.print(tab, 200)
 	}
@@ -57,7 +57,7 @@ func readTwo(t *testing.T, lineNumbers string) *readers {
 }
 
 // print has tab's program print n more lines.
-func (r *readers) print(tab string, n int) {
+func (r *paneReaders) print(tab string, n int) {
 	r.t.Helper()
 	r.lines[tab] += n
 	top := r.lines[tab] - paneRows
@@ -73,7 +73,7 @@ func (r *readers) print(tab string, n int) {
 func lineText(tab string, line int) string { return fmt.Sprintf("%s%03d", tab, line+1) }
 
 // settle answers history requests until there are none, leaving other messages.
-func (r *readers) settle() {
+func (r *paneReaders) settle() {
 	r.t.Helper()
 	for {
 		var asked, rest []protocol.Message
@@ -96,7 +96,7 @@ func (r *readers) settle() {
 	}
 }
 
-func (r *readers) answer(q protocol.Message) protocol.Message {
+func (r *paneReaders) answer(q protocol.Message) protocol.Message {
 	held := r.lines[q.Tab]
 	if !q.Plain {
 		held -= paneRows
@@ -111,7 +111,7 @@ func (r *readers) answer(q protocol.Message) protocol.Message {
 }
 
 // wheelOver turns the wheel n notches over tab's pane.
-func (r *readers) wheelOver(tab string, up bool, n int) {
+func (r *paneReaders) wheelOver(tab string, up bool, n int) {
 	r.t.Helper()
 	at := r.m.paneRect(tab)
 	for range n {
@@ -122,7 +122,7 @@ func (r *readers) wheelOver(tab string, up bool, n int) {
 
 // wantTop checks that tab's pane shows whole screens of its own lines, the
 // first of them line (from 1).
-func (r *readers) wantTop(when, tab string, line int) {
+func (r *paneReaders) wantTop(when, tab string, line int) {
 	r.t.Helper()
 	for y, row := range strings.Split(r.inside(r.m.paneRect(tab)), "\n") {
 		words := strings.Fields(row)
@@ -133,7 +133,7 @@ func (r *readers) wantTop(when, tab string, line int) {
 }
 
 // title is the top edge of tab's pane.
-func (r *readers) title(tab string) string {
+func (r *paneReaders) title(tab string) string {
 	at := r.m.paneRect(tab)
 	return cutCells(strings.Split(r.plain(), "\n")[at.Y], at.X, at.W)
 }
@@ -300,7 +300,7 @@ func TestLeavingCopyModeAfterMoreWasPrinted(t *testing.T) {
 }
 
 func TestPanesThatChangeSizeGoBackToLive(t *testing.T) {
-	back := func(t *testing.T) *readers {
+	back := func(t *testing.T) *paneReaders {
 		r := readTwo(t, "off")
 		r.wheelOver("a", true, 2)
 		r.wheelOver("b", true, 10)
@@ -315,12 +315,12 @@ func TestPanesThatChangeSizeGoBackToLive(t *testing.T) {
 			t.Fatalf("b changed size and is still at %d", r.m.parked["b"].top)
 		}
 	})
-	for name, change := range map[string]func(*readers){
-		"the window":        func(r *readers) { r.update(tea.WindowSizeMsg{Width: 210, Height: 50}) },
-		"another tab":       func(r *readers) { r.m.SelectTab("c"); r.update(nil) },
-		"a rebuilt history": func(r *readers) { r.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withGen("b", 1)}) },
-		"out of the split":  func(r *readers) { r.m.LeaveSplit("b"); r.update(nil) },
-		"closed": func(r *readers) {
+	for name, change := range map[string]func(*paneReaders){
+		"the window":        func(r *paneReaders) { r.update(tea.WindowSizeMsg{Width: 210, Height: 50}) },
+		"another tab":       func(r *paneReaders) { r.m.SelectTab("c"); r.update(nil) },
+		"a rebuilt history": func(r *paneReaders) { r.server(protocol.Message{Type: protocol.TypeTabs, Tabs: withGen("b", 1)}) },
+		"out of the split":  func(r *paneReaders) { r.m.LeaveSplit("b"); r.update(nil) },
+		"closed": func(r *paneReaders) {
 			tabs := slices.DeleteFunc(slices.Clone(threeTabs), func(t protocol.TabInfo) bool { return t.ID == "b" })
 			r.server(protocol.Message{Type: protocol.TypeTabs, Tabs: tabs})
 		},
@@ -634,7 +634,7 @@ func TestACancelledDragLeavesThePanesPlaces(t *testing.T) {
 }
 
 // topOf is the line at the top of tab's pane, from 1.
-func (r *readers) topOf(tab string) int {
+func (r *paneReaders) topOf(tab string) int {
 	r.t.Helper()
 	var line int
 	row, _, _ := strings.Cut(r.inside(r.m.paneRect(tab)), "\n")

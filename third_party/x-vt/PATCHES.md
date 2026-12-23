@@ -3,7 +3,7 @@
 This is a copy of `github.com/charmbracelet/x/vt` at
 `v0.1.2-0.20261201154430-9873cb51a918` (the newest commit on main when it was
 copied, 3 December 2026), used through a `replace` in InOut's go.mod. It
-differs from upstream in three places.
+differs from upstream in the places below.
 
 ## Wide characters wrap whole at the end of a row
 
@@ -94,3 +94,22 @@ reading many uses `AppendLine` with one line it reuses.
 
 Covered by `scrollback_packed_test.go`, and by the existing scrollback and
 fast path tests, in this directory.
+
+## The buffer for string sequences grows as it's needed
+
+Files: `strbuffer.go` (new), and in `emulator.go` the `strRoom` field,
+`NewEmulator` calling `newParser` and `Write` calling `dropStrRoom`, and in
+`strutf8.go` `advance` calling `growStrRoom`.
+
+Why: upstream gives every emulator a 4 MB buffer for what an OSC, DCS, SOS,
+PM or APC sequence holds, and InOut's server has an emulator for each tab.
+Most of it is never touched, so it takes little real memory itself, but Go
+counts it as in use and lets the heap reach twice that before it collects.
+90 tabs with full histories peaked at 1,182 MB while working and about 890 MB
+without it. The buffer now starts at 1 KB and doubles as a string fills it.
+
+The limit is the same: a string is read whole up to 4 MB, and a longer one is
+handled with its first 4 MB. After one over 64 KB the buffer goes back to 1 KB.
+
+Covered by `strbuffer_test.go` in this directory. Its test of the limit also
+passes on upstream's fixed buffer.

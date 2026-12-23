@@ -3,9 +3,8 @@ package settings
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -70,6 +69,43 @@ func (i Improvements) When() (day time.Weekday, hour, minute int) {
 	return day, hour, minute
 }
 
+// Notifications is what the desktop is told of while Notify is on, and how.
+type Notifications struct {
+	// NeedsYou is a session that asked something, flagged its tab or is held
+	// up by a plugin's call, as for a decision. Finished is one whose turn
+	// ended, and Stopped one whose Claude stopped without being ended.
+	NeedsYou bool `json:"needsYou"`
+	Finished bool `json:"finished"`
+	Stopped  bool `json:"stopped"`
+	// Sound is "off" or one of macOS's own sounds. Linux has one for them all.
+	Sound string `json:"sound"`
+	// Quiet is when nothing is sent, as "22:00-07:00", or "off".
+	Quiet string `json:"quiet"`
+}
+
+// QuietAt reports whether t, by the clock on the wall there, is in quiet time.
+func (n Notifications) QuietAt(t time.Time) bool {
+	from, until, ok := quietTimes(n.Quiet)
+	if !ok {
+		return false
+	}
+	now := t.Hour()*60 + t.Minute()
+	if from > until { // over midnight
+		return now >= from || now < until
+	}
+	return now >= from && now < until
+}
+
+// quietTimes is quiet's two times in minutes past midnight, or false when it
+// isn't two different ones.
+func quietTimes(quiet string) (from, until int, ok bool) {
+	a, b, _ := strings.Cut(strings.ReplaceAll(quiet, "–", "-"), "-")
+	start, err1 := time.Parse("15:04", strings.TrimSpace(a))
+	end, err2 := time.Parse("15:04", strings.TrimSpace(b))
+	from, until = start.Hour()*60+start.Minute(), end.Hour()*60+end.Minute()
+	return from, until, err1 == nil && err2 == nil && from != until
+}
+
 type Settings struct {
 	Prefix     string            `json:"prefix"`
 	Shell      string            `json:"shell"`
@@ -89,9 +125,11 @@ type Settings struct {
 	// context figure of a live Claude row. A model not listed gets 200k, or 1M
 	// for a 1M-context model.
 	ContextWindows map[string]int `json:"contextWindows"`
-	// Notify is whether a Claude that needs A, finishes or stops on its own
-	// shows a macOS notification, when no window is on its tab.
-	Notify bool `json:"notify"`
+	// Notify is whether the desktop is told of anything at all: a session that
+	// needs A, finishes or stops, when no window is on its tab, and the weekly
+	// improvements. Notifications has which of them.
+	Notify        bool          `json:"notify"`
+	Notifications Notifications `json:"notifications"`
 	// Motion is whether the window moves (a column sliding out, pop-ups
 	// easing in): "auto" (on unless macOS Reduce motion is on), "on" or
 	// "off".
@@ -128,6 +166,16 @@ type Settings struct {
 	// SleepAfterHours is how long a Claude session can sit idle before its
 	// Claude is ended, to be resumed when the session is needed. 0 is never.
 	SleepAfterHours int `json:"sleepAfterHours"`
+	// Agent is the agent a new session runs when nothing nearer chose one, by
+	// its id ("codex"). Empty is Claude. Model is the model it starts on,
+	// empty for the agent's own default. One that can't be used is in
+	// Problems, so starting a session says what's wrong.
+	Agent string `json:"agent"`
+	Model string `json:"model"`
+
+	// Problems is what is wrong in the file these were read from. Not a
+	// setting.
+	Problems []Problem `json:"-"`
 }
 
 // The fewest and most lines of scrollback, and the longest key popup delay
@@ -145,27 +193,21 @@ const MaxHarnessFreshAfter = 1440
 // The most hours a session can be set to sit idle before it sleeps (a week).
 const MaxSleepAfter = 168
 
-var lineNumbers = map[string]bool{"copy": true, "always": true, "off": true}
-
-var tabIcons = map[string]bool{"emoji": true, "symbols": true, "off": true}
-
-var layouts = map[string]bool{"full": true, "compact": true}
-
-var motions = map[string]bool{"auto": true, "on": true, "off": true}
-
-var corners = map[string]bool{"bottom-right": true, "top-right": true, "bottom-left": true, "top-left": true}
-
 func defaults() Settings {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/zsh"
 	}
+	view, edit := []string{"nvim", "-R"}, []string{"nvim"}
+	if _, err := exec.LookPath("nvim"); err != nil {
+		view, edit = withoutNvim(true), withoutNvim(false)
+	}
 	return Settings{
 		Prefix:      "ctrl+b",
 		Shell:       shell,
 		Scrollback:  10000,
-		View:        []string{"nvim", "-R"},
-		Edit:        []string{"nvim"},
+		View:        view,
+		Edit:        edit,
 		Keys:        map[string]string{},
 		Vim:         true,
 		KeyPopup:    KeyPopup{Corner: "bottom-left", DelayMs: 300},
@@ -184,68 +226,19 @@ func defaults() Settings {
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},
 		StandingProjects: []StandingProject{},
+		Notifications:    Notifications{NeedsYou: true, Finished: true, Stopped: true, Sound: "off", Quiet: "off"},
 		Improvements:     Improvements{Excerpts: false, Enabled: true, Day: "monday", Time: "09:00"},
 	}
 }
 
-// Load reads path over the defaults. A missing file gives the defaults. A
-// broken file gives the defaults and an error to show once, but with the weekly
-// improvement run off: it may be one the user switched off.
-func Load(path string) (Settings, error) {
-	def := defaults()
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return def, nil
+// withoutNvim is the program to read a file with (view), or to edit one, for
+// someone who hasn't nvim or left the setting empty.
+func withoutNvim(view bool) []string {
+	if view {
+		return []string{"vi", "-R"}
 	}
-	broken := def
-	broken.Improvements.Enabled = false
-	if err != nil {
-		return broken, err
+	if editor := strings.Fields(os.Getenv("EDITOR")); len(editor) > 0 {
+		return editor
 	}
-	s := defaults()
-	if err := json.Unmarshal(data, &s); err != nil {
-		return broken, fmt.Errorf("settings %s: %w", path, err)
-	}
-	if s.Keys == nil {
-		s.Keys = map[string]string{}
-	}
-	if s.ContextWindows == nil {
-		s.ContextWindows = map[string]int{}
-	}
-	if s.Plugins == nil {
-		s.Plugins = map[string]json.RawMessage{}
-	}
-	if s.StandingProjects == nil {
-		s.StandingProjects = []StandingProject{}
-	}
-	if !corners[s.KeyPopup.Corner] {
-		s.KeyPopup.Corner = def.KeyPopup.Corner
-	}
-	if s.KeyPopup.DelayMs < 0 {
-		s.KeyPopup.DelayMs = def.KeyPopup.DelayMs
-	}
-	if s.Harness.FreshAfterMinutes < 0 {
-		s.Harness.FreshAfterMinutes = def.Harness.FreshAfterMinutes
-	}
-	// The settings page's bounds, so a step from there doesn't jump.
-	s.KeyPopup.DelayMs = min(s.KeyPopup.DelayMs, MaxKeyPopupDelay)
-	s.Scrollback = min(max(s.Scrollback, MinScrollback), MaxScrollback)
-	s.Harness.FreshAfterMinutes = min(s.Harness.FreshAfterMinutes, MaxHarnessFreshAfter)
-	s.SleepAfterHours = min(max(s.SleepAfterHours, 0), MaxSleepAfter)
-	if !lineNumbers[s.LineNumbers] {
-		s.LineNumbers = def.LineNumbers
-	}
-	if !tabIcons[s.TabIcons] {
-		s.TabIcons = def.TabIcons
-	}
-	if !motions[s.Motion] {
-		s.Motion = def.Motion
-	}
-	if s.Frames != "focused" && s.Frames != "all" {
-		s.Frames = def.Frames
-	}
-	if !layouts[s.Layout] {
-		s.Layout = def.Layout
-	}
-	return s, nil
+	return []string{"vi"}
 }

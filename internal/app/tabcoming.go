@@ -450,6 +450,9 @@ func (m *Model) giveUpLate() {
 		}
 		return true
 	})
+	if m.agentsComing() && late(m.agents.at) {
+		m.agentsGiveUp()
+	}
 	if m.reopenAsked != "" && late(m.reopenAt) {
 		if strings.HasPrefix(m.reopenAsked, askPrefix) {
 			m.notice = askLate
@@ -483,6 +486,9 @@ func (m *Model) lateTick() tea.Cmd {
 	var ats []time.Time
 	for _, a := range m.newAsks {
 		ats = append(ats, a.at)
+	}
+	if m.agentsComing() {
+		ats = append(ats, m.agents.at)
 	}
 	if m.reopenAsked != "" {
 		ats = append(ats, m.reopenAt)

@@ -515,7 +515,7 @@ func (ts *Tabs) attachWaiting() {
 			if err != nil {
 				return // none runs, or it can't be told: it stays saved
 			}
-			tm := term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes)
+			tm := term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes, false)
 			ts.mu.Lock()
 			ts.reachedLocked(rec.ID)
 			e := ts.insertLocked(rec, tm, false)
@@ -550,7 +550,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, claudeStarting func(
 	c, err := holder.Dial(socket)
 	if err == nil {
 		forgetPrompts(&rec)
-		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes), rec, false, false, nil
+		return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, rec.Modes, false), rec, false, false, nil
 	}
 	if answers(socket) {
 		return nil, rec, false, false, fmt.Errorf("%w: %v", errUnreachable, err)
@@ -830,7 +830,8 @@ func forgetClaudeProcess(r *store.TabRecord) {
 		return
 	}
 	c := *r.Claude
-	c.PID, c.State, c.Since, c.Turn, c.TurnEnded, c.NeedsYou = 0, "", time.Time{}, time.Time{}, time.Time{}, ""
+	c.PID, c.State, c.Since, c.Turn, c.TurnEnded = 0, "", time.Time{}, time.Time{}, time.Time{}
+	c.NeedsYou, c.Stopped, c.Background = "", "", 0
 	r.Claude = &c
 }
 
@@ -872,7 +873,7 @@ func (ts *Tabs) launch(rec store.TabRecord, restarted string) (*term.Term, error
 	if err == nil {
 		var c *holder.Conn
 		if c, err = dialNew(paths.HolderSocket(rec.ID)); err == nil {
-			return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}), nil
+			return term.Attach(c, defaultCols, defaultRows, ts.cfg().Scrollback, store.Modes{}, true), nil
 		}
 	}
 	// The holder writes its exit file before it stops answering, so a

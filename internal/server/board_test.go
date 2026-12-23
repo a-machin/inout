@@ -616,7 +616,7 @@ func claudeInShell(t *testing.T, ts *Tabs, dir, key string) (id string, pid int,
 	}
 	id, out = shell.Record.ID, filepath.Join(dir, "typed-"+key)
 	program := shell.Term.ProgramPID()
-	typeInShell(t, ts, id, "cat > "+out)
+	typeInShell(t, ts, id, "cat "+file(t, dir, "box-"+key, emptyBox+"\n")+"; cat > "+out)
 	eventually(t, 10*time.Second, "the program in the foreground", func() bool {
 		pid, _, _ = ts.Get(id).Term.Info()
 		return pid != 0 && pid != program
@@ -968,34 +968,71 @@ func TestSendToAClearedMainLeftIdle(t *testing.T) {
 	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == boardPrompt(card)+"\n" })
 }
 
+// asClearSettles runs try, which clears main and does something before the
+// clear has settled, and then what try gives to check it. When a busy Mac held
+// it up past that, it's run again with twice as long. try also gives when it
+// began the clear.
+func asClearSettles(t *testing.T, try func(t *testing.T) (cleared time.Time, check func())) {
+	t.Helper()
+	was := clearSettle
+	t.Cleanup(func() { clearSettle = was })
+	for settle := 1500 * time.Millisecond; settle < 30*time.Second; settle *= 2 {
+		inTime := false
+		clearSettle = settle
+		t.Run(settle.String(), func(t *testing.T) {
+			cleared, check := try(t)
+			if inTime = time.Since(cleared) < settle; inTime {
+				check()
+			}
+		})
+		if inTime || t.Failed() {
+			return
+		}
+	}
+	t.Fatal("the Mac is too busy to do it in time")
+}
+
+// typedOnceSettled waits for what's typed into out to be want, and checks
+// that was no sooner than clearSettle after cleared.
+func typedOnceSettled(t *testing.T, srv *Server, main, out, want string, cleared time.Time) {
+	t.Helper()
+	eventually(t, clearSettle+10*time.Second, "the card", func() bool { return typed(out) == want })
+	stillTyped(t, srv, main, out, want)
+	fi, err := os.Stat(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := fi.ModTime().Sub(cleared); after < clearSettle {
+		t.Errorf("typed %v after the clear, want %v or more", after, clearSettle)
+	}
+}
+
 // A card sent in the second after /clear is held like one that waited, and
 // goes when the second is up.
 func TestSendAsAClearSettles(t *testing.T) {
-	was := clearSettle
-	clearSettle = 1500 * time.Millisecond
-	t.Cleanup(func() { clearSettle = was })
-	srv, ts, tab, main, out := heldServer(t)
-	send := func(c board.Card) board.Sent {
-		t.Helper()
-		var got board.Sent
-		if fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": c.ID}, &got); fail != "" || !got.Waiting {
-			t.Fatalf("the send answered %+v, %q", got, fail)
+	asClearSettles(t, func(t *testing.T) (time.Time, func()) {
+		srv, ts, tab, main, out := heldServer(t)
+		card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+		another := addCard(t, srv, tab, map[string]any{"title": "Another"})
+		cleared := time.Now()
+		stopsAndClears(t, srv, ts, main)
+		var first, second board.Sent
+		fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": card.ID}, &first)
+		fail += boardCall(t, srv, "board-send", tab, map[string]any{"id": another.ID}, &second)
+		return cleared, func() {
+			if fail != "" || !first.Waiting || !second.Waiting {
+				t.Fatalf("the sends answered %+v and %+v, %q", first, second, fail)
+			}
+			if !first.Cleared {
+				t.Fatal("the answer doesn't say main has just been cleared")
+			}
+			// One behind it goes when main has done the first, not in a moment.
+			if second.Cleared {
+				t.Fatal("the second card's answer says it goes in a moment")
+			}
+			typedOnceSettled(t, srv, main, out, boardPrompt(card)+"\n", cleared)
 		}
-		return got
-	}
-	stopsAndClears(t, srv, ts, main)
-	card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
-	if !send(card).Cleared {
-		t.Fatal("the answer doesn't say main has just been cleared")
-	}
-	// One behind it goes when main has done the first, not in a moment.
-	if send(addCard(t, srv, tab, map[string]any{"title": "Another"})).Cleared {
-		t.Fatal("the second card's answer says it goes in a moment")
-	}
-	stillTyped(t, srv, main, out, "")
-	want := boardPrompt(card) + "\n"
-	eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == want })
-	stillTyped(t, srv, main, out, want)
+	})
 }
 
 // A clear counts only for a main this server saw finish with nothing left
@@ -1084,40 +1121,51 @@ func TestClearAfterAServerRestart(t *testing.T) {
 // not be reading yet, and by the time it would be, all is checked again.
 // Sending another meanwhile doesn't hurry it.
 func TestHeldCardWaitsForAClearToSettle(t *testing.T) {
-	was := clearSettle
-	clearSettle = 1500 * time.Millisecond
-	t.Cleanup(func() { clearSettle = was })
 	for _, tc := range []struct {
 		name string
-		do   func(t *testing.T, srv *Server, ts *Tabs, tab, main string)
+		// do gives what went wrong, which only counts when it was in time.
+		do   func(t *testing.T, srv *Server, ts *Tabs, tab, main string) string
 		goes bool
 	}{
-		{"left alone", func(*testing.T, *Server, *Tabs, string, string) {}, true},
-		{"another sent", func(t *testing.T, srv *Server, _ *Tabs, tab, _ string) {
-			holdsCard(t, srv, tab, addCard(t, srv, tab, map[string]any{"title": "Another"}))
+		{"left alone", func(*testing.T, *Server, *Tabs, string, string) string { return "" }, true},
+		{"another sent", func(t *testing.T, srv *Server, _ *Tabs, tab, _ string) string {
+			var got board.Card
+			fail := boardCall(t, srv, "board-send", tab, map[string]any{"id": addCard(t, srv, tab, map[string]any{"title": "Another"}).ID}, &got)
+			if fail != "" || !got.Waiting {
+				return fmt.Sprintf("the send answered %+v, %q", got, fail)
+			}
+			return ""
 		}, true},
-		{"A typing", func(_ *testing.T, srv *Server, _ *Tabs, _, main string) { srv.drafting(main, true) }, false},
-		{"a question", func(t *testing.T, srv *Server, ts *Tabs, _, main string) {
+		{"A typing", func(_ *testing.T, srv *Server, _ *Tabs, _, main string) string {
+			srv.drafting(main, true)
+			return ""
+		}, false},
+		{"a question", func(t *testing.T, srv *Server, ts *Tabs, _, main string) string {
 			mainHook(t, srv, ts, main, claude.Event{Name: "Notification", NotificationType: "permission_prompt", Message: "Use Bash?"})
+			return ""
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, ts, tab, main, out := heldServer(t)
-			card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
-			stop(t, srv, ts, main)
-			waits(srv, card)
-			cleared := time.Now()
-			clears(t, srv, ts, main)
-			tc.do(t, srv, ts, tab, main)
-			stillTyped(t, srv, main, out, "")
-			if !tc.goes {
-				time.Sleep(time.Until(cleared.Add(clearSettle + 300*time.Millisecond)))
-				stillTyped(t, srv, main, out, "")
-				return
-			}
-			want := boardPrompt(card) + "\n"
-			eventually(t, 10*time.Second, "the card", func() bool { return typed(out) == want })
-			stillTyped(t, srv, main, out, want)
+			asClearSettles(t, func(t *testing.T) (time.Time, func()) {
+				srv, ts, tab, main, out := heldServer(t)
+				card := addCard(t, srv, tab, map[string]any{"title": "Retry"})
+				stop(t, srv, ts, main)
+				waits(srv, card)
+				cleared := time.Now()
+				clears(t, srv, ts, main)
+				wrong := tc.do(t, srv, ts, tab, main)
+				return cleared, func() {
+					if wrong != "" {
+						t.Fatal(wrong)
+					}
+					if tc.goes {
+						typedOnceSettled(t, srv, main, out, boardPrompt(card)+"\n", cleared)
+						return
+					}
+					time.Sleep(time.Until(cleared.Add(clearSettle + 300*time.Millisecond)))
+					stillTyped(t, srv, main, out, "")
+				}
+			})
 		})
 	}
 }
@@ -1539,7 +1587,9 @@ func TestCardHeldJustAfterTheStopIsSent(t *testing.T) {
 // Sends as main stops, at any moment, are typed once each stop and never
 // left behind.
 func TestSendsAsMainStops(t *testing.T) {
-	srv, ts, tab, main, out := heldServer(t)
+	srv, ts, dir := forumServer(t)
+	tab := boardTab(t, ts, dir)
+	main, out := boxedTab(t, ts, dir, "main", emptyBox) // so 15 cards don't push the box off its screen
 	want := 0
 	for n := range 15 {
 		card := addCard(t, srv, tab, map[string]any{"title": "Retry"})

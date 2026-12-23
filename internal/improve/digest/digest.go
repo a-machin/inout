@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/repos"
 )
 
@@ -33,7 +34,8 @@ const (
 
 // Options says what to digest.
 type Options struct {
-	Root       string // Claude Code's projects folder
+	Reader     conversation.Reader
+	Outputs    string // Claude Code's projects folder, where it saves tool outputs too
 	Since, Now time.Time
 	Excerpts   bool   // whether Ash's words may be quoted, redacted
 	Skip       string // a folder whose sessions are left out: the improver's own
@@ -77,7 +79,7 @@ type project struct {
 // transcript that can't be read is counted as such and left out; only a
 // projects folder that can't be read, or ctx ending, is an error.
 func Build(ctx context.Context, o Options) (*Digest, error) {
-	files, err := findFiles(o.Root, o.Since)
+	files, err := findFiles(o.Reader, o.Outputs, o.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +94,7 @@ func Build(ctx context.Context, o Options) (*Digest, error) {
 			return
 		}
 		var err error
-		results[i], err = scan(files.files[i], o.Since)
+		results[i], err = scan(o.Reader, files.files[i], o.Since)
 		failed[i] = err != nil
 	})
 	if err := ctx.Err(); err != nil {

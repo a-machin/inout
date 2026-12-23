@@ -44,6 +44,7 @@ type Conn struct {
 	dec      *protocol.Decoder
 	build    string // the server's build, from welcome
 	needsYou string // the tab waiting longest on A, from welcome
+	light    bool   // a pair of themes shows its light side, from welcome
 	active   bool   // the server takes active messages, from welcome
 	find     bool   // and find messages
 	splits   bool   // and keeps splits
@@ -53,6 +54,10 @@ type Conn struct {
 // NeedsYou is the tab that was waiting longest on A when the connection was
 // made, from the server's welcome, or "".
 func (c *Conn) NeedsYou() string { return c.needsYou }
+
+// Light says a light and dark pair of themes shows its light side, as of the
+// server's welcome.
+func (c *Conn) Light() bool { return c.light }
 
 // TakesActive says the server understands active messages.
 func (c *Conn) TakesActive() bool { return c.active }
@@ -224,7 +229,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 	defer stop()
 	c.nc.SetDeadline(time.Now().Add(helloWait))
 	defer c.nc.SetDeadline(time.Time{})
-	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version}); err != nil {
+	if err := c.Send(protocol.Message{Type: protocol.TypeHello, Version: protocol.Version, Build: version.Version, TakesTabChanges: true}); err != nil {
 		return err
 	}
 	dec := protocol.NewDecoder(c.nc)
@@ -240,6 +245,7 @@ func (c *Conn) handshake(ctx context.Context) error {
 		switch m.Type {
 		case protocol.TypeWelcome:
 			c.build, c.needsYou, c.active, c.find = m.Build, m.NeedsYou, m.TakesActive, m.TakesFind
+			c.light = m.Light
 			c.splits = m.TakesSplits
 			return nil
 		case protocol.TypeError:
@@ -254,11 +260,12 @@ func (c *Conn) handshake(ctx context.Context) error {
 func (c *Conn) read() {
 	defer close(c.msgs)
 	defer c.nc.Close()
+	var lists protocol.TabLists
 	for {
 		m, err := c.dec.Next()
 		if err != nil {
 			return
 		}
-		c.msgs <- m
+		c.msgs <- lists.Whole(m)
 	}
 }

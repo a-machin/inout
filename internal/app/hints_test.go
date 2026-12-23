@@ -159,6 +159,12 @@ func modeStates() []hintState {
 			h.press("ctrl+b", "o")
 			return h
 		}, "⏎ switch · j/k move · esc close"},
+		{"the list of agents", func(t *testing.T) *harness {
+			h := pickerWindow(t, "1b1")
+			h.press("ctrl+b", "C")
+			h.server(protocol.Message{Type: protocol.TypeAgents, ID: h.m.agents.ask, Agents: someAgents})
+			return h
+		}, "⏎ start · j/k move · esc close"},
 		{"plugin list", func(t *testing.T) *harness {
 			h := listHarness(t, pickerRows(3))
 			openPicker(t, h)
@@ -175,9 +181,9 @@ func modeStates() []hintState {
 			return h
 		}, "⏎ ok · esc cancel"},
 		{"settings, a choice", settingsOn("Tab icons"), "⏎ next · h/l change · e settings.json · j/k move · esc close"},
-		{"settings, a number", settingsOn("Scrollback lines"), "⏎ edit · h/l change · e settings.json · j/k move · esc close"},
+		{"settings, a number", settingsOn("Scrollback"), "⏎ edit · h/l change · e settings.json · j/k move · esc close"},
 		{"settings, text", settingsOn("Shell"), "⏎ edit · e settings.json · j/k move · esc close"},
-		{"settings, the file's own", settingsOn("Keys"), "e settings.json · j/k move · esc close"},
+		{"settings, the file's own", settingsOn("Your own keys"), "e settings.json · j/k move · esc close"},
 		{"settings, typing", settingsOn("Shell", "enter"), "⏎ save · esc cancel"},
 		{"settings, a new prefix", settingsOn("Prefix", "enter"), "esc cancel"},
 	}

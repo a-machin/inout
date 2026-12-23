@@ -7,13 +7,16 @@ package server
 import (
 	"context"
 	"log"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -24,6 +27,8 @@ const (
 	newsNeedsYou claudeNews = iota + 1 // it asked A something
 	newsDone                           // it finished its turn
 	newsStopped                        // it stopped without being ended
+	newsGoesOn                         // it was given a new prompt, which isn't told
+	newsFailed                         // its turn stopped without finishing
 )
 
 // notifyTitle is every notification's title.
@@ -32,11 +37,11 @@ const notifyTitle = "InOut"
 // macNotify is the notify a server starts with: macOS's own notification,
 // shown by osascript in its own goroutine. One that can't be shown is
 // logged; nothing waits on it.
-var macNotify = func(title, text string) {
+var macNotify = func(title, text, sound string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), notifyWait)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "osascript", "-e", notifyScript(title, text)).CombinedOutput()
+		out, err := exec.CommandContext(ctx, "osascript", "-e", notifyScript(title, text, sound)).CombinedOutput()
 		if err != nil {
 			log.Printf("server: couldn't show a notification: %v: %s", err, strings.TrimSpace(string(out)))
 		}
@@ -47,9 +52,14 @@ var macNotify = func(title, text string) {
 // hang on macOS's first-run permission prompt).
 const notifyWait = 10 * time.Second
 
-// notifyScript is the AppleScript that shows text with title.
-func notifyScript(title, text string) string {
-	return "display notification " + appleString(text) + " with title " + appleString(title)
+// notifyScript is the AppleScript that shows text with title, with the sound
+// called sound unless that's "".
+func notifyScript(title, text, sound string) string {
+	script := "display notification " + appleString(text) + " with title " + appleString(title)
+	if sound != "" {
+		script += " sound name " + appleString(sound)
+	}
+	return script
 }
 
 // appleString is s as an AppleScript string: quoted, with " and \ escaped.
@@ -60,10 +70,7 @@ func appleString(s string) string {
 // newsText is what a notification says about tab r: "<emoji> <name>", then
 // what happened. icons is false when tabs have no emoji (tabIcons "off").
 func newsText(r store.TabRecord, news claudeNews, icons bool) string {
-	who := claude.OneLine(r.Name)
-	if r.Emoji != "" && icons {
-		who = r.Emoji + " " + who
-	}
+	who := newsWho(r, icons)
 	switch news {
 	case newsNeedsYou:
 		ask := ""
@@ -76,15 +83,198 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 		return who + " needs you: " + ask
 	case newsDone:
 		return who + " has finished"
+	case newsFailed:
+		return who + " stopped: " + r.Claude.Stopped
 	}
 	return who + ": Claude stopped unexpectedly"
 }
 
-// claudeNews tells A, with a notification, what tab id's Claude did (rec
-// is the tab's record just after), unless notify is off or a window is on
-// the tab or on the float it's in, where A can see it already.
-func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
+// newsWho is how a notification names tab r.
+func newsWho(r store.TabRecord, icons bool) string {
+	who := claude.OneLine(r.Name)
+	if r.Emoji != "" && icons {
+		who = r.Emoji + " " + who
+	}
+	return who
+}
+
+// oneWait is how long after A is told a session waits (it flagged its tab, or
+// a plugin called for A) its other such calls, and that it finished, count as
+// the same thing. A question is never one of them: it's always told, as
+// missing one leaves the session stuck.
+const oneWait = 10 * time.Second
+
+// toldTabs is what A was last told of each tab that waits.
+type toldTabs struct {
+	mu sync.Mutex
+	at map[string]*toldOf
+}
+
+// toldOf is the last call A was told of (whose it was and why) and when, zero
+// once that no longer counts. left is the calls left out for one, by whose
+// they are, for when it ends and they haven't.
+type toldOf struct {
+	at      time.Time
+	by, why string
+	left    map[string]string
+}
+
+// again reports whether by's call on tab id at now is part of what A has just
+// been told, keeping it, and if not notes that A is told it.
+func (t *toldTabs) again(id, by, why string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.at == nil {
+		t.at = map[string]*toldOf{}
+	}
+	was := t.at[id]
+	if was == nil {
+		was = &toldOf{left: map[string]string{}}
+		t.at[id] = was
+	}
+	if now.Sub(was.at) < oneWait {
+		if by != was.by || why != was.why {
+			was.left[by] = why
+		}
+		return true
+	}
+	was.at, was.by, was.why = now, by, why
+	delete(was.left, by)
+	return false
+}
+
+// just reports whether A was told within oneWait of now that tab id waits.
+func (t *toldTabs) just(id string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	was := t.at[id]
+	return was != nil && now.Sub(was.at) < oneWait
+}
+
+// goesOn has tab id's next news told whatever was said before.
+func (t *toldTabs) goesOn(id string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if was := t.at[id]; was != nil {
+		was.at = time.Time{}
+	}
+}
+
+// over is by's call on tab id having ended. It gives the calls left out, if
+// that one was what A was told of instead.
+func (t *toldTabs) over(id, by string) map[string]string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	was := t.at[id]
+	if was == nil || was.by != by {
+		return nil
+	}
+	was.at = time.Time{}
+	return maps.Clone(was.left)
+}
+
+// forget is for a tab A has been to, or that has gone.
+func (t *toldTabs) forget(id string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.at, id)
+}
+
+// notifies is whether news of a session in project id, "" for none, is shown
+// on the desktop.
+func (s *Server) notifies(id string, set settings.Settings) bool { return set.Notify }
+
+// mayTell is whether the desktop is told of anything in project, "" for
+// none, now.
+func (s *Server) mayTell(project string, set settings.Settings) bool {
+	return s.notifies(project, set) && !set.Notifications.QuietAt(s.clock())
+}
+
+// tellDesktop shows text as a notification about project, "" for none, with
+// the sound A chose, if notifications are on and it isn't quiet time.
+func (s *Server) tellDesktop(project, text string) {
 	set := s.tabs.cfg()
+	if !s.mayTell(project, set) {
+		return
+	}
+	sound := set.Notifications.Sound
+	if sound == "off" {
+		sound = ""
+	}
+	s.notify(notifyTitle, text, sound)
+}
+
+// tellOf is tellDesktop for news of tab id in project, if A wants that kind
+// and hasn't just been told the session waits when all it did was finish.
+func (s *Server) tellOf(id, project string, news claudeNews, text string) {
+	set := s.tabs.cfg()
+	wanted := set.Notifications.NeedsYou
+	switch news {
+	case newsDone:
+		wanted = set.Notifications.Finished && !s.told.just(id, s.clock())
+	case newsStopped, newsFailed:
+		wanted = set.Notifications.Stopped
+	}
+	if news != newsDone {
+		s.told.goesOn(id)
+	}
+	if wanted {
+		s.tellDesktop(project, text)
+	}
+}
+
+// agentFlag is whose call a flag is, in waitsNews; a plugin's is its id.
+const agentFlag = "agent"
+
+// waitsNews tells A that tab id, which no window is on, is waiting on A, as
+// by called for A on it with why, unless A can see it in another pane. Just
+// after another such call it's left out.
+func (s *Server) waitsNews(id, by, why string) {
+	tab, set := s.tabs.Get(id), s.tabs.cfg()
+	if tab == nil || s.paneSeen(id) {
+		return
+	}
+	r := tab.Record
+	if owner := s.tabs.Get(r.FloatOf); owner != nil && r.ProjectID == "" {
+		r.ProjectID = owner.Record.ProjectID
+	}
+	if !set.Notifications.NeedsYou || !s.mayTell(r.ProjectID, set) || s.told.again(id, by, why, s.clock()) {
+		return
+	}
+	s.tellDesktop(r.ProjectID, newsWho(r, set.TabIcons != "off")+" needs you: "+claude.OneLine(why))
+}
+
+// waitOver is by's call on tab id having ended: a plugin cleared its own, the
+// session was given a prompt after a flag, or a session cleared the flag. A is told of one left out for
+// it that's still there, a plugin's before a flag.
+func (s *Server) waitOver(id, by string) {
+	left := s.told.over(id, by)
+	if len(left) == 0 || len(s.windowsOn(id)) > 0 {
+		return
+	}
+	s.plugMu.Lock()
+	for _, plugin := range slices.Sorted(maps.Keys(s.attention[id])) {
+		if _, out := left[plugin]; out {
+			why := s.attention[id][plugin].text
+			s.plugMu.Unlock()
+			s.waitsNews(id, plugin, why)
+			return
+		}
+	}
+	s.plugMu.Unlock()
+	if tab := s.tabs.Get(id); tab != nil && tab.Record.Claude != nil {
+		// The tab may have a main agent's flag beside the session's own.
+		own, told := tab.Record.Claude.Flags()
+		if line := left[agentFlag]; line != "" && (line == own || line == told) {
+			s.waitsNews(id, agentFlag, line)
+		}
+	}
+}
+
+// claudeNews tells A, with a notification, what tab id's Claude did (rec
+// is the tab's record just after), unless the settings say not to or a window
+// is on the tab or on the float it's in, where A can see it already.
+func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	// A float's tab is in rec: a float that died has already gone, so
 	// lookTab couldn't map it. tab says when A can see it already, and about
 	// whose news it is: a scratch shell's is its own, and a plugin's space's
@@ -105,16 +295,20 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 			}
 		}
 	}
+	if news == newsGoesOn {
+		s.told.goesOn(about)
+		s.waitOver(about, agentFlag)
+		return
+	}
 	s.recordNews(about, news, rec)
 	seen := len(s.windowsOn(tab)) > 0 || s.paneSeen(tab) ||
 		slices.ContainsFunc(s.windows(), func(c *client) bool { return c.focusedNow() == id })
 	if news == newsStopped && rec.InBar() && startedAsClaude(rec.Argv) {
 		seen = false // the tab closes with its Claude, so there's nothing left to see
 	}
-	if !set.Notify || seen {
-		return
+	if !seen {
+		s.tellOf(about, rec.ProjectID, news, newsText(rec, news, s.tabs.cfg().TabIcons != "off"))
 	}
-	s.notify(notifyTitle, newsText(rec, news, set.TabIcons != "off"))
 }
 
 // tell passes news of tab id's Claude to whoever listens, unless the tab or
@@ -162,8 +356,13 @@ func (ts *Tabs) listen(f func(id string, news claudeNews, rec store.TabRecord)) 
 	ts.news = f
 }
 
-// waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, oldest first (by when they went into their state). A
+// waitsOnA reports whether c needs A: it asked something, stopped on an error
+// or lit the tab up.
+func waitsOnA(c *claude.Session) bool {
+	return c != nil && (c.State == claude.NeedsYou || c.State == claude.Error || c.Look != "")
+}
+
+// waitingOrder is the tabs waiting on A (waitsOnA), oldest first (by when they went into their state). A
 // float stands for its tab, which is listed once.
 func (ts *Tabs) waitingOrder() []string {
 	type waiting struct {
@@ -177,7 +376,7 @@ func (ts *Tabs) waitingOrder() []string {
 		if r.PanelOf != "" {
 			continue // a panel isn't in the bar to go to
 		}
-		if c := r.Claude; c != nil && (c.State == claude.NeedsYou || c.Look != "") {
+		if c := r.Claude; waitsOnA(c) {
 			id := r.ID
 			if r.FloatOf != "" {
 				id = r.FloatOf
@@ -196,11 +395,11 @@ func (ts *Tabs) waitingOrder() []string {
 	return out
 }
 
-// waitingSince is when c started waiting on A: when it asked, or when it
+// waitingSince is when c started waiting on A: when it asked or stopped, or when it
 // lit the tab up, whichever came first.
 func waitingSince(c *claude.Session) time.Time {
 	switch {
-	case c.State != claude.NeedsYou:
+	case c.State != claude.NeedsYou && c.State != claude.Error:
 		return c.LookAt
 	case c.Look != "" && c.LookAt.Before(c.Since):
 		return c.LookAt
@@ -217,7 +416,7 @@ func (ts *Tabs) needsYou() string {
 }
 
 // recordNews puts what tab id's Claude did in the notification history, as
-// a toast would say it, and a Claude that stopped unexpectedly.
+// a toast would say it, and a Claude whose program stopped unexpectedly.
 func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 	n := protocol.Notification{Tab: id, Name: claude.OneLine(rec.Name), Emoji: rec.Emoji, Project: rec.ProjectID}
 	switch news {
@@ -237,6 +436,8 @@ func (s *Server) recordNews(id string, news claudeNews, rec store.TabRecord) {
 		}
 	case newsStopped:
 		n.Kind, n.Text = protocol.NotifyStopped, "its program exited"
+	case newsFailed:
+		n.Kind, n.Text = protocol.NotifyStopped, rec.Claude.Stopped
 	default:
 		return
 	}

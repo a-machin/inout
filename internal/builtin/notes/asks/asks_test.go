@@ -3,6 +3,7 @@ package asks
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/AaronMachin/inout/internal/testprocs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,18 +14,8 @@ import (
 // TestMain keeps the tests off A's live InOut and A's own files: their own
 // config and state folders, no socket or tab, and a HOME of their own.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "inout-asks")
-	if err != nil {
-		panic(err)
-	}
-	os.Setenv("INOUT_CONFIG_DIR", filepath.Join(dir, "config"))
-	os.Setenv("INOUT_STATE_DIR", filepath.Join(dir, "state"))
-	os.Setenv("INOUT_SOCKET", "")
-	os.Setenv("INOUT_TAB_ID", "")
-	os.Setenv("HOME", filepath.Join(dir, "home"))
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	run := testprocs.Guard()
+	run.Exit(m.Run())
 }
 
 func TestStoreRoundTrip(t *testing.T) {

@@ -259,9 +259,11 @@ func startClaude(t *testing.T, srv *Server, tab string) {
 	hookVia(t, srv, tab, pid, claude.Event{Name: "UserPromptSubmit", SessionID: r.ClaudeSession, Prompt: "start"})
 }
 
-// stopClaude sends tab's Stop, as its Claude would on finishing a turn.
+// stopClaude sends tab's Stop, as its Claude would on finishing a turn, with
+// its prompt box drawn.
 func stopClaude(t *testing.T, srv *Server, tab string) {
 	t.Helper()
+	paint(t, srv, tab, "\n"+idleBox) // below anything typed there
 	hookVia(t, srv, tab, pidOf(srv.tabs, tab), claude.Event{Name: "Stop", SessionID: sessionOf(srv.tabs, tab)})
 	if got := state(srv.tabs, tab); got != claude.Done {
 		t.Fatalf("tab %s is %q after Stop", tab, got)

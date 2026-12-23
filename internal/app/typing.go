@@ -75,7 +75,7 @@ func (m *Model) opensAnew(name string) bool {
 		return false
 	}
 	switch a {
-	case keys.NewTab, keys.NewClaudeTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
+	case keys.NewTab, keys.NewClaudeTab, keys.NewAgentTab, keys.ReopenTab, keys.Float, keys.GlobalFloat, keys.Harness, keys.TopHarness, keys.Notes, keys.Palette:
 		return true
 	}
 	return m.keymap.IsPlugin(a)
@@ -164,6 +164,10 @@ func (m *Model) textBoxNow() textBox {
 	case modeCopy:
 		if m.copy != nil && m.copy.search != nil {
 			return textBox{box: m.copy.search, name: "Copy mode", tab: m.termID()}
+		}
+	case modeThemes:
+		if in := m.themesField(); in != nil {
+			return textBox{box: in, name: "The theme"}
 		}
 	case modeSettings:
 		if p := m.settingsPage; p != nil && p.input != nil {

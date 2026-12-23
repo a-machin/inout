@@ -18,7 +18,7 @@ func TestAppStateWithOldFoldsLoads(t *testing.T) {
 	if m.reads.Seen != 5 || !m.col1Folded["repo:/src/inout"] {
 		t.Fatalf("seen %d, column 1 folds %v", m.reads.Seen, m.col1Folded)
 	}
-	m.rememberState()
+	m.saveReads()
 	if got := loadAppState(path); got.NotesSeen != 5 || !slices.Equal(got.Col1Folded, []string{"repo:/src/inout"}) {
 		t.Errorf("saved %+v", got)
 	}

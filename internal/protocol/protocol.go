@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/side"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -131,10 +132,22 @@ const (
 	// reply). The reply has the same type, with Closed newest first, and
 	// the server sends one with no ID to every window whenever they change.
 	TypeClosedTabs = "closed-tabs"
+	// TypeAgents asks for the agents a session can run, and which one a new
+	// session in Project (else the one the window is in) does. With Global
+	// it's the one settings.json gives, whatever project the window is in. The answer has
+	// the same type and ID, with Agents: that one first, and those that can't
+	// start last.
+	TypeAgents = "agents"
 	// TypeSettingsChanged says settings.json changed. From a window, the
 	// server reads it again; the server then sends it on to every other
-	// window, so each reads it again too.
+	// window, so each reads it again too. The server also sends it when a
+	// theme's file changed, and when Light did.
 	TypeSettingsChanged = "settings-changed"
+	// TypeThemeSide has every window show the light side of a light and dark
+	// pair of themes, or with no Light the dark one, until the computer next
+	// changes between them. The window is answered with its ID and the side
+	// that then shows; the others are sent TypeSettingsChanged.
+	TypeThemeSide = "theme-side"
 	// TypeProject switches the window to project Project ("" the top
 	// level): it moves to the project's first tab in tree order, unless
 	// it is on one of the project's tabs already.
@@ -239,6 +252,12 @@ const (
 	// TypePlugins is what the plugins add (Plugins), sent after welcome and
 	// again whenever the plugins change.
 	TypePlugins = "plugins"
+	// TypeProjectSettings is every project's own settings (ProjectSettings),
+	// sent after welcome and again whenever one really changed.
+	TypeProjectSettings = "project-settings"
+	// TypeTheme is InOut's colours (Data, a Theme), for a program that made the
+	// theme-watch call: once at first, and again whenever one changes.
+	TypeTheme = "theme"
 	// TypeNotified is one new entry of the notification history, in
 	// Notifications, sent to every window as it is recorded.
 	TypeNotified = "notified"
@@ -313,6 +332,14 @@ const (
 	TypeSideClose = "side-close"
 )
 
+// Theme is InOut's colours as a program is told them: #rrggbb by the names a
+// plugin knows them by (accent, needs_you), and whether they're dark words on
+// a light background.
+type Theme struct {
+	Light   bool              `json:"light"`
+	Colours map[string]string `json:"colours"`
+}
+
 // TypeSplits is every split there is (Splits), which the windows share. A
 // window sends it each time Ash changes one, only to a server whose welcome has
 // TakesSplits, with Asked counting its changes on this connection. The server
@@ -364,9 +391,15 @@ type Message struct {
 	TakesFind bool `json:"takesFind,omitempty"`
 	// TakesSplits, in welcome, says the server keeps splits.
 	TakesSplits bool `json:"takesSplits,omitempty"`
+	// TakesTabChanges, in hello, says the window understands tabs messages
+	// with Changes. An older window doesn't say, and gets whole lists.
+	TakesTabChanges bool `json:"takesTabChanges,omitempty"`
 	// NeedsYou, in welcome, is the tab waiting longest on A (its Claude
 	// needs A, or flagged it), for a window to open on; "" when none is.
 	NeedsYou string `json:"needsYou,omitempty"`
+	// welcome, settings-changed, theme-side: a pair of themes shows its light
+	// side.
+	Light bool `json:"light,omitempty"`
 
 	// show: what the client displays, at what size, and which one has focus.
 	Shown   []ShownTab `json:"shown,omitempty"`
@@ -468,6 +501,10 @@ type Message struct {
 	// Exited, with TypePanel not open, is a panel whose program ended by
 	// itself rather than one closed.
 	Exited bool `json:"exited,omitempty"`
+	// Started, with TypePanel open, is the answer to a window that opened the
+	// panel, with its tab, rather than a plugin showing it. A server from
+	// before it never says so.
+	Started bool `json:"started,omitempty"`
 	// Card, with TypeDock, says Text is the strip's details card, one line
 	// to a row, "" for none.
 	Card bool `json:"card,omitempty"`
@@ -479,6 +516,9 @@ type Message struct {
 
 	// plugins: what the plugins add.
 	Plugins *PluginsInfo `json:"plugins,omitempty"`
+
+	// project-settings: every project's settings.
+	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`
 
 	// list-rows, list-close, list-chosen: a plugin's list, its rows, and
 	// the row picked with which key.
@@ -506,6 +546,11 @@ type Message struct {
 	Tabs     []TabInfo     `json:"tabs,omitempty"`
 	Projects []ProjectInfo `json:"projects,omitempty"`
 	Project  string        `json:"project,omitempty"`
+	// Changes, in tabs, says Tabs is only the tabs that differ from the last
+	// list this window was sent, in place of the ones with their ids: none
+	// opened, closed or moved. Projects and Topbar are then as they were
+	// unless they're here. See TabChanges and TabLists.
+	Changes bool `json:"changes,omitempty"`
 
 	// Stay, in forum, board and notes, opens the tab without moving the
 	// window to it.
@@ -526,6 +571,12 @@ type Message struct {
 	// recently closed tabs, newest first.
 	Index  int         `json:"index,omitempty"`
 	Closed []ClosedTab `json:"closed,omitempty"`
+	// Agent, in new, is the id of the agent to start in the tab, whose Kind is
+	// then "agent". Agents answers agents.
+	Agent  string        `json:"agent,omitempty"`
+	Agents []AgentChoice `json:"agents,omitempty"`
+	// Global, in agents, asks for the default outside any project.
+	Global bool `json:"global,omitempty"`
 	// Session, in reopen, is the Claude conversation to open.
 	Session string `json:"session,omitempty"`
 	// find: the sessions found.
@@ -643,13 +694,18 @@ type TabInfo struct {
 	// so line numbers a window holds for the tab's history no longer match.
 	Gen int `json:"gen"`
 	// What the tab's Claude is doing, while one runs in it: State is
-	// "working", "needs_you" or "done", since Since (unix seconds);
-	// NeedsYou is what it asked, while it needs you; LastAction the last
+	// "working", "needs_you", "done", "error" (its turn stopped without
+	// finishing) or "paused" (A stopped it), since Since (unix seconds);
+	// NeedsYou is what it asked, while it needs you; Stopped is why, for an
+	// error; Background is how many commands and agents it left running, while
+	// it is working with no turn under way; LastAction the last
 	// tool it used; ContextUsed and ContextWindow how full its context is,
 	// in tokens; Look the line it flagged the tab with.
 	State         string `json:"state,omitempty"`
 	Since         int64  `json:"since,omitempty"`
 	NeedsYou      string `json:"needsYou,omitempty"`
+	Stopped       string `json:"stopped,omitempty"`
+	Background    int    `json:"background,omitempty"`
 	LastAction    string `json:"lastAction,omitempty"`
 	ContextUsed   int    `json:"contextUsed,omitempty"`
 	ContextWindow int    `json:"contextWindow,omitempty"`
@@ -660,6 +716,9 @@ type TabInfo struct {
 	Attention []Attention `json:"attention,omitempty"`
 	// LookAt is when Claude lit the tab up with Look (unix seconds).
 	LookAt int64 `json:"lookAt,omitempty"`
+	// LookCleared is when a session last put the tab's flag out, as it was
+	// settled (unix seconds): not when A went to the tab.
+	LookCleared int64 `json:"lookCleared,omitempty"`
 	// Emoji, Group and Parent are how the tab is shown and grouped.
 	// Offering is set while the tab offers a file to open; Found is how
 	// many found files A hasn't acted on (none picked, or "not opened");
@@ -678,9 +737,10 @@ type TabInfo struct {
 	// itself, so reloading the tab starts its program again.
 	Stale     bool `json:"stale,omitempty"`
 	OldHolder bool `json:"oldHolder,omitempty"`
-	// Command is the whole command line of what has the tab's terminal, its
+	// Command is the command line of what has the tab's terminal, its
 	// arguments joined with spaces: the command a shell is running, or the
-	// tab's own program.
+	// tab's own program. A long one is cut, as every list has it for every
+	// tab and a Claude's can hold its role's whole instructions.
 	Command string `json:"command,omitempty"`
 	// RanBefore is what last ran in a shell before its program was lost and
 	// InOut brought it back ("npm run dev", or "mysql …" with the rest left
@@ -746,6 +806,9 @@ type TabInfo struct {
 	// Acted is the last thing a main agent did to the tab without having
 	// opened it, nil for nothing.
 	Acted *Acted `json:"acted,omitempty"`
+	// Agent is the name of the agent the tab runs ("Codex"), only when that
+	// isn't the default one.
+	Agent string `json:"agent,omitempty"`
 }
 
 // Acted is something a main agent did to a tab: whose it is ("InOut", or
@@ -812,6 +875,24 @@ type Improve struct {
 	// the session shows.
 	Strange []string `json:"strange,omitempty"`
 	Error   string   `json:"error,omitempty"`
+}
+
+// AgentChoice is an agent a session can run. Default is what a new session in
+// the project asked about runs, when nothing else is chosen for it. Why is why
+// it can't start here, "" when it can: it isn't installed, or its file has a
+// mistake. Models is what it offers, though any other name works too.
+type AgentChoice struct {
+	ID      string       `json:"id"`
+	Name    string       `json:"name"`
+	Default bool         `json:"default,omitempty"`
+	Why     string       `json:"why,omitempty"`
+	Models  []AgentModel `json:"models,omitempty"`
+}
+
+// AgentModel is a model an agent offers.
+type AgentModel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // FoundSession is a session that find found: Tab is its tab while it's open,
@@ -898,6 +979,16 @@ type ProjectInfo struct {
 	LastTab string `json:"lastTab,omitempty"`
 }
 
+// ProjectSettings is a project's settings: each one a project can have, with
+// what counts and where it came from, and what is wrong in the project's file,
+// a line each ("settings.json line 3: ...").
+type ProjectSettings struct {
+	ID       string           `json:"id"`
+	Name     string           `json:"name"`
+	Settings []settings.Value `json:"settings"`
+	Problems []string         `json:"problems,omitempty"`
+}
+
 // ProjectPost is a forum post and the id of the project whose forum it is in.
 type ProjectPost struct {
 	Project string    `json:"project"`
@@ -951,9 +1042,11 @@ type Attention struct {
 	At int64 `json:"at,omitempty"`
 }
 
-// NeedsAttention reports whether the tab waits on A: its Claude needs them,
-// or any source has set attention on it.
-func (t TabInfo) NeedsAttention() bool { return t.State == "needs_you" || len(t.Attention) > 0 }
+// NeedsAttention reports whether the tab waits on A: its Claude needs them or
+// stopped on an error, or any source has set attention on it.
+func (t TabInfo) NeedsAttention() bool {
+	return t.State == "needs_you" || t.State == "error" || len(t.Attention) > 0
+}
 
 // Notification is one entry of the history of what would have shown as a
 // toast or note, from any tab. Name and Emoji are the tab's as they were

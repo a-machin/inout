@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -18,11 +19,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/agent"
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/claude"
 	"github.com/AaronMachin/inout/internal/claudeplugin"
 	"github.com/AaronMachin/inout/internal/claudewire"
 	inoutclient "github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/desktop"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
 	"github.com/AaronMachin/inout/internal/protocol"
@@ -41,11 +44,18 @@ const (
 	stopUpdate          // as stopRestart, then start the newly installed build's server
 )
 
+// serverGCPercent is how much garbage the server lets build up before it
+// collects, as a share of the memory in use. Go's own is 100. With 90 tabs'
+// terminals at work, 50 took the peak from about 540 MB to 420 MB, for no more
+// processor than could be measured.
+const serverGCPercent = 50
+
 // Run is the server: it listens on socket, brings back the saved tabs and
 // serves app windows until a client asks it to restart or shut down, or ctx
 // ends (a restart). A restart leaves every holder running for the next
 // server; a shutdown closes every tab first.
 func Run(ctx context.Context, socket string, s settings.Settings, version string) error {
+	debug.SetGCPercent(serverGCPercent)
 	return run(ctx, socket, s, version, withUpdater(newUpdater(version)))
 }
 
@@ -320,6 +330,12 @@ func loadProjects() (*work.Store, error) {
 func loadRecords() ([]store.TabRecord, error) {
 	records, err := store.LoadTabs(paths.Tabs())
 	if err == nil {
+		// An older InOut let a flag of nothing but quotes through.
+		for i := range records {
+			if c := records[i].Claude; c != nil && c.Look != "" && claude.FlagLine(c.Look) == "" {
+				c.Look, c.LookFlagged = "", false
+			}
+		}
 		return records, nil
 	}
 	aside, rerr := moveAside(paths.Tabs())
@@ -334,13 +350,27 @@ func loadRecords() ([]store.TabRecord, error) {
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	tabs         *Tabs
-	work         *work.Store   // the projects
-	build        string        // the build, told to clients in welcome
-	settingsFile string        // read again on settings-changed
-	stopping     chan int      // a client asked to restart or shut down
-	done         chan struct{} // closed when the server stops serving
-	wg           sync.WaitGroup
-	focus        focusState // which tab each window has focused
+	work         *work.Store // the projects
+	build        string      // the build, told to clients in welcome
+	settingsFile string      // read again on settings-changed
+	// settingsRead is settings.json's time and size when it was last read, and
+	// settingsDoubt what they were if it was then found broken or gone, both
+	// under settingsMu (see checkSettings).
+	settingsMu    sync.Mutex
+	settingsRead  fileStamp
+	settingsDoubt *fileStamp
+	notTold       *client // the last window to save, which isn't told of its own save
+	notToldAt     time.Time
+	themed        themeState
+	// computerLight asks the computer whether it's light, and computerFiles
+	// are where it keeps that; tests have their own.
+	computerLight func() (light, ok bool)
+	computerFiles []string
+	themeMu       sync.Mutex    // held while a program starts to follow the theme, and while those that do are told
+	stopping      chan int      // a client asked to restart or shut down
+	done          chan struct{} // closed when the server stops serving
+	wg            sync.WaitGroup
+	focus         focusState // which tab each window has focused
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	clients map[*client]bool
@@ -373,8 +403,10 @@ type Server struct {
 	// notification centre.
 	history *history
 
-	// notify shows A a notification; macNotify unless a test says otherwise.
-	notify func(title, text string)
+	// notify shows A a notification, with a sound unless it's ""; macNotify
+	// unless a test says otherwise. tellDesktop is what calls it.
+	notify func(title, text, sound string)
+	told   toldTabs
 
 	// calls are the ops a call may ask for, by name. Filled in by
 	// newServer and never changed after, so read without a lock.
@@ -444,6 +476,10 @@ type Server struct {
 	// count as last read, so a tabs message needs no I/O to say them.
 	factsMu    sync.Mutex
 	forumState map[string]forumState
+	// projectSet is each project's own settings as last read, under
+	// projectSetMu, which is held while the windows are told.
+	projectSetMu sync.Mutex
+	projectSet   map[string]projectSet
 	// boardMu guards boards, each project's board, opened when first used.
 	// boardState (under factsMu) is each project's card counts as last read.
 	boardMu sync.Mutex
@@ -470,6 +506,9 @@ type Server struct {
 	// wakeFactsOf), under wakeMu.
 	wakeMu    sync.Mutex
 	wakeState map[string]wakeFacts
+	// saidStopped is when each tab was last given a prompt as sayStopped
+	// posted about it, under wakeMu.
+	saidStopped map[string]time.Time
 	// timerChecks is what setsTimers found, by transcript, under wakeMu.
 	timerChecks map[string]timerCheck
 	// lastSeen is each tab's project and Claude state as noteActivity
@@ -574,6 +613,7 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		closingPanels:  map[string]bool{},
 		forums:         map[string]*projectForum{},
 		forumState:     map[string]forumState{},
+		projectSet:     map[string]projectSet{},
 		boards:         map[string]*board.Board{},
 		held:           map[string]*heldCards{},
 		boardState:     map[string]boardState{},
@@ -583,6 +623,8 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 		trees:          map[string][]string{},
 		labels:         map[string]roleLabel{},
 		drafts:         map[string]*draftSwap{},
+		computerLight:  desktop.Light,
+		computerFiles:  desktop.LightFiles(),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -652,6 +694,38 @@ type newTabArgs struct {
 	Name   string   `json:"name"`
 	Group  string   `json:"group"`
 	Under  bool     `json:"under"`
+	Agent  string   `json:"agent"` // with kind "agent" or "claude"; "" is the default for that kind
+	Model  string   `json:"model"`
+}
+
+// newTabChoice is the agent for the tab a asks for from tab caller. It's nil
+// for a shell, a command, and a plain Claude.
+func (s *Server) newTabChoice(caller string, a newTabArgs) (*agent.Choice, error) {
+	pick := agent.Pick{Agent: a.Agent, Model: a.Model}
+	asked := a.Agent != "" || a.Model != ""
+	switch {
+	case a.Kind == "claude" && !asked || a.Kind != agentKind && a.Kind != "claude" && !asked:
+		return nil, nil
+	case a.Kind == "claude" && a.Agent == "":
+		pick.Agent = agent.Default
+	case a.Kind != "" && a.Kind != agentKind && a.Kind != "claude":
+		return nil, fmt.Errorf("a %s tab doesn't run an agent, so it can't be given an agent or a model", a.Kind)
+	}
+	if a.Agent == "" && a.Kind == "" {
+		return nil, errors.New("give an agent with the model, or kind agent for the default one")
+	}
+	project := ""
+	if t := s.tabs.Get(s.lookTab(caller)); t != nil {
+		project = t.Record.ProjectID
+	}
+	c, err := s.chooseAgent(pick, roles.Role{}, project)
+	if err != nil {
+		return nil, err
+	}
+	if a.Kind == "claude" && !isClaude(c.Agent) {
+		return nil, fmt.Errorf("a claude tab can't run %s: leave out the kind", c.Agent.Name())
+	}
+	return &c, nil
 }
 
 // registerTabCalls adds the ops that open tabs and move windows to them.
@@ -664,12 +738,16 @@ func (s *Server) registerTabCalls() {
 		if caller == "" {
 			return nil, errors.New("a new tab has to come from an InOut tab")
 		}
-		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
-			Argv: a.Argv, Group: a.Group, Under: a.Under})
+		choice, err := s.newTabChoice(caller, a)
 		if err != nil {
 			return nil, err
 		}
-		return tab.Record.ID, nil
+		tab, err := s.tabs.Open(caller, Opening{Kind: a.Kind, Cwd: a.Cwd, Name: a.Name, Prompt: a.Prompt,
+			Argv: a.Argv, Group: a.Group, Under: a.Under, Choice: choice})
+		if err != nil {
+			return nil, err
+		}
+		return answerOpened(tab, a.Prompt, "", a.Model), nil
 	}
 	s.calls["goto"] = func(caller string, raw json.RawMessage) (any, error) {
 		var a struct {
@@ -1183,7 +1261,7 @@ func (s *Server) sendTabsLocked(clients []*client) {
 	for _, c := range clients {
 		m := msg
 		c.mu.Lock()
-		m.Project, m.Asked = c.project, c.took+1
+		m.Project, m.Asked = c.project, c.placed+1
 		c.listed = m.Asked
 		c.mu.Unlock()
 		c.dropClosedSides(m.Tabs)
@@ -1200,10 +1278,10 @@ func (s *Server) resendTabs() {
 }
 
 // isNewSession says whether r, the record a tab is being opened with, is a
-// new Claude session in the bar: not a float or panel, and not a closed tab
+// new agent's session in the bar: not a float or panel, and not a closed tab
 // reopened with --resume.
 func isNewSession(r store.TabRecord) bool {
-	return r.Kind == "claude" && r.InBar() && !slices.Contains(r.Argv, "--resume")
+	return r.InBar() && (r.Kind == agentKind || r.Kind == "claude" && !slices.Contains(r.Argv, "--resume"))
 }
 
 // tabsMessage is the tab list for a window, in tree order (see
@@ -1222,6 +1300,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 	byOrder := list
 	list, depth := inTreeOrder(list, projects)
 	labels := map[string]roleLabel{}
+	defaultAgent := s.tabs.defaultAgent()
 	infos := make([]protocol.TabInfo, len(list))
 	for i, tab := range list {
 		r := tab.Record
@@ -1230,7 +1309,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
-			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
+			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
 		if o := r.OpenedBy; o != nil {
@@ -1250,6 +1329,10 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.Space = r.Space
 		}
 		info.AgentNotes, info.AgentNotesAt = agentNotesOf(r)
+		info.Agent = shownAgent(r, defaultAgent)
+		if r.Kind == agentKind {
+			info.Command = "" // it has its role's instructions in it
+		}
 		if tm := tab.Term; tm != nil && tm.HasHolder() {
 			info.Stale = tm.Build() != build
 			info.OldHolder = tm.Build() == ""
@@ -1265,6 +1348,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			info.FoundItems = append(info.FoundItems, protocol.FoundItem{ID: f.ID, Path: f.Path, Line: f.Line, Picked: f.Picked})
 		}
 		if c := r.Claude; c != nil {
+			info.Stopped, info.Background = c.Stopped, c.Background
 			info.State, info.NeedsYou, info.LastAction, info.Tool = string(c.State), c.NeedsYou, c.LastAction, c.Tool
 			if !c.Since.IsZero() {
 				info.Since = c.Since.Unix()
@@ -1282,12 +1366,59 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 			if c.Look != "" && !c.LookAt.IsZero() {
 				info.LookAt = c.LookAt.Unix()
 			}
+			if !c.LookCleared.IsZero() {
+				info.LookCleared = c.LookCleared.Unix()
+			}
 		}
 		info.Attention = append(info.Attention, attention[r.ID]...)
 		infos[i] = info
 	}
-	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects)),
-		Topbar: decorations[""]}
+	facts := projectInfos(projects, byOrder, s.forumFacts, s.repoBoardFacts(projects))
+	countPluginFlags(facts, infos)
+	return protocol.Message{Type: protocol.TypeTabs, Tabs: infos, Projects: facts, Topbar: decorations[""]}
+}
+
+// countPluginFlags adds to each project's counts the tabs only a plugin has
+// flagged (a session blocked on a decision), so its row counts what the
+// window's own count of every session does. projectInfos has counted the rest.
+func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) {
+	at := map[string]int{}
+	for i := range projects {
+		at[projects[i].ID] = i
+	}
+	for i := range tabs {
+		t := &tabs[i]
+		p, ok := at[t.ProjectID]
+		if !ok || len(t.Attention) == 0 || t.Look != "" || t.FloatOf != "" || t.FloatShell {
+			continue
+		}
+		projects[p].Flagged++
+		if t.State != "needs_you" {
+			projects[p].Waiting++
+		}
+	}
+}
+
+// shownCommand is the most characters of a tab's command line a window is
+// sent. It only says where copied text came from.
+const shownCommand = 200
+
+// cutCommand is command as windows are sent it, with … where it was cut.
+func cutCommand(command string) string {
+	if len(command) <= shownCommand {
+		return command
+	}
+	n, end := 0, 0
+	for i := range command {
+		if n == shownCommand-1 {
+			end = i
+		}
+		if n == shownCommand {
+			return command[:end] + "…"
+		}
+		n++
+	}
+	return command
 }
 
 // inTreeOrder is list in tree order: the top level's tabs in the bar,
@@ -1360,7 +1491,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			switch r.Claude.State {
 			case claude.Working:
 				info.Working++
-			case claude.NeedsYou:
+			case claude.NeedsYou, claude.Error:
 				info.NeedsYou++
 			case claude.Done:
 				info.Done++
@@ -1368,7 +1499,7 @@ func projectInfos(projects []work.Project, list []*Tab, forum func(work.Project)
 			if r.Claude.Look != "" {
 				info.Flagged++
 			}
-			if r.Claude.State == claude.NeedsYou || r.Claude.Look != "" {
+			if waitsOnA(r.Claude) {
 				info.Waiting++
 			}
 		}
@@ -1542,29 +1673,4 @@ func (in *tabInput) withTerm(s *Server, f func(*term.Term)) {
 // keeps the settings it has.
 func withSettingsFile(path string) func(*Server) {
 	return func(s *Server) { s.settingsFile = path }
-}
-
-// settingsChanged reads the settings file again for the tabs and the
-// plugins, after window from said it changed, and tells every other window
-// so each reads it too.
-// A file that won't read leaves the settings as they were, logged, and the
-// other windows aren't told.
-func (s *Server) settingsChanged(from *client) {
-	if s.settingsFile == "" {
-		return
-	}
-	set, err := settings.Load(s.settingsFile)
-	if err != nil {
-		log.Printf("server: reading the settings again: %v", err)
-		return
-	}
-	s.tabs.setSettings(set)
-	s.tabs.giveEmoji()
-	s.changeTheme(set.Theme)
-	s.host.SetSettings(set)
-	for _, w := range s.windows() {
-		if w != from {
-			w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
-		}
-	}
 }

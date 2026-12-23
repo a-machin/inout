@@ -96,7 +96,7 @@ func (b *projectsBlock) startArchive(m *Model, r col1Row, back BlockID) tea.Cmd 
 	b.edit = &rowEdit{kind: editArchive, row: r.key(), project: r.Project, name: r.Label, back: back}
 	var running []string
 	for _, t := range m.allTabs {
-		if t.ProjectID != r.Project || t.State != "working" && t.State != "needs_you" {
+		if t.ProjectID != r.Project || !slices.Contains([]string{"working", "needs_you", "error", "paused"}, t.State) {
 			continue
 		}
 		name := t.Key

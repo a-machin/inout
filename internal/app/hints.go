@@ -178,6 +178,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return m.splitSideHints(), true
 	case modeArrange:
 		return m.arrangeHints(), true
+	case modeAgentPicker:
+		return m.dropHints("start", len(m.agents.rows)), true
 	case modeProjectPicker:
 		return m.dropHints("switch", len(m.picker.rows)), true
 	case modePluginList:
@@ -186,6 +188,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return fieldHints("ok"), true
 	case modeSettings:
 		return m.settingsHints(), true
+	case modeThemes:
+		return m.themesHints(), true
 	}
 	return nil, false
 }
@@ -480,6 +484,8 @@ func (m *Model) openField() *Input {
 		return m.plugInput.input
 	case m.mode == modeSettings:
 		return m.settingsPage.input
+	case m.mode == modeThemes:
+		return m.themesField()
 	case m.mode != modeTab:
 		return nil
 	case m.paletteUp():

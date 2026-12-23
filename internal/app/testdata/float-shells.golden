@@ -1,6 +1,6 @@
 ╭────────╮╭ PROJECT ──────────────────────────╮╭ Decisions revamp › 1A1 Sending ─────────────────────────────────────────────────╮
 │ All   ●││ Decisions revamp                  ││                                                                                 │
-╰────────╯│ Idle                              ││                                                                                 │
+╰────────╯│ No description yet. Ask its main …││                                                                                 │
 ╭────────╮╭ Global │ Decisions revamp › zsh ──────────────────────────────────────────────────────────────────────── × ╮         │
 │ ✳ Hns ✓││                            │~/code/decisions $ go test ./pane                                              │         │
 │ ⌂ Top ◌││ 1 ☐ Board             ^b B │ok      github.com/AaronMachin/decisions/pane   0.412s                         │         │

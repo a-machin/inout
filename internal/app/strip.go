@@ -211,7 +211,7 @@ func (m *Model) barCounts(room int) barCount {
 		}
 	}
 	waiting := m.waiting()
-	if tab, ok := m.tabInfo(here); ok && decisionBlocked(tab) && len(tab.Attention) == 1 && tab.State != "needs_you" {
+	if tab, ok := m.tabInfo(here); ok && decisionBlocked(tab) && len(tab.Attention) == 1 && tab.State != "needs_you" && tab.State != "error" {
 		waiting-- // the only reason to jump here is already visible
 	}
 	if n := waiting; n > 0 {

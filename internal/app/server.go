@@ -164,12 +164,24 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.splitsArrived(msg)
 	case protocol.TypeSide:
 		m.sideArrived(msg)
+	case protocol.TypeProjectSettings:
+		m.projectSettingsArrived(msg.ProjectSettings)
 	case protocol.TypeSettingsChanged:
 		// Another window saved, and the server has already taken the file:
 		// apply it here too, without telling the server again.
-		_ = m.reloadSettings(false) // a file that won't read is shown in the strip by reloadSettings
-		if m.settingsPage != nil {
-			m.settingsRead() // an open page steps from the file's values, not the old ones
+		if m.turning == "" { // else the answer to the last toggle says
+			m.light = msg.Light
+		}
+		m.settingsAgain()
+	case protocol.TypeThemeSide:
+		if msg.ID != m.turning {
+			return // a toggle before the last one
+		}
+		m.turning = ""
+		if msg.Light != m.light {
+			m.light = msg.Light
+			m.takeTheme(m.set.Theme)
+			m.saySettingsProblems()
 		}
 	case protocol.TypePlugins:
 		m.pluginsInfo(msg.Plugins)
@@ -228,6 +240,8 @@ func (m *Model) fromServer(msg protocol.Message) {
 		m.offerArrived(msg)
 	case protocol.TypePick:
 		m.offerPicked(msg)
+	case protocol.TypeAgents:
+		m.agentsCame(msg.ID, msg.Agents)
 	case protocol.TypeNew:
 		m.tabAnswered(msg.ID, msg.Tab)
 	case protocol.TypeHarness:
@@ -247,6 +261,9 @@ func (m *Model) fromServer(msg protocol.Message) {
 			return // a peek or a card shows what it has
 		}
 		if m.improveRefused(msg.ID) {
+			return
+		}
+		if m.agentsRefused(msg.ID) {
 			return
 		}
 		m.historyFailed(msg.ID)
@@ -302,6 +319,7 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 	m.keepFlags(old)
 	m.prunePanes()
 	m.sidesListed()
+	going := m.goingEmpty() // this list may be the answer
 	m.projectMoved(was, old)
 	m.tabs = tabsOf(m.allTabs, m.project)
 	m.reattached(oldGens)
@@ -335,6 +353,14 @@ func (m *Model) applyTabs(list []protocol.TabInfo, was string) {
 		fell = m.focused != on
 	case m.focused != "" && has(m.allTabs, m.focused):
 	case m.awaiting || m.leftBehind(): // the server or A says which is next
+	case going:
+		// The server takes the pick first and then what the window says, so
+		// saying it's on the next tab would bring A back from there.
+		m.dockOut()
+		m.focused = cmp.Or(m.nextPane(on), m.backFrom(on), m.neighbour(old, was))
+		m.settled()
+		m.leftTab = m.focused
+		fell = m.focused != on
 	default:
 		m.fallTo(cmp.Or(m.nextPane(on), m.backFrom(on), m.neighbour(old, was)))
 		fell = m.focused != on

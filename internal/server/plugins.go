@@ -212,6 +212,9 @@ func (s *Server) claudeEvents(tab string, e claude.Event, rec store.TabRecord, w
 	s.claudeMoved(tab, e, was, claudeState(rec))
 	s.claudeCleared(tab, e, rec)
 	s.sideSessionEnded(tab, e)
+	if stateChanged && claudeState(rec) == claude.Error && rec.InBar() && rec.ProjectID != "" && rec.Key != "" && rec.Key != "main" {
+		go s.sayStopped(rec)
+	}
 	if rec.PanelOf != "" {
 		return
 	}
@@ -1087,7 +1090,7 @@ func (s *Server) startPanel(c *client, m *plugin.Manifest, pn plugin.Panel) {
 		// have seen the window: undock it here, unless that has.
 		s.panelGone(tab.Record.ID)
 	default:
-		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID})
+		c.send(protocol.Message{Type: protocol.TypePanel, Name: pn.ID, Open: true, Focus: st.focused, Tab: tab.Record.ID, Started: true})
 	}
 }
 
