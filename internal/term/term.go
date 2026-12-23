@@ -44,9 +44,10 @@ type Plain struct {
 
 // Term is one tab's terminal on the server.
 type Term struct {
-	mu    sync.Mutex // guards emu and modes
-	emu   *vt.Emulator
-	modes modeState
+	mu     sync.Mutex // guards emu, modes and signal
+	emu    *vt.Emulator
+	modes  modeState
+	signal signal
 
 	// replaying is set while the replay of a program that was already running
 	// is applied. It is only changed with mu held, so a handler that emu.Write
@@ -137,6 +138,7 @@ func newTerm(cols, rows, scrollback int, m store.Modes, send func([]byte)) *Term
 	}
 	go t.pumpInput(send)
 	registerModeHandlers(t.emu, &t.modes)
+	t.registerSignalHandlers(t.emu)
 	t.mu.Lock()
 	t.modes.restore(t.emu, m)
 	t.mu.Unlock()
