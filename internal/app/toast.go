@@ -211,7 +211,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		default:
 			continue
 		}
-		tab := standsFor(t)
+		tab := standsFor(&t)
 		if tab == m.Selection().Tab || m.inFloat(t.ID) {
 			continue // A is looking at it, under a float or in one
 		}
@@ -386,7 +386,7 @@ func (m *Model) nextNeedsYou() tea.Cmd {
 // standsFor is the tab A goes to for t: itself, or for a plugin's space the
 // tab it belongs to. A shell or pin is gone to in its float, as its
 // owner, if it has one, is only who it outlives.
-func standsFor(t protocol.TabInfo) string {
+func standsFor(t *protocol.TabInfo) string {
 	if t.FloatOf != "" && t.Space != "" {
 		return t.FloatOf
 	}
@@ -463,22 +463,6 @@ func (m *Model) goTo(tab string) tea.Cmd {
 	return cmd
 }
 
-// waitingOrder is the tabs waiting on A, their Claude needing A or having
-// flagged the tab, blocked decisions then the rest, each oldest first: the floats' shells and pins too, by their own
-// ids. A plugin's space stands for its tab.
-func (m *Model) waitingOrder() []string {
-	ids := waitingIDs(tabRefs(m.allTabs, m.openSpaceTabs()), tabRefs(m.floats), standsFor)
-	// A Claude blocked on a decision is the one to go to first.
-	last := func(id string) int {
-		if i := tabIndex(m.allTabs, id); i >= 0 && decisionBlocked(m.allTabs[i]) {
-			return 0
-		}
-		return 1
-	}
-	slices.SortStableFunc(ids, func(a, b string) int { return last(a) - last(b) })
-	return ids
-}
-
 // tabRefs is every tab of lists, one list after another, to read and not to
 // change. Tabs are big, and the window goes through them several times at
 // every drawing.
@@ -497,8 +481,8 @@ func tabRefs(lists ...[]protocol.TabInfo) []*protocol.TabInfo {
 }
 
 // waitingIDs is waitingOrder over tabs, the ones A can be sent to, and
-// floats, each waiting as the tab stands gives for it.
-func waitingIDs(tabs, floats []*protocol.TabInfo, stands func(protocol.TabInfo) string) []string {
+// floats, each waiting as the tab it stands for.
+func waitingIDs(tabs, floats []*protocol.TabInfo) []string {
 	type waiting struct {
 		id    string
 		since int64
@@ -515,7 +499,7 @@ func waitingIDs(tabs, floats []*protocol.TabInfo, stands func(protocol.TabInfo) 
 		if !t.NeedsAttention() {
 			continue
 		}
-		id := stands(*t)
+		id := standsFor(t)
 		at := slices.IndexFunc(tabs, func(t *protocol.TabInfo) bool { return t.ID == id })
 		if at < 0 {
 			continue // it has gone, or is being closed

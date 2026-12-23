@@ -91,7 +91,13 @@ func shellTabs(m *Model, scope FloatScope, project string) []protocol.TabInfo {
 
 // tabIndex is where tab id is in tabs, -1 when it isn't.
 func tabIndex(tabs []protocol.TabInfo, id string) int {
-	return slices.IndexFunc(tabs, func(t protocol.TabInfo) bool { return t.ID == id })
+	// A tab is big, so none is copied to look at its id.
+	for i := range tabs {
+		if tabs[i].ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // shellTab is f's shell or pin id.
