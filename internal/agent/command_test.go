@@ -373,8 +373,8 @@ func TestTOMLReadsBackTheSame(t *testing.T) {
 }
 
 func TestStartsLikeAndResumes(t *testing.T) {
-	parse := func(file string) Definition {
-		d, _, err := Parse("a", []byte(file))
+	parse := func(file string) agent.Definition {
+		d, _, err := agent.Parse("a", []byte(file))
 		if err != nil {
 			t.Fatal(err)
 		}
