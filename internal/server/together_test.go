@@ -388,6 +388,8 @@ func smallestAgent(t *testing.T, paste, tool bool, end string) {
 			t.Errorf("%s it's said to be %+v", when, r.Said)
 		}
 		j.state("")
+		// A key just pressed holds a post back by itself too.
+		eventually(t, busy, "the last key to be long ago", func() bool { return time.Since(j.ts.Get(j.id).Keyed) > drawWait })
 		before := len(heardBy(t, j.dir, j.id, "..."))
 		same := func(what string) {
 			t.Helper()
@@ -407,8 +409,9 @@ func smallestAgent(t *testing.T, paste, tool bool, end string) {
 			t.Errorf("%s closing the project: %q", when, fail)
 		}
 		// With pasting on the text is left for Ash, who clears it.
+		pressed := time.Now()
 		j.win.send(protocol.Message{Type: protocol.TypeKey, Tab: j.id, Key: &protocol.Key{Code: 'u', Mod: int(uv.ModCtrl)}})
-		eventually(t, 5*time.Second, "the key", func() bool { return !j.ts.Get(j.id).Keyed.IsZero() })
+		eventually(t, 5*time.Second, "the key", func() bool { return !j.ts.Get(j.id).Keyed.Before(pressed) })
 		j.srv.drafting(j.id, false)
 		if got := news.got(); len(got) != 0 {
 			t.Errorf("%s there was news of it: %v", when, got)

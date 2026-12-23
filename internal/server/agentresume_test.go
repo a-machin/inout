@@ -517,7 +517,7 @@ func TestWhatAFailedResumeSays(t *testing.T) {
 	ts.sayNotResumed(rec)
 	rec.Name, rec.Renamed = "Codex", false
 	ts.sayNotResumed(rec)
-	want := []string{"Codex didn't resume in Basket total wrong", "Codex didn't resume, so its tab is a shell"}
+	want := []string{"Codex didn't resume in Basket total wrong", "Codex didn't resume: its tab is a shell"}
 	if got := said(); !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}

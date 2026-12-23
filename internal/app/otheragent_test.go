@@ -67,7 +67,7 @@ func TestAnotherAgentsToast(t *testing.T) {
 // What the server says when an agent can't carry on (its sayNotResumed) shows
 // whole, however wide the window: a toast is never wider than this.
 func TestANoticeOfAFailedResumeFits(t *testing.T) {
-	for _, text := range []string{"Codex didn't resume in Basket total wrong", "Codex didn't resume, so its tab is a shell"} {
+	for _, text := range []string{"Codex didn't resume in Basket total wrong", "Codex didn't resume: its tab is a shell"} {
 		h, _ := toastHarness(t)
 		h.resize(200, 50)
 		toastWith(h, protocol.Message{Name: "InOut", Text: text})

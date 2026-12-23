@@ -237,7 +237,7 @@ func setupOther(e setupEnv, say func(string, ...any)) bool {
 		say("To have new sessions run %s unless you pick another, set Agent to %s in InOut's settings (the prefix then ,).", found[0].Name, found[0].ID)
 	}
 	if codex {
-		say("After this computer restarts, a Codex tab comes back as a shell. To have it carry on its conversation, see \"Letting InOut know the conversation\" in InOut's docs/agents.md.")
+		say("After this computer restarts, a Codex tab comes back as a shell unless you've added a hook. To have it carry on its conversation, see \"Letting InOut know the conversation\" in InOut's docs/agents.md.")
 	}
 	if !claude {
 		say("Projects' main agents and the harness only run on Claude Code. If you install it one day, run inout setup again to connect it.")

@@ -165,7 +165,7 @@ func (ts *Tabs) sayNotResumed(rec store.TabRecord) {
 	name := agentIn(rec).Name()
 	// Short, so a toast has room for all of it, and the tab's name last, as
 	// that's what a long one can lose.
-	text := name + " didn't resume, so its tab is a shell"
+	text := name + " didn't resume: its tab is a shell"
 	if where := claude.OneLine(rec.Name); rec.Renamed && where != name {
 		text = fmt.Sprintf("%s didn't resume in %s", name, where)
 	}
