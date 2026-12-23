@@ -457,6 +457,10 @@ type Message struct {
 	// Exited, with TypePanel not open, is a panel whose program ended by
 	// itself rather than one closed.
 	Exited bool `json:"exited,omitempty"`
+	// Started, with TypePanel open, is the answer to a window that opened the
+	// panel, with its tab, rather than a plugin showing it. A server from
+	// before it never says so.
+	Started bool `json:"started,omitempty"`
 	// Card, with TypeDock, says Text is the strip's details card, one line
 	// to a row, "" for none.
 	Card bool `json:"card,omitempty"`

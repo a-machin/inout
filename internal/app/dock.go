@@ -194,6 +194,11 @@ func (m *Model) dockPanelFromServer(msg protocol.Message) bool {
 		return false
 	}
 	switch {
+	case m.dock.hidden && (msg.Exited || msg.Started):
+		// Its program ended, or an earlier start was answered, just as the
+		// plugin hid it. The server has been told it's closed here, and closes
+		// any tab it has.
+		return true
 	case !msg.Open:
 		panel, kept := m.dock.panel, m.dock.kept()
 		m.sendPanel(msg.Name, false, false) // the server still has it open here
@@ -385,9 +390,13 @@ func (m *Model) dockSplit(area Rect) (above, box Rect) {
 }
 
 // dockOpens is whether the strip can be stepped into, or may be once its plugin
-// answers. The box of a split with nothing for the open session can't.
+// answers. The box of a split with nothing for the open session can't. One that
+// was given up on can, box or not, as stepping in starts it again.
 func (m *Model) dockOpens() bool {
-	return m.dockRows() > 0 && (m.dockHas() || m.dockUnsaid() || m.dock.stopped)
+	if m.dock.stopped {
+		return m.focused != "" && !m.nothingOpen()
+	}
+	return m.dockRows() > 0 && (m.dockHas() || m.dockUnsaid())
 }
 
 // dockEnter steps into the strip from the terminal: keys then go to its
@@ -400,8 +409,9 @@ func (m *Model) dockEnter() bool {
 	if m.dock.of != m.focused || !m.dockReady() {
 		c, ok := m.stripCommand()
 		if !ok {
+			again := m.dock.stopped
 			m.dockAgain()
-			return false
+			return again
 		}
 		m.stepToStrip(c)
 		return true
