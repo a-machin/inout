@@ -1172,7 +1172,7 @@ func (s *Server) sendTabsTo(clients []*client) {
 	for _, c := range clients {
 		m := msg
 		c.mu.Lock()
-		m.Project, m.Asked = c.project, c.took+1
+		m.Project, m.Asked = c.project, c.placed+1
 		c.listed = m.Asked
 		c.mu.Unlock()
 		c.dropClosedSides(m.Tabs)
