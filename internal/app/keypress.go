@@ -548,13 +548,23 @@ func hasClaude(tab protocol.TabInfo) bool {
 	return tab.Kind == "claude" || tab.State != "" && tab.OtherAgent == ""
 }
 
-// otherAgent reports whether an agent InOut started in tab isn't Claude.
-func otherAgent(tab protocol.TabInfo) bool { return tab.Kind == "agent" }
+// otherAgent reports whether the agent in tab isn't Claude: one InOut started,
+// or one typed in a shell that has said what it's doing.
+func otherAgent(tab protocol.TabInfo) bool {
+	return startedAgent(tab) || tab.OtherAgent != "" && !hasClaude(tab)
+}
+
+// startedAgent reports whether InOut started an agent other than Claude in tab.
+// Only those can carry on a conversation when the tab is opened again.
+func startedAgent(tab protocol.TabInfo) bool { return tab.Kind == "agent" }
+
+// agentCarriesOn is what closing such a tab leaves.
+const agentCarriesOn = "Reopening the tab carries on the conversation if InOut can."
 
 // unread is why what's read from Claude's conversations isn't there for tab,
 // which has another agent.
 func unread(tab protocol.TabInfo) string {
-	name := cleanWhole(tab.Agent)
+	name := cleanWhole(cmp.Or(tab.Agent, tab.OtherAgent))
 	if name == "" {
 		name = "this agent"
 	}
@@ -584,8 +594,8 @@ func (m *Model) askClose(tab protocol.TabInfo, close func() tea.Cmd) {
 	body := "Its program stops. This can't be undone."
 	if hasClaude(tab) {
 		body = "Its program stops. The Claude session can be resumed later."
-	} else if otherAgent(tab) {
-		body = "Its program stops. Reopening the tab carries on the conversation if InOut knows which it was."
+	} else if startedAgent(tab) {
+		body = "Its program stops. " + agentCarriesOn
 	}
 	m.ask("Close "+cleanLine(tab.Name)+"?", body, "close", "keep it", close)
 }
@@ -604,8 +614,8 @@ func (m *Model) reloadTab(at int) {
 	}
 	if hasClaude(tab) {
 		body += " Claude resumes the same session."
-	} else if otherAgent(tab) && tab.OldHolder {
-		body += " It carries on the conversation if InOut knows which it was."
+	} else if startedAgent(tab) && tab.OldHolder {
+		body += " It carries on the conversation if InOut can, else the tab is a shell."
 	}
 	m.ask("Reload tab "+n+"?", body, "reload", "keep it", func() tea.Cmd {
 		m.send(protocol.Message{Type: protocol.TypeReload, Tab: tab.ID})

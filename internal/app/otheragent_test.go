@@ -37,14 +37,14 @@ func TestAnotherAgentsSessionBlock(t *testing.T) {
 	if got := block(); !strings.Contains(got, "● needs you") || !strings.Contains(got, "Run the tests?") {
 		t.Errorf("the block says\n%s", got)
 	}
-	if got := closeBody(f); got != "It's waiting for you (2m). Its program stops." {
+	if got := closeBody(f); got != "It's waiting for you (2m). Its program stops. "+agentCarriesOn {
 		t.Errorf("closing it says %q", got)
 	}
 	f.Tab.State, f.Tab.NeedsYou = "", ""
 	if got := block(); strings.Contains(got, "needs you") || strings.Contains(got, "not running") {
 		t.Errorf("with nothing said the block says\n%s", got)
 	}
-	if got := closeBody(f); got != "Its program stops." {
+	if got := closeBody(f); got != "Its program stops. "+agentCarriesOn {
 		t.Errorf("closing it says %q", got)
 	}
 }

@@ -78,6 +78,50 @@ func TestOtherPlacesForASummary(t *testing.T) {
 	}
 }
 
+// Codex typed in a shell, once it has said what it's doing, is no different.
+func TestAnotherAgentInAShell(t *testing.T) {
+	inShell := func(t *protocol.TabInfo) {
+		t.Kind, t.Name, t.Agent, t.OtherAgent, t.State = "shell", "zsh", "", "Codex", "done"
+	}
+	for key, want := range map[keys.Action]string{
+		keys.Timeline:    "No timeline: InOut can't read Codex's conversations",
+		keys.RecordFloat: "No record: InOut can't read Codex's conversations",
+	} {
+		h := codexWindow(t, inShell)
+		loadActivity(h, h.m.do(key))
+		if h.m.notice != want || h.m.shell.float != nil {
+			t.Errorf("%s: %q, with %T up", key, h.m.notice, h.m.shell.float)
+		}
+	}
+	h := codexWindow(t, inShell)
+	loadActivity(h, h.m.openChanges(""))
+	if p := h.plain(); !strings.Contains(p, "Edits are listed for Claude sessions only") {
+		t.Errorf("Changes shows\n%s", p)
+	}
+	h = codexWindow(t, inShell)
+	h.press("ctrl+b", "x")
+	if got := boxText(h); !strings.Contains(got, "This can't be undone.") {
+		t.Errorf("closing it asks %q", got)
+	}
+}
+
+// The Session block's own question says it too, whether or not the agent has
+// said what it's doing.
+func TestTheBlocksQuestionAboutAnotherAgent(t *testing.T) {
+	for state, want := range map[string]string{
+		"":     "Its program stops. " + agentCarriesOn,
+		"done": "Its program stops. " + agentCarriesOn,
+	} {
+		tab := protocol.TabInfo{Kind: "agent", Agent: "Codex", State: state}
+		if state != "" {
+			tab.OtherAgent = "Codex"
+		}
+		if got := closeBody(sessionFacts{Tab: tab}); got != want {
+			t.Errorf("state %q asks %q", state, got)
+		}
+	}
+}
+
 func TestQuestionsAboutAnotherAgentsTab(t *testing.T) {
 	old := func(t *protocol.TabInfo) { t.OldHolder = true }
 	for _, tt := range []struct {
@@ -85,9 +129,9 @@ func TestQuestionsAboutAnotherAgentsTab(t *testing.T) {
 		key    string
 		want   string
 	}{
-		{nil, "x", "Its program stops. Reopening the tab carries on the conversation if InOut knows which it was."},
+		{nil, "x", "Its program stops. Reopening the tab carries on the conversation if InOut can."},
 		{nil, "L", "It moves onto the newer InOut build and keeps running."},
-		{old, "L", "Its program is from an older InOut and has to restart. It carries on the conversation if InOut knows which it was."},
+		{old, "L", "Its program is from an older InOut and has to restart. It carries on the conversation if InOut can, else the tab is a shell."},
 	} {
 		h := codexWindow(t, tt.change)
 		h.press("ctrl+b", tt.key)
