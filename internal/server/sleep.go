@@ -149,9 +149,14 @@ func (s *Server) typedOut(id string) {
 // claimSleep keeps anything from being typed into tab id while its Claude
 // is ended, and reports false when something already is on its way.
 func (s *Server) claimSleep(id string) bool {
+	t := s.tabs.Get(id)
+	if t == nil {
+		return false
+	}
 	claimed := false
 	s.setWakeFact(id, func(f *wakeFacts) {
-		claimed = !f.Starting && !f.Sleeping && !f.Rousing && !f.Settling
+		starting := f.Starting && f.StartedAt.Equal(finishedAt(t.Record, *f))
+		claimed = !starting && !f.Sleeping && !f.Rousing && !f.Settling
 		f.Sleeping = f.Sleeping || claimed
 	})
 	return claimed
@@ -376,7 +381,7 @@ func asksHowToResume(lines []string) bool {
 }
 
 // cameBackAsleep sees to tab id, just listed, if an earlier server left it
-// asleep, waking, or part way to either.
+// asleep, waking, or part way to either, or idle with work in the background.
 func (s *Server) cameBackAsleep(id string) {
 	t := s.tabs.Get(id)
 	if t == nil {
@@ -390,6 +395,10 @@ func (s *Server) cameBackAsleep(id string) {
 		go s.wakeWaiting(id)
 	case r.Waking:
 		s.watchWaking(id)
+	case claudeState(r) == claude.Working && r.Claude.TurnOver():
+		// The earlier server may have been about to look again. Not at once:
+		// the windows showing the tab aren't back yet.
+		s.lookLater(id)
 	}
 }
 

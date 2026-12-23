@@ -26,7 +26,7 @@
 │                              ││                                   ││              │ IN COLUMNS 1 AND 2                                                                               │               │
 │                              ││                                   ││              │ j k / arrows                  move (into the next block at the end)                              │               │
 │                              ││                                   ││              │ enter / click                 open                                                               │               │
-│                              ││                                   ││              │ enter / space / za            fold a group                                                       │               │
+│                              ││                                   ││              │ space / za                    fold a repo or group                                               │               │
 │                              ││                                   ││              │ 1-9                           that project or session                                            │               │
 │                              │╰───────────────────────────────────╯│              │ /                             search                                                             │               │
 │                              │╭ SESSION ──────────────────────────╮│              │ n                             new project                                                        │               │

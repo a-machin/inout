@@ -1,0 +1,37 @@
+{
+  "name": "Light",
+  "appearance": "light",
+  "author": "InOut",
+  "colours": {
+    "background": "#fbfbfd",
+    "text": "#1f2233",
+    "accent": "#1459b3",
+    "needsYou": "#7a2fd0",
+    "working": "#755000",
+    "done": "#326316",
+    "error": "#ab1f40"
+  },
+  "overrides": {
+    "surface": "#f3f4f8",
+    "raised": "#eceef5",
+    "border": "#c5c9d9",
+    "muted": "#545970",
+    "pluginAccent": "#6b3fd4",
+    "selected": "#dadeed",
+    "highlight": "#e6dcfb",
+    "copyBadge": "#755000",
+    "running": "#755000",
+    "look": "#7a2fd0",
+    "plan": "#0b636b",
+    "bar": "#eceef5",
+    "button": "#dcdfeb",
+    "keyCap": "#d0d5e4",
+    "came": "#dff3dc",
+    "gone": "#fbe0e5",
+    "waits": "#efe7fc",
+    "hover": "#b9c0da",
+    "hoverRow": "#e6e9f3",
+    "open": "#d9e8fa",
+    "symbols": ["#6b3fd4", "#865600", "#a74001", "#265bc0", "#336e10", "#ba2044", "#036691", "#b4206b"]
+  }
+}

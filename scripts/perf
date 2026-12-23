@@ -1,0 +1,42 @@
+#!/bin/sh
+# Answers "is it faster?": times any build of InOut the same way, in a
+# throwaway InOut with its own home, state and socket. Everything it starts is
+# stopped and removed when it ends, also when it's stopped half way.
+#
+#   scripts/perf bin/inout                      10, 50 and 100 tabs, about 21 minutes and 2 GB
+#   scripts/perf -tabs 50 bin/inout             one size
+#   scripts/perf compare before.json after.json
+#
+# It prints a table and saves the same figures as JSON in bin/. Compare runs
+# taken one after the other at much the same load: it prints the load.
+set -eu
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+build=$(mktemp -d /tmp/ioperf.XXXXXX)
+trap 'rm -rf "$build"' EXIT
+trap 'exit 130' INT TERM HUP
+(cd "$repo" && GOFLAGS="${GOFLAGS:-} -buildvcs=false" nice go build -o "$build/" ./scripts/perfrun ./scripts/perfrun/standin)
+if [ "${1:-}" = compare ]; then
+	"$build/perfrun" "$@"
+	exit
+fi
+# In the background, as sh only acts on a signal once what it waits for ends.
+PERF_REPO=$repo PERF_FOLDER_IN=$build/folder "$build/perfrun" -standin "$build/standin" "$@" &
+run=$!
+
+# check says what is left of the run, which should be nothing.
+check() {
+	folder=$(cat "$build/folder" 2>/dev/null) || return 0
+	n=0
+	while [ -e "$folder" ] && [ $n -lt 100 ]; do # its sweeper takes a moment
+		sleep 0.1
+		n=$((n + 1))
+	done
+	on_disk=nothing
+	[ ! -e "$folder" ] || on_disk=$folder
+	echo "Left running: $(ps -axww -o command= | grep -c "^\(/private\)\{0,1\}$folder/" || true) of its programs. Left on disk: $on_disk." >&2
+}
+trap 'trap "" INT TERM HUP; kill "$run" 2>/dev/null; wait "$run" 2>/dev/null; check; exit 130' INT TERM HUP
+code=0
+wait "$run" || code=$?
+check
+exit $code
