@@ -166,6 +166,24 @@ func TestPaletteEnterRunsAction(t *testing.T) {
 	}
 }
 
+// "new tab" finds the action by its name from before, over a session whose
+// name has the words in it.
+func TestPaletteNewTabIsAShell(t *testing.T) {
+	tabs := slices.Clone(threeTabs)
+	tabs[1].Name = "Fix new tab keys"
+	h := start(t, testSettings(t), 120, 40, tabs)
+	h.srv.take()
+	for _, words := range []string{"new tab", "new shell", "shell"} {
+		h.press("ctrl+alt+p")
+		typeText(h, words)
+		h.press("enter")
+		if n := h.srv.last(t, protocol.TypeNew); n.Kind != "shell" {
+			t.Fatalf("%q: %+v", words, n)
+		}
+		h.srv.take()
+	}
+}
+
 func TestPaletteActionDoesWhatItsKeyDoes(t *testing.T) {
 	h := start(t, testSettings(t), 120, 40, threeTabs)
 	h.srv.take()
