@@ -1,0 +1,124 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/layout"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// splitAt is splitWindow with its clock at claudeNow: a has the keys and b is
+// the pane to its right.
+func splitAt(t *testing.T) *harness {
+	t.Helper()
+	h := splitWindow(t)
+	h.m.now = func() time.Time { return claudeNow }
+	return h
+}
+
+func needsYou(t *protocol.TabInfo) { t.State, t.NeedsYou = "needs_you", "push the fix?" }
+
+func TestNoPopUpForAPaneInView(t *testing.T) {
+	h := splitAt(t)
+	tabs := threeTabs
+	for name, f := range map[string]func(*protocol.TabInfo){
+		"needs you": needsYou,
+		"finished":  func(t *protocol.TabInfo) { t.State = "done" },
+		"flagged":   func(t *protocol.TabInfo) { t.Look = "Which region?" },
+	} {
+		change(h, tabs, "b", f)
+		if h.m.toast != nil {
+			t.Errorf("%s: a pop-up says %+v", name, *h.m.toast)
+		}
+		change(h, tabs, "b", func(*protocol.TabInfo) {})
+	}
+	change(h, tabs, "c", needsYou)
+	if !toastShows(h) {
+		t.Error("no pop-up for a tab that isn't a pane")
+	}
+}
+
+func TestAPopUpGoesWhenItsTabBecomesAPane(t *testing.T) {
+	h := splitAt(t)
+	change(h, threeTabs, "c", func(t *protocol.TabInfo) { t.State = "done" })
+	if !toastShows(h) {
+		t.Fatal("no pop-up for a tab that isn't a pane")
+	}
+	h.m.LeaveSplit("b")
+	if why := h.m.SplitBeside("c", "a", layout.SideRight); why != "" {
+		t.Fatal(why)
+	}
+	if toastShows(h) {
+		t.Error("the pop-up still shows, about a pane in view")
+	}
+}
+
+func TestAPopUpForAPaneUnderAFloat(t *testing.T) {
+	h := splitAt(t)
+	openFloat(t, h)
+	change(h, withShells(globalShell("fa", 3)), "b", needsYou)
+	if !toastShows(h) {
+		t.Error("no pop-up about a pane under a float")
+	}
+}
+
+func TestAPluginsPopUpShowsAboutAPane(t *testing.T) {
+	h := splitAt(t)
+	toastWith(h, protocol.Message{Tab: "b", Name: "Tally", Text: "hi"})
+	if !toastShows(h) {
+		t.Error("a plugin's pop-up about a pane doesn't show")
+	}
+}
+
+func TestAPaneThatNeedsAshSaysSoInItsTitle(t *testing.T) {
+	th := theme.Default()
+	for symbol, f := range map[string]func(*protocol.TabInfo){
+		"●": needsYou,
+		"✦": func(t *protocol.TabInfo) { t.State, t.Look = "done", "Which region?" },
+		"◆": func(t *protocol.TabInfo) {
+			t.State, t.Attention = "done", []protocol.Attention{{Source: "decisions", Mark: "◆"}}
+		},
+	} {
+		h := splitAt(t)
+		change(h, threeTabs, "b", f)
+		row := ansi.Strip(ansi.Cut(h.view()[rightPane.Y], rightPane.X+1, rightPane.X+rightPane.W))
+		if !strings.HasPrefix(row, " "+symbol+" claude ") {
+			t.Errorf("%s: the title is %q", symbol, row)
+		}
+		buf := screenOfView(h)
+		wantCell(t, buf, symbol+" symbol", rightPane.X+2, rightPane.Y, th.NeedsYou, nil)
+		wantCell(t, buf, symbol+" title", rightPane.X+4, rightPane.Y, th.NeedsYou, nil)
+		wantCell(t, buf, symbol+" corner", rightPane.X, rightPane.Y, th.Border, nil)
+		wantCell(t, buf, symbol+" edge", rightPane.X+rightPane.W-3, rightPane.Y, th.Border, nil)
+	}
+}
+
+func TestAPaneThatDoesntNeedAshKeepsItsTitle(t *testing.T) {
+	h := splitAt(t)
+	pane := layout.Pane{Tab: "b", Rect: rightPane}
+	want := h.m.paneFrame(pane)
+	for _, state := range []string{"working", "done"} {
+		change(h, threeTabs, "b", func(t *protocol.TabInfo) { t.State = state })
+		if got := h.m.paneFrame(pane); got != want {
+			t.Errorf("%s: drawn as %q, want %q", state, got, want)
+		}
+	}
+}
+
+func TestTheSymbolFitsANarrowPane(t *testing.T) {
+	h := splitAt(t)
+	change(h, threeTabs, "b", func(t *protocol.TabInfo) {
+		needsYou(t)
+		t.Title = strings.Repeat("a long title ", 8)
+	})
+	top, _, _ := strings.Cut(h.m.paneFrame(layout.Pane{Tab: "b", Rect: layout.Rect{W: 42, H: 10}}), "\n")
+	row := ansi.Strip(top)
+	if ansi.StringWidth(row) != 42 || !strings.Contains(row, " ● a long") || !strings.Contains(row, "… ") {
+		t.Errorf("the top edge is %d wide: %q", ansi.StringWidth(row), row)
+	}
+}
