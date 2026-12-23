@@ -150,6 +150,10 @@ func (s *stateSaver) save() {
 	}
 	if err != nil {
 		log.Printf("app: saving %s, to be tried again with the next: %v", s.path, err)
+		// Not the folds: by then another window may have changed the same
+		// heading, and nothing says which was later. Of the times, the later
+		// is always kept.
+		w.folds, w.archived = nil, nil
 		s.mu.Lock()
 		if s.want == nil {
 			s.want = w
