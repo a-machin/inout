@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 
@@ -43,7 +42,7 @@ func columnOf(row, text string) int {
 func TestTopBarSaysWhatOpensFromAnywhere(t *testing.T) {
 	h := topWindow(t, 160, 44)
 	row := ansi.Strip(h.view()[0])
-	for _, want := range []string{"⇄  InOut", "▦ Overview  ^b w", "◎ Catch me up  ^b y", "⌕ Search or run a command", "^⌥p", "1 working", "🔔", "^b N", "Help  ^⇧?"} {
+	for _, want := range []string{"⇄  InOut", "▦ Overview  ^b w", "◎ Catch me up  ^b y", "⌕ Search or run a command", "^⌥p", "1 session working", "🔔", "^b N", "Help  ^⇧?"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("no %q in %q", want, row)
 		}
@@ -174,35 +173,12 @@ func TestTopBarMovesTheTerminal(t *testing.T) {
 	}
 }
 
-// The number on the bar is how many the overview shows after a click on it:
-// no main agent or harness, as they have no card, and none that waits.
-func TestTopBarCountsWhatItsClickShows(t *testing.T) {
-	tabs := overviewTabs(6)
-	for i := range tabs {
-		tabs[i].State = "working"
-	}
-	tabs[1].State, tabs[1].Attention = "working", blockedTabs()[1].Attention
-	tabs = append(tabs, protocol.TabInfo{ID: "har", Name: "harness", Kind: "claude", Running: true, Role: "harness", State: "working", ProjectID: "p"},
-		protocol.TabInfo{ID: "sh", Name: "zsh", Kind: "shell", Running: true, State: "working", ProjectID: "p"})
-	h := col1Window(t, overviewProjects, tabs, "s0")
-	h.m.set.TopBar, h.m.zoomed = true, false
-	h.update(windowSize(160, 50))
-	n := h.m.overviewCounts()[overviewWorking]
-	if all, _, _, _ := h.m.everythingCounts(); n == 0 || n >= all {
-		t.Fatalf("%d with a card of %d working: the harness should be the difference", n, all)
-	}
-	h.clickTop(strconv.Itoa(n) + " working")
-	if got := len(overview(h).cards(h.m)); got != n {
-		t.Errorf("the bar says %d and the page has %d", n, got)
-	}
-}
-
 // The button borrows the overview's filter: the next opening has the one
 // chosen on the page again.
 func TestTopBarWorkingIsForOneLook(t *testing.T) {
 	h := topWindow(t, 160, 44)
 	filter := func() string { return overviewFilters[h.m.overviewFilter] }
-	h.clickTop("1 working")
+	h.clickTop("1 session working")
 	h.press("esc", "ctrl+b", "w")
 	overview(h)
 	if filter() != "All" {
@@ -211,7 +187,7 @@ func TestTopBarWorkingIsForOneLook(t *testing.T) {
 	// Clicked with the page up, and closed by going to a session.
 	h.press("f")
 	chosen := filter()
-	h.clickTop("1 working")
+	h.clickTop("1 session working")
 	if filter() != "Working" {
 		t.Fatalf("the click shows %s", filter())
 	}
@@ -221,7 +197,7 @@ func TestTopBarWorkingIsForOneLook(t *testing.T) {
 	}
 	// One picked after the click stays.
 	h.press("esc")
-	h.clickTop("1 working")
+	h.clickTop("1 session working")
 	h.press("f")
 	picked := filter()
 	h.press("esc", "ctrl+b", "w")

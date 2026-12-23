@@ -17,8 +17,9 @@ type oneLook struct {
 	order    []string
 	sessions []waitingSession
 	unread   int
+	atWork   int
 
-	hasOrder, hasSessions, hasUnread bool
+	hasOrder, hasSessions, hasUnread, hasAtWork bool
 
 	stacks     []stackAnswer
 	list       []listAnswer
@@ -75,6 +76,7 @@ const (
 	askEverythingRows  = "everythingRows"
 	askColumnStack     = "columnStack"
 	askColumns         = "columns"
+	askSessionsWorking = "sessionsWorking"
 )
 
 // keepAnswers keeps each answer from here until the func it returns is
@@ -183,6 +185,31 @@ func (m *Model) findWaitingSessions() []waitingSession {
 		out = append(out, s)
 	}
 	return slices.Clip(out) // so adding to it makes a copy
+}
+
+// sessionsWorking is how many sessions are at work, main agents and those that
+// also wait on the person included: what every count of them says, and how many
+// the overview shows under Working. A float's shell isn't one.
+func (m *Model) sessionsWorking() int {
+	a := m.answers
+	if a == nil {
+		return m.countSessionsWorking()
+	}
+	if !a.hasAtWork {
+		a.atWork, a.hasAtWork = m.countSessionsWorking(), true
+	}
+	return a.atWork
+}
+
+func (m *Model) countSessionsWorking() int {
+	m.working(askSessionsWorking)
+	n := 0
+	for i := range m.allTabs {
+		if t := &m.allTabs[i]; t.State == "working" && isSession(t.Kind) {
+			n++
+		}
+	}
+	return n
 }
 
 // notesUnread is how many unread rows the list would show.
