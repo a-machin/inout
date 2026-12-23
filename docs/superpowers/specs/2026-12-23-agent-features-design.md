@@ -59,7 +59,7 @@ What the reader's spec lists, and these, all for records Claude Code isn't known
 
 Measured old and new in turn on a busy Mac, on the made-up files of each package's own benchmark.
 
-- History search, first read of 512 MB: the same processor time (30.65 s old, 30.50 s new, for 20 reads and making the files), and 3% more memory allocated, one entry for each message.
+- History search, first read of 256 MB, 12 runs of each in turn: 1.10 s of processor time for both, by the median (best 0.99 s old, 1.03 s new). It allocates about 3% more memory in all, one entry for each message.
 - Digest of 512 MB: the same time, and 22% less memory.
 - Links, first read of a 22 MB conversation: about 0.28 s, from 0.17 s, with the same memory. The reader goes over tool output twice more, as it decodes the line and then its blocks. It was 0.44 s before the reader stopped copying them out first. After that only what's new is read.
 
