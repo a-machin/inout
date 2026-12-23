@@ -52,12 +52,43 @@ func TestNoAboutAndNoMainAgent(t *testing.T) {
 	}
 }
 
+// One set to nothing is meant to be empty: nobody is told to ask for one.
+func TestAnAboutSetToNothing(t *testing.T) {
+	tabs, projects := planned()
+	h := colWindow(t, tabs, projects, "p")
+	aboutSays(h, "p", "")
+	if got := leftsOf(colRows(h)); strings.Contains(got, noAbout) {
+		t.Errorf("it asks for one:\n%s", got)
+	}
+}
+
+// A new project's main agent with only InOut's own summary has a now line.
+func TestAnAutomaticNowLineShows(t *testing.T) {
+	tabs := []protocol.TabInfo{{ID: "m", Key: "main", ProjectID: "p", State: "done", Auto: &protocol.SessionRecord{Now: "reading the brief"}}}
+	h := colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "New", Main: "m"}}, "p")
+	if got := leftsOf(colRows(h)); !strings.Contains(got, "Now: reading the brief") || strings.Contains(got, "No plan yet") {
+		t.Errorf("%s", got)
+	}
+}
+
 // The palette, the project picker and a main agent's card say it too.
 func TestAboutElsewhere(t *testing.T) {
 	h := countWindow(t)
+	h.m.openPalette(false)
+	h.typed("Plugins")
+	none := h.m.paletteResults()
+	for i, it := range none {
+		if it.kind == palProject && it.project == "p" {
+			h.m.palette.sel = i
+			if got := h.m.palettePreview(none).text(); !strings.HasPrefix(got, "No description yet · ◌ working") {
+				t.Errorf("the palette's line with none: %q", got)
+			}
+		}
+	}
+	h.press("esc", "esc")
 	aboutSays(h, "p", panesAbout)
 	const said = "See two or more sessions side by side in one window."
-	if got := h.m.projectAbout("p"); got != said {
+	if got, _ := h.m.projectAbout("p"); got != said {
 		t.Fatalf("%q", got)
 	}
 	h.press("ctrl+b", "o")

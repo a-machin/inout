@@ -126,3 +126,27 @@ func TestCatchUpSaysHowManyWork(t *testing.T) {
 		t.Errorf("the page:\n%s", out)
 	}
 }
+
+// A float's shell that works and has flagged itself waits, but isn't one of
+// the sessions the counts of those at work count, so it isn't under Working.
+func TestAWorkingShellThatWaitsIsOnlyWaiting(t *testing.T) {
+	h := countWindow(t)
+	shell := protocol.TabInfo{ID: "f", Name: "a shell", Kind: "claude", FloatShell: true, State: "working", Look: "see this", Attention: []protocol.Attention{{Source: "agent", Mark: "✦"}}}
+	h.tabs(h.m.projects, append(countTabs(), shell), "busy")
+	got := h.m.overviewCounts()
+	if got[overviewWorking] != h.m.sessionsWorking() || got[1] != 4 {
+		t.Errorf("the filters have %v and the bar %d", got, h.m.sessionsWorking())
+	}
+	h.clickTop("sessions working")
+	if n := len(overview(h).cards(h.m)); n != h.m.sessionsWorking() {
+		t.Errorf("%d cards", n)
+	}
+	// Its card stays under Waiting once it stops waiting, until the filter changes.
+	overview(h).filter(h.m, 1)
+	before := slices.Clone(overview(h).cards(h.m))
+	shell.Look, shell.Attention = "", nil
+	h.tabs(h.m.projects, append(countTabs(), shell), "busy")
+	if after := overview(h).cards(h.m); !slices.Equal(before, after) || !slices.Contains(after, "f") {
+		t.Errorf("cards moved: %v then %v", before, after)
+	}
+}

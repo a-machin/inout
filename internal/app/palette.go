@@ -547,6 +547,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	}
 	it := res[m.palette.sel]
 	id := it.tabID
+	var none styledLine // that nobody has said what a project is about
 	if it.kind == palFound && id == "" {
 		does := "⏎ opens it again"
 		if it.session != "" {
@@ -555,8 +556,12 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 		return styledLine{{text: does, style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 	}
 	if it.kind == palProject {
-		if about := m.projectAbout(it.project); about != "" {
+		about, set := m.projectAbout(it.project)
+		if about != "" {
 			return styledLine{{text: about, style: lipgloss.NewStyle().Foreground(m.theme.Text)}}
+		}
+		if !set {
+			none = styledLine{{text: strings.TrimSuffix(noAbout, "."), style: lipgloss.NewStyle().Foreground(m.theme.Muted)}}
 		}
 		if i := slices.IndexFunc(m.projects, func(p protocol.ProjectInfo) bool { return p.ID == it.project }); i >= 0 {
 			id = m.projects[i].Main
@@ -564,7 +569,7 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 	}
 	t, ok := m.tabInfo(id)
 	if !ok {
-		return nil
+		return none
 	}
 	now := m.now()
 	line := stateLine(m.theme, sessionFacts{Tab: t, Now: now})
@@ -581,7 +586,10 @@ func (m *Model) palettePreview(res []palItem) styledLine {
 		}
 		line = append(line, lineSeg{text: what, style: lipgloss.NewStyle().Foreground(m.theme.Text)})
 	}
-	return line
+	if len(none) > 0 && len(line) > 0 {
+		none = append(none, lineSeg{text: " · ", style: lipgloss.NewStyle().Foreground(m.theme.Muted)})
+	}
+	return append(none, line...)
 }
 
 // paletteProjectActions are "Open P's harness", forum, board, notes and changes for each

@@ -176,7 +176,7 @@ type (
 		Role    string `json:"role,omitempty" jsonschema:"a single session's role, by name"`
 		Prompt  string `json:"prompt,omitempty" jsonschema:"the first session's brief, as its first prompt"`
 		Cwd     string `json:"cwd,omitempty" jsonschema:"the folder it starts in (the project's folder by default)"`
-		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status"`
+		About   string `json:"about,omitempty" jsonschema:"what the project is for, in one or two plain sentences that stay true for its whole life, 140 characters or so: never progress or status (a project that already has one keeps it)"`
 	}
 	moveTabArgs struct {
 		ID      string `json:"id" jsonschema:"the tab's id, from list_tabs"`

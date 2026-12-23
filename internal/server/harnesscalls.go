@@ -20,6 +20,7 @@ import (
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/repos"
 	"github.com/AaronMachin/inout/internal/roles"
+	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/work"
 )
@@ -78,7 +79,7 @@ type statusTab struct {
 // Project, when set, is an existing project's id to carry on in rather than
 // making one; then name may be empty. New says the work is separate even
 // though project_create would take it for a duplicate (see sameWork). About is
-// what the project is about, kept in its settings; empty leaves what's there.
+// what the project is about, kept in its settings unless they have one.
 type projectCreateArgs struct {
 	Project string `json:"project"`
 	New     bool   `json:"new"`
@@ -519,8 +520,8 @@ func (s *Server) makeProject(opener string, a projectCreateArgs) (projectCreated
 			return projectCreated{}, fmt.Errorf("no folder %s", a.Cwd)
 		}
 	}
-	a.About = strings.TrimSpace(a.About)
-	if err := checkAbout(a.About); err != nil {
+	a.About = strings.TrimSpace(strings.ReplaceAll(a.About, "\r\n", "\n"))
+	if err := settings.CheckAbout(a.About); err != nil {
 		return projectCreated{}, err
 	}
 	if a.Project != "" {

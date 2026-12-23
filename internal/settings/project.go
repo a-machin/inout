@@ -110,6 +110,9 @@ func checkColour(name, value string) error {
 	return nil
 }
 
+// CheckAbout says why about won't do as a project's about, nil when it will.
+func CheckAbout(about string) error { return checkAbout("about", about) }
+
 func checkAbout(name, value string) error {
 	if strings.ContainsFunc(value, func(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }) {
 		return fmt.Errorf("%s has characters in it that aren't text", name)

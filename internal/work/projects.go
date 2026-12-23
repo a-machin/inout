@@ -192,9 +192,11 @@ func (s *Store) SetMain(id, tab string) error {
 }
 
 // SetAboutAsked records that the project's main agent has been asked what the
-// project is about.
-func (s *Store) SetAboutAsked(id string) error {
-	return s.change(id, func(p *Project) { p.AboutAsked = true })
+// project is about, and reports whether it hadn't been: of two calls at once,
+// one is first.
+func (s *Store) SetAboutAsked(id string) (first bool, err error) {
+	err = s.change(id, func(p *Project) { first, p.AboutAsked = !p.AboutAsked, true })
+	return first, err
 }
 
 // SetRepo records the git root chosen for the project. It forgets LastRepo,

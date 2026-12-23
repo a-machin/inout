@@ -2,11 +2,14 @@ package server
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 )
@@ -24,7 +27,8 @@ func TestAMainAgentIsAskedOnceWhatItsProjectIsAbout(t *testing.T) {
 	ts.update(ids["float"], func(r *store.TabRecord) bool { r.FloatOf = ids["main"]; return true })
 	asked := func(who, event string) bool {
 		t.Helper()
-		return strings.Contains(srv.handOver(ids[who], claude.Event{Name: event}).Context, askAbout)
+		ans := srv.handOver(ids[who], claude.Event{Name: event})
+		return strings.Contains(ans.Context+ans.Block, askAbout)
 	}
 	for _, who := range []string{"worker", "float", "harness"} {
 		if asked(who, "UserPromptSubmit") {
@@ -43,6 +47,29 @@ func TestAMainAgentIsAskedOnceWhatItsProjectIsAbout(t *testing.T) {
 		t.Error("asked for a tool it may not have")
 	}
 	srv.build = ts.Get(ids["main"]).Term.Build()
+	// Nor while its settings can't be read, as they can't be changed either.
+	file := paths.ProjectSettings(p.ID)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if asked("main", "UserPromptSubmit") {
+		t.Error("asked while the file is broken")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.work.Archive(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if asked("main", "UserPromptSubmit") {
+		t.Error("asked in an archived project")
+	}
+	if err := srv.work.RestoreAt(p.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if !asked("main", "UserPromptSubmit") {
 		t.Fatal("the main agent wasn't asked")
 	}
@@ -87,7 +114,7 @@ func TestASessionIsToldWhatItsProjectIsAbout(t *testing.T) {
 	if err := srv.changeProjectSettings(p.ID, "about", &about); err != nil {
 		t.Fatal(err)
 	}
-	const want = `This session is in the InOut project "Kitchen timer". What the project is about: Rings when the eggs are done.`
+	const want = `This session is in the InOut project "Kitchen timer". What the project is about: "Rings when the eggs are done."`
 	if got := start("worker"); !strings.Contains(got, want) {
 		t.Errorf("told %q", got)
 	}
@@ -109,12 +136,20 @@ func TestProjectCreateTakesAnAbout(t *testing.T) {
 	if len(srv.work.List()) != before {
 		t.Error("it made the project all the same")
 	}
+	if got := create(map[string]any{"name": "Odd", "shape": "planned", "about": "Bell\x1b[2J"}); got == "" || len(srv.work.List()) != before {
+		t.Errorf("odd characters gave %q", got)
+	}
 	const about = "Rings when the eggs are done."
 	if got := create(map[string]any{"name": "Kitchen timer", "shape": "planned", "about": about}); got != "" {
 		t.Fatal(got)
 	}
 	for _, p := range srv.projectsList() {
 		if p.ID == "kitchen-timer" && p.About == about {
+			// Carrying on in it leaves what it says.
+			srv.setAbout(p.ID, "Something else.")
+			if got, _ := srv.projectAbout(p.ID); got != about {
+				t.Errorf("carrying on made it %q", got)
+			}
 			return
 		}
 	}

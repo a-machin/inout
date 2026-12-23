@@ -4,10 +4,8 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/store"
 )
 
@@ -37,7 +35,7 @@ func (s *Server) aboutNote(r store.TabRecord) string {
 	if about == "" {
 		return ""
 	}
-	return fmt.Sprintf("This session is in the InOut project %q. What the project is about: %s", p.Name, claude.OneLineWhole(about))
+	return fmt.Sprintf("This session is in the InOut project %q. What the project is about: %q", p.Name, claude.OneLineWhole(about))
 }
 
 // aboutAsk is askAbout for the prompt tab r is given, the first time r is the
@@ -52,28 +50,27 @@ func (s *Server) aboutAsk(r store.TabRecord) string {
 	if err != nil || p.Archived || p.AboutAsked {
 		return ""
 	}
-	if _, set := s.projectAbout(p.ID); set || s.olderBuild(r.ID) {
+	// While its settings have something wrong in them, one may be there that
+	// can't be read, and the file may not take another.
+	set := s.projectSettings(p.ID)
+	if _, said := set.OwnText("about"); said || len(set.Problems) > 0 || s.olderBuild(r.ID) {
 		return ""
 	}
-	if err := s.work.SetAboutAsked(p.ID); err != nil {
+	first, err := s.work.SetAboutAsked(p.ID)
+	if err != nil {
 		log.Printf("server: can't note that %s was asked what it's about: %v", p.ID, err)
+	}
+	if err != nil || !first {
 		return "" // or it would be asked at every prompt
 	}
 	return askAbout
 }
 
-// checkAbout says why about won't do for a project, before one is made.
-func checkAbout(about string) error {
-	if utf8.RuneCountInString(about) > settings.MaxAbout {
-		return fmt.Errorf("about can't be longer than %d characters", settings.MaxAbout)
-	}
-	return nil
-}
-
-// setAbout keeps about, unless it's empty, as what project id is about, before
-// its first session starts and is told. A project isn't given up for it.
+// setAbout keeps about as what project id is about, before its new session
+// starts and is told. It never goes over one that's there, and a project isn't
+// given up for it: its main agent is asked instead.
 func (s *Server) setAbout(id, about string) {
-	if about == "" {
+	if _, set := s.projectAbout(id); set || about == "" {
 		return
 	}
 	if err := s.changeProjectSettings(id, "about", &about); err != nil {

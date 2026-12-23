@@ -173,7 +173,7 @@ func (b *listBlock) projectRows(m *Model, w int) []listRow {
 		about, doing = 1, 1
 	}
 	rows = append(rows, aboutRows(m, proj, w, about)...)
-	if harness != nil && len(list) == 0 && !hasRecordText(harness.Record) {
+	if harness != nil && len(list) == 0 && harness.State != "working" && !harness.NeedsAttention() && accountOf(*harness) == (account{}) {
 		rows = append(rows, listRow{Kind: lrText, Left: "No plan yet", Dim: true})
 	} else {
 		rows = append(rows, wrapRows(lrText, mainAgentLine(harness, now), w, doing, true)...)
@@ -263,11 +263,6 @@ func listSessionTabs(m *Model, rs []barorder.Row) []protocol.TabInfo {
 	return out
 }
 
-// hasRecordText reports whether a session's record says what it's doing.
-func hasRecordText(r *protocol.SessionRecord) bool {
-	return r != nil && (cleanLine(r.Now) != "" || cleanLine(r.Summary) != "")
-}
-
 // doingNow is what main agent t is doing: its now line (said is true), else
 // what its record has instead, else its state in words. It is never what its
 // project is for, which only the project's own about says (projectAbout).
@@ -311,8 +306,12 @@ const noAbout = "No description yet."
 // aboutRows is what project p is about in w cells, at most lines rows, or
 // that nobody has said and who to ask.
 func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
-	if about := m.projectAbout(p.ID); about != "" {
+	about, set := m.projectAbout(p.ID)
+	switch {
+	case about != "":
 		return wrapRows(lrText, about, w, lines, false)
+	case set:
+		return nil
 	}
 	text := noAbout
 	if p.Main != "" {

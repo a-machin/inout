@@ -227,6 +227,11 @@ func TestEmptyProjectNoPlan(t *testing.T) {
 	if len(got) != 1 || got[0].Left != "No plan yet" || !got[0].Dim {
 		t.Errorf("%+v", got)
 	}
+	tabs[0].State = "working"
+	h = colWindow(t, tabs, []protocol.ProjectInfo{{ID: "p", Name: "New", Main: "m"}}, "p")
+	if got = harnessTexts(parts(h)); len(got) != 1 || got[0].Left != "Main agent: working" {
+		t.Errorf("at work: %+v", got)
+	}
 }
 
 func TestForumRow(t *testing.T) {

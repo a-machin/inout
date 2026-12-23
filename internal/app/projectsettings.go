@@ -8,8 +8,8 @@ import (
 )
 
 // projectAbout is what project id is about, as its own settings say, on one
-// line. "" is nobody has said.
-func (m *Model) projectAbout(id string) string {
+// line. set is whether anybody has said: one set to nothing is meant to be empty.
+func (m *Model) projectAbout(id string) (about string, set bool) {
 	for i := range m.projectSettings {
 		p := &m.projectSettings[i]
 		if p.ID != id {
@@ -17,12 +17,12 @@ func (m *Model) projectAbout(id string) string {
 		}
 		for _, v := range p.Settings {
 			if about, ok := v.Project.(string); ok && v.Name == "about" {
-				return cleanWhole(about)
+				return cleanWhole(about), true
 			}
 		}
 		break
 	}
-	return ""
+	return "", false
 }
 
 // projectSettingsArrived keeps every project's settings, and says in the

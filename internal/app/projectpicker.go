@@ -139,7 +139,7 @@ func (m *Model) pickerBox() (box string, x, y int) {
 		if r.project == m.viewed() {
 			row += bg.Foreground(t.Muted).Render("  here")
 		}
-		if about := m.projectAbout(r.project); r.project != "" && about != "" {
+		if about, _ := m.projectAbout(r.project); r.project != "" && about != "" {
 			row += bg.Foreground(t.Muted).Render("  " + about)
 		}
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))

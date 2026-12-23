@@ -115,13 +115,15 @@ func (p *overviewPage) cards(m *Model) []string {
 	waits := m.waitingOrder()
 	for _, id := range p.order {
 		t, ok := m.toastTab(id)
-		if ok && !slices.Contains(p.held, id) && slices.Contains(all, id) && overviewShows(m.overviewFilter, t, waits) {
+		if ok && !slices.Contains(p.held, id) && slices.Contains(all, id) && m.overviewShows(m.overviewFilter, t, waits) {
 			p.held = append(p.held, id)
 		}
 	}
 	var out []string
 	for _, id := range p.held {
-		if slices.Contains(all, id) {
+		// A float's shell that has stopped waiting is no longer in all, but
+		// it's still open.
+		if _, open := m.toastTab(id); open {
 			out = append(out, id)
 		}
 	}
@@ -130,15 +132,16 @@ func (p *overviewPage) cards(m *Model) []string {
 
 // overviewShows reports whether t is under a filter, waits being the tabs
 // waiting on the person. One can be at work, or have finished, and wait too:
-// it's under both.
-func overviewShows(filter int, t protocol.TabInfo, waits []string) bool {
+// it's under both. A float's shell is only ever here for waiting: no count of
+// the sessions at work has it.
+func (m *Model) overviewShows(filter int, t protocol.TabInfo, waits []string) bool {
 	switch overviewFilters[filter] {
 	case "Waiting":
 		return slices.Contains(waits, t.ID)
 	case "Working":
-		return t.State == "working"
+		return t.State == "working" && m.isTab(t.ID)
 	case "Done":
-		return t.State == "done"
+		return t.State == "done" && m.isTab(t.ID)
 	}
 	return true
 }
@@ -297,7 +300,7 @@ func (m *Model) overviewCounts() (out [len(overviewFilters)]int) {
 	for _, id := range m.sessionIDs() {
 		t, ok := m.toastTab(id)
 		for i := range out {
-			if ok && overviewShows(i, t, waits) {
+			if ok && m.overviewShows(i, t, waits) {
 				out[i]++
 			}
 		}
@@ -445,7 +448,7 @@ func (p *overviewPage) card(m *Model, id string, w int, selected bool) string {
 	}
 	body := []string{" " + stateLine(m.theme, sessionFacts{Tab: t, Now: now}).fit(inner).render()}
 	says := 2
-	if about := m.projectAbout(t.ProjectID); about != "" && m.isHarness(t) && !t.NeedsAttention() {
+	if about, _ := m.projectAbout(t.ProjectID); about != "" && m.isHarness(t) && !t.NeedsAttention() {
 		// A main agent's card is where the page says what its project is.
 		body = append(body, " "+muted.Render(ansi.Truncate(about, inner, "…")))
 		says = 1
