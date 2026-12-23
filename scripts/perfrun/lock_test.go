@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -11,6 +12,7 @@ import (
 )
 
 func TestHoldKeepsTheLockWhileItsCommandRuns(t *testing.T) {
+	t.Setenv(holdsEnv, "")
 	dir := t.TempDir()
 	lock, up, done := filepath.Join(dir, "lock"), filepath.Join(dir, "up"), filepath.Join(dir, "done")
 	code := make(chan int, 1)
@@ -101,5 +103,32 @@ func TestStoppingAHoldStopsWhatItsScriptRuns(t *testing.T) {
 	until("the lock", func() bool { return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil })
 	if !there("tidied") {
 		t.Error("the lock went before the script's program had tidied up")
+	}
+}
+
+// Something a hold's command leaves running doesn't keep the lock.
+func TestAHoldThatEndsLetsTheLockGo(t *testing.T) {
+	t.Setenv(holdsEnv, "")
+	lock := filepath.Join(t.TempDir(), "lock")
+	pid := lock + ".pid"
+	if code := hold(lock, []string{"/bin/sh", "-c", `sleep 60 >/dev/null 2>&1 & echo $! > "$0"`, pid}); code != 0 {
+		t.Fatalf("exit code %d", code)
+	}
+	b, _ := os.ReadFile(pid)
+	left, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Kill(left, syscall.SIGKILL)
+	if err := syscall.Kill(left, 0); err != nil {
+		t.Fatalf("nothing was left running: %v", err)
+	}
+	f, err := os.Open(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Errorf("the lock is still held: %v", err)
 	}
 }
