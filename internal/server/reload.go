@@ -434,7 +434,7 @@ var restartLaunched func(id string)
 // prompt; another agent's is settled by agentAgain when it starts, and any
 // other tab runs what it was first opened with. What was known
 // of the old program's Claude (its process, what it was doing) goes; what
-// it was about stays. A role's flags are added by withRole when the program
+// it was about stays, and that it had stopped part way (stillStopped). A role's flags are added by withRole when the program
 // starts, not here: restart calls this with ts.mu held, and reading a role
 // can mean asking claude for its plugins.
 func restartRecord(rec store.TabRecord) store.TabRecord {
@@ -450,10 +450,13 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 		session = rec.Resume
 	}
 	rec.Resume, rec.Asleep, rec.Waking, rec.Replacing = "", false, false, ""
+	was := rec.Claude
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session
-		if !resumable(rec) {
+		if resumable(rec) {
+			stillStopped(&rec, was)
+		} else {
 			forgetConversation(&rec)
 			rec.ClaudeSession = newUUID()
 		}

@@ -91,7 +91,7 @@ func (f *peekFloat) View(m *Model, w, h int) string {
 	text := lipgloss.NewStyle().Foreground(m.theme.Text)
 	now := m.now()
 	body := []string{" " + stateLine(m.theme, sessionFacts{Tab: t, Now: now}).fit(inner).render()}
-	what := waitingFor(t)
+	what := underState(t, inner)
 	a := accountOf(t)
 	if what == "" && a.Now != "" {
 		what = nowLabel(a, now) + a.Now
