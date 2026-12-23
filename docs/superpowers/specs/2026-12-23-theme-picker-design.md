@@ -56,7 +56,9 @@ Each cell of a dial is the colour you'd get there, so it's also something to cli
 
 ## My calls
 - Moving previews and enter keeps. Clicking a row previews it, and clicking it again keeps it. A click outside does what esc does.
-- `a` uses a light theme for when the computer is light, or a dark one for when it's dark, giving settings.json's pair. The box says InOut can't follow the computer yet. Enter names one theme for always.
+- `a` uses a light theme for when the computer is light, or a dark one for when it's dark, giving settings.json's pair. The box says InOut can't follow the computer yet. Enter names one theme for always. When it would put the window on a theme that's neither the selected one nor the one in use, it asks for a second press.
+- In a window too small for the list the theme in use shows, and only esc does anything, as nothing on the screen would say what a key did.
+- Saving your own theme reads its file again first, so a hand edit made meanwhile stays.
 - Saving a changed shipped theme asks for a name and writes a copy with only what differs. Changing your own saves to its file.
 - `s` saves colours and enter types a value, as enter edits a row on the settings page. esc with changes asks once before dropping them.
 - Changing a colour also takes out overrides in the same file that were worked out from the old one, as extending a theme does. A new background would otherwise keep the old panels.
