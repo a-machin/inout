@@ -264,7 +264,7 @@ func TestProjectPageByMouse(t *testing.T) {
 	_, bx, by := h.m.settingsBox()
 	for i, l := range pageLines(t, h) {
 		if at := strings.Index(l, " ■"); at > 0 && strings.Contains(l, "Colour") {
-			h.m.settingsClick(bx+ansi.StringWidth(l[:at])+1, by+i)
+			h.m.settingsClick(bx+ansi.StringWidth(l[:at])+2, by+i) // just beside it
 		}
 	}
 	wantSet(t, h, "colour", theme.RepoColours[0], false)

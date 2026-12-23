@@ -241,6 +241,15 @@ func rowValue(s settings.Settings, r settingRow) any {
 	return r.def
 }
 
+// reach is the cells a click takes as the choice labelled label, drawn at s: a
+// colour is one cell wide, so the space either side of it counts.
+func (r settingRow) reach(s int, label string) (from, n int) {
+	if n = ansi.StringWidth(label); r.kind == rowColour && n == 1 {
+		return s - 1, 3
+	}
+	return s, n
+}
+
 // fit is a value in room cells: a folder loses its start, as its name is at
 // the end.
 func (r settingRow) fit(v string, room int) string {
@@ -639,7 +648,7 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	labels, starts := choiceSpans(r, rowValue(p.set, r), p.room(inner))
 	at := x - (bx + 2 + settingsLabelW)
 	for i, s := range starts {
-		if at >= s && at < s+ansi.StringWidth(labels[i]) {
+		if s, n := r.reach(s, labels[i]); at >= s && at < s+n {
 			if v := r.choices[i].value; v != rowValue(p.set, r) {
 				return m.settingsSave(r, v)
 			}
@@ -663,7 +672,7 @@ func (m *Model) settingsHover(x, y int) hoverSpot {
 		labels, starts := choiceSpans(r, rowValue(p.set, r), p.room(inner))
 		from := bx + 2 + settingsLabelW
 		for i, s := range starts {
-			if n := ansi.StringWidth(labels[i]); x >= from+s && x < from+s+n {
+			if s, n := r.reach(s, labels[i]); x >= from+s && x < from+s+n {
 				return rowSpot(from+s, y, n)
 			}
 		}
