@@ -219,6 +219,13 @@ func (s *Server) registerDeliverMethods() {
 	s.calls["deliveries-ack"] = s.deliveriesAck
 }
 
+// mainAgentNote is what a main agent is told as it starts, after a compact
+// included. What every session is told, by the MCP server and the note this
+// follows, is the rule for the others. It goes with the hook, so only main
+// agents pay for it, and Claude Code can't cut it as it can the MCP server's
+// instructions.
+const mainAgentNote = `You're a main agent, so send_to_tab, close_tab, update_tab, move_tab and flag work on any tab in any project, whoever opened it (list_tabs with all true gives them). This takes the place of "a tab this session opened" and "Never change or close a tab you didn't open" in what InOut told you, but only for what the user asks: still never rearrange their tabs unasked.`
+
 // handOver takes what is queued for the tab that ran hook e, for the hooks
 // that can carry it: PostToolUse, UserPromptSubmit and SessionStart add it
 // to Claude's context, Stop keeps Claude going with it as the reason. Text
@@ -257,10 +264,14 @@ func (s *Server) handOver(caller string, e claude.Event) hookAnswer {
 		ans.Block = strings.Join(texts, "\n\n")
 	} else {
 		// A session starting is told the plugins' instructions first, less
-		// the blank lines above the first heading.
+		// the blank lines above the first heading, and a main agent before
+		// that what it may do that other sessions may not.
 		if e.Name == "SessionStart" {
 			if rules := strings.TrimLeft(s.pluginInstructions(), "\n"); rules != "" {
 				texts = append([]string{rules}, texts...)
+			}
+			if t := s.tabs.Get(caller); t != nil && mainAgent(t.Record, s.mainOf) {
+				texts = append([]string{mainAgentNote}, texts...)
 			}
 		}
 		ans.Context = strings.Join(texts, "\n\n")

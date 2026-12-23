@@ -23,7 +23,7 @@ The caller's tab id comes from `INOUT_TAB_ID`, which any program can set. So whe
 
 - Nobody types at another session's prompt or question. For a tab the caller opened this is new.
 - A question counts as up when Claude Code said so, or when its prompt box is away and a choice is picked on the screen. The screen is needed because any key, an arrow included, or another tool finishing makes InOut count the question as answered.
-- In a tab it didn't open, a main agent types to a Claude only when the prompt box is on the screen and empty. The hint Claude Code draws there is faint, so it doesn't count. If a later Claude Code draws its box another way, main agents are refused rather than let through.
+- In a tab it didn't open, a main agent types to a Claude only when the prompt box is on the screen and empty. The hint Claude Code draws there, or the next prompt it suggests, is faint, so it doesn't count. Something typed and deleted again doesn't either: two seconds after the last key the box is believed over the mark InOut keeps, if Claude Code has drawn anything since. If a later Claude Code draws its box another way, main agents are refused rather than let through.
 - A shell running a program is refused: it may be asking something, and InOut can't tell. So is one waiting for the rest of a command (`dquote>`) or asking a question of its own. That goes by the look of the cursor's row, so a shell whose own prompt is a bare `>` or ends in `?` is refused, and an unusual continuation prompt or a `read -p "Name: "` gets through.
 - The forum, board, notes and plugins' panels are never typed into by a session. What's typed in the forum is posted as Ash.
 - The check runs in the tab's input queue, after every key typed before it.
@@ -35,3 +35,7 @@ The caller's tab id comes from `INOUT_TAB_ID`, which any program can set. So whe
 ## The log
 
 `main-agent-acts.jsonl` in the state folder has a line for each thing a main agent does to a tab it didn't open: when, who, what, which tab. Never the text typed. Reading isn't logged. The tab keeps the last one, and the Session block shows it at the end of the state line when there's room.
+
+## Telling main agents
+
+The MCP server's instructions give every session the rule for ordinary ones. As a main agent starts, and after a compact, InOut's start hook adds a short paragraph saying that rule isn't theirs. Only main agents get it. It isn't in the MCP instructions because Claude Code cuts those when they're long.

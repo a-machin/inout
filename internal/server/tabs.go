@@ -75,6 +75,9 @@ type Tab struct {
 	// Returning is true for one Listed gives that's still to be brought back,
 	// which has only its Record.
 	Returning bool
+	// Typed is when something was last typed in it and left unsent, zero
+	// when that was before the server started.
+	Typed time.Time
 	// Busy is true when the pty's foreground process is not the tab's own
 	// program (a shell running a command). From the periodic info refresh.
 	Busy bool
@@ -1378,6 +1381,9 @@ func (ts *Tabs) setDraft(id string, on bool) {
 	changed := e != nil && e.tab.Record.Draft != on
 	if e != nil {
 		e.typedIn = true
+		if on {
+			e.tab.Typed = time.Now()
+		}
 	}
 	if changed {
 		e.tab.Record.Draft = on
