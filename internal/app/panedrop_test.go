@@ -103,7 +103,8 @@ func TestAPressKeepsToItsRow(t *testing.T) {
 	// A tab opens above it meanwhile.
 	h.update(click(x, y))
 	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: append([]protocol.TabInfo{{ID: "n", Name: "new", Kind: "shell", Order: -1}}, threeTabs...)})
-	h.update(release(x, y))
+	h.update(drag(x+1, y))
+	h.update(release(x+1, y))
 	if h.m.focused != "c" {
 		t.Fatalf("the row moved, and %q opened", h.m.focused)
 	}
@@ -291,7 +292,7 @@ func TestLettingGoOutsideOrEscChangesNothing(t *testing.T) {
 	}
 }
 
-func TestADragLeavesAScrolledSessionWhereItIs(t *testing.T) {
+func TestADragLeavesTheKeysInTheList(t *testing.T) {
 	h := paneWindow(t, 200, 50)
 	h.m.Focus(BlockList)
 	was := h.before()
@@ -502,6 +503,70 @@ func TestALostReleaseEndsTheDrag(t *testing.T) {
 	if _, ok := h.m.dropPane(); ok || h.m.shell.drag != BlockNone {
 		t.Fatal("it's still being dragged")
 	}
+}
+
+// A release that comes while the server is gone ends the press all the same.
+func TestAReleaseWithTheLinkDown(t *testing.T) {
+	h := paneWindow(t, 200, 50)
+	x, y := h.rowOf("b")
+	h.update(click(x, y))
+	h.m.link = linkReconnecting
+	h.update(release(x, y))
+	h.m.link = linkUp
+	if h.m.shell.list.held != nil || h.m.shell.drag != BlockNone || h.m.focused != "a" {
+		t.Fatalf("held %+v, open %s", h.m.shell.list.held, h.m.focused)
+	}
+}
+
+// Let go somewhere else with no move told of before it, that's a drag too.
+func TestAReleaseElsewhereWithNoMove(t *testing.T) {
+	h := paneWindow(t, 200, 50)
+	x, y := h.rowOf("b")
+	h.update(click(x, y))
+	h.update(release(75, 20))
+	if h.m.focused != "a" || len(h.m.splits) != 1 {
+		t.Fatalf("open %s, splits %v", h.m.focused, h.m.splits)
+	}
+}
+
+func TestNothingDropsOnProjectsUnderAQuestion(t *testing.T) {
+	h := listWindow(t, "a1")
+	x, y := cellOf(t, h, "3 Beta")
+	h.srv.take()
+	h.update(click(40, 11))
+	h.update(drag(x, y))
+	h.m.mode, h.m.confirm = modeConfirm, &confirmation{title: "Close?"}
+	h.update(release(x, y))
+	h.srv.none(t, protocol.TypeMoveTab)
+}
+
+// A float opening meanwhile isn't what the press was for.
+func TestAFloatDuringAPress(t *testing.T) {
+	h := splitWindow(t)
+	x, y := h.rowOf("c")
+	h.update(click(x, y))
+	openFloat(t, h)
+	h.update(release(x, y))
+	if h.m.shell.float == nil || h.m.focused != "a" {
+		t.Fatalf("float %v, open %s", h.m.shell.float, h.m.focused)
+	}
+}
+
+// Copy mode is part of what's on screen: a drag let go outside leaves it.
+func TestADragLeavesCopyMode(t *testing.T) {
+	h := paneWindow(t, 200, 50)
+	h.press("ctrl+b", "[")
+	if h.m.mode != modeCopy {
+		t.Fatalf("mode %d", h.m.mode)
+	}
+	h.srv.take()
+	was := h.before()
+	h.dragTab("b", 120, 20)
+	h.update(release(10, h.m.shellLayout().Bar.Y))
+	h.wantAsBefore("in copy mode", was)
+	h.dragTab("b", 120, 20)
+	h.press("esc")
+	h.wantAsBefore("esc in copy mode", was)
 }
 
 func TestDraggingAPaneByItsTitle(t *testing.T) {

@@ -536,6 +536,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.pointerMoved(at.X, at.Y)
 		if m.link != linkUp {
 			m.progPressWhileDown(msg.(tea.MouseMsg))
+			if _, up := msg.(tea.MouseReleaseMsg); up {
+				m.endDrag()
+			}
 			return nil
 		}
 		return m.mouse(msg.(tea.MouseMsg))

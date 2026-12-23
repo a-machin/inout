@@ -91,6 +91,13 @@ func (m *Model) stillOn(held *heldPress, x, y int) bool {
 	return id == BlockList && m.rowPressed(id, ix, iy) == held.row
 }
 
+// notMoved reports whether window cell x, y is on the line of the list that was
+// pressed, where another row may have come under a still pointer.
+func (m *Model) notMoved(held *heldPress, x, y int) bool {
+	id, _, _ := m.BlockAt(x, y)
+	return held.row != "" && id == BlockList && y == held.click.Y
+}
+
 // heldTo is the pointer moving, or the button coming up, after a press that
 // was kept. The pointer moving with no button down says that the release was
 // lost: a terminal needn't tell of one outside it.
@@ -98,16 +105,17 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 	e, held := msg.Mouse(), m.shell.list.held
 	m.shell.dragX, m.shell.dragY = e.X, e.Y
 	_, released := msg.(tea.MouseReleaseMsg)
-	if !released {
-		switch {
-		case e.Button == tea.MouseNone:
-			m.endDrag()
-		case !held.dragging && !m.stillOn(held, e.X, e.Y):
-			held.dragging = true
-			if held.session {
-				m.StartDrag(Drag{From: BlockList, Tab: held.tab})
-			}
+	if !released && e.Button == tea.MouseNone {
+		m.endDrag()
+		return nil
+	}
+	if !held.dragging && !m.stillOn(held, e.X, e.Y) && !m.notMoved(held, e.X, e.Y) {
+		held.dragging = true
+		if held.session {
+			m.StartDrag(Drag{From: BlockList, Tab: held.tab})
 		}
+	}
+	if !released {
 		return nil
 	}
 	d, onPane := m.dropPane()
@@ -122,7 +130,7 @@ func (m *Model) heldTo(msg tea.MouseMsg) tea.Cmd {
 		if m.AddPane(held.tab, d.at, d.side) && m.mode == modePrefix {
 			m.mode, m.popupShown = modeTab, false
 		}
-	case session != nil && !m.coveredAt(e.X, e.Y):
+	case session != nil && !m.popupMode() && !m.coveredAt(e.X, e.Y):
 		id, x, y := m.BlockAt(e.X, e.Y)
 		if to, ok := m.blockAt(id).(DropTarget); ok {
 			return to.Drop(m, *session, x, y)
