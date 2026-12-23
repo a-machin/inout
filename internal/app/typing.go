@@ -165,6 +165,10 @@ func (m *Model) textBoxNow() textBox {
 		if m.copy != nil && m.copy.search != nil {
 			return textBox{box: m.copy.search, name: "Copy mode", tab: m.termID()}
 		}
+	case modeThemes:
+		if in := m.themesField(); in != nil {
+			return textBox{box: in, name: "The theme"}
+		}
 	case modeSettings:
 		if p := m.settingsPage; p != nil && p.input != nil {
 			return textBox{box: p.input, name: "The setting"}

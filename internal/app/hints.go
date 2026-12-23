@@ -182,6 +182,8 @@ func (m *Model) modeHints() ([]Hint, bool) {
 		return fieldHints("ok"), true
 	case modeSettings:
 		return m.settingsHints(), true
+	case modeThemes:
+		return m.themesHints(), true
 	}
 	return nil, false
 }
@@ -476,6 +478,8 @@ func (m *Model) openField() *Input {
 		return m.plugInput.input
 	case m.mode == modeSettings:
 		return m.settingsPage.input
+	case m.mode == modeThemes:
+		return m.themesField()
 	case m.mode != modeTab:
 		return nil
 	case m.paletteUp():

@@ -95,7 +95,7 @@ var inoutRows = []settingRow{
 	{key: "motion", label: "Motion", kind: rowChoice, choices: words("auto", "on", "off"),
 		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
 	{key: "theme", label: "Theme", kind: rowChoice, // its choices are read as the page opens
-		about: "The window's colours. Your own go in the themes folder beside settings.json. Applies now, and to the forum, board and notes as they next start."},
+		about: "The window's colours. Enter shows each one, and lets you change its colours or paste one from someone. The forum, board and notes take it when they next start."},
 	{key: "frames", label: "Frames", kind: rowChoice, choices: words("focused", "all"),
 		about: "A frame round only the place your keys go to, with space between the rest, or round every block." + appliesNow},
 	{key: "layout", label: "Layout", kind: rowChoice, choices: words("full", "compact"),
@@ -410,7 +410,9 @@ func (m *Model) settingsHints() []Hint {
 	var out []Hint
 	switch m.settingsRows()[p.sel].kind {
 	case rowChoice, rowBool:
-		enter.Label = "next"
+		if enter.Label = "next"; m.settingsRows()[p.sel].key == "theme" {
+			enter.Label = "choose"
+		}
 		out = []Hint{enter, side}
 	case rowNumber:
 		out = []Hint{enter, side}
@@ -426,6 +428,10 @@ func (m *Model) settingsHints() []Hint {
 func (m *Model) settingsEnter() tea.Cmd {
 	p := m.settingsPage
 	r := m.settingsRows()[p.sel]
+	if r.key == "theme" {
+		m.openThemes()
+		return nil
+	}
 	v := rowValue(p.set, r)
 	switch r.kind {
 	case rowChoice, rowBool:
@@ -585,6 +591,10 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 	}
 	p.sel, p.input, p.capture = p.top+j, nil, false
 	r := m.settingsRows()[p.sel]
+	if r.key == "theme" {
+		m.openThemes()
+		return nil
+	}
 	if r.kind != rowChoice && r.kind != rowBool {
 		return nil
 	}

@@ -41,6 +41,9 @@ func (m *Model) applySettings(s settings.Settings) {
 	if m.settingsPage != nil {
 		m.settingsPage.nav = keys.NewNav(s.Vim)
 	}
+	if m.themes != nil {
+		m.themes.nav = keys.NewNav(s.Vim)
+	}
 	if m.h > 0 {
 		m.hideFloatIfTooSmall()
 	}

@@ -354,3 +354,6 @@ func (m *Model) copyText(text string) error {
 // systemCopy writes text to the system clipboard: pbcopy on macOS, wl-copy,
 // xclip or xsel on Linux.
 func systemCopy(text string) error { return clipboard.Copy(text) }
+
+// systemPaste is the text on the system clipboard.
+func systemPaste() (string, error) { return clipboard.Paste() }

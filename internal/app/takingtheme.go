@@ -34,16 +34,17 @@ func (m *Model) themeDir() string {
 // leaves the theme that shows, or at the start the shipped one of its name or
 // dark, and says why.
 func (m *Model) takeTheme(c settings.ThemeChoice) {
+	if m.themes != nil {
+		m.wear(m.themes.base) // not the one it's previewing
+		defer m.themesTook()
+	}
 	id := c.For(false) // following the computer's light and dark is to come
 	r, err := theme.Load(m.themeDir(), id)
 	if err != nil && m.look.id == "" {
 		r, _ = theme.Start(m.themeDir(), id)
 	}
 	if r.ID != "" {
-		if r.Theme != m.theme {
-			m.theme = r.Theme
-			m.dropDrawn()
-		}
+		m.wear(r.Theme)
 		m.look.id, m.look.name = r.ID, r.Name
 		if theme.IsLight(r.Theme) {
 			m.look.last.light = r.ID
@@ -112,7 +113,7 @@ func (m *Model) themeChoices(now settings.ThemeChoice) []choice {
 			continue
 		}
 		found = found || c == now
-		out = append(out, choice{e.Name, c})
+		out = append(out, choice{theme.CleanName(e.Name), c})
 	}
 	if found {
 		return out
