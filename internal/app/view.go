@@ -210,7 +210,7 @@ func (m *Model) cursorAt() *tea.Cursor {
 	if m.mode == modePluginInput {
 		return m.pluginInputCursor()
 	}
-	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide {
+	if m.mode == modeConfirm || m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange {
 		return nil
 	}
 	if c := m.copy; c != nil && c.search != nil {

@@ -43,6 +43,7 @@ type copyMode struct {
 	search      *Input // the search being typed
 	query       string // the last search
 	mouse       bool   // started by a mouse press, so a click that selects nothing ends it
+	back        bool   // and that click leaves the view scrolled back, as it was
 	bare        bool   // the mouse started it with no gutter showing, so none comes up
 	dragging    bool
 }
@@ -70,8 +71,7 @@ func (m *Model) startCopy() {
 		c.snapText[i] = protocol.PlainLine{Text: text, Wrapped: ansi.StringWidth(text) >= c.cols}
 	}
 	if !m.scroll.on {
-		m.scroll = newScrollback(m.termID())
-		m.scroll.on, m.scroll.top = true, c.base
+		m.scrollFrom(c.base)
 	}
 	m.copy, m.mode = c, modeCopy
 	c.cur.col = max(min(c.cur.col, c.cols-1), 0)
@@ -206,6 +206,8 @@ func (m *Model) copyKey(msg tea.KeyPressMsg) tea.Cmd {
 	if a, ok := m.keymap.Direct(k); ok && a == keys.CopyMode {
 		m.leaveCopy()
 		return nil
+	} else if d, moves := focusDir(a); ok && moves && m.shell.float == nil && m.paneTowards(d) != "" {
+		return m.moveFocus(d)
 	}
 	if cmd, ok := m.selectionCommand(k); ok {
 		// A plugin's key that sends it the selection. Its plugin says what

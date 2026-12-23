@@ -308,9 +308,11 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 
 // Left is called once the window's program has ended. The git a Changes page
 // has running would go on after it, so this stops it and waits a moment for it
-// to go. What was still to be saved is saved.
+// to go. What was still to be saved is saved,
+// and what was still to be copied copied.
 func (m *Model) Left() {
 	m.saver.save()
+	m.copier.finish()
 	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
 		if c, ok := f.(*changesFloat); ok {
 			c.Closed(m)

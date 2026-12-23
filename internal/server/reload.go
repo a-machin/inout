@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/AaronMachin/inout/internal/claude"
-	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/proc"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -105,7 +104,7 @@ func (ts *Tabs) Reload(id string) (string, error) {
 		return "", errors.New("it is already being reloaded")
 	}
 	e.reloading = true
-	tm, gen := e.tab.Term, e.tab.Gen
+	tm, gen, argv := e.tab.Term, e.tab.Gen, e.tab.Record.Argv
 	ts.mu.Unlock()
 	defer func() {
 		ts.mu.Lock()
@@ -118,6 +117,16 @@ func (ts *Tabs) Reload(id string) (string, error) {
 	program := tm.ProgramPID()
 	if tm.Build() == "" {
 		return ts.restart(e, tm, program, restartRecord)
+	}
+	if ts.holdInput != nil {
+		defer ts.holdInput(id)() // the holder drops what comes during the swap
+	}
+	// A swap keeps the program, which may be a Claude left waiting for a
+	// SIGCONT after Ctrl+Z (see carryOn): continue it, so a reload brings it
+	// back. It's done first, as the swap waits for the program to read what
+	// was typed. A shell's stopped jobs are its own.
+	if program > 0 && !hasShell(argv) {
+		syscall.Kill(-program, syscall.SIGCONT)
 	}
 	if err := tm.Reexec(reexecWait); err != nil {
 		return "", err
@@ -135,12 +144,6 @@ func (ts *Tabs) Reload(id string) (string, error) {
 				// brought back as after a lost holder.
 				log.Printf("server: tab %s's holder didn't come back from its swap; its program was started again", id)
 				return Restarted, nil
-			}
-			// A swap keeps the program, which may be a Claude left waiting
-			// for a SIGCONT after Ctrl+Z (see carryOn): continue it, so a
-			// reload brings it back. A shell's stopped jobs are its own.
-			if program > 0 && !hasShell(now.Record.Argv) {
-				syscall.Kill(-program, syscall.SIGCONT)
 			}
 			return Swapped, nil
 		}
@@ -324,11 +327,8 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	ts.forgetHints(id)
 	rec := p.rec
 	// The old holder has written its exit file and is closing its socket.
-	socket := paths.HolderSocket(id)
-	for deadline := time.Now().Add(3 * time.Second); answers(socket) && time.Now().Before(deadline); {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if rec.Kind == "claude" && !rec.Asleep {
+	untilHolderGone(id)
+	if rec.Kind == "claude" && !rec.Asleep || agentConversation(rec) != "" {
 		ts.waitClaudeTurn()
 	}
 	// A may have closed the tab while it waited (its turn can be many
@@ -342,6 +342,8 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	ts.mu.Unlock()
 	rec = withRole(rec)
 	switch rec.Kind {
+	case agentKind:
+		rec = ts.agentAgain(rec)
 	case "forum":
 		rec = asForum(rec) // this build's forum program
 	case "board":
@@ -353,7 +355,7 @@ func (ts *Tabs) restartAfterExit(id string) (*term.Term, bool) {
 	if rec.Waking {
 		how = "wake"
 	}
-	tm, err := ts.launch(rec, how)
+	tm, rec, err := ts.launchAgain(rec, how)
 	if err != nil {
 		log.Printf("server: tab %s couldn't be started again after a reload: %v", id, err)
 		ts.mu.Lock()
@@ -409,9 +411,12 @@ func replaced(rec store.TabRecord, next func(store.TabRecord) store.TabRecord) s
 // started as one whose record restartRecord made: Claude Code keeps none of a
 // role's flags across a resume. Call it without ts.mu held.
 func withRole(rec store.TabRecord) store.TabRecord {
-	if rec.Kind == "claude" && rec.Role != "" && rec.ClaudeSession != "" &&
-		slices.Equal(rec.Argv, append([]string{"claude", "--resume", rec.ClaudeSession}, rec.ClaudeArgs...)) {
-		rec.Argv = append(resumeArgv(rec.Role, rec.ClaudeSession), rec.ClaudeArgs...)
+	if rec.Kind != "claude" || rec.Role == "" || rec.ClaudeSession == "" {
+		return rec
+	}
+	if plain, _ := resumeCommand(rec, roles.Role{}); slices.Equal(rec.Argv, plain) {
+		role, _ := loadRole(rec.Role)
+		rec.Argv, _ = resumeCommand(rec, role) // a Claude's doesn't fail
 	}
 	return rec
 }
@@ -426,7 +431,8 @@ var restartLaunched func(id string)
 // Claude runs now, after a /clear say, else the one a Claude tab started
 // with, else one a shell tab's Claude left to resume) resumes it with
 // `claude --resume`, with the options a plugin opened it with and no
-// prompt; any other tab runs what it was first opened with. What was known
+// prompt; another agent's is settled by agentAgain when it starts, and any
+// other tab runs what it was first opened with. What was known
 // of the old program's Claude (its process, what it was doing) goes; what
 // it was about stays. A role's flags are added by withRole when the program
 // starts, not here: restart calls this with ts.mu held, and reading a role
@@ -447,7 +453,11 @@ func restartRecord(rec store.TabRecord) store.TabRecord {
 	forgetClaudeProcess(&rec)
 	if session != "" {
 		rec.Kind, rec.ClaudeSession = "claude", session
-		rec.Argv = append([]string{"claude", "--resume", session}, rec.ClaudeArgs...)
+		if !resumable(rec) {
+			forgetConversation(&rec)
+			rec.ClaudeSession = newUUID()
+		}
+		rec.Argv, _ = resumeCommand(rec, roles.Role{}) // a Claude's doesn't fail
 	}
 	return rec
 }

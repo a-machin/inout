@@ -305,3 +305,23 @@ func TestFailedExecLeavesTheHolderServing(t *testing.T) {
 	}
 	readUntil(t, c, "still\r\n")
 }
+
+// A holder with something typed still waiting for the program doesn't swap
+// itself, which would lose it.
+func TestReexecKeepsWhatWaitsForTheProgram(t *testing.T) {
+	dir := shortDir(t)
+	bin := filepath.Join(dir, "inout")
+	installInout(t, bin, "old1")
+	h := startRealHolder(t, bin, filepath.Join(dir, "s"), "r1", "sh", "-c", "stty raw -echo; echo raw; sleep 1000")
+	c := dialRetry(t, h.socket)
+	readUntil(t, c, "raw")
+	if err := c.Send(Input, make([]byte, 5000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Send(Reexec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := reexecError(t, c); !strings.Contains(got, "hasn't read") {
+		t.Fatalf("the swap failed with %q", got)
+	}
+}

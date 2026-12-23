@@ -376,3 +376,44 @@ func TestReconnectingReadsTheSettings(t *testing.T) {
 		t.Errorf("shows %s", h.m.look.id)
 	}
 }
+
+// A last theme with a slip in its file is said, and not forgotten.
+func TestToggleWhenTheLastLightThemeIsBroken(t *testing.T) {
+	h, path := themeHarness(t, `{"theme":"nord"}`)
+	writeTheme(t, path, "mine", `{"extends":"light"}`)
+	h.m.takeTheme(settings.NamedTheme("mine"))
+	h.m.takeTheme(settings.NamedTheme("nord"))
+	writeTheme(t, path, "mine", `{`)
+	h.m.toggleTheme()
+	if s, _ := settings.Load(path); s.Theme.Name != "nord" || h.m.look.id != "nord" || !strings.Contains(h.m.notice, "mine.json") {
+		t.Errorf("%+v, showing %s, saying %q", s.Theme, h.m.look.id, h.m.notice)
+	}
+	writeTheme(t, path, "mine", `{"extends":"light"}`)
+	h.m.toggleTheme()
+	if h.m.look.id != "mine" {
+		t.Errorf("put right, it goes to %s", h.m.look.id)
+	}
+}
+
+// A toggle pressed while the server is away is made once it's back.
+func TestAToggleWhileReconnecting(t *testing.T) {
+	h, _ := themeHarness(t, `{"theme":{"light":"solarized-light","dark":"nord"}}`)
+	h.m.link = linkReconnecting
+	h.m.toggleTheme()
+	h.srv.take()
+	h.update(reconnectedMsg{srv: darkServer{h.srv}})
+	asked := 0
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeThemeSide && m.Light {
+			asked++
+		}
+	}
+	if h.m.look.id != "solarized-light" || asked != 1 {
+		t.Errorf("shows %s, and asked %d times", h.m.look.id, asked)
+	}
+}
+
+// darkServer is a server showing the dark side of a pair.
+type darkServer struct{ Server }
+
+func (darkServer) Light() bool { return false }

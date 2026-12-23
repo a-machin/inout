@@ -145,7 +145,7 @@ func (m *Model) holdsOn(tab protocol.TabInfo, plugin string, contexts []string) 
 		var ok bool
 		switch {
 		case c == "tab.claude":
-			ok = tab.State != ""
+			ok = tab.State != "" && hasClaude(tab)
 		case c == "tab.shell":
 			ok = tab.Kind == "shell" && tab.State == ""
 		case c == "tab.needs-you":

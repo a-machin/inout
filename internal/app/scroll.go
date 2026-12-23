@@ -21,13 +21,16 @@ import (
 // wheelLines is how far one wheel notch scrolls the window's own view.
 const wheelLines = 3
 
-// scrollback is where the window's view of the focused tab sits when it is
-// off the live screen, and the history rows it holds to draw that: at most
-// two screens of them, around the rows in view.
+// scrollback is where the window's view of a tab sits when it is off the live
+// screen, and the history rows it holds to draw that: at most two screens of
+// them, around the rows in view. m.scroll is the focused terminal's, and
+// m.parked has those of the other panes of a split.
 type scrollback struct {
 	tab string
 	on  bool // the view is off the live screen (scrolled back, or copy mode)
 	top int  // the line number at the top of the view, while on
+	// w and h are the size its program had: at another it draws again.
+	w, h int
 
 	styled map[int]string             // history rows to draw, by line number
 	plain  map[int]protocol.PlainLine // the same rows as text (copy mode)
@@ -49,6 +52,18 @@ func newScrollback(tab string) scrollback {
 		asked: map[int]bool{}, askedT: map[int]bool{}, spans: map[string]span{},
 	}
 }
+
+// scrollFrom takes the focused terminal's view off the live screen, with line
+// top at its top.
+func (m *Model) scrollFrom(top int) {
+	m.scroll = newScrollback(m.termID())
+	m.scroll.on, m.scroll.top = true, top
+	m.scroll.w, m.scroll.h = m.programSize(m.termArea())
+}
+
+// programSize is the size of a program drawn in w by h cells: less the gutter
+// with lineNumbers "always".
+func (m *Model) programSize(w, h int) (int, int) { return w - m.shrinkFor(w, h), h }
 
 // scrolledBack reports whether the view is off the live screen, not counting copy mode.
 func (m *Model) scrolledBack() bool { return m.copy == nil && m.scroll.on }
@@ -80,6 +95,7 @@ func (m *Model) reattached(old map[string]int) {
 		if gen, ok := old[t.ID]; !ok || gen == t.Gen {
 			continue
 		}
+		delete(m.parked, t.ID)
 		if (m.scroll.on && m.scroll.tab == t.ID) || (m.copy != nil && m.termID() == t.ID) {
 			m.leaveCopy()
 		}
@@ -162,8 +178,7 @@ func (m *Model) scrollBy(n int) {
 	}
 	sb := &m.scroll
 	if !sb.on {
-		*sb = newScrollback(m.termID())
-		sb.on, sb.top = true, m.screenTop()
+		m.scrollFrom(m.screenTop())
 	}
 	sb.top = max(sb.top-n, m.floor())
 	if m.copy != nil {
@@ -193,21 +208,38 @@ func (m *Model) screenChanged() {
 	m.fetch()
 }
 
-// window is the rows the window holds around the view: half a screen
+// window is the rows the window holds around the view sb: half a screen
 // either side of it.
-func (m *Model) window() (lo, hi int) {
-	_, tabH := m.termArea()
-	return m.scroll.top - tabH/2, m.scroll.top + tabH + tabH/2
+func (m *Model) window(sb *scrollback) (lo, hi int) {
+	h := sb.h
+	if sb == &m.scroll {
+		_, h = m.termArea()
+	}
+	return sb.top - h/2, sb.top + h + h/2
 }
 
-// fetch asks for the history rows the view needs that the window doesn't
+// histRows is the history rows of sb's tab: from the oldest it holds up to the
+// first on its screen, the frozen one in copy mode.
+func (m *Model) histRows(sb *scrollback) (from, to int) {
+	if sb == &m.scroll {
+		return m.oldest(), m.screenTop()
+	}
+	if s := m.screens[sb.tab]; s != nil {
+		return s.dropped, s.top()
+	}
+	return 0, 0
+}
+
+// fetch is fetchFor the focused terminal's view.
+func (m *Model) fetch() { m.fetchFor(&m.scroll) }
+
+// fetchFor asks for the history rows the view sb needs that the window doesn't
 // hold, and lets go of those it no longer needs.
-func (m *Model) fetch() {
-	sb := &m.scroll
+func (m *Model) fetchFor(sb *scrollback) {
 	if !sb.on {
 		return
 	}
-	lo, hi := m.window()
+	lo, hi := m.window(sb)
 	for i := range sb.styled {
 		if i < lo || i >= hi {
 			delete(sb.styled, i)
@@ -218,16 +250,16 @@ func (m *Model) fetch() {
 			delete(sb.plain, i)
 		}
 	}
-	lo, hi = max(lo, m.oldest()), min(hi, m.screenTop())
-	m.askMissing(lo, hi, false)
-	if m.copy != nil {
-		m.askMissing(lo, hi, true)
+	from, to := m.histRows(sb)
+	lo, hi = max(lo, from), min(hi, to)
+	m.askMissing(sb, lo, hi, false)
+	if m.copy != nil && sb == &m.scroll {
+		m.askMissing(sb, lo, hi, true)
 	}
 }
 
-// askMissing asks for the rows in [lo, hi) the window neither holds nor has asked for.
-func (m *Model) askMissing(lo, hi int, plain bool) {
-	sb := &m.scroll
+// askMissing asks for the rows in [lo, hi) that sb neither holds nor has asked for.
+func (m *Model) askMissing(sb *scrollback, lo, hi int, plain bool) {
 	have, asked := func(i int) bool { _, ok := sb.styled[i]; return ok }, sb.asked
 	if plain {
 		have, asked = func(i int) bool { _, ok := sb.plain[i]; return ok }, sb.askedT
@@ -266,14 +298,15 @@ func (m *Model) historyReply(msg protocol.Message) {
 		m.searchReply(msg)
 		return
 	}
-	sb := &m.scroll
-	sp, ok := sb.spans[msg.ID]
-	if !ok || msg.Tab != sb.tab {
+	sb := m.askedBy(msg.ID)
+	if sb == nil || msg.Tab != sb.tab {
 		return
 	}
-	m.dropSpan(msg.ID, sp)
-	lo, hi := m.window()
-	hi = min(hi, m.screenTop())
+	sp := sb.spans[msg.ID]
+	sb.dropSpan(msg.ID)
+	lo, hi := m.window(sb)
+	_, live := m.histRows(sb)
+	hi = min(hi, live)
 	keep := func(row int) bool { return row >= lo && row < hi }
 	if sp.plain {
 		for i, l := range msg.PlainLines {
@@ -290,8 +323,22 @@ func (m *Model) historyReply(msg protocol.Message) {
 	}
 }
 
-func (m *Model) dropSpan(id string, sp span) {
-	sb := &m.scroll
+// askedBy is the view that asked for history with request id, nil for none.
+func (m *Model) askedBy(id string) *scrollback {
+	if _, ok := m.scroll.spans[id]; ok {
+		return &m.scroll
+	}
+	for _, sb := range m.parked {
+		if _, ok := sb.spans[id]; ok {
+			return sb
+		}
+	}
+	return nil
+}
+
+// dropSpan forgets request id: its rows may be asked for again.
+func (sb *scrollback) dropSpan(id string) {
+	sp := sb.spans[id]
 	delete(sb.spans, id)
 	for i := sp.from; i < sp.to; i++ {
 		if sp.plain {
@@ -310,8 +357,8 @@ func (m *Model) historyFailed(id string) {
 	case m.find != nil && id == m.find.id:
 		m.find = nil
 	default:
-		if sp, ok := m.scroll.spans[id]; ok {
-			m.dropSpan(id, sp)
+		if sb := m.askedBy(id); sb != nil {
+			sb.dropSpan(id)
 		}
 	}
 }
@@ -327,6 +374,9 @@ func (m *Model) tabRows(tabH int) []string {
 		}
 		return s.lines[:min(tabH, len(s.lines))]
 	}
+	if m.copy == nil {
+		return m.scroll.rows(s, tabH)
+	}
 	top, base := m.viewTop(), m.screenTop()
 	rows := make([]string, tabH)
 	for y := range rows {
@@ -334,18 +384,30 @@ func (m *Model) tabRows(tabH int) []string {
 		switch {
 		case line < base:
 			rows[y] = m.scroll.styled[line]
-		case m.copy != nil:
-			if i := line - base; i < len(m.copy.snapshot) {
-				rows[y] = m.copy.snapshot[i]
-			}
-		case s != nil && line-base < len(s.lines):
-			rows[y] = s.lines[line-base]
+		case line-base < len(m.copy.snapshot):
+			rows[y] = m.copy.snapshot[line-base]
 		}
-		if m.copy != nil {
-			rows[y] = m.copy.highlight(line, rows[y], m.theme)
-			if m.copy.pan > 0 {
-				rows[y] = ansi.TruncateLeft(rows[y], m.copy.pan, "")
-			}
+		rows[y] = m.copy.highlight(line, rows[y], m.theme)
+		if m.copy.pan > 0 {
+			rows[y] = ansi.TruncateLeft(rows[y], m.copy.pan, "")
+		}
+	}
+	return rows
+}
+
+// rows is the h styled rows of the scrolled-back view: history, then what
+// shows of the live screen s.
+func (sb *scrollback) rows(s *screen, h int) []string {
+	rows, live := make([]string, h), 0
+	if s != nil {
+		live = s.top()
+	}
+	for y := range rows {
+		line := sb.top + y
+		if line < live {
+			rows[y] = sb.styled[line]
+		} else if s != nil && line-live < len(s.lines) {
+			rows[y] = s.lines[line-live]
 		}
 	}
 	return rows
@@ -355,8 +417,9 @@ func (m *Model) tabRows(tabH int) []string {
 func (m *Model) scrolledText() string { return "↑ " + m.linesBack() }
 
 // linesBack is how far back the view is: "12 lines back".
-func (m *Model) linesBack() string {
-	back := m.screenTop() - m.viewTop()
+func (m *Model) linesBack() string { return linesBack(m.screenTop() - m.viewTop()) }
+
+func linesBack(back int) string {
 	unit := "lines"
 	if back == 1 {
 		unit = "line"
