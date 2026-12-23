@@ -302,8 +302,8 @@ func keptAsFresh(t *testing.T, seed int64, steps int, seen map[string]int) {
 			return msg
 		}
 		n := r.Intn(55)
-		if _, split := kept.shownSplit(); split && r.Intn(6) == 0 {
-			n = []int{49, 49, 49, 51, 52}[r.Intn(5)] // from pane to pane, arranging them, or scrolling them back
+		if _, split := kept.shownSplit(); split && r.Intn(2) == 0 {
+			n = []int{49, 49, 49, 49, 51, 51, 52}[r.Intn(7)] // from pane to pane, arranging them, or scrolling them back
 		}
 		switch {
 		case n < 12:

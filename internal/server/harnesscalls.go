@@ -327,11 +327,15 @@ func (s *Server) projectsList() []projectSummary {
 		sum.About, _ = s.projectAbout(p.ID)
 		for _, tab := range list {
 			r := tab.Record
-			if r.ProjectID != p.ID || !r.InBar() || (r.Kind != "claude" && r.Claude == nil) {
+			if r.ProjectID != p.ID || !r.InBar() {
+				continue
+			}
+			c := doing(r)
+			if c == nil && r.Kind != "claude" && r.Kind != agentKind {
 				continue
 			}
 			sum.Sessions++
-			if r.Claude != nil && (r.Claude.State == claude.NeedsYou || r.Claude.State == claude.Error) {
+			if c != nil && (c.State == claude.NeedsYou || c.State == claude.Error) {
 				sum.Waiting++
 			}
 		}
@@ -504,7 +508,7 @@ func (s *Server) projectStatus(p work.Project, now time.Time) projectStatus {
 		t := statusTab{ID: r.ID, Name: r.Name, Depth: depth[r.ID], Parent: r.Parent, Key: r.Key, Title: r.Title, Role: r.Role,
 			IdleSeconds: int(max(now.Sub(byID[r.ID].LastOutput), 0) / time.Second)}
 		session := r.ClaudeSession
-		if c := r.Claude; c != nil {
+		if c := doing(r); c != nil {
 			t.State, t.Stopped, t.Background = string(c.State), c.Stopped, c.Background
 			if c.ID != "" {
 				session = c.ID
@@ -1059,8 +1063,14 @@ func (s *Server) closeBlocked(project, caller string, confirmed bool) (why []str
 		}) {
 			why = append(why, name+" "+errHeldDraft.Error()+" (ask the user, then pass confirmed, a short quote of what they said to allow it)")
 		}
+		if !confirmed && slices.ContainsFunc(running, func(c store.TabRecord) bool { return c.Kind == agentKind && c.Said == nil }) {
+			why = append(why, name+" may be working, as InOut can't see what it's doing (ask the user, then pass confirmed, a short quote of what they said to allow it)")
+		}
 		for _, c := range running {
-			if doing := claudeBusy(c); doing != "" && !slices.Contains(why, name+doing) {
+			if t := s.tabs.Get(c.ID); t != nil && c.Kind != "claude" && c.Kind != agentKind && c.Said != nil && ended(c.Said) && shellAtPrompt(c, t.Term) {
+				continue // a command that failed, with the shell waiting for the next
+			}
+			if doing := sessionBusy(c); doing != "" && !slices.Contains(why, name+doing) {
 				why = append(why, name+doing)
 			}
 		}
@@ -1070,12 +1080,12 @@ func (s *Server) closeBlocked(project, caller string, confirmed bool) (why []str
 
 const waitingOnUser = " is waiting on the user"
 
-// claudeBusy is what r's Claude is doing that closing its tab would cut
+// sessionBusy is what r's agent is doing that closing its tab would cut
 // short, to follow the tab's name, or "".
-func claudeBusy(r store.TabRecord) string {
+func sessionBusy(r store.TabRecord) string {
 	var state claude.State
-	if r.Claude != nil {
-		state = r.Claude.State
+	if c := doing(r); c != nil {
+		state = c.State
 	}
 	switch {
 	case state == claude.Working:

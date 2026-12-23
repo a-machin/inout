@@ -31,7 +31,7 @@ func (e *entry) quickEnd() bool {
 // triesAgain reports whether r is a tab that a later start may try to resume
 // again: not the main harness, which InOut opens afresh.
 func (ts *Tabs) triesAgain(r store.TabRecord) bool {
-	return ts.cfg().ReopenTabs && r.InBar() && r.Role != roles.Harness && slices.Contains(r.Argv, "--resume")
+	return ts.cfg().ReopenTabs && r.InBar() && r.Role != roles.Harness && resumesClaude(r)
 }
 
 // sayFailed tells windows that the Claude of r stopped as it was resumed, and

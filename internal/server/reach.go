@@ -35,23 +35,32 @@ var (
 	errNoPrompt   = errors.New("isn't at a prompt")
 )
 
-// typeFor types text into tab id for the Claude in tab caller, then Enter
-// with enter, when mayTouch and typingHeld let it. Both are asked on the tab's
-// input goroutine, after every key typed there before it.
+// typeFor is sendFor without why Enter was left out.
 func (s *Server) typeFor(caller, id, text string, enter bool) error {
+	_, err := s.sendFor(caller, id, text, enter)
+	return err
+}
+
+// sendFor types text into tab id for the session in tab caller, then Enter
+// with enter, when mayTouch and typingHeld let it. Both are asked on the tab's
+// input goroutine, after every key typed there before it. noEnter is why
+// Enter was asked for and left out, nil when it wasn't (see enterHeld).
+func (s *Server) sendFor(caller, id, text string, enter bool) (noEnter, err error) {
 	if _, err := s.touch("send-tab", caller, id); err != nil {
-		return err
+		return nil, err
 	}
 	if !s.up(id) {
 		s.wakeAsleep(id)
-		return errAsleep
+		return nil, errAsleep
 	}
 	var settled atomic.Bool // typed, refused or given up on
-	done := make(chan error, 1)
+	type answer struct{ noEnter, err error }
+	done := make(chan answer, 1)
 	queued := s.input(id, "text from Claude", func(in *tabInput) {
 		if !settled.CompareAndSwap(false, true) {
 			return
 		}
+		s.tabs.readSignal(id)
 		tab, err := s.touch("send-tab", caller, id)
 		if err == nil && !s.up(id) {
 			err = errAsleep // it began to go to sleep meanwhile
@@ -66,23 +75,30 @@ func (s *Server) typeFor(caller, id, text string, enter bool) error {
 				err = fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), why)
 			}
 		}
-		done <- err
-		if err == nil {
-			in.typeText(s, text, enter)
-			s.acted(caller, id, "typed", "")
+		if err != nil {
+			done <- answer{err: err}
+			return
 		}
+		held, err := in.typeText(s, text, enter)
+		if err != nil {
+			done <- answer{err: fmt.Errorf("tab %s %w, so nothing was typed", s.numberOf(id), err)}
+			return
+		}
+		done <- answer{noEnter: held}
+		s.acted(caller, id, "typed", "")
 	})
 	if !queued {
-		return errors.New(notTakingInput)
+		return nil, errors.New(notTakingInput)
 	}
 	select {
-	case err := <-done:
-		return err
+	case a := <-done:
+		return a.noEnter, a.err
 	case <-time.After(sendWait):
 		if settled.CompareAndSwap(false, true) {
-			return errors.New(notTakingInput)
+			return nil, errors.New(notTakingInput)
 		}
-		return <-done
+		a := <-done
+		return a.noEnter, a.err
 	}
 }
 
@@ -99,8 +115,8 @@ func typingHeld(tab *Tab, opened bool) error {
 		return nil
 	case halfTyped(tab):
 		return errHeldDraft
-	case !stateKnown(tab.Record):
-		return nil // it waits there, as Enter is left out (see typeText)
+	case otherAgent(tab):
+		return nil // Enter is left out unless it's safe (see typeText)
 	case !atPrompt(tab):
 		return errNoPrompt
 	case runsClaude(tab):
@@ -116,16 +132,16 @@ func typingHeld(tab *Tab, opened bool) error {
 // runsClaude reports whether a Claude runs in tab, or is starting in it.
 // Another agent's tab can have a Claude's record, for a look, with no Claude.
 func runsClaude(tab *Tab) bool {
-	return tab.Record.Kind == "claude" || tab.Record.Claude != nil && tab.Record.Kind != agentKind
+	return tab.Record.Kind == "claude" || tab.Record.Claude != nil && tab.Record.Kind != agentKind && !otherAgent(tab)
 }
 
-// asking reports whether tab's Claude has a permission prompt or a question
-// up. Its state isn't enough: any key typed there, an arrow included, and any
+// asking reports whether tab's agent has a permission prompt or a question
+// up. For any but Claude it's what the agent says. A Claude's state isn't enough: any key typed there, an arrow included, and any
 // other tool finishing make it say the question was answered, and one asking
 // whether to trust its folder hasn't started. Claude Code puts its prompt box
 // away for a question, so with no box a choice picked on the screen is one.
 func asking(tab *Tab) bool {
-	if claudeState(tab.Record) == claude.NeedsYou {
+	if c := doing(tab.Record); c != nil && c.State == claude.NeedsYou {
 		return true
 	}
 	if !runsClaude(tab) || tab.Term == nil {
@@ -355,6 +371,12 @@ var asMainAgent = map[string]bool{
 // tab and the program on the other end of conn isn't running in that tab. The
 // caller is only what INOUT_TAB_ID said, which any session can set.
 func (s *Server) notItsTab(m protocol.Message, conn net.Conn) error {
+	if m.Op == "report" {
+		if m.Caller != "" && !s.runsIn(proc.Peer(conn), m.Caller) {
+			return errors.New("it didn't come from a program running in that tab, and a report can only be about the tab it's run in")
+		}
+		return nil
+	}
 	if !asMainAgent[m.Op] {
 		return nil
 	}

@@ -335,10 +335,10 @@ func (b *sessionBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 }
 
 // closeBody is what closing the session does, in a sentence or two: what
-// its Claude is in the middle of, its open decisions, and what stays.
+// its agent is in the middle of, its open decisions, and what stays.
 func closeBody(f sessionFacts) string {
 	t := f.Tab
-	if !hasClaude(t) {
+	if !hasClaude(t) && t.OtherAgent == "" {
 		return "Its program stops."
 	}
 	var says []string
@@ -359,9 +359,12 @@ func closeBody(f sessionFacts) string {
 	if n := openDecisions(f.Badge); n > 0 {
 		says = append(says, "It has "+plural(n, "open decision")+".")
 	}
-	if t.Record != nil {
+	switch {
+	case !hasClaude(t):
+		says = append(says, "Its program stops.")
+	case t.Record != nil:
 		says = append(says, "Claude stops; its record stays.")
-	} else {
+	default:
 		says = append(says, "Claude stops; its session can be resumed later.")
 	}
 	return strings.Join(says, " ")
