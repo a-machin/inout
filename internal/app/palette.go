@@ -297,7 +297,7 @@ func (m *Model) paletteResults() []palItem {
 		}
 		stopped := 0
 		if a == keys.CarryOn {
-			if stopped, _ = m.signedOutTabs(); stopped == 0 {
+			if stopped, _ = m.signedOutTabs(nil); stopped == 0 {
 				continue
 			}
 		}

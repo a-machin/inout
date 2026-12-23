@@ -24,8 +24,9 @@ func stopTabs(tabs []protocol.TabInfo, ids ...string) []protocol.TabInfo {
 	return out
 }
 
-// The sessions a failed sign-in stops have one toast between them, which
-// counts up while it shows and isn't put up again once it has gone.
+// The sessions a failed sign-in stops have one toast between them, put up when
+// the server says so, whatever A is looking at. It counts up while it shows,
+// and isn't put up again once it has gone until the server says so again.
 func TestSignedOutToast(t *testing.T) {
 	h := col1Window(t, overviewProjects, catchupTabs(), "o")
 	all := h.m.allTabs
@@ -34,27 +35,30 @@ func TestSignedOutToast(t *testing.T) {
 		old := h.m.allTabs
 		h.m.allTabs = stopTabs(all, ids...)
 		h.m.toastChanges(old)
-		if h.m.toast == nil {
+		if h.m.shownToast() == nil {
 			return ""
-		}
-		if h.m.toast.tab != "g" {
-			t.Errorf("it goes to %q, want the first that stopped", h.m.toast.tab)
 		}
 		return strings.Join(strings.Fields(ansi.Strip(h.m.toastView(h.m.toast, toastBoxWidth))), " ")
 	}
-	if got := stop("o"); got != "" {
-		t.Errorf("the one A is looking at put up %q", got)
+	at := int64(0)
+	say := func() {
+		at++
+		h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: at, Kind: protocol.NotifySignedOut, Text: "x"}}})
 	}
-	h.m.allTabs = all
-	if got := stop("g"); !strings.Contains(got, "✗ Signed out · 1 stopped so far") || !strings.Contains(got, "/login in one, then Carry on in the palette") {
-		t.Errorf("the first says %q", got)
+	say() // before the tabs that say so
+	if got := stop("o"); !strings.Contains(got, "✗ Signed out · 1 stopped so far") || !strings.Contains(got, "/login in one, then Carry on in the palette") {
+		t.Errorf("the first, which A is looking at, says %q", got)
 	}
-	if got := stop("g", "d", "seen"); !strings.Contains(got, "· 3 stopped so far") {
-		t.Errorf("with two more it says %q", got)
+	if got := stop("o", "g", "d", "seen"); !strings.Contains(got, "· 4 stopped so far") || h.m.toast.tab != "g" {
+		t.Errorf("with three more it says %q and goes to %q, want g: A is on o", got, h.m.toast.tab)
 	}
 	h.m.clearToast()
-	if got := stop("g", "d", "seen", "w1"); got != "" {
+	if got := stop("o", "g", "d", "seen", "w1"); got != "" {
 		t.Errorf("one more once it has gone put up %q", got)
+	}
+	say() // it worked and failed again, with these never carried on
+	if got := stop("o", "g", "d", "seen", "w1"); !strings.Contains(got, "· 5 stopped so far") {
+		t.Errorf("the next time it says %q", got)
 	}
 }
 
@@ -74,6 +78,14 @@ func TestSignedOutIsOneRow(t *testing.T) {
 	wantRows(t, rows, "NEEDS YOU", "✗ c", "● b", "✗ d", "SINCE YOU LOOKED")
 	if r := rows[1]; noteRowText(r) != "✗ Signed out: 2 sessions stopped" || !r.Unread {
 		t.Errorf("the row is %+v, %q", r, noteRowText(r))
+	}
+	flagged := in
+	flagged.Tabs = slices.Clone(in.Tabs)
+	flagged.Tabs[2].Look, flagged.Tabs[2].LookAt = "Which colour?", 90
+	rows = noteRows(flagged)
+	wantRows(t, rows, "NEEDS YOU", "✗ c", "✦ c", "● b", "✗ d", "SINCE YOU LOOKED")
+	if keyOfNote(rows[1]) == keyOfNote(rows[2]) || !strings.Contains(noteRowText(rows[2]), "Which colour?") {
+		t.Errorf("one that flagged too: %+v", rows[1:3])
 	}
 	in.Count = true
 	if n := noteUnread(noteRows(in)); n != 1 {

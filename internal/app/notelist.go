@@ -202,7 +202,11 @@ func noteRows(in noteInput) []noteRow {
 				rows = append(rows, noteRow{Glyph: "✗", Kind: protocol.NotifySignedOut, At: waitingSince(*t) * 1000, Relative: true, Tab: id,
 					Unread: i >= 0 && !reads.read(in.History[i], id)})
 			}
-			continue
+			if _, called := pluginCall(*t); t.Look == "" && called == "" {
+				continue
+			}
+			also := *t // it waits for something else too, on a row of its own
+			also.State, t = "", &also
 		}
 		row := noteRow{Who: tabShort(in.Projects, *byID[id]), Project: projectName(tabProject(id)), At: waitingSince(*t) * 1000, Relative: true, Tab: id}
 		mark, called := pluginCall(*t)

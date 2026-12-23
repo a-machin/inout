@@ -91,6 +91,32 @@ func TestSignedOutIsToldOnce(t *testing.T) {
 	_ = main
 }
 
+// One session that goes on failing, as turns Claude starts itself can, is told
+// of once. Carried on without having signed in, it's told again.
+func TestSignedOutAloneIsToldOnce(t *testing.T) {
+	waitSignedOut(t, 200*time.Millisecond)
+	srv, ts, dir := forumServer(t)
+	one, out := sessionTab(t, ts, dir, "1B1", claude.Working)
+	entries := func() int { return strings.Count(historyText(srv), "Signed out") }
+	prompt := func() {
+		t.Helper()
+		hookVia(t, srv, one, pidOf(ts, one), claude.Event{Name: "UserPromptSubmit", SessionID: "s-1B1", Prompt: "carry on"})
+	}
+	signOut(t, srv, ts, one)
+	prompt()
+	signOut(t, srv, ts, one)
+	if n := entries(); n != 1 {
+		t.Fatalf("told %d times", n)
+	}
+	srv.carryOnSignedOut()
+	eventually(t, busy, "carry on", func() bool { return typed(out) == "carry on\n" })
+	prompt()
+	signOut(t, srv, ts, one)
+	if n := entries(); n != 2 {
+		t.Fatalf("still signed out once carried on, told %d times in all, want 2", n)
+	}
+}
+
 // With every one started again there's nothing to tell once the wait is over.
 func TestSignedOutAndBackIsNotTold(t *testing.T) {
 	waitSignedOut(t, 300*time.Millisecond)
@@ -130,7 +156,7 @@ func TestCarryOn(t *testing.T) {
 	c.show(one, 80, 24, one)
 	eventually(t, busy, "the window to show it", func() bool { return srv.shownInWindow(one) })
 
-	want := "Carrying on 2 sessions. Not Work on 1C1: it has something typed and not sent"
+	want := "Carrying on 2 sessions. Not 1C1: it has something typed and not sent"
 	if got := srv.carryOnSignedOut(); got != want {
 		t.Fatalf("it says %q, want %q", got, want)
 	}

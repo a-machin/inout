@@ -257,7 +257,7 @@ func (p *catchupPage) View(m *Model, w, h int) string {
 	if waiting := m.waitingSessions(); len(waiting) > 0 {
 		headline = "Start with " + cleanWhole(sessionName(m.projects, waiting[0].tab)) + ". " + strconv.Itoa(len(waiting)) + " waiting."
 	}
-	if n, _ := m.signedOutTabs(); n > 0 {
+	if n, _ := m.signedOutTabs(nil); n > 0 {
 		headline = "Signed out: " + plural(n, "session") + ` stopped. Type /login in one, then "` + keys.CarryOn.Label() + `" in the palette.`
 	}
 	inner := max(w-2, 1)

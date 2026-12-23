@@ -315,7 +315,7 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	}
 	if news == newsFailed && signedOut(rec) {
 		s.told.goesOn(about)
-		s.signInFailed(id)
+		s.signInFailed()
 		return
 	}
 	s.recordNews(about, news, rec)

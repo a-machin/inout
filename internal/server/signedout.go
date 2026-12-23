@@ -28,14 +28,16 @@ var signedOutWait = 30 * time.Second
 const carryOnText = "carry on"
 
 // outage is what's known of the sign-in failing. began is when the server
-// started, told that A has been told and it hasn't worked since, and last when
-// it last failed.
+// started, told that A has been told and it hasn't worked since, last when it
+// last failed, and telling that the notification is on its way.
 type outage struct {
 	mu    sync.Mutex
 	began time.Time
 	read  bool // told and last have what sessions stopped before began say
 	told  bool
 	last  time.Time
+
+	telling bool
 }
 
 // signedOut reports whether r's Claude stopped as its sign-in failed.
@@ -66,23 +68,29 @@ func (s *Server) readOutage() {
 	}
 }
 
-// signInFailed is tab id's Claude having stopped as its sign-in failed. A is
-// told unless others are stopped by the same failure.
-func (s *Server) signInFailed(id string) {
+// signInFailed is a Claude having stopped as its sign-in failed. A is told
+// unless A has been since it last worked.
+func (s *Server) signInFailed() {
 	o := &s.outage
 	o.mu.Lock()
 	s.readOutage()
-	others := slices.ContainsFunc(s.signedOutTabs(), func(t *Tab) bool { return t.Record.ID != id })
-	first := !o.told || !others
+	first, telling := !o.told, o.telling
 	o.told, o.last = true, s.now()
+	o.telling = telling || first
 	o.mu.Unlock()
 	if !first {
 		return
 	}
 	s.recordEntry(protocol.Notification{Kind: protocol.NotifySignedOut, Text: "Signed out, so sessions are stopping"})
+	if telling {
+		return // it's still to come, and counts these too
+	}
 	go func() {
 		select {
 		case <-time.After(signedOutWait):
+			o.mu.Lock()
+			o.telling = false
+			o.mu.Unlock()
 			s.tellSignedOut()
 		case <-s.done:
 		}
@@ -129,6 +137,11 @@ func (s *Server) carryOnSignedOut() string {
 	if len(tabs) == 0 {
 		return "No session is stopped by signing out"
 	}
+	// If A hasn't signed in they all stop again, and A is told so again.
+	s.outage.mu.Lock()
+	s.readOutage()
+	s.outage.told = false
+	s.outage.mu.Unlock()
 	errs := make([]error, len(tabs))
 	var all sync.WaitGroup
 	for i, t := range tabs {

@@ -200,11 +200,6 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 	for _, t := range old {
 		was[t.ID] = t
 	}
-	looking := func(t protocol.TabInfo) bool { // at it, under a float, in one or in another pane
-		tab := standsFor(&t)
-		return tab == m.Selection().Tab || m.inFloat(t.ID) || m.paneInView(tab)
-	}
-	signingOut := false
 	for _, t := range append(slices.Clone(m.allTabs), m.floats...) {
 		before, ok := was[t.ID]
 		if !ok || t.Replayed && t.Look == before.Look {
@@ -223,11 +218,7 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		default:
 			continue
 		}
-		if looking(t) {
-			continue
-		}
-		if kind == toastStopped && signedOut(t) {
-			signingOut = true
+		if m.lookingAt(t) || kind == toastStopped && signedOut(t) { // those have one between them
 			continue
 		}
 		tab := standsFor(&t)
@@ -244,9 +235,14 @@ func (m *Model) toastChanges(old []protocol.TabInfo) {
 		m.startToast(&toast{tab: tab, kind: kind, line: line, until: m.now().Add(toastFor)})
 		m.toastNew = true
 	}
-	if signingOut {
-		m.signedOutToast(slices.ContainsFunc(old, func(t protocol.TabInfo) bool { return signedOut(t) && !looking(t) }))
-	}
+	m.signedOutMore()
+}
+
+// lookingAt reports whether A is looking at t: under a float, in one or in
+// another pane too.
+func (m *Model) lookingAt(t protocol.TabInfo) bool {
+	tab := standsFor(&t)
+	return tab == m.Selection().Tab || m.inFloat(t.ID) || m.paneInView(tab)
 }
 
 // pluginToast shows a plugin's toast (the toast message), replacing any showing.
