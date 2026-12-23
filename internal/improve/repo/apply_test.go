@@ -215,6 +215,9 @@ func TestApplyRefusals(t *testing.T) {
 		if _, err := r.Apply(context.Background(), r.ID, Choice{All: true}); err == nil {
 			t.Errorf("applied a run that is %s", state)
 		}
+		if _, _, err := r.Plan(context.Background(), r.ID, Choice{All: true}); err == nil {
+			t.Errorf("planned one that is %s, so the user would be asked about it", state)
+		}
 	}
 	if err := improve.UpdateRun(context.Background(), r.ID, func(run *improve.Run) error { run.State = improve.Ready; return nil }); err != nil {
 		t.Fatal(err)

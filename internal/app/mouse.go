@@ -188,6 +188,9 @@ func (m *Model) popupClick(x, y int) (cmd tea.Cmd, handled bool) {
 		bx, by := m.centred(box)
 		w, h := lipgloss.Width(box), lipgloss.Height(box)
 		if x < bx || x >= bx+w || y < by || y >= by+h {
+			if m.confirm.asked != "" {
+				return nil, true // a stray click is no answer
+			}
 			return m.confirmKey("n"), true
 		}
 		if k := m.confirmAnswerAt(box, bx, by, x, y); k != "" {

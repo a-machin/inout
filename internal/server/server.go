@@ -534,6 +534,9 @@ type Server struct {
 	// inside it to open the forum tab (never the other way round).
 	mainMu   sync.Mutex
 	createMu sync.Mutex // held by project-create, before mainMu
+	// askMu guards asks, the questions of InOut's own waiting for A (ask.go).
+	askMu sync.Mutex
+	asks  map[string]*asked
 	// homeMu is held while a project is found or made and becomes a repo's
 	// home, so a repo never gets two. mainMu may be taken after it.
 	homeMu sync.Mutex

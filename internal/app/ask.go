@@ -1,0 +1,79 @@
+package app
+
+// This file is InOut's own questions that a command is waiting on, such as
+// whether to install a plugin an agent asked for (protocol.TypeAsk). They show
+// in the same box as the window's own y/n questions, over any tab, and only an
+// answer takes one away.
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// askArrived takes a question to show, or one that has gone.
+func (m *Model) askArrived(msg protocol.Message) {
+	showing := m.mode == modeConfirm && m.confirm.asked == msg.ID
+	at := slices.IndexFunc(m.asks, func(q protocol.Message) bool { return q.ID == msg.ID })
+	switch {
+	case msg.Open && !showing && at < 0:
+		m.asks = append(m.asks, msg)
+	case !msg.Open && showing:
+		m.mode, m.confirm = modeTab, nil
+	case !msg.Open && at >= 0:
+		m.asks = slices.Delete(m.asks, at, at+1)
+	}
+}
+
+// dropAsks forgets the questions: a new server sends its own.
+func (m *Model) dropAsks() {
+	m.asks = nil
+	if m.mode == modeConfirm && m.confirm.asked != "" {
+		m.mode, m.confirm = modeTab, nil
+	}
+}
+
+// syncAsk shows the next question when nothing else is up and A isn't in the
+// middle of typing, after every update.
+func (m *Model) syncAsk() {
+	if m.mode != modeTab || m.typing() || m.midNote() || m.midSentence() || m.link != linkUp || len(m.asks) == 0 {
+		return
+	}
+	q := m.asks[0]
+	m.asks = m.asks[1:]
+	labels := map[string]string{}
+	for _, c := range q.Choices {
+		labels[c.Key] = cleanLine(c.Label)
+	}
+	lines := strings.Split(q.Text, "\n")
+	for i, l := range lines {
+		lines[i] = cleanWhole(l) // never cut, or askCut couldn't tell
+	}
+	m.ask(cleanWhole(q.Name), strings.TrimSpace(strings.Join(lines, "\n")), labels["y"], labels["n"], nil)
+	m.confirm.asked = q.ID
+}
+
+// answerAsk sends k, y or n, as the answer to the question showing.
+func (m *Model) answerAsk(k string) {
+	if k == "y" && m.askCut() {
+		return
+	}
+	m.send(protocol.Message{Type: protocol.TypeAsk, ID: m.confirm.asked, Choice: k})
+	m.mode, m.confirm = modeTab, nil
+}
+
+// askCut is whether the window is too small for all that a command's question
+// says, so it can't be agreed to yet.
+func (m *Model) askCut() bool {
+	c := m.confirm
+	if c.asked == "" {
+		return false
+	}
+	_, tabH := m.tabArea()
+	room := m.confirmRoom()
+	lines := strings.Count(ansi.Wrap(c.body, min(popupBodyWidth, room), ""), "\n") + 1
+	return ansi.StringWidth(c.title) > room || lines > tabH-5 // its edges, the gap and up to two rows of answers
+}
