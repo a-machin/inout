@@ -290,7 +290,7 @@ func (e *Episode) tell() {
 	}
 	says := strings.Join(what, ", ")
 	if !felt {
-		says = "nothing you did was slow, but InOut was behind the scenes"
+		says = "no slow key or click was noted, but InOut was slow behind the scenes"
 	}
 	says += ". " + upper(whyOf(told, e.Cause)) + "."
 	for _, c := range causes[1:] {

@@ -29,7 +29,7 @@ Every slow moment carries how much was going in and out of swap in the 2 seconds
 - `minute`: every figure for a minute that had one, or in which the computer was in real trouble.
 - `hour`: the rest of the hour's figures added up, one line for the minutes with swapping and one for those without. A few days of these show whether keys are slower while the computer swaps.
 
-Times are kept as counts in fixed ranges, so lines from different minutes can be added up. In a minute, the first 3 slow moments of each sort are written and then only one over twice the worst so far. Files go after 7 days, or sooner once they pass 8 MB together.
+Times are kept as counts in fixed ranges, so lines from different minutes can be added up. In a minute, the first 3 slow moments of each sort, by which part of them was slow, are written and then only one over twice the worst so far. Files go after 7 days, or sooner once they pass 8 MB together.
 
 **Never in it:** typed text, screen text, prompts, commands, names or folders. A name that comes from outside (a message's type, a call) is only written if it's one InOut knows, and is otherwise `other`.
 

@@ -77,7 +77,7 @@ var sorts = [whats]struct {
 	Send:    {"send", 50 * time.Millisecond},
 	Lock:    {"lock", 50 * time.Millisecond},
 	Command: {"command", time.Second},
-	Late:    {"late", 100 * time.Millisecond},
+	Late:    {"late", 250 * time.Millisecond},
 }
 
 func (w What) String() string { return sorts[w].name }
@@ -87,7 +87,8 @@ func (w What) Slow() time.Duration { return sorts[w].slow }
 
 const (
 	every = 2 * time.Second // the timer: when what is slow is written, and the computer read
-	// aMinute is how many slow moments of one sort are written in a minute.
+	// aMinute is how many slow moments of one sort are written in a minute, with
+	// a key slow to draw and one slow to be answered being two.
 	// After that only one over twice the worst so far is.
 	aMinute = 3
 	// Swapping is how many bytes a second in or out of swap count as the
@@ -113,12 +114,9 @@ type Log struct {
 	o Options
 
 	mu      sync.Mutex
-	pending []Entry // slow, and still to be written
-	now     figures // this minute's
-	written [whats]struct {
-		n     int
-		worst time.Duration
-	}
+	pending []Entry               // slow, and still to be written
+	now     figures               // this minute's
+	written map[string]*writtenOf // this minute's, by sort and by which part took longest
 
 	// Only the timer uses these.
 	hour       [2]figures // since the last hour lines; [1] while swapping
@@ -130,6 +128,12 @@ type Log struct {
 	said       bool // this minute has a line
 	file       string
 	failed     bool
+}
+
+// writtenOf is how many slow moments of a sort were written, and the worst.
+type writtenOf struct {
+	n     int
+	worst time.Duration
 }
 
 // figures are the counts of a stretch of time.
@@ -162,6 +166,7 @@ func New(o Options) *Log {
 	}
 	l := &Log{o: o}
 	l.now.sent = map[string]*Count{}
+	l.written = map[string]*writtenOf{}
 	for i := range l.hour {
 		l.hour[i].sent = map[string]*Count{}
 	}
@@ -318,12 +323,21 @@ func (l *Log) count(w What, d time.Duration) bool {
 
 // slow keeps e for the timer to write.
 func (l *Log) slow(w What, d time.Duration, e Entry) {
+	for _, p := range []*float64{&e.Handle, &e.Answer, &e.Hold, &e.Draw, &e.Write} {
+		*p = round(*p)
+	}
 	if e.What, e.Ms = w.String(), ms(d); e.At.IsZero() {
 		e.At = l.o.Now()
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	seen := &l.written[w]
+	part, _ := e.longest()
+	key := e.What + part
+	seen := l.written[key]
+	if seen == nil {
+		seen = &writtenOf{}
+		l.written[key] = seen
+	}
 	if seen.n >= aMinute && d < 2*seen.worst && !l.o.All {
 		return
 	}
@@ -378,7 +392,7 @@ func (l *Log) minute(r machine.Reading) []Entry {
 	l.mu.Lock()
 	f := l.now
 	l.now = figures{sent: map[string]*Count{}}
-	clear(l.written[:])
+	clear(l.written)
 	l.mu.Unlock()
 	cpu, _ := l.o.Usage()
 	f.cpu, l.cpuFrom = cpu-l.cpuFrom, cpu

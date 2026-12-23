@@ -165,7 +165,7 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 	printTimes(w, "While swapping", r.Swapping, r.SecsSwap)
 	if n := momentsIn(r); n > 0 {
 		fmt.Fprintf(w, "\nThe slow moments, slowest first (%d)\n", n)
-		fmt.Fprintf(w, "  %-5s  %-6s  %-28s  %8s  %9s  %6s  %8s  %s\n", "at", "in", "what", "took", "processor", "load", "swapping", "put down to")
+		fmt.Fprintf(w, "  %-5s  %-6s  %-40s  %8s  %9s  %6s  %8s  %s\n", "at", "in", "what", "took", "processor", "load", "swapping", "put down to")
 		for _, m := range slowest(r, 12) {
 			what := m.What
 			if m.Name != "" {
@@ -178,7 +178,7 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 			if m.Mac != nil {
 				load, swap = fmt.Sprintf("%.0f", m.Mac.Load), fmt.Sprintf("%.0f MB/s", m.Mac.In+m.Mac.Out)
 			}
-			fmt.Fprintf(w, "  %-5s  %-6s  %-28s  %5.0f ms  %9s  %6s  %8s  %s\n", at(m.At), m.From, short(what, 28), m.Ms, cpu, load, swap, m.Cause)
+			fmt.Fprintf(w, "  %-5s  %-6s  %-40s  %5.0f ms  %9s  %6s  %8s  %s\n", at(m.At), m.From, short(what, 40), m.Ms, cpu, load, swap, m.Cause)
 		}
 	}
 }

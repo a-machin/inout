@@ -169,6 +169,32 @@ func TestAFloodOfSlowMomentsIsKeptShort(t *testing.T) {
 	}
 }
 
+// A minute of keys slow to be drawn leaves room for those slow for another
+// reason.
+func TestEachReasonHasItsOwnFew(t *testing.T) {
+	b := newBench(t, Window)
+	for range 5 {
+		for _, parts := range []Entry{{Draw: 150}, {Answer: 150}} {
+			m := Begin()
+			b.at = b.at.Add(150 * time.Millisecond)
+			Felt(Key, m, parts)
+		}
+	}
+	b.l.tick()
+	draws, answers := 0, 0
+	for _, e := range b.entries() {
+		if e.Draw > 0 {
+			draws++
+		}
+		if e.Answer > 0 {
+			answers++
+		}
+	}
+	if draws != 3 || answers != 3 {
+		t.Errorf("%d slow to draw and %d to be answered", draws, answers)
+	}
+}
+
 func TestTheServerSaysWhenTheComputerIsInTrouble(t *testing.T) {
 	for _, who := range []string{Server, Window} {
 		b := newBench(t, who)
