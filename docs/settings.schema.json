@@ -6,8 +6,43 @@
       "type": "string"
     },
     "agent": {
-      "description": "The agent of every project that has none of its own.",
+      "description": "The agent a new session runs, such as codex, unless its role or project says. Main agents always run Claude.",
       "type": "string"
+    },
+    "archiveAfterHours": {
+      "default": 24,
+      "description": "How long a project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do.",
+      "maximum": 720,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "autoUpdate": {
+      "default": true,
+      "description": "Whether InOut looks for a new release every 6 hours and installs it. `inout update` works either way.",
+      "type": "boolean"
+    },
+    "clock": {
+      "default": "24h",
+      "description": "How times are written, 15:04 or 3:04pm. Notes and times you type stay on the 24-hour clock.",
+      "enum": [
+        "24h",
+        "12h"
+      ],
+      "type": "string"
+    },
+    "column1Width": {
+      "default": 32,
+      "description": "The widest the projects column gets, 27 to 60. The session keeps 80, so a narrow window shows less.",
+      "maximum": 60,
+      "minimum": 27,
+      "type": "integer"
+    },
+    "column2Width": {
+      "default": 37,
+      "description": "The widest the sessions column gets, 28 to 80. The session keeps 80, so a narrow window shows less.",
+      "maximum": 80,
+      "minimum": 28,
+      "type": "integer"
     },
     "contextWindows": {
       "additionalProperties": {
@@ -116,7 +151,7 @@
         "type": "string"
       },
       "default": {},
-      "description": "Your own keys for InOut's actions and plugins' commands.",
+      "description": "Your own keys for InOut's actions and plugins' commands, direct or after the prefix.",
       "type": "object"
     },
     "layout": {
@@ -139,7 +174,8 @@
       "type": "string"
     },
     "model": {
-      "description": "The model of every project that has none of its own.",
+      "default": "",
+      "description": "The model a new session starts on, empty for the agent's own.",
       "type": "string"
     },
     "motion": {
@@ -317,6 +353,13 @@
       "default": true,
       "description": "h/j/k/l, gg and G in lists, copy mode and text fields.",
       "type": "boolean"
+    },
+    "wheelLines": {
+      "default": 3,
+      "description": "How far one step of the mouse's wheel scrolls, 1 to 20 lines. Programs that read the wheel, such as Claude, decide for themselves.",
+      "maximum": 20,
+      "minimum": 1,
+      "type": "integer"
     }
   },
   "title": "InOut's settings.json",

@@ -1,7 +1,6 @@
 ╭ PROJECT ──────────────────────────╮──────────────────────────────────────────────────────────────╮
 │ Decisions revamp                  │                                                              │
-│ No description yet. Ask its main  │                                                              │
-│ agent for one.                    │                                                              │
+│ No description yet. ^b . adds one │                                                              │
 │ Main agent: idle                  │                                                              │
 │ ◌3 ●1                             │                                                              │
 │                                   │                                                              │
@@ -17,6 +16,7 @@
 │ SESSIONS 2                 ^t +new│                                                              │
 │ 1 5J1 Esc back to Claude         ●│                                                              │
 │▎2 1A1 Sending                    ◌│                                                              │
+│                                   │                                                              │
 │                                   │                                                              │
 │                                   │                                                              │
 │                                   │                                                              │

@@ -8,6 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/timetext"
 )
 
 // indent is where a change's text starts, under its number.
@@ -222,13 +224,13 @@ func (m *Model) click(y int) {
 // bodyRows is the rows the diff has.
 func (m *Model) bodyRows() int { return max(m.h-len(m.above())-len(m.below()), 1) }
 
-// clock is a time out of run.json as it's shown.
-func clock(s string) string {
+// whenOf is a time out of run.json as it's shown.
+func whenOf(s string) string {
 	at, err := time.Parse(time.RFC3339, s)
 	if err != nil {
 		return "at an unknown time"
 	}
-	return at.Local().Format("2 Jan 15:04")
+	return timetext.DayTime(at.Local())
 }
 
 // newer is the line about a run newer than the one shown, "" for none.
@@ -242,13 +244,13 @@ func (m *Model) newer() string {
 	case r.done():
 		return "A newer run, " + clean(r.ID) + ", is ready. It shows once your marks here are applied or taken off."
 	case r.State == "failed":
-		s := "The run that started " + clock(r.Started) + " failed"
+		s := "The run that started " + whenOf(r.Started) + " failed"
 		if r.Error != "" {
 			s += ": " + clean(r.Error)
 		}
 		return s
 	}
-	s := "A new run started " + clock(r.Started)
+	s := "A new run started " + whenOf(r.Started)
 	if m.review.NewerChanges >= 0 {
 		s += ", " + count(m.review.NewerChanges, "change") + " so far"
 	}
@@ -339,7 +341,7 @@ func (m *Model) title(r *Run) string {
 	right := strings.Join(parts, " · ") + " "
 	name, date := " Weekly improvements "+clean(r.ID), ""
 	if r.Finished != "" {
-		date = " · ready " + clock(r.Finished)
+		date = " · ready " + whenOf(r.Finished)
 	}
 	if ansi.StringWidth(name+date+right)+2 > m.w {
 		date = ""

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/AaronMachin/inout/internal/paths"
+	"github.com/AaronMachin/inout/internal/timetext"
 	"os"
 	"strconv"
 	"strings"
@@ -101,6 +103,7 @@ func TestTabReopenAndClosedHelp(t *testing.T) {
 }
 
 func TestTabClosedLists(t *testing.T) {
+	t.Setenv("INOUT_CONFIG_DIR", t.TempDir())
 	now := time.Now()
 	today := now.Add(-time.Minute)
 	if today.Day() != now.Day() {
@@ -115,7 +118,7 @@ func TestTabClosedLists(t *testing.T) {
 		t.Fatalf("exit %d, stderr %q", code, errOut.String())
 	}
 	want := "0  " + today.Format("15:04") + "  🔧 deploy  ~/inout  closed from the window\n" +
-		"1  02 Jan 08:00  logs  /var/log\n"
+		"1  2 Jan 08:00  logs  /var/log\n"
 	if out.String() != want {
 		t.Fatalf("stdout\n%s\nwant\n%s", out.String(), want)
 	}
@@ -123,11 +126,24 @@ func TestTabClosedLists(t *testing.T) {
 		t.Fatalf("calls %+v", *calls)
 	}
 
+	// The clock is the one the settings give.
+	t.Cleanup(func() { timetext.Use("24h") })
+	if err := os.WriteFile(paths.Settings(), []byte(`{"clock": "12h"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := Tab([]string{"closed"}, &out, &errOut, inTab); code != 0 || !strings.Contains(out.String(), "2 Jan 8:00am  logs") {
+		t.Fatalf("exit %d, with a 12-hour clock\n%s", code, out.String())
+	}
+	if err := os.Remove(paths.Settings()); err != nil {
+		t.Fatal(err)
+	}
+
 	// With --all, the ids to reopen by.
 	calls = answeringJSON(t, reply)
 	out.Reset()
 	if code := Tab([]string{"closed", "--all"}, &out, &errOut, inTab); code != 0 ||
-		!strings.HasPrefix(out.String(), "a  ") || !strings.Contains(out.String(), "\nb  02 Jan 08:00  logs") {
+		!strings.HasPrefix(out.String(), "a  ") || !strings.Contains(out.String(), "\nb  2 Jan 08:00  logs") {
 		t.Fatalf("--all: exit %d, %q", code, out.String())
 	}
 	if string((*calls)[0].args) != `{"all":true}` {

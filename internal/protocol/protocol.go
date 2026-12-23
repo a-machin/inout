@@ -186,6 +186,13 @@ const (
 	// not empty, and refused when another project that isn't archived has
 	// that name.
 	TypeRenameProject = "rename-project"
+	// TypeProjectSet, from a project's settings page, changes one thing of
+	// project Project: Name says which, "name", "repo" or a setting a project
+	// can have, and Text what to (as typed: "off", "24"). With Clear it goes
+	// back to what it is without the project: the main setting, or for the
+	// repo the one its tabs are in. The answer, to that window only, has the
+	// same type and ID; an error says why it was refused.
+	TypeProjectSet = "project-set"
 	// TypeHarness, from a window, opens the harness for its float,
 	// starting it fresh when it has been idle (ID pairs the reply). With
 	// Project set it opens that project's main agent instead, with none of
@@ -522,6 +529,9 @@ type Message struct {
 
 	// plugins: what the plugins add.
 	Plugins *PluginsInfo `json:"plugins,omitempty"`
+
+	// project-set: it goes back to what it is without the project.
+	Clear bool `json:"clear,omitempty"`
 
 	// project-settings: every project's settings.
 	ProjectSettings []ProjectSettings `json:"projectSettings,omitempty"`

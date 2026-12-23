@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/store"
 	"github.com/AaronMachin/inout/internal/term"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 	"github.com/AaronMachin/inout/internal/work"
 	uv "github.com/charmbracelet/ultraviolet"
 )
@@ -54,6 +57,7 @@ type client struct {
 	// improving stops the prompt this window is having improved, nil for none,
 	// and improveID is its ID. Only the reader uses them.
 	improving context.CancelFunc
+	repoSet   chan struct{} // closed once the last repo it chose for a project is stored; the reader's too
 	improveID string
 
 	// findMu guards the same for find: the newest ask not taken yet, whether
@@ -322,7 +326,9 @@ func (c *client) handle(m protocol.Message) bool {
 			tm.Paste(m.Text)
 		})
 	case protocol.TypeWheel:
-		c.input(m, "a wheel notch", func(tm *term.Term) { tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod)) })
+		c.input(m, "a wheel notch", func(tm *term.Term) {
+			tm.Wheel(m.Up, m.X, m.Y, uv.KeyMod(m.Mod), cmp.Or(c.srv.tabs.cfg().WheelLines, wheelstep.Usual))
+		})
 	case protocol.TypeMouse:
 		if m.Mouse == nil {
 			c.fail(m.ID, "a mouse message needs its event")
@@ -381,7 +387,7 @@ func (c *client) handle(m protocol.Message) bool {
 		if m.FloatOf != "" {
 			// An older window's ask for a shell of that tab's, which no tab
 			// has now. Never a new tab, which is what it would be below.
-			c.fail(m.ID, "InOut was updated. Close this window (ctrl+b d) and run inout again.")
+			c.fail(m.ID, "InOut was updated. Close this window ("+cmp.Or(keys.Resolve(c.srv.tabs.cfg()).KeyFor(keys.Detach), "Detach in the palette")+") and run inout again.")
 			return true
 		}
 		if m.Kind == "claude" && m.Agent == "" {
@@ -545,6 +551,30 @@ func (c *client) handle(m protocol.Message) bool {
 			c.fail(m.ID, err.Error())
 		} else {
 			c.srv.resendTabs()
+		}
+	case protocol.TypeProjectSet:
+		c.srv.used(c)
+		set := func() {
+			if err := c.srv.setForProject(m.Project, m.Name, m.Text, m.Clear); err != nil {
+				c.fail(m.ID, err.Error())
+				return
+			}
+			c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name})
+		}
+		if m.Name == "repo" {
+			// Asks git: never on the reader. One at a time, in the order they
+			// were asked for.
+			before, done := c.repoSet, make(chan struct{})
+			c.repoSet = done
+			go func() {
+				defer close(done)
+				if before != nil {
+					<-before
+				}
+				set()
+			}()
+		} else {
+			set() // in the order they were changed
 		}
 	case protocol.TypeForum:
 		c.srv.used(c)
