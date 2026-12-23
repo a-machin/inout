@@ -93,11 +93,11 @@ func TestThemeAndLayoutSettings(t *testing.T) {
 }
 
 func TestCompactLayout(t *testing.T) {
-	s := layout.ShellFor(160, 40, false, true, false)
+	s := layout.ShellFor(160, 40, false, true, false, layout.Widest{})
 	if s.Mode != layout.ShellStrip || s.Col1.W != layout.StripCols {
 		t.Errorf("%+v", s)
 	}
-	if s := layout.ShellFor(100, 40, false, true, false); s.Mode != layout.ShellRail {
+	if s := layout.ShellFor(100, 40, false, true, false, layout.Widest{}); s.Mode != layout.ShellRail {
 		t.Errorf("under the strip's width compact changes nothing: %+v", s)
 	}
 }

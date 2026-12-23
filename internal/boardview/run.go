@@ -3,17 +3,17 @@ package boardview
 import (
 	"context"
 	"errors"
-	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/board"
 	"github.com/AaronMachin/inout/internal/client"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/settings"
 	"github.com/AaronMachin/inout/internal/tabprog"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // callWait is the longest one call waits for the server.
@@ -35,39 +35,18 @@ func Run(args []string, getenv func(string) string) error {
 		return errors.New("inout board runs in a project's board tab, which InOut opens")
 	}
 	m := New(socketServer{tab: tab}, ColoursFrom(getenv), time.Now)
-	m.Vim = vimFrom(paths.Settings())
+	now := settings.Live(paths.Settings())
+	m.Vim = func() bool { return now().Vim }
+	wheelstep.Use(func() int { return now().WheelLines })
 	m.Drafts = draftDir(filepath.Join(paths.StateDir(), "board-drafts"))
-	p := tabprog.New(tabprog.WithHints(m, tabprog.SendHints(tab)))
-	defer tabprog.FollowTheme(tab, p)()
-	// The tab closing hangs the program up, which Bubble Tea doesn't listen
-	// for, and what was typed last is still to be kept.
-	hung := make(chan os.Signal, 1)
-	signal.Notify(hung, syscall.SIGHUP)
-	defer signal.Stop(hung)
-	go func() {
-		if _, ok := <-hung; ok {
-			p.Quit()
-		}
-	}()
-	_, err := p.Run()
-	m.Close()
-	return err
-}
-
-// vimFrom reads the vim setting from the settings file at path each time it
-// is asked, so a change applies to a board that's already open. It's asked at each move
-// of the pointer, so the file is only read again once it has changed.
-func vimFrom(path string) func() bool {
-	var read os.FileInfo
-	vim, known := false, false
-	return func() bool {
-		now, _ := os.Stat(path)
-		if same := now != nil && read != nil && os.SameFile(now, read) && now.ModTime().Equal(read.ModTime()) && now.Size() == read.Size(); !known || !same && (now != nil || read != nil) {
-			s, _ := settings.Load(path) // the defaults when it can't be read
-			vim, known, read = s.Vim, true, now
-		}
-		return vim
+	var at place
+	if tabprog.Carried(&at) {
+		m.resume(at)
 	}
+	swap := tabprog.NewSwap(tab, m.carry)
+	swap.Starting = func() bool { return m.resuming != nil }
+	return swap.Run(tabprog.WithHints(m, tabprog.SendHints(tab)), func(p *tea.Program) func() { return tabprog.FollowTheme(tab, p) },
+		func() error { m.Close(); return nil }) // what was typed last is still to be kept
 }
 
 // socketServer reaches the board through the server's socket

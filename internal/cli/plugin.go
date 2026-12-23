@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/claudewire"
 	"github.com/AaronMachin/inout/internal/client"
+	"github.com/AaronMachin/inout/internal/keyname"
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/plugin"
@@ -368,7 +370,7 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 	if p.wantID != "" && m.ID != p.wantID {
 		return c.fail("plugins.lock has %s at %s, but what it holds is %s", p.wantID, p.describe(), m.ID)
 	}
-	reg, catBefore, ok := c.fits(m, s)
+	reg, ok := c.fits(m, s)
 	if !ok {
 		return 1
 	}
@@ -405,12 +407,12 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 		if s, err = settings.Load(paths.Settings()); err != nil {
 			return c.fail("%v: fix the settings file before installing", err)
 		}
-		if _, catBefore, ok = c.fits(m, s); !ok {
+		if reg, ok = c.fits(m, s); !ok {
 			return 1
 		}
 	}
 
-	answers, err := c.askKeys(m, s, catBefore)
+	answers, err := c.askKeys(m, s, reg)
 	if err != nil {
 		return c.fail("%v", err)
 	}
@@ -422,41 +424,26 @@ func (c *pluginCmd) installPlan(s settings.Settings, p plan) int {
 }
 
 // fits checks m against the plugins installed now and the settings s, and says
-// what's wrong when ok is false. catBefore is the plugins whose keys come
-// before m's.
-func (c *pluginCmd) fits(m *plugin.Manifest, s settings.Settings) (reg plugin.Registry, catBefore plugin.Catalogue, ok bool) {
+// what's wrong when ok is false.
+func (c *pluginCmd) fits(m *plugin.Manifest, s settings.Settings) (reg plugin.Registry, ok bool) {
 	reg, err := plugin.LoadRegistry(paths.PluginsFile())
 	if err != nil {
 		c.fail("%v", err)
-		return reg, catBefore, false
+		return reg, false
 	}
-	// Commands, tools and panels clash with every other plugin. A key clashes
-	// only with a plugin listed before this one in plugins.json: a new plugin
-	// goes last, and an update keeps its place, so that is what the keymap
-	// does with them at run time.
-	others, earlier := plugin.Registry{}, plugin.Registry{}
-	seen := false
+	others := plugin.Registry{}
 	for _, id := range reg.IDs {
-		if id == m.ID {
-			seen = true
-			continue
-		}
-		others.Put(id, reg.Plugins[id])
-		if !seen {
-			earlier.Put(id, reg.Plugins[id])
+		if id != m.ID {
+			others.Put(id, reg.Plugins[id])
 		}
 	}
 	res := plugin.ReservedFor(s)
 	cat := plugin.Build(others, readInstalledManifest, res)
-	catBefore = plugin.Build(earlier, readInstalledManifest, res)
-
-	if problems := c.refusals(m, reg, cat, res); len(problems) > 0 {
-		for _, msg := range problems {
-			fmt.Fprintf(c.err, "inout plugin: %s can't be installed: %s\n", m.Name, msg)
-		}
-		return reg, catBefore, false
+	problems := c.refusals(m, reg, cat, res)
+	for _, msg := range problems {
+		fmt.Fprintf(c.err, "inout plugin: %s can't be installed: %s\n", m.Name, msg)
 	}
-	return reg, catBefore, true
+	return reg, len(problems) == 0
 }
 
 // refusals are the reasons m can't be installed: what Check refuses, and a
@@ -646,6 +633,9 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 		name, after := strings.CutPrefix(key, "prefix ")
 		switch {
 		case after:
+			if name == "esc" {
+				return "what lets go of the prefix"
+			}
 			if a, ok := km.AfterPrefix(name); ok {
 				return holderOf(a)
 			}
@@ -664,80 +654,86 @@ func keyHolders(s settings.Settings, cat plugin.Catalogue) (keys.Keymap, func(ke
 	return km, holder
 }
 
-// askKeys finds each of m's keys that is already taken and asks A for
+// askKeys finds each of m's keys that something else has and asks A for
 // another, or with --yes leaves it without one. It returns the keys setting
-// to save, by command id. cat holds the plugins installed already.
-func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.Catalogue) (map[string]string, error) {
-	_, holder := keyHolders(s, cat)
-	// setKey is the direct key A's settings give command, and whether they
-	// give it one. A "bar" key there does nothing.
-	setKey := func(command string) (string, bool) {
-		k, set := s.Keys[command]
-		if keys.BarKey(k) {
-			return "", false
+// to save, by command id. reg holds the plugins installed already.
+//
+// What has a key is read from the keymap the app would make with m installed
+// and the answers so far saved, so the two can't disagree.
+func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, reg plugin.Registry) (map[string]string, error) {
+	// A new plugin goes last, and an update keeps its place.
+	with := plugin.Registry{}
+	for _, id := range reg.IDs {
+		with.Put(id, reg.Plugins[id])
+	}
+	with.Put(m.ID, plugin.Installed{Granted: slices.Clone(m.Permissions), Enabled: true})
+	read := func(id string) (*plugin.Manifest, error) {
+		if id == m.ID {
+			return m, nil
 		}
-		return k, set
+		return readInstalledManifest(id)
+	}
+	answers := map[string]string{}
+	keymap := func(answers map[string]string) (keys.Keymap, func(string) string) {
+		then := s
+		then.Keys = map[string]string{}
+		maps.Copy(then.Keys, s.Keys)
+		maps.Copy(then.Keys, answers)
+		return keyHolders(then, plugin.Build(with, read, plugin.ReservedFor(then)))
+	}
+	// setKey is the keys A's settings give command. A "bar" key there does
+	// nothing.
+	setKey := func(command string) keyname.Own {
+		k, set := s.Keys[command]
+		if !set || keys.BarKey(k) {
+			return keyname.Own{}
+		}
+		own, _ := keyname.ParseOwn(k) // the settings were read, so it's good
+		return own
+	}
+	// has is the keys command has in km, as the keys setting writes them.
+	has := func(km keys.Keymap, command string) []string {
+		var out []string
+		for _, k := range km.PluginKeys(keys.Action(command)) {
+			if after, ok := strings.CutPrefix(k, km.Prefix()+" "); ok {
+				k = "prefix " + after
+			}
+			out = append(out, k)
+		}
+		return out
 	}
 
 	type clash struct{ key, command, held string }
 	var clashes []clash
+	km, holder := keymap(nil)
 	for _, k := range m.Keys {
 		_, after := strings.CutPrefix(k.Key, "prefix ")
-		if _, rebound := setKey(k.Command); rebound && !after {
+		if own := setKey(k.Command); after && own.HasAfter || !after && own.HasDirect {
 			continue // A has already set this command's key
+		}
+		if a, ok := boundTo(km, k.Key); ok && a == keys.Action(k.Command) {
+			continue
 		}
 		if held := holder(k.Key); held != "" {
 			clashes = append(clashes, clash{k.Key, k.Command, held})
 		}
 	}
-	if len(clashes) == 0 {
-		return nil, nil
-	}
 
-	// Keys this plugin's other commands keep, which another answer can't take.
-	claimed := map[string]string{}
-	for _, k := range m.Keys {
-		if _, after := strings.CutPrefix(k.Key, "prefix "); !after && !slices.ContainsFunc(clashes, func(cl clash) bool { return cl.key == k.Key }) {
-			claimed[k.Key] = k.Command
-		}
-	}
-	// keeps is a direct key the command still has: one of its own that
-	// isn't taken, one A's settings give it, or one just typed.
-	answers := map[string]string{}
-	keeps := func(command string) string {
-		if k := answers[command]; k != "" {
-			return k
-		}
-		if k, set := setKey(command); set {
-			// The settings replace the manifest's direct keys, with none
-			// when "": then the manifest's keys are never bound.
-			if k != "" && holder(k) == "" {
-				return k
-			}
-			return ""
-		}
-		for _, k := range m.Keys {
-			if _, after := strings.CutPrefix(k.Key, "prefix "); !after && k.Command == command && claimed[k.Key] == command {
-				return k.Key
-			}
-		}
-		return ""
-	}
 	for _, cl := range clashes {
 		label := commandLabel(m, cl.command)
 		c.say("%s wants %s for %s, which is %s.", m.Name, cl.key, label, cl.held)
-		if k := keeps(cl.command); k != "" {
-			c.say("It keeps %s for that.", k)
+		km, holder := keymap(answers)
+		if kept := has(km, cl.command); len(kept) > 0 {
+			c.say("It keeps %s for that.", kept[0])
 			continue
 		}
 		if c.yes {
 			c.say("It has no key for that.")
 			continue
 		}
-		_, after := strings.CutPrefix(cl.key, "prefix ")
 		prompt := "Another key for it, or Enter for none: "
-		if after {
-			prompt = "Another key for it (only a direct key, such as ctrl+shift+y, can be given), or Enter for none: "
+		if strings.HasPrefix(cl.key, "prefix ") {
+			prompt = "Another key for it, such as prefix U or ctrl+shift+y, or Enter for none: "
 		}
 		for {
 			fmt.Fprint(c.out, prompt)
@@ -749,25 +745,38 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, cat plugin.
 				}
 				break // none: the taken key is already left out, so nothing to write
 			}
-			if !keys.ValidName(answer) {
-				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f).", answer)
+			own, err := keyname.ParseOwn(answer)
+			if err != nil || own.HasDirect && own.HasAfter {
+				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, prefix U).", answer)
 				continue
 			}
-			answer = keys.CanonKey(answer)
-			if err := plugin.CheckDirectKey(answer); err != nil {
+			if answer = own.Direct; own.HasAfter {
+				answer = "prefix " + own.After
+			} else if err := plugin.CheckDirectKey(answer); err != nil {
 				c.say("%v.", err)
 				continue
 			}
-			if h := holder(answer); h != "" {
-				c.say("%s is already %s.", answer, h)
+			next := maps.Clone(answers)
+			next[cl.command] = answer
+			then, _ := keymap(next)
+			got, _ := boundTo(then, answer)
+			now, _ := boundTo(km, answer)
+			held := holder(answer)
+			// The settings may give a command one of InOut's own spare keys,
+			// but not one that another plugin's command has.
+			if got != keys.Action(cl.command) || km.IsPlugin(now) {
+				if held == "" {
+					held = "taken"
+				}
+				c.say("%s is already %s.", answer, held)
 				continue
 			}
-			if other, ok := claimed[answer]; ok && other != cl.command {
-				c.say("%s is already %s's.", answer, commandLabel(m, other))
-				continue
+			answers = next
+			// An entry with only a key after the prefix no longer says "no
+			// direct key", so the plugin's own direct ones are back.
+			if back := slices.DeleteFunc(has(then, cl.command), func(k string) bool { return k == answer }); len(back) > 0 {
+				c.say("%s works for it again too: your settings had taken it off.", strings.Join(back, " and "))
 			}
-			answers[cl.command] = answer
-			claimed[answer] = cl.command
 			break
 		}
 	}
@@ -798,8 +807,17 @@ func saveKeys(answers map[string]string) error {
 	if err != nil || !ok {
 		return fmt.Errorf("%s isn't a JSON object", paths.Settings())
 	}
+	// The settings are read with names in any case, the last one counting.
+	name := "keys"
+	if entries, err := settings.Names(data); err == nil {
+		for _, n := range entries {
+			if strings.EqualFold(n, "keys") {
+				name = n
+			}
+		}
+	}
 	keysObj := &claudewire.JSONObject{}
-	if v, ok := obj.Get("keys"); ok {
+	if v, ok := obj.Get(name); ok {
 		if o, isObj := v.(*claudewire.JSONObject); isObj {
 			keysObj = o
 		} else if raw, isRaw := v.(json.RawMessage); !isRaw || string(bytes.TrimSpace(raw)) != "null" {
@@ -814,7 +832,7 @@ func saveKeys(answers map[string]string) error {
 	for _, id := range ids {
 		keysObj.Set(id, claudewire.RawJSON(answers[id]))
 	}
-	obj.Set("keys", keysObj)
+	obj.Set(name, keysObj)
 
 	var compact, out bytes.Buffer
 	claudewire.WriteCompact(&compact, obj)

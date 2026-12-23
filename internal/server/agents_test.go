@@ -641,7 +641,7 @@ func TestNewTabAgentRefusals(t *testing.T) {
 func TestAnotherAgentKeepsItsProjectOpen(t *testing.T) {
 	srv, ts, ids, dir := callServer(t, "caller")
 	standIn(t, dir, "codex", false)
-	old := time.Now().Add(-10 * autoArchiveAfter)
+	old := time.Now().Add(-10 * 24 * time.Hour)
 	p, err := srv.work.Create("Quiet", "", old)
 	must(t, err)
 	id, _ := startID(t, srv, "new-tab", ids["caller"], map[string]any{"agent": "codex"})
