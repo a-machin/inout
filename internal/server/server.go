@@ -1174,6 +1174,11 @@ func tabRecords(list []*Tab) []store.TabRecord {
 func (s *Server) sendTabsTo(clients []*client) {
 	s.tabsMu.Lock()
 	defer s.tabsMu.Unlock()
+	s.sendTabsLocked(clients)
+}
+
+// sendTabsLocked is sendTabsTo with s.tabsMu held.
+func (s *Server) sendTabsLocked(clients []*client) {
 	msg := s.tabsMessage(s.tabs.forWindows())
 	for _, c := range clients {
 		m := msg

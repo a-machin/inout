@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"log"
@@ -24,14 +23,14 @@ import (
 
 // splits is every split, in memory and in one file. A tab is in one at most.
 type splits struct {
-	mu   sync.Mutex // never held while writing, sending or asking about a tab
-	all  []layout.Panes
-	news bool // a tab that went was taken out, and the windows haven't been sent that
+	mu      sync.Mutex // never held while writing, sending or asking about a tab
+	all     []layout.Panes
+	news    bool // a tab that went was taken out, and the windows haven't been sent that
+	unsaved bool // the file is older than all
 
 	// saving is held while the file is brought up to date with all, and is
 	// taken before mu, so the file never ends up older than all.
 	saving sync.Mutex
-	saved  []byte // what the file has, nil for none or not known
 }
 
 // get is every split. None of them is ever changed in place.
@@ -41,10 +40,16 @@ func (sp *splits) get() []layout.Panes {
 	return sp.all
 }
 
-func (sp *splits) set(all []layout.Panes) {
+// has reports whether tab id is in a split.
+func (sp *splits) has(id string) bool {
+	return slices.ContainsFunc(sp.get(), func(p layout.Panes) bool { return p.Has(id) })
+}
+
+// set makes all the splits, changed when the file is to have them too.
+func (sp *splits) set(all []layout.Panes, changed bool) {
 	sp.mu.Lock()
 	defer sp.mu.Unlock()
-	sp.all = all
+	sp.all, sp.unsaved = all, changed
 }
 
 // drop takes tab id out of its split, and reports whether it was in one.
@@ -55,7 +60,7 @@ func (sp *splits) drop(id string) bool {
 		return false
 	}
 	sp.all = splitsWithout(sp.all, func(tab string) bool { return tab == id })
-	sp.news = true
+	sp.news, sp.unsaved = true, true
 	return true
 }
 
@@ -120,30 +125,35 @@ func goodPanes(p layout.Panes) bool {
 
 func splitsFile() string { return filepath.Join(paths.StateDir(), "splits.json") }
 
-// save brings the file up to date. There's none with no splits.
+// save brings the file up to date, if it isn't. There's none with no splits.
+// Of several changes at once, the first to get here saves them all.
 func (sp *splits) save() {
 	sp.saving.Lock()
 	defer sp.saving.Unlock()
-	all := sp.get()
+	sp.mu.Lock()
+	all, unsaved := sp.all, sp.unsaved
+	sp.unsaved = false
+	sp.mu.Unlock()
+	if !unsaved {
+		return // the file may be one that couldn't be read, which stays
+	}
+	var err error
 	if len(all) == 0 {
-		sp.saved = nil
-		if err := os.Remove(splitsFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Printf("server: can't remove the saved splits: %v", err)
+		if err = os.Remove(splitsFile()); errors.Is(err, os.ErrNotExist) {
+			err = nil
 		}
-		return
-	}
-	b, err := json.Marshal(all)
-	if err == nil && bytes.Equal(b, sp.saved) {
-		return // several changes at once wait here, and the first saved them all
-	}
-	if err == nil {
-		err = store.WriteFile(splitsFile(), b)
+	} else {
+		var b []byte
+		if b, err = json.Marshal(all); err == nil {
+			err = store.WriteFile(splitsFile(), b)
+		}
 	}
 	if err != nil {
 		log.Printf("server: can't save the splits: %v", err)
-		return
+		sp.mu.Lock()
+		sp.unsaved = true // for the next change
+		sp.mu.Unlock()
 	}
-	sp.saved = b
 }
 
 // loadSplits reads the splits the last server kept, less the tabs that have
@@ -161,12 +171,14 @@ func (s *Server) loadSplits() {
 		log.Printf("server: the saved splits can't be read, so there are none: %v", err)
 		return
 	}
-	s.splits.set(goodSplits(all))
-	// With no tabs at all their own file may not have been read, so the splits
-	// stay for when it can be.
-	if s.dropEndedSplits() && len(s.tabs.Listed()) > 0 {
-		s.splits.save()
+	s.splits.set(goodSplits(all), false)
+	s.dropEndedSplits()
+	if len(s.tabs.Listed()) == 0 {
+		// Their own file may not have been read, so the splits stay for when
+		// it can be.
+		s.splits.set(nil, false)
 	}
+	s.splits.save()
 }
 
 // dropEndedSplits takes out the tabs that ended before they were in splits, and
@@ -189,20 +201,29 @@ func (s *Server) splitTabEnded(id string) {
 	s.splits.save() // splitTabGone may have dropped it already
 }
 
-// splitTabGone follows the tab list without tab id. The windows have taken it
-// out of its split by now, but when several go at once the sizes of the rest
-// depend on which went first, so they're sent the server's. Sent before that
-// list, the window would forget which pane the keys go to next.
+// splitTabGone follows windows being told that tab id left their list. They have
+// taken it out of its split by now, but when several go at once the sizes of the
+// rest depend on which went first, so they're sent the server's.
 func (s *Server) splitTabGone(id string) {
-	if s.tabs.ended(id) {
+	in := s.splits.has(id) // it stays in when it may be back at the next start
+	if s.tabs.ended(id) || s.tabs.closing(id) {
 		s.splits.drop(id)
 	}
-	if !s.splits.takeNews() {
+	if !s.splits.takeNews() && !in {
 		return
 	}
 	s.tabsMu.Lock()
 	defer s.tabsMu.Unlock()
-	s.sendSplitsLocked(s.clientsNow())
+	s.sendListAndSplitsLocked()
+}
+
+// sendListAndSplitsLocked sends every window the splits after a tab has gone
+// from them. The list goes first, as a window that heard of the splits before it
+// would forget which pane the keys go to next. s.tabsMu must be held.
+func (s *Server) sendListAndSplitsLocked() {
+	clients := s.clientsNow()
+	s.sendTabsLocked(clients)
+	s.sendSplitsLocked(clients)
 }
 
 // takeSplits is Ash having changed a split in window c: m has them all. When two
@@ -210,12 +231,16 @@ func (s *Server) splitTabGone(id string) {
 // window is sent that.
 func (s *Server) takeSplits(c *client, m protocol.Message) {
 	s.tabsMu.Lock() // so windows are sent the changes in the order they were made
-	s.splits.set(s.keepUnseen(goodSplits(m.Splits)))
-	s.dropEndedSplits()
+	s.splits.set(s.keepUnseen(goodSplits(m.Splits)), true)
+	ended := s.dropEndedSplits()
 	c.mu.Lock()
 	c.splitsAsked = m.Asked
 	c.mu.Unlock()
-	s.sendSplitsLocked(s.clientsNow())
+	if ended {
+		s.sendListAndSplitsLocked()
+	} else {
+		s.sendSplitsLocked(s.clientsNow())
+	}
 	s.tabsMu.Unlock()
 	if !s.begin() {
 		s.splits.save()
@@ -268,8 +293,9 @@ func (s *Server) sendFirstSplits(c *client, build string) {
 }
 
 // sendSplitsLocked sends clients the splits, less the tabs windows aren't
-// shown, in place of any still waiting. s.tabsMu must be held, as for a tab
-// list, so what's sent comes after the lists made before it.
+// shown, after every list made before them. They take the place of any still
+// waiting, but for those ahead of a list, which may be a window's first.
+// s.tabsMu must be held, as for a tab list.
 func (s *Server) sendSplitsLocked(clients []*client) {
 	all := splitsWithout(s.splits.get(), s.tabs.unseen)
 	for _, c := range clients {
@@ -278,7 +304,11 @@ func (s *Server) sendSplitsLocked(clients []*client) {
 			c.mu.Unlock()
 			continue
 		}
-		c.queue = slices.DeleteFunc(c.queue, func(m protocol.Message) bool { return m.Type == protocol.TypeSplits })
+		is := func(typ string) func(protocol.Message) bool {
+			return func(m protocol.Message) bool { return m.Type == typ }
+		}
+		after := slices.IndexFunc(c.queue, is(protocol.TypeTabs)) + 1 // a list is replaced where it waits, so there's one at most
+		c.queue = append(c.queue[:after:after], slices.DeleteFunc(slices.Clone(c.queue[after:]), is(protocol.TypeSplits))...)
 		asked := c.splitsAsked
 		c.mu.Unlock()
 		c.send(protocol.Message{Type: protocol.TypeSplits, Splits: all, Asked: asked})

@@ -56,7 +56,7 @@ It isn't part of the tab list, because that's a large message with 80 tabs, and 
 - **A Claude that stopped straight away at one start** and that InOut tries again at the next has a new id too, so it comes back outside its split.
 - **While the server stops** it drops nothing, as every tab is about to be the next server's.
 
-The window goes on taking out tabs that aren't in the list. It doesn't tell the server, which knows already and sends the splits after that list. When two tabs of a split go together, the sizes of the rest depend on which went first, so the server's are the ones every window ends up with.
+The window goes on taking out tabs that aren't in the list. It doesn't tell the server, which knows already and sends the list again with the splits after it. When two tabs of a split go together, the sizes of the rest depend on which went first, so the server's are the ones every window ends up with.
 
 If there are no tabs at all, as when tabs.json can't be read, the splits file is left alone.
 

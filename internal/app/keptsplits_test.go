@@ -75,6 +75,26 @@ func TestChangesToASplitAreSent(t *testing.T) {
 	}
 }
 
+// A drop is kept like any other change, and trying places on the way isn't.
+func TestADropIsSentOnce(t *testing.T) {
+	h := keptWindow(t)
+	h.view()
+	x, y := wholePanel.X+wholePanel.W-5, wholePanel.Y+wholePanel.H/2
+	h.dragTab("b", wholePanel.X+5, y)
+	h.view()
+	h.update(drag(x, y))
+	h.view()
+	if sent := h.sentSplits(); len(sent) != 0 {
+		t.Fatalf("sent %+v before the drop", sent)
+	}
+	h.update(release(x, y))
+	if sent := h.sentSplits(); len(sent) != 1 || sent[0].Asked != 1 || !reflect.DeepEqual(sent[0].Splits, []layout.Panes{beside("a", "b")}) {
+		t.Fatalf("a drop sent %+v", sent)
+	}
+	h.splits(1, beside("a", "b"))
+	h.wantSplits("answered", beside("a", "b"))
+}
+
 func TestASplitFromAnotherWindowShows(t *testing.T) {
 	h := keptWindow(t)
 	h.splits(0, beside("a", "b"))

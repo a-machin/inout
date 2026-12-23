@@ -293,6 +293,7 @@ func TestSplitsFileThatMakesNoSense(t *testing.T) {
 			if got := srv.splits.get(); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("read %+v, want %+v", got, tc.want)
 			}
+			srv.splitTabEnded(newID()) // one that was in no split
 			if b, _ := os.ReadFile(splitsFile()); string(b) != tc.text {
 				t.Errorf("the file is now %q", b)
 			}
@@ -425,8 +426,108 @@ func TestSplitsStayWithNoTabs(t *testing.T) {
 	setup(t)
 	text := asJSON(t, []layout.Panes{pair(newID(), newID())})
 	saveSplits(t, text)
-	serverWith(t, "")
+	srv := serverWith(t, "")
+	srv.splitTabEnded(newID()) // one opened since, and closed
 	if b, _ := os.ReadFile(splitsFile()); string(b) != text {
 		t.Errorf("the file is now %q", b)
+	}
+}
+
+// waiting is what's queued for w of these types, oldest first, which is taken.
+func waiting(w *client) []protocol.Message {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []protocol.Message
+	for _, m := range w.queue {
+		if m.Type == protocol.TypeSplits || m.Type == protocol.TypeTabs {
+			out = append(out, m)
+		}
+	}
+	w.queue = nil
+	return out
+}
+
+// splitsWindow is an idle window that srv sends things to.
+func splitsWindow(t *testing.T, srv *Server) *client {
+	t.Helper()
+	w := idleClient(t, srv)
+	srv.mu.Lock()
+	srv.clients[w] = true
+	srv.mu.Unlock()
+	t.Cleanup(func() { srv.mu.Lock(); delete(srv.clients, w); srv.mu.Unlock() })
+	return w
+}
+
+// Splits sent again before a new window has read any still come before its
+// first list, and the newest come last.
+func TestSplitsSentAgainStayBeforeTheFirstList(t *testing.T) {
+	setup(t)
+	a, b, c := newID(), newID(), newID()
+	srv := serverWith(t, "", a, b, c)
+	srv.splits.set([]layout.Panes{pair(a, b)}, false)
+	w := splitsWindow(t, srv)
+	srv.sendFirstSplits(w, "")
+	srv.sendTabsTo([]*client{w})
+	for _, p := range []layout.Panes{pair(b, c), pair(a, c)} {
+		srv.takeSplits(idleClient(t, srv), protocol.Message{Splits: []layout.Panes{p}, Asked: 1})
+	}
+	got := waiting(w)
+	if len(got) != 3 || got[0].Type != protocol.TypeSplits || got[1].Type != protocol.TypeTabs || !reflect.DeepEqual(got[2].Splits, []layout.Panes{pair(a, c)}) {
+		t.Fatalf("%d waiting: %+v", len(got), got)
+	}
+}
+
+// Two tabs closed while they're coming back go from the split then, in the
+// order Ash closed them, and not when a start gets to them.
+func TestTabsClosedWhileComingBackLeaveTheirSplit(t *testing.T) {
+	setup(t)
+	a, b, c, d := newID(), newID(), newID(), newID()
+	srv := serverWith(t, "", a, b, c, d)
+	w := splitsWindow(t, srv)
+	all := layout.OnePane(a).Beside(a, b, layout.SideRight).Beside(b, c, layout.SideDown).Beside(c, d, layout.SideRight)
+	srv.takeSplits(w, protocol.Message{Splits: []layout.Panes{all}, Asked: 1})
+	for _, id := range []string{c, b} {
+		srv.tabs.CloseFor(id, "closed in a test")
+		srv.handle(<-srv.tabs.Events())
+	}
+	want := []layout.Panes{all.Without(c).Without(b)}
+	if got := srv.splits.get(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("splits %+v, want %+v", got, want)
+	}
+	if got := waiting(w); !reflect.DeepEqual(got[len(got)-1].Splits, want) {
+		t.Fatalf("sent last: %+v, want %+v", got[len(got)-1], want)
+	}
+	srv.splitTabEnded(b)
+	srv.splitTabEnded(c)
+	if got := savedSplits(t); !reflect.DeepEqual(got, want) {
+		t.Errorf("saved %+v, want %+v", got, want)
+	}
+}
+
+// When a second tab has gone by the time the first is told of, the list that
+// comes just before the splits is without both.
+func TestSplitsNeverComeBeforeTheirList(t *testing.T) {
+	setup(t)
+	a, b, c := newID(), newID(), newID()
+	srv := serverWith(t, "", a, b, c)
+	w := splitsWindow(t, srv)
+	srv.takeSplits(w, protocol.Message{Splits: []layout.Panes{pair(a, b).Beside(b, c, layout.SideDown)}, Asked: 1})
+	srv.sendTabsTo([]*client{w}) // with all three
+	srv.tabs.mu.Lock()
+	srv.tabs.reachedLocked(b)
+	srv.tabs.reachedLocked(c)
+	srv.tabs.mu.Unlock()
+	srv.splitTabGone(b)
+	got := waiting(w)
+	last := got[len(got)-1]
+	if last.Type != protocol.TypeSplits || len(last.Splits) != 0 {
+		t.Fatalf("last came %+v", last)
+	}
+	for _, m := range got {
+		for _, tab := range m.Tabs {
+			if tab.ID == b || tab.ID == c {
+				t.Errorf("a list before the splits still has %s", tab.ID)
+			}
+		}
 	}
 }
