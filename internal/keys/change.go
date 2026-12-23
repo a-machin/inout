@@ -74,6 +74,7 @@ type Setup struct {
 	Settings settings.Settings
 	Plugins  []PluginKey // nil until the plugins are known
 	Commands []PluginCommand
+	Written  []string // the names in the file whose entries can't be read
 }
 
 // Keymap is the keymap the window makes from u.
@@ -138,13 +139,27 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 		}
 	}
 	had := km.keysOf(a, kind)
+	if t.Key == "" && a == Palette { // the one it always keeps can't go
+		had = slices.DeleteFunc(had, func(k string) bool { return kind == AfterKey && k == paletteKey })
+	}
 	if t.Same = t.Key == "" && len(had) == 0 || t.Key != "" && km.has(a, kind, t.Key); t.Same {
 		return t
 	}
 	then := u.with(a, kind, t.Key)
+	var gone []Loss // from commands of plugins that aren't here
 	if t.Key != "" {
-		if t.Holder = km.holder(kind, t.Key); t.Holder != "" {
-			then = then.without(km, t.Holder, kind, t.Key).free(a, kind, t.Key)
+		if h := km.holder(kind, t.Key); h != "" && h != a { // a may have it under its other name
+			t.Holder = h
+			if got := then.Keymap(); !got.has(a, kind, t.Key) || then.gives(h, kind, t.Key) || len(others(got.keysOf(h, kind), t.Key)) < len(got.keysOf(h, kind)) {
+				then = then.without(km, h, kind, t.Key).free(a, kind, t.Key)
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(u.Settings.Keys)) {
+			if n := Action(name); strings.Contains(name, ".") && oldNames[name] == "" && n != a && !slices.Contains(km.actions(), n) && u.gives(n, kind, t.Key) {
+				then = then.with(n, kind, "")
+				t.Holder = cmp.Or(t.Holder, n)
+				gone = append(gone, Loss{Action: n, Key: entryOf(kind, t.Key).String()})
+			}
 		}
 	}
 	then = then.settle(km, a)
@@ -155,40 +170,68 @@ func (u Setup) Try(a Action, kind Kind, k string) Trial {
 		}
 		return t
 	}
-	t.Use = u.way(km, then, a, kind)
-	if t.Holder == "" || len(had) == 0 || len(others(km.keysOf(t.Holder, kind), t.Key)) > 0 || km.never(t.Holder, kind, had[0]) != "" {
+	replaced := ""
+	if len(had) > 0 {
+		replaced = entryOf(kind, had[0]).String()
+	}
+	t.Use = u.way(km, then, a, replaced)
+	t.Use.Loses = append(t.Use.Loses, gone...)
+	if t.Holder == "" || len(gone) > 0 || len(others(km.keysOf(t.Holder, kind), t.Key)) > 0 {
 		return t
 	}
-	swapped := u.with(a, kind, t.Key).with(t.Holder, kind, had[0]).free(a, kind, t.Key).settle(km, a, t.Holder)
-	if got := swapped.Keymap(); got.has(a, kind, t.Key) && got.has(t.Holder, kind, had[0]) {
-		t.Swap = u.way(km, swapped, a, kind)
+	for _, give := range had {
+		// A press with several names can't be given whole, as an entry has one.
+		if km.never(t.Holder, kind, give) != "" || kind == DirectKey && km.names(a, give) > 1 {
+			continue
+		}
+		swapped := u.with(a, kind, t.Key).with(t.Holder, kind, give).free(a, kind, t.Key).settle(km, a, t.Holder)
+		if got := swapped.Keymap(); got.has(a, kind, t.Key) && got.has(t.Holder, kind, give) {
+			t.Swap = u.way(km, swapped, a, replaced)
+		}
+		break
 	}
 	return t
 }
 
 // Default is what putting a back to the keys it comes with would do. Holder is
-// what you gave one of them to since: Use takes it back.
+// what has one of them now: Use takes it back.
 func (u Setup) Default(a Action) Trial {
 	km, t := u.Keymap(), Trial{Action: a}
 	plain := u
 	plain.Settings.Keys = nil
 	usual := plain.Keymap()
-	then := u.set(a, keyname.Own{})
-	if t.Same = maps.Equal(then.Settings.Keys, u.Settings.Keys); t.Same {
-		return t
-	}
-	got, back := then.Keymap(), then
+	back := u.set(a, keyname.Own{})
+	leave, got := back, back.Keymap()
 	for _, kind := range []Kind{DirectKey, AfterKey} {
-		for _, k := range usual.keysOf(a, kind) {
-			if holder := got.holder(kind, k); holder != "" && holder != a {
-				t.Holder = cmp.Or(t.Holder, holder)
-				back = back.without(got, holder, kind, k)
+		keys := usual.keysOf(a, kind)
+		if kind == DirectKey {
+			keys = usual.DirectKeysOf(a) // by every name
+		}
+		for _, k := range keys {
+			holder := km.holder(kind, k)
+			if holder == "" || holder == a {
+				holder = got.holder(kind, k)
+			}
+			if holder == "" || holder == a {
+				continue
+			}
+			t.Holder = cmp.Or(t.Holder, holder)
+			if back.gives(holder, kind, k) || !got.has(a, kind, k) {
+				back = back.without(km, holder, kind, k)
+			}
+			if got.has(a, kind, k) { // a plugin's command loses it when a wants it
+				leave = leave.without(got, a, kind, k)
 			}
 		}
 	}
-	t.Use = u.way(km, back.settle(km, a), a, -1)
+	if t.Same = t.Holder == "" && maps.Equal(back.Settings.Keys, u.Settings.Keys) && len(u.unread(a)) == 0; t.Same {
+		return t
+	}
+	t.Use = u.way(km, back.settle(km, a), a, "")
 	if t.Holder != "" {
-		t.Leave = u.way(km, then.settle(km, a), a, -1)
+		if t.Leave = u.way(km, leave.settle(km, a), a, ""); len(t.Leave.Edits) == 0 {
+			t.Leave = nil
+		}
 	}
 	return t
 }
@@ -225,7 +268,7 @@ func (u Setup) TryPrefix(k string) PrefixTrial {
 	}
 	own := renamed(u.Settings.Keys)
 	for _, name := range slices.Sorted(maps.Keys(own)) {
-		if o := ownKey(own[name]); o.Direct == t.Key || o.After == t.Key {
+		if o := ownKey(own[name]); o.Direct != "" && press(o.Direct) == press(t.Key) || o.After == t.Key {
 			t.Why, t.Holder = WhyYours, Action(name)
 			return t
 		}
@@ -234,6 +277,15 @@ func (u Setup) TryPrefix(k string) PrefixTrial {
 	then.Settings.Prefix = t.Key
 	t.Keymap = then.Keymap()
 	t.Loses = km.losses(t.Keymap, "", "")
+	h := km.holder(DirectKey, t.Key)
+	if h != "" && !slices.ContainsFunc(t.Loses, func(l Loss) bool { return l.Action == h }) {
+		// It still has the press by another name, which this terminal doesn't send.
+		l := Loss{Action: h, Key: t.Key, Left: others(t.Keymap.keysOf(h, DirectKey), t.Key)}
+		for _, k := range t.Keymap.keysOf(h, AfterKey) {
+			l.Left = append(l.Left, "prefix "+k)
+		}
+		t.Loses = append(t.Loses, l)
+	}
 	return t
 }
 
@@ -259,10 +311,24 @@ func entryOf(kind Kind, k string) keyname.Own {
 // entry is what the settings say of a, under an old name too.
 func (u Setup) entry(a Action) keyname.Own {
 	text, ok := renamed(u.Settings.Keys)[string(a)]
-	if !ok {
+	if !ok || BarKey(text) && !slices.Contains(All(), a) { // it does nothing for a plugin's command
 		return keyname.Own{}
 	}
 	return ownKey(text)
+}
+
+// gives reports whether the settings give a the key k.
+func (u Setup) gives(a Action, kind Kind, k string) bool {
+	o := u.entry(a)
+	if kind == AfterKey {
+		return o.After == k
+	}
+	return o.Direct != "" && press(o.Direct) == press(k)
+}
+
+// unread is the names a has in the file whose entries can't be read.
+func (u Setup) unread(a Action) []string {
+	return slices.DeleteFunc(slices.Clone(u.Written), func(name string) bool { return name != string(a) && oldNames[name] != a })
 }
 
 // set is u with a's entry as o, or without one when o has nothing.
@@ -319,7 +385,7 @@ func (u Setup) settle(was Keymap, changed ...Action) Setup {
 		if after, ok := strings.CutPrefix(k, "prefix "); ok {
 			kind, k = AfterKey, after
 		}
-		if o := u.entry(l.Action); kind == DirectKey && o.Direct == k || kind == AfterKey && o.After == k {
+		if u.gives(l.Action, kind, k) {
 			u = u.without(was, l.Action, kind, k)
 		}
 		changed = append(changed, l.Action)
@@ -341,24 +407,24 @@ func (u Setup) settle(was Keymap, changed ...Action) Setup {
 	return u
 }
 
-// way is going from u, whose keymap is km, to then, which is a change to a's
-// key of that kind.
-func (u Setup) way(km Keymap, then Setup, a Action, kind Kind) *Way {
+// way is going from u, whose keymap is km, to then, which is a change to a
+// that replaces one of its keys, or "" for none.
+func (u Setup) way(km Keymap, then Setup, a Action, replaced string) *Way {
 	w := &Way{Keymap: then.Keymap()}
 	was, now := u.Settings.Keys, then.Settings.Keys
-	for _, name := range slices.Sorted(maps.Keys(was)) {
-		if _, ok := now[name]; !ok {
-			w.Edits = append(w.Edits, Edit{Name: name, Gone: true})
+	names := slices.Concat(slices.Collect(maps.Keys(was)), slices.Collect(maps.Keys(now)), u.unread(a))
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
+		before, had := was[name]
+		after, has := now[name]
+		if had == has && before == after && !slices.Contains(u.unread(a), name) {
+			continue
 		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(now)) {
-		if text, ok := was[name]; !ok || text != now[name] {
-			w.Edits = append(w.Edits, Edit{Name: name, Text: now[name]})
-		}
+		w.Edits = append(w.Edits, Edit{Name: name, Text: after, Gone: !has})
 	}
 	w.Loses = km.losses(w.Keymap, a, "")
-	for i, l := range km.losses(w.Keymap, "", a) {
-		if i > 0 && kind >= 0 { // the first is the one replaced
+	for _, l := range km.losses(w.Keymap, "", a) {
+		if l.Key != replaced {
 			w.Drops = append(w.Drops, l.Key)
 		}
 	}
@@ -433,6 +499,12 @@ func (km Keymap) keysOf(a Action, kind Kind) []string {
 // others is ks without any that is the same press as k.
 func others(ks []string, k string) []string {
 	return slices.DeleteFunc(slices.Clone(ks), func(o string) bool { return press(o) == press(k) })
+}
+
+// names is how many names of the press k are a's.
+func (km Keymap) names(a Action, k string) int {
+	all := km.DirectKeysOf(a)
+	return len(all) - len(others(all, k))
 }
 
 // has reports whether k does a.

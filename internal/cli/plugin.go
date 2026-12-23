@@ -701,7 +701,7 @@ func (c *pluginCmd) askKeys(m *plugin.Manifest, s settings.Settings, reg plugin.
 				break // none: the taken key is already left out, so nothing to write
 			}
 			own, err := keyname.ParseOwn(answer)
-			if err != nil || (own.Direct == "") == (own.After == "") {
+			if err != nil || own.HasDirect && own.HasAfter || own.Direct == "" && own.After == "" {
 				c.say("%s isn't a key name the keys setting accepts (ctrl+shift+y, alt+f, prefix U).", answer)
 				continue
 			}

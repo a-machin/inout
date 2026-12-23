@@ -96,16 +96,22 @@ func TestTry(t *testing.T) {
 			loses: "new-tab ctrl+t; prefix t", swap: map[string]string{"tally.show": "ctrl+t", "new-tab": "ctrl+shift+y"}},
 		"a plugin's keyless":                      {a: "tally.reset", key: "ctrl+n", use: map[string]string{"tally.reset": "ctrl+n"}},
 		"a plugin's key after it goes to the tab": {a: NewTab, key: "ctrl+y", use: map[string]string{"new-tab": "ctrl+y"}, loses: "tally.add prefix ctrl+y;"},
-		"typing":             {a: NewTab, key: "g", why: WhyTyping},
-		"shift and a letter": {a: NewTab, key: "shift+f", why: WhyTyping},
-		"enter":              {a: NewTab, key: "enter", why: WhyTyping},
-		"a function key":     {a: NewTab, key: "f5", use: map[string]string{"new-tab": "f5"}},
-		"what stops things":  {a: NewTab, key: "ctrl+c", why: WhyStops},
-		"the prefix":         {a: NewTab, key: "ctrl+b", why: WhyPrefix},
-		"the prefix, after":  {a: NewTab, kind: AfterKey, key: "ctrl+b", why: WhyPrefix},
-		"esc":                {a: NewTab, kind: AfterKey, key: "esc", why: WhyLetsGo},
-		"the palette's":      {a: NewTab, kind: AfterKey, key: ":", why: WhyPalette},
-		"a plugin's :":       {a: "tally.show", kind: AfterKey, key: ":", why: WhyPalette},
+		"its other name":                          {own: map[string]string{"new-tab": "ctrl+?", "help": ""}, a: NewTab, key: "ctrl+shift+/", use: map[string]string{"new-tab": "ctrl+shift+/", "help": ""}},
+		"its other name, usual":                   {own: map[string]string{"help": "ctrl+?"}, a: Help, key: "ctrl+shift+?", use: map[string]string{}},
+		"help's, no swap":                         {a: Help, key: "ctrl+t", holder: NewTab, use: map[string]string{"help": "ctrl+t"}, loses: "new-tab ctrl+t; prefix t"},
+		"a tab bar key":                           {own: map[string]string{"tally.show": "bar h"}, a: "tally.show", kind: AfterKey, key: "U", use: map[string]string{"tally.show": "prefix U"}},
+		"a plugin not here":                       {own: map[string]string{"gone.cmd": "ctrl+n prefix U"}, a: NewTab, key: "ctrl+n", holder: "gone.cmd", use: map[string]string{"new-tab": "ctrl+n", "gone.cmd": "none prefix U"}, loses: "gone.cmd ctrl+n;"},
+		"the palette swaps":                       {a: Palette, kind: AfterKey, key: "t", holder: NewTab, use: map[string]string{"palette": "prefix t"}, loses: "new-tab prefix t; ctrl+t", swap: map[string]string{"palette": "prefix t", "new-tab": "prefix /"}},
+		"typing":                                  {a: NewTab, key: "g", why: WhyTyping},
+		"shift and a letter":                      {a: NewTab, key: "shift+f", why: WhyTyping},
+		"enter":                                   {a: NewTab, key: "enter", why: WhyTyping},
+		"a function key":                          {a: NewTab, key: "f5", use: map[string]string{"new-tab": "f5"}},
+		"what stops things":                       {a: NewTab, key: "ctrl+c", why: WhyStops},
+		"the prefix":                              {a: NewTab, key: "ctrl+b", why: WhyPrefix},
+		"the prefix, after":                       {a: NewTab, kind: AfterKey, key: "ctrl+b", why: WhyPrefix},
+		"esc":                                     {a: NewTab, kind: AfterKey, key: "esc", why: WhyLetsGo},
+		"the palette's":                           {a: NewTab, kind: AfterKey, key: ":", why: WhyPalette},
+		"a plugin's :":                            {a: "tally.show", kind: AfterKey, key: ":", why: WhyPalette},
 	} {
 		u := setup(tc.own)
 		got := u.Try(tc.a, tc.kind, tc.key)
@@ -231,7 +237,7 @@ func TestTryPrefix(t *testing.T) {
 func TestHandEditsHearWhatTheEditorRefuses(t *testing.T) {
 	for _, k := range []string{"g", "ctrl+c", "enter"} {
 		s := own(map[string]string{"zoom": k})
-		if p := OwnProblems(s); len(p) != 1 || p[0].Name != "zoom" {
+		if p := OwnProblems(s); len(p) != 1 || p[0].Name != "zoom" || !strings.Contains(p[0].Text, "session") {
 			t.Errorf("%s: %v", k, p)
 		}
 		if a, _ := Resolve(s).Direct(k); a != Zoom {
@@ -242,7 +248,8 @@ func TestHandEditsHearWhatTheEditorRefuses(t *testing.T) {
 
 func TestRowsHaveEveryAction(t *testing.T) {
 	u := setup(map[string]string{"new-tab": "none prefix U", "nwe-tab": "ctrl+n"})
-	rows := u.Rows("zoom", "bad-name")
+	u.Written = []string{"zoom", "bad-name", "notes.open"}
+	rows := u.Rows()
 	at := map[Action]Row{}
 	last := -1
 	for _, r := range rows {
@@ -276,6 +283,9 @@ func TestRowsHaveEveryAction(t *testing.T) {
 	if r := at[Palette]; !slices.Equal(r.After, []string{":", "/"}) {
 		t.Errorf("%+v", r)
 	}
+	if !at[Zoom].Changed || !at[Notes].Changed || at[Board].Changed {
+		t.Error("an entry that can't be read isn't marked")
+	}
 	if r := at["nwe-tab"]; r.Group != GroupUnknown {
 		t.Errorf("%+v", r)
 	}
@@ -296,7 +306,10 @@ func TestTheKeysThatGoToo(t *testing.T) {
 			t.Errorf("%s drops %v", a, got)
 		}
 	}
-	if got := setup(nil).Try(Palette, AfterKey, "P").Use.Drops; len(got) != 0 {
+	if got := setup(nil).Try("tally.add", DirectKey, "ctrl+y").Use.Drops; !slices.Equal(got, []string{"prefix ctrl+y"}) {
+		t.Errorf("tally.add drops %v", got) // it'd go to the tab, as ctrl+y is a direct key
+	}
+	if got := setup(nil).Try(Palette, AfterKey, "P").Use.Drops; !slices.Equal(got, []string{"prefix /"}) {
 		t.Errorf("the palette drops %v", got)
 	}
 }
@@ -322,5 +335,85 @@ func TestThereIsAlwaysAWayBack(t *testing.T) {
 	}
 	if !slices.Contains(All(), Settings) {
 		t.Error("the palette hasn't got Settings")
+	}
+}
+
+// It's said of a plugin's command only when the command is here to have it.
+func TestAPluginsTypingKeyIsSaid(t *testing.T) {
+	u := setup(map[string]string{"tally.show": "g", "gone.cmd": "h", "nwe-tab": "i"})
+	if p := u.Keymap().PluginProblems; len(p) != 1 || p[0].Name != "tally.show" || !strings.Contains(p[0].Text, "can't type g") {
+		t.Errorf("problems %v", p)
+	}
+	if p := OwnProblems(u.Settings); len(p) != 1 || p[0].Name != "nwe-tab" || strings.Contains(p[0].Text, "type") {
+		t.Errorf("problems %v", p)
+	}
+}
+
+func TestDefaultSaysWhoHasIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		own        map[string]string
+		a, holder  Action
+		use, leave map[string]string // leave nil when it changes nothing
+	}{
+		"no entry of its own":  {map[string]string{"zoom": "ctrl+t"}, NewTab, Zoom, map[string]string{}, nil},
+		"given to a plugin":    {map[string]string{"new-tab": "", "tally.reset": "ctrl+t"}, NewTab, "tally.reset", map[string]string{"tally.reset": ""}, nil},
+		"and its other key":    {map[string]string{"new-tab": "none prefix U", "tally.reset": "ctrl+t"}, NewTab, "tally.reset", map[string]string{"tally.reset": ""}, map[string]string{"new-tab": "", "tally.reset": "ctrl+t"}},
+		"under its other name": {map[string]string{"new-tab": "ctrl+?", "help": ""}, Help, NewTab, map[string]string{}, map[string]string{"new-tab": "ctrl+?"}},
+	} {
+		got := setup(tc.own).Default(tc.a)
+		if got.Same || got.Holder != tc.holder || got.Use == nil {
+			t.Errorf("%s: %+v", name, got)
+			continue
+		}
+		then := setup(made(tc.own, got.Use)).Keymap()
+		want := setup(nil).Keymap()
+		if !slices.Equal(then.DirectKeysOf(tc.a), want.DirectKeysOf(tc.a)) {
+			t.Errorf("%s: it has %v", name, then.DirectKeysOf(tc.a))
+		}
+		if f := made(tc.own, got.Use); len(f) != len(tc.use) && len(f) != 0 {
+			t.Errorf("%s: using it leaves %v, want %v", name, f, tc.use)
+		}
+		if (got.Leave == nil) != (tc.leave == nil) {
+			t.Errorf("%s: leave %+v", name, got.Leave)
+		} else if got.Leave != nil && name != "under its other name" {
+			if f := made(tc.own, got.Leave); !maps.Equal(f, tc.leave) {
+				t.Errorf("%s: leaving it leaves %v, want %v", name, f, tc.leave)
+			}
+		}
+	}
+	if !setup(map[string]string{"zoom": "ctrl+n"}).Default(NewTab).Same {
+		t.Error("new-tab is as it comes")
+	}
+	u := setup(nil)
+	u.Written = []string{"zoom"}
+	if got := u.Default(Zoom); got.Same || !slices.Equal(got.Use.Edits, []Edit{{Name: "zoom", Gone: true}}) {
+		t.Errorf("an entry that can't be read: %+v", got)
+	}
+}
+
+func TestAPluginWithManyKeysLosesOne(t *testing.T) {
+	u := setup(nil)
+	for _, k := range []string{"ctrl+alt+y", "ctrl+alt+u"} {
+		u.Plugins = append(u.Plugins, PluginKey{Key: k, Command: "tally.show", Label: "Show"})
+	}
+	got := u.Try(NewTab, DirectKey, "ctrl+shift+y")
+	if len(got.Use.Edits) != 1 || len(got.Use.Loses) != 1 {
+		t.Errorf("%+v", got.Use)
+	}
+}
+
+func TestThePrefixTakesAKeyUnderAnyName(t *testing.T) {
+	got := setup(nil).TryPrefix("ctrl+?")
+	if len(got.Loses) != 1 || got.Loses[0].Action != Help || !slices.Equal(got.Loses[0].Left, []string{"prefix ?"}) {
+		t.Errorf("loses %+v", got.Loses)
+	}
+	if got := setup(map[string]string{"new-tab": "ctrl+?"}).TryPrefix("ctrl+shift+/"); got.Why != WhyYours || got.Holder != NewTab {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestThePaletteWithNoneIsAlreadySo(t *testing.T) {
+	if !setup(map[string]string{"palette": "prefix none"}).Try(Palette, AfterKey, "").Same {
+		t.Error("it has only the key it always keeps")
 	}
 }

@@ -40,7 +40,7 @@ The file is left with only what differs: an entry that says what would be so wit
 - Help, settings and the global float have several names for one press, as terminals differ. They count as one key.
 - A direct key that's ordinary typing, or ctrl+c, is refused in the editor. In the file it works as before, and a notice says what it costs.
 - The prefix needs ctrl or alt. cmd alone won't do, as many terminals keep those keys. It can't be a key you gave to something else until you move that.
-- Prefix `:` always opens the palette, and Settings is in it. That's the way back from any change to the keys.
+- Prefix `:` always opens the palette, and Settings is in it. (Only a file that makes `:` itself the prefix has no such key, and the editor refuses that.) That's the way back from any change to the keys.
 
 ## Left out
 

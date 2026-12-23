@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/AaronMachin/inout/internal/settings"
 )
@@ -33,13 +34,6 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 	plugins := map[string]string{} // the keys plugins' commands are given
 	for _, name := range slices.Sorted(maps.Keys(own)) {
 		given := ownKey(own[name])
-		if why := neverDirect(given.Direct); why != "" { // it works, and gets in the way
-			text := fmt.Sprintf("%s has %s, so you can't type %s in a session any more: add ctrl, alt or cmd to it, or put prefix before it", name, given.Direct, given.Direct)
-			if why == WhyStops {
-				text = name + " has ctrl+c, so ctrl+c no longer stops what runs in a session: give it another key"
-			}
-			out = append(out, OwnProblem{name, text})
-		}
 		if !slices.Contains(known, name) {
 			if !strings.Contains(name, ".") {
 				text := name + " isn't an action"
@@ -78,12 +72,28 @@ func OwnProblems(s settings.Settings) []OwnProblem {
 			refuse(name, key, WhyPrefix)
 		} else if key != "" && km.direct[key] != Action(name) {
 			refuse(name, key, string(km.direct[key])+" has it")
+		} else if text := costs(name, key); text != "" {
+			out = append(out, OwnProblem{name, text})
 		}
 		if why := km.refused[Action(name)]; why != "" {
 			refuse(name, "prefix "+given.After, why)
 		}
 	}
 	return out
+}
+
+// costs is what name having k as its direct key takes from sessions, "" when
+// that's nothing. The key works all the same.
+func costs(name, k string) string {
+	switch {
+	case neverDirect(k) == "":
+		return ""
+	case k == "ctrl+c":
+		return name + " has ctrl+c, so ctrl+c no longer stops what runs in a session: give it another key"
+	case utf8.RuneCountInString(k) == 1:
+		return fmt.Sprintf("%s has %s, so you can't type %s in a session any more: add ctrl, alt or cmd to it", name, k, k)
+	}
+	return fmt.Sprintf("%s has %s, so %s no longer reaches your sessions: add ctrl, alt or cmd to it", name, k, k)
 }
 
 // CommandKey is the key after the prefix that runs a plugin's command id, as

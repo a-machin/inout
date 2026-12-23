@@ -487,7 +487,8 @@ type Keymap struct {
 	// quiet is a keymap made to see what a change would do: it logs nothing.
 	quiet bool
 	// PluginProblems is the keys the settings give plugins' commands that
-	// WithPlugins couldn't, another plugin having one too.
+	// WithPlugins couldn't, another plugin having one too, or that take
+	// ordinary typing.
 	PluginProblems []OwnProblem
 	// added is the action of each default key marked added, unless the
 	// settings gave that action a key.
@@ -768,6 +769,9 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
+			if text := costs(p.Command, direct); bySettings && text != "" {
+				out.PluginProblems = append(out.PluginProblems, OwnProblem{p.Command, text})
+			}
 		}
 	}
 	keptAfter := map[Action]bool{} // the commands whose key after the prefix is the settings'

@@ -21,9 +21,8 @@ type Row struct {
 
 // Rows is every action there is, with a key or without: in the prefix menu's
 // groups and order, then the group's that have no key after the prefix, then
-// its plugins'. Names in the file that are no action come last; written is
-// more of them, whose entries can't be read.
-func (u Setup) Rows(written ...string) []Row {
+// its plugins'. Names in the file that are no action come last.
+func (u Setup) Rows() []Row {
 	km := u.Keymap()
 	set := renamed(u.Settings.Keys)
 	placed := map[Action]bool{}
@@ -34,8 +33,9 @@ func (u Setup) Rows(written ...string) []Row {
 		}
 		placed[a] = true
 		_, changed := set[string(a)]
+		changed = changed || len(u.unread(a)) > 0
 		r := Row{Action: a, Group: g, Label: label, About: about, Direct: km.keysOf(a, DirectKey), After: km.keysOf(a, AfterKey),
-			Changed: changed || slices.Contains(written, string(a))}
+			Changed: changed}
 		words := []string{string(a), find}
 		for _, k := range km.DirectKeysOf(a) {
 			words = append(words, k, signs(k))
@@ -74,7 +74,7 @@ func (u Setup) Rows(written ...string) []Row {
 		}
 		add(g, Action(c.ID), c.Label, "From the "+c.Plugin+" plugin.", "")
 	}
-	names := slices.Clone(written)
+	names := slices.Clone(u.Written)
 	for name := range set {
 		names = append(names, name)
 	}
@@ -146,7 +146,7 @@ var actionWords = map[Action]words{
 	SessionDecisions: {"Goes to this session's decisions.", "questions answer"},
 	ImprovePrompt:    {"Rewrites what you've typed to Claude as a clearer request.", "brief better"},
 	Pins:             {"Lists what you have pinned in this tab.", "saved text"},
-	PinCopied:        {"Pins the text you copied last.", "save clipboard"},
+	PinCopied:        {"Pins the text you last copied with the mouse.", "save clipboard"},
 	SideView:         {"Goes to the view beside this session, or back from it.", "panel diagram plan"},
 	SplitPane:        {"Puts another tab beside this session, or takes one out.", "pane side by side"},
 
