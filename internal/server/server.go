@@ -140,6 +140,7 @@ func run(ctx context.Context, socket string, s settings.Settings, version string
 	srv.wg.Add(1)
 	go srv.watchMemory()
 	go srv.watchForums()
+	go srv.renewOldViews()
 	go copyTabsDaily(srv.done)
 	if srv.upd != nil {
 		go srv.runUpdater()

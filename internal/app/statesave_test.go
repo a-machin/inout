@@ -49,6 +49,7 @@ func TestSwitchingTabsTouchesNoFileUntilLater(t *testing.T) {
 	visit(h, "3")
 	h.m.col1Fold(repoRow("/src/inout"))
 	h.m.col1Fold(archivedRow)
+	h.m.shell.list.fold(h.m, "sessions")
 	at := h.m.reads.Visited[h.m.focused] + 5000
 	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: at, Tab: h.m.focused, Name: "c", Kind: protocol.NotifyDone, Text: "done"}}})
 	if h.m.reads.Visited[h.m.focused] != at {
@@ -72,6 +73,9 @@ func TestSwitchingTabsTouchesNoFileUntilLater(t *testing.T) {
 	}
 	if !slices.Contains(st.Col1Folded, repoRow("/src/inout")) {
 		t.Errorf("the folds saved are %v", st.Col1Folded)
+	}
+	if want := foldKey(h.m, "sessions"); !slices.Contains(st.Col2Folded, want) {
+		t.Errorf("column 2's folds saved are %v, want %s", st.Col2Folded, want)
 	}
 	if !st.ArchivedOpen {
 		t.Error("Archived was opened, and that isn't saved")

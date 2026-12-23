@@ -146,17 +146,21 @@ func BenchmarkOutput(b *testing.B) {
 // BenchmarkOutput, with every pane of a split full of text: panes=2 less
 // panes=1 is what a second pane adds to a drawing. BenchmarkOutput's window
 // has nothing open, so it leaves out the program's own lines, and panes=1 here
-// is slower than it.
+// is slower than it. kept is with what stays the same kept, as in the real
+// program when a session prints. A key works the columns out again.
 func BenchmarkOutputInPanes(b *testing.B) {
 	for _, open := range []int{10, 80} {
 		for _, panes := range []int{1, 2, 3, 4} {
-			b.Run(fmt.Sprintf("tabs=%d/panes=%d", open, panes), func(b *testing.B) { benchPanes(b, open, panes) })
+			name := fmt.Sprintf("tabs=%d/panes=%d", open, panes)
+			b.Run(name, func(b *testing.B) { benchPanes(b, open, panes, false) })
+			b.Run(name+"/kept", func(b *testing.B) { benchPanes(b, open, panes, true) })
 		}
 	}
 }
 
-func benchPanes(b *testing.B, open, panes int) {
+func benchPanes(b *testing.B, open, panes int, kept bool) {
 	m := busyWindow(b, 500)
+	m.kept.on = kept
 	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Project: "p0", Tabs: slices.Clone(m.allTabs[:open]), Projects: m.projects}})
 	m.goToTab("t0")
 	tabs := []string{"t0", "t1", "t2", "t3"}[:panes]

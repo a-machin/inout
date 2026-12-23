@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // stat is pid's /proc stat line after the command (which may hold spaces
@@ -37,6 +38,35 @@ func Parent(pid int) int {
 	}
 	ppid, _ := strconv.Atoi(f[1])
 	return ppid
+}
+
+// Started is when pid started, to the second, the zero time when it isn't
+// running. /proc/<pid>'s own time isn't it: that can be made again later.
+func Started(pid int) time.Time {
+	const startTime = 19 // the field in stat, in ticks since the computer started
+	const ticksASecond = 100
+	f := stat(pid)
+	if len(f) <= startTime || !Alive(pid) {
+		return time.Time{}
+	}
+	ticks, err := strconv.ParseInt(f[startTime], 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	b, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return time.Time{}
+	}
+	for line := range strings.Lines(string(b)) {
+		if at, ok := strings.CutPrefix(line, "btime "); ok {
+			boot, err := strconv.ParseInt(strings.TrimSpace(at), 10, 64)
+			if err != nil {
+				return time.Time{}
+			}
+			return time.Unix(boot+ticks/ticksASecond, 0)
+		}
+	}
+	return time.Time{}
 }
 
 // Alive reports whether pid is running: it exists and hasn't exited.

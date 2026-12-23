@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/layout"
 )
 
 type KeyPopup struct {
@@ -169,6 +171,20 @@ type Settings struct {
 	// SleepAfterHours is how long a Claude session can sit idle before its
 	// Claude is ended, to be resumed when the session is needed. 0 is never.
 	SleepAfterHours int `json:"sleepAfterHours"`
+	// ArchiveAfterHours is how long a project has to be finished and quiet
+	// before it archives itself. 0 is never.
+	ArchiveAfterHours int `json:"archiveAfterHours"`
+	// Clock is how a time is written: "24h" (15:04) or "12h" (3:04pm).
+	Clock string `json:"clock"`
+	// Column1Width and Column2Width are the widest the columns get, in
+	// characters. They're narrower when the window hasn't the room.
+	Column1Width int `json:"column1Width"`
+	Column2Width int `json:"column2Width"`
+	// WheelLines is how many lines one step of the mouse's wheel scrolls.
+	WheelLines int `json:"wheelLines"`
+	// AutoUpdate is whether InOut looks for a new release and installs it by
+	// itself. `inout update` works either way.
+	AutoUpdate bool `json:"autoUpdate"`
 	// Agent is the agent a new session runs when nothing nearer chose one, by
 	// its id ("codex"). Empty is Claude. Model is the model it starts on,
 	// empty for the agent's own default. One that can't be used is in
@@ -196,21 +212,38 @@ const MaxHarnessFreshAfter = 1440
 // The most hours a session can be set to sit idle before it sleeps (a week).
 const MaxSleepAfter = 168
 
+// The most hours a finished, quiet project can wait to be archived (30 days).
+const MaxArchiveAfter = 720
+
+// The most lines a step of the wheel can scroll.
+const MaxWheelLines = 20
+
 func defaults() Settings {
+	s := plainDefaults()
+	if !hasNvim() {
+		s.View, s.Edit = withoutNvim(true), withoutNvim(false)
+	}
+	return s
+}
+
+// hasNvim looks through PATH, so nothing that draws may ask it.
+var hasNvim = func() bool {
+	_, err := exec.LookPath("nvim")
+	return err == nil
+}
+
+// plainDefaults is the defaults of a computer with nvim, without looking.
+func plainDefaults() Settings {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		shell = "/bin/zsh"
-	}
-	view, edit := []string{"nvim", "-R"}, []string{"nvim"}
-	if _, err := exec.LookPath("nvim"); err != nil {
-		view, edit = withoutNvim(true), withoutNvim(false)
 	}
 	return Settings{
 		Prefix:       "ctrl+b",
 		Shell:        shell,
 		Scrollback:   10000,
-		View:         view,
-		Edit:         edit,
+		View:         []string{"nvim", "-R"},
+		Edit:         []string{"nvim"},
 		Keys:         map[string]string{},
 		Vim:          true,
 		KeyPopup:     KeyPopup{Corner: "bottom-left", DelayMs: 300},
@@ -226,6 +259,13 @@ func defaults() Settings {
 		TopBar:       true,
 		KeyHints:     true,
 		ReopenTabs:   true,
+
+		ArchiveAfterHours: 24,
+		Clock:             "24h",
+		Column1Width:      layout.Col1Max,
+		Column2Width:      layout.Col2Max,
+		WheelLines:        3,
+		AutoUpdate:        true,
 
 		ContextWindows:   map[string]int{},
 		Plugins:          map[string]json.RawMessage{},

@@ -367,6 +367,14 @@ func TestFixedTabsDontClose(t *testing.T) {
 			h := placesWindow(t, tab)
 			h.srv.take()
 			h.press("ctrl+b", k)
+			want := want
+			switch {
+			case k != "x" || strings.HasPrefix(want, "The harness"):
+			case strings.HasPrefix(want, "The notes"):
+				want += ". ctrl+b L starts them again"
+			default:
+				want += ". ctrl+b L starts it again"
+			}
 			if h.m.notice != want || h.m.mode != modeTab || h.m.OpenFloatNow() != nil {
 				t.Errorf("%s on %s: notice %q, mode %v, float %v", k, tab, h.m.notice, h.m.mode, h.m.OpenFloatNow())
 			}

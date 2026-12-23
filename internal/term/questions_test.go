@@ -146,7 +146,7 @@ func TestInputRoundSavedOutputIsKept(t *testing.T) {
 		go func() { tm.applySaved(saved, nil); close(applied) }()
 		tm.SendKey(uv.Key{Code: 'b', Text: "b"})
 		tm.Focus(true)
-		tm.Wheel(true, 0, 0, 0)
+		tm.Wheel(true, 0, 0, 0, 3)
 		<-applied
 		tm.SendKey(uv.Key{Code: 'c', Text: "c"})
 		want.WriteString("abeforeb\x1b[I\x1b[<64;1;1Mc")

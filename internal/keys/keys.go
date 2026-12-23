@@ -4,6 +4,7 @@ package keys
 
 import (
 	"cmp"
+	"fmt"
 	"log"
 	"maps"
 	"slices"
@@ -72,7 +73,7 @@ const (
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
 	ReloadSettings Action = "reload-settings"
-	// SaveSetup, LoadSetup and UndoSetup move the settings, themes and roles
+	// SaveSetup, LoadSetup and UndoSetup move the settings, themes, agents and roles
 	// between computers, each in a tab of its own (inout config). They have no
 	// keys of their own either.
 	SaveSetup Action = "save-setup"
@@ -81,6 +82,8 @@ const (
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
+	// ProjectSettings drops the settings page of the window's project.
+	ProjectSettings Action = "project-settings"
 	// Harness goes to the project's harness, its main agent, in the main
 	// area, or from there back to where A was.
 	Harness Action = "harness"
@@ -181,6 +184,7 @@ var listKeys = map[string]Action{
 	"enter": ListOpen, "space": ListFold, "esc": ListBack, "q": ListBack,
 	"/": Search, "n": NewProject, "m": MoveTab, "a": Archive, "u": Restore,
 	"x": CloseTab, "r": RenameTab, "o": Record, "tab": NextLink, "shift+tab": PrevLink,
+	".": ProjectSettings,
 	"J": MoveTabLater, "K": MoveTabEarlier,
 }
 
@@ -203,7 +207,7 @@ func (a Action) TabNumber() int {
 var labels = map[Action]string{
 	ClearAgentNotes: "Clear Claude's notes on this session",
 
-	NewTab:           "New tab",
+	NewTab:           "New shell tab",
 	NewClaudeTab:     "New Claude tab",
 	NewAgentTab:      "New session on an agent",
 	ReopenTab:        "Reopen closed tab",
@@ -242,6 +246,7 @@ var labels = map[Action]string{
 	LoadSetup:        "Load a setup from a file",
 	UndoSetup:        "Undo the last setup loaded",
 	Settings:         "Settings",
+	ProjectSettings:  "Project settings",
 	Harness:          "Project harness",
 	TopHarness:       "Main harness",
 	ProjectPicker:    "Switch project",
@@ -298,7 +303,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, ArrangePanes, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, ArrangePanes, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -381,15 +386,15 @@ var afterPrefix = map[Group][]prefixItem{
 		on("S", "project harness", Harness),
 		on("e", "notes", Notes),
 		on("f", "forum", Forum),
-		on("B", "board", Board),
-		on("V", "changes", Changes),
+		on("B V", "board, changes", Board, Changes),
+		on(".", "its settings", ProjectSettings),
 		on(`\`, "project float", Float),
 	},
 	GroupSession: {
 		on("n p", "next, previous", NextTab, PrevTab),
 		on("tab", "previous session", PrevSession),
 		on("1 2 3 4 5 6 7 8 9", "go to session", GoToTab(1), GoToTab(2), GoToTab(3), GoToTab(4), GoToTab(5),
-			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9"),
+			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9").each(),
 		on("t", "new shell", NewTab),
 		on("c", "new Claude", NewClaudeTab),
 		on("C", "new, pick agent", NewAgentTab),
@@ -410,7 +415,7 @@ var afterPrefix = map[Group][]prefixItem{
 	},
 	GroupView: {
 		on("b", "column 2", FocusList),
-		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows"),
+		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows").each(),
 		on("[", "copy mode", CopyMode),
 		on("z", "zoom", Zoom),
 		on("Z", "arrange panes", ArrangePanes),
@@ -424,6 +429,7 @@ type prefixItem struct {
 	keys    []string
 	actions []Action
 	label   string
+	alike   bool // the label is true of any of its actions by itself
 }
 
 // on is the menu line for keys, separated by spaces, with an action for each,
@@ -439,6 +445,12 @@ func on(keys, label string, actions ...Action) prefixItem {
 // as is it with its keys written as shown ("1-9").
 func (it prefixItem) as(shown string) prefixItem {
 	it.shown = shown
+	return it
+}
+
+// each is it with a label that is still right when some of its keys have gone.
+func (it prefixItem) each() prefixItem {
+	it.alike = true
 	return it
 }
 
@@ -465,6 +477,13 @@ type Keymap struct {
 	// order is the actions with direct keys, each with its keys, in strip order.
 	order []directKeys
 	after map[string]Action
+	// ownAfter is the key after the prefix the settings gave an action, and
+	// refused why one they gave it won't do.
+	ownAfter map[Action]string
+	refused  map[Action]string
+	// PluginProblems is the keys the settings give plugins' commands that
+	// WithPlugins couldn't, another plugin having one too.
+	PluginProblems []OwnProblem
 	// added is the action of each default key marked added, unless the
 	// settings gave that action a key.
 	added map[string]Action
@@ -524,9 +543,22 @@ func renamed(keys map[string]string) map[string]string {
 	return out
 }
 
+// ownKey is an entry of the keys setting as its keys. "bar x" is no key.
+func ownKey(text string) keyname.Own {
+	if BarKey(text) {
+		return keyname.Own{HasDirect: true}
+	}
+	o, err := keyname.ParseOwn(text)
+	if err != nil { // the settings refuse these as they're read
+		return keyname.Own{Direct: CanonKey(text), HasDirect: true}
+	}
+	return o
+}
+
 // Resolve builds the keymap from s. An entry in s.Keys replaces that
 // action's direct keys with the one given, or leaves it without one when
-// the key is "". Names that aren't actions are set aside for WithPlugins.
+// the entry is "". One with "prefix x" in it replaces its keys after the
+// prefix. Names that aren't actions are set aside for WithPlugins.
 func Resolve(s settings.Settings) Keymap {
 	s.Keys = renamed(s.Keys)
 	km := Keymap{prefix: CanonKey(s.Prefix), direct: map[string]Action{}, after: map[string]Action{},
@@ -537,7 +569,7 @@ func Resolve(s settings.Settings) Keymap {
 	}
 	for _, d := range defaultDirect {
 		km.order = append(km.order, directKeys{d.action, d.keys, d.short})
-		if _, ok := s.Keys[string(d.action)]; !ok {
+		if text, ok := s.Keys[string(d.action)]; !ok || !ownKey(text).HasDirect {
 			for _, k := range d.keys {
 				if addedKeys[k] {
 					km.added[k] = d.action
@@ -545,11 +577,22 @@ func Resolve(s settings.Settings) Keymap {
 			}
 		}
 	}
+	wants := map[Action]string{}                            // the key after the prefix each is given
 	for _, name := range slices.Sorted(maps.Keys(s.Keys)) { // in order, so a key two have goes to the same one each time
-		a, key := Action(name), CanonKey(s.Keys[name])
+		a, given := Action(name), ownKey(s.Keys[name])
 		if !known[a] {
-			km.unknown[name] = key // a plugin's command, maybe; WithPlugins logs it if not
+			km.unknown[name] = s.Keys[name] // a plugin's command, maybe; WithPlugins logs it if not
 			continue
+		}
+		if given.HasAfter {
+			wants[a] = given.After
+		}
+		if !given.HasDirect {
+			continue
+		}
+		key := given.Direct
+		if key == km.prefix {
+			key = "" // it starts the prefix, wherever it's asked for
 		}
 		km.overridden[a] = true
 		i := km.indexOf(a)
@@ -565,7 +608,7 @@ func Resolve(s settings.Settings) Keymap {
 	// Defaults first, so an override that takes another action's key wins.
 	for _, overridden := range []bool{false, true} {
 		for _, d := range km.order {
-			if _, ok := s.Keys[string(d.action)]; ok != overridden {
+			if km.overridden[d.action] != overridden {
 				continue
 			}
 			for _, k := range d.keys {
@@ -573,15 +616,49 @@ func Resolve(s settings.Settings) Keymap {
 			}
 		}
 	}
+	km.resolveAfter(wants)
+	return km
+}
+
+// paletteKey is the key after the prefix that nothing else can have, as
+// everything can be reached from the palette and a direct key can stop working
+// (many terminals keep the cmd keys, and a plugin may be given one).
+const paletteKey = ":"
+
+// resolveAfter works out the keys after the prefix, wants being those the
+// settings give. One that won't do is refused, and its action keeps the
+// keys it had.
+func (km *Keymap) resolveAfter(wants map[Action]string) {
+	km.after, km.ownAfter, km.refused = map[string]Action{}, map[Action]string{}, map[Action]string{}
+	by := map[string]Action{}
+	for _, a := range slices.Sorted(maps.Keys(wants)) {
+		k := wants[a]
+		holder, taken := by[k]
+		switch {
+		case k == km.prefix:
+			km.refused[a] = "it's the prefix"
+		case k == "esc":
+			km.refused[a] = "it lets go of the prefix"
+		case k == paletteKey && a != Palette:
+			km.refused[a] = "the palette always keeps it"
+		case taken:
+			km.refused[a] = string(holder) + " has it"
+		default:
+			by[k], km.ownAfter[a] = a, k
+		}
+	}
 	for _, items := range afterPrefix {
 		for _, it := range items {
 			for i, k := range it.keys {
-				km.after[k] = it.actions[i]
+				if _, moved := km.ownAfter[it.actions[i]]; !moved {
+					km.after[k] = it.actions[i]
+				}
 			}
 		}
 	}
+	maps.Copy(km.after, by) // over the defaults: they take another action's
+	km.after[paletteKey] = Palette
 	km.after[km.prefix] = SendToTab
-	return km
 }
 
 // PluginKey is one key a plugin's manifest gives a command. Key is as in the
@@ -600,14 +677,14 @@ type PluginKey struct {
 // nothing.
 func BarKey(key string) bool { return strings.HasPrefix(key, "bar ") }
 
-// override is the direct key the settings give plugin command id ("" for
-// none), and whether they give it one.
-func (km Keymap) override(id string) (string, bool) {
-	key, ok := km.unknown[id]
-	if BarKey(key) {
-		return "", false
+// override is the keys the settings give plugin command id, and whether they
+// give it any.
+func (km Keymap) override(id string) (keyname.Own, bool) {
+	text, ok := km.unknown[id]
+	if !ok || BarKey(text) {
+		return keyname.Own{}, false
 	}
-	return key, ok
+	return ownKey(text), true
 }
 
 // IsPlugin reports whether a is a plugin's command.
@@ -636,7 +713,7 @@ type PluginCommand struct{ ID, Label, Plugin string }
 // the action off it. The exception is a default key marked added, which goes
 // to the command the settings give it to. A settings name that is a plugin
 // command's id replaces that command's direct keys with the one given, or none
-// when ""; its keys after the prefix stay. A command id that is an InOut action's is logged
+// when "", or its keys after the prefix with "prefix x". A command id that is an InOut action's is logged
 // and skipped. commands are every plugin command there is: a settings name
 // that matches one binds its key even when the command has no entry in pk
 // (its manifest key was taken, and the settings gave it another).
@@ -655,6 +732,13 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	out.order = slices.Clone(km.order)
 	out.plugins = slices.Clone(km.plugins)
 	out.menu = slices.Clone(km.menu)
+	out.PluginProblems = nil
+	refuse := func(p PluginKey, bySettings bool, key, why string) {
+		log.Printf("keys: %s can't have %q: %s", p.Command, key, why)
+		if bySettings {
+			out.PluginProblems = append(out.PluginProblems, OwnProblem{p.Command, fmt.Sprintf("%s can't have %s: %s", p.Command, key, why)})
+		}
+	}
 	used := map[string]bool{}
 	skipped := map[string]bool{}
 	bindDirect := func(p PluginKey, pc *pluginCommand, oi int, direct string, bySettings bool) {
@@ -665,14 +749,25 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		}
 		switch {
 		case direct == out.prefix:
-			log.Printf("keys: %s can't have %q: it is the prefix", p.Command, direct)
+			refuse(p, bySettings, direct, "it's the prefix")
 		case held:
-			log.Printf("keys: %s can't have %q: %s has it", p.Command, direct, holder)
+			refuse(p, bySettings, direct, string(holder)+" has it")
 		default:
 			out.direct[direct] = a
 			out.order[oi].keys = append(out.order[oi].keys, direct)
 			pc.shown = append(pc.shown, direct)
 		}
+	}
+	keptAfter := map[Action]bool{} // the commands whose key after the prefix is the settings'
+	bindAfter := func(p PluginKey, pc *pluginCommand, k string, bySettings bool) {
+		if why := out.noAfter(k); why != "" {
+			refuse(p, bySettings, "prefix "+k, why)
+			return
+		}
+		out.after[k] = Action(p.Command)
+		keptAfter[Action(p.Command)] = bySettings
+		pc.shown = append(pc.shown, out.prefix+" "+k)
+		out.menu = append(out.menu, pluginMenuItem(p, k))
 	}
 	at := map[Action]int{} // a command's place in out.plugins
 	bindKeyless := func(c PluginCommand) {
@@ -686,13 +781,19 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 			log.Printf("keys: plugin command %q has the same id as an action", c.ID)
 			return
 		}
-		if override == "" {
+		if override.Direct == "" && !override.HasAfter {
 			return
 		}
 		out.order = append(out.order, directKeys{action: a, short: c.Label})
 		out.plugins = append(out.plugins, pluginCommand{action: a})
 		at[a] = len(out.plugins) - 1
-		bindDirect(PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]], out.indexOf(a), override, true)
+		p, pc := PluginKey{Command: c.ID, Label: c.Label}, &out.plugins[at[a]]
+		if override.Direct != "" {
+			bindDirect(p, pc, out.indexOf(a), override.Direct, true)
+		}
+		if override.HasAfter {
+			bindAfter(p, pc, override.After, true)
+		}
 	}
 	// A settings key for a command that has no entry in pk is bound in its
 	// plugin's turn, after that plugin's own keys, so install order decides
@@ -741,25 +842,21 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 		oi := out.indexOf(a)
 		if overridden {
 			used[p.Command] = true
-			if !seen && override != "" {
-				bindDirect(p, pc, oi, override, true)
+			if !seen && override.Direct != "" {
+				bindDirect(p, pc, oi, override.Direct, true)
+			}
+			if !seen && override.HasAfter {
+				bindAfter(p, pc, override.After, true)
 			}
 		}
 		if BarKey(p.Key) {
 			continue
 		}
 		if k, after := strings.CutPrefix(p.Key, "prefix "); after {
-			k = CanonKey(k)
-			if _, taken := out.after[k]; taken {
-				log.Printf("keys: %s can't have %q after the prefix: InOut or a plugin has it", p.Command, k)
-			} else if _, passes := out.direct[k]; passes {
-				log.Printf("keys: %s can't have %q after the prefix: it passes through to the tab", p.Command, k)
-			} else {
-				out.after[k] = a
-				pc.shown = append(pc.shown, out.prefix+" "+k)
-				out.menu = append(out.menu, pluginMenuItem(p, k))
+			if !keptAfter[a] { // the settings' key replaces the manifest's, unless it was refused
+				bindAfter(p, pc, CanonKey(k), false)
 			}
-		} else if !overridden { // the settings' key replaces the manifest's direct keys
+		} else if !override.HasDirect { // the settings' key replaces the manifest's direct keys
 			bindDirect(p, pc, oi, CanonKey(p.Key), false)
 		}
 	}
@@ -777,6 +874,27 @@ func (km Keymap) WithPlugins(pk []PluginKey, commands ...PluginCommand) Keymap {
 	return out
 }
 
+// noAfter is why a plugin's command can't have k after the prefix, "" when it
+// can.
+func (km Keymap) noAfter(k string) string {
+	if k == km.prefix {
+		return "it's the prefix"
+	}
+	if k == "esc" {
+		return "it lets go of the prefix"
+	}
+	if k == paletteKey {
+		return "the palette always keeps it"
+	}
+	if holder, taken := km.after[k]; taken {
+		return string(holder) + " has it"
+	}
+	if holder, passes := km.direct[k]; passes {
+		return "after the prefix it goes to the tab, as " + string(holder) + " has it"
+	}
+	return ""
+}
+
 // pluginMenuItem is p's line in the prefix menu, for key k after the prefix.
 // A label too long for the menu is cut.
 func pluginMenuItem(p PluginKey, k string) pluginItem {
@@ -784,11 +902,7 @@ func pluginMenuItem(p PluginKey, k string) pluginItem {
 	if !slices.Contains(groups, group) {
 		group = GroupPlugins
 	}
-	label := []rune(cmp.Or(p.Short, p.Label, p.Command))
-	if len(label) > menuLabel {
-		label = append(label[:menuLabel-1:menuLabel-1], '…')
-	}
-	return pluginItem{group, MenuItem{Shown: k, Keys: []string{k}, Label: string(label)}}
+	return pluginItem{group, MenuItem{Shown: k, Keys: []string{k}, Label: cutLabel(cmp.Or(p.Short, p.Label, p.Command))}}
 }
 
 // Menu is the prefix menu: every key after the prefix, by group, each
@@ -799,7 +913,12 @@ func (km Keymap) Menu() []MenuGroup {
 	for _, g := range groups {
 		var items []MenuItem
 		for _, it := range afterPrefix[g] {
-			items = append(items, MenuItem{Shown: it.shown, Keys: slices.Clone(it.keys), Label: it.label})
+			items = append(items, km.menuItems(it)...)
+		}
+		for _, a := range slices.Sorted(maps.Keys(km.ownAfter)) {
+			if noKeyGroup(a) == g {
+				items = append(items, ownItem(km.ownAfter[a], a))
+			}
 		}
 		for _, p := range km.menu {
 			if p.group == g {
@@ -811,6 +930,107 @@ func (km Keymap) Menu() []MenuGroup {
 		}
 	}
 	return out
+}
+
+// noKeyGroup is the menu's group for an action that has no key after the
+// prefix until the settings give it one, "" for one that has.
+func noKeyGroup(a Action) Group {
+	for _, items := range afterPrefix {
+		for _, it := range items {
+			if slices.Contains(it.actions, a) {
+				return ""
+			}
+		}
+	}
+	switch a {
+	case ToggleMotion, ToggleTheme, ChangeLayout:
+		return GroupView
+	case PinCopied:
+		return GroupSession
+	}
+	return GroupGlobal
+}
+
+// menuItems is it as the settings leave it: the same line, one with the keys
+// its actions have now, or, when its label names an action that has none, a
+// line for each that has.
+func (km Keymap) menuItems(it prefixItem) []MenuItem {
+	var held []string // the keys that work, and lost whether an action has none
+	var by []Action
+	lost, same := false, true
+	for i, a := range it.actions {
+		k := it.keys[i]
+		if own, ok := km.ownAfter[a]; ok {
+			if slices.Contains(by, a) {
+				same = false
+				continue // it had two, and has the one now
+			}
+			if k != own && km.after[k] == a { // the palette's, which stays
+				held, by = append(held, k), append(by, a)
+			}
+			k = own
+		} else if km.after[k] != a {
+			same = false
+			lost = lost || !slices.ContainsFunc(it.keys, func(k string) bool { return km.after[k] == a })
+			continue
+		}
+		same = same && k == it.keys[i]
+		held, by = append(held, k), append(by, a)
+	}
+	switch {
+	case same:
+		return []MenuItem{{Shown: it.shown, Keys: slices.Clone(it.keys), Label: it.label}}
+	case len(held) == 0:
+		return nil
+	case !lost || it.alike:
+		return []MenuItem{{Shown: shownKeys(held), Keys: held, Label: it.label}}
+	}
+	var out []MenuItem
+	for i, k := range held {
+		out = append(out, ownItem(k, by[i]))
+	}
+	return out
+}
+
+// ownItem is the menu's line for key k, which does a, by a's own name.
+func ownItem(k string, a Action) MenuItem {
+	return MenuItem{Shown: shownKeys([]string{k}), Keys: []string{k}, Label: cutLabel(strings.ToLower(a.Label()))}
+}
+
+// shownKeys is ks as the menu writes them: three or more numbers in a row as
+// "2-9", and arrows and shift by their signs.
+func shownKeys(ks []string) string {
+	digit := func(i int) bool { return i < len(ks) && len(ks[i]) == 1 && ks[i][0] >= '1' && ks[i][0] <= '9' }
+	var out []string
+	for i := 0; i < len(ks); i++ {
+		end := i
+		for digit(end) && digit(end+1) && ks[end+1][0] == ks[end][0]+1 {
+			end++
+		}
+		if end-i >= 2 {
+			out = append(out, ks[i]+"-"+ks[end])
+			i = end
+			continue
+		}
+		k := ks[i]
+		if arrow, ok := arrowSigns[k]; ok {
+			k = arrow
+		} else if rest, ok := strings.CutPrefix(k, "shift+"); ok {
+			k = "⇧" + rest
+		}
+		out = append(out, k)
+	}
+	return strings.Join(out, " ")
+}
+
+var arrowSigns = map[string]string{"left": "←", "down": "↓", "up": "↑", "right": "→"}
+
+// cutLabel is label cut to fit the menu.
+func cutLabel(label string) string {
+	if r := []rune(label); len(r) > menuLabel {
+		return string(r[:menuLabel-1]) + "…"
+	}
+	return label
 }
 
 // PluginKeys is every key plugin command a holds, as the palette writes it
@@ -923,10 +1143,15 @@ func (km Keymap) KeyFor(a Action) string {
 // ("ctrl+b space"), whether or not a has a direct key too, or "" when it
 // has none after the prefix.
 func (km Keymap) PrefixKeyFor(a Action) string {
+	if k, ok := km.ownAfter[a]; ok {
+		return km.prefix + " " + k
+	}
 	for _, g := range groups {
 		for _, it := range afterPrefix[g] {
-			if i := slices.Index(it.actions, a); i >= 0 {
-				return km.prefix + " " + it.keys[i]
+			for i, does := range it.actions {
+				if does == a && km.after[it.keys[i]] == a {
+					return km.prefix + " " + it.keys[i]
+				}
 			}
 		}
 	}

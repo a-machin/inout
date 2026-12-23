@@ -159,6 +159,11 @@ func (m *Model) frameTitle() string {
 // session in a project (the repo left out when there is none), and "Top
 // level › <tab>" at the top level.
 func (m *Model) titleOf(tab protocol.TabInfo) string {
+	return strings.Join(m.titleParts(tab), crumbSep)
+}
+
+// titleParts is what titleOf joins, the session's own name last.
+func (m *Model) titleParts(tab protocol.TabInfo) []string {
 	name := cleanLine(tab.Name)
 	if tab.Key == "" {
 		name = tabTitle(tab) // the server names it after its role (openSession)
@@ -167,14 +172,14 @@ func (m *Model) titleOf(tab protocol.TabInfo) string {
 		name = h
 	}
 	if tab.ProjectID == "" {
-		return topLevelHeading + crumbSep + name
+		return []string{topLevelHeading, name}
 	}
 	parts := []string{m.projectName(tab.ProjectID), name}
 	// A repo's own project is called what the repo is, so that's said once.
 	if repo := m.inProjectRepo(tab).Repo; repo != "" && repo != m.projectInfo(tab.ProjectID).Home {
 		parts = append([]string{repoLabel(m.projects, repo)}, parts...)
 	}
-	return strings.Join(parts, crumbSep)
+	return parts
 }
 
 // frameColour is blue while the terminal has focus and the border colour

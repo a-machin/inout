@@ -12,6 +12,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/keys"
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/wheelstep"
 )
 
 // barText is what the bottom bar shows of its hints, plain.
@@ -540,7 +541,7 @@ func TestRenameKeepsItsTextAndItsWayOut(t *testing.T) {
 func TestProjectsHintsHaveNew(t *testing.T) {
 	h := shellWindow(t)
 	h.m.Focus(BlockProjects)
-	if got := barText(h); got != "⏎ into list · n new · r rename · a archive · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ into list · n new · r rename · a archive · . settings · j/k switch · esc back" {
 		t.Errorf("the hints are %q", got)
 	}
 	// Short of room archive goes, then rename, before any of the rest.
@@ -712,7 +713,7 @@ func withHistory(h *harness, id string) {
 // Scrolled back with the wheel, the bar says so in place of the terminal's
 // hints while it has the keys, and before a block's, where it fits.
 func TestScrolledBackLeavesABlocksHints(t *testing.T) {
-	back := "↑ " + strconv.Itoa(wheelLines) + " lines back"
+	back := "↑ " + strconv.Itoa(wheelstep.Lines()) + " lines back"
 	for _, c := range []struct {
 		focus BlockID
 		hints string
@@ -764,7 +765,7 @@ func TestScrolledBackPopoverKeepsItsHints(t *testing.T) {
 	if !h.m.scrolledBack() {
 		t.Fatal("not scrolled back")
 	}
-	if row := shellBarText(h); !strings.HasPrefix(row, "↑ "+strconv.Itoa(wheelLines)+" lines back  ^⇧d close") {
+	if row := shellBarText(h); !strings.HasPrefix(row, "↑ "+strconv.Itoa(wheelstep.Lines())+" lines back  ^⇧d close") {
 		t.Errorf("the bar is %q", row)
 	}
 }

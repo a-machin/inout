@@ -65,15 +65,19 @@ func (s *Server) runSleep() {
 	}
 }
 
-// sleepIdle ends the Claude of every session idle for sleepAfterHours at
-// now, leaving its tab as it is, and returns their tabs. wakeAsleep starts
+// sleepIdle ends the Claude of every session idle for sleepAfterHours, its
+// project's own or the main one, at now, leaving its tab as it is, and returns their tabs. wakeAsleep starts
 // one again.
 func (s *Server) sleepIdle(now time.Time) []string {
-	after := time.Duration(s.tabs.cfg().SleepAfterHours) * time.Hour
-	if after <= 0 {
-		return nil
+	main, own := s.tabs.cfg().SleepAfterHours, map[string]time.Duration{}
+	afterOf := func(t *Tab) time.Duration {
+		id := t.Record.ProjectID
+		if _, known := own[id]; !known {
+			own[id] = time.Duration(s.ownOr(id, "sleepAfterHours", main)) * time.Hour
+		}
+		return own[id]
 	}
-	idle := slices.DeleteFunc(s.tabs.List(), func(t *Tab) bool { return !s.maySleep(t, now, after) })
+	idle := slices.DeleteFunc(s.tabs.List(), func(t *Tab) bool { return !s.maySleep(t, now, afterOf(t)) })
 	if len(idle) == 0 {
 		return nil
 	}
@@ -95,13 +99,13 @@ func (s *Server) sleepIdle(now time.Time) []string {
 		}
 		// Those before it can have taken minutes, so look again.
 		t = s.tabs.Get(id)
-		if t == nil || !s.maySleep(t, now, after) || !s.claimSleep(id) {
+		if t == nil || !s.maySleep(t, now, afterOf(t)) || !s.claimSleep(id) {
 			continue
 		}
 		// What was already on its way into it has been typed by the time this
 		// is over, and shows.
 		s.typedOut(id)
-		if t = s.tabs.Get(id); t == nil || !s.maySleep(t, now, after) {
+		if t = s.tabs.Get(id); t == nil || !s.maySleep(t, now, afterOf(t)) {
 			s.setWakeFact(id, func(f *wakeFacts) { f.Sleeping = false })
 			s.wakeWaiting(id)
 			continue
@@ -162,11 +166,11 @@ func (s *Server) claimSleep(id string) bool {
 	return claimed
 }
 
-// maySleep reports whether t has sat idle for at least after at now, with
-// nothing that keeps it awake but what it may be running (see sleepIdle).
+// maySleep reports whether t has sat idle for at least after (0 is never) at
+// now, with nothing that keeps it awake but what it may be running (see sleepIdle).
 func (s *Server) maySleep(t *Tab, now time.Time, after time.Duration) bool {
 	id := t.Record.ID
-	if now.Sub(s.tabs.lastUse(id)) < after || !sleepable(t, now, after) || s.mainOf(t.Record.ProjectID) == id || s.calledFor()[id] || s.shownInWindow(id) || !atRest(s.screen(id)) {
+	if after <= 0 || now.Sub(s.tabs.lastUse(id)) < after || !sleepable(t, now, after) || s.mainOf(t.Record.ProjectID) == id || s.calledFor()[id] || s.shownInWindow(id) || !atRest(s.screen(id)) {
 		return false
 	}
 	return !slices.ContainsFunc(s.tabs.List(), func(o *Tab) bool { return o.Record.FloatOf == id || o.Record.PanelOf == id })
