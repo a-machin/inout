@@ -121,6 +121,7 @@ type Model struct {
 	plugins protocol.PluginsInfo
 	// projectSettings is every project's own settings, as the server last sent them.
 	projectSettings []protocol.ProjectSettings
+	inks            projectInks // their colours as drawn
 	pluginKeys      []keys.PluginKey
 	nav             *keys.Nav
 	theme           theme.Theme

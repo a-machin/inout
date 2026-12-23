@@ -266,7 +266,7 @@ func (ts *Tabs) allRecords() []store.TabRecord {
 }
 
 // autoArchiveAfter is how long a finished project stays quiet before it
-// archives itself, and autoArchiveEvery how often that is checked.
+// archives itself, unless its own archiveAfterHours says otherwise, and autoArchiveEvery how often that is checked.
 const (
 	autoArchiveAfter = 24 * time.Hour
 	autoArchiveEvery = time.Minute
@@ -289,7 +289,7 @@ func (s *Server) runAutoArchive() {
 }
 
 // autoArchive archives every project that is finished and has been quiet
-// for autoArchiveAfter at now, and returns their ids. Finished means it
+// for autoArchiveAfter, or as long as its own settings say, at now, and returns their ids. Finished means it
 // isn't standing or a repo's home, every Claude session in it is done or idle and not flagged
 // (by itself or a plugin, as for a decision it's blocked on), none
 // is still starting, and no window is in it, lists it from its repo's main
@@ -365,7 +365,8 @@ func (s *Server) autoArchive(now time.Time) []string {
 		if out := latest[p.ID]; out.After(last) {
 			last = out
 		}
-		if now.Sub(last) < autoArchiveAfter {
+		after := time.Duration(s.ownOr(p.ID, "archiveAfterHours", int(autoArchiveAfter/time.Hour))) * time.Hour
+		if after <= 0 || now.Sub(last) < after {
 			continue
 		}
 		if s.beforeArchive != nil {

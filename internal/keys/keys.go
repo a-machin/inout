@@ -81,6 +81,8 @@ const (
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
+	// ProjectSettings drops the settings page of the window's project.
+	ProjectSettings Action = "project-settings"
 	// Harness goes to the project's harness, its main agent, in the main
 	// area, or from there back to where A was.
 	Harness Action = "harness"
@@ -181,6 +183,7 @@ var listKeys = map[string]Action{
 	"enter": ListOpen, "space": ListFold, "esc": ListBack, "q": ListBack,
 	"/": Search, "n": NewProject, "m": MoveTab, "a": Archive, "u": Restore,
 	"x": CloseTab, "r": RenameTab, "o": Record, "tab": NextLink, "shift+tab": PrevLink,
+	".": ProjectSettings,
 	"J": MoveTabLater, "K": MoveTabEarlier,
 }
 
@@ -242,6 +245,7 @@ var labels = map[Action]string{
 	LoadSetup:        "Load a setup from a file",
 	UndoSetup:        "Undo the last setup loaded",
 	Settings:         "Settings",
+	ProjectSettings:  "Project settings",
 	Harness:          "Project harness",
 	TopHarness:       "Main harness",
 	ProjectPicker:    "Switch project",
@@ -298,7 +302,7 @@ func All() []Action {
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, ArrangePanes, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, ArrangePanes, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, ProjectSettings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -381,8 +385,8 @@ var afterPrefix = map[Group][]prefixItem{
 		on("S", "project harness", Harness),
 		on("e", "notes", Notes),
 		on("f", "forum", Forum),
-		on("B", "board", Board),
-		on("V", "changes", Changes),
+		on("B V", "board, changes", Board, Changes),
+		on(".", "its settings", ProjectSettings),
 		on(`\`, "project float", Float),
 	},
 	GroupSession: {

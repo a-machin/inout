@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -64,6 +65,20 @@ func (p Project) OwnText(name string) (string, bool) {
 	return text, ok
 }
 
+// OwnBool is Own for a switch.
+func (p Project) OwnBool(name string) (value, set bool) {
+	v, _ := p.Own(name)
+	value, set = v.(bool)
+	return value, set
+}
+
+// OwnNumber is Own for a number.
+func (p Project) OwnNumber(name string) (value int, set bool) {
+	v, _ := p.Own(name)
+	value, set = v.(int)
+	return value, set
+}
+
 // Problem is one mistake in a settings file, the same as in any other of
 // InOut's JSON files. Key is the setting's name, "" when it's the whole file.
 type Problem = configfile.Problem
@@ -74,68 +89,90 @@ const MaxAbout = 500
 // maxFile is the biggest project's file read, in bytes.
 const maxFile = 1 << 20
 
-// projectSetting is a setting a project can have. main is whether the main
-// settings.json can have it too, for every project that doesn't.
-type projectSetting struct {
-	name  string
-	main  bool
-	def   string
-	check func(name, value string) error
+// projectOnly is the settings that aren't in the list of the main ones: what
+// only a project has, and the agent and model, which have no row there yet.
+var projectOnly = []Setting{
+	{Name: "about", Label: "About", Kind: Text, Applies: Now, def: "", check: checkAbout,
+		About: "What the project is for, in a sentence or two. It shows in column 2, and new sessions are told it."},
+	{Name: "colour", Label: "Colour", Kind: Text, Applies: Now, def: "", check: checkColour,
+		About: "A mark beside the project in column 1, and its name at the top of column 2. On a repo's own project it colours the heading."},
+	{Name: "archiveAfterHours", Label: "Archive after", Kind: Number, Max: MaxArchiveAfter, Step: 24, Unit: "hours", Zero: "never", Applies: Now, def: 24,
+		About: "How long the project has to be finished and quiet before it archives itself. A repo's own project and standing ones never do."},
 }
 
-var projectSettings = []projectSetting{
-	{name: "colour", check: checkColour},
-	{name: "about", check: checkAbout},
-	{name: "agent", main: true, def: "claude", check: checkArgument},
-	{name: "model", main: true, check: checkArgument},
+// MaxArchiveAfter is the most hours a quiet project can wait to be archived.
+const MaxArchiveAfter = 720
+
+// ProjectList is every setting a project can have, in the order its page
+// shows them: those only a project has, and those of the main ones it can
+// have its own of.
+func ProjectList() []Setting {
+	var out []Setting
+	for _, s := range List() {
+		if s.Project {
+			s.main = true
+			out = append(out, s)
+		}
+	}
+	at := 0
+	for _, s := range projectOnly {
+		if slices.ContainsFunc(out, func(o Setting) bool { return o.Name == s.Name }) {
+			continue // the main list has it now
+		}
+		if s.Name == "archiveAfterHours" {
+			at = len(out) // after how long its sessions stay awake
+		}
+		elsewhereMu.Lock()
+		if f := elsewhere[s.Name]; f != nil {
+			s.Kind, s.Choices = Pick, f
+		}
+		elsewhereMu.Unlock()
+		out = slices.Insert(out, at, s)
+		at++
+	}
+	return out
 }
 
 var hexColour = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-func checkColour(name, value string) error {
-	if !hexColour.MatchString(value) {
-		return fmt.Errorf("%s has to be a colour as #rrggbb, such as #88c0d0", name)
+func checkColour(value any) error {
+	if text, _ := value.(string); !hexColour.MatchString(text) {
+		return errors.New("has to be a colour as #rrggbb, such as #88c0d0")
 	}
 	return nil
 }
 
 // CheckAbout says why about won't do as a project's about, nil when it will.
-func CheckAbout(about string) error { return checkAbout("about", about) }
-
-func checkAbout(name, value string) error {
-	if strings.ContainsFunc(value, func(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }) {
-		return fmt.Errorf("%s has characters in it that aren't text", name)
-	}
-	if utf8.RuneCountInString(value) > MaxAbout {
-		return fmt.Errorf("%s can't be longer than %d characters", name, MaxAbout)
+func CheckAbout(about string) error {
+	if err := checkAbout(about); err != nil {
+		return fmt.Errorf("about %w", err)
 	}
 	return nil
 }
 
-// checkArgument is for text that ends up in a command: it can't be taken for
-// an option.
-func checkArgument(name, value string) error {
-	switch {
-	case strings.HasPrefix(strings.TrimSpace(value), "-"):
-		return fmt.Errorf("%s can't start with -", name)
-	case strings.ContainsFunc(value, unicode.IsControl):
-		return fmt.Errorf("%s has to be one line of text", name)
+func checkAbout(v any) error {
+	value, _ := v.(string)
+	if strings.ContainsFunc(value, func(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }) {
+		return errors.New("has characters in it that aren't text")
+	}
+	if utf8.RuneCountInString(value) > MaxAbout {
+		return fmt.Errorf("can't be longer than %d characters", MaxAbout)
 	}
 	return nil
 }
 
 // projectSettingNamed is the setting a project can have called name, or why
 // it can't have it.
-func projectSettingNamed(name string) (projectSetting, error) {
-	for _, p := range projectSettings {
-		if p.name == name {
+func projectSettingNamed(name string) (Setting, error) {
+	for _, p := range ProjectList() {
+		if p.Name == name {
 			return p, nil
 		}
 	}
 	if _, ok := Named(name); ok || objectNamed(name) != "" {
-		return projectSetting{}, fmt.Errorf("%s can't be set for one project", name)
+		return Setting{}, fmt.Errorf("%s can't be set for one project", name)
 	}
-	return projectSetting{}, fmt.Errorf("%s isn't a setting a project can have", shown(name))
+	return Setting{}, fmt.Errorf("%s isn't a setting a project can have", shown(name))
 }
 
 // shown is a name from a file made safe to put in a line on the screen.
@@ -152,13 +189,62 @@ func shown(name string) string {
 	return name
 }
 
-// text is value as p takes it, or why it won't do.
-func (p projectSetting) text(value any) (string, error) {
-	text, ok := value.(string)
-	if !ok {
-		return "", fmt.Errorf("%s has to be text", p.name)
+// taken is a value from a project's file, or on its way there, as s holds it:
+// a string, a bool or an int. The error is why it won't do.
+func (s Setting) taken(raw json.RawMessage) (any, error) {
+	wrong := fmt.Errorf("%s has to be %s", s.Name, s.wants())
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, err
 	}
-	return text, p.check(p.name, text)
+	switch s.Kind {
+	case Switch:
+		if _, ok := v.(bool); !ok {
+			return nil, wrong
+		}
+	case Number:
+		n, ok := v.(float64)
+		if !ok || n != float64(int(n)) {
+			return nil, wrong
+		}
+		v = int(n)
+	default:
+		if _, ok := v.(string); !ok {
+			return nil, wrong
+		}
+		if s.Name == "agent" || s.Name == "model" {
+			s.Choices = nil // one that isn't installed is said when a session starts
+		}
+	}
+	return v, s.Check(v)
+}
+
+// ParseProject is text, as typed or given by an agent, as the project setting
+// called name holds it: "off" for a switch, "24" for a number.
+func ParseProject(name, text string) (any, error) {
+	s, err := projectSettingNamed(name)
+	if err != nil {
+		return nil, err
+	}
+	var v any = text
+	switch word := strings.ToLower(strings.TrimSpace(text)); s.Kind {
+	case Switch:
+		switch word {
+		case "true", "on", "yes":
+			v = true
+		case "false", "off", "no":
+			v = false
+		}
+	case Number:
+		if n, err := strconv.Atoi(word); err == nil {
+			v = n
+		}
+	}
+	raw, err := marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return s.taken(raw)
 }
 
 // ReadProject is what the settings are for the project whose own file is
@@ -169,25 +255,29 @@ func (p projectSetting) text(value any) (string, error) {
 // that can't be read counts as empty: its own reader says what's wrong.
 func ReadProject(mainFile, projectFile string) (Project, error) {
 	var out Project
-	own, err := readTexts(projectFile, func(p Problem) { out.Problems = append(out.Problems, p) })
+	own, err := readValues(projectFile, func(p Problem) { out.Problems = append(out.Problems, p) })
 	if err != nil {
 		return Project{}, err
 	}
-	main, _ := readTexts(mainFile, func(Problem) {})
-	for _, p := range projectSettings {
-		v := Value{Name: p.name, Value: p.def, From: FromDefault}
-		if text, ok := main[p.name]; ok && p.main {
-			v.Main = text
+	main := mainValues(mainFile)
+	ownAgent := own["agent"] != nil && own["agent"] != ""
+	for _, p := range ProjectList() {
+		v := Value{Name: p.Name, Value: p.Default(), From: FromDefault}
+		if p.Name == "agent" {
+			v.Value = "claude" // what an empty one means
+		}
+		if got, ok := main[p.Name]; ok && p.main {
+			v.Main = got
 			// An empty agent is the next level out, and a model goes with
 			// the agent it was chosen for.
-			if !(p.name == "agent" && text == "") && !(p.name == "model" && own["agent"] != "") {
-				v.Value, v.From = text, FromMain
+			if !(p.Name == "agent" && got == "") && !(p.Name == "model" && ownAgent) {
+				v.Value, v.From = got, FromMain
 			}
 		}
-		if text, ok := own[p.name]; ok {
-			v.Project = text
-			if !(p.name == "agent" && text == "") {
-				v.Value, v.From = text, FromProject
+		if got, ok := own[p.Name]; ok {
+			v.Project = got
+			if !(p.Name == "agent" && got == "") {
+				v.Value, v.From = got, FromProject
 			}
 		}
 		out.Values = append(out.Values, v)
@@ -195,9 +285,9 @@ func ReadProject(mainFile, projectFile string) (Project, error) {
 	return out, nil
 }
 
-// readTexts is the settings in path that a project can have, by name. Each
+// readValues is the settings in path that a project can have, by name. Each
 // other name, and each value that won't do, is given to problem.
-func readTexts(path string, problem func(Problem)) (map[string]string, error) {
+func readValues(path string, problem func(Problem)) (map[string]any, error) {
 	// Agents can write there, so it may be anything: a pipe would never end.
 	fi, err := os.Stat(path)
 	switch {
@@ -218,24 +308,21 @@ func readTexts(path string, problem func(Problem)) (map[string]string, error) {
 	if err != nil {
 		return nil, unreadable(path, data, err)
 	}
-	out := map[string]string{}
+	out := map[string]any{}
 	refused := "" // the last agent, if it won't do
 	for _, e := range entries {
 		p, err := projectSettingNamed(e.key)
 		if err == nil {
+			if string(e.value) == "null" {
+				continue // not set
+			}
 			var v any
-			if err = json.Unmarshal(e.value, &v); err == nil {
-				if v == nil {
-					continue // null is not set
+			if v, err = p.taken(e.value); err == nil {
+				out[p.Name] = v
+				if p.Name == "agent" {
+					refused = ""
 				}
-				var text string
-				if text, err = p.text(v); err == nil {
-					out[p.name] = text
-					if p.name == "agent" {
-						refused = ""
-					}
-					continue
-				}
+				continue
 			}
 		}
 		if e.key == "agent" {
@@ -288,13 +375,14 @@ func ChangeProject(projectFile string, set map[string]any, clear []string) error
 		if slices.Contains(clear, name) {
 			return fmt.Errorf("%s is both set and cleared", name)
 		}
-		text, err := p.text(value)
+		raw, err := marshal(value)
 		if err != nil {
 			return err
 		}
-		if values[name], err = marshal(text); err != nil {
+		if _, err := p.taken(raw); err != nil {
 			return err
 		}
+		values[name] = raw
 	}
 	for _, name := range clear {
 		if _, err := projectSettingNamed(name); err != nil {
@@ -303,9 +391,9 @@ func ChangeProject(projectFile string, set map[string]any, clear []string) error
 	}
 	return change(projectFile, func(entries []entry) ([]entry, error) {
 		was := agentIn(entries)
-		for _, p := range projectSettings {
-			if raw, ok := values[p.name]; ok {
-				entries = put(entries, p.name, raw)
+		for _, p := range ProjectList() {
+			if raw, ok := values[p.Name]; ok {
+				entries = put(entries, p.Name, raw)
 			}
 		}
 		drop := func(names ...string) {
@@ -327,4 +415,37 @@ func agentIn(entries []entry) (agent string) {
 		}
 	}
 	return agent
+}
+
+// mainValues is what the main settings.json at path has set of what a project
+// can have, as InOut itself reads it: a name in any case, a number brought
+// into range. What won't do counts as not set.
+func mainValues(path string) map[string]any {
+	out, err := readValues(path, func(Problem) {})
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	entries, err := parseObject(data)
+	if err != nil {
+		return nil
+	}
+	s, was := defaults(), defaults()
+	r := reader{path: path, data: data, s: &s, was: &was, given: map[string]string{}}
+	r.object("", entries, 0)
+	for _, set := range list {
+		if !set.Project {
+			continue
+		}
+		delete(out, set.Name)
+		_, given := r.given[set.Name]
+		wrong := slices.ContainsFunc(s.Problems, func(p Problem) bool { return p.Key == set.Name })
+		if v := set.Value(s); given && !(wrong && v == set.Default()) {
+			out[set.Name] = v
+		}
+	}
+	return out
 }

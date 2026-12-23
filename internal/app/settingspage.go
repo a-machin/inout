@@ -19,8 +19,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/textbox"
 )
 
 // rowKind is how a row shows its value and what its keys do to it.
@@ -34,6 +36,9 @@ const (
 	rowWords                 // a list of words, typed split on spaces
 	rowKey                   // a key: Enter, then press it
 	rowShown                 // how many are set; edited in the file
+	rowColour                // a choice of a few colours; Enter types another
+	rowLong                  // text over a few lines, typed under the rows
+	rowFixed                 // words, for one that can't be changed here
 )
 
 // choice is one value a choice row can take, and how the page says it.
@@ -55,6 +60,19 @@ type settingRow struct {
 	unit, zero        string // what a number counts, and what 0 means if not the least
 	plugin, name      string
 	def               any
+
+	// On a project's page (projectpage.go): the value that counts and what
+	// says there is none, where it comes from in a word or two at the right
+	// and in a sentence under the rows, and whether u puts it back.
+	value        any
+	empty        string
+	from, source string
+	back         bool
+}
+
+// picks reports whether r's values are in the row to choose from.
+func (r settingRow) picks() bool {
+	return r.kind == rowChoice || r.kind == rowBool || r.kind == rowColour
 }
 
 // What ends the about sentences: when a change applies, by the setting's
@@ -84,6 +102,12 @@ var rowKinds = map[settings.Kind]rowKind{settings.Pick: rowChoice, settings.Swit
 func inoutRow(set settings.Setting) settingRow {
 	r := settingRow{key: set.Name, label: set.Label, about: set.About + whenApplies[set.Applies], kind: rowKinds[set.Kind],
 		min: set.Min, max: set.Max, step: set.Step, unit: set.Unit, zero: set.Zero}
+	switch set.Name { // empty isn't none for these: a session always gets one
+	case "agent":
+		r.empty = "Claude Code"
+	case "model":
+		r.empty = "the agent's own choice"
+	}
 	if set.Kind == settings.Table {
 		r.about = set.About + " Edit it in settings.json (e opens it)." + whenApplies[set.Applies]
 	}
@@ -96,8 +120,12 @@ func inoutRow(set settings.Setting) settingRow {
 }
 
 // settingsRows is every row the page shows, in order: InOut's own, from the
-// list of settings, with the plugins' before Plugins' settings.
+// list of settings, with the plugins' before Plugins' settings. A project's
+// page has the project's instead.
 func (m *Model) settingsRows() []settingRow {
+	if p := m.settingsPage; p != nil && p.project != "" {
+		return m.projectPageRows(p.project)
+	}
 	var rows []settingRow
 	for _, set := range settings.List() {
 		if set.Name == "plugins" {
@@ -182,8 +210,12 @@ func wholeNumber(v any) (int, bool) {
 }
 
 // rowValue is r's value in s: a plugin row's from its plugin's object, its
-// default when not set or not one the row can show; InOut's from settingValue.
+// default when not set or not one the row can show; InOut's from settingValue. A
+// project's row has its own.
 func rowValue(s settings.Settings, r settingRow) any {
+	if r.value != nil {
+		return r.value
+	}
 	if r.plugin == "" {
 		return settingValue(s, r.key)
 	}
@@ -216,6 +248,24 @@ func rowValue(s settings.Settings, r settingRow) any {
 	return r.def
 }
 
+// reach is the cells a click takes as the choice labelled label, drawn at s: a
+// colour is one cell wide, so the space either side of it counts.
+func (r settingRow) reach(s int, label string) (from, n int) {
+	if n = ansi.StringWidth(label); r.kind == rowColour && n == 1 {
+		return s - 1, 3
+	}
+	return s, n
+}
+
+// fit is a value in room cells: a folder loses its start, as its name is at
+// the end.
+func (r settingRow) fit(v string, room int) string {
+	if over := ansi.StringWidth(v) - room; r.key == "repo" && over > 0 && room > 1 {
+		return "…" + ansi.TruncateLeft(v, over+1, "")
+	}
+	return ansi.Truncate(v, room, "…")
+}
+
 // settingValue is the value of the row with key in s: a bool, int, string,
 // []string, or for a shown row how many are set.
 func settingValue(s settings.Settings, key string) any {
@@ -242,6 +292,29 @@ type settingsPage struct {
 	themes     []choice
 	input      *Input // the text box on the selected row
 	capture    bool   // the next key is the new prefix
+
+	project string       // whose settings these are, "" for the main ones
+	box     *textbox.Box // the text box under the rows, for one too long for a row
+	asked   string       // the change the server has been sent and not yet answered
+	said    string       // why the last one was refused, until the next key
+	sent    string       // what was in the text box as it was sent
+	opened  string       // what the text box opened with
+	leaving bool         // esc in the box under the rows has asked for another
+	hope    any          // the value asked for on row hopeOn, until the answer
+	hopeOn  string
+	mix     colourDials // the dials under the rows while a colour is typed
+	mixLike string      // the state the colour on them could be taken for
+}
+
+// typing reports whether a text box is up.
+func (p *settingsPage) typing() bool { return p != nil && (p.input != nil || p.box != nil) }
+
+// toggle is the action whose key opened the page, which closes it.
+func (p *settingsPage) toggle() keys.Action {
+	if p.project != "" {
+		return keys.ProjectSettings
+	}
+	return keys.Settings
 }
 
 // The page's width, edges included, at most.
@@ -269,6 +342,10 @@ func (m *Model) openSettings() {
 // why when it won't read.
 func (m *Model) settingsRead() {
 	p := m.settingsPage
+	if p.project != "" {
+		p.set = m.set // the server sends a project's
+		return
+	}
 	if m.settingsFile == "" {
 		p.themes = m.themeChoices(p.set.Theme)
 		return
@@ -292,6 +369,7 @@ func (m *Model) closeSettings() {
 func (m *Model) settingsKey(k, text string) tea.Cmd {
 	p := m.settingsPage
 	r := m.settingsRows()[p.sel]
+	p.said = ""
 	if p.capture {
 		p.capture = false
 		switch {
@@ -306,15 +384,20 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		return nil
 	}
 	if p.input != nil {
+		if p.mixing(r) && m.mixKey(k) {
+			return nil
+		}
 		switch p.input.Feed(k, text) {
 		case Accepted:
 			return m.settingsTyped(r)
 		case Cancelled:
-			p.input = nil
+			p.input, p.asked = nil, ""
+		default:
+			m.mixTyped(r)
 		}
 		return nil
 	}
-	if a, ok := m.keymap.Direct(k); ok && a == keys.Settings && text == "" {
+	if a, ok := m.keymap.Direct(k); ok && a == p.toggle() && text == "" {
 		m.closeSettings() // the key that opens it closes it
 		return nil
 	}
@@ -322,9 +405,12 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 		m.settingsEditFile()
 		return nil
 	}
+	if k == "u" && p.project != "" && !p.prefixed && !p.nav.Pending() {
+		return m.settingsBack()
+	}
 	var cmd tea.Cmd
 	p.side = func(right bool, count int) { cmd = m.settingsSide(right, count) }
-	m.dropKey(&p.dropList, k, len(m.settingsRows()), keys.Settings, func(int) { cmd = m.settingsEnter() }, m.closeSettings)
+	m.dropKey(&p.dropList, k, len(m.settingsRows()), p.toggle(), func(int) { cmd = m.settingsEnter() }, m.closeSettings)
 	if m.settingsPage != nil {
 		m.settingsPage.clamp(len(m.settingsRows()), m.settingsShown())
 	}
@@ -336,7 +422,10 @@ func (m *Model) settingsKey(k, text string) tea.Cmd {
 // prefix.
 func (m *Model) settingsHints() []Hint {
 	p := m.settingsPage
-	if p.input != nil {
+	if p.mixing(m.settingsRows()[p.sel]) {
+		return append([]Hint{{Key: "←/→", Label: strings.ToLower(dialNames[p.mix.on])}, {Key: "⇥", Label: "next dial", Press: "tab"}}, fieldHints("save")...)
+	}
+	if p.typing() {
 		return fieldHints("save")
 	}
 	if p.capture {
@@ -344,7 +433,8 @@ func (m *Model) settingsHints() []Hint {
 	}
 	side, enter := Hint{Key: m.settingsSideKeys(), Label: "change"}, Hint{Key: "⏎", Label: "edit", Press: "enter"}
 	var out []Hint
-	switch m.settingsRows()[p.sel].kind {
+	r := m.settingsRows()[p.sel]
+	switch r.kind {
 	case rowChoice, rowBool:
 		if enter.Label = "next"; m.settingsRows()[p.sel].key == "theme" {
 			enter.Label = "choose"
@@ -352,8 +442,14 @@ func (m *Model) settingsHints() []Hint {
 		out = []Hint{enter, side}
 	case rowNumber:
 		out = []Hint{enter, side}
-	case rowText, rowWords, rowKey:
+	case rowColour:
+		enter.Label = "mix one"
+		out = []Hint{side, enter}
+	case rowText, rowWords, rowKey, rowLong:
 		out = []Hint{enter}
+	}
+	if r.back {
+		out = append(out, Hint{Key: "u", Label: "put back", Press: "u"})
 	}
 	return append(out, Hint{Key: "e", Label: "settings.json", Press: "e"},
 		Hint{Key: m.dropMoves(), Label: "move"}, Hint{Key: "esc", Label: "close", Press: "esc"})
@@ -368,7 +464,9 @@ func (m *Model) settingsEnter() tea.Cmd {
 		m.openThemes()
 		return nil
 	}
-	v := rowValue(p.set, r)
+	v := p.now(r)
+	p.asked = "" // an answer still to come isn't about the box that opens now
+	defer func() { p.opened, p.leaving = p.typed(), false }()
 	switch r.kind {
 	case rowChoice, rowBool:
 		return m.settingsSave(r, r.choices[(choiceAt(r, v)+1)%len(r.choices)].value)
@@ -376,6 +474,10 @@ func (m *Model) settingsEnter() tea.Cmd {
 		p.input = NewInput(strconv.Itoa(v.(int)), m.set.Vim)
 	case rowText:
 		p.input = NewInput(v.(string), m.set.Vim)
+	case rowColour:
+		m.mixOpen(v.(string))
+	case rowLong:
+		p.box = aboutBox(v.(string))
 	case rowWords:
 		p.input = NewInput(strings.Join(v.([]string), " "), m.set.Vim)
 	case rowKey:
@@ -389,13 +491,13 @@ func (m *Model) settingsEnter() tea.Cmd {
 func (m *Model) settingsSide(right bool, count int) tea.Cmd {
 	p := m.settingsPage
 	r := m.settingsRows()[p.sel]
-	v := rowValue(p.set, r)
+	v := p.now(r)
 	dir := -count
 	if right {
 		dir = count
 	}
 	switch r.kind {
-	case rowChoice, rowBool:
+	case rowChoice, rowBool, rowColour:
 		at := min(max(choiceAt(r, v)+dir, 0), len(r.choices)-1)
 		if r.choices[at].value != v {
 			return m.settingsSave(r, r.choices[at].value)
@@ -419,6 +521,10 @@ func choiceAt(r settingRow, v any) int {
 func (m *Model) settingsTyped(r settingRow) tea.Cmd {
 	p := m.settingsPage
 	typed := strings.TrimSpace(p.input.Value())
+	if p.project != "" {
+		m.projectTyped(r, typed)
+		return nil
+	}
 	var v any
 	switch r.kind {
 	case rowNumber:
@@ -433,7 +539,7 @@ func (m *Model) settingsTyped(r settingRow) tea.Cmd {
 		}
 		v = n
 	case rowText:
-		if typed == "" {
+		if typed == "" && r.empty == "" {
 			m.notice = r.label + " can't be empty"
 			return nil
 		}
@@ -464,6 +570,9 @@ func (m *Model) settingsTyped(r settingRow) tea.Cmd {
 // written: the strip says so.
 func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 	p := m.settingsPage
+	if p.project != "" {
+		return m.projectSave(r, v)
+	}
 	switch {
 	case p.broken != nil:
 		m.notice = settingsUnreadable(p.broken)
@@ -494,9 +603,14 @@ func (m *Model) settingsSave(r settingRow, v any) tea.Cmd {
 }
 
 // settingsEditFile opens settings.json in the edit program as a new tab
-// after this one, which the window goes to, and closes the page.
+// after this one, which the window goes to, and closes the page. From a
+// project's page it's the project's.
 func (m *Model) settingsEditFile() {
-	if m.settingsFile == "" {
+	file := m.settingsFile
+	if id := m.settingsPage.project; id != "" {
+		file = paths.ProjectSettings(id)
+	}
+	if file == "" {
 		m.notice = "This window has no settings.json to open."
 		return
 	}
@@ -505,8 +619,8 @@ func (m *Model) settingsEditFile() {
 		edit = p.set.Edit // the file's, as the page shows it
 	}
 	m.closeSettings()
-	argv := append(slices.Clone(edit), m.settingsFile)
-	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(m.settingsFile), Argv: argv})
+	argv := append(slices.Clone(edit), file)
+	m.askNewTab(protocol.Message{Kind: "command", Cwd: filepath.Dir(file), Argv: argv})
 }
 
 // setupTab opens a tab where inout config does what sub says ("save", "load"
@@ -524,6 +638,8 @@ func (m *Model) setupTab(sub string) {
 func (m *Model) settingsPaste(text string) {
 	if p := m.settingsPage; p != nil && p.input != nil {
 		p.input.Insert(text)
+	} else if p != nil && p.box != nil {
+		p.box.Update(tea.PasteMsg{Content: text})
 	}
 }
 
@@ -537,27 +653,31 @@ func (m *Model) settingsClick(x, y int) tea.Cmd {
 		return nil
 	}
 	j := y - by - 1
+	if p.mixing(m.settingsRows()[p.sel]) && m.mixClick(x-bx-2, j-min(m.settingsShown(), len(m.settingsRows())-p.top)-1) {
+		return nil
+	}
 	if j < 0 || j >= min(m.settingsShown(), len(m.settingsRows())-p.top) || x <= bx || x >= bx+lipgloss.Width(box)-1 {
 		return nil
 	}
-	if p.input != nil && p.top+j == p.sel {
+	if p.typing() && p.top+j == p.sel {
 		return nil // the box being typed in
 	}
 	p.sel, p.input, p.capture = p.top+j, nil, false
+	p.box, p.asked, p.said = nil, "", ""
 	r := m.settingsRows()[p.sel]
 	if r.key == "theme" {
 		m.openThemes()
 		return nil
 	}
-	if r.kind != rowChoice && r.kind != rowBool {
+	if !r.picks() {
 		return nil
 	}
 	inner, _ := m.settingsInner()
-	labels, starts := choiceSpans(r, rowValue(p.set, r), inner-settingsLabelW)
+	labels, starts := choiceSpans(r, rowValue(p.set, r), p.room(inner))
 	at := x - (bx + 2 + settingsLabelW)
 	for i, s := range starts {
-		if at >= s && at < s+ansi.StringWidth(labels[i]) {
-			if v := r.choices[i].value; v != rowValue(p.set, r) {
+		if s, n := r.reach(s, labels[i]); at >= s && at < s+n {
+			if v := r.choices[i].value; v != p.now(r) {
 				return m.settingsSave(r, v)
 			}
 		}
@@ -575,12 +695,12 @@ func (m *Model) settingsHover(x, y int) hoverSpot {
 		return hoverSpot{}
 	}
 	r := m.settingsRows()[p.top+j]
-	if r.kind == rowChoice || r.kind == rowBool {
+	if r.picks() {
 		inner, _ := m.settingsInner()
-		labels, starts := choiceSpans(r, rowValue(p.set, r), inner-settingsLabelW)
+		labels, starts := choiceSpans(r, rowValue(p.set, r), p.room(inner))
 		from := bx + 2 + settingsLabelW
 		for i, s := range starts {
-			if n := ansi.StringWidth(labels[i]); x >= from+s && x < from+s+n {
+			if s, n := r.reach(s, labels[i]); x >= from+s && x < from+s+n {
 				return rowSpot(from+s, y, n)
 			}
 		}
@@ -628,6 +748,11 @@ func (m *Model) settingsInner() (int, bool) {
 // many as the longest sentence needs, one or two.
 func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	p := m.settingsPage
+	if p.project != "" {
+		_, tabH := m.tabArea()
+		rows, keep := m.settingsRows(), min(projectFootLines(inner), tabH-4)
+		return m.projectFoot(rows[max(min(p.sel, len(rows)-1), 0)], inner, keep), keep
+	}
 	wrap := func(s string) []string { return strings.Split(ansi.Wordwrap(s, inner, ""), "\n") }
 	keep = 1
 	all := m.settingsRows()
@@ -701,7 +826,7 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		return "", 0, 0
 	}
 	base := lipgloss.NewStyle().Background(t.Raised)
-	room := inner - settingsLabelW
+	room, tagW := p.room(inner), inner-settingsLabelW-p.room(inner)
 	shown := m.settingsShown()
 	all := m.settingsRows()
 	end := min(p.top+shown, len(all))
@@ -715,10 +840,22 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		text, muted := bg.Foreground(t.Text), bg.Foreground(t.Muted)
 		label := ansi.Truncate(r.label, settingsLabelW-1, "…")
 		row := text.Render(label + strings.Repeat(" ", settingsLabelW-ansi.StringWidth(label)))
-		row += m.settingsValue(p, r, i == p.sel, room, bg, text, muted)
+		value := m.settingsValue(p, r, i == p.sel, room, bg, text, muted)
+		row += value
+		if tag := r.tag(tagW); tag != "" {
+			style := muted
+			if r.back {
+				style = text
+			}
+			row += bg.Render(strings.Repeat(" ", max(inner-settingsLabelW-lipgloss.Width(value)-ansi.StringWidth(tag), 0))) + style.Render(tag)
+		}
 		rows = append(rows, fitStyled(ansi.Truncate(row, inner, "…"), inner, bg))
 	}
 	about, keep := m.settingsAbout(inner)
+	title := " Settings "
+	if p.project != "" {
+		title = " Settings · " + ansi.Truncate(m.projectName(p.project), max(inner-20, 1), "…") + " "
+	}
 	rule := len(rows)
 	rows = append(rows, "")
 	for i := range keep {
@@ -726,14 +863,47 @@ func (m *Model) settingsBox() (box string, x, y int) {
 		if i < len(about) {
 			line = about[i]
 		}
+		if strings.Contains(line, "\x1b") { // a dial, in its own colours
+			rows = append(rows, fitStyled(line, inner, base))
+			continue
+		}
 		rows = append(rows, fitStyled(base.Foreground(t.Muted).Render(line), inner, base))
 	}
-	box, x, y = m.dropBoxFoot(" Settings ", settingsPast(p.top, len(all)-end), inner, rows)
+	box, x, y = m.dropBoxFoot(title, settingsPast(p.top, len(all)-end), inner, rows)
 	// The rule runs from edge to edge, as the box's own edges do.
 	lines := strings.Split(box, "\n")
 	e := t.Edge
 	lines[1+rule] = base.Foreground(t.Focus).Render(e.Left + strings.Repeat(e.Top, inner+2) + e.Right)
 	return strings.Join(lines, "\n"), x, y
+}
+
+// room is how many of a row's inner cells its value has: what the label
+// leaves, less where it comes from on a project's page.
+func (p *settingsPage) room(inner int) int {
+	room := inner - settingsLabelW
+	switch {
+	case p.project == "":
+	case inner < 60:
+		room -= len(ownTag) + 1
+	default:
+		room -= len(fromMain) + 1
+	}
+	return room
+}
+
+// ownTag is fromProject on a narrow page, which leaves the others out: the
+// sentence under the rows says them.
+const ownTag = "own"
+
+// tag is what the right of the row says in w cells of where its value comes from.
+func (r settingRow) tag(w int) string {
+	switch {
+	case w > len(r.from):
+		return r.from
+	case r.from == fromProject:
+		return ownTag
+	}
+	return ""
 }
 
 // settingsPast says how many rows are past the page's top and bottom, for
@@ -768,7 +938,31 @@ func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room
 	if selected && p.capture {
 		return bg.Foreground(m.theme.Focus).Render("Press the new prefix")
 	}
+	if v == "" && r.empty != "" {
+		return muted.Render(ansi.Truncate(r.empty, room, "…"))
+	}
 	switch r.kind {
+	case rowColour:
+		texts, _ := choiceSpans(r, v, room)
+		var out []string
+		for i, s := range texts {
+			hex, _ := r.choices[i].value.(string)
+			if len(texts) == 1 {
+				hex, _ = v.(string)
+			}
+			style := muted
+			if hex != "" {
+				style = bg.Foreground(m.inks.of(m.theme, hex).fg)
+			} else if v == "" {
+				style = text
+			}
+			out = append(out, style.Render(s))
+		}
+		return strings.Join(out, bg.Render("  "))
+	case rowLong:
+		return text.Render(ansi.Truncate(cleanWhole(v.(string)), room, "…"))
+	case rowFixed:
+		return muted.Render(r.fit(v.(string), room))
 	case rowChoice, rowBool:
 		texts, _ := choiceSpans(r, v, room)
 		cur := choiceAt(r, v)
@@ -782,18 +976,13 @@ func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room
 		}
 		return strings.Join(out, bg.Render("  "))
 	case rowNumber:
-		n := strconv.Itoa(v.(int))
-		if v == 0 && r.zero != "" {
-			n += ", " + r.zero
-		} else if r.unit != "" {
-			n += " " + r.unit
-		}
+		n := numberWords(r, v.(int))
 		if selected {
 			n = "‹ " + n + " ›"
 		}
 		return text.Render(n)
 	case rowText, rowKey:
-		return text.Render(ansi.Truncate(v.(string), room, "…"))
+		return text.Render(r.fit(v.(string), room))
 	case rowWords:
 		return text.Render(ansi.Truncate(strings.Join(v.([]string), " "), room, "…"))
 	case rowShown:
@@ -803,6 +992,17 @@ func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room
 		return muted.Render("none")
 	}
 	return ""
+}
+
+// numberWords is n as row r says it: "30 minutes", "0, never".
+func numberWords(r settingRow, n int) string {
+	s := strconv.Itoa(n)
+	if n == 0 && r.zero != "" {
+		return s + ", " + r.zero
+	} else if r.unit != "" {
+		return s + " " + r.unit
+	}
+	return s
 }
 
 // settingsInputView is the part of the box's text that fits in room cells,
@@ -826,6 +1026,6 @@ func (m *Model) settingsCursor() *tea.Cursor {
 		return nil
 	}
 	inner, _ := m.settingsInner()
-	_, cur := settingsInputView(p.input, inner-settingsLabelW)
+	_, cur := settingsInputView(p.input, p.room(inner))
 	return tea.NewCursor(min(bx+2+settingsLabelW+cur, m.w-1), by+1+p.sel-p.top)
 }

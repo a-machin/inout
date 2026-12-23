@@ -414,23 +414,33 @@ func (s *Server) projectSetRepo(caller string, raw json.RawMessage) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	if p.Home != "" {
-		return nil, fmt.Errorf("%q is the home of %s, so its repo stays that", p.Name, p.Home)
+	repo, err := s.setProjectRepo(p, a.Repo)
+	if err != nil {
+		return nil, err
 	}
-	repo := strings.TrimSpace(a.Repo)
-	if repo != "" {
+	return projectSetRepoAnswer{Project: p.ID, Repo: repo}, nil
+}
+
+// setProjectRepo stores repo, a name or a folder in it, as project p's, or
+// with "" forgets the one stored, and tells the windows. It gives its root.
+func (s *Server) setProjectRepo(p work.Project, repo string) (string, error) {
+	if p.Home != "" {
+		return "", fmt.Errorf("%q is the home of %s, so its repo stays that", p.Name, p.Home)
+	}
+	var err error
+	if repo = strings.TrimSpace(repo); repo != "" {
 		if repo, err = s.resolveRepo(repo); err != nil {
-			return nil, err
+			return "", err
 		}
 	}
 	if err := s.work.SetRepo(p.ID, repo); err != nil {
-		return nil, err
+		return "", err
 	}
 	if repo == "" {
 		s.forgetBoardRepo(p.ID)
 	}
 	s.resendTabs()
-	return projectSetRepoAnswer{Project: p.ID, Repo: repo}, nil
+	return repo, nil
 }
 
 // resolveRepo is the git root of repo, the full path of a folder in it or a
