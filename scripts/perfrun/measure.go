@@ -504,6 +504,9 @@ func (r *run) messages(w *world) error {
 	if err := r.goTo(w, 1); err != nil {
 		return err
 	}
+	if err := w.enter(stateQuiet); err != nil { // it was left printing
+		return err
+	}
 	r.settle(w)
 	for _, state := range []string{stateQuiet, stateSpinner, statePrinting} {
 		r.say("messages, %s", state)
