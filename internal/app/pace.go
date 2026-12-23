@@ -94,9 +94,9 @@ func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, p.drawBy(p.due)
 	}
 	m := p.window.model()
-	sent, was, from := m.inputs, m.termID(), p.timing.begin()
+	sent, was, had, from := m.inputs, m.termID(), m.sentShown, p.timing.begin()
 	_, cmd := p.window.Update(msg)
-	p.timing.updated(m, msg, from, was, m.inputs > sent)
+	p.timing.updated(m, msg, from, was, had, m.inputs > sent)
 	by := p.drawFor(msg, m.inputs > sent)
 	if !p.due.IsZero() && p.due.Before(by) {
 		by = p.due

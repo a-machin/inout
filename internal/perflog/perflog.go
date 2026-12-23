@@ -28,17 +28,18 @@ const (
 type What uint8
 
 const (
-	// In the window. The first five are felt: from the window taking what
+	// In the window. The first six are felt: from the window taking what
 	// Ash did to the terminal taking the drawing that answers it.
-	Key    What = iota
-	Click       // of the pointer
-	Wheel       // one notch
-	Paste       //
-	Switch      // any of those that went to another tab
-	Update      // handling one message, by its Go type
-	Waited      // a message from the server, until the window took it
-	Draw        // working out one drawing
-	Busy        // a stretch with no break, in which a key would wait
+	Key     What = iota
+	Click        // of the pointer
+	Wheel        // one notch
+	Paste        //
+	Switch       // any of those that went to another tab
+	Several      // keys and the like in a row, from the first until the program showed anything new
+	Update       // handling one message, by its Go type
+	Waited       // a message from the server, until the window took it
+	Draw         // working out one drawing
+	Busy         // a stretch with no break, in which a key would wait
 	// In the server.
 	Message // handling one from a window, by type
 	Call    // a call, by name; hook is Claude Code's
@@ -64,6 +65,7 @@ var sorts = [whats]struct {
 	Wheel:   {"wheel", 100 * time.Millisecond},
 	Paste:   {"paste", 200 * time.Millisecond},
 	Switch:  {"switch", 150 * time.Millisecond},
+	Several: {"several", 250 * time.Millisecond},
 	Update:  {"update", 50 * time.Millisecond},
 	Waited:  {"waited", 100 * time.Millisecond},
 	Draw:    {"draw", 50 * time.Millisecond},
@@ -127,6 +129,7 @@ type Log struct {
 	cpuFrom    time.Duration
 	said       bool // this minute has a line
 	file       string
+	wrote      int // bytes, since the old files were last cleared away
 	failed     bool
 }
 
@@ -144,7 +147,18 @@ type figures struct {
 	cpu  time.Duration
 }
 
-var current atomic.Pointer[Log]
+var (
+	current atomic.Pointer[Log]
+	stop    atomic.Pointer[func()]
+)
+
+// Stop ends the log Start began, for a process that is about to end where it
+// is.
+func Stop() {
+	if f := stop.Load(); f != nil {
+		(*f)()
+	}
+}
 
 // Use makes l the log in use, or none with nil, until the func it gives back
 // is called.
@@ -173,9 +187,10 @@ func New(o Options) *Log {
 	return l
 }
 
-// Start keeps a log for who in dir from now on, until stop is called.
+// Start keeps a log for who in dir from now on, until the func it gives back or
+// Stop is called.
 // INOUT_PERF_LOG=off has it keep none, to measure what it costs.
-func Start(dir, who string) (stop func()) {
+func Start(dir, who string) func() {
 	if os.Getenv("INOUT_PERF_LOG") == "off" {
 		return func() {}
 	}
@@ -198,11 +213,13 @@ func Start(dir, who string) (stop func()) {
 			}
 		}
 	}()
-	return sync.OnceFunc(func() {
+	end := sync.OnceFunc(func() {
 		restore()
 		close(quit)
 		<-done
 	})
+	stop.Store(&end)
+	return end
 }
 
 func usage() (time.Duration, int64) {
@@ -260,16 +277,18 @@ func Updated(msg any, m Mark) {
 // Since is End for what is too common to ask for the processor's time at
 // every start.
 func Since(w What, name string, from time.Time) {
-	if !from.IsZero() {
-		Between(w, name, from, Now())
+	if l := current.Load(); l != nil && !from.IsZero() {
+		if d := l.o.Now().Sub(from); l.count(w, d) {
+			l.slow(w, d, Entry{Name: name})
+		}
 	}
 }
 
-// Between is Since for a w that ended at to.
-func Between(w What, name string, from, to time.Time) {
-	if l := current.Load(); l != nil && !from.IsZero() {
-		if d := to.Sub(from); l.count(w, d) {
-			l.slow(w, d, Entry{At: to, Name: name})
+// Stretch is End for a w that ended at to.
+func Stretch(w What, name string, from, to Mark) {
+	if l := current.Load(); l != nil && !from.At.IsZero() {
+		if d := to.At.Sub(from.At); l.count(w, d) {
+			l.slow(w, d, Entry{At: to.At, Name: name, CPU: ms(to.cpu - from.cpu), PageIns: to.ins - from.ins, Measured: true})
 		}
 	}
 }
@@ -402,12 +421,12 @@ func (l *Log) minute(r machine.Reading) []Entry {
 	said := l.said || l.o.Who == Server && (in+out >= troubled || r.Pressure == machine.Critical || r.Load > 4*float64(max(r.Cores, 1)))
 	l.said, l.minuteFrom = false, r
 	swapping := in+out >= Swapping
+	i := 0
+	if swapping {
+		i = 1
+	}
+	l.hour[i].add(f)
 	if !said {
-		i := 0
-		if swapping {
-			i = 1
-		}
-		l.hour[i].add(f)
 		return nil
 	}
 	e := f.entry(KindMinute, r.At)
@@ -421,7 +440,7 @@ func (l *Log) hours(at time.Time) []Entry {
 	for i := range l.hour {
 		if l.hour[i].secs > 0 {
 			e := l.hour[i].entry(KindHour, at)
-			e.Swapping = i == 1
+			e.Swapping, e.Start = i == 1, l.hourFrom.UTC()
 			out = append(out, e)
 		}
 		l.hour[i] = figures{sent: map[string]*Count{}}

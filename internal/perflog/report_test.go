@@ -23,6 +23,15 @@ func TestCausesAreToldApart(t *testing.T) {
 	hold := Entry{At: three.Add(-10 * time.Millisecond), From: Server, Kind: KindSlow, What: "lock", Name: "server.(*Tabs).save", Ms: 170, Mac: calmMac()}
 	stuck := hold
 	stuck.What, stuck.Name, stuck.Measured, stuck.Mac = "message", "show", true, swapping
+	some := calmMac()
+	some.In = 5
+	quiet := Entry{At: three.Add(30 * time.Second), From: Server, Kind: KindMinute, Secs: 60}
+	full := quiet
+	full.Times = map[string]Times{"screen": {N: 40, Max: 700}, "call": {N: 1, Max: 9000}}
+	call, short := hold, hold
+	call.What, call.Name, call.Ms = "call", "send-tab", 1500
+	short.Ms = 60
+	reading := Entry{At: three, From: Window, Kind: KindSlow, What: "update", Name: "app.serverMsg", Ms: 180, Measured: true, CPU: 170, Mac: calmMac()}
 	before := hold
 	before.At = three.Add(-time.Minute)
 	for _, c := range []struct {
@@ -40,8 +49,17 @@ func TestCausesAreToldApart(t *testing.T) {
 		{"InOut working while it swaps", slowKey(200, func(e *Entry) { e.Draw, e.CPU, e.Mac = 180, 190, swapping }), nil, InOut, "working it out"},
 		{"a busy computer", slowKey(200, func(e *Entry) { e.Draw, e.Mac = 180, busy }), nil, MacBusy, "load of 45 on 10 cores"},
 		{"a slow program", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{before}, Program, "890 ms to answer"},
+		{"a slow program on an ordinary evening", slowKey(900, func(e *Entry) { e.Answer, e.Mac = 890, some }), []Entry{quiet}, Program, "while the computer was swapping, 5 MB"},
+		{"a slow program on a computer in trouble", slowKey(900, func(e *Entry) { e.Answer, e.Mac = 890, swapping }), []Entry{quiet}, Memory, "890 ms to answer"},
+		{"a slow terminal on an ordinary evening", slowKey(300, func(e *Entry) { e.Write, e.Mac = 280, some }), nil, Terminal, "while the computer was swapping"},
+		{"no word from the server", slowKey(900, func(e *Entry) { e.Answer = 890 }), nil, Unknown, "nothing from InOut's server"},
+		{"a slow server past its few lines", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{full}, TheServer, "a tab's screen took up to 700 ms"},
+		{"a call of someone else's", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{call}, Program, "890 ms to answer"},
+		{"a server slow for a little of it", slowKey(900, func(e *Entry) { e.Answer = 890 }), []Entry{short}, Program, "890 ms to answer"},
+		{"an answer the window was too busy to take", slowKey(200, func(e *Entry) { e.Answer = 190 }), []Entry{quiet, reading}, InOut, "handling app.serverMsg"},
+		{"keys in a row with nothing back", slowKey(2000, func(e *Entry) { e.What, e.Answer, e.More = "several", 1990, 12 }), []Entry{quiet}, Program, "while 12 more came"},
 		{"a slow terminal", slowKey(300, func(e *Entry) { e.Write = 280 }), nil, Terminal, "280 ms to take the drawing"},
-		{"a switch never shown", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.Unanswered = "switch", 2, true }), nil, Unknown, "long coming"},
+		{"a switch never shown", slowKey(3000, func(e *Entry) { e.What, e.Handle, e.Unanswered = "switch", 2, true }), []Entry{quiet}, Unknown, "3.0 s coming, though the server noted nothing slow"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := NewReport(append(c.also, c.key), three.Add(-time.Hour), three.Add(time.Hour))
@@ -64,11 +82,24 @@ func TestSlowMomentsCloseTogetherAreOne(t *testing.T) {
 	if len(r.Episodes) != 2 || len(r.Episodes[0].Moments) != 4 {
 		t.Fatalf("%+v", r.Episodes)
 	}
-	if e := r.Episodes[0]; e.Cause != Memory || !strings.HasPrefix(e.Says, "Keys took up to 180 ms. The computer was swapping") {
+	if e := r.Episodes[0]; e.Cause != Memory || !strings.HasPrefix(e.Says, "Keys took up to 180 ms. InOut was kept waiting while the computer was swapping") {
 		t.Errorf("%s: %s", e.Cause, e.Says)
 	}
 	if e := r.Episodes[1]; !strings.HasPrefix(e.Says, "A key took 130 ms.") {
 		t.Error(e.Says)
+	}
+}
+
+// Until its hour's line is written a minute counts by itself, and after that
+// it's in the hour's.
+func TestAMinuteIsntCountedTwice(t *testing.T) {
+	k := Times{N: 5, Sum: 50, Max: 10}
+	at := func(m int, kind string, secs float64) Entry {
+		return Entry{At: three.Add(time.Duration(m) * time.Minute), Start: three, From: Window, Kind: kind, Secs: secs, Times: map[string]Times{"key": k}, Sent: map[string]Count{"terminal": {2, 100}}}
+	}
+	r := NewReport([]Entry{at(10, KindMinute, 60), at(60, KindHour, 3600), at(70, KindMinute, 60)}, three, three.Add(2*time.Hour))
+	if r.Calm["key"].N != 10 || r.SecsCalm != 3660 || r.Sent[Window]["terminal"].Bytes != 200 || !r.FiguresFrom.Equal(three) || !r.FiguresTo.Equal(three.Add(70*time.Minute)) {
+		t.Errorf("%+v", r)
 	}
 }
 
@@ -80,7 +111,7 @@ func TestTheReportAddsUpWithSwappingAndWithout(t *testing.T) {
 	}
 	r := NewReport([]Entry{
 		{Kind: KindHour, From: Window, Secs: 3000, Times: times(10)},
-		{Kind: KindMinute, From: Window, Secs: 60, Times: times(20)},
+		{At: three, Kind: KindMinute, From: Window, Secs: 60, Times: times(20)},
 		{Kind: KindHour, From: Window, Secs: 600, Swapping: true, Times: times(90)},
 		{Kind: KindHour, From: Server, Secs: 3600},
 	}, three, three)

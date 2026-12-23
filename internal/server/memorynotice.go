@@ -69,7 +69,7 @@ func (s *Server) watchMemory() {
 			return
 		case <-tick.C:
 		}
-		if !s.tabs.cfg().MemoryNotice {
+		if !s.tabs.cfg().MemoryNotice || len(s.windows()) == 0 {
 			w = shortage{told: w.told}
 			continue
 		}
@@ -78,7 +78,7 @@ func (s *Server) watchMemory() {
 			log.Printf("server: the computer's memory can't be read, so there will be no notice when it's short: %v", err)
 			return
 		}
-		if len(s.windows()) > 0 && w.look(r) {
+		if w.look(r) {
 			s.sayMemoryShort()
 		}
 	}

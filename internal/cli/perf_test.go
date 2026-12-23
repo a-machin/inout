@@ -49,7 +49,7 @@ func TestPerfSaysWhatWasSlowAndWhy(t *testing.T) {
 		}
 		return out.String()
 	}
-	if got := run("15:00"); !strings.Contains(got, "15:02: A key took 180 ms. The computer was swapping") || !strings.Contains(got, "From today 14:45 to today 15:15") {
+	if got := run("15:00"); !strings.Contains(got, "15:02: A key took 180 ms. InOut was kept waiting while the computer was swapping") || !strings.Contains(got, "From today 14:45 to today 15:15") {
 		t.Error(got)
 	}
 	if got := run(); !strings.Contains(got, "Nothing slow was noted") {

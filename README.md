@@ -842,7 +842,7 @@ Edit the file by hand to change them: the server looks at it every few seconds. 
 `inout perf` says when InOut was slow in the last hour and what it's put down to. For a time, give one: `inout perf 15:00` looks at a quarter of an hour on each side of it, `--for 2h` at more, and `--days 3` at the last three days.
 
 ```
-15:02 to 15:05: Keys took up to 180 ms. The computer was swapping, 41 MB a second in and 12 out.
+15:02 to 15:05: Keys took up to 180 ms. InOut was kept waiting while the computer was swapping, 41 MB a second in and 12 out.
 ```
 
 It tells apart InOut's window, InOut's server, a computer with too much to do, one short of memory, a slow program in the tab and a slow terminal. After the words come the figures, with keys while the computer was swapping kept apart from the rest. It can't see a key before it reaches InOut, or what the terminal does with a drawing once it has it.

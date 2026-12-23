@@ -542,7 +542,10 @@ func addWorktree(repo, branch string) (string, error) {
 	if repo == "" {
 		return "", errors.New("this tab's repo isn't known yet")
 	}
-	if strings.HasPrefix(branch, "-") || exec.Command("git", "-C", repo, "check-ref-format", "refs/heads/"+branch).Run() != nil {
+	checked := perflog.Ran("git")
+	bad := strings.HasPrefix(branch, "-") || exec.Command("git", "-C", repo, "check-ref-format", "refs/heads/"+branch).Run() != nil
+	checked()
+	if bad {
 		return "", fmt.Errorf("%q isn't a name git takes for a branch", branch)
 	}
 	dir := repo + "-" + branch

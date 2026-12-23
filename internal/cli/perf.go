@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -161,8 +162,17 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 		// An hour's line is only written once the hour is over.
 		fmt.Fprintln(w, "Nothing slow was noted. Quiet stretches are only written down once an hour, so there may be no figures for this one yet, or no window was open.")
 	}
+	if r.Worst != nil {
+		fmt.Fprintf(w, "\nThe computer at its worst, at %s: a load of %.0f on %d cores, %.0f MB a second going in and out of swap, %.1f GB in it, memory pressure %s.\n", at(r.WorstAt), r.Worst.Load, r.Worst.Cores, r.Worst.In+r.Worst.Out, r.Worst.SwapUsed/1000, r.Worst.Pressure)
+	}
+	if !r.FiguresFrom.IsZero() {
+		fmt.Fprintf(w, "\nThe figures cover %s to %s, as they're added up by the hour.\n", at(r.FiguresFrom), at(r.FiguresTo))
+	}
 	printTimes(w, "Without swapping", r.Calm, r.SecsCalm)
 	printTimes(w, "While swapping", r.Swapping, r.SecsSwap)
+	if total, most, bytes := sentMost(r.Sent[perflog.Server]); total.N > 0 {
+		fmt.Fprintf(w, "\nThe server sent windows %d messages, %.1f MB, most of it %q (%.1f MB).\n", total.N, float64(total.Bytes)/1e6, most, float64(bytes)/1e6)
+	}
 	if n := momentsIn(r); n > 0 {
 		fmt.Fprintf(w, "\nThe slow moments, slowest first (%d)\n", n)
 		fmt.Fprintf(w, "  %-5s  %-6s  %-40s  %8s  %9s  %6s  %8s  %s\n", "at", "in", "what", "took", "processor", "load", "swapping", "put down to")
@@ -186,7 +196,7 @@ func printPerf(w io.Writer, r perflog.Report, now time.Time) {
 // printTimes is how long what Ash feels, and each drawing, took in secs.
 func printTimes(w io.Writer, title string, times map[string]perflog.Times, secs float64) {
 	head := false
-	for _, k := range []string{"key", "switch", "click", "wheel", "paste", "draw"} {
+	for _, k := range []string{"key", "several", "switch", "click", "wheel", "paste", "draw"} {
 		t := times[k]
 		if t.N == 0 {
 			continue
@@ -197,6 +207,18 @@ func printTimes(w io.Writer, title string, times map[string]perflog.Times, secs 
 		}
 		fmt.Fprintf(w, "  %-7s %6d, half within %.0f ms, 19 in 20 within %.0f ms, longest %.0f ms\n", k, t.N, t.Half(), t.Under(0.95), t.Max)
 	}
+}
+
+// sentMost is all of sent together, and the type with the most bytes.
+func sentMost(sent map[string]perflog.Count) (total perflog.Count, most string, bytes int64) {
+	for _, k := range slices.Sorted(maps.Keys(sent)) {
+		c := sent[k]
+		total.N, total.Bytes = total.N+c.N, total.Bytes+c.Bytes
+		if c.Bytes > bytes {
+			most, bytes = k, c.Bytes
+		}
+	}
+	return total, most, bytes
 }
 
 func momentsIn(r perflog.Report) int {

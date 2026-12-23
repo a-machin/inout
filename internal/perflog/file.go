@@ -22,7 +22,7 @@ import (
 const (
 	KindSlow   = "slow"   // one slow moment
 	KindMinute = "minute" // all the figures of a minute that had one
-	KindHour   = "hour"   // those of the hour's other minutes, added up
+	KindHour   = "hour"   // those of all the hour's minutes, added up
 )
 
 // Entry is a line of the log. Times are in milliseconds.
@@ -49,6 +49,9 @@ type Entry struct {
 	Hold   float64 `json:"hold,omitempty"`
 	Draw   float64 `json:"draw,omitempty"`
 	Write  float64 `json:"write,omitempty"`
+	// More is how many more keys and the like came before the first of
+	// several was answered.
+	More int `json:"more,omitempty"`
 	// Unanswered is that Ash did something else before it was on screen.
 	Unanswered bool `json:"unanswered,omitempty"`
 
@@ -57,6 +60,7 @@ type Entry struct {
 
 	// minute and hour
 	Secs     float64          `json:"secs,omitempty"`
+	Start    time.Time        `json:"start,omitzero"` // of the hour, some of whose minutes may be in its other line
 	Swapping bool             `json:"swapping,omitempty"`
 	Times    map[string]Times `json:"times,omitempty"`
 	Sent     map[string]Count `json:"sent,omitempty"`
@@ -64,6 +68,12 @@ type Entry struct {
 
 // began is when it started.
 func (e Entry) began() time.Time {
+	switch e.Kind {
+	case KindHour:
+		return e.Start
+	case KindMinute:
+		return e.At.Add(-time.Duration(e.Secs * float64(time.Second)))
+	}
 	return e.At.Add(-time.Duration(e.Ms * float64(time.Millisecond)))
 }
 
@@ -168,11 +178,17 @@ func caller() string {
 }
 
 // Files are named after the hour they're for, in UTC so that none comes
-// twice, and go after keepFor, or once there are over keepBytes of them.
+// twice, and go after keepFor, or once there are over keepBytes of them. The
+// hours' own lines are in a file a day, which only its age takes away: a bad
+// evening leaves the days before it to compare with.
 const (
 	fileName  = "2006-01-02T15.jsonl"
+	dayName   = "2006-01-02-hours.jsonl"
 	keepFor   = 7 * 24 * time.Hour
 	keepBytes = 8 << 20
+	// cleanEvery is how much is written before the size is looked at again
+	// within the hour.
+	cleanEvery = 1 << 20
 )
 
 func fileFor(at time.Time) string { return at.UTC().Format(fileName) }
@@ -183,9 +199,12 @@ func (l *Log) write(at time.Time, list []Entry) {
 	if len(list) == 0 {
 		return
 	}
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
+	var b, hours bytes.Buffer
 	for _, e := range list {
+		enc := json.NewEncoder(&b)
+		if e.Kind == KindHour {
+			enc = json.NewEncoder(&hours)
+		}
 		e.At, e.From, e.PID = e.At.UTC().Truncate(time.Millisecond), l.o.Who, os.Getpid()
 		if err := enc.Encode(e); err != nil {
 			log.Printf("perflog: %v", err)
@@ -194,16 +213,13 @@ func (l *Log) write(at time.Time, list []Entry) {
 	}
 	name := fileFor(at)
 	err := os.MkdirAll(l.o.Dir, 0o700)
-	if err == nil && name != l.file {
+	if err == nil && (name != l.file || l.wrote > cleanEvery) {
 		clean(l.o.Dir, at)
-		l.file = name
+		l.file, l.wrote = name, 0
 	}
 	if err == nil {
-		var f *os.File
-		if f, err = os.OpenFile(filepath.Join(l.o.Dir, name), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-			_, err = f.Write(b.Bytes())
-			err = errors.Join(err, f.Close())
-		}
+		l.wrote += b.Len()
+		err = errors.Join(appendTo(filepath.Join(l.o.Dir, name), b.Bytes()), appendTo(filepath.Join(l.o.Dir, at.UTC().Format(dayName)), hours.Bytes()))
 	}
 	if err != nil && !l.failed {
 		log.Printf("perflog: %v", err) // once: a full disk would have it say so all day
@@ -211,48 +227,73 @@ func (l *Log) write(at time.Time, list []Entry) {
 	}
 }
 
-// files are the log's in dir, oldest first, by the hour each is for.
-func files(dir string) (names []string, hours []time.Time, err error) {
+func appendTo(path string, b []byte) error {
+	if len(b) == 0 {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	return errors.Join(err, f.Close())
+}
+
+// logFile is a file of the log: an hour's, or the hours' own lines of a day.
+type logFile struct {
+	path     string
+	from, to time.Time // what is in it ended between these
+	day      bool
+}
+
+// files are the log's in dir, oldest first.
+func files(dir string) (list []logFile, err error) {
 	all, err := os.ReadDir(dir) // in order of name, so of time
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
+		return nil, nil
 	}
 	for _, f := range all {
-		if hour, err := time.Parse(fileName, f.Name()); err == nil {
-			names, hours = append(names, f.Name()), append(hours, hour)
+		path := filepath.Join(dir, f.Name())
+		if at, err := time.Parse(fileName, f.Name()); err == nil {
+			list = append(list, logFile{path, at, at.Add(time.Hour), false})
+		} else if at, err := time.Parse(dayName, f.Name()); err == nil {
+			list = append(list, logFile{path, at, at.AddDate(0, 0, 1), true})
 		}
 	}
-	return names, hours, err
+	return list, err
 }
 
 // clean removes the files that are too old, and the oldest of too many.
 func clean(dir string, now time.Time) {
-	names, hours, _ := files(dir)
+	list, _ := files(dir)
 	size := int64(0)
-	for i, name := range slices.Backward(names) {
-		path := filepath.Join(dir, name)
-		if info, err := os.Stat(path); err == nil {
+	for _, f := range slices.Backward(list) {
+		if info, err := os.Stat(f.path); err == nil && !f.day {
 			size += info.Size()
 		}
-		if now.Sub(hours[i]) > keepFor || size > keepBytes {
-			os.Remove(path)
+		if now.Sub(f.to) > keepFor || !f.day && size > keepBytes {
+			os.Remove(f.path)
 		}
 	}
 }
 
-// Load is every line in dir that ended between from and to, in order. One
+// Load is every line in dir with any of its time between from and to, in
+// the order they ended. One
 // it can't read is passed over: the last may be half written.
 func Load(dir string, from, to time.Time) ([]Entry, error) {
-	names, hours, err := files(dir)
+	list, err := files(dir)
 	if err != nil {
 		return nil, err
 	}
+	// A line is in the file for when it ended, up to an hour or so after it
+	// began.
+	const longest = 2 * time.Hour
 	var out []Entry
-	for i, name := range names {
-		if hours[i].After(to) || hours[i].Add(time.Hour).Before(from) {
+	for _, file := range list {
+		if file.from.After(to.Add(longest)) || file.to.Before(from) {
 			continue
 		}
-		f, err := os.Open(filepath.Join(dir, name))
+		f, err := os.Open(file.path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // it has just been cleared away
 		}
@@ -263,7 +304,7 @@ func Load(dir string, from, to time.Time) ([]Entry, error) {
 		lines.Buffer(nil, 1<<20)
 		for lines.Scan() {
 			var e Entry
-			if json.Unmarshal(lines.Bytes(), &e) == nil && !e.At.Before(from) && !e.At.After(to) {
+			if json.Unmarshal(lines.Bytes(), &e) == nil && !e.At.Before(from) && !e.began().After(to) {
 				out = append(out, e)
 			}
 		}

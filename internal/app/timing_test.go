@@ -45,7 +45,7 @@ func (r *timedRun) slow() []perflog.Entry {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	felt := []string{"key", "click", "wheel", "paste", "switch", "busy"}
+	felt := []string{"key", "click", "wheel", "paste", "switch", "several", "busy"}
 	return slices.DeleteFunc(list, func(e perflog.Entry) bool { return e.Kind != perflog.KindSlow || !slices.Contains(felt, e.What) })
 }
 
@@ -75,6 +75,63 @@ func TestAQuickKeyIsntSlow(t *testing.T) {
 		r.rows(r.open(), "a")
 		r.written(time.Millisecond)
 		r.wait(time.Second)
+	}
+	if list := r.slow(); len(list) != 0 {
+		t.Errorf("%+v", list)
+	}
+}
+
+// Keys typed into a tab that is behind are answered in order, so the first
+// rows are the answer to the first of them and not to the latest.
+func TestTypingIntoATabThatIsBehind(t *testing.T) {
+	r := timedWindowRun(t, 5*time.Millisecond)
+	for range 4 {
+		r.send(key("a"))
+		r.wait(90 * time.Millisecond)
+	}
+	r.rows(r.open(), "a")
+	r.written(time.Millisecond)
+	list := r.slow()
+	if len(list) != 1 || list[0].What != "several" || list[0].More != 3 || list[0].Answer < 350 {
+		t.Errorf("%+v", list)
+	}
+}
+
+// The tab under a float was on screen all along, so nothing comes for it.
+func TestClosingAFloatIsntASlowSwitch(t *testing.T) {
+	had := []protocol.ShownTab{{Tab: "a", Cols: 80, Rows: 20}, {Tab: "b", Cols: 40, Rows: 10}}
+	for _, c := range []struct {
+		tab  string
+		now  protocol.ShownTab
+		want bool
+	}{{"a", had[0], true}, {"a", protocol.ShownTab{Tab: "a", Cols: 90, Rows: 20}, false}, {"c", protocol.ShownTab{Tab: "c", Cols: 80, Rows: 20}, false}} {
+		if got := stillThere(c.tab, had, []protocol.ShownTab{c.now}); got != c.want {
+			t.Errorf("%s at %d: %v", c.tab, c.now.Cols, got)
+		}
+	}
+}
+
+// The next key can come while the terminal is still taking the drawing.
+func TestATerminalSlowToTakeADrawing(t *testing.T) {
+	r := timedWindowRun(t, 5*time.Millisecond)
+	r.send(key("a"))
+	r.rows(r.open(), "a")
+	from := r.p.timing.write()
+	r.at = r.at.Add(150 * time.Millisecond)
+	r.send(protocolNews(r))
+	r.at = r.at.Add(150 * time.Millisecond)
+	r.p.timing.wrote(100, from)
+	if list := r.slow(); len(list) != 1 || list[0].What != "key" || list[0].Write < 290 {
+		t.Errorf("%+v", list)
+	}
+}
+
+// A drawing put off leaves the window free until it's made.
+func TestWaitingToDrawIsntBusy(t *testing.T) {
+	r := timedWindowRun(t, 60*time.Millisecond)
+	for range 20 {
+		r.send(protocolNews(r))
+		r.wait(300 * time.Millisecond)
 	}
 	if list := r.slow(); len(list) != 0 {
 		t.Errorf("%+v", list)
@@ -170,7 +227,7 @@ func TestTimingAMessageCostsNoMemory(t *testing.T) {
 	m, msg := r.p.window.model(), tea.Msg(protocolNews(r))
 	perflog.Sent("terminal", 1)
 	n := testing.AllocsPerRun(1000, func() {
-		r.p.timing.updated(m, msg, r.p.timing.begin(), "", false)
+		r.p.timing.updated(m, msg, r.p.timing.begin(), "", nil, false)
 		r.p.timing.drew(r.p.timing.drawing())
 		r.p.timing.wrote(100, r.at)
 	})

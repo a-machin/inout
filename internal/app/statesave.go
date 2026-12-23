@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/perflog"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -181,6 +182,7 @@ func (s *stateSaver) onHangup() {
 	go func() {
 		<-hung
 		s.save()
+		perflog.Stop()
 		signal.Reset(syscall.SIGHUP)
 		_ = syscall.Kill(os.Getpid(), syscall.SIGHUP) // it ends as it would have
 	}()

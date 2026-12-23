@@ -1604,7 +1604,8 @@ func (s *Server) resize(id string, cols, rows int, then func()) {
 // reports false, having logged that what was dropped, when the tab's queue
 // is full or there is no such tab.
 func (s *Server) input(id, what string, op func(*tabInput)) bool {
-	if s.tabs.Get(id) == nil {
+	tab := s.tabs.Get(id)
+	if tab == nil {
 		return false
 	}
 	s.mu.Lock()
@@ -1621,7 +1622,7 @@ func (s *Server) input(id, what string, op func(*tabInput)) bool {
 		go in.run(s.done)
 	}
 	s.mu.Unlock()
-	if name := timedInput[what]; name != "" {
+	if name := timedInput[what]; name != "" && !tab.Record.Asleep { // else it waits for its Claude to start
 		from, do := perflog.Begin(), op
 		op = func(in *tabInput) {
 			do(in)

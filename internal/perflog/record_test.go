@@ -118,11 +118,51 @@ func TestAMinuteWithASlowMomentHasItsFigures(t *testing.T) {
 	if k := m.Times["key"]; k.N != 2 || k.Max != 150 || m.Sent["terminal"].Bytes != 4000 || m.Secs < 58 {
 		t.Errorf("%+v", m)
 	}
-	// And they aren't in the hour's too.
+	// The hour has every minute, those with a line of their own too.
 	b.takes(Key, "", 10*time.Millisecond, 0)
 	b.pass(time.Hour)
-	if last := b.entries()[2]; last.Kind != KindHour || last.Times["key"].N != 1 {
+	if last := b.entries()[2]; last.Kind != KindHour || last.Times["key"].N != 3 || !last.Start.Equal(m.began()) && last.Start.After(m.At) {
 		t.Errorf("%+v", last)
+	}
+}
+
+// An hour's line answers for any time in the hour, and a bad evening's lines
+// don't push it out.
+func TestTheHoursLinesAreFoundAndKept(t *testing.T) {
+	b := newBench(t, Window)
+	from := b.at
+	b.takes(Key, "", 10*time.Millisecond, 0)
+	b.pass(time.Hour + every)
+	for i, c := range []struct {
+		from, to time.Duration
+		want     int
+	}{{10 * time.Minute, 20 * time.Minute, 1}, {50 * time.Minute, 3 * time.Hour, 1}, {2 * time.Hour, 3 * time.Hour, 0}} {
+		if list, err := Load(b.dir, from.Add(c.from), from.Add(c.to)); err != nil || len(list) != c.want {
+			t.Errorf("%d: %+v, %v", i, list, err)
+		}
+	}
+	for i := range 3 {
+		os.WriteFile(filepath.Join(b.dir, fileFor(b.at.Add(time.Duration(i)*time.Hour))), make([]byte, 5<<20), 0o600)
+	}
+	clean(b.dir, b.at)
+	list, _ := files(b.dir)
+	if len(list) != 2 || !list[0].day || list[1].day {
+		t.Errorf("left: %+v", list)
+	}
+}
+
+// Within the hour the size is looked at again after every so much.
+func TestABadHourIsCutShortToo(t *testing.T) {
+	b := newBench(t, Window)
+	old := filepath.Join(b.dir, fileFor(b.at.Add(-3*time.Hour)))
+	b.takes(Draw, "", time.Second, 0)
+	b.l.tick()
+	os.WriteFile(old, make([]byte, keepBytes), 0o600)
+	b.l.wrote = cleanEvery + 1
+	b.takes(Draw, "", time.Second, 0)
+	b.l.tick()
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("still there: %v", err)
 	}
 }
 
