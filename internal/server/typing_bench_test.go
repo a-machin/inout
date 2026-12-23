@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 
 	"github.com/AaronMachin/inout/internal/app"
+	"github.com/AaronMachin/inout/internal/layout"
 	"github.com/AaronMachin/inout/internal/paths"
 	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/roles"
@@ -31,26 +33,26 @@ import (
 // scrolls a line 200 times a second, more than the server passes on
 // (screenEvery), so no program can send the window more screens.
 const (
-	streaming = `$|=1; my $i=0; while(1){ $i++; print "\e[38;5;", 100+$i%50, "mword$i \e[mand more "; print "\r\n" if $i%4==0; select(undef,undef,undef,1/30) }`
-	flatOut   = `$|=1; my $i=0; while(1){ $i++; print "\e[38;5;", 100+$i%50, "mline $i\e[m with some \e[1mbold\e[m words in it and a few more\r\n"; select(undef,undef,undef,1/200) }`
+	streaming = `$|=1; my $i=0; while(1){ $i++; print "\e[38;5;", 100+$i%50, "m$ARGV[0]word$i \e[mand more "; print "\r\n" if $i%4==0; select(undef,undef,undef,1/30) }`
+	flatOut   = `$|=1; my $i=0; while(1){ $i++; print "\e[38;5;", 100+$i%50, "m$ARGV[0]line $i\e[m with some \e[1mbold\e[m words in it and a few more\r\n"; select(undef,undef,undef,1/200) }`
 )
 
 // BenchmarkTyping is the time from a key reaching the window to the bytes
 // that draw it leaving for the terminal, through the real window, server and
-// tabs, while other tabs on screen print. ns/op is only the pace it types at:
-// read p50-ms and p95-ms. Run it with
+// tabs, while the other panes of a split print. ns/op is only the pace it types
+// at: read p50-ms and p95-ms. panes=1 is no split. Run it with
 //
 //	go test ./internal/server -run '^$' -bench 'Typing$' -benchtime 40x -count 3
 func BenchmarkTyping(b *testing.B) {
 	for _, load := range []struct {
 		name, script string
 	}{{"streaming", streaming}, {"flatout", flatOut}} {
-		for _, busy := range []int{0, 1, 2, 4} {
-			if busy == 0 && load.script == flatOut {
+		for _, panes := range []int{1, 2, 3, 4} {
+			if panes == 1 && load.script == flatOut {
 				continue // the same as with streaming
 			}
-			b.Run(fmt.Sprintf("%s/busy=%d", load.name, busy), func(b *testing.B) {
-				benchTyping(b, scene{shown: busy, script: load.script})
+			b.Run(fmt.Sprintf("%s/panes=%d", load.name, panes), func(b *testing.B) {
+				benchTyping(b, scene{beside: panes - 1, script: load.script})
 			})
 		}
 	}
@@ -78,7 +80,7 @@ func BenchmarkTypingNoSplit(b *testing.B) {
 // scene is what is busy, running script, while a key is timed.
 type scene struct {
 	script string
-	shown  int  // tabs on screen beside the one typed into, as panes would be
+	beside int  // panes beside the one typed into
 	away   int  // tabs not on screen
 	itself bool // the program typed into
 	float  bool // keys go to a shell in a float, over a busy session
@@ -105,6 +107,7 @@ func benchTyping(b *testing.B, s scene) {
 	b.ReportMetric(ms(took[len(took)/2]), "p50-ms")
 	b.ReportMetric(ms(took[len(took)*95/100]), "p95-ms")
 	b.ReportMetric(float64(w.model.count.Load()-drawings)/secs, "drawings/s")
+	b.ReportMetric(float64(w.model.spent.Load()-drawn)/1e6/float64(w.model.count.Load()-drawings), "ms/drawing")
 	b.ReportMetric(float64(w.model.spent.Load()-drawn)/1e7/secs, "%drawing")
 }
 
@@ -167,7 +170,14 @@ type countedModel struct {
 	count, spent atomic.Int64
 }
 
+// inWindow runs with the window, between two of its messages.
+type inWindow func(*app.Model)
+
 func (m *countedModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if do, ok := msg.(inWindow); ok {
+		do(m.Model)
+		return m, nil
+	}
 	_, cmd := m.Model.Update(msg)
 	return m, cmd
 }
@@ -180,26 +190,18 @@ func (m *countedModel) View() tea.View {
 	return v
 }
 
-// benchConn is the window's connection. The busy tabs are added to each show,
-// as panes would be, and the tab list is filled up to the size of a long
-// day's.
+// benchConn is the window's connection, with the tab list filled up to the
+// size of a long day's.
 type benchConn struct {
 	nc   net.Conn
 	enc  *protocol.Encoder
 	in   chan protocol.Message
 	done chan struct{} // closed when the benchmark ends
-	busy []string
 }
 
 func (c *benchConn) Messages() <-chan protocol.Message { return c.in }
 
 func (c *benchConn) Send(m protocol.Message) error {
-	if m.Type == protocol.TypeShow {
-		m.Shown = slices.Clone(m.Shown)
-		for _, id := range c.busy {
-			m.Shown = append(m.Shown, protocol.ShownTab{Tab: id, Cols: 64, Rows: 25})
-		}
-	}
 	return c.enc.Send(m)
 }
 
@@ -265,11 +267,12 @@ func typingWindow(b *testing.B, s scene) *typingBench {
 	must(err)
 	conn := &benchConn{in: make(chan protocol.Message, 256), done: make(chan struct{})} // 256 as client.Conn has
 	b.Cleanup(func() { close(conn.done) })
-	for i := range s.shown + s.away {
-		tab, err := ts.New("command", dir, "busy"+strconv.Itoa(i), loud)
+	var beside []string
+	for i := range s.beside + s.away {
+		tab, err := ts.New("command", dir, "busy"+strconv.Itoa(i), append(slices.Clone(loud), paneMark(i)))
 		must(err)
-		if i < s.shown {
-			conn.busy = append(conn.busy, tab.Record.ID)
+		if i < s.beside {
+			beside = append(beside, tab.Record.ID)
 		}
 	}
 
@@ -330,11 +333,59 @@ func typingWindow(b *testing.B, s scene) *typingBench {
 		w.program.Send(tea.KeyPressMsg{Code: 'ᙿ', Text: "ᙿ"})
 		select {
 		case <-ready:
+			w.split(b, typed.Record.ID, beside)
 			return w
 		case <-time.After(500 * time.Millisecond):
 		}
 		if time.Now().After(giveUp) {
 			b.Fatal("the window never showed a key")
+		}
+	}
+}
+
+// paneMark starts each thing the i'th busy tab prints, and nothing else on
+// screen has it.
+func paneMark(i int) string { return "pane" + strconv.Itoa(i) + "x" }
+
+// split puts tabs in panes beside typed: one on the right, one under that, and
+// one under typed. It returns once the window draws what they all print.
+func (w *typingBench) split(b *testing.B, typed string, tabs []string) {
+	b.Helper()
+	if len(tabs) == 0 {
+		return
+	}
+	refused := make(chan string, 1)
+	w.program.Send(inWindow(func(m *app.Model) {
+		why := ""
+		for i, tab := range tabs {
+			at, side := typed, layout.SideRight
+			switch i {
+			case 1:
+				at, side = tabs[0], layout.SideDown
+			case 2:
+				side = layout.SideDown
+			}
+			why += m.SplitBeside(tab, at, side)
+		}
+		refused <- why
+	}))
+	if why := <-refused; why != "" {
+		b.Fatalf("no split: %s", why)
+	}
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		shown := make(chan string, 1)
+		w.program.Send(inWindow(func(m *app.Model) { shown <- m.View().Content }))
+		screen, missing := <-shown, ""
+		for i := range tabs {
+			if !strings.Contains(screen, paneMark(i)) {
+				missing = paneMark(i)
+			}
+		}
+		if missing == "" {
+			return
+		}
+		if time.Now().After(end) {
+			b.Fatalf("%s is not on screen", missing)
 		}
 	}
 }

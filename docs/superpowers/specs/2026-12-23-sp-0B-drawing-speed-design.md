@@ -15,7 +15,7 @@ The three commits of the 22 December lag fix (789e1265, 865e3f3c, 7fca1548) are 
 
 ## What is measured
 
-The time from a key reaching the window to the bytes that draw it leaving for the terminal, with the real window, server and tabs, at about ten keys a second, or fewer when a key takes longer than that to show, as the next waits for it. `cat` is the program typed into, so its own share is next to nothing. 0, 1, 2 and 4 other tabs print meanwhile.
+The time from a key reaching the window to the bytes that draw it leaving for the terminal, with the real window, server and tabs, at about ten keys a second, or fewer when a key takes longer than that to show, as the next waits for it. `cat` is the program typed into, so its own share is next to nothing. 0, 1, 2 and 3 other panes print meanwhile.
 
 Measuring only the cost of a drawing would have missed this: a drawing costs the same however many tabs are busy, and it's the queue that hurts. `BenchmarkOutput` still measures that cost.
 
@@ -24,7 +24,7 @@ Two rates:
 - **streaming**: 30 updates a second, a new line every fourth. This is an estimate of a Claude writing a long answer, not a measurement.
 - **flat out**: 200 lines a second, more than the server's 16 ms limit lets through. No program can send the window more screens, though a bigger or more colourful one costs more to draw, so if the estimate is low the answer is still covered.
 
-Until panes are merged the busy tabs are added to the window's show message, so the server sends their screens and the window takes them, but the window doesn't draw them.
+The busy tabs are in panes of a real split, made with `SplitBeside`, and the benchmark checks that each one is on screen before it times a key. The first results below are from before panes were merged: there the busy tabs were added to the window's show message, so the window took their screens but didn't draw them.
 
 "Visibly later" is taken to mean more than two frames (33 ms) later at the median than with one busy tab.
 
@@ -46,7 +46,38 @@ It never waits for more to arrive, so with one quiet tab nothing is different.
 
 A screen that names the focused tab moves the window, and `Update` works out where the keys were once per message. So such a screen always ends a batch, as does every message that isn't a screen (agreed with 0A).
 
-## Results
+## Results with real panes
+
+On split-panes at d61f3cb5, 81 to 84 tabs open, a 220x60 window, 1 minute load average 25 to 34 as each run started. Three rounds of 40 keys, with and without the gathering in turns. The figures are the range of the three medians, with the range of the three 95th percentiles in brackets, in ms from key to drawn.
+
+| Panes, the others printing | Without the gathering | With it |
+|---|---|---|
+| 1 (no split) | 27-28 (37-41) | 27-29 (35-43) |
+| 2, streaming | 30-33 (49-72) | 29-31 (42-43) |
+| 3, streaming | 33-42 (63-114) | 31-35 (49-55) |
+| 4, streaming | 37-56 (99-180) | 34-45 (56-80) |
+| 2, flat out | 34-36 (55-83) | 30-39 (47-95) |
+| 3, flat out | 2415-2694 (2871-3431) | 43-47 (72-89) |
+| 4, flat out | 2530-2848 (3038-3476) | 49-58 (71-130) |
+
+- Two panes with the other streaming are about 2 ms later than one at the median, and up to 11 ms with it flat out. Neither passes the two frames (33 ms) taken as visible.
+- Four panes flat out are 21 to 31 ms later at the median, just under that, and the slowest keys do pass it.
+- The window has little to spare. It spends 13-15% of its time drawing with one pane, 40-41% with a second streaming, 80-87% with three streaming, and 93-99% with two or three flat out.
+
+What a pane adds to one drawing (`BenchmarkOutputInPanes`), the fastest of 20 short runs in ms, as this Mac's load moves the rest about:
+
+| Panes | 10 tabs open | 80 tabs open |
+|---|---|---|
+| 1 | 4.5 | 5.8 |
+| 2 | 5.0 | 6.5 |
+| 3 | 5.2 | 6.4 |
+| 4 | 5.2 | 6.2 |
+
+- A second pane adds 0.3 to 0.7 ms, and a third and fourth next to nothing more: the panes share the same room, so there's no more text to draw.
+- That doesn't grow with the number of tabs: a second pane adds the same 1,800 allocations with 10 as with 80. The 70 other tabs add more than any pane does, 1 to 1.5 ms.
+- `BenchmarkOutput` has a window with nothing open, and did at the lag fix too. So its 8 ms before and 3 ms after leave out the program's own lines. `panes=1` is the one with them.
+
+## Results before panes
 
 On an M3 Pro shared with other sessions' test runs, 1 minute load average 20 to 40 throughout. Three rounds, before and after in turns, 40 keys each. The figures are the range of the three medians, with the range of the three 95th percentiles in brackets, in ms.
 
@@ -78,4 +109,4 @@ What a window with no split can meet, with everything named flat out:
 ## Not done
 
 - The window still draws more often than the 60 times a second the terminal gets. That's wasted work, not lateness.
-- The last measurement, with real panes drawn, waits for 0A.
+- The pane with the keys isn't drawn ahead of the others. With the window drawing nearly all the time, a cheaper or rarer drawing is what would help next, and that belongs to the InOut performance project.
