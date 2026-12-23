@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,16 +51,20 @@ type settingRow struct {
 	kind              rowKind
 	choices           []choice
 	min, max, step    int
+	unit, zero        string // what a number counts, and what 0 means if not the least
 	plugin, name      string
 	def               any
 }
 
-// appliesNow, fromNow and editInFile end the about sentences.
-const (
-	appliesNow = " Applies now."
-	fromNow    = " Applies to tabs opened from now on."
-	editInFile = " Edit in settings.json (e opens it), then Reload settings in the palette."
-)
+// What ends the about sentences: when a change applies, by the setting's
+// Applies.
+const appliesNow = " Applies now."
+
+var whenApplies = map[settings.Applies]string{
+	settings.Now:       appliesNow,
+	settings.NewTabs:   " Applies to new tabs, and to all when InOut's server restarts.",
+	settings.NextStart: " Applies the next time InOut's server starts.",
+}
 
 func onOff(on, off string) []choice { return []choice{{on, true}, {off, false}} }
 
@@ -71,69 +76,37 @@ func words(ws ...string) []choice {
 	return out
 }
 
-// inoutRows is InOut's own rows in the order the page shows them. A later
-// setting is one more entry here and one more case in settingValue.
-var inoutRows = []settingRow{
-	{key: "vim", label: "Vim keys", kind: rowBool, choices: onOff("on", "off"),
-		about: "h/j/k/l, gg and G in lists, copy mode and text fields." + appliesNow},
-	{key: "prefix", label: "Prefix", kind: rowKey,
-		about: "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt." + appliesNow},
-	{key: "reopenTabs", label: "Reopen tabs on start", kind: rowBool, choices: onOff("yes", "no"),
-		about: "Whether tabs whose program was lost (after a restart or a crash) start again. Applies the next time InOut's server starts."},
-	{key: "topBar", label: "Top bar", kind: rowBool, choices: onOff("shown", "hidden"),
-		about: "The row of buttons along the top. A short or zoomed window never has it." + appliesNow},
-	{key: "keyHints", label: "Key hints", kind: rowBool, choices: onOff("shown", "hidden"),
-		about: "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show." + appliesNow},
-	{key: "tabIcons", label: "Tab icons", kind: rowChoice, choices: words("emoji", "symbols", "off"),
-		about: "Each tab's emoji, a coloured shape instead (for terminals that draw emoji badly), or none. Applies now, but tabs opened while it was off stay without one."},
-	{key: "lineNumbers", label: "Line numbers", kind: rowChoice, choices: words("copy", "always", "off"),
-		about: "Relative line numbers beside a tab: in copy mode and scrolled back, always, or never." + appliesNow},
-	{key: "keyPopup.corner", label: "Key popup corner", kind: rowChoice, choices: words("bottom-left", "bottom-right", "top-right", "top-left"),
-		about: "Where the list of keys shows after the prefix." + appliesNow},
-	{key: "keyPopup.delayMs", label: "Key popup delay (ms)", kind: rowNumber, min: 0, max: settings.MaxKeyPopupDelay, step: 100,
-		about: "How long after the prefix the list of keys shows, 0 to 2000 ms." + appliesNow},
-	{key: "motion", label: "Motion", kind: rowChoice, choices: words("auto", "on", "off"),
-		about: "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion." + appliesNow},
-	{key: "theme", label: "Theme", kind: rowChoice, choices: words("dark", "light"),
-		about: "The window's colours." + appliesNow + " Plugins, the forum, board and notes take them the next time they start."},
-	{key: "frames", label: "Frames", kind: rowChoice, choices: words("focused", "all"),
-		about: "A frame round only the place your keys go to, with space between the rest, or round every block." + appliesNow},
-	{key: "layout", label: "Layout", kind: rowChoice, choices: words("full", "compact"),
-		about: "Compact keeps the projects column to its narrow strip." + appliesNow},
-	{key: "notify", label: "Desktop notifications", kind: rowBool, choices: onOff("on", "off"),
-		about: "A notification when a Claude needs you, finishes or stops and no window is on its tab." + appliesNow},
-	{key: "shell", label: "Shell", kind: rowText,
-		about: "The program a new shell tab runs." + fromNow},
-	{key: "scrollback", label: "Scrollback lines", kind: rowNumber, min: settings.MinScrollback, max: settings.MaxScrollback, step: 1000,
-		about: "How many lines each tab keeps to scroll back through, 1000 to 100000." + fromNow},
-	{key: "view", label: "View program", kind: rowWords,
-		about: "The program a found file opens in to read, split on spaces." + appliesNow},
-	{key: "edit", label: "Edit program", kind: rowWords,
-		about: "The program a found file and settings.json open in to edit, split on spaces." + appliesNow},
-	{key: "harness.freshAfterMinutes", label: "Harness fresh after", kind: rowNumber, min: 0, max: settings.MaxHarnessFreshAfter, step: 5,
-		about: "How long the harness can sit idle before opening it starts a fresh Claude in its tab, 0 to 1440 minutes." + appliesNow},
-	{key: "sleepAfterHours", label: "Sleep after (hours)", kind: rowNumber, min: 0, max: settings.MaxSleepAfter, step: 6,
-		about: "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it. 0, as it is until you change it, is never." + appliesNow},
-	{key: "keys", label: "Keys", kind: rowShown,
-		about: "Your own keys for InOut's actions and plugins' commands." + editInFile},
-	{key: "contextWindows", label: "Context windows", kind: rowShown,
-		about: "Each model's context window in tokens, for a Claude tab's context figure." + editInFile},
-	{key: "plugins", label: "Plugins' settings", kind: rowShown,
-		about: "Each plugin's own settings, for plugins that don't list them here." + editInFile},
+var rowKinds = map[settings.Kind]rowKind{settings.Pick: rowChoice, settings.Switch: rowBool, settings.Number: rowNumber,
+	settings.Text: rowText, settings.Words: rowWords, settings.Key: rowKey, settings.Table: rowShown}
+
+// inoutRow is the row of InOut's own setting set.
+func inoutRow(set settings.Setting) settingRow {
+	r := settingRow{key: set.Name, label: set.Label, about: set.About + whenApplies[set.Applies], kind: rowKinds[set.Kind],
+		min: set.Min, max: set.Max, step: set.Step, unit: set.Unit, zero: set.Zero}
+	if set.Kind == settings.Table {
+		r.about = set.About + " Edit it in settings.json (e opens it)." + whenApplies[set.Applies]
+	}
+	if set.Choices != nil {
+		for _, c := range set.Choices() {
+			r.choices = append(r.choices, choice{c.Label, c.Value})
+		}
+	}
+	return r
 }
 
-// settingsRows is every row the page shows, in order: InOut's own, with
-// the plugins' after Edit program and Harness fresh after, before Keys.
+// settingsRows is every row the page shows, in order: InOut's own, from the
+// list of settings, with the plugins' before Plugins' settings.
 func (m *Model) settingsRows() []settingRow {
-	if len(m.plugins.Settings) == 0 {
-		return inoutRows
+	var rows []settingRow
+	for _, set := range settings.List() {
+		if set.Name == "plugins" {
+			for _, ps := range m.plugins.Settings {
+				rows = append(rows, pluginRow(ps))
+			}
+		}
+		rows = append(rows, inoutRow(set))
 	}
-	at := slices.IndexFunc(inoutRows, func(r settingRow) bool { return r.key == "keys" })
-	rows := slices.Clone(inoutRows[:at])
-	for _, ps := range m.plugins.Settings {
-		rows = append(rows, pluginRow(ps))
-	}
-	return append(rows, inoutRows[at:]...)
+	return rows
 }
 
 // settingsRowsChanged keeps the open page on the row with key selected
@@ -241,59 +214,19 @@ func rowValue(s settings.Settings, r settingRow) any {
 // settingValue is the value of the row with key in s: a bool, int, string,
 // []string, or for a shown row how many are set.
 func settingValue(s settings.Settings, key string) any {
-	switch key {
-	case "vim":
-		return s.Vim
-	case "prefix":
-		return s.Prefix
-	case "reopenTabs":
-		return s.ReopenTabs
-	case "topBar":
-		return s.TopBar
-	case "keyHints":
-		return s.KeyHints
-	case "tabIcons":
-		return s.TabIcons
-	case "lineNumbers":
-		return s.LineNumbers
-	case "keyPopup.corner":
-		return s.KeyPopup.Corner
-	case "keyPopup.delayMs":
-		return s.KeyPopup.DelayMs
-	case "motion":
-		return s.Motion
-	case "theme":
-		return s.Theme
-	case "frames":
-		return s.Frames
-	case "layout":
-		return s.Layout
-	case "notify":
-		return s.Notify
-	case "shell":
-		return s.Shell
-	case "scrollback":
-		return s.Scrollback
-	case "view":
-		return s.View
-	case "edit":
-		return s.Edit
-	case "harness.freshAfterMinutes":
-		return s.Harness.FreshAfterMinutes
-	case "sleepAfterHours":
-		return s.SleepAfterHours
-	case "keys":
-		return len(s.Keys)
-	case "contextWindows":
-		return len(s.ContextWindows)
-	case "plugins":
-		return len(s.Plugins)
+	set, ok := settings.Named(key)
+	if !ok {
+		return nil
 	}
-	return nil
+	v := set.Value(s)
+	if set.Kind == settings.Table {
+		return reflect.ValueOf(v).Len()
+	}
+	return v
 }
 
 // settingsPage is the page while it shows: where it is, the settings it
-// shows (the defaults when the file won't read), and the text box or the
+// shows (the window's when the file won't read), and the text box or the
 // wait for a new prefix, while one is up.
 type settingsPage struct {
 	dropList
@@ -317,14 +250,14 @@ func (m *Model) openSettings() {
 	m.mode, m.popupShown = modeSettings, false
 }
 
-// settingsRead reads settings.json into the page: the defaults and why
-// when it won't read.
+// settingsRead reads settings.json into the page: the window's settings and
+// why when it won't read.
 func (m *Model) settingsRead() {
 	p := m.settingsPage
 	if m.settingsFile == "" {
 		return
 	}
-	s, err := settings.Load(m.settingsFile)
+	s, err := settings.Reload(m.settingsFile, m.set)
 	p.set, p.broken = s, err
 }
 
@@ -334,14 +267,6 @@ func (m *Model) closeSettings() {
 	if m.mode == modeSettings {
 		m.mode = modeTab
 	}
-}
-
-// settingsUnreadable is what the page and the strip say when the file won't read.
-func settingsUnreadable(err error) string {
-	if inner := errors.Unwrap(err); inner != nil {
-		err = inner // the JSON's own error, without the path
-	}
-	return unreadableSettings + err.Error() + ". e to fix it"
 }
 
 // settingsKey is a key while the page shows, with the text it types. A text
@@ -496,6 +421,12 @@ func (m *Model) settingsTyped(r settingRow) tea.Cmd {
 			return nil
 		}
 		v = ws
+	}
+	if set, ok := settings.Named(r.key); ok {
+		if err := set.Check(v); err != nil {
+			m.notice = r.label + strings.TrimPrefix(err.Error(), set.Name)
+			return nil
+		}
 	}
 	cmd := m.settingsSave(r, v)
 	if m.notice == "" {
@@ -666,6 +597,8 @@ func (m *Model) settingsAbout(inner int) (lines []string, keep int) {
 	text := all[max(min(p.sel, len(all)-1), 0)].about
 	if p.broken != nil {
 		text = settingsUnreadable(p.broken)
+	} else if wrong := m.wrongWith(all[max(min(p.sel, len(all)-1), 0)].key); wrong != "" {
+		text = wrong
 	}
 	lines = wrap(text)
 	if p.broken != nil {
@@ -793,6 +726,11 @@ func (m *Model) settingsValue(p *settingsPage, r settingRow, selected bool, room
 		return strings.Join(out, bg.Render("  "))
 	case rowNumber:
 		n := strconv.Itoa(v.(int))
+		if v == 0 && r.zero != "" {
+			n += ", " + r.zero
+		} else if r.unit != "" {
+			n += " " + r.unit
+		}
 		if selected {
 			n = "‹ " + n + " ›"
 		}

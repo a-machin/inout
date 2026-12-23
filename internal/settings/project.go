@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -140,10 +140,8 @@ func projectSettingNamed(name string) (projectSetting, error) {
 			return p, nil
 		}
 	}
-	for f := range reflect.TypeFor[Settings]().Fields() {
-		if f.Tag.Get("json") == name {
-			return projectSetting{}, fmt.Errorf("%s can't be set for one project", name)
-		}
+	if _, ok := Named(name); ok || objectNamed(name) != "" {
+		return projectSetting{}, fmt.Errorf("%s can't be set for one project", name)
 	}
 	return projectSetting{}, fmt.Errorf("%s isn't a setting a project can have", shown(name))
 }
@@ -260,10 +258,16 @@ func readTexts(path string, problem func(Problem)) (map[string]string, error) {
 	return out, nil
 }
 
+// NotJSON starts the Problem of a file that isn't JSON.
+const NotJSON = "it isn't JSON InOut can read: "
+
 // unreadable is err, from parsing data, as an error that wraps ErrUnreadable
 // and the Problem with its line.
 func unreadable(path string, data []byte, err error) error {
-	p := Problem{Path: path, Text: "it isn't JSON InOut can read: " + err.Error()}
+	p := Problem{Path: path, Text: NotJSON + err.Error()}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		p.Text = NotJSON + "it stops before its end"
+	}
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
 		p.Line = lineAt(data, int(syntax.Offset)-1)

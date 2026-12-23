@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,7 @@ type entry struct {
 	key   string
 	value json.RawMessage
 	at    int // where the key ends in what was parsed
+	from  int // where the value starts
 }
 
 // parseObject reads a JSON object into its entries, in file order.
@@ -43,7 +45,7 @@ func parseObject(data []byte) ([]entry, error) {
 		if err := dec.Decode(&v); err != nil {
 			return nil, err
 		}
-		out = append(out, entry{k.(string), v, at})
+		out = append(out, entry{k.(string), v, at, int(dec.InputOffset()) - len(v)})
 	}
 	if _, err := dec.Token(); err != nil {
 		return nil, err
@@ -137,8 +139,58 @@ func Set(path, key string, value any) error {
 		return err
 	}
 	return change(path, func(entries []entry) ([]entry, error) {
-		return putPath(entries, strings.Split(key, "."), raw)
+		entries, err := putPath(entries, strings.Split(key, "."), raw)
+		if s, ok := Named(key); err == nil && ok && s.Name == key {
+			entries = without(entries, func(name string) bool { return name != key && s.called(name) })
+		}
+		return entries, err
 	})
+}
+
+// Clear takes the setting called key out of the file at path, by any name it
+// goes by, so it's its default again. An object left with nothing in it goes
+// too. Otherwise it is as Set.
+func Clear(path, key string) error {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return change(path, func(entries []entry) ([]entry, error) {
+		return without(entries, func(name string) bool {
+			s, ok := Named(key)
+			return name == key || ok && s.called(name)
+		}), nil
+	})
+}
+
+// called reports whether name is one s goes by, whatever its case.
+func (s Setting) called(name string) bool { return strings.EqualFold(s.Name, name) || s.isOld(name) }
+
+// without is entries less those whose full name, dotted inside an object,
+// gone reports, and less an object that leaves empty.
+func without(entries []entry, gone func(name string) bool) []entry {
+	var in func(entries []entry, under string) []entry
+	in = func(entries []entry, under string) []entry {
+		var out []entry
+		for _, e := range entries {
+			if gone(under + e.key) {
+				continue
+			}
+			if inner, err := parseObject(e.value); err == nil && len(inner) > 0 {
+				if left := in(inner, under+e.key+"."); len(left) == 0 {
+					continue
+				} else if len(left) < len(inner) || !sameValues(left, inner) {
+					e.value, _ = encodeObject(left) // names and values that were read encode
+				}
+			}
+			out = append(out, e)
+		}
+		return out
+	}
+	return in(entries, "")
+}
+
+func sameValues(a, b []entry) bool {
+	return slices.EqualFunc(a, b, func(x, y entry) bool { return bytes.Equal(x.value, y.value) })
 }
 
 // change rewrites the settings file at path as edit leaves its entries, in

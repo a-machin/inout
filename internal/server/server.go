@@ -334,13 +334,19 @@ func loadRecords() ([]store.TabRecord, error) {
 type Server struct {
 	slowCall     time.Duration // what a slow call is; tests shorten it
 	tabs         *Tabs
-	work         *work.Store   // the projects
-	build        string        // the build, told to clients in welcome
-	settingsFile string        // read again on settings-changed
-	stopping     chan int      // a client asked to restart or shut down
-	done         chan struct{} // closed when the server stops serving
-	wg           sync.WaitGroup
-	focus        focusState // which tab each window has focused
+	work         *work.Store // the projects
+	build        string      // the build, told to clients in welcome
+	settingsFile string      // read again on settings-changed
+	// settingsRead is settings.json's time and size when it was last read, and
+	// settingsDoubt what they were if it was then found broken or gone, both
+	// under settingsMu (see checkSettings).
+	settingsMu    sync.Mutex
+	settingsRead  fileStamp
+	settingsDoubt *fileStamp
+	stopping      chan int      // a client asked to restart or shut down
+	done          chan struct{} // closed when the server stops serving
+	wg            sync.WaitGroup
+	focus         focusState // which tab each window has focused
 
 	mu      sync.Mutex // guards the fields below; never held across a Term call
 	clients map[*client]bool
@@ -1538,29 +1544,4 @@ func (in *tabInput) withTerm(s *Server, f func(*term.Term)) {
 // keeps the settings it has.
 func withSettingsFile(path string) func(*Server) {
 	return func(s *Server) { s.settingsFile = path }
-}
-
-// settingsChanged reads the settings file again for the tabs and the
-// plugins, after window from said it changed, and tells every other window
-// so each reads it too.
-// A file that won't read leaves the settings as they were, logged, and the
-// other windows aren't told.
-func (s *Server) settingsChanged(from *client) {
-	if s.settingsFile == "" {
-		return
-	}
-	set, err := settings.Load(s.settingsFile)
-	if err != nil {
-		log.Printf("server: reading the settings again: %v", err)
-		return
-	}
-	s.tabs.setSettings(set)
-	s.tabs.giveEmoji()
-	theme.Use(set.Theme)
-	s.host.SetSettings(set)
-	for _, w := range s.windows() {
-		if w != from {
-			w.send(protocol.Message{Type: protocol.TypeSettingsChanged})
-		}
-	}
 }

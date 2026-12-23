@@ -1,0 +1,256 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "contextWindows": {
+      "additionalProperties": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "default": {},
+      "description": "Each model's context window in tokens, for a Claude tab's context figure.",
+      "type": "object"
+    },
+    "edit": {
+      "description": "The program a found file and settings.json open in to edit, split on spaces.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "frames": {
+      "default": "focused",
+      "description": "A frame round only the place your keys go to, with space between the rest, or round every block.",
+      "enum": [
+        "focused",
+        "all"
+      ],
+      "type": "string"
+    },
+    "harness": {
+      "additionalProperties": false,
+      "properties": {
+        "freshAfterMinutes": {
+          "default": 30,
+          "description": "How long the harness can sit idle before opening it starts a fresh Claude in its tab, 0 to 1440 minutes.",
+          "maximum": 1440,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "improvements": {
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "default": "monday",
+          "description": "The day the weekly run is due.",
+          "enum": [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday"
+          ],
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Each week a session suggests changes to your instruction files. Nothing changes until you accept it.",
+          "type": "boolean"
+        },
+        "excerpts": {
+          "default": false,
+          "description": "Whether the weekly run reads short redacted lines of what you typed to Claude, or only counts.",
+          "type": "boolean"
+        },
+        "time": {
+          "default": "09:00",
+          "description": "When on that day, on the 24-hour clock, such as 09:00.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "keyHints": {
+      "default": true,
+      "description": "The keys listed in the strip along the bottom. The waiting count, notices and a mode's own keys still show.",
+      "type": "boolean"
+    },
+    "keyPopup": {
+      "additionalProperties": false,
+      "properties": {
+        "corner": {
+          "default": "bottom-left",
+          "description": "Where the list of keys shows after the prefix.",
+          "enum": [
+            "bottom-left",
+            "bottom-right",
+            "top-right",
+            "top-left"
+          ],
+          "type": "string"
+        },
+        "delayMs": {
+          "default": 300,
+          "description": "How long after the prefix the list of keys shows, 0 to 2000 ms.",
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "keys": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "description": "Your own keys for InOut's actions and plugins' commands.",
+      "type": "object"
+    },
+    "layout": {
+      "default": "full",
+      "description": "Compact keeps the projects column to its narrow strip.",
+      "enum": [
+        "full",
+        "compact"
+      ],
+      "type": "string"
+    },
+    "lineNumbers": {
+      "default": "copy",
+      "description": "Relative line numbers beside a tab: in copy mode and scrolled back, always, or never.",
+      "enum": [
+        "copy",
+        "always",
+        "off"
+      ],
+      "type": "string"
+    },
+    "motion": {
+      "default": "auto",
+      "description": "Whether the window moves (a column sliding out, pop-ups easing in); auto follows macOS Reduce motion.",
+      "enum": [
+        "auto",
+        "on",
+        "off"
+      ],
+      "type": "string"
+    },
+    "notify": {
+      "default": true,
+      "description": "A notification when a Claude needs you, finishes or stops and no window is on its tab.",
+      "type": "boolean"
+    },
+    "plugins": {
+      "additionalProperties": {
+        "type": "object"
+      },
+      "default": {},
+      "description": "Each plugin's own settings, for plugins that don't list them here.",
+      "type": "object"
+    },
+    "prefix": {
+      "default": "ctrl+b",
+      "description": "The key pressed before InOut's other keys. Enter, then press the new one; it needs ctrl or alt.",
+      "type": "string"
+    },
+    "reopenTabs": {
+      "default": true,
+      "description": "Whether tabs whose program was lost (after a restart or a crash) start again.",
+      "type": "boolean"
+    },
+    "scrollback": {
+      "default": 10000,
+      "description": "How many lines each tab keeps to scroll back through, 1000 to 100000.",
+      "maximum": 100000,
+      "minimum": 1000,
+      "type": "integer"
+    },
+    "shell": {
+      "description": "The program a new shell tab runs.",
+      "type": "string"
+    },
+    "sleepAfterHours": {
+      "default": 0,
+      "description": "Ends the Claude of a session idle this long, to free its memory. Opening it resumes it.",
+      "maximum": 168,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "standingProjects": {
+      "default": [],
+      "description": "Projects that are always there, each with a main agent.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "cwd": {
+            "type": "string"
+          },
+          "home": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "tabIcons": {
+      "default": "emoji",
+      "description": "Each tab's emoji, a coloured shape instead (for terminals that draw emoji badly), or none.",
+      "enum": [
+        "emoji",
+        "symbols",
+        "off"
+      ],
+      "type": "string"
+    },
+    "theme": {
+      "default": "dark",
+      "description": "The window's colours. Plugins, the forum, board and notes take them the next time they start.",
+      "enum": [
+        "dark",
+        "light"
+      ],
+      "type": "string"
+    },
+    "topBar": {
+      "default": true,
+      "description": "The row of buttons along the top. A short or zoomed window never has it.",
+      "type": "boolean"
+    },
+    "view": {
+      "description": "The program a found file opens in to read, split on spaces.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "vim": {
+      "default": true,
+      "description": "h/j/k/l, gg and G in lists, copy mode and text fields.",
+      "type": "boolean"
+    }
+  },
+  "title": "InOut's settings.json",
+  "type": "object"
+}

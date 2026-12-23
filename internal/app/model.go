@@ -98,7 +98,11 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
-	keymap       keys.Keymap
+	// settingsWrong is what is wrong in settings.json, and settingsSaid the
+	// notice that last said so.
+	settingsWrong []settings.Problem
+	settingsSaid  string
+	keymap        keys.Keymap
 	// plugins is what the last plugins message said; pluginKeys its keys in
 	// install order, nil until the first message.
 	plugins protocol.PluginsInfo
@@ -368,6 +372,7 @@ func New(srv Server, o Options) *Model {
 		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
 	}
 	m.applySettings(o.Settings)
+	m.settingsAtStart()
 	m.OnSelect(m.notesOnSelect)
 	m.OnSelect(m.toastOnSelect)
 	saved := loadAppState(o.AppState)
