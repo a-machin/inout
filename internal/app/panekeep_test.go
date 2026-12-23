@@ -145,3 +145,20 @@ func TestSteppingIntoAStripThatHasntAnsweredInASplit(t *testing.T) {
 		}
 	}
 }
+
+// In a window with room for two panes but not the strip's box too, none is
+// added while the box is there: with its program running, and given up on.
+func TestNoPaneTakesAKeptStripsRoom(t *testing.T) {
+	h := keepWindow(t)
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 50})
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 50 - h.m.shellLayout().Term.H + 2*layout.PaneMinH + 2})
+	for i := range dockRestarts + 2 {
+		if why := h.m.SplitBeside(h.otherTab("a1"), "a1", layout.SideDown); why != noPaneRoom {
+			t.Fatalf("after %d exits it said %q", i, why)
+		}
+		h.server(protocol.Message{Type: protocol.TypePanel, Name: "strip", Exited: true})
+	}
+	if !h.m.dock.stopped {
+		t.Fatal("it wasn't given up on")
+	}
+}
