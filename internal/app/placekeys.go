@@ -213,6 +213,8 @@ func (m *Model) placeEnter() tea.Cmd {
 	case r.key == olderKey:
 		p.older = true
 		m.placeTook()
+		m.placeSelect(settingRow{key: changeKey + p.moves[placeLatest].ID}.id())
+		m.placeScroll()
 	default:
 		m.placeInto()
 	}
@@ -303,7 +305,6 @@ func (m *Model) placeChoices(r settingRow) int {
 func (m *Model) placeAct(r settingRow) {
 	p := m.settingsPage
 	v := p.now(r)
-	p.asked = "" // an answer still to come isn't about the box that opens now
 	defer func() { p.opened, p.leaving = p.typed(), false }()
 	switch r.kind {
 	case rowChange:
@@ -392,7 +393,7 @@ func (m *Model) placeInputKey(r settingRow, k, text string) {
 	case Accepted:
 		m.settingsTyped(r)
 	case Cancelled:
-		p.input, p.asked = nil, ""
+		p.input = nil
 	default:
 		m.mixTyped(r)
 	}
@@ -407,7 +408,7 @@ func (m *Model) placeBoxKey(r settingRow, k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "esc":
 		if m.mayLeave() {
-			p.box, p.asked, p.leaving, p.said = nil, "", false, ""
+			p.box, p.leaving, p.said = nil, false, ""
 		}
 		return nil
 	}
@@ -418,6 +419,7 @@ func (m *Model) placeBoxKey(r settingRow, k tea.KeyPressMsg) tea.Cmd {
 // Paste goes in the open text box, or the finding line.
 func (settingsPlace) Paste(m *Model, text string) tea.Cmd {
 	p := m.settingsPage
+	p.said, p.leaving, p.news = "", false, "" // it's as good as typing
 	switch e := m.editorNow(); {
 	case p.box != nil:
 		p.box.Update(tea.PasteMsg{Content: text})

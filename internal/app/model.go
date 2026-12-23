@@ -731,6 +731,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.sideIs(light)
 		}
 		m.later(fileWork{}) // they may have changed with nobody to say so
+		m.asksLost()
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false

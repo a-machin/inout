@@ -237,14 +237,40 @@ func underHome(path string) string {
 	return path
 }
 
-// projectAsk sends the server a change of one of project's settings: to text,
+// settingAsk is a change the server has been asked for.
+type settingAsk struct {
+	id, row, label string
+	undoes         *placeMove // the change it takes back, nil for one that makes one
+	value          any        // what the row shows until the answer, with hoped
+	hoped          bool
+	input          *Input // the text box it was typed in, if it was
+	box            *textbox.Box
+	sent           string // what was in that
+}
+
+// askProject sends the server a change of one of project's settings: to text,
 // or put back.
-func (m *Model) projectAsk(project, name, text string, clear bool) {
+func (m *Model) askSetting(project, name, text string, clear bool) {
 	p := m.settingsPage
 	m.askSeq++
-	p.asked, p.sent = "project-set-"+strconv.Itoa(m.askSeq), p.typed()
-	p.hopeOn = ""
-	m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: p.asked, Project: project, Name: name, Text: text, Clear: clear})
+	a := settingAsk{id: "project-set-" + strconv.Itoa(m.askSeq), row: settingRow{project: project, key: name}.id(),
+		input: p.input, box: p.box, sent: p.typed()}
+	if r, ok := p.row(); ok {
+		a.label = r.label
+	}
+	p.asks = append(p.asks, a)
+	m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: a.id, Project: project, Name: name, Text: text, Clear: clear})
+}
+
+// beingSaved reports whether what's in the open text box is on its way to the
+// server as it is.
+func (p *settingsPage) beingSaved() bool {
+	return slices.ContainsFunc(p.asks, func(a settingAsk) bool { return a.ofBox(p) && a.sent == p.typed() })
+}
+
+// ofBox reports whether a was typed in the text box that's open.
+func (a settingAsk) ofBox(p *settingsPage) bool {
+	return a.box != nil && a.box == p.box || a.input != nil && a.input == p.input
 }
 
 // projectSave is settingsSave for a project's.
@@ -256,7 +282,9 @@ func (m *Model) projectSave(r settingRow, v any) {
 	if v == nil {
 		v = ""
 	}
-	m.settingsPage.hope, m.settingsPage.hopeOn = v, r.id()
+	if asks := m.settingsPage.asks; len(asks) > 0 {
+		asks[len(asks)-1].value, asks[len(asks)-1].hoped = v, true
+	}
 }
 
 // projectTyped is enter in a text box of a project's page. What won't do is
@@ -296,40 +324,61 @@ func (m *Model) projectTyped(r settingRow, typed string) {
 	// Nothing typed is the project having none, for what can be empty (a
 	// description, a model), and the way back for the rest.
 	back := empty && r.key != "name" && r.kind != rowLong && r.key != "model"
-	m.projectAsk(r.project, r.key, typed, back)
+	m.askSetting(r.project, r.key, typed, back)
 }
 
 // projectSetAnswered is the server's answer to a change made on a project's
-// page: why is "" when it was taken. It reports whether the open page asked.
+// page: why is "" when it was taken. It reports whether the place asked.
 func (m *Model) projectSetAnswered(id, why string) bool {
 	p := m.settingsPage
-	if p == nil || id == "" || id != p.asked {
+	if p == nil || id == "" {
 		return false
 	}
-	p.asked, p.said, p.hopeOn = "", why, ""
+	i := slices.IndexFunc(p.asks, func(a settingAsk) bool { return a.id == id })
+	if i < 0 {
+		return false
+	}
+	a := p.asks[i]
+	p.asks = slices.Delete(p.asks, i, i+1)
 	// The list of changes has it now, and is read before the next undo.
 	m.savesDue++
 	m.later(fileWork{then: func(m *Model, _ error) tea.Cmd { m.savedOne(); return nil }})
-	if c := p.takesBack; c != nil {
-		p.takesBack, p.said = nil, ""
+	if a.undoes != nil {
 		var err error
 		if why != "" {
 			err = errors.New(why)
 		}
-		m.undone(*c, err)
+		m.undone(*a.undoes, err)
 		return true
 	}
 	if why != "" {
-		m.notice = "" // that it changed
+		if m.notice = ""; p.sel == a.row && m.placeShowing() { // that it changed
+			p.said = why
+		} else {
+			m.notice = a.label + " wasn't changed: " + why
+		}
+		return true
 	}
-	switch {
-	case why != "" || !p.typing():
-	case p.typed() == p.sent:
-		p.input, p.box = nil, nil
-	default:
-		p.opened = p.sent // more was typed since, which isn't saved yet
+	if a.ofBox(p) {
+		p.said = ""
+		if p.typed() == a.sent {
+			p.input, p.box = nil, nil
+		} else {
+			p.opened = a.sent // more was typed since, which isn't saved yet
+		}
 	}
 	return true
+}
+
+// asksLost forgets what the server had been asked, as another took its place.
+func (m *Model) asksLost() {
+	p := m.settingsPage
+	if p == nil || len(p.asks) == 0 {
+		return
+	}
+	p.asks, p.undoing = nil, nil
+	m.notice = "InOut's server started again, so your last change to the project may not have been saved."
+	m.placeTook()
 }
 
 // typed is what's in the open text box.
@@ -346,8 +395,10 @@ func (p *settingsPage) typed() string {
 // now is row r's value: the one asked for and not yet answered, so that the
 // next step is taken from there, else what it has.
 func (p *settingsPage) now(r settingRow) any {
-	if p.asked != "" && p.hopeOn == r.id() {
-		return p.hope
+	for _, a := range slices.Backward(p.asks) {
+		if a.hoped && a.row == r.id() {
+			return a.value
+		}
 	}
 	return rowValue(p.set, r)
 }

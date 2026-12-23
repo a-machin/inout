@@ -192,7 +192,7 @@ func TestUndoOfAProjects(t *testing.T) {
 	}
 	h.server(protocol.Message{Type: protocol.TypeError, ID: asked.ID, Text: "colour has been changed since, by you"})
 	wantSaid(t, "refused", pageText(t, h), "There's nothing to undo.") // what the second one found
-	if p := h.m.settingsPage; len(p.refused) != 1 || p.asked != "" {
+	if p := h.m.settingsPage; len(p.refused) != 1 || len(p.asks) != 0 {
 		t.Errorf("it would offer the same one again: %+v", p.refused)
 	}
 }
@@ -221,4 +221,147 @@ func readText(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// A project's change that isn't answered yet is still waited for once the
+// selection has moved on, and its answer doesn't touch what's there by then.
+func TestAProjectsAnswerAfterMovingOn(t *testing.T) {
+	h := projectPage(t, own("colour", "#7dcfff"))
+	wide(h)
+	goToRow(t, h, "Colour")
+	h.press("right")
+	first := h.srv.last(t, protocol.TypeProjectSet)
+	goToRow(t, h, "What it's for")
+	h.press("enter", "enter")
+	h.typed("Beds")
+	h.m.placeUndo("") // of the colour, so it waits
+	if p := h.m.settingsPage; len(p.undoing) != 1 || len(p.asks) != 1 {
+		t.Fatalf("undoing %q with %d asked", p.undoing, len(p.asks))
+	}
+	to, _ := settings.Raw("#88c0d0")
+	c, err := settingslog.Record(h.m.settingsLog, settingslog.Change{Project: "p", Move: settings.Move{Name: "colour", To: to}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: first.ID})
+	if u := h.srv.last(t, protocol.TypeProjectSet); u.Undoes != c.ID {
+		t.Errorf("it then asked %+v", u)
+	}
+	if p := h.m.settingsPage; !p.typing() || p.typed() != "Beds" {
+		t.Errorf("the box has %q", p.typed())
+	}
+	h.m.asksLost()
+	if h.m.saving() || !strings.Contains(h.m.notice, "may not have been saved") {
+		t.Errorf("with the server gone it still waits, saying %q", h.m.notice)
+	}
+}
+
+// Another InOut being slow isn't about the change, so it's offered again.
+func TestUndoAfterALock(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	wide(h)
+	goToRow(t, h, "Animation")
+	h.press("right")
+	c, _ := h.m.settingsPage.toUndo()
+	h.m.undone(c, settings.ErrLocked)
+	wantSaid(t, "it", pageText(t, h), "Couldn't undo Animation: another InOut", "Undo Animation")
+	h.m.undone(c, settingslog.ErrUndone)
+	if _, ok := h.m.settingsPage.toUndo(); ok {
+		t.Error("one that can't be is offered again")
+	}
+	h.m.CloseFloat()
+	h.press("ctrl+b", ",")
+	if _, ok := h.m.settingsPage.toUndo(); !ok {
+		t.Error("opened again, it isn't offered")
+	}
+}
+
+// Opened again, letters find, whatever was gone into before.
+func TestOpenedAgainLettersFind(t *testing.T) {
+	h, path := settingsPageHarness(t, `{"motion": "off"}`)
+	goToRow(t, h, "Animation")
+	h.press("enter")
+	h.m.CloseFloat()
+	h.press("ctrl+b", ",")
+	h.press("u")
+	if v := fileValue(t, path, "motion"); v != `"off"` || h.m.settingsPage.inside {
+		t.Errorf("a letter changed the setting to %q", v)
+	}
+}
+
+// In Changed, one stepped to its default stays until it's left.
+func TestBackAtItsDefaultInChanged(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{"wheelLines": 4}`)
+	h.m.placeGroup(groupChanged)
+	h.m.placeSelect("/wheelLines/")
+	h.press("enter", "h")
+	p := h.m.settingsPage
+	if r := h.m.placeNow(); r.key != "wheelLines" || r.changed || !p.inside {
+		t.Fatalf("on %q, changed %v, inside %v", r.key, r.changed, p.inside)
+	}
+	h.press("l")
+	if p.find.Value() != "" {
+		t.Error("the next key typed")
+	}
+}
+
+// Before is what it was, also after putting everything back.
+func TestBeforeAfterPuttingEverythingBack(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	goToRow(t, h, "Notification sound")
+	h.press("right")
+	h.m.placeReset()
+	if b := h.m.settingsPage.before["/notifications.sound"]; b != "Basso" {
+		t.Errorf("before is %q", b)
+	}
+}
+
+// No window is too small to have Settings up in.
+func TestSettingsInTheSmallestWindows(t *testing.T) {
+	h, _ := settingsPageHarness(t, `{}`)
+	for w := 60; w > 10; w-- {
+		for _, high := range []int{30, 12, 6} {
+			h.update(tea.WindowSizeMsg{Width: w, Height: high})
+			h.m.View()
+			h.press("down")
+			h.clicked(w/2, high/2)
+		}
+	}
+}
+
+// Pasting after the first esc is asked about as typing is.
+func TestPasteIsAskedAbout(t *testing.T) {
+	h := projectPage(t, own("about", "Panes"))
+	goToRow(t, h, "What it's for")
+	h.press("enter", "enter")
+	h.typed(" and more")
+	h.press("esc")
+	h.update(tea.PasteMsg{Content: " pasted"})
+	h.press("esc")
+	if p := h.m.settingsPage; !p.typing() || !strings.HasSuffix(p.typed(), "pasted") {
+		t.Error("the paste went")
+	}
+}
+
+// A save on its way as the window goes, and an undo waiting for it.
+func TestLeavingWithASaveOnItsWay(t *testing.T) {
+	w := realHarness(t, `{}`)
+	w.m.later(fileWork{do: func() error { return settings.ErrLocked }})
+	w.cmds = append(w.cmds, w.m.startWork())
+	w.held() // written, and never heard of
+	var said strings.Builder
+	w.m.finishWork(&said)
+	if !strings.Contains(said.String(), "wasn't saved") {
+		t.Errorf("it said %q", said.String())
+	}
+
+	w = realHarness(t, `{}`)
+	w.does(keys.Settings)
+	w.settle()
+	goToRow(t, w.harness, "Animation")
+	w.keys("right", "ctrl+z")
+	w.m.finishWork(&said)
+	if v := fileValue(t, w.path, "motion"); v != "" {
+		t.Errorf("the undo was dropped: %s", v)
+	}
 }

@@ -158,6 +158,10 @@ func (settingsPlace) Shown(m *Model) {
 		m.settingsPage = p
 	}
 	p.nav, p.moving, p.aside = keys.NewNav(m.set.Vim), false, false
+	p.refused, p.older, p.news = nil, false, ""
+	if m.unsaved() == "" && !p.typing() {
+		p.inside, p.capture = false, false // letters find again
+	}
 	p.usually = map[string]any{}
 	for _, set := range settings.List() {
 		p.usually[set.Name] = set.Default() // which looks for programs, so once
@@ -199,7 +203,7 @@ func (m *Model) placeTook() {
 	for _, e := range p.editors {
 		e.Took(m)
 	}
-	p.moves = m.placeMoves()
+	p.moves, p.before = m.placeMoves(), m.placeBefores()
 	p.rows = m.settingsRows()
 	entries := make([]settings.Entry, len(p.rows))
 	for i, r := range p.rows {
@@ -340,7 +344,9 @@ func (p *settingsPage) relist(best bool) {
 				heading = g
 			}
 			for i, r := range p.rows {
-				if r.changed && groupOf(r) == g {
+				// One that's just been put back stays until it's left.
+				back := !best && r.id() == p.sel && r.kind != rowChange && r.kind != rowReset && r.key != olderKey
+				if (r.changed || back) && groupOf(r) == g {
 					add(heading, i)
 				}
 			}
@@ -432,7 +438,7 @@ func (m *Model) placeNow() settingRow {
 // drop lets go of the selected row: out of it, with nothing being typed.
 func (p *settingsPage) drop() {
 	p.inside, p.input, p.box, p.capture = false, nil, nil, false
-	p.asked, p.said, p.leaving = "", "", false
+	p.said, p.leaving = "", false
 }
 
 // unsaved is what leaving the selected row would lose, in words, or "".
@@ -442,7 +448,7 @@ func (m *Model) unsaved() string {
 	if !ok {
 		return ""
 	}
-	if p.box != nil && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) && !(p.asked != "" && p.typed() == p.sent) {
+	if p.box != nil && strings.TrimSpace(p.typed()) != strings.TrimSpace(p.opened) && !p.beingSaved() {
 		return "What you typed"
 	}
 	if p.input != nil && p.typed() != p.opened {

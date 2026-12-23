@@ -317,8 +317,10 @@ func (s *Server) undoForProject(project, id string) error {
 		return err
 	}
 	back.Undoes = id
-	_, err = settingslog.Record(paths.SettingChanges(), back)
-	return err
+	if _, err := settingslog.Record(paths.SettingChanges(), back); err != nil {
+		log.Printf("server: the %s of project %s is put back, but the list of changes doesn't say so: %v", c.Name, p.ID, err)
+	}
+	return nil
 }
 
 // ownOr is project id's own number for the setting called name, or main when

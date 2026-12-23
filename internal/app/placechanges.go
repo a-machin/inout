@@ -29,6 +29,8 @@ const (
 	// and putting everything back.
 	olderKey = "(older)"
 	resetKey = "(everything)"
+	// changeKey is before a change's id in its row's key.
+	changeKey = "(change)"
 	// placeLatest is how many changes Changed has until the older are asked for.
 	placeLatest = 4
 )
@@ -196,7 +198,7 @@ func (m *Model) changeRows() []settingRow {
 		if c.Undoes != "" {
 			label = "Undid " + label
 		}
-		rows = append(rows, settingRow{key: "(change)" + c.ID, label: label, kind: rowChange, group: groupChanged, shows: shows})
+		rows = append(rows, settingRow{key: changeKey + c.ID, label: label, kind: rowChange, group: groupChanged, shows: shows})
 	}
 	return rows
 }
@@ -229,7 +231,7 @@ func (m *Model) changeWhen(at time.Time, whole bool) string {
 
 // moveOf is the change r, a row of Changed, is of.
 func (p *settingsPage) moveOf(r settingRow) (placeMove, bool) {
-	i := slices.IndexFunc(p.moves, func(c placeMove) bool { return "(change)"+c.ID == r.key })
+	i := slices.IndexFunc(p.moves, func(c placeMove) bool { return changeKey+c.ID == r.key })
 	if i < 0 {
 		return placeMove{}, false
 	}
@@ -246,22 +248,43 @@ func (p *settingsPage) toUndo() (placeMove, bool) {
 	if !ok {
 		return placeMove{}, false
 	}
-	return p.moveOf(settingRow{key: "(change)" + c.ID})
+	return p.moveOf(settingRow{key: changeKey + c.ID})
+}
+
+// placeBefores is what each setting was before it was last changed, in words,
+// by its project and name.
+func (m *Model) placeBefores() map[string]string {
+	out := map[string]string{}
+	for _, c := range m.files.changes {
+		if c.Undone || c.Undoes != "" {
+			continue
+		}
+		for _, move := range append([]settings.Move{c.Move}, c.With...) {
+			id := c.Project + "/" + move.Name
+			if _, later := out[id]; later {
+				continue
+			}
+			one := c
+			one.Move = move
+			out[id] = ""
+			if !c.Hidden {
+				out[id] = m.rawWords(m.changeRow(one), move.From)
+			}
+		}
+	}
+	return out
 }
 
 // placeBefore is what r was before it was last changed, in words, or "".
 func (m *Model) placeBefore(r settingRow) string {
-	for _, c := range m.settingsPage.moves {
-		if c.Name == r.key && c.Project == r.project && !c.Undone && c.Undoes == "" && len(c.With) == 0 {
-			return c.from
-		}
-	}
-	return ""
+	return m.settingsPage.before[r.project+"/"+r.key]
 }
 
 // saving reports whether a change made here is still to be in the copy of the
 // list, so that what undo takes back isn't known yet.
-func (m *Model) saving() bool { return m.savesDue > 0 || m.settingsPage.asked != "" }
+func (m *Model) saving() bool {
+	return m.savesDue > 0 || m.settingsPage != nil && len(m.settingsPage.asks) > 0
+}
 
 // savedOne is a save having come to its end, with the copy as it now is.
 func (m *Model) savedOne() {
@@ -285,7 +308,7 @@ func (m *Model) placeUndo(id string) {
 	}
 	c, ok := p.toUndo()
 	if id != "" {
-		c, ok = p.moveOf(settingRow{key: "(change)" + id})
+		c, ok = p.moveOf(settingRow{key: changeKey + id})
 	}
 	if !ok {
 		m.placeNews("There's nothing to undo.")
@@ -294,8 +317,9 @@ func (m *Model) placeUndo(id string) {
 	if c.Project != "" {
 		// The server has a project's settings, so it puts them back.
 		m.askSeq++
-		p.asked, p.sent, p.hopeOn, p.takesBack = "project-undo-"+strconv.Itoa(m.askSeq), p.typed(), "", &c
-		m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: p.asked, Project: c.Project, Undoes: c.ID})
+		a := settingAsk{id: "project-undo-" + strconv.Itoa(m.askSeq), undoes: &c}
+		p.asks = append(p.asks, a)
+		m.send(protocol.Message{Type: protocol.TypeProjectSet, ID: a.id, Project: c.Project, Undoes: c.ID})
 		return
 	}
 	next := m.files.settings
@@ -320,10 +344,44 @@ func (m *Model) placeUndo(id string) {
 	}
 }
 
+// undoLeft does the undos that were still waiting as the window was left, and
+// is why one couldn't be.
+func (m *Model) undoLeft() error {
+	p := m.settingsPage
+	if p == nil {
+		return nil
+	}
+	for len(p.undoing) > 0 {
+		m.files = readFiles(m.settingsFile, m.themeDir(), m.settingsLog)
+		p.moves = m.placeMoves()
+		c, ok := p.toUndo()
+		if id := p.undoing[0]; id != "" {
+			c, ok = p.moveOf(settingRow{key: changeKey + id})
+		}
+		p.undoing = p.undoing[1:]
+		switch {
+		case len(p.asks) > 0:
+			return errors.New("a project's change was still being saved")
+		case !ok:
+			continue
+		case c.Project != "":
+			m.send(protocol.Message{Type: protocol.TypeProjectSet, Project: c.Project, Undoes: c.ID})
+			continue
+		}
+		if _, err := settingslog.Undo(m.settingsFile, m.settingsLog, c.ID, "", ""); err != nil && !errors.Is(err, settingslog.ErrNotNoted) {
+			return errors.New(undoWhy(c, err.Error()))
+		}
+	}
+	return nil
+}
+
 // undone says how taking c back went. One that was refused isn't offered
 // again.
 func (m *Model) undone(c placeMove, err error) {
 	p := m.settingsPage
+	if err != nil && p != nil && !passing(c, err) {
+		p.refused = append(p.refused, c.ID)
+	}
 	switch {
 	case err == nil || errors.Is(err, settingslog.ErrNotNoted):
 		say := "Undid " + c.label
@@ -334,11 +392,24 @@ func (m *Model) undone(c placeMove, err error) {
 			m.send(protocol.Message{Type: protocol.TypeSettingsChanged})
 		}
 	default:
-		if p != nil {
-			p.refused = append(p.refused, c.ID)
-		}
 		m.placeNews("Couldn't undo " + c.label + ": " + undoWhy(c, err.Error()))
 	}
+}
+
+// passing reports whether taking c back may do another time: err isn't about
+// the change. The server gives only words for a project's.
+func passing(c placeMove, err error) bool {
+	if c.Project != "" {
+		return err.Error() == settings.ErrLocked.Error()
+	}
+	var since *settingslog.Since
+	var moved *settings.MovedOn
+	for _, settled := range []error{settingslog.ErrNotNoted, settingslog.ErrUndone, settingslog.ErrHidden, settingslog.ErrRecorded} {
+		if errors.Is(err, settled) {
+			return false
+		}
+	}
+	return !errors.As(err, &since) && !errors.As(err, &moved)
 }
 
 // undoWhy is why, as said of change c, without the name the file has for it.

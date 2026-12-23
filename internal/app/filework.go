@@ -73,7 +73,8 @@ type fileWorker struct {
 
 	mu      sync.Mutex // for waiting
 	waiting []fileWork
-	doing   sync.Mutex // one thing at a time
+	doing   sync.Mutex   // one thing at a time
+	last    *fileWorkMsg // what was done last, until Update has it; mu's
 }
 
 // fileWorkMsg is one thing done, and the files after it when read is true.
@@ -111,6 +112,9 @@ func (f *fileWorker) next(read func() files) (msg fileWorkMsg, ok bool) {
 	if msg.work.do != nil {
 		msg.err = msg.work.do()
 	}
+	f.mu.Lock()
+	f.last = &msg
+	f.mu.Unlock()
 	if !msg.work.apart && !f.changeWaits() {
 		msg.files, msg.read = read(), true
 	}
@@ -139,23 +143,32 @@ func (f *fileWorker) changeWaits() bool {
 // there was anything, and why the first that couldn't be saved wasn't. When
 // another InOut won't let go of the settings it's given up after one wait.
 func (f *fileWorker) finish() (any bool, failed error) {
+	f.doing.Lock() // one on its way when the window went is told to nobody else
+	f.mu.Lock()
+	msg := f.last
+	f.mu.Unlock()
+	f.doing.Unlock()
 	for {
-		msg, ok := f.next(func() files { return files{} })
-		if !ok {
-			return any, failed
+		if msg == nil {
+			one, ok := f.next(func() files { return files{} })
+			if !ok {
+				return any, failed
+			}
+			msg = &one
 		}
-		any = true
-		if msg.err == nil {
+		err := msg.err
+		msg, any = nil, true
+		if err == nil {
 			continue
 		}
-		log.Printf("app: saving as the window closed: %v", msg.err)
-		if errors.Is(msg.err, settingslog.ErrNotNoted) {
+		log.Printf("app: saving as the window closed: %v", err)
+		if errors.Is(err, settingslog.ErrNotNoted) {
 			continue // it's saved
 		}
 		if failed == nil {
-			failed = msg.err
+			failed = err
 		}
-		if errors.Is(msg.err, settings.ErrLocked) {
+		if errors.Is(err, settings.ErrLocked) {
 			f.mu.Lock()
 			f.waiting = nil
 			f.mu.Unlock()
@@ -175,11 +188,18 @@ func (m *Model) finishWork(say io.Writer) {
 		fmt.Fprintln(say, "InOut is saving your settings. Another InOut is using them, so this can take up to 10 seconds.")
 	})
 	any, err := m.worker.finish()
+	var left error
+	if err == nil {
+		left = m.undoLeft()
+	}
 	if !wait.Stop() {
 		<-said
 	}
 	if err != nil {
 		fmt.Fprintf(say, "Your last change to the settings wasn't saved: %v\n", err)
+	}
+	if left != nil {
+		fmt.Fprintf(say, "Your last undo in the settings wasn't done: %v\n", left)
 	}
 	if !any {
 		return
@@ -219,6 +239,9 @@ func (m *Model) startWork() tea.Cmd {
 // made here since, which it hasn't got: that one's own answer has both.
 func (m *Model) workDone(msg fileWorkMsg) tea.Cmd {
 	m.worker.out = false
+	m.worker.mu.Lock()
+	m.worker.last = nil
+	m.worker.mu.Unlock()
 	if msg.read && !m.worker.changeWaits() {
 		m.takeFiles(msg.files)
 	}

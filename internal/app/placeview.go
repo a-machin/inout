@@ -26,6 +26,8 @@ const (
 	placeClearW = 9
 	// changedMark is before a setting that isn't at its default.
 	changedMark = "*"
+	// placeLeast is the narrowest room the settings are drawn in.
+	placeLeast = 30
 	// yoursMark is at the left of what's selected.
 	yoursMark = "▎"
 )
@@ -40,6 +42,7 @@ type placeLayout struct {
 // placeLayout is where they go now.
 func (m *Model) placeLayout() placeLayout {
 	in := m.openScope().Inner(m)
+	in.W = max(in.W, placeLeast) // less than that says so instead
 	l := placeLayout{w: in.W, h: in.H}
 	body := Rect{Y: 2, H: max(in.H-2, 1)}
 	l.groups = Rect{Y: body.Y, W: placeGroupsW, H: body.H}
@@ -131,6 +134,9 @@ func (m *Model) placeGroupLines(l placeLayout) []placeGroupLine {
 func (settingsPlace) View(m *Model, w, h int) string {
 	if m.settingsPage.aside {
 		return m.placeStripView(w, h)
+	}
+	if w < placeLeast {
+		return boxed(ansi.Wrap("Make the window bigger to see the settings.", max(w, 1), ""), w, h)
 	}
 	l, p, t := m.placeLayout(), m.settingsPage, m.theme
 	line := lipgloss.NewStyle().Foreground(t.Border)

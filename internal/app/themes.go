@@ -124,7 +124,9 @@ func (m *Model) openThemes() {
 func (m *Model) themesDo(failed string, do func() error, done func() tea.Cmd) {
 	p := m.themes
 	p.waiting = true
+	m.savesDue++ // it may set the theme
 	m.later(fileWork{do: do, then: func(m *Model, err error) tea.Cmd {
+		defer m.savedOne()
 		keys := p.held
 		p.waiting, p.held = false, nil
 		switch {

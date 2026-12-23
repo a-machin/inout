@@ -365,23 +365,20 @@ type settingsPage struct {
 	input   *Input       // the text box on the selected setting
 	capture bool         // the next key is the new prefix
 	box     *textbox.Box // the text box for one of a few lines
-	asked   string       // the change the server has been sent and not yet answered
+	asks    []settingAsk // what the server has been asked and hasn't answered, oldest first
 	said    string       // why the last one was refused, or when it counts, until the next key
 	kept    bool         // it's the second
-	sent    string       // what was in the text box as it was sent
 	opened  string       // what the text box opened with
 	leaving bool         // leaving has been asked for once, with something unsaved
-	hope    any          // the value asked for on row hopeOn, until the answer
-	hopeOn  string
-	mix     colourDials // the dials while a colour is typed
-	mixLike string      // the state the colour on them could be taken for
+	mix     colourDials  // the dials while a colour is typed
+	mixLike string       // the state the colour on them could be taken for
 
-	moves     []placeMove // what has been changed, newest first (placechanges.go)
-	older     bool        // Changed has them all
-	news      string      // what just happened, on the last line until the next key
-	refused   []string    // the changes that couldn't be undone
-	undoing   []string    // the undos that wait for a save
-	takesBack *placeMove  // the change the server has been asked to undo, as asked says
+	moves   []placeMove       // what has been changed, newest first (placechanges.go)
+	older   bool              // Changed has them all
+	news    string            // what just happened, on the last line until the next key
+	refused []string          // the changes that couldn't be undone
+	undoing []string          // the undos that wait for a save
+	before  map[string]string // what each was before it last changed, by project and name
 }
 
 // typing reports whether a text box is up.
@@ -416,7 +413,7 @@ func (m *Model) changeInPlace(c placeChange) error {
 		case int:
 			text = strconv.Itoa(v)
 		}
-		m.projectAsk(c.Project, c.Name, text, clear)
+		m.askSetting(c.Project, c.Name, text, clear)
 		return nil
 	case m.settingsFile == "":
 		return errors.New("This window has no settings.json to write.")
@@ -543,7 +540,7 @@ func (m *Model) settingsBack() {
 	switch {
 	case !ok || r.item != "":
 	case r.project != "" && r.back:
-		m.projectAsk(r.project, r.key, "", true)
+		m.askSetting(r.project, r.key, "", true)
 	case r.project == "" && (r.changed || r.wrong != ""):
 		m.settingsSave(r, nil)
 	}
