@@ -1068,6 +1068,13 @@ func (s *Server) archiveAndClose(id, repo, asker, why string) (int, error) {
 		return 0, err
 	}
 	s.dropHeld(id, "")
+	for _, t := range s.tabs.Listed() {
+		// One of its own that opened after the list was taken: what opened it
+		// may have looked before the archive.
+		if r := t.Record; r.ProjectID == id && projectsOwn(r) && !slices.Contains(tabs, r.ID) {
+			go s.tabs.CloseFor(r.ID, why)
+		}
+	}
 	for _, id := range tabs {
 		if id != main {
 			// Close writes to the holder, which a stuck tab may not read.
