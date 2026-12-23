@@ -21,7 +21,8 @@ func TestAWindowsClipboardIsntTheRealOne(t *testing.T) {
 	systemCopy = func(text string) error { copied = text; return nil }
 	defer func() { systemCopy = real }()
 	m := New(newFake(), Options{Settings: testSettings(t)})
-	if err := m.copyText("words"); err != nil || copied != "words" {
-		t.Fatalf("copied %q, %v: the window went round systemCopy", copied, err)
+	m.copyText("words", func(error) {})
+	if m.copier.run(); copied != "words" {
+		t.Fatalf("copied %q: the window went round systemCopy", copied)
 	}
 }

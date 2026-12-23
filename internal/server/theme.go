@@ -116,6 +116,7 @@ func (s *Server) changeTheme(c settings.ThemeChoice) bool {
 	if c.Pair() && !s.tabs.cfg().Theme.Pair() {
 		// From one theme: the side that's like it, until the computer says.
 		s.themed.light = theme.IsLight(theme.Current())
+		s.saveSide()
 	}
 	switch {
 	case !c.Pair():
@@ -151,12 +152,17 @@ func (s *Server) computerStamps() string {
 func sideFile() string { return filepath.Join(paths.StateDir(), "theme-side.json") }
 
 type savedSide struct {
-	Computer bool `json:"computer"`
-	Light    bool `json:"light"`
+	Computer *bool `json:"computer,omitempty"` // nil when it had never answered
+	Light    bool  `json:"light"`
+	Turned   bool  `json:"turned,omitempty"` // by a toggle, before it had
 }
 
 func (s *Server) saveSide() {
-	data, _ := json.Marshal(savedSide{s.themed.computer, s.themed.light})
+	side := savedSide{Light: s.themed.light, Turned: s.themed.turned}
+	if s.themed.asked {
+		side.Computer = &s.themed.computer
+	}
+	data, _ := json.Marshal(side)
 	if err := os.WriteFile(sideFile(), data, 0o600); err != nil {
 		log.Printf("server: keeping which theme of the pair shows: %v", err)
 	}
@@ -173,7 +179,7 @@ func (s *Server) computerSaid(light bool) bool {
 	case s.themed.asked:
 		s.themed.light = light
 	case s.themed.turned: // while waiting for this answer
-	case kept != nil && kept.Computer == light:
+	case kept != nil && kept.Computer != nil && *kept.Computer == light:
 		s.themed.light = kept.Light
 	default:
 		s.themed.light = light
@@ -190,7 +196,7 @@ func (s *Server) startSide() {
 	s.themed.stamps = s.computerStamps()
 	var was savedSide
 	if data, err := os.ReadFile(sideFile()); err == nil && json.Unmarshal(data, &was) == nil {
-		s.themed.kept, s.themed.computer, s.themed.light = &was, was.Computer, was.Light
+		s.themed.kept, s.themed.turned, s.themed.light = &was, was.Turned, was.Light
 	}
 	type answer struct{ light, ok bool }
 	said := make(chan answer, 1)
@@ -203,6 +209,8 @@ func (s *Server) startSide() {
 		if a.ok {
 			s.computerSaid(a.light)
 			s.saveSide() // a toggle from before the computer changed is over for good
+		} else {
+			s.themed.looks = computerEvery // it may only be starting: at the first look
 		}
 	case <-time.After(sideWait):
 		s.themed.looks = computerEvery // at its first look
