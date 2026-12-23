@@ -318,7 +318,8 @@ func (s *Server) autoArchive(now time.Time) []string {
 		switch c := doing(r); {
 		case c != nil:
 			// One with no state is idle: brought back after its program had
-			// gone (forgetClaudeProcess), or never given a prompt.
+			// gone (forgetClaudeProcess), or never given a prompt. One that
+			// had stopped part way still has its state (stillStopped).
 			if c.State != claude.Done && c.State != "" || c.Look != "" {
 				busy[r.ProjectID] = true
 			}

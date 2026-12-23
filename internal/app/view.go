@@ -282,5 +282,5 @@ func (m *Model) overDimmed() (*lipgloss.Layer, bool) {
 func (m *Model) noTabsText() string {
 	key := func(a keys.Action) string { return cmp.Or(m.keymap.KeyFor(a), "the palette") }
 	k := []rune(key(keys.NewTab))
-	return "No tabs. " + strings.ToUpper(string(k[:1])) + string(k[1:]) + " for a new tab, or " + key(keys.NewClaudeTab) + " for Claude."
+	return "No tabs. " + strings.ToUpper(string(k[:1])) + string(k[1:]) + " for a new tab, " + key(keys.NewClaudeTab) + " for Claude, or " + key(keys.NewAgentTab) + " for another agent."
 }

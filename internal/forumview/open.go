@@ -92,6 +92,9 @@ func (m *Model) post() (reader.Page, []link) {
 	if work.OneLine(p.Text) == page.Title {
 		page.Text = "" // the title says all of it
 	}
+	if slices.ContainsFunc(m.posts[at+1:], func(q work.Post) bool { return q.ReplyTo == p.ID }) {
+		page.Empty = "" // the replies are under it
+	}
 	if len(page.Text) > textMost {
 		page.Text = strings.ToValidUTF8(page.Text[:textMost], "") + "\n\n(cut here: the rest is in the project's forum.jsonl)"
 	}

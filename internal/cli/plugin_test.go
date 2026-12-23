@@ -1761,7 +1761,7 @@ func TestAnUpdatesAnswerDoesNotTakeALaterPluginsKey(t *testing.T) {
 			t.Fatalf("%d %s %s", code, out, errOut)
 		}
 	}
-	code, out, errOut := runPlugin(t, "prefix U\nprefix M\n", "install", keyFiles("tally", "Tally", "prefix t").folder(t))
+	code, out, errOut := runPlugin(t, "y\nprefix U\nprefix M\n", "install", keyFiles("tally", "Tally", "prefix t").folder(t))
 	if code != 0 || !strings.Contains(out, "prefix U is already Other's Show panel") {
 		t.Fatalf("exit %d, %s:\n%s", code, errOut, out)
 	}
