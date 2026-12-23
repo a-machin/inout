@@ -1,22 +1,22 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ Session policy › 1C Session policy prompt ──────────────────────────────────────────────────────────────────────────────────────╮
 │ All projects         ◌1 ●1 ✦1││ Session policy                    ││                                                                                                                                 │
-│ ● 5K Text box · Decisions re ││ No description yet. Ask its main  ││                                                                                                                                 │
-│ ✦ 5F Flagged one · Decisions ││ agent for one.                    ││                                                                                                                                 │
-╰──────────────────────────────╯│ Main agent: idle                  ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ ◌1                                ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││                                   ││                                                                                                                                 │
-│ ⌂ Top level                  ││ REPO                              ││                                                                                                                                 │
-│ ▾ kitchen-timer              ││ + No main agent · add one         ││                                                                                                                                 │
-│▎  2 Session policy         ◌1││ ☐ Board                           ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
-│ ▾ inout                      ││                                   ││              │ ⌕ ab616                                                                                          │               │
-│   3 Decisions revamp    ◌3 ●1││ PROJECT                           ││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
-│ ▸ Archived (1)               ││ ✳ Project harness              ^⇧s││              │ PROJECTS                                                                                         │               │
-│                              ││ ✎ Notes                        ^⇧e││              │ AB-616 Session policy · kitchen-timer                                                         ◌1 │               │
-│                              ││ # Forum                       ^b f││              │                                                                                                  │               │
-│                              ││                                   ││              │ SESSIONS                                                                                         │               │
-│                              ││ SESSIONS 2                 ^t +new││              │ Session policy prompt 1C · AB-616                                                            ◌3h │               │
-│                              ││▎1 1C Session policy prompt     ◌3h││              │ Expired sign-in prompt 1B · AB-616                                                             ✓ │               │
-│                              ││ 2 1B Expired sign-in prompt      ✓││              │                                                                                                  │               │
+│ ● 5K Text box · Decisions re ││ No description yet. ^b . adds one ││                                                                                                                                 │
+│ ✦ 5F Flagged one · Decisions ││ Main agent: idle                  ││                                                                                                                                 │
+╰──────────────────────────────╯│ ◌1                                ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│                                   ││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ REPO                              ││                                                                                                                                 │
+│ ⌂ Top level                  ││ + No main agent · add one         ││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ ☐ Board                           ││                                                                                                                                 │
+│▎  2 Session policy         ◌1││                                   ││              ╭──────────────────────────────────────────────────────────────────────────────────────────────────╮               │
+│ ▾ inout                      ││ PROJECT                           ││              │ ⌕ ab616                                                                                          │               │
+│   3 Decisions revamp    ◌3 ●1││ ✳ Project harness              ^⇧s││              │──────────────────────────────────────────────────────────────────────────────────────────────────│               │
+│ ▸ Archived (1)               ││ ✎ Notes                        ^⇧e││              │ PROJECTS                                                                                         │               │
+│                              ││ # Forum                       ^b f││              │ AB-616 Session policy · kitchen-timer                                                         ◌1 │               │
+│                              ││                                   ││              │                                                                                                  │               │
+│                              ││ SESSIONS 2                 ^t +new││              │ SESSIONS                                                                                         │               │
+│                              ││▎1 1C Session policy prompt     ◌3h││              │ Session policy prompt 1C · AB-616                                                            ◌3h │               │
+│                              ││ 2 1B Expired sign-in prompt      ✓││              │ Expired sign-in prompt 1B · AB-616                                                             ✓ │               │
+│                              ││                                   ││              │                                                                                                  │               │
 │                              ││                                   ││              │ ACTIONS                                                                                          │               │
 │                              ││                                   ││              │ Open AB-616's harness                                                                        ^⇧s │               │
 │                              ││                                   ││              │ Open AB-616's forum                                                                         ^b f │               │

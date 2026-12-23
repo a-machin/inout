@@ -304,7 +304,7 @@ func mainAgentLine(t *protocol.TabInfo, now time.Time) string {
 const noAbout = "No description yet."
 
 // aboutRows is what project p is about in w cells, at most lines rows, or
-// that nobody has said and who to ask.
+// that nobody has said and the key to its settings page, where you can.
 func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
 	about, set := m.projectAbout(p.ID)
 	switch {
@@ -313,11 +313,7 @@ func aboutRows(m *Model, p protocol.ProjectInfo, w, lines int) []listRow {
 	case set:
 		return nil
 	}
-	text := noAbout
-	if p.Main != "" {
-		text += " Ask its main agent for one."
-	}
-	return wrapRows(lrText, text, w, lines, true)
+	return wrapRows(lrText, noAbout+" "+m.rowKey(keys.ProjectSettings)+" adds one", w, lines, true)
 }
 
 // wrapRows is text wrapped to w cells as rows of kind, at most max of them

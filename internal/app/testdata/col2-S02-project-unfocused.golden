@@ -1,13 +1,12 @@
 ╭ EVERYTHING ^⇧g what needs you╮╭ PROJECT ──────────────────────────╮╭ kitchen-timer › AB-616 Session policy › Session policy prompt 1C ───────────────────────────────────────────────────────────────╮
 │ All projects               ◌1││ AB-616 Session policy             ││                                                                                                                                 │
-│ Nothing waiting on you       ││ No description yet. Ask its main  ││                                                                                                                                 │
-╰──────────────────────────────╯│ agent for one.                    ││                                                                                                                                 │
-╭ PROJECTS ────────────────────╮│ Now: PR 65 review answered;       ││                                                                                                                                 │
-│ 1 ✳ Main harness       ^space││ waiting on the 1C prompt to finis…││                                                                                                                                 │
-│ ⌂ Top level                  ││ ◌1                                ││                                                                                                                                 │
-│ ▾ kitchen-timer              ││                                   ││                                                                                                                                 │
-│▎  2 AB-616 Session policy  ◌1││ REPO                              ││                                                                                                                                 │
-│                              ││ + No main agent · add one         ││                                                                                                                                 │
+│ Nothing waiting on you       ││ No description yet. ^b . adds one ││                                                                                                                                 │
+╰──────────────────────────────╯│ Now: PR 65 review answered;       ││                                                                                                                                 │
+╭ PROJECTS ────────────────────╮│ waiting on the 1C prompt to finis…││                                                                                                                                 │
+│ 1 ✳ Main harness       ^space││ ◌1                                ││                                                                                                                                 │
+│ ⌂ Top level                  ││                                   ││                                                                                                                                 │
+│ ▾ kitchen-timer              ││ REPO                              ││                                                                                                                                 │
+│▎  2 AB-616 Session policy  ◌1││ + No main agent · add one         ││                                                                                                                                 │
 │                              ││ ☐ Board                           ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││ PROJECT                           ││                                                                                                                                 │
@@ -23,6 +22,7 @@
 │                              ││ 5 AB-887 forced reauth           ✓││                                                                                                                                 │
 │                              ││ 6 AB-494 integration prompt      ✓││                                                                                                                                 │
 │                              ││ 7 ADR notes                      ✓││                                                                                                                                 │
+│                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
 │                              ││                                   ││                                                                                                                                 │
