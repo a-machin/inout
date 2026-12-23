@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AaronMachin/inout/internal/claude"
 )
 
 // big makes 500 conversations of about 1.5 GB between them, six of 48 MB and
@@ -66,7 +68,7 @@ func big(b *testing.B) (x *Index, sessions []string, bytes int64) {
 		f.Close()
 		bytes += int64(size)
 	}
-	return Open(dir, root), sessions, bytes
+	return Open(dir, claude.NewReader(root)), sessions, bytes
 }
 
 // BenchmarkSaid is the first read of everything (without the rests), a read

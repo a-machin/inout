@@ -52,7 +52,7 @@ type themesPop struct {
 	from     mode        // what to go back to
 	said     string      // what the last key did, or why it couldn't
 	deleting bool        // y deletes the selected one
-	asked    string      // the theme a needs pressing again on
+	asked    string      // askedDrop when esc needs pressing again
 	moves    int         // previews so far
 	edit     *themeEdit
 	name     *themeName
@@ -288,7 +288,7 @@ func (m *Model) themesTook() {
 	if p.asked != "" {
 		p.said = "" // the question
 	}
-	p.base, p.deleting, p.asked = m.theme, false, "" // the theme asked about may have gone
+	p.base, p.deleting, p.asked = m.theme, false, ""
 	id := ""
 	if p.sel < len(p.all) {
 		id = p.all[p.sel].ID
@@ -352,7 +352,7 @@ func (m *Model) themesKey(k, text string) tea.Cmd {
 		case "p", "ctrl+v", "super+v":
 			return m.themeReadClipboard()
 		case "a":
-			return m.themeForSide(asked)
+			return m.themeForSide()
 		case "r":
 			m.themeRename()
 			return nil
@@ -417,14 +417,13 @@ func (m *Model) useTheme(c settings.ThemeChoice) (cmd tea.Cmd, ok bool) {
 	s := m.set
 	s.Theme = c
 	cmd = m.changeSetting("theme", c, s)
-	return cmd, m.set.Theme == c && m.look.id == c.For(false)
+	return cmd, m.set.Theme == c && m.look.id == c.For(m.light)
 }
 
 // themeForSide uses the selected theme for when the computer is light, if
-// it's a light one, or else dark. When that puts the window in a theme that
-// isn't the selected one or the one it had, it asks first: asked is the theme
-// that a has been pressed on already.
-func (m *Model) themeForSide(asked string) tea.Cmd {
+// it's a light one, or else dark. From one theme that makes a pair, with the last
+// theme of the other kind that showed.
+func (m *Model) themeForSide() tea.Cmd {
 	p := m.themes
 	r := p.all[p.sel]
 	if r.err != nil {
@@ -432,29 +431,22 @@ func (m *Model) themeForSide(asked string) tea.Cmd {
 	}
 	c := m.set.Theme
 	if !c.Pair() {
-		c = settings.ThemeChoice{Light: m.look.last.light, Dark: m.look.last.dark}
-		if c.Light == "" {
-			c.Light = "light"
+		other, err := m.lastTheme(!theme.IsLight(r.Theme))
+		if err != nil {
+			p.said = sentence(err.Error()) + " It was to be the other one, so put it right first."
+			return nil
 		}
-		if c.Dark == "" {
-			c.Dark = "dark"
-		}
+		c = settings.ThemeChoice{Light: other, Dark: other} // one of them is r's, below
 	}
-	when := "dark"
+	when, other := "dark", "light"
 	if theme.IsLight(r.Theme) {
-		when, c.Light = "light", r.ID
+		when, other, c.Light = "light", "dark", r.ID
 	} else {
 		c.Dark = r.ID
 	}
-	uses := themeNamed(m.themeDir(), c.For(false))
-	if now := c.For(false); now != m.look.id && now != r.ID && asked != r.ID {
-		p.asked = r.ID
-		p.said = "InOut can't follow your computer's light and dark yet, so this puts your windows on " + uses + " for now. Press a again to do it."
-		return nil
-	}
 	cmd, ok := m.useTheme(c)
 	if ok {
-		p.said = r.Name + " is for when your computer is " + when + ". InOut can't follow that yet, so your windows use " + uses + " for now."
+		p.said = r.Name + " is for when your computer is " + when + ", and " + themeNamed(m.themeDir(), c.For(when == "dark")) + " for when it's " + other + "."
 	}
 	return cmd
 }
@@ -463,15 +455,26 @@ func (m *Model) themeForSide(asked string) tea.Cmd {
 func (m *Model) themeCopy() {
 	p := m.themes
 	r := p.all[p.sel]
-	text, err := theme.Share(m.themeDir(), r.ID)
-	if err == nil {
-		err = m.copyText(string(text))
+	say := func(err error) {
+		switch {
+		case err != nil && m.themes != p: // closed since, so in the strip
+			m.notice = "Couldn't copy the theme: " + err.Error()
+			return
+		case err != nil:
+			p.said = "Couldn't copy it: " + sentence(err.Error())
+			return
+		case p.said != "" || p.asked != "" || p.deleting || p.name != nil || p.edit != nil:
+			return // it has something else to say by now
+		}
+		p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."
 	}
+	p.said = ""
+	text, err := theme.Share(m.themeDir(), r.ID)
 	if err != nil {
-		p.said = "Couldn't copy it: " + sentence(err.Error())
+		say(err)
 		return
 	}
-	p.said = "Copied " + r.Name + " as text. Send it to someone, and they paste it here."
+	m.copyText(string(text), say)
 }
 
 // themeReadClipboard is p: the theme on the clipboard.
@@ -481,10 +484,10 @@ func (m *Model) themeReadClipboard() tea.Cmd {
 	if edit != nil {
 		colour = edit.sel
 	}
-	return func() tea.Msg {
+	return m.afterCopies(func() tea.Msg {
 		text, err := read()
 		return themePastedMsg{text, err, p, edit, colour}
-	}
+	})
 }
 
 func (m *Model) themeClipboard(msg themePastedMsg) tea.Cmd {
@@ -764,13 +767,10 @@ func (m *Model) themesNote() string {
 	if c := m.set.Theme; c.Pair() && r.err == nil {
 		switch r.ID {
 		case c.Dark:
-			notes = append(notes, "For when your computer is dark, and until InOut can follow it, always.")
+			notes = append(notes, "For when your computer is dark.")
 		case c.Light:
-			notes = append(notes, "For when your computer is light, once InOut can follow it.")
+			notes = append(notes, "For when your computer is light.")
 		}
-	}
-	if r.err == nil {
-		notes = append(notes, "The forum, board and notes take a theme when they next start.")
 	}
 	return strings.Join(notes, " ")
 }

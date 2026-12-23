@@ -23,6 +23,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/activity"
 	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/readers"
 )
 
 const (
@@ -256,7 +257,7 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 				missing++
 				continue
 			}
-			result, err := activity.ReadEdits(ctx, filepath.Join(home, ".claude", "projects"), s.session)
+			result, err := activity.ReadEdits(ctx, readers.Claude(home), s.session)
 			if err != nil {
 				missing++
 				continue
@@ -306,8 +307,11 @@ func (f *changesFloat) reads(m *Model) (edits, git tea.Cmd) {
 
 // Left is called once the window's program has ended. The git a Changes page
 // has running would go on after it, so this stops it and waits a moment for it
-// to go.
+// to go. What was still to be saved is saved,
+// and what was still to be copied copied.
 func (m *Model) Left() {
+	m.saver.save()
+	m.copier.finish()
 	for _, f := range append([]Float{m.shell.float}, m.shell.under...) {
 		if c, ok := f.(*changesFloat); ok {
 			c.Closed(m)

@@ -193,8 +193,19 @@ func stateLine(th theme.Theme, f sessionFacts) styledLine {
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		l = styledLine{style(after("● needs you", sinceFor(t, f.Now)), purple)}
+	case t.State == "error":
+		s := "✗ " + stoppedText(t)
+		if d := sinceFor(t, f.Now); d != "" {
+			s += " · " + d
+		}
+		l = styledLine{style(s, lipgloss.NewStyle().Foreground(th.Red))}
+	case t.State == "paused":
+		l = styledLine{style(after("‖ paused", sinceFor(t, f.Now)), muted)}
 	case t.State == "working":
 		s := after("◌ working", sinceFor(t, f.Now))
+		if t.Background > 0 {
+			s += " · " + strconv.Itoa(t.Background) + " in the background"
+		}
 		if tool := cleanWhole(t.Tool); tool != "" {
 			s += " · " + tool
 		}
@@ -444,13 +455,18 @@ func blockLines(th theme.Theme, f sessionFacts, w, h int) []styledLine {
 	name := styledLine{{text: sessionName(f.Projects, t), style: text.Bold(true)}}
 	role := cleanWhole(t.RoleLabel)
 	if kind == kindShell {
-		role = cleanWhole(t.Kind)
+		if t.Kind != "agent" { // whose role, or name, says more
+			role = cleanWhole(t.Kind)
+		}
 		if f.Num > 0 {
 			name = append(styledLine{{text: strconv.Itoa(f.Num) + " ", style: muted}}, name...)
 		}
 	}
 	if role != "" && !strings.EqualFold(role, sessionName(f.Projects, t)) {
 		name = append(name, lineSeg{text: " · " + role, style: muted})
+	}
+	if a := cleanWhole(t.Agent); a != "" && !strings.EqualFold(a, sessionName(f.Projects, t)) {
+		name = append(name, lineSeg{text: " · " + a, style: muted})
 	}
 	head := []styledLine{name}
 

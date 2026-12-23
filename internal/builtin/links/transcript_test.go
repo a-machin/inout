@@ -3,10 +3,13 @@ package links
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/claude"
+	"github.com/AaronMachin/inout/internal/conversation"
 	"github.com/AaronMachin/inout/internal/linkscan"
 )
 
@@ -56,7 +59,7 @@ func TestTranscriptLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	root, _ := writeTranscript(t, "s1", string(sample))
-	tr := &transcripts{root: root}
+	tr := &transcripts{reader: claude.NewReader(root)}
 	got := tr.links("s1", "")
 	want := []string{"https://github.com/o/r/pull/5", "internal/x.go#3", "https://example.com/a", "https://claude.ai/artifact/abc123"}
 	if !slices.Equal(ids(got), want) {
@@ -77,7 +80,7 @@ func TestTranscriptLinks(t *testing.T) {
 
 func TestTranscriptLatestTimestampWins(t *testing.T) {
 	root, _ := writeTranscript(t, "s1", line("2026-12-15T10:00:00Z", "https://a.example/x")+line("2026-12-15T11:00:00Z", "again https://a.example/x"))
-	got := (&transcripts{root: root}).links("s1", "")
+	got := (&transcripts{reader: claude.NewReader(root)}).links("s1", "")
 	if len(got) != 1 || got[0].Seen.Hour() != 11 {
 		t.Fatalf("links %+v", got)
 	}
@@ -86,7 +89,7 @@ func TestTranscriptLatestTimestampWins(t *testing.T) {
 func TestTranscriptReadsOnlyNewBytes(t *testing.T) {
 	first := line("2026-12-15T10:00:00Z", "https://a.example/x")
 	root, path := writeTranscript(t, "s1", first)
-	tr := &transcripts{root: root}
+	tr := &transcripts{reader: claude.NewReader(root)}
 	if got := ids(tr.links("s1", "")); !slices.Equal(got, []string{"https://a.example/x"}) {
 		t.Fatalf("first read %v", got)
 	}
@@ -106,7 +109,7 @@ func TestTranscriptReadsOnlyNewBytes(t *testing.T) {
 func TestTranscriptPartialLine(t *testing.T) {
 	full := line("2026-12-15T10:05:00Z", "https://b.example/y")
 	root, path := writeTranscript(t, "s1", line("2026-12-15T10:00:00Z", "https://a.example/x")+full[:20])
-	tr := &transcripts{root: root}
+	tr := &transcripts{reader: claude.NewReader(root)}
 	if got := ids(tr.links("s1", "")); !slices.Equal(got, []string{"https://a.example/x"}) {
 		t.Fatalf("with a partial line %v", got)
 	}
@@ -118,7 +121,7 @@ func TestTranscriptPartialLine(t *testing.T) {
 
 func TestTranscriptShrunkRestarts(t *testing.T) {
 	root, path := writeTranscript(t, "s1", line("2026-12-15T10:00:00Z", "https://a.example/x")+line("2026-12-15T10:01:00Z", "https://b.example/y"))
-	tr := &transcripts{root: root}
+	tr := &transcripts{reader: claude.NewReader(root)}
 	tr.links("s1", "")
 	if err := os.WriteFile(path, []byte(line("2026-12-15T12:00:00Z", "https://c.example/z")), 0o644); err != nil {
 		t.Fatal(err)
@@ -128,13 +131,27 @@ func TestTranscriptShrunkRestarts(t *testing.T) {
 	}
 }
 
+// One written again that's longer is read from the start too, when there's no
+// line end where the last read stopped.
+func TestTranscriptWrittenAgainAndLonger(t *testing.T) {
+	root, path := writeTranscript(t, "s1", line("2026-12-15T10:00:00Z", "https://a.example/x"))
+	tr := &transcripts{reader: claude.NewReader(root)}
+	tr.links("s1", "")
+	if err := os.WriteFile(path, []byte(line("2026-12-15T12:00:00Z", "a longer line, with https://c.example/z")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(tr.links("s1", "")); !slices.Equal(got, []string{"https://c.example/z"}) {
+		t.Fatalf("after it was written again %v", got)
+	}
+}
+
 func TestTranscriptLongLine(t *testing.T) {
 	long := make([]byte, 1<<20)
 	for i := range long {
 		long[i] = 'a'
 	}
 	root, _ := writeTranscript(t, "s1", line("2026-12-15T10:00:00Z", string(long)+" https://a.example/x"))
-	if got := ids((&transcripts{root: root}).links("s1", "")); !slices.Equal(got, []string{"https://a.example/x"}) {
+	if got := ids((&transcripts{reader: claude.NewReader(root)}).links("s1", "")); !slices.Equal(got, []string{"https://a.example/x"}) {
 		t.Fatalf("links %v", got)
 	}
 }
@@ -144,7 +161,7 @@ func TestTranscriptLineWithoutTimestamp(t *testing.T) {
 		`{"type":"assistant","timestamp":"yesterday","message":{"role":"assistant","content":[{"type":"text","text":"https://bad.example/b"}]}}` + "\n" +
 		`{"type":"assistant","timestamp":12,"message":{"role":"assistant","content":[{"type":"text","text":"https://number.example/c"}]}}` + "\n"
 	root, _ := writeTranscript(t, "s1", body)
-	got := (&transcripts{root: root}).links("s1", "")
+	got := (&transcripts{reader: claude.NewReader(root)}).links("s1", "")
 	if want := []string{"https://none.example/a", "https://bad.example/b", "https://number.example/c"}; !slices.Equal(ids(got), want) {
 		t.Fatalf("links %v, want %v", ids(got), want)
 	}
@@ -155,15 +172,26 @@ func TestTranscriptLineWithoutTimestamp(t *testing.T) {
 	}
 }
 
-// searchCounter is a transcripts whose search through every project folder
-// is counted.
+// countingReader counts the searches through every project folder.
+type countingReader struct {
+	conversation.Reader
+	n *int
+}
+
+func (r countingReader) Find(id, cwd string) (conversation.Source, error) {
+	*r.n++
+	return r.Reader.Find(id, cwd)
+}
+
 func searchCounter(root string) (*transcripts, *int) {
 	n := 0
-	tr := &transcripts{root: root, glob: func(pattern string) ([]string, error) {
-		n++
-		return filepath.Glob(pattern)
-	}}
-	return tr, &n
+	return &transcripts{reader: countingReader{claude.NewReader(root), &n}}, &n
+}
+
+// claudeFolder is the folder Claude Code keeps the conversations of sessions
+// started in dir in.
+func claudeFolder(dir string) string {
+	return regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(dir, "-")
 }
 
 // Claude Code keeps a session's transcript in a folder named after the
@@ -179,8 +207,9 @@ func TestTranscriptFoundInItsDirectorysFolder(t *testing.T) {
 	if *searches != 0 {
 		t.Fatalf("searched every folder %d times", *searches)
 	}
-	if got := claudeFolder("/Users/a/.claude/my_app v2"); got != "-Users-a--claude-my-app-v2" {
-		t.Fatalf("folder %q", got)
+	writeTranscriptIn(t, root, "-Users-a--claude-my-app-v2", "s2", line("2026-12-15T10:00:00Z", "https://a.example/z"))
+	if got := ids(tr.links("s2", "/Users/a/.claude/my_app v2")); !slices.Equal(got, []string{"https://a.example/z"}) || *searches != 0 {
+		t.Fatalf("links %v after %d searches", got, *searches)
 	}
 }
 

@@ -533,7 +533,7 @@ func (m *Model) paletteRecentRows(sessions []palItem) (recent, rest []palItem) {
 // on the person has two.
 func hasState(t protocol.TabInfo, q string) bool {
 	return t.NeedsAttention() && strings.HasPrefix("waiting", q) ||
-		(t.State == "working" || t.State == "done") && strings.HasPrefix(t.State, q)
+		(t.State == "working" || t.State == "done" || t.State == "paused") && strings.HasPrefix(t.State, q)
 }
 
 // stateScore ranks a session found by its state below one found by name.
@@ -689,14 +689,16 @@ func possessive(name string) string {
 
 // stateMark is the state at the right of a session's row and the colour it
 // has, in one order for sessions and projects: ● purple when it needs you,
-// ✦ purple when it flagged you, ◌ amber (with the time it has worked, when
-// it says when it started) while it works, ✓ green once done, nothing
+// ✗ red when it stopped on an error, ✦ purple when it flagged you, ◌ amber (with the time it has worked, when
+// it says when it started) while it works, ✓ green once done, ‖ when A stopped it, nothing
 // otherwise. The style holds only the foreground.
 func (m *Model) stateMark(t protocol.TabInfo, now time.Time) (string, lipgloss.Style) {
 	th := m.theme
 	switch {
 	case t.State == "needs_you" || t.NeedsYou != "":
 		return "●", lipgloss.NewStyle().Foreground(th.NeedsYou)
+	case t.State == "error":
+		return "✗", lipgloss.NewStyle().Foreground(th.Red)
 	case t.Look != "":
 		return "✦", lipgloss.NewStyle().Foreground(th.NeedsYou)
 	case t.State == "working":
@@ -706,6 +708,8 @@ func (m *Model) stateMark(t protocol.TabInfo, now time.Time) (string, lipgloss.S
 		return "◌" + workingFor(now.Sub(time.Unix(t.Since, 0))), lipgloss.NewStyle().Foreground(th.Working)
 	case t.State == "done":
 		return "✓", lipgloss.NewStyle().Foreground(th.Done)
+	case t.State == "paused":
+		return "‖", lipgloss.NewStyle().Foreground(th.Muted)
 	}
 	return "", lipgloss.NewStyle()
 }

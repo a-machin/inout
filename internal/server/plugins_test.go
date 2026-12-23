@@ -2752,6 +2752,42 @@ func TestTabNotesMakesFile(t *testing.T) {
 	wantCode(t, err, plugin.CodeNoSuchThing, "")
 }
 
+// A tab's repo can be known by a link to it, or by the folder itself (on a Mac
+// /tmp is a link): it's one repo, so only one of its tabs has a note.
+func TestANoteMovesBetweenTabsOfARepoWithTwoPaths(t *testing.T) {
+	dir := setup(t)
+	_, ts := pluginServer(t)
+	a, b, c := threeTabs(t, ts, dir)
+	repo, other := t.TempDir(), t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(repo, link); err != nil {
+		t.Fatal(err)
+	}
+	for id, path := range map[string]string{a: repo, b: link, c: other} {
+		eventually(t, 5*time.Second, "the tab's own repo to be known", func() bool {
+			ts.mu.Lock()
+			defer ts.mu.Unlock()
+			e := ts.tabs[id]
+			if e.repoBusy {
+				return false
+			}
+			e.repoBusy, e.tab.Record.Repo = true, path // so it isn't worked out again
+			return true
+		})
+	}
+	const note = "20261205-ab12"
+	ts.attachNote(c, note)
+	for _, to := range [][2]string{{a, b}, {b, a}, {a, b}} {
+		ts.attachNote(to[0], note)
+		if has, had := ts.Get(to[0]).Record.NoteID, ts.Get(to[1]).Record.NoteID; has != note || had != "" {
+			t.Fatalf("given to one path: it has %q, and the other still has %q", has, had)
+		}
+	}
+	if got := ts.Get(c).Record.NoteID; got != note {
+		t.Fatalf("another repo's tab lost its own note: %q", got)
+	}
+}
+
 // tab/update's note attaches a note, taking it off any tab that had it.
 func TestTabUpdateNoteMovesIt(t *testing.T) {
 	dir := setup(t)
@@ -2993,7 +3029,7 @@ func TestPluginRecordNoteLookMine(t *testing.T) {
 	if _, err := callMethod(t, srv, "tab/update", map[string]any{"tab": other.Record.ID, "note": "20261205-zz99"}); err != nil {
 		t.Fatal(err)
 	}
-	ts.flagLook(other.Record.ID, "look here")
+	ts.flagLook(other.Record.ID, "look here", false)
 	list := func(id string) map[string]map[string]any {
 		out, err := callAs(t, srv, id, "tabs/list", nil)
 		if err != nil {

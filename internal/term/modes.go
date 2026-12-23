@@ -7,6 +7,7 @@ import (
 
 	"github.com/AaronMachin/inout/internal/kitty"
 	"github.com/AaronMachin/inout/internal/store"
+	"github.com/AaronMachin/inout/internal/theme"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
 )
@@ -18,6 +19,7 @@ var (
 	altModes      = []int{1049, 1047, 47}
 	bracketed     = 2004
 	focusEvents   = 1004
+	themeNews     = 2031
 )
 
 // modeState is what a program has asked of its terminal that x/vt either
@@ -33,6 +35,7 @@ type modeState struct {
 	alt       bool
 	bracketed bool
 	focus     bool // focus events (1004)
+	theme     bool // told of light and dark (2031)
 }
 
 // registerModeHandlers adds the kitty keyboard handlers and the DECSET
@@ -79,6 +82,8 @@ func registerModeHandlers(emu *vt.Emulator, s *modeState) {
 					s.bracketed = set
 				case mode == focusEvents:
 					s.focus = set
+				case mode == themeNews:
+					s.theme = set
 				}
 			})
 			return false
@@ -91,9 +96,58 @@ func registerModeHandlers(emu *vt.Emulator, s *modeState) {
 	// and wheel notches to a program that asked for neither.
 	emu.RegisterEscHandler('c', func() bool {
 		clear(s.mouse)
-		s.alt, s.bracketed, s.focus = false, false, false
+		s.alt, s.bracketed, s.focus, s.theme = false, false, false, false
 		return false
 	})
+}
+
+// registerThemeHandlers has emu answer a program that asks for its colours, or
+// whether it's light or dark, with the theme as it is then.
+func registerThemeHandlers(emu *vt.Emulator, s *modeState) {
+	reply := emu.InputPipe()
+	for _, cmd := range []int{10, 11, 12} { // text, background, cursor
+		emu.RegisterOscHandler(cmd, func([]byte) bool {
+			if t := theme.Current(); t.Paint {
+				emu.SetDefaultForegroundColor(t.Text)
+				emu.SetDefaultBackgroundColor(t.Background)
+				emu.SetDefaultCursorColor(t.Text)
+			} else {
+				// The terminal's own colours show, which InOut doesn't know: x/vt's
+				// white on black, as the dark theme is for a dark terminal.
+				emu.SetDefaultForegroundColor(nil)
+				emu.SetDefaultBackgroundColor(nil)
+				emu.SetDefaultCursorColor(nil)
+			}
+			return false // x/vt answers, with the program's own colour if it set one
+		})
+	}
+	emu.RegisterCsiHandler(ansi.Command('?', 0, 'n'), func(p ansi.Params) bool {
+		if n, _, _ := p.Param(0, 0); n != 996 {
+			return false
+		}
+		io.WriteString(reply, lightOrDark())
+		return true
+	})
+	// Neovim asks whether the mode is there before it turns it on.
+	emu.RegisterCsiHandler(ansi.Command('?', '$', 'p'), func(p ansi.Params) bool {
+		if n, _, _ := p.Param(0, 0); n != themeNews {
+			return false
+		}
+		is := ansi.ModeReset
+		if s.theme {
+			is = ansi.ModeSet
+		}
+		io.WriteString(reply, ansi.ReportMode(ansi.DECMode(themeNews), is))
+		return true
+	})
+}
+
+// lightOrDark is a terminal's report of whether it's light or dark.
+func lightOrDark() string {
+	if theme.IsLight(theme.Current()) {
+		return "\x1b[?997;2n"
+	}
+	return "\x1b[?997;1n"
 }
 
 // restore puts saved modes back: the kitty stack directly, the alternate
@@ -115,6 +169,9 @@ func (s *modeState) restore(emu *vt.Emulator, m store.Modes) {
 	if m.FocusEvents {
 		emu.WriteString(fmt.Sprintf("\x1b[?%dh", focusEvents))
 	}
+	if m.ThemeNews {
+		emu.WriteString(fmt.Sprintf("\x1b[?%dh", themeNews))
+	}
 }
 
 // restoreKitty replaces the kitty stack with a saved snapshot.
@@ -128,7 +185,7 @@ func (s *modeState) restoreKitty(saved []int) {
 
 // snapshot is the modes to save with the tab's record.
 func (s *modeState) snapshot() store.Modes {
-	m := store.Modes{AltScreen: s.alt, BracketedPaste: s.bracketed, FocusEvents: s.focus}
+	m := store.Modes{AltScreen: s.alt, BracketedPaste: s.bracketed, FocusEvents: s.focus, ThemeNews: s.theme}
 	for _, f := range s.kitty.Snapshot() {
 		m.Kitty = append(m.Kitty, int(f))
 	}

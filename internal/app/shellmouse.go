@@ -363,6 +363,13 @@ func (m *Model) blockWheel(msg tea.MouseWheelMsg) bool {
 		return true
 	}
 	id, _, _ := m.BlockAt(msg.X, msg.Y)
+	if tab := m.paneAt(msg.X, msg.Y); id == BlockNone && tab != "" && m.shell.float == nil {
+		if m.copy != nil && m.copy.dragging {
+			return false // the pane the drag started in
+		}
+		m.paneWheel(tab, msg)
+		return true
+	}
 	blk := m.blockAt(id)
 	if blk == nil {
 		return id != BlockTerminal || m.sideCovers()

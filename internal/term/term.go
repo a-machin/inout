@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type Term struct {
 
 	changed   chan struct{}
 	exited    chan int
+	inputLost chan struct{}
 	detached  chan struct{}
 	detaching atomic.Bool   // Detach was called, so the connection ending isn't the holder dying
 	done      chan struct{} // closed when readFrames returns
@@ -124,19 +126,21 @@ func Attach(c *holder.Conn, cols, rows, scrollback int, m store.Modes, justStart
 // newTerm makes a Term whose program input goes to send, with no holder.
 func newTerm(cols, rows, scrollback int, m store.Modes, send func([]byte)) *Term {
 	t := &Term{
-		emu:      vt.NewEmulator(cols, rows),
-		modes:    modeState{mouse: map[int]bool{}},
-		changed:  make(chan struct{}, 1),
-		exited:   make(chan int, 1),
-		detached: make(chan struct{}),
-		done:     make(chan struct{}),
-		infoNew:  make(chan struct{}),
+		emu:       vt.NewEmulator(cols, rows),
+		modes:     modeState{mouse: map[int]bool{}},
+		changed:   make(chan struct{}, 1),
+		exited:    make(chan int, 1),
+		inputLost: make(chan struct{}, 1),
+		detached:  make(chan struct{}),
+		done:      make(chan struct{}),
+		infoNew:   make(chan struct{}),
 	}
 	if scrollback > 0 {
 		t.emu.SetScrollbackSize(scrollback)
 	}
 	go t.pumpInput(send)
 	registerModeHandlers(t.emu, &t.modes)
+	registerThemeHandlers(t.emu, &t.modes)
 	t.mu.Lock()
 	t.modes.restore(t.emu, m)
 	t.mu.Unlock()
@@ -199,6 +203,11 @@ func (t *Term) readFrames(kittyAfterReplay []int, justStarted bool) {
 				t.reexecAnswer = nil
 			}
 			t.reexecMu.Unlock()
+		case holder.InputLost:
+			select {
+			case t.inputLost <- struct{}{}:
+			default: // said, and not heard yet
+			}
 		case holder.Exit:
 			var e struct {
 				Code int `json:"code"`
@@ -283,6 +292,10 @@ func (t *Term) Changed() <-chan struct{} { return t.changed }
 // Exited delivers the program's exit code once the holder reports it.
 func (t *Term) Exited() <-chan int { return t.exited }
 
+// InputLost says that something typed was dropped, as the program isn't
+// reading and too much waits for it already.
+func (t *Term) InputLost() <-chan struct{} { return t.inputLost }
+
 // Detached is closed when the holder connection drops without an exit code
 // and without Detach being called, which means the holder died.
 func (t *Term) Detached() <-chan struct{} { return t.detached }
@@ -325,6 +338,16 @@ func (t *Term) Focus(in bool) {
 		t.emu.Focus()
 	} else {
 		t.emu.Blur()
+	}
+}
+
+// ThemeTurned tells the program that the theme is now a light one, or a dark
+// one, if it asked to be told.
+func (t *Term) ThemeTurned() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.modes.theme {
+		io.WriteString(t.emu.InputPipe(), lightOrDark())
 	}
 }
 

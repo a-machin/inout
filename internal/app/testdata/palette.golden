@@ -11,6 +11,7 @@
 │         │ ACTIONS                                                                                          │         │
 │         │ New shell tab                                                                                 ^t │         │
 │         │ New Claude tab                                                                              ^b c │         │
+│         │ New session on an agent                                                                     ^b C │         │
 │         │ Reopen closed tab                                                                            ^⇧t │         │
 │         │ Go to what needs me                                                                          ^⇧g │         │
 │         │ Back to where I was                                                                         ^b G │         │
@@ -22,7 +23,6 @@
 │         │ Last project                                                                             ^b ⇧tab │         │
 │         │ Move tab to project                                                                         ^b m │         │
 │         │ Forum                                                                                       ^b f │         │
-│         │ Board                                                                                       ^b B │         │
 │         │──────────────────────────────────────────────────────────────────────────────────────────────────│         │
 │         │ shell at its prompt                                                                              │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │

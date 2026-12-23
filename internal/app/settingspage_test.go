@@ -195,7 +195,8 @@ func TestSettingsPageSaysThereAreMore(t *testing.T) {
 	if want := fmt.Sprintf("%d more above", past); foot() != want {
 		t.Errorf("at the end it says %q, want %q", foot(), want)
 	}
-	h.update(tea.WindowSizeMsg{Width: 200, Height: 70})
+	// The page takes at most half the window, less two rows (dropShown).
+	h.update(tea.WindowSizeMsg{Width: 200, Height: 2 * (len(h.m.settingsRows()) + 2)})
 	if foot() != "" {
 		t.Errorf("with room for them all it says %q", foot())
 	}
