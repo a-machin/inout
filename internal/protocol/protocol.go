@@ -1093,6 +1093,9 @@ type Notification struct {
 	// Project is the id of the project the entry is about, "" when it is
 	// about none or it isn't known.
 	Project string `json:"project,omitempty"`
+	// Lifts is when the limit of a NotifyLimit does (unix seconds), 0 when
+	// Claude didn't say.
+	Lifts int64 `json:"lifts,omitempty"`
 }
 
 // ClosedTab is a tab that closed recently, as it was when it closed: ID is

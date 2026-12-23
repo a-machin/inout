@@ -74,6 +74,10 @@ func TestALimitIsToldOnce(t *testing.T) {
 	}
 	atALimit(t, srv, ts, two, later+" (UTC)")
 	eventually(t, busy, "the second notification", func() bool { got = n.take(); return len(got) > 0 })
+	// A session on another login that works meanwhile doesn't end the limit.
+	hookVia(t, srv, one, pidOf(ts, one), claude.Event{Name: "UserPromptSubmit", SessionID: "s-1B1", Prompt: "go"})
+	hookVia(t, srv, one, pidOf(ts, one), claude.Event{Name: "PreToolUse", SessionID: "s-1B1", ToolName: "Bash"})
+	atALimit(t, srv, ts, one, first+" (UTC)")
 	if len(got) != 1 || !strings.Contains(got[0], "until "+later+": 1 session stopped") || len(names()) != 2 {
 		t.Errorf("the later limit told %q, the history has %q", got, names())
 	}
@@ -154,7 +158,7 @@ func TestToldAfterAServerRestart(t *testing.T) {
 		protocol.NotifySignedOut: {claude.SignedOut, "InOut: Signed out: 1 session stopped so far. Type /login in one of them"},
 		protocol.NotifyLimit:     {"usage limit until 9pm", "InOut: Usage limit until 9pm: 1 session stopped so far. They should carry on by themselves then"},
 	} {
-		noteTelling(kind, true)
+		writeTelling(kind, []string{c.why})
 		srv.tellNoted()
 		srv.signOut.mu.Lock()
 		srv.readBefore(&srv.signOut) // a hook before the tabs are back
@@ -189,4 +193,49 @@ func TestANotificationOnItsWayIsNoted(t *testing.T) {
 		t.Fatal("it isn't noted")
 	}
 	eventually(t, busy, "the note to go", func() bool { return !there() })
+}
+
+// Two limits reached within the half minute are both told of, the one that
+// lifts first after the other too, and both come from the next server.
+func TestTwoLimitsAtOnce(t *testing.T) {
+	waitStopsAll(t, 700*time.Millisecond)
+	srv, ts, dir := forumServer(t)
+	set := ts.cfg()
+	set.Notify, set.Notifications = true, everyKind
+	ts.setSettings(set)
+	n := &notified{}
+	srv.notify = n.notify
+	one, _ := sessionTab(t, ts, dir, "1B1", claude.Working)
+	two, _ := sessionTab(t, ts, dir, "1C1", claude.Working)
+	at := func(d time.Duration) string { return time.Now().UTC().Add(d).Format("3:04pm") }
+	weekly, hours := at(6*time.Hour), at(2*time.Hour)
+	want := []string{}
+	for _, when := range []string{weekly, hours} {
+		want = append(want, "InOut: Usage limit until "+when+": 1 session stopped so far. They should carry on by themselves then")
+	}
+	slices.Sort(want)
+	both := func(what string) {
+		t.Helper()
+		var got []string
+		eventually(t, busy, what, func() bool { got = append(got, n.take()...); return len(got) >= 2 })
+		if slices.Sort(got); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	atALimit(t, srv, ts, one, weekly+" (UTC)")
+	atALimit(t, srv, ts, two, hours+" (UTC)")
+	noted, err := os.ReadFile(paths.Telling(protocol.NotifyLimit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	both("both notifications")
+
+	if err := os.WriteFile(paths.Telling(protocol.NotifyLimit), noted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv.limit.mu.Lock()
+	srv.limit.causes, srv.limit.read, srv.limit.began = nil, false, time.Now()
+	srv.limit.mu.Unlock()
+	srv.tellNoted()
+	both("both from the next server")
 }

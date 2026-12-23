@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,22 +32,47 @@ var stopsAllWait = 30 * time.Second
 // carryOnText is what's typed into a session to start it again.
 const carryOnText = "carry on"
 
-// stopsAll is one thing that stops every session: kind is its entry in the
-// history. began is when the server started. told is that A has been told and
-// it hasn't worked since, last when a session last stopped for it, why and
-// lifts what that one gave, and telling that the notification is on its way.
+// stopsAll is one kind of thing that stops every session: kind is its entry in
+// the history, and began when the server started. Two limits that lift at
+// different times are two causes, by their key.
 type stopsAll struct {
 	kind    string
 	stopped func(store.TabRecord) bool
 
-	mu      sync.Mutex
-	began   time.Time
-	read    bool // the rest have what sessions stopped before began say
-	told    bool
-	telling bool
-	last    time.Time
-	why     string
-	lifts   time.Time
+	mu     sync.Mutex
+	began  time.Time
+	read   bool // causes has what sessions stopped before began say
+	causes map[string]*cause
+}
+
+// cause is one failed sign-in or one limit: told is that A has been told and
+// it hasn't worked since, last when a session last stopped for it, and coming
+// that the notification is on its way.
+type cause struct {
+	told, coming bool
+	last         time.Time
+	why          string
+	lifts        time.Time
+}
+
+// causeKey tells what stopped c from any other.
+func causeKey(c *claude.Session) string {
+	if c.Lifts.IsZero() {
+		return c.Stopped
+	}
+	return c.Stopped + "|" + strconv.FormatInt(c.Lifts.Unix(), 10)
+}
+
+// cause is o's cause that stopped c, new if it has to be. o.mu must be held.
+func (o *stopsAll) cause(c *claude.Session) *cause {
+	k := causeKey(c)
+	if o.causes[k] == nil {
+		if o.causes == nil {
+			o.causes = map[string]*cause{}
+		}
+		o.causes[k] = &cause{why: c.Stopped, lifts: c.Lifts}
+	}
+	return o.causes[k]
 }
 
 // signedOut reports whether r's Claude stopped as its sign-in failed.
@@ -88,32 +114,44 @@ func (s *Server) readBefore(o *stopsAll) {
 	}
 	o.read = true
 	for _, t := range s.tabsWhere(o.stopped) {
-		if c := t.Record.Claude; c.Since.Before(o.began) && (!o.told || c.Since.After(o.last)) {
-			o.told, o.last, o.why, o.lifts = true, c.Since, c.Stopped, c.Lifts
+		if c := t.Record.Claude; c.Since.Before(o.began) {
+			k := o.cause(c)
+			k.told = true
+			if c.Since.After(k.last) {
+				k.last = c.Since
+			}
 		}
 	}
-	// It has worked since if one given a prompt after that has finished.
-	if len(s.tabsWhere(func(r store.TabRecord) bool {
-		return r.Claude != nil && r.Claude.State == claude.Done && r.Claude.PromptAt.After(o.last)
-	})) > 0 {
-		o.told = false
+	for _, t := range s.tabs.List() {
+		if c := t.Record.Claude; c != nil && c.State == claude.Done {
+			o.worked(c)
+		}
+	}
+}
+
+// worked is c having got somewhere: with a prompt from after a cause last
+// stopped a session, that one is over. A limit is over when it lifts, as a
+// session on another model or login can work meanwhile. o.mu must be held.
+func (o *stopsAll) worked(c *claude.Session) {
+	for _, k := range o.causes {
+		if k.lifts.IsZero() && c.PromptAt.After(k.last) {
+			k.told = false
+		}
 	}
 }
 
 // stoppedForAll is r's Claude having stopped for o. A is told unless A has
-// been since it last worked. A limit that lifts later is another one.
+// been since it last worked.
 func (s *Server) stoppedForAll(o *stopsAll, r store.TabRecord) {
 	c := r.Claude
 	o.mu.Lock()
 	s.readBefore(o)
-	first, telling := !o.told || c.Lifts.After(o.lifts.Add(time.Minute)), o.telling
-	o.told, o.last = true, s.now()
-	if first {
-		o.why, o.lifts = c.Stopped, c.Lifts
-	}
-	if first && !telling {
-		o.telling = true
-		noteTelling(o.kind, true)
+	k := o.cause(c)
+	first, coming := !k.told, k.coming
+	k.told, k.last = true, s.now()
+	if first && !coming {
+		k.coming = true
+		o.note()
 	}
 	o.mu.Unlock()
 	if !first {
@@ -122,10 +160,13 @@ func (s *Server) stoppedForAll(o *stopsAll, r store.TabRecord) {
 	n := protocol.Notification{Kind: o.kind, Name: "Signed out", Text: "so sessions are stopping"}
 	if o == &s.limit {
 		n.Name = limitName(c.Stopped)
+		if !c.Lifts.IsZero() {
+			n.Lifts = c.Lifts.Unix()
+		}
 	}
 	s.recordEntry(n)
-	if !telling { // else it's still to come, and counts these too
-		s.tellLater(o, false)
+	if !coming { // else it's still to come, and counts these too
+		s.tellLater(o, k)
 	}
 }
 
@@ -137,9 +178,8 @@ func limitName(why string) string {
 	return "U" + why[1:]
 }
 
-// tellLater notifies A of o after stopsAllWait. noted is that the server
-// before this one was to: its tabs may still be coming back until then.
-func (s *Server) tellLater(o *stopsAll, noted bool) {
+// tellLater notifies A of k, one of o's causes, after stopsAllWait.
+func (s *Server) tellLater(o *stopsAll, k *cause) {
 	go func() {
 		select {
 		case <-time.After(stopsAllWait):
@@ -147,26 +187,32 @@ func (s *Server) tellLater(o *stopsAll, noted bool) {
 			return // the next server tells A (see tellNoted)
 		}
 		o.mu.Lock()
-		if noted && !o.told {
-			o.read = false
-		}
-		s.readBefore(o)
-		still, why := o.told, o.why // told unless it has worked since, or A has carried them on
-		o.telling = false
-		noteTelling(o.kind, false)
+		still := k.told // unless it has worked since, or A has carried them on
+		k.coming = false
+		o.note()
 		o.mu.Unlock()
 		if still {
-			s.tellStopped(o, why)
+			s.tellStopped(o, k)
 		}
 	}()
 }
 
-// noteTelling keeps, for the next server, that the notification of kind is on
-// its way, or that it no longer is.
-func noteTelling(kind string, on bool) {
+// note keeps, for the next server, which of o's notifications are on their
+// way. o.mu must be held.
+func (o *stopsAll) note() {
+	var keys []string
+	for key, k := range o.causes {
+		if k.coming {
+			keys = append(keys, key)
+		}
+	}
+	writeTelling(o.kind, keys)
+}
+
+func writeTelling(kind string, keys []string) {
 	var err error
-	if on {
-		err = os.WriteFile(paths.Telling(kind), nil, 0o600)
+	if len(keys) > 0 {
+		err = os.WriteFile(paths.Telling(kind), []byte(strings.Join(keys, "\n")), 0o600)
 	} else if err = os.Remove(paths.Telling(kind)); os.IsNotExist(err) {
 		err = nil
 	}
@@ -176,22 +222,43 @@ func noteTelling(kind string, on bool) {
 }
 
 // tellNoted has the notifications that the server before this one didn't get
-// to come after all.
+// to come after all. It waits first, as the tabs are still coming back.
 func (s *Server) tellNoted() {
 	for _, o := range []*stopsAll{&s.signOut, &s.limit} {
-		if _, err := os.Stat(paths.Telling(o.kind)); err == nil {
-			o.mu.Lock()
-			o.telling = true
-			o.mu.Unlock()
-			s.tellLater(o, true)
+		b, err := os.ReadFile(paths.Telling(o.kind))
+		if err != nil {
+			continue
 		}
+		go func() {
+			select {
+			case <-time.After(stopsAllWait):
+			case <-s.done:
+				return
+			}
+			var tell []*cause
+			o.mu.Lock()
+			o.read = false // a hook may have had it read before they were back
+			s.readBefore(o)
+			for _, key := range strings.Split(string(b), "\n") {
+				if k := o.causes[key]; k != nil && k.told && !k.coming {
+					tell = append(tell, k)
+				}
+			}
+			o.note()
+			o.mu.Unlock()
+			for _, k := range tell {
+				s.tellStopped(o, k)
+			}
+		}()
 	}
 }
 
-// tellStopped notifies A of how many sessions have stopped for o, giving why,
-// unless they have all been started again or are all in view.
-func (s *Server) tellStopped(o *stopsAll, why string) {
-	stopped := s.tabsWhere(func(r store.TabRecord) bool { return o.stopped(r) && r.Claude.Stopped == why })
+// tellStopped notifies A of how many sessions have stopped for k, one of o's
+// causes, unless they have all been started again or are all in view.
+func (s *Server) tellStopped(o *stopsAll, k *cause) {
+	stopped := s.tabsWhere(func(r store.TabRecord) bool {
+		return o.stopped(r) && r.Claude.Stopped == k.why && r.Claude.Lifts.Equal(k.lifts)
+	})
 	unseen := slices.ContainsFunc(stopped, func(t *Tab) bool {
 		id := t.Record.ID
 		if t.Record.FloatOf != "" {
@@ -206,17 +273,18 @@ func (s *Server) tellStopped(o *stopsAll, why string) {
 	switch {
 	case o == &s.signOut:
 		text = "Signed out" + text + "Type /login in one of them"
-	case why == claude.UsageLimit:
-		text = limitName(why) + text + "They should carry on by themselves when it lifts"
+	case leftAtLimit(stopped[0].Record, s.now()): // the server was down until then
+		text = "Usage limit over: " + plural(len(stopped), "session") + " still stopped. Carry on stopped sessions is in the palette"
+	case k.lifts.IsZero():
+		text = limitName(k.why) + text + "They should carry on by themselves when it lifts"
 	default:
-		text = limitName(why) + text + "They should carry on by themselves then"
+		text = limitName(k.why) + text + "They should carry on by themselves then"
 	}
 	s.tellDesktop("", text)
 }
 
 // worksAgain is told of every hook a Claude sends, with its tab's record. One
-// that gets somewhere with a prompt from after a cause last stopped a session
-// is past it, so the next to stop is another.
+// that gets somewhere says a cause is over, so the next to stop is another.
 func (s *Server) worksAgain(e claude.Event, r store.TabRecord) {
 	if e.Name != "PreToolUse" && e.Name != "Stop" || r.Claude == nil {
 		return
@@ -224,9 +292,7 @@ func (s *Server) worksAgain(e claude.Event, r store.TabRecord) {
 	for _, o := range []*stopsAll{&s.signOut, &s.limit} {
 		o.mu.Lock()
 		s.readBefore(o)
-		if o.told && r.Claude.PromptAt.After(o.last) {
-			o.told = false
-		}
+		o.worked(r.Claude)
 		o.mu.Unlock()
 	}
 }
@@ -243,7 +309,9 @@ func (s *Server) carryOnStopped() string {
 	// If A hasn't signed in they all stop again, and A is told so again.
 	s.signOut.mu.Lock()
 	s.readBefore(&s.signOut)
-	s.signOut.told = false
+	for _, k := range s.signOut.causes {
+		k.told = false
+	}
 	s.signOut.mu.Unlock()
 	errs := make([]error, len(tabs))
 	var all sync.WaitGroup

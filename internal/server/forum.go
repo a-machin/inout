@@ -155,8 +155,10 @@ func (s *Server) sayStopped(r store.TabRecord) {
 		who = r.Key + " " + who
 	}
 	text := fmt.Sprintf("%s stopped part way through: %s. ", who, why)
-	if limit {
+	if atLimit(r) {
 		text += "It should carry on by itself when the limit lifts. If it's still stopped ten minutes after, "
+	} else if limit {
+		text += "Once the limit is over, "
 	} else {
 		text += "Look at it with read_tab, and if nothing there needs the user, "
 	}

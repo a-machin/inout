@@ -72,8 +72,8 @@ type toast struct {
 	tab, kind, line, plugin string
 	until                   time.Time
 	seq, phase              int
-	count                   int    // the sessions a toastTogether is about
-	why                     string // and why they stopped
+	count                   int   // the sessions a toastTogether is about
+	why                     cause // and what stopped them
 }
 
 // toastOverlay is the toast as an overlay over the terminal.
@@ -624,7 +624,7 @@ func (m *Model) toastLook(t *toast) (glyph string, colour color.Color, word, mes
 		return "✗", th.Red, "stopped", t.line
 	case toastTogether:
 		word, message = strconv.Itoa(t.count)+" stopped", "They should carry on when it lifts"
-		if t.why == claude.SignedOut {
+		if t.why.why == claude.SignedOut {
 			word, message = word+" so far", "/login in one, then Carry on in the palette"
 		}
 		return "✗", th.Red, word, message

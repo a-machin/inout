@@ -261,15 +261,15 @@ func liftsAt(said string, now time.Time) time.Time {
 	text := strings.TrimRight(m[1], " .")
 	for _, form := range []string{"3pm", "3:04pm"} {
 		if t, err := time.ParseInLocation(form, text, in); err == nil {
-			t = time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, in)
-			if t.Before(now.Add(-time.Hour)) { // else it has only just lifted
+			t = time.Date(now.Year(), now.Month(), now.Day()-1, t.Hour(), t.Minute(), 0, 0, in)
+			for t.Before(now.Add(-time.Hour)) { // within that it has only just lifted
 				t = t.AddDate(0, 0, 1)
 			}
 			return t
 		}
 		if t, err := time.ParseInLocation("Jan 2 at "+form, text, in); err == nil {
-			t = time.Date(now.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, in)
-			if t.Before(now.AddDate(0, 0, -1)) {
+			t = time.Date(now.Year()-1, t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, in)
+			for t.Before(now.AddDate(0, 0, -1)) {
 				t = t.AddDate(1, 0, 0)
 			}
 			return t

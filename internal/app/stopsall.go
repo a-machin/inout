@@ -1,8 +1,8 @@
 package app
 
 // This file is what stops every session, a failed sign-in or a usage limit:
-// what the window says of all the sessions it stopped together. They are
-// together when they give the same reason, so two limits are apart.
+// what the window says of all the sessions it stopped together. Two
+// limits that lift at different times are apart.
 
 import (
 	"strings"
@@ -13,12 +13,22 @@ import (
 )
 
 // signedOut reports whether t's Claude stopped as its sign-in failed.
-func signedOut(t protocol.TabInfo) bool { return t.State == "error" && t.Stopped == claude.SignedOut }
+func signedOut(t protocol.TabInfo) bool {
+	return t.State == "error" && t.OtherAgent == "" && t.Stopped == claude.SignedOut
+}
 
 // atLimit reports whether t's Claude stopped at a usage limit.
 func atLimit(t protocol.TabInfo) bool {
-	return t.State == "error" && t.Kind != "agent" && strings.HasPrefix(t.Stopped, claude.UsageLimit)
+	return t.State == "error" && t.OtherAgent == "" && strings.HasPrefix(t.Stopped, claude.UsageLimit)
 }
+
+// cause is what stopped a session: why, and when that lifts for a limit.
+type cause struct {
+	why   string
+	lifts int64
+}
+
+func causeOf(t protocol.TabInfo) cause { return cause{t.Stopped, t.Lifts} }
 
 // stopsAll reports whether what stopped t stops every session.
 func stopsAll(t protocol.TabInfo) bool { return signedOut(t) || atLimit(t) }
@@ -82,7 +92,7 @@ func (m *Model) togetherHeadline(carryOn string) string {
 		if _, t, _ = m.stoppedTogether(atLimit, nil); t.ID == "" {
 			return ""
 		}
-		n, t, _ = m.stoppedTogether(func(o protocol.TabInfo) bool { return atLimit(o) && o.Stopped == t.Stopped }, nil)
+		n, t, _ = m.stoppedTogether(func(o protocol.TabInfo) bool { return atLimit(o) && causeOf(o) == causeOf(t) }, nil)
 	}
 	text := togetherText(t, n, m.now()) + ". "
 	switch {
@@ -97,15 +107,15 @@ func (m *Model) togetherHeadline(carryOn string) string {
 // togetherToast is the one toast for every session stopped for why, which is
 // to start with title. The server says when to put it up, and it counts on
 // while it shows.
-func (m *Model) togetherToast(title, why string) {
+func (m *Model) togetherToast(title string, why cause) {
 	n, _, tab := m.stoppedFor(why)
 	n = max(n, 1) // the tabs may not say so yet
 	m.startToast(&toast{tab: tab, kind: toastTogether, line: title, why: why, count: n, until: m.now().Add(toastFor)})
 	m.toastNew = true
 }
 
-func (m *Model) stoppedFor(why string) (int, protocol.TabInfo, string) {
-	return m.stoppedTogether(func(t protocol.TabInfo) bool { return stopsAll(t) && t.Stopped == why }, m.lookingAt)
+func (m *Model) stoppedFor(why cause) (int, protocol.TabInfo, string) {
+	return m.stoppedTogether(func(t protocol.TabInfo) bool { return stopsAll(t) && causeOf(t) == why }, m.lookingAt)
 }
 
 // togetherMore counts on in that toast, if it's showing.
@@ -121,14 +131,14 @@ func (m *Model) togetherMore() {
 	}
 }
 
-// togetherWhy is the reason the sessions that n, an entry of the server's for
-// all of them, is about give.
-func togetherWhy(n protocol.Notification) string {
+// causeOfNote is what stopped the sessions that n, an entry of the server's
+// for all of them, is about.
+func causeOfNote(n protocol.Notification) cause {
 	switch {
 	case n.Kind == protocol.NotifySignedOut:
-		return claude.SignedOut
+		return cause{why: claude.SignedOut}
 	case n.Name == "Usage limit reached":
-		return claude.UsageLimit
+		return cause{why: claude.UsageLimit}
 	}
-	return strings.Replace(n.Name, "Usage", "usage", 1)
+	return cause{strings.Replace(n.Name, "Usage", "usage", 1), n.Lifts}
 }

@@ -126,6 +126,16 @@ func TestWhenALimitLifts(t *testing.T) {
 			t.Errorf("%q: once going again it still has %v", said, s.Lifts)
 		}
 	}
+	// Said just before midnight, and at the end of the year, and read just after.
+	newYear := time.Date(2027, 1, 1, 0, 1, 0, 0, nz)
+	for said, want := range map[string]time.Time{
+		"resets 11:59pm (Pacific/Auckland)":           newYear.Add(-2 * time.Minute),
+		"resets Dec 31 at 11:30pm (Pacific/Auckland)": newYear.Add(-31 * time.Minute),
+	} {
+		if got := liftsAt(said, newYear); !got.Equal(want) {
+			t.Errorf("%q just after midnight is %v, want %v", said, got, want)
+		}
+	}
 	s, _ := Apply(Session{State: Working}, Event{Name: "StopFailure", Error: "server_error", LastMessage: "API Error: x · resets 6:30pm"}, now)
 	if !s.Lifts.IsZero() {
 		t.Errorf("another error has %v", s.Lifts)

@@ -33,7 +33,7 @@ func TestLimitToast(t *testing.T) {
 	if h.m.toast != nil {
 		t.Fatalf("one of them has a toast of its own: %+v", h.m.toast)
 	}
-	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: 1, Kind: protocol.NotifyLimit, Name: "Usage limit until 9pm", Text: "x"}}})
+	h.server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: 1, Kind: protocol.NotifyLimit, Name: "Usage limit until 9pm", Lifts: lifts, Text: "x"}}})
 	if h.m.toast == nil {
 		t.Fatal("no toast")
 	}
@@ -47,7 +47,7 @@ func TestLimitToast(t *testing.T) {
 func TestALimitIsOneRow(t *testing.T) {
 	now := noteNow.Unix()
 	in := noteInput{
-		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyLimit, Name: "Usage limit until 9pm", Text: "so sessions are stopping"}},
+		History: []protocol.Notification{{At: rowAt(10, 0), Kind: protocol.NotifyLimit, Name: "Usage limit until 9pm", Lifts: now + 60, Text: "so sessions are stopping"}},
 		Tabs: []protocol.TabInfo{
 			{ID: "a", State: "error", Stopped: "usage limit until 9pm", Lifts: now + 60, Since: 200},
 			{ID: "b", State: "error", Stopped: "usage limit until Dec 28 at 7pm", Lifts: now + 9999, Since: 150},
@@ -62,11 +62,17 @@ func TestALimitIsOneRow(t *testing.T) {
 	if keyOfNote(rows[1]) == keyOfNote(rows[2]) {
 		t.Error("the two rows are one to the cursor")
 	}
-	for i := range in.Tabs {
-		in.Tabs[i].Lifts = now - 600
+	// One left from yesterday's, that lifted at the same time of day.
+	in.Tabs[2].Lifts = now - 86400
+	rows = noteRows(in)
+	wantRows(t, rows, "NEEDS YOU", "✗ c", "✗ b", "✗ a", "SINCE YOU LOOKED")
+	if c, a := noteRowText(rows[1]), noteRowText(rows[3]); c != "✗ Usage limit over: 1 session still stopped" || a != "✗ Usage limit until 9pm: 1 session stopped" {
+		t.Errorf("yesterday's is %q and today's %q", c, a)
 	}
-	if got := noteRowText(noteRows(in)[1]); got != "✗ Usage limit over: 2 sessions still stopped" {
-		t.Errorf("once it has lifted: %q", got)
+	// Another agent's limit is its own.
+	in.Tabs[1].OtherAgent = "Codex"
+	if got := noteRows(in)[2]; got.Together != (cause{}) {
+		t.Errorf("another agent's row is %+v", got)
 	}
 }
 

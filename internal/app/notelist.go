@@ -22,7 +22,7 @@ type noteRow struct {
 	ForumProject                    string // set on a folded forum row
 	Count                           int    // entries a folded forum row stands for
 	Closed                          bool   // its session has closed
-	Together                        string // why the sessions a row for all of them is about stopped
+	Together                        cause  // what stopped the sessions a row for all of them is about
 }
 
 // noteInput is what the rows are built from.
@@ -191,7 +191,7 @@ func noteRows(in noteInput) []noteRow {
 		row, n int
 		first  *protocol.TabInfo
 	}
-	stopped := map[string]*together{} // by why
+	stopped := map[cause]*together{}
 	for _, id := range pinned {
 		t := byID[id]
 		// A plugin space's own state counts when it is what is waiting.
@@ -201,16 +201,16 @@ func noteRows(in noteInput) []noteRow {
 			}
 		}
 		if stopsAll(*t) {
-			g := stopped[t.Stopped]
+			g := stopped[causeOf(*t)]
 			if g == nil {
 				g = &together{row: len(rows), first: t}
-				stopped[t.Stopped] = g
+				stopped[causeOf(*t)] = g
 				kind := protocol.NotifyLimit
 				if signedOut(*t) {
 					kind = protocol.NotifySignedOut
 				}
-				i := slices.IndexFunc(in.History, func(n protocol.Notification) bool { return n.Kind == kind && togetherWhy(n) == t.Stopped })
-				rows = append(rows, noteRow{Glyph: "✗", Kind: kind, Together: t.Stopped, Relative: true, Unread: i >= 0 && !reads.read(in.History[i], id)})
+				i := slices.IndexFunc(in.History, func(n protocol.Notification) bool { return n.Kind == kind && causeOfNote(n) == causeOf(*t) })
+				rows = append(rows, noteRow{Glyph: "✗", Kind: kind, Together: causeOf(*t), Relative: true, Unread: i >= 0 && !reads.read(in.History[i], id)})
 			}
 			g.n++
 			if r := &rows[g.row]; r.Tab == "" || t.Since < g.first.Since {
@@ -266,7 +266,7 @@ func noteRows(in noteInput) []noteRow {
 		if tab != "" && slices.Contains(pinned, tab) && (n.Kind == protocol.NotifyNeedsYou || n.Kind == protocol.NotifyLook) {
 			continue
 		}
-		if (n.Kind == protocol.NotifySignedOut || n.Kind == protocol.NotifyLimit) && stopped[togetherWhy(n)] != nil {
+		if (n.Kind == protocol.NotifySignedOut || n.Kind == protocol.NotifyLimit) && stopped[causeOfNote(n)] != nil {
 			continue
 		}
 		if n.Kind == protocol.NotifyForum {
