@@ -196,6 +196,11 @@ func TestTwoStoppedPanesSayWhichTheyAre(t *testing.T) {
 	if got := row("b", 42); !strings.Contains(got, " ✗ 10B12-long… · stopped: ") {
 		t.Errorf("a long key: %q", got)
 	}
+	stop("b", "10B12-long", "", limit)
+	h.m.allTabs = change(h, h.m.allTabs, "b", func(t *protocol.TabInfo) { t.Name = t.Key }) // as with no title
+	if got := row("b", 42); !strings.Contains(got, " ✗ 10B12-long · stopped: ") {
+		t.Errorf("only a long key: %q", got)
+	}
 }
 
 // A session flags its tab in the middle of a turn, and neither a toast nor the

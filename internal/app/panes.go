@@ -346,7 +346,7 @@ func (m *Model) paneFrame(p layout.Pane) string {
 				parts = parts[1:]
 			}
 			title = symbol + " " + strings.Join(parts, crumbSep)
-			if key := cleanLine(t.Key); key != "" && strings.HasPrefix(parts[len(parts)-1], key+" ") {
+			if key := cleanLine(t.Key); key != "" && strings.HasPrefix(parts[len(parts)-1]+" ", key+" ") {
 				least = max(least, ansi.StringWidth(symbol+" "+key+"…"))
 			}
 		}
