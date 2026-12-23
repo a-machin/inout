@@ -390,7 +390,7 @@ func TestAClaudesSignalIsIgnored(t *testing.T) {
 	shell, err := ts.New("shell", dir, "sh", nil)
 	must(t, err)
 	id := shell.Record.ID
-	shell.Term.Paste("claude\r")
+	shell.Term.Paste(filepath.Join(dir, "bin", "claude") + "\r") // by its path, as a login shell has its own order
 	ready(t, ts, id)
 	pid := 0
 	eventually(t, 10*time.Second, "claude's process", func() bool {
@@ -407,7 +407,7 @@ func TestAClaudesSignalIsIgnored(t *testing.T) {
 	if r := ts.Get(id).Record; r.Said != nil || doing(r).State != claude.Working {
 		t.Errorf("got %+v, %+v", r.Said, r.Claude)
 	}
-	if got := news.got(); len(got) != 0 {
+	if got := news.got(); !slices.Equal(got, []claudeNews{newsGoesOn}) { // the prompt's own, from the hook
 		t.Errorf("news %v", got)
 	}
 	if _, err := ts.Report(id, reportArgs{State: "done"}); err == nil {
