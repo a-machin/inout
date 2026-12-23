@@ -495,6 +495,20 @@ func (c *client) handle(m protocol.Message) bool {
 		} else {
 			c.srv.resendTabs()
 		}
+	case protocol.TypeProjectSet:
+		c.srv.used(c)
+		set := func() {
+			if err := c.srv.setForProject(m.Project, m.Name, m.Text, m.Clear); err != nil {
+				c.fail(m.ID, err.Error())
+				return
+			}
+			c.send(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID, Project: m.Project, Name: m.Name})
+		}
+		if m.Name == "repo" {
+			go set() // asks git: never on the reader
+		} else {
+			set() // in the order they were changed
+		}
 	case protocol.TypeForum:
 		c.srv.used(c)
 		// Opening the forum tab starts a program: never on the reader.

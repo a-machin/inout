@@ -168,6 +168,8 @@ func (m *Model) textBoxNow() textBox {
 	case modeSettings:
 		if p := m.settingsPage; p != nil && p.input != nil {
 			return textBox{box: p.input, name: "The setting"}
+		} else if p != nil && p.box != nil {
+			return textBox{box: p.box, name: "The setting"}
 		}
 	}
 	if m.mode != modeTab {

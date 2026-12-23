@@ -1,0 +1,327 @@
+package app
+
+import (
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/AaronMachin/inout/internal/keys"
+	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/settings"
+	"github.com/AaronMachin/inout/internal/theme"
+)
+
+// projectSays has the server send project id's settings, read from what its
+// own file and the main one hold.
+func projectSays(t *testing.T, h *harness, id string, values ...settings.Value) {
+	t.Helper()
+	var all []settings.Value
+	for _, s := range settings.ProjectList() {
+		v := settings.Value{Name: s.Name, Value: s.Default(), From: settings.FromDefault}
+		for _, given := range values {
+			if given.Name == s.Name {
+				v = given
+			}
+		}
+		all = append(all, v)
+	}
+	h.server(protocol.Message{Type: protocol.TypeProjectSettings, ProjectSettings: []protocol.ProjectSettings{{ID: id, Name: "Panes", Settings: all}}})
+}
+
+func own(name string, v any) settings.Value {
+	return settings.Value{Name: name, Value: v, From: settings.FromProject, Project: v}
+}
+
+func ofMain(name string, v any) settings.Value {
+	return settings.Value{Name: name, Value: v, From: settings.FromMain, Main: v}
+}
+
+// projectPage is a window on project p with its settings page open.
+func projectPage(t *testing.T, values ...settings.Value) *harness {
+	t.Helper()
+	tabs, projects := planned()
+	h := colWindow(t, tabs, projects, "p")
+	projectSays(t, h, "p", values...)
+	h.press("ctrl+b", ".")
+	if p := h.m.settingsPage; h.m.mode != modeSettings || p == nil || p.project != "p" {
+		t.Fatalf("prefix . left the window in mode %v", h.m.mode)
+	}
+	h.srv.take()
+	return h
+}
+
+// sentSet is the one change the page has sent since the last look.
+func sentSet(t *testing.T, h *harness) protocol.Message {
+	t.Helper()
+	var got []protocol.Message
+	for _, m := range h.srv.take() {
+		if m.Type == protocol.TypeProjectSet {
+			got = append(got, m)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("it sent %+v, want one change", got)
+	}
+	return got[0]
+}
+
+func wantSet(t *testing.T, h *harness, name, text string, clear bool) protocol.Message {
+	t.Helper()
+	m := sentSet(t, h)
+	if m.Project != "p" || m.Name != name || m.Text != text || m.Clear != clear || m.ID == "" {
+		t.Fatalf("it sent %+v, want %s %q, clear %v", m, name, text, clear)
+	}
+	return m
+}
+
+func pageText(t *testing.T, h *harness) string { return strings.Join(pageLines(t, h), "\n") }
+
+// foot is the page's text under its rows as one line.
+func foot(t *testing.T, h *harness) string {
+	t.Helper()
+	inner, _ := h.m.settingsInner()
+	lines, _ := h.m.settingsAbout(inner)
+	return strings.Join(strings.Fields(strings.Join(lines, " ")), " ")
+}
+
+func wantSaid(t *testing.T, what, got string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("%s: %q doesn't say %q", what, got, w)
+		}
+	}
+}
+
+func TestProjectPageSaysWhereEachValueComesFrom(t *testing.T) {
+	h := projectPage(t, own("agent", "codex"), ofMain("notify", false), own("sleepAfterHours", float64(0)))
+	wantSaid(t, "the title", pageLines(t, h)[0], "Settings · ")
+	wantSaid(t, "agent", pageRow(t, h, "Agent"), "codex", "this project")
+	wantSaid(t, "notify", pageRow(t, h, "Desktop notifications"), "‹ off ›", "main settings")
+	wantSaid(t, "archive", pageRow(t, h, "Archive after"), "24 hours", "default")
+	// With no main setting behind them, these have nothing rather than a default.
+	for _, label := range []string{"About", "Colour"} {
+		if l := pageRow(t, h, label); !strings.Contains(l, "none") || strings.Contains(l, "default") {
+			t.Errorf("%s reads %q", label, l)
+		}
+	}
+	goToRow(t, h, "Sleep after")
+	wantSaid(t, "under sleep", foot(t, h), "This project's own.", "u puts it back to 0, never, the default")
+	goToRow(t, h, "Desktop notifications")
+	wantSaid(t, "under notify", foot(t, h), "comes from the main settings")
+}
+
+func TestProjectPagePutsOneBack(t *testing.T) {
+	v := own("sleepAfterHours", float64(6))
+	v.Main = float64(48)
+	h := projectPage(t, v)
+	goToRow(t, h, "Sleep after")
+	wantSaid(t, "under it", foot(t, h), "u puts it back to 48 hours, from the main settings")
+	h.press("u")
+	wantSet(t, h, "sleepAfterHours", "", true)
+	projectSays(t, h, "p", ofMain("sleepAfterHours", float64(48)))
+	wantSaid(t, "once back", pageRow(t, h, "Sleep after"), "48 hours", "main settings")
+	h.press("u")
+	if got := h.srv.take(); len(got) != 0 {
+		t.Errorf("u on one that isn't its own sent %+v", got)
+	}
+}
+
+func TestProjectPageChangesEachKind(t *testing.T) {
+	h := projectPage(t)
+	goToRow(t, h, "Desktop notifications")
+	h.press("l")
+	wantSet(t, h, "notify", "false", false)
+	goToRow(t, h, "Archive after")
+	h.press("h")
+	wantSet(t, h, "archiveAfterHours", "0", false)
+	goToRow(t, h, "Colour")
+	h.press("l")
+	wantSet(t, h, "colour", theme.RepoColours[0], false)
+	goToRow(t, h, "Model")
+	h.press("enter")
+	h.typed("fast")
+	h.press("enter")
+	wantSet(t, h, "model", "fast", false)
+}
+
+// A colour that isn't one is said, and what was typed stays to be put right.
+func TestProjectPageTypedColour(t *testing.T) {
+	h := projectPage(t)
+	goToRow(t, h, "Colour")
+	h.press("enter")
+	h.typed("teal")
+	h.press("enter")
+	if got := h.srv.take(); len(got) != 0 {
+		t.Fatalf("it sent %+v", got)
+	}
+	wantSaid(t, "the refusal", foot(t, h), "Colour has to be a colour")
+	wantSaid(t, "the box", pageRow(t, h, "Colour"), "teal")
+	h.press("ctrl+u")
+	h.typed("88C0D0")
+	h.press("enter")
+	m := wantSet(t, h, "colour", "#88C0D0", false)
+	h.server(protocol.Message{Type: protocol.TypeProjectSet, ID: m.ID})
+	projectSays(t, h, "p", own("colour", "#88C0D0"))
+	if h.m.settingsPage.typing() {
+		t.Error("the box stayed up")
+	}
+	wantSaid(t, "the row", pageRow(t, h, "Colour"), "■ #88C0D0", "this project")
+}
+
+func TestProjectPageWarnsOfAStateColour(t *testing.T) {
+	h := projectPage(t, own("colour", theme.Keys(theme.Default())["needsYou"]))
+	goToRow(t, h, "Colour")
+	wantSaid(t, "under it", foot(t, h), `"needs you"`)
+}
+
+// The server's own words are shown when it refuses a name, which stays typed.
+func TestProjectPageRefusedName(t *testing.T) {
+	h := projectPage(t)
+	goToRow(t, h, "Name")
+	h.press("enter")
+	h.typed(" two")
+	h.press("enter")
+	m := sentSet(t, h)
+	if m.Name != "name" || !strings.HasSuffix(m.Text, " two") {
+		t.Fatalf("it sent %+v", m)
+	}
+	h.server(protocol.Message{Type: protocol.TypeError, ID: m.ID, Text: `another project is called "Panes two"`})
+	wantSaid(t, "the refusal", foot(t, h), `another project is called "Panes two"`)
+	wantSaid(t, "the box", pageRow(t, h, "Name"), " two")
+	if h.m.settingsPage.input == nil {
+		t.Error("what was typed went")
+	}
+}
+
+func TestProjectPageAboutIsTypedUnderTheRows(t *testing.T) {
+	h := projectPage(t, own("about", "Panes."))
+	goToRow(t, h, "About")
+	h.press("enter")
+	long := " " + strings.Repeat("Side by side in one window. ", 6)
+	h.typed(long)
+	if got := foot(t, h); strings.Count(got, "Side by side") < 6 {
+		t.Errorf("the box shows %q", got)
+	}
+	h.press("enter")
+	m := sentSet(t, h)
+	if m.Name != "about" || m.Text != strings.TrimSpace("Panes."+long) {
+		t.Fatalf("it sent %+v", m)
+	}
+	h.press("esc")
+	if h.m.settingsPage == nil || h.m.settingsPage.typing() {
+		t.Error("esc should only close the box")
+	}
+}
+
+// Emptied, it's meant to be empty, which isn't the same as not set.
+func TestProjectPageEmptiedAbout(t *testing.T) {
+	h := projectPage(t, own("about", "P"))
+	goToRow(t, h, "About")
+	h.press("enter", "backspace", "enter")
+	wantSet(t, h, "about", "", false)
+}
+
+// A second window changed it, or an agent did: an open page follows.
+func TestProjectPageFollowsAChangeElsewhere(t *testing.T) {
+	h := projectPage(t)
+	projectSays(t, h, "p", own("colour", "#7dcfff"), own("agent", "codex"))
+	wantSaid(t, "agent", pageRow(t, h, "Agent"), "codex", "this project")
+	if h.m.projectColour("p") == nil {
+		t.Error("the project has no colour")
+	}
+}
+
+func TestProjectPageOfARepoAndTheTopLevel(t *testing.T) {
+	h := colWindow(t, nil, []protocol.ProjectInfo{{ID: "p", Name: "Old name", Repo: "/src/panes", Home: "/src/panes"}}, "p")
+	h.press("ctrl+b", ".")
+	wantSaid(t, "the name", pageRow(t, h, "Name"), "panes")
+	wantSaid(t, "archiving", pageRow(t, h, "Archive after"), "never")
+	h.srv.take()
+	goToRow(t, h, "Name")
+	h.press("enter")
+	if h.m.settingsPage.typing() || len(h.srv.take()) != 0 {
+		t.Error("a repo's own project can be renamed")
+	}
+	h.press("ctrl+b", ".")
+	if h.m.settingsPage != nil {
+		t.Fatal("prefix . didn't close it")
+	}
+	h.m.openProjectSettings("")
+	if p := h.m.settingsPage; p == nil || p.project != "" || !strings.Contains(h.m.notice, "top level") {
+		t.Errorf("the top level gave %+v and said %q", p, h.m.notice)
+	}
+}
+
+func TestProjectPageByMouse(t *testing.T) {
+	h := projectPage(t)
+	_, bx, by := h.m.settingsBox()
+	for i, l := range pageLines(t, h) {
+		if at := strings.Index(l, " ■"); at > 0 && strings.Contains(l, "Colour") {
+			h.m.settingsClick(bx+ansi.StringWidth(l[:at])+1, by+i)
+		}
+	}
+	wantSet(t, h, "colour", theme.RepoColours[0], false)
+	projectSays(t, h, "p", own("colour", theme.RepoColours[0]))
+	found := false
+	for _, hint := range h.m.settingsHints() {
+		found = found || hint.Press == "u"
+	}
+	if !found {
+		t.Error("nothing to click to put it back")
+	}
+}
+
+func TestProjectPageFitsWhateverTheWidth(t *testing.T) {
+	h := projectPage(t, own("colour", "#123456"), own("about", strings.Repeat("words ", 60)))
+	for _, w := range []int{200, 100, 80, 60, 44} {
+		h.m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		box, x, _ := h.m.settingsBox()
+		if box == "" {
+			continue
+		}
+		width := lipgloss.Width(box)
+		for _, l := range strings.Split(box, "\n") {
+			if lipgloss.Width(l) != width || x+width > w {
+				t.Errorf("at %d, a line is %d of %d wide: %q", w, lipgloss.Width(l), width, ansi.Strip(l))
+			}
+		}
+	}
+}
+
+// Column 1 marks a project with a colour, and nothing else about its row
+// moves. The rest look as they did.
+func TestColumn1MarksAProjectsColour(t *testing.T) {
+	projects := []protocol.ProjectInfo{{ID: "a", Name: "Alpha", Repo: "/src/x"}, {ID: "b", Name: "Beta", Repo: "/src/x"}}
+	h := colWindow(t, nil, projects, "a")
+	draw := func() []string { return strings.Split(ansi.Strip(h.m.shell.projects.View(h.m, 30, 20, false)), "\n") }
+	was := draw()
+	projectSays(t, h, "b", own("colour", "#7dcfff"))
+	now := draw()
+	for i := range was {
+		if strings.Contains(was[i], "Beta") {
+			if want := strings.Replace(was[i], "   ", " "+projectMark+" ", 1); now[i] != want {
+				t.Errorf("it reads %q, want %q", now[i], want)
+			}
+		} else if was[i] != now[i] {
+			t.Errorf("%q became %q", was[i], now[i])
+		}
+	}
+}
+
+func TestProjectSettingsIsInTheMenuAndThePalette(t *testing.T) {
+	h := projectPage(t)
+	h.press("esc")
+	if a, _ := h.m.keymap.AfterPrefix("."); a != keys.ProjectSettings {
+		t.Errorf("prefix . is %q", a)
+	}
+	h.press("ctrl+alt+p")
+	h.typed("project settings")
+	h.press("enter")
+	if p := h.m.settingsPage; p == nil || p.project != "p" {
+		t.Error("the palette's row didn't open it")
+	}
+}

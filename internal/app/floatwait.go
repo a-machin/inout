@@ -29,7 +29,7 @@ func (m *Model) typing() bool {
 	case modeCopy:
 		return m.copy != nil && m.copy.search != nil
 	case modeSettings:
-		return m.settingsPage != nil && m.settingsPage.input != nil
+		return m.settingsPage.typing()
 	}
 	switch m.shell.float.(type) {
 	case paletteFloat, helpFloat, *movePicker:

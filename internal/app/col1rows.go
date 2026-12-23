@@ -46,6 +46,7 @@ type col1Row struct {
 	Num     int         // 1 Harness, 2-9 projects, 0 none
 	Repo    string      // repo root path, "" = No repo
 	Colour  color.Color // repo colour, nil when unknown
+	Own     color.Color // the project's own colour, nil for none
 	Indent  bool        // under a heading
 	Folded  bool        // headings
 	Alone   bool        // a repo's heading with no projects under it, so nothing to fold
@@ -150,7 +151,7 @@ func (m *Model) col1Build(all bool) []col1Row {
 		}
 		r := col1Row{
 			Kind: col1Project, ID: id, Project: id, Label: cleanLine(p.Name), Repo: p.Repo, Colour: colours[p.Repo],
-			Indent: true, Unsure: p.RepoUnsure, Open: here(id),
+			Indent: true, Unsure: p.RepoUnsure, Open: here(id), Own: m.projectColour(id),
 			Counts: col1Counts{Working: p.Working, NeedsYou: p.NeedsYou, Flagged: p.Flagged, Done: p.Done},
 		}
 		if i < 8 {
@@ -160,7 +161,7 @@ func (m *Model) col1Build(all bool) []col1Row {
 		head := &rows[heading]
 		switch {
 		case isHome(p): // the heading itself, the first of its repo
-			head.Project, head.Num, head.Open, head.Counts = id, r.Num, r.Open, r.Counts
+			head.Project, head.Num, head.Open, head.Counts, head.Own = id, r.Num, r.Open, r.Counts, r.Own
 			continue
 		case head.Folded && !all:
 			head.Counts = head.Counts.add(r.Counts)

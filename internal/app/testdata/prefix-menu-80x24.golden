@@ -15,8 +15,8 @@
 │ S       project harness   u    reopen closed                             │   │
 │ e       notes             R    record                                    │   │
 │ f       forum             Y i  log, decisions                            │   │
-│ B       board             W    improve prompt                            │   │
-│ V       changes           P    pins                                      │   │
+│ B V     board, changes    W    improve prompt                            │   │
+│ .       its settings      P    pins                                      │   │
 │ \       project float     v    side view                                 │   │
 │ O       all notes         l    links                                     │   │
 │ ctrl+b again, or a direct key, goes to the program                       │   │

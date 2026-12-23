@@ -69,6 +69,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.pluginListKey(k, msg.Text)
 		return nil
 	case modeSettings:
+		if m.settingsPage.box != nil {
+			return m.settingsBoxKey(msg)
+		}
 		return m.settingsKey(k, msg.Text)
 	case modePins:
 		return m.pinsKey(k)
@@ -491,6 +494,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.openTabHistory()
 	case keys.Settings:
 		m.openSettings()
+	case keys.ProjectSettings:
+		m.openProjectSettings(m.pageProject())
 	case keys.ReopenTab:
 		m.askReopen("")
 	case keys.Pins:

@@ -534,7 +534,7 @@ func TestRenameKeepsItsTextAndItsWayOut(t *testing.T) {
 func TestProjectsHintsHaveNew(t *testing.T) {
 	h := shellWindow(t)
 	h.m.Focus(BlockProjects)
-	if got := barText(h); got != "⏎ into list · n new · r rename · a archive · j/k switch · esc back" {
+	if got := barText(h); got != "⏎ into list · n new · r rename · a archive · . settings · j/k switch · esc back" {
 		t.Errorf("the hints are %q", got)
 	}
 	// Short of room archive goes, then rename, before any of the rest.

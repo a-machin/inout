@@ -18,8 +18,8 @@
 │ S       project harness   R    record                                   │                        │
 │ e       notes             Y i  log, decisions                           │                        │
 │ f       forum             W    improve prompt                           │                        │
-│ B       board             P    pins                                     │                        │
-│ V       changes           v    side view                                │                        │
+│ B V     board, changes    P    pins                                     │                        │
+│ .       its settings      v    side view                                │                        │
 │ \       project float     l    links                                    │                        │
 │ O       all notes         E    add a note                               │                        │
 │                           a    ask a question                           │                        │

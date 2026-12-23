@@ -81,7 +81,7 @@ func newsText(r store.TabRecord, news claudeNews, icons bool) string {
 }
 
 // claudeNews tells A, with a notification, what tab id's Claude did (rec
-// is the tab's record just after), unless notify is off or a window is on
+// is the tab's record just after), unless notify is off, for its project or for all, or a window is on
 // the tab or on the float it's in, where A can see it already.
 func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	set := s.tabs.cfg()
@@ -111,7 +111,7 @@ func (s *Server) claudeNews(id string, news claudeNews, rec store.TabRecord) {
 	if news == newsStopped && rec.InBar() && startedAsClaude(rec.Argv) {
 		seen = false // the tab closes with its Claude, so there's nothing left to see
 	}
-	if !set.Notify || seen {
+	if seen || !s.notifies(rec.ProjectID, set) {
 		return
 	}
 	s.notify(notifyTitle, newsText(rec, news, set.TabIcons != "off"))
