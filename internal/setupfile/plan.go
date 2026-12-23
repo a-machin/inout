@@ -142,7 +142,7 @@ func (c Computer) Plan(f File) (Plan, error) {
 
 // pluginsRun is there when a plugin's settings change, as only the plugin
 // knows what they do.
-var pluginsRun = Run{What: "Plugins' settings", Does: "a plugin does what its settings above say, which can include starting a program"}
+var pluginsRun = Run{What: "Extra plugin settings", Does: "a plugin does what its settings above say, which can include starting a program"}
 
 func samePart(a, b settings.Part) bool {
 	if a.Setting.Name == "standingProjects" { // which go by name whatever its case
@@ -344,13 +344,13 @@ func label(p settings.Part) string {
 	entry := clean(strings.Join(p.Entry, " "))
 	switch p.Setting.Name {
 	case "keys":
-		return "Key for " + entry
+		return "Shortcut for " + entry
 	case "contextWindows":
-		return "Context window of " + entry
+		return "How much " + entry + " can hold"
 	case "plugins":
 		return "Plugin " + clean(strings.Join(p.Entry, ", "))
 	case "standingProjects":
-		return "Standing project " + entry
+		return "Always-there project " + entry
 	}
 	return p.Setting.Label + " " + entry
 }
@@ -374,24 +374,24 @@ func show(p settings.Part, v any) string {
 		}
 		return "InOut's default"
 	case string:
-		if v == "" && p.Setting.Name == "model" {
-			return "the agent's own"
-		}
 		if v == "" && p.Setting.Name == "agent" {
 			return agent.Default
 		}
 		if p.Setting.Name == "keys" && p.Entry != nil {
 			return clean(keyWords(v))
 		}
+		if v == "" && p.Setting.Unset != "" {
+			return p.Setting.Unset
+		}
 		if v == "" {
-			return "none"
+			return "nothing"
 		}
 		return clean(v)
 	case int:
-		if v == 0 && p.Setting.Zero != "" {
-			return p.Setting.Zero
+		if p.Entry == nil {
+			return p.Setting.Count(v)
 		}
-		return strings.TrimSpace(strconv.Itoa(v) + " " + p.Setting.Unit)
+		return strconv.Itoa(v)
 	case []string:
 		quoted := make([]string, len(v))
 		for i, w := range v {
@@ -430,16 +430,16 @@ func keyWords(text string) string {
 	case err != nil:
 		return text
 	case o.HasDirect && o.HasAfter && o.Direct == "" && o.After == "":
-		return "no key"
+		return "none"
 	case !o.HasAfter && o.Direct == "":
-		return "no direct key"
+		return "none at any time"
 	}
 	var out []string
 	if o.HasDirect {
-		out = append(out, cmp.Or(o.Direct, "no direct key"))
+		out = append(out, cmp.Or(o.Direct, "none at any time"))
 	}
 	if o.HasAfter && o.After == "" {
-		out = append(out, "no key after the prefix")
+		out = append(out, "none after the prefix")
 	} else if o.HasAfter {
 		out = append(out, "prefix "+o.After)
 	}

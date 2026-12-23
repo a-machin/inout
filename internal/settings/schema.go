@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -32,8 +33,38 @@ func Schema() []byte {
 	return append(out, '\n')
 }
 
+// shownAs is what the values that aren't said as they are in the file are
+// called on the settings page, which About uses.
+func (s Setting) shownAs() string {
+	if s.Choices == nil {
+		return ""
+	}
+	var out []string
+	for _, c := range s.Choices() {
+		value := fmt.Sprint(c.Value)
+		switch {
+		case strings.EqualFold(strings.ReplaceAll(value, "-", " "), c.Label), c.Value == true && (c.Label == "on" || c.Label == "yes"),
+			c.Value == false && (c.Label == "off" || c.Label == "no"):
+		default:
+			out = append(out, fmt.Sprintf("%s is %q", value, c.Label))
+		}
+	}
+	if out == nil {
+		return ""
+	}
+	return "On the settings page, " + strings.Join(out, ", ") + "."
+}
+
+// zeroIs is what 0 means in the file, when it isn't just the least.
+func (s Setting) zeroIs() string {
+	if s.Zero == "" {
+		return ""
+	}
+	return fmt.Sprintf("0 is %q.", s.Zero)
+}
+
 func (s Setting) schema() map[string]any {
-	out := map[string]any{"description": s.About}
+	out := map[string]any{"title": s.Label, "description": strings.Join(strings.Fields(s.About+" "+s.shownAs()+" "+s.zeroIs()), " ")}
 	if s.DefaultIs == "" {
 		out["default"] = s.Default()
 	}
