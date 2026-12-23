@@ -17,6 +17,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "hold" { // before Guard, whose home and PATH aren't the command's
+		os.Exit(hold(timingLock, os.Args[2:]))
+	}
 	// Its folder, and a second process that stops all that was started from
 	// it and removes it once this one ends, however it ends.
 	guard := testprocs.Guard()
@@ -65,6 +68,7 @@ func do(dir string, args []string) int {
 	keys := fs.Int("keys", 60, "how many keys are timed, in each state")
 	steps := fs.Int("steps", 30, "how many of everything else")
 	secs := fs.Int("secs", 30, "how long the processor is measured, in each state")
+	only := fs.String("only", "", "one state to measure (quiet or printing), with its keys and tab switches first, and nothing else")
 	anyway := fs.Bool("anyway", false, "measure even while a full test run is going")
 	standin := fs.String("standin", "", "the stand-in for Claude, which scripts/perf builds")
 	if err := fs.Parse(args); err != nil {
@@ -73,6 +77,13 @@ func do(dir string, args []string) int {
 	if fs.NArg() != 1 || *standin == "" {
 		fs.Usage()
 		return 2
+	}
+	if os.Getenv(holdsEnv) == "" {
+		lock, err := lockTiming(timingLock)
+		if err != nil {
+			return fail(err)
+		}
+		defer lock.Close()
 	}
 	if what := fullRun(testQueue); what != "" {
 		if !*anyway {
@@ -92,6 +103,9 @@ func do(dir string, args []string) int {
 	}
 	if *keys < 1 || *keys > manyKeys/2 || *steps < 2 || *secs < 1 {
 		return fail(fmt.Errorf("-keys is from 1 to %d, -steps from 2 and -secs from 1", manyKeys/2))
+	}
+	if *only != "" && *only != stateQuiet && *only != statePrinting {
+		return fail(fmt.Errorf("-only is %s or %s", stateQuiet, statePrinting))
 	}
 	var tabs []int
 	most := 0
@@ -116,7 +130,7 @@ func do(dir string, args []string) int {
 		fmt.Fprintf(os.Stderr, "%4.0fs  %s\n", time.Since(start).Seconds(), fmt.Sprintf(f, a...))
 	}
 	say("build %s, %v. With %d tabs it takes about %d MB while it runs.", rep.Build, rep.Before, most, 150+most*mbATab)
-	r := &run{keys: *keys, steps: *steps, secs: time.Duration(*secs) * time.Second, say: say}
+	r := &run{only: *only, keys: *keys, steps: *steps, secs: time.Duration(*secs) * time.Second, say: say}
 	if what := fullRun(testQueue); what != "" {
 		r.notes = append(r.notes, "a full test run was going when this began: "+what)
 	}

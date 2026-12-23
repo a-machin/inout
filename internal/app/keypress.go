@@ -19,6 +19,9 @@ import (
 
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	k := msg.String()
+	if m.link == linkReconnecting && m.keepForAgents(msg) {
+		return nil // the list is asked for again once the server is back
+	}
 	if k == "esc" && m.escDrag() {
 		return nil
 	}
@@ -42,7 +45,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	m.notice = ""
 	m.dropStopped()
 	m.barChanged = time.Time{} // a click after a key isn't a double-click's second
-	m.typedAway()              // until the key turns out to be typing
+	if m.keepForAgents(msg) {
+		return nil
+	}
+	m.typedAway() // until the key turns out to be typing
 	if m.scrolledBack() && !m.keepsScroll(k) {
 		// Any key returns to the live screen, and still does what it does
 		// there, except copy mode's keys: copy mode starts where you are. A
@@ -64,6 +70,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.offerKey(k)
 	case modeTabHistory:
 		m.tabHistoryKey(k)
+		return nil
+	case modeAgentPicker:
+		m.agentPickerKey(k)
 		return nil
 	case modeProjectPicker:
 		m.pickerKey(k)
@@ -96,6 +105,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case modeSplitSide:
 		m.splitSideKey(k)
+		return nil
+	case modeArrange:
+		m.arrangeKey(k)
 		return nil
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
@@ -366,6 +378,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 			kind = "claude"
 		}
 		m.askNewTab(protocol.Message{Kind: kind})
+	case keys.NewAgentTab:
+		m.openAgentPicker()
 	case keys.NextTab:
 		return m.walk(1)
 	case keys.PrevTab:
@@ -433,6 +447,8 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		m.focusList()
 	case keys.SplitPane:
 		return m.openSplitPicker()
+	case keys.ArrangePanes:
+		m.startArranging()
 	case keys.SideView:
 		if m.inSide() {
 			m.Focus(BlockTerminal)
@@ -516,6 +532,12 @@ func (m *Model) do(a keys.Action) tea.Cmd {
 		if m.reloadSettings(true) == nil {
 			return m.motionRead()
 		}
+	case keys.SaveSetup:
+		m.setupTab("save")
+	case keys.LoadSetup:
+		m.setupTab("load")
+	case keys.UndoSetup:
+		m.setupTab("undo")
 	}
 	return nil
 }

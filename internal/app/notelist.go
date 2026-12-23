@@ -4,6 +4,7 @@ package app
 // in what order, with what symbol, and whether each is read. It draws nothing.
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -195,6 +196,8 @@ func noteRows(in noteInput) []noteRow {
 		switch {
 		case t.State == "needs_you":
 			row.Glyph, row.Kind, row.What = "●", protocol.NotifyNeedsYou, t.NeedsYou
+		case t.State == "error":
+			row.Glyph, row.Kind, row.What = "✗", protocol.NotifyStopped, cmp.Or(t.Stopped, "error")
 		case t.Look == "" && called != "":
 			row.Glyph, row.Kind, row.What = mark, protocol.NotifyNeedsYou, called
 		default:

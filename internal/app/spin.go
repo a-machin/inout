@@ -5,11 +5,13 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/AaronMachin/inout/internal/protocol"
 	"github.com/AaronMachin/inout/internal/settings"
 )
 
@@ -104,9 +106,24 @@ func (m *Model) toggleMotion() tea.Cmd {
 	return m.changeSetting("motion", s.Motion, s)
 }
 
+// toggleTheme goes to the other side of a pair in every window, until the
+// computer next changes, or from one theme to another.
 func (m *Model) toggleTheme() tea.Cmd {
+	if m.set.Theme.Pair() {
+		m.light = !m.light
+		m.takeTheme(m.set.Theme)
+		m.saySettingsProblems()
+		m.turns++
+		m.turning = strconv.Itoa(m.turns)
+		m.send(protocol.Message{Type: protocol.TypeThemeSide, ID: m.turning, Light: m.light})
+		return nil
+	}
 	s := m.set
-	s.Theme = m.otherTheme()
+	var err error
+	if s.Theme, err = m.otherTheme(); err != nil {
+		m.notice = "Theme: " + err.Error()
+		return nil
+	}
 	return m.changeSetting("theme", s.Theme, s)
 }
 

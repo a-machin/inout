@@ -1,26 +1,26 @@
-╭ Top level › zsh ───────────────────────────────────────────────────────── keys go to the program ╮
-╭─────────────────────────────────────────────────────────────────────────╮                        │
+╭─────────────────────────────────────────────────────────────────────────╮ keys go to the program ╮
 │ GLOBAL                    SESSION                 VIEW                  │                        │
 │ space   main harness      n p  next, previous     b       column 2      │                        │
 │ |       global float      tab  previous session   arrows  focus a block │                        │
 │ N       notifications     1-9  go to session      [       copy mode     │                        │
 │ w y     overview/recap    t    new shell          z       zoom          │                        │
-│ g G     needs me, back    c    new Claude                               │                        │
-│ : /     palette           x    close                                    │                        │
-│ J K     step projects     r    rename                                   │                        │
-│ o ⇧tab  switch, last      X    clear notes                              │                        │
-│ ? ,     help, settings    m    move to project                          │                        │
-│ d Q     detach, quit      < >  move up, down                            │                        │
-│ I       improvements      L    reload                                   │                        │
-│                           H    closed tabs                              │                        │
-│ PROJECT                   u    reopen closed                            │                        │
-│ S       project harness   R    record                                   │                        │
-│ e       notes             Y i  log, decisions                           │                        │
-│ f       forum             W    improve prompt                           │                        │
-│ B       board             P    pins                                     │                        │
-│ V       changes           v    side view                                │                        │
-│ \       project float     s    split with a tab                         │                        │
-│ O       all notes         l    links                                    │                        │
+│ g G     needs me, back    c    new Claude         Z       arrange panes │                        │
+│ : /     palette           C    new, pick agent                          │                        │
+│ J K     step projects     x    close                                    │                        │
+│ o ⇧tab  switch, last      r    rename                                   │                        │
+│ ? ,     help, settings    X    clear notes                              │                        │
+│ d Q     detach, quit      m    move to project                          │                        │
+│ I       improvements      < >  move up, down                            │                        │
+│                           L    reload                                   │                        │
+│ PROJECT                   H    closed tabs                              │                        │
+│ S       project harness   u    reopen closed                            │                        │
+│ e       notes             R    record                                   │                        │
+│ f       forum             Y i  log, decisions                           │                        │
+│ B       board             W    improve prompt                           │                        │
+│ V       changes           P    pins                                     │                        │
+│ \       project float     v    side view                                │                        │
+│ O       all notes         s    split with a tab                         │                        │
+│                           l    links                                    │                        │
 │                           E    add a note                               │                        │
 │                           a    ask a question                           │                        │
 │                           A    asks                                     │                        │

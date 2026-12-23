@@ -166,8 +166,11 @@ func (m *Model) findWaitingSessions() []waitingSession {
 		}
 		s := waitingSession{tab: *tab, glyph: "✦"}
 		count := func(t *protocol.TabInfo) {
-			if t.State == "needs_you" {
+			switch {
+			case t.State == "needs_you":
 				s.glyph = "●"
+			case t.State == "error" && s.glyph != "●":
+				s.glyph = "✗"
 			}
 			if at := waitingSince(*t); at != 0 && (s.since == 0 || at < s.since) {
 				s.since = at

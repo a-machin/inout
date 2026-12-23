@@ -43,6 +43,8 @@ type Options struct {
 	// NeedsYou is the tab waiting longest on A when the window connected
 	// (from the server's welcome): the window opens on it.
 	NeedsYou string
+	// Light is whether a light and dark pair of themes starts on its light side.
+	Light bool
 	// ReduceMotion reads macOS Reduce motion, for motion "auto"; the
 	// defaults command when nil.
 	ReduceMotion func() bool
@@ -76,8 +78,10 @@ const (
 	modePluginInput               // a plugin's text field shows
 	modeSettings                  // the settings page shows
 	modeProjectPicker             // the project picker shows
+	modeAgentPicker               // the list of agents shows (agentpicker.go)
 	modeThemes                    // the themes pop-up shows
 	modeSplitSide                 // choosing the side a tab goes on (splitpick.go)
+	modeArrange                   // resizing, swapping and the rest in a split (arrange.go)
 )
 
 type linkState int
@@ -100,6 +104,11 @@ type Model struct {
 	set settings.Settings
 	// settingsFile is where the settings are read again from (Options.SettingsFile).
 	settingsFile string
+	light        bool // a light and dark pair of themes shows its light side, as the server says
+	// turning is the last "Toggle light and dark" of a pair, until the server has
+	// answered it, "" for none. turns counts them.
+	turning string
+	turns   int
 	// settingsWrong is what is wrong in settings.json, settingsKnown the same
 	// with the theme's own file, settingsSaid the notice that last said so and
 	// settingsTold what was in it.
@@ -216,7 +225,10 @@ type Model struct {
 	newSeq      int
 	notice      string
 
-	scroll     scrollback // how far the focused tab is scrolled back
+	scroll scrollback // how far the focused tab is scrolled back
+	// parked is where the other panes of the split are scrolled back to, by
+	// tab, those on their live screens left out.
+	parked     map[string]*scrollback
 	copy       *copyMode  // copy mode, while it's on
 	progPress  *progPress // a press a program got, until its release (progmouse.go)
 	gutter     int        // the line number gutter's width
@@ -232,11 +244,13 @@ type Model struct {
 
 	palette      *palette               // the command palette, while its float is open
 	splitting    *splitPick             // the tab picked for a split, in modeSplitSide
+	filled       map[string]bool        // the panes that fill the session panel, one of a split at most (arrange.go)
 	help         *helpPage              // help, while its float is open
 	panels       []protocol.PluginPanel // the panels the plugins add
 	panelTabs    []protocol.TabInfo     // the tabs that are panels, left out of tabs
 	redock       bool                   // after a reconnect: tell the server the panel float is open
 	appStatePath string
+	saver        *stateSaver // writes to it
 
 	zoomed      bool                // only the tab and the strip show
 	dock        dockState           // the plugin strip under the open session's terminal
@@ -271,6 +285,8 @@ type Model struct {
 	listRows       map[string][]protocol.ListRow // each plugin list's rows, as the server last sent them
 	listNotes      map[string]string             // each plugin list's note after its title
 	picker         *projectPicker                // the project picker, while it shows
+	agents         *agentPicker                  // the list of agents, while it shows
+	agentsSeq      int                           // counts the asks for them
 	themes         *themesPop                    // the themes pop-up, while it shows
 	settingsPage   *settingsPage                 // the settings page, while it shows
 	closed         []protocol.ClosedTab          // the recently closed tabs, newest first, as the server last said
@@ -393,13 +409,11 @@ func New(srv Server, o Options) *Model {
 		screens: map[string]*screen{}, sides: map[string]*sideState{}, formatView: draw.Parse, scroll: newScrollback(""), clipboard: clipboard, readClipboard: systemPaste,
 		now: now, offerDone: map[string]bool{}, openOn: o.NeedsYou,
 		readReduce: o.ReduceMotion, appStatePath: o.AppState, reads: noteReads{Seen: time.Now().UnixMilli()},
-		settingsFile: o.SettingsFile, starting: true, shell: newShellState(),
+		settingsFile: o.SettingsFile, starting: true, shell: newShellState(), light: o.Light,
 	}
-	m.applySettings(o.Settings)
-	m.settingsAtStart()
-	m.OnSelect(m.notesOnSelect)
-	m.OnSelect(m.toastOnSelect)
+	m.saver = &stateSaver{path: o.AppState, read: readAppState, write: saveAppState, held: true}
 	saved := loadAppState(o.AppState)
+	m.look.last.dark, m.look.last.light = saved.LastDark, saved.LastLight
 	m.col1Folded, m.archivedOpen = map[string]bool{}, saved.ArchivedOpen
 	for _, id := range saved.Col1Folded {
 		m.col1Folded[id] = true
@@ -410,6 +424,11 @@ func New(srv Server, o Options) *Model {
 	m.reads = noteReads{Seen: m.reads.Seen, Visited: saved.NotesVisited, Shown: saved.NotesShown}
 	m.everythingSeen = saved.EverythingSeen
 	m.recent = saved.Recent
+	m.applySettings(o.Settings)
+	m.saver.held = false
+	m.settingsAtStart()
+	m.OnSelect(m.notesOnSelect)
+	m.OnSelect(m.toastOnSelect)
 	// Leaving Everything for a project starts "finished since you looked"
 	// from now.
 	m.OnSelect(func(prev, now Selection) {
@@ -452,11 +471,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.clickEndsTyping(click)
 	}
 	defer m.changedBy(msg)()
-	was := m.keysNow()
+	was, place := m.keysNow(), m.scroll
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)
 	if m.osc52 != nil {
 		cmd, m.osc52 = tea.Batch(cmd, m.osc52), nil
+	}
+	if m.agents != nil && m.agents.came && len(m.agents.typed) > 0 {
+		cmd = tea.Batch(cmd, m.agentsTyped())
+		was = m.keysNow() // Ash's own keys moved them, not the server
 	}
 	m.syncTabTyped()
 	switch msg := msg.(type) {
@@ -481,6 +504,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.paletteKeep(held)
 	m.followPins()
 	m.scrollPalette()
+	m.followFilled()
+	m.keepPlaces(was.focused, place)
 	m.syncGutter()
 	return m, tea.Batch(cmd, late, slow, typed, format, m.motionTick(), m.searchPause(), m.snapTick(), m.spinTick())
 }
@@ -550,7 +575,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.mode == modeThemes {
 			return m.themesWheel(msg.Button == tea.MouseWheelUp)
 		}
-		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins {
+		if m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePluginInput || m.mode == modeSettings || m.mode == modePins || m.mode == modeArrange {
 			return nil
 		}
 		if m.overToast(msg.X, msg.Y) {
@@ -579,9 +604,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.mouse(msg.(tea.MouseMsg))
 	case tea.PasteMsg:
 		switch {
+		case m.link == linkReconnecting && m.keepForAgents(msg):
 		case m.link != linkUp:
 			m.typedOffline(msg)
 		case m.typingStopped(msg):
+		case m.keepForAgents(msg):
 		case m.mode == modeRename:
 			m.input.Insert(msg.Content)
 		case m.mode == modePluginInput:
@@ -603,7 +630,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			m.settingsPaste(msg.Content) // into the text box, if one is up
 		case m.mode == modePluginList && m.plist.query != nil:
 			m.pluginListPaste(msg.Content)
-		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide:
+		case m.mode == modeOffer || m.mode == modePluginPopup || m.mode == modeTabHistory || m.mode == modeProjectPicker || m.mode == modeAgentPicker || m.mode == modePluginList || m.mode == modePins || m.mode == modeSplitSide || m.mode == modeArrange:
 			// A pop-up waits for a key: the paste goes nowhere.
 		case m.mode == modeConfirm:
 			// Nowhere to put it: drop it and go back to the tab.
@@ -676,6 +703,15 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case reconnectedMsg:
 		empty, in := m.nothingOpen(), m.project // in an empty project, "" the top level
 		m.srv, m.link = msg.srv, linkUp
+		turned, want := m.turning != "", m.light // a toggle the old server may not have taken
+		m.turning = ""
+		if c, ok := msg.srv.(interface{ Light() bool }); ok {
+			m.light = c.Light()
+		}
+		m.settingsAgain() // they may have changed with nobody to say so
+		if turned && m.light != want && m.set.Theme.Pair() {
+			m.toggleTheme()
+		}
 		m.activeSent = time.Time{}
 		m.gen++
 		m.newAsks, m.answered, m.notesAsked = nil, false, false
@@ -683,6 +719,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.reopenAsked, m.shell.projects.made = "", nil // the old server's to answer
 		m.shell.repoAsk = repoAsk{}
 		m.shell.list.reconnected()
+		if m.agentsComing() {
+			m.askAgents() // the old server won't say
+		}
 		m.recordReconnected()
 		m.splitsReconnected()
 		m.improveReconnected()
@@ -704,6 +743,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 		m.dropHeld()
 		m.leaveCopy()
+		m.parked = nil
 		m.pendingCopy = nil
 		m.offers = nil // the server offers them again
 		m.pluginPops = nil
@@ -995,6 +1035,7 @@ func (m *Model) setFocus(id string) {
 	m.pluginListFollow() // its project may show other rows
 	if m.openTabFloat() == nil {
 		m.leaveCopy() // one that stays up keeps its own
+		m.takePlace(id)
 	}
 	m.sendShow()
 }

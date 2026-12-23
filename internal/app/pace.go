@@ -63,9 +63,11 @@ type pacedWindow interface {
 func (m *Model) model() *Model { return m }
 
 // NewPaced is window, a *Model, with its drawings spaced out, and keeping
-// what it has drawn that stays the same.
+// what it has drawn that stays the same. What it remembers is saved after the
+// drawing, and by Left.
 func NewPaced(window pacedWindow) *Paced {
-	window.model().kept.on = true
+	m := window.model()
+	m.kept.on, m.saver.after = true, saveAfter
 	return &Paced{window: window, now: time.Now, tick: tea.Tick, draw: true}
 }
 
@@ -73,7 +75,10 @@ func NewPaced(window pacedWindow) *Paced {
 // taken the place of does nothing.
 type paceTickMsg struct{ at time.Time }
 
-func (p *Paced) Init() tea.Cmd { return p.window.Init() }
+func (p *Paced) Init() tea.Cmd {
+	p.window.model().saver.onHangup()
+	return p.window.Init()
+}
 
 func (p *Paced) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if t, ok := msg.(paceTickMsg); ok {

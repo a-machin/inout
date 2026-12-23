@@ -51,7 +51,7 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		r := floatRow{Key: t.Name, N: i + 1, Mark: t.Mark, Title: t.Title, Hint: m.rowKey(t.Key)}
 		if t.Find != nil {
 			if tab, ok := m.tabInfo(t.Find(m, f.project)); ok {
-				if mark, _ := stateRight(tab, m.now()); mark == "●" || mark == "✦" || mark == "◆" {
+				if mark, _ := stateRight(tab, m.now()); wantsYou(mark) {
 					r.Mark, r.Waiting = mark, true
 				}
 			}
@@ -73,7 +73,7 @@ func (f *scopeFloat) rows(m *Model) []floatRow {
 		} else if isOldNotes(t) {
 			r.Mark, r.Title = "✎", t.Name+" (old)"
 		}
-		if mark, _ := stateRight(t, m.now()); mark == "●" || mark == "✦" || mark == "◆" {
+		if mark, _ := stateRight(t, m.now()); wantsYou(mark) {
 			r.Mark, r.Waiting = mark, true
 		}
 		rows = append(rows, r)

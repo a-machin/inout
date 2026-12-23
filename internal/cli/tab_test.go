@@ -32,6 +32,11 @@ func TestTabNewFlags(t *testing.T) {
 		"cwd resolved": {[]string{"new", "--cwd", link}, `{"kind":"shell","cwd":"` + real + `"}`},
 		"claude": {[]string{"new", "--under", "--claude", "-v \"quoted\"\nnext line", "--label", "fix"},
 			`{"kind":"claude","prompt":"-v \"quoted\"\nnext line","name":"fix","under":true}`},
+		"agent": {[]string{"new", "--agent", "codex", "--label", "fix"}, `{"kind":"agent","name":"fix","agent":"codex"}`},
+		"agent and all": {[]string{"new", "--prompt", "-v\nnext", "--model", "m", "--agent", "codex"},
+			`{"kind":"agent","prompt":"-v\nnext","agent":"codex","model":"m"}`},
+		"default agent":    {[]string{"new", "--prompt", "go"}, `{"kind":"agent","prompt":"go"}`},
+		"claude and model": {[]string{"new", "--model", "opus", "--claude", "go"}, `{"kind":"claude","prompt":"go","model":"opus"}`},
 		"claude no prompt": {[]string{"new", "--claude", ""}, `{"kind":"claude"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -47,6 +52,18 @@ func TestTabNewFlags(t *testing.T) {
 				t.Fatalf("calls %+v, want new-tab from 3 with %s", *calls, tc.want)
 			}
 		})
+	}
+}
+
+// What the agent couldn't be given goes to stderr, so stdout is only the id.
+func TestTabNewSaysWhatTheAgentCouldntBeGiven(t *testing.T) {
+	answering(t, "4f2a\nAider can't be started with a message, so it wasn't.", nil)
+	var out, errOut bytes.Buffer
+	if code := Tab([]string{"new", "--agent", "aider", "--prompt", "go"}, &out, &errOut, inTab); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if out.String() != "4f2a\n" || errOut.String() != "inout tab: Aider can't be started with a message, so it wasn't.\n" {
+		t.Fatalf("stdout %q, stderr %q", out.String(), errOut.String())
 	}
 }
 

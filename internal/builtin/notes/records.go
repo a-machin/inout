@@ -11,6 +11,8 @@ import (
 
 	"github.com/AaronMachin/inout/internal/builtin/notes/notesfile"
 	"github.com/AaronMachin/inout/internal/builtin/notes/record"
+	"github.com/AaronMachin/inout/internal/conversation"
+	"github.com/AaronMachin/inout/internal/readers"
 )
 
 // settle is how long after a turn the record's run starts: Stop can come
@@ -142,7 +144,7 @@ func (p *plugin) job(id, transcript, cwd string) (record.Job, bool) {
 		return record.Job{}, false
 	}
 	o := p.options()
-	return record.Job{Kind: p.kindOf(id), Tab: id, NotePath: path, Transcript: transcript,
+	return record.Job{Kind: p.kindOf(id), Tab: id, NotePath: path, Reader: reader(), Transcript: transcript,
 		Cwd: cwd, Model: o.Model, Claude: o.Claude}, true
 }
 
@@ -308,18 +310,18 @@ func (p *plugin) putLabelsBack(tabs []tab) {
 	}
 }
 
-// transcriptOf is the transcript Claude Code keeps of a session,
-// ~/.claude/projects/<folder>/<session>.jsonl, or "" when there's none.
+// reader reads the conversations of the tabs' agent.
+func reader() conversation.Reader {
+	home, _ := os.UserHomeDir() // with none there are none to find
+	return readers.Claude(home)
+}
+
+// transcriptOf is the file session's conversation is kept in, or "" when
+// there's none.
 func transcriptOf(session string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || session == "" || session != filepath.Base(session) || strings.ContainsAny(session, `*?[\`) || strings.HasPrefix(session, ".") {
+	found, err := reader().Find(session, "")
+	if err != nil {
 		return ""
 	}
-	found, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", session+".jsonl"))
-	for _, path := range found {
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-			return path
-		}
-	}
-	return ""
+	return found.Path
 }

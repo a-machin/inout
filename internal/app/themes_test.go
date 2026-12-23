@@ -398,7 +398,7 @@ func TestALightAndADarkTheme(t *testing.T) {
 	if got := strings.Join(strings.Fields(fileValue(t, path, "theme")), ""); got != `{"light":"solarized-light","dark":"nord"}` {
 		t.Fatalf("wrote %s", got)
 	}
-	if h.m.theme != loaded(t, "solarized-light") || !strings.Contains(h.themeBox(), "use Nord for now") {
+	if h.m.theme != loaded(t, "solarized-light") || !strings.Contains(h.m.themes.said, "and Nord for when it's dark") {
 		t.Errorf("\n%s", h.themeBox())
 	}
 	h.toTheme("dracula")
@@ -589,20 +589,24 @@ func TestThemesInAWindowTooSmall(t *testing.T) {
 	}
 }
 
-// From one light theme, a would put the window on a dark one nobody chose.
-func TestALightThemeForLightAsksWhenTheWindowWouldGoDark(t *testing.T) {
+// From one theme, a makes a pair that follows the computer, and says both of
+// its themes, as one of them wasn't picked just now.
+func TestAFromOneThemeMakesAPair(t *testing.T) {
 	h, path := themesHarness(t, `{"theme":"solarized-light"}`, nil)
 	h.toTheme("light")
 	h.press("a")
-	if h.m.look.id != "solarized-light" || !strings.Contains(fileValue(t, path, "theme"), `"solarized-light"`) {
-		t.Fatalf("it went to %q unasked", h.m.look.id)
+	if got := fileValue(t, path, "theme"); !strings.Contains(got, `"light"`) || !strings.Contains(got, `"dark"`) {
+		t.Fatalf("the file has %s", got)
 	}
-	if !strings.Contains(h.themeBox(), "Press a") {
-		t.Errorf("\n%s", h.themeBox())
+	if said := h.m.themes.said; said != "Light is for when your computer is light, and Dark for when it's dark." {
+		t.Error(said)
 	}
-	h.press("a")
+	if h.m.look.id != "light" {
+		t.Errorf("from a light theme it went to %s", h.m.look.id)
+	}
+	h.server(protocol.Message{Type: protocol.TypeSettingsChanged})
 	if h.m.look.id != "dark" {
-		t.Errorf("a again left %q", h.m.look.id)
+		t.Errorf("told the computer is dark, it shows %s", h.m.look.id)
 	}
 }
 
@@ -695,19 +699,6 @@ func TestTooSmallKeepsWhatIsntSaved(t *testing.T) {
 	h.m.themesClick(3, 3)
 	if h.m.themes == nil || h.m.themes.sel != sel {
 		t.Error("the mouse did something to a list that isn't showing")
-	}
-}
-
-// The second a counts only while its question shows.
-func TestTheQuestionAGoesWithTheMouse(t *testing.T) {
-	h, _ := themesHarness(t, `{"theme":"solarized-light"}`, nil)
-	h.toTheme("light")
-	h.press("a")
-	h.m.themesWheel(true)
-	h.m.themesWheel(false)
-	h.press("a")
-	if h.m.look.id != "solarized-light" {
-		t.Errorf("it went to %q with no question showing", h.m.look.id)
 	}
 }
 

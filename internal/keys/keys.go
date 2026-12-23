@@ -22,6 +22,7 @@ type Action string
 const (
 	NewTab       Action = "new-tab"
 	NewClaudeTab Action = "new-claude-tab"
+	NewAgentTab  Action = "new-agent-tab" // picks which agent first
 	// ReopenTab reopens the tab that closed most recently.
 	ReopenTab Action = "reopen-tab"
 	// TabHistory drops the list of recently closed tabs, to reopen one.
@@ -71,6 +72,12 @@ const (
 	// ReloadSettings reads settings.json again and applies it, for a hand
 	// edit of the file. It has no key of its own: the palette runs it.
 	ReloadSettings Action = "reload-settings"
+	// SaveSetup, LoadSetup and UndoSetup move the settings, themes and roles
+	// between computers, each in a tab of its own (inout config). They have no
+	// keys of their own either.
+	SaveSetup Action = "save-setup"
+	LoadSetup Action = "load-setup"
+	UndoSetup Action = "undo-setup"
 	// Settings drops the settings page, to change settings.json from inside
 	// InOut.
 	Settings Action = "settings"
@@ -134,6 +141,9 @@ const (
 	// SplitPane puts another open tab beside the open session, or takes one out
 	// of its split.
 	SplitPane Action = "split-pane"
+	// ArrangePanes starts arranging the open session's split: resizing,
+	// swapping, filling the panel with a pane and taking one out.
+	ArrangePanes Action = "arrange-panes"
 )
 
 // The actions of the keys inside a list block (Keymap.List and the moves
@@ -195,6 +205,7 @@ var labels = map[Action]string{
 
 	NewTab:           "New tab",
 	NewClaudeTab:     "New Claude tab",
+	NewAgentTab:      "New session on an agent",
 	ReopenTab:        "Reopen closed tab",
 	TabHistory:       "Tab history",
 	NextTab:          "Next tab",
@@ -227,6 +238,9 @@ var labels = map[Action]string{
 	PinCopied:        "Pin copied text",
 	SendToTab:        "Send the key to the tab",
 	ReloadSettings:   "Reload settings",
+	SaveSetup:        "Save this setup to a file",
+	LoadSetup:        "Load a setup from a file",
+	UndoSetup:        "Undo the last setup loaded",
 	Settings:         "Settings",
 	Harness:          "Project harness",
 	TopHarness:       "Main harness",
@@ -261,6 +275,7 @@ var labels = map[Action]string{
 	Notes:            "Notes for this project",
 	SideView:         "Side view",
 	SplitPane:        "Split with another tab",
+	ArrangePanes:     "Arrange panes",
 	PrevSession:      "Previous session",
 	Overview:         "Session overview",
 	CatchUp:          "Catch me up",
@@ -279,11 +294,11 @@ func (a Action) Label() string {
 
 // All is every action a user can pick, in the order the popup and palette list them.
 func All() []Action {
-	out := []Action{NewTab, NewClaudeTab, ReopenTab, GoToNeedsYou, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
+	out := []Action{NewTab, NewClaudeTab, NewAgentTab, ReopenTab, GoToNeedsYou, Return, SessionDecisions, ToggleMotion, ToggleTheme, ChangeLayout, ProjectPicker, LastProject, MoveTab, Forum, Board, Changes, Harness, TopHarness, Notifications, Overview, CatchUp, TabHistory, NextTab, PrevTab, NextPlace, PrevPlace, MoveTabEarlier, MoveTabLater}
 	for n := 1; n <= 9; n++ {
 		out = append(out, GoToTab(n))
 	}
-	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, Themes, ReloadSettings, Detach, QuitAll)
+	return append(out, CloseTab, RenameTab, ClearAgentNotes, ReloadTab, ReloadAllTabs, CopyMode, Pins, PinCopied, SideView, SplitPane, ArrangePanes, PrevSession, FocusLeft, FocusDown, FocusUp, FocusRight, FocusList, Notes, RecordFloat, Timeline, ImprovePrompt, Palette, Float, GlobalFloat, Zoom, Help, Settings, Themes, ReloadSettings, SaveSetup, LoadSetup, UndoSetup, Detach, QuitAll)
 }
 
 // addedKeys are the default keys marked added in defaultDirect.
@@ -377,6 +392,7 @@ var afterPrefix = map[Group][]prefixItem{
 			GoToTab(6), GoToTab(7), GoToTab(8), GoToTab(9)).as("1-9"),
 		on("t", "new shell", NewTab),
 		on("c", "new Claude", NewClaudeTab),
+		on("C", "new, pick agent", NewAgentTab),
 		on("x", "close", CloseTab),
 		on("r", "rename", RenameTab),
 		on("X", "clear notes", ClearAgentNotes),
@@ -397,6 +413,7 @@ var afterPrefix = map[Group][]prefixItem{
 		on("left down up right", "focus a block", FocusLeft, FocusDown, FocusUp, FocusRight).as("arrows"),
 		on("[", "copy mode", CopyMode),
 		on("z", "zoom", Zoom),
+		on("Z", "arrange panes", ArrangePanes),
 	},
 }
 

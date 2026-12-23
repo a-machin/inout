@@ -6,23 +6,6 @@ import (
 	"strings"
 )
 
-// Text a user record holds that Ash didn't type.
-var (
-	reminders = regexp.MustCompile(`(?s)<system-reminder>.*?(</system-reminder>|$)|<ide_[a-z_]+>.*?</ide_[a-z_]+>`)
-	bashInput = regexp.MustCompile(`(?s)<bash-input>(.*?)</bash-input>`)
-	// A message that starts with a tag is Claude Code's (an <ide_ one is only
-	// left when it was never closed), and the rest are typed by InOut: a
-	// session's first prompt under its key, the harness's, the prompt that wakes
-	// a session for a forum post, and a board card sent to a session.
-	notTyped = regexp.MustCompile("^(<[a-z][a-z-]*[\\s>]|<ide_|\\[Request interrupted by user|Caveat: |You are `[^`\n]+`|New forum post for you from |The user sent you card |Read memory\\.md in this folder, then wait|This session is being continued from a previous conversation)")
-)
-
-// pastedTag starts a block Ash pasted. A message that is only one is still
-// theirs to count, and is never quoted.
-const pastedTag = "<pasted"
-
-const interruptedText = "[Request interrupted by user"
-
 // Ash's push back on what Claude just did.
 var (
 	notPushback = regexp.MustCompile(`\b(no (problem|problems|worries|need|rush|thanks|thank you|idea|preference)|(don'?t|do not) (worry|mind|bother|forget)|(don'?t|do not) [a-z' ]{1,40}\byet|never mind|stop (here|there) for|not sure|why not)\b`)
@@ -125,15 +108,6 @@ func toolErrorLabel(text string) (label string, counted bool) {
 		}
 	}
 	return "other error", true
-}
-
-// isRejection is whether a tool result says Ash turned the call down before
-// it ran.
-func isRejection(text string) bool {
-	text = strings.TrimSpace(text)
-	return (strings.HasPrefix(text, "The user doesn't want to proceed with this tool use") ||
-		strings.HasPrefix(text, "The user doesn't want to take this action right now")) &&
-		!strings.Contains(text, "stopped while running")
 }
 
 // hookEvents are the events Claude Code runs hooks for.
