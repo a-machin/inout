@@ -1,0 +1,15 @@
+{
+  "name": "Nord",
+  "appearance": "dark",
+  "author": "Sven Greb",
+  "source": "Based on Nord, https://github.com/nordtheme/nord (MIT)",
+  "colours": {
+    "background": "#2e3440",
+    "text": "#d8dee9",
+    "accent": "#88c0d0",
+    "needsYou": "#b48ead",
+    "working": "#ebcb8b",
+    "done": "#a3be8c",
+    "error": "#bf616a"
+  }
+}

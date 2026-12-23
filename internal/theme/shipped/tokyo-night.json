@@ -1,0 +1,15 @@
+{
+  "name": "Tokyo Night",
+  "appearance": "dark",
+  "author": "Enkia",
+  "source": "Based on Tokyo Night, https://github.com/enkia/tokyo-night-vscode-theme (MIT)",
+  "colours": {
+    "background": "#1a1b26",
+    "text": "#c0caf5",
+    "accent": "#7aa2f7",
+    "needsYou": "#bb9af7",
+    "working": "#e0af68",
+    "done": "#9ece6a",
+    "error": "#f7768e"
+  }
+}

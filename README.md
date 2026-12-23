@@ -711,7 +711,31 @@ Settings are in `~/.config/inout/settings.json` (or `$INOUT_CONFIG_DIR`). A miss
 | `standingProjects` | none (see Standing projects) |
 | `improvements` | `{"excerpts": false, "enabled": true, "day": "monday", "time": "09:00"}` |
 
-With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is `dark` or `light` (light paints its own background; plugins, the forum, board and notes take it the next time they start). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+With motion on, the mark of a working session turns (`◜ ◝ ◞ ◟`) in the columns and the Overview. `theme` is the window's colours (see Themes below). `layout` `compact` keeps column 1 to its narrow strip. The palette has "Toggle motion", "Toggle light and dark" and "Change layout", which write these.
+
+**Themes.** `theme` names one of the themes InOut comes with, or one of your own:
+
+| Dark | Light |
+|---|---|
+| `dark`, `catppuccin-mocha`, `tokyo-night`, `gruvbox-dark`, `nord`, `dracula`, `rose-pine`, `high-contrast`, `colour-blind` | `light`, `catppuccin-latte`, `solarized-light`, `high-contrast-light` |
+
+It applies when you pick it on the settings page, or save the file and choose "Reload settings" in the palette. The forum, board, notes and plugins' panels take it the next time they start, and plugins themselves when InOut's server does. `dark` leaves your terminal's own background and every other theme paints its own. `theme` can also be a pair, `{"light": "solarized-light", "dark": "nord"}`: InOut doesn't follow the computer's light and dark yet, so it uses the dark one. "Toggle light and dark" goes between the last dark theme and the last light one you had in that window, and from a pair it sets one side of it.
+
+Your own theme is a file in `~/.config/inout/themes`, and its name without `.json` is what `theme` takes. This is `mine.json`, Nord with another accent:
+
+```json
+{
+  "name": "Mine",
+  "extends": "nord",
+  "colours": { "accent": "#ffcc00" }
+}
+```
+
+`colours` can have `background`, `text`, `accent` (what has the keys, what's open and the keys to press), `needsYou`, `working`, `done` and `error`. InOut works every other colour out from those. A colour that can't be read where it's drawn is made lighter or darker until it can, its hue kept, so the one you see can differ a little from the one you wrote. Without `extends`, `background` and `text` are needed. A file with the name of a shipped theme is used instead of it, and can extend it: `nord.json` with `"extends": "nord"`.
+
+`overrides` sets any other colour, used exactly as you give it: `surface`, `raised`, `border`, `muted`, `selected`, `bar`, `button`, `keyCap`, `hover`, `hoverRow`, `open`, `waits`, `came`, `gone`, `plan`, `running`, `look`, `copyBadge`, `highlight`, `pluginAccent` and `symbols` (a list of 8), or `text`, `accent`, `needsYou`, `working`, `done` and `error` as they are, without being made readable. An override in the file you extend goes when you change the key colour it was made from.
+
+A mistake keeps the theme you had (after a restart, the shipped one of that name, or `dark`), and the bottom bar and the settings page say the file, the line and what's wrong. The shipped themes based on other people's colours have their licences in `internal/theme/shipped/LICENCES.txt`, which is built into InOut.
 
 `frames` is what has a frame round it. `"focused"` frames only the place your keys go to: the rest are panels on a slightly lighter background, with blank rows between their groups while there's room for every row. `"all"` frames every block and leaves the extra blank rows out.
 
