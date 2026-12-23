@@ -145,6 +145,11 @@ func (b *projectsBlock) View(m *Model, w, h int, focused bool) string {
 		b.edit = nil // focus went elsewhere: the row goes back to what it was
 	}
 	rows := m.col1Shown()
+	if b.edit != nil && b.edit.kind == editAddAgent {
+		if _, has := m.homeOf(repoOf(m.projectInfo(b.edit.project))); has {
+			b.edit = nil // it has one now
+		}
+	}
 	b.sync(m, rows, focused)
 	if b.edit != nil && !b.list.find(cursorRows(rows), b.edit.row) {
 		b.edit = nil // its project went, or its repo's heading folded
@@ -335,7 +340,7 @@ func (b *projectsBlock) Do(m *Model, a keys.Action, n int) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case keys.ListFold:
-		if ok && r.heading() && !r.Alone {
+		if ok && r.heading() && !r.Alone && !m.col1Strip() {
 			m.col1Fold(r.ID)
 		}
 		return true, nil
@@ -528,8 +533,11 @@ func (b *projectsBlock) Mouse(m *Model, e BlockMouse) tea.Cmd {
 	if i < 0 {
 		return nil
 	}
-	if rows[i].folds(e.X) {
-		m.col1Fold(rows[i].ID)
+	if r := rows[i]; !m.col1Strip() && r.folds(e.X) {
+		m.col1Fold(r.ID)
+		if viewed := m.projectInfo(m.viewed()); b.list.key == r.ID && r.Repo != "" && repoOf(viewed) == r.Repo {
+			b.home(m, m.col1Shown()) // back from the heading it went to when this folded
+		}
 		return nil
 	}
 	b.list.find(cursorRows(rows), rows[i].key())

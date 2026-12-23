@@ -21,10 +21,10 @@ before                        after
 
 ## Names
 
-A repo's project is called what the repo is, everywhere in the window: column 1 and 2, the palette, search, the project picker, the move picker, the Overview, notifications and the board's lanes. So `r` on the heading is refused, saying it's named after the repo's folder. Search and the palette still find it by its stored name. Once archived it has its stored name again.
+A repo's project is called what the repo is, everywhere in the window: column 1 and 2, the palette, search, the project picker, the move picker, the Overview, notifications, the board's lanes and the Session block's "typed 14:02" line. So `r` on the heading is refused, saying it's named after the repo's folder. Search and the palette still find it by its stored name, and so does the move picker. Once archived it has its stored name again.
 
 Two repos whose folders have the same name show as much of the path as tells them apart: `work/app` and `play/app`.
 
 ## Not doing
 
-The project's stored name doesn't change, and agents' tools go on using it.
+The project's stored name doesn't change, and agents' tools and plugins go on using it.

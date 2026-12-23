@@ -216,7 +216,7 @@ func (p *movePicker) rows(m *Model) []moveRow {
 	for _, id := range barorder.ProjectRows(m.projects) {
 		info := byID[id]
 		name := projectLabel(m.projects, info)
-		if id == here || main && has[id] || !matches(name) {
+		if id == here || main && has[id] || !matches(name) && !matches(info.Name) {
 			continue
 		}
 		if isHome(info) {

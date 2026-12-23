@@ -10,12 +10,12 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/AaronMachin/inout/internal/protocol"
+	"github.com/AaronMachin/inout/internal/repos"
 )
 
 // repoAgentTab is what the repo's main agent is called among the fixed rows
@@ -206,20 +206,15 @@ func (m *Model) repoAnswered(id string) {
 	}
 }
 
-// repoLabel is what repo is called: its folder, with as many of the folders
-// it's in as tell it from another repo in projects ("work/app").
+// repoLabel is what repo is called among projects (repos.Label).
 func repoLabel(projects []protocol.ProjectInfo, repo string) string {
-	parts := strings.Split(strings.Trim(repo, "/"), "/")
-	for n := 1; n < len(parts); n++ {
-		name := strings.Join(parts[len(parts)-n:], "/")
-		if !slices.ContainsFunc(projects, func(p protocol.ProjectInfo) bool {
-			other := repoOf(p)
-			return !p.Archived && other != repo && strings.HasSuffix(other, "/"+name)
-		}) {
-			return cleanLine(name)
+	var others []string
+	for _, p := range projects {
+		if !p.Archived {
+			others = append(others, repoOf(p))
 		}
 	}
-	return cleanLine(strings.Join(parts, "/"))
+	return cleanLine(repos.Label(repo, others))
 }
 
 // projectLabel is what p is called: a repo's home is called what the repo is,

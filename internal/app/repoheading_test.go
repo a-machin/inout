@@ -342,3 +342,66 @@ func TestRepoHeadingNarrow(t *testing.T) {
 		t.Errorf("a click on the rail's bar goes to %q", h.m.viewed())
 	}
 }
+
+// The strip has no arrow, so a click anywhere on the repo's name opens it and
+// space folds nothing.
+func TestRepoHeadingInTheStripNeverFolds(t *testing.T) {
+	for x := range 6 {
+		h := repoWindow(t, "b1", 200, 40)
+		h.resize(130, 40)
+		h.plain()
+		i := slices.IndexFunc(h.m.col1Shown(), func(r col1Row) bool { return r.Project == "in" })
+		pressRow(h, x, i)
+		h.repoFollow()
+		if h.m.viewed() != "in" || len(h.m.col1Folded) > 0 {
+			t.Fatalf("cell %d: on %q, folded %v", x, h.m.viewed(), h.m.col1Folded)
+		}
+		h.m.Focus(BlockProjects)
+		h.press("space")
+		if len(h.m.col1Folded) > 0 {
+			t.Fatal("space folded it")
+		}
+	}
+}
+
+// Folding by mouse and back leaves the cursor on the project it was on.
+func TestRepoHeadingFoldAndBack(t *testing.T) {
+	h := repoWindow(t, "b1", 200, 60)
+	h.m.Focus(BlockProjects)
+	h.plain()
+	_, i := headingRow(t, h, "/src/inout")
+	for range 2 {
+		pressRow(h, 1, i)
+		h.plain()
+	}
+	if got := cursorLabel(h); got != "Beta" {
+		t.Errorf("the cursor is on %q", got)
+	}
+}
+
+// The question about a main agent goes once the repo has one.
+func TestAddAgentQuestionGoes(t *testing.T) {
+	h := repoWindow(t, "s1", 200, 60)
+	h.m.Focus(BlockProjects)
+	h.press("k", "enter")
+	projects := append(slices.Clone(repoProjects), protocol.ProjectInfo{ID: "ns", Name: "solo", Repo: "/src/solo", Home: "/src/solo"})
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: repoTabs, Projects: projects, Project: "ps"})
+	h.plain()
+	if h.m.shell.projects.edit != nil {
+		t.Error("it's still asking")
+	}
+}
+
+// The move picker finds a repo's project by its stored name too.
+func TestMovePickerFindsTheStoredName(t *testing.T) {
+	h := repoWindow(t, "s1", 200, 60)
+	projects := slices.Clone(repoProjects)
+	projects[0].Name = "Platform"
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: repoTabs, Projects: projects, Project: "ps"})
+	h.m.OpenMovePicker("s1", 5)
+	p := h.m.shell.float.(*movePicker)
+	p.Paste(h.m, "platf")
+	if rows := p.rows(h.m); rows[0].text != "inout" {
+		t.Errorf("rows %+v", rows)
+	}
+}
