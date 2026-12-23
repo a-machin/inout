@@ -22,7 +22,7 @@ func (r listRow) stop() bool {
 // stops is the rows of column 2 next and previous go through, less
 // what's folded.
 func (b *listBlock) stops(m *Model) []listRow {
-	return slices.DeleteFunc(b.rows(m), func(r listRow) bool {
+	return slices.DeleteFunc(slices.Clone(b.rows(m)), func(r listRow) bool {
 		return !r.stop()
 	})
 }

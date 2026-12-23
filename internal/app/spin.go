@@ -54,7 +54,12 @@ func (m *Model) workingMark() string {
 }
 
 // spin is a drawn column or page with its working marks as they are now.
+// While the columns are drawn to be kept, each is a turning until they go on
+// screen.
 func (m *Model) spin(view string) string {
+	if m.kept.drawing {
+		return strings.ReplaceAll(view, working, turning)
+	}
 	return strings.ReplaceAll(view, working, m.workingMark())
 }
 

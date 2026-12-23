@@ -59,8 +59,10 @@ type pacedWindow interface {
 
 func (m *Model) model() *Model { return m }
 
-// NewPaced is window, a *Model, with its drawings spaced out.
+// NewPaced is window, a *Model, with its drawings spaced out, and keeping
+// what it has drawn that stays the same.
 func NewPaced(window pacedWindow) *Paced {
+	window.model().kept.on = true
 	return &Paced{window: window, now: time.Now, tick: tea.Tick, draw: true}
 }
 

@@ -27,7 +27,7 @@ func (m *Model) View() tea.View {
 	// Layers are drawn lowest Z first: the columns and the terminal's frame,
 	// the tab and its side view, then what sits over it (a float, the bottom
 	// bar), then toasts and pop-ups.
-	layers := m.columnLayers(sh)
+	layers, top := m.columnsAsDrawn(sh)
 	if m.framed() && !covered {
 		layers = append(layers, lipgloss.NewLayer(m.frame()).X(split.Term.X).Y(split.Term.Y))
 	}
@@ -118,9 +118,7 @@ func (m *Model) View() tea.View {
 			layers = append(layers, over.Z(3))
 		}
 	}
-	if sh.Top.H > 0 {
-		layers = append(layers, lipgloss.NewLayer(m.topRow(sh.Top.W)).Z(1))
-	}
+	layers = append(layers, top...)
 	layers = append(layers, lipgloss.NewLayer(m.stripRow()).X(sh.Bar.X).Y(sh.Bar.Y).Z(1))
 	if m.mode == modePrefix && m.popupShown {
 		x, y, _, _ := m.popupRect()

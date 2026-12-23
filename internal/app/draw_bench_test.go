@@ -23,7 +23,7 @@ func busyWindow(tb testing.TB, notes int) *Model {
 		tb.Fatal(err)
 	}
 	now := time.Date(2026, 12, 22, 21, 50, 0, 0, time.Local)
-	m := New(newFake(), Options{Settings: s, Home: "/home/me"})
+	m := New(newFake(), Options{Settings: s, Home: "/home/me", Clipboard: func(string) error { return nil }}) // never the real one
 	m.now = func() time.Time { return now }
 	m.Update(tea.WindowSizeMsg{Width: 220, Height: 60})
 	var projects []protocol.ProjectInfo
@@ -144,5 +144,30 @@ func BenchmarkUnreadCount(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		m.notesUnread()
+	}
+}
+
+// BenchmarkKept is a drawing in the real program, which keeps what stays the
+// same: after a session prints a line, a turn of the working mark, and a
+// message that may change the columns.
+func BenchmarkKept(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		msg  func(m *Model, i int) tea.Msg
+	}{
+		{"printing", func(m *Model, i int) tea.Msg { return line(m, i) }},
+		{"spinner", func(*Model, int) tea.Msg { return spinTickMsg{} }},
+		{"columns", func(*Model, int) tea.Msg { return workingTickMsg{} }},
+	} {
+		for _, tabs := range []int{10, 100} {
+			b.Run(c.name+"/tabs="+strconv.Itoa(tabs), func(b *testing.B) {
+				m := keepingWindow(b, tabs)
+				b.ReportAllocs()
+				for i := 0; b.Loop(); i++ {
+					m.Update(c.msg(m, i))
+					m.View()
+				}
+			})
+		}
 	}
 }

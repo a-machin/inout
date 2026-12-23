@@ -109,6 +109,16 @@ func (b *everythingBlock) cut(m *Model) bool {
 // rows is the block's rows, with room for b.fits waiting ones: past that
 // the last of them says how many more there are.
 func (b *everythingBlock) rows(m *Model) []evRow {
+	if m.answers == nil {
+		return b.findRows(m)
+	}
+	return answered(&m.answers.everything, func(a *everythingAnswer) bool { return a.fits == b.fits }, func() everythingAnswer {
+		return everythingAnswer{fits: b.fits, rows: b.findRows(m)}
+	}).rows
+}
+
+func (b *everythingBlock) findRows(m *Model) []evRow {
+	m.working(askEverythingRows)
 	if m.col1Strip() {
 		return m.everythingStrip()
 	}

@@ -281,6 +281,18 @@ type roomy interface{ Wants(m *Model) int }
 // showing, else none. With a frame round every block there are none, as the
 // frames part them.
 func (m *Model) columnStack(r Rect, col column) (rects []Rect, gap int) {
+	if m.answers == nil {
+		return m.stackColumn(r, col)
+	}
+	a := answered(&m.answers.stacks, func(a *stackAnswer) bool { return a.r == r && a.top == col[0] }, func() stackAnswer {
+		rects, gap := m.stackColumn(r, col)
+		return stackAnswer{r: r, top: col[0], rects: rects, gap: gap}
+	})
+	return a.rects, a.gap
+}
+
+func (m *Model) stackColumn(r Rect, col column) (rects []Rect, gap int) {
+	m.working(askColumnStack)
 	want := make([]int, len(col))
 	fixed, rest, shown := 0, -1, 0
 	for i, id := range col {

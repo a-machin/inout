@@ -1,0 +1,228 @@
+package app
+
+import (
+	"fmt"
+	"math/rand"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/AaronMachin/inout/internal/protocol"
+)
+
+// scaledTabs is n sessions over ten projects, an eighth working and a third
+// waiting.
+func scaledTabs(now time.Time, n int) []protocol.TabInfo {
+	var tabs []protocol.TabInfo
+	for i := range n {
+		t := protocol.TabInfo{
+			ID: "t" + strconv.Itoa(i), Name: fmt.Sprintf("Session %d with a name", i), Kind: "claude", Order: i, Running: true,
+			ProjectID: "p" + strconv.Itoa(i%10), Key: fmt.Sprintf("%dA1", i), Title: "A title", Emoji: "🦢", State: "done",
+		}
+		if i%8 == 0 {
+			t.State, t.Since = "working", now.Unix()-int64(i)
+		}
+		if i%3 == 0 {
+			t.LookAt = now.Unix() - int64(i*60)
+			t.Attention = []protocol.Attention{{Source: "agent", Text: "Which one?", Mark: "◆"}}
+		}
+		tabs = append(tabs, t)
+	}
+	return tabs
+}
+
+// keepingWindow is a window with n tabs that keeps what it has drawn, as the
+// real program's does.
+func keepingWindow(tb testing.TB, n int) *Model {
+	tb.Helper()
+	m := busyWindow(tb, 500)
+	m.Update(serverMsg{gen: m.gen, msg: protocol.Message{Type: protocol.TypeTabs, Tabs: scaledTabs(m.now(), n), Projects: m.projects, Project: "p3"}})
+	m.kept.on = true
+	m.set.Motion = "on"
+	m.toast = nil // one shows with more tabs waiting, and costs what it costs
+	m.Update(serverMsg{gen: m.gen, msg: rowOf(m.focused, 0, "first")})
+	m.View()
+	return m
+}
+
+func line(m *Model, i int) serverMsg {
+	return serverMsg{gen: m.gen, msg: rowOf(m.focused, 0, "line "+strconv.Itoa(1000+i%1000))}
+}
+
+// Twenty or thirty times a second, while a session prints or something works,
+// a drawing changes nothing in the columns.
+func TestQuietMessagesDontWorkTheColumnsOut(t *testing.T) {
+	m := keepingWindow(t, 100)
+	n := countWork(m)
+	for i := range 5 {
+		m.Update(line(m, i))
+		m.View()
+		m.Update(spinTickMsg{})
+		m.View()
+		move := tea.MouseMotionMsg{X: 5, Y: 5 + i}
+		if Filter(m, move) != nil {
+			m.Update(move)
+		}
+		m.View()
+	}
+	for _, what := range []string{askListRows, askColumn1Rows, askEverythingRows, askColumnStack, askWaitingOrder, askWaitingSessions, askNotesUnread, askColumns} {
+		if n[what] != 0 {
+			t.Errorf("worked %s out %d times", what, n[what])
+		}
+	}
+	if !strings.ContainsAny(m.View().Content, strings.Join(spinFrames, "")) {
+		t.Error("no working mark turns, so this shows nothing about the spinner")
+	}
+}
+
+// When something in the columns has changed, each part is worked out once,
+// however many tabs there are.
+func TestADrawingBuildsEachBlocksRowsOnce(t *testing.T) {
+	for _, tabs := range []int{10, 100} {
+		m := keepingWindow(t, tabs)
+		n := countWork(m)
+		m.Update(workingTickMsg{})
+		m.View()
+		// The columns are two; column 2's rows are built again a cell
+		// narrower when they don't all fit, and Everything's as it finds how
+		// many waiting sessions there is room for.
+		for what, most := range map[string]int{askListRows: 2, askColumn1Rows: 1, askColumnStack: 2, askEverythingRows: maxWaiting, askColumns: 1} {
+			if n[what] == 0 || n[what] > most {
+				t.Errorf("%d tabs: worked %s out %d times, want 1 to %d", tabs, what, n[what], most)
+			}
+		}
+	}
+}
+
+func TestADrawingCostsTheSameWithMoreTabs(t *testing.T) {
+	count := func(tabs int, msg func(m *Model, i int) tea.Msg) float64 {
+		m := keepingWindow(t, tabs)
+		i := 0
+		return testing.AllocsPerRun(50, func() {
+			i++
+			m.Update(msg(m, i))
+			m.View()
+		})
+	}
+	for _, c := range []struct {
+		what         string
+		msg          func(m *Model, i int) tea.Msg
+		most, margin float64
+	}{
+		{"a session printing", func(m *Model, i int) tea.Msg { return line(m, i) }, 700, 10},
+		{"the working mark turning", func(*Model, int) tea.Msg { return spinTickMsg{} }, 900, 10},
+		{"the columns changing", func(*Model, int) tea.Msg { return workingTickMsg{} }, 4500, 700},
+	} {
+		few, many := count(10, c.msg), count(100, c.msg)
+		t.Logf("%s: %.0f allocations with 10 tabs, %.0f with 100", c.what, few, many)
+		if many > few+c.margin || many > c.most {
+			t.Errorf("%s: %.0f allocations with 10 tabs and %.0f with 100, want at most %.0f more and %.0f in all", c.what, few, many, c.margin, c.most)
+		}
+	}
+}
+
+// Two windows get the same messages, one keeping what it has drawn and one
+// drawing everything afresh. What's on screen is always the same.
+func TestKeptDrawingsAreAsFreshOnes(t *testing.T) {
+	runs, steps := 8, 700
+	if testing.Short() {
+		runs = 2
+	}
+	for run := range runs {
+		t.Run(strconv.Itoa(run), func(t *testing.T) { keptAsFresh(t, int64(run), steps) })
+	}
+}
+
+func keptAsFresh(t *testing.T, seed int64, steps int) {
+	r := rand.New(rand.NewSource(seed))
+	kept, fresh := keepingWindow(t, 30), keepingWindow(t, 30)
+	fresh.kept = keptLook{}
+	now := kept.now()
+	clock := func() time.Time { return now }
+	kept.now, fresh.now = clock, clock
+	tabs := scaledTabs(now, 30)
+	projects := slices.Clone(kept.projects)
+	reused, did := 0, []string{}
+
+	direct := []string{"ctrl+shift+h", "ctrl+shift+j", "ctrl+shift+k", "ctrl+shift+l", "ctrl+shift+g", "ctrl+tab", "ctrl+shift+tab", "j", "k", "h", "l", "z", "a", "enter", "esc", "esc", "down", "up", "tab", "x", "n", "r", "/"}
+	server := func(m protocol.Message) tea.Msg { return serverMsg{gen: kept.gen, msg: m} }
+	list := func() tea.Msg {
+		return server(protocol.Message{Type: protocol.TypeTabs, Tabs: slices.Clone(tabs), Projects: slices.Clone(projects), Project: kept.project})
+	}
+	pick := func() string { return "t" + strconv.Itoa(r.Intn(30)) }
+	next := func() tea.Msg {
+		switch n := r.Intn(40); {
+		case n < 12:
+			return server(rowOf(kept.focused, r.Intn(3), randomRow(r)))
+		case n < 15:
+			return server(rowOf(pick(), r.Intn(3), randomRow(r)))
+		case n < 19:
+			return spinTickMsg{}
+		case n < 26:
+			return tea.MouseMotionMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h)}
+		case n < 28:
+			i := r.Intn(len(tabs))
+			tabs[i].State = []string{"working", "done", "needs_you", ""}[r.Intn(4)]
+			tabs[i].Since, tabs[i].Name = now.Unix(), "Renamed "+strconv.Itoa(r.Intn(99))
+			tabs[i].Look, tabs[i].Attention = "", nil
+			return list()
+		case n < 29:
+			projects[r.Intn(len(projects))].ForumNew = r.Intn(9)
+			return list()
+		case n < 30:
+			return workingTickMsg{}
+		case n < 31:
+			on := pick()
+			m := rowOf(on, 0, "here now")
+			m.Focused = on
+			return server(m)
+		case n < 32:
+			return server(protocol.Message{Type: protocol.TypeNotified, Notifications: []protocol.Notification{{At: now.UnixMilli(), Tab: pick(), Name: "Session", Kind: protocol.NotifyDone, Text: "done"}}})
+		case n < 33:
+			return tea.WindowSizeMsg{Width: 60 + r.Intn(180), Height: 20 + r.Intn(50)}
+		case n < 34:
+			return tea.MouseWheelMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h), Button: []tea.MouseButton{tea.MouseWheelUp, tea.MouseWheelDown}[r.Intn(2)]}
+		case n < 35:
+			return tea.MouseClickMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h), Button: tea.MouseLeft}
+		case n < 36:
+			return tea.MouseReleaseMsg{X: r.Intn(kept.w), Y: r.Intn(kept.h), Button: tea.MouseLeft}
+		case n < 37:
+			return key("ctrl+b")
+		}
+		return key(direct[r.Intn(len(direct))])
+	}
+	for step := range steps {
+		now = now.Add(time.Duration(r.Intn(180)) * time.Millisecond)
+		msg := next()
+		did = append(did, fmt.Sprintf("%T %.120v", msg, msg))
+		for _, m := range []*Model{kept, fresh} {
+			if through := Filter(m, msg); through != nil {
+				m.Update(through)
+			}
+		}
+		look := kept.kept.look
+		a, b := kept.View(), fresh.View()
+		if look != nil && look == kept.kept.look && look.columns != nil {
+			reused++
+		}
+		if a.Content != b.Content {
+			x, y := strings.Split(a.Content, "\n"), strings.Split(b.Content, "\n")
+			for i := range x {
+				if i < len(y) && x[i] != y[i] {
+					t.Fatalf("step %d, row %d\n kept %q\nfresh %q\nafter %s", step, i, x[i], y[i], strings.Join(did[max(0, len(did)-6):], "\n      "))
+				}
+			}
+			t.Fatalf("step %d: %d rows kept, %d fresh", step, len(x), len(y))
+		}
+		if (a.Cursor == nil) != (b.Cursor == nil) || a.Cursor != nil && a.Cursor.Position != b.Cursor.Position {
+			t.Fatalf("step %d: the cursor is at %v kept, %v fresh", step, a.Cursor, b.Cursor)
+		}
+	}
+	if reused < steps/5 {
+		t.Fatalf("%d of %d drawings used kept columns: too few to show anything", reused, steps)
+	}
+}

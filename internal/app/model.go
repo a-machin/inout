@@ -323,6 +323,7 @@ type Model struct {
 	recent []string // the sessions last visited, newest first (recent.go)
 
 	answers *oneLook          // what this drawing has worked out so far (answers.go)
+	kept    keptLook          // the last look, while it still holds (kept.go)
 	onWork  func(what string) // told as one is worked out, for the tests
 
 	inputTab string // the tab a key, a paste or the mouse last went to (pace.go)
@@ -426,6 +427,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		m.clickEndsTyping(click)
 	}
+	defer m.changedBy(msg)()
 	was := m.keysNow()
 	held := m.paletteHeld(msg)
 	cmd := m.update(msg)

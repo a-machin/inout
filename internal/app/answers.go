@@ -7,9 +7,11 @@ import (
 )
 
 // oneLook is what one drawing, or one look at what's under the pointer, has
-// worked out already: many parts of the window ask who is waiting and how
-// many notifications are unread. It lasts only as long as that (keepAnswers),
-// while nothing the answers come from changes, so none is ever out of date.
+// worked out already: many parts of the window ask who is waiting, how many
+// notifications are unread, what the columns list and where their blocks go.
+// It lasts only as long as that (keepAnswers), while nothing the answers come
+// from changes, so none is ever out of date. In the real program it goes on
+// through messages that change none of it (kept.go).
 // What it hands out is shared: nobody changes a list they get from it.
 type oneLook struct {
 	order    []string
@@ -17,6 +19,50 @@ type oneLook struct {
 	unread   int
 
 	hasOrder, hasSessions, hasUnread bool
+
+	stacks     []stackAnswer
+	list       []listAnswer
+	col1       []col1Answer
+	everything []everythingAnswer
+
+	columns *columnsDrawn // the columns as drawn (kept.go)
+}
+
+// The answers that depend on what was asked, or on something of a block's
+// that drawing it changes: each is kept with that.
+type (
+	stackAnswer struct {
+		r     Rect
+		top   BlockID // the column's first block
+		rects []Rect
+		gap   int
+	}
+	listAnswer struct {
+		w      int
+		fitted bool // rows, rather than every row there is
+		rows   []listRow
+	}
+	col1Answer struct {
+		all, naming bool
+		rows        []col1Row
+	}
+	everythingAnswer struct {
+		fits int
+		rows []evRow
+	}
+)
+
+// answered is the answer in list that is the one asked for, which find works
+// out and adds the first time.
+func answered[T any](list *[]T, is func(*T) bool, find func() T) T {
+	for i := range *list {
+		if is(&(*list)[i]) {
+			return (*list)[i]
+		}
+	}
+	a := find()
+	*list = append(*list, a)
+	return a
 }
 
 // What onWork is told is being worked out.
@@ -24,15 +70,21 @@ const (
 	askWaitingOrder    = "waitingOrder"
 	askWaitingSessions = "waitingSessions"
 	askNotesUnread     = "notesUnread"
+	askListRows        = "listRows"
+	askColumn1Rows     = "column1Rows"
+	askEverythingRows  = "everythingRows"
+	askColumnStack     = "columnStack"
+	askColumns         = "columns"
 )
 
 // keepAnswers keeps each answer from here until the func it returns is
-// called. Inside another keepAnswers it goes on with that one's.
+// called, going on with the last look's while that still holds. Inside another
+// keepAnswers it goes on with that one's.
 func (m *Model) keepAnswers() (done func()) {
 	if m.answers != nil {
 		return func() {}
 	}
-	m.answers = &oneLook{}
+	m.answers = m.look()
 	return func() { m.answers = nil }
 }
 
