@@ -1,0 +1,252 @@
+package theme
+
+// This file changes a theme's key colours. A shipped theme is never written
+// to: changing one makes a file that extends it.
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/AaronMachin/inout/internal/configfile"
+)
+
+// Draft is a theme with key colours changed and not saved.
+type Draft struct {
+	dir, id string
+	// New is whether saving makes a file rather than changing one.
+	New  bool
+	Name string
+	path string
+	text []byte            // the file it started as
+	was  map[string]string // each key colour as it started
+	set  map[string]string // and those that are different now
+}
+
+// Edit starts changing the theme with an id.
+func Edit(dir, id string) (*Draft, error) {
+	f, err := Files(dir).Read(id)
+	if err != nil {
+		return nil, err
+	}
+	r, err := resolve(f)
+	if err != nil {
+		return nil, err
+	}
+	top := f.Layers[len(f.Layers)-1]
+	d := &Draft{dir: dir, id: id, Name: f.Name, path: top.Path, text: top.JSON, was: Keys(r.Theme), set: map[string]string{}}
+	maps.Copy(d.was, r.Given)
+	if !f.Own {
+		d.New = true
+		d.id, d.Name = Free(dir, "My "+f.Name)
+		if d.text, err = json.Marshal(map[string]string{"name": d.Name, "extends": id}); err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
+// Colour is the key colour name as it is now, as given.
+func (d *Draft) Colour(name string) string {
+	if c, ok := d.set[name]; ok {
+		return c
+	}
+	return d.was[name]
+}
+
+// Set changes the key colour name to hex, #rrggbb.
+func (d *Draft) Set(name, hex string) {
+	if d.set[name] = hex; hex == d.was[name] {
+		delete(d.set, name)
+	}
+}
+
+// Reset puts the key colour name back as it was.
+func (d *Draft) Reset(name string) { delete(d.set, name) }
+
+// Changed reports whether name, or with "" any key colour, is different.
+func (d *Draft) Changed(name string) bool {
+	if name == "" {
+		return len(d.set) > 0
+	}
+	_, ok := d.set[name]
+	return ok
+}
+
+// Dropped is the overrides in the file that go when it's saved, as they were
+// made to match a colour that's changed.
+func (d *Draft) Dropped() []string {
+	var file struct{ Overrides map[string]json.RawMessage }
+	_ = json.Unmarshal(d.text, &file) // it was read once already
+	var out []string
+	for name := range file.Overrides {
+		goes := d.Changed(name)
+		for _, from := range madeFrom[name] {
+			goes = goes || d.Changed(from)
+		}
+		if goes {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Text is the file as it would be saved under a name.
+func (d *Draft) Text(name string) ([]byte, error) {
+	var set []configfile.Change
+	if d.New {
+		set = append(set, configfile.Change{Key: "name", Value: name})
+	}
+	for _, k := range keyNames {
+		if c, ok := d.set[k]; ok {
+			set = append(set, configfile.Change{Key: "colours." + k, Value: c})
+		}
+	}
+	var clear []string
+	for _, k := range d.Dropped() {
+		clear = append(clear, "overrides."+k)
+	}
+	text, err := configfile.Edit(d.path, d.text, set, clear)
+	if err != nil {
+		return nil, err
+	}
+	r, err := Preview(d.dir, d.id, text)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(r.Warnings, func(p configfile.Problem) bool { return p.Key == "appearance" }) {
+		is := "dark"
+		if IsLight(r.Theme) {
+			is = "light"
+		}
+		return configfile.Edit(d.path, text, []configfile.Change{{Key: "appearance", Value: is}}, nil)
+	}
+	return text, nil
+}
+
+// Preview is the theme as it is now, worked out.
+func (d *Draft) Preview() (Resolved, error) {
+	text, err := d.Text(d.Name)
+	if err != nil {
+		return Resolved{}, err
+	}
+	return Preview(d.dir, d.id, text)
+}
+
+// Save writes the theme, under name when it's new, and gives its id.
+func (d *Draft) Save(name string) (id string, err error) {
+	id = d.id
+	if d.New {
+		id, name = Free(d.dir, name)
+	}
+	text, err := d.Text(name)
+	if err != nil {
+		return "", err
+	}
+	return id, Files(d.dir).Write(id, text)
+}
+
+// Rename changes the name people see. The file keeps its own, which
+// settings.json has.
+func Rename(dir, id, name string) error {
+	f, err := Files(dir).Read(id)
+	if err != nil {
+		return err
+	}
+	if !f.Own {
+		return errShipped
+	}
+	top := f.Layers[len(f.Layers)-1]
+	text, err := configfile.Edit(top.Path, top.JSON, []configfile.Change{{Key: "name", Value: CleanName(name)}}, nil)
+	if err != nil {
+		return err
+	}
+	return Files(dir).Write(id, text)
+}
+
+// Users is the names of the person's themes that extend their theme id.
+func Users(dir, id string) []string {
+	files := Files(dir)
+	var out []string
+	for _, e := range files.List() {
+		if !e.Own || e.ID == id || e.Err != nil {
+			continue
+		}
+		f, err := files.Read(e.ID)
+		if err == nil && slices.ContainsFunc(f.Layers, func(l configfile.Layer) bool {
+			return l.Own && strings.HasSuffix(l.Path, string('/')+id+".json")
+		}) {
+			out = append(out, CleanName(e.Name))
+		}
+	}
+	return out
+}
+
+// Origin is the shipped theme id was made from, or dark.
+func Origin(dir, id string) string {
+	f, err := Files(dir).Read(id)
+	if err == nil && len(f.Layers) > 0 && !f.Layers[0].Own {
+		return strings.TrimSuffix(f.Layers[0].Path, ".json")
+	}
+	if _, err := Files("").ReadShipped(id); err == nil {
+		return id
+	}
+	return "dark"
+}
+
+// longest is the most characters a theme's name keeps.
+const longest = 40
+
+// CleanName is a name as one short line that's safe to draw.
+func CleanName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if r := []rune(strings.Join(strings.Fields(name), " ")); len(r) > longest {
+		return strings.TrimSpace(string(r[:longest]))
+	} else {
+		return string(r)
+	}
+}
+
+// Free is an id and a name for a new theme that no theme has, from the name
+// asked for: with a number after it when that's taken.
+func Free(dir, name string) (id, free string) {
+	if name = CleanName(name); name == "" {
+		name = "My theme"
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		} else if s := b.String(); s != "" && !strings.HasSuffix(s, "-") {
+			b.WriteByte('-')
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		slug = "theme"
+	}
+	all := Files(dir).List()
+	for n := 1; ; n++ {
+		id, free = slug, name
+		if n > 1 {
+			id, free = slug+"-"+strconv.Itoa(n), name+" "+strconv.Itoa(n)
+		}
+		if !slices.ContainsFunc(all, func(e configfile.Entry) bool {
+			return strings.EqualFold(e.ID, id) || strings.EqualFold(CleanName(e.Name), free)
+		}) {
+			return id, free
+		}
+	}
+}
