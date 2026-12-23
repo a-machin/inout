@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -314,5 +315,181 @@ func TestOrdinaryPaletteHasNoneOfThis(t *testing.T) {
 	h.press("alt+t")
 	if h.m.palette.history.only != openOnly {
 		t.Error("no filter")
+	}
+}
+
+// atTheSide is palWindow on ab1c with ab1b picked, asking for its side.
+func atTheSide(t *testing.T) *harness {
+	t.Helper()
+	h := splitList(t)
+	h.srv.take()
+	typeText(h, "expired")
+	h.press("enter")
+	if h.m.mode != modeSplitSide || h.m.paletteUp() {
+		t.Fatalf("mode %d, notice %q", h.m.mode, h.m.notice)
+	}
+	return h
+}
+
+func (h *harness) wantNothingAdded(when string) {
+	h.t.Helper()
+	if len(h.m.splits) != 0 || h.m.mode != modeTab {
+		h.t.Errorf("%s: splits %+v, mode %d", when, h.m.splits, h.m.mode)
+	}
+	h.srv.none(h.t, protocol.TypeKey)
+}
+
+func TestPickATabThenASide(t *testing.T) {
+	for keys, side := range map[string]layout.Side{"h left": layout.SideLeft, "j down": layout.SideDown, "k up": layout.SideUp, "l right": layout.SideRight} {
+		for _, k := range strings.Fields(keys) {
+			h := atTheSide(t)
+			h.press(k)
+			want := layout.OnePane("ab1c").Beside("ab1c", "ab1b", side)
+			if len(h.m.splits) != 1 || !slices.Equal(h.m.splits[0].Tabs(), want.Tabs()) || h.m.splits[0].Stacked != want.Stacked {
+				t.Errorf("%s: %+v", k, h.m.splits)
+			}
+			if h.m.focused != "ab1c" || h.m.shell.focus != BlockTerminal || h.m.mode != modeTab {
+				t.Errorf("%s: on %s, mode %d", k, h.m.focused, h.m.mode)
+			}
+			h.srv.none(t, protocol.TypeKey)
+			h.press("x")
+			h.wantSent(k+", then typing", protocol.TypeKey+":ab1c")
+		}
+	}
+}
+
+func TestEnterTakesTheFirstSideWithRoom(t *testing.T) {
+	h := atTheSide(t)
+	h.press("enter")
+	if got := h.m.splits; len(got) != 1 || got[0].Stacked || got[0].Tabs()[1] != "ab1b" {
+		t.Fatalf("with room on the right: %+v", got)
+	}
+	h = atTheSide(t)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	h.press("enter")
+	if got := h.m.splits; len(got) != 1 || !got[0].Stacked || got[0].Tabs()[1] != "ab1b" {
+		t.Fatalf("with room below only: %+v", got)
+	}
+	h = atTheSide(t)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 14})
+	h.press("enter")
+	if h.wantNothingAdded("with no room left"); h.m.notice != noPaneRoom {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+func TestAThirdPane(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.AddPane("ab1b", "ab1c", layout.SideRight)
+	h.m.openSplitPicker()
+	typeText(h, "main")
+	h.press("enter", "j")
+	if got := h.m.panes(); len(got) != 3 || got[1].Tab != "sdm" || got[1].Y <= got[0].Y || h.m.focused != "ab1c" {
+		t.Fatalf("on %s: %v, notice %q", h.m.focused, got, h.m.notice)
+	}
+}
+
+func TestATabMovesFromAnotherSplit(t *testing.T) {
+	h := palWindow(t, "sd", "ab1c")
+	h.m.AddPane("dr5k", "dr5f", layout.SideRight)
+	h.m.openSplitPicker()
+	typeText(h, "5K")
+	h.press("enter", "l")
+	if len(h.m.splits) != 1 || !slices.Equal(h.m.splits[0].Tabs(), []string{"ab1c", "dr5k"}) {
+		t.Fatalf("splits %+v", h.m.splits)
+	}
+}
+
+func TestSideQuestionInTheBar(t *testing.T) {
+	h := atTheSide(t)
+	bar := h.bar()
+	for _, want := range []string{"Put Expired sign-in prompt 1B", "h left", "j below", "k above", "l right", "⏎ right", "esc cancel"} {
+		if !strings.Contains(bar, want) {
+			t.Errorf("no %q in %q", want, bar)
+		}
+	}
+	h.m.set.KeyHints = false
+	if !strings.Contains(h.bar(), "h left") {
+		t.Errorf("with keyHints off: %q", h.bar())
+	}
+	h.m.set.KeyHints = true
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	if bar = h.bar(); strings.Contains(bar, "left") || strings.Contains(bar, "right") || !strings.Contains(bar, "⏎ below") {
+		t.Errorf("with room above and below only: %q", bar)
+	}
+	if h.m.View().Cursor != nil {
+		t.Error("a cursor in the program, which gets no keys")
+	}
+}
+
+func TestASideWithoutRoom(t *testing.T) {
+	h := atTheSide(t)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	h.press("l")
+	if h.m.notice != noPaneRoom || h.m.mode != modeSplitSide || len(h.m.splits) != 0 {
+		t.Fatalf("notice %q, mode %d, splits %v", h.m.notice, h.m.mode, h.m.splits)
+	}
+	h.press("j")
+	if len(h.m.splits) != 1 {
+		t.Fatal("no second go")
+	}
+}
+
+func TestEscAtTheSideChangesNothing(t *testing.T) {
+	h := atTheSide(t)
+	h.press("esc")
+	h.wantNothingAdded("esc")
+	h.wantAlone("esc", "ab1c")
+}
+
+func TestOtherKeysAtTheSideReachNothing(t *testing.T) {
+	h := atTheSide(t)
+	h.press("x", "1", "ctrl+b", "ctrl+c")
+	h.srv.none(t, protocol.TypeKey)
+	if h.m.mode != modeSplitSide || h.m.focused != "ab1c" {
+		t.Fatalf("mode %d", h.m.mode)
+	}
+}
+
+func TestThePickedTabClosesAtTheSide(t *testing.T) {
+	h := atTheSide(t)
+	left := slices.DeleteFunc(slices.Clone(palTabs), func(t protocol.TabInfo) bool { return t.ID == "ab1b" })
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: left, Projects: palProjects, Project: "sd"})
+	h.press("h")
+	if h.wantNothingAdded("closed"); h.m.notice != "That tab has closed" {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+func TestTheWindowMovesAtTheSide(t *testing.T) {
+	h := atTheSide(t)
+	msg := screenOf("dr5k", 47, nil)
+	msg.Focused = "dr5k"
+	h.server(msg)
+	now := palNow.Add(2 * typingPause)
+	h.m.now = func() time.Time { return now }
+	h.press("h")
+	if h.wantNothingAdded("moved"); h.m.notice != splitMovedAway {
+		t.Errorf("notice %q", h.m.notice)
+	}
+}
+
+func TestAPasteAtTheSideEndsIt(t *testing.T) {
+	h := atTheSide(t)
+	h.update(tea.PasteMsg{Content: "hl"})
+	h.wantNothingAdded("a paste")
+}
+
+func TestSideQuestionKeepsEverySide(t *testing.T) {
+	h := atTheSide(t)
+	h.update(tea.WindowSizeMsg{Width: 90, Height: 40})
+	for _, want := range []string{"Put Expired", "h left", "j below", "k above", "l right", "⏎ right", "esc cancel"} {
+		if bar := h.bar(); !strings.Contains(bar, want) {
+			t.Errorf("no %q in %q (%v)", want, bar, h.m.sidesFor("ab1b", "ab1c"))
+		}
+	}
+	h.server(protocol.Message{Type: protocol.TypeTabs, Tabs: palTabs[:5], Projects: palProjects, Project: "sd"})
+	if bar := h.bar(); !strings.Contains(bar, "That tab has closed") || strings.Contains(bar, "left") {
+		t.Errorf("with the tab closed: %q", bar)
 	}
 }

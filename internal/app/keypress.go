@@ -89,6 +89,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.mode, m.input = modeTab, nil
 		}
 		return nil
+	case modeSplitSide:
+		m.splitSideKey(k)
+		return nil
 	case modePrefix:
 		m.mode, m.popupShown = modeTab, false
 		a, ok := m.keymap.AfterPrefix(k)

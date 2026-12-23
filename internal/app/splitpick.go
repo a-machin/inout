@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/AaronMachin/inout/internal/barorder"
 	"github.com/AaronMachin/inout/internal/layout"
@@ -91,6 +93,7 @@ func (m *Model) paneName(t protocol.TabInfo) string {
 const (
 	noSplitSession = "Open a session first"
 	noSplitTabs    = "No other tab is open"
+	splitTabGone   = "That tab has closed"
 	splitMovedAway = "The session changed, so nothing was added"
 )
 
@@ -236,4 +239,78 @@ func (m *Model) splitListHints(move string) []Hint {
 	}
 	return []Hint{{Key: "⏎", Label: does, Press: "enter"}, {Key: "tab", Label: "next group", Press: "tab"},
 		{Key: move, Label: "move"}, {Key: "esc", Label: "close", Press: "esc"}}
+}
+
+// sideKeys is the keys and name of each side, in layout.Side's own order.
+var sideKeys = []struct {
+	side       layout.Side
+	key, arrow string
+	name       string
+}{
+	{layout.SideLeft, "h", "left", "left"},
+	{layout.SideDown, "j", "down", "below"},
+	{layout.SideUp, "k", "up", "above"},
+	{layout.SideRight, "l", "right", "right"},
+}
+
+// splitSideKey is a key while Ash chooses the side the picked tab goes on.
+// They all stop here, so a stray one never reaches a program.
+func (m *Model) splitSideKey(k string) {
+	pick := *m.splitting
+	done := func(notice string) {
+		m.mode, m.splitting, m.notice = modeTab, nil, notice
+	}
+	switch {
+	case k == "esc":
+		done("")
+		return
+	case !m.isTab(pick.tab):
+		done(splitTabGone)
+		return
+	case m.focused != pick.at:
+		done(splitMovedAway)
+		return
+	case k == "enter":
+		sides := m.sidesFor(pick.tab, pick.at)
+		if len(sides) == 0 {
+			done(noPaneRoom)
+			return
+		}
+		k = sideKeys[sides[0]].key
+	}
+	for _, s := range sideKeys {
+		if (k == s.key || k == s.arrow) && m.AddPane(pick.tab, pick.at, s.side) {
+			done("")
+			return
+		}
+	}
+}
+
+// splitSideHints are the sides with room, then enter's.
+func (m *Model) splitSideHints() []Hint {
+	var sides []layout.Side
+	if m.isTab(m.splitting.tab) {
+		sides = m.sidesFor(m.splitting.tab, m.splitting.at)
+	}
+	var out []Hint
+	for _, s := range sideKeys {
+		if slices.Contains(sides, s.side) {
+			out = append(out, Hint{Key: s.key, Label: s.name, Press: s.key})
+		}
+	}
+	if len(sides) > 0 {
+		out = append(out, Hint{Key: "⏎", Label: sideKeys[sides[0]].name, Press: "enter"})
+	}
+	return append(out, Hint{Key: "esc", Label: "cancel", Press: "esc"})
+}
+
+// splitSideAsks is the bottom bar's text while Ash chooses the side: the tab's
+// name, cut short before a side would be.
+func (m *Model) splitSideAsks(mode, plain lipgloss.Style) string {
+	t, ok := m.tabInfo(m.splitting.tab)
+	if !ok {
+		return plain.Render(splitTabGone)
+	}
+	room := m.w - hintsWidth(m.splitSideHints()) - len("Put ") - 6 // the gaps round it
+	return mode.Render("Put") + " " + plain.Render(ansi.Truncate(m.paneName(t), max(room, 8), "…"))
 }
