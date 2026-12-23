@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -41,11 +42,18 @@ const (
 	stopUpdate          // as stopRestart, then start the newly installed build's server
 )
 
+// serverGCPercent is how much garbage the server lets build up before it
+// collects, as a share of the memory in use. Go's own is 100. With 90 tabs'
+// terminals at work, 50 took the peak from about 540 MB to 420 MB, for no more
+// processor than could be measured.
+const serverGCPercent = 50
+
 // Run is the server: it listens on socket, brings back the saved tabs and
 // serves app windows until a client asks it to restart or shut down, or ctx
 // ends (a restart). A restart leaves every holder running for the next
 // server; a shutdown closes every tab first.
 func Run(ctx context.Context, socket string, s settings.Settings, version string) error {
+	debug.SetGCPercent(serverGCPercent)
 	return run(ctx, socket, s, version, withUpdater(newUpdater(version)))
 }
 

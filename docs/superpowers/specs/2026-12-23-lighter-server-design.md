@@ -23,3 +23,5 @@ Every tab was refreshed (its program, folder, branch and session record) every 2
 ## Memory
 
 The terminal emulator's buffer for long escape sequences grows as it's needed. See `third_party/x-vt/PATCHES.md`. Each tab still keeps two full screens, one of them hidden: about 1.35 MB each at 200x60. Packing the hidden one is left for later.
+
+The server collects garbage once it reaches half of what's in use, where Go waits for as much again.
