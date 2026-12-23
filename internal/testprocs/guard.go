@@ -32,6 +32,11 @@ const sweepEnv = "INOUT_TEST_SWEEP"
 // and whatever those started, and removes the folder. So a test starts its
 // holders, servers and plugins from a binary in Dir. Call it first in
 // TestMain, and end TestMain with Exit.
+//
+// The run has a home folder of its own, and stand-ins on PATH for what reaches
+// the clipboard, notifications, browser or Claude of whoever runs it: see
+// keepIn. A program run by its full path, or from a login shell that puts the
+// system's folders first on PATH, isn't caught.
 func Guard() *Run {
 	if dir := os.Getenv(sweepEnv); dir != "" {
 		signal.Ignore(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -43,6 +48,9 @@ func Guard() *Run {
 	if dir := os.Getenv(workerEnv); dir != "" {
 		os.Unsetenv(workerEnv) // a program it starts isn't one
 		os.Setenv("TMPDIR", dir)
+		if err := keepIn(dir); err != nil { // not shared with the others
+			panic(err)
+		}
 		return &Run{Dir: dir, Worker: true}
 	}
 	dir, err := os.MkdirTemp("/tmp", "io")
@@ -63,6 +71,9 @@ func Guard() *Run {
 	}
 	r.alive = stdin
 	os.Setenv("TMPDIR", dir)
+	if err := keepIn(dir); err != nil {
+		panic(err) // the sweeper removes dir
+	}
 	return r
 }
 
@@ -81,11 +92,13 @@ func takeInterrupts() {
 	}()
 }
 
-// Exit has the sweeper clean up, waits for it, and exits with code.
+// Exit has the sweeper clean up, waits for it, and exits with code, or with a
+// failure when a test reached outside.
 func (r *Run) Exit(code int) {
 	if r.Worker {
-		os.Exit(code) // the run it is part of has the sweeper
+		os.Exit(sayReached(r.Dir, code)) // the run it is part of has the sweeper
 	}
+	code = sayReached(r.Dir, code)
 	r.alive.Close()
 	r.sweeper.Wait()
 	os.Exit(code)
