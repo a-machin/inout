@@ -193,7 +193,7 @@ func (a Action) TabNumber() int {
 var labels = map[Action]string{
 	ClearAgentNotes: "Clear Claude's notes on this session",
 
-	NewTab:           "New tab",
+	NewTab:           "New shell tab",
 	NewClaudeTab:     "New Claude tab",
 	ReopenTab:        "Reopen closed tab",
 	TabHistory:       "Tab history",
