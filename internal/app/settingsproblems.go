@@ -41,7 +41,7 @@ func (m *Model) problemsIn(s settings.Settings) []settings.Problem {
 		r := pluginRow(ps)
 		if raw, shown := pluginValue(s, r), rowValue(s, r); raw != nil && !sameValue(raw, shown) {
 			out = append(out, settings.Problem{Path: m.settingsFile, Line: m.files.settings.LineOf("plugins", r.plugin, r.name),
-				Key: r.key, Text: fmt.Sprintf("%s can't be that, so %s is shown", r.label, said(r, shown))})
+				Key: r.key, Text: fmt.Sprintf("%s can't be that, so %s is shown", r.named(), said(r, shown))})
 		}
 	}
 	return out
