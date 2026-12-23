@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,9 +27,9 @@ func savingWindow(t *testing.T, after time.Duration) (h *harness, touched *atomi
 	h = startWith(t, Options{Settings: testSettings(t), AppState: filepath.Join(t.TempDir(), "app.json")}, 120, 30, threeTabs)
 	touched = &atomic.Int32{}
 	h.m.saver.after = after
-	h.m.saver.read = func(path string) appState {
+	h.m.saver.read = func(path string) (appState, bool, error) {
 		touched.Add(1)
-		return loadAppState(path)
+		return readAppState(path)
 	}
 	h.m.saver.write = func(path string, st appState) error {
 		touched.Add(1)
@@ -178,10 +179,46 @@ func TestAFailedSaveIsTriedAgain(t *testing.T) {
 	}
 }
 
+// With the file gone or broken, a save writes all the window remembers, not
+// only what has just changed. One that can't be read is left alone.
+func TestASaveWithNoGoodFileWritesEverything(t *testing.T) {
+	for name, spoil := range map[string]func(string) error{
+		"gone":   os.Remove,
+		"broken": func(path string) error { return os.WriteFile(path, []byte(`{"recent":["`), 0o644) },
+	} {
+		h, _ := savingWindow(t, time.Hour)
+		h.m.col1Fold(repoRow("/src/a"))
+		h.m.col1Fold(archivedRow)
+		visit(h, "2")
+		h.m.Left()
+		if err := spoil(h.m.appStatePath); err != nil {
+			t.Fatal(err)
+		}
+		h.m.col1Fold(repoRow("/src/b"))
+		h.m.Left()
+		st := loadAppState(h.m.appStatePath)
+		if !slices.Equal(st.Col1Folded, []string{repoRow("/src/a"), repoRow("/src/b")}) || !st.ArchivedOpen || !slices.Equal(st.Recent, h.m.recent) || st.NotesVisited["b"] == 0 {
+			t.Errorf("%s: saved %+v", name, st)
+		}
+	}
+	h, _ := savingWindow(t, time.Hour)
+	reads := h.m.saver.read
+	h.m.saver.read = func(string) (appState, bool, error) { return appState{}, false, errors.New("too many open files") }
+	h.m.saver.write = func(string, appState) error { t.Error("a file that couldn't be read was written over"); return nil }
+	h.m.col1Fold(repoRow("/src/a"))
+	h.m.saver.save()
+	h.m.saver.read, h.m.saver.write = reads, saveAppState
+	h.m.Left()
+	if st := loadAppState(h.m.appStatePath); !slices.Equal(st.Col1Folded, []string{repoRow("/src/a")}) {
+		t.Errorf("once it could be read, saved %+v", st)
+	}
+}
+
 const leavingEnv = "INOUT_TEST_LEAVING"
 
-// Every way the window ends saves what was waiting: Ash leaving it, being told
-// to stop, and the terminal's window closing. Each is a process of its own, run
+// What was waiting is saved as the window ends: its program quitting, as each
+// key that leaves it has it do, being told to stop, and the terminal's window
+// closing. Each is a process of its own, run
 // as main.go runs the window.
 func TestLeavingSavesWhatIsWaiting(t *testing.T) {
 	if path := os.Getenv(leavingEnv); path != "" {
@@ -194,6 +231,9 @@ func TestLeavingSavesWhatIsWaiting(t *testing.T) {
 		"its terminal shuts": func(c *exec.Cmd, _ io.Writer) error { return c.Process.Signal(syscall.SIGHUP) },
 	} {
 		t.Run(name, func(t *testing.T) {
+			if name == "its terminal shuts" && signal.Ignored(syscall.SIGHUP) {
+				t.Skip("these tests were started with hangups ignored, and so would it be")
+			}
 			path := filepath.Join(t.TempDir(), "app.json")
 			c := exec.Command(os.Args[0], "-test.run=^TestLeavingSavesWhatIsWaiting$")
 			c.Env = append(os.Environ(), leavingEnv+"="+path)
@@ -219,7 +259,21 @@ func TestLeavingSavesWhatIsWaiting(t *testing.T) {
 			if err := end(c, in); err != nil {
 				t.Fatal(err)
 			}
-			_, _ = io.Copy(io.Discard, out)
+			ended := make(chan struct{})
+			go func() {
+				_, _ = io.Copy(io.Discard, out)
+				close(ended)
+			}()
+			for open := true; open; {
+				select {
+				case <-ended:
+					open = false
+				case <-time.After(200 * time.Millisecond):
+					if name == "told to stop" {
+						_ = end(c, in) // the first may have come before it was listening
+					}
+				}
+			}
 			_ = c.Wait()
 			if !late.Stop() {
 				t.Fatal("it never ended")
@@ -237,9 +291,12 @@ func leavingWindow(t *testing.T, path string) {
 	paced := NewPaced(m)
 	m.saver.after = time.Hour
 	m.col1Fold(repoRow("/src/a"))
+	// Bubble Tea may not be listening yet when the signal comes, which would
+	// then end the process.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGTERM)
 	p := tea.NewProgram(paced, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithFilter(Filter))
 	go func() {
-		p.Send(nil) // taken once it runs, its signals listened for
+		p.Send(nil) // taken once it runs
 		_, _ = os.Stdout.WriteString("waiting\n")
 		if line, _ := bufio.NewReader(os.Stdin).ReadString('\n'); line != "" {
 			p.Quit()

@@ -330,7 +330,7 @@ func (m *Model) col1Fold(id string) {
 	if id == archivedRow {
 		m.archivedOpen = !m.archivedOpen
 		open := m.archivedOpen
-		m.saver.ask(toSave{archived: &open})
+		m.save(toSave{archived: &open})
 		return
 	}
 	folded := !m.col1Folded[id]
@@ -339,7 +339,7 @@ func (m *Model) col1Fold(id string) {
 	} else {
 		delete(m.col1Folded, id)
 	}
-	m.saver.ask(toSave{folds: map[string]bool{id: folded}})
+	m.save(toSave{folds: map[string]bool{id: folded}})
 }
 
 // ageText is how long ago, in a couple of cells: 2m, 1h, 3d, and now for

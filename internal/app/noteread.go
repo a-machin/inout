@@ -5,6 +5,7 @@ package app
 // entries with no session, when the list last showed them.
 
 import (
+	"log"
 	"maps"
 	"slices"
 	"time"
@@ -48,7 +49,10 @@ func (m *Model) loadReads() {
 	if m.appStatePath == "" {
 		return
 	}
-	disk := loadAppState(m.appStatePath)
+	disk, _, err := m.saver.read(m.appStatePath)
+	if err != nil {
+		log.Printf("app: reading %s: %v", m.appStatePath, err)
+	}
 	m.reads = mergeReads(noteReads{Seen: disk.NotesSeen, Visited: disk.NotesVisited, Shown: disk.NotesShown}, m.reads)
 }
 
@@ -60,7 +64,7 @@ func (m *Model) saveReads() {
 	}
 	reads := m.reads
 	reads.Visited = maps.Clone(reads.Visited)
-	m.saver.ask(toSave{reads: &reads, now: m.now(), tabs: m.everyTab()})
+	m.save(toSave{reads: &reads, now: m.now(), tabs: m.everyTab()})
 }
 
 // mergeReads keeps the later of each time, so two windows saving don't lose

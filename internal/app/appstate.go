@@ -8,8 +8,10 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // appState is app.json in the state folder. Nothing docks, and a plugin's
@@ -34,25 +36,35 @@ type appState struct {
 	Recent []string `json:"recent,omitempty"`
 }
 
-// loadAppState reads the state at path. A missing file is the defaults; a
-// broken one is logged and is the defaults too.
+// loadAppState reads the state at path. A missing file is the defaults; one
+// that's broken or won't read is logged and is the defaults too.
 func loadAppState(path string) appState {
-	var s appState
 	if path == "" {
-		return s
+		return appState{}
 	}
-	data, err := os.ReadFile(path)
+	s, _, err := readAppState(path)
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			log.Printf("app: reading %s: %v", path, err)
-		}
-		return s
+		log.Printf("app: reading %s: %v", path, err)
+	}
+	return s
+}
+
+// readAppState reads the state at path. whole is false when there's nothing
+// there to keep: no file, or one that isn't valid. err is why a file that may
+// well be good couldn't be read.
+func readAppState(path string) (s appState, whole bool, err error) {
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return s, false, nil
+	case err != nil:
+		return s, false, err
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
 		log.Printf("app: %s isn't valid: %v", path, err)
-		return appState{}
+		return appState{}, false, nil
 	}
-	return s
+	return s, true, nil
 }
 
 // saveAppState writes s to path: to a file beside it first, then renamed
@@ -81,4 +93,20 @@ func saveAppState(path string, s appState) error {
 		return err
 	}
 	return nil
+}
+
+// remembered is all the window would have in app.json: a copy.
+func (m *Model) remembered() appState {
+	return appState{NotesSeen: m.reads.Seen, NotesVisited: maps.Clone(m.reads.Visited), NotesShown: m.reads.Shown,
+		EverythingSeen: m.everythingSeen, Col1Folded: slices.Sorted(maps.Keys(m.col1Folded)), ArchivedOpen: m.archivedOpen,
+		Recent: slices.Clone(m.recent)}
+}
+
+// save has w saved, with all the window remembers in case the file has gone.
+func (m *Model) save(w toSave) {
+	if m.appStatePath == "" {
+		return
+	}
+	w.all = m.remembered()
+	m.saver.ask(w)
 }

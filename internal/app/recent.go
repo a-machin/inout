@@ -44,7 +44,7 @@ func recentFirst(id string, list []string) []string {
 
 // saveRecent has the visits saved, merged with what another window has saved:
 // this window's first.
-func (m *Model) saveRecent() { m.saver.ask(toSave{recent: slices.Clone(m.recent)}) }
+func (m *Model) saveRecent() { m.save(toSave{recent: slices.Clone(m.recent)}) }
 
 // mergeRecent is mine then what else theirs has, cut to recentKept.
 func mergeRecent(mine, theirs []string) []string {

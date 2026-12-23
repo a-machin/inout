@@ -30,8 +30,8 @@ type stateSaver struct {
 	// after is saveAfter for the real program. With none each save is made at
 	// once, so a test finds it in the file.
 	after time.Duration
-	read  func(string) appState        // loadAppState, or a test's
-	write func(string, appState) error // saveAppState, or a test's
+	read  func(string) (appState, bool, error) // readAppState, or a test's
+	write func(string, appState) error         // saveAppState, or a test's
 
 	mu    sync.Mutex  // for want and timer
 	want  *toSave     // what no save has taken yet, nil for nothing
@@ -54,6 +54,10 @@ type toSave struct {
 	archived *bool
 
 	everythingSeen int64
+
+	// all is everything the window remembers, for when there's no file, or a
+	// broken one: writing only the changes would lose the rest.
+	all appState
 }
 
 // under is w with what isn't in it from older, asked for before it.
@@ -136,9 +140,15 @@ func (s *stateSaver) save() {
 	if w == nil {
 		return
 	}
-	st := s.read(s.path) // what another window has saved since is kept
-	w.on(&st)
-	if err := s.write(s.path, st); err != nil {
+	st, whole, err := s.read(s.path) // what another window has saved since is kept
+	if err == nil {
+		if !whole {
+			st = w.all
+		}
+		w.on(&st)
+		err = s.write(s.path, st)
+	}
+	if err != nil {
 		log.Printf("app: saving %s, to be tried again with the next: %v", s.path, err)
 		s.mu.Lock()
 		if s.want == nil {
