@@ -199,8 +199,11 @@ func noteRows(in noteInput) []noteRow {
 			if signedOutN++; signedOutAt < 0 {
 				signedOutAt = len(rows)
 				i := slices.IndexFunc(in.History, func(n protocol.Notification) bool { return n.Kind == protocol.NotifySignedOut })
-				rows = append(rows, noteRow{Glyph: "✗", Kind: protocol.NotifySignedOut, At: waitingSince(*t) * 1000, Relative: true, Tab: id,
+				rows = append(rows, noteRow{Glyph: "✗", Kind: protocol.NotifySignedOut, Relative: true,
 					Unread: i >= 0 && !reads.read(in.History[i], id)})
+			}
+			if r := &rows[signedOutAt]; r.At == 0 || t.Since*1000 < r.At { // the first to stop
+				r.At, r.Tab = t.Since*1000, id
 			}
 			if _, called := pluginCall(*t); t.Look == "" && called == "" {
 				continue

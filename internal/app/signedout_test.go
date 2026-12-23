@@ -81,11 +81,14 @@ func TestSignedOutIsOneRow(t *testing.T) {
 	}
 	flagged := in
 	flagged.Tabs = slices.Clone(in.Tabs)
-	flagged.Tabs[2].Look, flagged.Tabs[2].LookAt = "Which colour?", 90
+	flagged.Tabs[0].Look, flagged.Tabs[0].LookAt = "Which colour?", 50
 	rows = noteRows(flagged)
-	wantRows(t, rows, "NEEDS YOU", "✗ c", "✦ c", "● b", "✗ d", "SINCE YOU LOOKED")
-	if keyOfNote(rows[1]) == keyOfNote(rows[2]) || !strings.Contains(noteRowText(rows[2]), "Which colour?") {
+	wantRows(t, rows, "NEEDS YOU", "✗ c", "✦ a", "● b", "✗ d", "SINCE YOU LOOKED")
+	if !strings.Contains(noteRowText(rows[2]), "Which colour?") {
 		t.Errorf("one that flagged too: %+v", rows[1:3])
+	}
+	if r := rows[1]; r.At != 100*1000 {
+		t.Errorf("a flag from before it stopped has the row say since %d", r.At)
 	}
 	in.Count = true
 	if n := noteUnread(noteRows(in)); n != 1 {

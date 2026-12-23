@@ -66,6 +66,13 @@ func (s *Server) readOutage() {
 			}
 		}
 	}
+	// It has worked since if one given a prompt after that has finished.
+	if slices.ContainsFunc(s.tabs.List(), func(t *Tab) bool {
+		c := t.Record.Claude
+		return c != nil && c.State == claude.Done && c.PromptAt.After(o.last)
+	}) {
+		o.told = false
+	}
 }
 
 // signInFailed is a Claude having stopped as its sign-in failed. A is told
@@ -89,9 +96,12 @@ func (s *Server) signInFailed() {
 		select {
 		case <-time.After(signedOutWait):
 			o.mu.Lock()
+			still := o.told // else it has worked since, or A has carried them on
 			o.telling = false
 			o.mu.Unlock()
-			s.tellSignedOut()
+			if still {
+				s.tellSignedOut()
+			}
 		case <-s.done:
 		}
 	}()

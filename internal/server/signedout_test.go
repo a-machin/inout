@@ -94,8 +94,13 @@ func TestSignedOutIsToldOnce(t *testing.T) {
 // One session that goes on failing, as turns Claude starts itself can, is told
 // of once. Carried on without having signed in, it's told again.
 func TestSignedOutAloneIsToldOnce(t *testing.T) {
-	waitSignedOut(t, 200*time.Millisecond)
+	waitSignedOut(t, 3*time.Second)
 	srv, ts, dir := forumServer(t)
+	set := ts.cfg()
+	set.Notify, set.Notifications = true, everyKind
+	ts.setSettings(set)
+	n := &notified{}
+	srv.notify = n.notify
 	one, out := sessionTab(t, ts, dir, "1B1", claude.Working)
 	entries := func() int { return strings.Count(historyText(srv), "Signed out") }
 	prompt := func() {
@@ -114,6 +119,10 @@ func TestSignedOutAloneIsToldOnce(t *testing.T) {
 	signOut(t, srv, ts, one)
 	if n := entries(); n != 2 {
 		t.Fatalf("still signed out once carried on, told %d times in all, want 2", n)
+	}
+	time.Sleep(3 * signedOutWait)
+	if got := n.take(); len(got) != 1 {
+		t.Fatalf("all inside the wait, it notified %q", got)
 	}
 }
 
@@ -173,6 +182,23 @@ func TestCarryOn(t *testing.T) {
 	_ = done
 }
 
+// Carried on after signing in, with one left as it's half typed: the
+// notification that was on its way doesn't come.
+func TestCarriedOnBeforeTheNotification(t *testing.T) {
+	waitSignedOut(t, 3*time.Second)
+	srv, ts, n, id, _ := notifyServer(t, true)
+	pid := pidOf(ts, id)
+	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "boil the kettle"})
+	mustTake(t, ts, id, pid, claude.Event{Name: "StopFailure", SessionID: "s1", Error: "authentication_failed"})
+	if got := srv.carryOnSignedOut(); !strings.HasPrefix(got, "None carried on. Not deploy: it ") {
+		t.Fatalf("it says %q", got)
+	}
+	time.Sleep(signedOutWait + 500*time.Millisecond)
+	if got := n.take(); len(got) != 0 {
+		t.Fatalf("told %q", got)
+	}
+}
+
 // A server that starts with sessions stopped by an earlier sign-in has told
 // of them.
 func TestSignedOutOverAServerRestart(t *testing.T) {
@@ -183,8 +209,8 @@ func TestSignedOutOverAServerRestart(t *testing.T) {
 		return true
 	})
 	pid := pidOf(ts, id)
-	mustTake(t, ts, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "boil the kettle"})
-	mustTake(t, ts, id, pid, claude.Event{Name: "StopFailure", SessionID: "s1", Error: "authentication_failed"})
+	hookVia(t, srv, id, pid, claude.Event{Name: "UserPromptSubmit", SessionID: "s1", Prompt: "boil the kettle"})
+	hookVia(t, srv, id, pid, claude.Event{Name: "StopFailure", SessionID: "s1", Error: "authentication_failed"})
 	time.Sleep(4 * signedOutWait)
 	if got := n.take(); len(got) != 0 || strings.Contains(historyText(srv), "Signed out") {
 		t.Fatalf("told again: %q, %s", got, historyText(srv))
