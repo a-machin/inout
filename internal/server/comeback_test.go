@@ -293,3 +293,16 @@ func TestLostTabsKeepTheBarsOrderInTheHistory(t *testing.T) {
 		t.Errorf("the history has %v", got)
 	}
 }
+
+// A tab whose folder has gone comes back in the home folder, and doesn't say
+// it's still in its old repo.
+func TestATabWhoseFolderHasGoneLeavesItsRepo(t *testing.T) {
+	setup(t)
+	there := t.TempDir()
+	if r := inUsableDir(store.TabRecord{Cwd: there, Repo: "/repo"}); r.Cwd != there || r.Repo != "/repo" {
+		t.Errorf("one still there became %q in %q", r.Cwd, r.Repo)
+	}
+	if r := inUsableDir(store.TabRecord{Cwd: there + "/gone", Repo: "/repo"}); r.Cwd != os.Getenv("HOME") || r.Repo != "" {
+		t.Errorf("one that has gone became %q in %q", r.Cwd, r.Repo)
+	}
+}

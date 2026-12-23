@@ -535,7 +535,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		if _, err := os.Stat(pinFile(rec.Pin)); err != nil {
 			return nil, rec, false, false, errGone
 		}
-		rec.Cwd, rec.Modes = usableDir(rec.Cwd), store.Modes{}
+		rec, rec.Modes = inUsableDir(rec), store.Modes{}
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
@@ -545,7 +545,7 @@ func (ts *Tabs) bringBack(rec store.TabRecord, reopen bool, turn func()) (tm *te
 		if !plugin.SpaceInstalled(rec.Space) {
 			return nil, rec, false, false, errGone
 		}
-		rec.Cwd, rec.Modes = usableDir(rec.Cwd), store.Modes{}
+		rec, rec.Modes = inUsableDir(rec), store.Modes{}
 		tm, err = ts.launch(rec, "reopen")
 		return tm, rec, err == nil, false, err
 	}
@@ -608,7 +608,7 @@ func forgetPrompts(r *store.TabRecord) {
 // conversation has gone (no transcript is left to resume) starts fresh
 // instead, under a new session, and fresh says so.
 func (ts *Tabs) restored(rec store.TabRecord) (_ store.TabRecord, fresh bool) {
-	rec.Cwd = usableDir(rec.Cwd)
+	rec = inUsableDir(rec)
 	rec.Modes = store.Modes{}
 	rec = asClaude(rec)
 	if ts.staysAsleep(rec) {
@@ -879,6 +879,15 @@ func pruneHolderFiles(keep map[string]bool) {
 			}
 		}
 	}
+}
+
+// inUsableDir is rec in a folder that exists. One moved to $HOME, as its own
+// has gone, is no longer known to be in a repo.
+func inUsableDir(rec store.TabRecord) store.TabRecord {
+	if dir := usableDir(rec.Cwd); dir != rec.Cwd {
+		rec.Cwd, rec.Repo = dir, ""
+	}
+	return rec
 }
 
 // usableDir is dir if it is a folder that exists, otherwise $HOME.
