@@ -302,7 +302,7 @@ InOut reads and replaces the draft through Claude's own `ctrl+g` (edit in your e
 
 ## Two tabs side by side
 
-Two or more open tabs can share the session panel, side by side or one above the other. Example: a main agent on the left and its builder on the right, so you can type to the main agent while you watch the builder work. The tabs shown together are a split, and each one's part of the panel is a pane. They're still ordinary tabs, so taking one out of the split leaves it running.
+Two or more open tabs can share the session panel (the part of the window beside the columns, where the open tab shows), side by side or one above the other. Example: a project's main agent (Project harness in column 2) on the left and its builder on the right, so you can type to the main agent while you watch the builder work. The tabs shown together are a split, and each one's part of the panel is a pane. They're still ordinary tabs, so taking one out of the split leaves it running.
 
 ### Adding a tab and taking one out
 
@@ -338,14 +338,14 @@ Press `ctrl+b` then `Z` ("Arrange panes" in the palette) in a split. Until you p
 | `ctrl+shift+h` / `j` / `k` / `l` | Go to the pane that way |
 | `esc` / `enter` | Done |
 
-A pane that fills the panel still does when you go to another tab and come back. Going to another pane of its split, or adding one, shows them all again.
+A pane that fills the panel still does when you go to another tab and come back. To see them all again, press `ctrl+b` then `Z`, then `z`. Going to another of the split's tabs in column 2, or adding one, does it too. Until then the keys that move between panes, resize and swap have no other pane to work on. This isn't the same as `ctrl+b` then `z` (Zoom), which hides the columns and leaves every pane showing.
 
 ### While you type in another pane
 
 - **Reading back:** the wheel scrolls the pane under the pointer, and it stays on those lines while its session prints (see Copy mode and scrolling back).
 - **Forum posts** wake a session you can see, as long as your keys aren't in it and nothing is half typed there.
 - **When a session needs you**, its pane's title turns purple with the same mark as its row. One that stopped on an error turns red and says why. No notice pops up over the panel. A desktop notification comes only if you haven't used InOut for a minute, or something covers the pane.
-- **Decisions:** with the decisions plugin, one box runs under the whole split. It's for the pane with your keys, and its border says which that is.
+- **Decisions:** with the decisions plugin, one box (the decisions strip) runs under the whole split. It's for the pane with your keys, and its border says which that is.
 - **A side view** doesn't show beside its session. The session's title has `◫` and the view's name, and going to it puts it over the whole split until you go back.
 
 ### What's kept
