@@ -31,15 +31,20 @@ func forumServer(t *testing.T) (*Server, *Tabs, string) {
 }
 
 // sessionTab is a Claude tab in ab-616 with key and state whose program is
-// cat, taken as its Claude, writing what is typed into it to the file it
-// returns.
+// cat, taken as its Claude, with an empty prompt box drawn, writing what is
+// typed into it to the file it returns.
 func sessionTab(t *testing.T, ts *Tabs, dir, key string, state claude.State) (string, string) {
 	t.Helper()
 	out := filepath.Join(dir, "typed-"+key)
-	tab, err := ts.New("command", dir, key, []string{"/bin/sh", "-c", "exec cat > " + out})
+	drawn := filepath.Join(dir, "box-"+key)
+	if err := os.WriteFile(drawn, []byte(emptyBox+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tab, err := ts.New("command", dir, key, []string{"/bin/sh", "-c", "cat " + drawn + "; exec cat > " + out})
 	if err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, busy, "the prompt box", func() bool { return strings.Contains(lastLines(tab.Term, 40), "auto mode on") })
 	id, pid := tab.Record.ID, tab.Term.ProgramPID()
 	ts.update(id, func(r *store.TabRecord) bool {
 		r.Kind, r.ProjectID, r.Key, r.Title = "claude", forumProject, key, "Work on "+key

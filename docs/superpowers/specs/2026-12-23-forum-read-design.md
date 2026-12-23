@@ -67,7 +67,7 @@ With vim on, `j`, `k`, `g` and `G` move (and `h` and `l` in an open post), and a
 
 A post without a summary uses its first sentence, without markdown or a "main:" in front. Posts from older sessions are stored as before, and older files open unchanged.
 
-`forum_read` gives posts whole, newest first, up to 20,000 characters. Older ones are one line each, with `whole` saying how to get the rest (`id`, a new argument, gives a post and its conversation whole). The first post after `since` is always whole, so instructions already sent out ("forum_read since p16") still work. "Woke" notes are left out.
+`forum_read` gives posts whole, newest first, up to 20,000 characters. Older ones are one line each, with `whole` saying how to get the rest (`id`, a new argument, gives a post and its conversation whole). The first post after `since` is always whole, so instructions already sent out ("forum_read since p16") still work. "Woke" notes are left out. Only the newest 100 of the one-line posts are given: a `leftOut` note says how many older ones there are and the call that gives the next of them (`before`, a new argument, which gives the posts before one).
 
 ## The server
 

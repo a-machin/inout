@@ -21,6 +21,7 @@ func TestForumToolsSendTheProjectNamed(t *testing.T) {
 		{"forum_post", map[string]any{"kind": "status", "text": "1B: merged.", "summary": "Emails are in.", "needsUser": true}, "forum-post",
 			`{"kind":"status","text":"1B: merged.","summary":"Emails are in.","needsUser":true}`},
 		{"forum_read", map[string]any{"id": "p7"}, "forum-read", `{"id":"p7"}`},
+		{"forum_read", map[string]any{"before": "p249"}, "forum-read", `{"before":"p249"}`},
 		{"forum_read", map[string]any{"project": "Redesign", "since": "p2"}, "forum-read", `{"since":"p2","project":"Redesign"}`},
 	} {
 		before := len(f.got())

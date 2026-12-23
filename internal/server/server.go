@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -41,11 +42,18 @@ const (
 	stopUpdate          // as stopRestart, then start the newly installed build's server
 )
 
+// serverGCPercent is how much garbage the server lets build up before it
+// collects, as a share of the memory in use. Go's own is 100. With 90 tabs'
+// terminals at work, 50 took the peak from about 540 MB to 420 MB, for no more
+// processor than could be measured.
+const serverGCPercent = 50
+
 // Run is the server: it listens on socket, brings back the saved tabs and
 // serves app windows until a client asks it to restart or shut down, or ctx
 // ends (a restart). A restart leaves every holder running for the next
 // server; a shutdown closes every tab first.
 func Run(ctx context.Context, socket string, s settings.Settings, version string) error {
+	debug.SetGCPercent(serverGCPercent)
 	return run(ctx, socket, s, version, withUpdater(newUpdater(version)))
 }
 
@@ -372,6 +380,7 @@ type Server struct {
 	windowLeft  chan struct{}
 
 	sides    sides    // the side view of each tab that has one
+	splits   splits   // the tabs that share the session panel
 	lastTabs lastTabs // each project's last tab, still to be saved
 
 	// history is what would have shown as a toast or note, for the
@@ -629,8 +638,12 @@ func newServer(tabs *Tabs, build string, opts ...func(*Server)) *Server {
 	tabs.onArchived(s.projectArchived)
 	tabs.onProjectClosed(s.projectClosed)
 	tabs.onRestoreNews(s.toastWhenSeen)
-	tabs.onEnded(s.sideTabEnded)
+	tabs.onEnded(func(id string) {
+		s.sideTabEnded(id)
+		s.splitTabEnded(id)
+	})
 	s.loadSides() // once it hears of tabs ending, so one ending meanwhile leaves nothing
+	s.loadSplits()
 	s.registerClaudeCalls()
 	s.registerSideCalls()
 	s.registerDraft()
@@ -1084,6 +1097,7 @@ func (s *Server) handle(e Event) {
 			}
 			c.vanished(e.Tab, to, ids)
 		}
+		s.splitTabGone(e.Tab)
 	case EventAdded, EventChanged:
 		// A tab restored after its clients showed it, or reconnected to a
 		// new Term, takes the size it is shown at.
@@ -1179,6 +1193,11 @@ func tabRecords(list []*Tab) []store.TabRecord {
 func (s *Server) sendTabsTo(clients []*client) {
 	s.tabsMu.Lock()
 	defer s.tabsMu.Unlock()
+	s.sendTabsLocked(clients)
+}
+
+// sendTabsLocked is sendTabsTo with s.tabsMu held.
+func (s *Server) sendTabsLocked(clients []*client) {
 	msg := s.tabsMessage(s.tabs.forWindows())
 	for _, c := range clients {
 		m := msg
@@ -1230,7 +1249,7 @@ func (s *Server) tabsMessage(list []*Tab) protocol.Message {
 		running := r.Kind != "shell" || tab.Busy
 		info := protocol.TabInfo{ID: r.ID, Name: r.Name, Kind: r.Kind, Cwd: r.Cwd, Running: running, Order: r.Order,
 			Repo: r.Repo, Colour: tab.Colour, NotGit: tab.NotGit, FloatOf: r.FloatOf, FloatShell: r.FloatShell, PanelOf: r.PanelOf, Gen: tab.Gen,
-			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: tab.Command,
+			Emoji: r.Emoji, Group: r.Group, Parent: r.Parent, Command: cutCommand(tab.Command),
 			ProjectID: r.ProjectID, Role: r.Role, Key: r.Key, Title: r.Title, Depth: depth[r.ID], Created: r.Created,
 			Branch: tab.Branch, Record: tab.Session, Auto: tab.Auto, Side: sides[r.ID], Hints: r.Hints, Crumb: r.Crumb, Aside: r.Aside, Acted: r.Acted, Returning: tab.Returning, RanBefore: r.RanBefore}
 		if o := r.OpenedBy; o != nil {
@@ -1310,6 +1329,28 @@ func countPluginFlags(projects []protocol.ProjectInfo, tabs []protocol.TabInfo) 
 			projects[p].Waiting++
 		}
 	}
+}
+
+// shownCommand is the most characters of a tab's command line a window is
+// sent. It only says where copied text came from.
+const shownCommand = 200
+
+// cutCommand is command as windows are sent it, with … where it was cut.
+func cutCommand(command string) string {
+	if len(command) <= shownCommand {
+		return command
+	}
+	n, end := 0, 0
+	for i := range command {
+		if n == shownCommand-1 {
+			end = i
+		}
+		if n == shownCommand {
+			return command[:end] + "…"
+		}
+		n++
+	}
+	return command
 }
 
 // inTreeOrder is list in tree order: the top level's tabs in the bar,
