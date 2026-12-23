@@ -3,6 +3,7 @@
 package acts
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -143,4 +144,15 @@ func WhyNot(name string) string {
 		return byName
 	}
 	return whyNot[name]
+}
+
+var plain = regexp.MustCompile(`^[\w./:@%+-]+$`)
+
+// Quote is s as one word of a shell command, for an undo that may be run as
+// it's written.
+func Quote(s string) string {
+	if plain.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

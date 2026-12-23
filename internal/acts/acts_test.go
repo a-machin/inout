@@ -45,3 +45,11 @@ func TestTheListReadsWell(t *testing.T) {
 		t.Fatal("no actions")
 	}
 }
+
+func TestQuote(t *testing.T) {
+	for in, want := range map[string]string{"beta": "beta", "No repo": "'No repo'", "": "''", "it's $(x)": `'it'\''s $(x)'`, "a&b": "'a&b'"} {
+		if got := Quote(in); got != want {
+			t.Errorf("%q: %s, want %s", in, got, want)
+		}
+	}
+}

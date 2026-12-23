@@ -353,6 +353,9 @@ const TypeSplits = "splits"
 // and an Act saying how it went.
 const TypeAct = "act"
 
+// ActUndoEsc is an Act's Undo when only the user's Esc takes back what was done.
+const ActUndoEsc = "esc"
+
 // Act is an action a window is asked for, or the window's answer.
 type Act struct {
 	// Name is the action's (internal/acts) and By the session that asked, as

@@ -27,7 +27,9 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 	}
 	a, answer, cmd := *msg.Act, protocol.Act{Busy: true}, tea.Cmd(nil)
 	known, _ := acts.Find(a.Name)
-	if !m.busyFor(known) {
+	if m.actOpen(a.Name) {
+		answer = protocol.Act{Said: actThere}
+	} else if !m.busyFor(known) {
 		answer, cmd = m.act(a, known.Goes)
 	}
 	answer.Name = a.Name
@@ -36,6 +38,22 @@ func (m *Model) actAsked(msg protocol.Message) tea.Cmd {
 	}
 	m.send(protocol.Message{Type: protocol.TypeAct, ID: msg.ID, Act: &answer})
 	return cmd
+}
+
+// actThere is the answer when the window is where it was asked to go.
+const actThere = "that's where the window was already"
+
+// actOpen reports whether name is up now and has the keys, so that busyFor
+// would wait for it to go.
+func (m *Model) actOpen(name string) bool {
+	switch name {
+	case "settings":
+		return m.mode == modeSettings
+	case "help":
+		_, up := m.shell.float.(helpFloat)
+		return up
+	}
+	return false
 }
 
 // busyFor reports whether a has to wait. One that goes somewhere takes the
@@ -49,7 +67,7 @@ func (m *Model) busyFor(a acts.Act) bool {
 		return m.mode == modeCopy || m.mode == modeArrange || m.mode == modeSplitSide
 	}
 	stopped := !m.stoppedAt.IsZero() && m.now().Sub(m.stoppedAt) < typingPause
-	return m.mode != modeTab || m.midSentence() || stopped || m.awaiting || m.onTheWay() || m.scopeComing() || m.link != linkUp
+	return m.mode != modeTab || m.midSentence() || stopped || m.awaiting || m.shell.session.asking || m.onTheWay() || m.scopeComing() || m.link != linkUp
 }
 
 func (m *Model) act(a protocol.Act, goes bool) (protocol.Act, tea.Cmd) {
@@ -143,9 +161,9 @@ func (m *Model) actBack(tab string) string {
 }
 
 // headingCount is the number after a heading's words: SESSIONS 4, Archived (2).
-var headingCount = regexp.MustCompile(` \(?\d+\)?$`)
+var headingCount = regexp.MustCompile(`^(SESSIONS|Archived) \(?\d+\)?$`)
 
-func headingWords(label string) string { return headingCount.ReplaceAllString(label, "") }
+func headingWords(label string) string { return headingCount.ReplaceAllString(label, "$1") }
 
 // actFold folds or unfolds the heading called name, in column 1 or in what
 // column 2 lists now. One that is so already stays.
@@ -158,7 +176,7 @@ func (m *Model) actFold(name string, fold bool) protocol.Act {
 		if was == fold {
 			return protocol.Act{Said: words + " is " + strings.TrimSpace(did) + " already"}
 		}
-		return protocol.Act{Said: did + words, Undo: back + " " + words}
+		return protocol.Act{Said: did + words, Undo: back + " " + acts.Quote(words)}
 	}
 	var there []string
 	for _, r := range m.col1AllRows() {
@@ -219,15 +237,23 @@ func (m *Model) actGoes(a protocol.Act) (protocol.Act, tea.Cmd) {
 		if why == "" {
 			why = m.notice
 		}
+		if why == "" && a.Name == "go-to-needs-you" {
+			why = "nothing else is waiting on the user"
+		}
 		m.notice = notice
 	}
 	if why != "" {
 		return actWhy(why), cmd
 	}
 	if m.placeNow() == from {
-		return protocol.Act{Said: "that's where the window was already"}, cmd
+		return protocol.Act{Said: actThere}, cmd
 	}
-	return protocol.Act{Said: "took you here"}, cmd
+	answer := protocol.Act{Said: "took you here"}
+	switch a.Name {
+	case "settings", "help", "notifications", "session-timeline", "record-float":
+		answer.Undo = protocol.ActUndoEsc // going to the tab under one leaves it up
+	}
+	return answer, cmd
 }
 
 func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
@@ -238,6 +264,9 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		}
 		if tab := m.fixedTab(a.Project, a.Name); tab != "" && tab == m.here() {
 			return nil, ""
+		}
+		if why := m.noFixed(a.Project, a.Name); why != "" {
+			return nil, why // before GoToFixed closes what's open
 		}
 		return m.GoToFixed(a.Project, a.Name), ""
 	case acts.GoToProject:
@@ -250,8 +279,12 @@ func (m *Model) actGo(a protocol.Act) (cmd tea.Cmd, why string) {
 		}
 		return m.goToChanges(a.Project), ""
 	case "session-timeline":
-		if t, _ := m.tabInfo(a.Tab); t.ClaudeSession == "" {
+		t, _ := m.tabInfo(a.Tab)
+		if t.ClaudeSession == "" {
 			return nil, m.actTab(a.Tab) + " has no Claude session to show"
+		}
+		if f, up := m.shell.float.(*activityFloat); up && f.action == keys.Timeline && f.target == t.ClaudeSession {
+			return nil, ""
 		}
 		return m.openTimeline(a.Tab), ""
 	case "record-float":

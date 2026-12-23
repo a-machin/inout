@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AaronMachin/inout/internal/acts"
 	"github.com/AaronMachin/inout/internal/protocol"
 )
 
@@ -221,7 +222,70 @@ func TestZoomLeavesTheKeysInAList(t *testing.T) {
 // Every action the window is sent has code here.
 func TestTheWindowKnowsEveryAction(t *testing.T) {
 	h := stepWindow(t, "a1")
-	if got := h.acts(protocol.Act{Name: "quit-all"}); got.Why == "" {
+	if got := h.acts(protocol.Act{Name: "quit-all"}); !strings.Contains(got.Why, "doesn't know") {
 		t.Errorf("quit-all: %+v", got)
+	}
+	for _, a := range acts.All() {
+		if a.Server {
+			continue
+		}
+		h := stepWindow(t, "a1")
+		if got := h.acts(protocol.Act{Name: a.Name, Tab: "a1", Beside: "a2", Project: "pa", Heading: "x"}); got.Busy || strings.Contains(got.Why, "doesn't know") {
+			t.Errorf("%s: %+v", a.Name, got)
+		}
+	}
+}
+
+// With "Close?" up, Ash's y would be typed into wherever they were taken.
+func TestGoingWaitsForTheCloseQuestion(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.m.shell.session.asking = true
+	if got := h.acts(protocol.Act{Name: "board", Project: "pa"}); !got.Busy {
+		t.Errorf("%+v", got)
+	}
+}
+
+// What can't be opened leaves the page Ash is reading.
+func TestAPlaceThatIsntThereLeavesThePageUp(t *testing.T) {
+	h := stepWindow(t, "a1")
+	h.done(protocol.Act{Name: "overview"})
+	for _, name := range []string{"board", "forum"} {
+		if got := h.acts(protocol.Act{Name: name}); !strings.Contains(got.Why, "top level has no "+name) {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if at, up := h.m.pageShowing(); !up || at != lrOverview {
+			t.Fatalf("%s closed the overview", name)
+		}
+	}
+}
+
+// What opens over the tab goes with esc, as going to that tab leaves it up.
+// Asked for again it stays, though it has the keys.
+func TestWhatOpensOverTheTabSaysEscGoesBack(t *testing.T) {
+	for _, name := range []string{"settings", "help", "notifications"} {
+		h := stepWindow(t, "a1")
+		if got := h.done(protocol.Act{Name: name}); got.Undo != protocol.ActUndoEsc {
+			t.Errorf("%s: %+v", name, got)
+		}
+		up := h.m.placeNow()
+		if got := h.done(protocol.Act{Name: name}); got.Said != actThere || h.m.placeNow() != up {
+			t.Errorf("%s again: %+v", name, got)
+		}
+	}
+}
+
+func TestNothingWaitingIsSaid(t *testing.T) {
+	h := start(t, testSettings(t), 200, 50, threeTabs[:1])
+	if got := h.acts(protocol.Act{Name: "go-to-needs-you"}); got.Why == "" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// Only the lists' own counts come off a heading: a repo may end in a number.
+func TestHeadingWords(t *testing.T) {
+	for label, want := range map[string]string{"SESSIONS 4": "SESSIONS", "Archived (2)": "Archived", "release 2": "release 2", "No repo": "No repo"} {
+		if got := headingWords(label); got != want {
+			t.Errorf("%q: %q, want %q", label, got, want)
+		}
 	}
 }

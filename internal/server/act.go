@@ -90,6 +90,9 @@ func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
 	ask := protocol.Act{Name: what.Name, By: claude.OneLine(from.Name), Side: a.Side}
 	switch what.On {
 	case acts.Tab:
+		if ask.Tab = from.ID; a.On == "" && what.Name == acts.RenameTab {
+			break // a float's session names itself, not the tab under it
+		}
 		if ask.Tab, err = s.actTab(from, a.On); err != nil {
 			return nil, err
 		}
@@ -118,12 +121,17 @@ func (s *Server) act(caller string, raw json.RawMessage) (any, error) {
 	} else {
 		got, err = s.actInWindow(ask, what.Goes)
 	}
+	unanswered := errors.Is(err, errNoAnswer)
+	if err == nil || unanswered {
+		s.logAnAct(from, ask, unanswered)
+	}
 	if err != nil {
 		return nil, err
 	}
-	s.logAnAct(from, ask)
 	said := strings.TrimSuffix(got.Said, ".") + "."
-	if got.Undo != "" {
+	if got.Undo == protocol.ActUndoEsc {
+		said += " The user's Esc goes back."
+	} else if got.Undo != "" {
 		said += " To undo it: inout " + got.Undo
 	}
 	return said, nil
@@ -262,7 +270,7 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		if _, err := s.asCall("update-tab", from.ID, map[string]string{"id": ask.Tab, "name": to}); err != nil {
 			return got, err
 		}
-		got = protocol.Act{Said: name + " is now " + to, Undo: fmt.Sprintf("act %s %s --name %q", ask.Name, ask.Tab, name)}
+		got = protocol.Act{Said: name + " is now " + to, Undo: fmt.Sprintf("act %s %s --name %s", ask.Name, ask.Tab, acts.Quote(name))}
 	case acts.MoveTab:
 		to, err := s.actProject(store.TabRecord{}, a.Project)
 		if err != nil {
@@ -271,7 +279,13 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		if _, err := s.asCall("move-tab", from.ID, map[string]string{"id": ask.Tab, "project": to}); err != nil {
 			return got, err
 		}
-		got = protocol.Act{Said: name + " is now in " + cmp.Or(s.projectName(to), "the "+topLevel), Undo: fmt.Sprintf("act %s %s --project %q", ask.Name, ask.Tab, was.ProjectID)}
+		got = protocol.Act{Said: name + " is now in " + cmp.Or(s.projectName(to), "the "+topLevel), Undo: fmt.Sprintf("act %s %s --project %s", ask.Name, ask.Tab, acts.Quote(was.ProjectID))}
+		if p, err := s.project(was.ProjectID); err == nil && p.Archived {
+			got.Said += ". " + p.Name + " had no other session, so it's archived now: bring it back with project_restore before undoing this"
+		}
+		if now, _ := s.tabs.listedRecord(ask.Tab); was.Key != now.Key {
+			got.Said += ". Its key was " + cmp.Or(was.Key, "empty") + " and undoing this doesn't put that back"
+		}
 	case acts.CloseTab:
 		said, err := s.asCall("close-tab", from.ID, map[string]string{"id": ask.Tab, "confirmed": a.Confirmed})
 		if err != nil {
@@ -302,7 +316,10 @@ func (s *Server) actHere(from store.TabRecord, ask *protocol.Act, a actRequest) 
 		if name = claude.OneLine(r.Name); b["existing"] == true {
 			return protocol.Act{Said: name + " is open already, as tab " + ask.Tab}, nil
 		}
-		got = protocol.Act{Said: name + " is open again, as tab " + ask.Tab, Undo: "act " + acts.CloseTab + " " + ask.Tab}
+		got = protocol.Act{Said: name + " is open again, as tab " + ask.Tab}
+		if mayTouch("close-tab", from, r, s.mainOf) == nil {
+			got.Undo = "act " + acts.CloseTab + " " + ask.Tab
+		}
 		if moved, ok := b["moved"].(string); ok {
 			got.Said += ", in the home folder as " + moved + " has gone"
 		}
@@ -359,9 +376,9 @@ func (s *Server) actInWindow(ask protocol.Act, goes bool) (protocol.Act, error) 
 		case got.Why != "":
 			return got, errors.New(got.Why)
 		case !got.Busy:
-			if goes && on != "" {
+			if goes && got.Undo == "" && on != "" {
 				got.Undo = "goto " + on
-			} else if got.Undo != "" {
+			} else if got.Undo != "" && got.Undo != protocol.ActUndoEsc {
 				got.Undo = "act " + got.Undo
 			}
 			return got, nil
@@ -371,6 +388,8 @@ func (s *Server) actInWindow(ask protocol.Act, goes bool) (protocol.Act, error) 
 		time.Sleep(actRetry)
 	}
 }
+
+var errNoAnswer = errors.New("the window didn't answer, so look before asking again: it may still do it")
 
 // askWindow is one try: w's answer to ask.
 func (s *Server) askWindow(w *client, ask protocol.Act) (protocol.Act, error) {
@@ -392,7 +411,7 @@ func (s *Server) askWindow(w *client, ask protocol.Act) (protocol.Act, error) {
 	case got := <-answer:
 		return got, nil
 	case <-time.After(actAnswerWait):
-		return protocol.Act{}, errors.New("the window didn't answer, so look before asking again: it may still do it")
+		return protocol.Act{}, errNoAnswer
 	}
 }
 
@@ -418,15 +437,17 @@ type actDone struct {
 	Beside  string    `json:"beside,omitempty"`
 	Project string    `json:"project,omitempty"`
 	Heading string    `json:"heading,omitempty"`
+	// Unanswered is that the window never said it had done it.
+	Unanswered bool `json:"unanswered,omitempty"`
 }
 
 // logAnAct writes down that from's session did ask, whichever session it is,
 // in the log of what main agents do.
-func (s *Server) logAnAct(from store.TabRecord, ask protocol.Act) {
+func (s *Server) logAnAct(from store.TabRecord, ask protocol.Act, unanswered bool) {
 	about := func(r store.TabRecord) actedTab {
 		return actedTab{ID: r.ID, Name: claude.OneLine(r.Name), Project: r.ProjectID}
 	}
-	line := actDone{At: s.clock().Format(time.RFC3339), By: about(from), Did: ask.Name, Beside: ask.Beside, Project: ask.Project, Heading: ask.Heading}
+	line := actDone{At: s.clock().Format(time.RFC3339), By: about(from), Did: ask.Name, Beside: ask.Beside, Project: ask.Project, Heading: ask.Heading, Unanswered: unanswered}
 	if ask.Tab != "" {
 		tab := actedTab{ID: ask.Tab}
 		if r, ok := s.tabs.listedRecord(ask.Tab); ok {

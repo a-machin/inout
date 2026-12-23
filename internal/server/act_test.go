@@ -234,7 +234,7 @@ func TestActKeepsTheRulesOnOthersTabs(t *testing.T) {
 		t.Fatalf("two is %+v", r)
 	}
 	said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "rename-tab", "name": "mine"})
-	if why != "" || !strings.Contains(said, `rename-tab `+ids["one"]+` --name "one"`) {
+	if why != "" || !strings.Contains(said, `rename-tab `+ids["one"]+` --name one`) {
 		t.Errorf("its own: %q, %q", said, why)
 	}
 }
@@ -248,10 +248,39 @@ func TestActBringsBackTheTabThatClosed(t *testing.T) {
 		t.Errorf("the history: %q", list)
 	}
 	said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "reopen-tab", "on": "two"})
-	if why != "" || !strings.Contains(said, "inout act close-tab ") {
+	if why != "" || !strings.Contains(said, "two is open again") {
 		t.Fatalf("%q, %q", said, why)
+	}
+	// It didn't open two, so closing it again isn't its to do.
+	if strings.Contains(said, "To undo it") {
+		t.Errorf("it offers an undo it would be refused: %q", said)
 	}
 	if left := ts.closedInfo(); len(left) != 1 || left[0].ID != ids["three"] {
 		t.Errorf("still closed: %+v", left)
+	}
+}
+
+// An action whose answer never came may still have been done.
+func TestActWritesDownWhatWasntAnswered(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one", "two")
+	was := actAnswerWait
+	actAnswerWait = 20 * time.Millisecond
+	t.Cleanup(func() { actAnswerWait = was })
+	w := splitsWindow(t, srv)
+	w.takesActs = true
+	srv.greeted(w)
+	if _, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "zoom"}); !strings.Contains(why, "didn't answer") {
+		t.Fatalf("it says %q", why)
+	}
+	if b, err := os.ReadFile(paths.MainAgentActs()); err != nil || !strings.Contains(string(b), `"unanswered":true`) {
+		t.Errorf("the log: %s, %v", b, err)
+	}
+}
+
+func TestActSaysEscGoesBack(t *testing.T) {
+	srv, _, ids, _ := callServer(t, "one")
+	actWindow(t, srv, did("took you here", protocol.ActUndoEsc))
+	if said, why := opCall(t, srv, "act", ids["one"], actArgs{"action": "settings"}); why != "" || !strings.Contains(said, "Esc") || strings.Contains(said, "inout") {
+		t.Errorf("%q, %q", said, why)
 	}
 }
